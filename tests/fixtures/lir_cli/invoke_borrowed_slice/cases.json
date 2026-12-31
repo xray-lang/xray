@@ -1,12 +1,34 @@
 {
-  "optional": {"exit": 0, "stdout": "265\n90\n-1\n90\n", "stderr": ""},
-  "catch": {"exit": 0, "stdout": "267\n91\n1267\n91\n", "stderr": ""},
-  "live_propagation": {"exit": 0, "stdout": "1\n68\n92\n-1\n68\n92\n", "stderr": ""},
-  "call_result_receiver": {"exit": 0, "stdout": "7\nlimit 4\nlimit -1\n", "stderr": ""},
-  "factory_receiver": {"exit": 0, "stdout": "a/b 4\n0\n4\n-1\n-1\n", "stderr": ""},
-  "module_storage": {"exit": 0, "stdout": "3\n5\n2\n8\n7\n4\n7\n", "stderr": ""},
-  "panic": {"exit": 1, "stdout": "66\n", "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Empty\n"},
-  "write_conflict": {"source_error": ":12:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "transitive_write": {"source_error": ":14:5: error: E0382: the Slice of the module variable `bytes` conflicts with the call of `relay`, which changes it in `mutate`"},
-  "transitive_write_after_read": {"exit": 0, "stdout": "66\n10\n90\n-1\n", "stderr": ""}
+  "optional": {
+    "stdout": "265\n90\n-1\n90\n"
+  },
+  "catch": {
+    "stdout": "267\n91\n1267\n91\n"
+  },
+  "live_propagation": {
+    "stdout": "1\n68\n92\n-1\n68\n92\n"
+  },
+  "call_result_receiver": {
+    "stdout": "7\nlimit 4\nlimit -1\n"
+  },
+  "factory_receiver": {
+    "stdout": "a/b 4\n0\n4\n-1\n-1\n"
+  },
+  "module_storage": {
+    "stdout": "3\n5\n2\n8\n7\n4\n7\n"
+  },
+  "panic": {
+    "exit": 1,
+    "stdout": "66\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Empty\n"
+  },
+  "write_conflict": {
+    "source_error": ":12:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "transitive_write": {
+    "source_error": ":14:5: error: E0382: the Slice of the module variable `bytes` conflicts with the call of `relay`, which changes it in `mutate`"
+  },
+  "transitive_write_after_read": {
+    "stdout": "66\n10\n90\n-1\n"
+  }
 }

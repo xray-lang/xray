@@ -1,0 +1,2 @@
+fn run() { assert(false) }
+try { run() } catch panic (p) { print("caught") }

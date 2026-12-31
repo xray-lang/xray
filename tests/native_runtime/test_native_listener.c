@@ -53,7 +53,7 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_m
         gate->received = true;
         xr_cond_broadcast(&gate->changed);
         while (!gate->release)
-            CHECK(xr_cond_wait_for_ns(&gate->changed, &gate->lock, UINT64_C(5000000000)));
+            CHECK(xr_cond_wait_for_ns(&gate->changed, &gate->lock, UINT64_C(60000000000)));
         xr_mutex_unlock(&gate->lock);
     }
     return result;
@@ -289,7 +289,7 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass connection) {
     xrt_listener_accept_await(&first);
     expect_accept(&first, XR_ACCEPT_TIMEOUT, &absent);
 
-    const uint64_t deadline = xr_time_monotonic_ms() + 2000;
+    const uint64_t deadline = xr_time_monotonic_ms() + 60000;
     CHECK(xrt_listener_accept_start(listener, connection, deadline, &first) == XRT_MANAGED_OK &&
         first.result.status == XR_ACCEPT_PENDING);
     CHECK(xrt_listener_accept_start(listener, connection, deadline, &second) == XRT_MANAGED_OK &&
@@ -339,7 +339,7 @@ static void accept_close_waits(XrtManagedHeader *listener, XrtBoundClass connect
 static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass connection,
     XrtBillingOwner *billing, bool ipv6, uint16_t port) {
     XrtListenerAccept request = {0};
-    CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 3000,
+    CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 60000,
         &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
     AcceptCompletionGate gate = {0};
     xr_mutex_init(&gate.lock);
@@ -350,7 +350,7 @@ static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass co
     xr_socket_t peer = loopback_peer(ipv6, port);
     xr_mutex_lock(&gate.lock);
     while (!gate.received)
-        CHECK(xr_cond_wait_for_ns(&gate.changed, &gate.lock, UINT64_C(5000000000)));
+        CHECK(xr_cond_wait_for_ns(&gate.changed, &gate.lock, UINT64_C(60000000000)));
     xrt_listener_accept_cancel(&request);
     gate.release = true;
     xr_cond_broadcast(&gate.changed);
@@ -383,7 +383,7 @@ static void accept_pair(XrtManagedHeader *listener, XrtBoundClass connection,
         CHECK(xr_socket_send(peers[i], &marker, 1) == 1);
     }
     for (size_t i = 0; i < 2; ++i) {
-        requests[i].deadline_ms = xr_time_monotonic_ms() + 5000;
+        requests[i].deadline_ms = xr_time_monotonic_ms() + 60000;
         CHECK(xr_thread_create(&workers[i], drive_accept, &requests[i]));
     }
     unsigned seen = 0;
@@ -514,7 +514,7 @@ static void accept_run(void *context) {
         accept_pair(listener, connection, billing, ipv6, (uint16_t)port);
         expect_listener_result(listener, XR_ACCEPT_OK, 0);
 
-        CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 2000,
+        CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 60000,
             &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
         xr_thread_t worker;
         CHECK(xr_thread_create(&worker, drive_accept, &request));
@@ -693,13 +693,13 @@ static void *accept_task_controller(void *context) {
     AcceptTaskBatch *batch = context;
     xr_mutex_lock(&batch->lock);
     while (batch->submitted < batch->count)
-        CHECK(xr_cond_wait_for_ns(&batch->changed, &batch->lock, UINT64_C(10000000000)));
+        CHECK(xr_cond_wait_for_ns(&batch->changed, &batch->lock, UINT64_C(60000000000)));
     xr_mutex_unlock(&batch->lock);
     if (batch->tasks[0].mode == ACCEPT_TASK_CANCEL) {
         /* Submission precedes the return of the wait step. Cancelling an
          * armed wait only requests revocation at step end, so an immediate
          * close could still win. Start with both accept waits committed. */
-        const uint64_t limit = xr_time_monotonic_ms() + 10000;
+        const uint64_t limit = xr_time_monotonic_ms() + 60000;
         for (size_t i = 0; i < batch->count; ++i) {
             XrtTaskHandle task = batch->tasks[i].task;
             while (xrt_park_phase(atomic_load_explicit(&((const XrtTask *)task)->park, memory_order_acquire)) != XRT_PARK_PARKED) {
@@ -774,7 +774,7 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6, 
     for (size_t i = 0; i < count; ++i)
         CHECK(xrt_sched_release(batch.scheduler, batch.tasks[i].task) == XRT_MANAGED_OK);
     xrt_net_listener_close(batch.listener, 1);
-    const uint64_t limit = xr_time_monotonic_ms() + 3000;
+    const uint64_t limit = xr_time_monotonic_ms() + 60000;
     while (xrt_billing_finalizer_count(billing) && xr_time_monotonic_ms() < limit) xr_thread_sleep_ms(1);
     CHECK(xrt_billing_finalizer_count(billing) == 0);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -830,7 +830,7 @@ static void reject_foreign_net_input(void *context) {
     XrtBoundClass local_result = {.plan=foreign->connection_plan};
     CHECK(xrt_class_backing_bind(billing, local_result.plan, &local_result.ops) == XRT_MANAGED_OK);
     const XrtNativeAcceptCall accept = {.listener=foreign->listener,.connection=local_result,
-        .deadline_ms=xr_time_monotonic_ms()+1000};
+        .deadline_ms=xr_time_monotonic_ms()+60000};
     XrtNativeWait accepting = {0};
     XrOsAcceptResult unchanged = {XR_ACCEPT_IO, 411};
     XrtManagedHeader *refused = NULL;
@@ -894,7 +894,7 @@ static void published_resources_stay_in_execution(void *context) {
     CHECK(xrt_billing_finalizer_count(billing) == 2);
 
     XrtListenerAccept request = {0};
-    CHECK(xrt_listener_accept_start(resources.listener, connection, xr_time_monotonic_ms()+2000,
+    CHECK(xrt_listener_accept_start(resources.listener, connection, xr_time_monotonic_ms()+60000,
         &request) == XRT_MANAGED_OK);
     if (request.result.status == XR_ACCEPT_PENDING) {
         xr_thread_t waiter;

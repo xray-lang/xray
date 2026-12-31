@@ -1,0 +1,4 @@
+const (sender, receiver) = Channel<i64>(1)
+const given: TrySendResult<i64> = sender.trySend(7)
+print(match (given) { TrySendResult.Sent => true, _ => false, })
+sender.close()

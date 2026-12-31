@@ -1,28 +1,18 @@
 {
   "scope_call": {
-    "exit": 0,
-    "stdout": "10\n42\n8\n101\n99\n10\n101\n23\n99\n",
-    "stderr": ""
+    "stdout": "10\n42\n8\n101\n99\n10\n101\n23\n99\n"
   },
   "nested_scope_call": {
-    "exit": 0,
-    "stdout": "10\n42\n8\n102\n9\n101\n99\n10\n102\n101\n23\n99\n",
-    "stderr": ""
+    "stdout": "10\n42\n8\n102\n9\n101\n99\n10\n102\n101\n23\n99\n"
   },
   "scope_throw": {
-    "exit": 0,
-    "stdout": "10\n101\n23\n99\n",
-    "stderr": ""
+    "stdout": "10\n101\n23\n99\n"
   },
   "state_after_error_cleanup": {
-    "exit": 0,
-    "stdout": "10\n23\n111\n21\n10\n42\n10\n23\n112\n22\n10\n42\n10\n42\n112\n22\n",
-    "stderr": ""
+    "stdout": "10\n23\n111\n21\n10\n42\n10\n23\n112\n22\n10\n42\n10\n42\n112\n22\n"
   },
   "string_argument_after_cleanup": {
-    "exit": 0,
-    "stdout": "1\n101\n199\n201\n7\n299\n",
-    "stderr": ""
+    "stdout": "1\n101\n199\n201\n7\n299\n"
   },
   "callee_may_panic": {
     "exit": 1,
@@ -30,19 +20,13 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "scope_catch_inside": {
-    "exit": 0,
-    "stdout": "value 42\n8\n99\ncleanup 0\ncaught 23\n99\ncleanup 23\n",
-    "stderr": ""
+    "stdout": "value 42\n8\n99\ncleanup 0\ncaught 23\n99\ncleanup 23\n"
   },
   "guarded_division": {
-    "exit": 0,
-    "stdout": "10 / 3 = 3\n10 % 4 = 2\nError: division by zero\ncleanup done\n",
-    "stderr": ""
+    "stdout": "10 / 3 = 3\n10 % 4 = 2\nError: division by zero\ncleanup done\n"
   },
   "constant_divisor": {
-    "exit": 0,
-    "stdout": "caught 2\ncleanup\n",
-    "stderr": ""
+    "stdout": "caught 2\ncleanup\n"
   },
   "guard_wrong_edge": {
     "exit": 1,
@@ -55,28 +39,18 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "string_across_leaving_call": {
-    "exit": 0,
-    "stdout": "cleanup\ncaught\n",
-    "stderr": ""
+    "stdout": "cleanup\ncaught\n"
   },
   "string_payload_call_inside": {
-    "exit": 0,
-    "stdout": "caught\ncleanup\n",
-    "stderr": ""
+    "stdout": "caught\ncleanup\n"
   },
   "string_payload_throw_inside": {
-    "exit": 0,
-    "stdout": "caught\ncleanup\n",
-    "stderr": ""
+    "stdout": "caught\ncleanup\n"
   },
   "string_crossing_call_inside": {
-    "exit": 0,
-    "stdout": "0\ncleanup\nabc0\n1\ncaught\ncleanup\n0\n",
-    "stderr": ""
+    "stdout": "0\ncleanup\nabc0\n1\ncaught\ncleanup\n0\n"
   },
   "class_crossing_call_inside": {
-    "exit": 0,
-    "stdout": "0\ncleanup\n3\ncaught\ncleanup\n0\n",
-    "stderr": ""
+    "stdout": "0\ncleanup\n3\ncaught\ncleanup\n0\n"
   }
 }

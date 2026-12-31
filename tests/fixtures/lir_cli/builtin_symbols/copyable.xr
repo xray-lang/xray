@@ -1,0 +1,2 @@
+fn twice<T: Copyable>(value: T) -> T { return copy value }
+print(twice(4))

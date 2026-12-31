@@ -1,0 +1,54 @@
+const constructors = Atomic<i64>(0)
+const defaults = Atomic<i64>(0)
+
+fn makeNote() -> string {
+    _ = defaults.fetchAdd(1)
+    print("defaults")
+    return "雪"
+}
+
+export struct Details {
+    code: i64
+}
+
+export struct Report {
+    amount: f64
+    note: string? = makeNote()
+    details: Details
+}
+
+@derive(JSON)
+export class Parcel {
+    id: i64
+    details: Details
+
+    init(details: Details, id: i64) {
+        _ = constructors.fetchAdd(1)
+        print("constructors")
+        this.id = id + 1
+        this.details = details
+    }
+}
+
+export fn observedConstructors() -> i64 { return constructors.load() }
+export fn observedDefaults() -> i64 { return defaults.load() }
+
+export fn relay<T: JSON.Decodable>(policy: JSON.UnknownFields, text: string) -> JSON.WithRest<T> {
+    return try! JSON.parseWithRest(nestedUnknownFields: policy, text: text)
+}
+
+export fn relayDefault<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return try! JSON.parseWithRest<T>(text)
+}
+
+export fn reportReader(text: string) -> JSON.WithRest<Report> {
+    return relay<Report>(JSON.UnknownFields.Ignore, text)
+}
+
+export fn parcelReader(text: string) -> JSON.WithRest<Parcel> {
+    return relayDefault<Parcel>(text)
+}
+
+export fn arbitrary<T: JSON.Decodable>(item: move T) -> JSON.WithRest<T> {
+    return JSON.WithRest<T>{value:move item,rest:{}}
+}

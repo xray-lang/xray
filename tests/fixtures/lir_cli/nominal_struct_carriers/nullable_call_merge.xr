@@ -1,0 +1,6 @@
+struct Row { name: string }
+fn make() -> Row? { return Row{ name: "a" } }
+export fn probe(flag: bool) -> string { var row: Row? = flag ? make() : null; if (row == null) { return "empty" }; return row!.name }
+
+print(probe(true))
+print(probe(false))

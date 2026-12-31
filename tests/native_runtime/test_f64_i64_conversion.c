@@ -11,6 +11,7 @@
 #include "lir/xlir_verify.h"
 #include "runtime/native/xnative_execution.h"
 #include "vm/register/xrbc_lir.h"
+#include "../vm/f64_family_vectors.h"
 #include "../vm/vm_death.h"
 #include <fenv.h>
 #include <stdio.h>
@@ -282,7 +283,31 @@ static void raw_initialization(XrtLocationOwner *locations) {
         CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
     }
 }
-static void pure_integer_c(const char *path) {
+/* The public operations of the native runtime against the exact results. */
+static void public_arithmetic(void) {
+    unsigned results=0;
+    for (size_t i=0;i<sizeof(float_arithmetic_witnesses)/sizeof(*float_arithmetic_witnesses);++i) {
+        if (float_arithmetic_witnesses[i].width!=64) continue;
+        uint64_t left=float_arithmetic_witnesses[i].left, right=float_arithmetic_witnesses[i].right, result=0;
+        switch (float_arithmetic_witnesses[i].operation) {
+            case XR_XIR_FLOAT_ADD: result=xrt_f64_add(left,right); break;
+            case XR_XIR_FLOAT_SUBTRACT: result=xrt_f64_subtract(left,right); break;
+            case XR_XIR_FLOAT_MULTIPLY: result=xrt_f64_multiply(left,right); break;
+            case XR_XIR_FLOAT_DIVIDE: result=xrt_f64_divide(left,right); break;
+        }
+        CHECK(float_runtime_equal(result,float_arithmetic_witnesses[i].expected)); ++results;
+    }
+    CHECK(results==3216);
+    /* The relation masks of a pair that is unordered, equal, less and greater. */
+    const unsigned count=sizeof(float_order_witnesses)/sizeof(*float_order_witnesses);
+    for (unsigned a=0;a<count;++a) for (unsigned b=0;b<count;++b) {
+        uint64_t mask=float_relation_mask(a,b);
+        int32_t order=mask==2u?2:mask==41u?0:mask==14u?-1:1;
+        CHECK(xrt_f64_compare(float_order_witnesses[a].bits,float_order_witnesses[b].bits)==order);
+    }
+}
+/* A conversion that cannot fail is one C cast. It needs no runtime call and no managed entry. */
+static void pure_integer_c(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     XrCompileResources *resources=NULL;
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
@@ -306,13 +331,6 @@ static void pure_integer_c(const char *path) {
     CHECK(strstr(output.bytes," = (double)") &&
         !strstr(output.bytes,"xrt_i64_to_f64(") &&
         !strstr(output.bytes,"xrt_run_standalone(") && !strstr(output.bytes,"xrl_invoke("));
-    FILE *file=NULL;
-#if defined(XR_OS_WINDOWS)
-    CHECK(fopen_s(&file,path,"wb")==0 && file);
-#else
-    file=fopen(path,"wb"); CHECK(file);
-#endif
-    CHECK(fwrite(output.bytes,1,output.length,file)==output.length && fclose(file)==0);
     xr_lir_c_output_free(&output);
     xr_compile_resources_release(resources);
 }
@@ -325,13 +343,12 @@ static void retired_failure(void) {
     xr_rbc_execution_free(&execution); CHECK(!execution);
 }
 int main(int argc,char **argv) {
-    if(argc==3 && !strcmp(argv[1],"--pure-c")) {pure_integer_c(argv[2]);return 0;}
     bool child=vm_death_child(argc,argv);
     CHECK(child || argc==1);
     XrtSourceLocation location={"convert.xr",10,7,9,7,19}; XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(&location,1,&locations)==XRT_LOCATION_OK);
     invalid_types();
-    if (!child) { raw_admission(locations); raw_initialization(locations); }
+    if (!child) { public_arithmetic(); pure_integer_c(); raw_admission(locations); raw_initialization(locations); }
     environment_cases(locations); retired_failure();
     xrt_locations_release(locations);
     if (child) return 2;

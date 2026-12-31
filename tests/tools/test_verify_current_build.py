@@ -16,11 +16,11 @@ import verify_current_build as verify
 
 class Shards(unittest.TestCase):
     def test_shards_are_disjoint_and_complete(self):
-        names = [f"test_{index}" for index in range(23)] + sorted(verify.NESTED_BUILDS)
+        names = [f"test_{index}" for index in range(23)]
         for count in (1, 2, 5, 30):
             shards = [verify.shard_tests(names, index, count) for index in range(1, count + 1)]
             self.assertEqual(sorted(name for shard in shards for name in shard),
-                             sorted(set(names) - verify.NESTED_BUILDS))
+                             sorted(names))
             self.assertLessEqual(max(map(len, shards)) - min(map(len, shards)), 1)
 
     def test_only_unexpected_failures_are_printed(self):
@@ -86,8 +86,7 @@ class TestDrivers(unittest.TestCase):
     def test_disabled_and_out_of_shard_tests_do_not_need_drivers(self):
         tests = [{"name": "disabled", "properties": [{"name": "DISABLED", "value": True}]},
                  {"name": "excluded"}, {"name": "known", "command": ["driver"]},
-                 {"name": "other"}, {"name": "skipped", "command": ["tool"]},
-                 *({"name": name} for name in verify.NESTED_BUILDS)]
+                 {"name": "other"}, {"name": "skipped", "command": ["tool"]}]
         cases = ('<testcase name="disabled" status="disabled"/>'
                  '<testcase name="known" status="fail"><failure/></testcase>'
                  '<testcase name="skipped" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/></testcase>')

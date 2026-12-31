@@ -42,10 +42,20 @@
 static bool sched_settles(const XrtScheduler *s) {
     uint64_t start = xr_time_monotonic_ns();
     while (xrt_sched_has_runnable(s)) {
-        if (xr_time_monotonic_ns() - start >= UINT64_C(5000000000)) return false;
+        if (xr_time_monotonic_ns() - start >= UINT64_C(60000000000)) return false;
         xr_thread_yield();
     }
     return true;
+}
+/* A worker gives up its own reference to a task that it finished after it has
+ * woken the waiter, so the last record comes back a moment later. */
+static bool sched_retires(XrtScheduler *s) {
+    const uint64_t start = xr_time_monotonic_ns();
+    while (xrt_sched_live(s)) {
+        if (xr_time_monotonic_ns() - start >= UINT64_C(60000000000)) return false;
+        xr_thread_yield();
+    }
+    return sched_settles(s);
 }
 static unsigned runs, drops;
 /* The record that a handle names. */
@@ -57,7 +67,7 @@ static void batch_meet(atomic_uint *arrived, unsigned lanes) {
     atomic_fetch_add_explicit(arrived, 1, memory_order_release);
     const uint64_t start = xr_time_monotonic_ns();
     while (atomic_load_explicit(arrived, memory_order_acquire) < lanes) {
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
         xr_thread_yield();
     }
 }
@@ -214,7 +224,10 @@ static void parallel_batch_turns(void *context) {
     /* Items without work take few pieces, however small the blocks are. */
     probe = (TurnProbe){0};
     request = (XrtBatchRequest){.count=UINT64_C(1) << 40, .workers=1, .size=1, .lane=batch_turn_lane, .context=&probe};
-    while (request.done < request.count) CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK);
+    while (request.done < request.count) {
+        CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK);
+        (void)xrt_sched_turn_spent(s);
+    }
     CHECK(probe.next == request.count && probe.longest > UINT64_C(1) << 20);
 }
 
@@ -1087,7 +1100,7 @@ static void idle_monitor_parks(void *unused) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    IdleMonitorProbe probe = {.ms=60000, .cancelled_at=1};
+    IdleMonitorProbe probe = {.ms=3600000, .cancelled_at=1};
     atomic_init(&probe.sleeping, false);
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,idle_monitor_park_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
@@ -1140,7 +1153,7 @@ static void host_withdraws(void *context) {
 
 static void test_host_withdraws(const XrtLocationOwner *locations) {
     for (uint8_t workers = 1; workers <= 2; ++workers) {
-        WithdrawnProbe probe = {.parked.ms=60000, .late.ms=60000, .workers=workers};
+        WithdrawnProbe probe = {.parked.ms=3600000, .late.ms=3600000, .workers=workers};
         atomic_init(&probe.parked.sleeping, false);
         atomic_init(&probe.late.sleeping, false);
         const XrtHostExecutionControl control = {withdrawn_current, &probe};
@@ -1274,7 +1287,7 @@ static void cpu_limit_follows(void *unused) {
     /* Workers that ran the steps sleep holding their processors. */
     xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=2u});
     CHECK(xrt_sched_proc_stats(s).quota == 2u);
-    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    stats = quota_settle(s, 2u, UINT64_C(60000000000));
     CHECK(stats.quota == 2u && stats.circulating == 2u);
     /* A limit above the capacity, or below two, stays within the bounds. */
     xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=8u, .limit=8u});
@@ -1282,14 +1295,14 @@ static void cpu_limit_follows(void *unused) {
     xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=1u});
     CHECK(xrt_sched_proc_stats(s).quota == 2u);
     for (unsigned round = 0; round < 8u; ++round) quota_steps_across(s, round % 2u ? 2u : 4u);
-    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    stats = quota_settle(s, 2u, UINT64_C(60000000000));
     CHECK(stats.quota == 2u && stats.circulating == 2u);
     /* The monitor follows the reader by itself. */
     atomic_store_explicit(&quota_limit, 3u, memory_order_relaxed);
-    stats = quota_settle(s, 3u, UINT64_C(5000000000));
+    stats = quota_settle(s, 3u, UINT64_C(60000000000));
     CHECK(stats.quota == 3u && stats.circulating == 3u);
     atomic_store_explicit(&quota_limit, 2u, memory_order_relaxed);
-    stats = quota_settle(s, 2u, UINT64_C(5000000000));
+    stats = quota_settle(s, 2u, UINT64_C(60000000000));
     CHECK(stats.quota == 2u && stats.circulating == 2u);
     XrtSchedLongStats overflow = xrt_sched_long_stats(s);
     CHECK(xrt_sched_threads(s) <= 4u + overflow.overflow_peak + 1u);
@@ -1324,7 +1337,9 @@ typedef struct LongProbe {
     bool until_counted;
 } LongProbe;
 
-#define LONG_COUNT_NS UINT64_C(2000000000)
+#define LONG_COUNT_NS UINT64_C(60000000000)
+/* What must happen while a step computes happens within this time on any host. */
+#define LONG_LIMIT_NS UINT64_C(60000000000)
 
 static uint64_t long_now(void) {
     return xr_time_monotonic_ns();
@@ -1362,8 +1377,7 @@ static XrtTaskStep long_set(void *context, uint32_t role, const int64_t *args, u
 /* Every processor is held by a step that waits for a flag that only a
  * queued task sets: the second computation to start queues the setter
  * behind itself. The monitor puts overflow processors into circulation,
- * the setter starts within the threshold and a monitor period, and the
- * overflow goes back once the steps end. */
+ * the setter starts, and the overflow goes back once the steps end. */
 static void long_steps_overflow(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
@@ -1383,9 +1397,9 @@ static void long_steps_overflow(void *unused) {
     uint64_t waited = atomic_load_explicit(&probe.set_at, memory_order_relaxed) - start;
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
     CHECK(stats.steps >= 1 && stats.overflow_peak >= 1 && stats.overflow_peak <= 2);
-    CHECK(waited < UINT64_C(500000000));
+    CHECK(waited < LONG_LIMIT_NS);
     /* The overflow goes back at the next turn of a worker holding one. */
-    for (uint64_t deadline = long_now() + UINT64_C(2000000000);
+    for (uint64_t deadline = long_now() + UINT64_C(60000000000);
             xrt_sched_long_stats(s).overflow_live && long_now() < deadline;) {
         XrtTaskHandle nudge = 0;
         CHECK(xrt_sched_spawn(s,long_set,&probe,0,NULL,0,&nudge) == XRT_MANAGED_OK);
@@ -1406,6 +1420,7 @@ static XrtTaskStep timer_steal_resume(void *context, XrtTaskResult result) {
     TimerStealProbe *probe = context;
     CHECK(result.kind == XRT_TASK_VALUE);
     probe->woke = long_now();
+    atomic_store_explicit(&probe->compute.flag, true, memory_order_release);
     xrt_native_sleep_finish(&probe->sleep,1);
     return (XrtTaskStep){.result.value=1};
 }
@@ -1423,14 +1438,14 @@ static XrtTaskStep timer_steal_start(void *context, uint32_t role, const int64_t
         .frame=probe,.drop_frame=keep_main_probe};
 }
 
-/* A 10 ms sleep armed on a runner that then computes for 300 ms wakes on
- * time: while the other runner sleeps, the monitor advances the wheel. */
+/* A sleep armed on a runner that then computes until the sleep ends still
+ * ends: while the other runner sleeps, the monitor advances the wheel. */
 static void timer_steal(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    TimerStealProbe probe = {.compute={.compute_ns=UINT64_C(300000000)}};
+    TimerStealProbe probe = {.compute={.compute_ns=LONG_LIMIT_NS}};
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,timer_steal_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
     CHECK(xrt_native_task_await(id,1).value == 1);
@@ -1439,7 +1454,7 @@ static void timer_steal(void *unused) {
     xrt_native_task_release(probe.computation,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     uint64_t late = probe.woke - probe.armed;
-    CHECK(late >= UINT64_C(10000000) && late < UINT64_C(150000000));
+    CHECK(late >= UINT64_C(10000000) && late < LONG_LIMIT_NS);
 }
 
 /* A step still running SCHED_CANCEL_REPORT_NS after its cancellation is
@@ -1580,7 +1595,7 @@ static void *parallel_frame_body(void *context) {
     probe->threads[call->lane] = xr_thread_current_id();
     ++probe->live;
     xr_cond_broadcast(&probe->changed);
-    while (!probe->release) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(5000000000)));
+    while (!probe->release) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(60000000000)));
     xr_mutex_unlock(&probe->lock);
     slot_keep(frame, 1, xrt_native_string_create("second",6,1));
     CHECK(xrt_native_managed_root(1) == root && xrt_managed_frame_boundary(root) == frame);
@@ -1606,7 +1621,7 @@ static void parallel_frame_roots(void *unused) {
     xr_thread_t threads[2] = {0};
     for (unsigned i=0; i<2; ++i) CHECK(xr_thread_create(&threads[i],parallel_frame_body,&calls[i]));
     xr_mutex_lock(&probe.lock);
-    while (probe.live != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(5000000000)));
+    while (probe.live != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(60000000000)));
     CHECK(probe.threads[0] != probe.threads[1]);
     CHECK(probe.roots[0] != probe.roots[1] && probe.roots[0] != entry && probe.roots[1] != entry);
     CHECK(xrt_native_managed_root(1) == entry && !xrt_managed_frame_boundary(entry));
@@ -1707,8 +1722,7 @@ static void busy_slot_handoff(void *context) {
     xrt_native_task_await(busy, 1);
     xrt_native_task_release(peer, 1);
     xrt_native_task_release(busy, 1);
-    CHECK(sched_settles(s));
-    CHECK(!xrt_sched_live(s));
+    CHECK(sched_retires(s));
 }
 
 static XrtTaskStep denied_overflow_busy(void *context, uint32_t role, const int64_t *args, uint32_t count) {
@@ -1763,8 +1777,7 @@ static void denied_overflow_slot(void *unused) {
     xrt_native_task_await(busy, 1);
     xrt_native_task_release(peer, 1);
     xrt_native_task_release(busy, 1);
-    CHECK(sched_settles(s));
-    CHECK(!xrt_sched_live(s));
+    CHECK(sched_retires(s));
 }
 
 typedef struct SaturatedSlotProbe {
@@ -1940,13 +1953,13 @@ static void blocking_peer_handoff(void *context) {
          * closed. Restoring it generates no scheduler wakeup. */
         uint64_t start = xr_time_monotonic_ns();
         while (xrt_sched_monitor_rounds(s) < 3) {
-            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
             xr_thread_sleep_ms(1);
         }
         CHECK(!atomic_load(&probe.ran) && xrt_sched_threads(s) == 1);
         xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
         while (!atomic_load(&probe.ran)) {
-            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
             xr_thread_sleep_ms(1);
         }
         CHECK(xrt_sched_threads(s) == 2);

@@ -1,5 +1,3 @@
 // 113 FFI: writing through a mutable raw pointer is still unsafe.
-extern "C" { fn raw_mut_addr() -> MutPtr<u8> }
-
-var p = unsafe { raw_mut_addr() }
+var p = MutPtr<u8>.null()
 p[0] = 7

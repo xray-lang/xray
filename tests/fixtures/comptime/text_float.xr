@@ -1,0 +1,10 @@
+fn answer() -> string {
+    const a: Array<f64> = [3.5, -0.0]
+    return a.join(",")
+}
+
+fn run() -> string {
+    return comptime answer()
+}
+
+print(run())

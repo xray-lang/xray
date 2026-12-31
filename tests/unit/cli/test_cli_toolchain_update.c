@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../fault_points.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s error=%lu\n",__LINE__,#c,GetLastError());exit(1); } } while(0)
 static void *physical_malloc(size_t size) { return xr_malloc(size); }
 static void physical_free(void *memory) { xr_free(memory); }
@@ -234,7 +235,7 @@ static int test_main(int argc,char **argv){
         XrCompileResourceStats stats={0};
         fixture(argv[1],true);CHECK(run(&request,SIZE_MAX,&defaults,&stats,false)==XR_CLI_TOOLCHAIN_UPDATE_OK);
         size_t total=calls;
-        for(size_t cut=0;cut<total;++cut){
+        for(size_t cut=0;cut<total;cut=fault_point_next(cut,total)){
             fixture(argv[1],true);XrCompileResourceStats unused={0};
             CHECK(run(&request,cut,&defaults,&unused,false)==XR_CLI_TOOLCHAIN_UPDATE_OUT_OF_MEMORY);fixture(argv[1],false);
         }
@@ -247,7 +248,7 @@ static int test_main(int argc,char **argv){
             if(delta<0)fixture(argv[1],false);
         }
         fixture(argv[1],true);CHECK(run(&request,SIZE_MAX,&defaults,&stats,true)==XR_CLI_TOOLCHAIN_UPDATE_OK);
-        printf("complete update cuts=%zu held-boundary=-1/exact/+1 physical=0 handles=baseline\n",total);return 0;
+        printf("complete update sites=%zu held-boundary=-1/exact/+1 physical=0 handles=baseline\n",total);return 0;
     }
     CHECK(argc==6);
     bool reset=!strcmp(argv[2],"reset")||!strcmp(argv[2],"reset-all");

@@ -1,4 +1,2 @@
-# `Reflect` was removed, so the import must not resolve. Module resolution
-# reports this before it has a source position, hence `--> ?`.
---> ?
+--> 1:1 E0501
 module 'Reflect' not found

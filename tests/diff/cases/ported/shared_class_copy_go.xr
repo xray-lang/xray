@@ -1,6 +1,6 @@
 // 116 boundary: promote a local class instance to a read-only shared instance
 // via copy(), then read it from a goroutine. Exercises copy() type preservation
-// feeding a typed goroutine entry across VM/JIT/AOT.
+// feeding a typed goroutine entry on both backends.
 class Config implements Sendable {
     host: string
     port: i64

@@ -1,0 +1,5 @@
+fn empty(value: Set<i64> = Set()) -> i64 {
+    return len(value)
+}
+
+print(empty())

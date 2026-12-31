@@ -1,9 +1,9 @@
 {
   "resume_loop": {
-    "exit": 0,
     "stdout": "0\n-5\n0\n135\n-5\n9\n",
-    "stderr": "",
-    "set_env": {"XRAY_WORKERS": "1"},
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
     "c_count": {
       "static XrtTaskStep xrl_new": 2,
       "static XrtTaskStep xrl_restore": 2,
@@ -11,9 +11,7 @@
     }
   },
   "recovered_capacity": {
-    "exit": 0,
-    "stdout": "42\nretired 1\n",
-    "stderr": ""
+    "stdout": "42\nretired 1\n"
   },
   "recovered_capacity_lower": {
     "exit": 1,
@@ -26,11 +24,11 @@
     "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
   },
   "recovered_defer_close_endpoint": {
-    "exit": 0,
-    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\ndelivery cleanup closed\n",
-    "stderr": ""
+    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\ndelivery cleanup closed\n"
   },
-  "byte_array_receive": {"exit": 0, "stdout": "37\n255\n127\n42\n-1\n", "stderr": ""},
+  "byte_array_receive": {
+    "stdout": "37\n255\n127\n42\n-1\n"
+  },
   "byte_array_receive_cancel": {
     "exit": 1,
     "stdout": "2\n",
@@ -40,74 +38,166 @@
     }
   },
   "byte_array_receive_guard_refused": {
-    "exit": 0,
-    "stdout": "byte receive cleanup\n",
-    "stderr": ""
+    "stdout": "byte receive cleanup\n"
   },
-  "byte_array_receive_result": {"exit": 0, "stdout": "2 255\n2 255\nclosed\n", "stderr": ""},
-  "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
-  "receiver_iteration_first": {"exit": 0, "stdout": "4\n5\n", "stderr": ""},
-  "receiver_iteration_keyvalue": {"source_error": ":2:5: error: a `for` over a Receiver gives one value at a time, so it names one variable"},
-  "task_local_guarded_send": {"exit": 0, "stdout": "sending\nsent\n19\n7\npayload\nsending\nclosing\nkept payload\n19\n7\ntrue\n", "stderr": ""},
-  "string_result_across_wait": {"exit": 0, "stdout": "across await 4\nacross call 4\nacross select 4\n", "stderr": ""},
-  "string_worker_capture": {"exit": 0, "stdout": "worker: literal\nworker: dynamic 17\nscoped body\nworker: scoped worker 17\n", "stderr": ""},
-  "string_rendezvous": {"exit": 0, "stdout": "hello\nanother\nclosed\n", "stderr": ""},
-  "rendezvous": {"exit": 0, "stdout": "-7000000000\n9000000000\n2\n2\n", "stderr": ""},
-  "worker_close": {"exit": 0, "stdout": "3\n7\n", "stderr": ""},
-  "buffered_drain": {"exit": 0, "stdout": "0\n-42\n3\n", "stderr": ""},
-  "sender_closed": {"exit": 0, "stdout": "19\n7\ntrue\n", "stderr": ""},
-  "receiver_closed": {"exit": 0, "stdout": "19\n7\n", "stderr": ""},
+  "byte_array_receive_result": {
+    "stdout": "2 255\n2 255\nclosed\n"
+  },
+  "receiver_iteration": {
+    "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n"
+  },
+  "receiver_iteration_first": {
+    "stdout": "4\n5\n"
+  },
+  "receiver_iteration_keyvalue": {
+    "source_error": ":2:5: error: a `for` over a Receiver gives one value at a time, so it names one variable"
+  },
+  "task_local_guarded_send": {
+    "stdout": "sending\nsent\n19\n7\npayload\nsending\nclosing\nkept payload\n19\n7\ntrue\n"
+  },
+  "string_result_across_wait": {
+    "stdout": "across await 4\nacross call 4\nacross select 4\n"
+  },
+  "string_worker_capture": {
+    "stdout": "worker: literal\nworker: dynamic 17\nscoped body\nworker: scoped worker 17\n"
+  },
+  "string_rendezvous": {
+    "stdout": "hello\nanother\nclosed\n"
+  },
+  "rendezvous": {
+    "stdout": "-7000000000\n9000000000\n2\n2\n"
+  },
+  "worker_close": {
+    "stdout": "3\n7\n"
+  },
+  "buffered_drain": {
+    "stdout": "0\n-42\n3\n"
+  },
+  "sender_closed": {
+    "stdout": "19\n7\ntrue\n"
+  },
+  "receiver_closed": {
+    "stdout": "19\n7\n"
+  },
   "defer_close_endpoint": {
-    "exit": 0,
-    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\nnever published\nrefused send cleaned up\n",
-    "stderr": ""
+    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\nnever published\nrefused send cleaned up\n"
   },
-  "defer_recv_discard": {"exit": 1, "stdout": "normal-receive\nnormal-cleanup\nreceive-armed\nreceiver-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "defer_string_recv_discard": {"exit": 0, "stdout": "buffered\nrendezvous\nclosed\ncancelled\n", "stderr": ""},
-  "defer_string_recv_value": {"exit": 0, "stdout": "initial 0/next 0\nnotifications closed\ninitial 1/closed\nnotifications closed\nreceive cancelled\nnotifications closed\n", "stderr": ""},
-  "defer_i64_send_closed": {"exit": 0, "stdout": "send-cleanup\n-7000000001\ntrue\n", "stderr": ""},
+  "defer_recv_discard": {
+    "exit": 1,
+    "stdout": "normal-receive\nnormal-cleanup\nreceive-armed\nreceiver-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "defer_string_recv_discard": {
+    "stdout": "buffered\nrendezvous\nclosed\ncancelled\n"
+  },
+  "defer_string_recv_value": {
+    "stdout": "initial 0/next 0\nnotifications closed\ninitial 1/closed\nnotifications closed\nreceive cancelled\nnotifications closed\n"
+  },
+  "defer_i64_send_closed": {
+    "stdout": "send-cleanup\n-7000000001\ntrue\n"
+  },
   "defer_i64_send_observed": {
-    "exit": 0,
-    "stdout": "-7000000001\nchild-cleanup\n2\n2\nalive\n",
-    "stderr": ""
+    "stdout": "-7000000001\nchild-cleanup\n2\n2\nalive\n"
   },
-  "defer_send_closed": {"exit": 0, "stdout": "sending\nclosing\ninner\nouter\n13\n7\ntrue\n", "stderr": ""},
+  "defer_send_closed": {
+    "stdout": "sending\nclosing\ninner\nouter\n13\n7\ntrue\n"
+  },
   "defer_send_failure_precedence": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: child panic\n    at {raw_source}:3:5\n",
+    "stderr": "[Uncaught Panic] E0445: child panic\n    at {source}:3:5\n",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
   "defer_send_failure_precedence_send": {
-    "exit": 0,
     "stdout": "outer cleanup\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
-  "defer_send_receivers": {"exit": 0, "stdout": "sending\nclosing\ninner\nouter\n9\n7\n", "stderr": ""},
-  "defer_send_cancelled": {"exit": 1, "stdout": "1\ncancel cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
-  "defer_send_buffered": {"exit": 0, "stdout": "payload 41\ndone\npayload 41\n", "stderr": ""},
-  "defer_send_success": {"exit": 0, "stdout": "sending\ninner\nouter\n9\nowned payload\n", "stderr": ""},
-  "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""},
-  "multi_endpoint_worker": {"exit": 0, "stdout": "7000000041\n-6999999959\n41\n", "stderr": ""},
-  "atomic_channel_worker": {"exit": 0, "stdout": "worker=10 observer=8\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments_status(": 2, "XRT_TASK_ARGUMENT_ATOMIC_I64": 2, "xrt_native_task_spawn_atomic_arguments_status(": 0}},
-  "atomic_bool_channel_worker": {"exit": 0, "stdout": "worker=49 observer=43 flag=1\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments_status(": 3, "XRT_TASK_ARGUMENT_ATOMIC_BOOL": 3, "xrt_native_task_spawn_atomic_arguments_status(": 0}},
-  "yield_turns": {"exit": 0, "stdout": "root-before\nactor\nroot-after\nworker-before\nactor\nworker-after 43\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}, "c_count": {"xrt_native_yield_begin(": 2}},
+  "defer_send_receivers": {
+    "stdout": "sending\nclosing\ninner\nouter\n9\n7\n"
+  },
+  "defer_send_cancelled": {
+    "exit": 1,
+    "stdout": "1\ncancel cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"
+  },
+  "defer_send_buffered": {
+    "stdout": "payload 41\ndone\npayload 41\n"
+  },
+  "defer_send_success": {
+    "stdout": "sending\ninner\nouter\n9\nowned payload\n"
+  },
+  "worker_rendezvous_match": {
+    "stdout": "42\n7\n"
+  },
+  "multi_endpoint_worker": {
+    "stdout": "7000000041\n-6999999959\n41\n"
+  },
+  "atomic_channel_worker": {
+    "stdout": "worker=10 observer=8\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "c_count": {
+      "xrt_native_task_spawn_arguments_status(": 2,
+      "XRT_TASK_ARGUMENT_ATOMIC_I64": 2,
+      "xrt_native_task_spawn_atomic_arguments_status(": 0
+    }
+  },
+  "atomic_bool_channel_worker": {
+    "stdout": "worker=49 observer=43 flag=1\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "c_count": {
+      "xrt_native_task_spawn_arguments_status(": 3,
+      "XRT_TASK_ARGUMENT_ATOMIC_BOOL": 3,
+      "xrt_native_task_spawn_atomic_arguments_status(": 0
+    }
+  },
+  "yield_turns": {
+    "stdout": "root-before\nactor\nroot-after\nworker-before\nactor\nworker-after 43\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "c_count": {
+      "xrt_native_yield_begin(": 2
+    }
+  },
   "yield_queued_cancel": {
-    "exit": 0,
     "stdout": "1\n2\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
-  "yield_caller_owner": {"exit": 0, "stdout": "1\n", "stderr": ""},
-  "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
-  "budget_yield": {"exit": 0, "stdout": "1\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
-  "imported_endpoints": {"exit": 0, "stdout": "2\n3\n", "stderr": ""},
-  "recv_or": {"exit": 0, "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n", "stderr": ""}
+  "yield_caller_owner": {
+    "stdout": "1\n"
+  },
+  "mixed_workers": {
+    "stdout": "2000000000\n-7000000000\n"
+  },
+  "budget_yield": {
+    "stdout": "1\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "imported_endpoints": {
+    "stdout": "2\n3\n"
+  },
+  "recv_or": {
+    "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n"
+  },
+  "routed_requests": {
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "stdout": "true\n"
+  }
 }

@@ -14,8 +14,8 @@ from spec_sources import render_sections
 
 FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 BLOCK_RE = re.compile(r"<!--\s*xr-spec:(?P<name>[a-z_]+)\s*-->\n(?P<body>.*?)\n<!--\s*/xr-spec:(?P=name)\s*-->\n?", re.S)
-FENCE_ID_RE = re.compile(r"^```xray[ \t]+@id=(?P<id>[A-Za-z0-9_-]+)(?:[ \t]+@(?:run|check|fragment|error=E\d{4}))?[ \t]*$\n(?P<code>.*?)\n```[ \t]*$", re.M | re.S)
-FENCE_ID_INFO_RE = re.compile(r"^(```xray)[ \t]+@id=[A-Za-z0-9_-]+(?P<expectation>[ \t]+@(?:run|check|fragment|error=E\d{4}))?[ \t]*$", re.M)
+FENCE_ID_RE = re.compile(r"^```xray[ \t]+@id=(?P<id>[A-Za-z0-9_-]+)(?:[ \t]+@(?:run|check|fragment|pending|error=E\d{4}))?[ \t]*$\n(?P<code>.*?)\n```[ \t]*$", re.M | re.S)
+FENCE_ID_INFO_RE = re.compile(r"^(```xray)[ \t]+@id=[A-Za-z0-9_-]+(?P<expectation>[ \t]+@(?:run|check|fragment|pending|error=E\d{4}))?[ \t]*$", re.M)
 
 SPEC_OUTPUTS = {
     "cn": "LANGUAGE_SPEC_CN.md",

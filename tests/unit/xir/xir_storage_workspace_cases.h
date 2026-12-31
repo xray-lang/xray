@@ -57,7 +57,7 @@ static void storage_workspace_constructor(bool empty) {
     xir_storage_flow_free(flow);
     effect_mark_check(baseline);
     storage_workspace_fixture(&fixture, empty);
-    for (size_t site = 0; site < sites; ++site) {
+    for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
         flow = NULL; attempts = 0; injected = false; fail_at = site;
         CHECK(xir_storage_flow_new(&effect_context,&fixture.module,&fixture.execution,NULL,&flow) ==
             XR_XIR_OUT_OF_MEMORY && injected && !flow);

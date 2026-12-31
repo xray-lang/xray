@@ -60,6 +60,11 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(differences(entries, {"a": "run"}), [])
         self.assertEqual(differences(entries, {"a": "fail"}), [])
 
+    def test_a_sanitizer_report_is_never_known(self):
+        entries = rows(f"a | all | defect | {REST}")
+        report = "SUMMARY: AddressSanitizer: heap-use-after-free x.c:1\n"
+        self.assertEqual(differences(entries, {"a": ("fail", report)}), ["sanitizer report: a"])
+
     def test_an_entry_covers_only_its_host_and_build(self):
         entries = rows(f"a | linux+asan | defect | {REST}")
         self.assertEqual(differences(entries, {"a": "fail"}, host="linux", build="asan"), [])
@@ -83,9 +88,11 @@ class ReportTest(unittest.TestCase):
             path = Path(folder, "r.xml")
             path.write_text('<testsuite><testcase name="a" status="run"/>'
                             '<testcase name="b" status="fail"><failure/><system-out>text</system-out></testcase>'
-                            '<testcase name="c" status="notrun"><skipped/></testcase></testsuite>', encoding="utf-8")
+                            '<testcase name="c" status="notrun"><skipped/></testcase>'
+                            '<testcase name="d" status="notrun"><skipped message="Unable to find executable"/>'
+                            '</testcase></testsuite>', encoding="utf-8")
             self.assertEqual(quarantine.read_junit(path),
-                             {"a": ("run", ""), "b": ("fail", "text"), "c": ("skip", "")})
+                             {"a": ("run", ""), "b": ("fail", "text"), "c": ("skip", ""), "d": ("fail", "")})
             path.write_text("<testsuite/>", encoding="utf-8")
             with self.assertRaisesRegex(quarantine.QuarantineError, "no results"):
                 quarantine.read_junit(path)

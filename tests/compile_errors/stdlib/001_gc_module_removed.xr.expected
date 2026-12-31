@@ -1,5 +1,2 @@
-# The `gc` module was removed (reclamation is reference counting, task 247), so
-# the import must not resolve. Module resolution reports this before it has a
-# source position, hence `--> ?`.
---> ?
+--> 8:1 E0501
 module 'gc' not found

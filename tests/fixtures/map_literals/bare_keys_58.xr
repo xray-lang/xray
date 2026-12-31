@@ -1,0 +1,2 @@
+const key=1
+const value:Map<string,i64>={key:1}

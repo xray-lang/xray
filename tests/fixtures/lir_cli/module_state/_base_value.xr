@@ -1,0 +1,2 @@
+const value = 10
+export fn read() -> i64 { return value }

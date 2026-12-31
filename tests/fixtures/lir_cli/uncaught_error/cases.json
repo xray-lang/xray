@@ -1,0 +1,30 @@
+{
+  "elided": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Error] TopErr.Failed(\"top-level\")\n"
+  },
+  "erased": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Error] Other.Text(\"no 2\")\n"
+  },
+  "scheduled": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Error] TopErr.Failed(\"top-level\")\n"
+  },
+  "caught": {
+    "stdout": "caught\n"
+  },
+  "in_go": {
+    "stdout": "before\n",
+    "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:8:1\n"
+  },
+  "observed": {
+    "stdout": "caught\n"
+  },
+  "scoped": {
+    "stdout": "caught\nafter\n"
+  }
+}

@@ -1,4 +1,4 @@
-import {Report, defaultEvaluations, read} from "./generic-forward"
+import {Report, defaultEvaluations, read} from "./indexed_class_rest_default_policy_reader"
 
 fn verify() {
     const text = "{\"label\":\"explicit\",\"rows\":{\"flags\":[[true]]}}"

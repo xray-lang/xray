@@ -1,0 +1,2 @@
+const key="name"
+var user={"not valid":"A","age":30}

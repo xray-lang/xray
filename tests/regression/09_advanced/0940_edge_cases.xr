@@ -20,24 +20,6 @@ struct DepthA {
     a: DepthB
 }
 
-@test
-fn test_null_equality() {
-    var x = null
-    expectEqual(x == null, true)
-    expectEqual(null == null, true)
-    expectEqual(x != null, false)
-}
-
-@test
-fn test_null_in_condition() {
-    var x = null
-    if (x == null) {
-        expectEqual(true, true)
-    } else {
-        expectEqual(true, false)  // 不应该执行
-    }
-}
-
 // ===== 空集合 =====
 
 @test

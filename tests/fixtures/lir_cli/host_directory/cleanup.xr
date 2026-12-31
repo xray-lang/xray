@@ -1,0 +1,433 @@
+fn probeOpen(directory: Path) -> i64 { return __dirOpen(directory.toString()) }
+fn probeNext(token: i64) -> string? { return __dirNext(token) }
+fn probeClose(token: i64) -> bool { return __dirClose(token) }
+
+fn probeCleanupLate(first: i64, second: i64) -> i64 {
+    var token = first
+    defer {
+        __dirClose(token)
+    }
+    token = second
+    return first
+}
+
+fn probeCleanupPair(first: i64, second: i64) -> i64 {
+    defer {
+        __dirClose(first)
+    }
+    defer {
+        __dirClose(second)
+    }
+    return 17
+}
+
+fn probeCleanupPartial(first: i64, second: i64) -> i64 {
+    defer { __dirClose(first) }
+    {
+        defer { __dirClose(second) }
+    }
+    return 19
+}
+
+fn probeCleanupManaged(token: i64, input: string) -> i64 {
+    var count = 0
+    {
+        defer { __dirClose(token) }
+        count = 1
+    }
+    return count + len(input)
+}
+
+enum ProbeError { Invalid }
+
+fn _probeFallibleCleanup(token: i64) throws(ProbeError) -> i64 {
+    if (token < 0) { throw ProbeError.Invalid }
+    defer { __dirClose(token) }
+    return 23
+}
+
+fn probeCleanupCaller(token: i64) -> i64 {
+    defer { print(71) }
+    return try! _probeFallibleCleanup(token)
+}
+
+fn probeNextLate(first: i64, second: i64, read: i64, late: bool) -> string? {
+    var token = first
+    defer { __dirClose(first) }
+    if (late) {
+        defer { __dirClose(token) }
+        token = second
+        return __dirNext(read)
+    }
+    return __dirNext(read)
+}
+
+fn probeNextPair(first: i64, second: i64, read: i64) -> string? {
+    defer { __dirClose(first) }
+    defer {
+        __dirClose(second)
+    }
+    return __dirNext(read)
+}
+
+fn probeNextNonTail(token: i64, read: i64) -> string? {
+    defer { __dirClose(token) }
+    var result = __dirNext(read)
+    return result
+}
+
+fn probeNextReassigned(token: i64) -> string? {
+    defer { __dirClose(token) }
+    var result = __dirNext(token)
+    result = null
+    return result
+}
+
+fn probeNextAcross(token: i64) -> string? {
+    defer { __dirClose(token) }
+    return probeNextPair(token, token, token)
+}
+
+fn probeLoopLate(first: i64, second: i64) -> i64 {
+    var token = first
+    defer { __dirClose(first) }
+    defer { __dirClose(token) }
+    token = second
+    var count = 0
+    while (true) {
+        var name = __dirNext(token)
+        if (name == null) { return count }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLoopConst(token: i64) -> i64 {
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name != null) {
+            count = count + 1
+        } else {
+            return count
+        }
+    }
+    return -1
+}
+
+fn probeLoopRetiredArray(token: i64, includeSeed: bool) -> i64 {
+    var seed = 0
+    if (includeSeed) {
+        var names: Array<string> = ["marker"]
+        seed = len(names)
+    }
+    defer { __dirClose(token) }
+    var count = seed
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLoopLiveArray(token: i64) -> i64 {
+    var names: Array<string> = ["marker"]
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count + len(names) }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLiveArrayIfAbsent(token: i64) -> i64 {
+    var names: Array<string> = ["marker"]
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count }
+        count = count + len(names)
+    }
+    return -1
+}
+
+fn probeLiveArrayIfPresent(token: i64) -> i64 {
+    var names: Array<string> = ["marker"]
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name != null) { count = count + len(names) }
+        else { return count }
+    }
+    return -1
+}
+
+fn probeLoopLiveClosePair(first: i64, second: i64) -> i64 {
+    var names: Array<string> = ["marker"]
+    defer { __dirClose(first) }
+    defer { __dirClose(second) }
+    while (true) {
+        const name = __dirNext(first)
+        if (name == null) { return len(names) }
+    }
+    return -1
+}
+
+fn probeLoopWrite(token: i64) -> i64 {
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        var name = __dirNext(token)
+        if (name == null) { return count }
+        name = null
+        count = count + 1
+    }
+    return -1
+}
+
+fn probePresentName(token: i64) -> i64 {
+    defer { __dirClose(token) }
+    var total = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return total }
+        total = total + len(name!)
+    }
+    return -1
+}
+
+fn probeUnguardedName(token: i64) -> i64 {
+    defer { __dirClose(token) }
+    var total = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return len(name!) }
+        total = total + 1
+    }
+    return -1
+}
+
+fn probeLoopEscape(token: i64) -> i64 {
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count }
+        print(name!)
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLoopPathFormal(directory: Path) -> i64 {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return -1 }
+    defer { __dirClose(token) }
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLoopPathReused(directory: Path) -> i64 {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return -1 }
+    defer { __dirClose(token) }
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return len(directory.toString()) }
+    }
+    return -1
+}
+
+fn probeLoopCheckedArray(directory: Path) -> i64 {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return -1 }
+    defer { __dirClose(token) }
+    var names: Array<string> = []
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count + len(names) }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeLoopCheckedArrayPriorOwner(directory: Path) -> i64 {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return -1 }
+    var earlier: Array<string> = ["marker"]
+    defer { __dirClose(token) }
+    var names: Array<string> = []
+    var count = 0
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return count + len(earlier) + len(names) }
+        count = count + 1
+    }
+    return -1
+}
+
+fn probeOptionalArray(directory: Path) -> Array<string>? {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return null }
+    defer { __dirClose(token) }
+    var names: Array<string> = []
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return names }
+    }
+    return null
+}
+
+fn probePrefilledOptionalArray(token: i64) -> Array<string>? {
+    var names: Array<string> = ["marker"]
+    defer { __dirClose(token) }
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return names }
+    }
+    return null
+}
+
+fn probeOptionalArrayCloseFailure(directory: Path, stale: i64) -> Array<string>? {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return null }
+    defer { __dirClose(stale) }
+    defer { __dirClose(token) }
+    var names: Array<string> = []
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return names }
+    }
+    return null
+}
+
+fn probeAppendCloseFailure(directory: Path, stale: i64) -> Array<string>? {
+    var token = __dirOpen(directory.toString())
+    if (token == 0) { return null }
+    defer { __dirClose(stale) }
+    defer { __dirClose(token) }
+    var names: Array<string> = []
+    while (true) {
+        const name = __dirNext(token)
+        if (name == null) { return names }
+        names.push(name!)
+    }
+    return null
+}
+
+// A second token in `empty` keeps a close of the wrong one visible.
+fn pair() -> (i64, i64) {
+    const first = probeOpen(Path("one"))
+    const second = probeOpen(Path("empty"))
+    assert(first > 0 && second > 0 && first != second)
+    return (first, second)
+}
+
+fn stale(name: string) -> i64 {
+    const token = probeOpen(Path(name))
+    assert(token > 0 && probeClose(token))
+    return token
+}
+
+fn cleanups() {
+    const token = probeOpen(Path("one"))
+    const retained = probeNext(token)
+    assert(probeNext(token) == null)
+    assert(probeNext(token) == null)
+    assert(probeClose(token))
+    const none = probeOpen(Path("empty"))
+    assert(probeNext(none) == null)
+    assert(probeClose(none))
+    print("roundtrip", retained!, probeOpen(Path("missing")) == 0)
+
+    const old = stale("one")
+    const live = probeOpen(Path("one"))
+    assert(live > 0 && live != old)
+    print("new token", probeNext(live)!, probeClose(live))
+
+    var (first, second) = pair()
+    const late = probeCleanupLate(first, second)
+    print("late", probeNext(late)!, probeClose(late))
+    (first, second) = pair()
+    print("pair", probeCleanupPair(first, second))
+    (first, second) = pair()
+    print("partial", probeCleanupPartial(first, second))
+    print("managed", probeCleanupManaged(probeOpen(Path("one")), "retained across branch"))
+    print("cross frame", probeCleanupCaller(probeOpen(Path("one"))))
+
+    (first, second) = pair()
+    print("next late", probeNextLate(first, second, first, true)!)
+    (first, second) = pair()
+    print("next early", probeNextLate(first, second, second, false) == null, probeClose(second))
+    (first, second) = pair()
+    const name = probeNext(first)
+    print("next at the end", probeNextLate(first, second, first, true) == null, name!)
+    (first, second) = pair()
+    print("next bound", probeNextNonTail(first, first)!, probeNextNonTail(second, second) == null)
+
+    print("loop late", probeLoopLate(probeOpen(Path("other")), probeOpen(Path("directory"))))
+    print("loop const", probeLoopConst(probeOpen(Path("empty"))))
+    print("loop retired", probeLoopRetiredArray(probeOpen(Path("one")), true),
+        probeLoopRetiredArray(probeOpen(Path("empty")), false))
+    print("loop live", probeLoopLiveArray(probeOpen(Path("one"))), probeLoopLiveArray(probeOpen(Path("empty"))))
+    print("if absent", probeLiveArrayIfAbsent(probeOpen(Path("one"))), probeLiveArrayIfAbsent(probeOpen(Path("empty"))))
+    print("if present", probeLiveArrayIfPresent(probeOpen(Path("one"))),
+        probeLiveArrayIfPresent(probeOpen(Path("empty"))))
+    print("loop write", probeLoopWrite(probeOpen(Path("directory"))))
+    print("present name", probePresentName(probeOpen(Path("one"))), probePresentName(probeOpen(Path("empty"))))
+    print("escape", probeLoopEscape(probeOpen(Path("one"))))
+
+    const one = Path("one")
+    print("path formal", probeLoopPathFormal(one), probeLoopPathFormal(one), probeLoopPathFormal(Path("empty")),
+        probeLoopPathFormal(Path("missing")))
+    print("path reused", probeLoopPathReused(one))
+    print("checked array", probeLoopCheckedArray(one), probeLoopCheckedArray(one),
+        probeLoopCheckedArray(Path("empty")), probeLoopCheckedArray(Path("missing")))
+    print("prior owner", probeLoopCheckedArrayPriorOwner(one))
+    print("optional array", len(probeOptionalArray(one)!), len(probeOptionalArray(Path("empty"))!),
+        probeOptionalArray(Path("missing")) == null, probePrefilledOptionalArray(probeOpen(one))![0])
+}
+
+fn reader(token: i64) {
+    defer { print("reader retired") }
+    print(probeNext(token) == null)
+}
+
+// Each of these calls ends the process, so no deferred body may run after it.
+fn fault(name: string) {
+    const (first, second) = pair()
+    if (name == "close") { probeClose(0) }
+    if (name == "next") { probeNext(-1) }
+    if (name == "stale next") { reader(stale("one")) }
+    if (name == "stale close") { probeClose(stale("one")) }
+    if (name == "next late") { probeNextLate(first, second, -1, true) }
+    if (name == "append") { probeAppendCloseFailure(Path("one"), stale("one")) }
+    if (name == "absent") { probeUnguardedName(second) }
+    if (name == "second close") { probeCleanupPair(first, stale("empty")) }
+    if (name == "pair read") { probeNextPair(first, stale("empty"), -1) }
+    if (name == "pair close") { probeNextPair(first, stale("empty"), first) }
+    if (name == "across") { probeNextAcross(0) }
+    if (name == "bound read") { probeNextNonTail(first, -1) }
+    if (name == "reassigned") { probeNextReassigned(0) }
+    if (name == "live read") { probeLoopLiveArray(stale("one")) }
+    if (name == "live close") { probeLoopLiveClosePair(second, stale("one")) }
+    if (name == "optional close") { probeOptionalArrayCloseFailure(Path("one"), stale("empty")) }
+    print("goes on")
+}
+
+export fn probe() {
+    const names = try! os.args()
+    if (len(names) == 0) { cleanups() } else { fault(names[0]) }
+}

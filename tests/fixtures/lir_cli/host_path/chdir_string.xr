@@ -1,3 +1,0 @@
-import os
-
-try! os.chdir("目录")

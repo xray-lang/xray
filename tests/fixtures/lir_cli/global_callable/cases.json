@@ -1,0 +1,32 @@
+{
+  "inferred": {
+    "stdout": "42\n"
+  },
+  "module_state": {
+    "stdout": "42\n"
+  },
+  "returned_module_state": {
+    "stdout": "42\n"
+  },
+  "inline": {
+    "stdout": "42\n"
+  },
+  "inline_module_state": {
+    "stdout": "42\n"
+  },
+  "named": {
+    "stdout": "42\n"
+  },
+  "root_required": {
+    "source_error": "{source}:3:12: error: E0363: a task cannot capture the `var` `state`; pass its value as an argument"
+  },
+  "nosuspend_reference": {
+    "source_error": "{source}:3:11: error: this function does not declare the promise its use here needs"
+  },
+  "nosuspend_lambda": {
+    "source_error": "{source}:3:21: error: a nosuspend function must not suspend: the closure at line 3 -> `sleep` -> `__sleep`, which may suspend"
+  },
+  "declared_errors": {
+    "source_error": "{source}:3:11: error: the function may throw an error that this place does not accept"
+  }
+}

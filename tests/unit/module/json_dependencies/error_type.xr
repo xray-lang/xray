@@ -1,0 +1,5 @@
+fn classify(e: JSON.ParseError) -> bool {
+    if (e == JSON.ParseError.InvalidSyntax) { return JSON.isValid(text: "true") }
+    return false
+}
+print(classify(JSON.ParseError.InvalidSyntax))

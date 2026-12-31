@@ -1,9 +1,0 @@
-import io
-import { IoError } from io
-import path
-
-fn attempt(action: fn() throws(IoError)) {
-    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
-}
-
-attempt(() => io.symlink(path.Path("file"), path.Path("missing")))

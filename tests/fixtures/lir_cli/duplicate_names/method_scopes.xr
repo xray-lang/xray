@@ -1,0 +1,10 @@
+const value:i64=99
+enum Fault{Bad}
+class Box {
+value:i64
+/*é😀*/ init(value:i64,value:i64=0) throws(Fault){this.value=value}
+/*é😀*/ pick(value:i64,value:i64=0) throws(Fault)->i64{return this.value+value}
+other(value:i64,other:i64=0)->i64{return value+other}
+}
+var box=Box(4)
+print(box.pick(5))

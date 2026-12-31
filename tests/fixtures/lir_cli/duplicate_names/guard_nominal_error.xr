@@ -1,0 +1,3 @@
+enum F{Bad}
+class C{pick()->i64{throw F.Bad}}
+print(0)

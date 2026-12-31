@@ -1,0 +1,5 @@
+export { Box as Public } from "./_owner"
+export { Box as Public } from "./_owner"
+export struct Public { b: i64 }
+import { Ref } from "./_facade"
+import { Ref } from "./_facade"

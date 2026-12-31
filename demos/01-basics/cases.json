@@ -1,0 +1,20 @@
+{
+  "control_flow": {
+    "stdout": "Grade: B\nn = 1\nn = 2\nn = 3\nn = 4\nn = 5\ni = 0\ni = 1\ni = 2\ni = 3\ni = 4\nrange: 0\nrange: 1\nrange: 2\nrange: 3\nrange: 4\nfruit: apple\nfruit: banana\nfruit: cherry\nloop: 0\nloop: 1\nloop: 2\nloop: 4\nloop: 5\nloop: 6\nzero\ntwo or three\nfour to ten\nsomething else\nnegative\nsmall positive\nbig\n10 / 3 = 3\nError: division by zero\ncleanup done\n"
+  },
+  "functions": {
+    "stdout": "3 + 4 = 7\nHello, Alice!\nHi, Bob!\n17 / 5 = 3 remainder 2\ndouble(5) = 10\nsquare(6) = 36\nclamp(15, 0, 10) = 10\napply(square, 7) = 49\nsum(1,2,3,4,5) = 15\n10! = 3628800\nfib(10) = 55\n"
+  },
+  "hello": {
+    "stdout": "Hello, World!\nWelcome to Xray v1!\nLine 1\nLine 2\nThis is\na multi-line\nstring\n"
+  },
+  "quoted_literals": {
+    "stdout": "<section class=\"card\">\n  <h1>Xray</h1>\n  <p>Backslashes stay raw: C:\\assets\\page.html</p>\n</section>\n16\n137\n5\n"
+  },
+  "tuples": {
+    "stdout": "(1, \"hello\")\ntrue\n3.14\ngo\n3, 4\nscore=100\n10\n20\nlabel\n17/5 = 3 rem 2\nfirst slot only: 3\nafter swap: a=2, b=1\na=1\nb=2\nc=3\norigin\ny-axis\nx-axis\ndiagonal\ngeneral\n42\n-1\ndist^2 = 25\nconcat[0] = 1, concat[4] = 5\n7\ntrue\n"
+  },
+  "variables": {
+    "stdout": "count = 1\nPI = 3.14159\nAlice, age 25, height 1.75, active: true\nmaybe = null\nmaybe = 42\nvalue = 42\n17 / 5 = 3 remainder 2\na=10, b=20, c=30\nBob, score 99\n"
+  }
+}

@@ -1,0 +1,21 @@
+import { Counter } from "./_class_identity_more_value"
+import { advance } from "./_class_identity_more_reader"
+
+fn answer() -> i64 {
+    const first = Counter.make(40)
+    const alias = first
+    const other = Counter.make(40)
+    const result = advance(alias)
+    if (result == 41 && first.get() == 41 && other.get() == 40) {
+        return 41
+    } else {
+        return 0
+    }
+}
+
+fn retained() -> Counter {
+    return Counter.make(40)
+}
+
+print(answer())
+retained()

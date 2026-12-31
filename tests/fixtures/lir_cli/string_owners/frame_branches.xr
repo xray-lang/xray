@@ -1,0 +1,10 @@
+var left = "é\0"
+var right = ""
+var i = 0
+while (i < 4) {
+    if (i < 2) { left = left + "!" } else { right = right + "/" }
+    i = i + 1
+}
+fn both() -> string { return left + right }
+print(left)
+print(right)

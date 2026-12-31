@@ -1,0 +1,1155 @@
+{
+  "array_of_other_union": {
+    "stdout": "2\ntext a\nnumber 1.5\n"
+  },
+  "bad_mode_ref": {
+    "source_error": ":3:26: error: E0356: a member of JSON takes its arguments without `ref`"
+  },
+  "borrow_register_pressure": {
+    "stdout": "240\n"
+  },
+  "checked_optional_layers": {
+    "stdout": ""
+  },
+  "class_field": {
+    "stdout": "-9223372036854775808\n-0.0\ntrue\nfalse\ntrue\n-9223372036854775808\n"
+  },
+  "class_field_immutable": {
+    "source_error": ":9:9: error: E0377: field access is not permitted"
+  },
+  "class_field_inherited": {
+    "stdout": "false\nprefix-check\n-0.0\n9007199254740993\n"
+  },
+  "class_field_recursive": {
+    "stdout": "boxed-value\nfalse\n雪\n7\n"
+  },
+  "class_object_path_private": {
+    "source_error": ":6:22: error: E0377: field 'payload' is private: only 'Box' itself can use it"
+  },
+  "class_object_path_readonly": {
+    "source_error": ":6:19: error: E0377: field access is not permitted"
+  },
+  "cold_value_array_record": {
+    "stdout": "true\n5\ntrue\n雪\n0\n"
+  },
+  "comptime_generic_value": {
+    "stdout": "true\n"
+  },
+  "comptime_inspection": {
+    "stdout": "null\nbool\nint\nfloat\nstring\ntrue\ntrue\ntrue\ntrue\nint\nstring\n"
+  },
+  "comptime_inspection_effect_reject": {
+    "source_error": ":5:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "contains_path_wrong_root": {
+    "source_error": ":1:25: error: a JSON path starts at a JSON.Value or a JSON.Object"
+  },
+  "decode_exact": {
+    "stdout": "policy\ninput\n雪\n17\ntrue\ntrue\n17.25\nfalse\ntrue\n木\nfalse\ntrue\n7\n雪\n雪\ntrue\nobject\n雪\n"
+  },
+  "encode_derived_private_read_reject": {
+    "source_error": ":6:38: error: E0377: field 'secret' is private: only 'Account' itself can use it"
+  },
+  "encode_unmarked_class_reject": {
+    "source_error": ":5:29: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"
+  },
+  "enum_array_decode": {
+    "stdout": "Text 1 1\ntrue true\ntrue true\n0\nOther 6\nfalse true\ntrue\ntrue\ntrue\ntrue\n[\"Text\",\"Other\",\"Binary\"]\n"
+  },
+  "enum_array_decode_payload_reject": {
+    "source_error": ":3:12: error: E0358: this type argument does not satisfy the constraint of its parameter: an enum with payloads has no JSON form"
+  },
+  "enum_decode": {
+    "stdout": "Text 0\nBinary 1\nOther 2\nBinary 1\n1\n0\ntrue\nfalse true\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "enum_decode_payload_reject": {
+    "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: an enum with payloads has no JSON form"
+  },
+  "enum_decode_private_reject": {
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `Hidden`"
+  },
+  "enum_encode": {
+    "stdout": "1 string\ntrue\n\"Text\"\n\"Other\"\n\"Only\"\n\"Text\" null\n4\n[\"Text\",\"Binary\",\"Other\"]\n[\"Other\",\"Text\"]\n\"Binary\"\n"
+  },
+  "enum_encode_payload_reject": {
+    "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: an enum with payloads has no JSON form"
+  },
+  "enum_encode_private_reject": {
+    "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: another module declares the type and does not export it"
+  },
+  "generic_bool_map_reader": {
+    "stdout": ""
+  },
+  "generic_materialized_record_map_reader": {
+    "stdout": ""
+  },
+  "generic_materialized_record_map_wrong_key": {
+    "source_error": ":5:18: error: E0358: this type argument does not satisfy the constraint of its parameter: the keys of a JSON object are strings"
+  },
+  "generic_merge_array": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: JSON.merge: the typed value is not an object\n    at {stdlib}/json/merge-rest.xr\n"
+  },
+  "generic_merge_conflict": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field\n    at {stdlib}/json/merge-rest.xr\n"
+  },
+  "generic_merge_dynamic_value": {
+    "stdout": "{\"a\": 1}\n"
+  },
+  "generic_merge_nullable_record": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: JSON.merge: the typed value is not an object\n    at {stdlib}/json/merge-rest.xr\n"
+  },
+  "generic_merge_scalar": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: JSON.merge: the typed value is not an object\n    at {stdlib}/json/merge-rest.xr\n"
+  },
+  "generic_merge_typed_map": {
+    "stdout": "{\"a\": 1}\n"
+  },
+  "get_path_type_reject": {
+    "source_error": ":1:12: error: E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"
+  },
+  "indexed_bool_map_field_late_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_bool_map_field_reader": {
+    "stdout": ""
+  },
+  "indexed_class_rest_default_policy_reader": {
+    "stdout": ""
+  },
+  "indexed_float_map_field_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "indexed_float_map_field_reader": {
+    "stdout": ""
+  },
+  "indexed_float_map_field_type_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_nested_array_field_arm_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_nested_array_field_duplicate_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField\n"
+  },
+  "indexed_nested_array_field_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "indexed_nested_array_field_reader": {
+    "stdout": ""
+  },
+  "indexed_nested_array_field_syntax_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n"
+  },
+  "indexed_nested_array_field_type_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_nested_array_field_unknown_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.UnknownField\n"
+  },
+  "indexed_nested_record_map_field_late_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_nested_record_map_field_reader": {
+    "stdout": ""
+  },
+  "indexed_nullable_scalar_array_field_reader": {
+    "stdout": ""
+  },
+  "indexed_nullable_scalar_array_field_wrong_arm": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_record_array_field_reader": {
+    "stdout": ""
+  },
+  "indexed_record_array_late_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_record_map_field_late_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_record_map_field_reader": {
+    "stdout": ""
+  },
+  "indexed_record_map_matrix_reader": {
+    "stdout": ""
+  },
+  "indexed_record_map_row_late_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "indexed_scalar_matrix_class_reader": {
+    "stdout": ""
+  },
+  "indexed_scalar_matrix_field_reader": {
+    "stdout": ""
+  },
+  "indexed_scalar_matrix_field_wrong_arm": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "invoke_borrowed_array": {
+    "stdout": "city\nname\nid\ntrue\nname\nid\ncity\nname\nid\n19\n23\n"
+  },
+  "invoke_dynamic_result": {
+    "stdout": "9\ntrue\n9007199254740993\n9\ntrue\ntrue\ntrue\ntrue\n0\ntrue\n9007199254740993\nnull\n"
+  },
+  "invoke_live_json_object": {
+    "stdout": "3\ntrue\nbefore\ntrue\nbefore\nafter\ntrue\n3\ntrue\nbefore\ntrue\nbefore\nafter\n"
+  },
+  "invoke_live_nullable_record": {
+    "stdout": "4\n雪\n{\"n\": 3}\ncaught\n雪\n{\"n\": 3}\ncaught\nabsent\nretired\n8\n雪\nstring owner\ncaught string\nstring owner\ncaught string\nabsent string\n"
+  },
+  "invoke_live_record": {
+    "stdout": "{\"name\":\"保留\",\"quota\":2.0}\n保留\ntrue\n保留\n保留\n{\"name\":\"保留\",\"quota\":2.0}\n保留\n{\"version\":2}\n"
+  },
+  "invoke_move_array": {
+    "stdout": "1\n"
+  },
+  "invoke_owned_input": {
+    "stdout": "雪!\nstring\n木!\narray\ntrue\nobject\nnull\nnull\nagain!\n"
+  },
+  "invoke_owned_record": {
+    "stdout": "Ada\n9\n9007199254740993\ntrue\ntrue\ntrue\nAda\n10\n9007199254740993\ntrue\n"
+  },
+  "invoke_record_type_reject": {
+    "source_error": ":4:21: error: E0352: this value has another type than this place needs: `A` instead of `B`"
+  },
+  "joins": {
+    "stdout": "false\n2.5\n"
+  },
+  "json_path_carrier": {
+    "stdout": "4\na.b\n0\n雪\n-7\n0\n"
+  },
+  "lexical_nested_array_field_reader": {
+    "stdout": ""
+  },
+  "lexical_record_array_field_reader": {
+    "stdout": ""
+  },
+  "lexical_scalar_map_array_reader": {
+    "stdout": ""
+  },
+  "loop_path_edit_active_cleanup": {
+    "stdout": "true\ncleanup\ntrue\ncleanup\ntrue\ncleanup\n{\"live\":null,\"current\":3}\n"
+  },
+  "map_duplicate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"port\" in Map literal (entries at {source}:4:34 and {source}:4:53)\n"
+  },
+  "map_missing_index": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_reads": {
+    "stdout": "0\n4\n42\n-9223372036854775808\nfalse\n-0.0\ntrue\ntrue\ntrue\nfalse\n42\n"
+  },
+  "map_record_type_reject": {
+    "source_error": ":2:50: error: E0352: this value has another type than this place needs: `Map<string, i64>` instead of `Map<string, JSON.Value>`"
+  },
+  "map_records": {
+    "stdout": "4\n9007199254740993\ntrue\n42\nAda\npublic\n"
+  },
+  "map_snapshots": {
+    "stdout": "true\n0\n4\n4\nfirst\n9007199254740993\n关闭\nfalse\nminus\n-0.0\nempty\ntrue\n42\n0\n0\n"
+  },
+  "map_state_and_call": {
+    "stdout": "41\n1\n"
+  },
+  "map_state_edits": {
+    "stdout": "17\n9007199254740993\nfalse\n1\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\n0\n9007199254740993\n"
+  },
+  "map_state_immutable": {
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "materialized_bool_map_field_reader": {
+    "stdout": ""
+  },
+  "materialized_bool_map_reader": {
+    "stdout": ""
+  },
+  "materialized_f64_map_reader": {
+    "stdout": ""
+  },
+  "materialized_nested_record_map_field_reader": {
+    "stdout": ""
+  },
+  "materialized_optional_record_map_field_reader": {
+    "stdout": ""
+  },
+  "materialized_record_map_field_reader": {
+    "stdout": ""
+  },
+  "materialized_record_map_reader": {
+    "stdout": ""
+  },
+  "merge_rest_conflict": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field\n    at {stdlib}/json/merge-rest.xr\n"
+  },
+  "mutable_f64_map_class_generic_rest": {
+    "stdout": "0.25 0.5 2\n"
+  },
+  "null_comparison": {
+    "stdout": "true false true false\nfalse true false true\nfalse true false true\nfalse true false true\nfalse true false true\nfalse true false true\nmissing\npresent true\npresent false\nfalse true 2\ntrue false\n"
+  },
+  "null_comparison_nonnullable_reject": {
+    "source_error": ":2:18: error: E0352: only a nullable value can be compared with null"
+  },
+  "nullable_layers": {
+    "stdout": "missing outer value\nmissing inner value\nnull\nnull\nint\n-9223372036854775808\nbool\nfalse\nfloat\n-0.0\n"
+  },
+  "nullable_missing_unwrap": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:3:5-3:5\n"
+  },
+  "number_fits": {
+    "stdout": "true 1\ntrue false false\ntrue false false\ntrue false true false true false true false\ntrue true true true true true true true\ntrue true true true true true true true\nfalse true true true true true true true\nfalse true true true true true true true\nfalse false true true true true true true\nfalse false true false true false true false\nfalse false false false true true true true\nfalse false false false true false true false\nfalse false false false false true true true\nfalse false false false false true true true\nfalse false false false false false true true\nfalse false false false false false true true\nfalse false false false false false true false\nfalse false true true\ntrue true false false\ntrue true false false\ntrue true false false\nfalse true false false\nfalse true false false\nfalse true false false\ntrue true false false\nfalse true false false\ntrue true false false\nfalse false false false\nfalse false false false\nfalse false false false\nfalse false false false\nfalse false true true\n"
+  },
+  "number_projection": {
+    "stdout": "-128 -128 -128 -128\ntrue true true true\n255 255 255 255\ntrue true true\ntrue 1\n128 2\n255 true true\n1.5 true true\n0.1 -7\ntrue 2147483648 true\ntrue true\ntrue\n255 1.5\ntrue true false\n"
+  },
+  "number_projection_static_reject": {
+    "source_error": ":1:43: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "number_projection_type_reject": {
+    "source_error": ":1:52: error: E0352: this value has another type than this place needs: `u32?` instead of `u16?`"
+  },
+  "object_iteration_snapshot": {
+    "stdout": "z={\"词\": \"枝\"}\na=[true, null]\nm=-7\n[\"z\", \"a\", \"m\"]\n[\"z\", \"m\", \"new\"]\nadded\n"
+  },
+  "optional_business_error": {
+    "stdout": "success\ntrue\nfalse\nfalse\ntrue\nsuccess\n"
+  },
+  "owned_string_aggregate": {
+    "stdout": "7雪\n42雨\n7雪\n水\n7雪\n7雪\n9雪\n9雪\n"
+  },
+  "parse_with_rest_derived_class_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "parse_with_rest_duplicate_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField\n"
+  },
+  "parse_with_rest_nested_class_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "parse_with_rest_nested_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.UnknownField\n"
+  },
+  "parse_with_rest_nullable_class_default_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "parse_with_rest_nullable_class_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "parse_with_rest_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "partial_global": {
+    "stdout": "7\n"
+  },
+  "partial_string": {
+    "stdout": "string\n"
+  },
+  "public_array_path_edit": {
+    "stdout": "value\nindex\npath\n[{\"stale\": 1}, true]\n[{\"keep\": \"fresh\", \"new\": \"雪!\"}, false]\nindex\ntrue\nindex\nfalse\n[{\"keep\": \"fresh\", \"new\": \"雪!\"}, false]\ntrue\n[{\"keep\": \"fresh\", \"new\": \"雪!\"}, false]\n[{\"new\": \"雪!\"}, false]\nindex\n[{\"first\": \"local雪\"}, \"untouched\"]\nindex\ntrue\n[{\"first\": \"original\"}, \"untouched\"]\n[{}, \"untouched\"]\n[{}, \"new text\"]\n"
+  },
+  "public_bool_array_decode": {
+    "stdout": "true\nfalse\ntrue\ntrue\ntrue\n0\ntrue\ntrue\ntrue\nmismatch\nmissing\ntrue\nfalse\nfalse\ntrue\ntrue\n0\noptional Bool mismatch\noptional Bool missing\nfalse\ntrue\nfalse\n"
+  },
+  "public_bool_array_parse": {
+    "stdout": "6\ntrue\nfalse\ntrue\nfalse\nfalse\ntrue\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\n1\nfalse\ntrue\n"
+  },
+  "public_bool_float_array_record": {
+    "stdout": "false\n15.5\ntrue\nfalse\n-0.0\n12.5\n雪\n0\n0\n"
+  },
+  "public_bool_map_parse": {
+    "stdout": "雪\nalpha\ntrue\ntrue\nfalse\ntrue\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.DuplicateField\ntrue\ntrue\n0\nfalse\nParseError.InvalidSyntax\ntrue\n"
+  },
+  "public_bool_matrix_path": {
+    "stdout": "true\ntrue\nPathError.NotFound\nPathError.TypeMismatch\n0\nfalse\ntrue\nfalse\ntrue\n"
+  },
+  "public_class_array_decode": {
+    "stdout": "policy\nvalue\n晨\n晚\n2\nfalse\n2\n0\ntrue\ntrue\ntrue\ntrue\ntrue\n晨\n2\n"
+  },
+  "public_class_array_parse": {
+    "stdout": "policy\ntext\n山\n雪\n2\n4\n2\n0\nParseError.TypeMismatch\nParseError.MissingField\nParseError.UnknownField\nParseError.DuplicateField\nParseError.InvalidSyntax\n雪\n2\n"
+  },
+  "public_class_array_path": {
+    "stdout": "path\nroot\n北\n南\n2\n北\n南\n2\n0\ntrue\ntrue\ntrue\ntrue\nPathError.NotFound\nPathError.TypeMismatch\nPathError.TypeMismatch\nPathError.TypeMismatch\ntrue\ntrue\n南\n北\n4\n"
+  },
+  "public_class_object_path_edit": {
+    "stdout": "value\nreceiver\npath\n{\"old\": \"text\"}\n{\"fresh\": true, \"added\": \"雪!\"}\ntrue\ntrue\nfalse\n{\"fresh\": true, \"added\": \"雪!\"}\ntrue\n{\"added\": \"雪!\"}\n{\"first\": 1, \"added\": 3}\n{\"later\": 2}\n{\"tagged\": true, \"base\": 5}\nprefix-suffix\n"
+  },
+  "public_class_path_edit": {
+    "stdout": "value\nreceiver\npath\n{\"old\": \"text\"}\n{\"current\": true, \"added\": \"雪!\"}\ntrue\ntrue\nfalse\n{\"current\": true, \"added\": \"雪!\"}\ntrue\n{\"added\": \"雪!\"}\n{\"old\": 1, \"added\": 3}\n{\"after\": 2}\n"
+  },
+  "public_contains_path": {
+    "stdout": "true\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\npath\nroot\ntrue\n"
+  },
+  "public_deep_scalar_array": {
+    "stdout": "雪\n0\n1.25\nfalse\n0\ntrue\ntrue\ntrue\ntrue\n1\n雪\ntrue\n尾\ntrue\n9007199254740993\n0\ntrue\ntrue\n湾\ntrue\ntrue\n1.25\n-inf\ntrue\n"
+  },
+  "public_derived_class_decode": {
+    "stdout": "constructor\n雪!\n8\nabsent\nconstructor\n猫!\n10\nconstructor\n湖!\n3\nabsent\nconstructor\n湖!\n3\nPathError.TypeMismatch\nPathError.NotFound\nabsent\n"
+  },
+  "public_derived_class_parse": {
+    "stdout": "constructor\n雪!\n8\nconstructor\n猫!\n10\nParseError.TypeMismatch\nParseError.MissingField\nParseError.UnknownField\nParseError.DuplicateField\nParseError.OutOfRange\nParseError.InvalidSyntax\n"
+  },
+  "public_derived_class_parse_rest": {
+    "stdout": "constructor\n湖!\n5\ntrue\n{\"trace\": [true, null]}\nconstructor\n雪\n{\"meta\": {}}\n"
+  },
+  "public_dynamic_generic_parse": {
+    "stdout": "null\n[{\"猫\": 1}, false]\n[true, null]\ntrue\ntrue\ntrue\n"
+  },
+  "public_dynamic_parse": {
+    "stdout": "{\"items\": [-7, 10.0, \"雪\", {\"key\": [true, null]}], \"x\": {\"key\": 3}}\n10.0\n[]\n{}\ntrue\n3\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n-9223372036854775808\nfloat\n8\n"
+  },
+  "public_dynamic_record_parse": {
+    "stdout": "null\ntrue\nnull\n[false]\ntrue\ntrue\ntrue\n1\ntrue\n"
+  },
+  "public_dynamic_stringify": {
+    "stdout": "{\"z\":[1,1.0,-0.0,null,true,\"雪\\n\"],\"a\":{\"empty\":[],\"one\":1000000000000000.0}}\n{\n  \"z\": [\n    1,\n    1.0,\n    -0.0,\n    null,\n    true,\n    \"雪\\n\"\n  ],\n  \"a\": {\n    \"empty\": [],\n    \"one\": 1000000000000000.0\n  }\n}\nindent\nvalue\n7\n{\"a\":12}\n[false,7]\nnull\ntrue\ntrue\ntrue\ntrue\ntrue\n\"recovered\"\n2049\n{\"error\":\"no\"}\n[1,2,3]\nnull\n"
+  },
+  "public_encode_nullable_array_elements": {
+    "stdout": "[null,9007199254740993]\ntrue\n[\"雪\",null]\n[-0.0,null,1.25]\n[true,null,false]\n[[\"雪\",null],[],[null,\"尾\"]]\n"
+  },
+  "public_encode_scalar_map_array": {
+    "stdout": "[{\"value\":8},{\"value\":7},{\"value\":9}]\n[{\"label\":\"雪\"},{}]\n[{\"flag\":true},{}]\n[{\"low\":-0.0,\"high\":1.25},{}]\n"
+  },
+  "public_f64_matrix_path": {
+    "stdout": "true\ntrue\nPathError.NotFound\nPathError.TypeMismatch\ntrue\ntrue\n0\n1.25\n"
+  },
+  "public_float_array_decode": {
+    "stdout": "[-0.0, 1.0, 2.5, -3.125]\n0\ntrue\ntrue\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\nmismatch\nmissing\n-0.0\n"
+  },
+  "public_float_map_parse": {
+    "stdout": "雪\n-0.0\n0.0\n-0.0\n5e-324\ntrue\ntrue\ntrue\ntrue\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.DuplicateField\ntrue\ntrue\n0\n-0.25\n-0.0\n"
+  },
+  "public_generic_array_encode": {
+    "stdout": "[4,-9,0,-9223372036854775808]\ntrue\n-9\n[]\n[\"雪印\",\"\",\"海\"]\n雪印\n[false,true,false]\n[[4,-9,0,-9223372036854775808],[\"雪印\",\"\",\"海\"],[false,true,false]]\n[[false,true,false],12]\n[[false,true,false],12]\n[[false,true,false],12]\ntrue\n[-0.0,1.25,-4.0]\n[[-0.0,1.25,-4.0],7]\n[\"雪\",[-0.0,1.25,-4.0]]\ntrue\n[-0.0,1.25,-4.0]\n"
+  },
+  "public_generic_array_value": {
+    "stdout": "true\n-2\n"
+  },
+  "public_generic_bool_map_decode": {
+    "stdout": "雪\na\ntrue\ntrue\nfalse\ntrue\n0\ntrue\ntrue\ntrue\nPathError.TypeMismatch\nPathError.TypeMismatch\nPathError.NotFound\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nPathError.TypeMismatch\n"
+  },
+  "public_generic_bool_map_union_encode": {
+    "stdout": "false\n{\"雪\":false,\"开\":true}\n雪印\n\"雪印\"\ntrue\n{\"雪\":true,\"开\":true,\"later\":false}\ntrue\n{\"雪\":false,\"开\":true}\n"
+  },
+  "public_generic_class_default_policy": {
+    "stdout": "3\ntpc\nParseError.TypeMismatch\ntpctp\n4\ntpctptc\n"
+  },
+  "public_generic_class_encode": {
+    "stdout": "{\"inherited\":6,\"zeta\":\"雪印\",\"code\":7,\"alpha\":true}\n{\"inherited\":6}\n{\"inherited\":6,\"zeta\":\"雪印\",\"code\":7,\"alpha\":true}\n{\"inherited\":6,\"zeta\":\"改动\",\"code\":7,\"alpha\":true}\n改动\n{\"details\":{\"title\":\"改动\",\"value\":8}}\n{\"zeta\":\"改动\",\"alpha\":9}\nnull\n{}\n{\"payload\":\"改动\"}\ntrue\n{\"measurement\":-0.0}\n"
+  },
+  "public_generic_class_multihop": {
+    "stdout": "3\ntpmlc\nParseError.TypeMismatch\ntpmlctpml\n4\ntpmlctpmltmlc\n"
+  },
+  "public_generic_class_parse": {
+    "stdout": "雪!\n8\n1\n猫?\n102\n2\nParseError.TypeMismatch\n2\nParseError.MissingField\n2\nParseError.UnknownField\n2\nParseError.DuplicateField\n2\nParseError.OutOfRange\n2\nParseError.InvalidSyntax\n2\n"
+  },
+  "public_generic_class_union_encode": {
+    "stdout": "{\"zeta\":\"云雪\",\"alpha\":8}\n{\"title\":\"云雪\",\"value\":7}\n{\"reading\":-0.0}\ntrue\nreading\nfalse\ntitle\n"
+  },
+  "public_generic_decode_object_targets": {
+    "stdout": "1\n雪\na\ntrue\nfirst\ntrue\nchanged\n9007199254740993\n9\n0\ntrue\ntrue\ntrue\nempty\nfalse\nobject\nfalse\ntrue\nobject\ntrue\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "public_generic_encode": {
+    "stdout": "21\n\"雪\"\n1.25\nfalse\n[false,null,\"蓝\"]\n{\"字\":[false,null],\"n\":42}\n{\"first\":\"海\"}\n{\"first\":\"海\"}\ntrue\ntrue\n"
+  },
+  "public_generic_f64_map_decode": {
+    "stdout": "负\ntrue\n3.125\n0\ntrue\ntrue\n3.125\n3.125\n"
+  },
+  "public_generic_float_map_union_encode": {
+    "stdout": "-0.0\n{\"零\":-0.0,\"雪\":0.25}\n雪印\n\"雪印\"\n0.0\n{\"零\":0.0,\"雪\":0.25,\"新\":1.0}\ntrue\n2.5\n{\"零\":-0.0,\"雪\":0.25}\n"
+  },
+  "public_generic_json_array_union_encode": {
+    "stdout": "[\"雪\",7,{\"fine\":true}]\n\"海雪\"\ntrue\narray\ntrue\ntrue\n[\"雪\",7,{\"fine\":true}]\n\"海雪\"\n3\n"
+  },
+  "public_generic_json_binder_uses": {
+    "stdout": "true\nfalse\n1\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\n2\n"
+  },
+  "public_generic_materialized_collections": {
+    "stdout": "9007199254740993\n1\n2.5\ntrue\n早\n0\ntrue\n17\n雪\na\ntrue\n0\nfirst\nchanged\ntrue\ntrue\nwrong member\nlate element\npresent null\nmissing\nnegative\ntrue\nfirst\n雪\n19\n12\n"
+  },
+  "public_generic_materialized_optional_record_map": {
+    "stdout": "0\nnull\n0\nnull\nabsent\nabsent\n雪\n11\n1\nz\na\n12\n9007199254740993\ntrue\ntrue\n13\n14\n11\n4\n"
+  },
+  "public_generic_materialized_record_map": {
+    "stdout": "0\n雪\na\n出发\n11\n9007199254740993\n1\n额外\n12\n1\n5\ntrue\ntrue\n结束\n13\n11\n3\n"
+  },
+  "public_generic_matrix_union_encode": {
+    "stdout": "[[false,true],[]]\n\"bool\"\n[[],[-0.0,0.125]]\n\"float\"\nEncodeError.NonFiniteNumber\n[[\"雪\",\"\"],[],[\"a\\n\"]]\n\"string\"\n"
+  },
+  "public_generic_merge": {
+    "stdout": "{\"label\": \"雪\", \"rank\": null, \"trail\": true, \"city\": \"湖\"}\n1\n{\"label\": \"first\", \"rank\": 21, \"trail\": true, \"city\": \"湖\"}\n{\"label\": \"雪\", \"rank\": null, \"trail\": true, \"city\": \"湖\"}\n{\"title\": \"包\", \"trail\": true, \"city\": \"new\"}\nhidden\n{\"first\": 9, \"trail\": true, \"city\": \"new\"}\n{\"first\": 7}\n{\"trail\": true, \"city\": \"new\"}\n"
+  },
+  "public_generic_named_record_map_union_encode": {
+    "stdout": "山雪\n{\"雪\":{\"label\":\"山雪\",\"rate\":-0.0}}\n冰印\n\"冰印\"\n北\n{\"雪\":{\"label\":\"北\",\"rate\":0.25},\"新\":{\"label\":\"南\",\"rate\":1.0}}\ntrue\n保留\n{\"雪\":{\"label\":\"山雪\",\"rate\":-0.0}}\n{\"雪\":{\"label\":\"同形\",\"rate\":0.5}}\n\"另一个\"\n"
+  },
+  "public_generic_named_record_union_encode": {
+    "stdout": "山雪\n{\"label\":\"山雪\",\"owner\":\"北城\",\"rate\":-0.0}\n冰印\n\"冰印\"\ntrue\n保留\n默认\n{\"label\":\"山雪\",\"owner\":\"北城\",\"rate\":-0.0}\n{\"label\":\"同形\",\"owner\":\"南城\",\"rate\":0.5}\n\"另一个\"\n{\"count\":4}\n\"计数\"\n{\"label\":\"章号\",\"owner\":\"南门\",\"rate\":0.5}\n-77\n{\"label\":\"章号\",\"owner\":\"南门\",\"rate\":0.5}\nfalse\n[4,-9]\n{\"count\":12}\n17\n"
+  },
+  "public_generic_nested_bool_array_encode": {
+    "stdout": "[[],[true,false],[false]]\n[[],[true,false],[false]]\narray\ntrue\nfalse\n[]\n"
+  },
+  "public_generic_nested_float_array_encode": {
+    "stdout": "[[],[-0.0,1.25],[5e-324]]\n[[],[-0.0,1.25],[5e-324]]\n1.25\nEncodeError.NonFiniteNumber\n[]\n"
+  },
+  "public_generic_nested_i64_array_encode": {
+    "stdout": "[[9007199254740993,-4],[],[9]]\n[[9007199254740993,-4],[],[9]]\n[[[9007199254740993,-4],[],[9]],[[]]]\nnull\n[[9007199254740993,-4],[],[9]]\n50\n"
+  },
+  "public_generic_nested_i64_union_encode": {
+    "stdout": "\"snow\\n雪\"\n\"snow\\n雪\"\n[[],[9007199254740993,-4]]\n[[],[9007199254740993,-4]]\n[[],[9007199254740993,-4],[5,-4]]\n[[],[9007199254740993,-4],[5,-4]]\n[[[],[9007199254740993,-4],[5,-4]],[[]]]\n\"cube\"\n"
+  },
+  "public_generic_nominal_object_decode": {
+    "stdout": "雪-default\n9007199254740993\n16\ntrue\n1\ntrue\n1\ntrue\n2\ntrue\ntrue\n2\nsent\n2\n雪-default\n3\ntrue\ntrue\ntrue\n3\ntrue\n4\n23\n雪\nsent\ntrue\n雪-default\n5\ntag\n雪-default\n"
+  },
+  "public_generic_nominal_path": {
+    "stdout": "雪\n9007199254740993\n23\ntrue\n1\ntrue\n2\n7\n3\ntrue\ntrue\ntrue\ntrue\ntrue\n3\nnegative\nbounds\nunreachable\nnull\nfield\nunknown\nscalar\ntrue\n3\n雪\n雪\n"
+  },
+  "public_generic_nullable_encode": {
+    "stdout": "null\ntrue\n{\"zeta\":{\"title\":\"雪印\",\"value\":8},\"alpha\":true}\n雪印\n{\"rows\":{\"counts\":[1,8],\"names\":[\"北京\"],\"note\":\"北京\"},\"depth\":9}\n{\"rows\":{\"counts\":[],\"names\":null,\"note\":null},\"depth\":null}\n{\"rows\":null,\"depth\":null}\n北京\ntrue\n{\"题\":\"小\"}\ntrue\n[-0.0,2.5]\n"
+  },
+  "public_generic_nullable_materialized": {
+    "stdout": "1\n9007199254740993\n1.5\ntrue\n早\nbad array member\nbad index\n雪\nfalse\n19\n2.5\n雪\na\n17\nbad map member\nnull intermediate\noriginal\nmodified\noriginal\n5\n"
+  },
+  "public_generic_numeric_array_union_encode": {
+    "stdout": "-9223372036854775808\n-9223372036854775808\n[-0.0,0.125]\n[-0.0,0.125]\n9.0\n[]\n[]\nEncodeError.NonFiniteNumber\n2\n"
+  },
+  "public_generic_object_union_encode": {
+    "stdout": "\"雪\"\n\"雪\"\n{\"first\":[-0.0,true,null],\"last\":{}}\n{\"first\":[-0.0,true,null],\"last\":{}}\nEncodeError.NonFiniteNumber\n2\n"
+  },
+  "public_generic_record_array_encode": {
+    "stdout": "[{\"title\":\"保留\",\"value\":9007199254740993}]\n[{\"title\":\"保留\",\"value\":9007199254740993},{\"title\":\"新雪\",\"value\":-7}]\n1\n新雪\n[{\"zeta\":{\"title\":\"雪印\",\"value\":5},\"alpha\":true}]\n[{\"caption\":\"同形\",\"code\":5}]\n[]\ntrue\nfinite\n[{\"title\":\"保留\",\"value\":9007199254740993},{\"title\":\"新雪\",\"value\":-7}]\n"
+  },
+  "public_generic_record_encode": {
+    "stdout": "{\"zeta\":{\"title\":\"雪印\",\"value\":7},\"alpha\":true}\ntrue\n{\"zeta\":{\"title\":\"雪印\",\"value\":7},\"alpha\":true}\n雪印\n{}\n{\"title\":\"雪印\",\"points\":[2,-1],\"detail\":11}\n2\ntrue\n{\"title\":\"留下\",\"value\":5}\n{\"mark\":\"𐐷\",\"pair\":[\"雪印\",\"\\\"\"]}\n"
+  },
+  "public_generic_record_map_encode": {
+    "stdout": "{\"雪\":{\"zeta\":{\"title\":\"川印\",\"value\":9007199254740995},\"alpha\":true},\"空\":{\"zeta\":{\"title\":\"山印\",\"value\":-4},\"alpha\":true}}\n{\"雪\":{\"zeta\":{\"title\":\"海印\",\"value\":7},\"alpha\":true},\"空\":{\"zeta\":{\"title\":\"山印\",\"value\":-4},\"alpha\":true}}\n9007199254740995\n[{\"雪\":{\"zeta\":{\"title\":\"海印\",\"value\":7},\"alpha\":true},\"空\":{\"zeta\":{\"title\":\"山印\",\"value\":-4},\"alpha\":true}},719]\n∞\n"
+  },
+  "public_generic_record_parse": {
+    "stdout": "9\n雪\npt\n10\n春\ntrue\ntrue\n17\n2\n18\n晴\n19\n空\n"
+  },
+  "public_generic_rune_tuple_encode": {
+    "stdout": "\"A\"\n\"雪\"\n\"🚀\"\n\"\\\"\"\n\"\\u0000\"\n\"􏿿\"\n[\"🚀\",[\"云雪\",false],9007199254740993]\n云雪\n1\n[{\"label\":\"云雪\",\"position\":[2,\"雪\"]},true]\n2\ntrue\n云雪\n3\n"
+  },
+  "public_generic_rune_union_encode": {
+    "stdout": "string\n\"A\"\nint\n65\nstring\n\"\\u0000\"\nstring\n\"􏿿\"\n\"🚀\"\n\"\\\"\"\n\"海雪\"\n-9007199254740993\n-0.0\ntrue\ntrue\n\"海雪\"\n"
+  },
+  "public_generic_scalar_decode": {
+    "stdout": "42\ntrue\n3.5\ntrue\ntrue\ntrue\ntrue\n9007199254740993\npolicy\n界🦀\n界🦀\n"
+  },
+  "public_generic_scalar_map_encode": {
+    "stdout": "{\"z\":1,\"雪\":9007199254740993,\"a\":-2}\n{\"z\":4,\"雪\":9007199254740993,\"a\":-2,\"新\":8}\nz\n4\n{\"雪\":\"山海\",\"empty\":\"\",\"q\\\"\":\"a\\nb\"}\n雪\n山海\n[{\"z\":4,\"雪\":9007199254740993,\"a\":-2,\"新\":8},71]\n[{\"雪\":\"山海\",\"empty\":\"\",\"q\\\"\":\"a\\nb\"},73]\n{\"counts\":{\"z\":4,\"雪\":9007199254740993,\"a\":-2,\"新\":8},\"words\":{\"雪\":\"山海\",\"empty\":\"\",\"q\\\"\":\"a\\nb\"}}\n{\"雪\":\"山海\",\"empty\":\"\",\"q\\\"\":\"a\\nb\"}\nnull\n{}\n{\"z\":false,\"雪\":true}\n{\"z\":false,\"雪\":true}\nz\nfalse\n[{\"z\":false,\"雪\":true},517]\n[{\"z\":false,\"雪\":true},517]\n[{\"z\":false,\"雪\":true},517]\nfalse\ntrue\n{\"零\":-0.0,\"rank\":1.0,\"mean\":1.25}\n{}\n[{\"zero\":-0.0,\"other\":3.5},81]\n"
+  },
+  "public_generic_scalar_path": {
+    "stdout": "9007199254740993\ntrue\n2.5\ntrue\ntrue\ntrue\ntrue\n19\n9007199254740993\ntrue\n2.5\n雪\ntrue\nmissing\nnegative\nintermediate\nnull\nwrong arm\n雪\n"
+  },
+  "public_generic_scalar_union_encode": {
+    "stdout": "\"云雪\"\n9007199254740993\nfalse\n-2\nstring\n\"海雪\"\nbool\ntrue\nint\n-7\nfloat\n-0.0\ntrue\nfloat\n\"留雪\"\n"
+  },
+  "public_generic_text_integer_map_union_encode": {
+    "stdout": "9007199254740993\n{\"雪\":9007199254740993,\"末\":-2}\n两幅\n\"两幅\"\n-1\n{\"雪\":-1,\"末\":-2,\"新\":5}\n冰雪\n{\"名\":\"冰雪\",\"q\\\"\":\"line\\nend\"}\n空名\n\"空名\"\nfalse\n冰雪\n"
+  },
+  "public_generic_typed_array_union_encode": {
+    "stdout": "[9007199254740993,-7]\n\"雪印\"\n[\"海雪\",\"a\\n\\\"b\",\"\"]\n\"雪印\"\n[true,false]\n\"雪印\"\n[-0.0,2.5]\n\"雪印\"\n[]\ntrue\narray\ntrue\n[\"海雪\",\"a\\n\\\"b\",\"\"]\n海雪\n"
+  },
+  "public_get_path": {
+    "stdout": "17\ntrue\ntrue\ntrue\ntrue\n2\nfalse\ntrue\n"
+  },
+  "public_i64_map_decode": {
+    "stdout": "雪\nalpha\ntrue\n-9223372036854775808\n52\nlater\n9223372036854775807\n9223372036854775807\n9223372036854775807\ntrue\ntrue\ntrue\n0\nwrong tail\nnull\nmissing\n0\n9223372036854775807\n-9223372036854775808\n"
+  },
+  "public_indexed_bool_map_field": {
+    "stdout": "灯\nfalse\ntrue\nfalse\ntrue\nfirst\nlast\n110\n0\n0\ntrue\n110\nfalse\nfalse\n保留\n120\n"
+  },
+  "public_indexed_class_rest_default_policy": {
+    "stdout": "explicit\ntrue\n0\ndefault\nfalse\ntail\n1\nfalse\n2\n"
+  },
+  "public_indexed_float_map_field": {
+    "stdout": "雪\n-0.0\n-0.0\n5e-324\ntrue\n-0.5\n1.25\nfirst\ntail\n110\n0\n0\ntrue\n110\n0.25\ntrue\n北\n120\n"
+  },
+  "public_indexed_nested_array_field": {
+    "stdout": "-9223372036854775808\n9223372036854775807\n0\n41\ntrue\ntrue\n1\n{\"trace\": true, \"other\": [{}, []]}\n0\ntrue\ntrue\ntrue\n{}\n10\n11\n29\n0\n30\n1\n5\n"
+  },
+  "public_indexed_nested_record_map_field": {
+    "stdout": "港\na\n9007199254740997\n雪\n海\ntrue\nbefore\nafter\n8\n-9\n13\n尾\n0\ntrue\n0\n3\n"
+  },
+  "public_indexed_nullable_scalar_array_field": {
+    "stdout": "true\n7\n0\n雪\ntrue\ntrue\ntrue\ntrue\nfirst\nlast\n0\ntrue\ntrue\n2.5\nextra\n9\n8\n9\n11\nextra\n12\n13\n9\n14\nmeta\n"
+  },
+  "public_indexed_record_array_field": {
+    "stdout": "before after\n江 true\n河 9007199254740993\n海 true\n4\n0 true 0\nfallback true\ntrace 14\ntrue 6\n"
+  },
+  "public_indexed_record_map_field": {
+    "stdout": "岛\n9007199254740997\n雾\n海\nbefore\nafter\n0\n111\n0\n8\n2\n杉\n11\nkeep\n0\ntrue\n雾\n23\n"
+  },
+  "public_indexed_record_map_matrix": {
+    "stdout": "true\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\n7\ntrace\n"
+  },
+  "public_indexed_row_constructors": {
+    "stdout": "6 1\ntrace\n"
+  },
+  "public_indexed_scalar_matrix_class": {
+    "stdout": "rows\ntrue\nfalse\n"
+  },
+  "public_indexed_scalar_matrix_field": {
+    "stdout": "雪\n3\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\n3.25\n{\"first\": 7, \"last\": 1}\n0\ntrue\nfalse\n{}\n"
+  },
+  "public_inline_json_record": {
+    "stdout": "manual owned\n{\"items\": [\"owned!\", null, true]}\n3\nretained\n{\"nested\": [\"雪\", null, {}]}\nnullable\ntrue\nrejected\n"
+  },
+  "public_inspection": {
+    "stdout": "null\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nbool\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\nint\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\nfloat\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\nint\ntrue\n6\n"
+  },
+  "public_inspection_ref_reject": {
+    "source_error": ":3:26: error: E0356: a member of JSON takes its arguments without `ref`"
+  },
+  "public_integer_array_record": {
+    "stdout": "-9223372036854775808\n数\ntrue\n4\n雪\n{\"trace\": 9}\n0\n{}\n"
+  },
+  "public_integer_map_parse": {
+    "stdout": "雪\nb\n-9223372036854775808\n9223372036854775807\n0\n0\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "public_integer_map_record": {
+    "stdout": "z\n42\n-5\n雪\n1\n0\n"
+  },
+  "public_json_field_defaults": {
+    "stdout": "live\nunknown\n雪\n12\ntrue\nlive\n雪\n2\n{\"meta\": 1}\nmissing\nmismatch\n"
+  },
+  "public_lexical_nested_array_field": {
+    "stdout": "ParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.DuplicateField\nParseError.MissingField\nParseError.UnknownField\n0\n-9223372036854775808\n9223372036854775807\n0\n41\ntrue\n1\ntrue\ntrue\n10\n11\n1\n5\n"
+  },
+  "public_lexical_nullable_array_elements": {
+    "stdout": "true\n9007199254740993\n-9223372036854775808\n雪\ntrue\n尾\ntrue\nfalse\ntrue\n0.0\n-inf\ntrue\n1.25\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n湾\n"
+  },
+  "public_lexical_record_array_field": {
+    "stdout": "0\n杉 1\n松 9007199254740993\n2 fallback 7\n12\n0 true\n13 0\n1 13\n"
+  },
+  "public_lexical_row_constructors": {
+    "stdout": "0\n5 6 2\n5 2\n"
+  },
+  "public_lexical_scalar_map_array": {
+    "stdout": "7\ntrue\ntrue\ntrue\n9\ntyped errors\n"
+  },
+  "public_loop_path_edit": {
+    "stdout": "true\n8\ntrue\n2\nfalse\n{\"live\": null, \"current\": 2}\n{\"live\": null, \"trim\": true}\n"
+  },
+  "public_materialized_bool_map": {
+    "stdout": "雪\nfalse\n0\ntrue\nz\nfalse\n"
+  },
+  "public_materialized_bool_map_field": {
+    "stdout": "0\n雪\nfalse\ntrue\nfalse\ntrue\n0\n1\ntrue\n"
+  },
+  "public_materialized_f64_map": {
+    "stdout": "负\ntrue\n2.5\ntrue\n0\n2.5\n"
+  },
+  "public_materialized_nested_array": {
+    "stdout": "3\n2\n0\n4\n1\n4\nbad tail\nabsent\n2\n1\n10\n11\n"
+  },
+  "public_materialized_nested_array_field": {
+    "stdout": "雪\n2\n5\n99\n100\n0\ndefault\n4\n1\n空\n0\nbad leaf\n2\n8\n2\n"
+  },
+  "public_materialized_nested_bool_array": {
+    "stdout": "policy\ndocument\n3\n0\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n0\ntrue\n"
+  },
+  "public_materialized_nested_f64_array": {
+    "stdout": "policy\ndocument\n3\n0\n1.0\n2.5\n0\n1.0\n2.5\n6.5\n0\n2.5\n"
+  },
+  "public_materialized_nested_record_map_field": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n0\nz\na\n海\n9007199254740993\n13\n16\n11\n17\n7\n"
+  },
+  "public_materialized_nullable_array_elements": {
+    "stdout": "9007199254740993\ntrue\n3\n雪\ntrue\ntrue\n1.25\ntrue\ntrue\ntrue\nfalse\ntrue\n湾\n"
+  },
+  "public_materialized_nullable_class": {
+    "stdout": "湖!\n5\n1\ntrue\ntrue\ntrue\ntrue\ntrue\nPathError.TypeMismatch\nPathError.NotFound\ntrue\n桥!\n2\n湖!\ntrue\n松!\n3\ntrue\n3\n0\ntrue\n0\n备用!\n1\n4\n松!\n"
+  },
+  "public_materialized_optional_record_map_field": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n0\ntrue\n7\n9\n110\ntrue\ntrue\n0\n110\nz\na\n海\n松\n32\n17\n8\n113\ntrue\n11\n14\n114\n"
+  },
+  "public_materialized_record_array": {
+    "stdout": "0\n0\nfallback\n4\nleaf\nleaf\n12\n1\nlate mismatch\nabsent\n4\n12\n1\n9\nfallback\n1\n雪\n15\n22\n1\n"
+  },
+  "public_materialized_record_array_field": {
+    "stdout": "0\n杉 1\n松 9007199254740993\n2 3\n0 7\n3\n0 true default\ntrue 0\n14 0\n1 14\n"
+  },
+  "public_materialized_record_map": {
+    "stdout": "41\ndefault\nz\na\nm\n42\n9\ntrue\n43\n3\n8\n海\n海\nPathError.NotFound\nPathError.TypeMismatch\nok\n3\n4\n雪\n月\n3\n1\n"
+  },
+  "public_materialized_record_map_field": {
+    "stdout": "0\nz\na\n杉\n11\n9007199254740993\n4\n1\ntrue\ntrue\n12\n13\n11\n3\n"
+  },
+  "public_materialized_row_constructors": {
+    "stdout": "true 0\n6 1\ntrue 1\n6\n"
+  },
+  "public_materialized_scalar_map_array": {
+    "stdout": "7\n雪\ntrue\ntrue\nmismatch\nmissing\n"
+  },
+  "public_merge_rest": {
+    "stdout": "{\"name\": \"Ada\", \"id\": 7, \"flag\": true, \"city\": \"雪\"}\n{\"flag\": true, \"city\": \"雪\"}\n{\"typed\": 1, \"flag\": true, \"city\": \"雪\"}\n{\"typed\": 1}\n{\"name\": \"雪\", \"flag\": true, \"city\": \"雪\"}\n雪\n{\"flag\": true, \"city\": \"雪\"}\n"
+  },
+  "public_nested_bool_array_parse": {
+    "stdout": "policy\ndocument\n4\n0\ntrue\nfalse\nfalse\n0\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.TypeMismatch\ntrue\nfalse\n0\n"
+  },
+  "public_nested_class_decode": {
+    "stdout": "0\n234\n雪!\n猫!\n3\n4\n5\n湖!\n4\n"
+  },
+  "public_nested_class_parse": {
+    "stdout": "ParseError.TypeMismatch\nParseError.TypeMismatch\ntrue\n0\n5\n湖!\n234\n雪!\n猫!\n"
+  },
+  "public_nested_class_parse_rest": {
+    "stdout": "234\n雪!\n猫!\n{\"trace\": [true, null]}\n"
+  },
+  "public_nested_f64_array_parse": {
+    "stdout": "policy\ndocument\n3\n0\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.OutOfRange\n7.25\n6.5\n0\n"
+  },
+  "public_nested_i64_array_parse": {
+    "stdout": "policy\ndocument\n3\n0\n9007199254740993\n-4\n99\n6\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\n7\n"
+  },
+  "public_nested_record_parse": {
+    "stdout": "甲\ntrue\n8\nUnknownField\nMissingField\nDuplicateField\nTypeMismatch\n乙\nfalse\n"
+  },
+  "public_nested_value_array_decode": {
+    "stdout": "2 2 0\n1 \"two\"\n"
+  },
+  "public_nullable_class_array_decode": {
+    "stdout": "true true 0 0\ntrue 0\ntrue 0\n1 2 12\ntrue true 12\ntrue 12\ntrue 12\n3 2 123\n"
+  },
+  "public_nullable_class_decode": {
+    "stdout": "0\ntrue\n0\n124\n雪!\n东!\n南\n西!\n1243\n"
+  },
+  "public_nullable_class_default_decode": {
+    "stdout": "PathError.TypeMismatch\n0\n0\n雪!\n11\n1\n11\n1\n猫!\n西!\n11\n3\n"
+  },
+  "public_nullable_class_default_parse": {
+    "stdout": "0\n0\n雪!\n11\n1\n11\n1\n猫!\n西!\n11\n3\n"
+  },
+  "public_nullable_class_default_rest": {
+    "stdout": "雪!\n{\"trace\": [true, null]}\n11\n1\n11\n1\n猫!\n西!\n11\n3\n"
+  },
+  "public_nullable_class_parse": {
+    "stdout": "ParseError.TypeMismatch\n0\n雪!\n1\n"
+  },
+  "public_nullable_class_parse_rest": {
+    "stdout": "0\n1\n2\n雪!\n1\n{\"extra\": [true, null]}\n"
+  },
+  "public_nullable_integer_map_parse": {
+    "stdout": "true\n雪\nb\n-9223372036854775808\n9223372036854775807\ntrue\n0\nParseError.TypeMismatch\n0\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
+  },
+  "public_nullable_nominal_invoke": {
+    "stdout": "typed record error\ntyped class error\n17\n早\n雪\nchanged\n8\n1\nmismatch\nmissing\n湖\n待\n包!\n43\n2\n"
+  },
+  "public_nullable_object_parse": {
+    "stdout": "true\ntrue\n0\n2\n雪\ntrue\n[null, false, -9223372036854775808, 125.0, \"南\"]\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\nchanged\ntrue\n2\n"
+  },
+  "public_nullable_parse_merge": {
+    "stdout": "{\"id\":1,\"age\":null,\"detail\":null}\n{\"id\":1,\"age\":null,\"detail\":null,\"a\":4}\n{\"a\":4}\n{\"id\":2,\"age\":null,\"detail\":{\"code\":3,\"note\":null},\"z\":true,\"a\":false}\n{\"z\":true,\"a\":false}\n"
+  },
+  "public_nullable_path_targets": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n17\ntrue\ntrue\ntrue\ntrue\nmismatch\nmissing\n"
+  },
+  "public_nullable_record_decode": {
+    "stdout": "1\nomitted\nexplicit null\n9\n2.5\ntrue\n雪\n4\n6\nretained\n7\n9\nrejection\n6\n6\nPathError.TypeMismatch\nPathError.NotFound\n"
+  },
+  "public_nullable_record_encode": {
+    "stdout": "{\"id\":1,\"count\":null,\"enabled\":null,\"score\":null,\"text\":null,\"detail\":null,\"opaque\":null,\"metadata\":null,\"depth\":null}\n{\"id\":2,\"count\":7,\"enabled\":true,\"score\":-0.0,\"text\":\"雪\",\"detail\":{\"code\":3,\"note\":null},\"opaque\":null,\"metadata\":{\"nil\":null,\"text\":\"retained\"},\"depth\":6}\n\"retained\"\ninput\n9\n{\"measurement\":null}\ntrue\n"
+  },
+  "public_nullable_scalar_array_parse": {
+    "stdout": "true\n0\n雪\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\ntrue\n0\n9007199254740993\nParseError.TypeMismatch\ntrue\n0\nfalse\nParseError.TypeMismatch\ntrue\n0\n-0.0\n5e-324\nParseError.OutOfRange\n雪\n"
+  },
+  "public_nullable_scalars_parse": {
+    "stdout": "true\n-9223372036854775808\n9223372036854775807\nParseError.OutOfRange\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\n9\ntrue\nnull\n雪🙂\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.InvalidSyntax\nafter\ntrue\nfalse\ntrue\nParseError.TypeMismatch\nParseError.InvalidSyntax\ntrue\n1.0\n-0.0\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.TypeMismatch\n2.5\n19\n"
+  },
+  "public_nullable_string_map_parse": {
+    "stdout": "雪\ntrue\nwinter\ntrue\ntrue\n0\nmember type\nroot type\nnull tail\nduplicate\nmalformed\nlast\ntrue\n1\ntrue\n2\ntrue\n0\nyes\nrecord type\n4\n"
+  },
+  "public_nullable_value_array_parse": {
+    "stdout": "true\ntrue\n0\n3\ntrue\n雪\ntrue\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\nchanged\n雪\n"
+  },
+  "public_nullable_value_parse": {
+    "stdout": "true\ntrue\ntrue\nbool\nfalse\n-9223372036854775808\nfloat\n-0.0\n雪!\n[null, true, {\"花\": 1}]\n{\"空\": null, \"蘭\": [false, 7.0]}\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\n{\"空\": null, \"蘭\": [false, 7.0]}\n[null, true, {\"花\": 1}]\n雪!\n"
+  },
+  "public_numeric_arrays": {
+    "stdout": "3\n-9223372036854775808\n0\n9223372036854775807\n0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\n1\n19\n4\n1.0\n1.5\n2.0\n-0.0\n0\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.InvalidSyntax\n1\n3.5\n23\n"
+  },
+  "public_parse_with_rest": {
+    "stdout": "policy\ntext\n雪\ntrue\n{\"name\": \"雪\", \"points\": 9.223372036854776e+18, \"child\": {\"code\": true}}\n{\"trace\": 4, \"data\": [1, null]}\n1.25\n{\"x.y\": true}\ntrue\nnull\nfalse\n{\"trace\": 4}\n{\"list\": [1, null], \"name\": \"雪\"}\ntrue\n{\"remaining\": false}\n{\"key\": true}\ntrue\ntrue\ntrue\n{\"remaining\": 8}\ntrue\n[{\"x\": \"雪\"}, null]\n{}\n"
+  },
+  "public_path_edit": {
+    "stdout": "6\n{\"items\": [1, \"雪\", 3], \"name\": \"old\"}\nvalue\npath\ntrue\nfalse\nfalse\n{\"items\": [1, \"雪\", 3], \"name\": \"old\"}\n{\"items\": [\"new\", 3], \"name\": \"old\", \"new\": {\"key\": 7}}\n{\"a.b\": null}\nfalse\ntrue\n{\"a.b\": 1}\n{}\ntrue\n[false]\ntrue\n[false]\n{\"keep\": \"rebound\", \"added\": 2}\nselector\nrebind path\n{\"entry\": {\"old\": 1}, \"other\": true}\n{\"entry\": {\"fresh\": 2, \"new\": 3}, \"other\": false}\nselector\nmissing parent\nselector\nfalse\n{\"entry\": {\"fresh\": 2, \"new\": 3}, \"other\": false}\ntrue\n{\"entry\": {\"new\": 3}, \"other\": false}\n"
+  },
+  "public_readonly_bool_map_class_generic_rest": {
+    "stdout": "停\nfalse\ntrue\ntrue\ntrue\nfirst\nlast\n1\n0\nfalse\naddon\n2\n"
+  },
+  "public_readonly_bool_map_class_rest": {
+    "stdout": "off\nfalse\ntrue\ntrue\nfirst\nlast\n0\ntrue\nextra\n"
+  },
+  "public_readonly_f64_map_class": {
+    "stdout": "雪\ntrue\n0\ntrue\n3.25\ntrue\nfirst\n"
+  },
+  "public_readonly_f64_map_class_generic_rest": {
+    "stdout": "雪\n-0.0\ntrue\nfirst\ntail\n1.25\n1\n0\nextension\n2\n保留\n"
+  },
+  "public_readonly_f64_map_class_rest": {
+    "stdout": "雪\ntrue\ntrue\nfirst\nlast\n0\nextension\nplan\n"
+  },
+  "public_record_decode": {
+    "stdout": "7\n雪\n2.5\ntrue\n{\"opaque\": 7}\nabsent\n9\n猫\n1.5\nfalse\n{}\nabsent\nabsent\nabsent\nabsent\n7\n雪\n2.5\ntrue\n{\"opaque\": 7}\n"
+  },
+  "public_record_defaults_decode": {
+    "stdout": "count default\nlabel default\ndetail default\none\n5\nschema\n8\nnested default\ntwo\n3\nno label\n9\nthree\n7\ngiven\n4\nlabel default\nfour\n2\nschema\n1\nrejected\ncount default\nfive\n5\nno label\n6\n"
+  },
+  "public_record_map_encode": {
+    "stdout": "{\"雪\":{\"zeta\":{\"title\":\"first印\",\"value\":9007199254740993},\"alpha\":true},\"a\":{\"zeta\":{\"title\":\"second印\",\"value\":-7},\"alpha\":true}}\n{\"雪\":{\"zeta\":{\"title\":\"new印\",\"value\":3},\"alpha\":true},\"a\":{\"zeta\":{\"title\":\"second印\",\"value\":-7},\"alpha\":true},\"m\":{\"zeta\":{\"title\":\"last印\",\"value\":4},\"alpha\":true}}\n{}\nfirst印\noverflow\nfinite\n-7\n"
+  },
+  "public_record_map_row_constructors": {
+    "stdout": "0\n5 6 56\n7 rest 567\n8 5 5678\n"
+  },
+  "public_record_parse": {
+    "stdout": "Alice\n北京\npt\nInvalidSyntax\nTypeMismatch\nOutOfRange\nMissingField\nUnknownField\nDuplicateField\n17\n1.25\ntrue\nBob\n上海\n雪\ntrue\ntrue\ntrue\ntrue\noptional mismatch\n"
+  },
+  "public_record_path_get": {
+    "stdout": "雪\n1\n3\nabsent\nabsent\nabsent\nabsent\nabsent\nabsent\n猫\n4\n5\n雪\n1\n3\n"
+  },
+  "public_record_path_require": {
+    "stdout": "雪\n7\nPathError.NotFound\nPathError.TypeMismatch\nPathError.TypeMismatch\ntrue\ntrue\n雪\n7\n"
+  },
+  "public_record_stringify": {
+    "stdout": "{\"city\":{\"name\":\"北京\",\"code\":7}}\nobject\n{\"name\":\"雪\"}\n{}\ntrue\n{\"measurement\":1.0}\n"
+  },
+  "public_require_path": {
+    "stdout": "7\ntrue\n雪\n2.5\nnull\nmissing\nnegative index\nout of range\nwrong intermediate\npresent null\npresent float\n2\ntrue\n7\ntrue\n"
+  },
+  "public_required_class_default_decode": {
+    "stdout": "3\n8\n2\n"
+  },
+  "public_rune_encode": {
+    "stdout": "\"A\"\n\"¢\"\n\"雪\"\n\"🚀\"\n\"\\\"\"\n\"\\\\\"\n\"\\n\"\n\"\\u0000\"\n\"\"\n\"\"\n\"߿\"\n\"ࠀ\"\n\"퟿\"\n\"\"\n\"￿\"\n\"𐀀\"\n\"􏿿\"\n[6,\"雪\"]\n{\"mark\":\"🚀\"}\n{\"mark\":\"雪\"}\n"
+  },
+  "public_string_array": {
+    "stdout": "3\n雪\n🚀\nnull\n0\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\n1\nrecovered\n直接\n推断\n"
+  },
+  "public_string_array_record": {
+    "stdout": "0\n🚀\ntrue\nnull\n雪\n{\"extra\": true}\n0\n"
+  },
+  "public_string_map_decode": {
+    "stdout": "雪\na\ntrue\nfirst-runtime\ntrue\nupdated\ntrue\ntrue\ntrue\n0\ntrue\ntrue\ntrue\nkept\nempty key\n7\ntrue\nfirst-runtime\n8\ntrue\ntrue\ntrue\nfirst-runtime\nwrong arm\nnull\nmissing\ntrue\nfirst-runtime\n"
+  },
+  "public_string_map_parse": {
+    "stdout": "雪\nb\ntrue\nsnow\nempty key\ntype\nsyntax\nduplicate\nroot\ntwo\n0\nrecord\n"
+  },
+  "public_string_map_record": {
+    "stdout": "winter\nalpha\ntrue\nroot\nfalse\n13\nsummer\ntrue\ntyped\ntop\nfalse\n31\n"
+  },
+  "public_string_matrix_decode": {
+    "stdout": "雪\nriver\ntrue\ntrue\n0\nPathError.TypeMismatch\nPathError.NotFound\n"
+  },
+  "public_string_matrix_encode": {
+    "stdout": "[[],[\"雪\",\"river\"],[\"changed\",\"river\"]]\n[[],[\"雪\",\"river\"]]\n2\n{\"rows\":[[],[\"雪\",\"river\"]]}\n{\"rows\":[[],[\"雪\",\"river\"],[\"changed\",\"river\"]]}\n\"inactive\"\n"
+  },
+  "public_string_matrix_parse": {
+    "stdout": "0\n雪\n3\ntrue\nParseError.TypeMismatch\nParseError.InvalidSyntax\n"
+  },
+  "public_struct_path_edit": {
+    "stdout": "value\npath\n{\"n\": 1}\nbefore\n{\"n\": 4, \"added\": \"owned雪\"}\nfresh!\n{\"key\": 4}\n{\"n\": 4, \"added\": \"owned雪\"}\n{\"assigned\": 7}\nprepared!\n{\"key\": 6}\ntrue\ntrue\nfalse\n{\"n\": 2, \"items\": [\"λ\", false]}\ntrue\n{\"items\": [\"λ\", false]}\n{\"n\": 2}\n{\"key\": 2}\n{\"assigned\": 9}\nlocal\nfalse\ntrue\ntrue\n[{}, false]\n[{\"item\": 1}, false]\n[1, 2]\n[3, 5]\nnew\ntrue\n[5]\n{\"assigned\": true}\n"
+  },
+  "public_throwing_json_callback": {
+    "stdout": "true\ntrue\ntrue\n冬\n7\n备-案\n41\n"
+  },
+  "public_tuple_encode": {
+    "stdout": "array\n[\"雪\",[4,true],1.25]\n雪\n{\"rank\":7,\"source\":[\"红\",false]}\ntrue\n[\"normal\",1.0]\n"
+  },
+  "public_typed_array_decode": {
+    "stdout": "[0, -17, 9223372036854775807, -9223372036854775808]\n0\ntrue\ntrue\ntrue\ntrue\ntrue\n[\"雪！\", \"\", \"🚀\"]\ntrue\ntrue\n[0, -17, 9223372036854775807, -9223372036854775808]\n[\"雪！\", \"\", \"🚀\"]\nmismatch\nmissing\nlocal\n[\"雪！\", \"\", \"🚀\"]\ntrue\ntrue\ntrue\ntrue\noptional mismatch\noptional missing\n-17\n雪！\ntrue\ntrue\noptional float mismatch\noptional float missing\n[1.25, -0.0, 4.5]\ntrue\n"
+  },
+  "public_typed_array_encode": {
+    "stdout": "[\"hello\",\"北京\",\"\"]\narray\n北京\n[]\n[1,-2,0]\n[{\"title\":\"entry\",\"revision\":9},{\"title\":\"雪\",\"revision\":0}]\ntrue\n[1.25,-2.5]\n"
+  },
+  "public_typed_integer_map_encode": {
+    "stdout": "upper\n雪\nreused\ntrue\ntrue\ntrue\nfalse\n9007199254740993\n2\n{\"upper\":9223372036854775807,\"雪\":9007199254740993,\"reused\":-9223372036854775808}\n{}\n{\"counts\":{\"upper\":9223372036854775807,\"雪\":9007199254740993,\"reused\":-9223372036854775808},\"code\":6}\n"
+  },
+  "public_typed_string_map_encode": {
+    "stdout": "z\n雪\ntrue\ntrue\ntrue\nmade-text\nfalse\nedited\nmade-text\n{\"z\":\"true\",\"雪\":\"made-text\",\"\":\"orange\"}\n{}\n{\"words\":{\"z\":\"true\",\"雪\":\"made-text\",\"\":\"orange\"},\"code\":6}\n"
+  },
+  "public_union_encode": {
+    "stdout": "17\n\"雪\\n\"\nfalse\n{\"name\":\"row\",\"count\":2}\n0\n{\"text\":\"label\"}\n{\"number\":4}\n"
+  },
+  "public_unwrapped_record_encode": {
+    "stdout": "{\"id\":7,\"city\":{\"name\":\"杭州\"}}\n"
+  },
+  "public_value_array_parse": {
+    "stdout": "9\ntrue\nbool\nfalse\n-9223372036854775808\n9223372036854775807\nfloat\ntrue\n雪\ntrue\ntrue\n2\n0\n0\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nreplaced\ntrue\n雪\n"
+  },
+  "public_value_array_record": {
+    "stdout": "true\n5\ntrue\n雪\n0\n"
+  },
+  "public_value_array_record_decode": {
+    "stdout": "7\ntrue\n5\ntrue\n0\n7\n雪\nPathError.TypeMismatch\nPathError.TypeMismatch\nPathError.NotFound\nchanged\ntrue\ntrue\ntrue\n"
+  },
+  "readonly_bool_map_class_generic_rest_reader": {
+    "stdout": ""
+  },
+  "readonly_bool_map_class_generic_rest_type_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch\n"
+  },
+  "readonly_f64_map_class_generic_rest_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "readonly_f64_map_class_generic_rest_reader": {
+    "stdout": ""
+  },
+  "readonly_f64_map_class_rest_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "record_i64_array": {
+    "stdout": "40\n41\n2\nowned-雪\n11\n14\ntrue\n12\n"
+  },
+  "record_string_array": {
+    "stdout": "gone-雪\ngone-猫\n2\nreplacement\nkeep-猫\nkeep-雪\n22\nkeep-猫\ntrue\nkeep-猫\n"
+  },
+  "recursive_array_append": {
+    "stdout": "1\n雪\n11\n8\n"
+  },
+  "recursive_container": {
+    "stdout": "object\n雪\n7\nfalse\n木\ntrue\ntrue\n{\"list\": [\"雪\", 7, {\"tail\": false}], \"owner\": \"木\"}\n[\"雪\", 7, {\"tail\": false}]\n木\n雪\n"
+  },
+  "recursive_map_local": {
+    "stdout": "9\nfalse\nfalse\ntrue\n0\nwood\n2\n6\n0\n木\ntrue\n6\n"
+  },
+  "refuse_class_private_read": {
+    "source_error": ":3:13: error: E0377: field 'hidden' is private: only 'Display' itself can use it"
+  },
+  "refuse_class_underived_class": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"
+  },
+  "refuse_class_underived_union_member": {
+    "source_error": ":4:44: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)\nline 3:31: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"
+  },
+  "refuse_decode_class_default_parameter": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class constructor requires exact public fields without declaration defaults"
+  },
+  "refuse_decode_class_mismatched_init": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class constructor parameters must match the declared field names"
+  },
+  "refuse_decode_class_private_field": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class constructor requires exact public fields without declaration defaults"
+  },
+  "refuse_decode_class_throwing_init": {
+    "source_error": ":4:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class constructor must take ordinary READ parameters and cannot throw or suspend"
+  },
+  "refuse_decode_explicit_init": {
+    "source_error": ":2:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not run the constructor of a struct"
+  },
+  "refuse_decode_nested_class_private_init": {
+    "source_error": ":4:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "refuse_decode_nullable_class_private_init": {
+    "source_error": ":4:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "refuse_decode_private_default": {
+    "source_error": ":2:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "refuse_decode_private_field": {
+    "source_error": ":2:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "refuse_decode_private_init": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "refuse_decode_rune": {
+    "source_error": ":1:20: error: E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"
+  },
+  "refuse_decode_underived_class": {
+    "source_error": ":2:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires a concrete @derive(JSON) class without a base class"
+  },
+  "refuse_encode_absent_private_field": {
+    "source_error": ":3:17: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "refuse_generic_bool_map_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_float_map_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_i64_map_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_implicit": {
+    "source_error": ":1:69: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "refuse_generic_mixed_record_union_decode_mark": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_named_map_union_decode_mark": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_named_record_union_decode_mark": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_named_record_union_private": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)\nline 4:12: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "refuse_generic_nested_array_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_numeric_array_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_object_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_shadow": {
+    "source_error": ":2:33: error: E0380: an integer has no such member: `value`"
+  },
+  "refuse_generic_string_map_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_generic_unbounded": {
+    "source_error": ":1:53: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Encodable"
+  },
+  "refuse_generic_union_decode_mark": {
+    "source_error": ":2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "refuse_get_explicit_init": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not run the constructor of a struct"
+  },
+  "refuse_parse_class_private_init": {
+    "source_error": ":3:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "refuse_parse_class_with_declaration_initializer": {
+    "source_error": ":5:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class constructor requires exact public fields without declaration defaults"
+  },
+  "refuse_parse_rest_class_private_init": {
+    "source_error": ":3:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "refuse_private_class_field": {
+    "source_error": ":3:22: error: E0377: field 'root' is private: only 'Box' itself can use it"
+  },
+  "refuse_readonly": {
+    "source_error": ":2:15: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+  },
+  "refuse_readonly_array_index": {
+    "source_error": ":2:20: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+  },
+  "refuse_readonly_class_field": {
+    "source_error": ":3:19: error: E0377: field access is not permitted"
+  },
+  "refuse_readonly_index": {
+    "source_error": ":2:19: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+  },
+  "refuse_readonly_struct_binding": {
+    "source_error": ":4:22: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+  },
+  "refuse_readonly_struct_field": {
+    "source_error": ":4:19: error: E0377: field access is not permitted"
+  },
+  "refuse_record_private_read": {
+    "source_error": ":3:13: error: E0377: field 'hidden' is private: only 'Report' itself can use it"
+  },
+  "refuse_record_underived_private": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "refuse_record_underived_private_array": {
+    "source_error": ":4:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "refuse_record_underived_private_map": {
+    "source_error": ":8:11: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "refuse_temporary": {
+    "source_error": ":1:23: error: E0356: this call edits its argument, which must name a variable, a field or an element"
+  },
+  "refuse_unhandled": {
+    "source_error": ":2:23: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.PathError`)"
+  },
+  "rune_range_reject": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "scalar_array": {
+    "stdout": "4\nnull\ntrue\nfalse\n-9223372036854775808\n1.0000000000000002\n0\n-9223372036854775808\n9007199254740993\n"
+  },
+  "scalar_array_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 0)\n"
+  },
+  "scalar_callable": {
+    "stdout": "null\nfalse\n-9223372036854775808\n-0.0\n"
+  },
+  "scalar_contract": {
+    "stdout": "9007199254740993\n-9223372036854775808\n1.0000000000000002\nnull\ntrue\n1\n"
+  },
+  "scalar_projection": {
+    "stdout": "false true true true\ntrue true true true\ntrue 1\ntrue 2\noriginal false true\ntrue true\nfalse true\n"
+  },
+  "scalar_projection_static_reject": {
+    "source_error": ":1:50: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "standalone_null": {
+    "stdout": "null\n"
+  }
+}

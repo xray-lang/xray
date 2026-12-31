@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Real Source enum Map proofs retire every failed request and producer. */
+#include "../../fault_points.h"
 #include "api/xsource_compile.h"
 #include "types/xcompile_memory.h"
 #include "base/xcompile_request.h"
@@ -40,7 +41,7 @@ int main(void) {
     CHECK(sdk_stats(resources).allocation_count>initial.allocation_count);
     size_t live=runtime_live,bytes=runtime_bytes;
     text=xr_malloc(sizeof(original));CHECK(text);memcpy(text,original,sizeof(original));
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         runtime_fail_at=runtime_attempts+point;XrXirStatus status=enum_key_source(&compile,text,NULL,&result);runtime_fail_at=SIZE_MAX;
         CHECK(status==XR_XIR_OUT_OF_MEMORY&&!result.checked&&!result.snapshot);
         CHECK(runtime_live==live&&runtime_bytes==bytes&&sdk_stats(resources).held_bytes==initial.held_bytes);
@@ -49,7 +50,7 @@ int main(void) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(enum_key_source(&compile,text,&control,&result)==XR_XIR_OK);size_t polls=cancellation.polls;
     enum_key_source_retire(&result);CHECK(polls>0);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(EnumKeyCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(enum_key_source(&compile,text,&control,&result)==XR_XIR_CANCELLED&&!result.checked&&!result.snapshot);

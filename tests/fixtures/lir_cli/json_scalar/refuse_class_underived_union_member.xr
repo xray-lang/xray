@@ -1,0 +1,5 @@
+import {box} from "./public_generic_encode_provider"
+import {Display} from "./public_generic_class_encode_provider"
+class Plain { value: i64; init(value: i64) { this.value = value } }
+fn attempt(value: Display | Plain) { print(box(value)) }
+attempt(Plain(7))

@@ -1,0 +1,2 @@
+struct R { x: i64; init(x: i64) { this.x = x + 10 } }
+const value = JSON.decodeObject<R>({"x": 3})

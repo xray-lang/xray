@@ -9,11 +9,12 @@ import json
 import re
 from pathlib import Path
 
-from check_spec_xray_snippets import lexical_facts
-
 REGION = re.compile(
     r"^<!-- xr-source:(example|grammar|keywords) ([a-zA-Z0-9_.-]+) -->\n"
     r"(.*?)^<!-- /xr-source -->", re.M | re.S)
+COMMENT_MARK = re.compile(r"/\*|\*/")
+LITERAL = re.compile(r"""(re|[bc]?r|[bc])?("+)|'""")
+PLAIN = re.compile(r"//[^\n]*|\s+|\w+|.")
 RULE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\s*::=", re.M)
 
 
@@ -30,13 +31,60 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
 
 
+def lexeme_end(code, at):
+    """The end of the white space, comment, literal, word or mark that starts at `at`."""
+    if code.startswith("/*", at):
+        depth = 0
+        for mark in COMMENT_MARK.finditer(code, at):
+            depth += 1 if mark[0] == "/*" else -1
+            if not depth:
+                return mark.end()
+        raise ValueError("unterminated block comment")
+    opening = LITERAL.match(code, at)
+    if not opening:
+        return PLAIN.match(code, at).end()
+    raw, quotes = "r" in (opening[1] or ""), opening[2] or "'"
+    at = opening.end()
+    if len(quotes) == 2:
+        return at
+    while at < len(code):
+        if code.startswith(quotes, at):
+            return at + len(quotes)
+        if code[at] == "\\" and not raw:
+            at += 2
+        elif code.startswith("${", at):
+            at, depth = at + 2, 1
+            while at < len(code) and depth:
+                depth += (code[at] == "{") - (code[at] == "}")
+                at = lexeme_end(code, at)
+        else:
+            at += 1
+    raise ValueError("unterminated literal")
+
+
+def comments(code):
+    """The line number and text of each comment."""
+    at = 0
+    while at < len(code):
+        start, at = at, lexeme_end(code, at)
+        if code.startswith(("//", "/*"), start):
+            yield code.count("\n", 0, start) + 1, code[start:at]
+
+
 def lexical_parts(code):
-    tokens, _, spans = lexical_facts(code, with_spans=True)
-    gaps, previous = [], 0
-    for start, end in spans:
-        gaps.append(code[previous:start])
-        previous = end
-    gaps.append(code[previous:])
+    """The tokens, and the white space and comments before each and after the last.
+
+    A literal is one token with its interpolations; a number or a mark can be several.
+    """
+    tokens, gaps, at = [], [""], 0
+    while at < len(code):
+        start, at = at, lexeme_end(code, at)
+        text = code[start:at]
+        if text.isspace() or text.startswith(("//", "/*")):
+            gaps[-1] += text
+        else:
+            tokens.append(text)
+            gaps.append("")
     return tokens, gaps
 
 
@@ -46,7 +94,7 @@ def localized_code(entry, lang):
     for index, trivia in entry.get("trivia", {}).get(lang, {}).items():
         if not index.isdecimal() or not 0 <= int(index) <= len(tokens):
             raise ValueError(f"invalid translation position: {index}")
-        if lexical_facts(trivia)[0]:
+        if lexical_parts(trivia)[0]:
             raise ValueError("example translations may contain only whitespace and comments")
         at = int(index)
         if 0 < at < len(tokens) and (
@@ -55,7 +103,7 @@ def localized_code(entry, lang):
         gaps[at] = trivia
     result = "".join(gap + token for gap, token in zip(gaps, tokens)) + gaps[-1]
     # A comment must not swallow a token, and whitespace must not join tokens.
-    if lexical_facts(result)[0] != tokens:
+    if lexical_parts(result)[0] != tokens:
         raise ValueError("example translation changes executable tokens")
     return result
 

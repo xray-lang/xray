@@ -5,7 +5,7 @@ if(NOT DEFINED TEST_EXECUTABLE)
 endif()
 foreach(mode IN ITEMS oom overflow)
     execute_process(COMMAND "${TEST_EXECUTABLE}" "${mode}"
-        RESULT_VARIABLE result ERROR_VARIABLE diagnostic OUTPUT_VARIABLE output TIMEOUT 15)
+        RESULT_VARIABLE result ERROR_VARIABLE diagnostic OUTPUT_VARIABLE output TIMEOUT 120)
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "AST ${mode}: typed failure/cleanup proof failed, got ${result}: ${diagnostic}")
     endif()

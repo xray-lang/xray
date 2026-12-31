@@ -1,10 +1,3 @@
-// anchor: self-recursion
-// Top-level self-recursion (fib/fact/gcd/float-pow) plus mutual recursion.
-// Guards the JIT self-call lowering: Xi encodes "call the current function"
-// as CALL <CONST null>, which must lower to XM_CALL_SELF_DIRECT (BL to own
-// entry, call_closure preserved).  Regression for the historic JIT recursion
-// miscompile where the null callee dispatched through xr_jit_call_func and
-// returned garbage from fib(2) on.
 fn fib(n: i64) -> i64 {
     if (n < 2) { return n }
     return fib(n - 1) + fib(n - 2)

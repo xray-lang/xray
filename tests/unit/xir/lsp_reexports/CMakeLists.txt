@@ -1,6 +1,0 @@
-include("${CMAKE_CURRENT_LIST_DIR}/../lsp_imports/CMakeLists.txt")
-if(TEST test_lsp_reexport_imports_normal)
-    return()
-endif()
-add_test(NAME test_lsp_reexport_imports_normal COMMAND test_lsp_import_observations --normal)
-set_tests_properties(test_lsp_reexport_imports_normal PROPERTIES TIMEOUT 30 LABELS "unit;lsp;metadata")

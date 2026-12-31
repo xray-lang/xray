@@ -1,0 +1,6 @@
+fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }
+fn inspect() -> bool {
+    const value = JSON.value(21); const received = box<JSON.Value>(value)
+    return JSON.isInt(value) && JSON.isInt(received)
+}
+print(comptime inspect())

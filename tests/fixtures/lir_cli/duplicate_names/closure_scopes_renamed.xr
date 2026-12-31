@@ -1,0 +1,9 @@
+enum Fault{Bad}
+fn answer<T>(tag:T) throws(Fault)->i64{
+var offset=2
+/*é😀*/ const a=fn(value:i64,other:i64)->i64{return value+offset}
+/*é😀*/ const b=(value:i64,other:i64)=>value+offset
+/*é😀*/ fn local(value:i64,other:i64)->i64{return value+offset}
+return a(1,2)+b(1,2)+local(1,2)
+}
+print(answer<i64>(0))

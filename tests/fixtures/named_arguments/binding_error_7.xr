@@ -1,0 +1,2 @@
+const alias=(a:i64)=>a
+print(alias(a:1))

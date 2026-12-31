@@ -1,1 +1,0 @@
-var xs=[1];xs.fill<i64>(7)

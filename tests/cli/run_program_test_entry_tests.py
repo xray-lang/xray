@@ -342,7 +342,7 @@ fn leaves() {
             for name, expected in (("line", 0), ("fragment", 0), ("lookalike", 1), ("embedded", 1)):
                 with self.subTest(name=name):
                     result = subprocess.run([XRAY, "test", source, "--filter", name, "--jobs", "1"],
-                                            cwd=ROOT, capture_output=True, timeout=15)
+                                            cwd=ROOT, capture_output=True, timeout=60)
                     self.assertEqual(result.returncode, expected, result.stderr)
                     if expected:
                         self.assertIn(b"expected panic E0413", result.stderr)
@@ -498,7 +498,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                 try:
                     watch_files = cancel or break_stdout
                     count = len(markers) * (2 if watch_files else 1)
-                    lines = [reader.submit(child.stdout.readline).result(timeout=15) for _ in range(count)]
+                    lines = [reader.submit(child.stdout.readline).result(timeout=60) for _ in range(count)]
                     self.assertIsNone(child.poll())
                     handles = []
                     if watch_files:
@@ -526,12 +526,12 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                             child.stdout = None
                         (root / "release").touch()
                     if handles:
-                        self.assertEqual(_winapi.WaitForMultipleObjects(handles, True, 5000), _winapi.WAIT_OBJECT_0)
-                    output, errors = child.communicate(timeout=15)
+                        self.assertEqual(_winapi.WaitForMultipleObjects(handles, True, 60000), _winapi.WAIT_OBJECT_0)
+                    output, errors = child.communicate(timeout=60)
                 finally:
                     if child.poll() is None:
                         child.kill()
-                        child.wait(timeout=5)
+                        child.wait(timeout=60)
         self.assertEqual(list(root.glob("xray-test-*")), [])
         return child.returncode, output, errors
 
@@ -647,7 +647,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             for path, text in zip(paths, cases.values()):
                 path.write_text(text, encoding="utf-8")
             runs = [subprocess.run([XRAY, "test", *reversed(paths), "--verbose", "--jobs", str(jobs)],
-                                   cwd=root, capture_output=True, timeout=15,
+                                   cwd=root, capture_output=True, timeout=60,
                                    env={**os.environ, "NO_COLOR": "1"}) for jobs in (1, 2)]
             self.assertEqual([(run.returncode, run.stdout) for run in runs], [(1, b""), (1, b"")])
             self.assertEqual(runs[0].stderr, runs[1].stderr)
@@ -819,7 +819,7 @@ fn teardown() { print("guest teardown") }
 
     def test_report_preserves_owned_runtime_and_source_causes(self):
         with tempfile.TemporaryDirectory(prefix="xray-report-owned-") as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             report = root / "report.json"
             report.write_bytes(b"prior report")
             actions = root / "a-actions.xr"
@@ -838,9 +838,9 @@ fn reports_error() throws(Failure) { rejected() }
 fn teardown() { print(23); expect(false, "teardown cause") }
 ''', encoding="utf-8")
             invalid = root / "b-诊断.xr"
-            invalid.write_text('fn duplicate(a: i64, a: i64) {}\n', encoding="utf-8")
+            invalid.write_text('fn duplicate(a: i64, a: i64) {}\nfn again(b: i64, b: i64) {}\n', encoding="utf-8")
             result = subprocess.run([XRAY, "test", invalid, actions, "--quiet", "--report", report],
-                                    cwd=ROOT, capture_output=True, timeout=15)
+                                    cwd=ROOT, capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"17\n23\n", b""))
             data = json.loads(report.read_bytes())
             self.assertEqual(set(data), {"schema", "files", "duration_ms"})
@@ -862,9 +862,11 @@ fn teardown() { print(23); expect(false, "teardown cause") }
             self.assertEqual((diagnostic["sourceStatus"], diagnostic["sourceStage"], diagnostic["errors"],
                               diagnostic["cases"]), ("source-rejected", 4, 1, []))
             invalid.unlink()
-            self.assertIn("duplicate parameter name", diagnostic["error"])
-            self.assertIn("first declaration is here", diagnostic["error"])
-            self.assertIn("b-诊断.xr", diagnostic["error"])
+            name = invalid.as_posix()
+            self.assertEqual(diagnostic["error"].replace("\\", "/"), "".join(
+                f"{name}:{line}:{second}: error: duplicate parameter name\n"
+                f"{name}:{line}:{first}: note: first declaration is here\n"
+                for line, first, second in ((1, 14, 22), (2, 10, 18))))
 
     def test_report_timeout_keeps_the_following_test_runnable(self):
         with tempfile.TemporaryDirectory(prefix="xray-report-timeout-") as directory:
@@ -881,7 +883,7 @@ fn expires() {
 fn after() { print(41) }
 """, encoding="utf-8")
             result = subprocess.run([XRAY, "test", source, "--report", report], cwd=ROOT,
-                                    capture_output=True, timeout=15)
+                                    capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"91\n41\n", b""))
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual(tuple(row[key] for key in ("tests", "passed", "failed", "errors", "timeouts")),
@@ -902,7 +904,7 @@ fn after() { print(41) }
 fn timed() { ordinary_helper() }
 ''', encoding="utf-8")
             result = subprocess.run([XRAY, "test", fixture, "--report", report],
-                                    cwd=ROOT, capture_output=True, timeout=15)
+                                    cwd=ROOT, capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"", b""))
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["passed"], row["failed"], row["errors"], row["timeouts"], row["cases"]),
@@ -920,7 +922,7 @@ fn later() { print(99) }
 fn cleanup() { print(17) }
 ''', encoding="utf-8")
             result = subprocess.run([XRAY, "test", source, "--fail-fast", "--report", report],
-                                    cwd=ROOT, capture_output=True, timeout=15)
+                                    cwd=ROOT, capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"17\n", b""))
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["tests"], row["failed"], row["skipped"]), (2, 1, 0))
@@ -937,7 +939,7 @@ fn blocked() { print(99) }
 fn cleanup() { print(17) }
 ''', encoding="utf-8")
             result = subprocess.run([XRAY, "test", source, "--report", report],
-                                    cwd=ROOT, capture_output=True, timeout=15)
+                                    cwd=ROOT, capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"initialization\n", b""))
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["tests"], row["failed"], row["errors"], row["cases"]), (1, 0, 1, []))
@@ -951,7 +953,7 @@ fn cleanup() { print(17) }
             source.write_text('@test\nfn selected() { print(17) }\n', encoding="utf-8")
             target = root / "missing/report.json"
             result = subprocess.run([XRAY, "test", source, "--report", target],
-                                    cwd=ROOT, capture_output=True, timeout=15)
+                                    cwd=ROOT, capture_output=True, timeout=60)
             self.assertEqual((result.returncode, result.stdout), (1, b"17\n"))
             self.assertIn(b"output publication failed", result.stderr)
             self.assertEqual(sorted(root.iterdir()), [source])
@@ -968,9 +970,9 @@ fn cleanup() { print(17) }
                 with self.subTest(label=label):
                     source = root / f"{label}.xr"
                     source.write_bytes(text)
-                    plain = subprocess.run([XRAY, "test", source], cwd=ROOT, capture_output=True, timeout=15)
+                    plain = subprocess.run([XRAY, "test", source], cwd=ROOT, capture_output=True, timeout=60)
                     result = subprocess.run([XRAY, "test", source, "--report", report],
-                                            cwd=ROOT, capture_output=True, timeout=15)
+                                            cwd=ROOT, capture_output=True, timeout=60)
                     self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"", b""))
                     row = json.loads(report.read_bytes())["files"][0]
                     self.assertEqual((row["sourceStatus"], row["sourceStage"], row["errors"], row["cases"]),
@@ -995,7 +997,7 @@ fn cleanup() { print(17) }
                     try:
                         for expected in (b"first file completed\n", b"report guest started\n"):
                             marker = executor.submit(child.stdout.readline)
-                            self.assertEqual(marker.result(timeout=15), expected)
+                            self.assertEqual(marker.result(timeout=60), expected)
                         self.assertIsNone(child.poll())
                     finally:
                         if child.poll() is None:

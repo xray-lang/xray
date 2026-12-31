@@ -81,6 +81,6 @@ static void callable_fixture_capture(XrLirModule **output, XrLirFunction *root, 
     *output = c.module;
 }
 
-static void callable_fixture(XrLirModule **output, XrLirFunction *root) {
+static inline void callable_fixture(XrLirModule **output, XrLirFunction *root) {
     callable_fixture_capture(output, root, false);
 }

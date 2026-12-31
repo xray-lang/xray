@@ -1,0 +1,20 @@
+enum Fault{Bad}
+interface Reader {
+/*é😀*/ read(value:i64) throws(Fault)->i64
+/*é😀*/ read(value:i64) throws(Fault)->i64
+}
+interface Writer {
+/*é😀*/ read(value:i64) throws(Fault)->i64
+/*é😀*/ read(value:i64) throws(Fault)->i64
+}
+struct Pair implements Reader {
+read(value:i64) throws(Fault)->i64{return value}
+next(value:i64) throws(Fault)->i64{return value}
+}
+struct Echo implements Writer {
+read(value:i64) throws(Fault)->i64{return value}
+next(value:i64) throws(Fault)->i64{return value}
+}
+fn first(item:Pair) throws(Fault)->i64{return item.read(4)}
+fn second(item:Echo) throws(Fault)->i64{return item.read(5)}
+print(first(Pair{})+second(Echo{}))

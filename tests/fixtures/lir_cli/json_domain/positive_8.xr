@@ -1,0 +1,2 @@
+fn unrelated<JSON>(){}
+var object:JSON.Object={"x":1}

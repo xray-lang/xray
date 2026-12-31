@@ -1,0 +1,2 @@
+class Base{init(n:i64){}}
+class Child extends Base{}

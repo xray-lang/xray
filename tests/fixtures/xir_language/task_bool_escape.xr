@@ -1,0 +1,14 @@
+fn worker(value: bool) -> bool {
+    return value
+}
+
+fn handle() -> Task<bool> {
+    return go worker(true)
+}
+
+fn main() -> i64 {
+    return 7
+}
+
+handle()
+print(main())

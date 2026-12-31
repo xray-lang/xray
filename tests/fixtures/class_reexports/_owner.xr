@@ -1,0 +1,19 @@
+export struct Box { value: i64; init(v: i64) { this.value = v } }
+struct Private { value: i64 }
+export struct Other { value: i64 }
+export enum Marker { Some, Other }
+export class Cell {
+    value: i64
+    init(v: i64) { this.value = v }
+    private hidden() -> i64 { return this.value }
+    read() -> i64 { return this.hidden() }
+}
+export open class Parent {
+    private value: i64
+    init(v: i64) { this.value = v }
+    protected read() -> i64 { return this.value }
+    private hidden() -> i64 { return this.value }
+}
+class Hidden {}
+export fn secret() -> i64 { return 42 }
+export interface Drawable { area() -> i64 }

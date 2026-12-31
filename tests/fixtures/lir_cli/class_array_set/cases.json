@@ -1,18 +1,12 @@
 {
   "shared_snapshot": {
-    "exit": 0,
-    "stdout": "3\n3\n-5\n41\n-3\n7\n37\n",
-    "stderr": ""
+    "stdout": "3\n3\n-5\n41\n-3\n7\n37\n"
   },
   "f64_snapshot": {
-    "exit": 0,
-    "stdout": "2.75\n0.0\n7.5\n3.25\n-9.375\n0.125\n",
-    "stderr": ""
+    "stdout": "2.75\n0.0\n7.5\n3.25\n-9.375\n0.125\n"
   },
   "string_snapshot": {
-    "exit": 0,
-    "stdout": "前\n前\n临时\n临时\n新\n终\n终清\n前\n保留\n37\n",
-    "stderr": ""
+    "stdout": "前\n前\n临时\n临时\n新\n终\n终清\n前\n保留\n37\n"
   },
   "bounds": {
     "exit": 1,
@@ -33,8 +27,6 @@
     "source_error": ":6:8: error: E0377: field access is not permitted"
   },
   "byte_snapshot": {
-    "exit": 0,
-    "stdout": "[1]\n[5, 6]\n",
-    "stderr": ""
+    "stdout": "[1]\n[5, 6]\n"
   }
 }

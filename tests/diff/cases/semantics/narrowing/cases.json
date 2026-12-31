@@ -1,0 +1,11 @@
+{
+  "captured_name_narrows": {
+    "stdout": "name 3\ninside\ninside\nagain abc!\nother d?\n42 43\nnote 0 2 7\nab? 16\nnote 16 1 8\nab? 23\nback 0 true\n1\nback 1 false\n2\nback 2 false\n3\nstep\nn 5\nn 10\nn 10\nnothing\nbody\nleft 12\ndeferred 7\n5 50\n5 50\n20 20\n"
+  },
+  "defer_reads_checked_names": {
+    "stdout": "const 3\nbody 3\nparameter 3\nscalar 5\n4\n-1\nfour\ntext 4\nmember 3\nnumber 8\neach 2\neach 6\nlent 9\nunwound 3\ncaught\n"
+  },
+  "top_level_const_narrows": {
+    "stdout": "5\nnone\n7\n8\n12\n"
+  }
+}

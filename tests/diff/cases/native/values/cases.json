@@ -1,0 +1,632 @@
+{
+  "arc_basic": {
+    "stdout": "15\n30\n45\n7\n14\n"
+  },
+  "arithmetic": {
+    "stdout": "7\n10.0\n55\n"
+  },
+  "array_index_unchecked": {
+    "stdout": "42\n"
+  },
+  "array_ops": {
+    "stdout": "3\n1\n2\n3\n4\n4\n10\n19\n"
+  },
+  "atomic_aot_bridge": {
+    "stdout": "10\n10\n15\n15\ntrue\n21\n7\nfalse\ntrue\n1.5\n1.25\n14\n14\n"
+  },
+  "builtin_runtime_range_to_string": {
+    "stdout": "2..5\n"
+  },
+  "builtin_runtime_string_split": {
+    "stdout": "4\na\n0\nb\n0\n"
+  },
+  "byte_array_intrinsics": {
+    "stdout": "0\n6\n2\n3\n4\n65\n66\n67\n65\n66\n67\n4\n9\n9\n0\n0\n0\n"
+  },
+  "byte_array_wild_cursor_unchecked": {
+    "stdout": "20\n65,68,65,68\n"
+  },
+  "byte_array_zero_fill_loop": {
+    "stdout": "16\n7\n8\n100\n0\n4\n"
+  },
+  "class_array_field_fill": {
+    "stdout": "36\n6\n11\n"
+  },
+  "class_array_fields": {
+    "stdout": "15\n6\n21\n"
+  },
+  "class_basic": {
+    "stdout": "7\n3\n"
+  },
+  "class_byte_array_field_resize_zero": {
+    "stdout": "18\n"
+  },
+  "class_inherit": {
+    "stdout": "0\n0\n1\n12\n3\n4\n"
+  },
+  "class_map_fields": {
+    "stdout": "9\n7\n9\ntrue\ntrue\nfalse\n"
+  },
+  "class_method_dispatch": {
+    "stdout": "10\n11\n11\n12\n12\n"
+  },
+  "class_methods": {
+    "stdout": "25.0\n11.0\n6.0\n8.0\n4.0\n6.0\n"
+  },
+  "class_set_fields": {
+    "stdout": "1\n2\n2\ntrue\ntrue\nfalse\n1\n"
+  },
+  "class_string_fields": {
+    "stdout": "Buddy\nAnimal: Buddy\nRex\nLabrador\nDog: Rex (Labrador)\nAnimal: Rex\nAlice\n30\nAlice is 30\n"
+  },
+  "closures": {
+    "stdout": "3\n4\n30\n37\n1\n2\n3\n"
+  },
+  "collection_filter": {
+    "stdout": "6\n10\n30\n50\n7\n7\n20\n80\n4\n40\n60\n"
+  },
+  "collection_methods": {
+    "stdout": "Hello World\nHELLO\nhello\n3\na\nb\nc\nhello xray\nababab\n2\nnull\ntrue\ntrue\ntrue\nel\nllo\n2\n-1\ntrue\nfalse\n2\n20\n30\n1, 2, 3\n3\n2\n1\n3\n3\ntrue\n1\nfalse\n2\ntrue\ntrue\nfalse\n1\n1\n"
+  },
+  "collection_size_alias": {
+    "stdout": "2\n2\n4\n2\n2\n4\n2\n2\n4\n"
+  },
+  "control_flow": {
+    "stdout": "42\n20\n5050\n"
+  },
+  "defer": {
+    "stdout": "42\n0\n0\n"
+  },
+  "direct_local_i64_target_plan": {
+    "stdout": "42\n"
+  },
+  "force_unwrap_guard_narrow_noop": {
+    "stdout": "42\n-1\n"
+  },
+  "hello": {
+    "stdout": "42\n"
+  },
+  "inferred_move_transfer": {
+    "stdout": "3\n"
+  },
+  "int_bitwise_owner": {
+    "stdout": "85\n-9223372036854775807\n9223372036854775807\n"
+  },
+  "int_wrap_shift": {
+    "stdout": "-9223372036854775808\n9223372036854775807\n-2\n-9223372036854775808\n-9223372036854775808\n0\n12345\n24690\n12345\n192\n-9223372036854775808\n-4\n-1\n-1\n-9223372036854775808\n-9223372036854775808\n-2\n12345\n24690\n12345\n-9223372036854775808\n-4\n"
+  },
+  "iterator_rune_nth_target_plan": {
+    "stdout": "20320\n"
+  },
+  "json_derive_stringify": {
+    "stdout": "3\n4\n{\"x\":3,\"y\":4}\n"
+  },
+  "logical_short_circuit_eager_guard": {
+    "stdout": "0\n1\n0\n2\n1\n"
+  },
+  "map_bool_key_typed_storage": {
+    "stdout": "2\n2\n13\n11\ntrue\n2\n2\n24\ntrue\nfalse\ntrue\n2\n220\n1\n84\n"
+  },
+  "map_bool_value_typed_storage": {
+    "stdout": "3\ntrue\nfalse\nfalse\n3\ntrue\n8\n3\n"
+  },
+  "map_float_typed_storage": {
+    "stdout": "2\n3.75\ntrue\n2\n6.25\n2\n10\ntrue\nfalse\n2\n33\ntrue\nfalse\n2\n3.75\n2\n11.25\n2\n4.5\n5\n7.5\n5\n3.0\n"
+  },
+  "map_i64_typed_storage": {
+    "stdout": "2\n2\n30\ntrue\n2\n3\n50\ntrue\nfalse\ntrue\n5\n25\n5\n10\n"
+  },
+  "map_set_readonly_static_table": {
+    "stdout": "7\n9\ntrue\n2\n2\n"
+  },
+  "map_subwidth_typed_storage": {
+    "stdout": "3\n3\ntrue\n-2147483648\n2147483647\n3\n0\n2147483646\ntrue\nfalse\ntrue\n5\n25\n5\n10\n"
+  },
+  "match_expr": {
+    "stdout": "one\ntwo\nthree\nother\nA\nB\nC\nF\n"
+  },
+  "math_core_direct": {
+    "stdout": "9\n1024\ntrue\n8\n81\n"
+  },
+  "new_user_class": {
+    "stdout": "7\n17\n13\n2\n"
+  },
+  "numeric_neg_owner": {
+    "stdout": "-9223372036854775808\n-42\n-1.5\n"
+  },
+  "open_callable_target": {
+    "stdout": "1\n"
+  },
+  "param_contract_ref_out": {
+    "stdout": "2\n2\n9\n9\n42\n"
+  },
+  "phi_parallel_copy_loop": {
+    "stdout": "4\n"
+  },
+  "process_args": {
+    "arguments": [
+      "100000",
+      "abc"
+    ],
+    "stdout": "2\n100000\nabc\n"
+  },
+  "range_ops": {
+    "stdout": "2..6\nRange<i64>\n2\n3\n4\n"
+  },
+  "range_owner": {
+    "stdout": "2\n6\n4\ntrue\nfalse\n2\n5\n2..6\n2\ntrue\n9223372036854775807\n9223372036854775806..=9223372036854775807\n"
+  },
+  "rune_to_string_result_authority": {
+    "stdout": "z\n"
+  },
+  "shared_vars": {
+    "stdout": "3\n"
+  },
+  "sort_and_typed_fast_paths": {
+    "stdout": "1,1,2,3,4,5,5,5,5,6,9\n1\n100\ntrue\ntrue\n-1.25\n10.125\napple|apple|banana|cherry\n9,6,5,4,3,2,1,1\n7,7,7,7,7\n2\n-1\ntrue\nfalse\n1\n-1\n"
+  },
+  "stack_slice_view_call_noescape": {
+    "stdout": "6\n"
+  },
+  "string_byte_rune_surface": {
+    "stdout": "3\n8\n[u8; 4]\n4\n65\n3\n0\n"
+  },
+  "string_content_equality": {
+    "stdout": "true\ntrue\ntrue\nfalse\n1\ntrue\n-1\nfalse\n1\ntrue\n-1\n9\ntrue\n7\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\n"
+  },
+  "string_methods": {
+    "stdout": "hello world\nxyz\nnum=42\n5\n11\nababab\n6\n97\n"
+  },
+  "struct_native_fields": {
+    "stdout": "73\n2.5\n"
+  },
+  "struct_nested_fields": {
+    "stdout": "10\n65\n"
+  },
+  "struct_shared_fields": {
+    "stdout": "73\n2.5\n"
+  },
+  "struct_string_fields": {
+    "stdout": "5\nhi\nlocal\n10\n"
+  },
+  "system_io_streaming": {
+    "stdout": "true\ntrue\ntrue\ntrue\nfile is closed\ntrue\nraw-stdout\n"
+  },
+  "top_level_struct_value": {
+    "stdout": "12\n"
+  },
+  "typed_array_filter": {
+    "stdout": "3\n2\n9\n"
+  },
+  "typed_array_float32": {
+    "stdout": "7.5\n"
+  },
+  "typed_array_float_branch_fill": {
+    "stdout": "17.25\n17.25\n"
+  },
+  "typed_array_map": {
+    "stdout": "4\n3\n9\n"
+  },
+  "typed_array_reduce": {
+    "stdout": "6\n"
+  },
+  "typed_array_seeded_push_loop": {
+    "stdout": "64\n65\n65\n"
+  },
+  "typed_array_subwidths": {
+    "stdout": "4295032828\n"
+  },
+  "while_return_phi_condition": {
+    "stdout": "80\n96\n112\n"
+  },
+  "cfn_visitor_return_once": {
+    "lowering_error": ":16:1: instruction type or signature mismatch"
+  },
+  "fixed_array_ref_whole_store": {
+    "stdout": "110\n"
+  },
+  "generic_array_storage_force_clone_plan": {
+    "stdout": "257811\n"
+  },
+  "generic_codesize_share_plan": {
+    "stdout": "42\n"
+  },
+  "map_index_missing_key_prehashed_panic_boundary": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "native_class_reference_field_transfer": {
+    "stdout": "3\n"
+  },
+  "object_access_direct_field_plan": {
+    "stdout": "1\n"
+  },
+  "object_closure_capture_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_container_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_destructure_assign_copy_plan": {
+    "stdout": "Ada:7\n"
+  },
+  "object_destructure_copy_plan": {
+    "stdout": "Ada:7\n"
+  },
+  "object_field_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_generic_width_direct_ordinal": {
+    "stdout": "adabobcatdoteve\n"
+  },
+  "object_indirect_return_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_method_return_local_direct_field_plan": {
+    "stdout": "7\nada\n"
+  },
+  "object_method_return_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_param_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_return_local_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_return_receiver_direct_field_plan": {
+    "stdout": "7\n"
+  },
+  "object_spread_inline_source_merge": {
+    "stdout": "1\n7\n8\n"
+  },
+  "object_spread_non_native_copy_table": {
+    "stdout": "7\nbase\ntrue\nnew\n"
+  },
+  "object_spread_side_effect_order_copy_plan": {
+    "stdout": "1234\n30\n31\n4\n"
+  },
+  "object_spread_uses_object_merge": {
+    "stdout": "1\n9\n"
+  },
+  "parallel_plan_for_each_state_intrinsic": {
+    "stdout": "46\n"
+  },
+  "parallel_plan_reduce_state_intrinsic": {
+    "stdout": "46\n"
+  },
+  "core_path": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\nxray\n/usr/local/bin\n.gz\n/usr/bin/xray\nbaz\n/foo\n.\n../lib\n../foobar\nbin\n..\nfoo/bar\nfoo/bar/baz\n/usr/local/bin\nfoo/bar\n/bar/baz\n/x\nx\n/foo/bar\n/bar/baz\n/var\n/\ntrue\n/home/user\nfile.txt\nfile\n.txt\nfoo.txt\nfoo\n.txt\ntrue\n.\ntrue\n"
+  },
+  "core_url": {
+    "stdout": "hello%20%E4%B8%96%E7%95%8C%21\nhello 世界!\na+b%2Bc\na b+c\nhttps\nexample.com\n8080\n/path\nq=1\ntop\nhttps://example.com:8080\nhttps://example.com:8080/path?q=1#top\nhello world\na&b\nmsg=hello+world&key=a%26b\nhttps://example.com/a/b/d.html\n"
+  },
+  "error_panic_effect_split": {
+    "stdout": "true\n11\n"
+  },
+  "realpath_in_function": {
+    "stdout": "true\n"
+  },
+  "object_shape_evidence_dump": {
+    "stdout": "1\n"
+  },
+  "runtime_time": {
+    "stdout": "7\n"
+  },
+  "system_time_queries": {
+    "stdout": "true\n"
+  },
+  "scalar_rep": {
+    "stdout": "45\n"
+  },
+  "import_param_contract": {
+    "stdout": "2\n2\n9\n9\n4\n4\n9\n9\n6\n6\n11\n11\n7\n7\n11\n11\n"
+  },
+  "import_function_value": {
+    "stdout": "42\n42\n5\n15\n"
+  },
+  "import_dup_names": {
+    "stdout": "111\n222\n"
+  },
+  "struct_layout": {
+    "stdout": "42\n"
+  },
+  "direct_call_closure_u8": {
+    "stdout": "42\n"
+  },
+  "direct_method_arg_conversion": {
+    "stdout": "pos\n"
+  },
+  "direct_call_conversion": {
+    "stdout": "39\n"
+  },
+  "inline_range_slice_native_method_arg": {
+    "stdout": "hi\n"
+  },
+  "function_abi": {
+    "stdout": "42\nptr\n3\n"
+  },
+  "module_class_result_call_not_constructor": {
+    "stdout": "true\n"
+  },
+  "rune_to_u32_scalar_lowering": {
+    "stdout": "82\n"
+  },
+  "fixed_array_method_arg_place_abi": {
+    "stdout": "10\n"
+  },
+  "shared_array_get_unchecked_borrow_slot": {
+    "stdout": "1\n"
+  },
+  "json_object_roundtrip_codec_bridge": {
+    "stdout": "{\"name\": \"Ada\", \"age\": 37}\n"
+  },
+  "generic_nominal_reference_clone_identity": {
+    "stdout": "49\n16\n"
+  },
+  "array_task_direct": {
+    "stdout": "8\n"
+  },
+  "map_set_typed_local_receiver_key": {
+    "stdout": "14\n"
+  },
+  "parallel_named_import_map_reduce_intrinsic": {
+    "stdout": "4\n4\n10\n"
+  },
+  "json_parse_runtime": {
+    "stdout": "Ada\n37\ntrue\n"
+  },
+  "map_key": {
+    "stdout": "8\n"
+  },
+  "c_export_visibility": {
+    "stdout": "41\n42\n"
+  },
+  "map_set_method_key_access_prehashed_tagged": {
+    "stdout": "8\n"
+  },
+  "hosted_local_scalar_const_fold": {
+    "stdout": "255\n"
+  },
+  "map_set_static_const_key_table": {
+    "stdout": "7\n9\ntrue\n"
+  },
+  "atomic_fetch_add_native": {
+    "stdout": "0\n8\n"
+  },
+  "options_default_args": {
+    "stdout": "526\n"
+  },
+  "map_key_access_alias_shape": {
+    "stdout": "8\n"
+  },
+  "local_value_struct_native_copy": {
+    "stdout": "45\n"
+  },
+  "uint64_const_shift_native": {
+    "stdout": "3313\n"
+  },
+  "scalar_ref_out_call": {
+    "stdout": "22\n"
+  },
+  "generic_map_set_storage_force_clone": {
+    "stdout": "287811\n"
+  },
+  "map_set_method_key": {
+    "stdout": "10\n"
+  },
+  "static_cleanup_zero_residue": {
+    "stdout": "10\n"
+  },
+  "int_div_unproven_runtime": {
+    "stdout": "3\n"
+  },
+  "interface_implements_no_object_itable": {
+    "stdout": "49\n"
+  },
+  "array_fill_pod_nonzero_typed_loop": {
+    "stdout": "21\n"
+  },
+  "map_set_container_receiver_key": {
+    "stdout": "0\n"
+  },
+  "uint32_const_shift_native": {
+    "stdout": "4013306822\n"
+  },
+  "map_set_dense_int_lookup_direct_index": {
+    "stdout": "26\n"
+  },
+  "arithmetic_loop": {
+    "stdout": "56\n"
+  },
+  "hosted_local_fixed_array_const_static": {
+    "stdout": "66\n"
+  },
+  "stack_borrow_slice_view_direct_call_in": {
+    "stdout": "20\n"
+  },
+  "type_names_public_profile": {
+    "stdout": "3\n"
+  },
+  "exported_struct_static_name_collision": {
+    "stdout": "7\n11\n"
+  },
+  "int_div_positive_guard_native": {
+    "stdout": "3\n"
+  },
+  "json_parse_typed": {
+    "stdout": "Ada\n7\n3\n"
+  },
+  "generic_instantiation": {
+    "stdout": "41\n"
+  },
+  "array_fill_managed_ref_write_barrier": {
+    "stdout": "zetazeta\n"
+  },
+  "direct_call_func_attr_callee_effect": {
+    "stdout": "callee\n"
+  },
+  "fixed_array_constexpr_zero_repeat": {
+    "stdout": "8\n"
+  },
+  "array_resize_zero_native": {
+    "stdout": "10\n"
+  },
+  "borrowed_value_param_copy_elision": {
+    "stdout": "3\n"
+  },
+  "stack_slice_view_direct_call_noescape": {
+    "stdout": "20\n"
+  },
+  "narrow_temp_declaration": {
+    "stdout": "59\n"
+  },
+  "byte_array_set_unchecked_direct": {
+    "stdout": "139\n"
+  },
+  "generic_constraint_direct_call": {
+    "stdout": "49\n"
+  },
+  "map_set_method_chain_receiver_key": {
+    "stdout": "0\n"
+  },
+  "parallel_plan_map_state_intrinsic": {
+    "stdout": "true\ntrue\n"
+  },
+  "exported_struct_methods_value_abi": {
+    "stdout": "17\n14\n"
+  },
+  "numeric_width_owner": {
+    "stdout": "16777216.0\n"
+  },
+  "map_set_small_lookup_inline_scan": {
+    "stdout": "16\n"
+  },
+  "map_set_dense_enum_lookup_direct_index": {
+    "stdout": "26\n"
+  },
+  "map_bool": {
+    "stdout": "7\n"
+  },
+  "array_push_branch_counted_loop": {
+    "stdout": "13\n"
+  },
+  "adt_match_multi_payload_aggregate": {
+    "stdout": "42\n"
+  },
+  "inline_budget_192": {
+    "stdout": "2486\n"
+  },
+  "array_fill_class_ref_write_barrier": {
+    "stdout": "19\n"
+  },
+  "array_fill_native": {
+    "stdout": "0\n"
+  },
+  "array_set_unchecked_direct": {
+    "stdout": "42\n"
+  },
+  "coroutine_class_param_storage": {
+    "stdout": "41\n"
+  },
+  "int_mod_positive_guard_native": {
+    "stdout": "2\n"
+  },
+  "map_set_param_receiver_key": {
+    "stdout": "14\n"
+  },
+  "fixed_array_local": {
+    "stdout": "17\n"
+  },
+  "pure_bool_logic_eager_value": {
+    "stdout": "1\n0\n"
+  },
+  "map_get_payload_enum_direct_return": {
+    "stdout": "true\n"
+  },
+  "generic_tuple_storage": {
+    "stdout": "7\n"
+  },
+  "imported_enum_guard": {
+    "stdout": "42\n"
+  },
+  "array_tagged_direct": {
+    "stdout": "alpha\n"
+  },
+  "array_clear_direct": {
+    "stdout": "0\n"
+  },
+  "map_set_return_receiver_key": {
+    "stdout": "14\n"
+  },
+  "map_set_closure_capture_key": {
+    "stdout": "14\n"
+  },
+  "map_set_small_mutation_prehashed_boundary": {
+    "stdout": "3\n"
+  },
+  "uint_unsigned_arith_native": {
+    "stdout": "16625216\n3216842436\n16137662242170156377\n"
+  },
+  "imported_nothrow_call": {
+    "stdout": "42\n"
+  },
+  "span_index_dominating_false_guard": {
+    "stdout": "11\n"
+  },
+  "array_int_local_index_get_native_rep": {
+    "stdout": "13\n"
+  },
+  "byte_slice_index_get_native_rep": {
+    "stdout": "11\n"
+  },
+  "array_param_mutable_storage": {
+    "stdout": "16\n"
+  },
+  "byte_array_append_safe_borrow_source": {
+    "stdout": "35\n"
+  },
+  "managed_ref_bulk": {
+    "stdout": "22\nnew-managed\n"
+  },
+  "array_push_storage": {
+    "stdout": "18\n"
+  },
+  "type_only_selective_import": {
+    "stdout": "14\n"
+  },
+  "system_crypto_random": {
+    "stdout": "true\ntrue\ntrue\n"
+  },
+  "imported_scalar_const_native_compare": {
+    "stdout": "true\ntrue\n"
+  },
+  "core_math_single_symbol": {
+    "stdout": "9.0\n"
+  },
+  "core_language_runtime_boundary": {
+    "stdout": "3\nArray\n"
+  },
+  "core_byte_array_runtime_boundary": {
+    "stdout": "8\n7\n0\n6\n3\n2\n4\n65\n67\n0\n7\n7\n0\n3\n7\n"
+  },
+  "regex_literal_no_aot_owner": {
+    "stdout": "xray\n"
+  },
+  "core_struct_runtime_boundary": {
+    "stdout": "243\n41\n"
+  },
+  "module_link": {
+    "stdout": "43\n"
+  },
+  "core_math_constants": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "core_typed_map_set_runtime_boundary": {
+    "stdout": "2\n30\ntrue\ntrue\nfalse\ntrue\n2\n13\n11\ntrue\ntrue\nfalse\n2\n16\ntrue\nfalse\n2\ntrue\ntrue\nfalse\n2\ntrue\ntrue\nfalse\n2\ntrue\ntrue\nfalse\n"
+  },
+  "core_collections_runtime_boundary": {
+    "stdout": "2\nalpha\nxoxoxo\ntrue\n4\n3\n1|2|3|4\n2\n2\ntrue\n1\ntrue\n1\n"
+  }
+}

@@ -1,5 +1,0 @@
-var left = ["a", "b"]
-var right = ["a", "c"]
-var leftSlice: Slice<string> = left[:]
-var rightSlice: Slice<string> = right[:]
-leftSlice.compare(rightSlice)

@@ -89,6 +89,11 @@ def _terminate_windows_tree(proc: "subprocess.Popen") -> None:
         proc.kill()
 
 
+# A limit only stops a command that hangs, so it is far above what a busy machine
+# needs. A sanitizer build makes both longer.
+RUN_SECONDS = 60
+BUILD_SECONDS = 120
+
 # How long a timed-out command may take to show its stacks, how many of its
 # processes are looked at and how much of each is printed.
 STACK_SECONDS = 15.0

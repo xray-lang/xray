@@ -1,0 +1,20 @@
+var mismatches = 0
+try! expectEqual([1, 2, 3], [1, 2, 3])
+try { expectEqual([1, 2], [1, 3]) }
+catch (failure: TestFailure) { mismatches += 1 }
+
+var some_a: i64? = 7
+var some_b: i64? = 7
+var none_a: i64? = null
+var none_b: i64? = null
+try! expectEqual(some_a, some_b)
+try! expectEqual(none_a, none_b)
+try { expectEqual(some_a, none_a) }
+catch (failure: TestFailure) { mismatches += 1 }
+
+try! expectEqual(0.0, -0.0)
+var nan = 0.0 / 0.0
+try { expectEqual(nan, nan) }
+catch (failure: TestFailure) { mismatches += 1 }
+assert(mismatches == 3)
+print("deep-equality-ok")

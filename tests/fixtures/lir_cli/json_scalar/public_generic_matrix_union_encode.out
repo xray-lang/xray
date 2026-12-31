@@ -1,7 +1,0 @@
-[[false,true],[]]
-"bool"
-[[],[-0.0,0.125]]
-"float"
-EncodeError.NonFiniteNumber
-[["雪",""],[],["a\n"]]
-"string"

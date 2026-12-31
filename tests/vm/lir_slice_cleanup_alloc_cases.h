@@ -12,7 +12,9 @@ static void slice_cleanup_billing(XrLirType element,SliceCleanupCase shape) {
     XrtBillingStats empty=xrt_billing_owner_stats(control);
     uint32_t variant = (element == XR_LIR_U8 ? 2u : 0u) + (shape == SLICE_CLEANUP_CALL_AFTER ? 1u : 0u);
     if (vm_death_name && !strcmp(vm_death_name, "cleanup")) allocation_probe(program, NULL, 0);
-    if (!vm_death_name) (void)allocation_sweep("cleanup", variant, program, SIZE_MAX, 0, NULL);
+    /* The width of an element changes no allocation. */
+    if (!vm_death_name && element == XR_LIR_I64)
+        (void)allocation_sweep("cleanup", variant, program, NULL, 0, 0, NULL);
     XrRbcExecution *success=NULL,*failure=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&success)==XR_RBC_OK &&
         xr_rbc_program_prepare(program,NULL,0,&failure)==XR_RBC_OK);

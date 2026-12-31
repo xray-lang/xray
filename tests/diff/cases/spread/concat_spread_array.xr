@@ -1,0 +1,6 @@
+fn referenceAnswer() -> i64 {
+    const values = [1].concat(...[[2]])
+    return len(values)
+}
+
+print(referenceAnswer())

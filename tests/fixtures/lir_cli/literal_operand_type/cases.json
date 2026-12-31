@@ -1,42 +1,26 @@
 {
   "arithmetic": {
-    "exit": 0,
-    "stdout": "-1705032704\n-1705032704 -1705032707 1705032704 1705032704 -1705032704 1705032704 -1705032704\n-3410065408 -1705032704 -1705032703 255 0.3333333432674408\nargument -1705032704\n-1705032704 -1705032704 -1705032704\n",
-    "stderr": ""
+    "stdout": "-1705032704\n-1705032704 -1705032707 1705032704 1705032704 -1705032704 1705032704 -1705032704\n-3410065408 -1705032704 -1705032703 255 0.3333333432674408\nargument -1705032704\n-1705032704 -1705032704 -1705032704\n"
   },
   "literals_only": {
-    "exit": 0,
-    "stdout": "3 3 3 15 true 3.0\n",
-    "stderr": ""
+    "stdout": "3 3 3 15 true 3.0\n"
   },
   "comparison": {
-    "exit": 0,
-    "stdout": "true true true false\ntrue\n",
-    "stderr": ""
+    "stdout": "true true true false\ntrue\n"
   },
   "shift_count": {
-    "exit": 0,
-    "stdout": "0 0 -2147483648 8\n",
-    "stderr": ""
+    "stdout": "0 0 -2147483648 8\n"
   },
   "literal_expression": {
-    "exit": 0,
-    "stdout": "-1705032704 -1705032704 1705032704 -1705032704 884901888\n1705032704 1705032704 1705032704\n1705032704 1705032704\n1410065408 1410065408\n-7.5 -8.75 21 true -3 -3.0\n",
-    "stderr": ""
+    "stdout": "-1705032704 -1705032704 1705032704 -1705032704 884901888\n1705032704 1705032704 1705032704\n1705032704 1705032704\n1410065408 1410065408\n-7.5 -8.75 21 true -3 -3.0\n"
   },
   "unary_operand": {
-    "exit": 0,
-    "stdout": "-3 -4\nread 7\n-7\nread 5\n-6\n",
-    "stderr": ""
+    "stdout": "-3 -4\nread 7\n-7\nread 5\n-6\n"
   },
   "evaluation_order": {
-    "exit": 0,
-    "stdout": "a\nb\nc\nright\n36\na\nb\ns\nc\nright\n27\na\nt\nright\n42\na\nt\nright\n42\n",
-    "stderr": ""
+    "stdout": "a\nb\nc\nright\n36\na\nb\ns\nc\nright\n27\na\nt\nright\n42\na\nt\nright\n42\n"
   },
   "fractional_literals": {
-    "exit": 0,
-    "stdout": "false false true true\n10.5 10.5 6.5 12.0 12.0 -7.5 8.0\n10.5 9 12\n7.0 2.5 true\n",
-    "stderr": ""
+    "stdout": "false false true true\n10.5 10.5 6.5 12.0 12.0 -7.5 8.0\n10.5 9 12\n7.0 2.5 true\n"
   }
 }

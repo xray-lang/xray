@@ -1,4 +1,4 @@
-import {Report, read} from "./generic-forward"
+import {Report, read} from "./indexed_record_map_matrix_reader"
 
 fn verify() {
     const result = read<Report>("{\"rows\":{\"north\":{\"first\":[[true]],\"second\":[[false]],\"optional\":[[false]]},\"south\":{\"first\":[[false]],\"second\":[[true]],\"fallback\":[[false]]}},\"limit\":7,\"trace\":0}")

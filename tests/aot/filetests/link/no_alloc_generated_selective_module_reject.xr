@@ -1,7 +1,0 @@
-import { getcwd as currentDir } from os
-
-fn xray_no_alloc_os_getcwd_selective_reject() -> string {
-    return currentDir()
-}
-
-print(xray_no_alloc_os_getcwd_selective_reject())

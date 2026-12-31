@@ -1,5 +1,0 @@
-{
-  "exit": 1,
-  "stdout": "",
-  "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
-}

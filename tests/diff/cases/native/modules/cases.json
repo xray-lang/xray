@@ -1,0 +1,29 @@
+{
+  "export_const": {
+    "stdout": "50\n"
+  },
+  "exported_function_values": {
+    "stdout": "6\n10\n15\n24\n"
+  },
+  "import_class": {
+    "stdout": "15\n16\n5\n3\n30\n28\n"
+  },
+  "import_dup_names": {
+    "stdout": "111\n222\n"
+  },
+  "import_fn": {
+    "stdout": "25\n27\n100\n24\n64\n"
+  },
+  "import_multi": {
+    "stdout": "15\n16\n5\n3\n30\n42\n"
+  },
+  "import_nested_value_field": {
+    "stdout": "40\n41\n42\n"
+  },
+  "import_shared_class_instance": {
+    "stdout": "276\n"
+  },
+  "imported_enum_payload_type": {
+    "stdout": "42\n-3\n"
+  }
+}

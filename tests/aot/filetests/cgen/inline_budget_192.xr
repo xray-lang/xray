@@ -1,3 +1,0 @@
-import { runMediumLeaf } from "./_inline_budget_192_lib"
-
-print(runMediumLeaf(1))

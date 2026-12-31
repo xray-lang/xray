@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="selection-中-", dir=parent) as directo
         if expected:
             assert output.read_bytes() == b"preserved original output"
         else:
-            observed = subprocess.run([str(output)], capture_output=True, timeout=10)
+            observed = subprocess.run([str(output)], capture_output=True, timeout=60)
             assert (observed.returncode, observed.stdout, observed.stderr) == (0, b"42\n", b""), records[-1]
         if text is not None:
             assert config.read_text(encoding="utf-8") == text

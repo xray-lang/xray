@@ -1,0 +1,66 @@
+// The first result of several tasks wins, and the others are given up
+
+fn report(id: i64, tx: Sender<i64>) {
+    _ = tx.send(id * 100)
+}
+
+fn report_after(gate: Receiver<i64>, tx: Sender<i64>) {
+    match (gate.recv()) {
+        Recv.Value { value } => { _ = tx.send(value) },
+        _ => {},
+    }
+}
+
+fn first(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) {
+        Recv.Value { value } => value,
+        _ => -1,
+    }
+}
+
+fn test_single_task() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(1)
+    const task = go report(1, tx)
+    expectEqual(first(rx), 100)
+    await task
+}
+
+fn test_finished_tasks() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(3)
+    for (id in 2..5) {
+        const task = go report(id, tx)
+        await task
+    }
+    // Each task ended before the next one started, so the order is fixed.
+    expectEqual(first(rx), 200)
+    expectEqual(first(rx), 300)
+    expectEqual(first(rx), 400)
+}
+
+fn test_blocked_task_is_given_up() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(2)
+    const (open, waiting) = Channel<i64>(1)
+    const (release, released) = Channel<i64>(1)
+    var loser = go report_after(waiting, tx)
+    const winner = go report_after(released, tx)
+    _ = release.send(999)
+    expectEqual(first(rx), 999)
+    await winner
+    loser.cancel()
+    const given_up = match (loser.awaitResult()) {
+        TaskResult.Cancelled => true,
+        _ => false,
+    }
+    expect(given_up)
+    open.close()
+}
+
+// The comparison of the two backends runs the file as a program.
+test_single_task()
+test_finished_tasks()
+test_blocked_task_is_given_up()
+print("took the first result every time")
+
+try! test_single_task()
+try! test_finished_tasks()
+try! test_blocked_task_is_given_up()

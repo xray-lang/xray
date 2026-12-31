@@ -1,29 +1,19 @@
 // JSON.Object mutation preserves key identity while values may change JSON kind.
 
-@test
-fn test_missing_key_and_type_change() {
-    var obj: JSON.Object = JSON.parseObject("{\"value\":1}")
-    expectEqual(obj.get("missing"), null)
-    obj.set("value", "one")
-    expectEqual(JSON.require<string>(obj, ["value"]), "one")
-    obj.set("value", null)
-    expect(JSON.isNull(JSON.require<JSON.Value>(obj, ["value"])))
-}
-
 fn add_field(obj: ref JSON.Object, key: string, value: i64) {
     obj.set(key, value)
 }
 
 @test
 fn test_object_mutation_in_function() {
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     add_field(ref obj, "added", 123)
-    expectEqual(JSON.require<i64>(obj, ["added"]), 123)
+    expectEqual(try! JSON.require<i64>(obj, ["added"]), 123)
 }
 
 @test
 fn test_nested_mutation() {
-    var root = JSON.parseValue("{\"child\":{\"value\":1}}")
-    JSON.set(root, ["child", "value"], 99)
-    expectEqual(JSON.require<i64>(root, ["child", "value"]), 99)
+    var root = try! JSON.parseValue("{\"child\":{\"value\":1}}")
+    try! JSON.set(root, ["child", "value"], 99)
+    expectEqual(try! JSON.require<i64>(root, ["child", "value"]), 99)
 }

@@ -3,8 +3,9 @@
 
 Each generated program exists twice: as Xray source and as a Python twin that
 follows the language specification (random_program_gen, random_program_twin).
-The harness runs the twin, `xray run` and the `xray build --native` artifact and
-requires all three to print the same bytes and to end the same way.
+The harness runs the twin, `xray run` and the native code and requires all three
+to print the same bytes and to end the same way. Native code of many programs is
+compiled together (xraytest.images); a program that fails is built alone again.
 
 Comparing only the VM with the native artifact is not enough: they share the
 parser, the checker and the lowering, so a mistake made there is made by both.
@@ -39,25 +40,24 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO = SCRIPT_DIR.parents[1]
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path[:0] = [str(REPO / "scripts"), str(REPO / "tests/lib")]
 
 from random_program_gen import Cut, Program, generate  # noqa: E402
-from random_program_twin import EXIT_OK, EXIT_PANIC, EXIT_TOO_BIG  # noqa: E402
+from random_program_twin import EXIT_ERROR, EXIT_OK, EXIT_PANIC, EXIT_TOO_BIG, evaluate  # noqa: E402
 from xray_process import run_child  # noqa: E402
+from xraytest.images import build_images  # noqa: E402
 
-TWIN_MODULE = "random_program_twin.py"
 REDRAWS = 20
 REDUCTION_RUNS = 250
 AGREE = "agree"
@@ -128,32 +128,46 @@ class Report:
     cut: Cut = Cut()
 
 
+def expected(program: Program, cut: Cut = Cut()) -> Outcome:
+    """What the twin says about a program."""
+    status, reason, output = evaluate(program.python(cut))
+    kind = {EXIT_OK: "ok", EXIT_PANIC: "panic", EXIT_TOO_BIG: "too-big", EXIT_ERROR: "twin-error"}[status]
+    return Outcome(kind, "" if kind == "too-big" else reason, output if kind in ("ok", "panic") else b"")
+
+
+@dataclass(frozen=True)
+class Drawn:
+    """A program of the run: the seed that repeats it, its text and its result."""
+
+    seed: str
+    source: str
+    expected: Outcome
+
+
+def draw(seed: str, index: int) -> Drawn:
+    for number in range(REDRAWS):
+        name = f"{seed}:{index}:{number}"
+        program = generate(name)
+        result = expected(program)
+        if result.kind != "too-big":
+            return Drawn(name, program.xray(), result)
+    return Drawn("", "", Outcome("twin-error", f"no program within budget after {REDRAWS} draws"))
+
+
 class Harness:
     def __init__(self, xray: Path, work: Path, timeout: float):
         self.xray, self.work, self.timeout = xray, work, timeout
-        shutil.copy(SCRIPT_DIR / TWIN_MODULE, work / TWIN_MODULE)
 
-    def execute(self, command: list[str], stem: Path) -> tuple[int | None, bytes, bytes]:
+    def execute(self, command: list[str], stem: Path, selected: dict | None = None) -> tuple[int | None, bytes, bytes]:
         """Run one command in its own process tree; None means a timeout."""
         out, err = stem.with_suffix(".out"), stem.with_suffix(".err")
         with out.open("wb") as stdout, err.open("wb") as stderr:
             try:
                 status = run_child(command, timeout=self.timeout, stdin=subprocess.DEVNULL, stdout=stdout,
-                                   stderr=stderr, cwd=self.work)
+                                   stderr=stderr, cwd=self.work, env={**os.environ, **(selected or {})})
             except subprocess.TimeoutExpired:
                 status = None
         return status, out.read_bytes(), err.read_bytes()
-
-    def expected(self, program: Program, cut: Cut, stem: Path) -> Outcome:
-        source = stem.with_suffix(".py")
-        source.write_text(program.python(cut), encoding="utf-8")
-        status, output, errors = self.execute([sys.executable, str(source)], stem)
-        if status in (EXIT_OK, EXIT_PANIC):
-            return Outcome("panic" if status else "ok", errors.decode("utf-8", "strict").strip(), output)
-        if status == EXIT_TOO_BIG:
-            return Outcome("too-big")
-        lines = errors.decode("utf-8", "strict").strip().splitlines()
-        return Outcome("twin-error", lines[-1] if lines else f"exit {status}")
 
     @staticmethod
     def classify(status: int | None, output: bytes, errors: bytes) -> Outcome:
@@ -182,24 +196,61 @@ class Harness:
 
     def judge(self, program: Program, cut: Cut, stem: Path) -> tuple[str, str]:
         """The verdict on one program, or 'too-big' when the twin gave up."""
-        expected = self.expected(program, cut, stem)
-        if expected.kind in ("twin-error", "too-big"):
-            return expected.kind, expected.detail
-        return self.compare(program.xray(cut), expected, stem)
+        result = expected(program, cut)
+        if result.kind in ("twin-error", "too-big"):
+            return result.kind, result.detail
+        return self.compare(program.xray(cut), result, stem)
 
-    def compare(self, text: str, expected: Outcome, stem: Path) -> tuple[str, str]:
-        """Run Xray source on both executors and judge them by `expected`."""
+    def interpret(self, text: str, stem: Path) -> Outcome:
+        stem.with_suffix(".xr").write_text(text, encoding="utf-8")
+        return self.classify(*self.execute([str(self.xray), "run", str(stem.with_suffix(".xr"))], stem))
+
+    def compare(self, text: str, result: Outcome, stem: Path) -> tuple[str, str]:
+        """Run Xray source on both executors and judge them by `result`."""
+        vm = self.interpret(text, stem)
         source, artifact = stem.with_suffix(".xr"), stem.with_suffix(".exe")
-        source.write_text(text, encoding="utf-8")
-        vm = self.classify(*self.execute([str(self.xray), "run", str(source)], stem))
-        command = [str(self.xray), "build", "--native", str(source), "-o", str(artifact)]
-        native = self.classify(*self.execute(command, stem))
+        native = self.classify(*self.execute([str(self.xray), "build", str(source), "-o", str(artifact)], stem))
         if native.kind == "timeout":
             native = Outcome("timeout", "compile")
         if native.kind == "ok":
             native = self.classify(*self.execute([str(artifact)], stem))
             artifact.unlink(missing_ok=True)
-        return verdict_of(expected, vm, native)
+        return verdict_of(result, vm, native)
+
+    def judge_all(self, drawn: list[Drawn], pool: ThreadPoolExecutor, jobs: int) -> list[tuple[str, str]]:
+        """Judge many programs, with a few runs of the C compiler for all of them."""
+        stems = [self.work / f"case{number}" for number in range(len(drawn))]
+
+        def translate(item) -> tuple[Outcome, Outcome]:
+            program, stem = item
+            if program.expected.kind == "twin-error":
+                return Outcome("ok"), Outcome("skipped")
+            vm = self.interpret(program.source, stem)
+            command = [str(self.xray), "build", "-c", str(stem.with_suffix(".xr")), "-o", str(stem.with_suffix(".c"))]
+            return vm, self.classify(*self.execute(command, stem))
+
+        outcomes = list(pool.map(translate, zip(drawn, stems)))
+        built = [number for number, (_, native) in enumerate(outcomes) if native.kind == "ok"]
+        natives = build_images(self.xray, [stems[number].with_suffix(".c") for number in built], self.work / "images",
+                               jobs=jobs)
+        starts = dict(zip(built, natives))
+
+        def verdict(number: int) -> tuple[str, str]:
+            program, (vm, native) = drawn[number], outcomes[number]
+            if program.expected.kind == "twin-error":
+                return "twin-error", program.expected.detail
+            if start := starts.get(number):
+                native = Outcome("error", "native compile failed")
+                if not start.failure:
+                    native = self.classify(*self.execute(list(start.command), stems[number], dict(start.environment)))
+            together = verdict_of(program.expected, vm, native)
+            if together[0] == AGREE:
+                return together
+            # The verdict on the program alone is the one that the reduction repeats.
+            alone = self.compare(program.source, program.expected, stems[number])
+            return alone if alone[0] != AGREE else (together[0], together[1] + ", only beside other programs")
+
+        return list(pool.map(verdict, range(len(drawn))))
 
     def stale(self, index: int) -> str | None:
         """Why a known defect no longer behaves as recorded, if so."""
@@ -244,11 +295,6 @@ class Harness:
                         break
                 if changed:
                     break
-        self.clear(report.index)
-
-    def clear(self, index: int) -> None:
-        for path in self.work.glob(f"case{index}.*"):
-            path.unlink()
 
 
 def verdict_of(expected: Outcome, vm: Outcome, native: Outcome) -> tuple[str, str]:
@@ -269,21 +315,6 @@ def verdict_of(expected: Outcome, vm: Outcome, native: Outcome) -> tuple[str, st
     if verdict == "both-wrong" and native != vm:
         detail += f"; native {native.kind} {native.detail}".rstrip()
     return verdict, detail
-
-
-def run_case(harness: Harness, seed: str, index: int) -> Report:
-    stem = harness.work / f"case{index}"
-    report = Report(index, "twin-error", f"no program within budget after {REDRAWS} draws")
-    for draw in range(REDRAWS):
-        name = f"{seed}:{index}:{draw}"
-        program = generate(name)
-        verdict, detail = harness.judge(program, Cut(), stem)
-        if verdict == "too-big":
-            continue
-        report = Report(index, verdict, detail, name, program)
-        break
-    harness.clear(index)
-    return report
 
 
 def excuse(report: Report) -> str | None:
@@ -358,9 +389,19 @@ def main(argv: list[str]) -> int:
         return 2
     with tempfile.TemporaryDirectory(prefix="xray-random-programs-") as temporary:
         harness = Harness(xray, Path(temporary), options.timeout)
+        seeds = [options.seed] * len(cases)
+        if options.jobs == 1:
+            drawn = list(map(draw, seeds, cases))
+        else:
+            with ProcessPoolExecutor(min(options.jobs, 8)) as processes:
+                drawn = list(processes.map(draw, seeds, cases, chunksize=8))
         with ThreadPoolExecutor(options.jobs) as pool:
             stale = [reason for reason in pool.map(harness.stale, range(len(KNOWN_DEFECTS))) if reason]
-            reports = list(pool.map(lambda i: run_case(harness, options.seed, i), cases))
+            reports = [Report(case, *verdict, program.seed)
+                       for case, program, verdict in zip(cases, drawn, harness.judge_all(drawn, pool, options.jobs))]
+            for report in reports:
+                if report.seed and report.verdict != AGREE:
+                    report.program = generate(report.seed)
             groups = group_failures(reports)
             if not options.no_reduce:
                 first = [members[0] for members in groups]

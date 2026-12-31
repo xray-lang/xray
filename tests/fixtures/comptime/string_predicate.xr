@@ -1,0 +1,9 @@
+fn answer() -> bool {
+    return ("ab" + "cd") == "abcd"
+}
+
+fn run() -> bool {
+    return comptime answer()
+}
+
+print(run())

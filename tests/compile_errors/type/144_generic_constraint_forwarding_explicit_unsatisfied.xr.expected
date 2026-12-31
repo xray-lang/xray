@@ -1,3 +1,2 @@
---> 24:1 E0358
-misplaced 24:12
-Type 'T' does not satisfy constraint 'Shape' for type parameter 'U'
+--> 20:12 E0358
+this type argument does not satisfy the constraint of its parameter

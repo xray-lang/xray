@@ -1,0 +1,7 @@
+enum TopErr { Failed { reason: string } }
+
+fn run() throws(TopErr) {
+    throw TopErr.Failed { reason: "top-level" }
+}
+
+try { run() } catch (e) { print("caught") }

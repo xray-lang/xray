@@ -1,16 +1,12 @@
 {
   "temp_file_created": {
-    "exit": 0,
-    "stdout": "file=true\ndir=false\nsize=0\nnamed=true\ndiffers=true\nleft=false\n",
-    "stderr": ""
+    "stdout": "file=true\ndir=false\nsize=0\nnamed=true\ndiffers=true\nleft=false\n"
   },
   "temp_file_not_public": {
     "source_error": ":5:35: error: E0351: there is no value with this name here: `__makeTempFile`"
   },
   "temp_file_refused": {
-    "exit": 0,
     "stdout": "no such file: missing-temp-root\n",
-    "stderr": "",
     "set_env": {
       "TEMP": "missing-temp-root",
       "TMP": "missing-temp-root",

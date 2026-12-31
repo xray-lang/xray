@@ -1,5 +1,0 @@
-fn xray_no_alloc_string_trim_reject(value: string) -> string {
-    return value.trim()
-}
-
-print(xray_no_alloc_string_trim_reject("  edge  "))

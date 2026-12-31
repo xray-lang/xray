@@ -1,0 +1,13 @@
+import time
+import {text, Label, storedLength} from "./_string_owner_module"
+fn read(s:string)->i64 {return len(s)}
+fn exercise() {
+var a=text(); var copied=copy a; var label=Label(a)
+a="changed"; var joined=copied + "é"
+print(len(""), len("abc"), len("é"), len("世"), len("😀"), len("é"))
+print(read(copied), label.length(), len(joined), len(string(-123)))
+time.sleep(1)
+print(read(copied), label.length(), len(joined), len(a))
+print(storedLength())
+}
+exercise()

@@ -1,0 +1,10 @@
+fn fail() -> string {
+    const a: Array<bool> = [false, false]
+    return a.join(",")
+}
+
+fn run() -> string {
+    return comptime fail()
+}
+
+print(run())

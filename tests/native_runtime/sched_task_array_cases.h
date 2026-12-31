@@ -340,7 +340,7 @@ static void task_array_retired_handle_releases(const XrtLocationOwner *locations
     CHECK(xr_thread_create(&second, task_array_drop_retired_handle, &workers[1]));
     uint64_t started = xr_time_monotonic_ns();
     while (atomic_load_explicit(&test.ready, memory_order_acquire) != 2) {
-        CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - started < UINT64_C(60000000000));
         xr_thread_yield();
     }
     atomic_store_explicit(&test.drop, true, memory_order_release);
@@ -361,7 +361,7 @@ static void *task_array_release_retiring_handle(void *context) {
     TaskHandleDuringRetirement *test = context;
     uint64_t started = xr_time_monotonic_ns();
     while (!atomic_load_explicit(&test->retiring_record, memory_order_acquire)) {
-        CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - started < UINT64_C(60000000000));
         xr_thread_yield();
     }
     (void)task_array_release_foreign(&test->release);
@@ -382,7 +382,7 @@ static void task_array_retiring_record(void *context) {
     atomic_store_explicit(&test->retiring_record, true, memory_order_release);
     uint64_t started = xr_time_monotonic_ns();
     while (!atomic_load_explicit(&test->released, memory_order_acquire)) {
-        CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - started < UINT64_C(60000000000));
         xr_thread_yield();
     }
 }

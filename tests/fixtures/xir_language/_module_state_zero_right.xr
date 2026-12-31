@@ -1,0 +1,5 @@
+import { next } from "./_module_state_zero_base"
+
+export fn right() -> i64 {
+    return next()
+}

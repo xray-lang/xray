@@ -1,6 +1,7 @@
-// 001_readonly_assign.xr
-// 错误测试：不允许修改 const 只读字段
-// 期望错误：字段 'id' 是只读的
-type User = { const id: i64, name: string }
-var u: User = { "id": 1, "name": "Alice" }
+// A `const` field gets its value when the struct is made; nothing can change it later.
+struct User {
+    const id: i64
+    name: string
+}
+var u = User{ id: 1, name: "Alice" }
 u.id = 2

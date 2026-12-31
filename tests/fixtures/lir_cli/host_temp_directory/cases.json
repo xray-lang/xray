@@ -1,17 +1,13 @@
 {
   "temp_directory_created": {
-    "exit": 0,
     "stdout": "directory=true\nempty=true\nnamed=true\ndiffers=true\n",
-    "stderr": "",
     "temp_directories": 2
   },
   "temp_leaf_not_public": {
     "source_error": ":5:35: error: E0351: there is no value with this name here: `__makeTempDir`"
   },
   "temp_directory_refused": {
-    "exit": 0,
     "stdout": "no such file: missing-temp-root\n",
-    "stderr": "",
     "set_env": {
       "TEMP": "missing-temp-root",
       "TMP": "missing-temp-root",

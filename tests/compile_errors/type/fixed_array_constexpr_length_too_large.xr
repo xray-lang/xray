@@ -1,3 +1,4 @@
 const N = 65536
-var key: [u8; N] = [0; 65536]
-print(len(key))
+var key: [u8; N] = [0; 65535]
+var other: [u8; 4] = [0; 65536]
+print(len(key), len(other))

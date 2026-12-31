@@ -1,2 +1,2 @@
---> 3:22 E0354
-Ptr has no static member 'of'
+--> 3:22
+pointer static namespace only provides null()

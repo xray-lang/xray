@@ -1,5 +1,5 @@
 // anchor: arg-evaluation-order
-// Function arguments evaluate left-to-right across VM / JIT / AOT.
+// Function arguments evaluate left-to-right on both backends.
 fn tap(tag: string, v: i64) -> i64 {
     print(tag)
     return v

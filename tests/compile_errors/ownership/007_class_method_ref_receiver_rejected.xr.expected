@@ -1,0 +1,2 @@
+--> 10:5
+class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)

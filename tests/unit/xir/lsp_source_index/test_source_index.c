@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../fault_points.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_sdk_resource_test.h"
 static const char index_text[]=
@@ -41,23 +42,24 @@ static XrXirStatus index_once(unsigned mode,XrCompileResourceLimits limits,XrCom
         index_facts(index,mode);XlspSourceIndex *occupied=index;size_t before=runtime_attempts;
         CHECK(xlsp_source_index_build(resources,&input,&occupied)==XR_XIR_BAD_STRUCTURE&&occupied==index&&before==runtime_attempts);
     } else CHECK(!index);
-    if(stats)*stats=sdk_stats(resources);xr_compile_resources_release(resources);
-    if(index)index_facts(index,mode);xlsp_source_index_free(index);CHECK(!runtime_live&&!runtime_bytes);return status;
+    if(stats)*stats=sdk_stats(resources);
+    xr_compile_resources_release(resources);
+    if(index)index_facts(index,mode);
+    xlsp_source_index_free(index);CHECK(!runtime_live&&!runtime_bytes);return status;
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_ledger;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool faults=argc==1;
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(256)*1024*1024,true};
     for(unsigned mode=0;mode<2;++mode) {
         size_t sites=0;XrCompileResourceStats needed={0};
-        for(size_t probe=0;probe<=sites;++probe) {
+        for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
             runtime_attempts=0;runtime_fail_at=probe?probe-1:SIZE_MAX;
             XrXirStatus status=index_once(mode,limits,probe?NULL:&needed);
-            if(!probe){CHECK(status==XR_XIR_OK);if(faults)sites=runtime_attempts;}
+            if(!probe){CHECK(status==XR_XIR_OK);sites=runtime_attempts;}
             else CHECK(status==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>=probe);
         }
         runtime_fail_at=SIZE_MAX;
-        if(faults)for(int delta=-1;delta<=1;++delta) {
+        for(int delta=-1;delta<=1;++delta) {
             CHECK(needed.peak_bytes&&needed.peak_bytes<INT64_MAX);
             XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta,true};
             CHECK(index_once(mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));

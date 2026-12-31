@@ -1,2 +1,2 @@
 --> 1:7 E0375
-Class 'EqOnlyImpl' implements Hashable but is missing hash() -> i64
+Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods

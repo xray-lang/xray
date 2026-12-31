@@ -1,4 +1,4 @@
-import {Entry, defaultsRun, fromObject, fromValue, at, must, anchor} from "./generic-forward"
+import {Entry, defaultsRun, fromObject, fromValue, at, must, anchor} from "./materialized_record_map_reader"
 
 fn reject(input: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {

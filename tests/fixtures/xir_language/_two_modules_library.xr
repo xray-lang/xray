@@ -1,0 +1,18 @@
+enum Unused {
+    First,
+    Second
+}
+
+export interface ReadCounter {
+    current() -> i64
+}
+
+const offset: i64 = 1
+
+export fn increment(value: i64) -> i64 {
+    return value + offset
+}
+
+export fn unused(value: i64) -> i64 {
+    return value + 100
+}

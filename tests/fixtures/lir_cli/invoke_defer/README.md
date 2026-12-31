@@ -1,7 +1,5 @@
 # Static cleanup
 
-Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass the directory with `--fixtures` and select individual cases with `--case`.
-
 ## Synchronous exits and refusals
 
 `sync/eager_immutable` is the smallest executable witness. Its immutable copy retains the earlier value even though the mutable binding changes before return. `sync/normal_return` checks late reads of a mutable binding and LIFO order. `sync/result_snapshot` checks that cleanup can update a binding after the function has evaluated its scalar return value.
@@ -22,7 +20,7 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 
 ## Suspending cleanup
 
-The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. The scheduler runner executes them on both back ends, except `indirect_callable`, whose local function variable is assigned twice and still stops at a lowering refusal. The Source CLI suite checks all seven. The `thread_spawn` case starts a thread inside a cleanup.
+The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. They also run with random worker counts and scheduler seeds, except `indirect_callable`, whose local function variable is assigned twice and still stops at a lowering refusal. The `thread_spawn` case starts a thread inside a cleanup.
 
 The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the inferred prohibition for a contextual `nosuspend` function literal, and the existing restrictions on business errors and returns.
 

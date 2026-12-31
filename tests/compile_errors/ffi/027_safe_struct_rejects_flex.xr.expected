@@ -1,2 +1,2 @@
---> 3:1 E0352
-flexible array fields were removed
+--> 3:5
+this form of field declaration is not supported

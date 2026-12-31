@@ -1,0 +1,6 @@
+import io
+import path
+
+fn here() -> string { return (try! io.realpath(path.Path("."))).toString() }
+
+print(len(here()) > 1)

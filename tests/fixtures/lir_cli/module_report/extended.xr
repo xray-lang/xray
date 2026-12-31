@@ -1,0 +1,7 @@
+import { next, total } from "./_library"
+import { render } from "./_facade"
+
+const header = "report"
+print("entry", header)
+print(render(2), next("tail"), total())
+assert(total() == 44)

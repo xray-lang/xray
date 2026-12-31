@@ -1,0 +1,116 @@
+{
+ "class_panic": {
+  "source_error": "{source}:3:29: error: comptime index out of bounds"
+ },
+ "class_ref_dynamic_panic": {
+  "source_error": "{source}:5:29: error: comptime index out of bounds"
+ },
+ "panic_array": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_assert": {
+  "source_error": "{source}:2:29: error: comptime assertion failed"
+ },
+ "panic_assert_normal": {
+  "source_error": "{source}:2:29: error: comptime assertion failed"
+ },
+ "panic_assert_panics": {
+  "source_error": "{source}:2:29: error: comptime assertion failed"
+ },
+ "panic_batch": {
+  "source_error": "{source}:4:14: error: comptime division by zero"
+ },
+ "panic_bounds_message": {
+  "source_error": "{source}:2:29: error: comptime index out of bounds"
+ },
+ "panic_capture": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_cell": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_cleanup": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_cleanup_local": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_code": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_cross": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_enum": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_error_cleanup_local": {
+  "source_error": "{source}:4:29: error: comptime division by zero"
+ },
+ "panic_eval_once": {
+  "source_error": "{source}:3:29: error: comptime index out of bounds"
+ },
+ "panic_invoke": {
+  "source_error": "{source}:4:29: error: comptime division by zero"
+ },
+ "panic_io": {
+  "source_error": "{source}:2:29: error: `comptime` cannot run this: it only computes from values known while compiling"
+ },
+ "panic_local": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_math": {
+  "source_error": "{source}:2:16: error: a compile-time value is out of the range of its type"
+ },
+ "panic_nested": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_null": {
+  "source_error": "{source}:2:29: error: comptime null unwrap"
+ },
+ "panic_nullable": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_owning": {
+  "source_error": "{source}:2:32: error: comptime assertion failed"
+ },
+ "panic_path_bounds": {
+  "source_error": "{source}:2:29: error: comptime index out of bounds"
+ },
+ "panic_pending_cleanup": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_project_bounds": {
+  "source_error": "{source}:3:29: error: comptime index out of bounds"
+ },
+ "panic_projection_recheck": {
+  "source_error": "{source}:4:29: error: comptime index out of bounds"
+ },
+ "panic_range": {
+  "source_error": "{source}:2:29: error: a compile-time value is out of the range of its type"
+ },
+ "panic_return_info": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_struct": {
+  "source_error": "{source}:3:29: error: comptime division by zero"
+ },
+ "panic_tuple": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "panic_unhandled_assert": {
+  "source_error": "{source}:2:29: error: comptime assertion failed"
+ },
+ "ref_closure_panic": {
+  "source_error": "{source}:2:29: error: comptime division by zero"
+ },
+ "try_assert_comptime": {
+  "source_error": "{source}:6:16: error: comptime forced try raised panic"
+ },
+ "error_channel": {
+  "stdout": "42\n"
+ },
+ "shared_object_cleanup": {
+  "source_error": "{source}:6:32: error: comptime index out of bounds"
+ }
+}

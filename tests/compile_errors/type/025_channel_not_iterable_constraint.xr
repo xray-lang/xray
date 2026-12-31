@@ -1,10 +1,6 @@
-// `for (msg in ch)` is legal, but a channel does not satisfy Iterable<T>:
-// that form lowers to a dedicated receive loop (XI_CHAN_RECV) rather than the
-// iterator protocol, and a channel carries no iterator() method. A nested
-// generic body keeps its type parameter into lowering and drives iteration
-// through iterator(), so admitting Channel here would compile and then panic
-// at run time. Receive from the channel directly, or collect into an Array
-// first.
+// `for (value in rx)` is legal, but a Receiver does not satisfy Iterable<T>:
+// the loop receives from the channel and does not go through an iterator.
+// Receive from the channel directly, or collect into an Array first.
 
 fn total<T: Iterable<i64>>(xs: T) -> i64 {
     var n = 0
@@ -14,8 +10,8 @@ fn total<T: Iterable<i64>>(xs: T) -> i64 {
     return n
 }
 
-var ch = Channel<i64>(4)
-ch.send(1)
-ch.send(2)
-ch.close()
-print(total(ch))
+const (tx, rx) = Channel<i64>(4)
+_ = tx.send(1)
+_ = tx.send(2)
+tx.close()
+print(total(rx))

@@ -3,9 +3,9 @@ import mem
 fn choose(flag: bool) -> MutPtr<u8> {
     var buffer = mem.Buffer(8)
     var borrowed = unsafe { buffer.borrowPtr() }
-    var foreign = mem.mutPtr<u8>(0)
+    var foreign = MutPtr<u8>.null()
     var selected = flag ? borrowed : foreign
     return selected
 }
 
-print(choose(true).isNull())
+_ = choose(true)

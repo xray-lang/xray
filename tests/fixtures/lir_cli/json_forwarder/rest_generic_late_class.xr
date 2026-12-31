@@ -1,0 +1,5 @@
+import {Report, Parcel, relay, relayDefault} from "./rest_generic_printing_provider"
+fn verify() {
+    relayDefault<Parcel>("{\"id\":4,\"details\":{\"code\":7},\"late\":1e400}")
+}
+verify()

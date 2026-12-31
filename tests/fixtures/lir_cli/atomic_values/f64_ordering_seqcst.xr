@@ -1,0 +1,8 @@
+const counter = Atomic(1.5)
+const alias = counter
+print(alias.fetchAdd(2.25, Ordering.SeqCst) == 1.5)
+print(counter.load(Ordering.SeqCst) == 3.75)
+counter.sub(2.25, Ordering.SeqCst)
+print(alias.swap(2.25, Ordering.SeqCst) == 1.5)
+counter.store(-0.0, Ordering.SeqCst)
+print(alias.load(Ordering.SeqCst) == 0.0)

@@ -1,5 +1,3 @@
 type AmbiguousBorrow = fn(Slice<u8>, Slice<u8>) -> Slice<u8>
 
-fn main() {}
-
-main()
+fn use(pick: AmbiguousBorrow) {}

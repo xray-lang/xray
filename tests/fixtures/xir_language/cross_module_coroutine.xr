@@ -1,0 +1,11 @@
+import { child } from "./_cross_module_coroutine_library"
+
+fn answer() -> i64 {
+    return child(7)
+}
+
+fn consumerAnswer() -> i64 {
+    return answer()
+}
+
+print(consumerAnswer())

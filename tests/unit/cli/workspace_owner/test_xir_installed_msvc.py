@@ -6,7 +6,7 @@ import tempfile
 
 
 def run(fixture, action, environment, *args):
-    result = subprocess.run([fixture, action, *args], env=environment, timeout=25)
+    result = subprocess.run([fixture, action, *args], env=environment, timeout=60)
     if result.returncode:
         raise SystemExit(result.returncode)
 

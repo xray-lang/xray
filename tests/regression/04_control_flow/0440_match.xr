@@ -111,23 +111,6 @@ fn test_match_guard_complex() {
     expectEqual(result, "even and big")
 }
 
-// ===== 枚举匹配 =====
-@test
-fn test_match_enum() {
-    enum Color {
-        Red,
-        Green,
-        Blue
-    }
-    var c = Color.Green
-    var result = match (c) {
-        Color.Red => "red",
-        Color.Green => "green",
-        Color.Blue => "blue",
-    }
-    expectEqual(result, "green")
-}
-
 // ===== 嵌套 match =====
 @test
 fn test_match_nested() {

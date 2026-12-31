@@ -1,0 +1,20 @@
+import io
+import os
+import { Path } from path
+import time
+
+const given = try! os.args()
+const python = given[0]
+const helper = given[1]
+
+// A finished child leaves what it started alone, a detached child outlives the program,
+// and a child that nobody waited for does not.
+fn main() throws(os.ProcessError) {
+    const status = os.start(python, [helper, "parent", "survivor"]).wait()
+    print("parent ${match (status) { os.ExitStatus.Exited { code } => code, _ => -1 }}")
+    print("detached ${os.startDetached(python, [helper, "survive", "detached"]) > 0}")
+    const owned = os.start(python, [helper, "wait", "owned"])
+    while (!io.exists(Path("owned"))) { time.sleep(2) }
+    print("owned ${owned.tryWait() == null}")
+}
+main()

@@ -1,6 +1,0 @@
-fn xray_no_alloc_array_with_capacity_reject() -> i64 {
-    var xs = Array.withCapacity(16)
-    return len(xs)
-}
-
-print(xray_no_alloc_array_with_capacity_reject())

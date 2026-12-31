@@ -1,8 +1,8 @@
 interface Writer {
-    write(value: ref i64)
+    write(value: move Array<i64>)
 }
 
 class BadWriter implements Writer {
-    write(value: i64) {
+    write(value: Array<i64>) {
     }
 }

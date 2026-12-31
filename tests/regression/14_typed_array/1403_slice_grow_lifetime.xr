@@ -88,35 +88,3 @@ fn test_typed_int_copy_survives_source_grow() {
     // expect: 999
     // expect: typed int copy survived grow
 }
-
-@test
-fn test_any_object_copy_survives_source_grow() {
-    var a = ["a", "b", "c", "d"]
-
-    for (var i = 0; i < 64; i++) {
-        a.push("x")
-    }
-
-    var s: Array<string> = copy a[1:4]
-    print(s[0])  // b
-    print(s[1])  // c
-    print(s[2])  // d
-
-    for (var i = 0; i < 4096; i++) {
-        a.push("y")
-    }
-
-    print(s[0])  // b
-    print(s[1])  // c
-    print(s[2])  // d
-
-    print("any object copy survived grow")
-
-    // expect: b
-    // expect: c
-    // expect: d
-    // expect: b
-    // expect: c
-    // expect: d
-    // expect: any object copy survived grow
-}

@@ -1,2 +1,2 @@
 --> 1:7 E0375
-Class 'BadSig' implements Hashable but is missing equals(other: BadSig) -> bool and hash() -> i64
+Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods

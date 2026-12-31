@@ -1,5 +1,4 @@
 """Execute the exact emitted NEW/READ handoffs with real runtime fault controls."""
-from pathlib import Path
 import re
 
 
@@ -13,9 +12,7 @@ def _block_end(text, opening):
     raise ValueError("unterminated generated forwarding conditional")
 
 
-def array_forward_observer_source(generated):
-    generated = Path(generated)
-    emitted = generated.read_text(encoding="ascii")
+def array_forward_observer(emitted):
     selected = {}
     pattern = re.compile(
         r"    xrl_binding_forwarded = xrt_managed_frame_try_forward\(xrl_frame, xrl_payload, "
@@ -72,9 +69,7 @@ def array_forward_observer_source(generated):
 #include <stdlib.h>
 #include <string.h>
 #define REQUIRE(c) do { if (!(c)) { fprintf(stderr,"Array forward observer line %d: %s\n",__LINE__,#c); abort(); } } while (0)
-'''
-    text += f'#include "{generated.name}"\n'
-    text += r'''
+
 enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO,
     OLD_TARGET, COUNT_MAX, COUNT_ZERO, SHARED_ONE, SHARED_LIMIT, SAME_TARGET, MODE_COUNT };
 typedef struct ForwardObservation {

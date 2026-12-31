@@ -1,0 +1,5 @@
+fn leaf() -> i64 { return state }
+fn middle() -> i64 { return leaf() }
+fn top() -> i64 { return middle() }
+print(top())
+var state = 7

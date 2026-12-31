@@ -1,0 +1,2 @@
+const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]
+try! JSON.set(roots[0], ["x"], 2)

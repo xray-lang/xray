@@ -1,5 +1,6 @@
 /* Real Hashable declaration owners survive producer retirement and cold reads.
  * This gate grants static qualification, never a runtime guest-key carrier. */
+#include "../../fault_points.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_internal.h"
@@ -136,7 +137,7 @@ static void cold_failures(const XrXirCompileContext *compile,const XrXirCheckedP
     size_t sites=source_fixture_compile_attempts;CHECK(sites);facts(compile,decoded,false);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    for(size_t p=0;p<sites;++p) {
+    for(size_t p=0;p<sites;p=fault_point_next(p,sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p;source_fixture_compile_injected=false;
         CHECK(xr_xir_compile_checked_read(compile,packet->bytes,packet->length,&decoded,NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(source_fixture_compile_injected && !decoded);
@@ -148,7 +149,7 @@ static void cold_failures(const XrXirCompileContext *compile,const XrXirCheckedP
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xir_checked_read(compile,packet->bytes,packet->length,&decoded,NULL,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls;xr_xir_compile_artifact_free(decoded);decoded=NULL;CHECK(polls);
-    for(size_t p=1;p<=polls;++p) {
+    for(size_t p=1;p<=polls;p=fault_point_next(p,polls+1)) {
         cancellation=(Cancel){0,p};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_checked_read(compile,packet->bytes,packet->length,&decoded,NULL,&control)==XR_XIR_CANCELLED);
@@ -165,7 +166,7 @@ static void clone_failures(const XrXirCompileContext *compile,const XrXirArtifac
     CHECK(copy->hashable_witnesses!=m->declarations->hashable_witnesses &&
         copy->hashable_witness_count==m->declarations->hashable_witness_count);
     xr_xir_compile_declarations_free(copy);copy=NULL;
-    for(size_t p=0;p<sites;++p) {
+    for(size_t p=0;p<sites;p=fault_point_next(p,sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p;source_fixture_compile_injected=false;
         CHECK(xr_xir_compile_declarations_clone(compile,m->declarations,m->function_count,NULL,&copy)==XR_XIR_OUT_OF_MEMORY);
         CHECK(source_fixture_compile_injected && !copy && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
@@ -210,13 +211,8 @@ static void closed_origin_refusal(const XrXirCompileContext *compile,const XrXir
 #include "hashable_closed_reader_cases.inc.c"
 #include "hashable_native_owner_cases.inc.c"
 #include "hash_native_declaration_cases.inc.c"
-int main(int argc,char **argv) {
-    if(argc>=2 && !strcmp(argv[1],"--hash-query")) {
-        CHECK(argc==2 || argc==3);
-        hash_native_declarations(argc==3?argv[2]:NULL);
-        return 0;
-    }
-    CHECK(argc==1);
+int main(void) {
+    hash_native_declarations();
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
     CHECK(xr_compile_resources_new(&limits,&compile.resources)==XR_COMPILE_RESOURCE_OK);
     compile.limits=xr_xir_compile_default_limits();

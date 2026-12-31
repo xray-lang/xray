@@ -1,3 +1,4 @@
+// overflow-checks: off
 // A true assertion over every kind of condition leaves its values as they are.
 enum Kind { One, Two }
 struct Point { x: i64; on: bool }

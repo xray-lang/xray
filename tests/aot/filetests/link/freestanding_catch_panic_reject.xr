@@ -1,9 +1,0 @@
-fn xray_catch_panic_reject(n: i64) -> i64 {
-    var out = 0
-    try {
-        out = 10 / n
-    } catch panic (p) {
-        out = -1
-    }
-    return out
-}

@@ -1,0 +1,1 @@
+interface I{f<T,T>(value:T)->T}

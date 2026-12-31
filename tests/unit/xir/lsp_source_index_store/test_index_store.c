@@ -99,25 +99,22 @@ static void store_bad_arguments(void) {
     CHECK(xlsp_source_index_store_visit(NULL,store_visit,NULL)==XR_XIR_BAD_STRUCTURE);
     xlsp_source_index_store_free(store);xr_compile_resources_release(resources);CHECK(!runtime_live&&!runtime_bytes);
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool faults=argc==1;
     runtime_attempts=0;runtime_fail_at=SIZE_MAX;XrCompileResourceStats needed={0};
     CHECK(store_trace(store_limits,&needed)==XR_XIR_OK);size_t sites=runtime_attempts;
-    if(faults)for(size_t site=0;site<sites;++site) {
+    for(size_t site=0;site<sites;++site) {
         runtime_attempts=0;runtime_fail_at=site;CHECK(store_trace(store_limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>site);
     }
     runtime_fail_at=SIZE_MAX;
-    if(faults){
-        CHECK(needed.peak_bytes&&needed.peak_bytes<UINT64_MAX);
-        for(int delta=-1;delta<=1;++delta) {
-            XrCompileResourceLimits exact=store_limits;
-            exact.memory_limit=delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta;
-            CHECK(store_trace(exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-        }
-        CHECK(store_trace(store_limits,NULL)==XR_XIR_OK);
+    CHECK(needed.peak_bytes&&needed.peak_bytes<UINT64_MAX);
+    for(int delta=-1;delta<=1;++delta) {
+        XrCompileResourceLimits exact=store_limits;
+        exact.memory_limit=delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta;
+        CHECK(store_trace(exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
     }
+    CHECK(store_trace(store_limits,NULL)==XR_XIR_OK);
     store_bad_arguments();
-    printf("LSP real syntax index store Source/receipt FI=%zu; owner death, atomic replacement, exact ranges, component removal, physical=0/0; full=%d\n",sites,faults?1:0);
+    printf("LSP real syntax index store Source/receipt FI=%zu; owner death, atomic replacement, exact ranges, component removal, physical=0/0\n",sites);
     return 0;
 }

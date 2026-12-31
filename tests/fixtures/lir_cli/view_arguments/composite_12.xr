@@ -1,0 +1,25 @@
+type Level0 = i64
+type Level1 = (Array<Level0>, Array<Level0>)
+type Level2 = (Array<Level1>, Array<Level1>)
+type Level3 = (Array<Level2>, Array<Level2>)
+type Level4 = (Array<Level3>, Array<Level3>)
+type Level5 = (Array<Level4>, Array<Level4>)
+type Level6 = (Array<Level5>, Array<Level5>)
+type Level7 = (Array<Level6>, Array<Level6>)
+type Level8 = (Array<Level7>, Array<Level7>)
+type Level9 = (Array<Level8>, Array<Level8>)
+type Level10 = (Array<Level9>, Array<Level9>)
+type Level11 = (Array<Level10>, Array<Level10>)
+type Level12 = (Array<Level11>, Array<Level11>)
+class H {
+    cells: Array<Level12>
+    init() { this.cells = [] }
+}
+fn q(data: Slice<u8>, h: H) -> i64 {
+    h.cells = []
+    return len(data)
+}
+fn code(data: Slice<u8>, h: H) -> i64 {
+    return q(data, h)
+}
+print(8)

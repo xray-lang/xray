@@ -1,0 +1,11 @@
+fn answer() -> string {
+    var s = "ab"
+    s = s + "cd"
+    return s
+}
+
+fn run() -> string {
+    return comptime answer()
+}
+
+print(run())

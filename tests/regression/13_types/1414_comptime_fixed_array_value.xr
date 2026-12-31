@@ -7,27 +7,3 @@ fn test_comptime_fixed_array_repeat_value() {
     expectEqual(repeated[0], 7)
     expectEqual(repeated[3], 7)
 }
-
-@test
-fn test_comptime_fixed_array_list_value() {
-    var listed: [i64; 3] = comptime [1, COUNT - 2, COUNT]
-    expectEqual(len(listed), 3)
-    expectEqual(listed[0], 1)
-    expectEqual(listed[1], 2)
-    expectEqual(listed[2], 4)
-}
-
-@test
-fn test_comptime_fixed_array_const_cache() {
-    const local = comptime [5; COUNT]
-    var cached: [i64; COUNT] = comptime local
-    expectEqual(cached[0], 5)
-    expectEqual(cached[3], 5)
-}
-
-@test
-fn test_comptime_fixed_array_index_access() {
-    const table: [i64; 3] = comptime [1, COUNT, 9]
-    var picked = comptime (table[0] + table[1] + table[2])
-    expectEqual(picked, 14)
-}

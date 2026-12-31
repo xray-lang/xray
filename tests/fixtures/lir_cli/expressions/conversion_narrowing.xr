@@ -1,0 +1,1 @@
+fn narrow(value:i64)->i8{return value}

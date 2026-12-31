@@ -1,5 +1,0 @@
-fn xray_no_alloc_string_iterator_reject(value: string) -> bool {
-    return value.runes().hasNext()
-}
-
-print(xray_no_alloc_string_iterator_reject("edge"))

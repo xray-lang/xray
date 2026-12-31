@@ -1,0 +1,3 @@
+import { panicThrows } from "./root"
+
+panicThrows()

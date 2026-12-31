@@ -1,0 +1,2 @@
+fn value() -> i64 | string { return 7 }
+var got = value()

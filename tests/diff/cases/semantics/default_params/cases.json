@@ -1,0 +1,23 @@
+{
+  "caller_captures": {
+    "stdout": "11 12\n42\n13 14\n"
+  },
+  "comptime_captures": {
+    "stdout": "3 3 4\nabc! 42\nx 42\nabc\n"
+  },
+  "constant_captures": {
+    "stdout": "1 2 2\n3 4\n12\n3 4 3\n"
+  },
+  "default_evaluated_per_call": {
+    "stdout": "1\n2\n99\n3\n3\n"
+  },
+  "defaults_run_each_other": {
+    "stdout": "121 4\n121 4\ncaught Missing.Name 4\ncaught Missing.Name\ncaught Missing.Name\n"
+  },
+  "explicit_null_does_not_use_default": {
+    "stdout": "true\ntrue\ntrue\nlocal\nnull\nremote\nJohn Unknown\nJohn Doe\n"
+  },
+  "value_throws": {
+    "stdout": "4\n0\ncaught Missing.Name\ncaught Missing.Name\n3\ncaught Missing.Name\ncaught an error\n6\nleft\ncaught Missing.Name\n7\ncaught Missing.Name\ncaught Missing.Name\n11\ncaught Missing.Name\ncaught Missing.Name\n13\n"
+  }
+}

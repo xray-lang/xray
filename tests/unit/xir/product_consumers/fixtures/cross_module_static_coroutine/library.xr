@@ -1,7 +1,0 @@
-export class Worker {
-  static child(value: i64) -> i64 {
-    Task.yieldNow()
-    Task.yieldNow()
-    return value
-  }
-}

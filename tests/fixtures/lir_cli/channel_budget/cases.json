@@ -4,7 +4,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -13,7 +12,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -22,7 +20,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -31,7 +28,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -40,7 +36,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -49,7 +44,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8192\n",
     "stderr_utf8": ""
   },
@@ -58,7 +52,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -67,7 +60,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -76,7 +68,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -85,7 +76,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -94,7 +84,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -103,7 +92,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
   },
@@ -112,7 +100,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -121,7 +108,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -130,7 +116,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -139,7 +124,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -148,7 +132,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -157,7 +140,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -166,7 +148,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -175,7 +156,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -184,7 +164,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -193,7 +172,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -202,7 +180,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -211,7 +188,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n8386560\n",
     "stderr_utf8": ""
   },
@@ -220,7 +196,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -229,7 +204,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -238,7 +212,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n12288\n",
     "stderr_utf8": ""
   },
@@ -247,7 +220,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "127\n3072\n",
     "stderr_utf8": ""
   },
@@ -256,7 +228,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "127\n3072\n",
     "stderr_utf8": ""
   },
@@ -265,7 +236,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "127\n3072\n",
     "stderr_utf8": ""
   },
@@ -274,7 +244,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "done\n",
     "stderr_utf8": ""
   },
@@ -283,7 +252,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "done\n",
     "stderr_utf8": ""
   },
@@ -292,7 +260,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "done\n",
     "stderr_utf8": ""
   }

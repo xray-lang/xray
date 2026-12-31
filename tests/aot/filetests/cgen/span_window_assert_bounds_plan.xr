@@ -1,9 +1,0 @@
-fn provenWindowLength(values: Slice<u64>, start: i64) -> i64 {
-    assert(start >= 0)
-    assert(start <= len(values) - 2)
-    var window = values.window(start, 2)
-    return len(window)
-}
-
-var values: [u64; 4] = [11, 13, 17, 19]
-print(provenWindowLength(values[:], 1))

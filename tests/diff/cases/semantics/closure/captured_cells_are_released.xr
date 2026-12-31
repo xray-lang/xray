@@ -1,0 +1,26 @@
+// The cell of a captured variable is released with the closure that reads it.
+import runtime
+
+fn mutate_through_capture(i: i64) -> i64 {
+    var value = i
+    fn read() -> i64 {
+        return value
+    }
+    value = i + 1
+    return read()
+}
+
+// The harness always passes a decimal count, and int(s) now throws on anything
+// else (spec 13.2) instead of yielding a null to fall back from.
+var rounds = 200000
+var before = runtime.liveObjects()
+var checksum = 0
+var i = 0
+while (i < rounds) {
+    checksum += mutate_through_capture(i)
+    i += 1
+}
+
+assert(checksum == rounds * (rounds + 1) / 2)
+assert(runtime.liveObjects() - before < 1024)
+print("released")

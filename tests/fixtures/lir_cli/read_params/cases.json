@@ -1,0 +1,27 @@
+{
+  "default_read_rest_param": {},
+  "read_param_array_store_local_alias": {},
+  "read_param_field_projection_return_alias": {
+    "stdout": "2\n"
+  },
+  "read_param_field_store_local_alias": {},
+  "read_param_forward_chain_local_retain": {},
+  "read_param_forwarded_local_retain": {},
+  "read_param_index_store_local_alias": {},
+  "read_param_local_alias_array_store": {},
+  "read_param_local_alias_field_store": {},
+  "read_param_local_alias_return": {
+    "stdout": "2\n"
+  },
+  "read_param_map_store_local_alias": {},
+  "read_param_reassigned_alias_array_store": {},
+  "read_param_return_alias": {
+    "stdout": "2\n"
+  },
+  "read_param_returned_closure_local_retain": {
+    "stdout": "3\n"
+  },
+  "read_param_stored_closure_local_retain": {
+    "stdout": "4\n"
+  }
+}

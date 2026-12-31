@@ -281,10 +281,10 @@ static void resource_cases(void) {
     tool_faults(false,false);tool_faults(true,false);tool_faults(false,true);
     same_owner_faults();resource_axes();owner_case();
 }
-int main(int argc,char **argv) {
+int main(void) {
     xr_test_suppress_dialogs();
-    if(argc==2 && !strcmp(argv[1],"--resources")){resource_cases();return 0;}
-    CHECK(argc==1);request_control_cases();analyze_cases();definition_cases();owner_case();
+    request_control_cases();analyze_cases();definition_cases();owner_case();
+    resource_cases();
     puts("MCP analyze/source definition: independent normal, refusal, NUL, ambiguity, lifetime and recovery PASS");
     return 0;
 }

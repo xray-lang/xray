@@ -1,0 +1,2 @@
+struct Item { value:i64 }
+var user={"name":"A","item":Item{value:1}}

@@ -1,0 +1,18 @@
+import { Far } from "./_far"
+export class Root {
+    protected read(by: i64 = 42) -> i64 { return by }
+    peek() -> i64 { return 21 }
+    weight(by: i64 = 9) -> i64 { return by }
+    take<T>(x: move T) -> T { return x }
+    protected echo<T>(x: move T) -> T { return x }
+}
+export open class Branch extends Root {
+    count(by: i64 = 7) -> i64 { return by }
+    other() -> Other { return Other() }
+    repeatValue<T>(x: move T) -> T { return x }
+}
+export open class Near extends Far {}
+export open class Other {
+    read() -> i64 { return 0 }
+    take<T>(x: move T) -> T { return x }
+}

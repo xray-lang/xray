@@ -1,0 +1,57 @@
+// A call to an unsafe function needs an unsafe block around the call itself.
+import mem
+
+unsafe fn plain(value: i64) -> i64 { return value }
+class Box {
+    unsafe fn read() -> i64 { return 1 }
+    static unsafe fn make() -> i64 { return 2 }
+}
+class Base { unsafe fn read() -> i64 { return 1 } }
+class Derived extends Base { override unsafe fn read() -> i64 { return 2 } }
+struct Point {
+    x: i64
+    unsafe fn read() -> i64 { return this.x }
+}
+enum Level {
+    Low, High
+    unsafe fn rank() -> i64 { return 1 }
+}
+class Rows { unsafe fn iterator() -> Iterator<i64> { yield 1 } }
+const box = Box()
+const base: Base = Derived()
+const point = Point{x: 1}
+const level = Level.High
+
+print(plain(1))
+print(unsafe { plain(1) } + plain(2))
+print(Box.make())
+print(box.read())
+print(base.read())
+print(point.read())
+print(level.rank())
+const task = go plain(1)
+print(await task)
+for (row in Rows()) { print(row) }
+fn fill() {
+    var buffer = mem.Buffer(4)
+    mem.set(buffer.borrowPtr(), 65, 1000000)
+}
+
+// Being inside an unsafe function, or inside a function that is written in
+// an unsafe block, is not enough.
+unsafe fn outer() -> i64 { return plain(1) }
+const closure = unsafe { (fn() -> i64 { return plain(1) }) }
+fn deferred() { unsafe { defer { print(plain(1)) } } }
+fn defaulted(value: i64 = plain(1)) {}
+unsafe { defaulted() }
+class Holder { value: i64 = plain(1) }
+unsafe { Holder() }
+
+// The call check needs the name, so no value of any function type exists.
+const value = unsafe { plain }
+const typed: fn(i64) -> i64 = unsafe { plain }
+fn take(f: fn(i64) -> i64) {}
+unsafe { take(plain) }
+const made = unsafe { Box.make }
+const bound = unsafe { box.read }
+const virtual = unsafe { base.read }

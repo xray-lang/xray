@@ -1,0 +1,29 @@
+{
+  "captured": {
+    "stdout": "3\n"
+  },
+  "copy_ref_return": {
+    "stdout": "false\ntrue\n2\n3\n"
+  },
+  "empty_delete_clear": {
+    "stdout": "0\nfalse\ntrue\nfalse\n1\n0\n"
+  },
+  "empty_direct_branch": {
+    "stdout": "0\n0\n"
+  },
+  "empty_float": {
+    "stdout": "0\n"
+  },
+  "module_binding": {
+    "stdout": "3\ntrue\n"
+  },
+  "module_text": {
+    "stdout": "2\n"
+  },
+  "snapshot_loop": {
+    "stdout": "true\n3\n1\n1\n1\n"
+  },
+  "spec_map_set": {
+    "stdout": "95\n3\n2\ntrue\n"
+  }
+}

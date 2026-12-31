@@ -1,0 +1,6 @@
+import time
+const cpu: i64 = time.cpuNanos()
+print(cpu >= 0)
+const off: i64 = time.localOffset(0)
+print(off >= -86400000)
+print(off <= 86400000)

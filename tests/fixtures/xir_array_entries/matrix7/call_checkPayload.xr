@@ -1,0 +1,3 @@
+import { checkPayload } from "./root"
+
+checkPayload()

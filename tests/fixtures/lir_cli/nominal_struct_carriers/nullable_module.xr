@@ -1,0 +1,4 @@
+struct Row { name: string }
+var row: Row? = null
+fn probe() -> string { row = Row{ name: "a" }; return row!.name }
+print(probe())

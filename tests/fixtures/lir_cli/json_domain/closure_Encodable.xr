@@ -1,0 +1,3 @@
+const answer = fn() -> i64 {return 11}
+fn admit<T>(value:T) -> i64 where T: JSON.Encodable {return 42}
+print(admit<fn() -> i64>(answer))

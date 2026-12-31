@@ -1,0 +1,3 @@
+@derive(JSON)
+class R { x: i64; init(input: i64) { this.x = input } }
+const value = JSON.decodeObject<R>({"x": 3})

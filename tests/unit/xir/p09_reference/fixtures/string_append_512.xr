@@ -1,6 +1,0 @@
-export fn p09Answer()->i64{
-    var text=""
-    var i=0
-    while(i<512){text+="x";i+=1}
-    return len(text)
-}

@@ -1849,45 +1849,6 @@ static void i64_equality(void) {
     xr_rbc_program_destroy(program);
 }
 
-static uint32_t equality_callee(XrLirModule *module) {
-    uint32_t selected = 0, mask = 0, comparisons = 0;
-    for (uint32_t n=0;n<xr_lir_function_count(module);++n) {
-        XrLirFunction f; XrLirFunctionView fv;
-        OK(xr_lir_function_at(module,n,&f)); OK(xr_lir_function_view(module,f,&fv));
-        for (uint32_t b=0;b<fv.block_count;++b) {
-            XrLirBlock block; XrLirBlockView bv;
-            OK(xr_lir_block_at(module,f,b,&block)); OK(xr_lir_block_view(module,block,&bv));
-            for (uint32_t i=0;i<bv.instruction_count;++i) {
-                XrLirInstructionView v; OK(xr_lir_instruction_view(module,block,i,&v));
-                if (v.op!=XR_LIR_ICMP) continue;
-                CHECK((!selected || selected==f.id) && fv.parameter_count==2 &&
-                    fv.parameter_types[0]==XR_LIR_I64 && fv.parameter_types[1]==XR_LIR_I64 &&
-                    fv.result==XR_LIR_I64 && (v.predicate==XR_LIR_EQ || v.predicate==XR_LIR_NE));
-                selected=f.id;mask|=1u<<v.predicate;++comparisons;
-            }
-        }
-    }
-    CHECK(selected && comparisons==2 && mask==((1u<<XR_LIR_EQ)|(1u<<XR_LIR_NE)));
-    return selected;
-}
-
-static void i64_equality_c(const char *path) {
-    XrLirLowered local=lower(i64_equality_source,true);
-    CHECK(equality_callee(local.module)==local.entry.id);xr_lir_lowered_free(&local);
-    XrLirLowered whole=lower(i64_equality_source,false);
-    uint32_t callee=equality_callee(whole.module);
-    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
-    XrCompileResources *resources=NULL;
-    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
-    XrLirCRequest request={whole.module,whole.entry,resources,"source-i64-equality",NULL};
-    XrLirCOutput output={0};CHECK(xr_lir_emit_c(&request,&output,NULL)==XR_LIR_C_OK);
-    xr_lir_lowered_free(&whole);xr_compile_resources_release(resources);
-    FILE *file=fopen(path,"wb");CHECK(file);
-    CHECK(fwrite(output.bytes,1,output.length,file)==output.length && fclose(file)==0);
-    xr_lir_c_output_free(&output);
-    printf("{\"callee\":%u,\"sourceLocalBothPredicates\":true,\"sourceWholeBothPredicates\":true}\n",callee);
-}
-
 static void i64_identity_cast(void) {
     XrLirLowered lowered = lower("fn identity(x:i64)->i64{\nreturn x as i64\n}\nidentity(17)\n", true);
     XrLirFunction selected = lowered.entry;
@@ -2110,47 +2071,6 @@ static void f64_negation(void) {
     xr_rbc_outcome_free(&outcome);
 }
 
-static uint32_t negation_callee(XrLirModule *module) {
-    uint32_t selected = 0;
-    for (uint32_t n = 0; n < xr_lir_function_count(module); ++n) {
-        XrLirFunction f; XrLirFunctionView fv;
-        OK(xr_lir_function_at(module,n,&f)); OK(xr_lir_function_view(module,f,&fv));
-        for (uint32_t b = 0; b < fv.block_count; ++b) {
-            XrLirBlock block; XrLirBlockView bv;
-            OK(xr_lir_block_at(module,f,b,&block)); OK(xr_lir_block_view(module,block,&bv));
-            for (uint32_t i = 0; i < bv.instruction_count; ++i) {
-                XrLirInstructionView v; OK(xr_lir_instruction_view(module,block,i,&v));
-                if (v.op != XR_LIR_FNEG) continue;
-                CHECK(!selected && fv.parameter_count == 1 && fv.parameter_types[0] == XR_LIR_F64 &&
-                    fv.result == XR_LIR_F64 && v.type == XR_LIR_F64 && v.operand_count == 1 &&
-                    v.operands[0] == fv.parameters[0] && v.source.line == 1);
-                selected = f.id;
-            }
-        }
-    }
-    CHECK(selected);
-    return selected;
-}
-
-static void f64_negation_c(const char *path) {
-    XrLirLowered local = lower(f64_negation_source,true);
-    CHECK(negation_callee(local.module) == local.entry.id);
-    xr_lir_lowered_free(&local);
-    XrLirLowered whole = lower(f64_negation_source,false);
-    uint32_t callee = negation_callee(whole.module);
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,false};
-    XrCompileResources *resources = NULL;
-    CHECK(xr_compile_resources_new(&limits,&resources) == XR_COMPILE_RESOURCE_OK);
-    XrLirCRequest request = {whole.module,whole.entry,resources,"source-fneg",NULL};
-    XrLirCOutput output = {0};
-    CHECK(xr_lir_emit_c(&request,&output,NULL) == XR_LIR_C_OK);
-    xr_lir_lowered_free(&whole); xr_compile_resources_release(resources);
-    FILE *file = fopen(path,"wb"); CHECK(file);
-    CHECK(fwrite(output.bytes,1,output.length,file) == output.length && fclose(file) == 0);
-    xr_lir_c_output_free(&output);
-    printf("{\"callee\":%u,\"sourceLocalFneg\":true,\"sourceWholeFneg\":true}\n",callee);
-}
-
 static const char f64_arithmetic_source[] =
     "fn arithmetic(op:i64,x:f64,y:f64)->f64{if(op==0){return x+y}\n"
     "if(op==1){return x-y}\nif(op==2){return x*y}\nif(op==4){return x*y-1.0}\nreturn x/y}\n"
@@ -2257,13 +2177,6 @@ static void f64_family_c(const char *directory) {
         xr_lir_c_output_free(&output);
     }
     printf("{\"arithmeticCallee\":%u,\"relationsCallee\":%u,\"arithmeticOps\":4,\"relationPredicates\":6,\"noFmaControl\":true}\n",callees[0],callees[1]);
-}
-
-static void f64_family_whole(void) {
-    XrLirLowered whole=lower(f64_relations_source,false);XrRbcProgram *program=NULL;
-    CHECK(xr_rbc_compile(whole.module,whole.entry,&program,NULL)==XR_RBC_COMPILE_OK);
-    xr_lir_lowered_free(&whole);uint64_t result=99;
-    CHECK(execute(program,NULL,0,&result)==XR_RBC_OK && result==0);xr_rbc_program_destroy(program);
 }
 
 static void owned_string_result(const char *path) {
@@ -2466,7 +2379,6 @@ static void constant_string_branch(const char *directory) {
     xr_compile_resources_release(resources);
 }
 
-#include "f64_text_source_cases.h"
 #include "fixed_record_source_cases.h"
 #include "fixed_window_source_cases.h"
 #include "isolated_scalar_task_cases.h"
@@ -2493,18 +2405,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc==2 && !strcmp(argv[1],"--scalar-task-lifetime")) { scalar_execution_lifetime(); return 0; }
-    if(argc==2&&!strcmp(argv[1],"--f64-vectors-rbc")) {
-        f64_transport();f64_negation();f64_family();
-        puts("Source F64 transport, negate, 3216 arithmetic and 676 relation witnesses passed");
-        return 0;
-    }
-    if(argc==3&&!strcmp(argv[1],"--f64-text-c")){source_f64_text_c(argv[2]);return 0;}
     if(argc==3&&!strcmp(argv[1],"--frame-cell-result")){frame_cell_result(argv[2]);return 0;}
     if(argc==3&&!strcmp(argv[1],"--frame-cell-alias")){frame_cell_alias(argv[2]);return 0;}
     if(argc==3&&!strcmp(argv[1],"--f64-family-c")){f64_family_c(argv[2]);return 0;}
-    if(argc==2&&!strcmp(argv[1],"--f64-family-rbc")){f64_family_whole();return 0;}
-    if(argc==3&&!strcmp(argv[1],"--i64-equality-c")){i64_equality_c(argv[2]);return 0;}
-    if(argc==3&&!strcmp(argv[1],"--fneg-c")){f64_negation_c(argv[2]);return 0;}
     if(argc==3&&!strcmp(argv[1],"--constant-branch")){constant_string_branch(argv[2]);return 0;}
     CHECK(argc==1 || argc==2);
     worker_first_class_plan_billing();

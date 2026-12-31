@@ -1,0 +1,82 @@
+import runtime
+enum Failure { Zero { detail: string } }
+fn divisor(n:i64) throws(Failure) -> i64 {
+if (n == 0) { throw Failure.Zero { detail: "bad-" + string(n) } }
+return n
+}
+fn grid(n:i64) throws(Failure) -> i64 {
+var acc = 0
+if(n > 0) {
+const owner0 = "layer0=${n}"
+acc += 1000 / divisor(n - 1)
+acc += 1000 / divisor(n - 2)
+acc += 1000 / divisor(n - 3)
+acc += 1000 / divisor(n - 4)
+if(n > 1) {
+const owner1 = "layer1=${n}"
+acc += 1000 / divisor(n - 5)
+acc += 1000 / divisor(n - 6)
+acc += 1000 / divisor(n - 7)
+acc += 1000 / divisor(n - 8)
+if(n > 2) {
+const owner2 = "layer2=${n}"
+acc += 1000 / divisor(n - 9)
+acc += 1000 / divisor(n - 10)
+acc += 1000 / divisor(n - 11)
+acc += 1000 / divisor(n - 12)
+if(n > 3) {
+const owner3 = "layer3=${n}"
+acc += 1000 / divisor(n - 13)
+acc += 1000 / divisor(n - 14)
+acc += 1000 / divisor(n - 15)
+acc += 1000 / divisor(n - 16)
+if(n > 4) {
+const owner4 = "layer4=${n}"
+acc += 1000 / divisor(n - 17)
+acc += 1000 / divisor(n - 18)
+acc += 1000 / divisor(n - 19)
+acc += 1000 / divisor(n - 20)
+if(n > 5) {
+const owner5 = "layer5=${n}"
+acc += 1000 / divisor(n - 21)
+acc += 1000 / divisor(n - 22)
+acc += 1000 / divisor(n - 23)
+acc += 1000 / divisor(n - 24)
+if(n > 6) {
+const owner6 = "layer6=${n}"
+acc += 1000 / divisor(n - 25)
+acc += 1000 / divisor(n - 26)
+acc += 1000 / divisor(n - 27)
+acc += 1000 / divisor(n - 28)
+if(n > 7) {
+const owner7 = "layer7=${n}"
+acc += 1000 / divisor(n - 29)
+acc += 1000 / divisor(n - 30)
+acc += 1000 / divisor(n - 31)
+acc += 1000 / divisor(n - 32)
+acc += len(owner7)
+}
+acc += len(owner6)
+}
+acc += len(owner5)
+}
+acc += len(owner4)
+}
+acc += len(owner3)
+}
+acc += len(owner2)
+}
+acc += len(owner1)
+}
+acc += len(owner0)
+}
+return acc
+}
+fn exercise() {
+    try { print(grid(8)) } catch (Failure.Zero { detail }) { print(detail) } catch (err) { print("wrong") }
+    try { print(grid(31)) } catch (Failure.Zero { detail }) { print(detail) } catch (err) { print("wrong") }
+}
+exercise()
+const warm = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == warm)

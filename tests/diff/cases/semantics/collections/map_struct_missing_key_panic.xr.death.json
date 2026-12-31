@@ -1,5 +1,0 @@
-{
-  "exit": 1,
-  "stdout": "one true\n5\n",
-  "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
-}

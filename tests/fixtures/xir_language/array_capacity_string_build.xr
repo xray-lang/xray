@@ -1,0 +1,31 @@
+import "./_array_capacity_string_build_producer" as producer
+
+fn main() -> i64 {
+    return 0
+}
+
+fn short(count: i64, piece: string) -> string {
+    return producer.short(count, piece)
+}
+
+fn digits(count: i64, piece: string) -> string {
+    return producer.digits(count, piece)
+}
+
+fn chunks(count: i64, piece: string) -> string {
+    return producer.short(count, piece)
+}
+
+fn join(count: i64, piece: string) -> string {
+    return producer.join(count, piece)
+}
+
+fn snapshot(count: i64, piece: string) -> (string, string) {
+    return producer.snapshot(count, piece)
+}
+
+fn scalars(count: i64, piece: string) -> string {
+    return producer.scalars(count, piece)
+}
+
+print(main())

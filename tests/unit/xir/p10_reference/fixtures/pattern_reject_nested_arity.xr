@@ -1,3 +1,0 @@
-export fn referenceAnswer()->i64 {
- const ((a,b),c)=((1,),2); return 42
-}

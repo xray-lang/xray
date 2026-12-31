@@ -1,0 +1,4 @@
+class Base{}
+class Empty extends Base{}
+const child=Empty()
+print("empty")

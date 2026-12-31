@@ -1,3 +1,0 @@
-comptime {
-    compile_error("stop here")
-}

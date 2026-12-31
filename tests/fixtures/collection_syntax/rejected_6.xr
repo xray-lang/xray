@@ -1,0 +1,1 @@
+const value = match (input) { {x} => x, _ => 0 }

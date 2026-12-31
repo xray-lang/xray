@@ -1,0 +1,8 @@
+fn add(a:i64,b:i64=20)->i64{return a+b}
+fn mark(value:i64)->i64{print(value);return value}
+fn invoke(){
+const second=mark(2)
+const first=mark(1)
+print(add(b:second,a:first))
+}
+invoke()

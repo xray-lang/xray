@@ -112,13 +112,6 @@ fn test_bool_interpolation() {
     expectEqual(s, "Flag is true")
 }
 
-@test
-fn test_null_interpolation() {
-    var x = null
-    var s = "Value is ${x}"
-    expectEqual(s, "Value is null")
-}
-
 // ===== 多行模板 =====
 
 @test

@@ -1,0 +1,2 @@
+fn invoke(){const xs=[1,2,3];print(xs.reduce(callback:(a,b)=>a+b,initial:4))}
+invoke()

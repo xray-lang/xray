@@ -1,0 +1,6 @@
+const flag = Atomic(false)
+const alias = flag
+print(flag.load())
+print(alias.toggle(), flag.load())
+var (old, matched) = flag.compareExchange(true, false)
+print(old, matched, alias.load())

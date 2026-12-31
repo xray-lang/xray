@@ -1,3 +1,0 @@
---> 1:4 E0384
-OWN-E-VIEW-MUTABLE
-borrowed returns must be 'const Slice<T>'

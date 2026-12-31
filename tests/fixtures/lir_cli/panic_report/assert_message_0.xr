@@ -1,0 +1,5 @@
+fn message() -> string { print("message"); return "ready"}
+fn checked() { defer { print("cleanup") }; assert(true, message()) }
+print("before")
+checked()
+print("after")

@@ -1,0 +1,11 @@
+{
+  "arrays": {
+    "stdout": "nums: [1, 2, 3, 4, 5]\nempty: []\nfirst: 1, last: 5\nafter push(6) + pop(): [1, 2, 3, 4, 5], popped: 6\nafter unshift(0) + shift(): [1, 2, 3, 4, 5], shifted: 0\nnums[1:4] = [2, 3, 4]\nnums[:3]  = [1, 2, 3]\nnums[3:]  = [4, 5]\nindexOf(3) = 2\nincludes(5) = true\nhello, world\nsorted: [1, 2, 3, 5, 8, 9]\nreversed: [9, 8, 5, 3, 2, 1]\nevens: [2, 4, 6, 8, 10]\ndoubled: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]\nsum: 55\neven squares: [4, 16, 36, 64, 100]\nfirst > 5: 6\nall positive: true\nhas > 8: true\nfilled: [7, 7, 7, 7, 7]\n"
+  },
+  "json_processing": {
+    "stdout": "name: Alice\ncity: Beijing\nfirst tag: admin\nupdated age: 31\nadded phone: 123-456-7890\ntyped JSON: {\"name\":\"Alice\",\"age\":31,\"email\":\"alice@example.com\",\"tags\":[\"admin\",\"user\"],\"address\":{\"city\":\"Beijing\",\"zip\":\"100000\"},\"phone\":\"123-456-7890\"}\nx: 1\nmissing salary: null\nupdated: {\"point\":{\"x\":10,\"y\":2},\"label\":\"origin\"}\nconfig: {\"host\":\"localhost\",\"port\":8080,\"debug\":true,\"allowed\":[\"GET\",\"POST\"]}\nconfig keys: [\"host\", \"port\", \"debug\", \"allowed\"]\nhost: localhost\nport: 8080\ndebug: true\nallowed: [\"GET\", \"POST\"]\n"
+  },
+  "maps_and_sets": {
+    "stdout": "scores: {\"alice\": 95, \"bob\": 87, \"charlie\": 92}\nalice: 95\nhas bob: true\nafter delete bob: {\"alice\": 95, \"charlie\": 92, \"dave\": 88}\nlength: 3\nkeys: [\"alice\", \"charlie\", \"dave\"]\nvalues: [95, 92, 88]\n  alice -> 95\n  charlie -> 92\n  dave -> 88\nempty map length: 0\nset: Set([1, 2, 3]), length: 3\nhas 3: true\nafter delete 1: Set([2, 3, 4])\npoint: x=3.0, y=4.0, label=A\nx: 3.0, label: A\n"
+  }
+}

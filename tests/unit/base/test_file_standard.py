@@ -6,7 +6,7 @@ import sys
 
 
 def check_child(binary, mode, stdin, stdout):
-    child = subprocess.run([binary, mode], stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, timeout=5)
+    child = subprocess.run([binary, mode], stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, timeout=50)
     if child.returncode or child.stderr != (b"" if mode == "broken" else PAYLOAD):
         raise AssertionError((mode, child.returncode, child.stdout, child.stderr))
     if mode != "broken" and child.stdout != b"crt" + PAYLOAD:

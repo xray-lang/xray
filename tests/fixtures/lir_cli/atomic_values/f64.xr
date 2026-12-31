@@ -1,0 +1,6 @@
+const counter = Atomic(1.5)
+const alias = counter
+const old = alias.fetchAdd(2.25)
+print(old == 1.5, counter.load() == 3.75)
+counter.sub(2.25)
+print(alias.load() == 1.5)

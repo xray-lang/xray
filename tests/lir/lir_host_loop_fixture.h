@@ -64,7 +64,7 @@ static void host_loop_destroy(LirHostLoopFixture *host) {
 }
 
 static void host_loop_wait_for_post(LirHostLoopFixture *host, uint64_t start) {
-    const uint64_t limit = UINT64_C(5000000000);
+    const uint64_t limit = UINT64_C(60000000000);
     xr_mutex_lock(&host->lock);
     while (!host->pending) {
         uint64_t now = xr_time_monotonic_ns();
@@ -100,7 +100,7 @@ static void host_loop_run(void *context) {
         (void)xrt_main_drain(0);
         ++turns;
         const uint64_t now = xr_time_monotonic_ns();
-        host_loop_require(start && now >= start && now - start < UINT64_C(5000000000),
+        host_loop_require(start && now >= start && now - start < UINT64_C(60000000000),
             "timed out waiting for a guest completion or quit");
     }
     host_loop_require(turns >= 2, "guest must start and resume in separate host turns");

@@ -1,0 +1,73 @@
+{
+  "call_class_project_lifecycle_caughtPanic": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_class_project_lifecycle_caughtThrow": {
+    "stdout": "11\n12 12\n"
+  },
+  "call_class_project_lifecycle_suspended": {
+    "stdout": "1\n13\n117\n3 117\n119\n"
+  },
+  "call_indirect_ref_lifecycle_caughtThrow": {
+    "stdout": "11\n12 12\n"
+  },
+  "call_indirect_ref_lifecycle_suspended": {
+    "stdout": "1\n13\n117\n3 117\n119\n"
+  },
+  "call_lifecycle_caughtPanic": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_lifecycle_caughtThrow": {
+    "stdout": "11\n12 12\n"
+  },
+  "call_lifecycle_suspended": {
+    "stdout": "1\n13\n117\n3 117\n119\n"
+  },
+  "call_project_lifecycle_caughtPanic": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_project_lifecycle_caughtThrow": {
+    "stdout": "11\n12 12\n"
+  },
+  "call_project_lifecycle_suspended": {
+    "stdout": "1\n13\n117\n3 117\n119\n"
+  },
+  "class_project_alias_read": {
+    "source_error": ":8:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `read`"
+  },
+  "class_project_alias_write": {
+    "source_error": ":9:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `write`"
+  },
+  "indirect_ref_lifecycle": {
+    "exit": 1,
+    "stdout": "11\n12 12\n13\n25\n129\n15 129\n131\n132\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "owned_capture": {
+    "stdout": "12\n<fn>\n"
+  },
+  "returned_capture_worker_scalar": {
+    "stdout": "42\n"
+  },
+  "class_access_worker_array_cow": {
+    "stdout": "4240\n"
+  },
+  "returned_capture_worker_relay": {
+    "stdout": "42\n"
+  },
+  "cleanup_forward": {
+    "stdout": "10\n"
+  },
+  "class_project_this_cow": {
+    "stdout": "424240\n"
+  },
+  "recursive_owned_capture": {
+    "stdout": "7\n"
+  }
+}

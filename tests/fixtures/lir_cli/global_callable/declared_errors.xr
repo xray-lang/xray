@@ -1,0 +1,3 @@
+enum E{Bad}
+fn use(callback:fn()->i64)->i64{return callback()}
+print(use(fn() throws(E)->i64{throw E.Bad}))

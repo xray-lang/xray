@@ -1,0 +1,3 @@
+fn small()->i8{return 1}
+fn large()->i64{return 2}
+fn f(t:bool)->i8{return t?small():large()}

@@ -1,0 +1,1 @@
+fn f(t:bool){var y=t?null:null}

@@ -1,0 +1,5 @@
+const counter = Atomic(-0.0)
+var (old, matched) = counter.compareExchange(0.0, 2.25)
+print(old == 0.0, matched, counter.load() == 0.0)
+var (before, accepted) = counter.compareExchange(-0.0, 1.5)
+print(before == 0.0, accepted, counter.load() == 1.5)

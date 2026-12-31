@@ -1,0 +1,26 @@
+{
+  "f32_rounding": {
+    "stdout": "0.020000001\n0.3\n0.050000004\n0.33333334\n"
+  },
+  "finite": {
+    "stdout": "1.5\n-1.5\n0.0\n100.0\n0.1\n3.141592653589793\n0.5\n123456789.0\n0.000125\n-42.75\n"
+  },
+  "fma_contraction": {
+    "stdout": "0.14\n-0.09999999999999999\n0.30000000000000004\n20.294999999999998\n15241.5987654321\n12345678.912296297\n"
+  },
+  "ieee_arithmetic": {
+    "stdout": "false\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n"
+  },
+  "narrowed_overflow_not_reached": {
+    "stdout": "1.5\ninf\n"
+  },
+  "neg_zero_const_pool": {
+    "stdout": "-0.0\n-0.0\n0.0\n-0.0\n"
+  },
+  "rounding_boundary": {
+    "stdout": "0.30000000000000004\n5.551115123125783e-17\n-2.7755575615628914e-17\n1.4142135623730951\n2.0000000000000004\n0.010000000000000002\n0.3333333333333333\n0.6666666666666666\n"
+  },
+  "special_values": {
+    "stdout": "-0.0\n0.0\ntrue\n-0.0\n-0.0\ntrue\n0.5\n-0.25\n"
+  }
+}

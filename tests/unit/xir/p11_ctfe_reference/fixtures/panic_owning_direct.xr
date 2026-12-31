@@ -1,3 +1,0 @@
-fn fail(message:string){assert(false,message)}
-fn unhandled()->string{var text="ab";defer{text=text+"c"};fail(text);return ""}
-export fn run()->string{var text="ab";defer{text=text+"c"};return text}

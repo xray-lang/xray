@@ -1,0 +1,8 @@
+class Box implements Sendable {
+ items: Array<Box>
+ init(items:Array<Box>){this.items=copy items}
+}
+enum E{Bad{value:Box}}
+fn work()->TaskResult<i64,E>{return TaskResult<i64,E>.Success{value:42}}
+export fn answer()->i64{var task=go work();const result=task.awaitResult();return 42}
+print(answer())

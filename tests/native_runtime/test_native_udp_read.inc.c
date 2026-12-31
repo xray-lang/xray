@@ -87,7 +87,7 @@ static XrtTaskStep start_udp_control(void *context, uint32_t role, const int64_t
 }
 
 static void udp_receive_again(UdpReadProbe *probe, XrtNetPoller *poller) {
-    const uint64_t deadline = xr_time_monotonic_ms() + 3000;
+    const uint64_t deadline = xr_time_monotonic_ms() + 60000;
     CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, sizeof(probe->bytes), deadline) == XRT_MANAGED_OK);
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskResult wake = {0};
@@ -152,7 +152,7 @@ static void udp_read_loopback(void *context) {
     xrt_billing_owner_fail_after(binding.ops->billing, 0);
     CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, sizeof(probe->bytes), 0) == XRT_MANAGED_OOM && !probe->read);
     xrt_billing_owner_fail_after(binding.ops->billing, SIZE_MAX);
-    const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == UDP_TIMEOUT ? 50u : 3000u);
+    const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == UDP_TIMEOUT ? 50u : 60000u);
     if (probe->mode == UDP_TIMEOUT) {
         CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)deadline, 0, 1));
     }

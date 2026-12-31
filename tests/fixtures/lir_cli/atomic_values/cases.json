@@ -1,0 +1,77 @@
+{
+  "cas_f64": {
+    "stdout": "true true true\ntrue false true\n"
+  },
+  "cas_f64_zero": {
+    "stdout": "true false true\ntrue true true\n"
+  },
+  "f64_ordering_relaxed": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "f64_ordering_acquire": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "f64_ordering_release": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "f64_ordering_acquirerelease": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "f64_ordering_seqcst": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "ordering_relaxed": {
+    "stdout": "42\n42\n42 true 7\nfalse true\n"
+  },
+  "ordering_acquire": {
+    "stdout": "42\n42\n42 true 7\nfalse true\n"
+  },
+  "ordering_release": {
+    "stdout": "42\n42\n42 true 7\nfalse true\n"
+  },
+  "ordering_acquirerelease": {
+    "stdout": "42\n42\n42 true 7\nfalse true\n"
+  },
+  "ordering_seqcst": {
+    "stdout": "42\n42\n42 true 7\nfalse true\n"
+  },
+  "store_i64": {
+    "stdout": "42\n-7\n"
+  },
+  "store_bool": {
+    "stdout": "true\nfalse\n"
+  },
+  "void_updates": {
+    "stdout": "44\n42\n"
+  },
+  "fetch_sub": {
+    "stdout": "42 40\n40 42\n"
+  },
+  "construct_i64": {
+    "stdout": "42\n"
+  },
+  "construct_bool": {
+    "stdout": "true\n"
+  },
+  "exchange_i64": {
+    "stdout": "40 42\n"
+  },
+  "exchange_bool": {
+    "stdout": "false true\n"
+  },
+  "cas_i64": {
+    "stdout": "40 true 42\n42 false 42\n"
+  },
+  "cas_bool": {
+    "stdout": "false true true\nfalse false false\ntrue false true\ntrue true false\n"
+  },
+  "i64": {
+    "stdout": "40 42\n42\n7 true 9\n"
+  },
+  "bool": {
+    "stdout": "false\nfalse true\ntrue true false\n"
+  },
+  "f64": {
+    "stdout": "true true\ntrue\n"
+  }
+}

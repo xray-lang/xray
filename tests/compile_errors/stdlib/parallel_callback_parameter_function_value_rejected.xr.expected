@@ -1,2 +1,2 @@
---> 5:15
-parallel.forEach callback cannot throw or suspend; call through dynamic function value is not allowed in a parallel callback
+--> 4:5 E0358
+sendable function captures must be immutable and Sendable

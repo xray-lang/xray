@@ -1,0 +1,4 @@
+import time
+for (at in [-1, 0, 999, 1700000000000, -2208988800000]) {
+    print(time.localOffset(at))
+}

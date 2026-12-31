@@ -1,0 +1,3 @@
+import { uncaught } from "./root"
+
+uncaught()

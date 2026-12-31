@@ -1,2 +1,2 @@
---> 6:20 E0356
-go argument transfer of type 'JSON.Object' requires explicit copy(...), move of a proven unique root, or a const/synchronized shared value
+--> 6:5 E0358
+the Task argument `cfg` must be Sendable: `JSON.Value` is not Sendable

@@ -1,0 +1,7 @@
+import "./leaf" as leaf
+
+export const seed: i64 = leaf.base + 2
+const seen: i64 = leaf.bump()
+
+export fn observed() -> i64 { return seen }
+export fn next() -> i64 { return leaf.bump() }

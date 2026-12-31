@@ -1,0 +1,4 @@
+import "./_base_left" as left
+import "./_base_right" as right
+
+print(left.read() + right.read())

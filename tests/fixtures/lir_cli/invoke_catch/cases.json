@@ -1,37 +1,34 @@
 {
-  "inferred_mixed_owned": {"exit": 0, "stdout": "normal\ncaught Left\nleft-true\nrethrown Right\nright-true\n", "stderr": ""},
-  "http2_target": {"stdlib_module": "http2", "exit": 0, "stdout": "::1:8443/path\ninvalid URL: https://example.test:oops/path\nexample.test:1443/again\n", "stderr": ""},
-  "scalar_array_tuple": {"exit": 0, "stdout": "-7\n1.5\ntrue\n", "stderr": ""},
-  "owned_array_tuple": {"exit": 0, "stdout": "201\nnew\nheader\n1\n255\nrefused\n201\nnew\nheader\n1\n255\n1\n", "stderr": ""},
+  "inferred_mixed_owned": {
+    "stdout": "normal\ncaught Left\nleft-true\nrethrown Right\nright-true\n"
+  },
+  "http2_target": {
+    "stdlib_module": "http2",
+    "stdout": "::1:8443/path\ninvalid URL: https://example.test:oops/path\nexample.test:1443/again\n"
+  },
+  "scalar_array_tuple": {
+    "stdout": "-7\n1.5\ntrue\n"
+  },
+  "owned_array_tuple": {
+    "stdout": "201\nnew\nheader\n1\n255\nrefused\n201\nnew\nheader\n1\n255\n1\n"
+  },
   "inferred_nested_prefix": {
-    "exit": 0,
-    "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n",
-    "stderr": ""
+    "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n"
   },
   "inferred_payload_prefix": {
-    "exit": 0,
-    "stdout": "closed\nmissing\nport\n",
-    "stderr": ""
+    "stdout": "closed\nmissing\nport\n"
   },
   "inferred_after_partial_pattern": {
-    "exit": 0,
-    "stdout": "closed\nmissing\nbad\nout\n",
-    "stderr": ""
+    "stdout": "closed\nmissing\nbad\nout\n"
   },
   "inferred_exhaustive_prefix": {
-    "exit": 0,
-    "stdout": "closed\nmissing\nport\n",
-    "stderr": ""
+    "stdout": "closed\nmissing\nport\n"
   },
   "typed_direct": {
-    "exit": 0,
-    "stdout": "7\n11\n11\n99\n13\n7\n11\n42\n13\n",
-    "stderr": ""
+    "stdout": "7\n11\n11\n99\n13\n7\n11\n42\n13\n"
   },
   "nullable_byte_array": {
-    "exit": 0,
-    "stdout": "255\n0\ntrue\nInvalid\n",
-    "stderr": ""
+    "stdout": "255\n0\ntrue\nInvalid\n"
   },
   "ordered_propagation": {
     "exit": 1,
@@ -39,9 +36,7 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Missing(33)\n"
   },
   "same_name_modules": {
-    "exit": 0,
-    "stdout": "42\n13\n",
-    "stderr": ""
+    "stdout": "42\n13\n"
   },
   "panic": {
     "exit": 1,
@@ -49,14 +44,10 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "unused_binding": {
-    "exit": 0,
-    "stdout": "42\n13\n",
-    "stderr": ""
+    "stdout": "42\n13\n"
   },
   "state": {
-    "exit": 0,
-    "stdout": "11\n2\n11\n2\n22\n3\n22\n",
-    "stderr": ""
+    "stdout": "11\n2\n11\n2\n22\n3\n22\n"
   },
   "startup": {
     "exit": 1,
@@ -67,17 +58,13 @@
     "source_error": ":6:14: error: E0334: bare catch name must not start with an uppercase letter; use catch (e: TypeName) to filter by type"
   },
   "inferred_binding": {
-    "exit": 0,
-    "stdout": "out of range\nbad number\n42\nbad number\n",
-    "stderr": ""
+    "stdout": "out of range\nbad number\n42\nbad number\n"
   },
   "inferred_binding_partial": {
     "source_error": ":13:22: error: E0352: this value has another type than this place needs: `Error` instead of `PortErr`"
   },
   "nominal_enum_argument": {
-    "exit": 0,
     "stdout": "2\n1\n2\ninvalid\n1\npolicy\n2\ntext\npolicy\nbody\n4\n",
-    "stderr": "",
     "c_count": {
       "if (xrl_exec->status == XRT_STATUS_OK) {": 0
     }
@@ -86,29 +73,19 @@
     "source_error": ":10:29: error: E0352: this value has another type than this place needs: `OtherPolicy` instead of `Policy`"
   },
   "checked_ref_arrays": {
-    "exit": 0,
-    "stdout": "rejected\n3\nnew\ncaught\n1\nold\n2.5\n17\n",
-    "stderr": ""
+    "stdout": "rejected\n3\nnew\ncaught\n1\nold\n2.5\n17\n"
   },
   "nominal_enum_argument_payload": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "nominal_enum_throwing_result": {
-    "exit": 0,
-    "stdout": "ignore\nbad\n",
-    "stderr": ""
+    "stdout": "ignore\nbad\n"
   },
   "owned_enum_success": {
-    "exit": 0,
-    "stdout": "sample-owned\n12\n12\n11\nempty\ntrue\n",
-    "stderr": ""
+    "stdout": "sample-owned\n12\n12\n11\nempty\ntrue\n"
   },
   "recursive_enum_success": {
-    "exit": 0,
     "stdout": "1\nsample-owned\nsample\n12\nsample-owned\nsample\nempty\ntrue\n",
-    "stderr": "",
     "c_count": {
       "volatile uint8_t xrl_status = ": 2
     }

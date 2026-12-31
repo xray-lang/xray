@@ -1,7 +1,0 @@
-// Prelude native classes have no shared class slot, so an `is` test against
-// them must compile to a value-tag compare, never to the unresolved-class
-// pointer fallback. NetConn/NetListener are ordinary source classes now and
-// are covered by the source-class type-id tests.
-fn isSb(x: StringBuilder | i64) -> bool { return x is StringBuilder }
-
-print(isSb(4))

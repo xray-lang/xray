@@ -1,0 +1,3 @@
+fn raw(values: [u8; 2]) -> Ptr<u8> {
+    return values.ptr()
+}

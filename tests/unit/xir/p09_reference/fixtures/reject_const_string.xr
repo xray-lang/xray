@@ -1,5 +1,0 @@
-export fn p09Answer() -> i64 {
-    const text = "fixed"
-    text += "!"
-    return len(text)
-}

@@ -28,17 +28,17 @@ static void facts(XrJsonValue *value,unsigned mode) {
         CHECK(m[0].key_len==3&&!memcmp(m[0].key,"a\0b",3)&&m[1].key_len==3&&m[2].key_len==3);
         CHECK(!memcmp(m[1].key,"dup",3)&&!memcmp(m[2].key,"dup",3)&&m[1].value->as.integer==1&&m[2].value->as.integer==2);}
 }
-static size_t clone_case(const char *text,unsigned mode,bool full) {
+static size_t clone_case(const char *text,unsigned mode) {
     clone_fault(SIZE_MAX);XrJsonValue *input=parse(text);char *expected=encoded(input);CloneStats baseline=clone_stats();
     clone_fault(SIZE_MAX);XrJsonValue *copy=xjson_clone(input);CHECK(copy);size_t sites=clone_stats().attempts;CHECK(sites);
     xjson_free(copy);CHECK(clone_stats().live==baseline.live&&clone_stats().bytes==baseline.bytes);
-    if(full)for(size_t prefix=0;prefix<sites;++prefix){clone_fault(prefix);copy=xjson_clone(input);CloneStats failed=clone_stats();
+    for(size_t prefix=0;prefix<sites;++prefix){clone_fault(prefix);copy=xjson_clone(input);CloneStats failed=clone_stats();
         CHECK(failed.injected&&failed.attempts==prefix+1&&!copy&&failed.live==baseline.live&&failed.bytes==baseline.bytes);}
     clone_fault(SIZE_MAX);char *unchanged=encoded(input);CHECK(!strcmp(unchanged,expected));clone_test_free(unchanged);
     copy=xjson_clone(input);CHECK(copy);xjson_free(input);facts(copy,mode);char *actual=encoded(copy);
     CHECK(!strcmp(expected,actual));clone_test_free(expected);clone_test_free(actual);xjson_free(copy);zero();
-    printf("{\"case\":%u,\"sites\":%zu,\"full\":%s,\"producer_dead\":true,\"physical_live\":0,\"physical_bytes\":0}\n",mode,sites,full?"true":"false");
-    return full?sites:0;
+    printf("{\"case\":%u,\"sites\":%zu,\"producer_dead\":true,\"physical_live\":0,\"physical_bytes\":0}\n",mode,sites);
+    return sites;
 }
 static void append_call(XrJsonValue *container,XrJsonValue *value,unsigned mode) {
     if(mode==0)xjson_array_push(container,value);
@@ -86,10 +86,10 @@ int main(int argc,char **argv) {
     if(argc==2&&!strcmp(argv[1],"--probe-key"))return probe_key();
     if(argc==2&&!strcmp(argv[1],"--probe-clone"))return probe_clone();
     if(argc==2&&!strcmp(argv[1],"--probe-append"))return probe_append();
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool full=argc==1;size_t checked=0;
-    for(unsigned mode=0;mode<sizeof(cases)/sizeof(*cases);++mode)checked+=clone_case(cases[mode],mode,full);
+    size_t checked=0;
+    for(unsigned mode=0;mode<sizeof(cases)/sizeof(*cases);++mode)checked+=clone_case(cases[mode],mode);
     char deep[XJSON_MAX_DEPTH*2+1];size_t depth=XJSON_MAX_DEPTH-1;
     memset(deep,'[',depth);deep[depth]='0';memset(deep+depth+1,']',depth);deep[depth*2+1]=0;
-    checked+=clone_case(deep,7,full);append_cases();clone_boundaries();zero();
-    printf("Clone cases8 FI_checked=%zu full=%u parser_depth=%u physical0/0 PASS\n",checked,full?1u:0u,XJSON_MAX_DEPTH);return 0;
+    checked+=clone_case(deep,7);append_cases();clone_boundaries();zero();
+    printf("Clone cases8 FI_checked=%zu parser_depth=%u physical0/0 PASS\n",checked,XJSON_MAX_DEPTH);return 0;
 }

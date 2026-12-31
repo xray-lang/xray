@@ -1,0 +1,2 @@
+import {inspectZero} from "./_zero-values"
+print(comptime inspectZero())

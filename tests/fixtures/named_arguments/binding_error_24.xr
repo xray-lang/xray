@@ -1,0 +1,2 @@
+const xs={"a":1}
+xs.forEach(visitor:(key,value)=>print(value))

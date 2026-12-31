@@ -1,0 +1,7 @@
+// A deferred body may call a callback, also one that suspends.
+fn worker() -> i64 { return 7 }
+fn apply(callback: fn()) { callback() }
+fn pure() { defer { apply(fn() { print(7) }) } }
+fn suspending() { defer { apply(fn() { const result = await go worker(); print(result + 1) }) } }
+pure()
+suspending()

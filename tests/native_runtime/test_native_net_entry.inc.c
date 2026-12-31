@@ -12,7 +12,7 @@ static XrtManagedHeader *open_connection(XrtManagedFrame *frame, size_t slot, Xr
     XrtNativeWait wait = {0};
     XrtManagedHeader *connection = NULL;
     CHECK(xrt_connect_begin(&wait, binding, (const XrtStringBacking *)address, port,
-        (int64_t)xr_time_monotonic_ms() + 5000, &connection) == XRT_MANAGED_OK && !connection);
+        (int64_t)xr_time_monotonic_ms() + 60000, &connection) == XRT_MANAGED_OK && !connection);
     xrt_managed_drop(address);
     XrtTaskResult ready = {0};
     CHECK(xrt_sched_await(xrt_execution_tasks(), wait.ready, &ready) == XRT_MANAGED_OK);

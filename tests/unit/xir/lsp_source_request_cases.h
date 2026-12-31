@@ -52,39 +52,38 @@ static XrXirStatus request_once(const char *root_uri,const char *lib_uri,unsigne
     CHECK(xlsp_source_request_run(request,&token,&repeated)==XR_XIR_BAD_STRUCTURE&&attempts==runtime_attempts&&!repeated.json);
 done:
     if(stats)*stats=sdk_stats(resources);
-    if(caller_lease)xr_compile_resources_release(resources);xlsp_source_request_free(request);CHECK(!runtime_live&&!runtime_bytes);
+    if(caller_lease)xr_compile_resources_release(resources);
+    xlsp_source_request_free(request);CHECK(!runtime_live&&!runtime_bytes);
     if(result.json)request_facts(result.json,root_uri,lib_uri,mode);
     xjson_free(result.json);CHECK(!lsp_json_live&&!lsp_json_bytes);return status;
 }
-static void source_request_cases(const char *root_uri,const char *lib_uri,bool faults) {
+static void source_request_cases(const char *root_uri,const char *lib_uri) {
     XrCompileResourceLimits limits=xr_source_compile_default_resource_limits();
     for(unsigned mode=0;mode<4;++mode) {
         size_t sites=0;XrCompileResourceStats stats={0};
-        for(size_t probe=0;probe<=sites;++probe) {
+        for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
             runtime_attempts=0;runtime_fail_at=probe?probe-1:SIZE_MAX;
             XrXirStatus status=request_once(root_uri,lib_uri,mode,false,limits,probe?NULL:&stats);
-            if(!probe){CHECK(status==XR_XIR_OK);if(faults)sites=runtime_attempts;}
+            if(!probe){CHECK(status==XR_XIR_OK);sites=runtime_attempts;}
             else CHECK(status==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>=probe);
         }
         runtime_fail_at=SIZE_MAX;
-        if(faults) {
-            size_t json_sites=0;
-            for(size_t probe=0;probe<=json_sites;++probe) {
-                lsp_json_fail=probe?probe-1:SIZE_MAX;lsp_json_injected=false;
-                XrXirStatus status=request_once(root_uri,lib_uri,mode,false,limits,NULL);
-                if(!probe){CHECK(status==XR_XIR_OK);json_sites=lsp_json_calls;CHECK(json_sites);}
-                else CHECK(status==XR_XIR_OUT_OF_MEMORY&&lsp_json_injected);
-            }
-            lsp_json_fail=SIZE_MAX;lsp_json_injected=false;
-            printf("LSP owned Source request mode=%u actual JSON sites=%zu, atomic output, physical=0/0\n",mode,json_sites);
+        size_t json_sites=0;
+        for(size_t probe=0;probe<=json_sites;probe=probe?fault_point_next(probe-1,json_sites)+1:1) {
+            lsp_json_fail=probe?probe-1:SIZE_MAX;lsp_json_injected=false;
+            XrXirStatus status=request_once(root_uri,lib_uri,mode,false,limits,NULL);
+            if(!probe){CHECK(status==XR_XIR_OK);json_sites=lsp_json_calls;CHECK(json_sites);}
+            else CHECK(status==XR_XIR_OUT_OF_MEMORY&&lsp_json_injected);
         }
-        if(faults)for(int delta=-1;delta<=1;++delta) {
+        lsp_json_fail=SIZE_MAX;lsp_json_injected=false;
+        printf("LSP owned Source request mode=%u actual JSON sites=%zu, atomic output, physical=0/0\n",mode,json_sites);
+        for(int delta=-1;delta<=1;++delta) {
             CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
             XrCompileResourceLimits exact={.memory_mode=XR_COMPILE_MEMORY_FINITE,
                 .memory_limit=(uint64_t)((int64_t)stats.peak_bytes+delta),.profile_allocations=true};
             CHECK(request_once(root_uri,lib_uri,mode,false,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
-        if(faults)CHECK(request_once(root_uri,lib_uri,mode,false,limits,NULL)==XR_XIR_OK);
+        CHECK(request_once(root_uri,lib_uri,mode,false,limits,NULL)==XR_XIR_OK);
         CHECK(request_once(root_uri,lib_uri,mode,true,limits,NULL)==XR_XIR_OK);
         printf("LSP owned Source request mode=%u sites=%zu, one-shot/cancel/producer death, physical=0/0\n",mode,sites);
     }

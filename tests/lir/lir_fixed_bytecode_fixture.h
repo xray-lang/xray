@@ -17,7 +17,7 @@ static XrLirValue fixed_bytecode_value(XrLirModule *module, XrLirBlock block,
     return result;
 }
 
-static XrLirModule *fixed_bytecode_fixture(uint32_t count, bool dynamic, bool ignored, XrLirFunction *root) {
+static inline XrLirModule *fixed_bytecode_fixture(uint32_t count, bool dynamic, bool ignored, XrLirFunction *root) {
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
     XrLirType fixed = 0;
@@ -62,7 +62,7 @@ static XrLirModule *fixed_bytecode_fixture(uint32_t count, bool dynamic, bool ig
     return module;
 }
 
-static XrLirModule *fixed_bytecode_loop_fixture(uint32_t count, XrLirFunction *root) {
+static inline XrLirModule *fixed_bytecode_loop_fixture(uint32_t count, XrLirFunction *root) {
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
     XrLirType fixed = 0, input = XR_LIR_I64;
@@ -205,7 +205,7 @@ static XrLirValue fixed_bytecode_call(XrLirModule *module, XrLirBlock block, XrL
     return result;
 }
 
-static XrLirModule *fixed_bytecode_calls_fixture(uint32_t count, bool aggregate_result, bool spill, XrLirFunction *root) {
+static inline XrLirModule *fixed_bytecode_calls_fixture(uint32_t count, bool aggregate_result, bool spill, XrLirFunction *root) {
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
     XrLirType fixed = 0, byte_type = XR_LIR_U8;

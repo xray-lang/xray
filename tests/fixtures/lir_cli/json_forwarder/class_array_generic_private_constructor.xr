@@ -1,0 +1,4 @@
+import {PrivateShipment, read} from "./class_array_generic_provider"
+
+const entries = try! read<Array<PrivateShipment>>("[]")
+print(len(entries))

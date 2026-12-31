@@ -1,3 +1,0 @@
-const testHan = comptime __unicodePropId("Han")
-const testMatches = comptime __unicodeHasProp(20013, __unicodePropId("Han"))
-const testNoMatch = comptime __unicodeHasProp(-1, __unicodePropId("Han"))

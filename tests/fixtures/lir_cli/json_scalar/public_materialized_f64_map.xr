@@ -1,4 +1,4 @@
-import {anchor, decode, decodeNullable, decodeObject, find, requireMap} from "./generic-forward"
+import {anchor, decode, decodeNullable, decodeObject, find, requireMap} from "./materialized_f64_map_reader"
 
 fn reject(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {

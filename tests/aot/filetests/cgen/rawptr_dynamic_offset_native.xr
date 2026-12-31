@@ -1,7 +1,0 @@
-fn storeOffset(p: MutPtr<u8>, offset: i64, value: u8) -> u8 {
-    var target = p
-    unsafe {
-        target[offset + 1] = value
-        return target[offset + 1]
-    }
-}

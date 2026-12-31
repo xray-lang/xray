@@ -1,0 +1,3 @@
+import {Shipment, unrelated} from "./class_array_generic_provider"
+
+print((try? unrelated<Array<Shipment>>("[]")) == null)

@@ -130,7 +130,7 @@ static void module_export_retirement(void) {
         preserved_bit == XIR_INTERFACE_BY_CALLBACK);
     roots->module_access = true;
     effect_mark_check(source);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         attempts = 0; injected = false; fail_at = point;
         CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OUT_OF_MEMORY && !owned && injected);
         fail_at = SIZE_MAX; effect_mark_check(source);
@@ -330,7 +330,7 @@ static void module_export_value_origin_failures(XrXirArtifact *closed) {
 static void module_export_allocation_failures(const XrXirArtifact *closed, size_t sites) {
     XirModuleEffectExport *owned=NULL;
     EffectMark baseline=effect_mark(); XrCompileResourceStats memory=effect_stats(&closed->context);
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         attempts=0; injected=false; fail_at=point;
         XrXirStatus status=xir_effects_module_export_copy(closed,&owned); fail_at=SIZE_MAX;
         if (status!=XR_XIR_OUT_OF_MEMORY || owned || !injected)
@@ -507,7 +507,7 @@ static void module_callback_producer_failures(const XrXirArtifact *source) {
     XrCompileResourceStats memory=effect_stats(&source->context);
     XirEffectInput input={.module=&source->module,.construction=source->construction};
     size_t sites=0;
-    for (size_t point=SIZE_MAX;;point=point==SIZE_MAX?0:point+1) {
+    for (size_t point=SIZE_MAX;;point=point==SIZE_MAX?0:fault_point_next(point,sites)) {
         XrXirEffects *pending=NULL;
         CHECK(xir_effects_prepare_verified_input(&source->context,input,NULL,&pending,NULL)==XR_XIR_OK && pending);
         CHECK(!pending->checked_roots->callback_loans && !pending->checked_roots->callback_loans_closed);
@@ -537,7 +537,7 @@ static void module_callback_producer_failures(const XrXirArtifact *source) {
     /* Close the same real seeds through the production ROOT equations. This
      * separately covers scheduling and derived/forwarded pairs, rather than
      * claiming that the liveness observation sweep ran the closure stage. */
-    for(size_t point=SIZE_MAX;;point=point==SIZE_MAX?0:point+1) {
+    for(size_t point=SIZE_MAX;;point=point==SIZE_MAX?0:fault_point_next(point,sites)) {
         XrXirEffects *pending=NULL;
         CHECK(xir_effects_prepare_verified_input(&source->context,input,NULL,&pending,NULL)==XR_XIR_OK && pending);
         CallbackLoanObserver observer={&source->module,pending};

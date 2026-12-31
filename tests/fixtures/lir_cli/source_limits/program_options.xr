@@ -1,0 +1,4 @@
+import os
+
+// What follows the program belongs to it, also when the compiler knows such an option.
+print(try! os.args())

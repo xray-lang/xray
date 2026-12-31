@@ -1,0 +1,30 @@
+// overflow-checks: off
+fn neg8(x:i8)->i8{return -x}
+fn neg16(x:i16)->i16{return -x}
+fn neg32(x:i32)->i32{return -x}
+fn neg64(x:i64)->i64{return -x}
+fn negu8(x:u8)->u8{return -x}
+fn negu16(x:u16)->u16{return -x}
+fn negu32(x:u32)->u32{return -x}
+fn negu64(x:u64)->u64{return -x}
+fn inv8(x:i8)->i8{return ~x}
+fn inv16(x:i16)->i16{return ~x}
+fn inv32(x:i32)->i32{return ~x}
+fn inv64(x:i64)->i64{return ~x}
+fn invu8(x:u8)->u8{return ~x}
+fn invu16(x:u16)->u16{return ~x}
+fn invu32(x:u32)->u32{return ~x}
+fn invu64(x:u64)->u64{return ~x}
+fn negf32(x:f32)->f32{return -x}
+fn negf64(x:f64)->f64{return -x}
+fn widened(x:i8)->i16{return -x}
+var calls=0
+fn once()->i64{calls=calls+1;return 21}
+print(neg8(-128),neg16(-32768),neg32(-2147483648),neg64(-9223372036854775808))
+print(negu8(1),negu16(1),negu32(1),negu64(1))
+print(inv8(0),inv16(0),inv32(0),inv64(0))
+print(invu8(0),invu16(0),invu32(0),invu64(0))
+var narrow:u8=~1
+print(narrow)
+print(widened(-128),-once(),calls)
+print(negf32(1.5),negf64(2.5),1.0/negf64(0.0)<0.0)

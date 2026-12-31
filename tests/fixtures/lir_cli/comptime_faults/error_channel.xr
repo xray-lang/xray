@@ -1,0 +1,7 @@
+enum E { Bad }
+
+fn answer() -> i64 {
+    try { throw E.Bad } catch (e: E) { return 42 }
+}
+
+print(comptime answer())

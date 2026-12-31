@@ -1,0 +1,4 @@
+import {Original as Key} from "./_key-library"
+class Original{}
+const key=Key{value:1}
+var value={key:1,key:"a"}

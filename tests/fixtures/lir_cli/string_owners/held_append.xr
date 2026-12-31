@@ -1,0 +1,12 @@
+fn build(count: i64) -> i64 {
+    var text = "seed${count}"
+    const saved = text
+    var i = 0
+    while (i < count) {
+        text += "!"
+        i += 1
+    }
+    return len(text) + len(saved)
+}
+
+print(build(200))

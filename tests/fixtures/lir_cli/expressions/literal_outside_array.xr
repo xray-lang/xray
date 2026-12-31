@@ -1,0 +1,1 @@
+const value: Array<u8> = [0, 256]

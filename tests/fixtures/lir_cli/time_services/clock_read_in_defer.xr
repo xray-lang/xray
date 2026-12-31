@@ -1,0 +1,6 @@
+import time
+fn work() {
+    defer { print(time.monotonic() >= 0) }
+    print("body")
+}
+work()

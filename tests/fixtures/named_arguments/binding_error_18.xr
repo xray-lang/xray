@@ -1,0 +1,2 @@
+var xs=[1,2]
+xs.fill(value:9,end:2,start:0,start:1)

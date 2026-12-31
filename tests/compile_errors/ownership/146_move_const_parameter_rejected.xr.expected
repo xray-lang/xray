@@ -1,3 +1,2 @@
---> 3:37
-misplaced 3:20
-MOVE parameter mode is not allowed with const capability; use READ const T
+--> 3:25
+const type qualifier was removed; use const on bindings or fields

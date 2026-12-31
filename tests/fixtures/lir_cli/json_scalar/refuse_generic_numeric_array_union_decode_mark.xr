@@ -1,0 +1,2 @@
+fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }
+print(decoded<i64 | Array<f64>>(3))

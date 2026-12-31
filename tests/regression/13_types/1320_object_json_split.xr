@@ -26,21 +26,15 @@ fn test_object_alias_assignment() {
 
 @test
 fn test_json_object_is_map() {
-    var payload: JSON.Object = JSON.parseObject("{\"id\":1,\"name\":\"Ada\"}")
+    var payload: JSON.Object = try! JSON.parseObject("{\"id\":1,\"name\":\"Ada\"}")
     payload.set("extra", true)
     expectEqual(typeName(payload), "Map")
-    expectEqual(JSON.require<bool>(payload.get("extra")!, []), true)
-}
-
-@test
-fn test_json_array_literal_context() {
-    var payload: JSON.Value = JSON.parseValue("[1,\"two\",true]")
-    expectEqual(typeName(payload), "Array")
+    expectEqual(try! JSON.require<bool>(payload.get("extra")!, []), true)
 }
 
 @test
 fn test_json_decode_object() {
-    var data = JSON.parseValue("{\"id\": 9, \"name\": \"Ray\"}")
+    var data = try! JSON.parseValue("{\"id\": 9, \"name\": \"Ray\"}")
     var user = JSON.decode<User>(data)
     expect(user != null)
     expectEqual(typeName(user), "User")

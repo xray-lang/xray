@@ -1,0 +1,7 @@
+var runtimeFlag = true
+
+comptime {
+    if (runtimeFlag) {
+        assert(true)
+    }
+}

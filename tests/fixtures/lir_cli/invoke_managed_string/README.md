@@ -1,8 +1,5 @@
 # Owned String results from direct error calls
 
-Run the cases with `run_lir_invoke_try_assert.py --fixtures tests/fixtures/lir_cli/invoke_managed_string`.
-The runner compares binary stdout and stderr from the register VM and the compiled native executable.
-
 - `success` transfers a dynamically concatenated String through `try` and `try!`. The byte oracle includes an embedded NUL between UTF-8 characters.
 - `propagate_error` forwards `TextFailure.Refused(-23)` through the same String-returning function. The relay marker and the following print are absent.
 - `optional` alternates two successes and two business failures through the same call site. Each failure runs one fallback. The always-throwing String function adds a third fallback without a normal return.

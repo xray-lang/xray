@@ -1,0 +1,2 @@
+const value: f64 = 9007199254740993
+print(value)

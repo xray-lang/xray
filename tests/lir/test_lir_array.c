@@ -1413,7 +1413,16 @@ int main(int argc, char **argv) {
     }
     inline_array_external_result();
     inline_array_callable_reachability();
-    if (argc == 3) { array_c_output(argv[1], argv[2]); return 0; }
+    if (argc > 2) {
+        /* FOLDER NAME...: write the C of each case to FOLDER/NAME.c. */
+        for (int name = 2; name < argc; ++name) {
+            char path[1024];
+            int length = snprintf(path, sizeof(path), "%s/%s.c", argv[1], argv[name]);
+            CHECK(length > 0 && (size_t)length < sizeof(path));
+            array_c_output(argv[name], path);
+        }
+        return 0;
+    }
     frame_check_sites();
     for (NullableArrayCase scenario = NULLABLE_ARRAY_WRONG_SOME; scenario <= NULLABLE_ARRAY_WRONG_USE; ++scenario) {
         XrLirFunction root = {0};

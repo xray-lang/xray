@@ -1,0 +1,5 @@
+{
+  "main": {
+    "source_error": "error: E0504: circular dependency: first.xr -> second.xr -> first.xr"
+  }
+}

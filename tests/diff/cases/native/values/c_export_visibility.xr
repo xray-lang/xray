@@ -1,0 +1,10 @@
+fn publicValue() -> i64 {
+    return 41
+}
+
+fn hiddenValue() -> i64 {
+    return 42
+}
+
+print(publicValue())
+print(hiddenValue())

@@ -1,0 +1,4 @@
+class Root{n:i64=1}
+class Leaf extends Root{}
+class Peer{n:i64=1}
+fn bad(x:Leaf?)->Root?{return x}

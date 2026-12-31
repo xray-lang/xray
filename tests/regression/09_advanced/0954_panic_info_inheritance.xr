@@ -88,11 +88,3 @@ fn test_base_exception_direct() {
 }
 
 // ===== 空子类（无自定义 ctor）仍然工作 =====
-
-class EmptyError extends Message {}
-
-@test
-fn test_empty_subclass() {
-    var e = EmptyError("empty")
-    expectEqual(e.message, "empty")
-}

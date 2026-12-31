@@ -1,6 +1,6 @@
 import parallel
 
-fn main_logic() {
+fn main_logic() throws(parallel.ParallelError) {
     var seen = 0
     var total = parallel.reduce(
         0..4,

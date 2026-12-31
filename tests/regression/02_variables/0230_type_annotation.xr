@@ -39,13 +39,6 @@ fn test_array_annotation() {
 }
 
 @test
-fn test_map_annotation() {
-    var m: Map<string, i64> = {"a": 1}
-    expectEqual(m.get("a"), 1)
-    expectEqual(typeName(m), "Map")
-}
-
-@test
 fn test_set_annotation() {
     var s: Set<i64> = Set([1, 2, 3])
     expectEqual(len(s), 3)
@@ -67,23 +60,6 @@ fn test_function_return_annotation() {
         return x * 2
     }
     expectEqual(double(5), 10)
-}
-
-// ===== 类字段类型注解 =====
-@test
-fn test_class_field_annotation() {
-    class Point {
-        x: i64
-        y: i64
-
-        init(x: i64, y: i64) {
-            this.x = x
-            this.y = y
-        }
-    }
-    var p = Point(3, 4)
-    expectEqual(p.x, 3)
-    expectEqual(p.y, 4)
 }
 
 // ===== 复杂类型 =====

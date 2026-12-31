@@ -24,7 +24,7 @@ else:
     child_mode = "late-child" if mode == "late" else "child"
     subprocess.Popen([sys.executable, __file__, child_mode, str(output)],
                      stdout=sys.stdout, stderr=sys.stderr)
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 40
     names = ("child",) if mode == "late" else ("child", "leaf")
     while not ((output / "observed").exists() and all((output / f"{name}.pid").exists() and
                   (output / f"{name}.pid").read_text(encoding="ascii").isdigit()

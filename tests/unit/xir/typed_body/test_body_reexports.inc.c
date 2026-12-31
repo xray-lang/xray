@@ -92,7 +92,7 @@ static void reexport_declarations(const XrXirCompileContext *compile,const XrXir
         module->function_count,XR_XIR_PROGRAM,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls;
     CHECK(polls>0);
-    for (size_t point=1;point<=polls;++point) {
+    for (size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_xir_compile_declarations_verify(compile,module->declarations,module->types,
@@ -108,7 +108,7 @@ static void reexport_packet(const XrXirCompileContext *compile,XrXirCheckedPacke
     CHECK(sites>0);
     xr_xir_compile_artifact_free(copy);
     copy=NULL;
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;
         XrXirStatus status=xr_xir_compile_checked_read(compile,packet->bytes,packet->length,&copy,NULL);
         physical_fail=SIZE_MAX;
@@ -179,7 +179,7 @@ static XrXirStatus reexport_source_attempt(const XrXirCompileContext *compile,si
 static void reexport_allocation_failures(void) {
     size_t allocations=named_reexport_owner(SIZE_MAX);
     CHECK(allocations>=3);
-    for (size_t point=0;point<allocations;++point) (void)named_reexport_owner(point);
+    for (size_t point=0;point<allocations;point=fault_point_next(point,allocations)) (void)named_reexport_owner(point);
 
     static const char owner[]="export struct Box { value:i64 }\nexport struct Other { value:i64 }\n";
     static const char facade[]="export { Box as Alias } from \"./type-owner\"\n";
@@ -191,7 +191,7 @@ static void reexport_allocation_failures(void) {
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
     size_t live=physical_live,bytes=physical_bytes,sites=0;
     CHECK(reexport_source_attempt(&compile,SIZE_MAX,&sites)==XR_XIR_OK && sites>0);
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         CHECK(reexport_source_attempt(&compile,point,NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(physical_live==live && physical_bytes==bytes);
     }

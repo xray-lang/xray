@@ -1,5 +1,0 @@
-fn xray_spin() -> i32 {
-    while (true) {
-    }
-    return 0
-}

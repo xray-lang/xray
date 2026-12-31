@@ -1,35 +1,41 @@
 {
-  "guarded_channel_fault": {"exit": 0, "stdout": "cleanup\n0\n", "stderr": ""},
-  "guarded_closed": {"exit": 0, "stdout": "closed\nselect-cleanup\n", "stderr": ""},
-  "guarded_capacity": {"exit": 1, "stdout": "allocated\ncleanup\n", "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"},
-  "single_send_sender_closed": {"exit": 0, "stdout": "closed\nselect-cleanup\n", "stderr": ""},
+  "guarded_channel_fault": {
+    "stdout": "cleanup\n0\n"
+  },
+  "guarded_closed": {
+    "stdout": "closed\nselect-cleanup\n"
+  },
+  "guarded_capacity": {
+    "exit": 1,
+    "stdout": "allocated\ncleanup\n",
+    "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
+  },
+  "single_send_sender_closed": {
+    "stdout": "closed\nselect-cleanup\n"
+  },
   "single_send_receiver_closed": {
-    "exit": 0,
-    "stdout": "waiting\nclosing\nclosed\ncleanup\n1\n",
-    "stderr": ""
+    "stdout": "waiting\nclosing\nclosed\ncleanup\n1\n"
   },
   "single_send_unwind": {
-    "exit": 0,
-    "stdout": "sent\nsender-cleanup\npacket-42\nsender-cleanup\n2\ntrue\n",
-    "stderr": ""
+    "stdout": "sent\nsender-cleanup\npacket-42\nsender-cleanup\n2\ntrue\n"
   },
-  "string_arms": {"exit": 0, "stdout": "empty\nsent\ndata-7\nwake\nclosed\n", "stderr": ""},
-  "mixed_owned_arms": {"exit": 0, "stdout": "message 23\n41\ntimeout\n", "stderr": ""},
-  "cancel_after_wake": {"exit": 0, "stdout": "true\ntrue\n", "stderr": ""},
+  "string_arms": {
+    "stdout": "empty\nsent\ndata-7\nwake\nclosed\n"
+  },
+  "mixed_owned_arms": {
+    "stdout": "message 23\n41\ntimeout\n"
+  },
+  "cancel_after_wake": {
+    "stdout": "true\ntrue\n"
+  },
   "buffered": {
-    "exit": 0,
-    "stdout": "1\n2\n-7000000000\n4\n",
-    "stderr": ""
+    "stdout": "1\n2\n-7000000000\n4\n"
   },
   "peer_select": {
-    "exit": 0,
-    "stdout": "9000000000\n7\n",
-    "stderr": ""
+    "stdout": "9000000000\n7\n"
   },
   "timeout": {
-    "exit": 0,
-    "stdout": "2\n0\n",
-    "stderr": ""
+    "stdout": "2\n0\n"
   },
   "impossible": {
     "exit": 1,
@@ -37,18 +43,12 @@
     "stderr": "[Uncaught Panic] E0701: no select arm can become ready\n"
   },
   "closed_send": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "arms_nine": {
-    "exit": 0,
-    "stdout": "-42\n0\n",
-    "stderr": ""
+    "stdout": "-42\n0\n"
   },
   "stolen_wake": {
-    "exit": 0,
-    "stdout": "99\ntrue\n",
-    "stderr": ""
+    "stdout": "99\ntrue\n"
   }
 }

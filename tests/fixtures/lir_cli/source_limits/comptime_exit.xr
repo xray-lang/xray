@@ -1,0 +1,7 @@
+import os
+fn processExit() -> i64 {
+    os.exit(17)
+    return 42
+}
+const denied = comptime processExit()
+print(denied)

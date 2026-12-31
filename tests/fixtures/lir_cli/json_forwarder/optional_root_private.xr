@@ -1,0 +1,3 @@
+import {HiddenParcel} from "./optional_root_provider"
+
+const denied = try! JSON.parse<HiddenParcel?>("null")

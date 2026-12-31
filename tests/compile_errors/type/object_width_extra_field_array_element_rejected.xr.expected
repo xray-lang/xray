@@ -1,3 +1,0 @@
---> 6:9 E0352
-is not assignable to type 'Array<Point>'
-element: extra field 'z'

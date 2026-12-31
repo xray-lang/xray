@@ -1,2 +1,2 @@
---> 7:40 E0383
-cannot capture Slice view in closure
+--> 6:38 E0383
+cannot capture a view in a closure

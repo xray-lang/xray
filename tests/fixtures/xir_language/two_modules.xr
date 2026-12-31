@@ -1,0 +1,11 @@
+import { ReadCounter as Counter, increment } from "./_two_modules_library"
+
+fn answer() -> i64 {
+    return increment(41)
+}
+
+fn consumerAnswer() -> i64 {
+    return answer()
+}
+
+print(consumerAnswer())

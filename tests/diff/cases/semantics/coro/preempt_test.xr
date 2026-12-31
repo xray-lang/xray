@@ -1,0 +1,52 @@
+/*
+** preempt_test.xr - 协程并发调度测试
+** 作者：xingleixu@gmail.com
+**
+** 测试目的：验证多个协程能够并发执行并通过 Channel 通信
+*/
+
+import time
+
+fn recv_int(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) {
+        Recv.Value { value: v } => v,
+        _ => -1,
+    }
+}
+
+fn worker(id: i64, tx: Sender<i64>, iterations: i64) {
+    for (var i = 0; i < iterations; i++) {
+        time.sleep(5)
+    }
+    _ = tx.send(id)
+}
+
+fn test_preempt_test() throws(TestFailure) {
+    const WORKER_COUNT = 4
+    const ITERATIONS = 3
+    const (tx, rx) = Channel<i64>(WORKER_COUNT)
+
+
+    print("启动 " + string(WORKER_COUNT) + " 个协程...")
+    for (var i = 0; i < WORKER_COUNT; i++) {
+        go worker(i, tx, ITERATIONS)
+    }
+    /* Collect IDs first; concurrent scheduling makes recv order
+     * non-deterministic, so we sort before printing to keep stdout
+     * stable across runs and on both backends. */
+    var ids: Array<i64> = []
+    var received = 0
+    for (var i = 0; i < WORKER_COUNT; i++) {
+        var id = recv_int(rx)
+        received++
+        ids.push(id)
+    }
+    ids.sort()
+    for (var i = 0; i < len(ids); i++) {
+        print("协程 " + string(ids[i]) + " 完成")
+    }
+    expect(received == WORKER_COUNT, "scheduling test failed: only " + string(received) + " coroutines completed")
+    print("调度测试通过：" + string(received) + "/" + string(WORKER_COUNT) + " 协程完成")
+}
+
+try! test_preempt_test()

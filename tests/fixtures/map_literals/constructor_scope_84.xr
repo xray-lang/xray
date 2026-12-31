@@ -1,0 +1,1 @@
+fn f(){const Map=1;var user={"name":"A","age":30}}

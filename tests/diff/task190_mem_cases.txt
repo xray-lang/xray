@@ -1,2 +1,0 @@
-tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr
-tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr

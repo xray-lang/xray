@@ -1,0 +1,1 @@
+const f=fn<T>(value:move T)->T{return value}

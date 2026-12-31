@@ -3,18 +3,9 @@
 import ws
 import { WsConnectOptions, WsConn } from ws
 import net
-import { NetConn, NetListener } from net
+import { NetConn } from net
 import time
-
-// listen/dial now throw; restricted environments without socket access
-// should still skip the networked tests quietly instead of failing them.
-fn tryListen(port: i64, backlog: i64) -> NetListener? {
-    try {
-        return net.listen(port, backlog)
-    } catch (e) {
-        return null
-    }
-}
+import { freePort } from "./modules/free_port"
 
 fn tryDial(host: string, port: i64) -> NetConn? {
     try {
@@ -27,43 +18,12 @@ fn tryDial(host: string, port: i64) -> NetConn? {
 fn readText(conn: NetConn, maxBytes: i64) -> string? {
     var bytes = net.readBytes(conn, maxBytes)
     if (bytes == null) { return null }
-    return string.fromUtf8(bytes![:])
-}
-
-fn headerValue(headers: string, name: string) -> string? {
-    var prefix = name + ": "
-    var start = headers.indexOf(prefix)
-    if (start < 0) { return null }
-    start = start + len(prefix)
-    var end = headers.indexOf("\r\n", start)
-    if (end < 0) { return null }
-    return headers.slice(start, end)
-}
-
-fn serveMissingUpgradeResponse(lst: NetListener) {
-    var maybeConn = net.accept(lst)
-    if (maybeConn == null) {
-        net.close(lst)
-        return
-    }
-    var conn = maybeConn!
-    var req = readText(conn, 4096)
-    if (req != null) {
-        var key = headerValue(req!, "Sec-WebSocket-Key")
-        if (key != null) {
-            var response = "HTTP/1.1 101 Switching Protocols\r\n" +
-                "Connection: Upgrade\r\n" +
-                "Sec-WebSocket-Accept: " + ws.acceptKey(key!) + "\r\n\r\n"
-            net.writeBytes(conn, response.copyBytes())
-        }
-    }
-    net.close(conn)
-    net.close(lst)
+    return try! string.fromUtf8(bytes![:])
 }
 
 fn startRejectingUpgradeServer(port: i64, running: Atomic<bool>) {
     ws.serve(port, fn(conn: ref WsConn) {
-        conn.close()
+        try! conn.close()
     }, running)
 }
 
@@ -123,33 +83,17 @@ fn test_connect_rejects_invalid_urls_before_network() {
 }
 
 @test
-fn test_connect_rejects_missing_upgrade_response_header() {
-    var maybeLst = tryListen(0, 8)
-    if (maybeLst == null) { return }
-    var lst = maybeLst!
-    var port = net.port(lst)
-
-    go serveMissingUpgradeResponse(lst)
-
-    var conn = ws.connect("ws://127.0.0.1:" + port.toString() + "/", null)
-    expectEqual(conn.error, "Handshake failed")
-}
-
-@test
 fn test_serve_rejects_missing_connection_upgrade_header() {
-    var port = 9191
-    var probe = tryListen(port, 1)
-    if (probe == null) { return }
-    net.close(probe!)
+    var port = freePort()
 
     const running = Atomic(true)
     go startRejectingUpgradeServer(port, running)
-    time.sleep(100)
 
+    // The server refuses connections until its task listens.
     var tcp = tryDial("127.0.0.1", port)
-    if (tcp == null) {
-        running.store(false)
-        return
+    while (tcp == null) {
+        time.sleep(1)
+        tcp = tryDial("127.0.0.1", port)
     }
 
     var request = "GET / HTTP/1.1\r\n" +

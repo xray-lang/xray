@@ -1,0 +1,8 @@
+{
+  "classes": {
+    "stdout": "Cat says meow!\nRex (Labrador) says woof!\nRex fetches the ball\ncount: 3\n  Parrot says squawk!\n  Buddy (Golden) says woof!\n"
+  },
+  "structs_and_interfaces": {
+    "stdout": "a = (3.0, 4.0), length = 5.0\nb = (1.0, 2.0)\na + b = (4.0, 6.0)\nCircle(r=5.0) -> area = 78.53975\nRect(3.0x4.0) -> area = 12.0\nColor.Red: name=Red, ordinal=0\nColor.Green: ordinal=1\nNotFound ordinal = 1\nNot Found\n"
+  }
+}

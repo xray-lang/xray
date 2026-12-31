@@ -25,7 +25,7 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
     uint64_t start = xr_time_monotonic_ns();
     int64_t want = role ? 1 : 2;
     while (xrt_native_atomic_i64_load(phase,XR_ORDER_ACQUIRE,1) != want)
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
     for (unsigned i=0; i<1024; ++i) {
         CHECK(xrt_managed_retain(phase));
         xrt_managed_drop(phase);

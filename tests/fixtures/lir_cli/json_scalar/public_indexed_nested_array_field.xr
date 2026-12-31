@@ -1,4 +1,4 @@
-import {parsePacket, defaultsUsed} from "./generic-forward"
+import {parsePacket, defaultsUsed} from "./indexed_nested_array_field_reader"
 
 fn verify() {
     const saved = parsePacket(

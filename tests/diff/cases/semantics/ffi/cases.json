@@ -1,0 +1,32 @@
+{
+  "c_export_scalar": {
+    "stdout": "42\n"
+  },
+  "cfn_visitor_return_once": {
+    "lowering_error": ":19:5: instruction type or signature mismatch"
+  },
+  "extern_decl_large_layout_control_flow": {
+    "source_error": ":6:5: error: a field that holds a pointer is not supported yet\n{source}:14:8: error: foreign declarations require unsafe extern \"C\"\n{source}:15:8: error: foreign declarations require unsafe extern \"C\"\n{source}:18:4: error: usize type is not yet supported by the compiler"
+  },
+  "extern_layout_bytecode_roundtrip": {
+    "source_error": "{folder}_extern_layout_bytecode_lib.xr:2:22: error: this form of struct declaration is not supported"
+  },
+  "extern_layout_introspection": {
+    "source_error": ":9:5: error: a field that holds a pointer is not supported yet\n{source}:13:14: error: this fixed array element is not yet supported by the compiler\n{source}:17:11: error: Ptr and MutPtr support only u8 elements yet\n{source}:25:5: error: a field that holds a pointer is not supported yet\n{source}:29:7: error: this statement syntax is not yet supported by the compiler\n{source}:36:11: error: E0351: there is no type with this name here: `CWord`\n{source}:40:5: error: E0351: there is no value with this name here: `compile_assert`\n{source}:64:11: error: E0503: the module exports nothing with the name `sizeOf`"
+  },
+  "mem_view_extern_layout": {
+    "source_error": ":10:11: error: Ptr and MutPtr support only u8 elements yet\n{source}:15:8: error: foreign declarations require unsafe extern \"C\"\n{source}:16:8: error: foreign declarations require unsafe extern \"C\""
+  },
+  "mem_view_extern_layout_native_size": {
+    "source_error": ":5:8: error: usize type is not yet supported by the compiler\n{source}:11:8: error: foreign declarations require unsafe extern \"C\"\n{source}:12:8: error: foreign declarations require unsafe extern \"C\""
+  },
+  "mem_view_imported_layout_native_size": {
+    "source_error": "{folder}_native_size_layout_lib.xr:2:15: error: usize type is not yet supported by the compiler"
+  },
+  "mem_view_packed_nested_native_size": {
+    "source_error": ":4:15: error: this form of struct declaration is not supported\n{source}:16:8: error: foreign declarations require unsafe extern \"C\"\n{source}:17:8: error: foreign declarations require unsafe extern \"C\""
+  },
+  "unsafe_return_block": {
+    "stdout": "42\n"
+  }
+}

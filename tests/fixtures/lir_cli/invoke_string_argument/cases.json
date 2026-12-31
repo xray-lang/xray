@@ -1,8 +1,6 @@
 {
   "forward": {
-    "exit": 0,
-    "stdout": "49\n-1\n49\n",
-    "stderr": ""
+    "stdout": "49\n-1\n49\n"
   },
   "fault": {
     "exit": 1,
@@ -10,19 +8,13 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: ReadError.Invalid(-19)\n"
   },
   "local_owner": {
-    "exit": 0,
-    "stdout": "1\nowned\n",
-    "stderr": ""
+    "stdout": "1\nowned\n"
   },
   "local_catch": {
-    "exit": 0,
-    "stdout": "6\n3\n3\n3\n3\n3\n",
-    "stderr": ""
+    "stdout": "6\n3\n3\n3\n3\n3\n"
   },
   "encoding_and_split": {
-    "exit": 0,
-    "stdout": "72\n105\n4869\n2\na:b\n",
-    "stderr": ""
+    "stdout": "72\n105\n4869\n2\na:b\n"
   },
   "invalid_hex_literal": {
     "exit": 1,
@@ -35,18 +27,12 @@
     "stderr": "[Uncaught Panic] E0445: a separator is not empty\n    at {stdlib}/prelude/string.xr\n"
   },
   "local_unit": {
-    "exit": 0,
-    "stdout": "11\n2\n22\n0\n",
-    "stderr": ""
+    "stdout": "11\n2\n22\n0\n"
   },
   "local_optional": {
-    "exit": 0,
-    "stdout": "4\n-1\n3\n3\n-2\n3\n3\n-3\nxy!\nxy\nnone\nxy\n418\n8\n-4\ntoplevel\n",
-    "stderr": ""
+    "stdout": "4\n-1\n3\n3\n-2\n3\n3\n-3\nxy!\nxy\nnone\nxy\n418\n8\n-4\ntoplevel\n"
   },
   "live_formal": {
-    "exit": 0,
-    "stdout": "n=2ab\nfailed\ncat=3\ncat!3\nxyz:3\nxyz:-1\n1q\n[dd2\n<dd2\nnone\n99\n",
-    "stderr": ""
+    "stdout": "n=2ab\nfailed\ncat=3\ncat!3\nxyz:3\nxyz:-1\n1q\n[dd2\n<dd2\nnone\n99\n"
   }
 }

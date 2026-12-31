@@ -32,12 +32,6 @@ fn test_permanent_vs_temporary() {
 }
 
 @test
-fn test_location_header() {
-    var resp = _RedirectResponse{ status: 302, headers: {"Location": "https://example.com/new"} }
-    expectEqual(resp.headers.get("Location"), "https://example.com/new")
-}
-
-@test
 fn test_resolve_redirect() {
     fn resolve(base: string, loc: string) -> string {
         if (loc.indexOf("http://") == 0 || loc.indexOf("https://") == 0) { return loc }

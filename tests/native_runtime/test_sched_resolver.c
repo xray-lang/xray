@@ -43,7 +43,7 @@ XR_FUNC XrOsResolveStatus xr_os_resolve_hostname(const char *name, XrOsResolveRo
     probe->entered = true;
     xr_cond_broadcast(&probe->changed);
     while (!probe->proceed)
-        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(60000000000)));
     xr_mutex_unlock(&probe->lock);
 
     XrOsResolveStatus status = xr_test_os_resolve_hostname(name, rows);
@@ -70,7 +70,7 @@ static XrtTaskStep resolver_peer(void *context, uint32_t role, const int64_t *ar
     CHECK(xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->waiter)->park, memory_order_acquire)) == XRT_PARK_PARKED);
     xr_mutex_lock(&probe->lock);
     while (!probe->entered)
-        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(60000000000)));
     xr_mutex_unlock(&probe->lock);
     if (probe->cancel)
         CHECK(xrt_sched_cancel(s, probe->waiter, 1) == XRT_MANAGED_OK);

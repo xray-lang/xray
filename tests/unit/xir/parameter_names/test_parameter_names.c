@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Cold declaration namespaces retain names independently of callable types. */
+#include "../../fault_points.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
@@ -152,7 +153,7 @@ static void namespace_shapes(const XrXirCompileContext *compile) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls,live=physical_live,bytes=physical_bytes;CHECK(polls>8);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(NamespaceCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_CANCELLED);
@@ -235,13 +236,13 @@ static void declaration_module_order_cases(const XrXirCompileContext *compile) {
     CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OK);
     size_t verify_sites = physical_attempts - first;
     CHECK(order_sites && verify_sites);
-    for (size_t point = 0; point < order_sites; ++point) {
+    for (size_t point = 0; point < order_sites; point = fault_point_next(point, order_sites)) {
         physical_fail = physical_attempts + point;
         CHECK(module_order_expect(compile, &declarations, NULL) == XR_XIR_OUT_OF_MEMORY);
         physical_fail = SIZE_MAX;
         CHECK(physical_live == live && physical_bytes == bytes);
     }
-    for (size_t point = 0; point < verify_sites; ++point) {
+    for (size_t point = 0; point < verify_sites; point = fault_point_next(point, verify_sites)) {
         physical_fail = physical_attempts + point;
         CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OUT_OF_MEMORY);
         physical_fail = SIZE_MAX;
@@ -297,7 +298,7 @@ static void map_key_diagnostic_case(const XrXirCompileContext *compile,bool hete
     xr_xir_compile_source_failure_free(&failure);CHECK(physical_live==live && physical_bytes==bytes);
     CHECK((heterogeneous?snprintf(text,sizeof(text),"const %s=1\nconst value={\"a\":1,%s:2}\n",name,name):
         snprintf(text,sizeof(text),"const value={%s:1}\n",name))==size);
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;
         XrXirStatus status=map_key_source_failure(compile,text,&failure);
         physical_fail=SIZE_MAX;
@@ -348,7 +349,7 @@ int main(void) {
     size_t sites=physical_attempts-first;CHECK(sites>0);
     namespace_names(xr_xir_compile_artifact_module(decoded),"left");xr_xir_compile_artifact_free(decoded);decoded=NULL;
     size_t live=physical_live,bytes=physical_bytes;
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;
         XrXirStatus status=xr_xir_compile_checked_read(&compile,packet.bytes,packet.length,&decoded,NULL);
         physical_fail=SIZE_MAX;
@@ -359,7 +360,7 @@ int main(void) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xir_checked_read(&compile,packet.bytes,packet.length,&decoded,NULL,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls;xr_xir_compile_artifact_free(decoded);decoded=NULL;
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(NamespaceCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_checked_read(&compile,packet.bytes,packet.length,&decoded,NULL,&control)==XR_XIR_CANCELLED);

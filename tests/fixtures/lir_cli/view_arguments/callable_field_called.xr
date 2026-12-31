@@ -1,0 +1,17 @@
+fn one() -> i64 { return 1 }
+class H {
+    run: fn() -> i64
+    init() { this.run = fn() -> i64 { return one() } }
+}
+fn q(data: Slice<u8>, h: H) -> i64 {
+    h.run()
+    return len(data)
+}
+fn code(data: Slice<u8>, h: H) -> i64 {
+    return q(data, h)
+}
+fn run() -> i64 {
+    const a: Array<u8> = [1, 2, 3, 4]
+    return code(a[:], H())
+}
+print(run())

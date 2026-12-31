@@ -1,9 +1,0 @@
-fn counter(limit: i64) -> Iterator<i64> {
-    for (var i = 0; i < limit; i++) {
-        yield i
-    }
-}
-
-for (value in counter(2)) {
-    print(value)
-}

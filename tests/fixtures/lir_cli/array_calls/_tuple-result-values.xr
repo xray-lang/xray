@@ -1,0 +1,2 @@
+fn pair<T>(left:Array<T>,right:Array<T>)->(Array<T>,Array<T>){return (copy left,copy right)}
+export fn inspectPair()->bool{const seed:Array<i8>=[1];const result=seed.concat(...pair<i8>([2],[3]),[4],...pair<i8>([],[5]));return len(result)==5 && result[0]==1 && result[1]==2 && result[2]==3 && result[3]==4 && result[4]==5 && len(seed)==1}

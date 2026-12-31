@@ -1,0 +1,1 @@
+export fn inspectNullable()->bool{const xs:Array<i64>=[1,2];var initial:i64?=4;if(initial!=null){const plain=xs.reduce(fn(a,x){return a+x},initial);const spreadTotal=xs.reduce(...(fn(a,x){return a+x},initial));return plain==7 && spreadTotal==7};return false}

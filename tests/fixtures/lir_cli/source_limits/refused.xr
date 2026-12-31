@@ -1,0 +1,7 @@
+print(1)
+var bytes = b""
+scope {}
+var halves: [i32; 2] = [1, 2]
+fn consume(value: ()) -> i64 { return 41 }
+var size: usize = 0
+var sizes = Array<usize>()

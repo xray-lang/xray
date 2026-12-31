@@ -1,0 +1,10 @@
+{
+  "handshake": {"arguments": ["2000000000"], "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_atomic_arguments_status(": 2, "xrt_native_task_spawn_arguments_status(": 1}, "stdout": "42\n2\n"},
+  "handshake_one_worker": {"source": "handshake.xr", "arguments": ["8000000"], "set_env": {"XRAY_WORKERS": "1"}, "stdout": "1\n2\n"},
+  "ready_gap": {"arguments": ["2000000000"], "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_atomic_arguments_status(": 2, "xrt_native_task_spawn_arguments_status(": 1}, "stdout": "7\n42\n"},
+  "ready_gap_one_worker": {"source": "ready_gap.xr", "arguments": ["8000000"], "set_env": {"XRAY_WORKERS": "1"}, "stdout": "7\n1\n"},
+  "timer_gap": {"set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_atomic_arguments_status(": 1, "xrt_native_task_spawn_arguments_status(": 1}, "stdout": "1\n42\n"},
+  "timer_gap_one_worker": {"source": "timer_gap.xr", "arguments": ["short"], "set_env": {"XRAY_WORKERS": "1"}, "stdout": "1\n-1\n"},
+  "serial_owner": {"set_env": {"XRAY_WORKERS": "2"}, "stdout": "42\n"},
+  "yield_next_checkpoint": {"set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_atomic_arguments_status(": 0, "xrt_native_task_spawn_arguments_status(": 1}, "stdout": "2\n"}
+}

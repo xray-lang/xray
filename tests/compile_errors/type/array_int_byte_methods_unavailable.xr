@@ -1,7 +1,7 @@
-fn checkAppend(values: Array<i64>, src: Slice<i64>) {
+fn checkAppend(values: ref Array<i64>, src: Slice<i64>) {
     values.appendFrom(src)
 }
 
-fn checkRepeat(values: Array<i64>) {
+fn checkRepeat(values: ref Array<i64>) {
     values.repeatFrom(1, 1)
 }

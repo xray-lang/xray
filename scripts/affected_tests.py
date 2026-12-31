@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-"""Select, and optionally run, the CTest cases that a change can affect.
+"""Select the CTest cases that a change can affect.
 
-USAGE
     scripts/affected_tests.py [--build build] [--base origin/main]
-        Print the selection for the change since the merge base of --base
-        and HEAD (committed, staged, unstaged and untracked files), with the
-        reason each test is in it.
-    scripts/affected_tests.py --run
-        Build what the selection needs, run it with
-        `ctest --no-tests=error -j <cores>`, and compare the result with the
-        cached baseline of the merge-base commit.
-    scripts/affected_tests.py --baseline
-        Record the complete baseline (every non-sanitizer test) of the
-        merge-base commit so later candidate runs only run their own side.
+
+prints the tests for the change since the merge base of --base and HEAD
+(committed, staged, unstaged and untracked files), and the reason for each.
+`t.py affected` builds and runs them.
 
 HOW A CHANGE REACHES A TEST
 
@@ -43,50 +36,20 @@ A changed path reaches tests in four ways, and each is followed separately:
 The selection fails closed. A path compiled into `xray` with no area row, a
 path that is neither a build input, a test input, a referenced file nor
 covered by a row, a build configuration change, and a build tree with
-unrecorded header dependencies all select the conservative superset (every
-non-sanitizer test) and print why.
+unrecorded header dependencies all select every test and print why.
 
-Sanitizer lanes (label `sanitizer`) build and run their own instrumented
-trees. They are never part of an edit-loop selection; the selector reports
-when a change touches one so it can be run with `ctest --preset sanitizer`.
-
-BASELINE
-
-Results are reused only for the same source, configuration and toolchain.
-A baseline entry is keyed by the merge-base commit, the build type, the
-generator, the C compiler and its version, and the build options, and is
-stored under <build>/affected-tests/baselines/. A candidate run reports new
-failures and new passes by name against the entry and runs the baseline
-side only for selected tests the entry does not cover yet. The baseline runs
-in place when the working tree is clean at the merge base; otherwise it runs
-in a detached worktree of the merge-base commit, configured with the
-candidate's options. That worktree is a sibling of the source tree, named
-<source>.affected-baseline-<digest of the build path>, and its build tree
-sits where the candidate's sits (inside it at the same relative path, or
-under <build>/affected-tests/ for an out-of-tree build). A test therefore
-sees the same ancestor directories and neighbouring checkouts on both
-sides; source scanners depend on both.
-A new failure is rerun once serially before it is reported, so a lane that
-fails only under parallel load is named as such rather than as a regression.
-
-Exit status: 0 when the selection ran without new failures (pre-existing
-failures are listed, not counted), 1 when a selected test newly fails or,
-with --no-compare, when any selected test fails, and 2 when the selector
-could not decide (no build tree, a failed build, an unreachable base).
+Exit status 2 means that the selector could not decide (no build tree, an
+unreachable base).
 """
 
 from __future__ import annotations
 
 import argparse
 import fnmatch
-import hashlib
 import json
 import os
-import platform as host_platform
 import re
 import sys
-import time
-import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,14 +57,9 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tupl
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tests" / "lib"))
-from xraytest import buildlock, platform, proc  # noqa: E402
+from xraytest import platform, proc  # noqa: E402
 
-SANITIZER_LABEL = "sanitizer"
 PRODUCT_ARTIFACTS = frozenset({"xray", "xray.exe"})
-CACHE_DIR = "affected-tests"
-# Part of the cache key: results recorded under another checkout layout or
-# entry format are never reused. Bump it when either changes.
-BASELINE_SCHEMA = 2
 OBJECT_SUFFIXES = (".o", ".obj")
 TEXT_LIMIT_BYTES = 4 * 1024 * 1024
 
@@ -135,24 +93,20 @@ AREAS: Tuple[Area, ...] = (
          everything=True),
     Area(("scripts/affected_tests.py", "tests/tools/test_affected_tests.py",
           "CMakePresets.json"),
-         "affected-test selector and the test presets it partitions",
+         "affected-test selector and the build preset",
          tests=("affected_tests_selector",)),
     Area(("README.md", "README_CN.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE",
-          "docs/*", "demos/*", ".github/*",
+          ".github/*",
           ".clang-format", ".clang-tidy", ".gitignore",
           ".git-blame-ignore-revs", "Dockerfile.build"),
-         "documentation, examples and repository metadata; a test that reads one names it"),
-    Area(("tests/network/*", "tests/coroutine_safety/*", "tests/work_stealing/*",
-          "tests/target_machine/*", "tests/builtin_probes/*"),
-         "test material that no CTest registration, driver or build rule names"),
+         "documentation and repository metadata; a test that reads one names it"),
     Area(("LANGUAGE_SPEC.md", "LANGUAGE_SPEC_CN.md", "spec/*"),
          "language specification sources and their generated documents",
          labels=("spec", "docs")),
     Area(("third_party/unicode/*",),
          "Unicode tables consumed by the grapheme generator",
          labels=("unicode",)),
-    Area(("bench/*",), "benchmark programs and their runners",
-         labels=("benchmark", "performance")),
+    Area(("bench/*",), "benchmark programs and their runners", labels=("performance",)),
     Area(("tools/stdlibgen/*",), "standard library metadata generator",
          labels=("stdlib", "metadata", "generator")),
     Area(("tools/xisagen/*", "xisa/*"),
@@ -166,15 +120,13 @@ AREAS: Tuple[Area, ...] = (
     Area(("stdlib/*",), "standard library modules",
          labels=("stdlib",), tests=("regression_corpus",)),
     Area(("tests/regression/*",), "language regression corpus",
-         tests=("regression_corpus", "test_regression_corpus_ratchet")),
+         tests=("regression_corpus",)),
     Area(("tests/compile_errors/*",), "compile-error corpus and its expectation format",
          tests=("compile_error_tests", "expected_format_self_test", "error_code_coverage")),
-    Area(("tests/aot/filetests/*",),
-         "native programs that only the acceptance corpus measures"),
-    Area(("tests/diff/*",), "VM/native differential corpus",
-         tests=("backend_diff", "backend_diff_one_worker", "backend_diff_two_workers", "backend_diff_liveness",
-                "task190_extern_backend_diff", "task190_layout_backend_diff",
-                "task190_mem_backend_diff")),
+    Area(("tests/diff/cases/*", "tests/fixtures/*", "demos/*", "tests/programs/*"),
+         "catalogues of programs that state their result",
+         tests=("programs_1", "programs_2", "programs_3", "programs_4", "example_programs", "test_run_programs")),
+    Area(("tests/diff/*",), "random programs", tests=("random_program_diff", "random_program_diff_contract")),
     Area(("src/vm/*",), "register VM: bytecode execution of LIR",
          labels=("vm", "lir")),
     Area(("src/lir/xlir_c.*", "src/lir/xlir_c_*", "src/lir/xi_cgen*"),
@@ -183,12 +135,12 @@ AREAS: Tuple[Area, ...] = (
     Area(("src/lir/*",), "LIR lowering, verification and optimisation feed both backends",
          labels=("lir", "vm", "native")),
     Area(("src/runtime/*",), "native runtime linked into generated programs",
-         labels=("native", "native-runtime", "runtime", "rc")),
+         labels=("native", "native-runtime", "runtime")),
     Area(("src/app/lsp/*",), "language server", labels=("lsp",)),
-    Area(("src/app/mcp/*",), "MCP server", labels=("mcp", "mcp-protocol")),
+    Area(("src/app/mcp/*",), "MCP server", labels=("mcp",)),
     Area(("src/app/toolchain/*", "src/toolchain/*"),
          "host C toolchain discovery and native linking",
-         labels=("toolchain", "native", "aot", "cross", "freestanding", "link")),
+         labels=("toolchain", "native", "aot", "cross", "link")),
     Area(("src/*",), PRODUCT_WIDE, product=True),
     Area(("scripts/embed_*", "scripts/gen_*", "scripts/generate_*"),
          "generators; one whose output is compiled into xray affects every program",
@@ -197,8 +149,6 @@ AREAS: Tuple[Area, ...] = (
          labels=("tooling", "governance"), fallback=True),
     Area(("tests/lib/*",), "shared Python test harness used by every script-driven test",
          scripts=True),
-    Area(("tests/unit_framework/*", "tests/unit/framework/*"),
-         "C unit-test framework", labels=("test-infrastructure",)),
     Area(("tests/*",),
          "test data that no driver, test command or registering CMake file names",
          everything=True, fallback=True),
@@ -272,10 +222,6 @@ class TestCase:
     executable: bool
     product: bool
     resolved: bool = True
-
-    @property
-    def sanitizer(self) -> bool:
-        return SANITIZER_LABEL in self.labels
 
     @property
     def area_driven(self) -> bool:
@@ -666,7 +612,6 @@ class ReferenceIndex:
 @dataclass
 class Selection:
     tests: Dict[str, List[str]] = field(default_factory=dict)
-    sanitizer: Dict[str, List[str]] = field(default_factory=dict)
     paths: List[Tuple[str, str]] = field(default_factory=list)
     superset: List[str] = field(default_factory=list)
 
@@ -803,12 +748,7 @@ def select(changed: Sequence[str], inventory: Dict[str, TestCase], roots: Roots,
         test = inventory.get(name)
         if test is None:
             continue
-        target = selection.sanitizer if test.sanitizer else selection.tests
-        target[name] = picked[name]
-    if selection.superset:
-        for name in list(selection.sanitizer):
-            if selection.sanitizer[name] == ["conservative superset"]:
-                del selection.sanitizer[name]
+        selection.tests[name] = picked[name]
     return selection
 
 
@@ -924,6 +864,9 @@ class Tree:
 
     def build_targets(self, names: Iterable[str]) -> List[str]:
         wanted = {a for name in names for a in self.inventory[name].artifacts}
+        if wanted & PRODUCT_ARTIFACTS:
+            # The drivers of whole catalogues look for this tool beside the compiler.
+            wanted.add(platform.exe_name("program_image"))
         return sorted(wanted & self.targets)
 
     def resolve_all(self) -> "Tree":
@@ -956,56 +899,6 @@ def changed_paths(root: Path, base: str) -> Tuple[str, List[str]]:
     return merge_base, sorted(found)
 
 
-# === Running tests ===
-
-def parse_junit(path: Path) -> Dict[str, str]:
-    outcomes: Dict[str, str] = {}
-    for case in ET.parse(path).getroot().iter("testcase"):
-        name = case.get("name")
-        if not name:
-            continue
-        status = case.get("status", "")
-        if case.find("failure") is not None or case.find("error") is not None or status == "fail":
-            outcomes[name] = "failed"
-        elif case.find("skipped") is not None or status in ("notrun", "disabled"):
-            # CTest writes both deliberate skips and tests it could not start
-            # (a missing executable, a failed fixture) as "notrun"; only the
-            # former are skips, the latter count as failures in CTest too.
-            skipped = case.find("skipped")
-            message = skipped.get("message", "") if skipped is not None else ""
-            deliberate = status == "disabled" or message.startswith(("SKIP_", "Disabled"))
-            outcomes[name] = "skipped" if deliberate else "failed"
-        elif status == "run":
-            outcomes[name] = "passed"
-        else:
-            outcomes[name] = "failed"
-    return outcomes
-
-
-def run_ctest(tree: Tree, names: Sequence[str], jobs: int, stem: str,
-              timeout: Optional[int]) -> Dict[str, str]:
-    work = tree.build / CACHE_DIR
-    work.mkdir(parents=True, exist_ok=True)
-    listing = work / f"{stem}.txt"
-    junit = work / f"{stem}.xml"
-    listing.write_text("\n".join(names) + "\n", encoding="utf-8")
-    junit.unlink(missing_ok=True)
-    argv = [tree.ctest, "--test-dir", str(tree.build), "--tests-from-file", str(listing),
-            "--no-tests=error", "-j", str(jobs), "--output-on-failure",
-            "--output-junit", str(junit)]
-    if timeout:
-        argv += ["--timeout", str(timeout)]
-    print(f"==> ctest: {len(names)} test(s), -j {jobs}", flush=True)
-    proc.run_passthrough(argv)
-    if not junit.is_file():
-        raise Failure("ctest wrote no JUnit report; the run did not execute")
-    outcomes = parse_junit(junit)
-    missing = sorted(set(names) - set(outcomes))
-    if missing:
-        raise Failure("ctest did not execute: " + ", ".join(missing[:20]))
-    return {name: outcomes[name] for name in names}
-
-
 def build(tree: Tree, targets: Sequence[str]) -> None:
     if not targets:
         return
@@ -1015,192 +908,6 @@ def build(tree: Tree, targets: Sequence[str]) -> None:
         argv += ["--target", target]
     if proc.run_passthrough(argv) != 0:
         raise Failure("build failed; no test result is valid for this source state")
-
-
-# === Baseline cache ===
-
-def toolchain_identity(cache: Dict[str, Tuple[str, str]]) -> Dict[str, object]:
-    compiler = cache_value(cache, "CMAKE_C_COMPILER")
-    version = ""
-    if compiler:
-        result = proc.run([compiler, "--version"])
-        lines = result.combined_text().strip().splitlines() if result.ok else []
-        version = lines[0] if lines else ""
-    options = {name: value for name, (kind, value) in sorted(cache.items())
-               if kind in ("BOOL", "STRING") and
-               (name.startswith(("XR_", "XRAY_", "ENABLE_", "BUILD_")) or
-                name in ("CMAKE_C_FLAGS", "CMAKE_EXE_LINKER_FLAGS"))}
-    return {
-        "buildType": cache_value(cache, "CMAKE_BUILD_TYPE"),
-        "generator": cache_value(cache, "CMAKE_GENERATOR"),
-        "compiler": compiler,
-        "compilerVersion": version,
-        "host": f"{sys.platform}-{host_platform.machine()}",
-        "options": options,
-    }
-
-
-def baseline_key(commit: str, identity: Dict[str, object]) -> str:
-    digest = hashlib.sha256(json.dumps({"commit": commit, "identity": identity,
-                                        "schema": BASELINE_SCHEMA},
-                                       sort_keys=True).encode("utf-8")).hexdigest()
-    return f"{commit[:12]}-{digest[:16]}"
-
-
-class BaselineStore:
-    def __init__(self, build: Path, commit: str, identity: Dict[str, object]) -> None:
-        self.commit = commit
-        self.identity = identity
-        self.path = build / CACHE_DIR / "baselines" / f"{baseline_key(commit, identity)}.json"
-
-    def load(self) -> Dict[str, str]:
-        if not self.path.is_file():
-            return {}
-        data = json.loads(self.path.read_text(encoding="utf-8"))
-        if (data.get("schema") != BASELINE_SCHEMA or data.get("commit") != self.commit or
-                data.get("identity") != self.identity):
-            raise Failure(f"{self.path} does not describe this baseline; delete it")
-        return dict(data.get("results") or {})
-
-    def save(self, results: Dict[str, str]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "schema": BASELINE_SCHEMA,
-            "commit": self.commit,
-            "identity": self.identity,
-            "failing": sorted(n for n, o in results.items() if o == "failed"),
-            "results": dict(sorted(results.items())),
-        }
-        temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary, self.path)
-
-
-def compare(candidate: Dict[str, str], baseline: Dict[str, str]) -> Dict[str, List[str]]:
-    report: Dict[str, List[str]] = {"new failures": [], "failing, absent at base": [],
-                                    "still failing": [], "new passes": []}
-    for name, outcome in sorted(candidate.items()):
-        before = baseline.get(name)
-        if outcome == "failed":
-            if before == "failed":
-                report["still failing"].append(name)
-            elif before == "absent":
-                report["failing, absent at base"].append(name)
-            else:
-                report["new failures"].append(name)
-        elif outcome == "passed" and before == "failed":
-            report["new passes"].append(name)
-    return report
-
-
-def in_place_baseline(root: Path, commit: str) -> bool:
-    head = git(root, "rev-parse", "HEAD").strip()
-    return head == commit and not git(root, "status", "--porcelain").strip()
-
-
-def baseline_paths(candidate: Tree) -> Tuple[Path, Path]:
-    """Return the merge-base checkout of a candidate build tree and its build tree.
-
-    The checkout is a sibling of the candidate source tree, so a test sees the
-    same surroundings on both sides: the same ancestor directories and the
-    same neighbouring checkouts. Source scanners skip every path with a
-    component named like a build tree and read sibling repositories through
-    `..`, so a checkout nested in the candidate build tree scanned nothing and
-    passed where a normal checkout of the same commit fails. Each candidate
-    build tree owns one checkout, named by a digest of the build path. The
-    baseline build tree sits where the candidate's does: at the same relative
-    path inside the checkout, or under <build>/affected-tests/ when the
-    candidate builds outside its source tree.
-    """
-    source = Path(candidate.roots.source).resolve()
-    build = candidate.build.resolve()
-    tag = hashlib.sha256(_key(str(build)).encode("utf-8")).hexdigest()[:8]
-    checkout = source.parent / f"{source.name}.affected-baseline-{tag}"
-    if _under(_key(str(build)), _key(str(source))):
-        return checkout, checkout / build.relative_to(source)
-    return checkout, build / CACHE_DIR / "merge-base-build"
-
-
-def baseline_checkout(candidate: Tree, commit: str) -> bool:
-    """Put the baseline checkout at `commit`; true when it already was there, clean.
-
-    The caller holds the candidate's build-tree lock, which owns the checkout.
-    This runs before the baseline build-tree lock is taken because an in-tree
-    baseline build keeps that lock inside the checkout.
-    """
-    source = baseline_paths(candidate)[0]
-    root = Path(candidate.roots.source)
-    if not source.exists():
-        git(root, "worktree", "prune")
-        git(root, "worktree", "add", "--quiet", "--detach", str(source), commit)
-        return False
-    # A directory that is not itself a worktree top level resolves to an
-    # enclosing repository, which a forced checkout would overwrite.
-    top = Path(git(source, "rev-parse", "--show-toplevel").strip())
-    common = Path(git(source, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    mine = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    if top.resolve() != source.resolve() or common.resolve() != mine.resolve():
-        raise Failure(f"{source} is not a worktree of {root}; remove it")
-    if (git(source, "rev-parse", "HEAD").strip() == commit and
-            not git(source, "status", "--porcelain").strip()):
-        return True
-    git(source, "checkout", "--quiet", "--detach", "--force", commit)
-    return False
-
-
-def baseline_tree(candidate: Tree, commit: str, current: bool) -> Tree:
-    """Configure the baseline checkout the way the candidate is configured.
-
-    `current` says the checkout already was at `commit`. The caller holds the
-    candidate's and the baseline's build-tree locks.
-    """
-    source, build_dir = baseline_paths(candidate)
-    if current and (build_dir / "CMakeCache.txt").is_file():
-        existing = Tree.open(build_dir)
-        if toolchain_identity(existing.cache) == toolchain_identity(candidate.cache):
-            return existing.refresh()
-    argv = [candidate.cmake, "-S", str(source), "-B", str(build_dir), "-G", "Ninja"]
-    for name in ("CMAKE_BUILD_TYPE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER"):
-        value = cache_value(candidate.cache, name)
-        if value:
-            argv.append(f"-D{name}={value}")
-    for name, value in toolchain_identity(candidate.cache)["options"].items():  # type: ignore[union-attr]
-        argv.append(f"-D{name}={value}")
-    print(f"==> configuring baseline {commit[:12]} in {build_dir}", flush=True)
-    if proc.run_passthrough(argv) != 0:
-        raise Failure("baseline configure failed")
-    return Tree.open(build_dir)
-
-
-def run_baseline(candidate: Tree, store: BaselineStore, names: Sequence[str],
-                 jobs: int, timeout: Optional[int], complete: bool,
-                 in_place: bool) -> Dict[str, str]:
-    """Run the missing baseline tests at the merge base and merge them into the store."""
-    results = store.load()
-    lock = None
-    current = False
-    if not in_place:
-        current = baseline_checkout(candidate, store.commit)
-        lock = buildlock.BuildTreeLock(baseline_paths(candidate)[1])
-        lock.__enter__()
-    try:
-        tree = candidate if in_place else baseline_tree(candidate, store.commit, current)
-        tree = tree.resolve_all()
-        wanted = [n for n in tree.inventory if not tree.inventory[n].sanitizer] if complete else list(names)
-        missing = [n for n in wanted if n not in results]
-        present = [n for n in missing if n in tree.inventory]
-        for name in missing:
-            if name not in tree.inventory:
-                results[name] = "absent"
-        if present:
-            print(f"==> baseline {store.commit[:12]}: {len(present)} test(s) not cached yet", flush=True)
-            build(tree, tree.build_targets(present))
-            results.update(run_ctest(tree, present, jobs, "baseline", timeout))
-        store.save(results)
-    finally:
-        if lock is not None:
-            lock.release()
-    return results
 
 
 # === Reporting ===
@@ -1215,126 +922,38 @@ def print_selection(selection: Selection, merge_base: str, base: str, total: int
         print("conservative superset, because:")
         for reason in selection.superset:
             print(f"  - {reason}")
-    print(f"selected {len(selection.tests)} of {total} non-sanitizer test(s)")
+    print(f"selected {len(selection.tests)} of {total} test(s)")
     if verbose or (not selection.superset and len(selection.tests) <= 300):
         width = min(48, max((len(n) for n in selection.tests), default=0))
         for name, reasons in sorted(selection.tests.items()):
             extra = f" (+{len(reasons) - 1} more)" if len(reasons) > 1 else ""
             print(f"  {name:<{width}}  {reasons[0]}{extra}")
-    if selection.sanitizer:
-        print("sanitizer lanes this change touches (L2, run with `ctest --preset sanitizer`):")
-        for name, reasons in sorted(selection.sanitizer.items()):
-            print(f"  {name}  {reasons[0]}")
 
 
-def print_comparison(report: Dict[str, List[str]], commit: str, store: BaselineStore) -> None:
-    print(f"==> against baseline {commit[:12]} ({store.path})")
-    for title, names in report.items():
-        print(f"{title}: {len(names)}")
-        for name in names:
-            print(f"  {name}")
+def report(tree: Tree, base: str, verbose: bool = False) -> List[str]:
+    """Print the selection for the change since `base` and return its tests."""
+    root = Path(tree.roots.source)
+    top = Path(git(root, "rev-parse", "--show-toplevel").strip())
+    if top.resolve() != root.resolve():
+        raise Failure(f"{tree.build} belongs to {root}, not to the git tree {top}")
+    merge_base, changed = changed_paths(root, base)
+    selection = select(changed, tree.inventory, tree.roots, tree.graph, tree.references())
+    print_selection(selection, merge_base, base, len(tree.inventory), verbose)
+    return sorted(selection.tests)
 
-
-# === Entry point ===
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Select the CTest cases a change can affect.",
-        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    parser.add_argument("--build", type=Path, default=REPO_ROOT / "build",
-                        help="configured Ninja build tree (default: build)")
-    parser.add_argument("--base", default="origin/main",
-                        help="git ref whose merge base with HEAD is the comparison base")
-    parser.add_argument("--changed", action="append", default=[], metavar="PATH",
-                        help="use these repository-relative paths instead of git")
-    parser.add_argument("--run", action="store_true", help="build and run the selection")
-    parser.add_argument("--baseline", action="store_true",
-                        help="record the complete baseline of the merge-base commit")
-    parser.add_argument("--no-compare", action="store_true",
-                        help="with --run, do not consult or extend the baseline cache")
-    parser.add_argument("-j", "--jobs", type=int, default=platform.cpu_count())
-    parser.add_argument("--timeout", type=int, help="default per-test timeout in seconds")
-    parser.add_argument("--json", action="store_true", help="print the selection as JSON")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--build", type=Path, default=REPO_ROOT / "build", help="configured Ninja build tree")
+    parser.add_argument("--base", default="origin/main", help="git ref whose merge base with HEAD is the base")
     parser.add_argument("-v", "--verbose", action="store_true", help="list every selected test")
     args = parser.parse_args(argv)
-
-    started = time.perf_counter()
     try:
-        tree = Tree.open(args.build)
-        root = Path(tree.roots.source)
-        top = Path(git(root, "rev-parse", "--show-toplevel").strip())
-        if top.resolve() != root.resolve():
-            raise Failure(f"{args.build} belongs to {root}, not to the git tree {top}")
-        lock = buildlock.BuildTreeLock(tree.build) if (args.run or args.baseline) else None
-        if lock is not None:
-            lock.__enter__()
-        try:
-            if args.run or args.baseline:
-                tree = tree.refresh().resolve_all()
-            merge_base, changed = changed_paths(root, args.base)
-            if args.changed:
-                changed = sorted({_posix(p).strip("/") for p in args.changed})
-            identity = toolchain_identity(tree.cache)
-            store = BaselineStore(tree.build, merge_base, identity)
-            if args.baseline:
-                in_place = in_place_baseline(root, merge_base)
-                results = run_baseline(tree, store, [], args.jobs, args.timeout,
-                                       complete=True, in_place=in_place)
-                failing = sorted(n for n, o in results.items() if o == "failed")
-                print(f"==> baseline {merge_base[:12]}: {len(results)} result(s), "
-                      f"{len(failing)} failing, stored in {store.path}")
-                for name in failing:
-                    print(f"  {name}")
-                return 0
-
-            selection = select(changed, tree.inventory, tree.roots, tree.graph, tree.references())
-            total = sum(1 for t in tree.inventory.values() if not t.sanitizer)
-            elapsed = time.perf_counter() - started
-            if args.json:
-                print(json.dumps({"base": args.base, "mergeBase": merge_base,
-                                  "paths": dict(selection.paths), "superset": selection.superset,
-                                  "tests": selection.tests, "sanitizer": selection.sanitizer},
-                                 indent=2))
-            else:
-                print_selection(selection, merge_base, args.base, total, args.verbose)
-                print(f"==> selection took {elapsed:.2f}s")
-            if not args.run:
-                return 0
-            names = sorted(selection.tests)
-            if not names:
-                print("nothing to run: the change reaches no non-sanitizer test")
-                return 0
-            build(tree, tree.build_targets(names))
-            candidate = run_ctest(tree, names, args.jobs, "candidate", args.timeout)
-            failed = sorted(n for n, o in candidate.items() if o == "failed")
-            if args.no_compare:
-                print(f"==> {len(failed)} of {len(names)} selected test(s) failed")
-                return 1 if failed else 0
-            in_place = in_place_baseline(root, merge_base)
-            if in_place:
-                cached = store.load()
-                cached.update({n: o for n, o in candidate.items() if n not in cached})
-                store.save(cached)
-            baseline = run_baseline(tree, store, names, args.jobs, args.timeout,
-                                    complete=False, in_place=in_place)
-            report = compare(candidate, baseline)
-            if report["new failures"] and not in_place:
-                print(f"==> rerunning {len(report['new failures'])} new failure(s) serially")
-                again = run_ctest(tree, report["new failures"], 1, "confirm", args.timeout)
-                flaky = sorted(n for n, o in again.items() if o != "failed")
-                report["new failures"] = sorted(n for n, o in again.items() if o == "failed")
-                report["passed only when run serially"] = flaky
-            print_comparison(report, merge_base, store)
-            regressions = len(report["new failures"]) + len(report["failing, absent at base"])
-            print(f"==> {regressions} new failure(s) and {len(report['still failing'])} "
-                  f"pre-existing failure(s) in {len(names)} selected test(s)")
-            return 1 if regressions else 0
-        finally:
-            if lock is not None:
-                lock.release()
-    except (Failure, TimeoutError) as error:
+        report(Tree.open(args.build), args.base, args.verbose)
+    except Failure as error:
         print(f"affected_tests: {error}", file=sys.stderr)
         return 2
+    return 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+fn answer() -> string {
+    const xs: Array<string> = ["a\0b", "z"]
+    return xs.join("|")
+}
+
+fn run() -> string {
+    return comptime answer()
+}
+
+print(run())

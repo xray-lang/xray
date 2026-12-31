@@ -1,2 +1,0 @@
-import "./state" as state
-fn main()->i64 {return await go state.next()}

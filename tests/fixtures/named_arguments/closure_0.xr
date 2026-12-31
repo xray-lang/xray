@@ -1,0 +1,1 @@
+fn outer()->i64{fn add(a:i64,b:i64)->i64{return a*10+b};return add(b:2,a:3)};print(outer())

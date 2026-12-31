@@ -1,0 +1,9 @@
+enum Other { Text { why: string }, Plain }
+
+fn pick(n: i64) throws(Error) -> i64 {
+    if (n > 1) { throw Other.Text { why: "no ${n}" } }
+    return n
+}
+
+print(pick(1))
+print(pick(2))

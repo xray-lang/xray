@@ -1,0 +1,3 @@
+import { negativeNew } from "./root"
+
+negativeNew()

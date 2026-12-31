@@ -6,14 +6,6 @@ fn same<U>(x: move U) -> U {
     return x
 }
 
-fn bounded<T: Comparable & Hashable>(x: T) -> T {
-    return x
-}
-
-fn bounded_same<U: Comparable & Hashable>(x: U) -> U {
-    return x
-}
-
 @test
 fn test_var_function_expression_reassignment_exact_signature() {
     var f = fn(x: i64) -> i64 {
@@ -23,25 +15,4 @@ fn test_var_function_expression_reassignment_exact_signature() {
         return y * 2
     }
     expectEqual(f(5), 10)
-}
-
-@test
-fn test_var_generic_function_expression_reassignment_shape_equal() {
-    var f = fn<T>(x: T) -> T {
-        return x
-    }
-    f = fn<U>(x: U) -> U {
-        return x
-    }
-    expectEqual(true, true)
-}
-
-@test
-fn test_var_named_generic_function_reassignment_shape_equal() {
-    var f = id
-    f = same
-    var g = bounded
-    g = bounded_same
-    expectEqual(id(8), 8)
-    expectEqual(same("ok"), "ok")
 }

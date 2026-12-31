@@ -1,0 +1,37 @@
+// overflow-checks: off
+fn casts_i8(x:i8){print("i8",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_i16(x:i16){print("i16",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_i32(x:i32){print("i32",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_i64(x:i64){print("i64",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_u8(x:u8){print("u8",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_u16(x:u16){print("u16",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_u32(x:u32){print("u32",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_u64(x:u64){print("u64",x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x as f32,x as f64)}
+fn casts_f32(x:f32){print("f32",x as i64,x as f64)}
+fn casts_f64(x:f64){print("f64",x as i64,x as f32)}
+casts_i8(-1)
+casts_i16(-1)
+casts_i32(-1)
+casts_i64(-1)
+casts_u8(255)
+casts_u16(255)
+casts_u32(255)
+casts_u64(255)
+casts_f32(5.75)
+casts_f64(5.75)
+print(18446744073709551615 as i8,(18446744073709551615) as i64,18446744073709551615 as u64,9223372036854775808 as i64)
+fn rounded(x:f64)->f64{return (x as f32) as f64}
+print(rounded(16777217.0),rounded(16777219.0))
+fn narrowedZero(x:f64)->f32{return x as f32}
+print(1.0/(narrowedZero(-0.0) as f64)<0.0)
+var text="a\0中"
+print(text as string,string(text),"${text}")
+print(true as string,string(false),"${true}",'中' as string,string('中'),"${'中'}")
+print(-42 as string,string(5.75),"${(-42 as i8)} ${5.75 as f32}")
+var calls=0
+fn once()->i64{calls=calls+1;return 7}
+print(once() as i8,once() as string,string(once()),"${once()}",calls)
+fn textOnce()->string{calls=calls+1;return text}
+print(textOnce() as string,string(textOnce()),"${textOnce()}",calls)
+fn interpolatedText(x:i64?)->string{return "${x}"}
+print(interpolatedText(null),interpolatedText(9),"${[1]}",string([1]))

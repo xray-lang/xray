@@ -1,0 +1,3 @@
+struct Hidden { private value: i64; init(value: i64) { this.value = value } }
+fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }
+print(box(Hidden(7)))

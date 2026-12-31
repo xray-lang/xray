@@ -1,0 +1,9 @@
+fn force<T: Sendable & Copyable>(value: T?) -> T {
+    return copy value!
+}
+
+fn main() -> i64 {
+    return force(null)
+}
+
+print(main())

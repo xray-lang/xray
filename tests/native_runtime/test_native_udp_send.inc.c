@@ -180,7 +180,7 @@ static void send_udp_loopback(void *context) {
     /* A previously abandoned readiness registration can retire its native
      * lease after its task returns. The finalizer is counted before the socket
      * closes, so wait for both. */
-    const uint64_t end = xr_time_monotonic_ms() + 1500;
+    const uint64_t end = xr_time_monotonic_ms() + 60000;
     while ((xrt_billing_finalizer_count(billing) != before || udp_test_socket_is_open(descriptor)) &&
         xr_time_monotonic_ms() < end)
         xr_thread_sleep_ms(1);

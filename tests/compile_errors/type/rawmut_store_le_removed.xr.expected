@@ -1,0 +1,5 @@
+--> 2:16 E0380
+a pointer has no such member: `storeLE`
+
+--> 6:16 E0380
+a pointer has no such member: `storeLEUnchecked`

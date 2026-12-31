@@ -1,0 +1,7 @@
+export fn work() -> i64 {
+    Task.yieldNow()
+    print(17)
+    Task.yieldNow()
+    print(25)
+    return 42
+}

@@ -1,3 +1,2 @@
---> 11:1 E0352
-misplaced 12:11
-type 'Point' is not iterable
+--> 12:11 E0323
+`for` cannot go through a value of this type

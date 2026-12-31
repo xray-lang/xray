@@ -1,3 +1,0 @@
-var values = ["a", "b"]
-var view: Slice<string> = values[:]
-var raw: Slice<u8> = view.asBytes()

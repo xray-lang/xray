@@ -1,0 +1,4 @@
+struct Box { root: JSON.Object }
+const root: JSON.Object = {"x": 1}
+const box = Box{root: root}
+try! JSON.remove(box.root, ["x"])

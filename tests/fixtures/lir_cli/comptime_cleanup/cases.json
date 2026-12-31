@@ -1,0 +1,56 @@
+{
+ "panic_cleanup_escape": {
+  "source_error": "{source}:4:16: error: comptime division by zero"
+ },
+ "panic_escape_direct": {
+  "source_error": "{source}:4:16: error: comptime assertion failed"
+ },
+ "panic_owning_direct": {
+  "source_error": "{source}:5:16: error: comptime assertion failed"
+ },
+ "panic_direct": {
+  "source_error": "{source}:9:16: error: comptime division by zero"
+ },
+ "try_assert_owned": {
+  "source_error": "{source}:17:16: error: comptime forced try raised panic"
+ },
+ "panic_abort_direct": {
+  "source_error": "{source}:4:16: error: comptime division by zero"
+ },
+ "ctfeDouble": {
+  "source_error": "{source}:180:16: error: comptime division by zero"
+ },
+ "ctfeLexicalInside": {
+  "source_error": "{source}:180:16: error: comptime division by zero"
+ },
+ "ctfeLexicalOutside": {
+  "source_error": "{source}:180:16: error: comptime division by zero"
+ },
+ "ctfeReplace": {
+  "source_error": "{source}:180:16: error: comptime division by zero"
+ },
+ "returned": {
+  "source_error": "{source}:180:16: error: comptime division by zero"
+ },
+ "ctfeDouble446": {
+  "source_error": "{source}:180:16: error: comptime forced try raised panic"
+ },
+ "ctfeReplace446": {
+  "source_error": "{source}:180:16: error: comptime forced try raised panic"
+ },
+ "owned": {
+  "stdout": "true\n42\n42\nreceived new é\u0000界\n42\n42\n42\n"
+ },
+ "replaced_owned": {
+  "stdout": "true\n42\n"
+ },
+ "local_array": {
+  "stdout": "2\n"
+ },
+ "nested_arrays": {
+  "stdout": "42\n"
+ },
+ "ref_closure": {
+  "stdout": "42\n"
+ }
+}

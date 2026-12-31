@@ -1,0 +1,1 @@
+try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])

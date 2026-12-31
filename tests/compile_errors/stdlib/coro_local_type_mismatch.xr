@@ -1,2 +1,0 @@
-var local = Coro.Local<i64>()
-local.set("wrong")

@@ -1,2 +1,0 @@
-# Backend-diff stdout sidecars must retain the exact bytes stored in Git.
-*.xr.expected -text

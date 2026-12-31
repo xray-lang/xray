@@ -1,0 +1,10 @@
+const counter = Atomic(40)
+const alias = counter
+alias.store(42, Ordering.Release)
+print(counter.load(Ordering.Acquire))
+print(alias.fetchAdd(2, Ordering.Acquire))
+counter.sub(2, Ordering.Acquire)
+var (old, matched) = counter.compareExchange(42, 7, Ordering.Acquire)
+print(old, matched, alias.swap(9, Ordering.Acquire))
+const flag = Atomic(false)
+print(flag.toggle(Ordering.Acquire), flag.load(Ordering.Acquire))

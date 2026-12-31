@@ -1,0 +1,100 @@
+// A local object is released when its last owner goes, and a kept one stays counted.
+
+import runtime
+
+class Node {
+    id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+class Pair {
+    left: Node
+    right: Node
+
+    init(l: Node, r: Node) {
+        this.left = l
+        this.right = r
+    }
+}
+
+fn churn_plain(n: i64) {
+    for (var i = 0; i < n; i++) {
+        var a = Node(i)
+    }
+}
+
+fn churn_nested(n: i64) {
+    for (var i = 0; i < n; i++) {
+        var p = Pair(Node(i), Node(i + 1))
+    }
+}
+
+fn make(id: i64) -> Node {
+    return Node(id)
+}
+
+fn churn_returned(n: i64) {
+    for (var i = 0; i < n; i++) {
+        var a = make(i)
+    }
+}
+
+@test
+fn test_local_class_instances_are_reclaimed() {
+    churn_plain(1000)
+    var objects_before = runtime.liveObjects()
+    var bytes_before = runtime.liveBytes()
+
+    churn_plain(200000)
+
+    var objects_after = runtime.liveObjects()
+    var bytes_after = runtime.liveBytes()
+
+    assert(objects_after - objects_before < 1000)
+    assert(bytes_after - bytes_before < 100000)
+}
+
+@test
+fn test_constructor_result_stored_in_field_is_reclaimed() {
+    churn_nested(1000)
+    var objects_before = runtime.liveObjects()
+
+    churn_nested(100000)
+
+    var objects_after = runtime.liveObjects()
+    assert(objects_after - objects_before < 1000)
+}
+
+@test
+fn test_constructor_result_transferred_by_return_stays_usable() {
+    churn_returned(1000)
+
+    var a = make(7)
+    var b = make(8)
+    assert(a.id == 7)
+    assert(b.id == 8)
+
+    var keep: Array<Node> = []
+    for (var i = 0; i < 100; i++) {
+        keep.push(make(i))
+    }
+    assert(len(keep) == 100)
+    assert(keep[42].id == 42)
+}
+
+@test
+fn test_retained_instances_are_still_counted() {
+    var objects_before = runtime.liveObjects()
+
+    var keep: Array<Node> = []
+    for (var i = 0; i < 50000; i++) {
+        keep.push(Node(i))
+    }
+
+    var objects_after = runtime.liveObjects()
+    assert(objects_after - objects_before >= 50000)
+    assert(len(keep) == 50000)
+}

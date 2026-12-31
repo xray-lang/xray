@@ -1,0 +1,2 @@
+var root: JSON.Object = {"a": 1}
+fn unhandled() { JSON.remove(root, ["a"]) }

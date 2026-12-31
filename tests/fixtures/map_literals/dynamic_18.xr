@@ -1,0 +1,2 @@
+fn key()->string{return "same"}
+const value="${({key():1,key():2})["same"]}"

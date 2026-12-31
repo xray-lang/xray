@@ -1,0 +1,2 @@
+fn combine<T>(seed:Array<T>,left:Array<T>,right:Array<T>)->Array<T>{return seed.concat(...(),...(copy left,copy right),...())}
+export fn inspect()->bool{const seed:Array<i8>=[1];const result=combine<i8>(seed,[2],[3]);const empty:Array<i8>=[];const contextual=empty.concat(...([],[4]),...());const nested=seed.concat(...(...([5],),[6]));return len(seed)==1 && seed[0]==1 && len(result)==3 && result[0]==1 && result[1]==2 && result[2]==3 && len(contextual)==1 && contextual[0]==4 && len(nested)==3 && nested[1]==5 && nested[2]==6}

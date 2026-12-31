@@ -1,9 +1,0 @@
-import datetime
-
-var xray_no_alloc_epoch = datetime.fromTimestamp(0)
-
-fn xray_no_alloc_datetime_iso_reject() -> string {
-    return xray_no_alloc_epoch.toISOString()
-}
-
-print(xray_no_alloc_datetime_iso_reject())

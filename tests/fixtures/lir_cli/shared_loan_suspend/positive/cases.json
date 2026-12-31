@@ -1,0 +1,6 @@
+{
+  "local_view": {"stdout": "2\n"},
+  "dead_module_view": {"stdout": "1\n1\n"},
+  "local_ref": {"stdout": "1\n"},
+  "pure_callback_storage": {"stdout": "43\n40\n"}
+}

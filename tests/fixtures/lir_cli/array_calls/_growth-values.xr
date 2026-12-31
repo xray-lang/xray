@@ -1,0 +1,1 @@
+export fn inspectGrowth()->bool{const seed:Array<i8>=[1];const result=seed.concat(...([2],[3],[4],[5],[6],[7],[8],[9],[10]),...(),...([11],[12],[13],[14],[15],[16],[17],[18],[19]));return len(result)==19 && result[0]==1 && result[7]==8 && result[8]==9 && result[15]==16 && result[16]==17 && result[18]==19 && len(seed)==1 && seed[0]==1}

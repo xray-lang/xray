@@ -1,37 +1,23 @@
 {
   "suspend": {
-    "exit": 0,
-    "stdout": "enter\nresumed\n1\n",
-    "stderr": ""
+    "stdout": "enter\nresumed\n1\n"
   },
   "suspend_indirect": {
-    "exit": 0,
-    "stdout": "7\n1\n",
-    "stderr": ""
+    "stdout": "7\n1\n"
   },
   "indirect_callable": {
-    "exit": 0,
-    "stdout": "body\ncleanup\ncleanup\n",
-    "stderr": ""
+    "stdout": "body\ncleanup\ncleanup\n"
   },
   "task_spawn": {
-    "exit": 0,
-    "stdout": "body\n41\n",
-    "stderr": ""
+    "stdout": "body\n41\n"
   },
   "task_spawn_indirect": {
-    "exit": 0,
-    "stdout": "body\n41\n",
-    "stderr": ""
+    "stdout": "body\n41\n"
   },
   "dynamic_call": {
-    "exit": 0,
-    "stdout": "body\n41\n",
-    "stderr": ""
+    "stdout": "body\n41\n"
   },
   "thread_spawn": {
-    "exit": 0,
-    "stdout": "body\n41\n",
-    "stderr": ""
+    "stdout": "body\n41\n"
   }
 }

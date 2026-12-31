@@ -1,0 +1,9 @@
+fn same(a: rune, b: rune) -> bool {
+    return a == b
+}
+
+fn run() -> bool {
+    return comptime (same('A', rune(65)) && !same('A', rune(66)))
+}
+
+print(run())

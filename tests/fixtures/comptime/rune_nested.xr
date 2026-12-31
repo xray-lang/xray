@@ -1,0 +1,9 @@
+fn identity(c: rune) -> rune {
+    return c
+}
+
+fn run() -> rune {
+    return comptime identity(comptime rune(128512))
+}
+
+print(run())

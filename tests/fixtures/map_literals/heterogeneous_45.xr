@@ -1,0 +1,2 @@
+fn unrelated<JSON>() {}
+var user:JSON.Object={"name":"A","age":30}

@@ -1,2 +1,3 @@
---> 12:1 E0382
-mem.withSliceMut<T>() callback cannot capture guard owner 'guard' while its mutable Slice is active
+--> 4:1 E0382
+misplaced 7:9
+this use conflicts with a view, a reference or a capture that is still in use

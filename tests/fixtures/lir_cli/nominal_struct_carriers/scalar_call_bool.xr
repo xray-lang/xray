@@ -1,0 +1,6 @@
+struct Row { value: bool }
+fn take(value: bool) -> bool { return value }
+export fn probe(value: bool) -> bool { var row: Row = Row{ value: value }; return take(row.value) }
+
+print(probe(true))
+print(probe(false))

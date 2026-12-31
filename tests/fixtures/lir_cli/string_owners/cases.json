@@ -1,0 +1,93 @@
+{
+  "append_snapshots": {
+    "stdout": "0\n6\n4\n10\n6\n4\n802\n"
+  },
+  "frame_branches": {
+    "stdout": "é\u0000!!\n//\n"
+  },
+  "frame_growth": {
+    "stdout": "405\nouter\n"
+  },
+  "frame_returns": {
+    "stdout": "seed\nchanged\nchanged\n"
+  },
+  "held_append": {
+    "stdout": "214\n"
+  },
+  "join": {
+    "stdout": "Xray1\n"
+  },
+  "join_after_arm": {
+    "stdout": "right\n5\nleft!\nright\n5\n"
+  },
+  "join_after_borrowing_arm": {
+    "stdout": "right!\n6\nleft!\nright!\n6\n"
+  },
+  "lengths": {
+    "stdout": "3\né\u00007\n4\né\u0000-2\n0\n3\n"
+  },
+  "literal_cache": {
+    "stdout": "0\n6\n4\n"
+  },
+  "literal_chunks": {
+    "stdout": "seed\nseed\n0\n\u0000é😀\u0000é😀\n6\n"
+  },
+  "literal_edges": {
+    "stdout": "small\nbig\nsmallbig\n"
+  },
+  "literal_zero_byte": {
+    "stdout": "A\u0000é\n7\n\n"
+  },
+  "live_at_panic": {
+    "exit": 1,
+    "stdout": "17\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "loop_branches": {
+    "stdout": "left0\nright1\nright2\n"
+  },
+  "loop_literal": {
+    "stdout": "tick\ntick\n"
+  },
+  "loop_parameter": {
+    "stdout": "kept\nkept\n"
+  },
+  "loop_reads": {
+    "stdout": "seed2\nseed2\n"
+  },
+  "loop_replaces": {
+    "stdout": "v1\n"
+  },
+  "loop_temporary": {
+    "stdout": "n=0\nn=1\nn=2\n"
+  },
+  "phi": {
+    "stdout": "é\u00007\nright-2\n"
+  },
+  "sequential": {
+    "stdout": "L-1\nlow-1\nR3\nhigh3\n"
+  },
+  "spill_branches": {
+    "stdout": "170\n0\n"
+  },
+  "state_consumed": {
+    "stdout": "a!!!\n4\n2\n5\na!!!?\n"
+  },
+  "state_panic": {
+    "exit": 1,
+    "stdout": "4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "state_scalar": {
+    "stdout": "17\n42\n47\n"
+  },
+  "state_text": {
+    "stdout": "seed\né\u0000next\né\u0000next\né\u0000next!!!\nseed\n"
+  },
+  "storage": {
+    "stdout": "é\u0000\nv12\n\n"
+  },
+  "values": {
+    "stdout": "value!\né\u0000big\nsmall\n\né\u0000big\né\u0000é\u0000\n3\n0\n16384\n"
+  }
+}

@@ -1,0 +1,24 @@
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn request(url: string, method: string = "GET", redirects: bool = true) -> string {
+    return url
+}
+
+const first = request("a", redirects: false)
+const second = request(redirects: false, url: "b")
+const refs = swap(left: ref a, right: move b)
+const map = { ...defaults, makeKey(): makeValue(), "extra": 3, ...overrides }
+const empty: Map<string, i64> = {}
+const set = Set([1, 2, 3])
+const point = Point{...base, x: value(), ...other}
+const method = owner.update(right: 1, left: 2)
+const constructed = Array<i64>(capacity: 8)
+const lambda = x => ({ "answer": x })
+const selected = match (flag) {
+    true => ({ "yes": 1 }),
+    _    => ({ "no": 0 }),
+}
+const template = "${request(url: "${key(name: "x")}")}"

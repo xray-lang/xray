@@ -1,13 +1,6 @@
 // 1202_generic_inference.xr
 // Test generic type inference
 
-fn recvInt(ch: Channel<i64>) -> i64 {
-    return match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => -1,
-    }
-}
-
 // ===== Array Generic Inference =====
 @test
 fn test_array_type_annotation() {
@@ -33,22 +26,6 @@ fn test_array_empty_with_annotation() {
     expectEqual(len(arr), 2)
 }
 
-// ===== Map Generic Inference =====
-@test
-fn test_map_type_annotation() {
-    var m: Map<string, i64> = {}
-    m.set("a", 1)
-    m.set("b", 2)
-    expectEqual(m.get("a"), 1)
-    expectEqual(len(m), 2)
-}
-
-@test
-fn test_map_infer_from_literal() {
-    var m = {"name": "Alice", "city": "Beijing"}
-    expectEqual(m.get("name"), "Alice")
-}
-
 // ===== Set Generic Inference =====
 @test
 fn test_set_type_annotation() {
@@ -65,15 +42,6 @@ fn test_set_infer_from_literal() {
     var s = Set([1, 2, 3])
     expect(s.contains(1))
     expect(!s.contains(4))
-}
-
-// ===== Channel Generic Inference =====
-@test
-fn test_channel_basic() {
-    const ch = Channel<i64>(1)
-    ch.send(42)
-    var val = recvInt(ch)
-    expectEqual(val, 42)
 }
 
 // ===== Container Method Return Types =====

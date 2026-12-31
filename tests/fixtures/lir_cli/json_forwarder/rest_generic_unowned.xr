@@ -1,0 +1,3 @@
+import {Details, Parcel, arbitrary} from "./rest_generic_provider"
+const item = Parcel(Details{code:1}, 2)
+print(arbitrary<Parcel>(item).value.id)

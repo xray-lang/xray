@@ -1,0 +1,204 @@
+const cleaned = Atomic(0)
+const entered = Atomic(0)
+
+enum Failure {
+    Bad { message: string }
+}
+
+enum Other {
+    Wrong
+}
+
+fn fail() throws(Failure) -> i64 {
+    throw Failure.Bad { message: "held" + "-error" }
+}
+
+fn receive(value: i64 = fail()) -> i64 {
+    return value
+}
+
+fn genericReceive<A, B>(value: i64 = fail()) -> i64 {
+    return value
+}
+
+struct Reader<A> {
+    value: A
+
+    read<B>(value: i64 = fail()) -> i64 {
+        return value
+    }
+
+    static make<B>(value: i64 = fail()) -> i64 {
+        return value
+    }
+}
+
+class Box {
+    value: i64
+
+    init(value: i64 = fail()) {
+        this.value = value
+    }
+}
+
+fn failClean() throws(Failure) -> i64 {
+    defer {
+        cleaned.fetchAdd(1)
+    }
+    throw Failure.Bad { message: "held" + "-error" }
+}
+
+fn mustNotEnter(value: i64 = failClean()) -> i64 {
+    entered.fetchAdd(1)
+    return value
+}
+
+fn plain() -> i64 {
+    try {
+        return receive()
+    } catch (e) {
+        return 41
+    }
+}
+
+fn typed() -> i64 {
+    try {
+        return receive()
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn genericCatch() -> i64 {
+    try {
+        return genericReceive<string, i64>()
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn method() -> i64 {
+    const r = Reader<string>{value: "parent"}
+    try {
+        return r.read<i64>()
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn staticMethod() -> i64 {
+    try {
+        return Reader<string>.make<i64>()
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn construction() -> i64 {
+    try {
+        return Box().value
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn nested() -> i64 {
+    try {
+        try {
+            return receive()
+        } catch (e: Other) {
+            return 0
+        }
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn rethrow() throws(Error) -> i64 {
+    try {
+        try {
+            return receive()
+        } catch (e) {
+            throw e
+        }
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn cleanup() -> i64 {
+    try {
+        return mustNotEnter()
+    } catch (e) {
+        if (cleaned.load() == 1 && entered.load() == 0) {
+            return 41
+        } else {
+            return 0
+        }
+    }
+}
+
+fn explicitControl() -> i64 {
+    try {
+        return receive(fail())
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+fn heldString() -> string {
+    try {
+        receive()
+        return "wrong"
+    } catch (e: Failure) {
+        return "caught" + "-owned"
+    }
+}
+
+fn heldError() -> Error {
+    try {
+        receive()
+        return Other.Wrong
+    } catch (e) {
+        return e
+    }
+}
+
+fn escaping() throws(Failure) -> i64 {
+    try {
+        return receive()
+    } catch (e: Other) {
+        return 0
+    }
+}
+
+fn delayedFail() throws(Failure) -> i64 {
+    Task.yieldNow()
+    throw Failure.Bad { message: "held" + "-error" }
+}
+
+fn delayedReceive(value: i64 = delayedFail()) -> i64 {
+    return value
+}
+
+fn yieldCatch() -> i64 {
+    try {
+        return delayedReceive()
+    } catch (e: Failure) {
+        return 41
+    }
+}
+
+print(plain())
+print(typed())
+print(genericCatch())
+print(method())
+print(staticMethod())
+print(construction())
+print(nested())
+print(rethrow())
+print(cleanup())
+print(explicitControl())
+print(heldString())
+heldError()
+print(yieldCatch())

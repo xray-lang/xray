@@ -1,0 +1,15 @@
+{
+  "borrow_span_examples": {
+    "stdout": "value param: 11, original: 10\nsumBorrowed: 10\nnums still usable: 4\nbytes after fillZero: 0, 0\nanswer after initializeAnswer: 42\ncopied length: 4\nholder length: 4\nmoved bytes length: 8\nscaled view: 30, 40, 50\nowner after view write: 30, 40, 50\nbuffer view: 7, 9, len 4\n"
+  },
+  "crypto_entropy": {
+    "stdout": "6\n"
+  },
+  "generics": {
+    "stdout": "intBox: Box(42), get: 42\nstrBox: Box(hello), get: hello\ndoubled: Box(84)\npair: (age, 25)\nfirst: age, second: 25\nsize: 3, peek: 30\npop: 30\npop: 20\nsize: 1\n10/3 = 3.3333333333333335\n10/0 = 0.0 (fallback)\noptional chain: 42\nmissing chain: null\n"
+  },
+  "readonly_byte_slice": {
+    "stdout": "1\n"
+  },
+  "testing": {}
+}

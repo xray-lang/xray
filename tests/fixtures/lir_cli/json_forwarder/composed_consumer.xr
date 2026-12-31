@@ -1,0 +1,19 @@
+import {Envelope, readNested, recordText} from "./composed_provider"
+
+fn verify() {
+    const empty = try! readNested<Envelope>(recordText("{\"seal\":1}"))
+    print(empty.branch == null)
+    const omitted = try! readNested<Envelope>(recordText("{\"branch\":{\"marker\":2},\"seal\":3}"))
+    print(omitted.branch?.item == null)
+    const explicitNull = try! readNested<Envelope>(recordText("{\"branch\":{\"marker\":2,\"item\":null},\"seal\":3}"))
+    print(explicitNull.branch?.item == null)
+    const text = "{\"seal\":8,\"branch\":{\"item\":{\"title\":\"a\",\"extra\":true},\"marker\":4}}"
+    const present = try! readNested<Envelope>(text: recordText(text))
+    print(present.branch?.item?.title ?? "missing")
+    const wrong = "{\"branch\":{\"item\":{\"title\":\"b\"},\"marker\":5},\"seal\":false}"
+    try { readNested<Envelope>(recordText(wrong)) }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readNested<Envelope>(unknown: JSON.UnknownFields.Reject, text: recordText(text)) }
+    catch (error: JSON.ParseError) { print(error) }
+}
+verify()

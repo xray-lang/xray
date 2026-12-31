@@ -1,0 +1,671 @@
+{
+  "array_capacity": {
+    "stdout": "[]\n"
+  },
+  "array_cell": {
+    "stdout": "[7, 2]\n"
+  },
+  "array_deep_gap": {
+    "stdout": "[[null, 7]]\n"
+  },
+  "array_export": {
+    "stdout": "[1, 2, 3, 4]\n"
+  },
+  "array_holder": {
+    "stdout": "42\n"
+  },
+  "array_identity_alias": {
+    "stdout": "42\n"
+  },
+  "array_identity_cow": {
+    "stdout": "42\n"
+  },
+  "array_identity_direct": {
+    "stdout": "42\n"
+  },
+  "array_identity_empty_ref": {
+    "stdout": "42\n"
+  },
+  "array_identity_enum": {
+    "stdout": "42\n"
+  },
+  "array_identity_field": {
+    "stdout": "42\n"
+  },
+  "array_identity_mutate": {
+    "stdout": "42\n"
+  },
+  "array_identity_nested": {
+    "stdout": "42\n"
+  },
+  "array_identity_nullable": {
+    "stdout": "42\n"
+  },
+  "array_identity_owning": {
+    "stdout": "ab\n"
+  },
+  "array_identity_owning_direct": {
+    "stdout": "ab\n"
+  },
+  "array_identity_projected_root_refused": {
+    "stdout": "42\n"
+  },
+  "array_identity_repeat": {
+    "stdout": "42\n"
+  },
+  "array_methods_clear": {
+    "stdout": "true\n"
+  },
+  "array_methods_concat": {
+    "stdout": "true\n"
+  },
+  "array_methods_empty": {
+    "stdout": "true\n"
+  },
+  "array_methods_extract": {
+    "stdout": "true\n"
+  },
+  "array_methods_fill": {
+    "stdout": "true\n"
+  },
+  "array_methods_fill_range": {
+    "stdout": "true\n"
+  },
+  "array_methods_join": {
+    "stdout": "a\u0000b|z\n"
+  },
+  "array_methods_query": {
+    "stdout": "true\n"
+  },
+  "array_methods_reorder": {
+    "stdout": "true\n"
+  },
+  "array_methods_resize": {
+    "stdout": "true\n"
+  },
+  "array_nested": {
+    "stdout": "[[1, 2], [3]]\n"
+  },
+  "array_nullable": {
+    "stdout": "[null, 7]\n"
+  },
+  "array_path_cow": {
+    "stdout": "true\n"
+  },
+  "array_path_direct": {
+    "stdout": "[7, 2]\n"
+  },
+  "array_path_export": {
+    "stdout": "[7, 2]\n"
+  },
+  "array_path_reserve": {
+    "stdout": "42\n"
+  },
+  "array_path_string_direct": {
+    "stdout": "[\"a\u0000b\", \"z\"]\n"
+  },
+  "array_path_work": {
+    "stdout": "42\n"
+  },
+  "array_repeat": {
+    "stdout": "[7, 7, 7]\n"
+  },
+  "array_reserve": {
+    "stdout": "[1, 2]\n"
+  },
+  "array_tuple": {
+    "stdout": "[(7, \"ab\")]\n"
+  },
+  "cell_leaf": {
+    "stdout": "42\n"
+  },
+  "cell_recursion": {
+    "stdout": "720\n"
+  },
+  "cell_rune": {
+    "stdout": "😀\n"
+  },
+  "cell_unit": {
+    "stdout": "42\n"
+  },
+  "class_acyclic_replace": {
+    "stdout": "42\n"
+  },
+  "class_authority_direct": {
+    "stdout": "42\n"
+  },
+  "class_cell": {
+    "stdout": "42\n"
+  },
+  "class_chain": {
+    "stdout": "42\n"
+  },
+  "class_cycle_direct": {
+    "stdout": "42\n"
+  },
+  "class_enum": {
+    "stdout": "42\n"
+  },
+  "class_error": {
+    "stdout": "42\n"
+  },
+  "class_field_struct": {
+    "stdout": "42\n"
+  },
+  "class_inactive_active_child": {
+    "stdout": "42\n"
+  },
+  "class_inactive_enum": {
+    "stdout": "42\n"
+  },
+  "class_inactive_identity_leaf": {
+    "stdout": "42\n"
+  },
+  "class_inactive_nested": {
+    "stdout": "42\n"
+  },
+  "class_inactive_owning": {
+    "stdout": "ab\n"
+  },
+  "class_inactive_reborrow": {
+    "stdout": "42\n"
+  },
+  "class_inactive_tuple": {
+    "stdout": "42\n"
+  },
+  "class_nullable": {
+    "stdout": "42\n"
+  },
+  "class_owning_direct": {
+    "stdout": "ab\n"
+  },
+  "class_ref_dynamic_cow": {
+    "stdout": "42\n"
+  },
+  "class_ref_dynamic_enum": {
+    "stdout": "42\n"
+  },
+  "class_ref_dynamic_fields": {
+    "stdout": "42\n"
+  },
+  "class_ref_dynamic_nullable": {
+    "stdout": "42\n"
+  },
+  "class_ref_dynamic_owning": {
+    "stdout": "ab\n"
+  },
+  "class_ref_dynamic_owning_direct": {
+    "stdout": "ab\n"
+  },
+  "class_return_string": {
+    "stdout": "ab\n"
+  },
+  "class_tuple": {
+    "stdout": "42\n"
+  },
+  "class_work_direct": {
+    "stdout": "42\n"
+  },
+  "cleanup_direct": {
+    "stdout": "42\n"
+  },
+  "cleanup_generic": {
+    "stdout": "42\n"
+  },
+  "cleanup_lifo": {
+    "stdout": "21\n"
+  },
+  "cleanup_nested": {
+    "stdout": "11\n"
+  },
+  "cleanup_path": {
+    "stdout": "2\n"
+  },
+  "cleanup_reborrow": {
+    "stdout": "42\n"
+  },
+  "equal_array_direct": {
+    "stdout": "()\n"
+  },
+  "equal_array_float": {
+    "stdout": "true\n"
+  },
+  "equal_array_int": {
+    "stdout": "true\n"
+  },
+  "equal_array_nested": {
+    "stdout": "true\n"
+  },
+  "equal_array_nullable": {
+    "stdout": "true\n"
+  },
+  "equal_array_string": {
+    "stdout": "true\n"
+  },
+  "equal_array_work": {
+    "stdout": "true\n"
+  },
+  "equal_nullable_array": {
+    "stdout": "true\n"
+  },
+  "float_cell": {
+    "stdout": "9.0\n"
+  },
+  "float_direct": {
+    "stdout": "()\n"
+  },
+  "float_f32": {
+    "stdout": "1.75\n"
+  },
+  "float_f64": {
+    "stdout": "3.25\n"
+  },
+  "float_ieee": {
+    "stdout": "true\n"
+  },
+  "float_round": {
+    "stdout": "16777216.0\n"
+  },
+  "float_tuple": {
+    "stdout": "(3.5, 1.75)\n"
+  },
+  "frame_state": {
+    "stdout": "316\n"
+  },
+  "from_utf8": {
+    "stdout": "A\u0000é\n\nQ\u0000界\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\n"
+  },
+  "function_capture_string": {
+    "stdout": "42\n"
+  },
+  "function_phi": {
+    "stdout": "84\n"
+  },
+  "function_recursion": {
+    "stdout": "42\n"
+  },
+  "function_tuple": {
+    "stdout": "42\n"
+  },
+  "lexical_class_instance": {
+    "stdout": "true\n"
+  },
+  "lexical_class_static": {
+    "stdout": "42\n"
+  },
+  "lexical_nested": {
+    "stdout": "8\n"
+  },
+  "lexical_oversize": {
+    "stdout": "true\n"
+  },
+  "lexical_private_call": {
+    "stdout": "7\n"
+  },
+  "lexical_private_direct": {
+    "stdout": "7\n"
+  },
+  "lexical_struct_construct": {
+    "stdout": "7\n"
+  },
+  "lexical_struct_export": {
+    "stdout": "7\n"
+  },
+  "logical_recursion": {
+    "stdout": "42\n"
+  },
+  "logical_skip_division": {
+    "stdout": "42\n"
+  },
+  "logical_truth_table": {
+    "stdout": "232\n"
+  },
+  "mutual_parity": {
+    "stdout": "false\n"
+  },
+  "nominal_class": {
+    "stdout": "true\n"
+  },
+  "nominal_dynamic_gap": {
+    "stdout": "true\n"
+  },
+  "nominal_enum": {
+    "stdout": "7\n"
+  },
+  "nominal_enum_empty": {
+    "stdout": "42\n"
+  },
+  "nominal_enum_single_export": {
+    "stdout": "One.Only\n"
+  },
+  "nominal_field_array": {
+    "stdout": "true\n"
+  },
+  "nominal_nested": {
+    "stdout": "true\n"
+  },
+  "nominal_private": {
+    "stdout": "true\n"
+  },
+  "nominal_struct": {
+    "stdout": "true\n"
+  },
+  "nominal_struct_array": {
+    "stdout": "true\n"
+  },
+  "nominal_struct_cow": {
+    "stdout": "true\n"
+  },
+  "nominal_struct_generic": {
+    "stdout": "true\n"
+  },
+  "nominal_struct_method": {
+    "stdout": "7\n"
+  },
+  "nominal_work": {
+    "stdout": "42\n"
+  },
+  "nullable_cell": {
+    "stdout": "7\n"
+  },
+  "nullable_direct": {
+    "stdout": "()\n"
+  },
+  "nullable_equal": {
+    "stdout": "true\n"
+  },
+  "nullable_internal": {
+    "stdout": "42\n"
+  },
+  "nullable_nested": {
+    "stdout": "7\n"
+  },
+  "nullable_none": {
+    "stdout": "null\n"
+  },
+  "nullable_oversize": {
+    "stdout": "42\n"
+  },
+  "nullable_phi": {
+    "stdout": "7\n"
+  },
+  "nullable_some": {
+    "stdout": "7\n"
+  },
+  "nullable_some_none": {
+    "stdout": "null\n"
+  },
+  "nullable_string": {
+    "stdout": "a\u0000b\n"
+  },
+  "nullable_string_equal": {
+    "stdout": "true\n"
+  },
+  "nullable_tuple": {
+    "stdout": "(7, \"ab\")\n"
+  },
+  "nullable_tuple_field": {
+    "stdout": "7\n"
+  },
+  "nullable_work": {
+    "stdout": "true\n"
+  },
+  "output_fibonacci": {
+    "stdout": "[0, 1, 1, 2, 3, 5, 8, 13, 21, 34]\n"
+  },
+  "output_fibonacci_direct": {
+    "stdout": "[0, 1, 1, 2, 3, 5, 8, 13, 21, 34]\n"
+  },
+  "output_pair": {
+    "stdout": "(21, 21)\n"
+  },
+  "output_pair_direct": {
+    "stdout": "(21, 21)\n"
+  },
+  "panic_work_direct": {
+    "stdout": "10000\n"
+  },
+  "project_cow": {
+    "stdout": "82\n"
+  },
+  "project_direct": {
+    "stdout": "42\n"
+  },
+  "project_field": {
+    "stdout": "42\n"
+  },
+  "project_mixed": {
+    "stdout": "42\n"
+  },
+  "project_owning_direct": {
+    "stdout": "ab\n"
+  },
+  "project_reproject": {
+    "stdout": "42\n"
+  },
+  "project_reserve": {
+    "stdout": "42\n"
+  },
+  "project_suffix": {
+    "stdout": "42\n"
+  },
+  "project_tuple": {
+    "stdout": "42\n"
+  },
+  "recursive_array_identity_projected_root_refused": {
+    "stdout": "42\n"
+  },
+  "recursive_class": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias_1": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias_2": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias_3": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias_4": {
+    "stdout": "42\n"
+  },
+  "recursive_class_alias_6": {
+    "stdout": "42\n"
+  },
+  "recursive_class_inactive_active_child": {
+    "stdout": "42\n"
+  },
+  "recursive_class_inactive_identity_leaf": {
+    "stdout": "42\n"
+  },
+  "recursive_class_multiplicity": {
+    "stdout": "42\n"
+  },
+  "recursive_function": {
+    "stdout": "42\n"
+  },
+  "recursive_function_cell_alias": {
+    "stdout": "42\n"
+  },
+  "recursive_identity_capture": {
+    "stdout": "42\n"
+  },
+  "recursive_identity_cell": {
+    "stdout": "42\n"
+  },
+  "recursive_identity_growth": {
+    "stdout": "42\n"
+  },
+  "recursive_loans": {
+    "stdout": "42\n"
+  },
+  "recursive_private": {
+    "stdout": "42\n"
+  },
+  "recursive_recursive": {
+    "stdout": "42\n"
+  },
+  "recursive_struct_class_leaf": {
+    "stdout": "42\n"
+  },
+  "ref_closure_owning": {
+    "stdout": "ab\n"
+  },
+  "ref_closure_result": {
+    "stdout": "42\n"
+  },
+  "ref_closure_unit": {
+    "stdout": "42\n"
+  },
+  "rune_equal": {
+    "stdout": "true\n"
+  },
+  "rune_literal": {
+    "stdout": "A\n"
+  },
+  "rune_nested": {
+    "stdout": "😀\n"
+  },
+  "short_circuit": {
+    "stdout": "42\n"
+  },
+  "slice_u8_arguments": {
+    "stdout": "113\n"
+  },
+  "slice_u8_local": {
+    "stdout": "79\n"
+  },
+  "slice_u8_string": {
+    "stdout": "366\n"
+  },
+  "string_cell": {
+    "stdout": "abcd\n"
+  },
+  "string_methods": {
+    "stdout": "true\n"
+  },
+  "string_order": {
+    "stdout": "true\n"
+  },
+  "string_predicate": {
+    "stdout": "true\n"
+  },
+  "string_read_direct": {
+    "stdout": "()\n"
+  },
+  "string_search": {
+    "stdout": "1220\n"
+  },
+  "string_search_empty": {
+    "stdout": "true\n"
+  },
+  "struct_identity_absent_loan": {
+    "stdout": "42\n"
+  },
+  "struct_identity_active_loan": {
+    "stdout": "42\n"
+  },
+  "struct_identity_acyclic_replace": {
+    "stdout": "42\n"
+  },
+  "struct_identity_alias": {
+    "stdout": "42\n"
+  },
+  "struct_identity_array": {
+    "stdout": "42\n"
+  },
+  "struct_identity_capture": {
+    "stdout": "42\n"
+  },
+  "struct_identity_class": {
+    "stdout": "42\n"
+  },
+  "struct_identity_cow": {
+    "stdout": "42\n"
+  },
+  "struct_identity_direct": {
+    "stdout": "42\n"
+  },
+  "struct_identity_function": {
+    "stdout": "42\n"
+  },
+  "struct_identity_nested": {
+    "stdout": "42\n"
+  },
+  "struct_identity_nullable": {
+    "stdout": "42\n"
+  },
+  "struct_identity_owning": {
+    "stdout": "ab\n"
+  },
+  "struct_identity_owning_direct": {
+    "stdout": "ab\n"
+  },
+  "struct_identity_projected_root_refused": {
+    "stdout": "42\n"
+  },
+  "text_bool_false": {
+    "stdout": "false\n"
+  },
+  "text_cell": {
+    "stdout": "3.5\n"
+  },
+  "text_direct": {
+    "stdout": "42\n"
+  },
+  "text_float": {
+    "stdout": "3.5,-0.0\n"
+  },
+  "text_float_extreme": {
+    "stdout": "true\n"
+  },
+  "text_holder": {
+    "stdout": "true\n"
+  },
+  "text_oversize": {
+    "stdout": "false,false\n"
+  },
+  "text_rune": {
+    "stdout": "\u0000😀\n"
+  },
+  "text_unsigned": {
+    "stdout": "true\n"
+  },
+  "text_widths": {
+    "stdout": "true\n"
+  },
+  "try_optional": {
+    "stdout": "17\n-1\n-2\n13\n-2\n7\nfalse\n-1\n19\n41\nowned é\u0000界\n31\n32\n-3\n"
+  },
+  "tuple_cell": {
+    "stdout": "(7, \"ab\")\n"
+  },
+  "tuple_generic": {
+    "stdout": "(7, \"ab\")\n"
+  },
+  "tuple_oversize": {
+    "stdout": "(41, true)\n"
+  },
+  "tuple_phi": {
+    "stdout": "(7, \"ab\")\n"
+  },
+  "unit_closure": {
+    "stdout": "42\n"
+  },
+  "unit_empty": {
+    "stdout": "42\n"
+  },
+  "unit_nested": {
+    "stdout": "42\n"
+  },
+  "unit_recipe": {
+    "stdout": "42\n"
+  },
+  "unit_statements": {
+    "stdout": "42\n"
+  }
+}

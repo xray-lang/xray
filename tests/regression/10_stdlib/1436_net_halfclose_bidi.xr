@@ -55,7 +55,7 @@ fn serveProxyOnce(lst: NetListener, upstreamPort: i64) throws(NetError | TestFai
 @test
 fn test_shutdown_write_allows_response() throws(NetError) {
     var maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     var port = net.port(lst)
     go acceptReadUntilEof(lst)
@@ -81,16 +81,13 @@ fn test_shutdown_write_allows_response() throws(NetError) {
 @test
 fn test_copy_bidirectional_proxy_echo() throws(NetError) {
     var maybeUpstreamLst = tryListen(8)
-    if (maybeUpstreamLst == null) { return }
+    expect(maybeUpstreamLst != null)
     var upstreamLst = maybeUpstreamLst!
     var upstreamPort = net.port(upstreamLst)
     go serveUpstreamEcho(upstreamLst)
 
     var maybeProxyLst = tryListen(8)
-    if (maybeProxyLst == null) {
-        net.close(upstreamLst)
-        return
-    }
+    expect(maybeProxyLst != null)
     var proxyLst = maybeProxyLst!
     var proxyPort = net.port(proxyLst)
     var proxy = go serveProxyOnce(proxyLst, upstreamPort)

@@ -1,9 +1,0 @@
-fn runtimeFlag() -> bool {
-    return true
-}
-
-comptime {
-    while (runtimeFlag()) {
-        compile_assert(true)
-    }
-}

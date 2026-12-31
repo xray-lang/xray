@@ -1,0 +1,2 @@
+fn mark()->i64{print("parent");return 41}
+export open class Base{const n:i64=mark()}

@@ -1,0 +1,15 @@
+fn value() -> i64 {
+    var x: Array<Array<i8>> = [[1]]
+    {
+        defer {
+            x[0].push(2)
+        }
+    }
+    return len(x[0])
+}
+
+fn run() -> i64 {
+    return comptime value()
+}
+
+print(run())

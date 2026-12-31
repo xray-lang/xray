@@ -22,7 +22,7 @@
 
 /* Fixtures name a unique function in their already closed program. Module
  * selection for a build producer must instead use Checked authority. */
-static XrLirFunction fixture_export(const XrLirModule *module, const char *name) {
+static XrLirFunction fixture_root(const XrLirModule *module, const char *name) {
     XrLirFunction selected = {0};
     size_t length = strlen(name);
     for (uint32_t i = 0; i < xr_lir_function_count(module); ++i) {
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
     xr_test_suppress_dialogs();
 #endif
     bool optimize = false, test_plan = false, hosted = false, valid = argc >= 3 && argc <= 8;
-    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *export_name = NULL, *hosted_root = NULL;
+    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *hosted_root = NULL;
     for (int i = 3; i < argc; ++i) {
         if (!strcmp(argv[i], "--optimize") && !optimize) optimize = true;
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
@@ -59,16 +59,13 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
-        else if (!strcmp(argv[i], "--scalar-export") && !export_name && i + 1 < argc)
-            export_name = argv[++i];
         else valid = false;
     }
     if (!valid || (test_plan && test_name) || (session_name && (test_plan || test_name)) ||
-        (export_name && (session_name || test_plan || test_name)) ||
-        (hosted && (export_name || session_name || test_plan || test_name))) {
+        (hosted && (session_name || test_plan || test_name))) {
         fputs("usage: lir_c_run <absolute-source.xr> <output.c> [--optimize] "
               "[--stdlib <directory>] [--test NAME | --test-plan | --test-session NAME | "
-              "--scalar-export <fixture-function> | --hosted | --hosted-root <fixture-function>]\n", stderr);
+              "--hosted | --hosted-root <fixture-function>]\n", stderr);
         return 2;
     }
     int result = 1;
@@ -111,15 +108,12 @@ int main(int argc, char **argv) {
         XrLirCRequest request = {entry.module, entry, resources, argv[1], NULL};
         XrLirCDiagnostic diagnostic = {0};
         XrLirCStatus emission;
-        if (export_name) {
-            request.entry = fixture_export(lowered.module, export_name);
-            emission = xr_lir_emit_c_scalar_export(&request, "xray_stdlib_test_export", &output, &diagnostic);
-        } else if (session_name)
+        if (session_name)
             emission = xr_lir_emit_c_test_session(&request, actions, action_count, &output, &diagnostic);
         else if (test_name || test_plan)
             emission = xr_lir_emit_c_standalone(&request, &output, &diagnostic);
         else if (hosted) {
-            if (hosted_root) request.entry = fixture_export(lowered.module, hosted_root);
+            if (hosted_root) request.entry = fixture_root(lowered.module, hosted_root);
             emission = xr_lir_emit_c_hosted(&request, &output, &diagnostic);
         } else
             emission = xr_lir_emit_c(&request, &output, &diagnostic);

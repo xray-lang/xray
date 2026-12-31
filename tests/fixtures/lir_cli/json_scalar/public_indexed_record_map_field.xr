@@ -1,4 +1,4 @@
-import {Batch, defaultCount, read, readBatch, readKnownBatch, readOptions} from "./generic-forward"
+import {Batch, defaultCount, read, readBatch, readKnownBatch, readOptions} from "./indexed_record_map_field_reader"
 
 fn verify() {
     const text = "{\"before\":true,\"rows\":{\"岛\":{\"value\":9007199254740997},\"a\":{\"value\":-3,\"label\":\"海\",\"ignored\":[]}},\"limit\":4,\"after\":null}"

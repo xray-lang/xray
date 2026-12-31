@@ -1,0 +1,229 @@
+{
+  "borrow_ref": {},
+  "borrow_slice": {},
+  "callback_entry_pure_chain": {},
+  "callback_entry_scalar_cell": {},
+  "cfn_generic_collection": {},
+  "cfn_view_lifetime": {},
+  "cleanup_cell_unchanged": {
+    "stdout": "7\n"
+  },
+  "cleanup_cell_write_after_registration": {
+    "source_error": ":6:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "cleanup_cell_write_before_registration": {
+    "stdout": "7\n"
+  },
+  "cleanup_const_pure": {
+    "stdout": "7\n"
+  },
+  "cleanup_diamond_helper": {
+    "stdout": "7\n"
+  },
+  "cleanup_explicit_snapshot_before_change": {
+    "stdout": "7\n"
+  },
+  "cleanup_first_panic_branch": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: after write\n    at {source}:10:13\n"
+  },
+  "cleanup_lifo_first_panic_after_write": {
+    "source_error": ":8:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "cleanup_lifo_read_then_suspend": {
+    "stdout": "7\n"
+  },
+  "cleanup_lifo_real_panic_before_restore": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: before restore registration\n    at {source}:9:5\n"
+  },
+  "cleanup_lifo_restore_then_read": {
+    "stdout": "7\n"
+  },
+  "cleanup_lifo_suspend_then_read": {
+    "source_error": ":6:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "cleanup_nested_first_panic": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: inner write\n    at {source}:11:17\n"
+  },
+  "cleanup_nested_restore": {
+    "stdout": "7\n"
+  },
+  "cleanup_ref_fn_erasure": {
+    "source_error": ":7:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "cleanup_registered_handler": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: after write outside inner handler\n    at {source}:10:13\n"
+  },
+  "cleanup_snapshot_task_late": {
+    "stdout": "7\n"
+  },
+  "cleanup_task_late": {
+    "stdout": "9\n"
+  },
+  "conditional_alias": {
+    "stdout": "7\n"
+  },
+  "contextual_keyword": {
+    "stdout": "7\n"
+  },
+  "escaping_compose": {},
+  "escaping_compose_import": {},
+  "escaping_ref_write": {},
+  "escaping_storage": {},
+  "forward": {},
+  "generator_owned_cell": {},
+  "generator_storable_cell": {},
+  "generic_function_tuple": {},
+  "go_storable_cell": {
+    "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
+  },
+  "hidden_fn_value_chain": {
+    "stdout": "8\n"
+  },
+  "late_cell_calls": {},
+  "latent_capture_creation": {},
+  "local_alias": {
+    "stdout": "42\n"
+  },
+  "local_capture": {},
+  "local_capture_write": {},
+  "local_nested_callback": {},
+  "local_overwrite": {},
+  "local_snapshot": {},
+  "loop_capture_instance": {},
+  "method_values": {},
+  "module_stored_callbacks": {
+    "stdout": "square=49, forwarded=49\n"
+  },
+  "nested_cell_overwrite": {},
+  "opaque_callback_pure": {},
+  "opaque_factory_contract": {},
+  "owned_scalar_capture": {},
+  "ref_forward": {},
+  "ref_replacement": {},
+  "ref_written_nosuspend": {
+    "stdout": "8 8\n"
+  },
+  "ref_written_suspending": {
+    "source_error": ":8:5: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a function value that may suspend"
+  },
+  "reject_array": {
+    "source_error": ":2:11: error: E0398: parameter 'callback' cannot escape through aggregate or collection storage. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_array_repeat": {
+    "source_error": ":2:5: error: E0398: parameter 'callback' cannot escape through field or collection storage. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_array_resize": {
+    "source_error": ":3:5: error: E0398: parameter 'callback' cannot escape through a generic or stored value parameter. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_borrow_ref": {
+    "source_error": ":2:5: error: E0383: this function value uses `value`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`"
+  },
+  "reject_borrow_slice": {
+    "source_error": ":2:5: error: E0383: this function value uses `data`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`"
+  },
+  "reject_branch_local": {
+    "source_error": ":5:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_capture_parameter_write": {
+    "source_error": ":4:44: error: E0398: parameter 'next' cannot escape through a ref or stored place. Declare 'next: escaping fn(...)'"
+  },
+  "reject_capture_return": {
+    "source_error": ":3:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_capture_write": {
+    "source_error": ":6:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_conditional_return": {
+    "source_error": ":2:5: error: E0398: parameter 'left' cannot escape through a return. Declare 'left: escaping fn(...)'"
+  },
+  "reject_cyclic_cell_calls": {
+    "source_error": ":7:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_escaping_argument": {
+    "source_error": ":3:11: error: E0398: parameter 'callback' cannot escape through an escaping parameter. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_field": {
+    "source_error": ":5:9: error: E0398: parameter 'handler' cannot escape through field or collection storage. Declare 'handler: escaping fn(...)'"
+  },
+  "reject_function_contract": {
+    "source_error": ":2:40: error: the function keeps a function value that this place only lends to it"
+  },
+  "reject_generator_cell_write": {
+    "source_error": ":6:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_generator_ref": {
+    "source_error": ":2:8: error: E0383: this function value uses `value`, which is only borrowed here, so it cannot escape through a task or generator; let it use a `copy`"
+  },
+  "reject_generic": {
+    "source_error": ":3:11: error: E0398: parameter 'callback' cannot escape through a generic or stored value parameter. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_go": {
+    "source_error": ":3:11: error: E0398: parameter 'job' cannot escape through a task or generator. Declare 'job: escaping fn(...)'"
+  },
+  "reject_go_cell_write": {
+    "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
+  },
+  "reject_go_sendable": {
+    "source_error": ":2:50: error: E0358: the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"
+  },
+  "reject_hidden_fn_published_cell": {
+    "source_error": ":9:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_interface_contract": {
+    "source_error": ":3:5: error: whether this function may keep a parameter after the call must be the same as in the required signature"
+  },
+  "reject_late_cell_write": {
+    "source_error": ":16:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_long_parameter": {
+    "source_error": ":2:5: error: E0398: parameter 'callback_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...' cannot escape through a return. Declare 'callback_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...: escaping fn(...)'"
+  },
+  "reject_loop_capture_instance": {
+    "source_error": ":12:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_loop_local": {
+    "source_error": ":9:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_module_callback_write": {
+    "source_error": ":4:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_nested_cell_publication": {
+    "source_error": ":10:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_nested_store": {
+    "source_error": ":4:23: error: E0398: parameter 'callback' cannot escape through an escaping parameter. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_opaque_callback_entry": {
+    "source_error": ":7:27: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_override_contract": {
+    "source_error": ":7:14: error: whether this function may keep a parameter after the call must be the same as in the required signature"
+  },
+  "reject_published_callback_chain": {
+    "source_error": ":9:27: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_published_callback_entry": {
+    "source_error": ":7:27: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_published_callback_recursive": {
+    "source_error": ":11:27: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_published_capture_write": {
+    "source_error": ":7:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_ref_write": {
+    "source_error": ":2:5: error: E0398: parameter 'callback' cannot escape through a ref or stored place. Declare 'callback: escaping fn(...)'"
+  },
+  "reject_return": {
+    "source_error": ":2:5: error: E0398: parameter 'callback' cannot escape through a return. Declare 'callback: escaping fn(...)'"
+  },
+  "requirement_value": {},
+  "returned_environment_contract": {
+    "stdout": "1\n30\n"
+  },
+  "stored_collection_values": {}
+}

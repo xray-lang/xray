@@ -1,0 +1,213 @@
+{
+  "array_generic_consumer": {
+    "stdout": "0\ntrue\n2\ntrue\n树\n湖\n2\ntrue\n12\nParseError.TypeMismatch\nParseError.DuplicateField\nParseError.UnknownField\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.MissingField\n12\n9\n雪\n12\n3\ntrue\n7\ntrue\n11\n12\n123\n"
+  },
+  "array_generic_private": {
+    "source_error": ":2:21: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "class_array_generic_consumer": {
+    "stdout": "东\n箱\ntrue\n2.5\n7\nfalse\n0\nParseError.TypeMismatch\nParseError.UnknownField\nParseError.InvalidSyntax\n东\n袋\n2\n5\n本地!\n独立!\n2\n2\n6\n"
+  },
+  "class_array_generic_private_constructor": {
+    "source_error": ":3:22: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "class_array_generic_underived_lookalike": {
+    "source_error": ":19:22: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires a concrete @derive(JSON) class without a base class"
+  },
+  "class_array_generic_unrelated": {
+    "stdout": "true\n"
+  },
+  "class_array_third_module_consumer": {
+    "stdout": "北!\n5\n南!\n9\nParseError.TypeMismatch\n2\n2\n"
+  },
+  "class_array_third_module_inaccessible": {
+    "source_error": ":4:16: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "composed_consumer": {
+    "stdout": "t\np\nl\nz\ntrue\nt\np\nl\nm\nz\ntrue\nt\np\nl\nm\nz\ntrue\nt\np\nl\na\nm\nz\na!\nt\np\nl\nParseError.TypeMismatch\nt\nl\nParseError.UnknownField\n"
+  },
+  "consumer": {
+    "stdout": "雪 from class\n3\nParseError.TypeMismatch\n"
+  },
+  "derived_class_lexical": {
+    "stdout": "湖\n30\n1\n"
+  },
+  "derived_class_main": {
+    "stdout": "猫\n25\ntrue\ntrue\n1\n猫\n7\n2\n"
+  },
+  "derived_class_nullable": {
+    "stdout": "0\n猫\n25\n1\n"
+  },
+  "derived_class_nullable_default": {
+    "stdout": "0\n缺\n8\n1\n猫\n25\n2\n"
+  },
+  "derived_class_private": {
+    "source_error": ":4:22: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "derived_class_with_rest": {
+    "stdout": "雪\n19\n{\"extra\": 4}\n1\n"
+  },
+  "initializer_consumer": {
+    "stdout": "p\nl\nd\n雪\nl\ntrue\n7\np\nl\n湖\n1\n"
+  },
+  "initializer_private": {
+    "source_error": ":7:21: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "lexical_class_array_fields_consumer": {
+    "stdout": "cargo\n9\n雪\nfalse\n2.25\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.UnknownField\nParseError.InvalidSyntax\nextra\n2\n0\n"
+  },
+  "lexical_class_array_fields_private": {
+    "source_error": ":3:20: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "lexical_record_third_module_consumer": {
+    "stdout": "42\n0\n竹\n0\nParseError.TypeMismatch\nParseError.MissingField\n"
+  },
+  "lexical_record_third_module_lookalike": {
+    "source_error": ":4:21: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires a concrete @derive(JSON) class without a base class"
+  },
+  "lexical_record_third_module_private": {
+    "source_error": ":4:21: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "lexical_record_third_module_shadow": {
+    "source_error": ":6:17: error: E0380: an integer has no such member: `parse`"
+  },
+  "lexical_scalar_matrix_fields_consumer": {
+    "stdout": "ParseError.TypeMismatch\nParseError.OutOfRange\nParseError.TypeMismatch\nParseError.DuplicateField\nParseError.InvalidSyntax\n0\n0\ntrue\nfalse\n4.0\ntrue\n0.125\n雪\n3\n0\ntrue\ntrue\n林\ntrue\n1\n42\n竹\nParseError.TypeMismatch\nParseError.TypeMismatch\n1\nfalse\n2.5\n湖\ntrue\n2\nfalse\n2.5\n湖\ntrue\n3\n松\n30\n"
+  },
+  "lexical_scalar_matrix_fields_private": {
+    "source_error": ":3:21: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "lexical_scalar_matrix_fields_private_collection": {
+    "source_error": ":3:19: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "materialized_class_array_consumer": {
+    "stdout": "箱\n8\n海\n风\nfalse\n2.5\ntrue\n1.5\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n1\n0\nbag\n2\n"
+  },
+  "materialized_class_array_inaccessible": {
+    "source_error": ":3:16: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "materialized_class_array_third_module_consumer": {
+    "stdout": "北!\n5\n北?\n4\ntrue\ntrue\ntrue\n南!\n0\n北!\n2\n1\n0\n"
+  },
+  "materialized_class_array_third_module_inaccessible": {
+    "source_error": ":5:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "materialized_imported_consumer": {
+    "stdout": "true\n9007199254740993\ntrue\n27\n42\n"
+  },
+  "materialized_imported_third_module": {
+    "stdout": "7\n"
+  },
+  "materialized_optional_consumer": {
+    "stdout": "9007199254740993\ntrue\ntrue\ntrue\ntrue\nPathError.TypeMismatch\nPathError.NotFound\ntrue\ntrue\n云\n云\ntrue\n川\n云\n-9007199254740993\n文字\ntrue\n整数\n"
+  },
+  "materialized_optional_private": {
+    "source_error": ":3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "multi_binder_consumer": {
+    "stdout": "p\nq\nl\n7\nt\np\nq\nl\nz\ntrue\nt\nq\nl\na\nm\nz\na!\nt\np\nq\nl\nParseError.TypeMismatch\n"
+  },
+  "nested_consumer": {
+    "stdout": "t\np\nl\na\nb\nz\na!\nb!\n4\nt\np\nl\nParseError.TypeMismatch\nt\nl\nParseError.UnknownField\n"
+  },
+  "nested_integer_generic_consumer": {
+    "stdout": "policy\ntext\n-9223372036854775808\n9223372036854775807\n0\n0\n13\n0\n0\n15\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.InvalidSyntax\n7\n"
+  },
+  "nested_integer_generic_consumer_closed": {
+    "stdout": "policy\ntext\n-9223372036854775808\n9223372036854775807\n0\n0\n13\n0\n0\n15\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.InvalidSyntax\n7\n"
+  },
+  "nested_integer_generic_wrong_kind": {
+    "source_error": ":2:19: error: E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"
+  },
+  "nested_integer_materialized_consumer": {
+    "stdout": "9007199254740993\n0\n7\n2\ntrue\ntrue\ntrue\ntrue\n2\n7\n7\nPathError.TypeMismatch\nPathError.NotFound\n9007199254740993\n7\n13\n17\n"
+  },
+  "nested_integer_materialized_consumer_closed": {
+    "stdout": "9007199254740993\n0\n7\n2\ntrue\ntrue\ntrue\ntrue\n2\n7\n7\nPathError.TypeMismatch\nPathError.NotFound\n9007199254740993\n7\n13\n17\n"
+  },
+  "nested_integer_materialized_wrong_kind": {
+    "source_error": ":4:18: error: E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"
+  },
+  "nested_integer_optional_consumer": {
+    "stdout": "true\ntrue\n-9223372036854775808\n0\n13\n0\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\n7\ntrue\n11\n"
+  },
+  "nested_integer_optional_consumer_closed": {
+    "stdout": "true\ntrue\n-9223372036854775808\n0\n13\n0\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\n7\ntrue\n11\n"
+  },
+  "nested_matrix_array_consumer": {
+    "stdout": "0\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.DuplicateField\nParseError.UnknownField\nParseError.MissingField\nParseError.TypeMismatch\n0\n-9223372036854775808\n9223372036854775807\n0\n雪\n77\ntrue\n湖\ntrue\n10\n0\n12\n11\n12\n12\n5\n"
+  },
+  "nested_scalar_generic_consumer": {
+    "stdout": "0\ntrue\nfalse\nParseError.TypeMismatch\ntrue\n4.0\ntrue\n0.125\nParseError.OutOfRange\n0\n雪\n3\ntrue\ntrue\n0\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
+  },
+  "nested_scalar_materialized_consumer": {
+    "stdout": "雪\n3\ntrue\nfalse\ntrue\n0.5\ntrue\ntrue\ntrue\ntrue\n0\ntrue\n"
+  },
+  "nullable_consumer": {
+    "stdout": "t\np\nl\nr\nz\ntrue\ntrue\nr!\nt\np\nl\na\nb\nR\nz\ntrue\ntrue\n5\nt\np\nl\nParseError.TypeMismatch\nt\nl\nParseError.UnknownField\n"
+  },
+  "optional_generic_consumer": {
+    "stdout": "policy\ntext\ntrue\n0\ntrue\n湖\ntrue\n1\n9\ntrue\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.DuplicateField\nParseError.UnknownField\nParseError.MissingField\nParseError.OutOfRange\n1\n湖\n树\n"
+  },
+  "optional_generic_private": {
+    "source_error": ":2:19: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "optional_root_consumer": {
+    "stdout": "true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.UnknownField\nParseError.DuplicateField\nParseError.MissingField\n1\ntrue\n0\ntrue\n湖\n1\nParseError.OutOfRange\n1\nParseError.TypeMismatch\nParseError.MissingField\n湾!\n树\n2\n1\n"
+  },
+  "optional_root_private": {
+    "source_error": ":3:26: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "record_map_consumer": {
+    "stdout": "0\n雪\na\nz\n9007199254740997\n山\n雪\n2\n0\n42\n雪\n1\n"
+  },
+  "record_map_generic_consumer": {
+    "stdout": "0\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.DuplicateField\nParseError.UnknownField\nParseError.MissingField\n0\n雪\nbraided\na\n-9223372036854775808\n0\n河\n9223372036854775807\ntrue\n1\n41\n2\n2\n11\n3\n2\n"
+  },
+  "record_map_generic_nullable_consumer": {
+    "stdout": "true\ntrue\n0\nParseError.InvalidSyntax\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.UnknownField\nParseError.MissingField\n0\n湾\na\n9007199254740997\n岛\n4\n江\ntrue\n1\n3\n海\n4\n2\n"
+  },
+  "record_map_nested_lexical_consumer": {
+    "stdout": "ParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.DuplicateField\nParseError.InvalidSyntax\nParseError.MissingField\nParseError.UnknownField\n0\n0\n7\n0\n岛\na\n舟\n9007199254740997\n山\n竹\n2\n9\n112\n"
+  },
+  "record_map_optional_field_consumer": {
+    "stdout": "true\ntrue\ntrue\ntrue\n0\ntrue\n7\n9\n110\ntrue\ntrue\n0\n110\nz\na\n海\n松\n32\n17\n8\ntrue\n14\n113\n海\n4\ntrue\n1\n"
+  },
+  "rest_generic_consumer": {
+    "stdout": "text\npolicy\ntrue\n雪\n9\n{\"first\": [1, null], \"tail\": null}\n1\n5\n7\n{\"trace\": {\"ok\": true}}\n1\n"
+  },
+  "rest_generic_late_class": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "rest_generic_late_record": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange\n"
+  },
+  "rest_generic_unowned": {
+    "stdout": "3\n"
+  },
+  "root_row_consumer": {
+    "stdout": "true 0\n1 2 12\ntrue 12\n3 4 1234\ntrue 1234\n5 12345\ntrue 0 12345\ntrue 12345\n6 123456\n7\n8 1234568\n"
+  },
+  "root_row_private_array": {
+    "source_error": ":2:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "root_row_private_map": {
+    "source_error": ":2:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "root_row_private_optional_array": {
+    "source_error": ":2:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "root_row_private_optional_class": {
+    "source_error": ":2:25: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "struct_array_consumer": {
+    "stdout": "0\ntrue\n湖\nnil\n猫\n湖\n2\nParseError.DuplicateField\nParseError.TypeMismatch\nParseError.OutOfRange\nParseError.InvalidSyntax\nParseError.UnknownField\n2\nfallback\ntrue\nleaf\ntrue\n13\nParseError.TypeMismatch\nParseError.DuplicateField\n13\n2\n"
+  },
+  "unowned": {
+    "stdout": "雪\n"
+  }
+}

@@ -14,7 +14,7 @@ from xraytest.tls import alert_reason
 
 
 def run(command, workspace):
-    result = proc.run(command, cwd=workspace, timeout=15)
+    result = proc.run(command, cwd=workspace, timeout=60)
     assert result.ok and not result.stderr, result
     return result.stdout
 
@@ -34,7 +34,7 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
     with socket.socket(family) as listener:
         listener.bind((address, 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
         server_observations = []
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -46,7 +46,7 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
             try:
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     if idle:
                         # Withhold real TLS progress until the client closes the
                         # TCP stream at its absolute deadline.
@@ -71,7 +71,7 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
             output = run([binary, port, hostname, ca, timeout, int(malformed), int(ipv6)], workspace)
             assert output == expected, (output, expected)
         finally:
-            server.join(timeout=9)
+            server.join(timeout=70)
         assert not server.is_alive(), server_observations
         if expected.startswith(b"connected"):
             assert server_observations == [sni, "h2" if overlap else None], server_observations
@@ -101,13 +101,13 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
 
         def serve():
             try:
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
                         if mutual:
                             assert tls.getpeercert()["subject"] == ((("commonName", "Xray TLS test client"),),)
@@ -142,7 +142,7 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
                         if mode == "late-alert":
                             sleep(0.75)
                             with socket.socket(fileno=tls.detach()) as transport:
-                                transport.settimeout(5)
+                                transport.settimeout(60)
                                 assert transport.recv(1) == b""
                             observations.append("tcp eof")
                         elif mode == "exchange":
@@ -171,7 +171,7 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
             )
             assert output == b"connected without ALPN\n" + status + b"\n", output
         finally:
-            server.join(timeout=9)
+            server.join(timeout=70)
         assert not server.is_alive() and observations == expected, observations
 
 
@@ -204,14 +204,14 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
 
         def exchange():
             try:
                 # The TCP listener provides the address. The Xray peer has the TLS server role.
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     if alpn_mismatch:
                         observations.append(receive_handshake_alert(peer, context))
                         return
@@ -234,7 +234,7 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
         except AssertionError as error:
             raise AssertionError(error, observations) from error
         finally:
-            client.join(timeout=9)
+            client.join(timeout=70)
         assert not client.is_alive(), observations
         if alpn_mismatch:
             assert output == b"handshake protocol rejected\n", output
@@ -262,13 +262,13 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
 
         def serve():
             try:
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
                         observations.append("verified")
                         if mode == "managed-exchange":
@@ -279,7 +279,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                 observations.append("close alert")
                         elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated",
                                       "managed-async-entry-read"):
-                            deadline = monotonic() + 5
+                            deadline = monotonic() + 60
                             while not notice.is_file() and monotonic() < deadline:
                                 sleep(0.001)
                             assert notice.is_file()
@@ -299,7 +299,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                 with socket.socket(fileno=tls.detach()) as transport:
                                     transport.shutdown(socket.SHUT_WR)
                                     # OpenSSL may send a fatal TLS alert after a truncated stream.
-                                    close_deadline = monotonic() + 6
+                                    close_deadline = monotonic() + 60
                                     while True:
                                         remaining = close_deadline - monotonic()
                                         assert remaining > 0, "truncated TLS transport did not close"
@@ -329,7 +329,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                 mode.encode() + b"\n"
             )
         finally:
-            server.join(timeout=9)
+            server.join(timeout=70)
         expected = {
             "managed-exchange": ["verified", bytes([0, 0x80, 0xFF]), "close alert"],
             "managed-close": ["verified", "transport closed"],
@@ -363,16 +363,16 @@ def check_managed_write(binary, workspace, mode, *, ordinary_workers):
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
 
         def serve():
             try:
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
                         release = armed if mode == "managed-async-write" else settled
-                        deadline = monotonic() + 5
+                        deadline = monotonic() + 60
                         while not release.is_file() and monotonic() < deadline:
                             sleep(0.001)
                         assert release.is_file()
@@ -392,7 +392,7 @@ def check_managed_write(binary, workspace, mode, *, ordinary_workers):
                 mode.encode() + b"\n"
             )
         finally:
-            server.join(timeout=9)
+            server.join(timeout=70)
     assert not server.is_alive() and not errors and armed.is_file(), (mode, errors)
     count = int(settled.read_text(encoding="utf-8"))
     expected = bytes((i * 29 + 128) % 256 for i in range(256))
@@ -417,7 +417,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
 
     def connect():
         try:
-            timeout = monotonic() + 6
+            timeout = monotonic() + 60
             address = None
             while monotonic() < timeout:
                 try:
@@ -429,7 +429,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
                     pass
                 sleep(0.001)
             assert address is not None
-            with socket.create_connection(address, timeout=5) as peer:
+            with socket.create_connection(address, timeout=60) as peer:
                 while not armed_file.is_file() and monotonic() < timeout:
                     sleep(0.001)
                 assert armed_file.is_file()
@@ -457,7 +457,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         output = run([binary, "--managed-server", mode, int(ordinary_workers)], workspace)
         assert output == mode.encode() + b"\n", output
     finally:
-        client.join(timeout=12)
+        client.join(timeout=70)
     expected = {
         "server-exchange": ["http/1.1", "both alerts"],
         "server-reject": ["TLS_ALERT_HANDSHAKE_FAILURE"],
@@ -478,13 +478,13 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(8)
+        listener.settimeout(60)
 
         def serve():
             try:
                 peer, _ = listener.accept()
                 with peer:
-                    peer.settimeout(6)
+                    peer.settimeout(60)
                     if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled", "abi-missing-ca"):
                         first = peer.recv(8192)
                         observations.append(bool(first))
@@ -516,11 +516,11 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
             host = "other.xray.test" if mode == "abi-reject" else "tls.xray.test"
             result = proc.run(
                 [binary, "--handshake-abi", listener.getsockname()[1], host, mode, int(ordinary_workers)],
-                cwd=workspace, env=env, timeout=15,
+                cwd=workspace, env=env, timeout=60,
             )
             assert result.ok and not result.stderr and result.stdout == mode.encode() + b"\n", result
         finally:
-            server.join(timeout=9)
+            server.join(timeout=70)
         expected = {
             "abi-exchange": ["h2", "both alerts"],
             "abi-reject": ["TLS_ALERT_BAD_CERTIFICATE"],

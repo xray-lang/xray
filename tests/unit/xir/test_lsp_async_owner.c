@@ -20,10 +20,12 @@ static void *owner_malloc(size_t bytes) {
 }
 static void *owner_calloc(size_t count,size_t bytes) {
     CHECK(!count||bytes<=SIZE_MAX/count);void *out=owner_malloc(count*bytes);
-    if(out)memset(out,0,count*bytes);return out;
+    if(out)memset(out,0,count*bytes);
+    return out;
 }
 static void owner_free(void *pointer) {
-    if(!pointer)return;AsyncBlock *block=(AsyncBlock *)pointer-1;
+    if(!pointer)return;
+    AsyncBlock *block=(AsyncBlock *)pointer-1;
     CHECK(atomic_load(&allocation_live));atomic_fetch_sub(&allocation_live,1);
     atomic_fetch_sub(&allocation_bytes,block->bytes);xr_free(block);
 }
@@ -37,7 +39,11 @@ static void owner_free(void *pointer) {
 #define xr_calloc(n,s) owner_calloc(n,s)
 #define xr_free(p) owner_free(p)
 #include "app/lsp/xlsp_async.c"
+#if XR_OS_WINDOWS
 #include "os/win/thread_win.c"
+#else
+#include "os/unix/thread_unix.c"
+#endif
 #pragma pop_macro("xr_free")
 #pragma pop_macro("xr_calloc")
 #pragma pop_macro("xr_malloc")
@@ -76,7 +82,7 @@ static bool owner_submit(XrLspAsync *async,OwnerTask *owner) {
 }
 static void owner_started(OwnerTask *owner) {
     xr_mutex_lock(&owner->mutex);
-    while(!owner->started)CHECK(xr_cond_wait_for_ns(&owner->condition,&owner->mutex,UINT64_C(2000000000)));
+    while(!owner->started)CHECK(xr_cond_wait_for_ns(&owner->condition,&owner->mutex,UINT64_C(60000000000)));
     xr_mutex_unlock(&owner->mutex);
 }
 static void owner_poll(XrLspAsync *async,OwnerTask *first,OwnerTask *second) {

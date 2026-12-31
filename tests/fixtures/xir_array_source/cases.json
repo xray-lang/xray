@@ -1,0 +1,10 @@
+{
+  "call_nestedCaughtFault": {
+    "exit": 1,
+    "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"
+  },
+  "root": {
+    "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n"
+  }
+}

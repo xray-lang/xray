@@ -1,0 +1,4 @@
+var state:i64=1
+fn step(value:i64)->i64{return value+state}
+fn pick()->fn(i64)->i64{return step}
+print(pick()(41))

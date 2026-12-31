@@ -1,0 +1,23 @@
+{
+  "channel_capacity_edge": {
+    "stdout": "channel_capacity_edge forbidden=0\n"
+  },
+  "dekker_mutual_exclusion": {
+    "stdout": "dekker_mutual_exclusion forbidden=0\n"
+  },
+  "iriw_independent_reads": {
+    "stdout": "iriw_independent_reads forbidden=0\n"
+  },
+  "mp_atomic_flag": {
+    "stdout": "mp_atomic_flag forbidden=0\n"
+  },
+  "mp_channel": {
+    "stdout": "mp_channel forbidden=0\n"
+  },
+  "mp_task_await": {
+    "stdout": "mp_task_await forbidden=0\n"
+  },
+  "sb_store_buffering": {
+    "stdout": "sb_store_buffering forbidden=0\n"
+  }
+}

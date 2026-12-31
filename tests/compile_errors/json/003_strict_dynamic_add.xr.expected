@@ -1,2 +1,2 @@
---> 6:1 E0352
-type 'Vec2Dyn' does not allow adding field 'z'
+--> 7:1
+only an element of an Array, a Map or a MutSlice can be assigned to

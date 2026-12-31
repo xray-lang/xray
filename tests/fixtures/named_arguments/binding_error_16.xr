@@ -1,0 +1,2 @@
+const xs=[1,2]
+print(xs.map(callback:...(1,2)))

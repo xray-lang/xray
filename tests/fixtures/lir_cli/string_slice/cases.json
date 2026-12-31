@@ -1,0 +1,8 @@
+{
+  "negative_start": {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0433: string slice range is invalid\n"},
+  "omitted_end_past_end": {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0433: string slice range is invalid\n"},
+  "past_end": {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0433: string slice range is invalid\n"},
+  "path_basename": {"stdout": "中😀.txt\nsolo\n"},
+  "reversed_range": {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0433: string slice range is invalid\n"},
+  "slices": {"stdout": "é中\n中😀\n\u0000\ń\n\n\nreceiver\nstart\nend\n中\n中😀\nx\n中😀\n"}
+}

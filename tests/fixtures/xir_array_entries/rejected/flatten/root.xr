@@ -1,1 +1,0 @@
-export fn main()->Array<(i64,i64)>{const xs:Array<i64?>=[null];return xs.entries()}

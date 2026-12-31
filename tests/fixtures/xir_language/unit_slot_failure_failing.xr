@@ -1,0 +1,11 @@
+import "./_unit_slot_failure_failing_base" as base
+const published = base.message()
+const unitB: () = print("B")
+
+fn stop() throws(base.InitFailure<string>) {
+    Task.yieldNow()
+    throw base.InitFailure<string>.Stopped { message: published, count: 41 + base.next() }
+}
+
+const unreachable = stop()
+const neverReached: () = print("NEVER")

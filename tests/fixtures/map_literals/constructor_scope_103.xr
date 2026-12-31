@@ -1,0 +1,2 @@
+fn unrelated<Array>(){}
+var values:Array<i64|string>=[1,"a"]

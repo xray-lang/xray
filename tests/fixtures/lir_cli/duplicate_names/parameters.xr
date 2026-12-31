@@ -1,0 +1,4 @@
+const value:i64=99
+/*é😀*/ fn alpha(value:i64,value:i64)->i64{return value}
+/*é😀*/ fn beta(value:i64,value:i64)->i64{return value}
+print(alpha(4,5)+beta(5,6))

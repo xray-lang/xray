@@ -10,28 +10,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import gen_language_docs as docs
 import spec_sources as source
-import check_spec_xray_snippets as snippets
+from check_spec_examples import parse_document
 
 
 class SharedSourceTests(unittest.TestCase):
-    def test_support_report_does_not_promote_unrun_or_baselined_failures(self):
-        report = {"conforms": False, "gate_pass": True, "results": [
-            {"key": "checked", "mode": "check", "status": "CHECK_PASS"},
-            {"key": "known", "mode": "run", "status": "RUN_FAIL", "baselined": True,
-             "vm_pass": False, "native_build_pass": False, "native_pass": False,
-             "native_execution": "NOT_RUN"}]}
-        rendered = snippets.support_table(report)
-        self.assertIn("checked | check | CHECK_PASS | NOT_RUN | NOT_RUN | NOT_RUN", rendered)
-        self.assertIn("known | run | RUN_FAIL | FAIL | FAIL | NOT_RUN | yes", rendered)
-        self.assertIn("conform: **False**", rendered)
-
     def test_shared_example_identity_survives_prose_movement(self):
         text = "<!-- xr-source:example stable-name -->\n```xray @check\nprint(1)\n```\n<!-- /xr-source -->\n"
         for prefix in ("", "Introductory prose\n\n"):
-            blocks, errors = snippets.parse_document(prefix + text)
-            self.assertFalse(errors)
-            self.assertEqual(blocks[0]["source_key"], "stable-name")
-            self.assertEqual(blocks[0]["code"], "print(1)")
+            example, = parse_document(prefix + text)
+            self.assertEqual((example.name, example.mode, example.code), ("stable-name", "@check", "print(1)\n"))
 
     def test_translation_cannot_change_literals_or_swallow_tokens(self):
         entry = {"code": 'print("// literal") // comment\nprint(2)',

@@ -1,0 +1,2 @@
+fn encode<T>() -> i64 where T: JSON.Encodable {return 17}
+print(encode<(i64, fn(i64)->i64)>())

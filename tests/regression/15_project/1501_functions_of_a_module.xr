@@ -1,0 +1,14 @@
+import { increment } from "./_borrowing_lib"
+import "./_borrowing_lib" as library
+
+@test
+fn dependency_compiles_in_the_file_transaction() {
+    expectEqual(increment(41), 42)
+}
+
+@test
+fn namespace_call_reuses_one_value_through_two_borrowed_parameters() {
+    var values = ["alpha", "beta"]
+    expectEqual(library.lengths(values, values), 4)
+    expectEqual(len(values), 2)
+}

@@ -70,9 +70,9 @@ static int run_cli(int argc, char **argv) {
      * it is connected to a pipe — exactly the configuration the regression
      * runner uses. If a coroutine traps or aborts before the
      * test framework can flush, every "0301 + 1 passed" line stays in the
-     * 4 KB user buffer and the dump that XRAY_TEST_DUMP_FAILED=1 prints
-     * on CI is empty. Disable buffering on the standard streams so a
-     * crashing process still hands its diagnostics to the parent shell.
+     * 4 KB user buffer and the report about the test is empty. Disable
+     * buffering on the standard streams so a crashing process still hands
+     * its diagnostics to the parent shell.
      * stderr is unbuffered by default in C but MSVC redirects to fully
      * buffered behind a pipe; force _IONBF for both streams. */
     setvbuf(stdout, NULL, _IONBF, 0);

@@ -5,7 +5,7 @@ import sys
 
 def check(executable, count):
     for number in range(1, count + 1):
-        result = subprocess.run([executable, str(number)], capture_output=True, timeout=20)
+        result = subprocess.run([executable, str(number)], capture_output=True, timeout=60)
         lines = result.stderr.splitlines()
         if (result.returncode == 0 or len(lines) != 2 or
                 not lines[0].startswith(b"Expected proof: ") or

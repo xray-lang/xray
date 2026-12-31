@@ -1,2 +1,2 @@
---> 6:32 E0356
-Argument 3 must be passed as `ref`
+--> 5:9
+Buffer scope requires a byte pointer, length, ref owner and callback

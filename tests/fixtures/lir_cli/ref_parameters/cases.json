@@ -1,0 +1,11 @@
+{
+  "call_plan": {
+    "stdout": "2\n2\n9\n9\n5\n5\n9\n9\n"
+  },
+  "function_value": {
+    "stdout": "2\n2\n4\n4\n10\n10\n20\n20\n"
+  },
+  "fixed_array": {
+    "stdout": "10\n"
+  }
+}

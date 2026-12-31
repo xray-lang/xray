@@ -4,18 +4,15 @@
  *
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
+ *
+ * test_role_session_host.c - Client of a generated test session, a part of the image of test_lir_test_role_startup.py
  */
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_string_value.h"
-#define TEST_ROLE_SESSION_CLOSE_CONTROL 1
-#define TEST_ROLE_SESSION_HOST_ONLY 1
-#include "test_role_session_selection.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-extern const XrtNativeTestFile xrl_test_file;
 
 #define CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "test session host failed at line %d: %s\n", __LINE__, #condition); \

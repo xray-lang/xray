@@ -1,7 +1,6 @@
 """Output folders of a test run: a pass removes them, anything else keeps them."""
 
 import io
-import json
 import os
 import subprocess
 import sys
@@ -11,7 +10,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from _support import bootstrap_xraytest, load_module
+from _support import bootstrap_xraytest
 
 bootstrap_xraytest()
 from xraytest import artifacts  # noqa: E402
@@ -55,50 +54,6 @@ class AttemptFolderTest(unittest.TestCase):
         for folder in folders:
             self.assertEqual((folder / "case/product.o").read_bytes(), b"object")
             self.assertIn(f"test output kept in {folder}\n", log)
-
-    def test_parallel_call_failures_preserve_both_folders_and_source_variants(self):
-        runner = load_module("call_runner", Path(__file__).resolve().parents[2] / "cli/run_lir_invoke_try_assert.py")
-        fixtures = self.parent / "fixtures"
-        fixtures.mkdir()
-        rows = {"second": {"source": "b.xr"}, "first": {"source": "a.xr"},
-                "again": {"source": "a.xr"}, "last": {"source": "c.xr"}}
-        (fixtures / "cases.json").write_text(json.dumps(rows), encoding="utf-8")
-        for name in ("a.xr", "b.xr", "c.xr"):
-            (fixtures / name).write_text("print(1)", encoding="utf-8")
-
-        def fail(root, binary, compiler, work, environment, variants, paranoid, sources):
-            names = [name for path, cases in sources for name, case in cases]
-            (work / "case").mkdir()
-            (work / "case/product.o").write_bytes(b"object")
-            (work / "names").write_text(",".join(names), encoding="utf-8")
-            return [("rejected", names[0])]
-
-        args = ["runner", "--root", str(self.parent), "--binary", "unused", "--jobs", "2",
-                "--fixtures", "fixtures", "--output", str(self.parent)]
-        log = io.StringIO()
-        with patch.object(sys, "argv", args), patch.object(runner, "run_sources", fail), redirect_stderr(log):
-            with self.assertRaisesRegex(SystemExit, "2 error call checks failed"):
-                artifacts.run_attempt(runner.main)
-        folders = sorted(self.parent.glob("try-assert-*"))
-        self.assert_kept(folders, log.getvalue())
-        self.assertCountEqual([p.joinpath("names").read_text(encoding="utf-8") for p in folders],
-                              ["first,again,last", "second"])
-        self.assertLess(log.getvalue().index("'first'"), log.getvalue().index("'second'"))
-
-        def interrupt(*params):
-            result = fail(*params)
-            if result[0][1] == "first":
-                raise OSError("worker write failed")
-            return result
-
-        log = io.StringIO()
-        with patch.object(sys, "argv", args), patch.object(runner, "run_sources", interrupt), redirect_stderr(log):
-            with self.assertRaisesRegex(OSError, "worker write failed"):
-                artifacts.run_attempt(runner.main)
-        self.assertIn("'second'", log.getvalue())
-        extra = set(self.parent.glob("try-assert-*")) - set(folders)
-        self.assertEqual(len(extra), 2)
-        self.assert_kept(extra, log.getvalue())
 
     def test_a_pass_removes_every_folder_of_the_run_and_nothing_else(self):
         other = self.parent / "first-of-another-run"

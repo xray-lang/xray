@@ -27,7 +27,7 @@ static void module_search_growth(const XrXirCompileContext *memory, EffectChecke
     CHECK(module_search_close(memory, roots, NULL) == XR_XIR_OK);
     size_t sites = attempts;
     CHECK(sites > 0);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         effect_judge_again(roots);
         attempts = 0;
         injected = false;

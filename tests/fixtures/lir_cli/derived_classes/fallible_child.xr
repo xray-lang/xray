@@ -1,0 +1,4 @@
+enum Failure{Bad}
+fn fail() throws(Failure)->i64{throw Failure.Bad}
+class Base{}
+class Child extends Base{n:i64=fail()}

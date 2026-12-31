@@ -1,0 +1,10 @@
+import io
+fn attempt(action: fn() throws(io.IoError)) -> string {
+    try { action(); return "written" } catch (e: io.IoError) { return io.describe(e) }
+}
+const first = attempt(() => io.writeStdout("out"))
+if (first == "written") {
+    print(" " + attempt(() => io.writeStderr("err")))
+} else {
+    try! io.writeStderr(first)
+}

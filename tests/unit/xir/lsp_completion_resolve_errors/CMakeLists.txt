@@ -1,7 +1,3 @@
-if(TARGET test_lsp_completion_resolve_errors)
-    return()
-endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(error_fixture "${CMAKE_CURRENT_LIST_DIR}")
 set(error_generated "${CMAKE_CURRENT_BINARY_DIR}/lsp-completion-resolve-errors")
 foreach(kind resolve finish send)
@@ -16,12 +12,12 @@ foreach(kind resolve finish send)
         set(functions send_protocol_message send_response send_error)
     endif()
     add_custom_command(OUTPUT "${error_generated}/${kind}.inc.c"
-        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${error_fixture}/extract.py"
+        COMMAND ${XRAY_PYTHON} -X utf8 "${error_fixture}/extract.py"
             "${input}" "${error_generated}/${kind}.inc.c" ${functions}
         DEPENDS "${input}" "${error_fixture}/extract.py" VERBATIM)
     set_source_files_properties("${error_generated}/${kind}.inc.c" PROPERTIES HEADER_FILE_ONLY TRUE)
 endforeach()
-foreach(target test_lsp_completion_resolve_errors test_lsp_completion_resolve_errors_before)
+foreach(target test_lsp_completion_resolve_errors)
     add_executable(${target} "${error_fixture}/test_wire.c" "${error_generated}/resolve.inc.c"
         "${error_generated}/finish.inc.c" "${error_generated}/send.inc.c"
         "${PROJECT_SOURCE_DIR}/tests/unit/xir/lsp_json_clone/json_owner.c"
@@ -38,21 +34,9 @@ foreach(target test_lsp_completion_resolve_errors test_lsp_completion_resolve_er
         target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c"
             "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/time_unix.c")
     endif()
-    if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /WX /utf-8)
-    else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
-    endif()
+    xray_strict_warnings(${target})
 endforeach()
-target_compile_definitions(test_lsp_completion_resolve_errors_before PRIVATE ERRORS_BEFORE=1)
-foreach(mode normal resources before)
-    if(mode STREQUAL "before")
-        set(image test_lsp_completion_resolve_errors_before)
-    else()
-        set(image test_lsp_completion_resolve_errors)
-    endif()
-    add_test(NAME test_lsp_completion_resolve_errors_${mode} COMMAND "${Python3_EXECUTABLE}" -X utf8
-        "${error_fixture}/test_wire.py" "$<TARGET_FILE:${image}>" --${mode})
-    set_tests_properties(test_lsp_completion_resolve_errors_${mode} PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE
-        LABELS "unit;lsp;json;protocol;ownership;allocation")
-endforeach()
+add_test(NAME test_lsp_completion_resolve_errors COMMAND ${XRAY_PYTHON} -X utf8
+    "${error_fixture}/test_wire.py" "$<TARGET_FILE:test_lsp_completion_resolve_errors>")
+set_tests_properties(test_lsp_completion_resolve_errors PROPERTIES TIMEOUT 120
+    LABELS "lsp")

@@ -1,4 +1,0 @@
-kind:TypeMismatch
-missing:MissingField
-duplicate:DuplicateField
-malformed:InvalidSyntax

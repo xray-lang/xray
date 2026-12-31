@@ -1,8 +1,6 @@
 {
   "ordered": {
-    "exit": 0,
     "stdout": "山雪\n9007199254740993\n新雪\n-1\nz\na\nm\n0\n別雪\n5\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_hash_literal_create(": 4,
       "xrt_native_hash_index(": 3
@@ -14,52 +12,36 @@
     "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "constant_duplicate": {
-    "source_error": ":4:66: error: E0325: duplicate key \"p雪\" in Map literal"
+    "source_error": ":4:66: error: E0325: duplicate key \"p雪\" in Map literal\n{source}:4:39: note: the key first appears here"
   },
   "duplicate": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {raw_source}:4:39 and {raw_source}:4:66)\n"
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {source}:4:39 and {source}:4:66)\n"
   },
   "map-parameter": {
-    "exit": 0,
-    "stdout": "owned\n",
-    "stderr": ""
+    "stdout": "owned\n"
   },
   "checked-call": {
-    "exit": 0,
-    "stdout": "true\n14\n禾苗\n禾苗\n新苗\nfirst\nlast\n",
-    "stderr": ""
+    "stdout": "true\n14\n禾苗\n禾苗\n新苗\nfirst\nlast\n"
   },
   "record-field": {
-    "exit": 0,
-    "stdout": "42\n树枝\nz\n新叶\n树枝\n0\n",
-    "stderr": ""
+    "stdout": "42\n树枝\nz\n新叶\n树枝\n0\n"
   },
   "live-binding-invoke": {
-    "exit": 0,
-    "stdout": "新\n9007199254740993\n尾\n-9\n",
-    "stderr": ""
+    "stdout": "新\n9007199254740993\n尾\n-9\n"
   },
   "nullable-call": {
-    "exit": 0,
-    "stdout": "true\ntrue\n木本\ntrue\n木本\n4\ntrue\n",
-    "stderr": ""
+    "stdout": "true\ntrue\n木本\ntrue\n木本\n4\ntrue\n"
   },
   "nullable-ref": {
-    "exit": 0,
-    "stdout": "true false\n",
-    "stderr": ""
+    "stdout": "true false\n"
   },
   "nullable-state": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "ref-parameter": {
-    "exit": 0,
-    "stdout": "replacement 0\n",
-    "stderr": ""
+    "stdout": "replacement 0\n"
   },
   "wrong-parameter": {
     "source_error": ":5:9: error: E0352: this value has another type than this place needs: `Map<string, Peer>` instead of `Map<string, Entry>`"
@@ -68,9 +50,7 @@
     "source_error": ":4:47: error: E0352: this value has another type than this place needs: `Peer` instead of `Entry`"
   },
   "mutable": {
-    "exit": 0,
     "stdout": "12\n保留\n9007199254740993\n新雪\n-3\n2\n5\nz\na\nd\n同宽\n0\n1\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_hash_update_place(": 6
     }
@@ -79,18 +59,14 @@
     "source_error": ":4:5: error: E0353: only a `var`, or a field or element of one, can be changed here"
   },
   "empty-constructor": {
-    "exit": 0,
     "stdout": "0\n0\n0\nz\nz\n雪山\n9007199254740993\n月\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_hash_literal_create(": 3,
       "xrt_native_hash_update_place(": 3
     }
   },
   "delete": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "other-row": {
     "source_error": ":5:19: error: E0352: this value has another type than this place needs: `Peer` instead of `Entry`"

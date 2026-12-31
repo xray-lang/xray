@@ -3,33 +3,6 @@
 import net
 import { NetError } from net
 
-// @test module exports exist
-@test
-fn test_net_core_apis() {
-    expect(typeName(net.dial) == "function")
-    expect(typeName(net.dialEndpoint) == "function")
-    expect(typeName(net.listen) == "function")
-    expect(typeName(net.accept) == "function")
-    expect(typeName(net.readInto) == "function")
-    expect(typeName(net.readBytes) == "function")
-    expect(typeName(net.writeBytes) == "function")
-    expect(typeName(net.copy) == "function")
-    expect(typeName(net.copyBidirectional) == "function")
-    expect(typeName(net.shutdownRead) == "function")
-    expect(typeName(net.shutdownWrite) == "function")
-    expect(typeName(net.shutdown) == "function")
-    expect(typeName(net.close) == "function")
-    expect(typeName(net.lookup) == "function")
-    expect(typeName(net.resolve) == "function")
-    expect(typeName(net.fd) == "function")
-    expect(typeName(net.setReadDeadline) == "function")
-    expect(typeName(net.setWriteDeadline) == "function")
-    expect(typeName(net.setDeadline) == "function")
-    expect(typeName(net.setAcceptDeadline) == "function")
-    expect(typeName(net.lastError) == "function")
-    expect(typeName(net.lastErrno) == "function")
-}
-
 // @test TLS APIs exist
 @test
 fn test_net_tls_apis() {
@@ -37,15 +10,6 @@ fn test_net_tls_apis() {
     expect(typeName(net.upgradeTLS) == "function")
     var tls = net.hasTLS()
     expect(typeName(tls) == "bool")
-}
-
-// @test UDP APIs exist
-@test
-fn test_net_udp_apis() {
-    expect(typeName(net.udpBind) == "function")
-    expect(typeName(net.udpMulticastBind) == "function")
-    expect(typeName(net.sendTo) == "function")
-    expect(typeName(net.recvFrom) == "function")
 }
 
 // @test multicast group policy is source-owned
@@ -87,7 +51,7 @@ fn test_net_multicast_rejects_malformed_groups() {
 // @test valid multicast socket setup is available on both VM and AOT
 @test
 fn test_net_multicast_bind() {
-    var conn = net.udpMulticastBind("239.255.43.31", 47231, 7, true)
+    var conn = try! net.udpMulticastBind("239.255.43.31", 47231, 7, true)
     expect(net.fd(conn) >= 0)
     net.close(conn)
     expectEqual(net.fd(conn), -1)

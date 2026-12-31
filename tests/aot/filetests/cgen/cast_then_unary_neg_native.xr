@@ -1,3 +1,0 @@
-fn normalizeType(value: i8) -> u8 {
-    return (-(value as i64)) as u8
-}

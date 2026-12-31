@@ -1,9 +1,0 @@
-struct Pair { a: i64; b: i64 }
-
-fn id_pair(p: Pair) -> Pair {
-    return p
-}
-
-var p = Pair{a: 1, b: 2}
-var q = id_pair(p)
-print(q.a + q.b)

@@ -1,0 +1,4 @@
+struct Box { const root: JSON.Object }
+const root: JSON.Object = {"x": 1}
+var box = Box{root: root}
+try! JSON.set(box.root, ["x"], 2)

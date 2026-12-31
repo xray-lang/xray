@@ -1,7 +1,0 @@
-fn privateWide(value: u64) -> u64 {
-    return value + (1 as u64)
-}
-
-export fn callPrivateWide(value: u64) -> u64 {
-    return privateWide(value)
-}

@@ -1,0 +1,7 @@
+fn run() -> i64 {
+    comptime {
+    }
+    return 42
+}
+
+print(run())

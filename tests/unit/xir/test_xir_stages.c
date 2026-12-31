@@ -1188,12 +1188,8 @@ static void split_block_structure(void) {
 #include "xir_class_array_core_cases.h"
 #include "xir_method_owner_cases.h"
 
-int main(int argc, char **argv) {
+int main(void) {
     stage_context = stage_context_default();
-    if (argc == 2 && strcmp(argv[1], "--legacy-array-frame-limits") == 0) {
-        array_stage_frame_limits(); stage_contexts_free(); return 0;
-    }
-    CHECK(argc == 1);
     method_owner_cases();
     class_core_cases();
     class_array_core_cases();

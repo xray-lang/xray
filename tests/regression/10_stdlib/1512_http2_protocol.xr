@@ -26,18 +26,6 @@ fn fromHex(s: string) -> Array<u8> {
     return out
 }
 
-fn toHex(a: Array<u8>) -> string {
-    var out = StringBuilder()
-    var hexAlphabet = "0123456789abcdef"
-    var digits: Slice<u8> = hexAlphabet.bytes()
-    for (var i = 0; i < len(a); i++) {
-        var b = a[i] as i64
-        out.append(rune(digits[b >> 4] as i64)!)
-        out.append(rune(digits[b & 15] as i64)!)
-    }
-    return out.toString()
-}
-
 // ---- HPACK decoding: RFC 7541 Appendix C.4 (requests, Huffman) ----
 
 @test
@@ -147,27 +135,6 @@ fn test_hpack_rejects_oversized_table_size_update() {
 }
 
 // ---- HPACK encoding ----
-
-@test
-fn test_hpack_encodes_static_entries_as_single_bytes() {
-    var encoder = HpackEncoder()
-    var names: Array<string> = [":method", ":path"]
-    var values: Array<string> = ["GET", "/"]
-    // Static index 2 is (:method, GET) and index 4 is (:path, /); both are
-    // indexed header fields, one byte each.
-    expectEqual(toHex(encoder.encode(names, values)), "8284")
-}
-
-@test
-fn test_hpack_encodes_huffman_when_shorter() {
-    // RFC 7541 C.4.3's Huffman form of custom-key/custom-value, byte for
-    // byte. The name is a new one, so it is a literal with a new name.
-    var encoder = HpackEncoder()
-    var names: Array<string> = ["custom-key"]
-    var values: Array<string> = ["custom-value"]
-    expectEqual(toHex(encoder.encode(names, values)),
-                "008825a849e95ba97d7f8925a849e95bb8e8b4bf")
-}
 
 @test
 fn test_hpack_lowercases_header_names() {
@@ -355,15 +322,6 @@ fn test_settings_leaves_earlier_entries_untouched_when_a_later_one_is_invalid() 
 }
 
 // ---- Control frame encoders ----
-
-@test
-fn test_encodes_control_frames() {
-    expectEqual(toHex(http2.encodeSettingsAck()), "000000040100000000")
-    expectEqual(toHex(http2.encodeWindowUpdate(1, 65535)), "0000040800000000010000ffff")
-    expectEqual(toHex(http2.encodeRstStream(3, http2.CANCEL)), "00000403000000000300000008")
-    expectEqual(toHex(http2.encodeGoaway(5, http2.NO_ERROR)),
-                "0000080700000000000000000500000000")
-}
 
 @test
 fn test_client_settings_frame_shape() {

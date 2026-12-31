@@ -33,10 +33,12 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import fuzz_backend_diff as lane  # noqa: E402
 from random_program_gen import generate  # noqa: E402
 import random_program_twin as twin  # noqa: E402
+from xraytest.images import Native  # noqa: E402
 
 TRIGGER = re.compile(r" \^ ")  # the planted faults show only beside this operator
 CASES = 12
 SEED = "contract"
+EXPECTED = lane.expected
 
 
 def spoiled(output: bytes) -> bytes:
@@ -46,17 +48,13 @@ def spoiled(output: bytes) -> bytes:
 class PlantedCompiler(lane.Harness):
     """The real harness in front of a compiler that is right except for a fault.
 
-    The right answer comes from the twin that the harness has already written.
+    The right answers are those of the twin, which `run_lane` collects.
     """
 
     fault = "none"
+    answers: dict[str, lane.Outcome] = {}
 
-    def execute(self, command: list[str], stem: Path):
-        # The stand-in compiler may be this very interpreter, so only the whole
-        # command tells the twin's run from a run of the compiler.
-        reference = [sys.executable, str(stem.with_suffix(".py"))]
-        if command == reference:
-            return super().execute(command, stem)
+    def execute(self, command: list[str], stem: Path, selected: dict | None = None):
         if "build" in command:
             side, act = "native", "build"
         else:
@@ -71,20 +69,30 @@ class PlantedCompiler(lane.Harness):
             return -11, b"", b""
         if fault == f"{side}-hang":
             return None, b"", b""
-        status, output, errors = super().execute(reference, stem)
-        if status == twin.EXIT_PANIC:
-            code = b"E0499" if fault == f"{side}-panic" else errors.strip()
-            status, errors = 1, b"[Uncaught Panic] " + code + b": reason\n"
+        answer = self.answers[text]
+        status, output, errors = 0, answer.output, b""
+        if answer.kind == "panic":
+            code = "E0499" if fault == f"{side}-panic" else answer.detail
+            status, errors = 1, f"[Uncaught Panic] {code}: reason\n".encode("ascii")
         if fault in (side, "both"):
             output = spoiled(output)
         return status, output, errors
 
 
 def run_lane(fault: str, known: tuple = (), *extra: str) -> tuple[int, str]:
-    compiler = type("Planted", (PlantedCompiler,), {"fault": fault})
+    answers = {entry.source: entry.expected for entry in known}
+    compiler = type("Planted", (PlantedCompiler,), {"fault": fault, "answers": answers})
+
+    def expected(program, cut=lane.Cut()) -> lane.Outcome:
+        answers[program.xray(cut)] = answer = EXPECTED(program, cut)
+        return answer
+
+    def images(_, sources, *rest, **options) -> list[Native]:
+        return [Native(("image",)) for _ in sources]
+
     written = io.StringIO()
-    arguments = ["--xray", sys.executable, "--seed", SEED, "--count", str(CASES), *extra]
-    with mock.patch.object(lane, "Harness", compiler), mock.patch.object(lane, "KNOWN_DEFECTS", known):
+    arguments = ["--xray", sys.executable, "--seed", SEED, "--count", str(CASES), "--jobs", "1", *extra]
+    with mock.patch.multiple(lane, Harness=compiler, KNOWN_DEFECTS=known, expected=expected, build_images=images):
         with contextlib.redirect_stdout(written):
             status = lane.main(arguments)
     return status, written.getvalue()
@@ -155,7 +163,7 @@ class KnownDefects(unittest.TestCase):
         self.assertNotIn("known defect changed", report)
 
     def test_an_entry_that_no_longer_fails_stops_the_run(self):
-        harness = type("Fixed", (lane.Harness,), {"execute": lambda self, command, stem: (0, b"4\n", b"")})
+        harness = type("Fixed", (lane.Harness,), {"execute": lambda self, command, stem, selected=None: (0, b"4\n", b"")})
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
                 lane, "KNOWN_DEFECTS", self.known("refused", "is not supported")):
             stale = harness(Path(sys.executable), Path(temporary), 5.0).stale(0)
@@ -168,6 +176,13 @@ class Generation(unittest.TestCase):
             program = generate(f"{SEED}:{index}:0")
             compile(program.python(), f"case{index}", "exec")
             self.assertNotRegex(program.xray(), "[\ue000-\uf8ff]")
+
+    def test_a_twin_ends_where_it_panics(self):
+        text = ("from random_program_twin import *\ndef program():\n    show('a')\n    try:\n        at((1,), 1)\n"
+                "    finally:\n        show('cleanup')\nrun(program)\n")
+        self.assertEqual(twin.evaluate(text), (twin.EXIT_PANIC, "E0430", b"a\n"))
+        self.assertEqual(twin.evaluate(text.replace("(1,), 1", "(1,), 0")), (twin.EXIT_OK, "", b"a\ncleanup\n"))
+        self.assertEqual(twin.evaluate("absent\n")[0], twin.EXIT_ERROR)
 
     def test_one_seed_is_one_program_in_every_process(self):
         script = ("import sys, zlib; sys.path.insert(0, sys.argv[1]); from random_program_gen import generate\n"

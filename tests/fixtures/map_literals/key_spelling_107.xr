@@ -1,0 +1,3 @@
+import {Original as Key} from "./_key-library"
+const key=Key{value:1}
+var value:Map<Key,i64|string>={key:1,key:"a"}

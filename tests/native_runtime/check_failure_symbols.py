@@ -53,8 +53,8 @@ def inspect(path, role, logs):
     failures = []
     for line in result.stdout.splitlines():
         # Sanitizer executables may define libc interceptors themselves.
-        # Task362 checks jump imports. Retired Xray entries must also be
-        # absent from definitions, including those in both static archives.
+        # Only an import shows that this code jumps. The removed Xray entries
+        # must also be absent from the definitions of both archives.
         imported = (not archive or b"UNDEF" in line) if os.name == "nt" else re.search(rb"\b[Uwv]\s+", line)
         if ENTRY.search(line) or (imported and JUMP.search(line)):
             failures.append(f"{role}: {line!r}")

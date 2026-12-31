@@ -1,0 +1,7 @@
+import {recompose} from "./generic_merge_reader"
+struct Item { a: i64 }
+fn verify() {
+    const parts = JSON.WithRest<Map<string,i64>>{value: {"a": 1}, rest: {}}
+    print(JSON.value(recompose(parts)))
+}
+verify()

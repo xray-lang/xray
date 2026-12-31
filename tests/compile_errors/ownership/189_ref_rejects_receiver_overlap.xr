@@ -1,11 +1,10 @@
-class Box {
+struct Box {
     n: i64
-    init() { this.n = 0 }
-    poke(other: ref Box) {
+    ref poke(other: ref Box) {
         other.n = other.n + 1
         print(this.n)
     }
 }
 
-var bx = Box()
+var bx = Box{ n: 0 }
 bx.poke(ref bx)

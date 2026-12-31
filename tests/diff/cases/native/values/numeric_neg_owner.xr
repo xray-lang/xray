@@ -1,0 +1,9 @@
+// overflow-checks: off
+// VM/AOT/generated-C differential KAT for shared.numeric-neg.
+var min: i64 = -9223372036854775807 - 1
+var dynamic: i64 = 42
+print(-min)
+print(-dynamic)
+
+var floating: f64 = 1.5
+print(-floating)

@@ -1555,24 +1555,7 @@ static void match_fault_shape(void) {
 #include "xir_default_owner_tuple_cases.h"
 #include "xir_default_invoke_cases.h"
 #include "xir_constructor_group_cases.h"
-int main(int argc,char **argv) {
-    if (argc==2 && !strcmp(argv[1],"--wire-smoke")) {
-        consumer_context=consumer_context_default();
-        byte_order();generic_method_packet_cases();
-        nonescape_bound_prefix();nonescape_cell_capture_contract();nonescape_facts_ownership();nonescape_observer_ownership();
-        nonescape_c_callback_contract();nonescape_capture_calls();
-        consumer_contexts_free();
-        puts("Current Checked field bytes and semantic packet rejection PASS");
-        return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--nominal-authority")) {
-        consumer_context=consumer_context_default();
-        nominal_member_authority();
-        consumer_contexts_free();
-        puts("Canonical nominal instance authority through Checked and Lowered PASS");
-        return 0;
-    }
-    CHECK(argc==1);
+int main(void) {
     consumer_context=consumer_context_default();
     constructor_group_cases();
     consumer_context=consumer_context_default();

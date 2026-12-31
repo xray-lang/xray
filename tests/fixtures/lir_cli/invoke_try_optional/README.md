@@ -1,7 +1,6 @@
 # Optional error calls
 
-The cases use the byte oracles of `run_lir_invoke_try_assert.py` with this fixture
-directory. Their error enums hold only scalar fields or a unit variant.
+The error enums of these cases hold only scalar fields or a unit variant.
 
 - `scalar` produces a non-optional integer and a business failure. An ordinary
   function then consumes two different nominal errors in one `try?` expression.

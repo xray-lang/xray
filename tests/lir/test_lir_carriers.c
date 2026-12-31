@@ -129,14 +129,13 @@ static XrLirModule *sccp_and_retire(XrLirModule *m) {
 }
 /* Record the actual receiver's permutation, not construction-time handles.
  * Returning the second parameter after one swap detects omitted and sequential copies. */
-static void observe(XrLirModule *m, XrLirType type, bool report) {
+static void observe(XrLirModule *m, XrLirType type) {
     XrLirFunction root; XrLirFunctionView fv;
     OK(xr_lir_function_at(m, 0, &root)); OK(xr_lir_function_view(m, root, &fv));
     XrLirType result = type == XR_LIR_U64 || type == XR_LIR_PTR || type == XR_LIR_F64 ? type : XR_LIR_I64;
     CHECK(fv.parameter_count == 0 && fv.result == result);
     if (type == XR_LIR_U64) {
         CHECK(xr_lir_function_count(m) == 1);
-        if (report) puts("{\"carrier\":\"u64\",\"root\":\"u64(void)\"}");
         return;
     }
     XrLirFunction helper; OK(xr_lir_function_at(m, 1, &helper));
@@ -193,10 +192,6 @@ static void observe(XrLirModule *m, XrLirType type, bool report) {
         if (b.id == fv.entry) { CHECK(v.edges[0].arguments[0] == fv.parameters[0]); ++initial; continue; }
         CHECK(v.edges[0].argument_count == 3 && v.edges[0].arguments[0] == phi.parameters[1] &&
             v.edges[0].arguments[1] == phi.parameters[0]); ++backedges;
-        if (report) printf("{\"carrier\":\"%s\",\"loop\":%u,\"parameters\":[%u,%u,%u],"
-            "\"backedgeArguments\":[%u,%u,%u],\"returned\":%u,\"iterations\":1}\n",
-            xr_lir_type_name(type), loop.id, phi.parameters[0], phi.parameters[1], phi.parameters[2],
-            v.edges[0].arguments[0], v.edges[0].arguments[1], v.edges[0].arguments[2], phi.parameters[1]);
     }
     CHECK(backedges == 1 && returns == 1 && limits == 1 && increments == 1 && initial == 1);
 }
@@ -242,7 +237,7 @@ static void f64_owned_programs(void) {
             for (unsigned output = 0; output < 2; ++output) {
                 XrLirModule *m = make_carrier(XR_LIR_F64, output != 0, f64_roots[i].bits);
                 if (mode) m = sccp_and_retire(m);
-                observe(m, XR_LIR_F64, false);
+                observe(m, XR_LIR_F64);
                 XrRbcProgram *helper = program_new(m, 1), *root = output ? NULL : program_new(m, 0);
                 xr_lir_module_destroy(m);
                 dynamic_vm(helper);
@@ -474,7 +469,7 @@ static XrLirModule *make_negation(bool output, uint64_t bits) {
     if (output) output_value(m, b);
     ret(m, b, result); OK(xr_lir_module_finish(m, NULL)); return m;
 }
-static void observe_negation(XrLirModule *m, bool report) {
+static void observe_negation(XrLirModule *m) {
     XrLirFunction helper; XrLirFunctionView fv;
     OK(xr_lir_function_at(m, 1, &helper)); OK(xr_lir_function_view(m, helper, &fv));
     CHECK(helper.id == 2 && fv.parameter_count == 1 && fv.parameter_types[0] == XR_LIR_F64 &&
@@ -486,9 +481,6 @@ static void observe_negation(XrLirModule *m, bool report) {
     CHECK(v.source.path_length == 11 && !memcmp(v.source.path, "negation.xr", 11) &&
         v.source.line == 7 && v.source.column == 5 && v.source.end_line == 7 && v.source.end_column == 7);
     CHECK(term.op == XR_LIR_RET && term.operands[0] == v.result);
-    if (report) printf("{\"carrier\":\"f64-negation\",\"helper\":2,\"parameter\":%u,"
-        "\"operand\":%u,\"returned\":%u,\"line\":7,\"column\":5}\n",
-        fv.parameters[0], v.operands[0], v.result);
 }
 static void check_negation_vm(XrRbcProgram *program, uint64_t input, uint64_t expected) {
     XrRbcExecution *execution = NULL;
@@ -501,7 +493,7 @@ static void check_negation_vm(XrRbcProgram *program, uint64_t input, uint64_t ex
 }
 // Both backends consume the dynamic operand after the input module retires.
 static void emit_negation(XrLirModule *m, const char *path, bool output) {
-    observe_negation(m, path != NULL);
+    observe_negation(m);
     XrLirFunction root; OK(xr_lir_function_at(m, 0, &root));
     XrRbcProgram *programs[2] = {NULL,NULL};
     for (uint32_t i = 0; i < 2; ++i) {
@@ -755,6 +747,47 @@ static void test_frontier(void) {
 }
 #include "lir_record_identity_cases.h"
 #include "lir_map_literal_cases.h"
+/* The C of one case, before or after constant propagation. */
+static void write_case(const char *name, bool after, const char *path) {
+    bool output = strstr(name, "-output") != NULL;
+    if (!strcmp(name, "int-to-float")) { integer_float_conversions(after, path); return; }
+    if (!strcmp(name, "f32-arithmetic")) { f32_arithmetic(after, path); return; }
+    if (!strncmp(name, "map-", 4)) {
+        if (strstr(name, "-values")) map_value_products(!strcmp(name, "map-f64-values"), after, path);
+        else map_literal_products(!strcmp(name, "map-literal") ? 0u : !strcmp(name, "map-literal-duplicate") ? 1u : 2u,
+            after, path);
+        return;
+    }
+    if (!strncmp(name, "fneg-", 5)) {
+        XrLirModule *m = make_negation(output, strstr(name, "-nan") ? UINT64_C(0x7ff8000000000000) : 0);
+        if (after) m = sccp_and_retire(m);
+        emit_negation(m, path, output);
+        return;
+    }
+    if (!strcmp(name, "f32-widen") || !strcmp(name, "f64-narrow")) {
+        XrLirModule *m = make_float_cast(!strcmp(name, "f64-narrow"));
+        if (after) m = sccp_and_retire(m);
+        emit_c(m, path);
+        return;
+    }
+    size_t length = strlen(name) - (output ? strlen("-output") : 0);
+    XrLirType type = XR_LIR_TYPE_INVALID;
+    uint64_t bits = 0;
+    static const XrLirType types[] = {XR_LIR_I8, XR_LIR_U16, XR_LIR_U64, XR_LIR_PTR};
+    for (size_t i = 0; i < sizeof(types) / sizeof(*types); ++i)
+        if (strlen(xr_lir_type_name(types[i])) == length && !strncmp(name, xr_lir_type_name(types[i]), length))
+            type = types[i];
+    for (size_t i = 0; i < sizeof(f64_roots) / sizeof(*f64_roots); ++i)
+        if (strlen(f64_roots[i].name) == length && !strncmp(name, f64_roots[i].name, length)) {
+            type = XR_LIR_F64;
+            bits = f64_roots[i].bits;
+        }
+    CHECK(type != XR_LIR_TYPE_INVALID);
+    XrLirModule *m = make_carrier(type, output, bits);
+    if (after) m = sccp_and_retire(m);
+    observe(m, type);
+    emit_c(m, path);
+}
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
         VM_REPLAY(map_literal_products((unsigned)(vm_death_argument[0]-'0'), vm_death_argument[1]=='1', NULL));
@@ -774,57 +807,20 @@ int main(int argc, char **argv) {
         integer_float_conversions(false, NULL); integer_float_conversions(true, NULL);
         for (size_t i = 0; i < 4; ++i) {
             for (unsigned output = 0; output <= (types[i] == XR_LIR_PTR ? 1u : 0u); ++output) {
-                XrLirModule *m = make_carrier(types[i], output != 0, 0); observe(m, types[i], false);
-                m = sccp_and_retire(m); observe(m, types[i], false); xr_lir_module_destroy(m);
+                XrLirModule *m = make_carrier(types[i], output != 0, 0); observe(m, types[i]);
+                m = sccp_and_retire(m); observe(m, types[i]); xr_lir_module_destroy(m);
             }
         }
         puts("Typed carriers, parallel edges and explicit backend frontiers passed"); return 0;
     }
-    CHECK(argc == 4); XrLirType type = XR_LIR_TYPE_INVALID;
-    if (!strcmp(argv[1], "int-to-float")) {
-        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-        integer_float_conversions(!strcmp(argv[2], "after"), argv[3]); return 0;
-    }
-    if (!strcmp(argv[1], "f32-arithmetic")) {
-        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-        f32_arithmetic(!strcmp(argv[2], "after"), argv[3]); return 0;
-    }
-    if (!strcmp(argv[1], "f32-widen") || !strcmp(argv[1], "f64-narrow")) {
-        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-        XrLirModule *m = make_float_cast(!strcmp(argv[1], "f64-narrow"));
-        if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
-        emit_c(m, argv[3]); return 0;
-    }
-    if (!strcmp(argv[1],"map-bool-values") || !strcmp(argv[1],"map-f64-values")) {
-        CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
-        map_value_products(!strcmp(argv[1],"map-f64-values"),!strcmp(argv[2],"after"),argv[3]); return 0;
-    }
-    if(!strcmp(argv[1],"map-literal") || !strcmp(argv[1],"map-literal-duplicate") || !strcmp(argv[1],"map-literal-empty")) {
-        CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
-        map_literal_products(!strcmp(argv[1],"map-literal")?0u:!strcmp(argv[1],"map-literal-duplicate")?1u:2u,
-            !strcmp(argv[2],"after"),argv[3]);return 0;
-    }
-    if (!strcmp(argv[1], "fneg-zero") || !strcmp(argv[1], "fneg-zero-output") ||
-        !strcmp(argv[1], "fneg-nan") || !strcmp(argv[1], "fneg-nan-output")) {
-        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-        bool effect = strstr(argv[1], "-output") != NULL;
-        XrLirModule *m = make_negation(effect, strstr(argv[1], "-nan") ? UINT64_C(0x7ff8000000000000) : 0);
-        if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
-        emit_negation(m, argv[3], effect); return 0;
-    }
-    bool output = !strcmp(argv[1], "ptr-output");
-    for (size_t i = 0; i < 4; ++i) if (!strcmp(argv[1], xr_lir_type_name(types[i]))) type = types[i];
-    if (output) type = XR_LIR_PTR;
-    CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-    uint64_t root_bits = 0;
-    for (size_t i = 0; i < sizeof(f64_roots) / sizeof(*f64_roots); ++i) {
-        char name[40]; snprintf(name, sizeof(name), "%s-output", f64_roots[i].name);
-        if (!strcmp(argv[1], f64_roots[i].name) || !strcmp(argv[1], name)) {
-            type = XR_LIR_F64; root_bits = f64_roots[i].bits; output = !strcmp(argv[1], name);
+    /* FOLDER NAME...: write each case to FOLDER/NAME-before.c and FOLDER/NAME-after.c. */
+    CHECK(argc > 2);
+    for (int name = 2; name < argc; ++name)
+        for (unsigned after = 0; after < 2; ++after) {
+            char path[1024];
+            int length = snprintf(path, sizeof(path), "%s/%s-%s.c", argv[1], argv[name], after ? "after" : "before");
+            CHECK(length > 0 && (size_t)length < sizeof(path));
+            write_case(argv[name], after != 0, path);
         }
-    }
-    CHECK(type != XR_LIR_TYPE_INVALID);
-    XrLirModule *m = make_carrier(type, output, root_bits);
-    if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
-    observe(m, type, true); emit_c(m, argv[3]); return 0;
+    return 0;
 }

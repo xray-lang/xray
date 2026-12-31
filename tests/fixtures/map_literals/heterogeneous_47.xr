@@ -1,0 +1,2 @@
+const last:JSON.Value=30
+var user:JSON.Object={"first":"A","last":last}

@@ -1,3 +1,8 @@
---> 6:1 E0354
-misplaced 6:11
-string does not support integer indexing or slice syntax; use runes(), bytes(), or slice(start, end)
+--> 6:14 E0322
+a string takes no index and no range: use slice() for a part of it, or runes() to go through it
+
+--> 9:14 E0322
+a string takes no index and no range: use slice() for a part of it, or runes() to go through it
+
+--> 12:14 E0322
+a string takes no index and no range: use slice() for a part of it, or runes() to go through it

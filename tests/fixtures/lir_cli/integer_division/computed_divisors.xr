@@ -1,0 +1,17 @@
+fn q(n: i64, d: i64) -> i64 { return n / (d + 2) }
+fn r(n: i64, flag: bool) -> i64 { return n % (flag ? 3 : 7) }
+fn left(n: i64) -> i64 {
+    print("left")
+    return n
+}
+fn right(d: i64) -> i64 {
+    print("right")
+    return d
+}
+
+print(q(8, 1))
+print(r(8, true))
+print(r(8, false))
+print(left(7) / right(3))
+print(left(-7) % right(3))
+q(8, 0)

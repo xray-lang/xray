@@ -2,7 +2,7 @@
 
 @test
 fn test_object_collection_methods() {
-    var obj: JSON.Object = JSON.parseObject("{\"name\":\"Alice\",\"age\":30}")
+    var obj: JSON.Object = try! JSON.parseObject("{\"name\":\"Alice\",\"age\":30}")
     expectEqual(len(obj), 2)
     expect(obj.containsKey("name"))
     expect(!obj.containsKey("email"))
@@ -13,7 +13,7 @@ fn test_object_collection_methods() {
 
 @test
 fn test_object_delete_and_clear() {
-    var obj: JSON.Object = JSON.parseObject("{\"a\":1,\"b\":2}")
+    var obj: JSON.Object = try! JSON.parseObject("{\"a\":1,\"b\":2}")
     expect(obj.delete("a"))
     expectEqual(len(obj), 1)
     obj.clear()

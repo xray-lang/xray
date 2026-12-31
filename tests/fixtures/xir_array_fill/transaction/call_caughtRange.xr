@@ -1,0 +1,4 @@
+@entry(main)
+import { caughtRange } from "./root"
+
+caughtRange()

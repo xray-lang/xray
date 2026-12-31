@@ -1,0 +1,72 @@
+{
+  "array_spread_failure": {
+    "exit": 1,
+    "stdout": "12\n",
+    "stderr": "[Uncaught Panic] E0445: array-literal-element-failure\n    at {source}:9:5\n"
+  },
+  "tuple_spread_failure": {
+    "exit": 1,
+    "stdout": "12\n",
+    "stderr": "[Uncaught Panic] E0445: tuple-literal-element-failure\n    at {source}:9:5\n"
+  },
+  "call_spread_failure": {
+    "exit": 1,
+    "stdout": "12\n",
+    "stderr": "[Uncaught Panic] E0445: call-spread-argument-failure\n    at {source}:9:5\n"
+  },
+  "native_spread_failure": {
+    "exit": 1,
+    "stdout": "12 3\n",
+    "stderr": "[Uncaught Panic] E0445: native-spread-argument-failure\n    at {source}:7:5\n"
+  },
+  "partial_failure": {
+    "exit": 1,
+    "stdout": "12\n",
+    "stderr": "[Uncaught Panic] E0445: rest-partial-failure\n    at {source}:6:5\n"
+  },
+  "partial_business": {
+    "stdout": "12\n"
+  },
+  "try_assert": {
+    "exit": 1,
+    "stdout": "17\n17\nowned é\u0000界\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ProbeError.Bad(\"é\u0000界\", 23)\n"
+  },
+  "try_assert_order": {
+    "exit": 1,
+    "stdout": "3\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad(3)\n"
+  },
+  "try_assert_task_safe": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad(\"é\u0000界\", 23)\n"
+  },
+  "try_assert_task_unsafe": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: UnsafeFailure.Empty\n"
+  },
+  "try_assert_ordinary_unsafe": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: UnsafeFailure.Empty\n"
+  },
+  "try_assert_never": {},
+  "cleanup_replaced_optional": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "nullable_unit_divide": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "try_optional_divide": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "nullable_unit_none": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:7-2:32\n"
+  },
+  "identity_panic_cleanup": {
+    "source_error": "{source}:6:32: error: comptime index out of bounds"
+  }
+}

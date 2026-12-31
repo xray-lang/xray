@@ -1,0 +1,114 @@
+fn unpack(result: Recv<i64>) -> i64 {
+    return match (result) {
+        Recv.Value { value: item } => item,
+        Recv.Empty => -1,
+        Recv.Timeout => -2,
+        Recv.Closed => -3,
+    }
+}
+fn sendWorker(channel: Sender<i64>, value: i64) -> i64 {
+    _ = channel.send(value)
+    return value + 1
+}
+fn recvWorker(channel: Receiver<i64>) -> i64 { return unpack(channel.recv()) }
+fn kept(result: SendResult<i64>) -> i64 {
+    return match (result) { SendResult.Sent => -99, SendResult.Closed { value } => value }
+}
+fn refusedSend(channel: Sender<i64>) -> i64 { return kept(channel.send(88)) }
+fn closedSend(channel: Sender<i64>) -> i64 { return refusedSend(channel) }
+fn tick(counter: Atomic<i64>) { counter.add(1) }
+fn sendUnitWorker(channel: Sender<()>, counter: Atomic<i64>) -> i64 {
+    _ = channel.send(tick(counter))
+    return counter.load()
+}
+fn directSend(channel: Sender<i64>, counter: Atomic<i64>) -> i64 {
+    defer { tick(counter); print(counter.load()) }
+    return kept(channel.send(88))
+}
+fn relaySend(channel: Sender<i64>) -> i64 { return refusedSend(channel) }
+fn forwardedSend(channel: Sender<i64>) -> i64 { return relaySend(channel) }
+fn genericRecv<T: Sendable>(channel: Receiver<T>) -> Recv<T> { return channel.recv() }
+fn taskSend(channel: Sender<i64>) -> i64 {
+    const refused = go refusedSend(channel)
+    return await refused
+}
+fn newBlockingUnit() -> (Sender<()>, Receiver<()>) { return Channel<()>(0) }
+fn blockingUnitSend(channel: Sender<()>) -> i64 {
+    const counter = Atomic<i64>(0)
+    _ = channel.send(tick(counter))
+    return counter.load()
+}
+fn blockingUnitRecv(channel: Receiver<()>) -> i64 {
+    return match(channel.recv()) {
+        Recv.Value { value: ignored } => 41,
+        Recv.Empty => -21,
+        Recv.Timeout => -22,
+        Recv.Closed => 44,
+    }
+}
+fn blockingUnitDefault(channel: Receiver<()>) -> i64 {
+    const counter = Atomic<i64>(0)
+    channel.recvOr(tick(counter))
+    return counter.load()
+}
+fn blockingClose(channel: Sender<()>) -> i64 { channel.close(); return 7 }
+fn main() -> i64 {
+    const (channelTx, channel) = Channel<i64>(2)
+    _ = channelTx.send(42)
+    _ = channelTx.send(7)
+    channelTx.close()
+    print(unpack(channel.recv()), channel.recvOr(-1), unpack(channel.recv()), channel.recvOr(-5))
+    const (zeroSendTx, zeroSend) = Channel<i64>(0)
+    const sender = go sendWorker(zeroSendTx, 113)
+    print(unpack(zeroSend.recv()), await sender)
+    const (zeroRecvTx, zeroRecv) = Channel<i64>(0)
+    const receiver = go recvWorker(zeroRecv)
+    _ = zeroRecvTx.send(211)
+    print(await receiver)
+    const (closedTx, closed) = Channel<i64>(0)
+    closedTx.close()
+    const counter = Atomic<i64>(0)
+    const (unitsTx, units) = Channel<()>(1)
+    _ = unitsTx.send(tick(counter))
+    units.recvOr(tick(counter))
+    unitsTx.close()
+    units.recvOr(tick(counter))
+    const seen = match(units.recv()) {
+        Recv.Value { value: ignored } => -20,
+        Recv.Empty => -21,
+        Recv.Timeout => -22,
+        Recv.Closed => 31,
+    }
+    print(counter.load(), seen, unpack(genericRecv<i64>(closed)))
+    const (bareTx, bare) = Channel<i64>(0)
+    const bareSender = go sendWorker(bareTx, 317)
+    print(bare.recvOr(-901), await bareSender)
+    const (unitBareTx, unitBare) = Channel<()>(0)
+    const unitBareSender = go sendUnitWorker(unitBareTx, counter)
+    unitBare.recvOr(tick(counter))
+    print(await unitBareSender, counter.load())
+    const (unitWrappedTx, unitWrapped) = Channel<()>(0)
+    const unitWrappedSender = go sendUnitWorker(unitWrappedTx, counter)
+    const unitValue = match(unitWrapped.recv()) {
+        Recv.Value { value: ignored } => 41,
+        Recv.Empty => -21,
+        Recv.Timeout => -22,
+        Recv.Closed => -23,
+    }
+    print(unitValue, await unitWrappedSender, counter.load())
+    const (arraysTx, arrays) = Channel<Array<i64>>(1)
+    var payload = [17, 19]
+    _ = arraysTx.send(copy payload)
+    payload[0] = 95
+    const original = arrays.recvOr([0])
+    print(original[0], payload[0])
+    const (innerTx, inner) = Channel<i64>(1)
+    const (nestedTx, nested) = Channel<Sender<i64>>(1)
+    _ = nestedTx.send(innerTx)
+    const alias = nested.recvOr(innerTx)
+    _ = alias.send(451)
+    print(inner.recvOr(-1))
+    return 99
+}
+
+print(main())

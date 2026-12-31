@@ -1,0 +1,2 @@
+fn invalid<T: JSON.Encodable>(value: move T) -> JSON.Value { return value }
+print(invalid(21))

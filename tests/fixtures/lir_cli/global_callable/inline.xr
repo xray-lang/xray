@@ -1,0 +1,2 @@
+fn apply(callback:fn(i64)->i64)->i64{return callback(41)}
+print(apply(fn(value:i64)->i64{return value+1}))

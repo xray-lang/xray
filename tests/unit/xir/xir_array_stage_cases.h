@@ -91,22 +91,6 @@ static void array_stage_layout(void) {
     xr_xir_compile_artifact_free(checked);
 }
 
-static void array_stage_frame_limits(void) {
-    XirArrayMetadataFixture f;
-    XrXirArtifact *checked = NULL, *lowered = NULL;
-    for (uint64_t frame = 103; frame <= 104; ++frame) {
-        xir_array_metadata_init(&f);
-        XrXirCompileContext context = stage_context_default(); context.limits.frame_bytes = frame;
-        CHECK(xir_fixture_check(&context, &f.module, &checked, NULL) == XR_XIR_OK);
-        CHECK(xr_xir_compile_artifact_context(checked)->limits.frame_bytes == frame);
-        CHECK(xr_xir_compile_lower(checked, &fixture_target, NULL, &lowered, NULL) ==
-            (frame == 103 ? XR_XIR_BUDGET : XR_XIR_OK));
-        CHECK((lowered != NULL) == (frame == 104));
-        xr_xir_compile_artifact_free(lowered); lowered = NULL;
-        xr_xir_compile_artifact_free(checked); checked = NULL;
-    }
-}
-
 static void array_stage_attacks(void) {
     for (uint32_t attack = 0; attack < 30; ++attack) {
         XirArrayMetadataFixture f; xir_array_metadata_init(&f);

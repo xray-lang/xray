@@ -1,0 +1,88 @@
+{
+  "defer_after_return_value": {
+    "stdout": "cleanup [1, 2, 3, 4]\n[1, 2, 3]\n"
+  },
+  "defer_async_await": {
+    "stdout": "before-await 7\nafter-await 8\ndefer-after 8\ndefer-builtin 7\nclose conn 7\n80\ndone\n"
+  },
+  "defer_block_assignment": {
+    "stdout": "body 1\ncleanup 99\n"
+  },
+  "defer_block_scope_exits": {
+    "exit": 1,
+    "stdout": "plain-start\nplain-body\nplain-defer\nplain-after\nreturn-inner\nreturn-root\nret\n--\nreturn-fall\nreturn-inner\nreturn-after\nreturn-root\nend\n--\nbreak-body 0\nbreak-defer 0\nbreak-now\nbreak-defer 1\nafter-break\ncontinue-body 0\ncontinue-defer 0\ncontinue-now\ncontinue-defer 1\ncontinue-body 2\ncontinue-defer 2\nafter-continue\n--\nvalue-try\nvalue-caught\nvalue-after\nvalue-root\n--\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_builtin_method_mix": {
+    "stdout": "body\nblock\ndrop B\nfn free\nbuiltin\ndone\n"
+  },
+  "defer_cancel_double_fault": {
+    "exit": 70,
+    "stdout": "child-cleanup\n",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n"
+  },
+  "defer_conditional_early_return": {
+    "stdout": "neg-branch\nalways\nneg\n--\nzero-branch\nalways\nzero\n--\npos-branch\nalways\npos\ndone\n"
+  },
+  "defer_coroutine": {
+    "stdout": "task-body 1\ntask-defer 1\n10\ntask-body 2\ntask-defer 2\n20\ndone\n"
+  },
+  "defer_coroutine_local_panic_handler": {
+    "exit": 1,
+    "stdout": "cleanup started\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_late_binding": {
+    "stdout": "body x=99\nsaved=1\nlate=99\ndone\n"
+  },
+  "defer_loop_scope": {
+    "stdout": "iter 0\nblk 0\niter 1\nblk 1\niter 2\nblk 2\niter 3\nblk 3\nloop-block-end\ncall-iter 0\ncall 0\ncall-iter 1\ncall 1\ncall-iter 2\ncall 2\nloop-call-end\ndone\n"
+  },
+  "defer_nested_cleanup_and_local_control": {
+    "stdout": "body\nloop 2\nouter\nnested\n"
+  },
+  "defer_owned_call_results": {
+    "stdout": "held1 quick2! 3\nleave 1\nnamed slow1\nleave -1\nnamed slow-1\nleave -9\nlow\ncaught 0\nround 0\nround 1\nround 2\nouter 2\n14\nbody 4\nslow4 3 slow4!\ntrue\n"
+  },
+  "defer_panic_caught_inside_body": {
+    "exit": 1,
+    "stdout": "body-ran\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_panic_escapes_body": {
+    "exit": 1,
+    "stdout": "body-ran\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_panic_unwind": {
+    "exit": 1,
+    "stdout": "entered top\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_receiver_late_binding": {
+    "stdout": "body done\nclosing conn 2\n"
+  },
+  "defer_replaced_erased_error": {
+    "exit": 1,
+    "stdout": "cleanup 4\n10\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Broken.Late(7)\n"
+  },
+  "defer_replaced_error": {
+    "exit": 1,
+    "stdout": "work\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "defer_suspends_then_cancelled": {
+    "stdout": "body\ninner true\nafter true\nouter\ncancelled\ninner true\ncaught Fault true\nouter\ncancelled\n"
+  },
+  "defer_uncaught_panic": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "function_that_may_not_wait": {
+    "stdout": "all 1\n1\n4\nall 2\n3\n4\nall 3\n5\n4\nall 1\n10\nall 2\n20\n"
+  },
+  "resource_release_order": {
+    "stdout": "open A\nopen B\nopen C\nwork\nclose C\nclose B\nclose A\ndone\n"
+  }
+}

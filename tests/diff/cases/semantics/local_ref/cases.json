@@ -1,0 +1,39 @@
+{
+  "calls": {
+    "stdout": "6 [2, 4, 6]\n50 3 4 5\n4\n2\n101\n[1, 2] [0, 7, 2]\n"
+  },
+  "flow": {
+    "stdout": "[1, 0] [2, 1] [3, 2] 9\n12\n[1, 10] [2]\n[1] [2, 20]\n2 1 22\n[\"start\", \"work\"]\n[\"start\", \"work\", \"end\"]\n[1, 2, 1, 9]\n[1, 2]\n2\n[3]\n1\n[1, 2]\n[3]\n1\n"
+  },
+  "lookup": {
+    "stdout": "abc 3\nnull true\n1 1\n2\n1\nnull\n5\n1\n11\n"
+  },
+  "map_values": {
+    "stdout": "first 2 [1, 2]\nb is absent\nfirst! 3 [1, 2, 3]\nfirst 2 [1, 2]\n{7: [9, 2]}\n7\n7 [9, 2]\n4\n1\n"
+  },
+  "missing_element": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "missing_value": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:9:9-9:26\n"
+  },
+  "object_inside_a_value": {
+    "stdout": "new one one\nnew one two 1\nrenamed\nnew y x z\nnew v\nnew q 2\ntrue\n"
+  },
+  "places": {
+    "stdout": "1 3 [1, 2, 3]\n[4, 5, 6] [1, 2, 3]\nabc 4 [1, 2]\nz 10 [1, 2]\n[1, 2] [30, 40] [5] 2\n12 1\n[5, 2] 2\n10\n[0, 1, 2, 3]\np 3\n[2, 3, 8]\n2\n[1, 2, 42, 7] [3]\n[1, 2, 3] u\n2 [\"a\", \"b\"]\n"
+  },
+  "receivers": {
+    "stdout": "[1, 2] 3\n3\n[1, 9] 2\n3\n12\nnext line\nis a call\n1 2\n"
+  },
+  "script_constants_in_functions": {
+    "stdout": "8 98 4\nabcde 6 0.5 true\n97 8\n"
+  },
+  "while_compiling": {
+    "stdout": "10 10\n108 108\na bc 5 3 a bc 5 3\n100230 100230\n5 5\n"
+  }
+}

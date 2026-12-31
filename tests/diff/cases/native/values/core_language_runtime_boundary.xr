@@ -1,0 +1,12 @@
+enum LangErr {
+    Msg { s: string }
+}
+
+var xs = [1, 2, 3]
+var ys = copy xs
+print(len(ys))
+try {
+    throw LangErr.Msg { s: "boom" }
+} catch (e) {
+    print(typeName(ys))
+}

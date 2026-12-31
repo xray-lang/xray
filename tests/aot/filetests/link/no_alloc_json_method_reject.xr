@@ -1,6 +1,0 @@
-fn xray_no_alloc_json_keys_reject(value: JSON.Object) -> i64 {
-    return len(value.keys())
-}
-
-var obj: JSON.Object = JSON.parseObject("{\"answer\":42}")
-print(xray_no_alloc_json_keys_reject(obj))

@@ -1,0 +1,3 @@
+import "std/path/posix" as foreign
+import path
+print(path.Path("a").join(foreign.PosixPath("/tmp/x")).toString())

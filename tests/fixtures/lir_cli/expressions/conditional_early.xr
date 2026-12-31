@@ -1,0 +1,1 @@
+fn f(t:i64,a:bool,b:string){var y=t?a:b}

@@ -1,0 +1,1 @@
+fn wrap<T>(x: T | string) {}

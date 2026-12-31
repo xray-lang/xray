@@ -1,0 +1,8 @@
+{
+  "call_owner": {
+    "stdout": "owner中-ok 42 true\n"
+  },
+  "root": {
+    "stdout": "owner中-ok 42 true\n"
+  }
+}

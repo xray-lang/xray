@@ -1,0 +1,3 @@
+import { localState } from "./root"
+
+localState()

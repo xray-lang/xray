@@ -5,7 +5,8 @@ static LspJsonBlock lsp_json_blocks[512];
 static size_t lsp_json_calls,lsp_json_fail=SIZE_MAX,lsp_json_live,lsp_json_bytes;
 static bool lsp_json_injected;
 static size_t lsp_json_slot(void *pointer) {
-    size_t i=0;while(i<512&&lsp_json_blocks[i].pointer!=pointer)++i;CHECK(i<512);return i;
+    size_t i=0;while(i<512&&lsp_json_blocks[i].pointer!=pointer)++i;
+    CHECK(i<512);return i;
 }
 static void *lsp_json_track(void *pointer,size_t bytes) {
     if(!pointer)return NULL;

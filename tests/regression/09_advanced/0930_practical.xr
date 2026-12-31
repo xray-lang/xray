@@ -102,27 +102,6 @@ fn test_binary_search() {
 
 // ===== 冒泡排序 =====
 
-@test
-fn test_bubble_sort() {
-    fn bubbleSort(arr: ref Array<i64>) {
-        var n = len(arr)
-        for (i in 0..n) {
-            for (j in 0..(n - i - 1)) {
-                if (arr[j] > arr[j + 1]) {
-                    var temp = arr[j]
-                    arr[j] = arr[j + 1]
-                    arr[j + 1] = temp
-                }
-            }
-        }
-    }
-    
-    var arr = [64, 34, 25, 12, 22, 11, 90]
-    bubbleSort(ref arr)
-    expectEqual(arr[0], 11)
-    expectEqual(arr[6], 90)
-}
-
 // ===== 字符串反转 =====
 
 @test
@@ -144,42 +123,4 @@ fn test_reverse_string() {
 
 // ===== 计数器类 =====
 
-@test
-fn test_counter_class() {
-    class Counter {
-        value: i64
-        init() { this.value = 0 }
-        ref inc() { this.value += 1 }        ref dec() { this.value -= 1 }        getValue() -> i64 { return this.value }    }
-    
-    var c = Counter()
-    c.inc()
-    c.inc()
-    c.inc()
-    c.dec()
-    expectEqual(c.getValue(), 2)
-}
-
 // ===== 栈实现 =====
-
-@test
-fn test_stack() {
-    class Stack implements Lengthable {
-        items: Array<i64>
-        init() { this.items = [] }
-        ref push(x: i64) { this.items.push(x) }
-        ref pop() -> i64? { return this.items.pop() }
-        peek() -> i64 { return this.items[len(this.items) - 1] }
-        isEmpty() -> bool { return len(this.items) == 0 }
-        len() -> i64 { return len(this.items) }
-    }
-    
-    var s = Stack()
-    expectEqual(len(s) == 0, true)
-    s.push(1)
-    s.push(2)
-    s.push(3)
-    expectEqual(s.peek(), 3)
-    expectEqual(s.pop(), 3)
-    expectEqual(s.pop(), 2)
-    expectEqual(len(s) == 0, false)
-}

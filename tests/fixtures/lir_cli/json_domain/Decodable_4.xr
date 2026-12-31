@@ -1,0 +1,2 @@
+fn require<T>() -> i64 where T: JSON.Decodable {return 7}
+print(require<Map<i64, string>>())

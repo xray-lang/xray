@@ -1,0 +1,254 @@
+{
+  "literal_constants": {
+    "stdout": "-2 -3 -2 -3\n2 3 5 7 7532\n7 300 é😀\u0000\n7 A\u0000é\n"
+  },
+  "literal_f64_inexact": {
+    "source_error": "{source}:1:20: error: integer literal is not exactly representable in its floating context"
+  },
+  "literal_f32_inexact": {
+    "source_error": "{source}:1:20: error: integer literal is not exactly representable in its floating context"
+  },
+  "literal_nullable_f32_inexact": {
+    "source_error": "{source}:1:21: error: integer literal is not exactly representable in its floating context"
+  },
+  "literal_pattern_f32_inexact": {
+    "source_error": "{source}:2:38: error: integer literal is not exactly representable in its floating context"
+  },
+  "literal_pattern_u8_overflow": {
+    "source_error": "{source}:2:41: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_i8": {
+    "source_error": "{source}:1:19: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_i8_negative": {
+    "source_error": "{source}:1:19: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_u8": {
+    "source_error": "{source}:1:19: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_u8_negative": {
+    "source_error": "{source}:1:19: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_u32": {
+    "source_error": "{source}:1:20: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_array": {
+    "source_error": "{source}:1:30: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_outside_tuple": {
+    "source_error": "{source}:1:30: error: E0352: this number does not fit the type it must have here"
+  },
+  "literal_integer_literal_exceeds_uint64": {
+    "source_error": "{source}:1:14: error: integer literal exceeds u64 range"
+  },
+  "conversion_contextual_crlf": {
+    "stdout": "42 42 42\ncv\u0000中\n"
+  },
+  "conversion_133_implicit_numeric_conversion_rejected": {
+    "source_error": "{source}:6:12: error: E0352: this value has another type than this place needs: `u64` instead of `u8`\n{source}:11:5: error: usize type is not yet supported by the compiler\n{source}:14:18: error: E0352: this value has another type than this place needs: `u64` instead of `u8`\n{source}:15:23: error: E0352: this value has another type than this place needs: `i32` instead of `u32`\n{source}:17:24: error: E0352: this value has another type than this place needs: `u64` instead of `f64`\n{source}:18:24: error: E0352: this value has another type than this place needs: `f64` instead of `f32`\n{source}:19:10: error: E0352: this value has another type than this place needs: `u64` instead of `u8`"
+  },
+  "conversion_error_proof": {
+    "source_error": "{source}:1:19: error: Error conversion requires an enum proof"
+  },
+  "conversion_narrowing": {
+    "source_error": "{source}:1:33: error: E0352: this value has another type than this place needs: `i64` instead of `i8`"
+  },
+  "conversion_nullable": {
+    "source_error": "{source}:1:35: error: E0352: this value may be null, and this place does not take null"
+  },
+  "binary_mixed_sign": {
+    "source_error": "{source}:1:29: error: integer signedness requires an explicit cast"
+  },
+  "binary_equality_types": {
+    "source_error": "{source}:1:32: error: E0352: `==` and `!=` need two values of one type"
+  },
+  "binary_string_sub": {
+    "source_error": "{source}:1:41: error: E0324: operator is not defined for string operands"
+  },
+  "binary_float_rem": {
+    "source_error": "{source}:1:32: error: E0324: operator is not defined for floating operands"
+  },
+  "binary_integer_float": {
+    "source_error": "{source}:1:32: error: E0324: this operator does not take values of these types: `i64` and `f64`"
+  },
+  "conditional_conditional": {
+    "stdout": "1 2\n3 1 40 11\n99 5 7 6\n9 8\n40 21\n"
+  },
+  "conditional_signed": {
+    "source_error": "{source}:1:32: error: both branches need one type"
+  },
+  "conditional_early": {
+    "source_error": "{source}:1:35: error: E0376: the condition of `?:` must be a bool"
+  },
+  "conditional_condition": {
+    "source_error": "{source}:1:19: error: E0376: the condition of `?:` must be a bool"
+  },
+  "conditional_missing": {
+    "source_error": "{source}:1:22: error: E0352: `null` needs a place whose type can be null"
+  },
+  "conditional_narrow": {
+    "source_error": "{source}:1:40: error: E0352: this value has another type than this place needs: `i64` instead of `i8`"
+  },
+  "conditional_late": {
+    "source_error": "{source}:3:35: error: E0352: this value has another type than this place needs: `i64` instead of `i8`"
+  },
+  "unary_unary": {
+    "stdout": "-128 -32768 -2147483648 -9223372036854775808\n255 65535 4294967295 18446744073709551615\n-1 -1 -1 -1\n255 65535 4294967295 18446744073709551615\n254\n-128 -21 1\n-1.5 -2.5 true\n"
+  },
+  "unary_bool": {
+    "source_error": "{source}:1:27: error: E0324: this operator does not take a value of this type: `bool`"
+  },
+  "unary_float_complement": {
+    "source_error": "{source}:1:25: error: E0324: this operator does not take a value of this type: `f64`"
+  },
+  "unary_string": {
+    "source_error": "{source}:1:31: error: E0324: this operator does not take a value of this type: `string`"
+  },
+  "unary_nullable": {
+    "source_error": "{source}:1:25: error: E0379: this value may be null: check it for null or unwrap it with ! first"
+  },
+  "boolean_boolean": {
+    "stdout": "true false true false\nfalse true 0\nfalse true 2\nfalse true 4\n13 3 8\n5 0 true true 9 7\n3\n6\n"
+  },
+  "boolean_not_integer": {
+    "source_error": "{source}:1:27: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_and_left": {
+    "source_error": "{source}:1:33: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_and_right": {
+    "source_error": "{source}:1:36: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_or_left": {
+    "source_error": "{source}:1:33: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_or_right": {
+    "source_error": "{source}:1:36: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_and_skipped": {
+    "source_error": "{source}:1:19: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_or_skipped": {
+    "source_error": "{source}:1:18: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_if_integer": {
+    "source_error": "{source}:1:16: error: E0376: the condition of `if` must be a bool"
+  },
+  "boolean_while_integer": {
+    "source_error": "{source}:1:19: error: E0376: the condition of a loop must be a bool"
+  },
+  "boolean_for_integer": {
+    "source_error": "{source}:1:25: error: E0376: the condition of a loop must be a bool"
+  },
+  "boolean_conditional_integer": {
+    "source_error": "{source}:1:25: error: E0376: the condition of `?:` must be a bool"
+  },
+  "boolean_not_nullable": {
+    "source_error": "{source}:1:29: error: `!`, `&&` and `||` only take bool values"
+  },
+  "boolean_if_nullable": {
+    "source_error": "{source}:1:18: error: E0376: the condition of `if` must be a bool"
+  },
+  "boolean_write_invalidates": {
+    "source_error": "{source}:1:54: error: E0379: this value may be null: check it for null or unwrap it with ! first"
+  },
+  "cast_cast": {
+    "stdout": "i8 -1 -1 -1 -1 255 65535 4294967295 18446744073709551615 -1.0 -1.0\ni16 -1 -1 -1 -1 255 65535 4294967295 18446744073709551615 -1.0 -1.0\ni32 -1 -1 -1 -1 255 65535 4294967295 18446744073709551615 -1.0 -1.0\ni64 -1 -1 -1 -1 255 65535 4294967295 18446744073709551615 -1.0 -1.0\nu8 -1 255 255 255 255 255 255 255 255.0 255.0\nu16 -1 255 255 255 255 255 255 255 255.0 255.0\nu32 -1 255 255 255 255 255 255 255 255.0 255.0\nu64 -1 255 255 255 255 255 255 255 255.0 255.0\nf32 5 5.75\nf64 5 5.75\n-1 -1 18446744073709551615 -9223372036854775808\n16777216.0 16777220.0\ntrue\na\u0000中 a\u0000中 a\u0000中\ntrue false true 中 中 中\n-42 5.75 -42 5.75\n7 7 7 7 4\na\u0000中 a\u0000中 a\u0000中 7\nnull 9 [1] [1]\n"
+  },
+  "cast_bool_operand": {
+    "source_error": "{source}:1:28: error: E0352: only a number can be converted to a number type"
+  },
+  "cast_rune_operand": {
+    "source_error": "{source}:1:28: error: E0352: only a number can be converted to a number type"
+  },
+  "cast_string_operand": {
+    "source_error": "{source}:1:30: error: E0352: only a number can be converted to a number type"
+  },
+  "cast_nullable_operand": {
+    "source_error": "{source}:1:28: error: E0352: only a number can be converted to a number type"
+  },
+  "cast_generic_operand": {
+    "source_error": "{source}:1:28: error: E0352: only a number can be converted to a number type"
+  },
+  "cast_bool_target": {
+    "source_error": "{source}:1:20: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "cast_rune_target": {
+    "source_error": "{source}:1:20: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "cast_safe_target": {
+    "source_error": "{source}:1:20: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "cast_safe_string": {
+    "source_error": "{source}:1:20: error: E0352: `as` converts only to a number type that is not nullable, or to string"
+  },
+  "cast_unknown_target": {
+    "source_error": "{source}:1:23: error: E0351: there is no type with this name here: `MissingType`"
+  },
+  "cast_text_nullable": {
+    "source_error": "{source}:1:31: error: E0352: a value of this type cannot be converted to string"
+  },
+  "cast_text_generic": {
+    "source_error": "{source}:1:29: error: a value of this type cannot be shown as text"
+  },
+  "cast_string_empty": {
+    "source_error": "{source}:1:19: error: expected expression"
+  },
+  "cast_string_two": {
+    "source_error": "{source}:1:26: error: expected ')' after type cast argument"
+  },
+  "cast_string_type_argument": {
+    "source_error": "{source}:1:18: error: expected '(' after type cast"
+  },
+  "cast_panic_nan": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "cast_panic_infinity": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "cast_panic_out_of_range": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "nullable_complete": {
+    "stdout": "7 8 2\n3 9 102\nfalse true true\n14 0\n9\ntrue true true\n14\na\u0000中😀 a\u0000中😀\nnone\ntrue false\ntrue true\n"
+  },
+  "nullable_uncontexted_null": {
+    "source_error": "{source}:1:11: error: E0352: `null` needs a place whose type can be null"
+  },
+  "nullable_nonnull_equal": {
+    "source_error": "{source}:1:35: error: E0352: only a nullable value can be compared with null"
+  },
+  "nullable_nonnull_unequal_left": {
+    "source_error": "{source}:1:35: error: E0352: only a nullable value can be compared with null"
+  },
+  "nullable_two_nulls": {
+    "source_error": "{source}:1:7: error: E0352: `null` needs a place whose type can be null"
+  },
+  "nullable_wrong_default": {
+    "source_error": "{source}:1:37: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "nullable_dead_default": {
+    "source_error": "{source}:1:36: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "nullable_claimed_default": {
+    "source_error": "{source}:1:53: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "nullable_nullable_default": {
+    "source_error": "{source}:1:38: error: E0352: this value has another type than this place needs: `string` instead of `i64?`"
+  },
+  "nullable_default_signedness": {
+    "source_error": "{source}:1:47: error: E0352: this value has another type than this place needs: `u64` instead of `i64`"
+  },
+  "nullable_null_ordering": {
+    "source_error": "{source}:1:36: error: null can only be compared with == and !="
+  },
+  "nullable_nullable_truth": {
+    "source_error": "{source}:1:22: error: E0376: the condition of `if` must be a bool"
+  },
+  "nullable_assignment_invalidates": {
+    "source_error": "{source}:1:78: error: E0379: this value may be null: check it for null or unwrap it with ! first"
+  }
+}

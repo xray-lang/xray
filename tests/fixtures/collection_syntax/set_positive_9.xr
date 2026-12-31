@@ -1,0 +1,2 @@
+fn Set(value:i64)->i64{return value}
+print(Set(1))

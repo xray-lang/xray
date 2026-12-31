@@ -1,5 +1,0 @@
-{
-  "exit": 1,
-  "stdout": "worker\n",
-  "stderr": "[Uncaught Panic] E0420: division by zero\n"
-}

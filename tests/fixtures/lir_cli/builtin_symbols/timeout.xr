@@ -1,0 +1,2 @@
+fn same(value: Timeout) -> Timeout { return value }
+print(true)

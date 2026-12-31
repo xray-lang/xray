@@ -3,29 +3,10 @@
 // aggregate and the method clone attaches to it. Chained through a second
 // instantiation, and mixed with a generic method on a concrete class.
 
-class Cell<T> {
-    value: T
-    init(value: move T) { this.value = move value }
-    map<U>(f: fn(T) -> U) -> Cell<U> { return Cell<U>(f(this.value)) }
-    with<U>(other: U) -> string { return "${this.value}|${other}" }
-}
-
 class Counter {
     n: i64
     init(n: i64) { this.n = n }
     apply<U>(f: fn(i64) -> U) -> U { return f(this.n) }
-}
-
-@test fn generic_method_on_a_generic_class_instance() {
-    var c = Cell<i64>(4)
-    expectEqual(c.map<string>(fn(v: i64) -> string { return "v${v}" }).value, "v4")
-    expectEqual(c.map<i64>(fn(v: i64) -> i64 { return v * 3 }).map<i64>(fn(v: i64) -> i64 { return v + 3 }).value, 15)
-}
-
-@test fn generic_method_type_argument_independent_of_the_receiver() {
-    var c = Cell<string>("k")
-    expectEqual(c.with<i64>(7), "k|7")
-    expectEqual(c.with<bool>(true), "k|true")
 }
 
 @test fn generic_method_on_a_concrete_class() {

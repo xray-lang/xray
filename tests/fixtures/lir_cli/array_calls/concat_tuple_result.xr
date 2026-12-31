@@ -1,0 +1,2 @@
+import {inspectPair} from "./_tuple-result-values"
+print(comptime inspectPair())

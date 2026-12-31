@@ -1,0 +1,2 @@
+fn outer()->i64{const value=2;const captured=3;const f=fn(value:i64)->i64{return value+captured};return f(value+4)}
+print(outer())

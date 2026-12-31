@@ -89,7 +89,8 @@ fn test_chdir() {
     var tmpDir = try! io.createTempDir()
     var tmpDirReal = try! io.realpath(tmpDir)
     try! os.chdir(tmpDir)
-    expectEqual((try! os.cwd()).toString(), tmpDirReal.toString())
+    // Windows may name the folder by its short alias.
+    expectEqual((try! io.realpath(try! os.cwd())).toString(), tmpDirReal.toString())
     try! os.chdir(original)
     try! io.removeAll(tmpDir)
 }

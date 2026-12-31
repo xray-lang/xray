@@ -1,5 +1,0 @@
-enum ExtraErr { Failed }
-interface Reader { read() -> i64 }
-class WiderReader implements Reader {
-    read() -> i64 { return 1 }
-}

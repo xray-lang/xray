@@ -1,0 +1,11 @@
+fn worker() -> () {
+    print(41)
+}
+
+fn main() -> i64 {
+    const task: Task<null> = go worker()
+    await task
+    return 7
+}
+
+print(main())

@@ -1,3 +1,0 @@
-var state:i64=7
-export main fn read()->i64{return state}
-export fn pure(value:i64)->i64{return value}

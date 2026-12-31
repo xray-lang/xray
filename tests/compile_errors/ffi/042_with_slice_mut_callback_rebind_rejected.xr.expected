@@ -1,2 +1,2 @@
---> 6:1 E0353
-mem.withSliceMut<T>() callback may mutate elements but cannot rebind its temporary Slice descriptor
+--> 7:9 E0353
+only a `var` can be assigned to

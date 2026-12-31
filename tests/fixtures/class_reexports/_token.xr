@@ -1,0 +1,5 @@
+class Token { value: i64 = 7 }
+export open class Holder {
+    private item: Token = Token()
+    read() -> i64 { return this.item.value }
+}

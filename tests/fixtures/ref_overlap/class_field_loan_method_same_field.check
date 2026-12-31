@@ -1,1 +1,0 @@
-9:20: error: E0382: the ref to the class field `Buf.items` conflicts with the call of `fill`, which may use that field of the same object

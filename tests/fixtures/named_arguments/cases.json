@@ -1,0 +1,261 @@
+{
+  "binding_error_0": {
+    "source_error": "{source}:2:9: error: E0327: unknown named argument"
+  },
+  "binding_error_1": {
+    "source_error": "{source}:2:11: error: E0327: parameter is supplied more than once"
+  },
+  "binding_error_2": {
+    "source_error": "{source}:2:13: error: E0327: parameter is supplied more than once"
+  },
+  "binding_error_3": {
+    "source_error": "{source}:2:13: error: E0327: positional argument follows a named argument"
+  },
+  "binding_error_4": {
+    "source_error": "{source}:2:7: error: E0327: required parameter is not supplied"
+  },
+  "binding_error_5": {
+    "source_error": "{source}:3:13: error: E0327: named arguments require a direct declaration call"
+  },
+  "binding_error_6": {
+    "source_error": "{source}:3:15: error: E0327: named arguments require a direct declaration call"
+  },
+  "binding_error_7": {
+    "source_error": "{source}:2:13: error: E0327: named arguments require a direct declaration call"
+  },
+  "binding_error_8": {
+    "source_error": "{source}:2:13: error: E0327: rest arguments must be positional"
+  },
+  "binding_error_9": {
+    "source_error": "{source}:2:9: error: E0327: a named argument supplies one value, not an argument spread"
+  },
+  "binding_error_10": {
+    "source_error": "{source}:2:13: error: E0327: positional argument follows a named argument"
+  },
+  "binding_error_11": {
+    "source_error": "{source}:2:13: error: E0327: too many call arguments"
+  },
+  "binding_error_12": {
+    "source_error": "{source}:2:17: error: E0327: unknown named argument"
+  },
+  "binding_error_13": {
+    "source_error": "{source}:2:27: error: E0327: parameter is supplied more than once"
+  },
+  "binding_error_14": {
+    "source_error": "{source}:2:27: error: E0327: positional argument follows a named argument"
+  },
+  "binding_error_15": {
+    "source_error": "{source}:2:10: error: E0327: required parameter is not supplied"
+  },
+  "binding_error_16": {
+    "source_error": "{source}:2:14: error: E0327: a named argument supplies one value, not an argument spread"
+  },
+  "binding_error_17": {
+    "source_error": "{source}:2:4: error: E0327: required parameter is not supplied"
+  },
+  "binding_error_18": {
+    "source_error": "{source}:2:31: error: E0327: parameter is supplied more than once"
+  },
+  "binding_error_19": {
+    "source_error": "{source}:1:19: error: E0327: unknown named argument"
+  },
+  "binding_error_20": {
+    "source_error": "{source}:2:16: error: E0327: positional argument follows a named argument"
+  },
+  "binding_error_21": {
+    "source_error": "{source}:2:17: error: E0327: rest arguments must be positional"
+  },
+  "binding_error_22": {
+    "source_error": "{source}:2:16: error: E0327: parameter is supplied more than once"
+  },
+  "binding_error_23": {
+    "source_error": "{source}:2:14: error: E0327: unknown named argument"
+  },
+  "binding_error_24": {
+    "source_error": "{source}:2:12: error: E0327: unknown named argument"
+  },
+  "binding_error_25": {
+    "source_error": "{source}:2:12: error: E0327: unknown named argument"
+  },
+  "struct_spread_error_0": {
+    "source_error": "{source}:3:13: error: E0380: there is no field with this name"
+  },
+  "struct_spread_error_1": {
+    "source_error": "{source}:3:13: error: struct spread field type does not match the target field"
+  },
+  "struct_spread_error_2": {
+    "source_error": "{source}:3:13: error: struct field has more than one spread source; supply it explicitly"
+  },
+  "struct_spread_error_3": {
+    "source_error": "{source}:3:13: error: struct field has more than one spread source; supply it explicitly"
+  },
+  "struct_spread_error_4": {
+    "source_error": "{source}:2:13: error: only a struct can be spread into a struct literal"
+  },
+  "struct_spread_error_5": {
+    "source_error": "{source}:2:13: error: only a struct can be spread into a struct literal"
+  },
+  "struct_spread_error_6": {
+    "source_error": "{source}:3:13: error: only a struct can be spread into a struct literal"
+  },
+  "struct_spread_error_7": {
+    "source_error": "{source}:3:13: error: this field is given twice"
+  },
+  "struct_spread_error_8": {
+    "source_error": "{source}:3:13: error: E0381: this literal must also give the fields that have no default value"
+  },
+  "pair_0_named": {
+    "stdout": "3\n"
+  },
+  "pair_0_positional": {
+    "stdout": "3\n"
+  },
+  "pair_1_named": {
+    "stdout": "21\n"
+  },
+  "pair_1_positional": {
+    "stdout": "21\n"
+  },
+  "pair_2_named": {
+    "stdout": "2\n1\n3\n"
+  },
+  "pair_2_positional": {
+    "stdout": "2\n1\n3\n"
+  },
+  "pair_3_named": {
+    "stdout": "2\n1\n3\n"
+  },
+  "pair_3_positional": {
+    "stdout": "2\n1\n3\n"
+  },
+  "pair_4_named": {
+    "stdout": "10\n"
+  },
+  "pair_4_positional": {
+    "stdout": "10\n"
+  },
+  "pair_5_named": {
+    "stdout": "10\n"
+  },
+  "pair_5_positional": {
+    "stdout": "10\n"
+  },
+  "pair_6_named": {
+    "stdout": "9\n"
+  },
+  "pair_6_positional": {
+    "stdout": "9\n"
+  },
+  "pair_7_named": {
+    "stdout": "9\n0\n9\n"
+  },
+  "pair_7_positional": {
+    "stdout": "9\n0\n9\n"
+  },
+  "closure_0": {
+    "stdout": "32\n"
+  },
+  "closure_1": {
+    "stdout": "2\n1\n19\n"
+  },
+  "closure_2": {
+    "stdout": "39\n"
+  },
+  "closure_3": {
+    "stdout": "7\n"
+  },
+  "closure_4": {
+    "stdout": "39\n"
+  },
+  "closure_5": {
+    "stdout": "13\n"
+  },
+  "closure_6": {
+    "stdout": "39\n"
+  },
+  "closure_7": {
+    "stdout": "8\n1\n2\n135\n"
+  },
+  "closure_8": {
+    "stdout": "7\n"
+  },
+  "closure_9": {
+    "stdout": "10\n"
+  },
+  "closure_10": {
+    "stdout": "39\n"
+  },
+  "closure_11": {},
+  "closure_12": {
+    "stdout": "3\n"
+  },
+  "closure_13": {
+    "source_error": "{source}:1:101: error: E0327: named arguments require a direct declaration call"
+  },
+  "closure_14": {
+    "source_error": "{source}:1:117: error: E0327: named arguments require a direct declaration call"
+  },
+  "closure_15": {
+    "source_error": "{source}:1:54: error: E0327: named arguments require a direct declaration call"
+  },
+  "closure_16": {
+    "source_error": "{source}:1:75: error: E0327: named arguments require a direct declaration call"
+  },
+  "closure_17": {
+    "source_error": "{source}:1:83: error: E0327: unknown named argument"
+  },
+  "closure_18": {
+    "source_error": "{source}:1:87: error: E0327: parameter is supplied more than once"
+  },
+  "closure_19": {
+    "source_error": "{source}:1:87: error: E0327: positional argument follows a named argument"
+  },
+  "closure_pair_0_named": {
+    "stdout": "39\n"
+  },
+  "closure_pair_0_positional": {
+    "stdout": "39\n"
+  },
+  "closure_pair_1_named": {
+    "stdout": "39\n"
+  },
+  "closure_pair_1_positional": {
+    "stdout": "39\n"
+  },
+  "closure_pair_2_named": {
+    "stdout": "39\n"
+  },
+  "closure_pair_2_positional": {
+    "stdout": "39\n"
+  },
+  "declarations_check": {
+    "stdout": "163\n12\n129\n"
+  },
+  "refs_check": {
+    "stdout": "20\n10\n"
+  },
+  "native_read_check": {
+    "stdout": "0\nbcd\ndef\n1\n3\nhaha\n3\n"
+  },
+  "hash_methods_check": {
+    "stdout": "true\n1\n3\ntrue\ntrue\n2\n3\ntrue\ntrue\n"
+  },
+  "values": {
+    "stdout": "9\n1\n2\n129\n8\n7\n7\n1\n2\n9\n129\n12\n"
+  },
+  "records": {
+    "stdout": "kept\n17\n19\n23\n29\n31\n"
+  },
+  "struct_spread": {
+    "stdout": "7\n7\nextended\nsource\n9\n9\nsource\n11\nsource\n11\nexplicit\n13\n17\n19\noverridden\n23\n23\ndefault\n"
+  },
+  "array_callbacks": {
+    "stdout": "5\n2\n10\n77\n16\n77\n20\n26\n36\n2\n2\ntrue\nfalse\n1\n3\n5\n"
+  },
+  "native_read": {
+    "stdout": "3\n9\n9\n9\n3\n9\n8\n9\n7\n8\n6\n0\n6\n4\n6\n6\n4\n5\n6:7:8:8:4:4:5\n"
+  },
+  "hash_methods": {
+    "stdout": "8\n7\n2\ntrue\nfalse\ntrue\n1\n3\ntrue\n1\n"
+  }
+}

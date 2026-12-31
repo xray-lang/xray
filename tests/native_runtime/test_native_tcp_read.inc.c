@@ -132,7 +132,7 @@ static void read_tcp_loopback(void *context) {
     }
 
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
-    const uint64_t deadline = probe->mode == READ_LOCAL_SHUT ? 0 : xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
+    const uint64_t deadline = probe->mode == READ_LOCAL_SHUT ? 0 : xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 60000u);
     if (probe->mode == READ_DATA) {
         /* The read allocation succeeds and the first shared descriptor allocation fails. */
         xrt_billing_owner_fail_after(billing,1);

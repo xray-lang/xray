@@ -1,0 +1,13 @@
+enum Stop { Now }
+
+fn text() -> string {
+    return "a" + "b"
+}
+
+fn stop() throws(Stop) -> i64 {
+    throw Stop.Now
+}
+
+const kept = text()
+const never = stop()
+const last = print("not reached")

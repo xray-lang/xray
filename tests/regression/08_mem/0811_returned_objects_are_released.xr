@@ -1,0 +1,108 @@
+// An object that a function returns, or that a container takes, is released by its new owner.
+
+import runtime
+
+enum UnwindErr {
+    Boom
+}
+
+class Node {
+    v: i64
+    init(v) { this.v = v }
+}
+
+class Holder {
+    n: Node?
+    init() { this.n = null }
+}
+
+fn make(v: i64) -> Node {
+    return Node(v)
+}
+
+fn borrow_node(value: Node) -> Node {
+    return value
+}
+
+fn forward_node(value: move Node) -> Node {
+    return value
+}
+
+fn move_roundtrip_once(i: i64) -> i64 {
+    var source = Node(i)
+    var result = forward_node(move source)
+    return result.v
+}
+
+fn recursive_factory(depth: i64, value: i64) -> Node {
+    if (depth > 0) {
+        recursive_factory(depth - 1, value)
+    }
+    return Node(value)
+}
+
+@test
+fn test_construction_result_moved_out_by_return() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 20000; i++) {
+        var n = make(i)
+        expectEqual(n.v, i)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+
+@test
+fn test_construction_result_stored_into_container() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 20000; i++) {
+        var a: Array<Node> = []
+        a.push(Node(i))
+        expectEqual(a[0].v, i)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+
+// A borrowed result must retain at the call boundary; treating it as fresh
+// would let the alias release the caller's only owner.
+@test
+fn test_borrowed_parameter_result_remains_an_alias() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 5000; i++) {
+        var owner = Node(i)
+        var alias = borrow_node(owner)
+        expectEqual(alias.v, owner.v)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+
+// A move parameter is already a +1 owner. Returning it transfers that owner
+// rather than publishing a borrowed-parameter summary.
+@test
+fn test_move_parameter_result_transfers_ownership() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 5000; i++) {
+        expectEqual(move_roundtrip_once(i), i)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+
+@test
+fn test_native_owned_return_uses_stdlib_summary() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 5000; i++) {
+        var label = i.toString()
+        assert(len(label) > 0)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+
+@test
+fn test_recursive_owned_summary_converges() {
+    var before = runtime.liveObjects()
+    for (var i = 0; i < 5000; i++) {
+        var result = recursive_factory(3, i)
+        expectEqual(result.v, i)
+    }
+    assert(runtime.liveObjects() - before < 100)
+}
+

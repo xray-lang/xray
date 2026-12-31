@@ -1,0 +1,11 @@
+fn repeat(n: i64) -> string {
+    var text = ""
+    var i = 0
+    while (i < n) {
+        text = "v${i}"
+        i = i + 1
+    }
+    return text
+}
+
+print(repeat(2))

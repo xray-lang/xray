@@ -1,0 +1,194 @@
+{
+  "array": {
+    "stdout": "3\n"
+  },
+  "atomic": {
+    "stdout": "1\n"
+  },
+  "atomicboolean": {
+    "stdout": "true\n"
+  },
+  "atomicnumber": {
+    "stdout": "true\n"
+  },
+  "atomicvalue": {
+    "stdout": "true\n"
+  },
+  "callable": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `Callable`"
+  },
+  "cancelled": {
+    "stdout": "true\n"
+  },
+  "cfn": {
+    "stdout": "true\n"
+  },
+  "channel": {
+    "stdout": "7\n"
+  },
+  "closeable": {
+    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Closeable`"
+  },
+  "comparable": {
+    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Comparable`"
+  },
+  "compressionerror": {
+    "stdout": "true\n"
+  },
+  "context": {
+    "stdout": "42\n"
+  },
+  "contextkey": {
+    "stdout": "42\n"
+  },
+  "copyable": {
+    "stdout": "4\n"
+  },
+  "corolocal": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `CoroLocal`"
+  },
+  "cryptoerror": {
+    "stdout": "true\n"
+  },
+  "enumpayloadfield": {
+    "source_error": "{source}:2:8: error: E0351: there is no type with this name here: `EnumPayloadField`"
+  },
+  "enumpayloads": {
+    "source_error": "{source}:2:9: error: E0351: there is no type with this name here: `EnumPayloads`"
+  },
+  "enumvariant": {
+    "source_error": "{source}:2:8: error: E0351: there is no type with this name here: `EnumVariant`"
+  },
+  "enumvariants": {
+    "source_error": "{source}:2:9: error: E0351: there is no type with this name here: `EnumVariants`"
+  },
+  "equal": {
+    "stdout": "true false\n"
+  },
+  "equatable": {
+    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Equatable`"
+  },
+  "error": {
+    "source_error": "{source}:3:48: error: a value of this type cannot be shown as text"
+  },
+  "hashable": {
+    "lowering_error": ":8:5: Map key type is not supported by LIR lowering yet"
+  },
+  "indexable": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `Indexable`"
+  },
+  "integer": {
+    "stdout": "4\n"
+  },
+  "iterable": {
+    "source_error": "{source}:1:12: error: E0351: there is no type with this name here: `Iterable`"
+  },
+  "iterator": {
+    "stdout": "true\n"
+  },
+  "json": {
+    "stdout": "1\n"
+  },
+  "lengthable": {
+    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Lengthable`"
+  },
+  "map": {
+    "stdout": "1\n"
+  },
+  "mutptr": {
+    "source_error": "{source}:1:11: error: Ptr and MutPtr support only u8 elements yet"
+  },
+  "numberparseerror": {
+    "stdout": "true\n"
+  },
+  "ordering": {
+    "lowering_error": ":3:1: dynamic atomic memory order is not supported by LIR lowering yet"
+  },
+  "osbarrier": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `OsBarrier`"
+  },
+  "oscondvar": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `OsCondvar`"
+  },
+  "osmutex": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `OsMutex`"
+  },
+  "osonce": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `OsOnce`"
+  },
+  "osrwlock": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `OsRwLock`"
+  },
+  "panicinfo": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `PanicInfo`"
+  },
+  "path": {
+    "stdout": "/tmp/x\n"
+  },
+  "ptr": {
+    "source_error": "{source}:1:11: error: Ptr and MutPtr support only u8 elements yet"
+  },
+  "range": {
+    "stdout": "3\n"
+  },
+  "receiver": {
+    "stdout": "7\n"
+  },
+  "recv": {
+    "stdout": "7\n"
+  },
+  "regex": {
+    "stdout": "true\n"
+  },
+  "sender": {
+    "stdout": "7\n"
+  },
+  "sendresult": {
+    "stdout": "true\n"
+  },
+  "set": {
+    "stdout": "2\n"
+  },
+  "slice": {
+    "stdout": "2\n"
+  },
+  "stringable": {
+    "stdout": "42\n"
+  },
+  "stringbuilder": {
+    "source_error": "{source}:1:9: error: E0351: there is no type with this name here: `StringBuilder`"
+  },
+  "stringsliceerror": {
+    "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `StringSliceError`"
+  },
+  "task": {
+    "stdout": "42\n"
+  },
+  "taskfailure": {
+    "stdout": "load 2\n"
+  },
+  "taskfailures": {
+    "stdout": "1\n"
+  },
+  "taskresult": {
+    "stdout": "42\ndenied\ncancelled\n"
+  },
+  "taskstatus": {
+    "source_error": "{source}:4:8: error: E0351: there is no type with this name here: `TaskStatus`"
+  },
+  "testfailure": {
+    "stdout": "m 2 5\n"
+  },
+  "thread": {
+    "stdout": "true\n"
+  },
+  "timeout": {
+    "stdout": "true\n"
+  },
+  "trysendresult": {
+    "stdout": "true\n"
+  },
+  "utf8error": {
+    "stdout": "true\n"
+  }
+}

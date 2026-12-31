@@ -1,0 +1,2 @@
+const bad = match (0) { 0 => 1
+ _ => 2 }

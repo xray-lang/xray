@@ -4,20 +4,20 @@
 
 The compiler is implemented in C, so cross-stage ownership is part of correctness rather than an implementation detail:
 
-- R-OWN-1: names reachable from Xi, AOT bundles, plans, or global evidence are owned by the receiving arena, pool, or symbol interner; they never borrow AST/session/stack storage.
+- R-OWN-1: names reachable from the program representations and plans are owned by the receiving arena, pool, or symbol interner; they never borrow AST/session/stack storage.
 - R-OWN-2: code does not retain an element pointer across an append/grow/realloc of the same dynamic array; use an index or a value snapshot.
 - R-OWN-3: aggregates crossing a compiler stage are deep-copied or ownership-transferred, never backed by shared mutable storage.
 
 The fail-closed check is:
 
 ```sh
-ctest --test-dir build --output-on-failure -R meta_ownership_inventory
+ctest --test-dir build --output-on-failure -R borrowed_pointers
 ```
 
-Changes to `src/ir`, `src/aot`, or `src/analysis` also require the focused sanitizer lane:
+Changes to `src/hir`, `src/xir`, `src/lir` or the runtime also require the tests under AddressSanitizer:
 
 ```sh
-ctest --test-dir build --output-on-failure -R asan_focused
+python3 scripts/sanitize.py address
 ```
 
 Generated C is checked by the always-on W1-W4 well-formedness verifier before it is written or passed to a toolchain. A verifier failure is an internal compiler error and must be fixed at its source; there is no bypass switch.
@@ -54,18 +54,16 @@ No test is disabled. A test that fails for a known reason has one line in
 a nondeterministic result, a platform or a missing feature, who owns it, the date,
 the ledger entry and the reason. `suite::test_case` names one case of a suite.
 
-A complete `scripts/t.py t1`, `t2` or `t3` compares its results with that table. A
-failure outside the table fails the run, and so does a listed test that passes,
-so a fix deletes its line in the same change.
+Every run of `scripts/t.py` compares its results with that table. A failure
+outside the table fails the run, and so does a listed test that passes, so a fix
+deletes its line in the same change.
 
 ```sh
 python3 scripts/check_quarantine.py --build build --junit report.xml
 ```
 
-Suites with many cases keep their own baselines, which gate in both directions
-too. They live next to the suites:
-`tests/regression/xir_passing.txt` and `xir_lost.txt`,
-`tests/diff/known_failures*.txt`, `tests/compile_errors/known_failures.txt`,
-`tests/aot/TOMBSTONES.tsv`,
-`tests/vm/parallel_vm_known_failures.txt`,
-`tests/unreachable_case_allowlist.txt`.
+The refused programs of `tests/compile_errors` keep such a table of their own,
+`known_failures.txt` beside them, which gates in both directions too. A program of a catalogue
+(`tests/diff/cases`, `tests/fixtures`, `demos`) that the compiler refuses although
+the language allows it states the refusal in its `cases.json` (`source_error` or
+`lowering_error`), so it fails when the compiler learns to accept it.

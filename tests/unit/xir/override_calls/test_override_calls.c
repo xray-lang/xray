@@ -68,7 +68,6 @@ static XrXirStatus check(const char *program, Work *work) {
 /* The base class, one override in each subclass, and the calls between HEAD and END. */
 typedef struct Program {
     const char *name, *base, *override, *head, *call, *end;
-    uint32_t most;
 } Program;
 
 /* own: a variable for each call takes what it gives.
@@ -79,23 +78,23 @@ static const Program programs[] = {
     {"own",
         "    get() -> i64 { return this.n }\n",
         "    override get() -> i64 { return this.n + @ }\n",
-        "var t = 0\n", "const s@: S = D@(1)\nt += s@.get()\n", "print(t)\n", 320},
+        "var t = 0\n", "const s@: S = D@(1)\nt += s@.get()\n", "print(t)\n"},
     {"lent",
         "    add(to: ref i64) { to += this.n }\n",
         "    override add(to: ref i64) { to += @ }\n",
         "fn run(s: S) -> i64 {\n    var t = 0\n",
         "    var v@_ = @\n    defer { print(v@_) }\n    s.add(ref v@_)\n",
-        "    return t\n}\nprint(run(D0(1)))\n", 320},
+        "    return t\n}\nprint(run(D0(1)))\n"},
     {"panic",
         "    get(by: i64) -> i64 { return this.n }\n",
         "    override get(by: i64) -> i64 { return this.n + @ / by }\n",
         "fn run(s: S) -> i64 {\n    var t = 0\n",
         "    var v@_ = @\n    defer { print(v@_) }\n    t += s.get(2)\n    v@_ += t\n",
-        "    return t\n}\nprint(run(D0(1)))\n", 320},
+        "    return t\n}\nprint(run(D0(1)))\n"},
     {"returned",
         "    get() -> fn() -> i64 { return fn() -> i64 { return this.n } }\n",
         "    override get() -> fn() -> i64 { return fn() -> i64 { return this.n + @ } }\n",
-        "var t = 0\n", "const s@: S = D@(1)\nconst f@_ = s@.get()\nt += f@_()\n", "print(t)\n", 160},
+        "var t = 0\n", "const s@: S = D@(1)\nconst f@_ = s@.get()\nt += f@_()\n", "print(t)\n"},
 };
 
 typedef struct Text { char *at, *end; } Text;
@@ -135,13 +134,21 @@ static Work measure(const Program *program, uint32_t count, size_t most) {
     return work;
 }
 
-/* Twice the program is four times the work. Tables that grow can add to the bytes. */
+/* Up to this size twice the program is less than three times the work, and tables
+ * that grow can add to the bytes. A check that compares all targets with one another
+ * for each call passes that bound here already. */
+#define MOST_CALLS 160
+/* The complete verification of a paranoid build adds a little to each round. */
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
 #define POLL_GROWTH 4
-#define BYTE_GROWTH 5
+#else
+#define POLL_GROWTH 3
+#endif
+#define BYTE_GROWTH 4
 
 static void grow(const Program *program) {
     Work half = {0};
-    for (uint32_t count = 40; count <= program->most; count *= 2) {
+    for (uint32_t count = 40; count <= MOST_CALLS; count *= 2) {
         const Work work = measure(program, count, half.polls ? POLL_GROWTH * half.polls : SIZE_MAX);
         printf("%s, %u times: %zu polls, %llu bytes\n", program->name, count, work.polls,
             (unsigned long long)work.bytes);
@@ -150,12 +157,7 @@ static void grow(const Program *program) {
     }
 }
 
-int main(int argc, char **argv) {
-    CHECK(argc == 2);
-    const Program *selected = NULL;
-    for (size_t p = 0; p < sizeof(programs) / sizeof(*programs); ++p)
-        if (!strcmp(programs[p].name, argv[1])) selected = &programs[p];
-    CHECK(selected);
-    grow(selected);
+int main(void) {
+    for (size_t p = 0; p < sizeof(programs) / sizeof(*programs); ++p) grow(&programs[p]);
     return 0;
 }

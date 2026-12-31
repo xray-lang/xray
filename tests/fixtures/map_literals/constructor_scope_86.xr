@@ -1,0 +1,2 @@
+import "./_constructor-library" as Map
+var user={"name":"A","age":30}

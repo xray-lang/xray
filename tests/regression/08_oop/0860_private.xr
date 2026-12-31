@@ -11,10 +11,10 @@ class Account {
         this.balance = initial
     }
 
-    ref deposit(amount: i64) {        this.balance = this.balance + amount
+    deposit(amount: i64) {        this.balance = this.balance + amount
     }
 
-    ref withdraw(amount: i64) -> bool {        if (amount <= this.balance) {
+    withdraw(amount: i64) -> bool {        if (amount <= this.balance) {
             this.balance = this.balance - amount
             return true
         }
@@ -86,7 +86,7 @@ class BankAccount {
     getBalance() -> i64 {        return this.balance
     }
 
-    ref addAmount(amount: i64) {        this.balance = this.balance + amount
+    addAmount(amount: i64) {        this.balance = this.balance + amount
     }
 }
 
@@ -98,7 +98,7 @@ class SavingsAccount extends BankAccount {
         this.interestRate = rate
     }
 
-    ref applyInterest() {        var interest = ((this.getBalance() as f64) * this.interestRate) as i64
+    applyInterest() {        var interest = ((this.getBalance() as f64) * this.interestRate) as i64
         this.addAmount(interest)
     }
 }

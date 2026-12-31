@@ -17,7 +17,7 @@ fn test_typed_parse_and_value() throws(JSON.ParseError | JSON.PathError) {
     var user = JSON.parse<User>("{\"name\":\"Bob\",\"age\":42}")
     expectEqual(user.name, "Bob")
     var encoded = JSON.value(user)
-    expectEqual(typeName(encoded), "Map")
+    expectEqual(typeName(encoded), "JSON.Value")
     expectEqual(JSON.require<i64>(encoded, ["age"]), 42)
 }
 

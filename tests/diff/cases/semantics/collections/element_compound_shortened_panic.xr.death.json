@@ -1,5 +1,0 @@
-{
-  "exit": 1,
-  "stdout": "[1, 7]\n",
-  "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
-}

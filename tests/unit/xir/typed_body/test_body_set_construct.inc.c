@@ -86,7 +86,7 @@ static void set_construct_receivers(void) {
     CHECK(creates==1 && inserts==1 && calls==1 && xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
     collection_source_retire(&result);size_t live=physical_live,bytes=physical_bytes;
     memcpy(source,"fn values()->Array<i64>{const first=[1,2];return [...first,1]}\nfn main(){const value=Set(values());print(len(value))}\nmain()\n",sizeof(source));
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;XrXirStatus status=collection_source_receive(&compile,source,NULL,&result);physical_fail=SIZE_MAX;
         if(status!=XR_XIR_OUT_OF_MEMORY)fprintf(stderr,"Set source fault %zu/%zu status %u\n",point,sites,(unsigned)status);
         CHECK(status==XR_XIR_OUT_OF_MEMORY && !result.checked && !result.snapshot);
@@ -96,7 +96,7 @@ static void set_construct_receivers(void) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(collection_source_receive(&compile,source,&control,&result)==XR_XIR_OK);
     size_t polls=cancellation.polls;collection_source_retire(&result);CHECK(polls>0);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(collection_source_receive(&compile,source,&control,&result)==XR_XIR_CANCELLED && !result.checked && !result.snapshot);

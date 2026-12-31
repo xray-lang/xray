@@ -1,0 +1,2 @@
+const key="name"
+var user={key:"A","age":30}

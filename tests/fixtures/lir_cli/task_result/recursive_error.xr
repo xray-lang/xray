@@ -1,0 +1,3 @@
+enum Loop { Again { value: TaskResult<i64,Loop> } }
+fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop>.Success { value: 42 } } }
+export fn answer()->i64 { var task = go work(); return 42 }

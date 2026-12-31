@@ -1,0 +1,3 @@
+enum Fault{Bad}
+fn fail() throws(Fault)->i64{throw Fault.Bad}
+const f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return fail()}

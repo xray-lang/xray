@@ -1,8 +1,0 @@
-name: "xray"
-items:
-  - 4
-  -
-    enabled: true
-    ratio: 1.5
-  - null
-...

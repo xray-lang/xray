@@ -1,2 +1,0 @@
-fn required<T:Sendable>(value:move T)->T{return value}
-fn unused<U>(value:move U)->U{return required<U>(move value)}

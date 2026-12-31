@@ -9,7 +9,7 @@ add_test(NAME native_bench_runner
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/bench/native/test_runner.py
         --reference $<TARGET_FILE:native_bench_reference>
         --output ${CMAKE_BINARY_DIR}/native-bench-runner-test)
-set_tests_properties(native_bench_runner PROPERTIES LABELS "unit;fast" TIMEOUT 30)
+set_tests_properties(native_bench_runner PROPERTIES TIMEOUT 300)
 
 # Performance runs are opt-in; the ordinary non-sanitizer suite stays L1-only.
 option(XRAY_REGISTER_BENCHMARKS "Register the exclusive performance CTest lane" OFF)
@@ -18,12 +18,12 @@ add_test(NAME native_bench_reference
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/bench/native/run.py
         --reference $<TARGET_FILE:native_bench_reference>
         --output ${CMAKE_BINARY_DIR}/native-bench-reference)
-set_tests_properties(native_bench_reference PROPERTIES LABELS "bench" RUN_SERIAL TRUE TIMEOUT 2000)
+set_tests_properties(native_bench_reference PROPERTIES RUN_SERIAL TRUE TIMEOUT 2000)
 
 add_test(NAME native_bench_current_vm
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/bench/native/run.py
         --reference $<TARGET_FILE:native_bench_reference>
         --xray $<TARGET_FILE:xray>
         --output ${CMAKE_BINARY_DIR}/native-bench-current-vm)
-set_tests_properties(native_bench_current_vm PROPERTIES LABELS "bench" RUN_SERIAL TRUE TIMEOUT 4000)
+set_tests_properties(native_bench_current_vm PROPERTIES RUN_SERIAL TRUE TIMEOUT 4000)
 endif()

@@ -1,0 +1,26 @@
+{
+  "byte_from_array_slot": {
+    "stdout": "0\n"
+  },
+  "captured": {
+    "stdout": "2\n"
+  },
+  "cleanup": {
+    "stdout": "done 1\n1 1\n0 1 10 p\n1 11 110 p1\n2 2 1140 p12\n1144 p12.. 0 p\n1 7 1 2 0\n"
+  },
+  "large_struct_place": {
+    "stdout": "155\n"
+  },
+  "owners": {
+    "stdout": "3 30 n4 44\n4 4 3 1\n2 gb gbk3k2k1. 5\n2 1 2\n2 1 a 1\n0 2 12\n1 3 12\n3 3 13\n1 a\n4 4 2 1\n0 1 7\n0 3\n1 0 x\nx1-0 2 1\nx1-2 2 1\nx1k2k1. x\n200000\n"
+  },
+  "parameters": {
+    "stdout": "2 2.5 1 1.5\n12 6 true 12\n20 10 10\nbig 21 99 2 true 21\nsmall false 7.0\n17 17\n0 0.5 2\n21 0.5\n2 65535 false\n3 65535 false\n4 0 true\ntrue 4 four\n"
+  },
+  "suspends": {
+    "stdout": "2\n"
+  },
+  "throws": {
+    "stdout": "2\n"
+  }
+}

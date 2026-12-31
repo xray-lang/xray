@@ -1,0 +1,9 @@
+fn answer() -> bool {
+    return "a" < "aa" && "aa" <= "aa" && "b" > "a" && "a" >= "a" && "a\0b" < "a\0c" && "z" < "é"
+}
+
+fn run() -> bool {
+    return comptime answer()
+}
+
+print(run())

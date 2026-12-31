@@ -1,23 +1,17 @@
 {
   "declaration_growth": {
-    "exit": 0,
-    "stdout": "524278 524288 524298\n524269 524270 524271\n-7 18 false 1\n",
-    "stderr": ""
+    "stdout": "524278 524288 524298\n524269 524270 524271\n-7 18 false 1\n"
   },
   "operands": {
-    "exit": 0,
-    "stdout": "11\n-9\n1\n102\n1p\nnone\n1\n2\n2\n4\n-5\n0\n24\ncx\n",
-    "stderr": ""
+    "stdout": "11\n-9\n1\n102\n1p\nnone\n1\n2\n2\n4\n-5\n0\n24\ncx\n"
   },
   "value_operands": {
-    "exit": 0,
-    "stdout": "2565 r49! file 2\nfile\nempty\n3 3\ncaught none\n",
-    "stderr": ""
+    "stdout": "2565 r49! file 2\nfile\nempty\n3 3\ncaught none\n"
   },
   "method_after_match": {
-    "exit": 0,
-    "stdout": "o\n2\nio\n2\nlate\ncaught\n",
-    "stderr": ""
+    "stdout": "o\n2\nio\n2\nlate\ncaught\n"
   },
-  "mixed_owner_members": {"exit": 0, "stdout": "1781\n", "stderr": ""}
+  "mixed_owner_members": {
+    "stdout": "1781\n"
+  }
 }

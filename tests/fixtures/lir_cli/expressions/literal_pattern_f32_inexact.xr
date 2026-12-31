@@ -1,0 +1,2 @@
+enum E{A{x:f32}}
+fn f(v:E)->i64{return match(v){E.A{x:16777217}=>1,E.A{}=>2,}}

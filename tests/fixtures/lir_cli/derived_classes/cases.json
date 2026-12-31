@@ -1,0 +1,74 @@
+{
+  "nullable_ancestor": {
+    "stdout": "3 1\n8 13 2\n3 3\n3 4\n3 5\n-1 5 3 6\n3 7\n3 17 8\n"
+  },
+  "nullable_other_class": {
+    "source_error": "{source}:4:15: error: E0352: this value has another type than this place needs: `Peer` instead of `Root?`"
+  },
+  "nullable_down": {
+    "source_error": "{source}:4:15: error: E0352: this value has another type than this place needs: `Root` instead of `Leaf?`"
+  },
+  "nullable_nested": {
+    "source_error": "{source}:4:16: error: E0352: this value has another type than this place needs: `Leaf` instead of `Root??`"
+  },
+  "nullable_wrapped": {
+    "source_error": "{source}:4:31: error: E0352: this value has another type than this place needs: `Leaf?` instead of `Root?`"
+  },
+  "nullable_numbers": {
+    "source_error": "{source}:5:14: error: E0352: this value has another type than this place needs: `i8` instead of `i64?`"
+  },
+  "nullable_arrays": {
+    "source_error": "{source}:5:22: error: E0352: this value has another type than this place needs: `Array<Leaf>` instead of `Array<Root>?`"
+  },
+  "nullable_move": {
+    "stdout": "7\n"
+  },
+  "nullable_interface": {
+    "source_error": "{source}:3:9: error: an interface cannot be the type of a value yet; use it as a constraint"
+  },
+  "stage_chain": {
+    "stdout": "begin\nstep\nend\n42 3 7\nbegin\nstep\n42 3\n"
+  },
+  "stage_child": {
+    "stdout": "parent\n41 0\n"
+  },
+  "stage_empty": {
+    "stdout": "empty\n"
+  },
+  "final_base": {
+    "source_error": "{source}:1:1: error: E0211: remove 'final'. Classes already restrict inheritance to their declaring file by default"
+  },
+  "base_throwing": {
+    "source_error": "{source}:3:7: error: E0350: a constructor that declares errors cannot be inherited yet"
+  },
+  "base_private": {
+    "source_error": "{source}:2:7: error: E0377: the constructor of the base class is not public"
+  },
+  "base_argument": {
+    "source_error": "{source}:2:7: error: the constructor of the base class takes parameters, so this class needs its own constructor that calls `super(...)`"
+  },
+  "base_missing": {
+    "source_error": "{source}:3:7: error: this class cannot be constructed: a field has no default value and no constructor gives it one"
+  },
+  "base_fallible": {
+    "source_error": "{source}:3:7: error: E0350: a field default of a class that extends or is extended cannot throw yet"
+  },
+  "fallible_child": {
+    "source_error": "{source}:4:7: error: E0350: a field default of a class that extends or is extended cannot throw yet"
+  },
+  "missing_super": {
+    "source_error": "{source}:2:26: error: E0361: Constructor must call super() because 'Base' is its parent class"
+  },
+  "branch_unset": {
+    "source_error": "{source}:4:1: error: E0372: this variable may be read before it has a value"
+  },
+  "branch_early": {
+    "source_error": "{source}:5:7: error: E0372: this variable may be read before it has a value"
+  },
+  "branch_twice": {
+    "source_error": "{source}:6:7: error: write may overwrite already initialized const storage"
+  },
+  "unread": {
+    "source_error": "{source}:5:1: error: E0372: this variable may be read before it has a value"
+  }
+}

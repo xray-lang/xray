@@ -1,3 +1,0 @@
-const SCORES: Map<string, i64> = #{"ada": 1}
-
-SCORES.set("ada", 2)

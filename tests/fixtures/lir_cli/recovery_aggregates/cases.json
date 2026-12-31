@@ -5,9 +5,7 @@
     "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:18:9-18:9\n"
   },
   "rune_fields": {
-    "exit": 0,
-    "stdout": "true\n\" \"\nretired 32\nfalse\n\"A\"\nretired 65\n",
-    "stderr": ""
+    "stdout": "true\n\" \"\nretired 32\nfalse\n\"A\"\nretired 65\n"
   },
   "rune_fields_fatal": {
     "exit": 1,
@@ -15,13 +13,9 @@
     "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "error_state": {
-    "exit": 0,
-    "stdout": "10\n23\n111\n21\n10\n42\n10\n23\n112\n22\n10\n42\n10\n42\n112\n22\n",
-    "stderr": ""
+    "stdout": "10\n23\n111\n21\n10\n42\n10\n23\n112\n22\n10\n42\n10\n42\n112\n22\n"
   },
   "nested_owner": {
-    "exit": 0,
-    "stdout": "[17, 128, 255]\n[0, 128, 255]\n[0, 99, 255]\ntrue\ntrue\n[0, 128, 255]\n0\n",
-    "stderr": ""
+    "stdout": "[17, 128, 255]\n[0, 128, 255]\n[0, 99, 255]\ntrue\ntrue\n[0, 128, 255]\n0\n"
   }
 }

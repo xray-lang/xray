@@ -1,3 +1,0 @@
---> 3:1 E0352
-misplaced 3:12
-cannot return raw pointer borrow; raw pointer is tied to stack storage 'local' and has only call-bound lifetime

@@ -1,0 +1,2 @@
+fn key()->i64{return 1+1}
+const value={key():1,2:2}

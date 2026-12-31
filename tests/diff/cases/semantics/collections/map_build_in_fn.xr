@@ -1,11 +1,3 @@
-// anchor: collection-map-build-in-function
-// Regression for a JIT codegen bug: building a map inside a (non-main)
-// function with the loop induction variable as the key crashed with
-// "map_set: NULL key". The induction variable is a tagged i64 phi; its proven
-// scalar tag was not exposed to call-argument boxing, so the key was emitted
-// with an unwritten (null) runtime tag and decoded as null. Returning the map
-// forces a full JIT compile (no field-load bail-out), exposing the bug.
-// Must agree across VM / JIT / AOT.
 fn squares(n: i64) -> Map<i64, i64> {
     var m: Map<i64, i64> = {}
     for (i in 0..n) {

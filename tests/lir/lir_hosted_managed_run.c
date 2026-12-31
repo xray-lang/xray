@@ -13,13 +13,13 @@
 #include "xray_native_string_value.h"
 #include <string.h>
 
-extern XrtManagedHeader *xray_lir_entry_hosted(const XrtHostLoop *, XrtSynchronousRoot, void *);
-
 static void ignore_event(void *context) { (void)context; }
 
 static void run_host(void *context) { *(bool *)context = true; }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
     bool ran = false;
     const XrtHostLoop loop = {.post=ignore_event, .quit=ignore_event, .ctx=&ran};
     XrtManagedHeader *owned = xray_lir_entry_hosted(&loop, run_host, &ran);

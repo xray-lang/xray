@@ -5,4 +5,5 @@ fn add(a: i64, b: i64) -> i64 {
     return a + b
 }
 
-var result = add("hello", "world")
+var result = add("hello", 1)
+var other = add(1, "world")

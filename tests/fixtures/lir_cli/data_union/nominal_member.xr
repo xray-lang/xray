@@ -1,0 +1,2 @@
+struct Value { number: i64 }
+var value: Value | i64 = 7

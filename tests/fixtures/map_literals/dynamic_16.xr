@@ -1,0 +1,2 @@
+var key="same"
+const value={key:1,key:2}

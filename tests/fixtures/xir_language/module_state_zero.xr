@@ -1,0 +1,8 @@
+import { left } from "./_module_state_zero_left"
+import { right } from "./_module_state_zero_right"
+
+fn advance() -> i64 {
+    return left() + right()
+}
+
+print(advance())

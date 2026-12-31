@@ -1,8 +1,0 @@
-fn worker(n: i64) -> i64 {
-    var parked = n + 1
-    Task.yieldNow()
-    return parked
-}
-
-var task = go worker(41)
-print(await task)

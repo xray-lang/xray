@@ -1,0 +1,3 @@
+interface Marker{bit()->i64}
+class Leaf implements Marker{bit()->i64{return 1}}
+var bad:Marker?=Leaf()

@@ -1,0 +1,14 @@
+{
+  "foreign_function_without_unsafe": {
+    "source_error": "{source}:2:8: error: foreign declarations require unsafe extern \"C\""
+  },
+  "isize_type": {
+    "source_error": "{source}:1:5: error: isize type is not yet supported by the compiler"
+  },
+  "caught_panic": {
+    "source_error": "{source}:2:21: error: E0337: panic cannot be caught"
+  },
+  "unknown_interface": {
+    "source_error": "{source}:1:7: error: E0351: there is no interface with this name here: `Countable`"
+  }
+}

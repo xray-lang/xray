@@ -3,26 +3,6 @@
 import http
 
 @test
-fn test_request_headers() {
-    var h = {"Content-Type": "application/json",
-        "Accept": "*/*",
-        "User-Agent": "xray-http/1.0",
-        "Authorization": "Bearer token123"}
-    expectEqual(h.get("Content-Type"), "application/json")
-    expectEqual(h.get("Accept"), "*/*")
-    expectEqual(h.get("Authorization"), "Bearer token123")
-}
-
-@test
-fn test_common_headers() {
-    var h = {"Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive"}
-    expect(h.get("Content-Type")!.indexOf("text/html") >= 0)
-    expectEqual(h.get("Cache-Control"), "no-cache")
-}
-
-@test
 fn test_empty_headers() {
     var h: Map<string, string> = {}
     expectEqual(h.get("X-Not-Exist"), null)

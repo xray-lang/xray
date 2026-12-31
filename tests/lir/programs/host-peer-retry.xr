@@ -1,0 +1,21 @@
+import { File, OpenMode } from io
+import path
+
+fn peer() -> i64 {
+    const progress = try! File.open(path.Path("progress"), OpenMode.Truncate)
+    try! File.close(move progress)
+    return 1
+}
+
+// The peer waits in the queue when the read blocks, so the read has to give
+// its only worker away.
+fn blocked() -> i64 {
+    const input = File.stdin()
+    const other = go peer()
+    const bytes = try! input.read(1)
+    assert(len(bytes) == 1 && bytes[0] == 65)
+    return await other
+}
+
+const reader = go blocked()
+print(await reader)

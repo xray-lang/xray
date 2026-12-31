@@ -26,11 +26,10 @@ static void facts(XrJsonValue *provider) {
     XrJsonValue *delta=xjson_get(full,"delta"),*range=xjson_get(provider,"range");
     CHECK(delta&&delta->type==XR_JSON_BOOL&&delta->as.boolean&&range&&range->type==XR_JSON_BOOL&&range->as.boolean);
 }
-int main(int argc,char **argv) {
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool full=argc==1;
+int main(void) {
     lsp_json_calls=0;XrJsonValue *provider=xlsp_semantic_tokens_provider();CHECK(provider);facts(provider);
     size_t sites=lsp_json_calls;CHECK(sites);xjson_free(provider);CHECK(!lsp_json_live&&!lsp_json_bytes);
-    if(full)for(size_t fault=0;fault<sites;++fault) {
+    for(size_t fault=0;fault<sites;++fault) {
         lsp_json_calls=0;lsp_json_fail=fault;lsp_json_injected=false;
         provider=xlsp_semantic_tokens_provider();CHECK(!provider&&lsp_json_injected&&lsp_json_calls>fault);
         CHECK(!lsp_json_live&&!lsp_json_bytes);
@@ -38,6 +37,6 @@ int main(int argc,char **argv) {
     lsp_json_fail=SIZE_MAX;lsp_json_injected=false;
     provider=xlsp_semantic_tokens_provider();CHECK(provider);facts(provider);xjson_free(provider);
     CHECK(!lsp_json_live&&!lsp_json_bytes);
-    printf("Semantic provider exact22/9 legend full/delta/range JSONFI=%zu full=%u physical=0/0\n",sites,full?1u:0u);
+    printf("Semantic provider exact22/9 legend full/delta/range JSONFI=%zu physical=0/0\n",sites);
     return 0;
 }

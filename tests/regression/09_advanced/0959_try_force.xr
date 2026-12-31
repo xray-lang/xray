@@ -57,24 +57,6 @@ fn test_propagation_throw_caught() {
 }
 
 @test
-fn test_propagation_nested_throw() {
-    print("4. nested call propagates the inner exception")
-    fn helper() throws(ForceErr) -> User {
-        return maybeFailJson(true)
-    }
-    var saw_catch = false
-    try {
-        var result = helper()
-        print("should not reach:", result)
-    } catch (e) {
-        saw_catch = true
-        match (e) { ForceErr.Msg { message: s } => { expectEqual(s, "deeper failure") }, }
-    }
-    expectEqual(saw_catch, true)
-    print("   PASS")
-}
-
-@test
 fn test_propagation_keeps_value_type() throws(ForceErr) {
     print("5. value type is preserved (no widening)")
     var v = maybeFailInt(false)

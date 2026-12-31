@@ -1,8 +1,6 @@
 {
   "decode_windows": {
-    "exit": 0,
-    "stdout": "A\u0000é\n\n�(�\n�\n���������\nA\u0000é\n",
-    "stderr": ""
+    "stdout": "A\u0000é\n\n�(�\n�\n���������\nA\u0000é\n"
   },
   "wrong_family": {
     "source_error": ":3:39: error: the view has another element type than the value it borrows from"

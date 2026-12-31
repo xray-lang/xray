@@ -1,0 +1,17 @@
+{
+  "generic_values_in_class_fields": {
+    "stdout": "three p [\"two\", \"three\"] three\n5 p [5]\n[\"n\", \"m\"] 3 z false true\n[] [\"w\"] {}\ntrue 6\n"
+  },
+  "generic_values_in_inherited_fields": {
+    "stdout": "k 3\ns 1 true a\n4\n"
+  },
+  "object_destructure": {
+    "stdout": "3\n4\nAda\n37\na\nb\nAda\n37\n10\n20\n1\n99\n"
+  },
+  "object_static_index_get_set": {
+    "stdout": "Bob\nAda\n"
+  },
+  "object_width_nullable_field_omission": {
+    "stdout": "Ann\n30\nBo\ntrue\n"
+  }
+}

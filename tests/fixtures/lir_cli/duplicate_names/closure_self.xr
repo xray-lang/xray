@@ -1,0 +1,2 @@
+fn outer()->i64{fn local(value:i64)->i64{if(value==0){return 0};return local(value-1)+1};return local(9)}
+print(outer())

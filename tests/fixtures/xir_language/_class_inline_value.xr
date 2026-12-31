@@ -1,0 +1,65 @@
+export struct Record {
+    n: i64
+    text: string
+    tail: i64
+}
+
+export enum Choice {
+    None,
+    Full { value: Record }
+}
+
+export struct Empty {
+}
+
+export class Owner {
+    private value: Record
+    private selection: Choice
+    private empty: Empty
+
+    init(value: Record, selection: Choice, empty: Empty) {
+        this.value = value
+        this.selection = selection
+        this.empty = empty
+    }
+
+    get() -> Record {
+        return this.value
+    }
+
+    replace(value: Record) {
+        this.value = value
+    }
+
+    clear() {
+        this.selection = Choice.None
+    }
+
+    choice() -> Choice {
+        return this.selection
+    }
+}
+
+export class Box<T: Copyable> {
+    private value: T
+
+    init(value: move T) {
+        this.value = move value
+    }
+
+    get() -> T {
+        return copy this.value
+    }
+}
+
+export class Container<T: Copyable> {
+    private items: Array<T>
+
+    init(items: Array<T>) {
+        this.items = copy items
+    }
+
+    get() -> Array<T> {
+        return this.items
+    }
+}

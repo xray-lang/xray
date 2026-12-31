@@ -235,7 +235,7 @@ static void array_forwarding_bytecode_cases(void) {
 }
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_native_failures(XrRbcProgram *program) {
-    (void)allocation_sweep("forward", 0, program, SIZE_MAX, 0, NULL);
+    (void)allocation_sweep("forward", 0, program, NULL, 0, 0, NULL);
 }
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)

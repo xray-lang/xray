@@ -1,4 +1,4 @@
-import {Report, read} from "./generic-forward"
+import {Report, read} from "./indexed_scalar_matrix_class_reader"
 
 fn verify() {
     const result = read<Report>("{\"caption\":\"rows\",\"rows\":{\"first\":[[true]],\"second\":[[false]]}}")

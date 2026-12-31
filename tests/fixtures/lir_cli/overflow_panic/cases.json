@@ -1,0 +1,12 @@
+{
+  "add": {"source": "operators.xr", "arguments": ["add"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:15:48: integer overflow (i64): 9223372036854775807 + 1 -> -9223372036854775808\n"},
+  "subtract": {"source": "operators.xr", "arguments": ["subtract"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:16:54: integer overflow (i64): -9223372036854775808 - 1 -> 9223372036854775807\n"},
+  "multiply": {"source": "operators.xr", "arguments": ["multiply"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:17:53: integer overflow (i64): 9223372036854775807 * 2 -> -2\n"},
+  "divide": {"source": "operators.xr", "arguments": ["divide"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:18:52: integer overflow (i64): -9223372036854775808 / -1 -> -9223372036854775808\n"},
+  "negate": {"source": "operators.xr", "arguments": ["negate"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:19:39: integer overflow (i64): -(-9223372036854775808) -> -9223372036854775808\n"},
+  "shift": {"source": "operators.xr", "arguments": ["shift"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:20:48: integer overflow (i64): 12345 << 64 -> 12345\n"},
+  "narrow": {"source": "operators.xr", "arguments": ["narrow"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:21:47: integer overflow (u8): 300 as u8 -> 44\n"},
+  "small": {"source": "operators.xr", "arguments": ["small"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:22:52: integer overflow (u8): 255 + 1 -> 0\n"},
+  "assign": {"source": "operators.xr", "arguments": ["assign"], "exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:25:9: integer overflow (i64): 9223372036854775807 + 1 -> -9223372036854775808\n"},
+  "constant": {"exit": 1, "stderr": "[Uncaught Panic] E0422: {source}:2:37: integer overflow (i64): 9223372036854775807 * 2 -> -2\n"}
+}

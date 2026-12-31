@@ -1,8 +1,9 @@
 """Observe real generated Slice transfers without changing their ABI."""
 
 
-def slice_boundary_observer_source(generated):
-    text = r'''#include "runtime/native/xnative_execution.h"
+def slice_observer():
+    """What comes before the generated program, and the client that comes after it."""
+    before = r'''#include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_managed_root.h"
@@ -205,8 +206,7 @@ static void observed_release(XrtManagedHeader *header) {
 #define xrt_managed_retain observed_retain
 #define xrt_managed_drop observed_release
 '''
-    text += f'#include "{generated.name}"\n'
-    text += r'''#undef xrt_native_managed_root
+    client = r'''#undef xrt_native_managed_root
 #undef xrt_managed_frame_enter_payload
 #undef xrt_managed_frame_enter_locations
 #undef xrt_managed_frame_leave
@@ -264,4 +264,4 @@ int main(int argc, char **argv) {
     return 0;
 }
 '''
-    return text
+    return before, client

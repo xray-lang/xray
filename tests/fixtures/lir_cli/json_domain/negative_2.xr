@@ -1,0 +1,2 @@
+var n:i8=1
+var value:JSON.Value=n

@@ -465,7 +465,7 @@ static void stage_inherited_import(const StageFixture *f) {
 
 /* The child imports one class through a third module. It has no direct access
  * to the module that owns the class or to any of its other declarations. */
-static void stage_reexport(bool transition) {
+static void stage_reexport(void) {
     StageFixture f;
     stage_fixture(&f);
     const uint32_t facade = 2;
@@ -487,7 +487,7 @@ static void stage_reexport(bool transition) {
     f.scope.type_bindings[XR_XIR_BIND_NOMINAL] = (XrXirTypeBindings){links, 2};
     CHECK(!xr_xir_module_imports(&f.scope, 1, 0));
     CHECK(stage_call(&f.module, CHILD_HELPER, 3) == XR_XIR_OK);
-    if (transition) stage_transition(&f);
+    stage_transition(&f);
     stage_inherited_import(&f);
     CHECK(xr_xir_imports_callee(&f.scope, 1, &f.declarations[BASE_HELPER]));
     XrXirFunctionIdentity method = f.declarations[BASE_HELPER];
@@ -596,10 +596,10 @@ static void stage_accepted(StageFixture *f,uint32_t kind) {
     }
     stage_seal(&b);
 }
-static void stage_paths(bool artifacts) {
+static void stage_paths(void) {
     for(uint32_t kind=0;kind<STAGE_ACCEPTED;++kind)for(uint32_t owned=0;owned<2;++owned) {
         StageFixture f;stage_accepted(&f,kind);if(owned)stage_own_fields(&f);
-        stage_expect(&f,XR_XIR_OK);if(artifacts)stage_transition(&f);
+        stage_expect(&f,XR_XIR_OK);stage_transition(&f);
     }
     for(uint32_t kind=0;kind<16;++kind) {
         StageFixture f;StageBody b=stage_body(&f);XrXirStatus expected=XR_XIR_BAD_TYPE;
@@ -645,23 +645,21 @@ static void stage_paths(bool artifacts) {
         stage_seal(&b);stage_expect(&f,expected);
     }
 }
-int main(int argc,char **argv) {
-    CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--raw-only")));
+int main(void) {
     StageFixture f;stage_fixture(&f);stage_expect(&f,XR_XIR_OK);
     CHECK(stage_call(&f.module,BASE_CTOR,0)==XR_XIR_OK);
     CHECK(stage_call(&f.module,CHILD_HELPER,3)==XR_XIR_OK);
-    stage_reexport(argc == 1);
+    stage_reexport();
     StageCancel cancel={0};XrCompileRequestControl control={0};XrCompileRequestOptions options={stage_cancel,&cancel,XR_COMPILE_DEADLINE_NONE,0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(stage_verify(&f.module,&control)==XR_XIR_CANCELLED && cancel.polls==3);
     stage_expect(&f,XR_XIR_OK);stage_refusals();stage_transfer_controls();stage_generic_calls();stage_empty_and_root();
     f.instructions[CHILD_HELPER][5].op=XR_XIR_PLACE_INIT;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
-    stage_fixture(&f);if(argc==1)stage_transition(&f);
+    stage_fixture(&f);stage_transition(&f);
     stage_owned_fixture(&f);stage_expect(&f,XR_XIR_OK);
     f.instructions[CHILD_HELPER][5].op=XR_XIR_PLACE_INIT;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
-    stage_owned_fixture(&f);if(argc==1)stage_transition(&f);
-    stage_paths(argc==1);
-    puts(argc==1?"Class field transactions: raw controls and real Check/Specialize/Lower PASS":
-        "Class field transactions: raw-only controls PASS; artifact transitions NOT_RUN");
+    stage_owned_fixture(&f);stage_transition(&f);
+    stage_paths();
+    puts("Class field transactions: raw controls and real Check/Specialize/Lower PASS");
     return 0;
 }

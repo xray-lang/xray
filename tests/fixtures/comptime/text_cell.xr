@@ -1,0 +1,12 @@
+fn answer() -> string {
+    var text = ""
+    const a: Array<f64> = [3.5]
+    text = a.join("")
+    return text
+}
+
+fn run() -> string {
+    return comptime answer()
+}
+
+print(run())

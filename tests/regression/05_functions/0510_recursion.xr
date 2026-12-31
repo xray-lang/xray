@@ -130,25 +130,6 @@ fn test_binary_search() {
 
 // ===== 相互递归 =====
 
-@test
-fn test_mutual_recursion() {
-    fn isEven(n: i64) -> bool {
-        if (n == 0) { return true }
-        return isOdd(n - 1)
-    }
-    
-    fn isOdd(n: i64) -> bool {
-        if (n == 0) { return false }
-        return isEven(n - 1)
-    }
-    
-    expectEqual(isEven(0), true)
-    expectEqual(isEven(4), true)
-    expectEqual(isEven(7), false)
-    expectEqual(isOdd(5), true)
-    expectEqual(isOdd(6), false)
-}
-
 // ===== 边界条件 =====
 
 @test
@@ -161,4 +142,3 @@ fn test_deep_recursion() {
     expectEqual(recurse(100), 100)
     expectEqual(recurse(500), 500)
 }
-

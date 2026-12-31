@@ -1,5 +1,0 @@
-# No accepted deviations remain.
-# Removed sha:84d75c95a996 because the e37 baseline already conforms.
-# Removed sha:77b178e7773b because the e37 baseline already conforms.
-# Removed sha:1e282353faf7 because the e37 baseline already conforms.
-# Removed sha:230d115261b4 because the e37 baseline already conforms.

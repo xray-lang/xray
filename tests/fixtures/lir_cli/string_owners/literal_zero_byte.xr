@@ -1,0 +1,3 @@
+print("A\0é")
+print(7)
+print("")

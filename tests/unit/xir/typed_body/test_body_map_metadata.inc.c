@@ -36,7 +36,7 @@ static void map_literal_packet_owners(void) {
         CHECK(xr_xir_compile_checked_read(&compile,packet.bytes,packet.length,&decoded,NULL)==XR_XIR_BAD_STRUCTURE && !decoded);
         memcpy(packet.bytes+offset,original,4);map_literal_packet_digest(&packet);
     }
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;
         status=xr_xir_compile_checked_read(&compile,packet.bytes,packet.length,&decoded,NULL);
         if(status!=XR_XIR_OUT_OF_MEMORY || decoded)fprintf(stderr,"Map packet fault %zu/%zu: status %u output %u\n",point,sites,(unsigned)status,decoded!=NULL);
@@ -71,7 +71,7 @@ static void map_literal_metadata_owners(void) {
     CHECK(xr_xir_compile_declarations_clone(&compile,&source,2,NULL,&copy)==XR_XIR_OK);
     size_t sites=physical_attempts-first;
     xr_xir_compile_declarations_free(copy);copy=NULL;CHECK(sites>0);
-    for(size_t site=0;site<sites;++site) {
+    for(size_t site=0;site<sites;site=fault_point_next(site,sites)) {
         physical_fail=physical_attempts+site;
         CHECK(xr_xir_compile_declarations_clone(&compile,&source,2,NULL,&copy)==XR_XIR_OUT_OF_MEMORY && !copy);
         physical_fail=SIZE_MAX;

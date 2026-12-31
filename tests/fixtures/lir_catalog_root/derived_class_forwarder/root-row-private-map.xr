@@ -1,3 +1,0 @@
-import { LockedEntry } from "./generic-forward"
-const items = try! JSON.parse<Map<string, LockedEntry>?>("null")
-print(items == null)

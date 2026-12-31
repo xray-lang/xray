@@ -1,0 +1,9 @@
+import {marker} from "./_order-runtime-values"
+var trace:i64=0
+var target:Array<i64>=[1,2]
+const old=target
+fn empty(tag:i64)->(){trace=trace*10+tag;if(tag==marker()){target=[3]};return ()}
+fn parts()->(Array<i64>,Array<i64>){trace=trace*10+2;target[0]=4;return (target,[5])}
+fn tail()->Array<i64>{trace=trace*10+4;target=[6];return target}
+const result=target.concat(...empty(1),target,...parts(),...empty(3),tail(),...empty(5))
+print(trace,len(result),result[0],result[1],result[2],result[3],result[4],result[5],len(old),old[0],target[0])

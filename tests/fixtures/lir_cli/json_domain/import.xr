@@ -1,0 +1,2 @@
+import "./_library" as JSON
+var value:JSON.Value=null

@@ -676,16 +676,18 @@ static void string_map_lookup_result(void) {
     xr_lir_module_destroy(test.module);
 }
 int main(int argc, char **argv) {
-    if (argc == 3) {
+    /* FOLDER NAME...: write the C of each case. */
+    for (int i = 2; i < argc; ++i) {
+        char path[4096];
+        int length = snprintf(path, sizeof(path), "%s/%s.c", argv[1], argv[i]);
+        CHECK(length > 0 && (size_t)length < sizeof(path));
         unsigned kind, opcode; char extra;
-        if (sscanf(argv[1], "division-%u-%u%c", &kind, &opcode, &extra) == 2) {
+        if (sscanf(argv[i], "division-%u-%u%c", &kind, &opcode, &extra) == 2) {
             CHECK(kind < 8 && kind != 5 && opcode < 2);
-            division_admission(kind, opcode ? XR_LIR_REM : XR_LIR_DIV, argv[2]);
-            return 0;
-        }
-        emit(argv[1], argv[2]);
-        return 0;
+            division_admission(kind, opcode ? XR_LIR_REM : XR_LIR_DIV, path);
+        } else emit(argv[i], path);
     }
+    if (argc > 2) return 0;
     CHECK(argc == 1);
     string_map_lookup_result();
     for (unsigned variant = 0; variant < 8; ++variant)

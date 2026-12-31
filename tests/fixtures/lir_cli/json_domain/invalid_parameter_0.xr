@@ -1,0 +1,4 @@
+struct Phantom<T>{value:i64}
+struct Pair<K:Hashable&Copyable,V:Copyable>{values:Map<K,Array<V?>>}
+fn decode<T>() -> i64 where T: JSON.Decodable {return 23}
+print(decode<Pair<i64,i64>>())

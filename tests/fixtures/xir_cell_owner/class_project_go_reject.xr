@@ -1,7 +1,0 @@
-fn worker(value: ref i64) -> i64 { value += 1; return value; }
-class Holder {
-    value: i64
-    init() { this.value = 40; }
-}
-export fn run() -> i64 { const storage = Holder(); return await go worker(ref storage.value); }
-fn main() -> i64 { return run(); }

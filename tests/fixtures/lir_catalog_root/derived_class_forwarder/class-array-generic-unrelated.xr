@@ -1,3 +1,0 @@
-import {Shipment, unrelated} from "./generic-forward"
-
-print((try? unrelated<Array<Shipment>>("[]")) == null)

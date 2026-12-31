@@ -1,0 +1,5 @@
+import { Counter } from "./_class_identity_more_value"
+
+export fn advance(value: Counter) -> i64 {
+    return value.add()
+}

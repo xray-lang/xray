@@ -1,0 +1,47 @@
+{
+  "enum_payload_struct_with_missing_text": {
+    "stdout": "2? 3q2\n5n5 6w5\nempty\n"
+  },
+  "enum_type_name": {
+    "stdout": "Color\nColor\nShape\n"
+  },
+  "fixed_array_in_fields": {
+    "stdout": "5 12 20\nfound\n12 13 54\n24 40\n117 7 9\n1 7\n9 0\n1 30 4\n7 0\n11\n9 1\n2\n-1\n4 -1\n6 7\na 9\nb -1\n20\n-1\n"
+  },
+  "generic_argument_kinds": {
+    "stdout": "2\n[[1, 2], [3]]\n1 4\n[\"t\", null]\n5\n[(1, \"one\"), (2, \"two\")]\n7\n[Set(['q'])]\ne\n8\n9 10\n11\n1 2\n"
+  },
+  "member_of_every_kind": {
+    "stdout": "1 - 1 true g1 1 p1 false 10 1\nnew end 50 true ? -1 z true -1 1\nlast 2 2 end\nb 1 77\n77 w2 2 true g2 2 p2 true 20 1\nnone\nrows 23\n-6cell\nplaces 1\nt e 3 - t\n"
+  },
+  "object_field_invariance": {
+    "stdout": "5/<none>\n-1/abc\n-1/<none>\nAlice/-1\nBob/3\n"
+  },
+  "object_optional_sparse_fields": {
+    "stdout": "late\ntrue\ntrue\n25\ntrue\n7\ntrue\n"
+  },
+  "recursive_copies": {
+    "stdout": "1109 10\n57 10\n33 6\n9 3\none 0\n2 1\n-1 99999\n"
+  },
+  "recursive_enums": {
+    "stdout": "[{k=[{k=7;t='x1';};nil;];t='x2';};nil;]\n[nil;<nilx2;[{k=7;t='x1';};nil;]x3;>;]\n(-;4;-;)\n[{k=[{k=7;t='x1';};nil;];t='x2';};nil;]\n[[2;];1;'end';]\n2\n3\n16\n40\n"
+  },
+  "recursive_structs": {
+    "stdout": "root(d b(c)) 49\nroot(a b) 6\nroot(d b(c) n3(n2(n1))) 55\nn3(n2(n1)) 49\n17 600\n7\n[10, 20, 30, 50, 60, 70, 80, 90]\nfirst\nsecond 0\nthird 1\n1[a,2[],b,]\ndoc(one two(deep)) 11\ntrue 7\n7\n[6, 2, 3]\n2\n{\"name\":\"a\",\"size\":1,\"children\":[{\"name\":\"x\",\"size\":5,\"children\":[]}]}\np(q) 10\nlink\n"
+  },
+  "rune_places": {
+    "stdout": "true 1114111 7 true 3\nx null é 4\na 1\n界 2\nnone\none é\npair 界 9 😀\n界 q ['q', '界']\nn q true\nz\n{'b': 1, 'a': 3, 'n': 2, '界': 2}\ná 3 [225, 1114111, 99]\ntrue false 2\n['a', '界']\n['c', 'b', '畍']\nk 界\n界\n"
+  },
+  "tuple_alignment": {
+    "stdout": "second\n"
+  },
+  "union_in_fields": {
+    "stdout": "a 8 [one1]\np3\n5 1\ntrue\nleaf x1\nleaf number\nmany 2 true\nempty\nnone true\na 1\nb [two2]\nc p3\na [again1]\na [again1]\nb [two2]\nc p3\ntext last1\nnumber\n#7\nt! [sent1]\n"
+  },
+  "union_parts": {
+    "stdout": "p1[s2]3 8[s2]3[new] 3 4\np1[s2]3  [new]\nempty\nf1.5\na2\nr0.5\nn\n4\n[t1] 5\n0 p9\n1 [one1]\n2 -7\na [again]\nb [z1]\nc 12\nfalse true\n[z1]\ntrue 2\nnull null [made1] [more2]\n[more3]\n"
+  },
+  "values_of_a_type_parameter": {
+    "stdout": "b\n[1] [2, 3] [2, 3]\n[1, 1, 2, 2] [\"x\", \"x\"]\n[7] r 1\n[\"n\", \"n\", \"n\", \"n\", \"n\", \"n\"] 4\nbad [1]\n"
+  }
+}

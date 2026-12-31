@@ -1,0 +1,2 @@
+const xs:Array<i64>=[1]
+print(xs.some(...(fn(x)->i64{return x},)))

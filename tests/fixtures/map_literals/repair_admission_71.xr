@@ -1,0 +1,2 @@
+const first:Array<i64|string>=[1]
+var values=["a",...first]

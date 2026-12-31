@@ -1,3 +1,0 @@
-export fn length(value: string) -> i32 {
-    return len(value) as i32
-}

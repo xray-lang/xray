@@ -40,11 +40,11 @@ class Counter {
         this.count = 0
     }
 
-    ref increment() {
+    increment() {
         this.count = this.count + 1
     }
 
-    ref decrement() {
+    decrement() {
         this.count = this.count - 1
     }
 
@@ -90,7 +90,7 @@ class Builder {
         this.value = ""
     }
 
-    ref append(s: string) -> Builder {
+    append(s: string) -> Builder {
         this.value += s
         return this
     }
@@ -172,4 +172,3 @@ fn test_multi_param_methods() {
     expectEqual(calc.add(3, 5), 8)
     expectEqual(calc.multiply(2, 3, 4), 24)
 }
-

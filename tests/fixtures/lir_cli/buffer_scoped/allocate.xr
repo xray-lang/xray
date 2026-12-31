@@ -1,0 +1,19 @@
+import mem
+fn sizeOf(size: i64) -> i64 {
+    const buffer = mem.Buffer(size)
+    return len(buffer)
+}
+print(sizeOf(0))
+print(sizeOf(4096))
+print(len(mem.Buffer(17)))
+const aligned = mem.Buffer(33, 4096)
+const alias = aligned
+print(len(alias))
+fn borrowBytes() {
+    var buffer = mem.Buffer(33)
+    unsafe {
+        const pointer = buffer.borrowPtr()
+        print(len(buffer))
+    }
+}
+borrowBytes()

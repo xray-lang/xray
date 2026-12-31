@@ -1,3 +1,0 @@
-var bytes = Array<u8>(4)
-var view: Slice<u8> = bytes[:]
-var words: Slice<u16> = view.reinterpret()

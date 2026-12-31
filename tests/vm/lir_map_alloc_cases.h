@@ -111,14 +111,12 @@ static void map_borrowed_literal_fault_and_skip(void) {
     }
     CHECK(literal_source);
 
-    if (vm_death_name) {
-        uint64_t take_read = 1;
-        allocation_probe(program, &take_read, 1);
-    }
+    uint64_t take_read = 1;
+    if (vm_death_name) allocation_probe(program, &take_read, 1);
     size_t literal_budget = SIZE_MAX;
-    size_t success_budget = allocation_sweep("map", 0, program, 64, literal_source, &literal_budget);
+    size_t success_budget = allocation_sweep("map", 0, program, &take_read, 1, literal_source, &literal_budget);
     CHECK(literal_budget < success_budget);
-    uint64_t value = 0, take_read = 1;
+    uint64_t value = 0;
     CHECK(execute(program, &take_read, 1, &value) == XR_RBC_OK && value == 42);
 
     /* The exact fault that prevents first use has no effect on the edge that skips it. */

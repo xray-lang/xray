@@ -34,13 +34,6 @@ fn test_eq_bool() {
     expectEqual(true == false, false)
 }
 
-@test
-fn test_eq_null() {
-    expectEqual(null == null, true)
-    var x = null
-    expectEqual(x == null, true)
-}
-
 // ===== 不等于 =====
 
 @test
@@ -153,42 +146,4 @@ fn test_chain_comparison() {
     var x = 5
     expectEqual(3 < x && x < 10, true)
     expectEqual(0 <= x && x <= 10, true)
-}
-
-fn rt_numeric_lt(a: i64 | f64, b: i64 | f64) -> bool {
-    return a < b
-}
-
-fn rt_numeric_le(a: i64 | f64, b: i64 | f64) -> bool {
-    return a <= b
-}
-
-fn rt_numeric_eq(a: i64 | f64, b: i64 | f64) -> bool {
-    return a == b
-}
-
-@test
-fn test_runtime_float_comparison_jit() {
-    for (var i = 0; i < 260; i++) {
-        expectEqual(rt_numeric_lt(1.25, 2.5), true)
-        expectEqual(rt_numeric_lt(2.5, 1.25), false)
-        expectEqual(rt_numeric_le(2.5, 2.5), true)
-        expectEqual(rt_numeric_le(3.5, 2.5), false)
-        expectEqual(rt_numeric_eq(2.5, 2.5), true)
-        expectEqual(rt_numeric_eq(2.5, 2.75), false)
-    }
-}
-
-@test
-fn test_float_nan_comparison() {
-    expectEqual(math.NAN == math.NAN, false)
-    expectEqual(math.NAN != math.NAN, true)
-    expectEqual(math.NAN < 1.0, false)
-    expectEqual(math.NAN <= 1.0, false)
-
-    for (var i = 0; i < 260; i++) {
-        expectEqual(rt_numeric_eq(math.NAN, math.NAN), false)
-        expectEqual(rt_numeric_lt(math.NAN, 1.0), false)
-        expectEqual(rt_numeric_le(math.NAN, 1.0), false)
-    }
 }

@@ -1,0 +1,1 @@
+export open class Far { protected get() -> i64 { return 33 } }

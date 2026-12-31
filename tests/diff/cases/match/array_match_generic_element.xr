@@ -1,0 +1,16 @@
+fn first<T>(items: Array<T>, fallback: move T) -> T {
+    return match (items) {
+        [head, ..] => copy head,
+        _          => fallback,
+    }
+}
+
+fn finish(value: i64) -> i64 {
+    return value
+}
+
+fn referenceAnswer() -> i64 {
+    return finish(first([42], 0) + first(Array<i64>(), 0))
+}
+
+print(referenceAnswer())

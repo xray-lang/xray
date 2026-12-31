@@ -1,0 +1,16 @@
+fn grow(value: ref string) {
+    value += "!"
+}
+fn choose(n: i64) -> i64 {
+    if (n > 0) {
+        var value = "left"
+        grow(ref value)
+        print(value)
+    }
+    var after = "right"
+    grow(ref after)
+    print(after)
+    return len(after)
+}
+print(choose(0))
+print(choose(1))

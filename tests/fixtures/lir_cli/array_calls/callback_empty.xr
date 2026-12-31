@@ -1,0 +1,2 @@
+import {inspectEmpty} from "./_empty-values"
+print(inspectEmpty())

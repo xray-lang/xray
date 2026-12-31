@@ -12,154 +12,97 @@ The list of names in the generated C holds every function on the way to a
 recursion and leaves out those whose listing only costs speed.
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import re
-from pathlib import Path
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.artifacts import attempt_folder, run_attempt
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/lib"))
 from xraytest import proc
+from xraytest.artifacts import attempt_folder, run_attempt
+from xraytest.products import BACKENDS, build_products, run_checks, same
 
-HEADER = b"[Fatal] stack overflow\n"
-DEEP = b"21250\n" * 3
-DEPTH = b"7168\n" * 5 + b"300\n"
-
-
-LISTED = re.compile(r'\(void \(\*\)\(void\)\)(xrl_\w+), ((?:"[^"]*" ?)+),')
-NAMES = {
-    "names.xr": (b"529714\n13\n", ["<closure>", "<init>", "calledTwice", "leadsToRecursion", "main", "mutualInner",
-                                   "mutualOuter", "recursesThroughCallback", "recursive", "runsCallback"]),
-    "names_leaf_callback.xr": (b"333\n", []),
-}
-
-
-def product_name(stem):
-    return stem + (".exe" if os.name == "nt" else "")
-
-
-class Runner:
-    def __init__(self, binary, compiler, work):
-        self.binary = binary
-        self.compiler = compiler
-        self.work = work
-        self.environment = dict(os.environ, NO_COLOR="1", XRAY_BACKTRACE="0")
-        self.environment.pop("XRAY_STACK_MB", None)
-        self.failures = []
-        self.checked = 0
-
-    def run(self, command, cwd, **settings):
-        result = proc.run([str(part) for part in command], cwd=cwd, env=dict(self.environment, **settings),
-                          timeout=120)
-        assert not result.timed_out, (result.argv, "timed out")
-        return result.returncode, result.stdout.replace(b"\r\n", b"\n"), result.stderr.replace(b"\r\n", b"\n")
-
-    def build(self, cwd, source):
-        product = cwd / product_name(Path(source).stem)
-        status, out, err = self.run([self.binary, "build", "--native", source, "-o", product,
-                                     "--cc", self.compiler], cwd)
-        if status != 0 or not product.is_file():
-            self.failures.append((str(cwd / source), "native build failed", status, out, err))
-            return None
-        return product
-
-    def expect_output(self, label, result, output):
-        self.checked += 1
-        if result != (0, output, b""):
-            self.failures.append((label, "expected output", result))
-
-    def expect_overflow(self, label, result, *frames):
-        self.checked += 1
-        status, out, err = result
-        if status != 1 or out or not err.startswith(HEADER) or any(frame not in err for frame in frames):
-            self.failures.append((label, "expected a stack overflow report naming " + repr(frames), result))
+FIXTURES = ROOT / "tests/fixtures/lir_cli"
+# What a program prints, or the functions that its report names.
+PRINTED = {"deep": "21250\n" * 3, "names": "529714\n13\n", "names_leaf_callback": "333\n"}
+REPORTED = {"forever": ("down (",), "forever_task": ("down (", "run")}
+LISTED = {"names": ["<closure>", "<init>", "calledTwice", "leadsToRecursion", "main", "mutualInner", "mutualOuter",
+                    "recursesThroughCallback", "recursive", "runsCallback"], "names_leaf_callback": []}
+ROW = re.compile(r'\(void \(\*\)\(void\)\)(xrl_\w+), ((?:"[^"]*" ?)+),')
+# The same of the programs that call C: program, settings and result.
+C_PROGRAMS = (
+    *(("main", {"XRAY_WORKERS": workers}, "7168\n" * 5 + "300\n") for workers in ("1", "2", "4")),
+    *(("forever", {"XRAY_WORKERS": workers}, ("native code (", "dive")) for workers in ("1", "4")),
+    # 48 MiB, which only a wider stack holds.
+    ("wide", {}, ("native code (", "use")),
+    ("wide", {"XRAY_STACK_MB": "64"}, "49152\n"),
+)
 
 
-def check_xray(runner, fixtures):
-    """Plain Xray recursion on both backends."""
-    cwd = runner.work / "xray"
-    shutil.copytree(fixtures / "stack_overflow", cwd)
-    for backend in ("vm", "native"):
-        def execute(source):
-            if backend == "vm":
-                return runner.run([runner.binary, "run", source], cwd)
-            product = runner.build(cwd, source)
-            return runner.run([product], cwd) if product else None
-
-        deep = execute("deep.xr")
-        if deep: runner.expect_output(f"{backend} deep", deep, DEEP)
-        forever = execute("forever.xr")
-        if forever: runner.expect_overflow(f"{backend} forever", forever, b"\n    in down (")
-        task = execute("forever_task.xr")
-        if task: runner.expect_overflow(f"{backend} forever_task", task, b"\n    in down (", b"\n    in run")
+def check_run(command, environment, folder: Path, expected: str | tuple[str, ...]) -> None:
+    result = proc.run(command, cwd=folder, env=environment, timeout=120)
+    assert not result.timed_out, "timed out"
+    output, errors = (text.replace("\r\n", "\n") for text in (result.stdout_text(), result.stderr_text()))
+    if isinstance(expected, str):
+        same((result.returncode, output, errors), (0, expected, ""))
+        return
+    same((result.returncode, output), (1, ""))
+    assert errors.startswith("[Fatal] stack overflow\n"), errors
+    assert all(f"\n    in {name}" in errors for name in expected), errors
 
 
-def listed_names(text):
+def check_list(generated: Path, expected: list[str]) -> None:
     """The functions the list names by their own address, not through the
     functions that start tasks or the program."""
-    table = text.partition("xrl_functions[] = {")[2].partition("\n};")[0]
-    rows = [(symbol, "".join(re.findall(r'"([^"]*)"', name))) for symbol, name in LISTED.findall(table)]
+    table = generated.read_text(encoding="utf-8").partition("xrl_functions[] = {")[2].partition("\n};")[0]
+    rows = [(symbol, "".join(re.findall(r'"([^"]*)"', name))) for symbol, name in ROW.findall(table)]
     assert rows and len(rows) == table.count("{"), table
-    return sorted({re.sub(r"closure\d+", "closure", name) for symbol, name in rows if re.match(r"xrl_f\d", symbol)})
+    same(sorted({re.sub(r"closure\d+", "closure", name) for symbol, name in rows if re.match(r"xrl_f\d", symbol)}),
+         expected)
 
 
-def check_names(runner, fixtures):
-    """Which functions the generated C lists for the report."""
-    cwd = runner.work / "names"
-    shutil.copytree(fixtures / "stack_overflow", cwd)
-    for source, (output, names) in NAMES.items():
-        product = runner.build(cwd, source)
-        if product: runner.expect_output(f"native {source}", runner.run([product], cwd), output)
-        runner.expect_output(f"vm {source}", runner.run([runner.binary, "run", source], cwd), output)
-        runner.checked += 1
-        generated = cwd / (source + ".c")
-        result = runner.run([runner.binary, "build", "-c", source, "-o", generated], cwd)
-        listed = listed_names(generated.read_text(encoding="utf-8")) if result[0] == 0 else None
-        if listed != names: runner.failures.append((source, "expected the listed names " + repr(names), listed, result))
-
-
-def check_c(runner, fixtures):
-    """C code called from Xray, which only native programs run."""
-    cwd = runner.work / "c"
-    shutil.copytree(fixtures / "stack_depth", cwd)
-    depth, forever, wide = (runner.build(cwd, source) for source in ("main.xr", "forever.xr", "wide.xr"))
-    if depth:
-        for workers in ("1", "2", "4"):
-            runner.expect_output(f"depth XRAY_WORKERS={workers}", runner.run([depth], cwd, XRAY_WORKERS=workers),
-                                 DEPTH)
-    if forever:
-        for workers in ("1", "4"):
-            runner.expect_overflow(f"C forever XRAY_WORKERS={workers}",
-                                   runner.run([forever], cwd, XRAY_WORKERS=workers),
-                                   b"\n    in native code (", b"\n    in dive")
-    if wide:
-        runner.expect_overflow("C 48 MiB on a default worker", runner.run([wide], cwd),
-                               b"\n    in native code (", b"\n    in use")
-        runner.expect_output("C 48 MiB with XRAY_STACK_MB=64", runner.run([wide], cwd, XRAY_STACK_MB="64"),
-                             b"49152\n")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--compiler", required=True)
     args = parser.parse_args()
-    fixtures = args.root.resolve() / "tests/fixtures/lir_cli"
     args.output.mkdir(parents=True, exist_ok=True)
-    work = attempt_folder("stack-", args.output.resolve())
-    runner = Runner(args.binary.resolve(), args.compiler, work)
-    check_xray(runner, fixtures)
-    check_names(runner, fixtures)
-    check_c(runner, fixtures)
-    if runner.failures:
-        for failure in runner.failures:
-            print(repr(failure), file=sys.stderr)
-        raise SystemExit(f"Stack failures: {len(runner.failures)}. Artifacts: {work}")
-    print(f"Stack cases: {runner.checked}")
+    binary, folder = args.binary.resolve(), attempt_folder("stack-", args.output).resolve()
+    environment = {name: value for name, value in os.environ.items() if name != "XRAY_STACK_MB"}
+    environment |= {"NO_COLOR": "1", "XRAY_BACKTRACE": "0"}
+    expected = PRINTED | REPORTED
+    programs = {name: FIXTURES / f"stack_overflow/{name}.xr" for name in expected}
+    products = build_products(binary, programs, folder, environment, dict.fromkeys(programs, ()))
+
+    project = folder / "c"
+    shutil.copytree(FIXTURES / "stack_depth", project)
+
+    def build(name: str) -> Path:
+        product = project / f"{name}.exe"
+        result = proc.run([binary, "build", "--native", f"{name}.xr", "-o", product, "--cc", args.compiler],
+                          cwd=project, env=environment, timeout=300)
+        assert result.ok, f"{name}: {result.combined_text()}"
+        return product
+
+    names = sorted({name for name, _, _ in C_PROGRAMS})
+    with ThreadPoolExecutor() as pool:
+        with_c = dict(zip(names, pool.map(build, names)))
+
+    checks = [(f"{name} on {backend}", partial(check_run, products[name][backend].command,
+                                               products[name][backend].environment, folder, expected[name]))
+              for name in programs for backend in BACKENDS]
+    checks += [(f"{name}: list", partial(check_list, folder / f"{name}.c", listed)) for name, listed in LISTED.items()]
+    checks += [(f"C {name} {settings}", partial(check_run, [with_c[name]], environment | settings, project, result))
+               for name, settings, result in C_PROGRAMS]
+    return run_checks(checks)
 
 
 if __name__ == "__main__":

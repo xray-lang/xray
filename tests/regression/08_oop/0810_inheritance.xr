@@ -64,8 +64,6 @@ class Vehicle {
     drive() -> string {        return "test"
     }
 
-
-
 }
 
 class Car extends Vehicle {
@@ -101,38 +99,6 @@ fn test_polymorphism() {
 }
 
 // ===== 继承字段访问 =====
-
-class Base {
-    value: i64
-
-    init(v) {
-        this.value = v
-    }
-
-    getValue() -> i64 {        return this.value
-    }
-}
-
-class Derived extends Base {
-    extra: i64
-
-    init(v, e) {
-        super(v)
-        this.extra = e
-    }
-
-    getSum() -> i64 {        return this.value + this.extra
-    }
-}
-
-@test
-fn test_inherited_field_access() {
-    var d = Derived(10, 5)
-    expectEqual(d.value, 10)
-    expectEqual(d.extra, 5)
-    expectEqual(d.getValue(), 10)
-    expectEqual(d.getSum(), 15)
-}
 
 // ===== super() 多参数 =====
 
@@ -198,4 +164,3 @@ fn test_super_method_call() {
     expectEqual(bird.speak(), "Bird: Tweety chirps")
     expectEqual(bird.parentSpeak(), "Tweety makes a sound")
 }
-

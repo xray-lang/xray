@@ -1,3 +1,2 @@
---> 1:1 E0352
-misplaced 2:13
-type 'JSON.Value' is not iterable
+--> 2:13 E0323
+`for` cannot go through a value of this type

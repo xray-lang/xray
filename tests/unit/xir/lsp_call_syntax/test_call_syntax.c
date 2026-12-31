@@ -140,29 +140,26 @@ done:
     if(!released)xr_compile_resources_release(resources);
     CHECK(!runtime_live&&!runtime_bytes);return status;
 }
-int main(int argc,char **argv) {
+int main(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(8)*1024*1024,true};
     CHECK(limits.memory_mode==XR_COMPILE_MEMORY_FINITE);size_t total=0;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--resources")));
     for(size_t mode=0;mode<=sizeof(other_cases)/sizeof(*other_cases);++mode) {
     XrCompileResourceStats required={0};
     runtime_attempts=0;CHECK(once(mode,limits,&required)==XR_XIR_OK);size_t sites=runtime_attempts;total+=sites;
     printf("call syntax mode=%zu sites=%zu allocated=%llu peak=%llu held=%llu; physical=0/0\n",mode,sites,
         (unsigned long long)required.allocated_bytes,(unsigned long long)required.peak_bytes,(unsigned long long)required.held_bytes);
-    if(argc==2&&!strcmp(argv[1],"--resources")) {
-        for(size_t i=0;i<sites;++i) {
-            runtime_attempts=0;runtime_fail_at=i;
-            CHECK(once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);
-        }
-        runtime_fail_at=SIZE_MAX;
-        for(int delta=-1;delta<=1;++delta) {
-            CHECK(required.peak_bytes&&required.peak_bytes<INT64_MAX);
-            XrCompileResourceLimits cut={XR_COMPILE_MEMORY_FINITE,delta<0?required.peak_bytes-1:required.peak_bytes+(unsigned)delta,true};
-            CHECK(once(mode,cut,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-        }
-        CHECK(once(mode,limits,NULL)==XR_XIR_OK);
-        printf("all %zu allocation prefixes and 3 held-memory boundaries passed; physical=0/0\n",sites);
+    for(size_t i=0;i<sites;++i) {
+        runtime_attempts=0;runtime_fail_at=i;
+        CHECK(once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);
     }
+    runtime_fail_at=SIZE_MAX;
+    for(int delta=-1;delta<=1;++delta) {
+        CHECK(required.peak_bytes&&required.peak_bytes<INT64_MAX);
+        XrCompileResourceLimits cut={XR_COMPILE_MEMORY_FINITE,delta<0?required.peak_bytes-1:required.peak_bytes+(unsigned)delta,true};
+        CHECK(once(mode,cut,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
+    }
+    CHECK(once(mode,limits,NULL)==XR_XIR_OK);
+    printf("all %zu allocation prefixes and 3 held-memory boundaries passed; physical=0/0\n",sites);
     }
     printf("call syntax total allocation sites=%zu; modes=%zu; physical=0/0\n",total,
         1+sizeof(other_cases)/sizeof(*other_cases));

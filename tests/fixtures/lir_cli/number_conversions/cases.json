@@ -1,0 +1,49 @@
+{
+  "f32_i64_range": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "f32_to_i64": {
+    "stdout": "-42\n42\n0\n0\n-9223372036854775808\n9223371487098961920\n"
+  },
+  "f64_i64_module_range": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "f64_i64_range": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "f64_i64_roundtrip": {
+    "stdout": "42.0\n-42\n-123\n0\n"
+  },
+  "f64_i64_side_effect": {
+    "stdout": "9\n-42\n6\n"
+  },
+  "f64_i64_spill": {
+    "stdout": "36855\n"
+  },
+  "f64_i64_unused_range": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "f64_same_width": {
+    "stdout": "-0.0\nnan\n"
+  },
+  "f64_text": {
+    "stdout": "v=3.5\n-0.0\ninf -inf nan\n"
+  },
+  "f64_text_spill": {
+    "stdout": "1080\n"
+  },
+  "f64_to_i64": {
+    "stdout": "-42\n42\n0\n-9223372036854775808\n"
+  },
+  "i64_to_f64": {
+    "stdout": "42.0\n-42.0\n1\n1\n"
+  }
+}

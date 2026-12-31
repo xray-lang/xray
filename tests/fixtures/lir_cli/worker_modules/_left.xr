@@ -1,0 +1,3 @@
+import {mark, shared} from "./_shared"
+const initialized = mark("left")
+export fn left() -> i64 { return shared() * 10 + initialized }

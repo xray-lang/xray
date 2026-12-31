@@ -1,0 +1,1 @@
+const bad = (x: i64) => {value: x}

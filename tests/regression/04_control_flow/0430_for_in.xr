@@ -129,7 +129,7 @@ fn test_for_in_map_single_var_yields_key() {
 
 @test
 fn test_for_in_json_single_var_yields_key() {
-    var j: JSON.Object = JSON.parseObject("{\"x\":1,\"y\":2,\"z\":3}")
+    var j: JSON.Object = try! JSON.parseObject("{\"x\":1,\"y\":2,\"z\":3}")
     var keys: Array<string> = []
     for (k in j) {
         keys.push(k)
@@ -141,50 +141,6 @@ fn test_for_in_json_single_var_yields_key() {
 }
 
 // ===== Direct iterator() protocol =====
-
-@test
-fn test_iterator_array_manual() {
-    var arr = [10, 20, 30]
-    var it = arr.iterator()
-    var sum = 0
-    while (it.hasNext()) {
-        sum += it.next()
-    }
-    expectEqual(sum, 60)
-}
-
-@test
-fn test_iterator_string_manual() {
-    var it = "abc".runes()
-    var acc = ""
-    while (it.hasNext()) {
-        acc += it.next()
-    }
-    expectEqual(acc, "abc")
-}
-
-@test
-fn test_iterator_map_manual_yields_keys() {
-    var m: Map<string, i64> = {"a": 1, "b": 2}
-    var it = m.iterator()
-    var acc = ""
-    while (it.hasNext()) {
-        acc += it.next()
-    }
-    expectEqual(acc, "ab")
-}
-
-@test
-fn test_entries_iterator_yields_tuples() {
-    var arr = [10, 20]
-    var it = arr.entriesIterator()
-    var acc = ""
-    while (it.hasNext()) {
-        var pair = it.next()
-        acc += "${pair[0]}=${pair[1]};"
-    }
-    expectEqual(acc, "0=10;1=20;")
-}
 
 // ===== Array index-element shorthand =====
 

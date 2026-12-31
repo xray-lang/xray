@@ -26,7 +26,7 @@ static void immediate(uint32_t *code, size_t pc, XrRbcOp op, uint32_t a, int64_t
     XR_CHECK(xr_rbc_encode(code + pc, (XrRbcOperands) {op, a, 0, 0, value}), "fixture immediate");
 }
 
-static XrRbcFunction make_fib(uint32_t code[13]) {
+static inline XrRbcFunction make_fib(uint32_t code[13]) {
     immediate(code, 0, XR_RBC_LOADI, 1, 2);
     emit(code, 1, XR_RBC_LT, 0, 1, 0);
     XR_CHECK(xr_rbc_jump(code + 2, 2, 12, 13), "fib base case");
@@ -43,7 +43,7 @@ static XrRbcFunction make_fib(uint32_t code[13]) {
     return (XrRbcFunction) {code, 13, NULL, 0, 6, 1, NULL, 0, 0};
 }
 
-static XrRbcFunction make_loop(uint32_t code[10]) {
+static inline XrRbcFunction make_loop(uint32_t code[10]) {
     immediate(code, 0, XR_RBC_LOADI, 1, 0);
     immediate(code, 1, XR_RBC_LOADI, 2, 0);
     immediate(code, 2, XR_RBC_LOADI, 3, 1);
@@ -57,7 +57,7 @@ static XrRbcFunction make_loop(uint32_t code[10]) {
     return (XrRbcFunction) {code, 10, NULL, 0, 4, 1, NULL, 0, 0};
 }
 
-static XrRbcFunction make_countdown(uint32_t code[11]) {
+static inline XrRbcFunction make_countdown(uint32_t code[11]) {
     immediate(code, 0, XR_RBC_LOADI, 1, 0);
     emit(code, 1, XR_RBC_EQ, 0, 1, 0);
     XR_CHECK(xr_rbc_jump(code + 2, 2, 10, 11), "countdown base case");

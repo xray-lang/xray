@@ -1,0 +1,9 @@
+fn show(n: i64) {
+    const text = "é\0${n}"
+    print(len(text))
+    print(text)
+}
+show(7)
+show(-2)
+print(len(""))
+print(len("😀e\u{301}"))

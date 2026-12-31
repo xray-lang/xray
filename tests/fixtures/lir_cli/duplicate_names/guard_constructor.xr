@@ -1,0 +1,3 @@
+class C{init(){}
+init(){}}
+print(0)

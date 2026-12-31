@@ -1,5 +1,0 @@
-fn invalid<T: Copyable>(value:(T,string))->T {
-    const (first,_)=copy value
-    first.fetchAdd(1)
-    return first
-}

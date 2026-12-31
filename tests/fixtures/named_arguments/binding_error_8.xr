@@ -1,0 +1,2 @@
+fn f(a:i64,...tail:i64)->i64{return a}
+print(f(a:1,tail:2))

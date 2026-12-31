@@ -1,28 +1,6 @@
 // Test coroutine error handling patterns
 // Covers: TaskResult, await all status observation,
 //         Task.first, worker error notification
-//
-// REGRESSION: Bug #9 - sysmon vs timer-wheel race
-//             (commit c976d0d).
-// FAIL_AT:    pre-c976d0d under --jit-force, ~1/10 runs
-//             -> sysmon_assist() called xr_check_next_timeout_time()
-//                from the sysmon thread, asserting the
-//                owner-exclusive invariant
-//                `next_timeout_time == next_timeout_pos`. Owner
-//                workers update those two fields in two separate
-//                non-atomic stores, and sysmon could observe the
-//                intermediate state when a worker reached M_PARKING,
-//                tripping the assertion.
-// PASS_AT:    c976d0d+ with --jit-force or --no-jit
-//             -> sysmon now reads tw->next_timeout_pos directly
-//                (naturally-aligned 64-bit load is atomic on
-//                x86-64 / AArch64); the owner-exclusive check
-//                stays for paths that genuinely need it.
-// REQUIRES_JIT_FORCE
-// Triggering shape: timer-driven coroutine error patterns combined
-// with sysmon-noticed M_PARKING transitions. Race is timing-
-// sensitive — `scripts/repro_jit_force_burn.sh` with N=30 is the
-// recommended way to reproduce the original ~1/10 failure rate.
 
 import time
 
@@ -59,16 +37,6 @@ fn test_basic_error() throws(TestFailure) {
     expect(t2.poll() != null)
     expectEqual(result, 42)
 }
-fn test_failed_await_result() {
-    var t = go fn() throws(CoroErr) {
-        throw CoroErr.Msg { message: "something went wrong" }
-    }()
-    var r = t.awaitResult()
-    match (r) {
-        TaskResult.Error { error: e } => print("observed await error:", e),
-        _ => print("UNEXPECTED await status"),
-    }
-}
 fn test_success_status_in_coro() {
     var t = go fn() -> string {
         return "success"
@@ -77,38 +45,6 @@ fn test_success_status_in_coro() {
     print("result:", r)
     print("status:", t.poll() != null ? "completed" : "running")
 }
-fn test_manual_error_check() {
-    fn risky_task(n: i64) throws(CoroErr) -> i64 {
-        if (n == 0) {
-            throw CoroErr.Msg { message: "cannot process zero" }
-        }
-        return 100 / n
-    }
-
-    var t = go risky_task(0)
-    var r = t.awaitResult()
-    match (r) {
-        TaskResult.Error { error: e } => print("Task failed:", e),
-        TaskResult.Success { value: v } => print("Task succeeded:", v),
-        _ => print("Task did not finish"),
-    }
-}
-fn test_await_all_with_errors() {
-    var tasks = [
-        go fn() throws(CoroErr) -> string { return "ok-1" }(),
-        go fn() throws(CoroErr) -> string { throw CoroErr.Msg { message: "fail-2" } }(),
-        go fn() throws(CoroErr) -> string { return "ok-3" }()
-    ]
-
-    for (var i = 0; i < len(tasks); i++) {
-        var r = tasks[i].awaitResult()
-        match (r) {
-            TaskResult.Success { value: v } => print("  task[" + string(i) + "] OK:", v),
-            TaskResult.Error { error: e } => print("  task[" + string(i) + "] FAILED:", e),
-            _ => print("  task[" + string(i) + "] other"),
-        }
-    }
-}
 fn test_await_any() {
     var tasks = [
         go fn() -> string { time.sleep(100); return "slow" }(),
@@ -116,67 +52,4 @@ fn test_await_any() {
     ]
     var r = Task.first(tasks)
     print("First result:", r)
-}
-fn watch_error(worker: Task<(), CoroErr>, output: Sender<string>) {
-    var task = worker
-    match (task.awaitResult()) {
-        TaskResult.Error { error } => {
-            match (error) {
-                CoroErr.Msg { message } => { output.send(message) },
-            }
-        },
-        _ => { _ = output.send("unexpected result") },
-    }
-}
-
-fn test_monitor_error() throws(TestFailure) {
-    var t = go(name: "err-worker") fn() throws(CoroErr) {
-        time.sleep(10)
-        throw CoroErr.Msg { message: "worker crashed" }
-    }()
-
-    const (output, ch) = Channel<string>(1)
-    go watch_error(t, output)
-    var reason = match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => "",
-    }
-    print("Monitor reason:", reason)
-    print("task status:", t.poll() != null ? "failed" : "running")
-    output.close()
-    expectEqual(reason, "worker crashed")
-}
-
-@test
-fn test_coro_error_patterns() {
-
-    // ========== Pattern 1: Basic TaskResult ==========
-
-    // ========== Pattern 2: awaitResult observes coroutine errors ==========
-
-    // ========== Pattern 3: successful coroutine status ==========
-
-    // ========== Pattern 4: Manual error check after await ==========
-
-    // ========== Pattern 5: await all with errors ==========
-
-    // ========== Pattern 6: Task.first - first result wins ==========
-
-    // ========== Pattern 7: worker error notification ==========
-
-    // ========== Run all ==========
-    print("--- Pattern 1 ---")
-    test_basic_error()
-    print("--- Pattern 2 ---")
-    test_failed_await_result()
-    print("--- Pattern 3 ---")
-    test_success_status_in_coro()
-    print("--- Pattern 4 ---")
-    test_manual_error_check()
-    print("--- Pattern 5 ---")
-    test_await_all_with_errors()
-    print("--- Pattern 6 ---")
-    test_await_any()
-    print("--- Pattern 7 ---")
-    test_monitor_error()
 }

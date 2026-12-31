@@ -1,0 +1,23 @@
+{
+  "arguments": {
+    "stdout": "-- many\n1 true c 2.5\ne 2 7 8 i\nnull token m 200\ntext\nf 9\n5 6\n-- kept\n11 a+\n12 b+\n3 100\n-- moved\nn1\nn2\nn3\n-- forms of a call\n1 one\n2 two\ndefault\ntwice\ntwice\nfirst\nsecond\nthird\n-- another module\n1 x\n2 y\n"
+  },
+  "body_waits": {
+    "stdout": "-- time\n0 r0\n1 r1\n2 r2\ncleanups 1\n-- a task\n0\n1\n4\n9\ncleanups 2\n-- one stream after another\ntick 0\nn0 r0\ntick 1\nn1 r1\nlast\ncleanups 13\n-- a consumer that is a task\n[\"r0\", \"r1\", \"r2\", \"r3\"] 14\n-- given up while it waits\nonly\ncleanups 15\n"
+  },
+  "element_kinds": {
+    "stdout": "== capacity 0\n-- struct\np0 p1 2\n1 2.5 c d 5\n-- enum\ntrue\nfalse\nempty\ns at 7\n-- string\nreceived w0\nw1\nw2\nnothing left\n-- tuple\n1 one\n2 two\n-- nullable\n5\n-1\ntext\nnone\nnone\nplace\n-- union\nnumber\ntext six\n-- collections\n2 r0 1\n2 r1 2\n[[\"g0\", \"mine\"], [\"g0\", \"g1\"], [\"g0\", \"g1\", \"g2\"]]\nin a map\n2 true\n6\n-- objects\n0 same\n1 t1\n2 t2\n0 same\n11\nend 0\nend 1\n-- type parameters\nheld\nheld\ngeneric\ngeneric\n2\n2\n-- words\n200\n255\n0.5\n-1.5\ntrue\nfalse\na\né\n-- task\n12\n== capacity 1\n-- struct\np0 p1 2\n1 2.5 c d 5\n-- enum\ntrue\nfalse\nempty\ns at 7\n-- string\nreceived w0\nw1\nw2\nnothing left\n-- tuple\n1 one\n2 two\n-- nullable\n5\n-1\ntext\nnone\nnone\nplace\n-- union\nnumber\ntext six\n-- collections\n2 r0 1\n2 r1 2\n[[\"g0\", \"mine\"], [\"g0\", \"g1\"], [\"g0\", \"g1\", \"g2\"]]\nin a map\n2 true\n6\n-- objects\n0 same\n1 t1\n2 t2\n0 same\n11\nend 0\nend 1\n-- type parameters\nheld\nheld\ngeneric\ngeneric\n2\n2\n-- words\n200\n255\n0.5\n-1.5\ntrue\nfalse\na\né\n-- task\n12\n== capacity 8\n-- struct\np0 p1 2\n1 2.5 c d 5\n-- enum\ntrue\nfalse\nempty\ns at 7\n-- string\nreceived w0\nw1\nw2\nnothing left\n-- tuple\n1 one\n2 two\n-- nullable\n5\n-1\ntext\nnone\nnone\nplace\n-- union\nnumber\ntext six\n-- collections\n2 r0 1\n2 r1 2\n[[\"g0\", \"mine\"], [\"g0\", \"g1\"], [\"g0\", \"g1\", \"g2\"]]\nin a map\n2 true\n6\n-- objects\n0 same\n1 t1\n2 t2\n0 same\n11\nend 0\nend 1\n-- type parameters\nheld\nheld\ngeneric\ngeneric\n2\n2\n-- words\n200\n255\n0.5\n-1.5\ntrue\nfalse\na\né\n-- task\n12\n"
+  },
+  "made_anywhere": {
+    "stdout": "-- beside cleanups and errors\nw0\nw1\ncleaned\nw0\nw1\ncaught\n-- in a generic function\n[\"g\", \"g\"] [4, 4] 2\n-- as a value\nreturned\nreturned\nw0\ntrue\nfield\n-- from a function value\nw0\n12\nw0\nw1\n"
+  },
+  "merged_kinds": {
+    "stdout": "-- each source keeps its order\ntrue 20 20 20\n-- strings\n[\"x0\", \"x1\", \"x2\", \"y0\", \"y1\", \"y2\"]\n-- one source\ns0\nempty\ns1\nempty\n[0, 0]\n[1, 10]\n0 pair\n1 pair\neven\nnone\neven\na\nñ\n-- totals\n25\n25\n7 9\n-- a stream of streams, and the ends of channels\ninner0\ninner1\n[\"made\", \"sent\"]\n"
+  },
+  "moved_iterator": {
+    "stdout": "0 16\n16\n"
+  },
+  "released_early": {
+    "stdout": "-- a loop that stops\np1\ncleanups 25\n-- unread elements\ncleanups 40\ncleanups 40\n-- a second receiver\n0 1\ncleanups 0\n2\n-- nothing read\neach cleanup ran\n-- a consumer that is cancelled\ncancelled\ncleanups 1\n-- merged\n10\ncleanups 2\n"
+  }
+}

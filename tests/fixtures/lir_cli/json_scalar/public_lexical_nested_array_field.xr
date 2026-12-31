@@ -1,4 +1,4 @@
-import {parsePacket, defaultsUsed} from "./generic-forward"
+import {parsePacket, defaultsUsed} from "./lexical_nested_array_field_reader"
 
 fn reject(text: string, expected: JSON.ParseError, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) {
     try {

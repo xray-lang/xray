@@ -1,0 +1,7 @@
+fn write(p: MutPtr<u8>) {
+    unsafe { p.storeLE(0, 1) }
+}
+
+fn writeUnchecked(p: MutPtr<u8>) {
+    unsafe { p.storeLEUnchecked(0, 1) }
+}

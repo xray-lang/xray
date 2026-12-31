@@ -1,0 +1,8 @@
+const SECRET: [u8; 8] = comptime [11, 22, 33, 44, 55, 66, 77, 88]
+
+fn readSecret(index: i64) -> i64 {
+    var bytes: Slice<u8> = SECRET[:]
+    return bytes[index] as i64
+}
+
+print(readSecret(5))

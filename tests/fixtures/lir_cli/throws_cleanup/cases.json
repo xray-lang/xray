@@ -1,0 +1,7 @@
+{
+  "grid_4_1": {"c_count": {"xrt_managed_home_clear(": 16, " / ": 4}, "stdout": "52\n"},
+  "grid_8_1": {"c_count": {"xrt_managed_home_clear(": 32, " / ": 8}, "stdout": "106\n"},
+  "grid_8_4": {"c_count": {"xrt_managed_home_clear(": 32, " / ": 32}, "stdout": "202\n"},
+  "error": {"stdout": "zero\nzero\nzero\nzero\ntrue\n"},
+  "error_payload": {"stdout": "bad-0\nbad-0\nbad-0\nbad-0\ntrue\n"}
+}

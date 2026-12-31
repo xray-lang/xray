@@ -1,0 +1,2 @@
+var xs={"a":1}
+xs.set(value:2,value:3,key:"a")

@@ -1,4 +1,4 @@
-import {parseRows, parseIntegerRows} from "./generic-forward"
+import {parseRows, parseIntegerRows} from "./lexical_scalar_map_array_reader"
 
 fn expectIntegerError(text: string, expected: JSON.ParseError) {
     try {

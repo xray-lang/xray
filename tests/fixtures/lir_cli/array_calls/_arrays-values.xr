@@ -1,0 +1,2 @@
+fn append<T>(xs:ref Array<T>,value:move T){xs.push(...(move value,))}
+export fn inspect()->bool{var xs=Array<i64>.withCapacity(...(4,));append<i64>(ref xs,3);xs.set(...(0,7));const old=xs;xs.reserve(...(8,));xs.set(...(0,9));return old.get(...(0,))==7 && xs.get(...(0,))==9 && xs.capacity>=8}

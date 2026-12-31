@@ -1,0 +1,7 @@
+import { plus_one, twice, item_inc } from "./_function_value_lib"
+
+fn apply(step: fn(i64) -> i64, value: i64) -> i64 { return step(value) }
+
+const steps = [plus_one, twice, item_inc]
+for (step in steps) { print(apply(step, 5)) }
+print(twice(plus_one(item_inc(1))))

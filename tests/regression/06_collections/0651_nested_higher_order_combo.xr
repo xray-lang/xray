@@ -159,32 +159,6 @@ fn test_every_with_nested_filter() {
 
 // ===== reduce building complex structure =====
 
-@test
-fn test_reduce_build_nested_map() {
-    var entries = [
-        GroupedItem{ group: "fruit", item: "apple" },
-        GroupedItem{ group: "veg", item: "carrot" },
-        GroupedItem{ group: "fruit", item: "banana" },
-        GroupedItem{ group: "veg", item: "pea" }
-    ]
-    // Group by category
-    var seed: Map<string, Array<string>> = {}
-    var grouped = entries.reduce(fn(acc, e) {
-        var next = copy acc
-        var items = next.get(e.group)
-        if (items == null) {
-            items = []
-            next.set(e.group, copy items!)
-        }
-        items!.push(e.item)
-        return next
-    }, move seed)
-    expectEqual(len(grouped.get("fruit")!), 2)
-    expectEqual(len(grouped.get("veg")!), 2)
-    expectEqual(grouped.get("fruit")![0], "apple")
-    expectEqual(grouped.get("veg")![1], "pea")
-}
-
 // ===== Chain with closure capturing loop variable =====
 
 @test
@@ -304,28 +278,6 @@ fn test_nested_some_with_map() {
 }
 
 // ===== reduce building array of arrays =====
-
-@test
-fn test_reduce_builds_grouped_arrays() {
-    var nums = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-    // Group into chunks of 3
-    var seed: Array<i64> = []
-    var chunks = nums.reduce(fn(acc, val) {
-        var next = copy acc
-        var last = next[len(next) - 1]
-        if (len(last) < 3) {
-            last.push(val)
-        } else {
-            next.push([val])
-        }
-        return next
-    }, [seed])
-    expectEqual(len(chunks), 3)
-    expectEqual(len(chunks[0]), 3)
-    expectEqual(chunks[0][0], 1)
-    expectEqual(chunks[1][0], 4)
-    expectEqual(chunks[2][2], 9)
-}
 
 // ===== filter + map + reduce + findIndex interleaved in loop =====
 

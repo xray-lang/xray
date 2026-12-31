@@ -1,0 +1,5 @@
+const divisor = 0
+fn r(n: i64) -> i64 { return n % divisor }
+print(1)
+print(r(8))
+print(99)

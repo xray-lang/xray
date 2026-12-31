@@ -1,0 +1,65 @@
+{
+  "json_decode_nullable_nested_object": {
+    "stdout": "false\nfalse\nHangzhou\n310000\nfalse\ntrue\nfalse\ntrue\ntrue\n"
+  },
+  "json_decode_object_loop_reuse": {
+    "stdout": "21\n"
+  },
+  "json_decode_typed_fields": {
+    "stdout": "false\nAda\n37\ntrue\n9.5\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n4\ntrue\n"
+  },
+  "json_document_order_and_size": {
+    "stdout": "[] | TypeMismatch | [] {\"m\":[]}\n{} | object of 0 | {} {\"m\":{}}\nnull | TypeMismatch | null {\"m\":null}\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n[true,false,null] | TypeMismatch | [true,false,null] {\"m\":[true,false,null]}\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n{\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]} | object of 3 | {\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]} {\"m\":{\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]}}\n[\"A\\n\\\"\",\"\",\"𝄞中\"] | TypeMismatch | [\"A\\n\\\"\",\"\",\"𝄞中\"] {\"m\":[\"A\\n\\\"\",\"\",\"𝄞中\"]}\nDuplicateField | DuplicateField | DuplicateField\nDuplicateField | DuplicateField | DuplicateField\n{\"a\":{\"a\":1},\"b\":{\"a\":2}} | object of 2 | {\"a\":{\"a\":1},\"b\":{\"a\":2}} {\"m\":{\"a\":{\"a\":1},\"b\":{\"a\":2}}}\nOutOfRange | OutOfRange | OutOfRange\nOutOfRange | OutOfRange | OutOfRange\n[-9223372036854775808,0.0,-0.0] | TypeMismatch | [-9223372036854775808,0.0,-0.0] {\"m\":[-9223372036854775808,0.0,-0.0]}\nDuplicateField | DuplicateField | DuplicateField\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n20000 true\n20000 20000\ntrue\ntrue\n"
+  },
+  "json_edits_in_place": {
+    "stdout": "true false true\n[1,{\"k\":[\"two\",3]}] [1,{\"k\":[1,2,3]},null]\n[[1,{\"k\":[\"two\",3]}],{\"k\":[\"two\",3]}]\n[\"last\",{\"k\":[\"two\",3]}]\n{\"list\":[3,2]} {\"p\":{\"q\":{\"r\":\"deep\"}}}\n{\"list\":[1,2]} {}\ntrue false\n{\"o\":{},\"one\":true,\"two\":true} {\"p\":{\"q\":{\"r\":\"deep\"}},\"one\":{\"in\":1},\"two\":{\"in\":1}} {\"p\":{\"q\":{\"r\":\"deep\"}}}\n{\"list\":[3,\"two\"]} {\"list\":[3,2]}\nno 0 true\n[] {\"q\":1}\ntrue\ntrue\ntrue\ntrue\n{\"x\":1}\nindex\npath\nvalue\n[1,{\"a\":5}]\ntrue {\"o\":{\"p\":2}}\nobject\n{\"here\":1}\n"
+  },
+  "json_float_text": {
+    "stdout": "[10.0,120.0,-7.0,0.0,-0.0,0.1,1000000000000000.0,1e+16,1e+21,0.0001,1e-5,5e-324,1.7976931348623157e+308]\n10.0 true true true\n120.0 true true true\n-7.0 true true true\n0.0 true true true\n-0.0 true true true\n0.1 true true true\n1000000000000000.0 true true true\n1e+16 true true true\n1e+21 true true true\n0.0001 true true true\n1e-5 true true true\n5e-324 true true true\n1.7976931348623157e+308 true true true\n{\"value\":10.0,\"more\":[100.0,2.5]}\n{\"a\":30.0,\"b\":3}\n[10.0,100.0,1.2,100,1e+16]\n"
+  },
+  "json_generic_every_shape": {
+    "stdout": "true\n2 2\ntrue false\n0 2\n"
+  },
+  "json_generic_imported_record": {
+    "stdout": "1\n5\n2\n2\n1\n1\n2\n9\n7\n6\ntrue\nb\ntrue\nfalse\nfalse\n3\ntrue\ntrue\nfalse\nMissingField\n"
+  },
+  "json_generic_partial_read": {
+    "stdout": "2\n1\nb\nread\nUnknownField\nOutOfRange\nread\nTypeMismatch\nread\nMissingField\nread\nTypeMismatch\nread\nread\nTypeMismatch\nread\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\n3\n3\n2\n3\n7\n2\n4\n5\n5\n2\ntrue\nDuplicateField\nInvalidSyntax\n"
+  },
+  "json_namespace_value_scalar_target": {
+    "stdout": "1\n2.5\ntrue\n-7\n"
+  },
+  "json_parse_typed_direct": {
+    "stdout": "Ada\n37\nHangzhou\n30.25\ntrue\n3\n3\n1\n1\n2\n"
+  },
+  "json_parse_typed_error_path": {
+    "stdout": "kind:TypeMismatch\nmissing:MissingField\nduplicate:DuplicateField\nmalformed:InvalidSyntax\n"
+  },
+  "json_parse_value_invalid_panic": {
+    "stdout": "empty:InvalidSyntax\nsyntax:InvalidSyntax\ntrue\n"
+  },
+  "json_path_edit_errors": {
+    "stdout": "empty path | NotFound | NotFound | NotFound\nkey in a number | TypeMismatch | TypeMismatch | TypeMismatch\nkey in a string | TypeMismatch | TypeMismatch | TypeMismatch\nkey in null | TypeMismatch | TypeMismatch | TypeMismatch\nkey in an array | TypeMismatch | TypeMismatch | TypeMismatch\nindex in an object | TypeMismatch | TypeMismatch | TypeMismatch\nindex at the root | TypeMismatch | TypeMismatch | TypeMismatch\nwrong kind before the end | TypeMismatch | TypeMismatch | TypeMismatch\nwrong kind deeper | TypeMismatch | TypeMismatch | TypeMismatch\nmissing parent | NotFound | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5},\"gone\":{\"a\":1}} | NotFound\nmissing parent of an index | NotFound | NotFound | NotFound\nindex out of bounds | NotFound | NotFound | absent\nnegative index | NotFound | NotFound | absent\nout of bounds before the end | NotFound | NotFound | NotFound\nlast key missing | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5,\"new\":1}} | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5,\"new\":1}} | absent\nlast key present | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":1}} | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":1}} | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{}}\nitem in an array | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5}} | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5}} | {\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[{\"k\":true}],\"map\":{\"0\":5}}\n"
+  },
+  "json_typed_root_values": {
+    "stdout": "7\ntrue\nok\n3\nfalse\n9\nfalse\n2\nfalse\n2\ntrue\ntrue\ntrue\n"
+  },
+  "json_typed_root_values_map_enum": {
+    "stdout": "2\ntrue\nfalse\ntrue\n[\"Text\",\"Binary\"]\ntrue\nfalse\ntrue\n"
+  },
+  "json_value_may_be_missing": {
+    "stdout": "none n1\nn1\nnone\nn1 4\nn1\nn1 none\nn1 none\n"
+  },
+  "json_with_rest_and_path": {
+    "stdout": "ada\n{\"extra\":7}\n{\"name\":\"ada\",\"age\":null,\"nested\":{\"id\":1},\"extra\":7}\nada\ntrue\nbob\ntrue\nfalse\ntrue\ncaught-nullable-require\nlin\ntrue\n1 {\"extra\":2}\n1 {}\nnull {}\n"
+  },
+  "json_with_rest_errors": {
+    "stdout": "1 a 2 {}\n1 a 2 {\"x\":[3]}\nInvalidSyntax\nInvalidSyntax\nInvalidSyntax\nTypeMismatch\nTypeMismatch\nTypeMismatch\nOutOfRange\nMissingField\nMissingField\nUnknownField\nDuplicateField\ndone\n"
+  },
+  "json_with_rest_generic_errors": {
+    "stdout": "a 3\nTypeMismatch\nMissingField\nUnknownField\nInvalidSyntax\nOutOfRange\nb\nTypeMismatch\nDuplicateField\n2\nTypeMismatch\nmembers beside the record: 1\ncaught TypeMismatch\ncaught MissingField\ncleanup\n1\ncleanup\nTypeMismatch\n1\n-1\nfirst: TypeMismatch\n7\nfirst: InvalidSyntax\nTypeMismatch\n"
+  },
+  "object_json_codec_bridge": {
+    "stdout": "Ada\n37\nHangzhou\n310000\nfalse\nAda\n37\nHangzhou\n310000\n{\"name\":\"Ada\",\"age\":37,\"address\":{\"city\":\"Hangzhou\",\"zip\":310000}}\n"
+  }
+}

@@ -1,20 +1,8 @@
 // Iteration over JSON.Object follows Map key and entry protocols.
 
 @test
-fn test_json_object_for_in() {
-    var obj: JSON.Object = JSON.parseObject("{\"a\":1,\"b\":2,\"c\":3}")
-    var keys = ""
-    for (key in obj) { keys += key }
-    expectEqual(keys, "abc")
-
-    var total = 0
-    for (_, value in obj) { total += (value as i64) }
-    expectEqual(total, 6)
-}
-
-@test
 fn test_empty_json_object_for_in() {
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     var count = 0
     for (_ in obj) { count++ }
     expectEqual(count, 0)

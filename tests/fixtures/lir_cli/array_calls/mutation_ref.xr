@@ -1,0 +1,3 @@
+var xs:Array<i64>=[1]
+var n:i64=2
+xs.unshift(ref n)

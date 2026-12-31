@@ -1,14 +1,12 @@
 """xraytest -- the shared runtime for Xray's test and tooling scripts.
 
-One public implementation of the things every shell suite re-invented: running
-subprocesses, scratch workspaces, content-addressed cache keys, the only-shrink
-ratchet, resource-tagged parallelism, toolchain probes, and result reporting.
+Running commands with a limit that ends the whole process tree, scratch folders,
+the host C toolchain, native program images, and the table of known failures.
 
-A runner locates the package with `bootstrap()` and imports submodules:
+A runner puts tests/lib on sys.path, itself or with `bootstrap()`, and imports
+the submodules it needs:
 
-    from xraytest import bootstrap
-    bootstrap()
-    from xraytest import proc, workspace, cache, ratchet, scheduler, report
+    from xraytest import proc, workspace
 
 No install step: bootstrap() puts tests/lib on sys.path. The Python floor is
 XRAY_PYTHON_MIN_VERSION in CMakeLists.txt, which CI pins by reading it from
@@ -19,18 +17,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-
-__all__ = [
-    "bootstrap",
-    "platform",
-    "proc",
-    "workspace",
-    "cache",
-    "ratchet",
-    "scheduler",
-    "toolchain",
-    "report",
-]
 
 
 def lib_dir() -> Path:

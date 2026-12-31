@@ -1,13 +1,9 @@
 {
   "alias_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "array_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "await_in_body": {
     "source_error": ":8:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
@@ -22,88 +18,58 @@
     "source_error": ":3:28: error: a spawned body is a function value with no parameters or a direct call"
   },
   "basic": {
-    "exit": 0,
-    "stdout": "42\n81\n42\ntrue\nunit body\ntrue\n",
-    "stderr": ""
+    "stdout": "42\n81\n42\ntrue\nunit body\ntrue\n"
   },
   "cancel": {
     "source_error": ":8:3: error: E0380: a Thread has no such member: `cancel`"
   },
   "cleanup": {
-    "exit": 0,
-    "stdout": "body\n42\n",
-    "stderr": ""
+    "stdout": "body\n42\n"
   },
   "const_true_loop_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "constructor": {
     "source_error": ":1:11: error: a Thread has no constructor; start one with sys.Thread.spawn"
   },
   "destructure_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "for_in_const_literal_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "for_in_const_range_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "for_in_literal_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "for_loop_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "from_task": {
-    "exit": 0,
-    "stdout": "10\n22\n",
-    "stderr": ""
+    "stdout": "10\n22\n"
   },
   "helper_join": {
-    "exit": 0,
-    "stdout": "helper joined 42\n42\n",
-    "stderr": ""
+    "stdout": "helper joined 42\n42\n"
   },
   "inner_function": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "lambda_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "loop_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "many": {
-    "exit": 0,
-    "stdout": "149500\n",
-    "stderr": ""
+    "stdout": "149500\n"
   },
   "mutable_capture": {
     "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
   },
   "nested_continue_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "options": {
     "source_error": ":8:22: error: sys.Thread.spawn takes one body: a function value with no parameters or a direct call"
@@ -114,9 +80,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "results": {
-    "exit": 0,
-    "stdout": "hello thread\n99\n1\n3\n",
-    "stderr": ""
+    "stdout": "hello thread\n99\n1\n3\n"
   },
   "suspends": {
     "source_error": ":9:7: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
@@ -125,37 +89,30 @@
     "source_error": ":6:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
   },
   "task_local": {
-    "exit": 0,
-    "stdout": "19\n19\n",
-    "stderr": ""
+    "stdout": "19\n19\n"
   },
   "template_join": {
-    "exit": 0,
-    "stdout": "joined 42\n",
-    "stderr": ""
+    "stdout": "joined 42\n"
   },
   "ternary_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "throws": {
     "source_error": ":11:28: error: sys.Thread.spawn body cannot throw; handle its errors inside it"
   },
   "unsafe_join": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "task_local_provide_in_body": {
-    "exit": 0,
-    "stdout": "19 req-7\n42 req-7\n19 req-7\n",
-    "stderr": ""
+    "stdout": "19 req-7\n42 req-7\n19 req-7\n"
   },
   "task_local_nested_thread": {
-    "exit": 0,
-    "stdout": "outer 19 root\ninner 19 nested\n",
-    "stderr": ""
+    "stdout": "outer 19 root\ninner 19 nested\n"
   },
-  "context_thread": {"exit": 0, "stdout": "thread req-9\n", "stderr": ""}
+  "context_thread": {
+    "stdout": "thread req-9\n"
+  },
+  "thread_local_value": {
+    "source_error": "{source}:11:20: error: E0358: a thread cannot share `local`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable"
+  }
 }

@@ -1,0 +1,13 @@
+fn force<T: Sendable & Copyable>(value: T?) -> T {
+    return copy value!
+}
+
+fn spawn<T: Sendable>(value: move T?) -> Task<T> {
+    return go force(copy value)
+}
+
+fn main() -> i64 {
+    return await spawn(null)
+}
+
+print(main())

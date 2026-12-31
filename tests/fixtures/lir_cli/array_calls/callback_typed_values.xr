@@ -1,0 +1,2 @@
+import {inspectTyped} from "./_typed-values-values"
+print(inspectTyped())

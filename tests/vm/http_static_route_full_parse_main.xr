@@ -1,4 +1,0 @@
-import { runHttpStaticRouteFullParse } from "./modules/http_static_route_full_parse_lib"
-
-await go runHttpStaticRouteFullParse()
-print("HTTP static route full-parse test passed")

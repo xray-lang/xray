@@ -232,6 +232,35 @@ static void test_registry_and_bits(void) {
     xr_lir_module_destroy(module);
 }
 
+static XrLirModule *make_case(const char *name) {
+    if (!strcmp(name, "fib")) {
+        /* This one prints. The run without arguments compares the answers of the others. */
+        (void)consume_vm(copy_and_retire(test_fib()), 1, NULL, 0);
+        return copy_and_retire(test_fib());
+    }
+    CHECK(!strcmp(name, "unit") || !strcmp(name, "loop") || !strcmp(name, "true") || !strcmp(name, "false"));
+    return copy_and_retire(!strcmp(name, "unit") ? make_unit() : !strcmp(name, "loop") ? make_loop() :
+        make_dominator(!strcmp(name, "true")));
+}
+
+static void emit_c(XrLirModule *module, uint32_t ordinal, const char *path) {
+    XrLirFunction root;
+    OK(xr_lir_function_at(module, ordinal, &root));
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrLirCRequest request = {.module = module, .entry = root,
+        .resources = resources, .translation_unit = path, .control = NULL};
+    XrLirCOutput output = {0};
+    CHECK(xr_lir_emit_c(&request, &output, NULL) == XR_LIR_C_OK);
+    xr_compile_resources_release(resources);
+    xr_lir_module_destroy(module);
+    FILE *file = fopen(path, "wb");
+    CHECK(file && fwrite(output.bytes, 1, output.length, file) == output.length);
+    CHECK(fclose(file) == 0);
+    xr_lir_c_output_free(&output);
+}
+
 int main(int argc, char **argv) {
     if (argc == 1) {
         test_readability();
@@ -248,31 +277,13 @@ int main(int argc, char **argv) {
         puts("Owned LIR reconstruction passed");
         return 0;
     }
-    CHECK(argc == 2 || argc == 3);
-    bool fib = !strcmp(argv[1], "fib"), unit = !strcmp(argv[1], "unit");
-    XrLirModule *module = fib ? test_fib() : unit ? make_unit() :
-        !strcmp(argv[1], "loop") ? make_loop() : make_dominator(strcmp(argv[1], "false") != 0);
-    module = copy_and_retire(module);
-    uint32_t ordinal = fib ? 1u : 0u;
-    if (argc == 2) {
-        uint64_t bits = consume_vm(module, ordinal, NULL, 0);
-        if (!fib) printf("%" PRIu64 "\n", bits);
-    } else {
-        XrLirFunction root;
-        OK(xr_lir_function_at(module, ordinal, &root));
-        XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
-        XrCompileResources *resources = NULL;
-        CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
-        XrLirCRequest request = {.module = module, .entry = root,
-            .resources = resources, .translation_unit = argv[2], .control = NULL};
-        XrLirCOutput output = {0};
-        CHECK(xr_lir_emit_c(&request, &output, NULL) == XR_LIR_C_OK);
-        xr_compile_resources_release(resources);
-        xr_lir_module_destroy(module);
-        FILE *file = fopen(argv[2], "wb");
-        CHECK(file && fwrite(output.bytes, 1, output.length, file) == output.length);
-        CHECK(fclose(file) == 0);
-        xr_lir_c_output_free(&output);
+    /* FOLDER NAME...: write the C of each case and run the printing one. */
+    CHECK(argc > 2);
+    for (int i = 2; i < argc; ++i) {
+        char path[4096];
+        int length = snprintf(path, sizeof(path), "%s/%s.c", argv[1], argv[i]);
+        CHECK(length > 0 && (size_t)length < sizeof(path));
+        emit_c(make_case(argv[i]), !strcmp(argv[i], "fib") ? 1u : 0u, path);
     }
     return 0;
 }

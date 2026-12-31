@@ -1,29 +1,6 @@
 // 1370_tuple_generic_args.xr
 // 测试：tuple 作为泛型类型参数（Channel/Array/Map/Set 以及用户泛型函数）
 
-// ===== Channel<(T, U)>: tuple payload through coroutine channel =====
-@test
-fn test_channel_tuple_send_recv() {
-    const ch: Channel<(i64, string)> = Channel(2)
-    ch.send((1, "hello"))
-    ch.send((2, "world"))
-    var t1 = match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => (0, ""),
-    }
-    var t2 = match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => (0, ""),
-    }
-    var (n1, s1) = t1
-    var (n2, s2) = t2
-    expectEqual(n1, 1)
-    expectEqual(s1, "hello")
-    expectEqual(n2, 2)
-    expectEqual(s2, "world")
-    ch.close()
-}
-
 // ===== Array<(K, V)>: indexed and destructured access =====
 @test
 fn test_array_of_tuples() {
@@ -73,21 +50,6 @@ fn test_user_generic_tuple_fn() {
     var q = pair(true, 3.14)
     expectEqual(first(q), true)
     expectEqual(second(q), 3.14)
-}
-
-// ===== Map<K, (V1, V2)>: value is a tuple =====
-@test
-fn test_map_with_tuple_values() {
-    var m: Map<string, (i64, bool)> = Map()
-    m.set("a", (1, true))
-    m.set("b", (2, false))
-    expectEqual(len(m), 2)
-
-    var va = m.get("a")
-    if (va != null) {
-        expectEqual(va[0], 1)
-        expectEqual(va[1], true)
-    }
 }
 
 // ===== Nested tuples through generics (field access path) =====

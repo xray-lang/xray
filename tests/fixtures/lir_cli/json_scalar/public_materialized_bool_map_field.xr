@@ -1,4 +1,4 @@
-import {anchor, defaultCount, read, readObject, requireAt} from "./generic-forward"
+import {anchor, defaultCount, read, readObject, requireAt} from "./materialized_bool_map_field_reader"
 
 fn verify() {
     assert(anchor() == 1)

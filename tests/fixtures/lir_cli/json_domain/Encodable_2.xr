@@ -1,0 +1,3 @@
+class Plain{}
+fn require<T>() -> i64 where T: JSON.Encodable {return 7}
+print(require<Plain>())

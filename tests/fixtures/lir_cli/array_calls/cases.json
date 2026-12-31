@@ -1,0 +1,149 @@
+{
+  "library_native": {
+    "stdout": "true 9\n"
+  },
+  "library_arrays": {
+    "stdout": "true\n"
+  },
+  "library_functions": {
+    "stdout": "3 4 5 10\n"
+  },
+  "library_cleanup": {
+    "stdout": "a 21\n"
+  },
+  "library_order_runtime": {
+    "stdout": "12322 true 0 2 1 9\n"
+  },
+  "library_scalar": {
+    "source_error": "{source}:1:24: error: call spread requires a statically known Tuple"
+  },
+  "library_arity": {
+    "source_error": "{source}:1:21: error: E0355: too many call arguments"
+  },
+  "library_ref": {
+    "source_error": "{source}:2:9: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+  },
+  "library_unit": {
+    "source_error": "{source}:1:9: error: E0355: this integer method does not take these arguments"
+  },
+  "library_io": {
+    "source_error": "{source}:3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "mutation_mutation": {
+    "stdout": "true\n"
+  },
+  "mutation_defaults": {
+    "stdout": "true\n"
+  },
+  "mutation_order_runtime": {
+    "stdout": "1234567 9 2 1 3 6 4 8 1 3 3 6\n"
+  },
+  "mutation_scalar": {
+    "source_error": "{source}:2:15: error: call spread requires a statically known Tuple"
+  },
+  "mutation_arity": {
+    "source_error": "{source}:2:9: error: E0355: too many call arguments"
+  },
+  "mutation_type": {
+    "source_error": "{source}:2:17: error: E0352: this value has another type than this place needs: `string` instead of `i8`"
+  },
+  "mutation_readonly": {
+    "source_error": "{source}:2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "mutation_ref": {
+    "source_error": "{source}:3:4: error: E0356: this parameter takes its argument over: pass it without `ref`"
+  },
+  "mutation_unit": {
+    "source_error": "{source}:2:4: error: E0355: too many call arguments"
+  },
+  "mutation_entries_arity": {
+    "source_error": "{source}:2:18: error: E0355: too many call arguments"
+  },
+  "mutation_io": {
+    "source_error": "{source}:3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "concat_context": {
+    "stdout": "true\n"
+  },
+  "concat_tuple_result": {
+    "stdout": "true\n"
+  },
+  "concat_growth": {
+    "stdout": "true\n"
+  },
+  "concat_zero": {
+    "stdout": "true\n"
+  },
+  "concat_order_runtime": {
+    "stdout": "12345 6 1 2 3 4 5 6 2 1 6\n"
+  },
+  "concat_scalar": {
+    "source_error": "{source}:2:20: error: call spread requires a statically known Tuple"
+  },
+  "concat_array": {
+    "source_error": "{source}:2:20: error: call spread requires a statically known Tuple"
+  },
+  "concat_ref": {
+    "source_error": "{source}:3:21: error: rest arguments require READ values"
+  },
+  "concat_type": {
+    "source_error": "{source}:2:22: error: E0352: this value has another type than this place needs: `string` instead of `i8`"
+  },
+  "concat_unit": {
+    "source_error": "{source}:2:17: error: () is the value of a function that returns nothing; this place needs another type"
+  },
+  "concat_type_arguments": {
+    "source_error": "{source}:2:10: error: E0357: give all type arguments of the call or none"
+  },
+  "concat_io": {
+    "source_error": "{source}:3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "callback_methods": {
+    "stdout": "true\n"
+  },
+  "callback_context": {
+    "stdout": "true\n"
+  },
+  "callback_typed_values": {
+    "stdout": "true\n"
+  },
+  "callback_empty": {
+    "stdout": "true\n"
+  },
+  "callback_nullable": {
+    "stdout": "true\n"
+  },
+  "callback_packed_runtime": {
+    "stdout": "123456 17 2 1 9\n"
+  },
+  "callback_order_runtime": {
+    "stdout": "123456 17 2 1 9\n"
+  },
+  "callback_scalar": {
+    "source_error": "{source}:2:17: error: call spread requires a statically known Tuple"
+  },
+  "callback_array": {
+    "source_error": "{source}:2:17: error: call spread requires a statically known Tuple"
+  },
+  "callback_arity": {
+    "source_error": "{source}:2:14: error: E0355: too many call arguments"
+  },
+  "callback_ref": {
+    "source_error": "{source}:3:10: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+  },
+  "callback_parameter": {
+    "source_error": "{source}:2:18: error: E0352: a parameter of the function has another type than this place gives it"
+  },
+  "callback_map_unit": {
+    "source_error": "{source}:2:10: error: the function returns nothing, but this place needs a value"
+  },
+  "callback_predicate": {
+    "source_error": "{source}:2:19: error: E0352: the function returns another type than this place needs"
+  },
+  "callback_unit": {
+    "source_error": "{source}:2:18: error: () is the value of a function that returns nothing; this place needs another type"
+  },
+  "callback_io": {
+    "source_error": "{source}:3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  }
+}

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../fault_points.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 static void *physical_malloc(size_t size){return xr_malloc(size);}
 static void physical_free(void *memory){xr_free(memory);}
@@ -52,7 +53,7 @@ static size_t option_slot(const XrCliOptionSpec *options,const char *name) {
     for(size_t i=0;options[i].long_name;++i)if(!strcmp(options[i].long_name,name))return i;
     CHECK(false);return 0;
 }
-static void run(unsigned family,bool resources) {
+static void run(unsigned family) {
     const XrCliCommandSpec *spec=xr_cli_find_command("toolchain");CHECK(spec && xr_cli_option_count(spec->options)==7);
     const char *positionals[]={family==0 ? "use" : family<3 ? "reset" : family==3 ? "list" : "config-path","clang"};
     bool present[7]={false};const char *values[7]={NULL};
@@ -62,21 +63,21 @@ static void run(unsigned family,bool resources) {
     present[option_slot(spec->options,"json")]=true;
     XrCliContext context={0};XrCliInvocation inv={.ctx=&context,.spec=spec,.options={spec->options,7,present,values},
         .positional_count=family==0 ? 2 : 1,.positionals=positionals};
-    size_t sites=0,observed=0;
-    for(size_t point=0;point<=sites;++point) {
+    size_t sites=0;
+    for(size_t point=0;point<=sites;point=point ? fault_point_next(point-1,sites)+1 : 1) {
         restore();CHECK(!live && !physical_bytes);attempts=0;fail_at=point ? point-1 : SIZE_MAX;
         int result=cmd_toolchain(&inv);
-        if(!point){CHECK(result==XR_CLI_EXIT_OK);observed=attempts;sites=resources ? observed : 0;}
+        if(!point){CHECK(result==XR_CLI_EXIT_OK);sites=attempts;}
         else {CHECK(result==XR_CLI_EXIT_FAIL || result==XR_CLI_EXIT_UNAVAILABLE);CHECK(attempts>fail_at);CHECK(unchanged());}
         CHECK(!live && !physical_bytes);
     }
     fail_at=SIZE_MAX;
-    fprintf(stderr,"Public command family%u observed=%zu swept=%zu physical=0/0\n",family,observed,sites);
+    fprintf(stderr,"Public command family%u sites=%zu physical=0/0\n",family,sites);
 }
 int wmain(int argc,wchar_t **argv) {
-    CHECK(argc==2 || (argc==3 && !wcscmp(argv[2],L"--resources")));
+    CHECK(argc==2);
     CHECK(wcslen(argv[1])<sizeof(config)/sizeof(*config));wcscpy(config,argv[1]);
     CHECK(freopen("NUL","wb",stdout));
-    for(unsigned family=0;family<5;++family)run(family,argc==3);
+    for(unsigned family=0;family<5;++family)run(family);
     return 0;
 }

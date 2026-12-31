@@ -1,2 +1,2 @@
---> 5:20 E0363
-closure cannot capture borrowed parameter 'data'
+--> 4:5 E0383
+this function value uses `data`, which is only borrowed here, so it cannot escape through field or collection storage; let it use a `copy`

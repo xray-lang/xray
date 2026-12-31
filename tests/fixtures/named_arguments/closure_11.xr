@@ -1,0 +1,1 @@
+fn outer(){const base=7;fn values(n:i64=2)->Iterator<i64>{yield base+n};const values_now=values()};outer()

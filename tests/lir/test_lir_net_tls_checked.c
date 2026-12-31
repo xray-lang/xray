@@ -102,22 +102,23 @@ static void verify_checked(const XrXirArtifact *artifact) {
         waiting += suspends;
     }
     CHECK(waiting && declared > waiting);
-    /* The exported function waits because the method it calls reaches the declaration. */
+    /* The exported function waits because the calls behind it reach the declaration. */
     CHECK(wrapper != UINT32_MAX);
-    XrXirEffectFacts caller = xr_xir_effects_read(effects, wrapper);
-    CHECK(caller.status == XR_XIR_OK && caller.control.suspend == XR_XIR_EFFECT_MAY &&
-        caller.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL);
-    XrXirEffectFacts method = xr_xir_effects_read(effects, caller.suspend_witness.callee);
-    CHECK(method.status == XR_XIR_OK && method.control.suspend == XR_XIR_EFFECT_MAY &&
-        method.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL);
-    const XrNativeEntry *reached = xr_native_entry(
-        module->declarations->functions[method.suspend_witness.callee].native_callable);
-    CHECK(reached && !strcmp(reached->module, NET_MODULE) && !strcmp(reached->name, "__tlsHandshake"));
+    const XrNativeEntry *reached = NULL;
+    for (uint32_t function = wrapper, step = 0; !reached; ++step) {
+        CHECK(step < module->function_count);
+        XrXirEffectFacts facts = xr_xir_effects_read(effects, function);
+        CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_MAY &&
+            facts.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL);
+        function = facts.suspend_witness.callee;
+        reached = xr_native_entry(module->declarations->functions[function].native_callable);
+    }
+    CHECK(!strcmp(reached->module, NET_MODULE) && !strcmp(reached->name, "__tlsHandshake"));
     xr_xir_compile_effects_free(effects);
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,
-    const char *stdlib, const char *packet_path) {
+    const char *stdlib, XrXirCheckedPacket *packet) {
     XrCompilerSession *session = NULL;
     CHECK(xr_compile_session_new(context->resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_PROJECT, "net-tls-checked", project};
@@ -130,44 +131,38 @@ static void write_checked(XrXirCompileContext *context, const char *project, con
         fprintf(stderr, "%d:%d: %s\n", diagnostic.line, diagnostic.column, diagnostic.message);
     CHECK(status == XR_XIR_OK && source.checked);
     verify_checked(source.checked);
-    XrXirCheckedPacket packet = {0};
-    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
-    FILE *file = fopen(packet_path, "wb");
-    CHECK(file);
-    CHECK(fwrite(packet.bytes, 1, packet.length, file) == packet.length);
-    CHECK(fclose(file) == 0);
-    xr_xir_compile_checked_packet_free(&packet);
+    CHECK(xr_xir_compile_checked_write(source.checked, packet, NULL) == XR_XIR_OK);
     xr_xir_compile_source_result_free(&source);
     xr_compile_session_free(session);
 }
 
-static void read_checked(XrXirCompileContext *context, const char *packet_path) {
-    FILE *file = fopen(packet_path, "rb");
-    CHECK(file && fseek(file, 0, SEEK_END) == 0);
-    long size = ftell(file);
-    CHECK(size > 0 && fseek(file, 0, SEEK_SET) == 0);
-    size_t length = (size_t)size;
-    uint8_t *bytes = xr_malloc(length);
-    CHECK(bytes && fread(bytes, 1, length, file) == length);
-    CHECK(fclose(file) == 0);
-    XrXirArtifact *decoded = NULL;
-    CHECK(xr_xir_compile_checked_read(context, bytes, length, &decoded, NULL) == XR_XIR_OK);
-    memset(bytes, 0xa5, length);
-    xr_free(bytes);
-    verify_checked(decoded);
-    xr_xir_compile_artifact_free(decoded);
-}
-
-int main(int argc, char **argv) {
-    CHECK((argc == 6 && strcmp(argv[1], "write") == 0) || (argc == 3 && strcmp(argv[1], "read") == 0));
+static XrXirCompileContext new_context(void) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {0};
     CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
     context.limits = xr_xir_compile_default_limits();
-    if (argc == 6)
-        write_checked(&context, argv[2], argv[3], argv[4], argv[5]);
-    else
-        read_checked(&context, argv[2]);
-    xr_compile_resources_release(context.resources);
+    return context;
+}
+
+/* The program and the library are read once. What a packet says must stand by itself. */
+int main(int argc, char **argv) {
+    CHECK(argc == 4);
+    XrXirCheckedPacket packet = {0};
+    XrXirCompileContext writer = new_context(), reader = new_context();
+    write_checked(&writer, argv[1], argv[2], argv[3], &packet);
+    size_t length = packet.length;
+    uint8_t *bytes = xr_malloc(length);
+    CHECK(length && bytes);
+    memcpy(bytes, packet.bytes, length);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_compile_resources_release(writer.resources);
+
+    XrXirArtifact *decoded = NULL;
+    CHECK(xr_xir_compile_checked_read(&reader, bytes, length, &decoded, NULL) == XR_XIR_OK);
+    memset(bytes, 0xa5, length);
+    xr_free(bytes);
+    verify_checked(decoded);
+    xr_xir_compile_artifact_free(decoded);
+    xr_compile_resources_release(reader.resources);
     return 0;
 }

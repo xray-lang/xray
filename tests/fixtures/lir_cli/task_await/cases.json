@@ -1,109 +1,254 @@
 {
   "callback_unwind": {
-    "exit": 0,
-    "stdout": "apply cleanup\n41\ncallback cleanup\napply cleanup\nrelay-7\ncancelled\napply cleanup\n43\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "apply cleanup\n41\ncallback cleanup\napply cleanup\nrelay-7\ncancelled\napply cleanup\n43\ntrue\ntrue\n"
   },
   "recovered_typed_class_invoke": {
-    "exit": 0,
-    "stdout": "10\n-1\n12\n-2\n2\n",
-    "stderr": ""
+    "stdout": "10\n-1\n12\n-2\n2\n"
   },
-  "deadlock_top_level_receive": {"exit": 1, "stdout": "before\n", "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:3:11-3:74 to receive from the channel made at {source}:2:5-2:37\n"},
-  "deadlock_await_cycle": {"exit": 1, "stdout": "before\n", "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:11:5-11:5 for task 1\n  task 1 (relay) started at {source}:9:11-9:16: waits at {source}:2:11-2:77 to receive from the channel made at {source}:7:5-7:37\n  task 2 (relay) started at {source}:10:11-10:17: waits at {source}:2:11-2:77 to receive from the channel made at {source}:8:5-8:37\n"},
-  "deadlock_select_send": {"exit": 1, "stdout": "", "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:10:5-10:5 in a select\n  task 1 (push) started at {source}:9:11-9:17: waits at {source}:2:5-2:5 to send on the channel made at {source}:8:5-8:37\n"},
-  "deadlock_after_top_level": {"exit": 1, "stdout": "top-level done\n", "stderr": "[Fatal] E0701: deadlock: 1 task is still waiting after the top-level code ended, and nothing can wake it\n  task 1 (stuck) started at {source}:5:11-5:12: waits at {source}:2:5-2:5 to receive from the channel made at {source}:8:1-8:33\n"},
-  "defer_discard_i64_await": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "defer_discard_i64_complete": {"exit": 0, "stdout": "completed\nroot-cleanup\n", "stderr": ""},
-  "defer_value_i64_await": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "defer_value_i64_complete": {"exit": 0, "stdout": "sum cleanup\n4951\ntwice cleanup\n45190\n", "stderr": ""},
-  "defer_discard_managed_await": {"exit": 0, "stdout": "completed\ncleanup\n", "stderr": ""},
-  "defer_discard_live_receiver": {"exit": 0, "stdout": "finished\nroot-cleanup\n", "stderr": ""},
-  "defer_discard_live_string": {"exit": 0, "stdout": "hello 12\nroot-cleanup\n", "stderr": ""},
-  "defer_task_aggregate_success": {"exit": 0, "stdout": "completed\ncleanup\n", "stderr": ""},
-  "defer_unit_await": {"exit": 1, "stdout": "normal-await\nnormal-cleanup\nchild-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "deadlock_top_level_receive": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:3:11-3:74 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "deadlock_await_cycle": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:11:5-11:5 for task 1\n  task 1 (relay) started at {source}:9:11-9:16: waits at {source}:2:11-2:77 to receive from the channel made at {source}:7:5-7:37\n  task 2 (relay) started at {source}:10:11-10:17: waits at {source}:2:11-2:77 to receive from the channel made at {source}:8:5-8:37\n"
+  },
+  "deadlock_select_send": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:10:5-10:5 in a select\n  task 1 (push) started at {source}:9:11-9:17: waits at {source}:2:5-2:5 to send on the channel made at {source}:8:5-8:37\n"
+  },
+  "deadlock_after_top_level": {
+    "exit": 1,
+    "stdout": "top-level done\n",
+    "stderr": "[Fatal] E0701: deadlock: 1 task is still waiting after the top-level code ended, and nothing can wake it\n  task 1 (stuck) started at {source}:5:11-5:12: waits at {source}:2:5-2:5 to receive from the channel made at {source}:8:1-8:33\n"
+  },
+  "defer_discard_i64_await": {
+    "exit": 1,
+    "stdout": "child-cleanup\nparent-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "defer_discard_i64_complete": {
+    "stdout": "completed\nroot-cleanup\n"
+  },
+  "defer_value_i64_await": {
+    "exit": 1,
+    "stdout": "child-cleanup\nparent-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "defer_value_i64_complete": {
+    "stdout": "sum cleanup\n4951\ntwice cleanup\n45190\n"
+  },
+  "defer_discard_managed_await": {
+    "stdout": "completed\ncleanup\n"
+  },
+  "defer_discard_live_receiver": {
+    "stdout": "finished\nroot-cleanup\n"
+  },
+  "defer_discard_live_string": {
+    "stdout": "hello 12\nroot-cleanup\n"
+  },
+  "defer_task_aggregate_success": {
+    "stdout": "completed\ncleanup\n"
+  },
+  "defer_unit_await": {
+    "exit": 1,
+    "stdout": "normal-await\nnormal-cleanup\nchild-cleanup\nroot-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
   "defer_unit_await_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: awaited-panic\n    at {raw_source}:4:5\n"
+    "stderr": "[Uncaught Panic] E0445: awaited-panic\n    at {source}:4:5\n"
   },
-  "defer_unit_await_waiter_cancelled": {"exit": 1, "stdout": "waiter-armed\nwaiter-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "guarded_sleep_nested_cleanup_task": {"exit": 1, "stdout": "42\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "guarded_sleep_unobserved_cleanup_task": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "guarded_sleep_await_failing_cleanup": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "defer_unit_await_waiter_cancelled": {
+    "exit": 1,
+    "stdout": "waiter-armed\nwaiter-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "guarded_sleep_nested_cleanup_task": {
+    "exit": 1,
+    "stdout": "42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "guarded_sleep_unobserved_cleanup_task": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "guarded_sleep_await_failing_cleanup": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
   "guarded_sleep_await_cleanup": {
     "exit": 1,
     "stdout": "cleanup\nchild\n42\nrestored\n2\n",
     "stderr": "[Uncaught Cancellation] at {source}:24:1-24:1\n"
   },
-  "guarded_sleep_captures": {"exit": 0, "stdout": "cleanup\n0\ntrue\n", "stderr": ""},
-  "guarded_sleep_cancel": {
-    "exit": 0,
-    "stdout": "child-cleanup\n2\n2\nalive\n",
-    "stderr": ""
+  "guarded_sleep_captures": {
+    "stdout": "cleanup\n0\ntrue\n"
   },
-  "guarded_sleep_wake": {"exit": 0, "stdout": "-1\nrestored\n0\nrestored\n1\nrestored\n", "stderr": ""},
+  "guarded_sleep_cancel": {
+    "stdout": "child-cleanup\n2\n2\nalive\n"
+  },
+  "guarded_sleep_wake": {
+    "stdout": "-1\nrestored\n0\nrestored\n1\nrestored\n"
+  },
   "guarded_sleep_mask": {
-    "exit": 0,
-    "stdout": "1\nmasked\n2\n2\n",
-    "stderr": ""
+    "stdout": "1\nmasked\n2\n2\n"
   },
   "json_live_receive": {
-    "exit": 0,
-    "stdout": "19\n2\nroot-alive\n",
-    "stderr": ""
+    "stdout": "19\n2\nroot-alive\n"
   },
-  "nullable_bytes_continuation": {"exit": 0, "stdout": "3\n0\n128\n255\n", "stderr": ""},
+  "nullable_bytes_continuation": {
+    "stdout": "3\n0\n128\n255\n"
+  },
   "nullable_bytes_continuation_cancel": {
-    "exit": 0,
     "stdout": "2\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
-  "runtime_live_worker": {"exit": 0, "stdout": "0\ntrue\ntrue\n16\n7\n0\n", "stderr": ""},
-  "task_local_worker_first_key": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "task_local_worker_key": {"exit": 0, "stdout": "replacement\ndefault\n1\n23\nsnapshot\n", "stderr": ""},
-  "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "match_then_await": {"exit": 0, "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n", "stderr": ""},
-  "divergent_task_binding": {"exit": 0, "stdout": "2\n", "stderr": ""},
-  "task_local_return": {"exit": 0, "stdout": "19\n19\n7\n", "stderr": ""},
-  "task_local_inherit": {"exit": 0, "stdout": "7\n10\n20\n", "stderr": ""},
-  "task_local_loop": {"exit": 0, "stdout": "0\n1\n7\n", "stderr": ""},
-  "task_local_throw": {"exit": 0, "stdout": "19\n7\n", "stderr": ""},
-  "task_local_scope": {"exit": 0, "stdout": "default\ndefault\nouter\nother\ninner\nother\nouter\nother\ndefault\ndefault\n", "stderr": ""},
-  "task_local_key": {"exit": 0, "stdout": "27\n27\n42\n42\n", "stderr": ""},
-  "task_local_wrong_default": {"source_error": ":1:29: error: E0352: this value has another type than this place needs: `string` instead of `i64`"},
-  "task_local_nonsendable": {"source_error": ":5:13: error: E0358: this type argument does not satisfy the constraint of its parameter"},
-  "provide_captured_key": {"source_error": ":3:41: error: E0352: this value has another type than this place needs: `string` instead of `i64`"},
-  "provide_parameter_key": {"source_error": ":2:14: error: provide key must be a const ContextKey binding"},
-  "provide_wrong_value": {"source_error": ":3:34: error: E0352: this value has another type than this place needs: `string` instead of `i64`"},
-  "provide_identifier": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "provide_mutable": {"source_error": ":3:14: error: provide key must be a const ContextKey binding"},
-  "provide_scalar": {"source_error": ":2:10: error: provide requires a ContextKey"},
-  "provide_entries": {"exit": 0, "stdout": "1\n10\nfirst\n7\n1\n", "stderr": ""},
-  "provide_qualified_key": {"exit": 0, "stdout": "23\n23\nx\n24\n7\n", "stderr": ""},
-  "provide_method_identifier": {"exit": 0, "stdout": "42\n42\n", "stderr": ""},
-  "provide_duplicate_key": {"source_error": ":2:16: error: provide names the same ContextKey twice"},
-  "provide_duplicate_import": {"source_error": ":3:25: error: provide names the same ContextKey twice"},
-  "provide_retired_spelling": {"source_error": ":2:1: error: provide bindings are written 'provide (key: value) { }'"},
-  "provide_empty": {"source_error": ":1:10: error: provide needs at least one binding"},
-  "provide_spread": {"source_error": ":2:13: error: provide spread requires a Context snapshot"},
-  "context_spread": {"exit": 0, "stdout": "spread 99 req-8\nexplicit-after 5 req-8\nspread-after 99 req-8\nempty 99 req-8\nrestored 3 local\noutside 99 req-8\n", "stderr": ""},
-  "context_worker": {"exit": 0, "stdout": "before 1 worker\nspread 42 req-7\nexplicit 5 req-7\nafter 1 worker\noutside 42 req-7\n", "stderr": ""},
-  "context_private_init": {"source_error": ":1:11: error: E0377: this constructor is private to its class"},
-  "context_get": {"source_error": ":3:9: error: E0380: there is no field with this name: `get`"},
-  "context_display": {"source_error": ":2:1: error: a value of this type cannot be shown as text"},
-  "context_capture_intrinsic": {"source_error": ":1:11: error: E0351: there is no value with this name here: `__contextCapture`"},
-  "context_chain_field": {"source_error": ":2:9: error: E0377: field '_chain' is private: only 'Context' itself can use it"},
-  "context_extends": {"source_error": ":1:7: error: E0350: the library does not open class 'Context' for inheritance. Store a 'Context' in a field and write your own methods"},
-  "context_key_display": {"source_error": ":2:10: error: ContextKey has no display; read its value with .get()"},
-  "context_key_set": {"source_error": ":2:7: error: ContextKey has no set; bind a value with provide (key: value) { }"},
+  "runtime_live_worker": {
+    "stdout": "0\ntrue\ntrue\n16\n7\n0\n"
+  },
+  "task_local_worker_first_key": {
+    "stdout": "42\n"
+  },
+  "task_local_worker_key": {
+    "stdout": "replacement\ndefault\n1\n23\nsnapshot\n"
+  },
+  "task_local_worker_default": {
+    "stdout": "42\n"
+  },
+  "match_then_await": {
+    "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n"
+  },
+  "divergent_task_binding": {
+    "stdout": "2\n"
+  },
+  "task_local_return": {
+    "stdout": "19\n19\n7\n"
+  },
+  "task_local_inherit": {
+    "stdout": "7\n10\n20\n"
+  },
+  "task_local_loop": {
+    "stdout": "0\n1\n7\n"
+  },
+  "task_local_throw": {
+    "stdout": "19\n7\n"
+  },
+  "task_local_scope": {
+    "stdout": "default\ndefault\nouter\nother\ninner\nother\nouter\nother\ndefault\ndefault\n"
+  },
+  "task_local_key": {
+    "stdout": "27\n27\n42\n42\n"
+  },
+  "task_local_wrong_default": {
+    "source_error": ":1:29: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "task_local_nonsendable": {
+    "source_error": ":5:13: error: E0358: this type argument does not satisfy the constraint of its parameter"
+  },
+  "provide_captured_key": {
+    "source_error": ":3:41: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "provide_parameter_key": {
+    "source_error": ":2:14: error: provide key must be a const ContextKey binding"
+  },
+  "provide_wrong_value": {
+    "source_error": ":3:34: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "provide_identifier": {
+    "stdout": "42\n"
+  },
+  "provide_mutable": {
+    "source_error": ":3:14: error: provide key must be a const ContextKey binding"
+  },
+  "provide_scalar": {
+    "source_error": ":2:10: error: provide requires a ContextKey"
+  },
+  "provide_entries": {
+    "stdout": "1\n10\nfirst\n7\n1\n"
+  },
+  "provide_qualified_key": {
+    "stdout": "23\n23\nx\n24\n7\n"
+  },
+  "provide_method_identifier": {
+    "stdout": "42\n42\n"
+  },
+  "provide_duplicate_key": {
+    "source_error": ":2:16: error: provide names the same ContextKey twice"
+  },
+  "provide_duplicate_import": {
+    "source_error": ":3:25: error: provide names the same ContextKey twice"
+  },
+  "provide_retired_spelling": {
+    "source_error": ":2:1: error: provide bindings are written 'provide (key: value) { }'"
+  },
+  "provide_empty": {
+    "source_error": ":1:10: error: provide needs at least one binding"
+  },
+  "provide_spread": {
+    "source_error": ":2:13: error: provide spread requires a Context snapshot"
+  },
+  "context_spread": {
+    "stdout": "spread 99 req-8\nexplicit-after 5 req-8\nspread-after 99 req-8\nempty 99 req-8\nrestored 3 local\noutside 99 req-8\n"
+  },
+  "context_worker": {
+    "stdout": "before 1 worker\nspread 42 req-7\nexplicit 5 req-7\nafter 1 worker\noutside 42 req-7\n"
+  },
+  "context_private_init": {
+    "source_error": ":1:11: error: E0377: this constructor is private to its class"
+  },
+  "context_get": {
+    "source_error": ":3:9: error: E0380: there is no field with this name: `get`"
+  },
+  "context_display": {
+    "source_error": ":2:1: error: a value of this type cannot be shown as text"
+  },
+  "context_capture_intrinsic": {
+    "source_error": ":1:11: error: E0351: there is no value with this name here: `__contextCapture`"
+  },
+  "context_chain_field": {
+    "source_error": ":2:9: error: E0377: field '_chain' is private: only 'Context' itself can use it"
+  },
+  "context_extends": {
+    "source_error": ":1:7: error: E0350: the library does not open class 'Context' for inheritance. Store a 'Context' in a field and write your own methods"
+  },
+  "context_key_display": {
+    "source_error": ":2:10: error: ContextKey has no display; read its value with .get()"
+  },
+  "context_key_set": {
+    "source_error": ":2:7: error: ContextKey has no set; bind a value with provide (key: value) { }"
+  },
   "module_panic_snapshot": {
-    "exit": 0,
-    "stdout": "11\n7\nnil\n",
-    "stderr": ""
+    "stdout": "11\n7\nnil\n"
   },
   "module_panic_snapshot_fatal": {
     "exit": 1,
@@ -111,42 +256,102 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "module_poll_snapshot": {
-    "exit": 0,
-    "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n",
-    "stderr": ""
+    "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n"
   },
-  "owner_after_scope_loop": {"exit": 0, "stdout": "done-0\ndone-0\ndone-3\ndone-3\n", "stderr": ""},
-  "conditional_array_owner": {"exit": 0, "stdout": "7\n7\n", "stderr": ""},
-  "repeated_array_owner": {"exit": 0, "stdout": "7\n7\n7\n7\n", "stderr": ""},
-  "return_before_owner": {"exit": 0, "stdout": "7\n7\n", "stderr": ""},
-  "owned_await": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
-  "owned_await_panic": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "owned_await_cancel": {"exit": 1, "stdout": "1\n42\n", "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n"},
-  "all_cancelled_input": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:9:5-9:5\n"},
-  "all_failed_input": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "all_failure_cleanup": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "scalar_workers": {"exit": 0, "stdout": "17\n261\n423\n21\n17\n261\n", "stderr": ""},
-  "all_integers": {"exit": 0, "stdout": "0\n17\n17\n9\n17\n1024\n357913600\n", "stderr": ""},
+  "owner_after_scope_loop": {
+    "stdout": "done-0\ndone-0\ndone-3\ndone-3\n"
+  },
+  "conditional_array_owner": {
+    "stdout": "7\n7\n"
+  },
+  "repeated_array_owner": {
+    "stdout": "7\n7\n7\n7\n"
+  },
+  "return_before_owner": {
+    "stdout": "7\n7\n"
+  },
+  "owned_await": {
+    "stdout": "42\n43\n40\n"
+  },
+  "owned_await_panic": {
+    "exit": 1,
+    "stdout": "3\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "owned_await_cancel": {
+    "exit": 1,
+    "stdout": "1\n42\n",
+    "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n"
+  },
+  "all_cancelled_input": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:9:5-9:5\n"
+  },
+  "all_failed_input": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "all_failure_cleanup": {
+    "exit": 1,
+    "stdout": "17\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scalar_workers": {
+    "stdout": "17\n261\n423\n21\n17\n261\n"
+  },
+  "all_integers": {
+    "stdout": "0\n17\n17\n9\n17\n1024\n357913600\n"
+  },
   "all_unobserved_peer": {
     "exit": 1,
     "stdout": "73\n23\n73\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "first_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
-  "first_string": {"exit": 0, "stdout": "worker-29\nworker-29\nworker-29\n", "stderr": ""},
-  "first_pending": {"exit": 0, "stdout": "29\n", "stderr": ""},
-  "first_ready": {"exit": 0, "stdout": "29\n17\n17\n", "stderr": ""},
-  "first_empty": {"exit": 1, "stdout": "", "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"},
-  "first_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "string_result_unsigned_callback": {"exit": 0, "stdout": "9223372036854775812\n0\ntask-2\n", "stderr": ""},
-  "stored_unsigned": {"exit": 0, "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n", "stderr": ""},
-  "callable_entry_results": {"exit": 0, "stdout": "7\n9\n11\n", "stderr": ""},
-  "stored_callback": {"exit": 0, "stdout": "6234450000\n225\n24691\n", "stderr": ""},
-  "cancel_stored_callback": {"exit": 1, "stdout": "1\n41\n", "stderr": "[Uncaught Cancellation] at {source}:13:9-13:9\n"},
+  "first_cancelled": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"
+  },
+  "first_string": {
+    "stdout": "worker-29\nworker-29\nworker-29\n"
+  },
+  "first_pending": {
+    "stdout": "29\n"
+  },
+  "first_ready": {
+    "stdout": "29\n17\n17\n"
+  },
+  "first_empty": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "first_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "string_result_unsigned_callback": {
+    "stdout": "9223372036854775812\n0\ntask-2\n"
+  },
+  "stored_unsigned": {
+    "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n"
+  },
+  "callable_entry_results": {
+    "stdout": "7\n9\n11\n"
+  },
+  "stored_callback": {
+    "stdout": "6234450000\n225\n24691\n"
+  },
+  "cancel_stored_callback": {
+    "exit": 1,
+    "stdout": "1\n41\n",
+    "stderr": "[Uncaught Cancellation] at {source}:13:9-13:9\n"
+  },
   "panic_info_arithmetic": {
-    "exit": 0,
-    "stdout": "25\n25\ncancelled\n12\n",
-    "stderr": ""
+    "stdout": "25\n25\ncancelled\n12\n"
   },
   "panic_info_arithmetic_fatal": {
     "exit": 1,
@@ -154,9 +359,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "status_after_observation": {
-    "exit": 0,
-    "stdout": "error\n8\nerror\n4\n",
-    "stderr": ""
+    "stdout": "error\n8\nerror\n4\n"
   },
   "status_after_observation_fatal": {
     "exit": 1,
@@ -166,50 +369,50 @@
   "panic_info_assertion": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: payload-9-界\u0000done\n    at {raw_source}:2:5\n"
+    "stderr": "[Uncaught Panic] E0445: payload-9-界\u0000done\n    at {source}:2:5\n"
   },
   "panic_info_try_assert": {
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0446: try! failed: Problem.Detail(\"err-9-界\")\n"
   },
-  "await_result_string": {"exit": 0, "stdout": "result-17\nresult-17\n", "stderr": ""},
+  "await_result_string": {
+    "stdout": "result-17\nresult-17\n"
+  },
   "await_result_failure": {
-    "exit": 0,
-    "stdout": "25\n25\ncancelled\n12\n",
-    "stderr": ""
+    "stdout": "25\n25\ncancelled\n12\n"
   },
   "await_result_failure_fatal": {
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "await_result_waiter_cancel": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},
+  "await_result_waiter_cancel": {
+    "stdout": "1\n2\n3\n"
+  },
   "poll_outcomes": {
-    "exit": 0,
-    "stdout": "pending\n77\n77\n1\n1\n1\ncancelled\ncancelled\n",
-    "stderr": ""
+    "stdout": "pending\n77\n77\n1\n1\n1\ncancelled\ncancelled\n"
   },
   "poll_outcomes_fatal": {
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "typed_class_invoke": {"exit": 1, "stdout": "10\n-1\n12\n-2\n", "stderr": "[Uncaught Panic] E0445: class result panic\n    at {raw_source}:20:22\n"},
+  "typed_class_invoke": {
+    "exit": 1,
+    "stdout": "10\n-1\n12\n-2\n",
+    "stderr": "[Uncaught Panic] E0445: class result panic\n    at {source}:20:22\n"
+  },
   "bool_result": {
-    "exit": 0,
-    "stdout": "false\ntrue\ntrue\nfalse\nfalse\nerror\ntrue\n2\n",
-    "stderr": ""
+    "stdout": "false\ntrue\ntrue\nfalse\nfalse\nerror\ntrue\n2\n"
   },
   "bool_result_fatal": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:8:19\n"
+    "stderr": "[Uncaught Panic] E0445: worker panic\n    at {source}:8:19\n"
   },
   "unit_result": {
-    "exit": 0,
-    "stdout": "success\n0\nerror\n51\n2\n52\n2\n",
-    "stderr": ""
+    "stdout": "success\n0\nerror\n51\n2\n52\n2\n"
   },
   "unit_result_fatal": {
     "exit": 1,
@@ -219,110 +422,197 @@
   "module_nullable_panic_info": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: failed-3-界\n    at {raw_source}:2:5\n"
+    "stderr": "[Uncaught Panic] E0445: failed-3-界\n    at {source}:2:5\n"
   },
   "module_nullable_panic_info_owned": {
-    "exit": 0,
-    "stdout": "none\nfailed-8-界\nfailed-3-界\nnone\n",
-    "stderr": ""
+    "stdout": "none\nfailed-8-界\nfailed-3-界\nnone\n"
   },
   "poll_owned_string": {
-    "exit": 0,
-    "stdout": "pending\nvalue-21\nvalue-21\nvalue-21\n",
-    "stderr": ""
+    "stdout": "pending\nvalue-21\nvalue-21\nvalue-21\n"
   },
   "result_constructed": {
-    "exit": 0,
-    "stdout": "none\ncancelled\n42\n",
-    "stderr": ""
+    "stdout": "none\ncancelled\n42\n"
   },
   "observe_array_result": {
-    "exit": 0,
-    "stdout": "true\n99\n17\n99\n17\n99\n17\n99\n0\n99\n0\ncancelled\n",
-    "stderr": ""
+    "stdout": "true\n99\n17\n99\n17\n99\n17\n99\n0\n99\n0\ncancelled\n"
   },
   "observe_array_result_fatal": {
     "exit": 1,
     "stdout": "true\n99\n17\n99\n17\n99\n17\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "array_result": {"exit": 0, "stdout": "99\n3\n2\n7\n8\n91\n", "stderr": ""},
-  "array_result_empty": {"exit": 0, "stdout": "0\n14\n", "stderr": ""},
-  "array_result_cancel": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"},
-  "string_result": {"exit": 0, "stdout": "fast done after 1ms\nslow done after 2ms\nfast done after 1ms\n", "stderr": ""},
-  "string_result_direct": {"exit": 0, "stdout": "ret-0\nret-1\nret-2\n", "stderr": ""},
+  "array_result": {
+    "stdout": "99\n3\n2\n7\n8\n91\n"
+  },
+  "array_result_empty": {
+    "stdout": "0\n14\n"
+  },
+  "array_result_cancel": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"
+  },
+  "string_result": {
+    "stdout": "fast done after 1ms\nslow done after 2ms\nfast done after 1ms\n"
+  },
+  "string_result_direct": {
+    "stdout": "ret-0\nret-1\nret-2\n"
+  },
   "string_result_panic": {
     "exit": 1,
     "stdout": "incoming-3-4\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "string_result_cancel": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
-  "string_result_sync": {"exit": 0, "stdout": "literal\nvalue-one\nvalue-one\nvalue-one-two\n", "stderr": ""},
-  "array_string_owners": {"exit": 0, "stdout": "2\n3\nlive-3: result-2/result-2\nresult-2\nresult-2\nresult-1\nresult-1\nold-2: result-1/result-1\nresult-3\nresult-3\n", "stderr": ""},
+  "string_result_cancel": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"
+  },
+  "string_result_sync": {
+    "stdout": "literal\nvalue-one\nvalue-one\nvalue-one-two\n"
+  },
+  "array_string_owners": {
+    "stdout": "2\n3\nlive-3: result-2/result-2\nresult-2\nresult-2\nresult-1\nresult-1\nold-2: result-1/result-1\nresult-3\nresult-3\n"
+  },
   "array_string_failed_member": {
     "exit": 1,
     "stdout": "value-4\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "array_string_failed_member_success": {
-    "exit": 0,
-    "stdout": "value-4\nvalue-2\n",
-    "stderr": ""
+    "stdout": "value-4\nvalue-2\n"
   },
-  "array_string_wrong_member": {"source_error": ":4:16: error: E0352: this value has another type than this place needs: `Task<i64, Never>` instead of `Task<string, Never>`"},
-  "array_snapshot": {"exit": 0, "stdout": "5\n5\n5\n5\n9\n", "stderr": ""},
-  "array_unit": {"exit": 0, "stdout": "20\n9\n", "stderr": ""},
+  "array_string_wrong_member": {
+    "source_error": ":4:16: error: E0352: this value has another type than this place needs: `Task<i64, Never>` instead of `Task<string, Never>`"
+  },
+  "array_snapshot": {
+    "stdout": "5\n5\n5\n5\n9\n"
+  },
+  "array_unit": {
+    "stdout": "20\n9\n"
+  },
   "array_failed_member": {
     "exit": 1,
     "stdout": "8\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "array_failed_member_success": {
-    "exit": 0,
-    "stdout": "8\n4\n",
-    "stderr": ""
+    "stdout": "8\n4\n"
   },
-  "array_task_snapshot": {"exit": 0, "stdout": "8\n8\n14\n", "stderr": ""},
-  "array_task_unit": {"exit": 0, "stdout": "118\n83\n", "stderr": ""},
+  "array_task_snapshot": {
+    "stdout": "8\n8\n14\n"
+  },
+  "array_task_unit": {
+    "stdout": "118\n83\n"
+  },
   "record_task_array": {
-    "exit": 0,
-    "stdout": "51\n2\n52\n0\n2\n73\nready\n",
-    "stderr": ""
+    "stdout": "51\n2\n52\n0\n2\n73\nready\n"
   },
-  "record_task_array_error": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (peer), result 0 at {source}:7:11\n"},
-  "immutable_task_array": {"exit": 0, "stdout": "7\n58\n7\n1\n2\n23\n", "stderr": ""},
+  "record_task_array_error": {
+    "stdout": "1\n",
+    "stderr": "[Unobserved Error] task #1 (peer), result 0 at {source}:7:11\n"
+  },
+  "immutable_task_array": {
+    "stdout": "7\n58\n7\n1\n2\n23\n"
+  },
   "immutable_task_array_unobserved": {
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "array_task_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "root_scalar_adapter": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "ready": {"exit": 0, "stdout": "7\n42\n42\n", "stderr": ""},
-  "fifo": {"exit": 0, "stdout": "0\n12\n11\n12\n", "stderr": ""},
-  "panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "live_string": {"exit": 0, "stdout": "already printed\n11\n温州猫\n12\n温州猫\n12\n", "stderr": ""},
-  "panic_string": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "string_alias": {"exit": 0, "stdout": "2\nweek\nweek\nseven\n", "stderr": ""},
-  "array_copy": {"exit": 0, "stdout": "6\n15\n", "stderr": ""},
-  "module_handle_escape": {"exit": 0, "stdout": "7\n", "stderr": ""},
-  "module_handle_write": {"exit": 0, "stdout": "8\n", "stderr": ""},
-  "direct_call_panic": {"exit": 1, "stdout": "waiting\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "folded_label": {"exit": 0, "stdout": "api/v2\n42\n", "stderr": "", "c_count": {"xrt_native_string_concat_create(": 0}},
-  "direct_calls": {"exit": 0, "stdout": "saved caller\n150\n150\n", "stderr": ""},
-  "nested": {"exit": 0, "stdout": "1\n42\n42\n", "stderr": ""},
-  "nested_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "unit_wait": {"exit": 0, "stdout": "5\n3\n9\n", "stderr": ""},
-  "loop_local_task_await": {"exit": 0, "stdout": "2080\n", "stderr": ""},
-  "loop_overlapping_task_await": {"exit": 0, "stdout": "6496\n", "stderr": ""},
-  "loop_four_task_owners": {"exit": 0, "stdout": "5920\n", "stderr": ""},
-  "unit_discard": {"exit": 0, "stdout": "3\n5\n", "stderr": ""},
-  "unit_send": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "unit_sync_owned": {"exit": 0, "stdout": "9\n", "stderr": ""},
-  "unit_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
-  "unit_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "array_task_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "root_scalar_adapter": {
+    "stdout": "42\n"
+  },
+  "ready": {
+    "stdout": "7\n42\n42\n"
+  },
+  "fifo": {
+    "stdout": "0\n12\n11\n12\n"
+  },
+  "panic": {
+    "exit": 1,
+    "stdout": "7\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "live_string": {
+    "stdout": "already printed\n11\n温州猫\n12\n温州猫\n12\n"
+  },
+  "panic_string": {
+    "exit": 1,
+    "stdout": "7\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "string_alias": {
+    "stdout": "2\nweek\nweek\nseven\n"
+  },
+  "array_copy": {
+    "stdout": "6\n15\n"
+  },
+  "module_handle_escape": {
+    "stdout": "7\n"
+  },
+  "module_handle_write": {
+    "stdout": "8\n"
+  },
+  "direct_call_panic": {
+    "exit": 1,
+    "stdout": "waiting\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "folded_label": {
+    "stdout": "api/v2\n42\n",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0
+    }
+  },
+  "direct_calls": {
+    "stdout": "saved caller\n150\n150\n"
+  },
+  "nested": {
+    "stdout": "1\n42\n42\n"
+  },
+  "nested_panic": {
+    "exit": 1,
+    "stdout": "7\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "unit_wait": {
+    "stdout": "5\n3\n9\n"
+  },
+  "loop_local_task_await": {
+    "stdout": "2080\n"
+  },
+  "loop_overlapping_task_await": {
+    "stdout": "6496\n"
+  },
+  "loop_four_task_owners": {
+    "stdout": "5920\n"
+  },
+  "unit_discard": {
+    "stdout": "3\n5\n"
+  },
+  "unit_send": {
+    "stdout": "42\n"
+  },
+  "unit_sync_owned": {
+    "stdout": "9\n"
+  },
+  "unit_cancel": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"
+  },
+  "unit_panic": {
+    "exit": 1,
+    "stdout": "7\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
   "unwind_unobserved_error_business": {
-    "exit": 0,
     "stdout": "7\n",
     "stderr": "[Unobserved Error] task #2 (fail), result 0 at {source}:13:11\n[Unobserved Error] task #1 (fail), result 0 at {source}:12:11\n"
   },
@@ -337,28 +627,32 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "unit_unobserved_sender_closed": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "unit_unobserved_sender": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: closed\n    at {raw_source}:3:5\n"
+    "stderr": "[Uncaught Panic] E0445: closed\n    at {source}:3:5\n"
   },
   "unit_unobserved_string_sender_closed": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "unit_unobserved_string_sender": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: closed\n    at {raw_source}:3:5\n"
+    "stderr": "[Uncaught Panic] E0445: closed\n    at {source}:3:5\n"
   },
-  "cancel_before_start": {"exit": 0, "stdout": "1\n", "stderr": ""},
-  "cancel_terminal": {"exit": 0, "stdout": "17\n17\n", "stderr": ""},
-  "cancel_pending_sleep": {"exit": 1, "stdout": "1\n3\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"},
+  "cancel_before_start": {
+    "stdout": "1\n"
+  },
+  "cancel_terminal": {
+    "stdout": "17\n17\n"
+  },
+  "cancel_pending_sleep": {
+    "exit": 1,
+    "stdout": "1\n3\n",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"
+  },
   "cancel_pending_send": {
     "exit": 1,
     "stdout": "1\n2\n3\n",
@@ -379,10 +673,32 @@
     "stdout": "1\n2\n3\n",
     "stderr": "[Uncaught Cancellation] at {source}:17:5-17:5\n"
   },
-  "cancel_after_send": {"exit": 0, "stdout": "41\n4\n", "stderr": ""},
-  "cancel_after_send_check": {"exit": 1, "stdout": "41\n4\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
-  "cancel_in_cleanup": {"exit": 0, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": ""},
-  "cancel_after_cleanup": {"exit": 1, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": "[Uncaught Cancellation] at {source}:30:5-30:5\n"},
-  "host_queries_parallel": {"exit": 0, "stdout": "960\nfalse\n", "stderr": "", "set_env": {"XRAY_WORKERS": "4"}},
-  "cancel_wakeup_race": {"exit": 0, "stdout": "2000\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "4"}}
+  "cancel_after_send": {
+    "stdout": "41\n4\n"
+  },
+  "cancel_after_send_check": {
+    "exit": 1,
+    "stdout": "41\n4\n",
+    "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"
+  },
+  "cancel_in_cleanup": {
+    "stdout": "1\n2\n3\n7\n4\n9\n"
+  },
+  "cancel_after_cleanup": {
+    "exit": 1,
+    "stdout": "1\n2\n3\n7\n4\n9\n",
+    "stderr": "[Uncaught Cancellation] at {source}:30:5-30:5\n"
+  },
+  "host_queries_parallel": {
+    "stdout": "960\nfalse\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "cancel_wakeup_race": {
+    "stdout": "2000\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  }
 }

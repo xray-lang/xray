@@ -1,0 +1,4 @@
+import {worker} from "./_callee"
+export fn run(depth:i64)->i64{return await go worker(depth)}
+
+print(run(100))

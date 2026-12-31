@@ -57,9 +57,9 @@ static void native_text(void *data) {
     XrtManagedRoot *root=xrt_native_managed_root(0); XrtManagedFrame *frame=NULL;
     CHECK(root);
     require_text(xrt_managed_frame_enter(root,1,&frame));
-    const XrtBackingTypes *types=NULL;
-    require_text(xrt_native_values_backings(&context->strings,&types));
-    require_text(SLOT_INTO(frame, 0, xrt_string_backing_f64_create(types,witnesses[context->index].bits, &slot_out)));
+    /* The operation that generated C calls. */
+    require_text(SLOT_INTO(frame, 0, (slot_out = xrt_native_string_f64_create(xrt_exec_current(),
+        witnesses[context->index].bits, 0), XRT_MANAGED_OK)));
     XrtManagedHeader *value=NULL;
     require_text(xrt_managed_slot_borrow(frame,0,&value));
     text_equal(value,witnesses[context->index].text);

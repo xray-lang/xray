@@ -1,0 +1,20 @@
+// Each arm of a `select` needs the end of the channel that can do its operation.
+const (tx, rx) = Channel<i64>(2)
+const both = Channel<i64>(2)
+
+select {
+    message from tx => { print(message) }
+    closed rx => {}
+}
+select {
+    message from both => { print(message) }
+    closed rx => {}
+}
+select {
+    1 to rx => {}
+    closed tx => {}
+}
+select {
+    message from rx => { print(message) }
+    closed both => {}
+}

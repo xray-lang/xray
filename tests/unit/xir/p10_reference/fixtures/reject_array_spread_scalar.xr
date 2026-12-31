@@ -1,4 +1,0 @@
-export fn referenceAnswer() -> i64 {
-    const value = [...41]
-    return len(value)
-}

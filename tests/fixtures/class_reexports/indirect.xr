@@ -1,0 +1,32 @@
+// Nothing here imports the module that owns the types.
+import { Second as Local } from "./_bridge"
+import "./_bridge" as api
+import { Tag, Ref, Surface } from "./_facade"
+import "./_animal" as animals
+import { Base } from "./_branch"
+
+class Shape implements Surface { area() -> i64 { return 11 } }
+fn read(v: Local) -> i64 { return v.value }
+print(read(api.Second(8)))
+print(Ref(10).read())
+print(Tag.Some == Tag.Other)
+print(Shape().area())
+
+class Child extends animals.Animal {
+    init() { super(42) }
+    valueOf() -> i64 { return this.read() }
+}
+print(Child().valueOf())
+
+class Plain extends Base {}
+print(Plain().count())
+
+class Leaf extends Base {
+    protected override read(by: i64) -> i64 { return super.read(by) + 1 }
+    valueOf() -> i64 { return this.read() }
+    generic() -> i64 { return this.take<i64>(this.echo<i64>(10)) }
+}
+const leaf = Leaf()
+const peek = leaf.peek
+print(leaf.valueOf(), leaf.peek(), peek(), leaf.weight())
+print(Base().take<i64>(11), leaf.take<i64>(12), leaf.generic(), leaf.repeatValue<i64>(13))

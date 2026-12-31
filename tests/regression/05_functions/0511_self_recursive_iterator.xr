@@ -62,22 +62,3 @@ fn test_recursive_with_array_iteration() {
     expectEqual(count_nested(data, 0), 3)
     expectEqual(count_nested(data, 1), 9)
 }
-
-@test
-fn test_mutual_recursion_with_loop() {
-    fn is_even(n: i64) -> bool {
-        if (n == 0) { return true }
-        return is_odd(n - 1)
-    }
-    fn is_odd(n: i64) -> bool {
-        if (n == 0) { return false }
-        return is_even(n - 1)
-    }
-    var even_count = 0
-    for (i in 0..10) {
-        if (is_even(i)) {
-            even_count = even_count + 1
-        }
-    }
-    expectEqual(even_count, 5)
-}

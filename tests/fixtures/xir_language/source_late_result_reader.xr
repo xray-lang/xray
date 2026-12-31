@@ -1,0 +1,13 @@
+import { LateFactory } from "./_source_late_result_reader_late_result_contract"
+import { lateIdentity } from "./_source_late_result_reader_late_result_value"
+
+fn lateForward<A, T: LateFactory<A>, K>(receiver: T, unused: K) -> Array<A> {
+    return receiver.empty()
+}
+
+fn lateReadText() -> string {
+    const saved: fn(string) -> string = lateIdentity()
+    return saved("map" + "ped")
+}
+
+print(lateReadText())

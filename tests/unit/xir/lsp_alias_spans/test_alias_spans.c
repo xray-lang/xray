@@ -163,21 +163,20 @@ static XrXirStatus rejected_once(unsigned mode,XrCompileResourceLimits bounds,Xr
     }else CHECK(!syntax);
     xlsp_source_syntax_free(syntax);CHECK(alias_ledgers==1&&!runtime_live&&!runtime_bytes);return s;
 }
-static void rejected_aliases(bool full) {
+static void rejected_aliases(void) {
     for(unsigned mode=0;mode<4;++mode){alias_reset(SIZE_MAX,SIZE_MAX);XrCompileResourceStats needed={0};
         CHECK(rejected_once(mode,limits,&needed)==XR_XIR_OK);size_t source=runtime_attempts;
-        if(full){for(size_t prefix=0;prefix<source;++prefix){alias_reset(prefix,SIZE_MAX);
-                CHECK(rejected_once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>prefix);}
-            for(int delta=-1;delta<=1;++delta){alias_reset(SIZE_MAX,SIZE_MAX);
-                CHECK(needed.peak_bytes&&needed.peak_bytes<INT64_MAX);
-                XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta,true};
-            CHECK(rejected_once(mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));}}
-        alias_reset(SIZE_MAX,SIZE_MAX);CHECK(rejected_once(mode,limits,NULL)==XR_XIR_OK);printf("{\"method\":2,\"mode\":%u,\"source\":%zu,\"json\":0,\"full\":%s,\"boundaries\":%u,\"ledgers\":1,\"physical_live\":0,\"physical_bytes\":0}\n",mode,source,full?"true":"false",full?3u:0u);
+        for(size_t prefix=0;prefix<source;++prefix){alias_reset(prefix,SIZE_MAX);
+            CHECK(rejected_once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>prefix);}
+        for(int delta=-1;delta<=1;++delta){alias_reset(SIZE_MAX,SIZE_MAX);
+            CHECK(needed.peak_bytes&&needed.peak_bytes<INT64_MAX);
+            XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta,true};
+        CHECK(rejected_once(mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));}
+        alias_reset(SIZE_MAX,SIZE_MAX);CHECK(rejected_once(mode,limits,NULL)==XR_XIR_OK);printf("{\"method\":2,\"mode\":%u,\"source\":%zu,\"json\":0,\"ledgers\":1,\"physical_live\":0,\"physical_bytes\":0}\n",mode,source);
     }
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_ledger;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--full")));bool full=argc==2;
-    for(unsigned method=0;method<2;++method)for(unsigned mode=0;mode<9;++mode)alias_resources(method,mode,full);
-    rejected_aliases(full);return 0;
+    for(unsigned method=0;method<2;++method)for(unsigned mode=0;mode<9;++mode)alias_resources(method,mode);
+    rejected_aliases();return 0;
 }

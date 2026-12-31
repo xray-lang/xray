@@ -1,2 +1,2 @@
---> 6:5 E0363
-go closure cannot capture non-shareable interior-mutable const 'plan'
+--> 5:1 E0358
+a task cannot share `plan`: class `parallel.Plan<i64>` does not implement Sendable

@@ -1,0 +1,5 @@
+{
+  "map_set_order": {
+    "stdout": "-- map for k --\nfirst\nsecond\nthird\n-- map for k,v --\nfirst=10\nsecond=2\nthird=3\n-- map keys --\nfirst\nsecond\nthird\n-- map values --\n10\n2\n3\n-- map delete+reinsert --\nfirst\nthird\nsecond\n-- map tombstone append --\nsecond=20\nfourth=4\nfifth=5\n20\n4\n5\n-- set for e --\nx\ny\nz\n-- set delete+reinsert --\ny\nz\nx\n-- set tombstone append --\nz\nx\nw\n-- int set --\n30\n10\n20\n"
+  }
+}

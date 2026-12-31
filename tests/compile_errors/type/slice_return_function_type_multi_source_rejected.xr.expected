@@ -1,3 +1,2 @@
---> 1:24 E0384
-OWN-E-VIEW-ORIGIN-AMBIGUOUS
-name parameters and declare 'from'
+--> 3:14 E0384
+the result is a view, and more than one parameter can be what it borrows from

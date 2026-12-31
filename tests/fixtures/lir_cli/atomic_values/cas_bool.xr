@@ -1,0 +1,16 @@
+const flag0 = Atomic(false)
+const alias0 = flag0
+var (old0, matched0) = alias0.compareExchange(false, true)
+print(old0, matched0, flag0.load())
+const flag1 = Atomic(false)
+const alias1 = flag1
+var (old1, matched1) = alias1.compareExchange(true, true)
+print(old1, matched1, flag1.load())
+const flag2 = Atomic(true)
+const alias2 = flag2
+var (old2, matched2) = alias2.compareExchange(false, false)
+print(old2, matched2, flag2.load())
+const flag3 = Atomic(true)
+const alias3 = flag3
+var (old3, matched3) = alias3.compareExchange(true, false)
+print(old3, matched3, flag3.load())

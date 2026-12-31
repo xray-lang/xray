@@ -1,0 +1,134 @@
+{
+  "imported_struct_slice": {"stdout": "0.03111111111111111\n"},
+  "branching_constructor_of_imported_parent": {
+    "stdout": "reading 1\n1 m\nreading 4\n4 none false 1\nreading 10\n10 max true 3\nreading 10\n10 max true 4\nreading 7\n7 probe false 1\nreading 10\n10 probe of max true 3\nreading 20\n20 probe of max true 2\n"
+  },
+  "checked_requirement": {
+    "stdout": "a none\n7\n8\nrefused no line 0\n"
+  },
+  "class_contextual_names": {
+    "stdout": "7 3\n"
+  },
+  "cleanup_init_panic": {
+    "exit": 1,
+    "stdout": "panic dependency body\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "exported_struct_methods": {
+    "stdout": "24\n23\n30\n"
+  },
+  "generic_call_in_imported_constructor": {
+    "stdout": "abc 3\nde 2 [3, 4]\nf 1 [5, 6] extra\n"
+  },
+  "imported_field_holds_derived_object": {
+    "stdout": "10\n6 -4\n106 2\n"
+  },
+  "imported_generic_array_argument": {
+    "stdout": "people Bob\nmine 3 theirs\n2 Ed\n"
+  },
+  "imported_move_struct": {
+    "stdout": "handle 1 handle 100\nclosed 1\n7 [\"a\"]\n{\"id\":7,\"names\":[\"a\"]}\n"
+  },
+  "imported_result_field": {
+    "stdout": "localhost\nlocalhost\n"
+  },
+  "inheritance_scope": {
+    "stdout": "shape 0.0\nshape 9.0\nstrip 2.5\n"
+  },
+  "inherited_explicit_tokens": {
+    "stdout": "1112 12 2122 23\n"
+  },
+  "inherited_hidden_chain": {
+    "stdout": "3132 30 3 34\n"
+  },
+  "inherited_implicit_token": {
+    "stdout": "7\n"
+  },
+  "inherited_private_field": {
+    "stdout": "7\n"
+  },
+  "json_of_imported_bound": {
+    "stdout": "{\"x\":{\"n\":3}}\nn4\n"
+  },
+  "json_union_of_two_modules": {
+    "stdout": "{\"a\":1} {\"b\":\"n\"}\n{\"a\":2} {\"b\":\"m\"}\n5\n"
+  },
+  "module_functions_borrow_arguments": {
+    "stdout": "8 8 253 253\n[\"one\", \"three\", \"\"] [1, 2, 250]\n9\n"
+  },
+  "multimod_calls": {
+    "stdout": "43\nfrom-lib\n12\n"
+  },
+  "native_module_scalar_call_target": {
+    "stdout": "7\n3\n9\n"
+  },
+  "nested_constructor_code_of_imported_parent": {
+    "stdout": "metered plain\n18 plain:18\nlarge step in doubled\nmetered doubled\ndoubled 4\n72 doubled:36 3\nannounce ann 0\nannounce ann 1\nann.\n3\n"
+  },
+  "open_parent_alias": {
+    "stdout": "2\n"
+  },
+  "open_parent_direct": {
+    "stdout": "2\n"
+  },
+  "open_parent_qualified": {
+    "stdout": "2\n"
+  },
+  "protected_members_of_imported_classes": {
+    "stdout": "7:15:20:0\n30 20 10 10 10 2\n7:30:40:1\n16 1:6:8:0\n"
+  },
+  "value_struct_arg_alias_import": {
+    "stdout": "9\n"
+  },
+  "value_struct_arg_without_type_import": {
+    "stdout": "15\n21\n12\n24\n"
+  },
+  "value_struct_copy_without_type_import": {
+    "stdout": "1\n99\n"
+  },
+  "value_struct_return_release": {
+    "stdout": "49995000\ntrue\ntrue\n"
+  },
+  "xmod_class": {
+    "stdout": "15\n18\n101\n141\n"
+  },
+  "xmod_coro": {
+    "stdout": "119\n"
+  },
+  "xmod_dead_net_helper": {
+    "stdout": "dead-net-ok\n"
+  },
+  "xmod_default_arg_class": {
+    "stdout": "7002\n7102\n7202\n7309\ndef\ndef\n8025\n1\n9002\n9005\n8026\n"
+  },
+  "xmod_inherit": {
+    "stdout": "dog:Rex\n4\nRex\n4\n"
+  },
+  "xmod_inherit_lib_subclass": {
+    "stdout": "1\n2\n2\nsub\n1\n"
+  },
+  "xmod_namespace_generic": {
+    "stdout": "10\n20\nhi\nhi!\n"
+  },
+  "xmod_nested_class_field": {
+    "stdout": "42\n"
+  },
+  "xmod_private_const_defaults": {
+    "stdout": "192\n17\n12\n15\n"
+  },
+  "xmod_rest_methods": {
+    "stdout": "a/b/c a a/a/a\na/x\nempty\n2 20 30\n"
+  },
+  "xmod_same_name_classes": {
+    "stdout": "3\n7\n10\n20\n"
+  },
+  "xmod_same_name_methods": {
+    "stdout": "100\n200\n3\n30\n"
+  },
+  "xmod_static": {
+    "stdout": "1\n25\n9\n"
+  },
+  "xmod_static_defaults": {
+    "stdout": "named:tail\nnamed:full\n12\nns:tail\n3\ntrue\nfalse\n"
+  }
+}

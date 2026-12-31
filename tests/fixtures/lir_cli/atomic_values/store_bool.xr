@@ -1,0 +1,6 @@
+const flag = Atomic(false)
+const alias = flag
+alias.store(true)
+print(flag.load())
+flag.store(false)
+print(alias.load())

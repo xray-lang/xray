@@ -20,43 +20,27 @@
 #include <unistd.h>
 #endif
 
-#if MAP_KIND == 0 || MAP_KIND == 4 || MAP_KIND == 5
 // A non-NUL-terminated slice excludes the trailing sentinel from the path.
 static const char path[] = {'s','o','u','r','c','e','\n','.','x','r','c','!'};
-static const XrtSourceLocation locations[] = {{path, sizeof path - 1, 3, 5, 7, 9}};
-#endif
-#if MAP_KIND == 0
-const XrtSourceMap xrt_standalone_source_map = {locations, 1, NULL, 0};
-#elif MAP_KIND == 1
-const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};
-#elif MAP_KIND == 2
-const XrtSourceMap xrt_standalone_source_map = {NULL, 1, NULL, 0};
-#elif MAP_KIND == 3
-static const XrtSourceLocation bad_location[] = {{NULL, 0, 0, 0, 0, 0}};
-const XrtSourceMap xrt_standalone_source_map = {bad_location, 1, NULL, 0};
-#elif MAP_KIND == 4
-const XrtSourceMap xrt_standalone_source_map = {locations, 0, NULL, 0};
-#elif MAP_KIND == 5
+static const char start_path[] = "start.xrc", invalid_path[] = "invalid.xrc";
+static const XrtSourceLocation
+    range[] = {{path, sizeof path - 1, 3, 5, 7, 9}},
+    pathless[] = {{NULL, 0, 0, 0, 0, 0}},
+    backwards[] = {{invalid_path, sizeof invalid_path - 1, 8, 4, 3, 2}},
+    start[] = {{start_path, sizeof start_path - 1, 3, 5, 0, 0}},
+    column_only[] = {{start_path, sizeof start_path - 1, 3, 5, 0, 9}},
+    line_only[] = {{start_path, sizeof start_path - 1, 3, 5, 7, 0}};
 #if SIZE_MAX > UINT32_MAX
-const XrtSourceMap xrt_standalone_source_map = {locations, (size_t)UINT32_MAX + 1, NULL, 0};
+#define TOO_MANY ((size_t)UINT32_MAX + 1)
 #else
-const XrtSourceMap xrt_standalone_source_map = {NULL, 1, NULL, 0};
+#define TOO_MANY 0
 #endif
-#elif MAP_KIND == 6
-static const char invalid_path[] = "invalid.xrc";
-static const XrtSourceLocation backwards[] = {{invalid_path, sizeof invalid_path - 1, 8, 4, 3, 2}};
-const XrtSourceMap xrt_standalone_source_map = {backwards, 1, NULL, 0};
-#else
-static const char start_path[] = "start.xrc";
-#if MAP_KIND == 7
-static const XrtSourceLocation start[] = {{start_path, sizeof start_path - 1, 3, 5, 0, 0}};
-#elif MAP_KIND == 8
-static const XrtSourceLocation start[] = {{start_path, sizeof start_path - 1, 3, 5, 0, 9}};
-#else
-static const XrtSourceLocation start[] = {{start_path, sizeof start_path - 1, 3, 5, 7, 0}};
-#endif
-const XrtSourceMap xrt_standalone_source_map = {start, 1, NULL, 0};
-#endif
+// The third argument selects one. The runtime refuses the ones after the first three.
+static const XrtSourceMap maps[] = {
+    {range, 1, NULL, 0}, {NULL, 0, NULL, 0}, {start, 1, NULL, 0},
+    {NULL, 1, NULL, 0}, {pathless, 1, NULL, 0}, {range, 0, NULL, 0}, {range, TOO_MANY, NULL, 0},
+    {backwards, 1, NULL, 0}, {column_only, 1, NULL, 0}, {line_only, 1, NULL, 0},
+};
 
 static void exit_callback(void) { fputs("EXIT_CALLBACK\n", stderr); }
 
@@ -199,6 +183,8 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "unbound-panic") == 0)
         xrt_fatal_arithmetic(xrt_exec_current(), 420, 0);
     ClientInput input = {argc, 90, argv};
-    xrt_run_standalone(&xrt_standalone_source_map, invoke_client, &input, 0, NULL);
+    size_t map = argc > 3 ? strtoul(argv[3], NULL, 10) : 0;
+    if (map >= sizeof(maps) / sizeof(*maps)) return 99;
+    xrt_run_standalone(&maps[map], invoke_client, &input, 0, NULL);
     return input.result;
 }

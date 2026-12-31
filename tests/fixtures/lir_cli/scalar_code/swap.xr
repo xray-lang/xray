@@ -1,0 +1,16 @@
+fn swap(n: i64) -> i64 {
+    var a = 1
+    var b = 2
+    var i = 0
+    while (i < n) {
+        const t = a
+        a = b
+        b = t
+        i = i + 1
+    }
+    return a * 10 + b
+}
+
+print(swap(0))
+print(swap(1))
+print(swap(4))

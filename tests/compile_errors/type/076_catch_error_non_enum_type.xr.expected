@@ -1,2 +1,3 @@
---> 2:10 E0352
-catch error type must be an enum error type; use catch panic for runtime faults
+--> 1:1
+misplaced 2:13
+a catch clause names one enum type

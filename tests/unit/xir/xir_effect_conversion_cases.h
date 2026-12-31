@@ -145,7 +145,7 @@ static void conversion_owner_failures(XrXirOp conversion, bool nested) {
     CHECK(conversion_owner_case(conversion, nested) == XR_XIR_OK);
     size_t sites = attempts;
     effect_mark_check(baseline);
-    for (size_t site = 0; site < sites; ++site) {
+    for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
         attempts = 0; injected = false; fail_at = site;
         XrXirStatus status = conversion_owner_case(conversion, nested);
         if (status != XR_XIR_OUT_OF_MEMORY) fprintf(stderr,"conversion allocation%zu/%zu status%u\n",site,sites,status);

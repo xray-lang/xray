@@ -4,9 +4,8 @@ enum ParallelErr {
     Boom
 }
 
-fn fails() -> i64 {
+fn fails() throws(ParallelErr) -> i64 {
     throw ParallelErr.Boom
-    return 1
 }
 
 parallel.forEach(0..4, (i) => {

@@ -1,3 +1,0 @@
-import { Locked } from "./generic-forward"
-const items = try! JSON.parse<Array<Locked>?>("[]")
-print(items == null)

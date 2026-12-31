@@ -203,7 +203,7 @@ def main() -> int:
 
         runtime_source = work / "runtime_time.xr"
         runtime_binary = work / ("runtime_time.exe" if os.name == "nt" else "runtime_time")
-        shutil.copyfile(root / "tests/aot/filetests/link/runtime_time.xr", runtime_source)
+        shutil.copyfile(root / "tests/diff/cases/native/values/runtime_time.xr", runtime_source)
         isolated_env = os.environ.copy()
         for name in ("XRAY_STDLIB_PATH", "XRAY_ZIG"):
             isolated_env.pop(name, None)

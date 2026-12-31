@@ -1,8 +1,3 @@
-// 0521_cell_upval.xr
-// Cell-mode mutable capture + flat upvalue regression tests.
-// Exercises: OP_CELL_NEW, OP_CELL_GET, OP_CELL_SET, OP_UPVAL_GET
-// JIT paths: XIR_ALLOC inline bump-pointer, LOAD_FIELD, STORE_FIELD
-
 // ===== Mutable capture via cell (counter pattern) =====
 
 @test
@@ -99,7 +94,7 @@ fn test_cell_shared_by_closures() {
     expectEqual(get(), 2)
 }
 
-// ===== Hot loop with cell get/set (JIT inline path) =====
+// ===== Hot loop with cell get/set =====
 
 @test
 fn test_cell_hot_loop() {

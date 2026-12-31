@@ -1,2 +1,2 @@
---> 6:25 E0351
-Undeclared variable 'LOCAL_ONLY'
+--> 5:25 E0351
+there is no value with this name here: `LOCAL_ONLY`

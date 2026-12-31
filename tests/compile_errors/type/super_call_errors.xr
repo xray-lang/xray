@@ -1,73 +1,65 @@
-// Test: super() call validation errors
-// Expected: Multiple compile errors for invalid super() usage
-// ===== Test 1: super() not first statement (XR2040) =====
+// Every way to call super() wrongly, next to the calls that are right.
 class Animal {
     name: string
 
-    init(name) {
+    init(name: string) {
         this.name = name
     }
 }
 
+// super() after an assignment to a field.
 class Dog1 extends Animal {
     breed: string
 
-    init(name, breed) {
+    init(name: string, breed: string) {
         this.breed = breed
-        // ERROR: this before super
         super(name)
     }
 }
 
-// ===== Test 2: this access before super() (XR2041) =====
+// super() after a read of an inherited field.
 class Dog2 extends Animal {
     breed: string
 
-    init(name, breed) {
+    init(name: string, breed: string) {
         var x = this.name
-        // ERROR: this before super
         super(name)
         this.breed = breed
     }
 }
 
-// ===== Test 3: Missing super() call (XR2042) =====
+// No super() at all.
 class Dog3 extends Animal {
     breed: string
 
-    init(name, breed) {
-        // ERROR: missing super() call
+    init(name: string, breed: string) {
         this.breed = breed
     }
 }
 
-// ===== Test 4: super() without parent class (XR2043) =====
+// super() in a class that extends nothing.
 class Standalone {
     value: i64
 
-    init(v) {
+    init(v: i64) {
         super()
-        // ERROR: no parent class
         this.value = v
     }
 }
 
-// ===== Test 5: Correct usage (no errors) =====
+// Right: super() is the first statement.
 class Dog4 extends Animal {
     breed: string
 
-    init(name, breed) {
+    init(name: string, breed: string) {
         super(name)
-        // OK: first statement
         this.breed = breed
     }
 }
 
-// ===== Test 6: No constructor with parent (OK - auto super) =====
+// No constructor, although the one of the base class takes a parameter.
 class Dog5 extends Animal {
     bark() {
         print("woof")
     }
 }
-
-print("done")

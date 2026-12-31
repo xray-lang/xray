@@ -3,14 +3,11 @@
     "set_env": {
       "XRAY_ALIVE_REPORT_MS": "200"
     },
-    "exit": 0,
     "stdout": "root done\n7\n",
     "stderr": "[Note] 1 task keeps the program running 200 ms after the top-level code ended\n  task 1 (waiter) started at {source}:15:1-15:1: waits at {source}:7:5-7:5\n"
   },
   "awaited": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "background_panic": {
     "exit": 1,
@@ -21,14 +18,10 @@
     "source_error": ":3:16: error: duplicate background option on go"
   },
   "inherited": {
-    "exit": 0,
-    "stdout": "root done\nchild cleanup\n",
-    "stderr": ""
+    "stdout": "root done\nchild cleanup\n"
   },
   "main_background": {
-    "exit": 0,
-    "stdout": "true\nroot done\nblink cleanup\n",
-    "stderr": ""
+    "stdout": "true\nroot done\nblink cleanup\n"
   },
   "ordinary_deadlock": {
     "exit": 1,
@@ -36,27 +29,19 @@
     "stderr": "[Fatal] E0701: deadlock: 2 tasks are still waiting after the top-level code ended, and nothing can wake them\n  task 1 (waiter) started at {source}:5:1-5:1: waits at {source}:3:52-3:52 to receive from the channel made at {source}:4:1-4:33\n  task 2 (waiter) started at {source}:6:1-6:1: waits at {source}:3:52-3:52 to receive from the channel made at {source}:4:1-4:33\n"
   },
   "ordinary_first": {
-    "exit": 0,
-    "stdout": "root done\nordinary done\nticker cleanup\n",
-    "stderr": ""
+    "stdout": "root done\nordinary done\nticker cleanup\n"
   },
   "scope_member": {
     "source_error": ":5:9: error: go(background) has no effect in a task scope, which waits for every member"
   },
   "select_after_ordinary": {
-    "exit": 0,
-    "stdout": "done\n1\ncleanup\n",
-    "stderr": ""
+    "stdout": "done\n1\ncleanup\n"
   },
   "select_after_waits": {
-    "exit": 0,
-    "stdout": "done\ncleanup\n",
-    "stderr": ""
+    "stdout": "done\ncleanup\n"
   },
   "select_at_exit": {
-    "exit": 0,
-    "stdout": "done\ncleanup\n",
-    "stderr": ""
+    "stdout": "done\ncleanup\n"
   },
   "select_entry_goes_on": {
     "exit": 1,
@@ -74,13 +59,9 @@
     "stderr": "[Fatal Cleanup] E0701: no select arm can become ready\n[Prior Cancellation]\n"
   },
   "ticker": {
-    "exit": 0,
-    "stdout": "root done\nticker cleanup\n",
-    "stderr": ""
+    "stdout": "root done\nticker cleanup\n"
   },
   "waiting_only": {
-    "exit": 0,
-    "stdout": "root done\nwaiter cleanup\n",
-    "stderr": ""
+    "stdout": "root done\nwaiter cleanup\n"
   }
 }

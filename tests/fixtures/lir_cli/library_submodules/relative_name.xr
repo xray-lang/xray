@@ -1,0 +1,2 @@
+import "./path/posix" as posix
+print(posix.sep)

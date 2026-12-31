@@ -1,4 +1,4 @@
-import {Envelope, defaultsRun, read, readEnvelope, readKnownEnvelope} from "./generic-forward"
+import {Envelope, defaultsRun, read, readEnvelope, readKnownEnvelope} from "./indexed_nested_record_map_field_reader"
 
 fn verify() {
     const text = "{\"before\":true,\"section\":{\"bucket\":{\"entries\":{\"港\":{\"id\":9007199254740997,\"ignored\":[]},\"a\":{\"id\":-3,\"label\":\"海\"}}}},\"tail\":4,\"after\":null}"

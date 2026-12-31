@@ -1,0 +1,8 @@
+// Neither the first name nor the name in another module gets through.
+import { Other } from "./_branch"
+import { Root } from "./_branch"
+import { Box } from "./_bridge"
+import { Public } from "./_bridge"
+import { Other as Third } from "./_facade"
+import "./_bridge" as bridge
+print(bridge.secret())

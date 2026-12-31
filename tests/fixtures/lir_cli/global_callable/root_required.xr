@@ -1,0 +1,4 @@
+var state:i64=1
+fn rooted()->i64{return state}
+const task=go rooted()
+print(await task)

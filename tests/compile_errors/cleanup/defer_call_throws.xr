@@ -1,7 +1,7 @@
 // Spec 8.3.1 rule D1: a cleanup block cannot let a callee's error escape.
 enum CleanupErr { Failed }
 
-fn closeIt() {
+fn closeIt() throws(CleanupErr) {
     throw CleanupErr.Failed
 }
 

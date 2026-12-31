@@ -1,3 +1,2 @@
---> 2:1 E0352
-misplaced 3:5
-Range iteration yields values only
+--> 3:5
+a range for-in binds one name

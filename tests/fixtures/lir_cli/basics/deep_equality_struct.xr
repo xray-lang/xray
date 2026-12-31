@@ -1,0 +1,6 @@
+struct Point {
+    x: i64
+    y: i64
+}
+
+try! expectEqual(Point{ x: 1, y: 2 }, Point{ y: 2, x: 1 })

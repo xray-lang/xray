@@ -1,0 +1,2 @@
+var Map=1
+var user:JSON.Object={"name":"A","age":30}

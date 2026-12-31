@@ -1,0 +1,7 @@
+class Base{const n:i64
+init(){this.n=1}}
+class Child extends Base{m:i64
+init(k:bool){super()
+if(k){return}
+this.m=2}}
+print(Child(true).m)

@@ -1,0 +1,19 @@
+// The first inputs of the fuzz target for the data formats, in `tests/fuzz`.
+import csv
+import toml
+import xml
+import yaml
+
+const csvSeed = try! csv.parseReport("a,b\n1,2\n\"x,y\",3\n", maxRecords: 2048)
+print(len(csvSeed.document.rows))
+print(len(csvSeed.diagnostics))
+const tomlSeed = toml.parseReport("[pkg]\nname = \"x\"\nnums = [1, 2]\nactive = true\n")
+print(tomlSeed.value.read<i64>("pkg", "nums", 1))
+print(len(tomlSeed.diagnostics))
+const xmlSeed = xml.parseReport("<root><item a=\"1\">x</item><!--c--></root>\n")
+print(xmlSeed.value != null)
+print(len(xmlSeed.diagnostics))
+// The seed holds two documents: the first is the value, the second a mistake.
+const yamlSeed = yaml.parseReport("root:\n  - a: 1\n  - b: [2, 3]\n---\nname: x\n")
+print(len(yamlSeed.value.keys()))
+print(len(yamlSeed.diagnostics))

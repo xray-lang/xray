@@ -1,0 +1,134 @@
+{
+  "array_enum_array": {
+    "stdout": "4\n2\nempty\n2\n3\n5\n2\n8\n13\n2\n1\n2\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 2
+    }
+  },
+  "byte_tag_overflow": {
+    "stdout": "1\n2\n3\n"
+  },
+  "class_union_is": {
+    "stdout": "true\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\n1\n2\n"
+  },
+  "enum_class_array": {
+    "stdout": "17\nmodule\n2\nlocal-changed\n23\n4\nlocal-changed\n23\nempty\nlocal-last\n17\nmodule\nempty\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 2,
+      "xrt_module_copy(": 4
+    }
+  },
+  "payloaded_enum_tuple": {
+    "stdout": "true\n雪\nnormal\n"
+  },
+  "payloadless_enum_tuple": {
+    "stdout": "true\n雪!\ntrue\ntrue\n712\nfalse\n猫!\ntrue\ntrue\n712\n雪!\ntrue\n"
+  },
+  "record_scalar_widths": {
+    "stdout": "-128 65535 -2147483648 4294967295 18446744073709551615 1.5 255 -32768 true z -1\n127 0 2147483647 0 0 3.0 0 32767 true z -1\n-1 11 6 8 70\n-65537 65535 255 4\n"
+  },
+  "recursive_array_class": {
+    "stdout": "1\n2\n2\ninside-owned\nsnapshot\n",
+    "c_count": {
+      "xrt_native_class_create(": 1
+    }
+  },
+  "recursive_array_class_backedge": {
+    "lowering_error": ":10:7: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
+  "recursive_enum_array": {
+    "stdout": "27\n52\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 1
+    }
+  },
+  "recursive_enum_class_array": {
+    "stdout": "2\n2\n1\nfirst\n1\nfirst:first-owned\n2\nfirst\n1\nfirst:first-owned\nsecond\n1\nsecond:second-owned\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 1
+    }
+  },
+  "recursive_enum_class_leaf": {
+    "stdout": "1\nnested-owned\n2\nnested-owned\nlatest-owned\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 1
+    }
+  },
+  "recursive_enum_state": {
+    "stdout": "first\nfirst\nsecond\nthird\n",
+    "c_count": {
+      "xrt_module_copy(": 6
+    }
+  },
+  "recursive_nullable_class": {
+    "stdout": "absent\n1\nfirst-owned\nsecond-owned\nabsent\n1\nfirst-owned\n",
+    "c_count": {
+      "xrt_native_class_create(": 1
+    }
+  },
+  "scalar_enum_array": {
+    "stdout": "4\n2\nempty\n-7\ntrue\n513\n2.5\n17\nfalse\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 2
+    }
+  },
+  "string_enum_array": {
+    "stdout": "5\n2\nempty\nentry-17-雪\ntrue\nentry-21-雪\nfalse\n34\nentry-0-雪\ntrue\nentry-99-雪\ntrue\n\nfalse\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_append(": 3
+    }
+  },
+  "sum_carrier_gate": {
+    "stdout": "0\n"
+  },
+  "sum_layout": {
+    "stdout": "7\n8\n9\n10\n23\n26\n-1\n"
+  },
+  "sum_no_carrier": {
+    "lowering_error": ":15:1: enum payload field type is not supported by LIR lowering yet"
+  },
+  "sum_optional_owner": {
+    "stdout": "none\nada\nanon:3\nada:36\nempty\n"
+  },
+  "sum_solo": {
+    "stdout": "41\n42\n"
+  },
+  "sum_types": {
+    "stdout": "0\n1\n2\n9\n16\n0\n25\n0\n"
+  },
+  "union_alias": {
+    "stdout": "i16\ni16\ni16 | i32\n"
+  },
+  "union_binding": {
+    "stdout": "5\n3\ni64:5\nf64:2.5\nstr:x\nyes\nowned!\n9\n3\n1004\n"
+  },
+  "union_i8_i64": {
+    "stdout": "i8\ntrue\nfalse\ni64\nfalse\ntrue\n"
+  },
+  "union_identity": {
+    "stdout": "i16\ni16\ni16 | i32\ni16 | i32\n"
+  },
+  "union_member_tuple": {
+    "stdout": "t2\nflag\n3\nanon1\nx2\n34\n-1\n"
+  },
+  "union_members": {
+    "stdout": "array:3\ngreen\noptional:7\noptional:-1\nno\n15\n-1\n"
+  },
+  "union_members_managed": {
+    "stdout": "anon:3\nada:36\nmap:2\nnone\nada\nyes\n"
+  },
+  "union_narrowing": {
+    "stdout": "int:42\nstr:3\n4\n42\n3\n4\ni64:2\nstr:x\ns:t\nother\n5\n-1\n"
+  },
+  "union_same_family": {
+    "stdout": "i16\ni32\nf32\nf64\n1.5\n1.5\n2.5\n0.0\n",
+    "c_count": {
+      "UINT64_C(1069547520)": 2,
+      "UINT64_C(1075838976)": 1,
+      "(float)UINT64_C(0)": 0
+    }
+  },
+  "variant_duplicate": {
+    "source_error": "error: one of these declarations uses a type in a place that does not allow it"
+  }
+}

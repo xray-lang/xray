@@ -1,3 +1,0 @@
---> 22:1 E0352
-misplaced 23:19
-type parameter 'T' is not iterable; constrain it with 'Iterable<T>'

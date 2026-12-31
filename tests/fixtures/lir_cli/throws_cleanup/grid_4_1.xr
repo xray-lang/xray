@@ -1,0 +1,31 @@
+// Every owner that is alive at a fault adds the same clears, however many faults there are.
+enum Failure { Zero }
+fn divisor(n:i64) throws(Failure) -> i64 {
+if (n == 0) { throw Failure.Zero }
+return n
+}
+fn grid(n:i64) throws(Failure) -> i64 {
+var acc = 0
+if(n > 0) {
+const owner0 = "layer0=${n}"
+acc += 1000 / divisor(n - 1)
+if(n > 1) {
+const owner1 = "layer1=${n}"
+acc += 1000 / divisor(n - 2)
+if(n > 2) {
+const owner2 = "layer2=${n}"
+acc += 1000 / divisor(n - 3)
+if(n > 3) {
+const owner3 = "layer3=${n}"
+acc += 1000 / divisor(n - 4)
+acc += len(owner3)
+}
+acc += len(owner2)
+}
+acc += len(owner1)
+}
+acc += len(owner0)
+}
+return acc
+}
+print(try! grid(257))

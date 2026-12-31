@@ -1,13 +1,9 @@
 {
   "generic_call": {
-    "exit": 0,
-    "stdout": "3 a 2.5 k\n",
-    "stderr": ""
+    "stdout": "3 a 2.5 k\n"
   },
   "module_const": {
-    "exit": 0,
-    "stdout": "wide true 66 -14 中 wide false 66 -14 中\nwide true 66 -14 中\n",
-    "stderr": ""
+    "stdout": "wide true 66 -14 中 wide false 66 -14 中\nwide true 66 -14 中\n"
   },
   "reject_computed_const": {
     "source_error": ":4:7: error: `comptime` cannot run this: it only computes from values known while compiling"
@@ -31,13 +27,9 @@
     "source_error": ":3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
   },
   "shared": {
-    "exit": 0,
-    "stdout": "10 55\n",
-    "stderr": ""
+    "stdout": "10 55\n"
   },
   "text_const": {
-    "exit": 0,
-    "stdout": "text\n",
-    "stderr": ""
+    "stdout": "text\n"
   }
 }

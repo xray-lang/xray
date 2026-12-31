@@ -1,0 +1,2 @@
+export fn table()->Array<i8>{const delta:i8=2;const xs:Array<i8>=[1,2,3];return xs.map(fn(x:i8)->i8{return x+delta})}
+export fn total()->i64{const xs:Array<i64>=[1,2,3];const mapped=xs.map(fn(x:i64)->i64{return x*2});const chosen=mapped.filter(fn(x:i64)->bool{return x>2});return chosen.reduce(fn(a:i64,b:i64)->i64{return a+b},0)}

@@ -1,0 +1,160 @@
+{
+  "reduce_scalar_failure": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "reduce_scalar_failure_control": {
+    "stdout": "true\n1000\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_reduce_scalar_failure_control": {
+    "stdout": "true\n1000\n4\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_reduce_scalar_failure": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_close_after_dispatch_control": {
+    "stdout": "20000\n20000\nclosed\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "multilane_threadlocal": {
+    "source_error": ":8:28: error: E0358: a `sendable fn` cannot share `tls`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable"
+  },
+  "shadowing_no_intrinsic": {
+    "stdout": "3\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "callback_nested_function_effect_not_lane": {
+    "stdout": "6\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "callback_const_function_value_safe": {
+    "stdout": "10\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "callback_channel_try_ops_safe": {
+    "stdout": "4\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "callback_stdlib_normal_call_safe": {
+    "stdout": "3\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_for_each_vm_batch": {
+    "source_error": ":14:24: error: E0358: a `sendable fn` cannot share `tls`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable"
+  },
+  "plan_map_vm_batch": {
+    "source_error": ":14:33: error: E0358: a `sendable fn` cannot share `tls`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable\n{source}:32:33: error: E0358: a `sendable fn` cannot share `tls`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable"
+  },
+  "plan_reduce_vm_batch": {
+    "source_error": ":14:38: error: E0358: a `sendable fn` cannot share `tls`: class `sys.ThreadLocal<i64, Never>` does not implement Sendable"
+  },
+  "plan_reduce_reference_accumulator": {
+    "source_error": "{source}:20:18: error: E0358: this type argument does not satisfy the constraint of its parameter\n{source}:21:25: error: E0358: this type argument does not satisfy the constraint of its parameter"
+  },
+  "reduce_generic_failure_cleanup": {
+    "source_error": "{source}:6:5: error: parallel.reduce combine requires a side-effect-free scalar function"
+  },
+  "plan_reduce_combine_cleanup_after_panic": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_reduce_combine_cleanup_after_panic_control": {
+    "stdout": "true\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_cleanup_after_panic": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_cleanup_after_panic_control": {
+    "stdout": "true\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_map_cleanup_after_panic": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_map_cleanup_after_panic_into": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_map_cleanup_after_panic_control": {
+    "stdout": "true\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_close_after_typed_error_cleanup": {
+    "source_error": ":8:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)\n{source}:14:28: error: E0363: a `sendable fn` cannot capture the `var` `plan` (a closure → closeAndReenter → plan); pass its value as an argument\n{source}:22:5: error: `match` does not take a value of this type"
+  },
+  "lane_panic_propagates_original": {
+    "exit": 1,
+    "stdout": "dispatch\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "lane_panic_propagates_original_control": {
+    "stdout": "true\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "plan_nested_dispatch_gate": {
+    "source_error": "{source}:8:21: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)\n{source}:15:5: error: `match` does not take a value of this type\n{source}:32:20: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)\n{source}:39:5: error: `match` does not take a value of this type"
+  },
+  "plan_vm_scaling_baseline": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    }
+  }
+}

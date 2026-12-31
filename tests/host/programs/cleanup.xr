@@ -1,0 +1,15 @@
+import time
+import io
+fn waiting() -> i64 {
+    time.sleep(60000)
+    return 1
+}
+fn run() {
+    defer { try! io.writeStderr("outer\n") }
+    defer { print("inner") }
+    var pending = go waiting()
+    pending.cancel()
+    const value = await pending
+    print(value)
+}
+run()

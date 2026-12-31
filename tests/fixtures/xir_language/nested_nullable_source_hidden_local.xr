@@ -1,0 +1,11 @@
+fn hidden<T>(v: move T) -> i64 {
+    const local: T? = move v
+    return 41
+}
+
+fn main() -> i64 {
+    const v: i64? = null
+    return hidden<i64?>(v)
+}
+
+print(main())

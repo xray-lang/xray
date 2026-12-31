@@ -1,0 +1,2 @@
+import {inspectDefaults} from "./_defaults-values"
+print(comptime inspectDefaults())

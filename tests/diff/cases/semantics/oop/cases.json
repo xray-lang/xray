@@ -1,0 +1,159 @@
+{
+  "checked_method_dispatch": {
+    "stdout": "sh- 3\nsh- 12\nneg\n40\n0\nrefused\n[\"zsh\", \"ysh\"] 2\nstopped\n-sq 7\ntoo much\n-sq -2\n3\n0\n3\n[\"zsq\", \"ysq\"] 2\nstopped\nunder 3\nbig base\n[\"scale\", \"1\"]\nother\n2\n[\"half\", \"-1\"]\n[\"half\", \"0\"]\nunder 100\n-10\nlow\n[\"free\"]\n[\"free\"]\n[\"free\"]\n-100\n200\n[\"half\", \"4\"] 4\ntall 100\n<a;<b;<c;end<\n<ab;neg\n"
+  },
+  "checked_method_value_kinds": {
+    "stdout": "[\"a\"] [\"b\", \"c\"] n-7 3\np 2 n-7 3\nx 1 y 2 n-7 3\ne n-7 3\ntwo\n5 6 n-7 3\ns null n-7 3\n"
+  },
+  "class_field_copy_ref_local": {
+    "stdout": "42\n41\n42\n"
+  },
+  "class_field_default_initializers": {
+    "stdout": "10\n1.5\ntrue\nhi\n10\n1.5\ntrue\nhi\ntrue\nboxed\n3\n10\n99\n5\nparent\n6\n5\nparent\n"
+  },
+  "class_field_edits_in_place": {
+    "stdout": "5 5\n[1, 20, 3, 0, 1, 2, 3, 4, 6, 1] [9, 2, 3, 4, 3, 4, 3, 4] [1.5, 2.5] [false] [\"z\", \"y\"] 25\n3 three\n2 two\n3\n2\n[1, 2, 3] [\"a\"] [1, 2, 3] 0\n5 5\n[1, 20, 3, 0, 1, 2, 3, 4, 6, 1] [9, 2, 3, 4, 3, 4, 3, 4] [1.5, 2.5] [false] [\"z\", \"y\"] 25\n3 three\n2 two\n3\n2\n[1, 2, 3] [\"a\"] [1, 2, 3] 0\n11 [7, 8]\n"
+  },
+  "class_field_object_write": {
+    "stdout": "leaf 1 leaf 2\nleaf 1\ntrue\nleaf 2 3\nleaf 3\n112 leaf 12\nleaf 77\nleaf 999 999 5\n"
+  },
+  "class_field_of_functions": {
+    "stdout": "112 1\npopped 200\nshifted 20\n1 10\n2 21\n20 1 15\n30 6\n40 30 6\n45 2 30\ntrue\n22\ntrue\n33\ntrue 0\n4\n1 20 1\nstill true 0\n"
+  },
+  "class_field_set_outside": {
+    "exit": 1,
+    "stdout": "[1, 5]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "class_method_self_signature": {
+    "stdout": "15\n5\n7\n11\ntrue\n"
+  },
+  "class_synth_constructor_super": {
+    "stdout": "42\n3\n2\n2\n42\n9\n1\nplain\n3\n"
+  },
+  "constructor_without_fields": {
+    "stdout": "42\nhello bo! 0\ndone\nbye bo!\n42\nhello cyd! 0\nhello cyd! 1\ndone\nbye cyd!\n3 42\nword hi\n1\n"
+  },
+  "derived_constructor_branches": {
+    "stdout": "base 4\nbase -4\n1 2\nbase 2\n2 5\nbase 3\n30 31\nbase 0\n0 0\nbase 1\n2 0\nbase 4\n7 5\nbase 9\n13 9\nbase 6\n1 8\nbase 0\n0 0\nbase 10\n10 3\nbase 100\n100 -1\nbase 7\n7 0 none\nbase 7\n7 1 one\nbase 7\n7 12 many\nbase 4\n4\nbase 5\nbase -5\n5 -1\nbase 6\nbase -6\n7 -2\nbase 0\n0 2 down 0\nbase 2\n2 1 up 3\nbase 3\n3 30 9\na! 1 start a 0 -\n  a\nb! 3 start b+ 2 note b\n  fresh\n  b.\n  b?\n   b?\n   b0\nchanged c 3 start c c!++ 4 -\n  c\n  c\n  start c c!\n   c\n   start c c!\n   c0\n   c1\n"
+  },
+  "derived_constructor_branching_arguments": {
+    "stdout": "base 10\nbase 20\n10 20\nsay true\nsay true\ntrue\nsay true\nsay false\nsay false\nfalse\nsay false\nsay true\ntrue\nbase 3\nbase 7\n3 7\nbase 1\n1 1\nbase 4\n4 4\nbase 5\n5 50\nbase 6\n6\nbase 8\nbase -1\n8 -1\ncat 1 3\ncats 2 7\n"
+  },
+  "derived_constructor_nested_code": {
+    "stdout": "18 32 c!02 0.75\n3 x,y,! 24\n  7\n  12\n  17\n  17\n  27\n3 z,! 24 14\n1 z,! 24 0\ntwice 9\ntwice 19\nfirst 9\n19 38 d!\ntwice 1\ntwice 3\nturn 0\nturn 1\nsecond 6\ntwice 1\nfirst 1\n3 7 d!\ntwice 2\ntwice 5\nturn 0\nturn 1\ntwice 0\nsecond 10\ntwice 2\nfirst 2\n5 12 d!\ntwice 4\ntwice 9\nfirst 4\nleaf 4\n9 1018 d!d!\n"
+  },
+  "derived_object_in_field": {
+    "stdout": "dot 3\ntagged t1! 27 square square 16\n51\nframe 111\nnone\ntagged x1! 6\nset\n9\ntrue\n16 3\n18 tagged z0! 3 a 1\ntagged q3! 11 7\ntagged n1! 6 s 9\ntrue 16\n2 tagged m9! 6\n26\ntagged o2! 11\nsquare 9 7\ntagged u2! 3 8\nnone\nsquare 25\ntagged e4! 6 x3\nsquare 4 tagged r0! 11 2\ntagged g3! 6\n64\nsquare 1 tagged z1! 18\nsquare 1 tagged s1! 6 named 2\ntagged f1! 3 tagged s1! 3\nrefused 2\nsquare 4 tagged m1! 3\ntagged m1! 3\n"
+  },
+  "enum_class_payload_aggregate": {
+    "stdout": "root\n1\n7\nitem\n1\n#document\n1\n#text\n"
+  },
+  "enum_dynamic_read_aggregate": {
+    "stdout": "7\n1\n2\n2\n2\n3\n10\n1\n"
+  },
+  "enum_method_throws": {
+    "stdout": "false true not 3\ntrue not 7\nstays shut\ntrue\ntrue\nnot made\n"
+  },
+  "enum_namespace_ctor_with_nullable": {
+    "stdout": "true\n5\n7\n7\n-1\n"
+  },
+  "enum_static_methods": {
+    "stdout": "Green\nBlue\nGreen\n200\n"
+  },
+  "enum_value_aot_identity": {
+    "stdout": "Color.Red|Color.Green|Color.Blue\nRed\n1\n2\nColor.Red\ntrue\nGreen:1\nN\nDirection.North\n404\n"
+  },
+  "fixed_array_ref_whole_store": {
+    "stdout": "11,22,33,44\n11,22,33,44\n"
+  },
+  "function_typed_field_call": {
+    "stdout": "1002\n1003\n1004\n1005\n"
+  },
+  "generic_argument_arrays": {
+    "stdout": "8 6\n3 4 Ada L\ntrue false\ncircle 5 text hi dot text bye\n-1 7 none set\n0 6 9 0\n2 b c 5\n8 -4 104\n2 8 true\n3 5 side\n2 e d 1 g\n1 2 10\n12 r2\n13 l m 14\n"
+  },
+  "generic_argument_identity": {
+    "stdout": "cats 1 dogs 2 puppies 3 cat\nmeters liters maybe meters lists of meters\nreply query replies queries\nreplies 1 queries\nreply table query table\nreply pairs query pairs\n5 6\nmeters 2 liters sent 3\n"
+  },
+  "generic_call_in_constructor": {
+    "stdout": "1 2 3\nsecond\nsecond\n5 four! [4, 5]\n5 5\n6 7 8\n11 10\nsecond\n21 20 leaf\n30 60 [\"a\", \"b\"]\n40 forty\n50 fifty\n60 sixty\n70\n"
+  },
+  "generic_inferred_nested_monomorphization": {
+    "stdout": "99\nhi\n7\n8\nx\nx\n"
+  },
+  "generic_instance_in_declared_member_types": {
+    "lowering_error": ":86:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
+  "hashable_contract": {
+    "lowering_error": ":24:5: Map key type is not supported by LIR lowering yet"
+  },
+  "inherited_constructor_cleanup_order": {
+    "stdout": "middle argument\nbase default\nbase returns early\nbase cleanup 0\nmiddle default\nmiddle cleanup runs last in, first out\nmiddle cleanup 0\n0 base|base cleanup base|base cleanup|middle cleanup\n--\nmiddle argument\nbase default\nbase ends 1\nbase cleanup 1\nmiddle default\nmiddle turn 0\nmiddle turn 1\nmiddle ends\nmiddle cleanup runs last in, first out\nmiddle cleanup 1\nleaf default\nleaf ends base|base cleanup base|base cleanup|middle cleanup\nleaf cleanup\n2 10 base|base cleanup|middle cleanup\n--\nmiddle argument\nbase default\nbase ends 4\nbase cleanup 4\nmiddle default\nmiddle turn 0\nmiddle turn 1\nmiddle ends\nmiddle cleanup runs last in, first out\nmiddle cleanup 4\nleaf default\nleaf ends base|base cleanup base|base cleanup|middle cleanup\nleaf cleanup\n-1\n"
+  },
+  "inherited_constructor_failure_skips_cleanup": {
+    "exit": 1,
+    "stdout": "base starts 1\nbase ends 1\nbase cleanup 1\nchild 1\nchild cleanup 1\n1\nbase starts 11\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Large\n"
+  },
+  "inherited_private_fields": {
+    "stdout": "a=9 2:+2,+3\nb=10 9 b=10 10 0:\ntrue true false\n109\n10\n101\nb=10 111\n"
+  },
+  "inherited_protected_members": {
+    "stdout": "7 45 40,2 [square]\n6 noted\n7 90 40,3 [first+tile]\n90 30 60 30 40 105\n6 6 b\nfits 6 too big\n2 3 6\n1 6 1,2 []\n2 36 1,2 [square]\n7 108 40,3 [first+tile]\n"
+  },
+  "json_and_ordering_fields": {
+    "stdout": "1\ntwo\n[3, null]\ntrue 3 true\n2 true true\n"
+  },
+  "method_calls_beside_match": {
+    "stdout": "one\nmore\n4 400\n4 7 1010\nother 6\nabc 16\n12 22\n3 4\nnamed zero\nanother\n"
+  },
+  "method_rest_parameters": {
+    "stdout": "10\n11\n16\n13\n25\n110\n10\n16\n22\n110\n11\n21\n4 1\n6 0\n2 0\n46 1234t\n1 7\nfalse true\n3\nplain:3 square 6 square 0\n1x 3xab 2xo null\n[7, 1, 2, 3, 4] [1, 2, 3]\nbody\n3xlatecall\n24 24 21\n27\n2 1\nsquare 4\n1 9\n7 8\n"
+  },
+  "method_value_parameters": {
+    "stdout": "3\n4 2.5 true text s\n4 2.5 false number 4\n4 2.5 false nothing\n4 5 z 3\n33\nsub 1 true text s\nsub 1 false number 4\nsub 1 false nothing\n44 55 z 0\n"
+  },
+  "method_value_places": {
+    "stdout": "6111 -4005 105\n41 -41\n14 6\n42 43\n712\n31 32\n8 9\n3503\n"
+  },
+  "optional_chain_class_field": {
+    "lowering_error": ":77:9: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
+  "override_checked_valid": {
+    "stdout": "auto-override-ok\n"
+  },
+  "override_keeps_default_arguments": {
+    "stdout": "the default is computed\nchild: base 2\nthe default is computed\nchild: given 2\nchild: given 1\ngrandchild: base 7\nthe default is computed\nchild: base 2\nthe default is computed\ngrandchild: base 2\ngrandchild: base 3\n"
+  },
+  "polymorphic_dispatch_runtime": {
+    "stdout": "bark\nbark\nbark\nmeow\ngeneric\nbark\nmeow\ngeneric\nmeow\nbark\n"
+  },
+  "private_constructor_factory": {
+    "stdout": "7\n"
+  },
+  "repr_packed_aligned_struct_aggregate_param": {
+    "source_error": ":3:15: error: this form of struct declaration is not supported\n{source}:12:15: error: this form of struct declaration is not supported\n{source}:51:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:52:11: error: E0503: the module exports nothing with the name `alignOf`"
+  },
+  "static_methods": {
+    "stdout": "0\n7\n10\n"
+  },
+  "super_method_calls": {
+    "stdout": "t4middle<base4> middle<base4>\ns1s2\n200\nzero\n2 -1\n0\n10\n20\n30\n[1, 4, 4]\nbase done\ntop done\n24 t4middle<base24>\n"
+  },
+  "this_replaced": {
+    "stdout": "Green\nRed\nbroken: lamp\nRight\n2 1\n2 1 8 8\n6 5 3\n[\"a\", \"b\", \"a\", \"b\"] [\"a\", \"b\"]\n[\"c\"]\ny\na [\"z\"] 1\nb [\"z\"] 2\nstill 2\nat the end 9\n9 1\n2\n[\"broken: bulb\", \"Red\"]\n"
+  },
+  "typename_class_instance": {
+    "stdout": "Point\n"
+  },
+  "union_fixed_array_overlay": {
+    "source_error": ":1:7: error: this statement syntax is not yet supported by the compiler"
+  },
+  "union_fixed_layout_overlay": {
+    "source_error": ":1:7: error: this statement syntax is not yet supported by the compiler"
+  },
+  "visibility_const": {
+    "stdout": "100\nalice\n1\ntrue\nfalse\n"
+  }
+}

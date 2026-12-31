@@ -1,0 +1,134 @@
+{
+  "parameters": {
+    "source_error": "{source}:2:31: error: duplicate parameter name\n{source}:2:21: note: first declaration is here\n{source}:3:30: error: duplicate parameter name\n{source}:3:20: note: first declaration is here"
+  },
+  "parameters_renamed": {
+    "stdout": "9\n"
+  },
+  "method_parameter": {
+    "source_error": "{source}:1:21: error: duplicate parameter name\n{source}:1:15: note: first declaration is here"
+  },
+  "constructor_parameter": {
+    "source_error": "{source}:1:36: error: duplicate parameter name\n{source}:1:26: note: first declaration is here"
+  },
+  "closure_parameter": {
+    "source_error": "{source}:1:18: error: duplicate parameter name\n{source}:1:12: note: first declaration is here"
+  },
+  "method_scopes": {
+    "source_error": "{source}:5:27: error: duplicate parameter name\n{source}:5:17: note: first declaration is here\n{source}:6:27: error: duplicate parameter name\n{source}:6:17: note: first declaration is here"
+  },
+  "method_scopes_renamed": {
+    "stdout": "9\n"
+  },
+  "interface_parameters": {
+    "source_error": "{source}:4:28: error: duplicate parameter name\n{source}:4:18: note: first declaration is here\n{source}:5:29: error: duplicate parameter name\n{source}:5:19: note: first declaration is here"
+  },
+  "interface_parameters_renamed": {
+    "stdout": "9\n"
+  },
+  "guard_interface_member": {
+    "source_error": "{source}:2:1: error: E0302: this name is declared twice\n{source}:1:13: note: first declaration is here"
+  },
+  "guard_interface_default": {
+    "source_error": "{source}:1:24: error: expected ')'"
+  },
+  "guard_interface_type": {
+    "source_error": "{source}:1:21: error: E0351: there is no type with this name here: `Missing`"
+  },
+  "guard_interface_error": {
+    "source_error": "{source}:1:17: error: E0352: an error type is an enum, a union of enums or Error"
+  },
+  "guard_interface_generic": {
+    "source_error": "{source}:1:18: error: duplicate type parameter name 'T'"
+  },
+  "guard_interface_closure": {
+    "source_error": "{source}:1:22: error: duplicate parameter name\n{source}:1:12: note: first declaration is here"
+  },
+  "interface_members": {
+    "source_error": "{source}:4:12: error: E0302: this name is declared twice\n{source}:3:12: note: first declaration is here\n{source}:8:12: error: E0302: this name is declared twice\n{source}:7:12: note: first declaration is here"
+  },
+  "interface_members_renamed": {
+    "stdout": "9\n"
+  },
+  "nominal_methods": {
+    "source_error": "{source}:6:12: error: E0302: this name is declared twice\n{source}:5:12: note: first declaration is here\n{source}:11:12: error: E0302: this name is declared twice\n{source}:10:12: note: first declaration is here"
+  },
+  "nominal_methods_renamed": {
+    "stdout": "9\n"
+  },
+  "guard_field_method": {
+    "source_error": "{source}:2:1: error: field and method names must be distinct"
+  },
+  "guard_enum_variant": {
+    "source_error": "{source}:2:1: error: enum method conflicts with variant"
+  },
+  "guard_enum_builtin": {
+    "source_error": "{source}:2:1: error: method conflicts with enum builtin member"
+  },
+  "guard_enum_static_builtin": {
+    "source_error": "{source}:2:8: error: method conflicts with enum builtin member"
+  },
+  "guard_constructor": {
+    "source_error": "{source}:1:7: error: a class has at most one constructor"
+  },
+  "guard_nominal_generic": {
+    "source_error": "{source}:1:17: error: duplicate type parameter name 'T'"
+  },
+  "guard_nominal_error": {
+    "source_error": "{source}:2:21: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `F`)"
+  },
+  "closure_scopes": {
+    "source_error": "{source}:4:33: error: duplicate parameter name\n{source}:4:23: note: first declaration is here\n{source}:5:31: error: duplicate parameter name\n{source}:5:21: note: first declaration is here\n{source}:6:31: error: duplicate parameter name\n{source}:6:21: note: first declaration is here"
+  },
+  "closure_scopes_renamed": {
+    "stdout": "9\n"
+  },
+  "closure_module_expression": {
+    "stdout": "9\n"
+  },
+  "closure_nested_shadow": {
+    "stdout": "9\n"
+  },
+  "closure_generic_context": {
+    "stdout": "9\n"
+  },
+  "closure_contextual_ref": {
+    "stdout": "9\n"
+  },
+  "closure_const_shadow": {
+    "stdout": "9\n"
+  },
+  "closure_cell_shadow": {
+    "stdout": "9\n"
+  },
+  "closure_self": {
+    "stdout": "9\n"
+  },
+  "closure_captured_this": {
+    "stdout": "9\n"
+  },
+  "guard_closure_own_generic": {
+    "source_error": "{source}:1:9: error: generic anonymous function syntax is not yet supported by the compiler"
+  },
+  "guard_closure_const_capture": {
+    "source_error": "{source}:1:39: error: E0353: only a `var` can be assigned to"
+  },
+  "guard_closure_local_name": {
+    "source_error": "{source}:1:28: error: E0302: this name is declared twice"
+  },
+  "guard_closure_declared_error": {
+    "source_error": "{source}:3:64: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Fault`)"
+  },
+  "guard_closure_context_type": {
+    "source_error": "{source}:1:22: error: E0352: a parameter of the function has another type than this place gives it"
+  },
+  "guard_closure_self_conflict": {
+    "source_error": "{source}:1:44: error: E0354: only a function can be called"
+  },
+  "guard_closure_this_keyword": {
+    "source_error": "{source}:1:12: error: 'this' is a keyword and cannot be used as an identifier"
+  },
+  "closure_method_order": {
+    "source_error": "{source}:2:40: error: duplicate parameter name\n{source}:2:34: note: first declaration is here\n{source}:3:18: error: duplicate parameter name\n{source}:3:8: note: first declaration is here"
+  }
+}

@@ -1,9 +1,0 @@
-fn runtimeOnly() -> i64 {
-    return 41
-}
-
-const MAGIC: i64 = runtimeOnly()
-
-fn xray_magic() -> i64 {
-    return MAGIC + 1
-}

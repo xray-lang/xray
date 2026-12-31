@@ -1,5 +1,0 @@
-import crypto
-
-print(len(crypto.randomBytes(8)) == 16)
-print(len(crypto.randomBytes(16)) == 32)
-print(len(crypto.uuid()) == 36)

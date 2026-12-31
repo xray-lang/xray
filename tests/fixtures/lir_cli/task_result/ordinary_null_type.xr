@@ -1,0 +1,2 @@
+enum Ordinary{Value{value:null}}
+const r=Ordinary.Value{value:()}

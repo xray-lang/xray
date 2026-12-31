@@ -1,3 +1,0 @@
-import {HiddenParcel} from "./generic-forward"
-
-const denied = try! JSON.parse<HiddenParcel?>("null")

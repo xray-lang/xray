@@ -1,7 +1,5 @@
 # Typed catches after cleanup
 
-Run the product cases with `run_lir_invoke_try_assert.py --fixtures tests/fixtures/lir_cli/invoke_defer/caught`.
-
 - `scope_call` exercises success and business failure at the same call site. Normal scope exit runs one cleanup. Failure runs that cleanup before the typed catch reads the original payload.
 - `nested_scope_call` checks the order across two scopes. The normal path resumes inside the outer scope after the inner cleanup. The failure path runs both cleanups before the handler and skips the rest of both scopes.
 - `scope_throw` constructs the enum at a local throw and reads its payload after cleanup.

@@ -1,0 +1,10 @@
+fn returnedResult() -> TaskResult<null,Never> {
+    return TaskResult<null,Never>.Success { value: () }
+}
+fn rows() -> Array<TaskResult<null,Never>> {
+    return [returnedResult(), TaskResult<null,Never>.Cancelled]
+}
+const values = rows()
+print(len(values))
+print(values[0].ordinal)
+print(values[1].ordinal)

@@ -1,0 +1,19 @@
+class Box {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+}
+
+fn answer() -> i64 {
+    const xs: Array<Box?> = [Box(40), null]
+    const b = xs[0] ?? Box(0)
+    return b.value + 2
+}
+
+fn run() -> i64 {
+    return comptime answer()
+}
+
+print(run())

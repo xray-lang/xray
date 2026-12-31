@@ -1,0 +1,2 @@
+fn admit<T>() -> i64 where T: JSON.Encodable {return 1}
+fn unbounded<U>() -> i64 {return admit<U>()}

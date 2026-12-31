@@ -72,10 +72,9 @@ static XlspSyntaxSnapshot *argument_producer(XrCompileResources *resources,unsig
     CHECK(status==(variant==2||variant==3||variant==6?XR_PARSE_RECOVERED:XR_PARSE_OK));
     xr_compile_session_free(session);memset(uri,'?',sizeof(uri));memset(text,'?',length);xr_free(text);return syntax;
 }
-static size_t argument_attachment(XrCompileResources *resources,const XlspSyntaxSnapshot *syntax,bool failures) {
+static size_t argument_attachment(XrCompileResources *resources,const XlspSyntaxSnapshot *syntax) {
     size_t sites=0;
     for(size_t probe=0;probe<=sites;++probe) {
-        if(probe&&!failures)break;
         size_t blocks=runtime_live,bytes=runtime_bytes,start=runtime_attempts;uint64_t live=sdk_stats(resources).held_bytes;
         XlspSourceCallArguments *owner=NULL;runtime_fail_at=probe?start+probe-1:SIZE_MAX;
         XrXirStatus status=xlsp_source_syntax_arguments(syntax,&owner);runtime_fail_at=SIZE_MAX;
@@ -104,13 +103,13 @@ done:
     if(status==XR_XIR_OK)argument_facts(owner,variant);
     xlsp_source_call_arguments_free(owner);CHECK(!runtime_live&&!runtime_bytes);return status;
 }
-int main(int argc,char **argv) {
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--resources")));bool failures=argc==2;size_t sites=0;
+int main(void) {
+    size_t sites=0;
     CHECK(!xlsp_source_call_arguments_view(NULL));xlsp_source_call_arguments_free(NULL);
     const XrCompileResourceLimits limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(8)*1024*1024,true};
     for(unsigned variant=0;variant<7;++variant) {
         XrCompileResources *resources=sdk_ledger(&sdk_unlimited);XlspSyntaxSnapshot *syntax=argument_producer(resources,variant);
-        if(!variant)sites=argument_attachment(resources,syntax,failures);
+        if(!variant)sites=argument_attachment(resources,syntax);
         XlspSourceCallArguments *owner=NULL;CHECK(xlsp_source_syntax_arguments(syntax,&owner)==XR_XIR_OK);
         if(!variant) {
             XrFingerprint fingerprint={{0}};xr_module_source_fingerprint(argument_text,&fingerprint);
@@ -122,16 +121,14 @@ int main(int argc,char **argv) {
         XrCompileResourceStats required={0};runtime_attempts=0;CHECK(argument_once(variant,limits,&required)==XR_XIR_OK);size_t prefixes=runtime_attempts;
         printf("Argument producer variant=%u prefixes=%zu allocated=%llu peak=%llu held=%llu\n",variant,prefixes,
             (unsigned long long)required.allocated_bytes,(unsigned long long)required.peak_bytes,(unsigned long long)required.held_bytes);
-        if(failures) {
-            for(size_t p=0;p<prefixes;++p){runtime_attempts=0;runtime_fail_at=p;CHECK(argument_once(variant,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>p);}
-            runtime_fail_at=SIZE_MAX;
-            for(int delta=-1;delta<=1;++delta) {
-                CHECK(required.peak_bytes&&required.peak_bytes<INT64_MAX);
-                XrCompileResourceLimits cut={XR_COMPILE_MEMORY_FINITE,delta<0?required.peak_bytes-1:required.peak_bytes+(unsigned)delta,true};
-            CHECK(argument_once(variant,cut,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-            }
-            CHECK(argument_once(variant,limits,NULL)==XR_XIR_OK);
+        for(size_t p=0;p<prefixes;++p){runtime_attempts=0;runtime_fail_at=p;CHECK(argument_once(variant,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>p);}
+        runtime_fail_at=SIZE_MAX;
+        for(int delta=-1;delta<=1;++delta) {
+            CHECK(required.peak_bytes&&required.peak_bytes<INT64_MAX);
+            XrCompileResourceLimits cut={XR_COMPILE_MEMORY_FINITE,delta<0?required.peak_bytes-1:required.peak_bytes+(unsigned)delta,true};
+        CHECK(argument_once(variant,cut,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
+        CHECK(argument_once(variant,limits,NULL)==XR_XIR_OK);
     }
-    printf("Argument syntax sites=%zu full_FI=%u exact_tokens=1 unicode=1 recovery=1 producer_dead=1 physical0/0\n",sites,failures?1u:0u);return 0;
+    printf("Argument syntax sites=%zu exact_tokens=1 unicode=1 recovery=1 producer_dead=1 physical0/0\n",sites);return 0;
 }

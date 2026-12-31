@@ -1,3 +1,2 @@
---> 6:1 E0356
-misplaced 6:19
-mem.withSliceMut<T>() callback cannot return its borrowed Slice
+--> 6:9 E0383
+mem.withSliceMut callback cannot return its borrowed view

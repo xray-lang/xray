@@ -1,0 +1,23 @@
+import io
+import os
+import { Path } from path
+
+const given = try! os.args()
+
+fn code(status: os.ExitStatus) -> i64 {
+    return match (status) { os.ExitStatus.Exited { code } => code, _ => -1 }
+}
+
+// The limit falls inside a chunk, and every byte that the program keeps must be the one
+// that the child wrote at that position.
+fn main() throws(os.ProcessError) {
+    const limit = 1000003
+    const result = os.run(given[0], [given[1], "bytes", "-"], maxOutputBytes: limit)
+    const kept = result.stdout
+    try! io.writeFileBytes(Path("captured"), kept[:])
+    print("${len(kept)} ${result.stdoutTruncated} ${kept[limit - 1]}")
+    print("${result.stderr} ${result.stderrTruncated} ${code(result.status())}")
+    const shell = os.runShell(given[2], maxOutputBytes: 0)
+    print("${len(shell.stdout)} ${shell.stdoutTruncated} ${len(shell.stderr)} ${shell.status().isSuccess()}")
+}
+main()

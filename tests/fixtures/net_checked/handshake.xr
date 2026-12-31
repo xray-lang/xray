@@ -1,0 +1,8 @@
+import net
+import { NetConn, NetError } from net
+
+export fn handshake(conn: NetConn, hostname: string) throws(NetError) {
+    net.upgradeTLS(conn, hostname)
+}
+
+print(net.hasTLS())

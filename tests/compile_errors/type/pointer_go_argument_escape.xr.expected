@@ -1,2 +1,2 @@
---> 7:24 E0352
-cannot send raw pointer borrow across go argument
+--> 9:24 E0383
+cannot give a pointer to a task

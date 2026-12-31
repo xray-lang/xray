@@ -1,5 +1,0 @@
-fn xray_no_alloc_string_tostring_ok(value: string) -> string {
-    return value.toString()
-}
-
-print(xray_no_alloc_string_tostring_ok("ok"))

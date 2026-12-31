@@ -4,7 +4,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -13,7 +12,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -22,7 +20,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -31,7 +28,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -40,7 +36,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -49,7 +44,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   }

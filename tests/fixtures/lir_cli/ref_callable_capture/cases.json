@@ -1,33 +1,21 @@
 {
   "accept_called_closure": {
-    "exit": 0,
-    "stdout": "6\n",
-    "stderr": ""
+    "stdout": "6\n"
   },
   "accept_defer": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "accept_for_each": {
-    "exit": 0,
-    "stdout": "7\n",
-    "stderr": ""
+    "stdout": "7\n"
   },
   "accept_non_escaping_parameter": {
-    "exit": 0,
-    "stdout": "21\n",
-    "stderr": ""
+    "stdout": "21\n"
   },
   "accept_other_variable": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "accept_shared_helper": {
-    "exit": 0,
-    "stdout": "3 3\n",
-    "stderr": ""
+    "stdout": "3 3\n"
   },
   "reject_array_element": {
     "source_error": ":10:3: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"

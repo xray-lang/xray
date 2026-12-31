@@ -1,0 +1,38 @@
+// No function that runs before the last lines reads what they initialize.
+fn leaf(n: i64) -> i64 { return n + 1 }
+fn middle(n: i64) -> i64 { return leaf(n) }
+fn top(n: i64) -> i64 { return middle(n) }
+fn mark(s: string) -> string { return s + "!" }
+fn marked(s: string) -> string { return mark(s) }
+fn down(n: i64) -> i64 {
+    if (n == 0) { return 9 }
+    return down(n - 1)
+}
+fn even(n: i64) -> i64 {
+    if (n == 0) { return 1 }
+    return odd(n - 1)
+}
+fn odd(n: i64) -> i64 {
+    if (n == 0) { return 0 }
+    return even(n - 1)
+}
+fn shown(n: i64) -> i64 {
+    print(n)
+    return n + 1
+}
+fn unused() -> i64 { return state }
+fn local() -> i64 {
+    var state = 1
+    return state
+}
+print(top(40))
+print(marked("value"))
+print(down(4))
+print(even(4))
+print(odd(4))
+print(shown(6))
+print(local())
+var state = 7
+fn read() -> i64 { return state }
+print(state)
+print(read())

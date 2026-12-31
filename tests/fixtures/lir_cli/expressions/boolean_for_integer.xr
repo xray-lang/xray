@@ -1,0 +1,1 @@
+fn f(a:i64){for(var i=0;a;i++){break}}

@@ -1,8 +1,6 @@
 {
   "owner_snapshots": {
-    "exit": 0,
     "stdout": "kept\nkept\nkept\n17\n99\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_class_create(&": 2,
       "->status != XRT_STATUS_OK": 0,
@@ -10,19 +8,13 @@
     }
   },
   "map_field": {
-    "exit": 0,
-    "stdout": "initial\ninitial\ntrue\nreplacement\nsnapshot\nsource\nsnapshot\n",
-    "stderr": ""
+    "stdout": "initial\ninitial\ntrue\nreplacement\nsnapshot\nsource\nsnapshot\n"
   },
   "optional_reference": {
-    "exit": 0,
-    "stdout": "kept\n",
-    "stderr": ""
+    "stdout": "kept\n"
   },
   "roundtrip": {
-    "exit": 0,
-    "stdout": "true\n雪/new\ntrue\n雪/label\ninitial\n雪/old\n",
-    "stderr": ""
+    "stdout": "true\n雪/new\ntrue\n雪/label\ninitial\n雪/old\n"
   },
   "wrong_type": {
     "source_error": ":7:12: error: E0352: this value has another type than this place needs: `i64` instead of `string?`"
@@ -31,18 +23,12 @@
     "source_error": ":7:1: error: E0377: field access is not permitted"
   },
   "read_lines": {
-    "exit": 0,
-    "stdout": "no such file: read-lines-missing-test.bin\n4\nA\ntrue\n中\nZ\n0\nnot UTF-8 text: read-lines-field-test.bin\n",
-    "stderr": ""
+    "stdout": "no such file: read-lines-missing-test.bin\n4\nA\ntrue\n中\nZ\n0\nnot UTF-8 text: read-lines-field-test.bin\n"
   },
   "matrix_field": {
-    "exit": 0,
-    "stdout": "8\n1\n1\n雪/second\n1\n2\nseparate\n雪\n雪/later\n",
-    "stderr": ""
+    "stdout": "8\n1\n1\n雪/second\n1\n2\nseparate\n雪\n雪/later\n"
   },
   "matrix_field_bool": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   }
 }

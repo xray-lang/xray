@@ -1,0 +1,206 @@
+{
+  "borrowed_capture_in_a_loop": {
+    "stdout": "0\n1\n2\n3\n4\n"
+  },
+  "bound_method_value": {
+    "stdout": "a:2 2 animal\n102\n15\ndog d:2 20 animal\n240\n16\ndog p:2 20 puppy\n240\n16\ndog own:1 dog own:2 30\n20 21 21\n14 21 14\n28 28\n23 23\n10 11\n110 111\n210 211\n>l:7 7 <changed:99\nfalse true 3\n99\n3\n42 42\n"
+  },
+  "call_through_function_parameter": {
+    "stdout": "42\n6\n"
+  },
+  "callback_changes_captured_variable": {
+    "stdout": "1\n2 1\n1 z\na 7 z!\n51\nab 2\nax 11 7 cax 3\nk!? 10\nnew 1\n5 -1 9\nw\n3\n"
+  },
+  "capture_every_value_kind": {
+    "stdout": "5 1\nfalse -7 7 0.5\nt16pair1\n-7 2.5 k 65535 200 1\n5 true 2.25 z 9 2 -1 false 0.5 - 0 3\ntrue true 1 false false 2\nb2 t16end1 stop\nnone say10-\n1 1.5 s2 42\n8 -1 n1 6 none\n9 7 m 0 o3\nk00-\nk110one\nk220-\nfalse true 0\n17 2\n27 2 10 7 g1 2 none\n4 0.5 h1 6 37 2\n"
+  },
+  "capture_forms": {
+    "stdout": "hi!\n1\n2\n3\n1\n4\n15\n104\n12\n"
+  },
+  "captured_aligned_record": {
+    "stdout": "1480\n3 wide 0 4 half 0 5 tagged 0 label 0 5 tagged 39 label 39\n4 half 39\n"
+  },
+  "captured_enum_and_nested_array": {
+    "stdout": "[\"num 3\", \"text a0\", \"many 2 7\", \"run 8\", \"none\"] num 4\nempty many 1 9\nempty many 1 9 empty\n4 [4, 1] [2, 3] [0, 2] [1, 3]\n1 4\n"
+  },
+  "captured_function_called_after_work": {
+    "stdout": "call 1\n1\ncall 7\n7\n34\nsmall 1\n65\n81\n90\n17 2 t.. 2 4\nnote before\nnote before\n17 2\n47\nown\n8\n"
+  },
+  "captured_function_called_repeatedly": {
+    "stdout": "33\n6\n7\ndown 2\ndown 1\n10\n6 30\nrun 1\nrun 2\nrun 3\nrun 4\n1\n15\n35\n6\n"
+  },
+  "captured_function_containers_that_meet": {
+    "stdout": "rows 3 20\nchosen true 3\npair 2\npair 22\nname a 2\nname b 21\nlocal 3\ncurrent 1\nin closure 3\nrows 3 20\nchosen false 20\npair 2\npair 22\nname a 2\nname b 21\nlocal 101\ncurrent 20\nin closure 21\ncaptured 1\ncaptured rows 25\ndeeper 1022\ncaptured pair 23\ncaptured 22\ncaptured rows 25\ndeeper 1001\ncaptured pair 5\nlater 1\nlater true 22\nmake true 1\npick true 2\nfirst true 1 2 107\nheld true 3\ncalled inside 3\nlater 1\nlater false 1\nmake false 20\npick false 20\nfirst false 20 20 107\nheld false 40\ncalled inside 40\nround 1\nround 20\nround 3\ntotal 24\nwhile 4 2\nwhile 3 21\nwhile 2 4\nwhile 1 4\nmodule round 3\nmodule round 20\n"
+  },
+  "captured_function_copied_by_nested_closure": {
+    "stdout": "1\n2\nouter 3\n54\n"
+  },
+  "captured_functions_at_compile_time": {
+    "stdout": "123 123 124\n32 32\n124\n125\n11\n22\n35\n"
+  },
+  "captured_nullable_variable": {
+    "stdout": "[5, 2, 3, 4, 9, 3, 4, 4, 9, 3, 4]\n[1, 2, 3]\ntrue\n9 ab! 1 a\ns! 5\n3\n"
+  },
+  "captured_number_is_lent": {
+    "stdout": "waits 13 30 15\nclosure 22\ntext 15\n"
+  },
+  "captured_text_map_and_scalar_variables": {
+    "stdout": "helloX! 7 true\nhelloX!0,1,2,\nnow empty 5\n3 11 true\n2 51\none! 2\ntrue z 3.0 251 true tu 3.0\nb b,a true\nt 2\n6 3\n"
+  },
+  "captured_variable_is_lent_on": {
+    "stdout": "{\"first\": 9, \"over\": 3, \"deep\": 2}\n{\"new\": 3, \"deep\": 1}\n{\"put\": 3, \"over\": 3, \"deep\": 2}\n{\"over\": 2, \"deep\": 1}\n[\"a\", \"over1\", \"deep2\", \"over3\"]\ntodo\n22\n410\n"
+  },
+  "captured_variable_keeps_order": {
+    "stdout": "0 0 100 -1 307 245\nouter\ninner:none\nafter:inner\ninner\n1 20 3\n0\n10 21 12\n"
+  },
+  "captured_variable_lent_and_generic": {
+    "stdout": "4 r st done\n3\n100\n200 5\n3 none 4\n2 b 1.5\n2 6\n4\n"
+  },
+  "captured_variable_lent_over_waits": {
+    "stdout": "ra. [0, 9]\nra.bb.b [0, 9, 2, 3, 9, 5]\ncaught 2 [1, 2, 1, 2, 1]\np [1, 2, 1, 2, 1, 9]\n5\n4\n[2, 3] [1]\n[1] [2, 3]\nleaving ch [7]\n"
+  },
+  "captured_variable_outlives_its_frame": {
+    "stdout": "a aa b aaa\n1 2 1\n9\n7300\n7302\ncaught\n7306\n13 17\n"
+  },
+  "chosen_function_argument": {
+    "stdout": "50\n1 7\n7 51 2\n7 3\n53 7\n"
+  },
+  "closure_built_again": {
+    "stdout": "476 1035 111\n60 53 104\n7 7\n"
+  },
+  "closure_calls_capturing_closure": {
+    "stdout": "312\n100110\n426\n10016072\n1002 2\n11012 12\n21022 22\n23024 25026\nbody 6\ndeferred 7\n"
+  },
+  "closure_captures_closure": {
+    "stdout": "60 120 100\n<n4-n5>\n16\n20\n22\n24\n26\n41\n66\n6 17\n"
+  },
+  "closure_captures_struct_and_nullable": {
+    "stdout": "true 7 2.5 42\n> first 3,4 2 second 0\nleft right no side\nsome no text\n9 -1\n11\n21 -1\n"
+  },
+  "closure_edits_lent_place": {
+    "stdout": "3 g++ [9, 1, 2] 6.0\n{\"k0\": 0, \"k1\": 1} 3 xpp [0, 2, 3]\n3 n++ [1, 1, 2] 2.0\n3 x++ [0, 1, 2]\n[1, 4]\n[\"a++\", \"b\"]\n"
+  },
+  "closure_edits_lent_scalar": {
+    "stdout": "n is 2\nn is 2\nforward 42\nlent again 66\nnested 1100 11\nsteps false 15\nsteps true 35\nrecursive 12\nexchange 40 13 -2.5\nchoose 46\nmodule 1032\nfield 9\nelement [1, 3, 52]\ntrue 250 9007199254740994 2.5 4.5 z\n-128 -2 3 65533 0\n"
+  },
+  "closure_edits_lent_value": {
+    "stdout": "text a!?!\ntext a!?!\na!?! 4\n[3, 1, 7, 3] [1]\n[\"n\", \"e1\", \"e2\", \"e3\"]\n{\"a\": 10, \"b\": 2} {\"a\": 1}\n3 pxx\n17 q''!?! 1 q\nq''!?!!?!\n17 17 q''\ntrue\n1 null\nnull full\nbefore 6\nafter 50\n2 v [4, 5]\n"
+  },
+  "closure_edits_lent_variable_and_defer": {
+    "stdout": "inner 4\ndefer 6 2.5 reset.. [4, 5, 6]\n-1 6 2.5 reset.. [4, 5, 6]\ninner 10\ndefer 11 4.5 reset. [4, 5, 6, 7, 9, 10, 11]\n10 11 4.5 reset. [4, 5, 6, 7, 9, 10, 11]\n"
+  },
+  "closure_edits_lent_variable_and_results": {
+    "stdout": "n2 2\n4 b1.5\n30 3\nnull null big\n{\"n\": 7}\nlate 3.5\n[\"late\", \"5.5\"]\n[\"row\", \"6.5\"]\nworse7.5\nbad8.5\nfine\n9.5\n"
+  },
+  "closure_edits_lent_variable_and_throws": {
+    "stdout": "kept 0 2.0 s++.\ncaught 1 4.0 s++.++\ncaught 2 5.0 s++.+++\n20\nvalue 1 3.0 [0, 1, 2]\ndrain 4\ndrain 5\nrest null\n"
+  },
+  "closure_edits_lent_variable_over_waits": {
+    "stdout": "4 6.0 [5, 1, 2, 3]\n[0, 1, 2]\nlate 1\n[0, 1, 2, 3, 4]\nlate 2\n[0, 1, 2, 3, 4, 5, 6]\nleaving 1.25 [1, 7]\n"
+  },
+  "constructor_keeps_closure_of_its_variables": {
+    "stdout": "[\"s.\", \"s..\", \"s.\"]\n[\"s.\", \"s\", \"s.\"] 1 s..\ns..\n[\"t.\", \"t..\", \"t.\"]\nt.. s...\n"
+  },
+  "derived_receiver_in_stored_function": {
+    "stdout": "82 63\n1082 1063\n5 5 42\n1052 33\n192 183 4 1032\n5 18\n"
+  },
+  "function_containers_of_written_types": {
+    "stdout": "queue 14\nlist 11\nnames 6\npair 17\nmore 13\nplan 11\nclass 11\ncaptured 45\nin list 105\nin maybe 105\nin table 105\nin couple 6\nin push 124\nin deeper 127\nin result 106\nin result 104\nin round 3\nin couple 6\nin round 6\nin couple 7\nin acts 3\nin acts 4\nround 3\nround 6\nacts 3\nacts 4\n"
+  },
+  "function_containers_that_meet": {
+    "stdout": "rows 1 20 1\nturned 20 2\ndeep 2 20\nmade 1\nmade 105\nmade 20\nspread 128\npair 1\npair 40\nrow a 1\nrow b 22\nboth 1 20\ntable a 1\ntable b 22\nfound 20\npairs x 21\npairs y 4\ninner p 1\ninner r 20\narray true 1\ntuple true 23\nmap true 1\nnested true 1\nmaybe true 2\nkept true 20\narray false 20\ntuple false 6\nmap false 20\nnested false 20\nmaybe false 20\nkept false 1\nmatch 0 1\nmatch 1 22\nmatch 2 102\nmatch 3 40\nreturns 0 1\nreturns 1 20\nreturns 2 104\nreturns true 7 20\nreturns false 27 2\nreturns 1 20\n"
+  },
+  "function_containers_that_meet_at_compile_time": {
+    "stdout": "156 156\n647 647\n656 656\ntrue 1 176 667\ntrue 177\nfalse 20 176 657\nfalse 196\n"
+  },
+  "function_loop_variable": {
+    "stdout": "top 1\ntop 2\ntop direct 1 2\ntop direct 2 4\ntop reads 105\ntop reads 1\ntop reads 106\ntop reads 1\ntop captures 11 22\ntop captures 12\ntop captures 4 8\ntop captures 5\ntop captures 2 4\ntop captures 3\ntop waits 30\ntop waits 31\ntop waits 1\ntop waits 2\ntop waits 3\ntop waits 4\ntop throws 1 high high\ntop throws 2 2 3\ntop throws 3 high high\ntop throws 4 4 5\ntop throws 1 10 11\ntop throws 2 20 21\ntop throws 3 30 31\ntop throws 4 low low\nin 1 2\nin 1\nin twice 2\nin 2 4\nin 2\nin twice 4\nin reads 106\nin reads 3\nin captures 8 16\nin captures 15\nin captures 2 4\nin captures 9\nin captures 14 28\nin captures 21\nin waits 60\nin waits 40\nin waits 43\nin throws 2 2 3\nin throws 3 high high\nin throws 4 4 5\nin throws 2 20 21\nin throws 3 30 31\nin throws 4 low low\nin throws 2 5 6\nin throws 3 low low\nin throws 4 7 8\nkept 19\nkept 11\n"
+  },
+  "function_value_in_class_field": {
+    "stdout": "8 16 undo plain\n11 21 70 undo counted\n1 2\n100 3 200\n14 4\n16\n8 16\n17 main\n36\n41 42\n42\narea 12 oakx3 300\narea 4 oakx3\n11\n500500\n2 10\n7\n"
+  },
+  "function_value_in_enum_payload": {
+    "stdout": "-1\n8\n18\n16\n-9\n-1\n13\n53\n1\n700\n-1 13 53 -1\n2 6\ntrue\n11\n4\n12\n"
+  },
+  "function_value_in_struct_and_array": {
+    "stdout": "3 10 11 12 7012\n13 41\n22\n0 61\ndouble 20 offset 17\n14 8 2\n14 8\n33\n33\n604 a 8 400\n999\n"
+  },
+  "function_value_in_tuple": {
+    "stdout": "6 7 from 5 to 7\n11 21 12 from 20 to 21\ndouble 2\nadd 6\ntimes 24\n500500\n"
+  },
+  "function_value_lent_by_ref": {
+    "stdout": "10 5\n10 1 10\n20 2 10\n30 3 10\n12\ntrue\n18\n"
+  },
+  "function_value_names_its_class": {
+    "stdout": "9 5\n6\n-1\n10 20\n7 7 ok\n5 10 7\n-1 15\n7\n4 2\n7 21\n2 true\n20 300 321 2320\n13\nnone\nhi d 7 7\nnone\nhi d 7\ns 0\nt 4\n1 4\n1 b\n4\n42\nx!\n42\n"
+  },
+  "function_value_signature_types": {
+    "stdout": "9 3\n107.0 4.5\na1 5 2 255\nnone -1 0 0\n5 null\n5 7\n1 10 3 15\nword w1, nothing\nend, word z2\nnumber 3, end\nnumber 1 word n2 end\nfalse true\nv1 true 1.5\nx false 0.0\nm3\ntrue false\n13 7\n111\n"
+  },
+  "function_value_takes_and_returns_class": {
+    "stdout": "61 6\n3\n10\n6\n1 6\n10\n809 707\nn=20\n"
+  },
+  "function_value_takes_and_returns_functions": {
+    "stdout": "7\n11 12\n13\n21 80\n520\nabc xyz\n1 2 1 3\n12 10\n5\n1408\n24\n52\n8\n19\n1 2\na!\nbc!\n"
+  },
+  "function_values_taken_apart": {
+    "stdout": "list 1\nlist 2\nlist 2\nmap 2\nmap 12\npair 9\nrows 2\nrow 1\nrows 4\nrows 3\nrow 2\ntable 2\ntable 105\nrest 12\nmatch 14\nin list 1\nin list 20\nin list 104\nin list 104\nin map 105\nin map 4\nin pair 106\nin rows 105\nin rows 4\nin rows 107\nin rest 105\nin self 7\n"
+  },
+  "handed_on_callback_shared_values": {
+    "stdout": "30\na 1\nb 2\n33\n10 10\n20 20\n"
+  },
+  "inferred_variable_of_functions": {
+    "stdout": "15\n9 35\n1\n3 15\n1 9\n1 10\n9 2\n42\n13\ntrue\n1 2\n6 42\n3 71\n"
+  },
+  "kept_closure_replaces_function_without_suspension": {
+    "stdout": "12 12\n1 2\n"
+  },
+  "lent_function_in_class_field": {
+    "stdout": "12 s\n35\n114 14 28\n10\n2 5\n8 false\ntrue\n1 9\n11 row\n3 19 b\n"
+  },
+  "lent_function_in_field_or_element": {
+    "stdout": "6 10 p 4\n2 2\n8 2\n12 1 e\n-1 e\n10 11 2\n1 2 3\n12 1\n13 1\n21 2\n5\n-1\n"
+  },
+  "lent_function_inferred_variable": {
+    "stdout": "1\n7 1\n51\n1 7 2\n7 1\n7 1 1\n7 1\n17 27 2\n5001 102\n1 7 2\n50 1 1\n51 7\n2\n7 2\n52\n7\n1 1\n2 7\n"
+  },
+  "lent_function_over_waits_and_errors": {
+    "stdout": "48 26\n2 2 1.0 1\n3 30 6.0 1\n4 4 36.0 2\n5 50 45.0 2\ncaught\n30 6.0 1 4\n14\nslow 7\n7\n18\n10\nfailed 12.0\n2\n30\nleaving [8]\n"
+  },
+  "lent_function_variable": {
+    "stdout": "6\n8\n12 30\n32 12\n34 4\n10\nn2t.\nn4t..\nn8t...\n8 8 t...\nfalse 2\ntrue 10\n9 3\n-1 10\n50\n100\na\na/1\n5\nnone\n21\nfalse 6\ntrue\n26\n28\n"
+  },
+  "loop_variable_per_round": {
+    "stdout": "captured 0 13\ncaptured 1 113\ncaptured 2 213\ncallback 5\ncallback 103\ncallback 9\nwait 2\nwait 3\nwait 4\nnested 11 22\nnested 32 43\nnested 21 32\nnested 42 53\nhanded 3 12 12\nhanded 3 12 12\nstill 12 48\nhanded 5 13 13\nstill 13 52\nstill 12 48\nhanded 7 14 14\nhanded 3 12 12\nstill 12 48\nhanded 5 13 13\nstill 13 52\nstill 14 56\n"
+  },
+  "nested_closure_transitive_capture": {
+    "stdout": "21\n"
+  },
+  "nullable_function_value": {
+    "stdout": "70\n-10\n20\nnone\nnone\n15 10\n-1 true\n15 false\n6\n-1\n18 -1\n36 8\n1\n1 21\n42\n5\ntrue\n16\n0 24 6\n249000\n20\n11\n90\nnone\n"
+  },
+  "sendable_value_captures": {
+    "stdout": "abcd10\nt12p9mo74\nu15q8namednone74\nabcd1!\nt4p9mo74!\nu8q8namednone74!\nt7p9mo74abcd5\nt8p9mo74abcd6 abcd2\nt9p9mo74abcd7\n5 42 50\n78019\n"
+  },
+  "shared_mutable_capture_cell": {
+    "stdout": "1\n2\n2\n101\n101\n11\n22\n22\n"
+  },
+  "stored_closure_module_state": {
+    "stdout": "9 12 11\n130\n22 17\n[\"nested 18\", \"saved:one\", \"early:two\", \"again:three\", \"b1:ok\", \"inline no 5\"]\n106\n126\njob 0 127\njob 1 128\njob 2 129\ntrue\n[10, 20, 30]\n[14, 24, 34]\n174 6\n"
+  },
+  "struct_of_functions_lent_by_reference": {
+    "stdout": "8\n7 twice+3 2\n104 new 1 4\nright 8 new 101\n21 right+20 6 101\na' 11\nb' 11\nadded 21\nwaited 7 8\nsmall 5\nlarge\nsmall 32\n"
+  },
+  "suspending_value_every_result": {
+    "stdout": "s0 q!1 s2 q!3 w1*11 w2*12 stop k2 true 1 [false, true]\nq!0 s1 q!2 s3 w1*11 w2*12 stop k2 true 2 [false, false]\nq!0 s1 q!2 s3 w1*11 w2*12 stop k2 true 4 [true, false]\n6\n3\n2 5\n2 7\ngo1\n"
+  },
+  "unknown_callee_runs_closure_that_keeps_captured_function": {
+    "stdout": "2\nquiet\nloud\nquiet\nquiet\n"
+  },
+  "unsigned_parameter_capture": {
+    "stdout": "255 65535 4294967295 18446744073709551615\n-128 -32768 -2147483648 中\n4294967283\n"
+  },
+  "captured_cells_are_released": {
+    "stdout": "released\n"
+  }
+}

@@ -1,0 +1,97 @@
+// runtime.liveBytes() counts the bytes that live now: containers give back what they took.
+
+import runtime
+
+@test
+fn test_map_churn_does_not_inflate_live_bytes() {
+    for (var w = 0; w < 1000; w++) {
+        var warm = {"k": w}
+    }
+    var before = runtime.liveBytes()
+
+    for (var i = 0; i < 200000; i++) {
+        var a = {"k": i}
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before < 100000)
+}
+
+@test
+fn test_set_churn_does_not_inflate_live_bytes() {
+    for (var w = 0; w < 1000; w++) {
+        var warm: Set<i64> = Set()
+        warm.add(w)
+    }
+    var before = runtime.liveBytes()
+
+    for (var i = 0; i < 200000; i++) {
+        var s: Set<i64> = Set()
+        s.add(i)
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before < 100000)
+}
+
+@test
+fn test_array_churn_does_not_inflate_live_bytes() {
+    for (var w = 0; w < 1000; w++) {
+        var warm = [w, w + 1, w + 2]
+    }
+    var before = runtime.liveBytes()
+
+    for (var i = 0; i < 200000; i++) {
+        var a = [i, i + 1, i + 2]
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before < 100000)
+}
+
+@test
+fn test_retained_maps_are_counted() {
+    var before = runtime.liveBytes()
+
+    var keep: Array<Map<string, i64>> = []
+    for (var i = 0; i < 20000; i++) {
+        keep.push({"k": i})
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before > 2000000)
+    assert(len(keep) == 20000)
+}
+
+@test
+fn test_retained_arrays_are_counted() {
+    var before = runtime.liveBytes()
+
+    var keep: Array<Array<i64>> = []
+    for (var i = 0; i < 20000; i++) {
+        keep.push([i, i + 1, i + 2, i + 4])
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before > 500000)
+    assert(len(keep) == 20000)
+}
+
+@test
+fn test_grown_then_dropped_containers_refund_their_bytes() {
+    var before = runtime.liveBytes()
+
+    for (var round = 0; round < 200; round++) {
+        var m: Map<string, i64> = {}
+        for (var i = 0; i < 200; i++) {
+            m[string(i)] = i
+        }
+        var a: Array<i64> = []
+        for (var i = 0; i < 500; i++) {
+            a.push(i)
+        }
+    }
+
+    var after = runtime.liveBytes()
+    assert(after - before < 100000)
+}

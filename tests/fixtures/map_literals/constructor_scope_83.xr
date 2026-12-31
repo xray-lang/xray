@@ -1,0 +1,1 @@
+fn f<Map>(){var user:JSON.Object={"name":"A","age":30}}

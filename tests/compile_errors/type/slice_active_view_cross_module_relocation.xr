@@ -1,4 +1,4 @@
-import { grow } from "../../fixtures/slice/_slice_memory_effect_lib"
+import { grow } from "./lib/slice_memory_effect"
 
 fn main() {
     var owner: Array<u8> = [1, 2]

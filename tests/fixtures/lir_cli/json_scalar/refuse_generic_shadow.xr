@@ -1,0 +1,4 @@
+fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {
+    const JSON = 0; return JSON.value<T>(value)
+}
+print(invalid(21))

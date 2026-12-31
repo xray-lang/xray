@@ -1,0 +1,4 @@
+import {OtherPacket} from "./materialized_imported_other_owner"
+import {read} from "./materialized_imported_provider"
+const raw = try! JSON.parseValue("{\"id\":7}")
+print(read<OtherPacket>(raw)!.id)

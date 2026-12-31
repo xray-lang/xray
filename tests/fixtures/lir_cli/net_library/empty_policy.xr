@@ -1,0 +1,4 @@
+// A handle that the host owns may be absent.
+fn emptyPolicy() -> __TlsContextStorage? { return null }
+fn policyIsAbsent(policy: __TlsContextStorage?) -> bool { return policy == null }
+export fn probe() { print(policyIsAbsent(emptyPolicy())) }

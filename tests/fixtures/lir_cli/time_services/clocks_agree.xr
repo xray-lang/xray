@@ -1,0 +1,13 @@
+import time
+
+// The wall clock is compared with the monotonic clock over one short wait.
+const wall: i64 = time.now()
+const m: i64 = time.monotonic()
+const u: i64 = time.micros()
+const n: i64 = time.nanos()
+print(u / 1000 - m >= 0)
+print(n / 1000 - u >= 0)
+time.sleep(20)
+const passed = time.now() - wall
+print(passed >= 19 && passed < 30000)
+print(wall)

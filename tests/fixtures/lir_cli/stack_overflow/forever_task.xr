@@ -1,7 +1,9 @@
-// A task's stack overflow ends the whole program the same way.
+// A task's stack overflow ends the whole program the same way. The recursion is
+// not that of forever.xr: a C compiler joins equal functions, and the report then
+// has the name of only one.
 fn down(n: i64) -> i64 {
     if (n < 0) { return 0 }
-    return (down(n + 1) + n) % 1000003
+    return (down(n + 1) + n) % 1000033
 }
 
 fn run() -> i64 {

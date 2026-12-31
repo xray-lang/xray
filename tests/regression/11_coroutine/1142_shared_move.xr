@@ -9,13 +9,6 @@
 **   - 普通变量: 通过 copy(...) 显式深拷贝后传递给协程
 */
 
-fn recvArray(ch: Channel<Array<i64>>) -> Array<i64> {
-    return match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => [],
-    }
-}
-
 struct Config {
     name: string
     value: i64
@@ -29,40 +22,6 @@ struct CountRecord {
 
 fn emptyStep() -> StepMessage {
     return StepMessage{ step: 0 }
-}
-
-fn recvStep(ch: Channel<StepMessage>) -> StepMessage {
-    return match (ch.recv()) {
-        Recv.Value { value: v } => v,
-        _ => emptyStep(),
-    }
-}
-
-// Test 1: shared — concurrent read (zero-copy via refcount)
-@test
-fn test_shared_const() {
-    print("=== Test shared ===")
-
-    const config: Config = Config{
-        name: "test",
-        value: 42
-    }
-    print(config)
-
-    // Multiple coroutines read the same shared (zero-copy)
-    var t1 = go fn(c: Config) -> i64 {
-        return c.value
-    }(config)
-
-    var t2 = go fn(c: Config) -> i64 {
-        return c.value * 2
-    }(config)
-
-    var r1 = await t1
-    var r2 = await t2
-    print("coro1:", r1)
-    print("coro2:", r2)
-    print("results:", r1, r2)  // 42 84
 }
 
 // Test 2: move with go — ownership transfer of an owned root to coroutine
@@ -83,26 +42,6 @@ fn test_move_go() {
     // data is no longer usable here (compile error if referenced)
 }
 
-// Test 3: move with ch.send — ownership transfer via channel
-@test
-fn test_move_channel_send() {
-    print("=== Test move channel send ===")
-
-    const ch: Channel<Array<i64>> = Channel(1)
-    var payload = Array<i64>(3, 0)
-    payload[0] = 10
-    payload[1] = 20
-    payload[2] = 30
-
-    // send with move: transfers ownership through channel
-    ch.send(move payload)
-    // payload is no longer usable here (compile error if referenced)
-
-    var received = recvArray(ch)
-    print("received:", received)   // [10, 20, 30]
-    ch.close()
-}
-
 // Test 4: normal variable — explicit copy to coroutine (no move)
 @test
 fn test_normal_copy() {
@@ -121,40 +60,5 @@ fn test_normal_copy() {
     print("coro result:", result)  // 4
 }
 
-// Test 5: move in pipeline — sequential ownership transfer via channel
-@test
-fn test_move_pipeline() {
-    print("=== Test move pipeline ===")
-
-    const ch: Channel<StepMessage> = Channel(1)
-    var msg: StepMessage = StepMessage{ step: 0 }
-
-    // Stage 1: modify and move-send
-    var t1 = go fn(c: Channel<StepMessage>, d: move StepMessage) {
-        var next: StepMessage = copy d
-        next.step = next.step + 1
-        print("stage1:", next.step)
-        c.send(move next)
-    }(ch, move msg)
-
-    await t1
-    // msg is no longer usable here (moved in go call above)
-
-    // Stage 2: receive and process
-    var t2 = go fn(c: Channel<StepMessage>) -> i64 {
-        var d = recvStep(c)
-        d.step = d.step + 1
-        print("stage2:", d.step)
-        return d.step
-    }(ch)
-
-    var final_step = await t2
-    print("final step:", final_step)  // 2
-    ch.close()
-}
-
-test_shared_const()
 test_move_go()
-test_move_channel_send()
 test_normal_copy()
-test_move_pipeline()

@@ -1,0 +1,2 @@
+import "./_constructor-library" as Array
+var values=[1,"a"]

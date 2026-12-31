@@ -1,7 +1,0 @@
-fn compare_words(left: Slice<u32>, right: Slice<u32>) -> i64 {
-    return left.compare(right)
-}
-
-var left = Array<u32>(2, 1)
-var right = Array<u32>(2, 1)
-print(compare_words(left[:], right[:]))

@@ -1,0 +1,4 @@
+import {Sealed, read} from "./lexical_class_array_fields_provider"
+
+const value = try! read<Array<Sealed>>("[]")
+print(len(value))

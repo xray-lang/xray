@@ -1,0 +1,6 @@
+import time
+enum TopErr { Failed { reason: string } }
+fn fail() throws(TopErr) { defer { print("cleanup") }; throw TopErr.Failed { reason: "owned" + " string" } }
+fn waited() throws(TopErr) { time.sleep(1); fail() }
+try { fail() } catch (e) { print("caught first") }
+try { waited() } catch (e) { print("caught second") }

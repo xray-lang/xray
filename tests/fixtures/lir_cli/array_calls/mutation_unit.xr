@@ -1,0 +1,2 @@
+var xs:Array<i64>=[1]
+xs.pop(())

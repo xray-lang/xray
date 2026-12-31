@@ -1,0 +1,16 @@
+import time
+fn display() {
+var lo_i8:i8 = -128; var hi_i8:i8 = 127
+var lo_u8:u8 = 0; var hi_u8:u8 = 255
+var lo_i16:i16 = -32768; var hi_i16:i16 = 32767
+var lo_u16:u16 = 0; var hi_u16:u16 = 65535
+var lo_i32:i32 = -2147483648; var hi_i32:i32 = 2147483647
+var lo_u32:u32 = 0; var hi_u32:u32 = 4294967295
+var lo_i64:i64 = -9223372036854775808; var hi_i64:i64 = 9223372036854775807
+var lo_u64:u64 = 0; var hi_u64:u64 = 18446744073709551615
+var text = "e" + "nd"
+print(lo_i8, hi_i8, lo_u8, hi_u8, lo_i16, hi_i16, lo_u16, hi_u16, lo_i32, hi_i32, lo_u32, hi_u32, lo_i64, hi_i64, lo_u64, hi_u64, true, text)
+time.sleep(1)
+print(lo_i8, hi_i8, lo_u8, hi_u8, lo_i16, hi_i16, lo_u16, hi_u16, lo_i32, hi_i32, lo_u32, hi_u32, lo_i64, hi_i64, lo_u64, hi_u64, true, text)
+}
+display()

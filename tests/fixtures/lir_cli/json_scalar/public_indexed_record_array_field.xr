@@ -1,4 +1,4 @@
-import {Batch, defaultsRun, read, readBatch} from "./generic-forward"
+import {Batch, defaultsRun, read, readBatch} from "./indexed_record_array_field_reader"
 
 fn verify() {
     const saved = read<Batch>("{\"before\":true,\"items\":[{\"title\":\"江\"},{\"title\":\"河\",\"rank\":9007199254740993,\"skip\":1},{\"title\":\"川\"}],\"extra\":[{\"title\":\"海\"},{\"title\":\"湖\"}],\"tail\":6,\"after\":null}", JSON.UnknownFields.Ignore)

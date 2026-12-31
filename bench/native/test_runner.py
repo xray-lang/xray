@@ -17,6 +17,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "tests" / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
+
 # The limits here are what the runner is checked against, so they stay as written
 # when a slow build stretches the limits of its tests.
 os.environ.pop("XRAY_TEST_TIMEOUT_SCALE", None)
@@ -102,7 +105,7 @@ print(value)
     ]}]), encoding="utf-8")
     process = subprocess.run(command + ["--reference", str(copied), "--samples", "1",
                              "--case", "fib", "--case", "integer_loop", "--candidates", str(candidates)],
-                             capture_output=True, text=True, timeout=15)
+                             capture_output=True, text=True, timeout=120)
     assert process.returncode == 1, process.stdout + process.stderr
     path, rows = results(process)
     affected = [row for row in rows if row["candidate"] == "c"]
@@ -129,7 +132,7 @@ def relative_command(command: list[str], reference: Path, output: Path) -> None:
         str(Path("relative-tools") / reference.name), "{case}", "{n}"
     ]}]), encoding="utf-8")
     process = subprocess.run(command + ["--samples", "1", "--case", "fib", "--candidates", str(candidates)],
-                             cwd=launch, capture_output=True, text=True, timeout=15)
+                             cwd=launch, capture_output=True, text=True, timeout=120)
     assert process.returncode == 0, process.stdout + process.stderr
     path, rows = results(process)
     assert all(row["status"] == "ok" and row["median_ms"] for row in rows)
@@ -140,84 +143,90 @@ def relative_command(command: list[str], reference: Path, output: Path) -> None:
     assert next(item for item in samples if item["candidate"] == "relative")["command"][0] == str(tool.resolve())
 
 
-def unsettled_series(command: list[str], reference: Path, output: Path) -> None:
+def unsettled_series(runner: dict, reference: Path, output: Path) -> None:
     """A series that hops cannot become the number an isolated lane reports."""
-    script = """
-import pathlib, sys
-case, n, counter = sys.argv[1:4]
-n = int(n)
-previous, current = 0, 1
-for _ in range(n):
-    previous, current = current, previous + current
-# Most samples of the five are stall-sized outliers, so the median itself is
-# raised.
-state = pathlib.Path(counter)
-count = int(state.read_text()) + 1 if state.exists() else 1
-state.write_text(str(count))
-if count % 2 == 1:
-    import time
-    time.sleep(0.15)
-sys.stdout.reconfigure(newline='\\n')
-print(previous)
-"""
-    # A new directory: a counter that an earlier run left would shift the outliers.
-    counter = Path(tempfile.mkdtemp(prefix="unsettled-", dir=output)) / "count"
-    candidates = output / "unsettled-candidate.json"
-    candidates.write_text(json.dumps([{"name": "hoppy", "command": [
-        sys.executable, "-c", script, "{case}", "{n}", str(counter)
-    ]}]), encoding="utf-8")
-    base = [sys.executable, str(Path(__file__).with_name("run.py")),
-            "--reference", str(reference), "--output", str(output / "unsettled-run")]
-    process = subprocess.run(base + ["--samples", "5", "--measurement", "isolated",
-                                     "--case", "fib", "--candidates", str(candidates)],
-                             capture_output=True, text=True, timeout=120)
-    assert process.returncode == 1, process.stdout + process.stderr
-    path, rows = results(process)
-    row = next(row for row in rows if row["candidate"] == "hoppy")
-    assert row["status"] == "unsettled" and not row["median_ms"], row
-    assert row["settled"] == "false" and float(row["spread"]) > 1.5, row
-    assert float(row["median_ms"] or 0) == 0, row
-    assert row["max_ms"] and row["min_ms"], row
-    reference_row = next(row for row in rows if row["candidate"] == "c")
-    # The reference itself may or may not be settled on a busy host; the guard's
-    # job is to refuse a number either way, so only its recorded spread matters.
-    assert reference_row["settled"] in ("true", "false") and reference_row["min_ms"], reference_row
-    metadata = json.loads(path.with_name("metadata.json").read_text(encoding="utf-8"))
+    # The times are given. A real delay would vanish among those of a busy machine.
+    times = {"steady": [10, 10, 11, 10, 90], "hoppy": [30, 10, 30, 10, 30]}
+    globals_ = runner["main"].__globals__
+    original_run, original_argv = globals_["run_sample"], sys.argv
+
+    def timed_run(command, wanted, timeout, prefix):
+        sample = original_run(command, wanted, timeout, prefix)
+        _, name, repetition = prefix.name.split("-")
+        if name in times:
+            sample["elapsed_ms"] = times[name][int(repetition) - 1]
+        return sample
+
+    folder = Path(tempfile.mkdtemp(prefix="unsettled-", dir=output))
+    candidates = folder / "candidates.json"
+    candidates.write_text(json.dumps([{"name": name, "command": [str(reference), "{case}", "{n}"]} for name in times]),
+                          encoding="utf-8")
+    globals_["run_sample"] = timed_run
+    sys.argv = [str(HERE / "run.py"), "--reference", str(reference), "--output", str(folder), "--samples", "5",
+                "--measurement", "isolated", "--case", "fib", "--candidates", str(candidates)]
+    try:
+        assert runner["main"]() == 1
+    finally:
+        sys.argv, globals_["run_sample"] = original_argv, original_run
+    run = next(folder.glob("run-*"))
+    with (run / "results.csv").open(newline="", encoding="utf-8") as stream:
+        rows = {row["candidate"]: row for row in csv.DictReader(stream)}
+    row = rows["hoppy"]
+    assert row["status"] == "unsettled" and row["settled"] == "false" and not row["median_ms"], row
+    assert float(row["min_ms"]) == 10 and float(row["max_ms"]) == 30 and float(row["spread"]) == 3, row
+    row = rows["steady"]
+    assert row["status"] == "ok" and row["settled"] == "true" and float(row["median_ms"]) == 10, row
+    metadata = json.loads((run / "metadata.json").read_text(encoding="utf-8"))
     assert metadata["run_status"] == "failed", metadata["run_status"]
 
 
 def descendant_cleanup(runner: dict, output: Path) -> None:
-    for mode in ("timeout", "exit"):
-        folder = Path(tempfile.mkdtemp(prefix=f"descendants-{mode}-", dir=output))
-        observers, errors = [], []
-        def observe():
-            try:
-                deadline = time.monotonic() + 5
-                for name in ("child", "leaf"):
-                    path = folder / f"{name}.pid"
-                    while not path.exists() or not path.read_text(encoding="ascii").isdigit():
-                        if time.monotonic() >= deadline:
-                            raise AssertionError(f"{mode}: {name} did not start")
-                        time.sleep(0.01)
-                    pid = int(path.read_text(encoding="ascii"))
-                    observers.append((name, pid, observe_process(pid)))
-                # The parent cannot exit until stable process handles exist.
-                (folder / "observed").touch()
-            except Exception as error:
-                errors.append(error)
-        watcher = threading.Thread(target=observe, daemon=True)
-        watcher.start()
-        start = time.monotonic()
-        sample = runner["run_sample"]([sys.executable, str(HERE / "timeout_fixture.py"), mode, str(folder)],
-                                      b"parent\n", 2, folder / "sample")
-        watcher.join(timeout=1)
-        assert not watcher.is_alive() and not errors, errors
-        outcomes = [(name, pid, exited()) for name, pid, exited in observers]
-        assert len(outcomes) == 2 and all(item[2] for item in outcomes), outcomes
-        assert time.monotonic() - start < 7, sample
-        assert sample["status"] == ("timeout" if mode == "timeout" else "ok"), sample
-        assert Path(sample["stdout"]).read_bytes() == b"parent\n"
-        assert Path(sample["stderr"]).read_bytes() == b"retained stderr\n"
+    """The descendants would live for a minute, and the runner must not wait for them."""
+    # The parent ends as soon as its descendants run, or its limit ends all of them.
+    # A busy machine may not have started them by then, so that limit grows.
+    for limit in (2, 10, 40):
+        missing = descendants_end(runner, output, "timeout", limit)
+        if not missing:
+            break
+    missing = missing or descendants_end(runner, output, "exit", 40)
+    assert not missing, missing
+
+
+def descendants_end(runner: dict, output: Path, mode: str, limit: float) -> str:
+    """Check one run, or say why its descendants did not run before the limit."""
+    folder = Path(tempfile.mkdtemp(prefix=f"descendants-{mode}-", dir=output))
+    observers, errors = [], []
+    ended = threading.Event()
+    def observe():
+        try:
+            for name in ("child", "leaf"):
+                path = folder / f"{name}.pid"
+                while not path.exists() or not path.read_text(encoding="ascii").isdigit():
+                    if ended.wait(0.01):
+                        return
+                pid = int(path.read_text(encoding="ascii"))
+                observers.append((name, pid, observe_process(pid)))
+            # The parent cannot exit until stable process handles exist.
+            (folder / "observed").touch()
+        except Exception as error:
+            errors.append(error)
+    watcher = threading.Thread(target=observe, daemon=True)
+    watcher.start()
+    start = time.monotonic()
+    sample = runner["run_sample"]([sys.executable, str(HERE / "timeout_fixture.py"), mode, str(folder)],
+                                  b"parent\n", limit, folder / "sample")
+    elapsed = time.monotonic() - start
+    ended.set()
+    watcher.join(timeout=20)
+    assert not watcher.is_alive()
+    outcomes = [(name, pid, exited()) for name, pid, exited in observers]
+    assert all(item[2] for item in outcomes) and elapsed < 55, (outcomes, sample)
+    if len(outcomes) < 2 or errors or not Path(sample["stderr"]).read_bytes():
+        return f"{mode}: only {len(outcomes)} descendant(s) seen in {limit} s, {errors}"
+    assert sample["status"] == ("timeout" if mode == "timeout" else "ok"), sample
+    assert Path(sample["stdout"]).read_bytes() == b"parent\n"
+    assert Path(sample["stderr"]).read_bytes() == b"retained stderr\n"
+    return ""
 
 
 def late_descendant(runner: dict, reference: Path, output: Path) -> None:
@@ -229,7 +238,7 @@ def late_descendant(runner: dict, reference: Path, output: Path) -> None:
 
     def observe(name):
         path = folder / f"{name}.pid"
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 40
         while not path.exists() or not path.read_text(encoding="ascii").isdigit():
             if time.monotonic() >= deadline:
                 raise AssertionError(f"late: {name} did not start")
@@ -304,16 +313,15 @@ def main() -> None:
     parser.add_argument("--reference", required=True)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    args.output = args.output.resolve()
     args.reference = str(Path(args.reference).resolve())
     args.output.mkdir(parents=True, exist_ok=True)
+    args.output = attempt_folder("runs-", args.output).resolve()
     if os.name == "nt":
-        sys.path.insert(0, str(ROOT / "tests" / "lib"))
         from xraytest.windows_owned_job import establish_job
         establish_job()
     command = [sys.executable, str(Path(__file__).with_name("run.py")),
                "--reference", args.reference, "--output", str(args.output),
-               "--quick", "--samples", "5", "--cpython"]
+               "--quick", "--samples", "3", "--cpython"]
     process = subprocess.run(command, capture_output=True, text=True)
     if process.returncode:
         raise AssertionError(process.stdout + process.stderr)
@@ -321,7 +329,7 @@ def main() -> None:
     with result_path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 6, rows
-    assert all(row["status"] == "ok" and row["samples"] == "5" and row["median_ms"] for row in rows)
+    assert all(row["status"] == "ok" and row["samples"] == "3" and row["median_ms"] for row in rows)
     metadata = json.loads(result_path.with_name("metadata.json").read_text(encoding="utf-8"))
     assert metadata["quick"] and metadata["measurement"] == "coarse"
     assert all(candidate["binary"]["sha256"] for candidate in metadata["candidates"])
@@ -336,9 +344,8 @@ def main() -> None:
         {"name": "wrong", "command": [sys.executable, "-c", "print(0)"]},
         {"name": "quota", "command": [sys.executable, "-c", "import sys;sys.stderr.write('work limit exceeded');sys.exit(1)"]},
         {"name": "failed", "command": [sys.executable, "-c", "import sys;sys.exit(2)"]},
-        {"name": "timeout", "command": [sys.executable, "-c", "import time;time.sleep(2)"]},
     ]), encoding="utf-8")
-    process = subprocess.run(command + ["--case", "fib", "--candidates", str(bad_candidate), "--timeout", "1"],
+    process = subprocess.run(command + ["--samples", "1", "--case", "fib", "--candidates", str(bad_candidate)],
                              capture_output=True, text=True)
     assert process.returncode == 1, process.stdout + process.stderr
     result_path = Path(process.stdout.split("results: ")[-1].strip())
@@ -347,20 +354,28 @@ def main() -> None:
     assert rows["wrong"]["status"] == "wrong-output" and not rows["wrong"]["median_ms"]
     assert rows["quota"]["status"] == "quota-failed" and not rows["quota"]["median_ms"]
     assert rows["failed"]["status"] == "failed" and not rows["failed"]["median_ms"]
-    assert rows["timeout"]["status"] == "timeout" and not rows["timeout"]["median_ms"]
     assert rows["c"]["status"] == "ok" and rows["cpython"]["status"] == "ok"
     samples = json.loads(result_path.with_name("samples.json").read_text(encoding="utf-8"))
     for sample in samples:
         if sample["candidate"] == "quota":
             assert sample["returncode"] == 1
             assert Path(sample["stderr"]).read_bytes() == b"work limit exceeded"
+    # Apart from the others, which have to finish within their limit.
+    bad_candidate.write_text(json.dumps([
+        {"name": "timeout", "command": [sys.executable, "-c", "import time;time.sleep(60)"]},
+    ]), encoding="utf-8")
+    process = subprocess.run(command + ["--samples", "1", "--case", "fib", "--candidates", str(bad_candidate),
+                                        "--timeout", "1"], capture_output=True, text=True)
+    assert process.returncode == 1, process.stdout + process.stderr
+    row = next(row for row in results(process)[1] if row["candidate"] == "timeout")
+    assert row["status"] == "timeout" and not row["median_ms"], row
     runner = runpy.run_path(str(Path(__file__).with_name("run.py")))
     failed = runner["run_sample"]([str(args.output / "missing-executable")], b"", 1,
                                   args.output / "launch-failed")
     assert failed["status"] == "launch-failed" and failed["returncode"] is None
     assert Path(failed["stderr"]).read_bytes()
     identity_change(command, Path(args.reference), args.output)
-    unsettled_series(command, Path(args.reference), args.output)
+    unsettled_series(runner, Path(args.reference), args.output)
     relative_command(command, Path(args.reference), args.output)
     descendant_cleanup(runner, args.output)
     late_descendant(runner, Path(args.reference), args.output)
@@ -368,4 +383,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

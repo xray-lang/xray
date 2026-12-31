@@ -1,0 +1,3 @@
+import { fatalDivide } from "./root"
+
+fatalDivide()

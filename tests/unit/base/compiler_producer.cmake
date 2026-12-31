@@ -1,29 +1,16 @@
-get_filename_component(XR_PRODUCER_TEST_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-
-add_executable(test_utf8_runtime_owner
-    "${XR_PRODUCER_TEST_ROOT}/tests/unit/base/test_utf8_diagnostic.c"
-    "${XR_PRODUCER_TEST_ROOT}/src/base/xutf8.c"
-    "${XR_PRODUCER_TEST_ROOT}/src/base/xsimd.c")
-target_include_directories(test_utf8_runtime_owner PRIVATE "${XR_PRODUCER_TEST_ROOT}/src" "${XR_PRODUCER_TEST_ROOT}/include")
-target_compile_features(test_utf8_runtime_owner PRIVATE c_std_11)
+xray_c_test(test_utf8_runtime_owner "${PROJECT_SOURCE_DIR}/tests/unit/base/test_utf8_diagnostic.c"
+    "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" "${PROJECT_SOURCE_DIR}/src/base/xsimd.c")
 if(MSVC)
-    target_compile_definitions(test_utf8_runtime_owner PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
     target_compile_options(test_utf8_runtime_owner PRIVATE /W3 /WX /utf-8)
 endif()
-add_test(NAME test_utf8_runtime_owner COMMAND test_utf8_runtime_owner)
 
 if(WIN32)
-    set(XR_PRODUCER_FD_SOURCE "${XR_PRODUCER_TEST_ROOT}/src/os/win/fd_win.c")
+    set(XR_PRODUCER_FD_SOURCE "${PROJECT_SOURCE_DIR}/src/os/win/fd_win.c")
 else()
-    set(XR_PRODUCER_FD_SOURCE "${XR_PRODUCER_TEST_ROOT}/src/os/unix/fd_unix.c")
+    set(XR_PRODUCER_FD_SOURCE "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c")
 endif()
-add_executable(test_diag_runtime_owner
-    "${XR_PRODUCER_TEST_ROOT}/tests/unit/frontend/test_diag_fmt.c"
+xray_c_test(test_diag_runtime_owner "${PROJECT_SOURCE_DIR}/tests/unit/frontend/test_diag_fmt.c"
     "${XR_PRODUCER_FD_SOURCE}")
-target_include_directories(test_diag_runtime_owner PRIVATE "${XR_PRODUCER_TEST_ROOT}/src" "${XR_PRODUCER_TEST_ROOT}/include")
-target_compile_features(test_diag_runtime_owner PRIVATE c_std_11)
 if(MSVC)
-    target_compile_definitions(test_diag_runtime_owner PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
     target_compile_options(test_diag_runtime_owner PRIVATE /W3 /WX /utf-8)
 endif()
-add_test(NAME test_diag_runtime_owner COMMAND test_diag_runtime_owner)

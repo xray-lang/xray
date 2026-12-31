@@ -1,9 +1,0 @@
-# Cases where both backends ran and disagreed
-#
-# Every line needs a written reason: a divergence is a correctness bug in one
-# of the two paths, so this list may only shrink as the bugs are fixed. It is
-# not a place to park a failure without an explanation.
-#
-# Measured on a clean Windows Release build at the first commit that drove the
-# CLI the product actually has; until then every case was refused for an
-# unknown option, so no entry here had ever been validated.

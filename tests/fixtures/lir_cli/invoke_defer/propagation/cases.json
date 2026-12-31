@@ -5,9 +5,7 @@
     "stderr": "[Uncaught Error] Refusal.Failed(23)\n"
   },
   "normal_successor": {
-    "exit": 0,
-    "stdout": "1\n201\n25\n302\n202\n26\n",
-    "stderr": ""
+    "stdout": "1\n201\n25\n302\n202\n26\n"
   },
   "unit_success_and_error": {
     "exit": 1,

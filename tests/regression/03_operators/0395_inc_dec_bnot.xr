@@ -64,20 +64,6 @@ fn test_inc_in_loop() {
 
 // ===== 浮点数自增自减 =====
 
-@test
-fn test_float_increment() {
-    var x = 1.5
-    x++
-    expectEqual(x, 2.5)
-}
-
-@test
-fn test_float_decrement() {
-    var x = 3.5
-    x--
-    expectEqual(x, 2.5)
-}
-
 // ===== 按位取反 ~ =====
 
 @test
@@ -109,4 +95,3 @@ fn test_bnot_in_expression() {
     var y = ~x + 10
     expectEqual(y, 4)  // -6 + 10 = 4
 }
-

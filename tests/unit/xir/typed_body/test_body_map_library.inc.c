@@ -32,7 +32,7 @@ static void map_library_constant_owners(void) {
     size_t first=physical_attempts;
     CHECK(xr_xir_compile_library_catalog_new_v2(&compile,&input,1,&catalog)==XR_XIR_OK);
     size_t sites=physical_attempts-first,live=physical_live,bytes=physical_bytes;CHECK(sites>0);
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         XrXirLibraryCatalog *failed=NULL;physical_fail=physical_attempts+point;
         XrXirStatus status=xr_xir_compile_library_catalog_new_v2(&compile,&input,1,&failed);
         physical_fail=SIZE_MAX;

@@ -1,0 +1,180 @@
+enum Failure { Bad { text: string, number: i64 } }
+class Local { value: i64 init(value: i64) { this.value = value } }
+enum UnsafeFailure { Empty, Unsafe { hidden: Local } }
+fn divide(n: i64) -> i64 { return 1 / n }
+fn remainder(n: i64) -> i64 { return 1 % n }
+fn oldFailure() throws(Failure) -> i64 {
+    defer { const ignored = divide(0) }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+fn nextFailure() throws(Failure) -> i64 {
+    throw Failure.Bad { text: "new é\0界", number: 31 }
+}
+fn bothFailure() throws(Failure) -> i64 {
+    defer { const ignored = try! nextFailure() }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+fn returned() -> i64 { defer { const ignored = divide(0) }; return 17 }
+fn saved() -> Failure {
+    try { const ignored = priorFailure() }
+    catch (e: Failure) { return e }
+    return Failure.Bad { text: "unexpected", number: -1 }
+}
+fn caughtCleanup() throws(Failure) -> i64 {
+    defer {
+        try { const ignored = nextFailure() }
+        catch (e: Failure) {
+            assert(match (e) { Failure.Bad { text: t, number: n } => t == "new é\0界" && n == 31, })
+        }
+    }
+    throw Failure.Bad { text: "caught", number: 42 }
+}
+fn run() -> i64 {
+    const kept = saved()
+    try { throw kept }
+    catch (e: Failure) {
+        print(match (e) { Failure.Bad { text: t, number: n } => t == "prior é\0界" && n == 47, })
+    }
+    try { return caughtCleanup() }
+    catch (e: Failure) { return match (e) { Failure.Bad { text: t, number: n } => t == "caught" ? n : -1, } }
+}
+export fn fatalPanic() -> i64 {
+    defer { print("forbidden-after-fatal") }
+    defer { const ignored = remainder(0) }
+    return divide(0)
+}
+fn priorFailure() throws(Failure) -> i64 { throw Failure.Bad { text: "prior é\0界", number: 47 } }
+export fn fatal446() -> i64 {
+    defer { const ignored = try! nextFailure() }
+    return try! priorFailure()
+}
+fn taskFatal() -> i64 { return fatalPanic() }
+fn singleWorker() throws(Failure) -> i64 { return oldFailure() }
+export fn ordinaryTask() -> i64 {
+    try { const t = go singleWorker(); return await t }
+    catch (e: Failure) { return -1 }
+    catch (e) { return -3 }
+}
+export fn completedTask() -> Task<i64,Failure> { return go singleWorker() }
+export fn stopTask() -> i64 {
+    const task = completedTask()
+    var count = 0
+    while (true) { Task.yieldNow(); count = count + 1 }
+    return count
+}
+fn peerWaiting() -> i64 {
+    defer { const ignored = remainder(0) }
+    print("peer-armed")
+    var count = 0
+    while (true) { Task.yieldNow(); count = count + 1 }
+    return count
+}
+export fn stopPair() -> i64 {
+    const peer = go peerWaiting()
+    const task = completedTask()
+    var count = 0
+    while (true) { Task.yieldNow(); count = count + 1 }
+    return count
+}
+export fn fatalTask() -> i64 { const t = go taskFatal(); return await t }
+export fn cancellable() -> i64 {
+    defer { const ignored = divide(0) }
+    print("armed")
+    var i = 0
+    while (true) { i = i + 1 }
+    return i
+}
+export fn afterFailure() -> i64 { return 42 }
+export fn hostWaitFailure() -> i64 {
+    defer { print("forbidden-host-cleanup"); const ignored = divide(0) }
+    Task.yieldNow()
+    return 17
+}
+fn unsafeBusiness() throws(UnsafeFailure) -> i64 {
+    defer { const ignored = divide(0) }
+    throw UnsafeFailure.Empty
+}
+fn unsafeWorker() -> i64 { try { return unsafeBusiness() } catch (e) { return -1 } }
+export fn unsafeOrdinary() -> i64 {
+    try { return unsafeBusiness() } catch (e) { return -1 }
+}
+export fn unsafeTask() -> i64 { const task = go unsafeWorker(); return await task }
+export fn singleError() throws(Failure) -> i64 { return oldFailure() }
+export fn single446() throws(Failure) -> i64 { return bothFailure() }
+print(run())
+
+fn oldBusiness() throws(Failure) -> i64 {
+    defer { const cleanup = "old" + " graph" }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+fn ctfeOldGraph() -> i64 {
+    try { return oldBusiness() }
+    catch (original) {
+        try { throw original }
+        catch (e: Failure) {
+            return match (e) { Failure.Bad { text: t, number: n } => t == "old é\0界" && n == 23 ? 42 : -3, }
+        }
+        catch (e) { return -4 }
+    }
+}
+fn ctfeBothMessage() -> string {
+    try { const ignored = oldBusiness(); return "no error" }
+    catch (old) {
+        try { const ignored = nextFailure(); return "missing new error" }
+        catch (newError: Failure) {
+            try { throw old }
+            catch (e: Failure) {
+                const valid = match (e) { Failure.Bad { text: t, number: n } => t == "old é\0界" && n == 23, }
+                return match (newError) { Failure.Bad { text: t, number: n } => valid && n == 31 ? "received " + t : "wrong payload", }
+            }
+            catch (e) { return "wrong replaced type" }
+        }
+    }
+}
+fn ctfePendingLocal() -> i64 {
+    var value = 40
+    try {
+        defer {
+            try { const ignored = nextFailure() }
+            catch (e: Failure) { value = value + 2 }
+        }
+        throw Failure.Bad { text: "pending", number: 42 }
+    } catch (e: Failure) { return value }
+}
+fn good() throws(Failure) -> i64 { return 17 }
+fn ctfeLexicalOutside() -> i64 {
+    defer { const ignored = divide(0) }
+    try { return good() } catch (e: Failure) { return -1 }
+}
+fn ctfeLexicalInside() -> i64 {
+    try { defer { const ignored = divide(0) }; return good() }
+    catch (e: Failure) { return -1 }
+}
+fn ctfeRemaining() -> i64 {
+    var value = 1
+    try {
+        defer { value = value + 2 }
+        defer { value = value * 40 }
+        throw Failure.Bad { text: "owned", number: 42 }
+    } catch (e: Failure) { return value }
+}
+fn ctfeBusinessLocal() -> i64 {
+    try { return caughtCleanup() }
+    catch (e: Failure) { return match (e) { Failure.Bad { text: t, number: n } => t == "caught" ? n : -1, } }
+}
+fn ctfeDouble() -> i64 { defer { const ignored = remainder(0) }; return divide(0) }
+fn ctfeDouble446() -> i64 { defer { const ignored = try! nextFailure() }; return try! priorFailure() }
+fn ctfeReplace() -> i64 { try { return oldFailure() } catch (e: Failure) { return -1 } }
+fn ctfeReplace446() -> i64 { try { return bothFailure() } catch (e: Failure) { return -1 } }
+export fn foldedOld() -> i64 { return comptime ctfeOldGraph() }
+export fn foldedBoth() -> string { return comptime ctfeBothMessage() }
+export fn foldedPending() -> i64 { return comptime ctfePendingLocal() }
+export fn foldedRemaining() -> i64 { return comptime ctfeRemaining() }
+export fn foldedBusiness() -> i64 { return comptime ctfeBusinessLocal() }
+print(foldedOld())
+print(foldedBoth())
+print(foldedPending())
+print(foldedRemaining())
+print(foldedBusiness())
+
+const denied = comptime ctfeLexicalInside()

@@ -1,0 +1,2 @@
+fn outer(value:i64)->i64{const a=(value:i64)=>{const b=(value:i64)=>value;return b(value)};const b=(value:i64)=>value;return a(value)+b(value)-value}
+print(outer(9))

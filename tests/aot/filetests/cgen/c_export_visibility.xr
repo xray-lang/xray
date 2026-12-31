@@ -1,7 +1,0 @@
-export fn publicValue() -> i64 {
-    return 41
-}
-
-export fn hiddenValue() -> i64 {
-    return 42
-}

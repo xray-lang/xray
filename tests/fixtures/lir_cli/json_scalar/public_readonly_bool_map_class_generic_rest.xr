@@ -1,4 +1,4 @@
-import {Subscription, constructions, readSubscription, readDefault} from "./generic-forward"
+import {Subscription, constructions, readSubscription, readDefault} from "./readonly_bool_map_class_generic_rest_reader"
 
 fn verify() {
     const first = readSubscription("{\"first\":1,\"enabled\":{\"停\":false,\"go\":true},\"detail\":{\"permissions\":{\"view\":true},\"nestedExtra\":0},\"name\":\"早\",\"last\":null}", JSON.UnknownFields.Ignore)

@@ -1,0 +1,10 @@
+// Another module is no different.
+import { peek, peek as look, Counter } from "./provider"
+import "./provider"
+
+print(peek(1))
+print(look(1))
+print(provider.peek(1))
+print(Counter.origin())
+print(Counter(1).advance(1))
+const f = unsafe { peek }

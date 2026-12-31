@@ -1,0 +1,12 @@
+const value:i64=99
+enum Fault{Bad}
+interface Reader {
+/*é😀*/ first(value:i64,value:i64) throws(Fault)->i64
+/*é😀*/ second(value:i64,value:i64) throws(Fault)->i64
+}
+struct Pair implements Reader {
+first(value:i64,other:i64) throws(Fault)->i64{return value+other}
+second(value:i64,other:i64) throws(Fault)->i64{return value+other}
+}
+fn answer(reader:Pair) throws(Fault)->i64{return reader.first(4,5)}
+print(answer(Pair{}))

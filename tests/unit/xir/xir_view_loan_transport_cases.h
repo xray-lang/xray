@@ -184,7 +184,7 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
     if (rejected) CHECK(diagnostic.function == 0 && diagnostic.instruction == 2);
     else if (kind == VIEW_LOAN_AFFINE_SHARED) {
         EffectMark retained = effect_mark();
-        for (size_t site = 0; site < sites; ++site) {
+        for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
             attempts=0; injected=false; fail_at=site;
             CHECK(xir_compile_view_affine_loans_verified(&effect_context, &module, &effects, NULL,
                 &diagnostic) == XR_XIR_OUT_OF_MEMORY && injected);
@@ -241,7 +241,7 @@ static void view_loan_transport_cases(void) {
     CHECK(xir_view_loan_transport_demand(transport,&demand)==XR_XIR_BUDGET);
     xir_view_loan_transport_free(transport);
     effect_mark_check(baseline);
-    for (size_t n=0;n<sites;++n) {
+    for (size_t n=0;n<sites;n=fault_point_next(n,sites)) {
         attempts=0;injected=false;fail_at=n;mask=0;
         CHECK(view_loan_transport_case(&fixture,5,&mask)==XR_XIR_OUT_OF_MEMORY && injected);
         fail_at=SIZE_MAX;effect_mark_check(baseline);

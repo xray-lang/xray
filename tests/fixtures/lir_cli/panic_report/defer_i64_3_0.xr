@@ -1,0 +1,6 @@
+fn main() {
+ var values: Array<i64> = [10, 20, 30]
+ defer { print("cleanup") }
+ print(values[3])
+}
+main()

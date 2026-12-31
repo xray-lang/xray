@@ -1,0 +1,2 @@
+struct Target { a:i64 }
+const value=Target{...{"a":1}}

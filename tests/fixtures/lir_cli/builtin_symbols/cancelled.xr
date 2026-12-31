@@ -1,0 +1,2 @@
+fn same(value: Cancelled) -> Cancelled { return value }
+print(true)

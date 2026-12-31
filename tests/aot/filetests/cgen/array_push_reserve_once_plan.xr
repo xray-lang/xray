@@ -1,9 +1,0 @@
-fn build(n: i64) -> i64 {
-    var xs: Array<i64> = []
-    for (i in 0..n) {
-        xs.push(n)
-    }
-    return len(xs)
-}
-
-print(build(8))

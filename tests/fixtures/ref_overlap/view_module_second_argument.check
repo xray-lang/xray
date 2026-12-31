@@ -1,1 +1,0 @@
-9:5: error: E0382: the Slice of the module variable `G` conflicts with the call of `r`, which changes it

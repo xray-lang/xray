@@ -1,0 +1,3 @@
+fn empty()->(){print(7);return ()}
+fn answer()->i64{const xs:Array<i64>=[1];return xs.concat(...empty())[0]}
+print(comptime answer())

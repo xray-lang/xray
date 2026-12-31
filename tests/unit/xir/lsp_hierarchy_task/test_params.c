@@ -100,17 +100,16 @@ static void malformed(void) {
     CHECK(!params && runtime_live == blocks && runtime_bytes == bytes);
     xr_compile_resources_release(resources); CHECK(!runtime_live && !runtime_bytes);
 }
-int main(int argc, char **argv) {
-    CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--full")));
+int main(void) {
     (void)sdk_fixture_malloc; (void)sdk_fixture_free;
     size_t total = 0;
     for (unsigned i = 0; i < 7; ++i) {
         size_t sites = 0; XrCompileResourceStats stats = normal(i, &sites); total += sites;
-        if (argc == 2) faults(i, sites, stats);
+        faults(i, sites, stats);
         printf("PARAMS case=%u sites=%zu allocated=%llu peak=%llu held=%llu\n", i, sites,
             (unsigned long long)stats.allocated_bytes, (unsigned long long)stats.peak_bytes, (unsigned long long)stats.held_bytes);
     }
     malformed();
-    printf("Ledger-owned params producer death physical0/0 JSON0/0 cases=7 prefixes=%zu full=%u\n", total, argc == 2 ? 1u : 0u);
+    printf("Ledger-owned params producer death physical0/0 JSON0/0 cases=7 prefixes=%zu\n", total);
     return 0;
 }

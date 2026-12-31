@@ -1,0 +1,3 @@
+import path
+import "std/path/logical" as logical
+print(path.Path("a").join(logical.LogicalPath.from("x")!).toString())

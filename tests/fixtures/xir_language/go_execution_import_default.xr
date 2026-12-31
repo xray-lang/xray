@@ -1,0 +1,7 @@
+import "./_go_execution_import_default_producer" as producer
+
+fn main() -> i64 {
+    return await go producer.worker()
+}
+
+print(main())

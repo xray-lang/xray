@@ -1,2 +1,0 @@
-import { next } from "./base"
-export fn right()->i64 { return next() }

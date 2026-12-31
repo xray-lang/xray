@@ -23,9 +23,8 @@ Grammar:
     with NO location at all.
   * `misplaced <[file:]line:col>` says the assertion above pins where the
     compiler currently points while the defect actually sits elsewhere. The
-    runner reports those cases as diagnostic-position gaps instead of passes,
-    the same way `.expected-runtime` reports compile-time gaps. Deleting the
-    line once the compiler is fixed is what turns the gap back into a demand.
+    runner reports those cases as diagnostic-position gaps instead of passes.
+    Deleting the line once the compiler is fixed is what turns the gap back into a demand.
   * Every remaining non-blank line of an assertion is a literal substring that
     must appear in THAT diagnostic's text -- not merely somewhere in the run's
     combined output. Substrings, not patterns: a message containing regex
@@ -165,12 +164,8 @@ class Assertion:
         return f"--> {self.where.text()}{code}"
 
 
-def expected_path_for(case: Path) -> tuple[Path, str]:
-    """The sibling that governs this case, and whether it is a coverage gap."""
-    runtime_sibling = Path(str(case) + ".expected-runtime")
-    if runtime_sibling.is_file():
-        return runtime_sibling, "runtime"
-    return Path(str(case) + ".expected"), "compile"
+def expected_path_for(case: Path) -> Path:
+    return Path(str(case) + ".expected")
 
 
 def parse_expected(path: Path) -> list[Assertion]:

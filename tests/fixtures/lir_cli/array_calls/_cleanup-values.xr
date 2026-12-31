@@ -1,0 +1,3 @@
+fn snapshot()->string{var x="a";defer{x=x+"b"};return x}
+export fn text()->string{return snapshot()}
+export fn order()->i64{var trace:i64=0;{defer{trace=trace*10+1};defer{trace=trace*10+2}};return trace}

@@ -1,0 +1,146 @@
+{
+  "break_accumulator_threshold": {
+    "stdout": "10\n"
+  },
+  "break_and_continue_same_loop": {
+    "stdout": "16\n"
+  },
+  "break_cfor_induction_constant_bound": {
+    "stdout": "10\n"
+  },
+  "break_forin_array_element_value": {
+    "stdout": "14\n5\n"
+  },
+  "break_forin_array_index_counter_bound": {
+    "stdout": "60\n3\n"
+  },
+  "break_forin_range_induction_constant_bound": {
+    "stdout": "10\n"
+  },
+  "break_inside_match_arm": {
+    "stdout": "11\n"
+  },
+  "break_labeled_outer_induction_bound": {
+    "stdout": "12\n2\n"
+  },
+  "break_loop_tail_position": {
+    "stdout": "10\n5\n"
+  },
+  "break_nested_inner_induction_bound": {
+    "stdout": "12\n"
+  },
+  "break_toplevel_induction_constant_bound": {
+    "stdout": "10\n5\n"
+  },
+  "break_two_exit_points": {
+    "stdout": "10\n190\n"
+  },
+  "break_unconditional_first_statement": {
+    "stdout": "1\n"
+  },
+  "break_while_induction_constant_bound": {
+    "stdout": "10\n5\n"
+  },
+  "break_while_induction_local_variable_bound": {
+    "stdout": "10\n5\n"
+  },
+  "break_while_induction_parameter_bound": {
+    "stdout": "10\n0\n21\n"
+  },
+  "continue_cfor_modulo_filter": {
+    "stdout": "25\n"
+  },
+  "continue_forin_array_predicate": {
+    "stdout": "27\n5\n"
+  },
+  "continue_forin_range_modulo_filter": {
+    "stdout": "25\n"
+  },
+  "continue_induction_vs_invariant_bound": {
+    "stdout": "10\n10\n"
+  },
+  "continue_inside_match_arm": {
+    "stdout": "44\n"
+  },
+  "continue_labeled_outer": {
+    "stdout": "3\n0\n"
+  },
+  "continue_loop_tail_position": {
+    "stdout": "15\n"
+  },
+  "continue_nested_inner_only": {
+    "stdout": "9\n3\n"
+  },
+  "continue_toplevel_modulo_filter": {
+    "stdout": "25\n"
+  },
+  "continue_two_sites": {
+    "stdout": "24\n"
+  },
+  "continue_while_modulo_filter": {
+    "stdout": "25\n"
+  },
+  "known_continue_filter_dropped_by_full_pipeline": {
+    "stdout": "25\n"
+  },
+  "known_empty_call_result_is_null": {
+    "stdout": "()\n()\n"
+  },
+  "known_loop_exit_dropped_by_full_pipeline": {
+    "stdout": "10\n5\n"
+  },
+  "known_nullable_never_assigned_keeps_type": {
+    "stdout": "fallback\n"
+  },
+  "known_two_armed_assignment_picks_one_arm": {
+    "stdout": "40\n21\n100\n200\n"
+  },
+  "nested_inner_break_outer_continue": {
+    "stdout": "12\n3\n"
+  },
+  "nested_inner_continue_outer_break": {
+    "stdout": "9\n3\n"
+  },
+  "pass_block_simplify_empty_and_chained": {
+    "stdout": "three\n2\n3\n2\n1\n"
+  },
+  "pass_const_fixpoint_folded_chain": {
+    "stdout": "23\n69\nxy23\n"
+  },
+  "pass_gvn_redundant_expression": {
+    "stdout": "26\n27\n"
+  },
+  "pass_ifconv_select_shape": {
+    "stdout": "9\n9\n100\n200\nhi\n1\n100\n200\n"
+  },
+  "pass_inline_small_callee": {
+    "stdout": "22\n21\n"
+  },
+  "pass_ivsr_derived_induction": {
+    "stdout": "564\n"
+  },
+  "pass_jump_thread_correlated_branches": {
+    "stdout": "40\n6\n22\n11\n"
+  },
+  "pass_licm_invariant_product": {
+    "stdout": "210\n30\n"
+  },
+  "pass_loop_inv_branch_unswitch": {
+    "stdout": "45\n-45\n"
+  },
+  "pass_loop_rotate_guarded_body": {
+    "stdout": "0\n0\n45\n"
+  },
+  "pass_loop_split_conditional_body": {
+    "stdout": "45\n145\n"
+  },
+  "pass_loop_unroll_small_trip_count": {
+    "stdout": "123\n24\n"
+  },
+  "pass_sccp_conditional_constant": {
+    "stdout": "7\n21\neight\n"
+  },
+  "pass_tail_call_accumulator": {
+    "stdout": "5050\ntrue\nfalse\n"
+  }
+}

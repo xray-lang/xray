@@ -1,0 +1,2 @@
+const xs:Array<i64>=[1]
+xs.forEach(...(),())

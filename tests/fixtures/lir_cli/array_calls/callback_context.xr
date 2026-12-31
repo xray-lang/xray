@@ -1,0 +1,2 @@
+import {inspectContext} from "./_context-values_callback_context"
+print(inspectContext())

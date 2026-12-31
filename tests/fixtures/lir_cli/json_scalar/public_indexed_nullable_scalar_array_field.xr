@@ -1,5 +1,5 @@
 import {Fields, NullableNested, NullableTable, OptionalRecord, DefaultedRecord, OptionalTable, read}
-    from "./generic-forward"
+    from "./indexed_nullable_scalar_array_field_reader"
 
 fn verify() {
     const present = try! JSON.parseWithRest<Fields>("{\"first\":true,\"ints\":[null,7],\"words\":[[],[\"雪\",null]],\"flags\":[false,null,true],\"floats\":[-1e-400,null],\"last\":17}")

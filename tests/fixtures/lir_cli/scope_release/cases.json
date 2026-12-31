@@ -1,265 +1,167 @@
 {
   "array_of_identities": {
-    "exit": 0,
-    "stdout": "1\nbody 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "1\nbody 1\nafter 0\n"
   },
   "cleanup_before_locals": {
-    "exit": 0,
-    "stdout": "body 1\ndefer 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 1\ndefer 1\nafter 0\n"
   },
   "cleanup_consumes": {
-    "exit": 0,
-    "stdout": "body 1\ntook 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 1\ntook 1\nafter 0\n"
   },
   "consuming_parameter": {
-    "exit": 0,
-    "stdout": "body 1\nbranch 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 1\nbranch 1\nafter 0\n"
   },
   "destructured_pair": {
-    "exit": 0,
-    "stdout": "body 2\n1\nbranch 2\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 2\n1\nbranch 2\nafter 0\n"
   },
   "endpoint_tuple_read": {
-    "exit": 0,
-    "stdout": "straight open\nbranch open\n",
-    "stderr": ""
+    "stdout": "straight open\nbranch open\n"
   },
   "generator_left_early": {
-    "exit": 0,
-    "stdout": "item 1 true\nitem 2 true\nafter 0\n",
-    "stderr": ""
+    "stdout": "item 1 true\nitem 2 true\nafter 0\n"
   },
   "generator_holds_result": {
-    "exit": 0,
-    "stdout": "item 1 true\nend\nafter 0\nleft 0\n13\n24\n45\n",
-    "stderr": ""
+    "stdout": "item 1 true\nend\nafter 0\nleft 0\n13\n24\n45\n"
   },
   "held_over_wait": {
-    "exit": 0,
-    "stdout": "before 1\nwaited 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "before 1\nwaited 1\nafter 0\n"
   },
   "given_on_one_branch": {
-    "exit": 0,
-    "stdout": ". a\n906\n904\n1407\n12 2 0\n",
-    "stderr": ""
+    "stdout": ". a\n906\n904\n1407\n12 2 0\n"
   },
   "if_condition": {
-    "exit": 0,
-    "stdout": "then 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "then 0\nafter 0\n"
   },
   "loop_break": {
-    "exit": 0,
-    "stdout": "end 2\nafter 1\n0\n",
-    "stderr": ""
+    "stdout": "end 2\nafter 1\n0\n"
   },
   "loop_iterations": {
-    "exit": 0,
-    "stdout": "top 0\nend 1\ntop 0\ntop 0\nend 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "top 0\nend 1\ntop 0\ntop 0\nend 1\nafter 0\n"
   },
   "match_payload": {
-    "exit": 0,
-    "stdout": "arm 1 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "arm 1 1\nafter 0\n"
   },
   "match_subject": {
-    "exit": 0,
-    "stdout": "arm 1 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "arm 1 1\nafter 0\n"
   },
   "moved_in_loop": {
-    "exit": 0,
-    "stdout": "took 1\nleft 0\nafter 0\nleft 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "took 1\nleft 0\nafter 0\nleft 1\nafter 0\n"
   },
   "moved_on_one_path": {
-    "exit": 0,
-    "stdout": "took 1\njoined 0\nafter 0\njoined 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "took 1\njoined 0\nafter 0\njoined 1\nafter 0\n"
   },
   "moved_then_filled": {
-    "exit": 0,
-    "stdout": "took 1\nempty 0\nfilled 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "took 1\nempty 0\nfilled 1\nafter 0\n"
   },
   "nested_blocks": {
-    "exit": 0,
-    "stdout": "body 2\ninner 2\nbetween 1\nouter 1\n0\n",
-    "stderr": ""
+    "stdout": "body 2\ninner 2\nbetween 1\nouter 1\n0\n"
   },
   "perhaps_held_errors": {
-    "exit": 0,
-    "stdout": "11\n0\n12\n0\n101\n0\ncleanup 0\n7\n0\ncleanup 1\n1\n0\ncleanup 2\nfailed\n0\n5\n0\n1\n0\n21\n0\n1\n2\n0\n",
-    "stderr": ""
+    "stdout": "11\n0\n12\n0\n101\n0\ncleanup 0\n7\n0\ncleanup 1\n1\n0\ncleanup 2\nfailed\n0\n5\n0\n1\n0\n21\n0\n1\n2\n0\n"
   },
   "perhaps_held_kinds": {
-    "exit": 0,
-    "stdout": "124\n0\n100\n0\n21608\ntrue\n",
-    "stderr": ""
+    "stdout": "124\n0\n100\n0\n21608\ntrue\n"
   },
   "perhaps_held_loops": {
-    "exit": 0,
-    "stdout": "33\n4024\n16\n45\ncbb|cb\n2\n2\n4\ntrue\n",
-    "stderr": ""
+    "stdout": "33\n4024\n16\n45\ncbb|cb\n2\n2\n4\ntrue\n"
   },
   "perhaps_held_waits": {
-    "exit": 0,
-    "stdout": "14\n10\n0\n1\n5\n5\n0\n",
-    "stderr": ""
+    "stdout": "14\n10\n0\n1\n5\n5\n0\n"
   },
   "return_from_loop": {
-    "exit": 0,
-    "stdout": "22\n0\n-1\n0\n",
-    "stderr": ""
+    "stdout": "22\n0\n-1\n0\n"
   },
   "return_value_first": {
-    "exit": 0,
-    "stdout": "defer 1\n10\n0\n",
-    "stderr": ""
+    "stdout": "defer 1\n10\n0\n"
   },
   "reverse_order": {
-    "set_env": {"XRAY_WORKERS": "1"},
-    "exit": 0,
-    "stdout": "orders differ true\nreverse true\n",
-    "stderr": ""
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "orders differ true\nreverse true\n"
   },
   "rewritten_before_wait": {
-    "exit": 0,
-    "stdout": "-1\nleft with ab\nleft with long\nlist [0]\nlist [0, 9]\nlist [2, 2, 9]\ncancelled with xy\n2\n",
-    "stderr": ""
+    "stdout": "-1\nleft with ab\nleft with long\nlist [0]\nlist [0, 9]\nlist [2, 2, 9]\ncancelled with xy\n2\n"
   },
   "scope_body_sender": {
-    "exit": 0,
-    "stdout": "sum 3\njoined\n",
-    "stderr": ""
+    "stdout": "sum 3\njoined\n"
   },
   "scope_end_unused": {
-    "exit": 0,
-    "stdout": "body 1\nbranch 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 1\nbranch 1\nafter 0\n"
   },
   "scope_end_used": {
-    "exit": 0,
-    "stdout": "body 1\n1\nafter 0\n0\n",
-    "stderr": ""
+    "stdout": "body 1\n1\nafter 0\n0\n"
   },
   "scope_outer_owner": {
-    "exit": 0,
-    "stdout": "body 2\nmember 1\njoined 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 2\nmember 1\njoined 1\nafter 0\n"
   },
   "sender_held_over_branch": {
-    "exit": 0,
-    "stdout": "1\nstill open\n",
-    "stderr": ""
+    "stdout": "1\nstill open\n"
   },
   "set_on_one_path": {
-    "exit": 0,
-    "stdout": "joined 0\nafter 0\njoined 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "joined 0\nafter 0\njoined 1\nafter 0\n"
   },
   "snapshot_kept": {
-    "exit": 0,
-    "stdout": "grown 1\n0\n1\n",
-    "stderr": ""
+    "stdout": "grown 1\n0\n1\n"
   },
   "struct_with_identity": {
-    "exit": 0,
-    "stdout": "4\nbody 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "4\nbody 1\nafter 0\n"
   },
   "throw_through_call": {
-    "exit": 0,
-    "stdout": "defer 1\n1\ndefer 1\ncaught 0\n",
-    "stderr": ""
+    "stdout": "defer 1\n1\ndefer 1\ncaught 0\n"
   },
   "throw_to_handler": {
-    "exit": 0,
-    "stdout": "body 2\npassed 2\nafter 1\nbody 2\ncaught 1\nafter 1\n0\n",
-    "stderr": ""
+    "stdout": "body 2\npassed 2\nafter 1\nbody 2\ncaught 1\nafter 1\n0\n"
   },
   "two_names_one_value": {
-    "exit": 0,
-    "stdout": "body 1\nkept 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 1\nkept 1\nafter 0\n"
   },
   "while_condition": {
-    "exit": 0,
-    "stdout": "body 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "body 0\nafter 0\n"
   },
   "cancelled_waits": {
-    "set_env": {"XRAY_WORKERS": "1"},
-    "exit": 0,
-    "stdout": "later 1\n2\nfirst 0\nlater 2\n2\nsecond 0\nround 1 2\ninner 3\nouter 1\n2\ninner 0\nmoved 2\n2\nkept 0\nmoved 1\n2\none 0\nmoved 1\n2\nagain 0\nmoved 0\n2\nboth 0\n",
-    "stderr": ""
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "later 1\n2\nfirst 0\nlater 2\n2\nsecond 0\nround 1 2\ninner 3\nouter 1\n2\ninner 0\nmoved 2\n2\nkept 0\nmoved 1\n2\none 0\nmoved 1\n2\nagain 0\nmoved 0\n2\nboth 0\n"
   },
   "cancelled_kinds": {
-    "set_env": {"XRAY_WORKERS": "1"},
-    "exit": 0,
-    "stdout": "placed 2 2\n2\nfirst 0\nplaced 2 4\n2\nsecond 0\nwaited 1 4\npair1 2 3\n2\ngrouped 0\nadopted 1\n2\nadopts 0\nclosing 1 2\nclosed 1 3\n0\nclosing 0\n",
-    "stderr": ""
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "placed 2 2\n2\nfirst 0\nplaced 2 4\n2\nsecond 0\nwaited 1 4\npair1 2 3\n2\ngrouped 0\nadopted 1\n2\nadopts 0\nclosing 1 2\nclosed 1 3\n0\nclosing 0\n"
   },
   "shared_way_out": {
-    "exit": 0,
-    "stdout": "shared 0 0\nbehind 0\nshared 1 1\nbehind 0\nlast 1\nshared 2 1\nbehind 0\n",
-    "stderr": ""
+    "stdout": "shared 0 0\nbehind 0\nshared 1 1\nbehind 0\nlast 1\nshared 2 1\nbehind 0\n"
   },
   "argument_place_changes": {
-    "exit": 0,
-    "stdout": "node0x5\nx5\n17\n1\na1newa1\nm4zm4m4\nl5ql539\nql5\ns6!\nt7t7\nu8321u832u83u8\n",
-    "stderr": ""
+    "stdout": "node0x5\nx5\n17\n1\na1newa1\nm4zm4m4\nl5ql539\nql5\ns6!\nt7t7\nu8321u832u83u8\n"
   },
   "argument_only_read": {
-    "exit": 0,
-    "stdout": "onetwoonefirst2\ntwoone\nabcchanged\nchanged\nchanged\nqchanged\nabababab\nab2ab\nbad abcabc\nchanged\n2\n[1, 7]\nwabcnwabc\n",
-    "stderr": ""
+    "stdout": "onetwoonefirst2\ntwoone\nabcchanged\nchanged\nchanged\nqchanged\nabababab\nab2ab\nbad abcabc\nchanged\n2\n[1, 7]\nwabcnwabc\n"
   },
   "task_array": {
-    "exit": 0,
-    "stdout": "65536\n65536\n65536\nall 3\n65536\none 1\n65536\nleft 0\n",
-    "stderr": ""
+    "stdout": "65536\n65536\n65536\nall 3\n65536\none 1\n65536\nleft 0\n"
   },
   "task_cancelled": {
-    "exit": 0,
-    "stdout": "65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\n65536\n65536\nholds 3\ndefer 65536\n2\nafter 0\n",
-    "stderr": ""
+    "stdout": "65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\n65536\n65536\nholds 3\ndefer 65536\n2\nafter 0\n"
   },
   "task_errors": {
-    "exit": 0,
-    "stdout": "65536\n65536\n65536\nboth 131072\nkept 65536 1\n65536\n65536\ncaught 1 1\nkept 65536 1\n65536\n65536\ncaught 2 1\nkept 65536 1\nafter 0\n65536\n65536\nturn 65536 2\n65536\nturn 65536 2\n65536\nleft 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "65536\n65536\n65536\nboth 131072\nkept 65536 1\n65536\n65536\ncaught 1 1\nkept 65536 1\n65536\n65536\ncaught 2 1\nkept 65536 1\nafter 0\n65536\n65536\nturn 65536 2\n65536\nturn 65536 2\n65536\nleft 0\nafter 0\n"
   },
   "task_group": {
-    "exit": 0,
-    "stdout": "65536\n65536\ninside 2\n65536\nturn 65536 3\n65536\nturn 65536 3\nend 65536 2\nafter 65536 1\nleft 0\n",
-    "stderr": ""
+    "stdout": "65536\n65536\ninside 2\n65536\nturn 65536 3\n65536\nturn 65536 3\nend 65536 2\nafter 65536 1\nleft 0\n"
   },
   "task_handed_over": {
-    "exit": 0,
-    "stdout": "65536\none 1\n131072\ntaken 1\n65536\nnone 0\ntaken 1\n65536\nempty 0\n65536\nfilled 1\nafter 0\n",
-    "stderr": ""
+    "stdout": "65536\none 1\n131072\ntaken 1\n65536\nnone 0\ntaken 1\n65536\nempty 0\n65536\nfilled 1\nafter 0\n"
   },
   "task_names": {
-    "exit": 0,
-    "stdout": "65536\n65536\ntwo names 1\none name 1\nafter 0\n65536\nfirst 1\n65536\nsecond 1\n65536\nboth 2\nback 1\nafter 0\ndiscarded 0\n",
-    "stderr": ""
+    "stdout": "65536\n65536\ntwo names 1\none name 1\nafter 0\n65536\nfirst 1\n65536\nsecond 1\n65536\nboth 2\nback 1\nafter 0\ndiscarded 0\n"
   },
   "task_partly_handed_over": {
-    "exit": 0,
-    "stdout": "65536\nover\nafter 0\n65536\n65536\nover\nafter 0\n65536\n65536\nstill 1\nafter 0\n65536\n65536\n65536\nstill 1\nafter 0\n65536\n65536\ntwo ways 1\n65536\nstill 1\nafter 0\n65536\nturn 0\n65536\n65536\nturn 1\n65536\n65536\nturn 3\nafter 0\n65536\nover\n2\n65536\n65536\n1\n65536\n65536\nover\n2\nafter 0\n",
-    "stderr": ""
+    "stdout": "65536\nover\nafter 0\n65536\n65536\nover\nafter 0\n65536\n65536\nstill 1\nafter 0\n65536\n65536\n65536\nstill 1\nafter 0\n65536\n65536\ntwo ways 1\n65536\nstill 1\nafter 0\n65536\nturn 0\n65536\n65536\nturn 1\n65536\n65536\nturn 3\nafter 0\n65536\nover\n2\n65536\n65536\n1\n65536\n65536\nover\n2\nafter 0\n"
   },
   "task_turns": {
-    "exit": 0,
-    "stdout": "top 0\nend true 65536 2\ntop 0\ntop 0\nend true 65536 2\ntop 0\nafter 0\nkept 65536 1\n131072\nleft 0\n",
-    "stderr": ""
+    "stdout": "top 0\nend true 65536 2\ntop 0\ntop 0\nend true 65536 2\ntop 0\nafter 0\nkept 65536 1\n131072\nleft 0\n"
   }
 }

@@ -1,0 +1,2 @@
+var valid: Array<u8> = [111, 107]
+print(string.fromUtf8(valid[:]))

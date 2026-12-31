@@ -1,4 +1,2 @@
---> 5:1 E0363
-misplaced 5:9
-go closure cannot capture mutable variable 'counter'
-hint: declare 'counter' as const, or pass the value as an explicit go argument (go worker(counter))
+--> 4:9 E0363
+a task cannot capture a `var`; pass its value as an argument

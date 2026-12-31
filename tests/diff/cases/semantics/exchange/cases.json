@@ -1,0 +1,17 @@
+{
+  "holders": {
+    "stdout": "[2] [7]\n[[1], [7]]\n0 1 2\n5 1 5\n[\"a0\", \"b0\", \"a1\", \"b1\"]\n[\"a2\", \"b2\"] []\n[1, 2] []\n"
+  },
+  "modules": {
+    "stdout": "a [\"z\", \"b\"]\nb [\"z\", \"y\"]\n"
+  },
+  "own_name": {
+    "stdout": "3\n"
+  },
+  "places": {
+    "stdout": "[1, 2] [3]\n[1] []\nnull x\n[2] [[1], [9]]\n4 5\n3 4\nz true\n1 2\n(1, \"a\") (2, \"b\")\n65\n3\n"
+  },
+  "while_compiling": {
+    "stdout": "2 7 1 true 1 0 4 5 2 7 1 true 1 0 4 5\n"
+  }
+}

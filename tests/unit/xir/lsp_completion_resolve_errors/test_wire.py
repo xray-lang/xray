@@ -1,10 +1,10 @@
 from pathlib import Path
-import hashlib,json,re,subprocess,sys
-exe=Path(sys.argv[1]);mode=sys.argv[2];assert mode in ('--normal','--resources','--before')
+import json,re,subprocess,sys
+exe=Path(sys.argv[1])
 maximum=(1<<64)-1
 def invoke(case,fault):
- r=subprocess.run([str(exe),str(fault),str(case)],capture_output=True,timeout=5)
- assert r.returncode==(1 if mode=='--before' else 0),(r.returncode,r.stderr)
+ r=subprocess.run([str(exe),str(fault),str(case)],capture_output=True,timeout=50)
+ assert r.returncode==0,(r.returncode,r.stderr)
  assert b'AddressSanitizer' not in r.stderr and b'runtime error:' not in r.stderr,r.stderr
  m=re.search(rb'RESOLVE_WIRE mode=(\d+) sites=(\d+) handler_sites=(\d+) injected=(\d+) exit=(\d+) stage=(\d+) status=(\d+) result=(\d+) JSON_and_transport0/0 dispatch_policy_actual=1 cancellation_spy=1',r.stderr);assert m,r.stderr
  stats=list(map(int,m.groups()));wire=[];data=r.stdout
@@ -13,10 +13,7 @@ def invoke(case,fault):
   length=int(header.split(b': ')[1]);assert 0<length<=len(rest);wire.append(json.loads(rest[:length]));data=rest[length:]
  assert len(wire)<=1,wire
  for value in wire:assert value['jsonrpc']=='2.0' and value['id']==(2147483647 if case%2 else 'a\0b😀'),value
- if mode=='--before':
-  assert fault==0 and case==0 and stats[3:6]==[1,0,0] and wire[0]['result'] is None and 'error' not in wire[0]
-  assert b'BUG resolve_clone_OOM_published_success_NULL=1' in r.stderr
- elif fault!=maximum:
+ if fault!=maximum:
   assert stats[3]==1,stats
   if stats[4]:assert not wire,wire
   else:
@@ -33,10 +30,6 @@ def invoke(case,fault):
   else:assert 'result' not in wire[0] and wire[0]['error']['code']==code,wire
  print(json.dumps(dict(case=case,fault=fault,stats=stats,wire=wire),ensure_ascii=True))
  return stats[1]
-if mode=='--before':invoke(0,0)
-else:
- total=checked=0
- for case in range(15):
-  sites=invoke(case,maximum);assert sites;total+=sites
-  for fault in range(sites if mode=='--resources' else 1):invoke(case,fault);checked+=1
- print(json.dumps(dict(cases=15,prefixes=total,checked=checked,full_FI=mode=='--resources',image_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),public_server=False)))
+for case in range(15):
+ sites=invoke(case,maximum);assert sites
+ for fault in range(sites):invoke(case,fault)

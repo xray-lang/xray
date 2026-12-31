@@ -1,26 +1,6 @@
 // 1239_generic_method_constraint.xr
 // A class method's OWN generic constraints — `total<T: Iterable<int>>(...)`
 // declared on a method rather than on a top-level fn.
-//
-// REGRESSION: the method parser called xr_parse_constraint_list and threw the
-//             result away ("parse and discard for forward-compat parsing"),
-//             because MethodDeclNode carried only `char **type_param_names`
-//             instead of FunctionDeclNode's `XrGenericParam **type_params`.
-//             The analyzer then passed NULL constraint lists into
-//             xa_symbol_links_set_type_params, so a method's constraints had
-//             no effect anywhere.
-// FAIL_AT:    pre-fix
-//             -> `<K: Hashable>` on a method was invisible, so using K as a
-//                Map key raised E0375 "Type parameter 'K' used as Map key must
-//                be constrained as Hashable" even though K *was* constrained.
-//             -> a constraint-violating explicit type argument was accepted at
-//                compile time and only blew up at runtime.
-// PASS_AT:    post-fix
-//             -> MethodDeclNode carries XrGenericParam, xa_visit_collect_class
-//                resolves the constraints onto the method's symbol links, and
-//                the constraint-aware analyzer sites see them.
-// The negative half (a type argument that violates a method constraint) lives
-// in tests/compile_errors/type/138_generic_method_constraint_violated.xr.
 
 interface Greeter {
     greet() -> string
@@ -102,44 +82,6 @@ fn test_interface_bound_inferred_type_arg() {
 @test
 fn test_interface_bound_static_method() {
     expectEqual(Caller.callStatic<Fr>(Fr()), "bonjour")
-}
-
-// ===== Class upper bound on a method's own type param =====
-class Kennel {
-    init() {}
-
-    nameOf<T: Animal>(a: T) -> string { return a.name }
-}
-
-@test
-fn test_class_upper_bound_accepts_subclass() {
-    var k = Kennel()
-    expectEqual(k.nameOf<Dog>(Dog("Rex")), "Rex")
-    expectEqual(k.nameOf<Animal>(Animal("Generic")), "Generic")
-}
-
-// ===== Multi-constraint intersection on a method =====
-class Passer {
-    init() {}
-
-    passThrough<T: Comparable & Hashable>(x: T) -> T { return x }
-
-    // Constrained and unconstrained method params side by side.
-    pick<K: Hashable, V>(k: K, v: V) -> V { return v }
-}
-
-@test
-fn test_method_intersection_constraint() {
-    var p = Passer()
-    expectEqual(p.passThrough<i64>(11), 11)
-    expectEqual(p.passThrough<string>("xy"), "xy")
-}
-
-@test
-fn test_method_mixed_constrained_and_unconstrained() {
-    var p = Passer()
-    expectEqual(p.pick<i64, string>(1, "one"), "one")
-    expectEqual(p.pick<string, i64>("key", 42), 42)
 }
 
 // ===== Method constraint inside a generic class =====

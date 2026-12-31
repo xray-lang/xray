@@ -1,0 +1,11 @@
+import os
+fn answer() -> i64 {
+  const pipe = try! os.pipe()
+  if (!pipe.writer.write([7])) { return 0 }
+  pipe.writer.close()
+  const received = pipe.reader.read()
+  pipe.reader.close()
+  if (len(received) != 1) { return 0 }
+  return 1
+}
+print(answer())

@@ -1,1 +1,0 @@
-fn bad<T: Copyable>(value:T)->Array<i64>{var xs=[copy value];return xs.resize(2,value)}

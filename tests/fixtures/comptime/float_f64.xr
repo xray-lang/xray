@@ -1,0 +1,9 @@
+fn answer() -> f64 {
+    return (3.5 * 2.0 - 0.5) / 2.0
+}
+
+fn run() -> f64 {
+    return comptime answer()
+}
+
+print(run())

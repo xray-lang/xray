@@ -1,8 +1,0 @@
-struct Pair { a: i64; b: i64 }
-
-export fn sum(p: Pair) -> i64 {
-    return p.a + p.b
-}
-
-const sumValue = sum
-print(sumValue(Pair{a: 1, b: 2}))

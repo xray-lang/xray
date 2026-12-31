@@ -10,14 +10,10 @@
     "stderr": "[Uncaught Error] RegexError.Pattern(\"unmatched '('\", 0)\n"
   },
   "members": {
-    "exit": 0,
-    "stdout": "true true true\n6 2\n[\"a1\", \"b22\", \"c333\"] [\"a1\", \" b22\", \"c333\"] [\"a1\", \" b22,c333\"] [\"a1\", \"b22,c333\"]\n[] [] [\"\"] [\"\"]\na#, b22,c333 a#, b#,c#\na1; b22,c333 a1; b22;c333\n1 22 true\n[0, 4, 8] 2\n12 true\ntrue\n1a22b [0, 2]\nsay a-b\nsay -\nsay xy\n[\"a\", \"b\"]\n",
-    "stderr": ""
+    "stdout": "true true true\n6 2\n[\"a1\", \"b22\", \"c333\"] [\"a1\", \" b22\", \"c333\"] [\"a1\", \" b22,c333\"] [\"a1\", \"b22,c333\"]\n[] [] [\"\"] [\"\"]\na#, b22,c333 a#, b#,c#\na1; b22,c333 a1; b22;c333\n1 22 true\n[0, 4, 8] 2\n12 true\ntrue\n1a22b [0, 2]\nsay a-b\nsay -\nsay xy\n[\"a\", \"b\"]\n"
   },
   "slice_comptime_value": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "reject_block_literal": {
     "source_error": ":3:12: error: this regular expression is not valid: character class range is out of order"

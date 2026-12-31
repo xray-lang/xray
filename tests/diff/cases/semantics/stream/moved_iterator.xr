@@ -1,0 +1,43 @@
+// `produce` moves its Iterator into the task of the stream. That task ends the
+// body once the last receiver is gone, even while the expression that made the
+// stream still goes on.
+import time
+
+struct Label {
+    text: string
+    number: i64
+}
+
+fn numbers(done: Atomic<i64>) -> Iterator<i64> {
+    const label = Label{text: "body ${done.load()}", number: 10}
+    defer {
+        done.add(len(label.text) + label.number)
+    }
+    var i = 0
+    while (true) {
+        yield i
+        i += 1
+    }
+}
+
+fn firstOf(source: move Receiver<i64>) -> i64 {
+    return source.recvOr(-1)
+}
+
+fn cleanups(done: Atomic<i64>) -> i64 {
+    for (_ in 0..500) {
+        if (done.load() > 0) {
+            break
+        }
+        time.sleep(1)
+    }
+    return done.load()
+}
+
+fn main() {
+    const done = Atomic<i64>(0)
+    print(firstOf(produce(0, numbers(done))), cleanups(done))
+    print(done.load())
+}
+
+main()

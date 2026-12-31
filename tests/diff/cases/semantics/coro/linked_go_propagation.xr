@@ -1,0 +1,41 @@
+// Test standalone go error propagation (outside scope)
+
+enum LinkErr { Msg { message: string } }
+
+fn failing() throws(LinkErr) -> i64 {
+    throw LinkErr.Msg { message: "linked child error" }
+    return 0
+}
+fn slow_work() -> i64 {
+    var x = 0
+    for (var i = 0; i < 1000; i++) {
+        x = x + 1
+    }
+    return x
+}
+fn test_linked_go_fail() throws(TestFailure) {
+    var t = go failing()
+    var r = t.awaitResult()
+    match (r) {
+        TaskResult.Error { error: _ } => expect(true, "failed go should report TaskResult.Error"),
+        _ => expect(false, "failed go should not return null or success"),
+    }
+}
+fn test_linked_go_success() throws(TestFailure) {
+    var t = go slow_work()
+    var r = await t
+    expect(r == 1000, "await of successful go should return result")
+}
+
+fn test_linked_go_propagation() throws(TestFailure) {
+
+
+    // Test 1: go child fails → awaitResult reports failure
+
+    // Test 2: go child succeeds
+
+    test_linked_go_fail()
+    test_linked_go_success()
+}
+
+try! test_linked_go_propagation()

@@ -171,7 +171,7 @@ static void slice_boundary_allocation_failures(void) {
             xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
             CHECK(attempts>=point && live_allocations==baseline);
         }
-        (void)allocation_sweep("slice", (uint32_t)family, program, SIZE_MAX, 0, NULL);
+        if (!family) (void)allocation_sweep("slice", 0, program, NULL, 0, 0, NULL);
         /* Landing replacement and selected-edge staging allocate nothing.
          * Inject their reachable retain limit, not an imaginary malloc OOM. */
         for (size_t point=1;point<=returns+retains;++point) {

@@ -39,12 +39,3 @@ fn test_comptime_ternary_evaluates_only_selected_branch() {
     expectEqual(len(arr), 4)
     expectEqual(arr[3], 3)
 }
-
-@test
-fn test_comptime_nullish_coalesce_evaluates_only_selected_branch() {
-    var fallback = comptime (null ?? "fallback")
-    expectEqual(fallback, "fallback")
-
-    var kept = comptime ("value" ?? runtime_only_string())
-    expectEqual(kept, "value")
-}

@@ -5,77 +5,9 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_lir_test_deadline.c - Guarded test action deadline in both execution backends
+ * test_lir_test_deadline.c - A guarded test deadline in bytecode, and the C of the same tests
  */
-#include "runtime/native/xnative_execution.h"
-#include "os/os_time.h"
-#include <inttypes.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
-
-typedef struct OutputProbe {
-    unsigned calls;
-    bool delay_first;
-} OutputProbe;
-
-static void count_output(void *context, bool acquire) {
-    OutputProbe *probe = context;
-    if (!acquire || ++probe->calls != 1 || !probe->delay_first) return;
-    /* Let the budget expire on a real host monotonic clock before the
-     * acyclic body reaches its return and the cleanup in front of it. */
-    uint64_t start = xr_time_monotonic_ns(), now = start;
-    CHECK(start != 0);
-    while (now - start < UINT64_C(100000000)) {
-        xr_time_sleep_ms(100);
-        now = xr_time_monotonic_ns();
-        CHECK(now >= start);
-    }
-}
-
-static void record_timeout(const XrtSourceLocation *at) {
-    CHECK(at && at->line && at->column);
-    fputs("timeout ", stderr);
-    CHECK(fwrite(at->path, 1, at->path_length, stderr) == at->path_length);
-    fprintf(stderr, ":%" PRIu32 ":%" PRIu32 "-%" PRIu32 ":%" PRIu32 "\n",
-        at->line, at->column, at->end_line, at->end_column);
-}
-
-#ifdef XR_TEST_DEADLINE_NATIVE
-
-extern const XrtNativeTestFile xrl_test_file;
-
-int main(int argc, char **argv) {
-    bool acyclic = argc == 2 && !strcmp(argv[1], "acyclic");
-    unsigned before_next = acyclic ? 2u : 1u;
-    XrtTestSession *session = NULL;
-    CHECK(xrt_test_session_create_native(&xrl_test_file, &session) == XRT_MANAGED_OK);
-    OutputProbe output = {.delay_first=acyclic};
-    xrt_stdout_set_guard(count_output, &output);
-    XrtExecutionFailure failure = {0};
-    XrtExecutionStatus actual = xrt_test_session_run_native(session, 0, &failure);
-    if (argc == 2 && !strcmp(argv[1], "frozen")) {
-        CHECK(actual == XRT_EXECUTION_COMPLETED && output.calls == 0);
-    } else if (argc == 2 && !strcmp(argv[1], "expectation")) {
-        CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_UNCAUGHT_ERROR && !output.calls);
-        CHECK(xrt_uncaught_error_report(failure.detail.error));
-        xrt_execution_failure_drop(&failure);
-        CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED && output.calls == 1);
-    } else {
-        CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_TEST_TIMEOUT && output.calls == before_next);
-        record_timeout(xrt_locations_get(xrt_test_session_locations(session), failure.detail.test_timeout_source));
-        xrt_execution_failure_drop(&failure);
-        CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED && output.calls == before_next + 1);
-    }
-    xrt_stdout_set_guard(NULL, NULL);
-    CHECK(xrt_test_session_free(&session) == XR_OS_IO_OK && !session);
-    return 0;
-}
-
-#else
-
+#include "test_deadline_output.h"
 #include "lir/xlir_c.h"
 #include "vm/register/xrbc_lir.h"
 #ifdef _WIN32
@@ -195,4 +127,3 @@ int main(int argc, char **argv) {
     CHECK(xr_rbc_test_session_free(&session) == XR_OS_IO_OK && !session);
     return 0;
 }
-#endif

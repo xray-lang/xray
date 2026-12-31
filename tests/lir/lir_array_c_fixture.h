@@ -358,7 +358,7 @@ static void ca_unpublished_scalar_ref(XrLirModule **output, XrLirFunction *root)
     ca_return(&c,entry,result); OK(xr_lir_module_finish(c.module,NULL));
     *output=c.module;
 }
-static void array_c_fixture(const char *name, XrLirModule **output, XrLirFunction *root) {
+static inline void array_c_fixture(const char *name, XrLirModule **output, XrLirFunction *root) {
     if (!strcmp(name,"state-uninitialized-ref-write")) {
         ca_unpublished_scalar_ref(output,root);
         return;

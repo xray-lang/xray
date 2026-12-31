@@ -1,0 +1,3 @@
+import { nested } from "./root"
+
+nested()

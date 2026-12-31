@@ -1,9 +1,0 @@
-ok decodes User=true
-missing decodes User=false
-extra rejects by default=true
-extra ignores explicitly=true
-wrongKind decodes User=false
-narrowed=Alice/30
-scalar decodes User=false
-tagged:9
-user:Eve

@@ -1,0 +1,454 @@
+{
+  "base64_isvalid_direct": {
+    "stdout": "SGVsbG8sIFdvcmxkIQ==\nHello, World!\n\n\nQQ==\nQUI=\nQUJD\ndGVzdCBkYXRhIHdpdGggc3BlY2lhbCBjaGFyczogKy89\ntest data with special chars: +/=\ntrue\ntrue\nAH//AYA=\n5\n0\n127\n255\n1\n128\n\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\n"
+  },
+  "base64_module": {
+    "stdout": "SGVsbG8sIFdvcmxkIQ==\nHello, World!\nQQ==\nQUI=\nQUJD\n\ntrue\n5L2g5aW95LiW55WM\n你好世界\nc3ViamVjdHM_X2Q\ntest +/= data\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\n3\n72\n101\n108\nSGVs\n"
+  },
+  "base64_property_direct": {
+    "stdout": "true\ntrue\n1001\n1007\n2000\n2001\n2000\n1004\n4001\n3002\n"
+  },
+  "cluster_protocol_pure_direct": {
+    "stdout": "7\n3\ntrue\nfalse\nfalse\n127.0.0.1\n9000\n::1\n9001\nmissing:missing-port\nport:0\nport:not-a-port\nhost:::1\nhost:node test\nhost:node\ttest\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\n"
+  },
+  "cluster_record_snapshot": {
+    "stdout": "3\n2\nold\nlocalhost\n4200\n2.5\ntrue\n20\n"
+  },
+  "cluster_typed_control_surface": {
+    "stdout": "true\n"
+  },
+  "cluster_wire_protocol_pure_direct": {
+    "stdout": "[0, 0, 0, 4, 4, 170, 187, 204]\n4\n[170, 187, 204]\ntrue\ntrue\ntrue\ntrue\n[0, 0, 0, 104, 7, 3, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 0, 0, 0, 0, 0, 0, 1, 2, 13, 98, ...(76 more)]\n3\n[200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215]\n258\nbench.payload\n64\n0\n63\ntrue\ntrue\n[0, 0, 0, 33, 1, 7, 10, 110, 111, 100, 101, 45, 97, 108, 112, 104, 97, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, ...(5 more)]\nnode-alpha\n[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]\n16909060\ntrue\ntrue\n[0, 0, 0, 64, 2, 7, 9, 110, 111, 100, 101, 45, 98, 101, 116, 97, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, ...(36 more)]\nnode-beta\n[32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]\n[128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159]\n168496141\ntrue\ntrue\n[0, 0, 0, 33, 3, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, ...(5 more)]\n[192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223]\ntrue\n[0, 0, 0, 9, 5, 1, 2, 3, 4, 5, 6, 7, 8]\n72623859790382856\ntrue\n[0, 0, 0, 14, 8, 12, 119, 111, 114, 107, 101, 114, 46, 97, 108, 112, 104, 97]\nworker.alpha\ntrue\n[0, 0, 0, 21, 10, 12, 119, 111, 114, 107, 101, 114, 46, 97, 108, 112, 104, 97, 6, 110, 111, 114, 109, 97, 108]\nworker.alpha\nnormal\ntrue\n[194, 191, 133, 179, 152, 205, 154, 199, 249, 205, 15, 35, 159, 149, 204, 80, 100, 168, 244, 202, 155, 229, 103, 140, 211, 252, 133, 118, 145, 139, 184, 153]\ntrue\nfalse\n2\ntrue\ntrue\n100\n22\nfalse\nfalse\ntrue\ntrue\ntrue\n"
+  },
+  "compress_checksum_direct": {
+    "stdout": "3421780262\n0\n4157704578\n222957957\n300286872\n1\n93061621\n436929629\n"
+  },
+  "compress_external_codec_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "compress_gzip_members": {
+    "stdout": "hello world\nchecked\ninvalid\npadded\ninvalid\ninvalid\n"
+  },
+  "compress_output_limit": {
+    "stdout": "CompressionError.OutputLimitExceeded\nok 8\nCompressionError.OutputLimitExceeded\nok 8\nCompressionError.OutputLimitExceeded\nok 1000\nok 1000\nok 0\nCompressionError.OutputLimitExceeded\nok 11\nCompressionError.OutputLimitExceeded\nok 1000\nCompressionError.InvalidData\n"
+  },
+  "compress_roundtrip_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\n"
+  },
+  "compress_truncated_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "condvar_cancelled_wait": {
+    "stdout": "0\n"
+  },
+  "crypto_random_system_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "crypto_timing_safe_equal_direct": {
+    "stdout": "true\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\n900150983cd24fb0d6963f7d28e17f72\na9993e364706816aba3e25717850c26c9cd0d89d\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\nddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f\n9d5c73ef85594d34ec4438b7c97e51d8\n104152c5bfdca07bc633eebd46199f0255c9f49d\n5031fe3d989c6d1537a013fa6e739da23463fdaec3b70137d828e36ace221bd0\n3c5953a18f7303ec653ba170ae334fafa08e3846f2efe317b87efce82376253cb52a8c31ddcde5a3a2eee183c2b34cb91f85e64ddbc325f7692b199473579c58\n5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843\ntrue\n"
+  },
+  "csv_grammar_direct": {
+    "stdout": "a comment holds no data\n  [a][b]\n  [  # kept]\n  FieldCountMismatch byte 25 line 3 record 1 column 1\na comment is no record\n  [1][2]\n  [3]\n  FieldCountMismatch byte 22 line 6 record 2 column 1\na quoted field is no comment\n  [#a][b]\na comment after blanks\n  [a][b]\ncolumns of a comment do not count 1\nblanks inside quotes stay\n  [  hello  ][x]\nblanks around quotes go\n  [a,b][c]\n  [d e][]\nblanks count without trimFields\n  [ a ][b ]\ntext after a quote and blanks\n  [a b][c]\n  InvalidEscape byte 4 line 1 record 0 column 0\na quote inside a field\n  [a\"b][c]\n  [d \"x\" e][é\"]\n  InvalidEscape byte 1 line 1 record 0 column 0\n  InvalidEscape byte 8 line 2 record 1 column 0\n  InvalidEscape byte 16 line 2 record 1 column 1\na quote after a blank\n  [a][ \"b\"]\n  InvalidEscape byte 3 line 1 record 0 column 1\ntext after the closing quote\n  [ab\"c][d]\n  InvalidEscape byte 3 line 1 record 0 column 0\nan open quote\n  [x][y]\n  [a][b\nc]\n  UnterminatedQuote byte 10 line 3 record 1 column 1\nfields of the second line\n  [a][b]\n  [1]\n  [2][3][4]\n  [5][6]\n  FieldCountMismatch byte 5 line 2 record 1 column 1\n  FieldCountMismatch byte 12 line 3 record 2 column 3\n[,] 3 0\n[,] 1 0\n[|] 2 0\n[;] 2 2\n[\t] 2 0\n[,] 1 0\n[;] 1 0\n[;] 20000 0\nInvalidEscape 1 line 1\nFieldCountMismatch 5 line 2\nFieldCountMismatch 5 line 2\nFieldLimitExceeded 1048576\nplain,\" blank\",\"tab~\"|\"a\"\"b\"\"\",\"é,ü\",\"\"\"\"\"\"|,\"line|break\",\"BOMmark\"|\"^\",#,x y|\ntrue true\n2 false\n2 false\n2 true\n1 true\n1 true\n; D,\\ 2\n"
+  },
+  "csv_pure_module_direct": {
+    "stdout": "2\nname\n2\nAlice\n25\n3\n1\ntrue\n3\n2\n1\ntrue\n3\n5\ntrue\ntrue\nquote \" me\n2\n# value\ntrue\n"
+  },
+  "csv_quoted_empty_field": {
+    "stdout": "3\n1:a\n1:\n1:b\na\n\"\"\nb\n\n3\n"
+  },
+  "datetime_core_direct": {
+    "stdout": "2024\n2\n29\n23\n45\n6\n0\n4\n60\n1709250306\n2024-02-29T23:45:06.000Z\n2024/02/29 23:45:06 000\n2024-02-29 23:45:06\n1970-01-01T00:00:00.000Z\n1970\n-1\n999\n1969-12-31T23:59:59.999Z\n-2\n999\n2024\n1\n15\n10\n30\n45\n123\n2024-01-15T10:30:45.123Z\n2024\n1\n15\n3\n1\n2\n29\n-86400\n-24\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n29\n2024\n6\n1\n0\n0\n0\n"
+  },
+  "datetime_offset_system_direct": {
+    "stdout": "true\ntrue\ntrue\n"
+  },
+  "encoding_core_direct": {
+    "stdout": "48656c6c6f\n09\n5\n72\n101\n108\n108\n111\nHello\ntrue\ntrue\n0\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n4\n65\n0\n66\n0\nAB\n4\n0\n65\n0\n66\nAB\nAB\nA\nA\nfalse\nefbfbe41\nfffe4100\nA\ntrue\n"
+  },
+  "encoding_hex_encode": {
+    "stdout": "512\n000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f\n404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f\n606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f\n808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f\na0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf\nc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf\ne0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\n[]\n"
+  },
+  "encoding_module": {
+    "stdout": "48656c6c6f\nHello\ntrue\nfalse\nfalse\ntrue\n5\n72\n111\ntrue\nfalse\ntrue\nfalse\n4\n65\n0\nAB\n0\n65\nAB\n你好世界\n\ntrue\n"
+  },
+  "encoding_property_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\n10\ntrue\ntrue\n1003\n2001\n1001\n2000\n3000\n4002\n"
+  },
+  "exact_scalar_parse_contract": {
+    "stdout": "42\n-7\n-1\n3.5\n-1.0\n9223372036854775807\n-9223372036854775808\ntrue\ntrue\n0.5\n1.0\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "fixed_array_ptr_shared_core": {
+    "source_error": ":1:22: error: this fixed array element is not yet supported by the compiler\n{source}:3:26: error: this fixed array element is not yet supported by the compiler\n{source}:8:17: error: this fixed array element is not yet supported by the compiler\n{source}:24:28: error: E0380: a value of this type has no such member: `ptr`"
+  },
+  "http2_surface_direct": {
+    "stdout": "bool\n"
+  },
+  "http_chunked_body_pure_direct": {
+    "stdout": "Wikipedia\n77\nignored\nsoon\none|two\none\nWikipedia\ntrue\n5\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "http_cookie_pure_direct": {
+    "stdout": "session\nabc123\nexample.com\n/account\ntrue\ntrue\nsession=abc123\ntrue\ntrue\nNone\ntrue\ntrue\ntrue\ntrue\n2\nsession=abc123\nnull\nfalse\ndomain=d\nnull\n3\nsession=def\n3\n4\n3\n0\n"
+  },
+  "http_formdata_pure_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n0\ntrue\n4\nfalse\n0\n"
+  },
+  "http_headers_typed_direct": {
+    "stdout": "a=1\n[\"a=1\", \"b=2\"]\n3\n[\"c=3\"]\n"
+  },
+  "http_pure_helpers_direct": {
+    "stdout": "a%20b%2B%E5%BC%A0\n%3A%2F%3F%23%5B%5D%40%21%24%26%27%28%29%2A%2B%2C%3B%3D\na b+c%ZZ%\n张三\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "http_redirect_status_direct": {
+    "stdout": "false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n"
+  },
+  "http_request_head_pure_direct": {
+    "stdout": "POST\n/submit?q=1\nHTTP/1.1\n-1\ntrue\ntrue\nexample.com\none|two\none\n4\r\ndata\r\n0\r\n\r\n\nhttp://example.com/a\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nHEAD\n"
+  },
+  "http_request_message_pure_direct": {
+    "stdout": "POST\n/submit\nhello\n77\none\n0\nextra\nWikipedia\ntrue\nok\nok|newer\n122\ntrue\n41\néx\n3\n59\né\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "http_request_text_pure_direct": {
+    "stdout": "basic\nGET /api?q=1 HTTP/1.1|X-Test: ok|Host: example.com|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate||\nbody\nPOST /submit HTTP/1.1|Content-Type: text/plain|Host: example.com|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate|Content-Length: 5||hello\ncustom-host\nGET / HTTP/1.1|Host: override.test|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate||\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "http_response_head_pure_direct": {
+    "stdout": "HTTP/1.1\n302\nFound\n5\nfalse\nfalse\n/next?q=1\na=1|b=2\n5\n200\n-1\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nhttps://a.test/next\nhttps://a.test/done\nGET\nfalse\ntrue\nhttps://b.test/next\nGET\ntrue\ntrue\nfalse\ntrue\nPOST\nfalse\nHEAD\n"
+  },
+  "http_response_text_pure_direct": {
+    "stdout": "200\nhello\n57\none\n0\nextra\nWikipedia\ntrue\nok\nok|newer\n102\nuntil-close\n30\néx\n3\n41\né\n2\ntrue\n27\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "http_router_pure_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\nuser\n42\nme\ntrue\npost-user\n42\nfile\na/b/c.txt\nroot\ntrue\nfalse\nfalse\nfalse\ntrue\nreplacement\ntrue\n2\na/b\n"
+  },
+  "http_typed_request_surface": {
+    "stdout": "true\nGET\nPROPFIND\ntrue\ntrue\ntrue\nhello\n201\n{\"ok\":true}\napplication/json; charset=utf-8\nHttp2\n"
+  },
+  "io_binary_file_boundary_direct": {
+    "stdout": "256\n0\n1\n127\n128\n255\ntrue\n"
+  },
+  "io_chmod_shared_core": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "io_path_result_shared_core": {
+    "stdout": "true\nnot found\nnot found\nread: not a symbolic link\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "io_read_dir_shared_core": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\n256\ntrue\ntrue\ntrue\ntrue\nnot found\nnot a directory\n"
+  },
+  "io_read_stdin_shared_core": {
+    "stdout": "20\nfalse\nfalse\nfalse\n",
+    "stdin": "alpha\r\nbeta\r\nomega\r\n"
+  },
+  "io_read_stdin_lines": {
+    "source": "io_read_stdin_shared_core.xr",
+    "stdout": "23\ntrue\ntrue\ntrue\n",
+    "stdin": "alpha\ngamma\nbeta\nomega\n"
+  },
+  "io_read_stdin_empty": {
+    "source": "io_read_stdin_shared_core.xr",
+    "stdout": "0\nfalse\nfalse\nfalse\n"
+  },
+  "io_remove_all_shared_core": {
+    "stdout": "true\ntrue\ntrue\nnot found\n"
+  },
+  "io_system_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\n5\ntrue\n2\nhello\nworld\n1\nalpha\n3\na\ntrue\nb\n3\n65\n0\n255\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "io_touch_shared_core": {
+    "stdout": "true\n0\ntrue\ntrue\n"
+  },
+  "io_write_shared_core": {
+    "stdout": "0\ntrue\n4\n65\n0\n10\n255\n"
+  },
+  "log_level_enum_direct": {
+    "stdout": "LogLevel.Debug\nLogLevel.Info\nLogLevel.Warn\nLogLevel.Error\nLogFormat.Text\nLogFormat.JSON\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\nLogLevel.Error\n2\n"
+  },
+  "log_pure_module_direct": {
+    "stdout": "LogLevel.Debug\nLogLevel.Info\nLogLevel.Warn\nLogLevel.Error\nLogger\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "math_core_direct_type_preserve": {
+    "stdout": "f64\n42.0\nf64\ntrue\nf64\n3.0\nf64\n7.0\nf64\n5.0\n4.0\n9.0\n10.0\nf64\n5.5\nf64\n1.0\n2.0\n2.0\n1.0\n0.0\n1.0\n0.0\n0.0\n0.0\n0.0\n0.0\n0.0\n2.0\n3.0\n1.0\n0.0\n1.0\n0.0\n5.0\n0.0\n3.0\n0.0\n0.0\n2.5\n0.0\n0.0\nf64\n-1.0\ntrue\ntrue\nfalse\n"
+  },
+  "math_random_int_arg_shared_core": {
+    "exit": 1,
+    "stdout": "7\n",
+    "stderr": "[Uncaught Error] PathError.TypeMismatch\n"
+  },
+  "math_random_system_direct": {
+    "stdout": "true\n7\n"
+  },
+  "mem_alloc_shared_core": {
+    "stdout": "16\n42\n99\n16\n42\n43\n43\n128\n5\n5\n8\n0\n0\n11\n64\n43\n99\n0\nok\n"
+  },
+  "mem_cache_maintenance_shared_core": {
+    "lowering_error": "{stdlib}/mem/mem.xr: function without a scalar body is not supported by LIR lowering yet"
+  },
+  "mem_fence_shared_core": {
+    "stdout": "7\n42\n41\nfenced\n"
+  },
+  "mem_fence_unit_binding": {
+    "stdout": "()\nunit-bound\n"
+  },
+  "mem_layout_introspection": {
+    "source_error": ":10:15: error: this form of struct declaration is not supported\n{source}:27:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:28:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:29:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:30:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:31:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:32:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:33:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:34:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:35:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:36:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:37:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:38:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:39:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:40:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:41:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:42:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:44:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:45:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:46:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:47:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:48:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:49:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:57:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:58:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:59:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:60:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:61:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:62:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:63:11: error: E0503: the module exports nothing with the name `offsetOf`"
+  },
+  "mem_nontemporal_store_shared_core": {
+    "lowering_error": "{stdlib}/mem/mem.xr: function without a scalar body is not supported by LIR lowering yet"
+  },
+  "native_tailcall_cfunction_direct": {
+    "stdout": "true\n"
+  },
+  "net_byte_io_direct": {
+    "stdout": "4\n4\n255\n0\n127\n65\n4\n"
+  },
+  "net_datagram_deadlines": {
+    "stdout": "true\n-1\ntrue\ntrue\n3\n3\n3\ntrue\ntrue\ntrue\ntrue\n3\n"
+  },
+  "net_tls_context_handshakes": {
+    "stdout": "client NetError.Tls\nserver NetError.Tls\n"
+  },
+  "os_private_leaf_generic_module": {},
+  "os_process_direct": {
+    "stdout": "true\nexit 7 exit 7 exit 7\nfalse\ntrue\ntrue signal 9\ntrue signal 15\ncaptured exit 0\ntrouble exit 3\ntrue\nfalse\nto the child exit 0\n0\n0\ntrue\nfalse 0\nexit 0\nstart true failed: an argument or a variable holds a NUL, or a variable has no valid name\ntrue\n",
+    "posix": true
+  },
+  "os_query_system_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "os_run_direct": {
+    "stdout": "a b|$HOME|*||quote\"'|\n0 exit 0 true\nfalse false\n0 err exit 7 false\n200000 200000 false false\n1234 true false\n1234 false\n0 true\n/\n\nhello\nsignal 9\nnot text\nnot found no-such-program-xyz\nnot found \ndenied /\nbad directory /no/such/directory\ntrue exit 0\n",
+    "posix": true
+  },
+  "parallel_api_reference": {
+    "stdout": "10\n4\n0\n9\n3\n11\n13\n20\n3\n6\ntrue\ntrue\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "parallel_callback_is_cancelled": {
+    "stdout": "1000 0\ncancelled\n2000 1000\n"
+  },
+  "parallel_calls_keep_to_their_own_body": {
+    "stdout": "800 400\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_cancelled": {
+    "stdout": "each: cleanup\ntrue true\ninto: output holds 0\ntrue true\ntrue true true\nplan: again 45\ntrue true\ntrue\neach: cleanup\ntrue true\ninto: output holds 0\ntrue true\ntrue true true\nplan: again 45\ntrue true\ntrue\n"
+  },
+  "parallel_captured_values": {
+    "stdout": "400180 700160\n240000 320000\n"
+  },
+  "parallel_chunk_size": {
+    "stdout": "1000\n1000\n1000\n1000\nthe size is not positive\nthe size is not positive\n-2\n10\n-10\n7\n-20\nrefused\n"
+  },
+  "parallel_default_options": {
+    "stdout": "10\n4\n9\n3\n13\n20\n"
+  },
+  "parallel_for_each_vm_batch": {
+    "stdout": "1000\n"
+  },
+  "parallel_map_vm_batch": {
+    "stdout": "256\n1\n128\n256\n6\n6\n16\n"
+  },
+  "parallel_plan_close_lifecycle": {
+    "stdout": "3\nclosed\ndone\n"
+  },
+  "parallel_plan_map_cleanup_after_panic": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan_map_cleanup_after_panic_into": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_reduce_vm_batch": {
+    "stdout": "500500\n32\n"
+  },
+  "parallel_result_kinds": {
+    "stdout": "3 1.0 -2 true false a é\np0 p2 w2 2\n2 0.5 2 p\ndot box 1 p2\nhigh\ntrue p\n2\n2 2\n4\n200 99.5 -199 true false a é\nq0 q199 w199 2\n199 0.5 199 q\ndot box 1 q2\nhigh\ntrue q\n199\n199 199\n201\nnew 0 new 4 8 2\nst0 st5 3 t\n3 1.0 -2 true false a é\np0 p2 w2 2\n2 0.5 2 p\ndot box 1 p2\nhigh\ntrue p\n2\n2 2\n4\n200 99.5 -199 true false a é\nq0 q199 w199 2\n199 0.5 199 q\ndot box 1 q2\nhigh\ntrue q\n199\n199 199\n201\nnew 0 new 4 8 2\nst0 st5 3 t\n3 1.0 -2 true false a é\np0 p2 w2 2\n2 0.5 2 p\ndot box 1 p2\nhigh\ntrue p\n2\n2 2\n4\n200 99.5 -199 true false a é\nq0 q199 w199 2\n199 0.5 199 q\ndot box 1 q2\nhigh\ntrue q\n199\n199 199\n201\nnew 0 new 4 8 2\nst0 st5 3 t\ncancelled\n"
+  },
+  "path_host_fact": {
+    "stdout_posix_utf8": "/\na:b\n",
+    "stdout_windows_utf8": "\\\na;b\n"
+  },
+  "path_isabsolute": {
+    "stdout": "true\nfalse\ntrue\nfalse\nabs\nrel\n"
+  },
+  "path_lists": {
+    "stdout": "0  -> \n2 [C:\\bin][D:\\tools] -> C:\\bin;D:\\tools\n3 [C:\\bin][D:\\a;b][E:\\中文] -> C:\\bin;\"D:\\a;b\";E:\\中文\n2 [C:\\program; files][x] -> \"C:\\program; files\";x\n3 [][a][] -> ;a;\n1 [] -> \"\"\n1 [C:\\open;end] -> \"C:\\open;end\"\ntrue\n0 \n2 [/bin][/usr/bin]\n4 [/bin][][x][]\n2 [/a;b][\"c]\ntrue\ntrue\n2 b\ntrue\nfalse\ntrue\n"
+  },
+  "path_module": {
+    "stdout": "/\n:\nfoo/bar/baz\n/usr/local/bin\nfoo/bar\n/usr/local/bin\n.\nfile.txt\n.gz\n\n/usr/bin/xray\nbaz\ntrue\nfalse\n../lib\n../../x/y\n/bar/baz\n/var\ntrue\n/home/user\nfile.txt\nfile\n.txt\n"
+  },
+  "path_resolve_relative": {
+    "stdout": "true\nb\nb\n"
+  },
+  "path_string_ops": {
+    "stdout": "/\ntrue\n/usr/local\nfoo\n/\n.\n/a\nbin\nbar.txt\nb\nsolo\n.txt\n.gz\n\n\n/usr/bin/xray\n/usr/local/bin\nbaz\n/foo\n.\n.\n../lib\n.\n../foobar\nbin\n..\n../../x/y\n../qux/zap\nfoo/bar\nfoo/bar/baz\n/usr/local/bin\nfoo/bar\n/bar/baz\n/x\nx\n/foo/bar\n/bar/baz\n/var\n/\ntrue\n/home/user\nfile.txt\nfile\n.txt\nfoo.txt\nfoo\n.txt\ntrue\n.\ntrue\n/srv/data\nreport.csv\n.csv\n/srv/data/report.csv\nreport.csv\n"
+  },
+  "path_values": {
+    "stdout": "[a b.tar.gz b.tar .gz]\n[/   ]\n[.   ]\n[. .bashrc .bashrc ]\n[a .. .. ]\n[. x. x .]\n[/a b b ]\nb x.txt C:\ntrue false true\ntrue true\nD:c\\d /b/c\n-5808556873153909620 -3750763034362895579 true\ntrue true\nC:\\r\\a\ntrue true\n92\ntrue true\na/é/c true true\ntrue true\n"
+  },
+  "path_windows_verbatim_join": {
+    "stdout": "\\\\?\\UNC\\server\\share\\logs\n\\\\?\\UNC\\server\\share\\logs\n\\\\?\\UNC\\server\\share\\logs\n\\\\?\\C:\\logs\n\\\\?\\Volume{abc}\\logs\n\\\\server\\share\\logs\nC:\\logs\n\\\\?\\UNC\\server\\share\\logs\n"
+  },
+  "probe_module_shapes": {
+    "stdout": "148\n148\n7\na|b\n0\n6\n60\n13\n15\n27\n18\nn:5\nm:9\ntag:s:3\n42\na:1|tag:b:2\na:1|tag:b:2\n"
+  },
+  "regex_escape_direct": {
+    "stdout": "a\\.b\\*c\\?\n\\[x\\]\\(y\\)\\{z\\}\\|\\^\\$\\\\\nplain\n\nx\\+y\nhello/world\ntrue\nfalse\ntrue\ntrue\nfalse\n3\n1\ntrue\n2\nabc123\nabc\n123\ntrue\ntrue\nabc123\n0\n6\n2\nabc123\nabc\n123\ntrue\ntrue\nabc123\n0\n6\nabc\ntrue\n2\nabc123\n0\n123\nxyz456\n7\n1\nabc123\n2\n0\n0\naN b22 c333\naN bN cN\n123-abc xyz\nabc\n3\na\nb\nc\n2\na\nb, c\n"
+  },
+  "regex_matching_core": {
+    "stdout": "a\naaaa\naa\ntrue\ntrue\ntrue\nabc123\n2\nabc\n123\n1\n1\n-a-b-\n中文\ntrue\ntrue\n2\na\nb,c\n123-abc\n1\ntrue\nfalse\n"
+  },
+  "regex_matching_rules": {
+    "stdout": "a|ab: 0[a]\nab|a: 0[ab]\na|ab|b+?: 0[a] 1[b] 2[b]\n(a|ab)(c|bcd): 0[abcd]\n(a|ab)*c: 0[abac]\na|ab$: 0[a]\n|a: 0[] 1[]\na+|b+?: 0[aaa] 3[b] 4[b]\na+?b*: 0[a] 1[abbb]\na+?b+: 0[aabbb]\n<.+?>[0-9]*: 0[<a>12] 5[<b>]\na{2,4}?: 0[aa] 2[aa]\nx*?: 0[] 1[] 2[]\n(.*?)*[ab]?: 0[a] 1[b] 2[]\n(?U)a+: 0[a] 1[a]\n(?U)a+?: 0[aa]\n((?U)a+)b*: 0[a] 1[abb]\nwhole a+?: true\nwhole a|ab: true\nwhole a??: false\n^a: 0[a]\n\\ba: 0[a] 4[a]\n\\Ba: 1[a] 2[a]\n\\B: 4[]\n(?m)^: 0[] 2[] 3[]\n-a-\na中-é-\n1\ntrue\n((?i)a)b: 3[Ab] 6[ab]\na(?i)b: 3[aB] 6[ab]\n(?i)a|b: 0[A] 1[B]\n((?i)a|b)c: 0[Bc]\n((?s).)x.: 3[yx1]\n((?m)^b)|^c: 2[b]\n((?m)a$)|b$: 0[a]\n[\\d_]+: 1[12_]\n[\\w-]+: 1[ab-1_]\n[^\\s,]+: 0[a] 2[b] 4[c]\n[\\D]+: 2[é中]\n[^\\W1]+: 0[ab] 5[_c]\n[\\d-x]+: 1[-5x]\n[a\\p{Han}]+: 1[a中] 6[文]\n[^\\p{Han}a-c]+: 5[xé] 9[🙂]\n[^\\P{Han}中]+: 4[文字]\n[\\P{Han}中]+: 0[a中]\na character range cannot end in a character set at 4\nunknown unicode property 'Nothing' at 4\né: 0[é] 2[É]\n[а-я]+: 0[ПРИВЕТ] 13[привет]\n[^é]+: 0[a] 3[b]\n[ā-ą]+: 0[ĀāĂăĄą]\nσ+: 0[Σσς]\nk+s: 0[KkKſ]\nß|ǆ: 0[ẞ] 3[ß] 5[ǅ]\ni+: 0[Ii]\n\\w+: 0[k]\npattern exceeds 10000 instructions at 0\ntrue\n"
+  },
+  "regex_methods_direct": {
+    "stdout": "3 8 2026- 3\n2026- 2026 null true\nnull null null\n(\\d+)-(x)?(y*) true true\n2- true true\ncompiled a imsU\ncompiled a ii\nflag: x\nflag: é\npattern: unmatched '(' at 0\npattern: unmatched ')' at 1\n<$1$2>-<$1$2> <$1$2>-b\n${1}0-${1}0 ${1}0-b\n$0$0-$0$0 $0$0-b\n$$-$$ $$-b\n$$1-$$1 $$1-b\n$b$-$b$ $b$-b\né$2中-é$2中 é$2中-b\n- -b\n- -\n${name}-${name} ${name}-b\n<a1>-<b>\na1a1-b\n1:0-2:3-3:5 3\n-- 3\n|0é|2a|3中|6\n[\"a\", \"b\", \"c\"] [\"a\", \"b\", \"c\"] [\"a\", \"b\", \"c\"]\n[\"a\", \"b,c\"] [\"a,b,c\"] 0 0\n3 2 0 3\n2320\n3 1\n"
+  },
+  "regex_semantic_edges": {
+    "stdout": "a\nab\ntrue\nfalse\ntrue\nfalse\n<a>\ntrue\n[]\nabc-\n-a-b-c-\n0\n0\n2\n0\nabc\n2\ntrue\ntrue\n"
+  },
+  "regex_unicode_classes": {
+    "stdout": "[^a]: [é] [中] [🙂]\n[^a]+: [é中🙂]\n[^é]: [x] [è]\n[^\\x00-\\x7F]+: [中文] [é]\n[é中]: [é] [中]\n[α-ω]+: [αβγ]\n[^α-ω]+: [中]\n[a-z🙀-🙃]+: [ab🙂c] [d]\né+: [ééé]\n中?文: [文] [中文] [中文]\n(?i)[a-cé]+: [ABcé]\n[^0-9 ]+: [中a]\n\\D+: [é中]\n\\W+: [ é中,]\n.: [é] [🙂]\n[^\\n]+: [é] [🙂x]\n"
+  },
+  "regex_unicode_empty_progress": {
+    "stdout": "3\n0\n3\n7\n3\n-中-😀-\n-é中😀\n-é-中-😀-\n1\n中😀\n"
+  },
+  "regex_unicode_properties": {
+    "stdout": "你好\nabc\n123\nHelloWorld\nWorld\nHello\nひらがな\nカタカナ\nabc你好\n中文\ntrue\ntrue\n"
+  },
+  "runtime_execution_counters": {
+    "stdout": "start: 0\nworker task: 1\nmain task: 1\nentry holds one: 1\nparallel lanes agree: true\nentry holds one: 1\ngenerator body: 1\nentry holds one: 1\ntask, after its own open: 1\nentry sees the task's file: 1\ntask still holds it: 1\nafter the task: 0\nworker sees the entry's values: true\n50\nend: 0\n"
+  },
+  "sync_cache_padded": {
+    "stdout": "42\nhot\n"
+  },
+  "sync_fence_alias": {
+    "stdout": "1\nnamespace-ok\nnamed-ok\n42\nok\n"
+  },
+  "sync_mutex_callback_captures": {
+    "stdout": "8 abc\n9 abcd\n4\n"
+  },
+  "sync_waiters_park": {
+    "stdout": "exclusion 1 1\ncancelled 2\npermits 3 0\nclosed 3\nepochs 1200 300\nrounds 1000 0\ncounting 0\nzero 3 true\nended 3 1\nonce 1 0\nstarved 2\nconditions 600 0\n"
+  },
+  "sys_barrier_direct": {
+    "stdout": "passed twice\ntrue\n"
+  },
+  "sys_condvar_direct": {
+    "stdout": "false\nfalse\ntrue\n"
+  },
+  "sys_lock_task_argument": {
+    "stdout": "7 7\n"
+  },
+  "sys_mutex_direct": {
+    "stdout": "true\nfalse\ntrue\n1011\n"
+  },
+  "sys_once_direct": {
+    "stdout": "1\n"
+  },
+  "sys_rwlock_direct": {
+    "stdout": "Rwr\n"
+  },
+  "sys_signal_on_signal": {
+    "lowering_error": "{stdlib}/sys/sys.xr: function without a scalar body is not supported by LIR lowering yet"
+  },
+  "sys_thread_const_function_value": {
+    "stdout": "42\n"
+  },
+  "sys_thread_os_primitives_cross_thread": {
+    "stdout": "1500 1500 3000\n50 2 0\n2 2\n7 9\n3 3 3\n0 800\n1 1 1 1\n"
+  },
+  "sys_thread_utils_direct": {
+    "lowering_error": "{stdlib}/sys/sys.xr: function without a scalar body is not supported by LIR lowering yet"
+  },
+  "sys_threadlocal_init_throw_retry": {
+    "lowering_error": "{stdlib}/sys/sys.xr: function without a scalar body is not supported by LIR lowering yet"
+  },
+  "sys_threadlocal_nullable": {
+    "lowering_error": ":8:7: struct type argument has no canonical physical carrier is not supported by LIR lowering yet"
+  },
+  "text_contract_direct": {
+    "stdout": "hello\nWORLD\nhi\nleft\nright\n007\n700\ncba\n我们b:) é true\n"
+  },
+  "text_unicode_identity": {
+    "stdout": "Unicode text edge cases\n"
+  },
+  "text_unicode_transform": {
+    "stdout": "Unicode text transforms\n"
+  },
+  "time_query_system_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "toml_grammar_direct": {
+    "stdout": "{'s': <41 e4 b8 ad f0 9f 98 80 0 8 9 a c d 22 5c>}\nrejected at 1:6\nrejected at 1:6\nrejected at 1:6\nrejected at 1:6\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:7\nrejected at 1:1\nrejected at 1:9\nrejected at 1:2\nrejected at 1:4\nrejected at 1:3\nrejected at 1:2\nrejected at 1:5\nrejected at 1:8\nrejected at 1:10\nrejected at 1:11\nrejected at 1:12\nrejected at 1:11\n{'a': [1, 2]}\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\n{'a': [3735928559, 493, 13, 1000, 17, 0, 9223372036854775807, -9223372036854775808]}\n{'a': [1.5, -0.25, 500.0, 0.01, 60.02, 1000000.0]}\nrejected at 3:5\n{'s': 'ab', 'c': 4}\n{'s': 'He said \"hi\"'}\n{'s': 'two\"\"'}\n{'s': 'it''}\nrejected at 1:14\n{'s': 'one two'}\n{'s': 'first newline removed'}\n{'d': 1979-05-27}\n{'d': 1979-05-27T07:32:00Z}\n{'d': 1979-05-27t07:32:00z}\n{'d': 1979-05-27 07:32:00}\n{'d': 1979-05-27T07:32:00.999999-07:00}\n{'d': 07:32:00}\n{'d': 07:32:00.5}\n{'d': 2000-02-29}\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 1:5\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 2:1\nrejected at 3:1\nrejected at 2:1\n{'a': {'b': {'x': 1}, 'y': 2}}\n{'a': [{'x': 1, 'b': {'y': 2}}, {'x': 3}]}\n{'a': {'b': {'c': 1, 'd': 2}, 'e': 3}}\n{'a.b': 1, 'a': {'b': 2}, '': 3, 'ac': 4}\n{'a': 1, 't': {'d': 4}}\n2:5\n3:1\n5:5\n\"quote \\\" and \\\\\" = \"\\u0000\\u001F\\u007F\\r\\n\\t\\\"\\\\ é\"\n\"\" = [\"a\\\"\"]\n\n{'quote \" and \\': <0 1f 7f d a 9 22 5c 20 c3 a9>, '': ['a\"']}\n"
+  },
+  "toml_paths_direct": {
+    "stdout": "x true 1.5 443\n1979-05-27T07:32:00Z [0, 127, 255]\n3 3 3\nbob 1\ntrue true true true true true\ntrue true\nnull null null null null null\ntrue false true false\n[\"title\", \"on\", \"load\", \"born\", \"bytes\", \"mixed\", \"server\", \"users\"] [\"ports\", \"a b\"] []\n1 null\nnull two\nnull null\n80 true\nfound / nothing at 'server.ports[7]' / another type at 'server.ports[1]'\nnothing at 'server.\"a b\".m' / nothing at '[3]' / another type at ''\nwrote 8443\nwrote 2\nwrote 30\nwrote 4\nnothing at 'server.ports[2]'\nnothing at 'server.ports[-1]'\nnothing at 'none'\nanother type at 'title'\nanother type at 'server'\nanother type at 'users'\nnothing at ''\n8443 false\nremoved true\nremoved true\nremoved true\nremoved false\nremoved true\nremoved false\nnothing at 'none'\nanother type at 'title'\nnothing at ''\nremoved true\nremoved true\nremoved true\nremoved true\nremoved true\ntitle = \"x\"\n\n[server]\nports = [8443]\n\n[server.\"a b\"]\nm = 2\n\n[[users]]\nname = \"bob\"\nage = 30\n\ntrue\nflag = false\nbyte = 255\nsmall = -7\nhalf = 0.5\nwhole = 2.0\ntext = \"a\\\"b\"\nday = 1979-05-27\nrows = [[1, 2], [3]]\nbytes = [1, 2]\nnone = []\n\n[table]\nk = [\"v\"]\n\n[[tables]]\na = 1\n\n[[tables]]\nb = 2\n\nkept = 1_000.0\nother = 1.5\nno = 1.5\n\nInvalidValue 0 0 A TOML document is a table\nInvalidValue 0 0 A table needs one value for each key\nDuplicateKey 0 0 Duplicate key \"a b\"\nInvalidValue 0 0 Invalid date or time '1979-02-29'\nMaxDepthExceeded 0 0 Maximum TOML depth exceeded\ntrue SyntaxError 2 5\ntrue DuplicateKey 2 1\ntrue InvalidKey 1 1\ntrue SyntaxError 1 3\ntrue TableConflict 2 1\ntrue UnterminatedString 1 5\n1 accepted MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n2 accepted accepted MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n3 accepted accepted accepted accepted accepted accepted\n127 accepted accepted accepted\n128 MaxDepthExceeded accepted accepted\n255 MaxDepthExceeded accepted accepted\n256 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\naccepted\nMaxDepthExceeded 0 0 Maximum TOML depth exceeded\n"
+  },
+  "toml_pure_module_direct": {
+    "stdout": "xray\n2\ntrue\napple\nred\n2\nNail\ntrue\nDiagnostic\ntrue\n2\nDuplicate key\nAlice\ntrue\n0\ntrue\ntrue\ntrue\n"
+  },
+  "toml_value_tree_direct": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "url_checked_parts_direct": {
+    "stdout": "InvalidCharacter@10\nInvalidCharacter@9\nInvalidCharacter@3\nhttp|-|-|h|-1|/a b|c d|e f\n  http://h/a b?c d#e f\nhttp|User|-|example.com|-1|/Path|-|-\n  http://User@example.com/Path\nhttp|-|-|h%C3%A9.org|-1|/%c3|-|-\n  http://h%C3%A9.org/%c3\nhttp|-|-|Äb.example|-1|/|-|-\n  http://Äb.example/\nhttp||secret|h|-1|/|-|-\n  http://:secret@h/\nhttp|u||h|-1|/|-|-\n  http://u:@h/\nhttp||-|h|-1|/|-|-\n  http://@h/\nhttp|-|-|[::1]|-1|/|-|-\n  http://[::1]/\nhttp|-|-|[2001:db8::]|80|/|-|-\n  http://[2001:db8::]:80/\nhttp|-|-|[::ffff:1.2.3.4]|-1|/|-|-\n  http://[::ffff:1.2.3.4]/\nhttp|-|-|[1:2:3:4:5:6:7:8]|-1|/|-|-\n  http://[1:2:3:4:5:6:7:8]/\nhttp|-|-|[v1.a:b]|-1|/|-|-\n  http://[v1.a:b]/\nInvalidHost@7\nInvalidHost@7\nInvalidHost@7\nInvalidHost@7\nInvalidHost@7\nInvalidHost@7\nInvalidPort@13\nInvalidHost@8\nInvalidHost@8\nInvalidHost@8\nInvalidHost@7\nInvalidHost@7\nhttp://x/a/c\nInvalidHost@7\nInvalidPort@4\nhttp://h/y\nInvalidCharacter@4\ng://h/x\nmailto:a/../b\nhttp://:secret@h/a/c\nhttp://u:p@h/c\nhttp://h/?y\nhttp://h/a/../b#s\nhttp://h/g\ng:/.//x\nurn:/x\ng:/.//x\na/c:d\n./c:d?q\nurn:/x\nurn:a/\nurn:/\nInvalidPercentEncoding@7\nInvalidPercentEncoding@13\nInvalidUtf8@3\nInvalidPercentEncoding@2\n%C3%A9=+%C3%A9&=&x=\n%3Fa=1&b=x+y\nInvalidPercentEncoding@6\n\n39000 true true\n33000 true true\n % %4 + %zz\nhttp://h/z\nfalse false true\ntrue false true\ntrue true true\ntrue false true\ntrue true true\nfalse false true\nfalse false true\n"
+  },
+  "url_core_direct": {
+    "stdout": "hello%20%E4%B8%96%E7%95%8C%21\nhello 世界!\na+b%2Bc\na b+c\nhttps\nexample.com\n8080\n/path\nq=1\ntop\nhttps://example.com:8080\nhttps://example.com:8080/path?q=1#top\nhttp://user:pass@example.com/path\nhello world\na&b\n\n\nhello world\nskip\nmsg=hello+world&key=a%26b\n9\n-10\nhttps://example.com/a/b/d.html\nhttps://example.com/a/b/c?new=2\nhttps://example.com/a/b/c?old=1#frag\nhttps://cdn.example.com/lib.js\nhttps://example.com/a/d/e\nhttps://u@h:81/a/c?x=1 u 81 false\nhttps://u@h:81/d/e?x=1 u 81 false\nhttps://u@h:81/a/b?x=1 u 81 true\n"
+  },
+  "url_decode_invalid_utf8": {
+    "stdout": "okA\n�\na�b\nx � y\n中++\n中+ \nokA okA\nInvalidUtf8@0\nInvalidUtf8@0\n中++ 中+ \n"
+  },
+  "url_parse_reference_forms": {
+    "stdout": "mailto|-|-||-1|user@example.com|-|-|\n  mailto:user@example.com\nhttp|a@b|-|c.com|8080|/x|-|-|http://c.com:8080\n  http://a@b@c.com:8080/x\nurn|-|-||-1|isbn:0451450523|-|-|\n  urn:isbn:0451450523\n|-|-||-1|example.com/path|-|-|\n  example.com/path\n|-|-|cdn.example.com|-1|/lib.js|v=1|top|//cdn.example.com\n  //cdn.example.com/lib.js?v=1#top\n|-|-||-1|1abc:x|-|-|\n  1abc:x\nhttp|user|pa:ss|h|-1|/|-|-|http://h\n  http://user:pa:ss@h/\nhttps|-|-|example.com|-1|/|-|-|https://example.com\n  https://example.com/\nhttp|-|-|[::1]|8080|/path|-|-|http://[::1]:8080\n  http://[::1]:8080/path\nfile|-|-||-1|/etc/hosts|-|-|file://\n  file:///etc/hosts\nhttp|-|-|h|-1|/p|-|-|http://h\n  http://h/p\nhttp|-|-|h|80|/p|-|-|http://h:80\n  http://h:80/p\nInvalidPort@20\nInvalidPort@11\nInvalidPort@9\nInvalidHost@7\nInvalidHost@12\nInvalidPort@18\nmailto:x@y\ng:h\nhttp://a/b/g/h:i\nhttp://a/b/1x:y\nhttp://h2/p\nInvalidPort@9\nInvalidPort@9\n"
+  },
+  "url_resolve_rfc_examples": {
+    "stdout": "g:h\nhttp://a/b/c/g\nhttp://a/b/c/g\nhttp://a/b/c/g/\nhttp://a/g\nhttp://g/\nhttp://a/b/c/d;p?y\nhttp://a/b/c/g?y\nhttp://a/b/c/d;p?q#s\nhttp://a/b/c/g#s\nhttp://a/b/c/g?y#s\nhttp://a/b/c/;x\nhttp://a/b/c/g;x\nhttp://a/b/c/g;x?y#s\nhttp://a/b/c/d;p?q\nhttp://a/b/c/\nhttp://a/b/c/\nhttp://a/b/\nhttp://a/b/\nhttp://a/b/g\nhttp://a/\nhttp://a/\nhttp://a/g\nhttp://a/g\nhttp://a/g\nhttp://a/g\nhttp://a/g\nhttp://a/b/c/g.\nhttp://a/b/c/.g\nhttp://a/b/c/g..\nhttp://a/b/c/..g\nhttp://a/b/g\nhttp://a/b/c/g/\nhttp://a/b/c/g/h\nhttp://a/b/c/h\nhttp://a/b/c/g;x=1/y\nhttp://a/b/c/y\nhttp://a/b/c/g?y/./x\nhttp://a/b/c/g?y/../x\nhttp://a/b/c/g#s/./x\nhttp://a/b/c/g#s/../x\nhttp:g\nhttp://u:p@a/b/d\nhttp://u@a/d\nhttp://u:p@a/b/c?q\nhttp://h2/p\nhttp://a/b//d\nurn:x\nurn:x\nurn:a:b?y\nmailto:z\n"
+  },
+  "ws_close_code_fastpath_direct": {
+    "stdout": "false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n"
+  },
+  "ws_connect_options_type_surface": {
+    "stdout": "true\n"
+  },
+  "ws_pure_protocol_direct": {
+    "stdout": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\ntrue\n/chat?room=1\ntrue\nchat\ntrue\nhttps://app.example\nsuperchat\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nexample.com\n443\n/chat?room=1\nfalse\n::1\n8080\n/\n/?token=a\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n101\nchat\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n1000\nOK\n1005\n0\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n3\n2\n5\n4\n4\n129\n2\n72\n105\n130\n126\n0\n126\n1\n44\n300\n90\ntrue\nfalse\n1\nfalse\n[72, 105]\n4\ntrue\n[72, 105]\n[65]\n3\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "ws_registered_close_payload": {
+    "stdout": "1012\n1013\n1014\nreserved rejected\n"
+  },
+  "xml_markup_positions": {
+    "stdout": "0\n3\n_v.2-x\n1\ntrue\n2\n13\ntrue\ntrue\n2\n9\n"
+  },
+  "xml_nodes_direct": {
+    "stdout": "root: tag svg, name s:svg, id 7, 4 attributes, 4 children, text 'one two <3> four'\nchild: tag none, name none, id none, 0 attributes, 0 children, text 'one '\nchild: tag b, name b, id none, 0 attributes, 3 children, text 'two <3> four'\nchild: tag none, name none, id none, 0 attributes, 0 children, text ''\nchild: tag empty, name empty, id none, 0 attributes, 0 children, text ''\ndocument: tag none, name none, id none, 0 attributes, 2 children, text 'one two <3> four'\ninstruction: tag none, name none, id none, 0 attributes, 0 children, text ''\nempty document: tag none, name none, id none, 0 attributes, 0 children, text ''\nid = 7\ns:id = 8\nxmlns = urn:main\nxmlns:s = urn:s\nsvg = none\nnamespace '' = urn:main\nnamespace 's' = urn:s\nnamespace 'id' = none\nnamespace 'b' = none\nnone\n'' 'xmlns' xmlns = urn:main\n'xmlns' 's' xmlns:s = urn:s\n'' 'id' id = 7\n's' 'id' s:id = 8\na is '' and 'a', true\na:b is 'a' and 'b', true\na:b:c is 'a' and 'b:c', true\n:a is '' and ':a', true\na: is '' and 'a:', true\n is '' and '', true\n4 5 6\n<p><s:q>x</s:q><s:q>x</s:q></p>\nread r, 0 mistakes\nMaxDepthExceeded 1:385, the same in the report: true, left r\nread r, 0 mistakes\nMaxDepthExceeded 1:769, the same in the report: true, left r\nread r, 0 mistakes\nMaxDepthExceeded 2:1, the same in the report: true, left r\nMaxDepthExceeded 1:1, the same in the report: true, left nothing\nMaxDepthExceeded 1:1, the same in the report: true, left nothing\nInvalidTag 3:7, the same in the report: true, left nothing\nMismatchedTag 2:8, the same in the report: true, left a\nInvalidEntity 1:4, the same in the report: true, left a\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!--n-->\n<?p d?>\n<a/>\n<!--n-->\n\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a/> \t\nMultipleRoots 0:0 a document has more than one root element\nInvalidTag 0:0 a document has no root element\nInvalidTag 0:0 a document has no root element\nUnexpectedDocumentText 0:0 a document holds text outside its root element\nUnexpectedDocumentText 0:0 a document holds text outside its root element\nInvalidTag 0:0 a document stands inside another node\nInvalidTag 0:0 a document stands inside another node\nInvalidTag 0:0 only a document or an element follows an XML declaration\n<!--n-->\nInvalidTag 0:0 only a document or an element follows an XML declaration\na &lt; b\n"
+  },
+  "xml_pure_module_direct": {
+    "stdout": "root\n7\nurn:x\n2\nA&B\ncdata\n<raw>\ntext\nplain\n2\ncomment\nok\n0\nentry\n42\nbody\nentry\ntext\n<hello>&\n<msg>Hello&lt;World</msg>\n<entry id=\"42\">body</entry>\n"
+  },
+  "xml_well_formed_direct": {
+    "stdout": "<配置 é1=\"1\" _x-y.z=\"2\"><Ünï:tag/>值</配置>\n<a·b‿c/>\nInvalidTag 1:2\nInvalidTag 1:2\nInvalidAttribute 1:3\nInvalidAttribute 1:3\nid = 2\na:id = 1\nxml:lang = en\nlang = none\nonly = none\nb:only = 3\n = none\nInvalidAttribute 1:9\n<a x=\"1\" y=\"2\" z=\"3\"/>\nInvalidAttribute 1:9\nInvalidAttribute 3:1\nUnterminatedAttribute 1:17\n<a/>\n<a/>\n<a/>\nUnterminatedDoctype 1:27\n<a><!-- x - y --><!----></a>\nInvalidComment 2:8\nInvalidComment 1:11\nInvalidComment 1:8\n<p>Hello <b>world</b>!</p>\n<doc>\n  <p>one <b><i>two</i><!--c--></b></p>\n  <list>\n    <li>1</li>\n    <li/>\n  </list>\n  <q><![CDATA[x]]></q>\n</doc>\n<r>\n    <a/>\n    <!--c-->\n    <b>\n        <c/>\n    </b>\n</r>\n<a v=\"a&#xA;b&#x9;c&#xD;d &quot;e&quot; 'f' &lt;g&gt; &amp; é\">x&#xD;y\nz</a>\ntrue\nInvalidCharacter 1:4\nInvalidCharacter 1:7\nInvalidCharacter 1:8\nInvalidCharacter 1:13\nInvalidCharacter 1:4\n<a>\t�😀</a>\nInvalidText 1:5\n<a>x]]&gt;y</a>\n<a>x]] &gt;y]</a>\n<a/>\n<a/>\nInvalidProcessingInstruction 1:3\nInvalidProcessingInstruction 1:3\nInvalidProcessingInstruction 1:3\nInvalidProcessingInstruction 1:4\nInvalidProcessingInstruction 1:3\n<a/>\n<a/>\nInvalidProcessingInstruction 1:4\nInvalidProcessingInstruction 1:6\nInvalidProcessingInstruction 1:6\nInvalidProcessingInstruction 1:15\nInvalidProcessingInstruction 1:19\nInvalidProcessingInstruction 1:15\nInvalidProcessingInstruction 1:28\nInvalidProcessingInstruction 1:33\nInvalidProcessingInstruction 1:46\nInvalidProcessingInstruction 1:38\nrefused 0:0: a comment must not hold '--' or end with '-'\nrefused 0:0: a comment must not hold '--' or end with '-'\n<!--a - b-->\nrefused 0:0: 'a b' is no element name\nrefused 0:0: '' is no element name\nrefused 0:0: 'x=\"\" y' is no attribute name\nrefused 0:0: element 'a' has two attributes 'x'\n<a p:x=\"1\" x=\"2\"/>\nrefused 0:0: a text holds a character that XML does not allow\nrefused 0:0: a text holds a character that XML does not allow\ntab\tand � and \nrefused 0:0: a CDATA section holds a character that XML does not allow\nrefused 0:0: a processing instruction must not hold '?>'\nrefused 0:0: 'XML' is no target of a processing instruction\n<?xml-stylesheet href=\"a.css\"?>\nrefused encoding\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a/>\na\nrefused 0:0: maximum nesting depth exceeded\n"
+  },
+  "yaml_grammar_direct": {
+    "stdout": "[\"https://example.com\", \"12:30:00\", {\"a\": \"b:c\"}]\n-42\n{\"-foo\": 1, \"bar\": -1}\n{\"a:1\": null, \"b\": 2, \"c\": 3}\nrejected InvalidMapping 1:4\nrejected InvalidSyntax 1:4\n[1, 2]\n{\"a\": 1}\n\"hello\"\n\"one\\ntwo\\n\"\n\"text\"\n{\"a\": 1}\nrejected InvalidSyntax 1:1\nrejected InvalidSyntax 2:1\n{\"steps\": [{\"run\": \"a\"}, {\"run\": \"b\"}], \"name\": \"ci\"}\nrejected InvalidMapping 3:2\n{\"base\": {\"host\": \"h\", \"port\": 1}, \"use\": {\"host\": \"h\", \"port\": 1}}\n[[1], \"x\", [[1], \"x\"], {\"key\": \"v\"}, {\"key\": \"w\"}]\nrejected UndefinedAlias 1:4\nrejected UndefinedAlias 1:8\nrejected InvalidSyntax 2:1\n{\"a\": [1, {\"b\": \"x y\"}, {\"c\": 2}]}\nrejected InvalidSyntax 1:4\nrejected InvalidSyntax 1:1\nrejected InvalidScalar 1:6\nrejected InvalidSyntax 1:5\nrejected InvalidSyntax 1:3\nrejected InvalidSyntax 1:5\n{\"a\": \"x\\n\\ny\", \"b\": 1}\n{\"a\": \"x\\n\\ny\\n\", \"b\": 1}\n{\"a\": \"x\\n\\ny\\n\\n\\n\", \"b\": 1}\n{\"a\": \"x\\ny\", \"b\": 1}\n{\"a\": \"x\\ny\\n\", \"b\": 1}\n{\"a\": \"x\\ny\\n\\n\\n\", \"b\": 1}\n{\"a\": \"\", \"b\": \"\\n\", \"c\": \"\"}\n{\"a\": \"\"}\n{\"a\": \"x\"}\n{\"a\": \" x\\ny\"}\n[\" x\\n\\n\", \" y\\n\"]\n{\"a\": \"one two\\nthree\\n  four\\n\\nfive\\n\"}\nrejected InvalidScalar 1:4\nrejected InvalidScalar 3:1\n{\"a\": \"one\\n---\\n...\\ntwo\\n\", \"b\": 1}\nrejected InvalidScalar 1:1\n[{\"a\": 1, \"b\": 2}, {\"c\": 3, \"d\": {\"e\": 4}}]\n[[1, 2], [[3]]]\nrejected InvalidMapping 3:3\nrejected InvalidMapping 2:3\nrejected InvalidSyntax 2:1\n{\"a\": \"one two\\nthree\", \"b\": \"x\\ny zw\", \"c\": \"p q\"}\nrejected InvalidScalar 1:4\nrejected InvalidSyntax 1:23\n[null, null, null, null, \"nULL\"]\n[true, true, false, \"yes\", \"tRUE\"]\n[123, 5, 0, 31, 15, \"1_0\"]\n[\"0X1F\", \"0O17\", \"+0x1F\", \"-0x1F\", \"-0o17\", \"0b1\"]\n[1.0, 0.5, -1500.0, 1000.0, \"1e\", \"1.2.3\", \"2024-01-02\"]\n[.inf, -.inf, .inf, \".nAN\", \"+.nan\"]\n\"9223372036854775808\"\nrejected UnsupportedFeature 1:1\nrejected UnsupportedFeature 1:1\nrejected UnsupportedTag 1:1\nrejected InvalidScalar 1:4\nrejected InvalidMapping 2:5\ndocument {\"a\": \"x\\n---\\ny\\n\"}\ndocument [2]\ndocument \"third\"\ndocument null\ndocument null\nrejected\n{\"a\": {\"b\": [1, 2]}, \"c\": {\"b\": [1, 2]}, \"d\": [{\"b\": [1, 2]}, {\"b\": [1, 2]}]}\naccepted\nMaxDepthExceeded 256:14 maximum nesting depth exceeded\naccepted\nMaxDepthExceeded 128:14 maximum nesting depth exceeded\naccepted\nAliasLimitExceeded 6:45 aliases repeat more than 1000000 nodes\naccepted\n{\"a\": [1, 2], \"b\": null, \"c\": \"x\", \"d\": 4}\nInvalidSyntax 1:4\nUndefinedAlias 2:4\nInvalidScalar 4:7\n!custom\n- 1\n- 2\n|\n!custom 1|\n- !custom\n  - 1\n  - 2\n-\n  k: !custom\n    - 1\n    - 2\n  e: !custom []\n|\nUnsupportedTag 0:0 a node cannot have two tags\n\"true\": 0\n\"null\": 1\n\"-\": 2\n\"-a\": 3\n\"123\": 4\n\"a b\": 5\n\"\": 6\n\"No\": 7\n\"y\": 8\nk-1: 9\n\"é\": 10\n|\ntrue\n\"\\u0000\\u0001\\t\\n\\r\\u001B\\\"\\\\\\u007F\\u0080\\u0085 é\\u2028\\uFEFF😀\"|\ntrue\n!!binary AP8QIA==|\nInvalidMapping 0:0 a mapping needs one value for each key\n- *base\n|\nInvalidMapping 0:0 duplicate key \"a b\"\nUnsupportedTag 0:0 a tag needs one value\nUnsupportedTag 0:0 a tag needs one value\nUnsupportedTag 0:0 a tag is one word that starts with '!'\nUnsupportedTag 0:0 a tag is one word that starts with '!'\nUndefinedAlias 0:0 the name of an anchor is one word\nUndefinedAlias 0:0 the name of an anchor is one word\ntrue\nMaxDepthExceeded 0:0 maximum nesting depth exceeded\n0\nMaxDepthExceeded 0:0 maximum nesting depth exceeded\nrejected MaxDepthExceeded 1:257\nrejected MaxDepthExceeded 1:129\n0 accepted MaxDepthExceeded MaxDepthExceeded\n1 accepted MaxDepthExceeded MaxDepthExceeded\n2 accepted accepted accepted\n3 accepted accepted accepted\n128 accepted accepted accepted accepted\n129 MaxDepthExceeded accepted accepted MaxDepthExceeded\n256 MaxDepthExceeded accepted accepted MaxDepthExceeded\n257 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\nInvalidScalar 1:7\nInvalidScalar 1:14\nUndefinedAlias 1:19\nInvalidScalar 1:24\nInvalidScalar 2:6\n"
+  },
+  "yaml_paths_direct": {
+    "stdout": "x true 1.5 443\n[0, 127, 255] [0, 127, 255]\n4 3 3\nbob 1\ntrue true true true true true\ntrue true\nnull null null null null null\ntrue false true false true\n[\"title\", \"on\", \"load\", \"bytes\", \"mixed\", \"server\", \"users\"] [\"ports\", \"a b\"] []\n1 null\nnull two\nnull null\nnull null\n80 true\nfound / nothing at 'server.ports[7]' / another type at 'server.ports[1]'\nnothing at 'server.\"a b\".m' / nothing at '[3]' / another type at ''\nwrote 8443\nwrote 2\nwrote 30\nwrote 4\nnothing at 'server.ports[2]'\nnothing at 'server.ports[-1]'\nnothing at 'none'\nanother type at 'title'\nanother type at 'server'\nanother type at 'users'\nnothing at ''\n8443 false\nremoved true\nremoved true\nremoved true\nremoved false\nremoved true\nremoved false\nnothing at 'none'\nanother type at 'title'\nnothing at ''\nremoved true\nremoved true\nremoved true\nremoved true\ntitle: \"x\"\nserver:\n  ports:\n    - 8443\n  \"a b\":\n    m: 2\nusers:\n  -\n    name: \"bob\"\n    age: 30\n\ntrue\nflag: false\nbyte: 255\nsmall: -7\nhalf: 0.5\nwhole: 2.0\ntext: \"a\\\"b\"\nnothing: null\nrows:\n  -\n    - 1\n    - 2\n  -\n    - 3\nbytes: !!binary AQI=\nnone: []\nmapping:\n  k:\n    - \"v\"\nlist:\n  -\n    a: 1\n  -\n    b: 2\n\n1\nInvalidMapping 0 0 a mapping needs one value for each key\nInvalidMapping 0 0 duplicate key \"a b\"\ntrue InvalidSyntax 2 4\ntrue UndefinedAlias 1 4\ntrue InvalidScalar 1 6\ntrue InvalidSyntax 1 1\ntrue InvalidSyntax 2 1\ntrue UnsupportedTag 1 4\n"
+  },
+  "yaml_pure_module_direct": {
+    "stdout": "xray\n443\n100\n2\ndone\n2\nmap\nseq\nname,ports,limits\nhello\nhello\nhas-line\nno-newline\n2\n1\n2\nAlice\n0\nxray\n1\ndebug-off\n"
+  },
+  "sync_module_import": {
+    "stdout": "20\n11\n-7\n15\na!\nab\nabc\n11\n1\ntrue\n100\n42\ndone\n"
+  },
+  "sync_namespace_import": {
+    "stdout": "100\n0\n7\n8\n42\n"
+  }
+}

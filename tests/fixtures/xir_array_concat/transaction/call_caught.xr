@@ -1,0 +1,4 @@
+@entry(main)
+import { caught } from "./root"
+
+caught()

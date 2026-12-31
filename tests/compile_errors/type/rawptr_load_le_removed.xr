@@ -1,0 +1,6 @@
+fn read(p: Ptr<u8>) -> i64 {
+    unsafe {
+        print(p.loadLE(0))
+        return p.loadLEUnchecked(0)
+    }
+}

@@ -1,4 +1,4 @@
-import {parseBatch, defaultsRun} from "./generic-forward"
+import {parseBatch, defaultsRun} from "./lexical_record_array_field_reader"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {

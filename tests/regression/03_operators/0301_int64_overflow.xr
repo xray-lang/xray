@@ -208,11 +208,10 @@ fn test_mul_neg_neg_ok() {
 
 // ===== INT64_MIN / -1 wrap (would overflow signed range) =====
 //
-// 2^63 cannot fit in int64, so VM/JIT/AOT all wrap:
+// 2^63 cannot fit in int64, so both backends wrap:
 //   INT64_MIN / -1 = INT64_MIN
 //   INT64_MIN % -1 = 0
-// On x64 this requires the JIT to detect the case before IDIV (which
-// raises #DE / SIGFPE); on ARM64 SDIV produces the wrap naturally.
+// The division instruction of x64 traps on it, the one of ARM64 wraps.
 
 @test
 fn test_div_min_neg_one_wraps() {
@@ -232,8 +231,6 @@ fn test_mod_min_neg_one_is_zero() {
 
 @test
 fn test_div_min_neg_one_in_loop() {
-    // Loop forces JIT compilation on hot paths so that the wrap path
-    // is exercised on the JIT side, not just the interpreter.
     var min: i64 = -9223372036854775807 - 1
     var acc: i64 = 0
     for (i in 0..200) {

@@ -1,0 +1,84 @@
+{
+  "set_positive_0": {},
+  "set_positive_0_1": {},
+  "set_positive_1": {},
+  "set_positive_1_3": {},
+  "set_positive_2": {},
+  "set_positive_2_5": {},
+  "set_positive_3": {},
+  "set_positive_3_7": {},
+  "set_positive_4": {},
+  "set_positive_4_9": {},
+  "set_positive_5": {},
+  "set_positive_5_11": {},
+  "set_positive_6": {
+    "stdout": "2\n"
+  },
+  "set_positive_6_13": {
+    "stdout": "2\n"
+  },
+  "set_positive_7": {},
+  "set_positive_7_15": {},
+  "set_positive_8": {
+    "stdout": "0\n"
+  },
+  "set_positive_8_17": {
+    "stdout": "0\n"
+  },
+  "set_positive_9": {
+    "stdout": "1\n"
+  },
+  "set_positive_9_19": {
+    "stdout": "1\n"
+  },
+  "set_positive_10": {},
+  "set_positive_10_21": {},
+  "set_negative_0": {
+    "source_error": "{source}:1:13: error: E0365: an empty Set needs an element type, written here or given by its place"
+  },
+  "set_negative_1": {
+    "source_error": "{source}:1:17: error: Set construction requires an Array value"
+  },
+  "set_negative_2": {
+    "source_error": "{source}:1:13: error: Set construction takes one ordinary Array argument"
+  },
+  "set_negative_3": {
+    "source_error": "{source}:1:20: error: E0326: Array literal elements have different types: i64 and string\n{source}:1:18: note: the first element is i64; without a declared Array type, every element must be i64\n{source}:1:17: note: for a fixed number of elements, use a tuple: (1, \"a\")\n{source}:1:17: note: to keep both types in one Array, declare Array<i64 | string>"
+  },
+  "set_negative_4": {
+    "source_error": "{source}:1:23: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "plain": {
+    "source_error": "{source}:10:14: error: E0351: there is no value with this name here: `swap`\n{source}:11:17: error: E0351: there is no value with this name here: `defaults`\n{source}:14:24: error: E0351: there is no value with this name here: `base`\n{source}:15:16: error: E0351: there is no value with this name here: `owner`\n{source}:16:32: error: E0327: the length and the fill of an Array construction have no names; `Array<T>.withCapacity(n)` makes an empty Array with room for n values\n{source}:17:16: error: E0365: the program does not tell the type of this parameter; write it\n{source}:18:25: error: E0351: there is no value with this name here: `flag`\n{source}:19:37: error: E0351: there is no value with this name here: `key`"
+  },
+  "plain_28": {
+    "source_error": "{source}:12:14: error: E0351: there is no value with this name here: `swap`\n{source}:13:18: error: E0351: there is no value with this name here: `defaults`\n{source}:16:24: error: E0351: there is no value with this name here: `base`\n{source}:17:16: error: E0351: there is no value with this name here: `owner`\n{source}:18:32: error: E0327: the length and the fill of an Array construction have no names; `Array<T>.withCapacity(n)` makes an empty Array with room for n values\n{source}:19:16: error: E0365: the program does not tell the type of this parameter; write it\n{source}:20:25: error: E0351: there is no value with this name here: `flag`\n{source}:24:37: error: E0351: there is no value with this name here: `key`"
+  },
+  "wrapped": {
+    "source_error": "{source}:15:14: error: E0351: there is no value with this name here: `swap`\n{source}:17:8: error: E0351: there is no value with this name here: `defaults`\n{source}:25:8: error: E0351: there is no value with this name here: `base`\n{source}:29:16: error: E0351: there is no value with this name here: `owner`\n{source}:30:32: error: E0327: the length and the fill of an Array construction have no names; `Array<T>.withCapacity(n)` makes an empty Array with room for n values\n{source}:31:16: error: E0365: the program does not tell the type of this parameter; write it\n{source}:32:25: error: E0351: there is no value with this name here: `flag`\n{source}:37:13: error: E0351: there is no value with this name here: `key`"
+  },
+  "rejected_0": {
+    "source_error": "{source}:1:15: error: Map prefix syntax was removed; use {...}"
+  },
+  "rejected_1": {
+    "source_error": "{source}:1:15: error: Set literal syntax was removed; use Set([...])"
+  },
+  "rejected_2": {
+    "source_error": "{source}:1:19: error: Map literals use braces: {key: value}"
+  },
+  "rejected_3": {
+    "source_error": "{source}:1:14: error: structural object types were removed; declare a struct or interface"
+  },
+  "rejected_4": {
+    "source_error": "{source}:1:15: error: structural object types were removed; declare a struct or interface"
+  },
+  "rejected_5": {
+    "source_error": "{source}:1:5: error: object destructuring was removed; use named field access"
+  },
+  "rejected_6": {
+    "source_error": "{source}:1:31: error: object patterns were removed; match a tuple or use named field access"
+  },
+  "rejected_7": {
+    "source_error": "{source}:1:17: error: expected ':' after Map key"
+  }
+}

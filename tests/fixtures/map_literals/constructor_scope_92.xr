@@ -1,0 +1,2 @@
+fn unrelated<Map>(){}
+var user:Map<string,string|i64>={"name":"A","age":30}

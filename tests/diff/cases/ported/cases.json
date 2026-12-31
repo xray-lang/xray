@@ -1,0 +1,177 @@
+{
+  "array_get_unchecked_requires_unsafe": {
+    "stdout": "0\n2\n"
+  },
+  "array_logical_const_copy": {
+    "stdout": "3\n2\n1\n"
+  },
+  "array_return_logical_copy": {
+    "stdout": "3\n3\n1\n4\n3\n3\n1\n3\n9\n60\n"
+  },
+  "array_set_unchecked_requires_unsafe": {
+    "stdout": "1\n0\n2\n"
+  },
+  "auto_borrow_class_alias_return_downgrade": {
+    "stdout": "9\n9\n"
+  },
+  "auto_borrow_class_readonly_param": {
+    "stdout": "7\n9\n"
+  },
+  "class_field_copy_ref_local": {
+    "stdout": "42\n41\n42\n"
+  },
+  "class_field_default_initializers": {
+    "stdout": "10\n1.5\ntrue\nhi\n10\n1.5\ntrue\nhi\ntrue\nboxed\n3\n10\n99\n5\nparent\n6\n5\nparent\n"
+  },
+  "class_method_self_signature": {
+    "stdout": "15\n5\n7\n11\ntrue\n"
+  },
+  "class_native_heap_instance": {
+    "stdout": "7\n7\n8\n8\n"
+  },
+  "class_native_receiver_as_value": {
+    "stdout": "1\n1\n101\n201\n248\n"
+  },
+  "class_native_ref_field_ownership": {
+    "stdout": "6\n30\n6\n6\n99\n1\n88\n2\n2\n"
+  },
+  "class_synth_constructor_super": {
+    "stdout": "42\n3\n2\n2\n42\n9\n1\nplain\n3\n"
+  },
+  "cleanup_snapshot_binding": {
+    "stdout": "body x=99\nsaved=1\nlate=99\ndone\n"
+  },
+  "copy_preserves_type": {
+    "stdout": "42\n42\n6\n"
+  },
+  "csv_pure_module_direct": {
+    "stdout": "2\nname\n2\nAlice\n25\n3\n1\ntrue\n3\n2\n1\ntrue\n3\n5\ntrue\ntrue\nquote \" me\n2\n# value\ntrue\n"
+  },
+  "defer_cleanup_blocks_return": {
+    "stdout": "cleanup 3\n3\n"
+  },
+  "enum_class_payload_aggregate": {
+    "stdout": "root\n1\n7\nitem\n1\n#document\n1\n#text\n"
+  },
+  "enum_dynamic_read_aggregate": {
+    "stdout": "7\n1\n2\n2\n2\n3\n10\n1\n"
+  },
+  "enum_explicit_ordinal": {
+    "stdout": "1\n1\n1\n"
+  },
+  "final_class_instance_method_call": {
+    "stdout": "7\n14\n12\n23\n14\n15\n4\n10\n"
+  },
+  "generic_inferred_nested_monomorphization": {
+    "stdout": "99\nhi\n7\n8\nx\nx\n"
+  },
+  "generic_int_format_shared_core": {
+    "stdout": "-9223372036854775808\n9223372036854775807\nleft=-9223372036854775808\n9223372036854775807=right\n-9223372036854775808|9223372036854775807|-42\n[-9223372036854775808, 9223372036854775807, -42]\nn:-9223372036854775808:null:true:9223372036854775807\n"
+  },
+  "in_alias_reassigned_copy_escape_allowed": {
+    "stdout": "6\n"
+  },
+  "in_forward_function_param_copy_escape_allowed": {
+    "stdout": "3\n4\n"
+  },
+  "in_function_param_copy_escape_allowed": {
+    "stdout": "4\n5\n"
+  },
+  "in_readonly_user_method_names": {
+    "stdout": "22\n"
+  },
+  "in_ref_heap_borrows": {
+    "stdout": "6\n10\ntrue\n7\n3\n8\n"
+  },
+  "in_rejects_ref_alias_arg": {
+    "stdout": "2\n"
+  },
+  "module_class_receiver": {
+    "stdout": "15\n18\n101\n141\n"
+  },
+  "module_struct_factory": {
+    "stdout": "24\n23\n30\n"
+  },
+  "move_local_heap": {
+    "stdout": "4\n5\n"
+  },
+  "move_local_in_fn": {
+    "stdout": "3\n4\n50\n"
+  },
+  "multiconcat_typed_null": {
+    "stdout": "eval 1\neval 2\nap1bp2truenullMode.Ready\n42\nfalse\nnull\n"
+  },
+  "native_class_reference_field_transfer": {
+    "stdout": "8192000\n3\ntrue\ntrue\n"
+  },
+  "polymorphic_dispatch_runtime": {
+    "stdout": "bark\nbark\nbark\nmeow\ngeneric\nbark\nmeow\ngeneric\nmeow\nbark\n"
+  },
+  "private_constructor_factory": {
+    "stdout": "7\n"
+  },
+  "read_value_retention_1454": {
+    "stdout": "2\n1\n2\n"
+  },
+  "read_value_retention_1455": {
+    "stdout": "2\n1\n2\n"
+  },
+  "read_value_retention_1456": {
+    "stdout": "1\n2\n2\n"
+  },
+  "read_value_retention_1460": {
+    "stdout": "2\n1\n2\n"
+  },
+  "ref_array_push_escape": {
+    "stdout": "1\n2\n1\n9\n3\n"
+  },
+  "ref_field_store_escape": {
+    "stdout": "1\n2\n9\n3\n"
+  },
+  "ref_rejects_alias_root_arg": {
+    "stdout": "9\n9\n9\n"
+  },
+  "ref_rejects_duplicate_in_arg": {
+    "stdout": "0\n2\n1\n"
+  },
+  "ref_return_escape": {
+    "stdout": "2\n1\n2\n9\n3\n"
+  },
+  "reference_string_array_members": {
+    "stdout": "z\nw\n0\ntrue\n"
+  },
+  "repr_c_struct_aggregate_param": {
+    "stdout": "42\n45\n37\n37\n26\n20\n"
+  },
+  "shared_bare_local_heap": {
+    "stdout": "2\n1\n2\n9\n3\n"
+  },
+  "shared_class_copy_go": {
+    "stdout": "8080\n"
+  },
+  "slice_unique_export_source": {},
+  "static_methods": {
+    "stdout": "0\n7\n10\n"
+  },
+  "stringbuilder_append_shared_core": {
+    "stdout": "bool=true; null=null; range=1..4; array=[1, 2, 3]\n"
+  },
+  "stringbuilder_numeric_shared_core": {
+    "stdout": "min=-9223372036854775808; abs=-9223372036854775808; next=-42\n"
+  },
+  "stringbuilder_scalar_known_append_shared_core": {
+    "stdout": "[true|false|中|A|null]\n"
+  },
+  "type_names_owned_string": {
+    "stdout": "i64\nf64\nbool\nnull\nstring\nArray\nMap\nSet\nRange<i64>\nstring\n"
+  },
+  "unit_call_result": {
+    "stdout": "()\n()\n"
+  },
+  "value_struct_param_copy": {
+    "stdout": "13\n1\n"
+  },
+  "visibility_const": {
+    "stdout": "100\nalice\n1\ntrue\nfalse\n"
+  }
+}

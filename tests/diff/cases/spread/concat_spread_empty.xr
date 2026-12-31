@@ -1,0 +1,14 @@
+@entry(main)
+
+var count = 0
+
+main fn empty() {
+    count += 1
+}
+
+main fn referenceAnswer() -> i64 {
+    const values = [41].concat(...empty(), ...())
+    return values[0] + count
+}
+
+print(referenceAnswer())

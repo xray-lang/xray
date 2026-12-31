@@ -763,8 +763,8 @@ class StringBaselineTests(unittest.TestCase):
             return re.findall(r'"([/-][^"]*)"', body)
 
         def compile_flags(body):
-            # Read the selected optimization flag at its position in argv.
-            optimization, = re.finditer(r'const char \*optimization = ("[^"]+");', body)
+            # Read the optimization flag of `xray build` at its position in argv.
+            optimization, = re.finditer(r'const char \*optimization = unoptimized \? "[^"]+" : ("[^"]+");', body)
             body = body[:optimization.start()] + body[optimization.end():]
             self.assertEqual(body.count("native_arg(command, optimization)"), 1)
             return literals(body.replace("native_arg(command, optimization)", f"native_arg(command, {optimization[1]})"))

@@ -1,0 +1,39 @@
+import os
+
+fn show(status: os.ExitStatus) -> string {
+    return match (status) {
+        os.ExitStatus.Exited { code } => "exit ${code}",
+        os.ExitStatus.Signaled { signal } => "signal ${signal}",
+    }
+}
+
+// The shell and the arguments before its command. It is a bare name, so that every
+// start also searches for it.
+fn shell(command: string) throws(os.ProcessError) -> os.Process {
+    const windows = os.platform() == os.Platform.Windows
+    return windows ? os.start("cmd.exe", ["/D", "/C", command]) : os.start("sh", ["-c", command])
+}
+
+// More children than the sixty-four that one process could once start, first one after
+// another and then all at once.
+fn main() throws(os.ProcessError) {
+    var finished = 0
+    for (var i = 0; i < 80; i++) {
+        if (show(shell("exit ${i % 50}").wait()) == "exit ${i % 50}") { finished += 1 }
+    }
+    print("sequential ${finished}")
+
+    var live: Array<os.Process> = []
+    for (var i = 0; i < 70; i++) { live.push(shell("exit 7")) }
+    finished = 0
+    for (child in live) { if (show(child.wait()) == "exit 7") { finished += 1 } }
+    print("parallel ${finished}")
+
+    const child = shell("exit 3")
+    print("signalable ${os.kill(child.pid(), 0)}")
+    print("${show(child.wait())} then ${show(child.wait())} ${child.tryWait()!.isSuccess()}")
+    print("signalable ${os.kill(child.pid(), 0)} ${child.kill()}")
+    // Neither id names one process, although kill(2) would accept both.
+    print("group ${os.kill(0, 0)} everyone ${os.kill(-1, 0)} self ${os.kill(os.pid(), 0)}")
+}
+main()

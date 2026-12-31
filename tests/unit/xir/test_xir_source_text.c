@@ -1,4 +1,5 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
+#include "../fault_points.h"
 #include "types/xcompile_memory.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_ctfe.h"
@@ -157,7 +158,7 @@ static void text_access_graph(const XrXirCompileContext *context,XirEffectInput 
     CHECK(allocations>0 && polls>0);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     printf("View access graph allocations=%zu polls=%zu\n",allocations,polls);
-    for(size_t i=0;i<allocations;++i) {
+    for(size_t i=0;i<allocations;i=fault_point_next(i,allocations)) {
         source_fixture_compile_injected=false;
         source_fixture_compile_fail_at=source_fixture_compile_attempts+i;
         CHECK(xir_compile_view_cell_access_verified_input(context,input,effects,NULL)==XR_XIR_OUT_OF_MEMORY);
@@ -165,7 +166,7 @@ static void text_access_graph(const XrXirCompileContext *context,XirEffectInput 
         source_fixture_compile_fail_at=SIZE_MAX;
     }
     source_fixture_compile_injected=false;
-    for(size_t i=1;i<=polls;++i) {
+    for(size_t i=1;i<=polls;i=fault_point_next(i,polls+1)) {
         state=(TextCancel){0,i};
         control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
@@ -255,7 +256,7 @@ static void text_view_boundary(const XrXirSourceRequest *request,const char *sou
     CHECK(combined.allocated_bytes-separate.allocated_bytes < separate.allocated_bytes-before.allocated_bytes);
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     CHECK(attempts>0);
-    for(size_t i=0;i<attempts;++i) {
+    for(size_t i=0;i<attempts;i=fault_point_next(i,attempts)) {
         source_fixture_compile_injected=false;
         source_fixture_compile_fail_at=source_fixture_compile_attempts+i;
         CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OUT_OF_MEMORY);
@@ -479,7 +480,7 @@ static void text_capture_refusal(const XrXirSourceRequest *request) {
     static const char source[] = "fn add(x:i64=state)->i64{return x}\n"
         "fn call()->i64{return add()}\nprint(call())\nvar state=2\n";
     size_t allocations = 0, polls = 0;
-    for (size_t i = 0; i <= allocations + polls; ++i) {
+    for (size_t i = 0; i <= allocations + polls; i = fault_point_next(i, allocations + polls + 1)) {
         const size_t first = source_fixture_compile_attempts;
         TextCancel state = {0, i > allocations ? i - allocations : 0};
         XrCompileRequestControl control = {0};
@@ -538,7 +539,7 @@ static void private_literal_types(const XrXirSourceRequest *request) {
     CHECK(after.held_bytes==before.held_bytes && after.allocation_count-before.allocation_count<=3);
     size_t attempts=source_fixture_compile_attempts-begin;
     CHECK(attempts && attempts==after.allocation_count-before.allocation_count);
-    for(size_t n=0;n<attempts;++n) {
+    for(size_t n=0;n<attempts;n=fault_point_next(n,attempts)) {
         source_fixture_compile_injected=false;
         source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
         CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OUT_OF_MEMORY);
@@ -557,7 +558,7 @@ static void private_literal_types(const XrXirSourceRequest *request) {
 static void text_cancellation(const XrXirSourceRequest *request, const char *source, size_t length,
     const char *label) {
     size_t polls = 0;
-    for (size_t trigger = 0; trigger <= polls; ++trigger) {
+    for (size_t trigger = 0; trigger <= polls; trigger = fault_point_next(trigger, polls + 1)) {
         TextCancel state = {0, trigger};
         XrCompileRequestControl control = {0};
         XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll,.cancel_context=&state};
@@ -1162,7 +1163,7 @@ static void text_effect_node_cancellation(const XrXirArtifact *checked) {
     /* Reuse the admitted body for every prefix, including a cancellation
      * inside the effect node span. The final retry must own a fresh result. */
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes,polls=0;
-    for(size_t stop=0;stop<=polls;++stop) {
+    for(size_t stop=0;stop<=polls;stop=fault_point_next(stop,polls+1)) {
         TextCancel state={0,stop};
         XrCompileRequestControl control={0};
         XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
@@ -1372,7 +1373,7 @@ static void scoped_name_facts(const XrXirSourceResult *result,const char *path) 
 static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
     void (*facts)(const XrXirSourceResult *,const char *)) {
     size_t sites = 0; XrCompileResourceStats required = {0};
-    for (size_t probe = 0; probe <= sites; ++probe) {
+    for (size_t probe = 0; probe <= sites; probe = fault_point_next(probe, sites + 1)) {
         source_fixture_compile_attempts = 0;
         source_fixture_compile_fail_at = probe ? probe-1 : SIZE_MAX;
         source_fixture_compile_injected = false;
@@ -1429,7 +1430,7 @@ static void class_method_index_allocations(const XrXirArtifact *closed) {
     CHECK(prepare_methods(closed, &index) == XR_XIR_OK && source_fixture_compile_attempts == before + attempts);
     xir_compile_class_method_index_free(&index);
     CHECK(attempts && source_fixture_compile_live == live && source_fixture_compile_bytes == bytes);
-    for (size_t n = 0; n < attempts; ++n) {
+    for (size_t n = 0; n < attempts; n = fault_point_next(n, attempts)) {
         source_fixture_compile_injected = false;
         source_fixture_compile_fail_at = source_fixture_compile_attempts + n;
         CHECK(prepare_methods(closed, &index) == XR_XIR_OUT_OF_MEMORY);
@@ -1690,7 +1691,7 @@ static void method_root_replay(const XrXirSourceRequest *request) {
     }
     xir_compile_class_method_index_free(&index);
     CHECK(checked==1 && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    for(size_t n=0;n<attempts;++n) {
+    for(size_t n=0;n<attempts;n=fault_point_next(n,attempts)) {
         MethodRootRows prefix={.module=module};
         source_fixture_compile_injected=false;
         source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
@@ -1701,7 +1702,7 @@ static void method_root_replay(const XrXirSourceRequest *request) {
     source_fixture_compile_injected=false;
     size_t polls=0;
     unsigned cancelled_calls=0;
-    for(size_t trigger=0;trigger<=polls;++trigger) {
+    for(size_t trigger=0;trigger<=polls;trigger=fault_point_next(trigger,polls+1)) {
         TextCancel state={0,trigger};
         XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
         XrCompileRequestControl control={0};

@@ -1,4 +1,4 @@
-import {anchor, decodeMap, findMap, objectMap, requireMap} from "./generic-forward"
+import {anchor, decodeMap, findMap, objectMap, requireMap} from "./generic_bool_map_reader"
 
 fn check() {
     assert(anchor() == 1)

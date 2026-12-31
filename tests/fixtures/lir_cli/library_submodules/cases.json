@@ -1,0 +1,32 @@
+{
+  "logical": {
+    "stdout": "a/中/file\n"
+  },
+  "logical_path_type": {
+    "source_error": "{source}:3:56: error: E0352: this value has another type than this place needs: `path.LogicalPath` instead of `path.Path`"
+  },
+  "missing": {
+    "source_error": "{source}:1:1: error: E0501: module 'std/path/missing_embedded_test' not found"
+  },
+  "other_path_type": {
+    "source_error": "{source}:3:35: error: E0352: this value has another type than this place needs: `path.PosixPath` instead of `path.Path`"
+  },
+  "path": {
+    "stdout": "embedded.xr\n"
+  },
+  "private_constructor": {
+    "source_error": "{source}:2:7: error: E0377: this constructor is private to its class"
+  },
+  "private_types": {
+    "source_error": "{source}:1:1: error: E0502: module 'std/json/types' cannot be imported from here"
+  },
+  "relative_name": {
+    "source_error": "{source}:1:1: error: E0501: module './path/posix' not found"
+  },
+  "separator": {
+    "stdout": "/\n"
+  },
+  "traversal": {
+    "source_error": "{source}:1:1: error: E0502: module 'std/path/../path/posix' cannot be imported from here"
+  }
+}

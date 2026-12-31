@@ -1,0 +1,4 @@
+{
+  "refused": {"source_error": ":6:15: error: method requires importing the module that declares it\n{source}:7:22: error: method requires importing the module that declares it\n{source}:8:21: error: method owner type is not exported from its declaring module\n{source}:9:7: error: the type of this value is not exported from its declaring module\n{source}:10:1: error: the type of this value is not exported from its declaring module\n{source}:11:1: error: the type of this value is not exported from its declaring module"},
+  "imported": {"stdout": "p\np\n"}
+}

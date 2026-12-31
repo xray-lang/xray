@@ -1,0 +1,3 @@
+import { panic } from "./root"
+
+panic()

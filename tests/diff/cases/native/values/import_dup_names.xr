@@ -1,0 +1,4 @@
+import { tag as tag_a } from "./_import_dup_names_dup_name_a_lib"
+import { tag as tag_b } from "./_import_dup_names_dup_name_b_lib"
+print(tag_a())
+print(tag_b())

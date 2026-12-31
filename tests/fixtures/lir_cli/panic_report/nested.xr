@@ -1,0 +1,3 @@
+fn foo(z:i64) { print(42/z) }
+fn bar(z:i64) { foo(z) }
+bar(0)

@@ -8,12 +8,8 @@ interface Shape {
     area() -> f64
 }
 
-class Animal {
-    name: string
-
-    init(name) {
-        this.name = name
-    }
+interface Animal {
+    name() -> string
 }
 
 fn innerShape<U: Shape>(y: U) -> f64 {
@@ -23,5 +19,3 @@ fn innerShape<U: Shape>(y: U) -> f64 {
 fn outerAnimal<T: Animal>(x: T) -> f64 {
     return innerShape<T>(x)
 }
-
-print(outerAnimal(Animal("rex")))

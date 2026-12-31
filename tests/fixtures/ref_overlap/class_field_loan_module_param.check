@@ -1,1 +1,0 @@
-12:28: error: E0382: the ref to the class field `Holder.left` conflicts with the call of `bump`, which may use that field of the same object

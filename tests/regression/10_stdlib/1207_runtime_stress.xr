@@ -1,8 +1,3 @@
-// Memory stress tests: cover all historical bug patterns and audit findings
-// Pattern A: cross-subsystem liveness disagreement (string pool, alloc_marks)
-// Pattern B: incremental/generational time window issues
-// Pattern C: special paths skipping common logic (large objects, JIT alloc)
-
 import runtime
 
 struct GarbageRecord {

@@ -5,18 +5,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_test_suite_native.c - Execute the suite from its emitted C
+ * lir_test_suite_native.c - Client that runs a suite from its emitted C, in the image of test_lir_test_suite_catalog.py
  */
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
 #include "lir_test_suite_catalog.h"
 #include "runtime/native/xnative_execution.h"
 #include "xray_native_string_value.h"
 #include <stdlib.h>
-
-extern const XrtNativeTestFile xrl_test_file;
-extern const SuiteCatalog xrl_suite_catalog;
 
 static bool run_tests(XrtTestSession *session, SuiteResults *results) {
     for (uint32_t i = 0; i < xrl_suite_catalog.count; ++i) {

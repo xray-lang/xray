@@ -30,7 +30,7 @@ static void module_components_precede(const EffectCheckedRoots *roots, uint32_t 
 static void module_order_allocation_failures(const XrXirModule *module, size_t sites) {
     EffectMark baseline = effect_mark();
     CHECK(sites > 0);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         EffectCheckedRoots *roots = NULL;
         attempts = 0;
         injected = false;

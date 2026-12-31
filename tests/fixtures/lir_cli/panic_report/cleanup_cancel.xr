@@ -1,0 +1,13 @@
+import time
+fn wait() { time.sleep(86400000) }
+fn work(index: i64) {
+    var xs = [1, 2, 3]
+    defer { print("outer") }
+    defer { print("cleanup"); print(xs[index]) }
+    var task = go wait()
+    print("before")
+    task.cancel()
+    await task
+    print("continued")
+}
+work(9)

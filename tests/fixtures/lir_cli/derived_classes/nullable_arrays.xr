@@ -1,0 +1,5 @@
+class Root{n:i64=1}
+class Leaf extends Root{}
+class Peer{n:i64=1}
+var list:Array<Leaf>=[Leaf()]
+var bad:Array<Root>?=list

@@ -1,0 +1,8 @@
+fn worker() -> i64 {
+    return 1
+}
+
+export fn importedSuspends() -> i64 {
+    var y = await go worker()
+    return y
+}

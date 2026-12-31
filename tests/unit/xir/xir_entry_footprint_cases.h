@@ -42,7 +42,7 @@ static void entry_suspend_parameter_ownership(void) {
     CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk,NULL) == XR_XIR_OK && count == 1 && walk.emitted);
     size_t sites = attempts;
     effect_mark_check(baseline);
-    for (size_t site = 0; site < sites; ++site) {
+    for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
         attempts = 0; injected = false; fail_at = site;
         walk.emitted = false;
         CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk,NULL) == XR_XIR_OUT_OF_MEMORY && injected);
@@ -200,7 +200,7 @@ static void entry_cleanup_fixture(const char *file, bool qualified) {
     CHECK(initial == XR_XIR_OK);
     size_t sites = attempts;
     effect_mark_check(retained);
-    for (size_t site = 0; site < sites; ++site) {
+    for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
         attempts = 0; injected = false; fail_at = site;
         CHECK(entry_cleanup_case(artifact,qualified) == XR_XIR_OUT_OF_MEMORY && injected);
         fail_at = SIZE_MAX;
@@ -396,7 +396,7 @@ static void entry_footprint_ownership(void) {
         CHECK(entry_footprint_case(artifact,relocated != 0) == XR_XIR_OK);
         sites[relocated] = attempts;
         effect_mark_check(retained);
-        for (size_t site = 0; site < sites[relocated]; ++site) {
+        for (size_t site = 0; site < sites[relocated]; site = fault_point_next(site, sites[relocated])) {
             attempts = 0; injected = false; fail_at = site;
             CHECK(entry_footprint_case(artifact,relocated != 0) == XR_XIR_OUT_OF_MEMORY && injected);
             fail_at = SIZE_MAX; effect_mark_check(retained);

@@ -1,3 +1,0 @@
---> 5:0
-misplaced 6:5
-parallel.forEach callback cannot throw or suspend; channel iteration is not allowed in a parallel callback

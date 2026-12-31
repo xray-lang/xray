@@ -71,25 +71,22 @@ static void invalid_inputs(void) {
     CHECK(xlsp_source_selection_json(resources,"",0,input,&result)==XR_XIR_OK&&result&&result->as.array.count==0);
     xjson_free(input);xjson_free(result);xr_compile_resources_release(resources);CHECK(!runtime_live&&!runtime_bytes&&!lsp_json_live&&!lsp_json_bytes);
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool full=argc==1;
     for(unsigned mode=0;mode<4;++mode) {
         XrCompileResourceStats stats={0};runtime_attempts=0;runtime_fail_at=SIZE_MAX;
         CHECK(once(mode,limits,&stats,SIZE_MAX,NULL)==XR_XIR_OK);size_t sites=runtime_attempts,json_sites=lsp_json_calls;CHECK(sites&&json_sites);
-        if(full) {
-            for(size_t i=0;i<sites;++i) {runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}
-            runtime_fail_at=SIZE_MAX;
-            for(size_t i=0;i<json_sites;++i) {bool injected=false;CHECK(once(mode,limits,NULL,i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}
-            for(int delta=-1;delta<=1;++delta) {
-                CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
-                XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,
-                    (uint64_t)((int64_t)stats.peak_bytes+delta),true};
-                CHECK(once(mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-            }
-            CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OK);
+        for(size_t i=0;i<sites;++i) {runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}
+        runtime_fail_at=SIZE_MAX;
+        for(size_t i=0;i<json_sites;++i) {bool injected=false;CHECK(once(mode,limits,NULL,i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}
+        for(int delta=-1;delta<=1;++delta) {
+            CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
+            XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,
+                (uint64_t)((int64_t)stats.peak_bytes+delta),true};
+            CHECK(once(mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
-        printf("Source selection mode=%u SourceFI=%zu JSONFI=%zu full=%u exactUTF16/EOF, producer death, physical=0/0\n",mode,sites,json_sites,full?1u:0u);
+        CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OK);
+        printf("Source selection mode=%u SourceFI=%zu JSONFI=%zu exactUTF16/EOF, producer death, physical=0/0\n",mode,sites,json_sites);
     }
     invalid_inputs();return 0;
 }

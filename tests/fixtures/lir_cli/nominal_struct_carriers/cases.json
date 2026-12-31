@@ -1,0 +1,32 @@
+{
+  "nullable_local": {
+    "stdout": "a\n"
+  },
+  "nullable_module": {
+    "stdout": "a\n"
+  },
+  "index": {
+    "stdout": "a\n"
+  },
+  "merge": {
+    "stdout": "a\nb\n"
+  },
+  "nested_index": {
+    "stdout": "a\n"
+  },
+  "nullable_call_merge": {
+    "stdout": "a\nempty\n"
+  },
+  "scalar_call_u64": {
+    "stdout": "7\n"
+  },
+  "scalar_call_i64": {
+    "stdout": "-7\n"
+  },
+  "scalar_call_f64": {
+    "stdout": "2.5\n"
+  },
+  "scalar_call_bool": {
+    "stdout": "true\nfalse\n"
+  }
+}

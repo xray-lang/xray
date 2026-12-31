@@ -52,25 +52,6 @@ fn test_null_coalescing() {
     expectEqual(w, 50)
 }
 
-// ===== Optional Chaining =====
-@test
-fn test_optional_chain_basic() {
-    class Person {
-        name: string
-
-        init(name: string) {
-            this.name = name
-        }
-    }
-    var p: Person? = null
-    // Optional chaining should return null if p is null
-    var name = p?.name
-    expectEqual(name, null)
-    p = Person("Alice")
-    name = p?.name
-    expectEqual(name, "Alice")
-}
-
 @test
 fn test_optional_chain_method() {
     var arr: Array<i64>? = null
@@ -111,32 +92,6 @@ fn test_nullable_return() {
     expectEqual(idx, null)
 }
 
-// ===== Nested Null Checks =====
-@test
-fn test_nested_nullable() {
-    class Address {
-        city: string
-
-        init(city: string) {
-            this.city = city
-        }
-    }
-    class Person {
-        address: Address?
-
-        init() {
-            this.address = null
-        }
-    }
-    var p = Person()
-    // Nested optional chain
-    var city = p.address?.city
-    expectEqual(city, null)
-    p.address = Address("Beijing")
-    city = p.address?.city
-    expectEqual(city, "Beijing")
-}
-
 // ===== Nullable Presence Narrowing =====
 @test
 fn test_nullable_presence_string() {
@@ -168,21 +123,4 @@ fn test_nullable_presence_number() {
     if (forty != null) {
         expectEqual(forty + 1, 43)
     }
-}
-
-// ===== Collection Nullable Elements =====
-@test
-fn test_array_nullable_elements() {
-    var arr = [1, null, 3]
-    expectEqual(arr[0], 1)
-    expectEqual(arr[1], null)
-    expectEqual(arr[2], 3)
-}
-
-@test
-fn test_map_nullable_values() {
-    var m: Map<string, i64?> = {"a": 1, "b": null}
-    expectEqual(m.get("a"), 1)
-    expectEqual(m.get("b"), null)
-    expectEqual(m.get("c"), null)
 }

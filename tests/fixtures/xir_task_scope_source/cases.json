@@ -1,0 +1,25 @@
+{
+  "call_scope_panicBoundary": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: \n    at {folder}call_scope_panicBoundary.xr:6:15\n"
+  },
+  "call_scope_panicOnJoin": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: \n    at {folder}call_scope_panicOnJoin.xr:6:15\n"
+  },
+  "call_scope_panicInBody": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: \n    at {folder}call_scope_panicInBody.xr:143:42\n"
+  },
+  "call_scope_assertedBody": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n"
+  },
+  "call_scope_main": {
+    "stdout": "42\n"
+  }
+}

@@ -1,9 +1,0 @@
-fn runtimeOnly() -> i64 {
-    return 1
-}
-
-var COUNTER: i64 = runtimeOnly()
-
-fn xray_top_var_reject() -> i64 {
-    return COUNTER
-}

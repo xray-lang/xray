@@ -1,0 +1,21 @@
+// Each level of the recursion keeps an owner in its frame and a binding whose
+// address has to stay the same across the call.
+var text = "outer"
+fn frame(n: i64) -> i64 {
+    var local = "frame"
+    const answer = recurse(n)
+    return answer + len(local)
+}
+fn hold(value: ref string) { value += "!" }
+fn bound(n: i64) -> i64 {
+    var marker = "ref"
+    const answer = frame(n)
+    hold(ref marker)
+    return answer + len(marker) - 4
+}
+fn recurse(n: i64) -> i64 {
+    if (n == 0) { return len(text) }
+    return bound(n - 1)
+}
+print(recurse(80))
+print(text)

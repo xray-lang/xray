@@ -1,0 +1,15 @@
+fn key(value:string)->string {print(value);return value}
+fn value(label:string,result:i64)->i64 {print(label);return result}
+fn defaults()->Map<string,i64> {print("spread");return {"a":2,"b":3}}
+var result={key("a"):value("first",1),...defaults(),key("c"):value("last",4)}
+print(len(result));print(result["a"]);print(result["b"]);print(result["c"])
+var empty:Map<string,i64>={};print(len(empty))
+print("${({"a":7})["a"]}")
+const ORIGINAL="same"
+fn shadow() {const alias=ORIGINAL;const ORIGINAL="other";print(len({alias:1,ORIGINAL:2}))}
+shadow()
+var nul={"a\0b":11,"a\0c":13};print(nul["a\0b"]);print(nul["a\0c"])
+fn part(value:i64)->i64{print(value);return value}
+fn numbers()->Array<i64>{print(88);return [5,6]}
+var joined=[part(4),...numbers(),part(7)]
+print(joined[0]);print(joined[1]);print(joined[2]);print(joined[3])

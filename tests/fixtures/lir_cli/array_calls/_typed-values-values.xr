@@ -1,0 +1,3 @@
+fn mapper()->(fn(i64)->i64,){return (fn(x:i64)->i64{return x*2},)}
+fn reducer()->(fn(move i64,i64)->i64,i64){return (fn(a:move i64,b:i64)->i64{return a+b},4)}
+export fn inspectTyped()->bool{const xs:Array<i64>=[1,2,3];const mapped=xs.map(...mapper());const total=xs.reduce(...reducer());return mapped[0]==2 && mapped[2]==6 && total==10}

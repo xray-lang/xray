@@ -1,0 +1,2 @@
+type Other=i64
+var value:Other.Value=null

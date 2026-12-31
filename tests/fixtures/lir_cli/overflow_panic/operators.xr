@@ -1,0 +1,31 @@
+import os
+
+fn id<T>(x: move T) -> T { return x }
+
+class Counter {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+const largest: i64 = 9223372036854775807
+const smallest: i64 = -9223372036854775807 - 1
+
+// Each case is the first operation that overflows.
+fn run(name: string) -> string {
+    if (name == "add") { return "${id(largest) + 1}" }
+    if (name == "subtract") { return "${id(smallest) - 1}" }
+    if (name == "multiply") { return "${id(largest) * 2}" }
+    if (name == "divide") { return "${id(smallest) / -1}" }
+    if (name == "negate") { return "${-id(smallest)}" }
+    if (name == "shift") { return "${id(12345) << id(64)}" }
+    if (name == "narrow") { return "${id(300) as u8}" }
+    if (name == "small") { return "${id(255 as u8) + (1 as u8)}" }
+    if (name == "assign") {
+        const counter = Counter(largest)
+        counter.value += 1
+        return "${counter.value}"
+    }
+    return "none"
+}
+
+print(run((try! os.args())[0]))

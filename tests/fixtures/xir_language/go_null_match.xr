@@ -1,0 +1,12 @@
+fn force<T: Sendable & Copyable>(value: T?) -> T {
+    return copy value!
+}
+
+fn main() -> i64 {
+    return await match (true) {
+        true  => go force(null),
+        false => go force(null),
+    }
+}
+
+print(main())

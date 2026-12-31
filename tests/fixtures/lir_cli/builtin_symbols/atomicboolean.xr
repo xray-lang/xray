@@ -1,0 +1,2 @@
+fn holds<T: AtomicBoolean>(value: T) -> bool { return true }
+print(holds(true))

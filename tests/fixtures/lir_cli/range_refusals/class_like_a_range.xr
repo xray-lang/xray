@@ -1,0 +1,4 @@
+class Span { start: i64 = 1
+end: i64 = 3
+contains(value: i64) -> bool { return true } }
+for (i in Span()) { print(i) }

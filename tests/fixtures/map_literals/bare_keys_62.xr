@@ -1,0 +1,2 @@
+const key="name"
+const value={key:1}

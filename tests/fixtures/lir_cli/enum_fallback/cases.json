@@ -1,8 +1,6 @@
 {
   "variants": {
-    "exit": 0,
-    "stdout": "known\nknown\nerror\nempty\nhello\nfallback\n",
-    "stderr": ""
+    "stdout": "known\nknown\nerror\nempty\nhello\nfallback\n"
   },
   "duplicate": {
     "source_error": ":2:29: error: this arm can never be reached: the arms before it take every value"

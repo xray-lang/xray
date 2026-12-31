@@ -1,0 +1,166 @@
+// Errors leave a function at many depths, past other owners each time.
+import runtime
+
+enum Plain { Zero }
+
+enum Detailed { Zero { detail: string } }
+
+fn plainDivisor(n: i64) throws(Plain) -> i64 {
+    if (n == 0) { throw Plain.Zero }
+    return n
+}
+
+fn plain(n: i64) throws(Plain) -> i64 {
+    var sum = 0
+    if (n > 0) {
+        const owner0 = "layer0=${n}"
+        sum += 1000 / plainDivisor(n - 1)
+        sum += 1000 / plainDivisor(n - 2)
+        sum += 1000 / plainDivisor(n - 3)
+        sum += 1000 / plainDivisor(n - 4)
+        if (n > 1) {
+            const owner1 = "layer1=${n}"
+            sum += 1000 / plainDivisor(n - 5)
+            sum += 1000 / plainDivisor(n - 6)
+            sum += 1000 / plainDivisor(n - 7)
+            sum += 1000 / plainDivisor(n - 8)
+            if (n > 2) {
+                const owner2 = "layer2=${n}"
+                sum += 1000 / plainDivisor(n - 9)
+                sum += 1000 / plainDivisor(n - 10)
+                sum += 1000 / plainDivisor(n - 11)
+                sum += 1000 / plainDivisor(n - 12)
+                if (n > 3) {
+                    const owner3 = "layer3=${n}"
+                    sum += 1000 / plainDivisor(n - 13)
+                    sum += 1000 / plainDivisor(n - 14)
+                    sum += 1000 / plainDivisor(n - 15)
+                    sum += 1000 / plainDivisor(n - 16)
+                    if (n > 4) {
+                        const owner4 = "layer4=${n}"
+                        sum += 1000 / plainDivisor(n - 17)
+                        sum += 1000 / plainDivisor(n - 18)
+                        sum += 1000 / plainDivisor(n - 19)
+                        sum += 1000 / plainDivisor(n - 20)
+                        if (n > 5) {
+                            const owner5 = "layer5=${n}"
+                            sum += 1000 / plainDivisor(n - 21)
+                            sum += 1000 / plainDivisor(n - 22)
+                            sum += 1000 / plainDivisor(n - 23)
+                            sum += 1000 / plainDivisor(n - 24)
+                            if (n > 6) {
+                                const owner6 = "layer6=${n}"
+                                sum += 1000 / plainDivisor(n - 25)
+                                sum += 1000 / plainDivisor(n - 26)
+                                sum += 1000 / plainDivisor(n - 27)
+                                sum += 1000 / plainDivisor(n - 28)
+                                if (n > 7) {
+                                    const owner7 = "layer7=${n}"
+                                    sum += 1000 / plainDivisor(n - 29)
+                                    sum += 1000 / plainDivisor(n - 30)
+                                    sum += 1000 / plainDivisor(n - 31)
+                                    sum += 1000 / plainDivisor(n - 32)
+                                    sum += len(owner7)
+                                }
+                                sum += len(owner6)
+                            }
+                            sum += len(owner5)
+                        }
+                        sum += len(owner4)
+                    }
+                    sum += len(owner3)
+                }
+                sum += len(owner2)
+            }
+            sum += len(owner1)
+        }
+        sum += len(owner0)
+    }
+    return sum
+}
+
+fn detailedDivisor(n: i64) throws(Detailed) -> i64 {
+    if (n == 0) { throw Detailed.Zero { detail: "bad-${n}" } }
+    return n
+}
+
+fn detailed(n: i64) throws(Detailed) -> i64 {
+    var sum = 0
+    if (n > 0) {
+        const owner0 = "layer0=${n}"
+        sum += 1000 / detailedDivisor(n - 1)
+        sum += 1000 / detailedDivisor(n - 2)
+        sum += 1000 / detailedDivisor(n - 3)
+        sum += 1000 / detailedDivisor(n - 4)
+        if (n > 1) {
+            const owner1 = "layer1=${n}"
+            sum += 1000 / detailedDivisor(n - 5)
+            sum += 1000 / detailedDivisor(n - 6)
+            sum += 1000 / detailedDivisor(n - 7)
+            sum += 1000 / detailedDivisor(n - 8)
+            if (n > 2) {
+                const owner2 = "layer2=${n}"
+                sum += 1000 / detailedDivisor(n - 9)
+                sum += 1000 / detailedDivisor(n - 10)
+                sum += 1000 / detailedDivisor(n - 11)
+                sum += 1000 / detailedDivisor(n - 12)
+                if (n > 3) {
+                    const owner3 = "layer3=${n}"
+                    sum += 1000 / detailedDivisor(n - 13)
+                    sum += 1000 / detailedDivisor(n - 14)
+                    sum += 1000 / detailedDivisor(n - 15)
+                    sum += 1000 / detailedDivisor(n - 16)
+                    if (n > 4) {
+                        const owner4 = "layer4=${n}"
+                        sum += 1000 / detailedDivisor(n - 17)
+                        sum += 1000 / detailedDivisor(n - 18)
+                        sum += 1000 / detailedDivisor(n - 19)
+                        sum += 1000 / detailedDivisor(n - 20)
+                        if (n > 5) {
+                            const owner5 = "layer5=${n}"
+                            sum += 1000 / detailedDivisor(n - 21)
+                            sum += 1000 / detailedDivisor(n - 22)
+                            sum += 1000 / detailedDivisor(n - 23)
+                            sum += 1000 / detailedDivisor(n - 24)
+                            if (n > 6) {
+                                const owner6 = "layer6=${n}"
+                                sum += 1000 / detailedDivisor(n - 25)
+                                sum += 1000 / detailedDivisor(n - 26)
+                                sum += 1000 / detailedDivisor(n - 27)
+                                sum += 1000 / detailedDivisor(n - 28)
+                                if (n > 7) {
+                                    const owner7 = "layer7=${n}"
+                                    sum += 1000 / detailedDivisor(n - 29)
+                                    sum += 1000 / detailedDivisor(n - 30)
+                                    sum += 1000 / detailedDivisor(n - 31)
+                                    sum += 1000 / detailedDivisor(n - 32)
+                                    sum += len(owner7)
+                                }
+                                sum += len(owner6)
+                            }
+                            sum += len(owner5)
+                        }
+                        sum += len(owner4)
+                    }
+                    sum += len(owner3)
+                }
+                sum += len(owner2)
+            }
+            sum += len(owner1)
+        }
+        sum += len(owner0)
+    }
+    return sum
+}
+
+fn exercise() {
+    for (n in [8, 31]) {
+        try { print(plain(n)) } catch (error) { print(error) }
+        try { print(detailed(n)) } catch (Detailed.Zero { detail }) { print(detail) }
+    }
+}
+
+exercise()
+const warm = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == warm)

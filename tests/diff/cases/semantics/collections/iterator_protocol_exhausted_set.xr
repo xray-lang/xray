@@ -1,7 +1,0 @@
-// death: E0432
-var s = Set([7, 8])
-var si = s.iterator()
-while (si.hasNext()) {
-    print("set " + string(si.next()))
-}
-print("unreachable " + string(si.next()))

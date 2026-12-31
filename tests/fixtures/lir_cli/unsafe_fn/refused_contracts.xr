@@ -1,0 +1,10 @@
+// A caller that only sees the interface or the base could not know.
+interface Readable { read() -> i64 }
+class Box implements Readable { unsafe fn read() -> i64 { return 1 } }
+class Safe { read() -> i64 { return 1 } }
+class Adds extends Safe { override unsafe fn read() -> i64 { return 2 } }
+class Unsafe { unsafe fn read() -> i64 { return 1 } }
+class Drops extends Unsafe { override read() -> i64 { return 2 } }
+
+@test
+unsafe fn check() {}

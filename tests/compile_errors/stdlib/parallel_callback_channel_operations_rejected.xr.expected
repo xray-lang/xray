@@ -1,0 +1,20 @@
+--> 7:5
+a nosuspend function must not suspend: the closure at line 6, which may suspend
+
+--> 11:5
+a nosuspend function must not suspend: the closure at line 10, which may suspend
+
+--> 15:5
+a nosuspend function must not suspend: the closure at line 14, which may suspend
+
+--> 19:5
+a nosuspend function must not suspend: the closure at line 18, which may suspend
+
+--> 23:5
+a nosuspend function must not suspend: the closure at line 22, which may suspend
+
+--> 27:5
+a nosuspend function must not suspend: the closure at line 26, which may suspend
+
+--> 31:5
+a nosuspend function must not suspend: the closure at line 30, which may suspend

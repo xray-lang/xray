@@ -1,0 +1,3 @@
+var object:JSON.Object={}
+var map:Map<string,JSON.Value>=object
+var same:JSON.Object=map

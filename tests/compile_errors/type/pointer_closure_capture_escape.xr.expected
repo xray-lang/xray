@@ -1,2 +1,3 @@
---> 7:25 E0352
-cannot capture raw pointer borrow in closure
+--> 6:9 E0383
+misplaced 7:25
+a closure cannot capture a pointer, because nothing keeps its data alive

@@ -1,0 +1,29 @@
+var calls=0
+fn tick(value:bool)->bool{calls=calls+1;return value}
+print(!false,!true,!!true,!!!true)
+print(false&&tick(true),true||tick(false),calls)
+print(true&&tick(false),false||tick(true),calls)
+print(tick(false)&&tick(true),tick(true)||tick(false),calls)
+var score=0
+if(!false&&true){score=11}else{score=99}
+var n=0
+while(n<3&&tick(true)){n=n+1}
+for(var i=0;i<2||false;i++){score=score+1}
+for(var i=0;;i++){break}
+var selected=tick(true)?score:99
+print(selected,n,calls)
+fn guarded(x:i64?)->i64{if(!(x==null)&&x>0){return x};return 0}
+fn alternative(x:i64?)->bool{return x==null||x>0}
+fn through(x:i64?)->i64{return x!=null?x:9}
+print(guarded(5),guarded(null),alternative(null),alternative(6),through(null),through(7))
+fn nullableLoops(){
+var cur:i64?=3
+var sum=0
+while(cur!=null){sum=sum+cur;cur=null}
+print(sum)
+var text:i64?=2
+var total=0
+for(var i=0;i<3&&text!=null;i++){total=total+text}
+print(total)
+}
+nullableLoops()

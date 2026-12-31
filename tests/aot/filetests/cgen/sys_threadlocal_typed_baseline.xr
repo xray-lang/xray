@@ -1,9 +1,0 @@
-import sys
-
-const local = sys.ThreadLocal<i64, Never>(fn() -> i64 {
-    return 10
-})
-
-print(try! local.get())
-local.set(20)
-print(try! local.get())

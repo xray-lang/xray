@@ -1,0 +1,2 @@
+const xs:Array<i64>=[1]
+print(xs.map(...(fn(x){return x},7)))

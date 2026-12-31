@@ -1,28 +1,28 @@
+@entry(main)
 enum Problem { Failed }
 var counter: i64 = 0
 fn leaf(value: ref i64) -> i64 { value += 1; return value; }
 fn middle(value: ref i64) -> i64 { const action = leaf; action(ref value); value += 1; return value; }
-export main fn run() -> i64 { const action = middle; return action(ref counter); }
-export main fn cellCounter() -> i64 { return counter; }
+main fn run() -> i64 { const action = middle; return action(ref counter); }
+main fn cellCounter() -> i64 { return counter; }
 
 fn throwing(value: ref i64) throws(Problem) {
     defer { value += 10; print(value); }
     value += 1;
     throw Problem.Failed;
 }
-export main fn caughtThrow() -> i64 {
+main fn caughtThrow() -> i64 {
     try { const action = throwing; action(ref counter); } catch(e: Problem) { }
     counter += 1;
     return counter;
 }
-export main fn uncaughtThrow() throws(Problem) -> i64 { const action = throwing; action(ref counter); return 0; }
 fn panicking(value: ref i64) -> i64 {
     defer { value += 10; print(value); }
     value += 1;
     print(value);
     return 10 / 0;
 }
-export main fn caughtPanic() -> i64 {
+main fn fatalPanic() -> i64 {
     const action = panicking;
     return action(ref counter);
 }
@@ -41,11 +41,14 @@ fn bridge(value: ref i64) -> i64 {
     value += 4;
     return result;
 }
-export main fn suspended() -> i64 {
+main fn suspended() -> i64 {
     var value = counter;
     defer { counter = value; }
     const action = bridge;
     const result = action(ref value);
     return result;
 }
-main fn main() -> i64 { return run(); }
+print(caughtThrow(), cellCounter())
+print(suspended(), cellCounter())
+print(run())
+fatalPanic()

@@ -1,9 +1,0 @@
-fn run() {
-    var msg = "cleanup"
-    defer {
-        print(msg)
-    }
-    print("body")
-}
-
-run()

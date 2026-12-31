@@ -9,7 +9,6 @@ with an install hint, never a silent switch to another generator.
 - Configure locally with `cmake --preset default` (Ninja + Release in `build/`).
   Release is deliberate: this is a compute-heavy compiler, so optimized test runs
   dominate the edit/build/test loop far more than the slightly longer compile.
-  Use the sanitizer presets (Debug + assertions) for correctness passes.
 - Ninja is single-config. A build tree has exactly one binary location —
   `build/xray` (`build/xray.exe` on Windows). Never add a `Release/` or `Debug/`
   subdirectory probe, and never pass `--config` to `cmake --build`/`cmake --install`.
@@ -28,54 +27,33 @@ convention. Piped or redirected output is therefore plain text, and test
 harnesses must not strip ANSI escapes — if you find yourself adding a `sed`
 to remove colour, the gate is what needs fixing.
 
-**Test runners are parallel and order-stable.** A corpus runner fans work out
-with `xargs -P` and writes one self-contained result file per case, then reads
-them back in sorted order, so the report and the tallies are identical to a
-serial run. Keep them free of per-case forks on the hot path (`sed`, `grep`,
-`head`, `basename` per case cost more than the work itself); bash parameter
-expansion does the same job. Portable bash only — no `mapfile` (macOS ships
-bash 3.2) — so the same script runs under Windows Git-Bash.
+**There is one test suite.** `python3 scripts/t.py` builds everything and runs
+it, `python3 scripts/t.py affected` runs what a change can affect, and
+`python3 scripts/sanitize.py address|leak|thread` runs it instrumented.
+`tests/README.md` says where a new test goes. The usual place is a program in a
+catalogue with its exact result, which both backends must produce; a script or
+a C test of its own needs a reason. The suite is quick because one process
+checks many programs and no test waits for a fixed time. Keep it so: a new test
+that takes more than a few seconds needs a better design, and one that uses
+several cores says so with `PROCESSORS`.
 
-**Heavy ctest lanes declare their cost.** Any lane over ~100s carries a `COST`
-matching its measured wall time so a cold run (no `CTestCostData.txt`) schedules
-it first instead of stranding it at the tail. Keep `PROCESSORS` honest about the
-cores a lane actually consumes.
-
-**Validation follows the direct-cutover verification policy.** Use the current
-numbered roadmap and `rules/verification-policy.md` as the gate boundary:
-
-- L0: incremental builds and affected `.xr` positive and negative cases. Hot-path
-  changes immediately run affected performance benchmarks after rebuild.
-- L1: CI builds on Windows, macOS, Linux x64 and Linux ARM64 for the same
-  commit, smoke `run` and `build-run`, valid LIR and
-  register-bytecode tests, and W1-W4 with real host C compilers before main.
-- L2: affected ASan, UBSan and `XR_XIR_PARANOID` coverage, plus an independent
-  runtime ownership review when runtime, RC or code generation changes.
-- L3: the full `.xr` corpus, performance gates, Linux and complete sanitizers
-  in the nightly lane.
-
-On a Windows development machine, run the usual edit, build and test loop with
-MSVC. Use the Native host portability workflow for Linux and macOS. Use WSL
-locally only to investigate a specific Linux failure that needs interactive debugging.
-
-Run the affected coverage for the change. Reuse passed results only when the
-source, effective dependencies, configuration and products are unchanged.
-Do not require a full sanitizer matrix or an independent review for every
-ordinary leaf edit. A failed or unavailable gate remains FAIL or NOT_RUN;
-removing an obsolete target does not turn its old result into a pass.
+**When to run what** is settled in `xray-docs/rules/verification-policy.md`:
+the affected tests before a commit, complete runs on the Windows and the Mac
+machine before `main`, and Linux and the sanitizers in the cloud. A complete run
+must match `tests/quarantine.txt`. A failed check stays a failure, and a check
+that did not run is reported as not run. Never skip a test, loosen a limit or
+change an expected result to get a pass.
 
 **Compiler memory safety remains mandatory.** Strings and metadata crossing
 AST, HIR, XIR, LIR, plan or generated-C boundaries must be copied into the
 receiving owner or transferred explicitly. Never retain a dynamic-array
 member pointer across an operation that can grow the array. Preserve the
 allocation and owned-lifetime checks in the affected metadata/runtime tests.
-External input still receives complete validation. Same-process revalidation
-moves to the paranoid build at the execution cutover; do not silently remove
-checks ahead of that change. The generated-C W1-W4 verifier remains enabled:
-never add a bypass, downgrade its failure, or send malformed C to a compiler.
-Keep `.xr` language inputs and their oracles when retiring an old C harness.
-The smoke ratchet, exact first diagnostics and each product command's
-30-second limit remain in force.
+External input receives complete validation; what the same process made is
+verified again only in the `XR_XIR_PARANOID` build. The generated-C W1-W4
+verifier remains enabled: never add a bypass, downgrade its failure, or send
+malformed C to a compiler. Keep `.xr` language inputs and their exact results
+when retiring an old C harness.
 
 **Generated C is portable C11 first.** The AOT backend and its runtime headers
 must compile with supported MSVC, Clang, GCC, and Zig C providers for the
@@ -109,19 +87,14 @@ the primary tree). Read the file that matches the work:
 - `xray-docs/rules/architecture.md` — the L0→L8 include DAG, `XR_OS_*`
   platform macros, native types via the prelude table, and the task-218/219
   ownership and RC contracts.
-- `xray-docs/rules/dev-workflow.md` — build/test/debug entry points, Windows
-  `scripts/win_pd_test.sh` discipline, and the shared-worktree git rules
+- `xray-docs/rules/dev-workflow.md` — build/test/debug entry points, the
+  test machines, and the shared-worktree git rules
   (no `git stash`, `reset --hard`, or `checkout -- <file>` in a shared tree;
   commit with pathspecs).
 - `xray-docs/rules/design-principles.md` and
   `xray-docs/rules/concurrency-ownership-surface.md` — the language's type and
   sharing model rationale. Accepted language definitions live in `spec/source`;
   older docs that still show `shared` declarations or `any` do not restore them.
-
-(`.devin/rules/` in this repo is the legacy Windsurf-era digest of the same
-rules — its process content is mostly still right, but its `xray-lang.md`
-predates the `shared` removal; on any conflict the `xray-docs/rules/` files
-above are authoritative.)
 
 The rules agents break most often:
 

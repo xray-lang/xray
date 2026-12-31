@@ -1,0 +1,2 @@
+var small: i64 = 7
+var value: i16 | i32 | i64 = small

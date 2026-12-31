@@ -285,7 +285,7 @@ static void module_borrow_sparse_growth(void) {
     }
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         attempts=0;injected=false;fail_at=point;roots=NULL;
         CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(injected && !roots);fail_at=SIZE_MAX;
@@ -354,7 +354,7 @@ static void module_borrow_owner_cases(void) {
     effect_mark_check(baseline);
 
     module_borrow_fixture(&fixture,true);
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         attempts=0;injected=false;fail_at=point;roots=NULL;
         CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(injected && !roots);fail_at=SIZE_MAX;

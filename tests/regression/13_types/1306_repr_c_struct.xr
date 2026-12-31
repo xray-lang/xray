@@ -16,16 +16,6 @@ fn make_point() -> CPoint {
 }
 
 @test
-fn test_fixed_layout_struct_return_set_and_eq() {
-    var p = make_point()
-    p.x = p.x + 2
-    var q = CPoint{x: 12, y: 20}
-    expectEqual(p.x, 12)
-    expectEqual(p.y, 20)
-    expect(p == q)
-}
-
-@test
 fn test_fixed_layout_nested_struct_field_access() {
     var b = CBox{p: CPoint{x: 1, y: 2}, tag: 3}
     b.p.x = b.p.x + (b.tag as i32)

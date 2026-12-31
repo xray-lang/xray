@@ -1,64 +1,19 @@
 #!/usr/bin/env python3
-"""Tiered test runner.
+"""Build a tree and run its tests.
 
-WHY TIERS, AND WHY THIS PARTICULAR CUT
+    scripts/t.py                    every test
+    scripts/t.py affected [BASE]    the tests that the change since BASE can affect (default: origin/main)
+    scripts/t.py -R NAME            a selection; every option of CTest works
 
-A warm Release tree on macOS arm64 took 37m17s for t3 with 16 jobs on
-18 cores. The serial asan_focused and tsan_focused lanes took 1766s and
-145s respectively, including their own builds. Tests that reserve several
-cores can also delay unrelated work, so the short tiers keep a narrower
-inventory. The timings below are individual observations from December 2026.
-The broad runs included failures. Scheduling and cached builds can make
-adjacent tiers finish in a different order.
-
-Each run reports what it did not cover. The exhaustive generator self-test
-replaces its fast profile in t3. Corpus sharding via XR_SHARDS is opt-in,
-is reported on every sharded run, and is rejected by t3.
-
-Focused builds resolve selected test names to build targets. Unfiltered t1,
-t2 and t3 runs build all targets because CTest names can differ from their
-executables or name scripts that consume targets with other names.
-
-USAGE                                           measured wall time
-    python3 scripts/t.py t0       kernel smoke    7.5s
-    python3 scripts/t.py infra    runner self-tests
-    python3 scripts/t.py t0 -R '^test_tiered_test_runner$'   1.5s
-    python3 scripts/t.py t1       before a commit 6m24s
-    python3 scripts/t.py t2       before a push   6m12s
-    python3 scripts/t.py t3       full suite     37m17s
-    python3 scripts/t.py auto     pick a tier from the working-tree diff
-
-Extra arguments are forwarded to ctest, e.g.
-    scripts/t.py t1 --rerun-failed
-    scripts/t.py t0 -R parser
-
-An empty test selection is an error, including after a build refresh. CTest
-execution also enforces --no-tests=error if the inventory changes again.
-
-Each run reports toolchain setup, configure/manifest, incremental build, CTest,
-and auxiliary-corpus wall times separately. Build time includes generated-source
-validation; use .ninja_log to distinguish those checks from compile/link time.
-The total includes toolchain setup and fast-tree configuration, but not Python
-process startup. A skipped or unreached phase has no timing record.
+A complete run builds everything, any other run what its tests name. tests/quarantine.txt judges
+the result: a failure that the table does not list fails the run, and so does a listed test that
+passes. sanitize.py does the same in an instrumented tree.
 
 Environment:
-    XR_BUILD_DIR   build directory (default: build)
-    XR_JOBS        build parallelism (default: cores - 2)
-    XR_CTEST_JOBS  CTest parallelism (default: XR_JOBS, capped at 8 on Windows
-                   where process/toolchain contention makes higher values slower)
-    XR_BUILD_LOCK_TIMEOUT seconds to wait for exclusive ownership of the build
-                   tree (default: 600; 0 fails immediately)
-    XR_NO_BUILD=1  skip the incremental build step
-    XR_SHARDS=N    run only 1/N of the two big corpora (backend diff, AOT
-                   filetests). OFF by default and deliberately so: t2 exists
-                   precisely to catch a backend divergence, and a tier that
-                   silently samples is a tier that silently stops catching
-                   them. Use it when you knowingly want a faster t2 and accept
-                   that 1-1/N of those cases did not run -- the shard is stable
-                   (same cases every time for a given N) and every run prints
-                   what it skipped. t3 ignores it; a release tier runs
-                   everything.
-    XR_SHARD_INDEX which shard to run with XR_SHARDS (default: 0)
+    XR_BUILD_DIR            the configured Ninja tree (default: build)
+    XR_JOBS                 tests at once (default: the cores but two, on Windows at most 10)
+    XR_NO_BUILD=1           run what is built
+    XR_BUILD_LOCK_TIMEOUT   seconds to wait for a tree that another run uses (default: 600)
 """
 
 from __future__ import annotations
@@ -66,811 +21,88 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ElementTree
-from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Callable
 
-
-def _bootstrap() -> None:
-    lib = Path(__file__).resolve().parent.parent / "tests" / "lib"
-    if str(lib) not in sys.path:
-        sys.path.insert(0, str(lib))
-
-
-_bootstrap()
-from xraytest import buildlock, platform, proc, quarantine, sanitizer, workspace  # noqa: E402
-import canonical_program_test_profile as canonical_profile  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/lib"))
+import affected_tests  # noqa: E402
 import check_quarantine  # noqa: E402
-
-# This script narrates around children that write straight to fd 1 (ctest, the
-# build). Block-buffered output would land after theirs and scramble the
-# report, so match a shell's line-at-a-time behaviour.
-sys.stdout.reconfigure(line_buffering=True)
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
-USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-RED = "\033[0;31m" if USE_COLOR else ""
-GREEN = "\033[0;32m" if USE_COLOR else ""
-YELLOW = "\033[0;33m" if USE_COLOR else ""
-BLUE = "\033[0;34m" if USE_COLOR else ""
-BOLD = "\033[1m" if USE_COLOR else ""
-NC = "\033[0m" if USE_COLOR else ""
-
-# Tests that drive an external C toolchain and, in doing so, saturate the
-# machine. Excluded below t3 -- not because they matter less, but because each
-# one costs more than every in-process test combined AND starves whatever ctest
-# schedules alongside it. Ordered by measured cost.
-SLOW_EXTERNAL = ("aot_standalone_suite|asan_focused|lsan_strict|aot_ubsan|"
-                 "test_string_native_error_abi|test_crypto_native_error_abi|"
-                 "test_param_contract_aot|test_compress_native_error_abi")
-
-# check_runtime.py links each numbered client against the runtime library.
-NATIVE_RUNTIME_CLIENTS = ("xray_native_runtime",) + tuple(
-    f"test_native_runtime_{index}" for index in range(10))
-
-# T0 is an edit-feedback contract, not "every test whose current name happens
-# to start with test_".  An open-ended regex once grew from 255 to 458 CTests
-# and forced 344 executable links.  Keep this inventory explicit: the
-# in-process LIR, register-VM and native-runtime kernels, the small VM/native
-# differential, CoreSpec, and this runner's own self-tests.  Every entry maps
-# to the Ninja targets it executes, because script-driven tests run helper
-# executables whose names differ from the CTest name.  The CLI-driven
-# generated-C suites stay in t1/t2 and the current L1 gate.
-T0_TESTS: Dict[str, Tuple[str, ...]] = {
-    # Contracts and runner self-tests.
-    "test_core_spec": ("test_core_spec",),
-    "core_spec_registry": (),
-    "core_spec_registry_self_test": (),
-    "meta_ownership_inventory": (),
-    "test_text_kernel": ("test_text_kernel",),
-    "expected_format_self_test": (),
-    "test_build_tree_lock": (),
-    "test_tiered_test_runner": (),
-    "test_canonical_program_test_profile": (),
-    # LIR construction, verification, passes and the generated-C emitter.
-    "test_lir_core": ("test_lir_core",),
-    "test_lir_carriers": ("test_lir_carriers",),
-    "test_lir_inline": ("test_lir_inline",),
-    "test_lir_inline_faults": ("test_lir_inline_faults",),
-    "test_lir_rebuild": ("test_lir_rebuild",),
-    "test_lir_rebuild_faults": ("test_lir_rebuild_faults",),
-    "test_lir_owner_elide": ("test_lir_owner_elide",),
-    "test_lir_sccp": ("test_lir_sccp",),
-    "test_lir_sccp_faults": ("test_lir_sccp_faults",),
-    "test_lir_c": ("test_lir_c",),
-    "test_lir_c_faults": ("test_lir_c_faults",),
-    "test_lir_allocations": ("test_lir_allocations",),
-    "test_lir_source_input": ("test_lir_source_input",),
-    "test_lir_lower": ("test_lir_lower",),
-    "test_lir_lower_allocations": ("test_lir_lower_allocations",),
-    "test_lir_print": ("test_lir_print",),
-    "test_lir_print_allocations": ("test_lir_print_allocations",),
-    "test_lir_ownership_inventory_scope": (),
-    "test_lir_failure_matrix_driver": (),
-    "test_lir_step_failure_owners": ("xray",),
-    "native_runtime_failure_symbols": ("xray", "xray_native_runtime"),
-    # Register bytecode and the VM that executes it.
-    "register_vm": ("test_register_vm",),
-    "register_vm_print": ("test_register_vm",),
-    "register_vm_alloc": ("test_register_vm_alloc",),
-    "lir_bytecode": ("test_lir_bytecode",),
-    "lir_bytecode_alloc": ("test_lir_bytecode_alloc",),
-    "lir_bytecode_source": ("test_lir_bytecode_source",),
-    "lir_vm_source": ("lir_vm_run",),
-    "lir_vm_output": ("test_lir_vm_output",),
-    # Native runtime linked into generated programs.
-    "native_module_state_owner": ("test_native_module_state",),
-    "native_location_owner": ("test_native_locations",),
-    "native_execution_scope": ("test_native_execution",),
-    "native_runtime_output": NATIVE_RUNTIME_CLIENTS,
-    "native_runtime_failures": NATIVE_RUNTIME_CLIENTS,
-    "native_runtime_link_contract": NATIVE_RUNTIME_CLIENTS,
-    "native_clock_scope": ("test_native_clock",),
-    "native_clock_standalone": ("test_native_clock", "xray_native_runtime"),
-    "native_offset_scope": ("test_native_clock",),
-    # The same programs through the VM and through generated C.
-    "skeleton_diff": ("lir_vm_run", "lir_c_run", "xray_native_runtime"),
-    "f64_negate_native": ("test_lir_bytecode_source",),
-    "i64_equality_native": ("test_lir_bytecode_source", "xray_native_runtime"),
-    "f64_family_native": ("test_lir_bytecode_source", "xray_native_runtime"),
-    "smoke_runner": (),
-}
-T0_CTEST_NAMES = tuple(T0_TESTS)
-T0_BUILD_TARGETS = tuple(dict.fromkeys(
-    target for targets in T0_TESTS.values() for target in targets))
-
-
-def exact_ctest_regex(names: Sequence[str]) -> str:
-    return "^(" + "|".join(re.escape(name) for name in names) + ")$"
-
-
-T0_INCLUDE = exact_ctest_regex(T0_CTEST_NAMES)
-
-TIERS: Dict[str, Tuple[str, str, str]] = {
-    # tier: (include, exclude, not_covered)
-    "t0": (T0_INCLUDE, SLOW_EXTERNAL,
-           "CLI-driven generated-C and native suites, the rest of the current L1 "
-           "gate, unselected unit/meta tests, full compile-error corpus, "
-           "full backend differential, regression corpus, "
-           "broad AOT suites and sanitizers"),
-    # + the VM-executed corpora: regression, syntax, bytecode, stdlib.
-    "t1": ("", f"{SLOW_EXTERNAL}|^backend_diff|^task190_|^aot_|"
-           "^ffi_|^install_|^native_output|^binary_|^dap_|"
-           "^global_evidence",
-           "VM/AOT differential, AOT suites, sanitizers"),
-    # + differential and AOT, including the generated-C UBSan lane. This is the
-    # tier that can actually catch a backend divergence.
-    "t2": ("", "asan_focused|lsan_strict", "ASan/LSan lanes"),
-    "t3": ("", "", ""),
-}
-
-TEST_NAME_RE = re.compile(r"^\s*Test\s*#[0-9]+:\s*(\S+)")
-# Top-level executables are real linker outputs; subdirectory targets often
-# have phony aliases. Both are buildable names in Ninja's target inventory.
-NINJA_TARGET_RE = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*): \S+$")
-
-
-def anchored_path_regex(clauses: Sequence[str]) -> "re.Pattern[str]":
-    """Compile repository-relative routing clauses into one anchored pattern.
-
-    Every clause must name paths that exist. A clause whose directory was
-    removed keeps compiling but silently stops routing anything, so the
-    runner's self-test requires each one to match at least one tracked file.
-    """
-    return re.compile("^(" + "|".join(clauses) + ")")
-
-
-# The IR both executors consume (xir, lowered to lir, which also emits the
-# generated C), the executors themselves (register VM and native runtime), the
-# instruction-set registry and the build graph. A change here can make the two
-# executors diverge, which only t2 checks.
-BACKEND_PATH_CLAUSES = (
-    r"src/lir/",
-    r"src/types/",
-    r"src/xir/",
-    r"src/vm/",
-    r"src/runtime/",
-    r"xisa/",
-    r"CMakeLists\.txt$",
-)
-BACKEND_TOUCHED = anchored_path_regex(BACKEND_PATH_CLAUSES)
-FOCUSED_CTEST_OPTIONS = {
-    "-R", "--tests-regex", "-L", "--label-regex", "-I", "--tests-information",
-    "--rerun-failed", "--tests-from-file",
-}
-
-PRODUCTION_CACHE_VALUES = {
-    "CMAKE_GENERATOR": "Ninja",
-    "CMAKE_BUILD_TYPE": "Release",
-    "ENABLE_ASAN": "OFF",
-    "ENABLE_UBSAN": "OFF",
-    "ENABLE_TSAN": "OFF",
-    "ENABLE_MSAN": "OFF",
-}
-
-
-@dataclass(frozen=True)
-class ExactProfile:
-    tests: Tuple[str, ...]
-    targets: Tuple[str, ...]
-    include_xray: bool
-    not_covered: str
-    allow_no_build_targets: bool = False
-
-
-EXACT_PROFILES = {
-    "infra": ExactProfile(
-        tests=("test_build_tree_lock", "test_tiered_test_runner",
-               "test_canonical_program_test_profile"),
-        targets=(),
-        include_xray=False,
-        allow_no_build_targets=True,
-        not_covered=("all product compiler/runtime tests, compile-error corpora, native "
-                     "toolchains, sanitizers and release qualification"),
-    ),
-}
-
-INFRA_EDIT_PATH = re.compile(
-    r"^(scripts/t\.py|tests/lib/xraytest/buildlock\.py|"
-    r"tests/lib/tests/test_(t_runner|buildlock)\.py)$")
-DOCUMENTATION_PATH = re.compile(r"(^|/)(README[^/]*|[^/]+\.md)$")
-
-
-def usage(code: int = 0) -> int:
-    doc = __doc__ or ""
-    start = doc.find("USAGE")
-    print(doc[start:].split("\n\nEnvironment:")[0] if start >= 0 else doc)
-    return code
+from affected_tests import Failure, Tree, build, run_tool  # noqa: E402
+from xraytest import buildlock, msvc, platform, proc, quarantine  # noqa: E402
 
 
 def default_jobs() -> int:
-    cores = platform.cpu_count()
-    return max(1, cores - 2) if cores > 3 else 1
+    jobs = max(1, platform.cpu_count() - 2)
+    return min(jobs, 10) if platform.IS_WINDOWS else jobs
 
 
-def default_ctest_jobs(build_jobs: int) -> int:
-    return min(build_jobs, 8) if platform.IS_WINDOWS else build_jobs
+def listed(tree: Tree, options: "list[str]") -> "list[str]":
+    listing = run_tool([tree.ctest, "--test-dir", str(tree.build), "--show-only=json-v1", *options])
+    return [test["name"] for test in json.loads(listing).get("tests") or []]
 
 
-def git_lines(args: Sequence[str]) -> List[str]:
-    result = proc.run(["git", *args], cwd=REPO_ROOT)
-    if not result.ok:
-        return []
-    return [line for line in result.stdout.decode("utf-8", "replace").splitlines()
-            if line.strip()]
+def affected(tree: Tree, base: str) -> "list[str]":
+    """Print the selection with its reasons; the options that make CTest run it."""
+    names = affected_tests.report(tree, base)
+    return ["-R", "^(" + "|".join(map(re.escape, names)) + ")$"] if names else []
 
 
-def choose_run_for_paths(changed: Sequence[str]) -> Tuple[str, str]:
-    """Return a named exact profile or a conservative broad tier.
+def run(folder: Path, arguments: "list[str]") -> int:
+    tree = Tree.open(folder).refresh()
+    if arguments[:1] == ["affected"]:
+        arguments = affected(tree.resolve_all(), *arguments[1:2] or ["origin/main"])
+        if not arguments:
+            print("The change reaches no test")
+            return 0
+    names = listed(tree, arguments)
+    if not names:
+        raise Failure("no test matches")
 
-    Exact profiles are permitted only when every non-documentation path has a
-    declared owner. Mixed or unknown paths escalate; they never inherit the
-    narrowest rule that happened to match one file.
-    """
-    if not changed:
-        return "t0", "working tree is clean"
-
-    substantive = [path.replace("\\", "/") for path in changed
-                   if not DOCUMENTATION_PATH.search(path.replace("\\", "/"))]
-    if not substantive:
-        return "t0", "documentation-only change"
-
-    if all(INFRA_EDIT_PATH.search(path) for path in substantive):
-        return "infra", "test-runner infrastructure is fully owned by the infra profile"
-
-    if any(BACKEND_TOUCHED.search(path) for path in substantive):
-        return "t2", "backend, runtime, ISA or build-graph change"
-    if any(path.startswith("src/") for path in substantive):
-        return "t1", "compiler source outside an exact owned profile"
-    return "t1", "unowned or mixed change; conservatively escalated"
-
-
-def choose_run_from_diff() -> str:
-    """Choose a bounded profile/tier and explain the complete path decision."""
-    changed = sorted(set(git_lines(["diff", "--name-only", "HEAD"])
-                         + git_lines(["ls-files", "--others", "--exclude-standard"])))
-    run, reason = choose_run_for_paths(changed)
-    print(f"auto rule: {reason}; running {run}")
-
-    for path in changed[:12]:
-        print(f"       {path}")
-    if len(changed) > 12:
-        print("       ...")
-    return run
-
-
-def print_exact_inventory(label: str, items: Sequence[str]) -> None:
-    """Print an exact machine selection without one unbounded output line."""
-    print(f"{BLUE}==>{NC} exact {label} ({len(items)})")
-    line = "    "
-    for item in items:
-        addition = item if line == "    " else f", {item}"
-        if len(line) + len(addition) > 108:
-            print(line)
-            line = f"    {item}"
-        else:
-            line += addition
-    if line != "    ":
-        print(line)
-
-
-def validate_exact_inventory(label: str, selected: Sequence[str],
-                             expected: Sequence[str]) -> bool:
-    selected_set = set(selected)
-    expected_set = set(expected)
-    missing = sorted(expected_set - selected_set)
-    unexpected = sorted(selected_set - expected_set)
-    if not missing and not unexpected and len(selected) == len(expected):
-        return True
-    print(f"{RED}{label} inventory mismatch{NC}")
-    for name in missing:
-        print(f"    missing: {name}")
-    for name in unexpected:
-        print(f"    unexpected: {name}")
-    if len(selected) != len(set(selected)):
-        print("    duplicate selected CTest name")
-    return False
-
-
-def ctest_names(build_dir: Path, args: Sequence[str]) -> List[str]:
-    result = proc.run(["ctest", "-N", *args], cwd=build_dir)
-    names = []
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = TEST_NAME_RE.match(line)
-        if match:
-            names.append(match.group(1))
-    return names
-
-
-@contextmanager
-def timed_phase(name: str):
-    """Report wall time even on failure without changing the phase outcome."""
     started = time.perf_counter()
-    try:
-        yield
-    finally:
-        print(f"{BLUE}==>{NC} timing: {name}={time.perf_counter() - started:.3f}s")
+    if not platform.env_flag("XR_NO_BUILD"):
+        if len(names) == len(tree.inventory):
+            build(tree, ["all"])
+        else:
+            tree = tree.resolve_all()
+            build(tree, tree.build_targets(names))
+    built = time.perf_counter()
 
-
-def has_explicit_ctest_selection(args: Sequence[str]) -> bool:
-    """Return whether forwarded ctest arguments intentionally narrow the run."""
-    for argument in args:
-        if argument in FOCUSED_CTEST_OPTIONS:
-            return True
-        if ((argument.startswith("-R") or argument.startswith("-L")) and
-                len(argument) > 2):
-            return True
-        if any(argument.startswith(f"{option}=")
-               for option in FOCUSED_CTEST_OPTIONS if option.startswith("--")):
-            return True
-    return False
-
-
-def has_ctest_option(args: Sequence[str], option: str) -> bool:
-    """Return whether forwarded arguments already claim an owned CTest option."""
-    return option in args or any(argument.startswith(f"{option}=") for argument in args)
-
-
-def run_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str],
-              expected: Sequence[str] = ()) -> int:
-    """Run CTest and prove an exact profile executed its complete inventory."""
-    command = ["ctest", *args, "--no-tests=error"]
-    if not expected:
-        return subprocess.call(command, cwd=str(build_dir), env=env)
-
-    with workspace.Workspace("xray_t_ctest_evidence") as evidence:
-        report = evidence.path("ctest.xml")
-        code = subprocess.call([*command, "--output-junit", str(report)],
-                               cwd=str(build_dir), env=env)
-        try:
-            executed = canonical_profile.executed_ctest_names(report)
-        except canonical_profile.InventoryError as error:
-            print(f"{RED}CTest execution inventory invalid{NC}: {error}")
-            return code or 1
-        if not validate_exact_inventory("executed CTest", executed, expected):
-            return code or 1
-        print_exact_inventory("executed CTest names", executed)
-        return code
-
-
-def run_complete_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str],
-                       selected: Sequence[str]) -> int:
-    """Run a whole tier and judge it by the table of known failures.
-
-    CTest fails while any known failure remains, so its exit code cannot say
-    whether something new broke. The comparison can, in both directions.
-    """
-    with workspace.Workspace("xray_t_ctest_report") as folder:
-        given = [index for index, value in enumerate(args) if value == "--output-junit"]
-        report = (build_dir / args[given[-1] + 1] if given and given[-1] + 1 < len(args)
-                  else folder.path("ctest.xml"))
-        extra = [] if given else ["--output-junit", str(report)]
-        # The failing cases of a suite are read from its output, and CTest
-        # drops the end of an output over its limit.
-        subprocess.call(["ctest", *args, *extra, "--no-tests=error",
-                         "--test-output-size-failed", str(1 << 24)], cwd=str(build_dir), env=env)
-        try:
-            executed = tuple(quarantine.read_junit(report))
-            problems = check_quarantine.check(build_dir, report)
-        except (OSError, ElementTree.ParseError, quarantine.QuarantineError) as error:
-            print(f"{RED}CTest report invalid{NC}: {error}")
-            return 1
-    if not validate_exact_inventory("executed CTest", executed, selected):
-        return 1
-    print(f"{BLUE}==>{NC} known failures: "
-          + (f"{len(problems)} difference(s) from the table" if problems else "exactly the table"))
-    for problem in problems:
-        print(f"    {problem}")
+    report = tree.build / "t-results.xml"
+    report.unlink(missing_ok=True)
+    # The failing cases of a suite are read from its output, of which CTest drops the end.
+    proc.run_passthrough([tree.ctest, "--test-dir", str(tree.build), "--output-on-failure", "--no-tests=error",
+                          "-j", str(platform.env_int("XR_JOBS", default_jobs())), "--output-junit", str(report),
+                          "--test-output-size-failed", str(1 << 24), *arguments])
+    if not report.is_file():
+        raise Failure("CTest wrote no report")
+    problems = [f"did not run: {name}" for name in sorted(set(names) - set(quarantine.read_junit(report)))]
+    problems += check_quarantine.check(tree.build, report, registered=set(tree.inventory))
+    print("\n".join(problems) or "Every known failure and no other")
+    print(f"{len(names)} of {len(tree.inventory)} tests {'failed' if problems else 'passed'}: "
+          f"{built - started:.0f} s to build, {time.perf_counter() - built:.0f} s to run")
     return 1 if problems else 0
 
 
-def production_build_identity_errors(build_dir: Path) -> Tuple[str, ...]:
-    """Return every reason a tree cannot provide production t2/t3 evidence."""
-    cache = build_dir / "CMakeCache.txt"
+def guarded(folder: Path, action: "Callable[[], int]") -> int:
+    """Run the action as the only user of the build tree."""
     try:
-        lines = cache.read_text(encoding="utf-8", errors="strict").splitlines()
-    except (OSError, UnicodeError) as error:
-        return (f"cannot read {cache}: {error}",)
-
-    required = {"CMAKE_HOME_DIRECTORY", *PRODUCTION_CACHE_VALUES}
-    values: Dict[str, str] = {}
-    errors: List[str] = []
-    for line in lines:
-        key, separator, value = line.partition("=")
-        if not separator or ":" not in key:
-            continue
-        name = key.split(":", 1)[0]
-        if name not in required:
-            continue
-        if name in values:
-            errors.append(f"duplicate CMake cache entry: {name}")
-            continue
-        values[name] = value.strip()
-
-    for name in sorted(required - set(values)):
-        errors.append(f"missing CMake cache entry: {name}")
-
-    home = values.get("CMAKE_HOME_DIRECTORY")
-    if home:
-        home_path = Path(home)
-        if not home_path.is_absolute():
-            errors.append(f"CMAKE_HOME_DIRECTORY is not absolute: {home!r}")
-        else:
-            actual_root = os.path.normcase(os.path.normpath(
-                str(home_path.resolve(strict=False))))
-            expected_root = os.path.normcase(os.path.normpath(
-                str(REPO_ROOT.resolve(strict=False))))
-        if home_path.is_absolute() and actual_root != expected_root:
-            errors.append(
-                f"CMAKE_HOME_DIRECTORY is {home!r}, expected {str(REPO_ROOT)!r}"
-            )
-
-    for name, expected in PRODUCTION_CACHE_VALUES.items():
-        actual = values.get(name)
-        if actual is not None and actual != expected:
-            errors.append(f"{name} is {actual!r}, expected {expected!r}")
-    return tuple(errors)
+        with buildlock.BuildTreeLock(folder):
+            return action()
+    except (Failure, TimeoutError, msvc.MsvcError, quarantine.QuarantineError) as error:
+        print(f"{Path(sys.argv[0]).name}: {error}", file=sys.stderr)
+        return 2
 
 
-def validate_production_build(build_dir: Path) -> bool:
-    """Fail closed unless a t2/t3 tree is the exact production configuration."""
-    errors = production_build_identity_errors(build_dir)
-    if not errors:
-        print(f"{BLUE}==>{NC} production build identity verified")
-        return True
-    print(f"{RED}PRODUCTION BUILD PREFLIGHT FAILED{NC}: {build_dir}")
-    for error in errors:
-        print(f"    {error}")
-    print("    configure a separate Ninja Release tree with embedded stdlib, "
-          "and sanitizers disabled")
-    return False
-
-
-@timed_phase("manifest/configure")
-def refresh_cmake_manifest(build_dir: Path, jobs: int) -> bool:
-    """Refresh Ninja's CMake/CTest inventory before selecting build targets.
-
-    `ninja -t targets` and `ctest -N` do not trigger Ninja's automatic CMake
-    regeneration.  Without this preflight a newly registered test appears only
-    during the subsequent build, after target selection, and CTest then reports
-    a missing executable.  Building the `build.ninja` manifest is a no-op on an
-    up-to-date tree and performs only the required reconfigure on a stale one.
-    """
-    if not (build_dir / "build.ninja").is_file():
-        return True
-    result = proc.run(["cmake", "--build", str(build_dir), "-j", str(jobs),
-                       "--target", "build.ninja"])
-    if result.ok:
-        return True
-    print(f"{RED}CMAKE MANIFEST REFRESH FAILED{NC}")
-    sys.stdout.write(result.combined_text())
-    return False
-
-
-@timed_phase("build (dependency checks + compile + link)")
-def build_selected(build_dir: Path, selected: Sequence[str], jobs: int,
-                   include_xray: bool = True,
-                   required_targets: Sequence[str] = (),
-                   allow_no_targets: bool = False,
-                   explain_targets: bool = False,
-                   build_all: bool = False) -> bool:
-    """Build exactly what this run needs.
-
-    Broad tiers build Ninja's all target to supply executables and script
-    dependencies whose targets differ from CTest names. Other runs build the
-    matching targets and `xray` for script-driven tests. An exact profile may
-    opt out when its inventory contains no product-CLI test.
-    """
-    if build_all:
-        targets = ["all"]
-    else:
-        targets: List[str] = ["xray"] if include_xray else []
-        known = proc.run(["ninja", "-C", str(build_dir), "-t", "targets", "all"])
-        if known.ok:
-            available = {match.group(1)
-                         for match in (NINJA_TARGET_RE.match(line) for line in
-                                       known.stdout.decode("utf-8", "replace").splitlines())
-                         if match}
-            missing_targets = sorted(set(required_targets) - available)
-            if missing_targets:
-                print(f"{RED}BUILD PROFILE INVALID{NC}: required Ninja target(s) missing")
-                for target in missing_targets:
-                    print(f"    {target}")
-                return False
-            targets.extend(required_targets)
-            targets.extend(sorted(set(selected) & available))
-            targets = list(dict.fromkeys(targets))
-            if not targets and allow_no_targets:
-                print(f"{BLUE}==>{NC} building 0 targets (script-only exact profile)")
-                return True
-        else:
-            # No target list available: fall back to a full build rather than
-            # silently under-building and testing stale binaries.
-            targets = []
-
-    if targets and not build_all:
-        print(f"{BLUE}==>{NC} building {len(targets)} target(s)")
-        if explain_targets:
-            print_exact_inventory("build targets", targets)
-    else:
-        print(f"{BLUE}==>{NC} building (all targets)")
-    argv = ["cmake", "--build", str(build_dir), "-j", str(jobs)]
-    for target in targets:
-        argv += ["--target", target]
-
-    log = build_dir / ".t-build.log"
-    result = proc.run(argv)
-    log.write_text(result.combined_text(), encoding="utf-8", newline="\n")
-    if result.ok:
-        return True
-    print(f"{RED}BUILD FAILED{NC}")
-    shown = 0
-    for line in result.combined_text().splitlines():
-        if "error:" in line:
-            print(line)
-            shown += 1
-            if shown >= 20:
-                break
-    return False
-
-
-@timed_phase("regression corpus")
-def run_regression_corpus(build_dir: Path) -> bool:
-    """Use the same exact report and ratchet as the standalone corpus gate.
-
-    The corpus gate owns one public runner (`xray test`) and its own pass
-    ratchet, so this passes only the binary and the report path. The backend
-    differential is a separate ctest lane and no longer runs inside the corpus
-    gate; passing it here would fail the phase on an argument the gate does not
-    accept.
-    """
-    print(f"{BLUE}==>{NC} regression corpus")
-    command = [sys.executable, REPO_ROOT / "scripts" / "check_regression_corpus.py",
-               "--xray", build_dir / platform.exe_name("xray"),
-               "--json", build_dir / "regression-report.json"]
-    result = proc.run(command, cwd=REPO_ROOT)
-    sys.stdout.write(result.combined_text())
-    return result.ok
-
-
-def _run_main(argv: List[str]) -> int:
-    if len(argv) < 2:
-        return usage(1)
-    tier = argv[1]
-    extra = argv[2:]
-    if tier in ("-h", "--help", "help"):
-        return usage(0)
-
-    if tier == "auto":
-        tier = choose_run_from_diff()
-    exact_profile = EXACT_PROFILES.get(tier)
-    if tier not in TIERS and exact_profile is None:
-        print(f"Unknown tier '{tier}'")
-        return usage(1)
-
-    started = time.perf_counter()
-
-    def toolchain_log(message: str, *, error: bool = False) -> None:
-        stream = sys.stderr if error else sys.stdout
-        color = RED if error else BLUE
-        print(f"{color}==>{NC} {message}", file=stream)
-
-    with timed_phase("toolchain setup"):
-        if not sanitizer.activate_windows_msvc_environment(toolchain_log):
-            return 1
-
-    build_dir = Path(os.environ.get("XR_BUILD_DIR", "build"))
-    build_jobs = platform.env_int("XR_JOBS", default_jobs())
-    ctest_jobs = platform.env_int("XR_CTEST_JOBS", default_ctest_jobs(build_jobs))
-
-    shards = platform.env_int("XR_SHARDS", 1)
-    shard_index = platform.env_int("XR_SHARD_INDEX", 0)
-    if shards < 1:
-        print(f"{RED}Error{NC}: XR_SHARDS must be >= 1")
-        return 1
-    if not 0 <= shard_index < shards:
-        print(f"{RED}Error{NC}: XR_SHARD_INDEX must be in [0,{shards})")
-        return 1
-    if shards > 1 and exact_profile is not None:
-        print(f"{RED}Error{NC}: XR_SHARDS is not accepted by exact profile "
-              f"{tier}.")
-        return 1
-    if shards > 1 and tier == "t3":
-        print(f"{RED}Error{NC}: XR_SHARDS is not allowed for t3 — a release "
-              "tier runs every case.")
-        return 1
-
-    if not build_dir.is_dir():
-        print(f"{RED}Error{NC}: build directory '{build_dir}' does not exist.")
-        print("Configure one first:  cmake --preset default   "
-              "(Ninja + Release in build/)")
-        return 1
-
-    if tier in ("t2", "t3") and not validate_production_build(build_dir):
-        return 1
-
-    kind = "profile" if exact_profile is not None else "tier"
-    print(f"{BOLD}{kind} {tier}{NC}  build={build_dir}  "
-          f"build_jobs={build_jobs}  ctest_jobs={ctest_jobs}")
-    print("=" * 72)
-
-    if not refresh_cmake_manifest(build_dir, build_jobs):
-        return 1
-
-    focused_selection = exact_profile is None and has_explicit_ctest_selection(extra)
-    if exact_profile is not None:
-        include = exact_ctest_regex(exact_profile.tests)
-        exclude = ""
-        not_covered = exact_profile.not_covered
-    else:
-        include, exclude, not_covered = TIERS[tier]
-    if focused_selection:
-        focus_gap = f"unselected {tier} tests and auxiliary corpora"
-        not_covered = f"{focus_gap}, {not_covered}" if not_covered else focus_gap
-    ctest_args = ["--output-on-failure", "-j", str(ctest_jobs)]
-    if include:
-        ctest_args += ["-R", include]
-    if exclude:
-        ctest_args += ["-E", exclude]
-
-    selected = ctest_names(build_dir, ctest_args + extra)
-    total = len(ctest_names(build_dir, []))
-    print(f"{BLUE}==>{NC} ctest: {len(selected)}/{total} tests")
-    if not selected:
-        print(f"{RED}TEST SELECTION FAILED{NC}: no tests match the selected tier and filters")
-        return 1
-
-    exact_expected: Sequence[str] = ()
-    required_targets: Sequence[str] = ()
-    include_xray = True
-    allow_no_targets = False
-    if exact_profile is not None:
-        exact_expected = exact_profile.tests
-        required_targets = exact_profile.targets
-        include_xray = exact_profile.include_xray
-        allow_no_targets = exact_profile.allow_no_build_targets
-    elif tier == "t0" and not focused_selection:
-        exact_expected = T0_CTEST_NAMES
-        required_targets = T0_BUILD_TARGETS
-
-    if exact_expected:
-        if not validate_exact_inventory(f"{tier} exact profile", selected,
-                                        exact_expected):
-            return 1
-        if has_ctest_option(extra, "--output-junit"):
-            print(f"{RED}Error{NC}: exact profiles own --output-junit evidence output")
-            return 1
-        print_exact_inventory("CTest names", selected)
-
-    build_all = tier in ("t1", "t2", "t3") and not focused_selection
-    if not platform.env_flag("XR_NO_BUILD"):
-        if not build_selected(
-            build_dir,
-            selected,
-            build_jobs,
-            include_xray=include_xray,
-            required_targets=required_targets,
-            allow_no_targets=allow_no_targets,
-            explain_targets=bool(exact_expected),
-            build_all=build_all,
-        ):
-            return 1
-        refreshed = ctest_names(build_dir, ctest_args + extra)
-        if not refreshed:
-            print(f"{RED}TEST SELECTION FAILED{NC}: no tests remain after the build refresh")
-            return 1
-        if refreshed != selected:
-            print(f"{YELLOW}==>{NC} CTest inventory changed during build; rebuilding exact "
-                  "selection")
-            selected = refreshed
-            total = len(ctest_names(build_dir, []))
-            print(f"{BLUE}==>{NC} ctest: {len(selected)}/{total} tests (refreshed)")
-            if not build_selected(
-                build_dir,
-                selected,
-                build_jobs,
-                include_xray=include_xray,
-                required_targets=required_targets,
-                allow_no_targets=allow_no_targets,
-                explain_targets=bool(exact_expected),
-                build_all=build_all,
-            ):
-                return 1
-        if exact_expected and not validate_exact_inventory(
-                f"{tier} exact profile", selected, exact_expected):
-            return 1
-
-    env = dict(os.environ)
-    env.setdefault("XRAY_TEST_JOBS", str(ctest_jobs))
-    if shards > 1:
-        # Both big corpora already implement a stable 0-based shard of their
-        # case list, so this only forwards the request.
-        env.update({
-            "XRAY_DIFF_SHARD_TOTAL": str(shards),
-            "XRAY_DIFF_SHARD_INDEX": str(shard_index),
-            "XRAY_AOT_SHARD_TOTAL": str(shards),
-            "XRAY_AOT_SHARD_INDEX": str(shard_index),
-        })
-        print(f"{YELLOW}==>{NC} sharding: backend-diff and AOT corpora run "
-              f"shard {shard_index}/{shards} only")
-        dropped = f"{100 - 100 // shards}% of the backend-diff and AOT filetest cases (XR_SHARDS={shards})"
-        not_covered = f"{not_covered}, {dropped}" if not_covered else dropped
-
-    with timed_phase("ctest"):
-        if exact_expected or focused_selection:
-            code = run_ctest(build_dir, [*ctest_args, *extra], env, exact_expected)
-        else:
-            code = run_complete_ctest(build_dir, [*ctest_args, *extra], env, selected)
-
-    if not focused_selection:
-        if tier in ("t1", "t2", "t3") and not run_regression_corpus(build_dir):
-            code = 1
-
-    # t0 runs an exact negative smoke inventory. t1 already includes the full
-    # compile_error_tests CTest, so repeating all cases here made t0 slower than
-    # the tier above it and let one divergent case consume the entire edit loop.
-    if tier == "t0" and code == 0 and not focused_selection:
-        print(f"{BLUE}==>{NC} compile-error smoke")
-        env["XRAY_BIN"] = str(build_dir / platform.exe_name("xray"))
-        with timed_phase("compile-error smoke"):
-            corpus = proc.run([sys.executable, REPO_ROOT / "tests" / "compile_errors"
-                               / "run_compile_error_tests.py", "--case-list",
-                               REPO_ROOT / "tests" / "compile_errors"
-                               / "t0_cases.txt"], env=env, cwd=REPO_ROOT)
-        for line in corpus.combined_text().splitlines()[-6:]:
-            print(line)
-        if not corpus.ok:
-            code = 1
-
-    elapsed = int(time.perf_counter() - started)
-    print("=" * 72)
-    verdict = f"{GREEN}PASS{NC}" if code == 0 else f"{RED}FAIL{NC}"
-    print(f"{kind} {BOLD}{tier}{NC}  {verdict}  {elapsed // 60}m{elapsed % 60:02d}s")
-
-    # A tier that stayed quiet about its own limits is how a green check turns
-    # into false confidence. Say what was not covered, every time.
-    if not_covered:
-        print(f"{YELLOW}not covered by {tier}{NC}: {not_covered}")
-        nxt = {"t0": "t1", "t1": "t2", "t2": "t3"}.get(tier)
-        if nxt:
-            print(f"  next: scripts/t.py {nxt}")
-
-    return code
-
-
-def requested_build_dir() -> Path:
-    """Resolve the exact tree before configure so every writer shares a lock."""
-    return Path(os.environ.get("XR_BUILD_DIR", "build")).resolve()
-
-
-def main(argv: List[str]) -> int:
-    if len(argv) >= 2 and argv[1] in ("-h", "--help", "help"):
-        return _run_main(argv)
-    try:
-        lease = buildlock.BuildTreeLock(requested_build_dir())
-    except ValueError as error:
-        print(f"{RED}Error{NC}: {error}")
-        return 1
-
-    print(f"{BLUE}==>{NC} build-tree lease: {lease.build_dir}")
-    try:
-        with timed_phase("build-tree wait"):
-            if not lease.acquire():
-                owner = lease.owner_text()
-                print(f"{RED}BUILD TREE BUSY{NC}: {lease.build_dir}")
-                if owner:
-                    print(f"    owner: {owner}")
-                return 1
-        return _run_main(argv)
-    finally:
-        lease.release()
+def main(arguments: "list[str]") -> int:
+    if arguments[:1] in (["-h"], ["--help"], ["help"]):
+        print(__doc__.strip())
+        return 0
+    folder = Path(os.environ.get("XR_BUILD_DIR", ROOT / "build"))
+    return guarded(folder, lambda: (msvc.activate(), run(folder, arguments))[-1])
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main(sys.argv[1:]))

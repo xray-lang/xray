@@ -1,0 +1,6 @@
+const counter = Atomic(40)
+const alias = counter
+print(alias.fetchAdd(2), counter.load())
+print(counter.swap(7))
+var (old, matched) = alias.compareExchange(7, 9)
+print(old, matched, counter.load())

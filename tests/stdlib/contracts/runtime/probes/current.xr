@@ -1,9 +1,0 @@
-import runtime
-
-// The collector toggle has no successor to observe: the contract registers
-// that case as removed.
-
-assert(runtime.liveBytes() >= 0)
-assert(runtime.liveObjects() >= 0)
-assert(runtime.liveHandles() == 0)
-print("{\"case\":\"heap-counters\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")

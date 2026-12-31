@@ -1,0 +1,149 @@
+{
+  "capabilities": {
+    "stdout": "17\n23\n17\n23\n17\n23\n17\n23\n17\n23\n9\n9\n17\n17\n17\n23\n17\n17\n17\n17\n"
+  },
+  "capabilities_reject": {
+    "source_error": "{source}:5:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; decode an Array of its elements"
+  },
+  "encode_only_0": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"
+  },
+  "encode_only_1": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "encode_only_2": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "tuple_with_callback": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "Encodable_0": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "Decodable_0": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "Encodable_1": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "Decodable_1": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "Encodable_2": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"
+  },
+  "Decodable_2": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires a concrete @derive(JSON) class without a base class"
+  },
+  "Encodable_3": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"
+  },
+  "Decodable_3": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON decoding does not write private fields"
+  },
+  "Encodable_4": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: the keys of a JSON object are strings"
+  },
+  "Decodable_4": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: the keys of a JSON object are strings"
+  },
+  "Encodable_5": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; encode an Array of its elements"
+  },
+  "Decodable_5": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; decode an Array of its elements"
+  },
+  "closure_Encodable": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "unbounded_Encodable": {
+    "source_error": "{source}:2:34: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Encodable"
+  },
+  "shadow_Encodable": {
+    "source_error": "{source}:1:42: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "closure_Decodable": {
+    "source_error": "{source}:3:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a function has no JSON form"
+  },
+  "unbounded_Decodable": {
+    "source_error": "{source}:2:34: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Decodable"
+  },
+  "shadow_Decodable": {
+    "source_error": "{source}:1:42: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "parameters": {
+    "stdout": "23\n23\n"
+  },
+  "invalid_parameter_0": {
+    "source_error": "{source}:4:7: error: E0358: this type argument does not satisfy the constraint of its parameter: the keys of a JSON object are strings"
+  },
+  "invalid_parameter_1": {
+    "source_error": "{source}:4:7: error: E0358: this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; decode an Array of its elements"
+  },
+  "positive_0": {},
+  "positive_1": {},
+  "positive_2": {},
+  "positive_3": {},
+  "positive_4": {},
+  "positive_5": {},
+  "positive_6": {},
+  "positive_7": {},
+  "positive_8": {},
+  "negative_0": {
+    "source_error": "{source}:1:11: error: JSON is a namespace, not a value type"
+  },
+  "negative_1": {
+    "source_error": "{source}:1:22: error: () is the value of a function that returns nothing; this place needs another type"
+  },
+  "negative_2": {
+    "source_error": "{source}:2:22: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "negative_3": {
+    "source_error": "{source}:2:22: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "negative_4": {
+    "source_error": "{source}:2:22: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "negative_5": {
+    "source_error": "{source}:1:18: error: E0358: this type argument does not satisfy the constraint of its parameter: the keys of a JSON object are strings"
+  },
+  "negative_6": {
+    "source_error": "{source}:2:22: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "negative_7": {
+    "source_error": "{source}:3:22: error: JSON composite conversion requires explicit JSON.value"
+  },
+  "negative_8": {
+    "source_error": "{source}:2:11: error: E0351: there is no type with this name here: `JSON.Value`"
+  },
+  "negative_9": {
+    "source_error": "{source}:1:36: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "negative_10": {
+    "source_error": "{source}:2:13: error: E0380: a value of this type has no such member: `x`"
+  },
+  "negative_11": {
+    "source_error": "{source}:2:12: error: E0322: this value takes no index"
+  },
+  "negative_12": {
+    "source_error": "{source}:2:7: error: E0352: `len` does not take a value of this type"
+  },
+  "negative_13": {
+    "source_error": "{source}:1:21: error: E0352: the type of this value is not a member of the union"
+  },
+  "negative_14": {
+    "source_error": "{source}:1:34: error: E0326: Map literal values have different types: string and i64\n{source}:1:20: note: the first value is string; without a declared Map type, every value must be string\n{source}:1:12: note: for a fixed set of fields, declare a struct: struct Values { name: string; age: i64 }, then write Values{name: \"Alice\", age: 30}\n{source}:1:5: note: for JSON data, declare the type: var values: JSON.Object = {...}\n{source}:1:5: note: to keep both types in one Map, declare Map<string, i64 | string>"
+  },
+  "alias_root_0": {
+    "source_error": "{source}:1:38: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "alias_root_1": {
+    "source_error": "{source}:1:41: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "alias_root_2": {
+    "source_error": "{source}:2:16: error: type alias cannot be used as a namespace in a qualified type name"
+  },
+  "import": {
+    "source_error": "{source}:2:22: error: E0352: `null` needs a place whose type can be null"
+  }
+}

@@ -1,0 +1,5 @@
+fn q(n: i64, d: i64) -> i64 { return n / d }
+fn r(n: i64, d: i64) -> i64 { return n % d }
+print(1)
+print(r(7, 0))
+print(99)

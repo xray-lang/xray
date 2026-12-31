@@ -11,6 +11,7 @@
  *   caller cancels in a later reading, the answer is that and not the mistakes
  *   that are known so far.
  */
+#include "../../fault_points.h"
 #include "api/xsource_compile.h"
 #include "types/xcompile_memory.h"
 #include "base/xcompile_request.h"
@@ -97,7 +98,7 @@ int main(void) {
     CHECK(sites > 0 && nothing_left(resources, held));
 
     const size_t live = runtime_live;
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         runtime_fail_at = runtime_attempts + point;
         const XrXirStatus status = check(resources, NULL, &failure);
         runtime_fail_at = SIZE_MAX;
@@ -116,7 +117,7 @@ int main(void) {
     xr_xir_compile_source_failure_free(&failure);
     const size_t polls = cancel.polls;
     CHECK(polls > 0);
-    for (size_t point = 1; point <= polls; ++point) {
+    for (size_t point = 1; point <= polls; point = fault_point_next(point, polls + 1)) {
         cancel = (Cancel){0, point};
         control = (XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);

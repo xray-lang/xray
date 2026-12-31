@@ -1,0 +1,5 @@
+@entry(main)
+import { suspended, cellCounter, run } from "./lifecycle"
+
+print(suspended(),cellCounter())
+print(run())

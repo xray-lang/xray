@@ -1,0 +1,5 @@
+@derive(JSON)
+class R { x: i64; init(x: i64) { this.x = x } }
+@derive(JSON)
+class Parent { item: R? = null; init(item: R?) { this.item = item } }
+const value = try! JSON.parse<Parent>("{\"item\":null}")

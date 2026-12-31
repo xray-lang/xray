@@ -1,0 +1,41 @@
+{
+  "adt_enum_nonpayload_variant": {
+    "stdout": "circle:3\nsquare:4\npoint\nunknown\n9\n-1\n-2\n-2\ntrue\n"
+  },
+  "struct_destructure": {
+    "stdout": "7\nBob\n5\ntwo:go\n10\n2\n20\n12\n99\n0\n8\n"
+  },
+  "array_match_enum_coverage": {
+    "stdout": "42\n"
+  },
+  "product_match_empty_unit": {
+    "stdout": "42\n"
+  },
+  "array_match_owned_capture": {
+    "stdout": "42\n"
+  },
+  "pattern_named_struct": {
+    "stdout": "42\n"
+  },
+  "array_match_generic_element": {
+    "stdout": "42\n"
+  },
+  "array_match_length_safety": {
+    "stdout": "42\n"
+  },
+  "product_match_tuple_matrix": {
+    "stdout": "42\n"
+  },
+  "product_match_named_struct": {
+    "stdout": "42\n"
+  },
+  "array_match_rest_cow": {
+    "stdout": "42\n"
+  },
+  "array_match_guard_once": {
+    "stdout": "42\n"
+  },
+  "array_match_empty_rest": {
+    "stdout": "42\n"
+  }
+}

@@ -17,7 +17,7 @@ static void string_reference_allocation_failures(void) {
     XrRbcProgram *program=NULL;
     CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OK);
     xr_lir_module_destroy(module);
-    size_t failures = allocation_sweep("string", 0, program, SIZE_MAX, 0, NULL);
+    size_t failures = allocation_sweep("string", 0, program, NULL, 0, 0, NULL);
     uint64_t bits = 0;
     CHECK(execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 2);
     xr_rbc_program_destroy(program);CHECK(!live_allocations);

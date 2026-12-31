@@ -1,0 +1,9 @@
+enum One {
+    Only
+}
+
+fn run() -> One {
+    return comptime One.Only
+}
+
+print(run())

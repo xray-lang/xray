@@ -1,8 +1,6 @@
 {
   "positions": {
-    "exit": 0,
-    "stdout": "5\n6\nnull\n7\n7\n3\n0\n3\n3\nnull\n2\nnull\n0\nnull\n",
-    "stderr": ""
+    "stdout": "5\n6\nnull\n7\n7\n3\n0\n3\n3\nnull\n2\nnull\n0\nnull\n"
   },
   "reject_type": {
     "source_error": ":2:24: error: E0352: this value has another type than this place needs: `i64` instead of `string`"

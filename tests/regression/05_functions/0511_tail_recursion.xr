@@ -160,23 +160,23 @@ fn test_non_recursive_tailcall() {
     expectEqual(compute("sub", 3, 4), 0)
 }
 
-// ===== Mutual recursion with tail calls =====
+// ===== Two functions that call each other =====
 @test
 fn test_mutual_tail_recursion() {
-    fn is_even(n: i64) -> bool {
-        if (n == 0) { return true }
-        return is_odd(n - 1)
-    }
-    fn is_odd(n: i64) -> bool {
-        if (n == 0) { return false }
-        return is_even(n - 1)
-    }
+    expectEqual(isEven(10), true)
+    expectEqual(isOdd(11), true)
+    expectEqual(isOdd(12), false)
+    expectEqual(isEven(100000), true)
+}
 
-    expectEqual(is_even(0), true)
-    expectEqual(is_even(1), false)
-    expectEqual(is_even(10), true)
-    expectEqual(is_odd(11), true)
-    expectEqual(is_odd(12), false)
+fn isEven(n: i64) -> bool {
+    if (n == 0) { return true }
+    return isOdd(n - 1)
+}
+
+fn isOdd(n: i64) -> bool {
+    if (n == 0) { return false }
+    return isEven(n - 1)
 }
 
 // ===== Non-tail position: ensure regular calls still work =====
@@ -190,59 +190,6 @@ fn test_non_tail_regular_call() {
 
     expectEqual(add_then_double(3, 4), 14)
     expectEqual(add_then_double(0, 0), 0)
-}
-
-// ===== Instance method tail recursion (OP_INVOKE_TAIL) =====
-@test
-fn test_method_tail_recursion() {
-    class Accumulator {
-        total: i64
-        init() { this.total = 0 }
-
-        ref add(n: i64) -> i64 {
-            if (n <= 0) { return this.total }
-            this.total = this.total + n
-            return this.add(n - 1)
-        }
-    }
-
-    var acc = Accumulator()
-    expectEqual(acc.add(10), 55)
-    expectEqual(acc.add(0), 55)
-}
-
-// ===== Cross-method tail call on same instance =====
-@test
-fn test_method_cross_tail() {
-    class Toggler {
-        state: bool
-        steps: i64
-        init() {
-            this.state = false
-            this.steps = 0
-        }
-
-        ref toggleOn(n: i64) -> bool {
-            if (n <= 0) { return this.state }
-            this.state = true
-            this.steps = this.steps + 1
-            return this.toggleOff(n - 1)
-        }
-
-        ref toggleOff(n: i64) -> bool {
-            if (n <= 0) { return this.state }
-            this.state = false
-            this.steps = this.steps + 1
-            return this.toggleOn(n - 1)
-        }
-    }
-
-    var t = Toggler()
-    expectEqual(t.toggleOn(0), false)
-    expectEqual(t.toggleOn(1), true)
-    expectEqual(t.toggleOn(2), false)
-    expectEqual(t.toggleOn(3), true)
-    expectEqual(t.steps, 6)
 }
 
 // ===== Static method tail recursion (top-level class) =====
@@ -264,21 +211,41 @@ fn test_static_tail_recursion() {
     expectEqual(MathUtil.countdown(100), "done")
 }
 
-// ===== Deep method tail recursion (stack overflow without TCO) =====
-@test
-fn test_deep_method_tail_recursion() {
-    class DeepCounter {
-        val: i64
-        init() { this.val = 0 }
-        ref count(n: i64) -> i64 {
-            if (n <= 0) { return this.val }
-            this.val = this.val + 1
-            return this.count(n - 1)
-        }
+// ===== Methods that call methods of the same object =====
+class Counter {
+    isOn: bool = false
+    steps: i64 = 0
+
+    count(n: i64) -> i64 {
+        if (n <= 0) { return this.steps }
+        this.steps = this.steps + 1
+        return this.count(n - 1)
     }
 
-    var c = DeepCounter()
-    expectEqual(c.count(100000), 100000)
+    turnOn(n: i64) -> bool {
+        if (n <= 0) { return this.isOn }
+        this.isOn = true
+        this.steps = this.steps + 1
+        return this.turnOff(n - 1)
+    }
+
+    turnOff(n: i64) -> bool {
+        if (n <= 0) { return this.isOn }
+        this.isOn = false
+        this.steps = this.steps + 1
+        return this.turnOn(n - 1)
+    }
+}
+
+@test
+fn test_method_tail_recursion() {
+    const counter = Counter()
+    expectEqual(counter.turnOn(0), false)
+    expectEqual(counter.turnOn(1), true)
+    expectEqual(counter.turnOn(2), false)
+    expectEqual(counter.turnOn(3), true)
+    expectEqual(counter.steps, 6)
+    expectEqual(Counter().count(100000), 100000)
 }
 
 print("tail_recursion: all tests passed")

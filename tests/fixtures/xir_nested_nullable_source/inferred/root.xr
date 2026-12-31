@@ -1,2 +1,0 @@
-fn layer<T>(v:move T)->T?{return v}
-export fn main()->i64{const v:i64?=null;const nested=layer(v);return 41}

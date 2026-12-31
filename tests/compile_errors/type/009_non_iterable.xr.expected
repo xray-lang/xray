@@ -1,3 +1,2 @@
---> 4:1 E0352
-misplaced 5:14
-type 'i64' is not iterable
+--> 5:14 E0323
+`for` cannot go through a value of this type

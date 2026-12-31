@@ -1,16 +1,18 @@
 // Forwarding a constrained type parameter into another generic is accepted
 // only when the parameter's own constraints imply the target constraint.
-// Here T carries Comparable, but innerH demands Hashable, so the forwarding
+// Here T carries Ranked, but innerH demands Hashable, so the forwarding
 // must stay an error.
 //
 // Positive coverage: tests/regression/12_type_checking/1251_generic_constraint_forwarding.xr
+
+interface Ranked {
+    rank() -> i64
+}
 
 fn innerH<U: Hashable>(y: move U) -> U {
     return y
 }
 
-fn outerC<T: Comparable>(x: T) -> T {
-    return innerH(x)
+fn outerC<T: Ranked>(x: move T) -> T {
+    return innerH(move x)
 }
-
-print(outerC(3))

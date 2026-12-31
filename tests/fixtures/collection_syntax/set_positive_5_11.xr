@@ -1,0 +1,5 @@
+fn array() -> Array<i64> {
+    return [1, 2]
+}
+
+const value = Set(array())

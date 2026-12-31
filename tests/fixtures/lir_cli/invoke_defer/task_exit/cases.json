@@ -1,15 +1,28 @@
 {
-  "saved_return": {"exit": 0, "stdout": "enter\nchild\n13\nfinished\n17\n", "stderr": ""},
-  "worker_return": {"exit": 0, "stdout": "enter\nchild\n13\nfinished\n17\n17\n", "stderr": ""},
-  "outer_remaining": {"exit": 0, "stdout": "3\nouter\n", "stderr": ""},
+  "saved_return": {
+    "stdout": "enter\nchild\n13\nfinished\n17\n"
+  },
+  "worker_return": {
+    "stdout": "enter\nchild\n13\nfinished\n17\n17\n"
+  },
+  "outer_remaining": {
+    "stdout": "3\nouter\n"
+  },
   "yield_cancel": {
-    "exit": 0,
     "stdout": "normal\ncleanup task-42\nresumed task-42\n2\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_yield_begin(": 3
     }
   },
-  "loop_call_cancel": {"exit": 0, "stdout": "6\nread input\n2\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
-  "panic": {"exit": 1, "stdout": "body\nenter\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+  "loop_call_cancel": {
+    "stdout": "6\nread input\n2\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "panic": {
+    "exit": 1,
+    "stdout": "body\nenter\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  }
 }

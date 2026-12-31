@@ -1,0 +1,2 @@
+import {inspect} from "./_context-values"
+print(comptime inspect())

@@ -43,7 +43,8 @@ static void record(void *pointer,size_t bytes) {
 static bool fail(void) { if(attempts++==fail_at){injected=true;return true;}return false; }
 XR_FUNC void *mcp_fault_malloc(size_t size) { if(fail())return NULL;void *p=xr_malloc(size);record(p,size);return p; }
 XR_FUNC void *mcp_fault_calloc(size_t count,size_t size) {
-    if(fail())return NULL;CHECK(!size || count<=SIZE_MAX/size);
+    if(fail())return NULL;
+    CHECK(!size || count<=SIZE_MAX/size);
     void *p=xr_calloc(count,size);record(p,count*size);return p;
 }
 XR_FUNC void *mcp_fault_realloc(void *pointer,size_t bytes) {

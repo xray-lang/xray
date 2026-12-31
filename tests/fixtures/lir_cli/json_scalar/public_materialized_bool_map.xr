@@ -1,4 +1,4 @@
-import {control, decode, decodeObject, load, requireMap} from "./generic-forward"
+import {control, decode, decodeObject, load, requireMap} from "./materialized_bool_map_reader"
 
 fn mismatch(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {

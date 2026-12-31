@@ -19,7 +19,7 @@ typedef enum BlockingProbeMode {
     BLOCKING_EXHAUSTION
 } BlockingProbeMode;
 
-static const uint64_t blocking_probe_deadline_ns = UINT64_C(5000000000);
+static const uint64_t blocking_probe_deadline_ns = UINT64_C(60000000000);
 static const uint64_t blocking_probe_stalled_ns = UINT64_C(50000000);
 
 static atomic_bool blocked_scalar_started;
@@ -61,7 +61,7 @@ static XrtTaskStep long_call_waiter(void *context, uint32_t role, const int64_t 
     xr_mutex_lock(&probe->lock);
     ++probe->waiting;
     xr_cond_broadcast(&probe->changed);
-    while (!probe->released) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(5000000000)));
+    while (!probe->released) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(60000000000)));
     xr_mutex_unlock(&probe->lock);
     xrt_blocking_leave(&call);
     return (XrtTaskStep){.result.value=(int64_t)role};
@@ -91,7 +91,7 @@ static void long_call_compensation(void *unused) {
     for (uint32_t i = 0; i < 2; ++i)
         CHECK(xrt_sched_spawn(s,long_call_waiter,&probe,i,NULL,0,&waiters[i]) == XRT_MANAGED_OK);
     xr_mutex_lock(&probe.lock);
-    while (probe.waiting != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(5000000000)));
+    while (probe.waiting != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(60000000000)));
     xr_mutex_unlock(&probe.lock);
     CHECK(xrt_sched_spawn(s,long_call_releaser,&probe,0,NULL,0,&releaser) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};

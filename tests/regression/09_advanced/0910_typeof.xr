@@ -70,14 +70,3 @@ fn test_typeof_function() {
 }
 
 // ===== 类实例 =====
-
-class MyClass {
-    value: i64
-    init(v) { this.value = v }
-}
-
-@test
-fn test_typeof_instance() {
-    var obj = MyClass(10)
-    expectEqual(typeName(obj), "MyClass")
-}

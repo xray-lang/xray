@@ -1,5 +1,5 @@
 import {Ticket, decodeRows, decodeObjectRows, findRows, requireRows, retained, defaultCount}
-    from "./generic-forward"
+    from "./generic_materialized_record_map_reader"
 
 var policyCalls = 0
 fn ignore() -> JSON.UnknownFields {

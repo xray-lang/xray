@@ -1,0 +1,7 @@
+fn leaf(flag: bool) -> i64 {
+    if (flag) { return state }
+    return 1
+}
+fn top() -> i64 { return leaf(false) }
+print(top())
+var state = 7

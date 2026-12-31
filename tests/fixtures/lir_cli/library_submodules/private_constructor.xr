@@ -1,0 +1,2 @@
+import { LogicalPath } from "std/path/logical"
+print(LogicalPath("bad").toString())

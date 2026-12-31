@@ -3,16 +3,6 @@
 import ws
 
 @test
-fn test_ws_apis_exist() {
-    expect(typeName(ws.connect) == "function")
-    expect(typeName(ws.sendText) == "function")
-    expect(typeName(ws.sendBytes) == "function")
-    expect(typeName(ws.recv) == "function")
-    expect(typeName(ws.close) == "function")
-    expect(typeName(ws.ping) == "function")
-}
-
-@test
 fn test_ws_url_format() {
     fn isWsUrl(url: string) -> bool {
         return url.indexOf("ws://") == 0 || url.indexOf("wss://") == 0

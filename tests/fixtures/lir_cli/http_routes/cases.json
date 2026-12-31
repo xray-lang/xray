@@ -1,0 +1,5 @@
+{
+  "static_route_full_parse": {
+    "stdout": "HTTP static route full-parse test passed\n"
+  }
+}

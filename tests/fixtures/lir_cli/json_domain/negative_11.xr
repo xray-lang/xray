@@ -1,0 +1,2 @@
+var value:JSON.Value=1
+var n=value[0]

@@ -1,7 +1,5 @@
---> 8:18 E0356
-Argument 1: type 'string'
-parameter type 'i64'
+--> 8:18 E0352
+this value has another type than this place needs: `string` instead of `i64`
 
---> 8:27 E0356
-Argument 2: type 'string'
-parameter type 'i64'
+--> 9:20 E0352
+this value has another type than this place needs: `string` instead of `i64`

@@ -6,6 +6,7 @@
  *
  * test_lir_bytecode_alloc.c - Relocating compilation and representative OOMs.
  */
+#include "../unit/fault_points.h"
 #include "vm_alloc_report.h"
 #include "../lir/lir_test_programs.h"
 #include "../lir/lir_text_call_fixture.h"
@@ -1037,31 +1038,62 @@ static void aggregate_call_compiler_failures(bool aggregate) {
     attempts = 0;
 }
 
-/* Sweep a real billing owner to its first successful budget. Each failed
- * allocation ends the guest process. Only a complete OOM report at one
- * of the program's actual locations counts as an injected failure. */
-static size_t allocation_sweep(const char *name, uint32_t variant, XrRbcProgram *program, size_t limit,
-    uint32_t literal, size_t *literal_budget) {
-    char argument[32];
+/* Runs the program, or only makes the managed types that each run starts with,
+ * with room for `budget` allocations, and returns the room that is left. */
+static size_t allocation_rest(XrRbcProgram *program, const uint64_t *arguments, size_t count, size_t budget,
+    bool only_types) {
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, arguments, count, &execution) == XR_RBC_OK);
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    xrt_billing_owner_fail_after(billing, budget);
+    XrRbcOutcome *outcome = NULL;
+    if (only_types) {
+        const XrtBackingTypes *types = NULL;
+        CHECK(xrt_native_values_backings(&execution->values, &types) == XRT_MANAGED_OK && types);
+    } else {
+        outcome = xr_rbc_execution_run(execution);
+        CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    }
+    size_t rest = xrt_billing_owner_stats(billing).fail_after;
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    xrt_billing_owner_drop(billing);
+    return rest;
+}
+
+/* Runs the program in a guest process with room for `budget` allocations. The
+ * failure of one ends that process, and only a complete OOM report at one of
+ * the program's actual locations counts. False means that the program finished. */
+static bool allocation_fails(const char *name, uint32_t variant, const XrRbcProgram *program, size_t budget,
+    uint32_t *source) {
+    char argument[32], site[32];
     snprintf(argument, sizeof(argument), "%u", variant);
-    for (size_t budget = 0; budget <= limit; ++budget) {
-        char site[32];
-        snprintf(site, sizeof(site), "%zu", budget);
-        VmDeathReport report;
-        vm_death_capture(name, site, argument, &report);
-        if (!report.status && !report.length && !report.written) {
-            CHECK(budget);
-            return budget;
-        }
+    snprintf(site, sizeof(site), "%zu", budget);
+    VmDeathReport report;
+    vm_death_capture(name, site, argument, &report);
+    if (!report.status && !report.length && !report.written) return false;
+    if (allocation_report(&report, program->locations, XR_XIR_VALUE_OOM, source)) return true;
+    fprintf(stderr, "%s:%u budget %zu exit %d\n", name, variant, budget, report.status);
+    fwrite(report.error, 1, report.length, stderr);
+    exit(2);
+}
+
+/* Fail each allocation of a sequential program in turn. Every run starts with
+ * those for the managed types. The sweep of mixed_task_arguments() covers them,
+ * so this one takes them only with XRAY_EVERY_ALLOCATION=1. */
+static size_t allocation_sweep(const char *name, uint32_t variant, XrRbcProgram *program,
+    const uint64_t *arguments, size_t count, uint32_t literal, size_t *literal_budget) {
+    const size_t room = 1024;
+    const size_t types = room - allocation_rest(program, arguments, count, room, true);
+    const size_t total = room - allocation_rest(program, arguments, count, room, false);
+    CHECK(types && types < total && !allocation_rest(program, arguments, count, total, false));
+    for (size_t budget = fault_points_every() ? 0 : types; budget < total; ++budget) {
         uint32_t source = 0;
-        if (!allocation_report(&report, program->locations, XR_XIR_VALUE_OOM, &source)) {
-            fprintf(stderr, "%s:%u budget %zu exit %d\n", name, variant, budget, report.status);
-            fwrite(report.error, 1, report.length, stderr);
-            exit(2);
-        }
+        CHECK(allocation_fails(name, variant, program, budget, &source));
         if (literal && source == literal) *literal_budget = budget;
     }
-    exit(2);
+    return total;
 }
 
 static void allocation_probe(XrRbcProgram *program, const uint64_t *arguments, size_t count) {
@@ -1110,7 +1142,7 @@ static void inline_array_return_allocation_failures(void) {
         xr_lir_module_destroy(module);
         allocation_probe(program, NULL, 0);
     }
-    size_t failures = allocation_sweep("inline", 0, program, SIZE_MAX, 0, NULL);
+    size_t failures = allocation_sweep("inline", 0, program, NULL, 0, 0, NULL);
     uint64_t bits = 0;
     CHECK(execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 5);
     xr_rbc_program_destroy(program);
@@ -1311,7 +1343,11 @@ static void mixed_task_arguments(void) {
     XrtBillingStats baseline = xrt_billing_owner_stats(control);
     if (vm_death_name && !strcmp(vm_death_name, "mixed")) allocation_probe(program, NULL, 0);
     if (!vm_death_name) {
-        size_t allowance = allocation_sweep("mixed", 0, program, 256, 0, NULL);
+        /* Its tasks run on several threads, so the number of allocations varies. */
+        size_t allowance = 0;
+        uint32_t source = 0;
+        while (allocation_fails("mixed", 0, program, allowance, &source)) ++allowance;
+        CHECK(allowance && allowance <= 256);
         printf("Mixed task arguments rejected %zu allocation failures\n", allowance);
     }
     xrt_billing_owner_drop(control);

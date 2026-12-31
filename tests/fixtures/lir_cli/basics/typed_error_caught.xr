@@ -1,0 +1,3 @@
+enum TopErr { Failed { reason: string } }
+fn fail() throws(TopErr) { throw TopErr.Failed { reason: "caught" } }
+try { fail() } catch (e) { print("caught") }

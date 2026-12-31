@@ -1,0 +1,71 @@
+// A part of the http2 module: its wire exchange over a loopback connection without
+// TLS, which its public entry requires. The first argument is the port of the peer,
+// the second one the number of exchanges with a scripted answer; none of them means
+// one upload against the flow control.
+import os
+
+const given = try! os.args()
+const peerPort = try! i64.parse(given[0])
+
+// The peer answers each connection with one scripted sequence of frames.
+fn exchange() {
+    const conn = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(conn, time.monotonic() + 60000)
+    const target = try! _parseTarget("https://127.0.0.1/test")
+    const none: Array<string> = []
+    const body: Array<u8> = []
+    try {
+        const answer = _exchange(conn, target, "GET", none, none, body)
+        const names = answer[1]
+        const values = answer[2]
+        var bytes = 0
+        for (var i = 0; i < len(values); i++) { bytes += len(values[i]) }
+        const text = answer[3]
+        print(answer[0], names.join(","), bytes, string.fromUtf8Lossy(text[:]))
+    } catch (err: Http2Error) {
+        print(err.name)
+    }
+    net.close(conn)
+}
+
+
+// One byte beyond both initial HTTP/2 flow-control windows.
+fn uploadBody() -> Array<u8> {
+    var upload = Array<u8>(65536)
+    upload[0] = 65
+    upload[65535] = 255
+    return upload
+}
+
+fn upload() {
+    const method = "POST"
+    const body = uploadBody()
+    const conn = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(conn, time.monotonic() + 60000)
+    const target = try! _parseTarget("https://127.0.0.1:" + peerPort.toString() + "/test")
+    const names: Array<string> = ["x-client"]
+    const values: Array<string> = ["probe"]
+    const response = try! _exchange(conn, target, method, names, values, body)
+    net.close(conn)
+    assert(response[0] == 200)
+    assert(len(response[3]) == 32767)
+    assert(response[3][0] == 81 && response[3][1] == 0 && response[3][2] == 255)
+    // A later SETTINGS frame that overflows the active stream must end
+    // the connection with FLOW_CONTROL_ERROR, even if it repeats the key.
+    const second = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(second, time.monotonic() + 60000)
+    try {
+        _exchange(second, target, method, names, values, body)
+        assert(false)
+    } catch (err: Http2Error) {
+        assert(err.name == "FramingError")
+    }
+    net.close(second)
+    print("ok")
+}
+
+export fn probe() {
+    const exchanges = try! i64.parse(given[1])
+    for (i in 0..exchanges) { exchange() }
+    if (exchanges == 0) { upload() }
+}

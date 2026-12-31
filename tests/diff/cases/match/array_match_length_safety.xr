@@ -1,0 +1,17 @@
+fn classify(items: Array<i64>) -> i64 {
+    return match (items) {
+        [a, b]  => a + b,
+        []      => 0,
+        [a, ..] => a,
+    }
+}
+
+fn finish(value: i64) -> i64 {
+    return value
+}
+
+fn referenceAnswer() -> i64 {
+    return finish(classify([20, 22]) + classify(Array<i64>()) + classify([0]) + classify([0, 0, 0]))
+}
+
+print(referenceAnswer())

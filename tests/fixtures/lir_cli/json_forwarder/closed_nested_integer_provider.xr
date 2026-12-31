@@ -1,0 +1,14 @@
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn relay<Marker, T: JSON.Decodable>(marker: Marker, text: string) throws(JSON.ParseError) -> T {
+    return read<T>(text)
+}
+
+export fn rows(text: string) throws(JSON.ParseError) -> Array<Array<i64>> {
+    return read<Array<Array<i64>>>(text)
+}
+export fn deepRows(text: string) throws(JSON.ParseError) -> Array<Array<Array<i64>>> {
+    return read<Array<Array<Array<i64>>>>(text)
+}

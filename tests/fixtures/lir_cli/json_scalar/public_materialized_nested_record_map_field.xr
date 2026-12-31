@@ -1,4 +1,4 @@
-import {defaultsRun, findReport, readObject, readReport, requireReport} from "./generic-forward"
+import {defaultsRun, findReport, readObject, readReport, requireReport} from "./materialized_nested_record_map_field_reader"
 
 fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {

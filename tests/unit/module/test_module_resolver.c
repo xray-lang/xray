@@ -52,7 +52,7 @@ static void setup_tmpdir(void) {
 static void teardown_tmpdir(void) {
     char cmd[600];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", g_tmpdir);
-    (void) system(cmd);
+    if (system(cmd)) fprintf(stderr, "%s failed\n", cmd);
 }
 
 /* Create a file under g_tmpdir.  Parent dirs are created automatically. */
@@ -69,7 +69,7 @@ static void create_file(const char *rel_path, const char *content) {
         *slash = '\0';
         char mkd[1100];
         snprintf(mkd, sizeof(mkd), "mkdir -p %s", dir);
-        (void) system(mkd);
+        if (system(mkd)) fprintf(stderr, "%s failed\n", mkd);
     }
 
     FILE *f = fopen(full, "w");

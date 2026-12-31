@@ -1,4 +1,3 @@
---> 2:1 E0384
+--> 1:11 E0384
 misplaced 2:5
-OWN-E-VIEW-ORIGIN-AMBIGUOUS
-declare an explicit 'from' set
+the result is a view, and more than one parameter can be what it borrows from

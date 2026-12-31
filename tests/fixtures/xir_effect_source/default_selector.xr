@@ -1,1 +1,0 @@
-export fn value(x:i64=7)->i64 { return x }

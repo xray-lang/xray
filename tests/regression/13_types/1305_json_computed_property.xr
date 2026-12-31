@@ -3,17 +3,17 @@
 @test
 fn test_computed_key_set() {
     var key = "name"
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     obj.set(key, "Alice")
-    expectEqual(JSON.require<string>(obj, ["name"]), "Alice")
+    expectEqual(try! JSON.require<string>(obj, ["name"]), "Alice")
 }
 
 @test
 fn test_expression_keys() {
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     var prefix = "user_"
     obj.set(prefix + "id", 123)
     for (i in 0..3) { obj.set("field_" + string(i), i * 10) }
-    expectEqual(JSON.require<i64>(obj, ["user_id"]), 123)
-    expectEqual(JSON.require<i64>(obj, ["field_2"]), 20)
+    expectEqual(try! JSON.require<i64>(obj, ["user_id"]), 123)
+    expectEqual(try! JSON.require<i64>(obj, ["field_2"]), 20)
 }

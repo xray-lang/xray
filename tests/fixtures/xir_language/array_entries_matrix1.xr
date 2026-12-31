@@ -1,0 +1,60 @@
+import "./_array_entries_matrix1_producer" as producer
+
+struct Record {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+}
+
+struct Empty {
+}
+
+enum Flag {
+    Empty,
+    Text { text: string }
+}
+
+class Box {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+}
+
+fn layer<T>(item: move T) -> T? {
+    return item
+}
+
+fn case0() -> Array<(i64, i8)> {
+    return producer.round<i8>(-7)
+}
+
+fn case1() -> Array<(i64, i16)> {
+    return producer.round<i16>(-7)
+}
+
+fn case2() -> Array<(i64, i32)> {
+    return producer.round<i32>(-7)
+}
+
+fn case3() -> Array<(i64, i64)> {
+    return producer.round<i64>(-7)
+}
+
+fn case4() -> Array<(i64, u8)> {
+    return producer.round<u8>(7)
+}
+
+fn case5() -> Array<(i64, u16)> {
+    return producer.round<u16>(7)
+}
+
+print(case0())
+print(case1())
+print(case2())
+print(case3())
+print(case4())
+print(case5())

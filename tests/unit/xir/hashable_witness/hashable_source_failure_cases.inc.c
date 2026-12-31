@@ -7,7 +7,7 @@ static void source_failures(const XrXirCompileContext *compile,const char *progr
     fprintf(stderr,"Hashable Source allocation sweep sites=%zu\n",sites);fflush(stderr);
     xr_xir_compile_source_result_free(&result);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=point;source_fixture_compile_injected=false;
         XrXirStatus status=source(compile,"source-fault.xr",program,XR_XIR_LIBRARY,NULL,NULL,&result);
         if(status!=XR_XIR_OUT_OF_MEMORY || !source_fixture_compile_injected || result.checked || result.snapshot)
@@ -25,7 +25,7 @@ static void source_failures(const XrXirCompileContext *compile,const char *progr
     CHECK(source(compile,"source-cancel.xr",program,XR_XIR_LIBRARY,NULL,&control,&result)==XR_XIR_OK);
     size_t polls=cancellation.polls;CHECK(polls);xr_xir_compile_source_result_free(&result);
     fprintf(stderr,"Hashable Source cancellation sweep polls=%zu\n",polls);fflush(stderr);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         XrXirStatus status=source(compile,"source-cancel.xr",program,XR_XIR_LIBRARY,NULL,&control,&result);

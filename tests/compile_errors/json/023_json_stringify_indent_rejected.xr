@@ -1,1 +1,1 @@
-print(JSON.stringify({ name: "Ada" }, "  "))
+print(JSON.stringify({ "name": "Ada" }, "  "))

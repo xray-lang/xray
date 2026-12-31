@@ -31,7 +31,7 @@ static void collection_control_receivers(void) {
         !strcmp(label.message,"for JSON data, declare the type: var user: JSON.Object = {...}"));
     xr_xir_compile_source_failure_free(&failure);size_t live=physical_live,bytes=physical_bytes;
     memcpy(source,"var user={\"name\":\"A\",\"age\":30}\n",sizeof(source));
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;diagnostic=(XrXirSourceDiagnostic){0};
         XrXirStatus status=collection_source_failure(&compile,source,NULL,&diagnostic,&failure);physical_fail=SIZE_MAX;
         if(status!=XR_XIR_OUT_OF_MEMORY)fprintf(stderr,"collection diagnostic fault %zu/%zu status %u %s\n",point,sites,(unsigned)status,diagnostic.message);
@@ -42,7 +42,7 @@ static void collection_control_receivers(void) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(collection_source_failure(&compile,source,&control,&diagnostic,&failure)==XR_XIR_BAD_TYPE);
     size_t polls=cancellation.polls;xr_xir_compile_source_failure_free(&failure);CHECK(polls>0);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         diagnostic=(XrXirSourceDiagnostic){0};

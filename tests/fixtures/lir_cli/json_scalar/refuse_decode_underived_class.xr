@@ -1,0 +1,2 @@
+class R { x: i64; init(x: i64) { this.x = x } }
+const value = JSON.decodeObject<R>({"x": 3})

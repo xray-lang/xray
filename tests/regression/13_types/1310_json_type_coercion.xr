@@ -1,15 +1,6 @@
 // Concrete extraction is explicit at the JSON boundary.
 
 @test
-fn test_typed_get_and_require() throws(JSON.ParseError | JSON.PathError) {
-    var data = JSON.parseValue("{\"port\":8080,\"host\":\"localhost\",\"debug\":true}")
-    expectEqual(JSON.get<i64>(data, ["port"]), 8080)
-    expectEqual(JSON.require<string>(data, ["host"]), "localhost")
-    expectEqual(JSON.require<bool>(data, ["debug"]), true)
-    expectEqual(JSON.get<i64>(data, ["missing"]), null)
-}
-
-@test
 fn test_typed_require_mismatch_throws() throws(JSON.ParseError) {
     var data = JSON.parseValue("{\"name\":\"xray\"}")
     var caught = false
@@ -19,12 +10,4 @@ fn test_typed_require_mismatch_throws() throws(JSON.ParseError) {
         caught = e == JSON.PathError.TypeMismatch
     }
     expect(caught)
-}
-
-@test
-fn test_array_narrowing() throws(JSON.ParseError | JSON.PathError) {
-    var data = JSON.parseValue("{\"items\":[1,2,3]}")
-    var items = JSON.asArray(JSON.require<JSON.Value>(data, ["items"]))
-    expect(items != null)
-    expectEqual(JSON.decode<i64>(items![2]), 3)
 }

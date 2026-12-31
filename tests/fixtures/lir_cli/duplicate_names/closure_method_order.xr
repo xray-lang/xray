@@ -1,0 +1,4 @@
+class Box{
+first(value:i64)->i64{const f=fn(x:i64,x:i64)->i64{return x};return f(value,0)}
+second(value:i64,value:i64)->i64{return value}
+}

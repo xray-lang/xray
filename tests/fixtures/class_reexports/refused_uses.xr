@@ -1,0 +1,19 @@
+// A type keeps the visibility of its members, and its methods their module.
+import { Base as Branch, Near } from "./_branch"
+import { Ref, Base as Parent } from "./_facade"
+import { Base as Holder } from "./_holder"
+
+print(Branch().other().read())
+print(Branch().other().take<i64>(42))
+print(Branch().echo<i64>(42))
+print(Branch().read())
+class Leaf extends Near { valueOf() -> i64 { return this.get() } }
+class Sealed extends Ref { init() { super(1) } }
+class Child extends Parent {
+    init() { super(1) }
+    bad() -> i64 { return this.hidden() }
+}
+print(Parent(1).read())
+print(Ref(1).hidden())
+class Reader extends Holder { readItem() -> i64 { return this.item.value } }
+class Owner extends Holder { own: Token = Token() }

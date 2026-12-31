@@ -1,0 +1,5 @@
+import { NarrowState, WideState } from "./_exported_struct_static_name_collision_exported_struct_static_name_collision_lib"
+var narrow = NarrowState.make(7)
+var wide = WideState.make(11)
+print(narrow.digest())
+print(wide.digest())

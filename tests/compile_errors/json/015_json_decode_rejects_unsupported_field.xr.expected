@@ -1,3 +1,2 @@
---> 4:1 E0358
-misplaced 4:28
-JSON.decode<T>() field 'nested' is not decodable: UNSUPPORTED_TYPE (type 'Set<i64>')
+--> 5:21 E0358
+this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; decode an Array of its elements

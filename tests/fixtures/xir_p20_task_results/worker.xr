@@ -1,4 +1,0 @@
-export fn words()->Array<string> {
-    Task.yieldNow()
-    return ["cedar", "birch"]
-}

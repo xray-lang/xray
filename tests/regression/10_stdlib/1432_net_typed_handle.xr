@@ -23,7 +23,7 @@ fn tryListen(backlog: i64) -> NetListener? {
 fn test_listener_operations() {
     // listen on an ephemeral port (0 -> kernel picks)
     var listener = tryListen(16)
-    if (listener == null) { return }
+    expect(listener != null)
 
     const fd = net.fd(listener!)
     expect(fd >= 0)
@@ -43,7 +43,7 @@ fn test_listener_operations() {
 @test
 fn test_module_operations_are_consistent() {
     var listener = tryListen(1)
-    if (listener == null) { return }
+    expect(listener != null)
 
     expect(net.fd(listener!) >= 0)
 
@@ -59,7 +59,7 @@ fn test_module_operations_are_consistent() {
 @test
 fn test_operations_via_inference() {
     var listener = tryListen(1)
-    if (listener == null) { return }
+    expect(listener != null)
 
     var l = listener!
     expect(net.fd(l) >= 0)
@@ -80,7 +80,7 @@ fn test_operations_via_inference() {
 @test
 fn test_explicit_typed_listener() {
     var listener: NetListener? = tryListen(1)
-    if (listener == null) { return }
+    expect(listener != null)
 
     var l: NetListener = listener!
     expect(net.fd(l) >= 0)

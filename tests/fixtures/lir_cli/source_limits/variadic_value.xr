@@ -1,0 +1,8 @@
+// A function value keeps that its last parameter takes the rest of the arguments.
+fn sum(...values: i64) -> i64 {
+    var total = 0
+    for (value in values) { total += value }
+    return total
+}
+const f: fn(...i64) -> i64 = sum
+print(f(20, ...[22]))

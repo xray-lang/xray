@@ -1,3 +1,0 @@
-fn raw(values: [i64; 2]) -> Ptr<i64> {
-    return values.ptr()
-}

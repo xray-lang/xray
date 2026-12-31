@@ -117,7 +117,7 @@ static void test_main(XrLirModule *m, XrLirFunction callee, uint64_t input) {
     test_return(m, entry, (XrLirValue) {0});
 }
 
-static XrLirModule *test_fib(void) {
+static inline XrLirModule *test_fib(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
     XrLirType type = XR_LIR_I64;
@@ -149,7 +149,7 @@ static XrLirModule *test_fib(void) {
     return m;
 }
 
-static XrLirModule *test_sum(void) {
+static inline XrLirModule *test_sum(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
     XrLirType type = XR_LIR_I64, pair[] = {XR_LIR_I64, XR_LIR_I64};

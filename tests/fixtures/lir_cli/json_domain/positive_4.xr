@@ -1,0 +1,2 @@
+const values:Array<JSON.Value>=[JSON.value("雪"),7]
+const root=JSON.value(values)

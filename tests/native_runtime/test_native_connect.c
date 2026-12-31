@@ -41,9 +41,9 @@ typedef struct Probe {
     uint8_t batch_index;
     ConnectMode mode;
     uint16_t port;
-    uint64_t deadline;
+    uint64_t period_ms, deadline;
     xr_socket_t listener, provider_fd;
-    bool entered, released, retired;
+    bool entered, released, retired, never_opened;
 } Probe;
 
 static _Atomic(Probe *) gated;
@@ -64,7 +64,7 @@ static void wait_for_probe(Probe *probe) {
         probe->entered = true;
         xr_cond_broadcast(&probe->changed);
         while (!probe->released)
-            CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+            CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(60000000000)));
         xr_mutex_unlock(&probe->lock);
     } else {
         CHECK(probe->mode == DEADLINE);
@@ -178,7 +178,7 @@ static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *a
         XRT_PARK_PARKED);
     xr_mutex_lock(&probe->lock);
     while (!probe->entered)
-        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(60000000000)));
     xr_mutex_unlock(&probe->lock);
     CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->child, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
@@ -276,7 +276,7 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
     slot_keep(probe->frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &address) == XRT_MANAGED_OK && address);
-    probe->deadline = xr_time_monotonic_ms() + (probe->mode == DEADLINE ? 250u : 3000u);
+    probe->deadline = xr_time_monotonic_ms() + (probe->mode == DEADLINE ? probe->period_ms : 60000u);
     if (probe->mode == ACCEPT && !probe->batch_gate) {
         XrtBillingOwner *billing = NULL;
         CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
@@ -383,7 +383,8 @@ static void connect_batch(void *context) {
 static void connect_retired(void *context) {
     Probe *probe = context;
     CHECK(!xrt_execution_tasks()->core);
-    if (probe->mode == CANCEL || probe->mode == DEADLINE)
+    probe->never_opened = probe->mode == DEADLINE && probe->provider_fd == XR_INVALID_SOCKET;
+    if (probe->mode == CANCEL || (probe->mode == DEADLINE && !probe->never_opened))
         CHECK(probe->provider_fd != XR_INVALID_SOCKET && !socket_is_open(probe->provider_fd));
     probe->retired = true;
 }
@@ -444,8 +445,9 @@ int main(int argc, char **argv) {
         return result;
     }
     const ConnectMode modes[] = {ACCEPT, REFUSE, DEADLINE, CANCEL};
-    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
-        Probe probe = {.mode=modes[i],.provider_fd=XR_INVALID_SOCKET};
+    uint64_t period_ms = 250;
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]);) {
+        Probe probe = {.mode=modes[i],.period_ms=period_ms,.provider_fd=XR_INVALID_SOCKET};
         probe.listener = listener(&probe.port);
         if (probe.mode == REFUSE) {
             CHECK(xr_closesocket(probe.listener) == 0);
@@ -465,6 +467,10 @@ int main(int argc, char **argv) {
         xr_cond_destroy(&probe.changed);
         xr_mutex_destroy(&probe.lock);
         if (probe.listener != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe.listener) == 0);
+        /* On a busy machine the deadline can pass before the provider opens the
+         * socket. Only a later deadline then shows that it closes one. */
+        if (probe.never_opened) CHECK((period_ms *= 2) <= 8000);
+        else ++i;
     }
     Probe gate = {0}, probes[CONNECT_BATCH] = {0};
     gate.listener = listener(&gate.port);

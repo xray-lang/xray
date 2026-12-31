@@ -1,0 +1,254 @@
+{
+  "callable_weaken_module_ref": {
+    "source_error": ":9:1: error: E0382: the ref to the module variable `G` conflicts with the call of `forward`, which may use it too"
+  },
+  "class_field_disjoint_suffix": {
+    "stdout": ""
+  },
+  "class_field_loan_callback": {
+    "source_error": ":12:5: error: E0382: the ref to the class field `Holder.left` conflicts with the call of `apply`, which may use that field of the same object in the closure at line 12"
+  },
+  "class_field_loan_inherited": {
+    "source_error": ":17:5: error: E0382: the ref to the class field `Base.value` conflicts with the call of `bump`, which may use that field of the same object"
+  },
+  "class_field_loan_method_other_field": {
+    "stdout": "1\n"
+  },
+  "class_field_loan_method_same_field": {
+    "source_error": ":9:20: error: E0382: the ref to the class field `Buf.items` conflicts with the call of `fill`, which may use that field of the same object"
+  },
+  "class_field_loan_module_param": {
+    "source_error": ":12:28: error: E0382: the ref to the class field `Holder.left` conflicts with the call of `bump`, which may use that field of the same object"
+  },
+  "class_field_loan_other_class": {
+    "stdout": "2\n"
+  },
+  "class_field_loan_other_field": {
+    "stdout": "2\n"
+  },
+  "class_field_loan_param_alias": {
+    "source_error": ":13:5: error: E0382: the ref to the class field `Holder.left` conflicts with the call of `bump`, which may use that field of the same object"
+  },
+  "class_identity_inherited": {
+    "source_error": ":15:68: error: E0382: ref arguments of one call may be the same class field, because nothing proves that their objects differ"
+  },
+  "class_identity_prefix": {
+    "source_error": ":14:52: error: E0382: ref arguments of one call may be the same class field, because nothing proves that their objects differ"
+  },
+  "class_identity_roots": {
+    "source_error": ":12:68: error: E0382: ref arguments of one call may be the same class field, because nothing proves that their objects differ"
+  },
+  "computed_indexes": {
+    "source_error": ":13:78: error: E0382: ref arguments of one call must not alias; an index never proves two places disjoint"
+  },
+  "constructor_field_same": {
+    "source_error": ":7:32: error: E0382: ref arguments of one call must not alias"
+  },
+  "distinct_class_fields": {
+    "stdout": "2\n4\n"
+  },
+  "distinct_constant_indexes": {
+    "source_error": ":8:25: error: E0382: ref arguments of one call must not alias; an index never proves two places disjoint"
+  },
+  "distinct_roots": {
+    "stdout": ""
+  },
+  "field_split_class": {
+    "stdout": "132\n134\n"
+  },
+  "field_split_ref_receiver": {
+    "stdout": ""
+  },
+  "field_split_struct": {
+    "stdout": ""
+  },
+  "index_then_field_split": {
+    "stdout": ""
+  },
+  "index_then_same_field": {
+    "source_error": ":13:30: error: E0382: ref arguments of one call must not alias; an index never proves two places disjoint"
+  },
+  "module_a1": {
+    "source_error": ":8:1: error: E0382: the ref to the module variable `G` conflicts with the call of `g`, which uses it"
+  },
+  "module_a2": {
+    "source_error": ":8:1: error: E0382: the ref to the module variable `G` conflicts with the call of `g`, which uses it"
+  },
+  "module_a3": {
+    "source_error": ":12:1: error: E0382: the ref to the module variable `G` conflicts with the call of `grow`, which uses it"
+  },
+  "module_a4": {
+    "source_error": ":8:1: error: E0382: the ref to the module variable `G` conflicts with the call of `work`, which uses it in `touch`"
+  },
+  "module_a5": {
+    "source_error": ":6:1: error: E0382: the ref to the module variable `G` conflicts with the call of `work`, which uses it"
+  },
+  "module_a6": {
+    "source_error": ":8:5: error: E0382: the ref to the module variable `G` conflicts with the call of `work`, which uses it"
+  },
+  "module_a7": {
+    "source_error": ":10:33: error: E0382: the ref to the module variable `B` conflicts with the call of `grow`, which uses it"
+  },
+  "module_a8": {
+    "source_error": ":10:1: error: E0382: the ref to the module variable `G` conflicts with the call of `apply`, which uses it in `touch`"
+  },
+  "module_p1": {
+    "stdout": "4\n4\n"
+  },
+  "module_p2": {
+    "stdout": "402\n"
+  },
+  "module_p3": {
+    "stdout": "203\n"
+  },
+  "module_p4": {
+    "stdout": "41\n4\n"
+  },
+  "module_p5": {
+    "stdout": "704\n"
+  },
+  "module_stored_function_callee": {
+    "source_error": ":12:1: error: E0382: the ref to the module variable `G` conflicts with the call of `apply`, which may use it too"
+  },
+  "module_stored_function_reassigned": {
+    "source_error": ":14:1: error: E0382: the ref to the module variable `value` conflicts with the call of a function value, which may use it too"
+  },
+  "module_stored_function_ref": {
+    "source_error": ":9:1: error: E0382: the ref to the module variable `value` conflicts with the call of a function value, which may use it too"
+  },
+  "mutslice_parameter": {
+    "source_error": ":2:4: error: this view type is not supported here yet: parameters, results and local views accept only Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>"
+  },
+  "nested_array_index": {
+    "source_error": ":11:32: error: E0382: ref arguments of one call must not alias; an index never proves two places disjoint"
+  },
+  "optional_chain_field_split": {
+    "stdout": "[1, 2] [2, 3]\ntrue [2, 3]\n"
+  },
+  "optional_chain_receiver": {
+    "source_error": ":8:17: error: E0382: ref arguments of one call must not alias"
+  },
+  "prefix_struct": {
+    "source_error": ":12:24: error: E0382: ref arguments of one call must not alias"
+  },
+  "ref_receiver_prefix": {
+    "source_error": ":11:18: error: E0382: ref arguments of one call must not alias"
+  },
+  "ref_receiver_same": {
+    "source_error": ":12:31: error: E0382: ref arguments of one call must not alias"
+  },
+  "same_binding": {
+    "source_error": ":8:21: error: E0382: ref arguments of one call must not alias"
+  },
+  "same_class_field": {
+    "source_error": ":14:37: error: E0382: ref arguments of one call must not alias"
+  },
+  "same_index": {
+    "source_error": ":8:25: error: E0382: ref arguments of one call must not alias; an index never proves two places disjoint"
+  },
+  "same_struct_field": {
+    "source_error": ":15:28: error: E0382: ref arguments of one call must not alias"
+  },
+  "unrelated_classes": {
+    "stdout": "5\n"
+  },
+  "unwrap_field_split": {
+    "stdout": "[2, 3] [1]\n[2, 3] [1]\n"
+  },
+  "unwrap_same_root": {
+    "source_error": ":5:25: error: E0382: ref arguments of one call must not alias"
+  },
+  "unwrap_whole_and_part": {
+    "source_error": ":5:24: error: E0382: ref arguments of one call must not alias"
+  },
+  "view_element_sibling_write": {
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_alias_write": {
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_and_object_lent": {
+    "source_error": ":5:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `two`, which may change that field of the same object"
+  },
+  "view_field_callback_write": {
+    "source_error": ":6:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `run`, which may change that field of the same object in the closure at line 6"
+  },
+  "view_field_captured_write": {
+    "source_error": ":6:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of the closure at line 4, which may change that field of the same object"
+  },
+  "view_field_inherited_method": {
+    "source_error": ":9:5: error: E0382: the Slice of the class field `Base.data` conflicts with the call of `grow`, which may change that field of the same object"
+  },
+  "view_field_inherited_param": {
+    "source_error": ":6:5: error: E0382: the Slice of the class field `Base.data` conflicts with the call of `up`, which may change that field of the same object"
+  },
+  "view_field_lent_with_closure": {
+    "source_error": ":6:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `use`, which may change that field of the same object in the closure at line 5"
+  },
+  "view_field_method_value": {
+    "source_error": ":7:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `grow`, which may change that field of the same object"
+  },
+  "view_field_method_write": {
+    "source_error": ":6:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `grow`, which may change that field of the same object"
+  },
+  "view_field_object_in_struct": {
+    "source_error": ":8:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `grow`, which may change that field of the same object"
+  },
+  "view_field_other_index": {
+    "source_error": ":7:9: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_over_wait": {
+    "source_error": ":5:5: error: borrow of shared storage may not cross a call or await that can suspend"
+  },
+  "view_field_part_replaced": {
+    "source_error": ":7:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_read_while_mutable": {
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_replaced": {
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_task_write": {
+    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_field_two_mutable": {
+    "source_error": ":6:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "view_local_module_store": {
+    "stdout": "10\n"
+  },
+  "view_local_module_write": {
+    "stdout": "3\n"
+  },
+  "view_module_forwarded": {
+    "source_error": ":8:1: error: E0382: the Slice of the module variable `G` conflicts with the call of `mid`, which changes it in `r`"
+  },
+  "view_module_joined_return": {
+    "source_error": ":12:5: error: E0382: the Slice of the module variable `H` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_read": {
+    "stdout": "4\n"
+  },
+  "view_module_reassign": {
+    "source_error": ":7:1: error: E0382: the Slice of the module variable `G` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_recursive_return": {
+    "source_error": ":12:5: error: E0382: the Slice of the module variable `H` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_ref_forward": {
+    "source_error": ":8:1: error: E0382: the Slice of the module variable `G` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_return": {
+    "source_error": ":9:5: error: E0382: the Slice of the module variable `H` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_second_argument": {
+    "source_error": ":9:5: error: E0382: the Slice of the module variable `G` conflicts with the call of `r`, which changes it"
+  },
+  "view_module_write": {
+    "source_error": ":7:1: error: E0382: the Slice of the module variable `G` conflicts with the call of `r`, which changes it"
+  },
+  "view_struct_field_replaced": {
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  }
+}

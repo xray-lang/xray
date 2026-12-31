@@ -1,0 +1,23 @@
+{
+  "diamond_order": {
+    "stdout": "shared\nleft\nright\nroot\n12 13 4 4\n"
+  },
+  "library_counter": {
+    "stdout": "1\n2\n"
+  },
+  "library_pure": {
+    "stdout": "172\n374\n"
+  },
+  "deep_worker": {
+    "stdout": "107\n"
+  },
+  "owned_string": {
+    "stdout": "A\u0000B!tail\n"
+  },
+  "timer_wait": {
+    "stdout": "A\u0000B!tail\n"
+  },
+  "yield_wait": {
+    "stdout": "A\u0000B!tail\n"
+  }
+}

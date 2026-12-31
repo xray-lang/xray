@@ -1,0 +1,66 @@
+{
+  "call_direct": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_bound": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_nested": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_throughOrdinary": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_indirect": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_suspended": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_uncaught": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_localState": {
+    "exit": 1,
+    "stdout": "5\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_remainder": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
+  "call_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 1)\n"
+  },
+  "call_unmatched": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"
+  },
+  "call_channels": {
+    "stdout": "23\n"
+  },
+  "call_suspendedHandler": {
+    "stdout": "Business\n"
+  },
+  "call_information": {
+    "stdout": "Business\n"
+  }
+}

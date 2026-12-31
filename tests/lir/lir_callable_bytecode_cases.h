@@ -101,7 +101,7 @@ static void callable_raw_positive(CallableRawFixture *raw,const XrRbcProgram *pr
     raw->code.places=raw->original_code->places;
     xr_free(forged);
 }
-static void callable_raw_receiving(const XrRbcProgram *program) {
+static inline void callable_raw_receiving(const XrRbcProgram *program) {
     CallableRawFixture raw=callable_raw_fixture(program);
     CHECK(raw.original->function_count==3 && raw.original->callable_type_count==1);
     callable_raw_positive(&raw,program);
@@ -139,7 +139,7 @@ static void callable_raw_receiving(const XrRbcProgram *program) {
 }
 /* The explicit raw Frame descriptor keeps its own scalar signature. It has no
  * compiler ValueImage to contradict when exercising the narrow call boundary. */
-static void callable_narrow_argument(const XrRbcProgram *program) {
+static inline void callable_narrow_argument(const XrRbcProgram *program) {
     uint32_t root_words[4],callee_word;
     CHECK(xr_rbc_encode(&root_words[0],(XrRbcOperands){.op=XR_RBC_AGGREGATE_ACCESS,.immediate=0}));
     CHECK(xr_rbc_encode(&root_words[1],(XrRbcOperands){.op=XR_RBC_LOADI,.a=2,.immediate=256}));
@@ -172,7 +172,7 @@ static void callable_narrow_argument(const XrRbcProgram *program) {
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==255);
     xr_rbc_outcome_free(&outcome); xr_rbc_execution_free(&execution);
 }
-static void callable_frame_receiving(const XrRbcProgram *program) {
+static inline void callable_frame_receiving(const XrRbcProgram *program) {
     CallableRawFixture raw=callable_raw_fixture(program);
     CHECK(raw.original->functions[0].environment_count==1 &&
         raw.original->functions[0].environment_size==sizeof(XrtFunction)+sizeof(uint64_t));

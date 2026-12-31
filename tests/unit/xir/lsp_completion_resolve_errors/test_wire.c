@@ -42,13 +42,8 @@ static XrJsonValue *other_handler(XrLspServer *server,XrJsonValue *params) {
 #include "app/lsp/xlsp_protocol_output.c"
 #include "app/lsp/xlsp_transport.c"
 #include "send.inc.c"
-#ifdef ERRORS_BEFORE
-#include "before_resolve.inc.c"
-#include "before_finish.inc.c"
-#else
 #include "resolve.inc.c"
 #include "finish.inc.c"
-#endif
 static XrJsonValue *input(unsigned mode) {
     const char *text="{\"label\":\"same\",\"documentation\":\"owned\",\"data\":{\"uri\":\"file:///closed.xr\",\"opaque\":[1,1.0,null]}}";
     if(mode==1)text="{}";
@@ -86,10 +81,5 @@ int main(int argc,char **argv) {
     clone_fault(SIZE_MAX);xlsp_transport_free(server.transport);CHECK(!clone_stats().live&&!clone_stats().bytes);
     fprintf(stderr,"RESOLVE_WIRE mode=%u sites=%zu handler_sites=%zu injected=%u exit=%u stage=%u status=%u result=%u JSON_and_transport0/0 dispatch_policy_actual=1 cancellation_spy=1\n",
         mode,observed.attempts,after_handler.attempts,observed.injected?1u:0u,exited?1u:0u,stage,status,result_present?1u:0u);
-#ifdef ERRORS_BEFORE
-    CHECK(mode==0&&fault==0&&observed.injected&&!exited&&!result_present&&!stage);
-    fputs("BUG resolve_clone_OOM_published_success_NULL=1\n",stderr);return 1;
-#else
     return 0;
-#endif
 }

@@ -1,0 +1,129 @@
+{
+  "panic_without_trace": {
+    "exit": 1,
+    "stdout": "array-growth-accounting-ok\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "trace_of_eight": {
+    "exit": 1,
+    "stdout": "array-growth-accounting-ok\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n",
+    "trace": [
+      [
+        33,
+        12
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        35,
+        7
+      ]
+    ]
+  },
+  "trace_of_fifteen": {
+    "exit": 1,
+    "stdout": "array-growth-accounting-ok\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n",
+    "trace": [
+      [
+        33,
+        12
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        32,
+        33
+      ],
+      [
+        35,
+        7
+      ]
+    ]
+  }
+}

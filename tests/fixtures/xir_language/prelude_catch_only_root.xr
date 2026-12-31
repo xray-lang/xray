@@ -1,0 +1,7 @@
+import { caught } from "./_prelude_catch_only_root_catch_only_child"
+
+fn consumerAnswer() -> i64 {
+    return caught()
+}
+
+print(consumerAnswer())

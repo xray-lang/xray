@@ -1,7 +1,7 @@
 // Runtime type identity does not record nullability, union membership or
 // function signatures, so a test against them has no answer to give.
 fn main() {
-    var v: JSON.Value = 1
+    var v: i64 | string = 1
     print(v is i64?)
 }
 main()

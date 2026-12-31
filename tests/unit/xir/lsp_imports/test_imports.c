@@ -80,24 +80,21 @@ static void rejected(void) {
     CHECK(xlsp_source_imports_build(r,&document,&owner)==XR_XIR_BAD_STRUCTURE&&!owner);
     xr_compile_resources_release(r);CHECK(!runtime_live&&!runtime_bytes);
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool full=argc==1;
     for(unsigned mode=0;mode<sizeof(sources)/sizeof(*sources);++mode) {
         XrCompileResourceStats stats={0};runtime_attempts=0;runtime_fail_at=SIZE_MAX;
         CHECK(once(mode,limits,&stats)==XR_XIR_OK);size_t sites=runtime_attempts;CHECK(sites);
-        if(full) {
-            for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}
-            runtime_fail_at=SIZE_MAX;
-            CHECK(stats.peak_bytes&&stats.peak_bytes<UINT64_MAX);
-            for(int delta=-1;delta<=1;++delta) {
-                XrCompileResourceLimits exact=limits;
-                exact.memory_limit=delta<0?stats.peak_bytes-1:stats.peak_bytes+(unsigned)delta;
-                CHECK(once(mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-            }
-            CHECK(once(mode,limits,NULL)==XR_XIR_OK);
+        for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}
+        runtime_fail_at=SIZE_MAX;
+        CHECK(stats.peak_bytes&&stats.peak_bytes<UINT64_MAX);
+        for(int delta=-1;delta<=1;++delta) {
+            XrCompileResourceLimits exact=limits;
+            exact.memory_limit=delta<0?stats.peak_bytes-1:stats.peak_bytes+(unsigned)delta;
+            CHECK(once(mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
-        printf("Source imports mode=%u SourceFI=%zu full=%u exactToken/UTF16, producer death, physical0/0\n",mode,sites,full?1u:0u);
+        CHECK(once(mode,limits,NULL)==XR_XIR_OK);
+        printf("Source imports mode=%u SourceFI=%zu exactToken/UTF16, producer death, physical0/0\n",mode,sites);
     }
     rejected();return 0;
 }

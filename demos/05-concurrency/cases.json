@@ -1,0 +1,17 @@
+{
+  "atomic": {
+    "stdout": "initial: 10\nafter +5: 15\nafter -3: 12\nfetchAdd old=12 now=112\nswap prev=112 now=0\nCAS ok=true was=42 now=99\nCAS ok=false was=99 now=99\nflag before: false\ntoggle old=false now=true\nconcurrent total: 10\nrate: 1.5\nordered load: 42\n"
+  },
+  "channels": {
+    "stdout_pattern": "recv: 10\nrecv: 20\nrecv: 30\nconsumed: 0\nconsumed: 1\nconsumed: 4\nconsumed: 9\nconsumed: 16\nconsumed: 25\n(?:worker-[123]: processed job ([0-8])\\n(?![\\s\\S]* job \\1\\n)){9}tryRecv: value=42\ntryRecv empty: empty\n"
+  },
+  "goroutines": {
+    "stdout_pattern": "(?m)task-1 computed sum\\(0\\.\\.100\\) = 4950\nresult: 4950\n(?:(alpha computed sum\\(0\\.\\.50\\) = 1225|beta computed sum\\(0\\.\\.75\\) = 2775|gamma computed sum\\(0\\.\\.100\\) = 4950)\\n(?![\\s\\S]*^\\1$)){3}all results: \\[1225, 2775, 4950\\]\nfirst finished: (?:fast done after 10ms|slow done after 200ms)\ncheck computed sum\\(0\\.\\.10\\) = 45\ntask\\.poll: TaskResult\\.Success\\(45\\)\ntask\\.result: 45\ntask\\.awaitResult: TaskResult\\.Success\\(45\\)\n"
+  },
+  "select_and_scope": {
+    "stdout_pattern": "(?:select got: from ch[12]|timeout!)\nopen file\nprocess data\\.\\.\\.\nflush buffer\nclose file\n\n--- scope demo ---\n(?:  task A done\\n  task B done|  task B done\\n  task A done)\nall tasks in scope completed\n\n--- parallel pipeline ---\ngot: data-1\ngot: data-2\ngot: data-3\n"
+  },
+  "shared_data": {
+    "stdout_pattern": "(?m)(?:(worker-1: host=localhost, port=8080|worker-2: host=localhost, port=8080|worker-3: host=localhost, port=8080)\\n(?![\\s\\S]*^\\1$)){3}received via channel: 42\nchild sees: \\[1, 2, 3, 999\\]\nparent still has: \\[1, 2, 3\\]\n\nAll concurrency rules demonstrated safely!\n"
+  }
+}

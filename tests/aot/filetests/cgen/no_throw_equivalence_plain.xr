@@ -1,8 +1,0 @@
-
-fn addOne(value: i64) -> i64 {
-    return value + 1
-}
-
-fn xray_add_one(value: i64) -> i64 {
-    return addOne(value)
-}

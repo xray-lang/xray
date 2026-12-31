@@ -13,7 +13,7 @@
 import ws
 import { WsConn } from ws
 import time
-import net
+import { freePort } from "./modules/free_port"
 
 // Echo server: bounce every text/binary frame back until the peer closes.
 // Runs until `running` is cleared by the test.
@@ -35,16 +35,14 @@ fn startEchoServer(port: i64, running: Atomic<bool>) {
     }, running)
 }
 
-// Reserve an ephemeral port, then release it so the echo server can rebind it.
-fn pickPort() -> i64 {
-    try {
-        var lst = net.listen(0, 1)
-        var p = net.port(lst)
-        net.close(lst)
-        return p
-    } catch (e) {
-        return -1
+// The server refuses connections until its task listens.
+fn connectWhenServed(url: string) -> WsConn {
+    var conn = ws.connect(url, null)
+    while (conn.error != null) {
+        time.sleep(1)
+        conn = ws.connect(url, null)
     }
+    return conn
 }
 
 @test
@@ -55,30 +53,21 @@ fn test_ws_self_connect() {
     var failed = 0
 
     const running = Atomic(true)
-    var port = pickPort()
-    if (port < 0) {
-        return
-    }
+    var port = freePort()
     var url = "ws://127.0.0.1:" + port.toString()
 
     go startEchoServer(port, running)
-    time.sleep(300)
 
     // I1: single echo. The `&&` over a nullable response is the miscompile site.
-    var conn1 = ws.connect(url, null)
-    if (conn1.error != null) {
-        running.store(false)
-        return
+    var conn1 = connectWhenServed(url)
+    conn1.sendText("hello self")
+    var resp = conn1.recvTimeout(5000)
+    if (resp != null && resp!.data != null && try! string.fromUtf8(resp!.data![:]) == "hello self") {
+        passed = passed + 1
     } else {
-        conn1.sendText("hello self")
-        var resp = conn1.recvTimeout(5000)
-        if (resp != null && resp!.data != null && string.fromUtf8(resp!.data![:]) == "hello self") {
-            passed = passed + 1
-        } else {
-            failed = failed + 1
-        }
-        try! conn1.close()
+        failed = failed + 1
     }
+    try! conn1.close()
 
     // I2: 20-message round trip; inner counter read after the loop.
     var conn2 = ws.connect(url, null)
@@ -91,7 +80,7 @@ fn test_ws_self_connect() {
             var m = "self-msg-" + i.toString()
             conn2.sendText(m)
             var resp = conn2.recvTimeout(5000)
-            if (resp != null && resp!.data != null && string.fromUtf8(resp!.data![:]) == m) {
+            if (resp != null && resp!.data != null && try! string.fromUtf8(resp!.data![:]) == m) {
                 success = success + 1
             }
         }
@@ -115,7 +104,7 @@ fn test_ws_self_connect() {
             var m = "client" + c.toString() + "-" + i.toString()
             conn.sendText(m)
             var resp = conn.recvTimeout(5000)
-            if (resp == null || resp!.data == null || string.fromUtf8(resp!.data![:]) != m) {
+            if (resp == null || resp!.data == null || try! string.fromUtf8(resp!.data![:]) != m) {
                 allOk = false
                 break
             }

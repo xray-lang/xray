@@ -158,6 +158,8 @@ static BOOL test_exit(HANDLE process, LPDWORD code) {
 #define CreateJobObjectW test_job
 #define CreateFileW test_file
 #define CreateProcessW test_process
+/* Enough for a child on a busy machine, and less than a child sleeps. */
+enum { CHILD_LIMIT_MS = 60000, CHILD_SLEEP_MS = 120000 };
 static bool fail_wait;
 static HANDLE wait_lease_entered, wait_consumer_finished;
 static DWORD held_wait_thread;
@@ -165,7 +167,7 @@ static volatile LONG wait_lease_entries;
 static DWORD test_wait(HANDLE process, DWORD milliseconds) {
     if (wait_lease_entered && InterlockedIncrement(&wait_lease_entries) == 1) {
         held_wait_thread = GetCurrentThreadId(); CHECK(SetEvent(wait_lease_entered));
-        CHECK(WaitForSingleObject(wait_consumer_finished, 5000) == WAIT_OBJECT_0);
+        CHECK(WaitForSingleObject(wait_consumer_finished, CHILD_LIMIT_MS) == WAIT_OBJECT_0);
         DWORD flags = 0; CHECK(GetHandleInformation(process, &flags));
     }
     if (fail_wait && !milliseconds) { fail_wait = false; SetLastError(ERROR_INVALID_HANDLE); return WAIT_FAILED; }
@@ -204,7 +206,7 @@ static XrCompileResources *ledger(XrCompileResourceLimits limits) {
 }
 static const XrCompileResourceLimits unlimited = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
 static void spec_init(XrProcessSpec *s, const char *mode) {
-    xtc_process_spec_init(s, executable, 3000); s->cwd = directory; s->argv[1] = mode;
+    xtc_process_spec_init(s, executable, CHILD_LIMIT_MS); s->cwd = directory; s->argv[1] = mode;
 }
 static bool cancel_now(void *context) { (void)context; return true; }
 static XrProcessView frozen_view(const XrToolchainProcess *process) {
@@ -244,7 +246,7 @@ static void basic(void) {
     CHECK(view.argc == 3 && view.env_count == 1 && !strcmp(view.argv[1], "--child"));
     CHECK(!strcmp(view.executable, executable) && !strcmp(view.cwd, directory));
     CHECK(view.executable != executable && view.cwd != directory && view.argv[2] != argument);
-    CHECK(view.timeout_ms == 3000 && view.output_limit == XTC_PROCESS_DEFAULT_OUTPUT_LIMIT);
+    CHECK(view.timeout_ms == CHILD_LIMIT_MS && view.output_limit == XTC_PROCESS_DEFAULT_OUTPUT_LIMIT);
     frozen_environment(p, "OWNED_VALUE", "yes");
     XrProcessResult result = {0}; CHECK(xtc_process_run(p, NULL, NULL, &result, NULL) == XTC_PROCESS_OK);
     CHECK(result.exit_code == 23);
@@ -280,19 +282,28 @@ static void descendants(void) {
     char temp[MAX_PATH], path[MAX_PATH]; CHECK(GetTempPathA(sizeof(temp), temp));
     CHECK(snprintf(path, sizeof(path), "%sowned-process-%lu.pid", temp, GetCurrentProcessId()) > 0);
     (void)DeleteFileA(path);
-    for (unsigned cancel = 0; cancel < 3; ++cancel) {
+    unsigned limit_ms = 500;
+    for (unsigned cancel = 0; cancel < 3;) {
         XrCompileResources *r = ledger(unlimited); XrToolchainProcess *p = NULL; XrProcessSpec s;
-        spec_init(&s, "--descendant-parent"); s.timeout_ms = 500; s.argv[2] = path; s.argv[3] = cancel == 2 ? "close-streams" : NULL;
+        spec_init(&s, "--descendant-parent"); if (!cancel) s.timeout_ms = limit_ms;
+        s.argv[2] = path; s.argv[3] = cancel == 2 ? "close-streams" : NULL;
         CHECK(xtc_process_prepare(r, &s, &p) == XTC_PROCESS_OK);
         XrProcessResult result = {0};
         CHECK(xtc_process_run(p, cancel == 1 ? cancel_after_child : NULL, path, &result, NULL) == (cancel == 2 ? XTC_PROCESS_OK : cancel ? XTC_PROCESS_CANCELLED : XTC_PROCESS_TIMEOUT));
+        /* The limit can pass before the descendant runs. Only a longer one then shows that it ends. */
+        if (!cancel && GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
+            CHECK((limit_ms *= 4) <= CHILD_LIMIT_MS);
+            xtc_process_free(p); xr_compile_resources_release(r); CHECK(!live && !physical_handles);
+            continue;
+        }
         FILE *stream = fopen(path, "rb"); CHECK(stream); unsigned long child = 0; CHECK(fscanf(stream, "%lu", &child) == 1); CHECK(!fclose(stream));
         HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, child);
-        if (process) { CHECK(WaitForSingleObject(process, 5000) == WAIT_OBJECT_0); CHECK(CloseHandle(process)); }
+        if (process) { CHECK(WaitForSingleObject(process, CHILD_LIMIT_MS) == WAIT_OBJECT_0); CHECK(CloseHandle(process)); }
         CHECK(DeleteFileA(path));
         if (cancel == 2) { CHECK(result.exit_code == 0 && !result.stdout_bytes.length && !result.stderr_bytes.length); xtc_process_result_free(&result); }
         else CHECK(!result.stdout_bytes.data && !result.stderr_bytes.data);
         xtc_process_free(p); xr_compile_resources_release(r); CHECK(!live && !physical_handles);
+        ++cancel;
     }
 }
 static bool cancel_started(void *context) { return ++*(unsigned *)context > 1; }
@@ -355,7 +366,7 @@ static void inherited_process_warmup(void) {
         /* Inherited process startup initializes Windows' cached registry state. */
         CHECK(CreateProcessW(path, command, NULL, NULL, FALSE, CREATE_NO_WINDOW,
             NULL, NULL, &startup, &child));
-        CHECK(WaitForSingleObject(child.hProcess, 5000) == WAIT_OBJECT_0);
+        CHECK(WaitForSingleObject(child.hProcess, CHILD_LIMIT_MS) == WAIT_OBJECT_0);
         DWORD code = 1; CHECK(GetExitCodeProcess(child.hProcess, &code) && !code);
         CHECK(CloseHandle(child.hThread) && CloseHandle(child.hProcess));
     }
@@ -460,7 +471,7 @@ static void detached_group_flag(void) {
     CHECK(observed_creation_flags & CREATE_NEW_PROCESS_GROUP);
     CHECK(!(observed_creation_flags & CREATE_NO_WINDOW));
     HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
-    if (process) { CHECK(WaitForSingleObject(process, 5000) == WAIT_OBJECT_0); CHECK(CloseHandle(process)); }
+    if (process) { CHECK(WaitForSingleObject(process, CHILD_LIMIT_MS) == WAIT_OBJECT_0); CHECK(CloseHandle(process)); }
     CHECK(!live && !physical_bytes && !physical_handles);
 }
 static void runtime_program_paths(void) {
@@ -504,9 +515,9 @@ static void concurrent_waiters(void) {
         }
         HANDLE threads[2] = {CreateThread(NULL, 0, competing_wait, &waiters[0], 0, NULL), NULL};
         CHECK(threads[0]); CHECK(SetEvent(start));
-        if (!round) CHECK(WaitForSingleObject(wait_lease_entered, 5000) == WAIT_OBJECT_0);
+        if (!round) CHECK(WaitForSingleObject(wait_lease_entered, CHILD_LIMIT_MS) == WAIT_OBJECT_0);
         threads[1] = CreateThread(NULL, 0, competing_wait, &waiters[1], 0, NULL); CHECK(threads[1]);
-        CHECK(WaitForMultipleObjects(2, threads, TRUE, 5000) == WAIT_OBJECT_0);
+        CHECK(WaitForMultipleObjects(2, threads, TRUE, CHILD_LIMIT_MS) == WAIT_OBJECT_0);
         if (!round) {
             CHECK(wait_lease_entries == 2 && waiters[1].result == XR_PROC_WAIT_EXITED && waiters[0].result == XR_PROC_WAIT_ERROR);
             CHECK(CloseHandle(wait_lease_entered)); CHECK(CloseHandle(wait_consumer_finished));
@@ -655,8 +666,8 @@ int main(int argc, char **argv) {
             wchar_t first[32], second[32]; CHECK(GetEnvironmentVariableW(L"XR_OWNED_测试", first, 32)); CHECK(GetEnvironmentVariableW(L"XR OWNED SPACE", second, 32));
             printf("%ls|%ls", first, second); return 0;
         }
-        if (!strcmp(argv[1], "--sleep-close")) { fclose(stdout); fclose(stderr); Sleep(10000); return 0; }
-        if (!strcmp(argv[1], "--sleep")) { Sleep(10000); return 0; }
+        if (!strcmp(argv[1], "--sleep-close")) { fclose(stdout); fclose(stderr); Sleep(CHILD_SLEEP_MS); return 0; }
+        if (!strcmp(argv[1], "--sleep")) { Sleep(CHILD_SLEEP_MS); return 0; }
         if (!strcmp(argv[1], "--large")) { for (unsigned i = 0; i < 20000; ++i) { fputc('o', stdout); fputc('e', stderr); } return 0; }
         if (!strcmp(argv[1], "--child")) {
             const char *value = getenv("OWNED_VALUE"); printf("out|%s|%s|%s", value ? value : "none", getenv("FORBIDDEN_PARENT_VALUE") ? "present" : "absent", argc > 2 ? argv[2] : ""); fputs("err", stderr); return 23;

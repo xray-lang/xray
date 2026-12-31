@@ -1,0 +1,11 @@
+import {Base,Record} from "./_owner"
+fn mark(name:string,value:i64)->i64{print(name);return value}
+class Leaf extends Mid{end:i64=mark("end",7)}
+class Also extends Mid{}
+class Mid extends Base{step:i64=mark("step",3)}
+fn run(){var leaf=Leaf()
+ print(leaf.rec.value,leaf.step,leaf.end)
+ leaf.rec.value=0
+ var other=Also()
+ print(other.rec.value,other.step)}
+run()

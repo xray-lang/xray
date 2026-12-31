@@ -1,0 +1,20 @@
+{
+  "e1_e3_binary_operand_order": {
+    "stdout": "-- flat --\nL\nR\n3\n-- nested --\nouter-l\ninner-l\ninner-r\n7\n-- both sides nested --\nll\nlr\nrl\nrr\n1\n-- comparison chain --\ncmp-l\ncmp-r\ntrue\n"
+  },
+  "e2_call_argument_order": {
+    "stdout": "-- plain args --\na1\na2\na3\n6\n-- callee before args --\ncallee\na1\na2\n3\n-- receiver before args --\nreceiver\narg\n15\n-- nested call args --\na1\nn1\nn2\na3\n10\n-- default arg --\nexplicit\n100\n"
+  },
+  "e6_element_compound": {
+    "stdout": "-- the container and the index once --\nholder\nindex\nvalue\n[1, 7, 3]\n-- the index steps once --\n[1, 22, 3] 2\n-- the old value comes from before the right side --\n[2, 50, 3]\n2 50\n2 9\n-- the store finds what the right side left --\n[7, 51]\n3\n[12]\n"
+  },
+  "e7_literal_element_order": {
+    "stdout": "-- array --\ne1\ne2\ne3\n3\n-- set --\ns1\ns2\n2\n-- map: key before value --\nk1\nv1\nk2\nv2\n2\n-- object literal --\no1\no2\n1\n-- tuple --\nt1\nt2\n1\n-- spread in place --\nhead\np1\np2\n6\n-- nested literal --\nn1\nn2\nn3\n2\n"
+  },
+  "e8_interpolation_order": {
+    "stdout": "-- two fragments --\nfrag1\nfrag2\nx-y\n-- inline fragments --\ninline1\ninline2\np/q\n-- expression fragments --\nnum1\nnum2\nsum=3\n"
+  },
+  "e9_e10_match_slice_range": {
+    "stdout": "-- match scrutinee once --\nscrutinee\ntwo\n-- guard runs only for a matching pattern --\nscrutinee\nguard-1\nguard-2\none-fallback\n-- range endpoints --\nlo\nhi\n3\n-- slice bounds --\nslice-lo\nslice-hi\n2\n"
+  }
+}

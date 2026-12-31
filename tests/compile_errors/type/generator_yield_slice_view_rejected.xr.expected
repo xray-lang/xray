@@ -1,2 +1,2 @@
---> 3:11 E0383
-cannot yield Slice view from generator
+--> 1:25 E0383
+a view cannot be stored in another value, because it only borrows its data

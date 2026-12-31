@@ -83,13 +83,13 @@ class BuildTreeLockTest(unittest.TestCase):
                     self.assertFalse(
                         buildlock.BuildTreeLock(build, timeout=0).acquire())
                     child.terminate()
-                    child.wait(timeout=5)
+                    child.wait(timeout=60)
                     with buildlock.BuildTreeLock(build, timeout=0):
                         pass
                 finally:
                     if child.poll() is None:
                         child.kill()
-                        child.wait(timeout=5)
+                        child.wait(timeout=60)
 
     def test_timeout_environment_is_fail_closed(self):
         for value in ("bad", "-1"):

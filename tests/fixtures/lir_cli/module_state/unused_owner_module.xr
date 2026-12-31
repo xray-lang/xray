@@ -1,0 +1,3 @@
+import "./_owner_constant" as effect
+
+print(1)

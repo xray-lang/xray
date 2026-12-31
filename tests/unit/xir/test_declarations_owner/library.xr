@@ -1,3 +1,0 @@
-export fn imported_value() -> i64 { return 0 }
-@test
-fn first() { print("imported test must not run") }

@@ -1,5 +1,0 @@
-fn xray_no_alloc_range_toarray_reject(value: Range<i64>) -> i64 {
-    return len(value.toArray())
-}
-
-print(xray_no_alloc_range_toarray_reject(1..4))

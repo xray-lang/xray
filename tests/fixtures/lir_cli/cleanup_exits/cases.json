@@ -1,192 +1,116 @@
 {
   "array_capture_defer": {
-    "exit": 0,
-    "stdout": "1\n1\n",
-    "stderr": ""
+    "stdout": "1\n1\n"
   },
   "array_capture_hand": {
-    "exit": 0,
-    "stdout": "1\n1\n",
-    "stderr": ""
+    "stdout": "1\n1\n"
   },
   "array_read_defer": {
-    "exit": 0,
-    "stdout": "bye\n2\n",
-    "stderr": ""
+    "stdout": "bye\n2\n"
   },
   "array_read_hand": {
-    "exit": 0,
-    "stdout": "bye\n2\n",
-    "stderr": ""
+    "stdout": "bye\n2\n"
   },
   "call_string_result_defer": {
-    "exit": 0,
-    "stdout": "bye\nn=3\n",
-    "stderr": ""
+    "stdout": "bye\nn=3\n"
   },
   "call_string_result_hand": {
-    "exit": 0,
-    "stdout": "bye\nn=3\n",
-    "stderr": ""
+    "stdout": "bye\nn=3\n"
   },
   "class_defer": {
-    "exit": 0,
-    "stdout": "work\nclose A\n",
-    "stderr": ""
+    "stdout": "work\nclose A\n"
   },
   "class_hand": {
-    "exit": 0,
-    "stdout": "work\nclose A\n",
-    "stderr": ""
+    "stdout": "work\nclose A\n"
   },
   "class_in_method_defer": {
-    "exit": 0,
-    "stdout": "close\n1\n",
-    "stderr": ""
+    "stdout": "close\n1\n"
   },
   "class_in_method_hand": {
-    "exit": 0,
-    "stdout": "close\n1\n",
-    "stderr": ""
+    "stdout": "close\n1\n"
   },
   "class_loop_defer": {
-    "exit": 0,
-    "stdout": "close A\n3\n",
-    "stderr": ""
+    "stdout": "close A\n3\n"
   },
   "class_loop_hand": {
-    "exit": 0,
-    "stdout": "close A\n3\n",
-    "stderr": ""
+    "stdout": "close A\n3\n"
   },
   "class_method_result_defer": {
-    "exit": 0,
-    "stdout": "close\n2\n",
-    "stderr": ""
+    "stdout": "close\n2\n"
   },
   "class_method_result_hand": {
-    "exit": 0,
-    "stdout": "close\n2\n",
-    "stderr": ""
+    "stdout": "close\n2\n"
   },
   "f64_rebound_defer": {
-    "exit": 0,
-    "stdout": "1.5\n1\n",
-    "stderr": ""
+    "stdout": "1.5\n1\n"
   },
   "f64_rebound_hand": {
-    "exit": 0,
-    "stdout": "1.5\n1\n",
-    "stderr": ""
+    "stdout": "1.5\n1\n"
   },
   "i64_rebound_defer": {
-    "exit": 0,
-    "stdout": "2\n1\n",
-    "stderr": ""
+    "stdout": "2\n1\n"
   },
   "i64_rebound_hand": {
-    "exit": 0,
-    "stdout": "2\n1\n",
-    "stderr": ""
+    "stdout": "2\n1\n"
   },
   "loop_result_defer": {
-    "exit": 0,
-    "stdout": "bye\n3\n",
-    "stderr": ""
+    "stdout": "bye\n3\n"
   },
   "loop_result_hand": {
-    "exit": 0,
-    "stdout": "bye\n3\n",
-    "stderr": ""
+    "stdout": "bye\n3\n"
   },
   "map_param_defer": {
-    "exit": 0,
-    "stdout": "bye\n1\n",
-    "stderr": ""
+    "stdout": "bye\n1\n"
   },
   "map_param_hand": {
-    "exit": 0,
-    "stdout": "bye\n1\n",
-    "stderr": ""
+    "stdout": "bye\n1\n"
   },
   "nullable_capture_defer": {
-    "exit": 0,
-    "stdout": "3\n1\n",
-    "stderr": ""
+    "stdout": "3\n1\n"
   },
   "nullable_capture_hand": {
-    "exit": 0,
-    "stdout": "3\n1\n",
-    "stderr": ""
+    "stdout": "3\n1\n"
   },
   "string_capture_defer": {
-    "exit": 0,
-    "stdout": "x\n1\n",
-    "stderr": ""
+    "stdout": "x\n1\n"
   },
   "string_capture_hand": {
-    "exit": 0,
-    "stdout": "x\n1\n",
-    "stderr": ""
+    "stdout": "x\n1\n"
   },
   "string_result_defer": {
-    "exit": 0,
-    "stdout": "bye\nxxx\n",
-    "stderr": ""
+    "stdout": "bye\nxxx\n"
   },
   "string_result_hand": {
-    "exit": 0,
-    "stdout": "bye\nxxx\n",
-    "stderr": ""
+    "stdout": "bye\nxxx\n"
   },
   "throw_array_defer": {
-    "exit": 0,
-    "stdout": "2\n2\n2\ncaught\n",
-    "stderr": ""
+    "stdout": "2\n2\n2\ncaught\n"
   },
   "throw_array_hand": {
-    "exit": 0,
-    "stdout": "2\n2\n2\ncaught\n",
-    "stderr": ""
+    "stdout": "2\n2\n2\ncaught\n"
   },
   "throw_class_defer": {
-    "exit": 0,
-    "stdout": "close A\n2\nclose A\ncaught\n",
-    "stderr": ""
+    "stdout": "close A\n2\nclose A\ncaught\n"
   },
   "throw_class_hand": {
-    "exit": 0,
-    "stdout": "close A\n2\nclose A\ncaught\n",
-    "stderr": ""
+    "stdout": "close A\n2\nclose A\ncaught\n"
   },
   "throw_class_string_result_defer": {
-    "exit": 0,
-    "stdout": "close A\nv=2\nclose A\ncaught\n",
-    "stderr": ""
+    "stdout": "close A\nv=2\nclose A\ncaught\n"
   },
   "throw_class_string_result_hand": {
-    "exit": 0,
-    "stdout": "close A\nv=2\nclose A\ncaught\n",
-    "stderr": ""
+    "stdout": "close A\nv=2\nclose A\ncaught\n"
   },
   "throw_literal_defer": {
-    "exit": 0,
-    "stdout": "bye\n2\nbye\ncaught\n",
-    "stderr": ""
+    "stdout": "bye\n2\nbye\ncaught\n"
   },
   "throw_literal_hand": {
-    "exit": 0,
-    "stdout": "bye\n2\nbye\ncaught\n",
-    "stderr": ""
+    "stdout": "bye\n2\nbye\ncaught\n"
   },
   "throw_string_rebound_defer": {
-    "exit": 0,
-    "stdout": "done\n2\nstart\ncaught\n",
-    "stderr": ""
+    "stdout": "done\n2\nstart\ncaught\n"
   },
   "throw_string_rebound_hand": {
-    "exit": 0,
-    "stdout": "done\n2\nstart\ncaught\n",
-    "stderr": ""
+    "stdout": "done\n2\nstart\ncaught\n"
   }
 }

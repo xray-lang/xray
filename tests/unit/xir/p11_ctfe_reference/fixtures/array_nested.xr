@@ -1,1 +1,0 @@
-export fn run()->Array<Array<i8>> { return comptime [[1,2],[3]] }

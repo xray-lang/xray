@@ -1,0 +1,8 @@
+enum GoErr { Failed { reason: string } }
+
+fn fail() throws(GoErr) {
+    throw GoErr.Failed { reason: "in-go" }
+}
+
+print("before")
+_ = go fail()

@@ -1,9 +1,0 @@
-fn runtimeOnly() -> i64 {
-    return 1
-}
-
-var COUNTERS: [i64; 2] = [runtimeOnly(), 2]
-
-fn xray_top_var_fixed_array_runtime_reject() -> i64 {
-    return COUNTERS[0]
-}

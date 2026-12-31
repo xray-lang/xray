@@ -1,1 +1,0 @@
-export fn identity<T>(value:move T)->T{return value}

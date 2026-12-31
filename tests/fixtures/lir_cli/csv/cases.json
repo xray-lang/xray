@@ -1,0 +1,5 @@
+{
+  "behavior": {"stdout": "2\nname\n2\nAlice\n25\n3\n1\ntrue\n3\n2\n1\ntrue\n3\ntrue\n5\ntrue\ntrue\nquote \" me\n2\n# value\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"},
+  "errors": {"stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"},
+  "unhandled": {"source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `csv.CsvError`)\n{source}:4:19: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `csv.CsvError`)\n{source}:5:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `csv.CsvError`)"}
+}

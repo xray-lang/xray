@@ -1,0 +1,5 @@
+// Only an exported type can be exported again, each name once, and it is no local name.
+export { Hidden as Base } from "./_owner"
+export { Private as Public } from "./_owner"
+export { Box as Local } from "./_owner"
+fn local() -> i64 { return Local(7).value }

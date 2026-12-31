@@ -237,44 +237,6 @@ fn test_threshold_with_varied_content_above() {
 
 // ===== 并发阈值边界测试 =====
 
-@test
-fn test_concurrent_threshold_boundary() {
-    // **Feature: string-concat-optimization, Property 4: 长度阈值分支正确性**
-    // **Validates: Requirements 2.1, 2.2**
-    // 多协程并发测试阈值边界
-    
-    fn concat_task(len_a: i64, len_b: i64) -> i64 {
-        var a = "a".repeat(len_a)
-        var b = "b".repeat(len_b)
-        var result = a + b
-        return len(result)
-    }
-    
-    // 测试边界附近的长度组合
-    var test_cases = [
-        [31, 32],  // 63 (栈上缓冲区)
-        [32, 32],  // 64 (XrStrBuf)
-        [33, 32],  // 65 (XrStrBuf)
-        [30, 33],  // 63 (栈上缓冲区)
-        [30, 34],  // 64 (XrStrBuf)
-        [30, 35]   // 65 (XrStrBuf)
-    ]
-    
-    var tasks: Array<Task<i64>> = []
-    for (var i = 0; i < len(test_cases); i++) {
-        var len_a = test_cases[i][0]
-        var len_b = test_cases[i][1]
-        tasks.push(go concat_task(len_a, len_b))
-    }
-    
-    var results = await all tasks
-    
-    for (var i = 0; i < len(results); i++) {
-        var expected_len = test_cases[i][0] + test_cases[i][1]
-        expectEqual(results[i], expected_len)
-    }
-}
-
 // ===== 极端情况测试 =====
 
 @test

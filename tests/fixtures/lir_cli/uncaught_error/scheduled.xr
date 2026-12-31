@@ -1,0 +1,9 @@
+enum TopErr { Failed { reason: string } }
+
+fn run() throws(TopErr) {
+    throw TopErr.Failed { reason: "top-level" }
+}
+
+go fn() { }()
+print("before")
+run()

@@ -1,0 +1,7 @@
+import { value } from "./_module_state_one_right_base"
+
+fn right() -> string {
+    return value()
+}
+
+print(right())

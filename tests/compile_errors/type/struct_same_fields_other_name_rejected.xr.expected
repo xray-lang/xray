@@ -1,0 +1,5 @@
+--> 12:26 E0352
+this value has another type than this place needs: `Full` instead of `User`
+
+--> 13:26 E0352
+this value has another type than this place needs: `Same` instead of `User`

@@ -1,13 +1,9 @@
 {
   "payloadless": {
-    "exit": 0,
-    "stdout": "false\ntrue\ntrue\nfalse\n73\ntrue\nfalse\ntrue\nfalse\n73\nfalse\ntrue\ntrue\nfalse\n37\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n",
-    "stderr": ""
+    "stdout": "false\ntrue\ntrue\nfalse\n73\ntrue\nfalse\ntrue\nfalse\n73\nfalse\ntrue\ntrue\nfalse\n37\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n"
   },
   "nullable": {
-    "exit": 0,
-    "stdout": "true\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\n0\nfalse\nfalse\ntrue\n3\n37\n",
-    "stderr": ""
+    "stdout": "true\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\n0\nfalse\nfalse\ntrue\n3\n37\n"
   },
   "nullable_distinct": {
     "source_error": ":4:60: error: E0352: `==` and `!=` need two values of one type"
@@ -22,14 +18,10 @@
     "source_error": ":4:17: error: E0324: values of this type cannot be compared with `==`"
   },
   "assert_equal": {
-    "exit": 0,
-    "stdout": "ok\n",
-    "stderr": ""
+    "stdout": "ok\n"
   },
   "rune_payload": {
-    "exit": 0,
-    "stdout": "雪\nauto\n雪\n7􏿿\nnone\n😀\n",
-    "stderr": ""
+    "stdout": "雪\nauto\n雪\n7􏿿\nnone\n😀\n"
   },
   "rune_payload_range": {
     "exit": 1,

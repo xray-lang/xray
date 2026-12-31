@@ -1,0 +1,7 @@
+export fn tag() -> i64 {
+    return 222
+}
+
+export fn b_value() -> i64 {
+    return 2
+}

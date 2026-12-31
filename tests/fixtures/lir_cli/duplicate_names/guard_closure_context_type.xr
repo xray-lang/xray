@@ -1,0 +1,1 @@
+const f:fn(i64)->i64=fn(value:string)->i64{return 9}

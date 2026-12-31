@@ -1,0 +1,2 @@
+fn apply<T: Copyable>(seed:T)->T{const f:fn(T)->T=fn(value){return copy value};return f(seed)}
+print(apply<i64>(9))

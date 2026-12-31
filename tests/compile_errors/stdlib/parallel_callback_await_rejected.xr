@@ -4,7 +4,7 @@ fn worker() -> i64 {
     return 1
 }
 
-fn main_logic() {
+fn main_logic() throws(parallel.ParallelError) {
     const task = go worker()
     parallel.forEach(0..4, (i) => {
         var value = await task

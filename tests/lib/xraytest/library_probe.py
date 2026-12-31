@@ -1,16 +1,38 @@
-"""A program that runs `probe`, a function that a test adds to a library module."""
+"""A program that is a part of a library module, to use names that the module keeps to itself."""
+import re
+import shutil
 from pathlib import Path
 
 
-def library_probe(directory: Path, name: str, library: bytes, probe: bytes) -> Path:
-    """Write LIBRARY with PROBE behind it, and next to it the script that calls `probe`.
+class LibraryProbe:
+    """A copy of the library in DIRECTORY, where PROGRAM stands behind the text of MODULE.
 
-    The names that the library keeps to itself are in reach of PROBE, which is
-    part of the module and says what it checks in an exported function `probe`.
-    One that is a `main fn` gets a program that runs on the main thread.
+    The program says what it checks in an exported function `probe`, which `script`
+    calls, on the main thread if it is a `main fn`. `environment` selects the copy.
     """
-    (directory / f"{name}_library.xr").write_bytes(library + b"\n" + probe)
-    script = directory / f"{name}.xr"
-    mark = "@entry(main)\n\n" if b"export main fn probe(" in probe else ""
-    script.write_bytes(f'{mark}import {{ probe }} from "./{name}_library"\nprobe()\n'.encode())
-    return script
+
+    def __init__(self, directory: Path, library: Path, module: str, program: Path):
+        copy = directory / "stdlib"
+        shutil.copytree(library, copy)
+        self.program, self.module = program, copy / module / f"{module}.xr"
+        text = self.module.read_bytes() + b"\n"
+        self.lines = text.count(b"\n")
+        self.module.write_bytes(text + program.read_bytes())
+        self.script = directory / program.name
+        mark = "@entry(main)\n" if b"export main fn probe(" in program.read_bytes() else ""
+        self.script.write_bytes(f"{mark}import {{ probe }} from {module}\nprobe()\n".encode())
+        self.environment = {"XRAY_STDLIB_PATH": str(copy)}
+
+    def own_places(self, errors: bytes) -> bytes:
+        """Name each place in the program's part by the file and the line of the program."""
+        def line(text: bytes) -> bytes:
+            return b"%d" % (int(text) - self.lines)
+
+        def place(match: re.Match) -> bytes:
+            if int(match[1]) <= self.lines:
+                return match[0]
+            end = b"-" + line(match[3]) + match[4] if match[3] else b""
+            return str(self.program).encode("utf-8") + b":" + line(match[1]) + match[2] + end
+
+        module = re.escape(str(self.module).encode("utf-8"))
+        return re.sub(module + rb":(\d+)(:\d+)(?:-(\d+)(:\d+))?", place, errors)

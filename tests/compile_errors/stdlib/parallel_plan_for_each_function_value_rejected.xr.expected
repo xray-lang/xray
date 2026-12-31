@@ -1,3 +1,2 @@
---> ?
-misplaced 9:20
-parallel.Plan.forEach expected a Range and inline (state, item) lambda
+--> 9:20
+this function does not declare the promise its use here needs

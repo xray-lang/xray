@@ -1,0 +1,26 @@
+// A closed listener leaves the poller, so a new connection may take its descriptor.
+import net
+
+const options = net.DialOptions(5000)
+
+fn text(connection: net.NetConn, size: i64) -> string { return try! string.fromUtf8(net.readBytes(connection, size)![:]) }
+
+// The first connection opens the poller and the resolver, which keep their descriptors.
+const status = net.listen(0, 1)!
+net.close(net.dial("127.0.0.1", net.port(status), options))
+net.close(net.accept(status)!)
+
+const trigger = net.listen(0, 1)!
+const retired = net.fd(trigger)
+const caller = net.dial("127.0.0.1", net.port(trigger), options)
+const control = net.accept(trigger)!
+net.writeBytes(caller, [120])
+print(text(control, 1))
+net.close(control)
+net.close(trigger)
+
+const reused = net.dial("127.0.0.1", net.port(status), options)
+print(net.fd(reused) == retired)
+const peer = net.accept(status)!
+net.writeBytes(peer, [102, 100])
+print(text(reused, 128))

@@ -1,38 +1,30 @@
 {
   "recovered_lifecycle": {
-    "exit": 0,
-    "stdout": "normal\nerror\ncancelled\nrestart and reuse\n",
-    "stderr": ""
+    "stdout": "normal\nerror\ncancelled\nrestart and reuse\n"
   },
-  "lifecycle": {"exit": 1, "stdout": "normal\nerror\n", "stderr": "[Uncaught Panic] E0445: task failed\n    at {raw_source}:9:22\n"},
+  "lifecycle": {
+    "exit": 1,
+    "stdout": "normal\nerror\n",
+    "stderr": "[Uncaught Panic] E0445: task failed\n    at {source}:9:22\n"
+  },
   "competing_names": {
-    "exit": 0,
-    "stdout": "one live owner\n",
-    "stderr": ""
+    "stdout": "one live owner\n"
   },
   "worker_pure": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "worker_valid_name": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "worker_start": {
     "source_error": ":5:18: error: E0338: `start` runs only on the main thread, and the code here can run on any thread; declare `startNode` as 'main fn'"
   },
   "incoming_monitors": {
     "stdlib_module": "cluster",
-    "exit": 0,
-    "stdout": "noproc\nnormal\nnormal\nregistry\n",
-    "stderr": ""
+    "stdout": "noproc\nnormal\nnormal\nregistry\n"
   },
   "monitor_delivery": {
     "stdlib_module": "cluster",
-    "exit": 0,
-    "stdout": "monitor delivery\n",
-    "stderr": ""
+    "stdout": "monitor delivery\n"
   }
 }

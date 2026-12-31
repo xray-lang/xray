@@ -1,0 +1,7 @@
+import os
+
+const child = i64.tryParse((try! os.args())[0])!
+print(os.kill(os.pid(), 0))
+print(os.kill(9223372036854775807, 0))
+print(os.kill(child, 0))
+print(os.kill(child, 15))

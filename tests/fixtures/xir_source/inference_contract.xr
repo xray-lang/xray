@@ -1,4 +1,0 @@
-export interface InferenceMapper<A> {
-    map<U:Sendable & Copyable>(seed:A,value:U)->U
-    copy<V:Sendable>(value:Array<V>)->Array<V>
-}

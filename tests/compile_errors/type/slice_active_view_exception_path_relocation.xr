@@ -1,6 +1,6 @@
 enum Failure { Broken }
 
-fn grow(data: ref Array<u8>) {
+fn grow(data: ref Array<u8>) throws(Failure) {
     data.push(99)
     throw Failure.Broken
 }

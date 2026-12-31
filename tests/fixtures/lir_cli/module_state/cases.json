@@ -1,0 +1,153 @@
+{
+  "acyclic_class": {
+    "stdout": "42\nhello\nyear\n2026\n"
+  },
+  "array_borrow": {
+    "stdout": "0\n90\n4\n35\n99\n3\n"
+  },
+  "branch": {
+    "stdout": "1\n2\n7\nseed!!!\n"
+  },
+  "byte_sender_array": {
+    "stdout": "7\nsecond\n255\n255\n"
+  },
+  "byte_sender_array_push": {
+    "stdout": "false true\n9\n"
+  },
+  "byte_sender_main_read": {
+    "stdout": "0\n"
+  },
+  "byte_sender_worker": {
+    "source_error": ":12:18: error: E0363: a task cannot capture the `var` `subscriptions`; pass its value as an argument"
+  },
+  "calls_before_state": {
+    "stdout": "41\nvalue!\n9\n1\n0\n6\n7\n1\n7\n7\n"
+  },
+  "channel_pair": {
+    "stdout": "1\n-7000000000\n1\n"
+  },
+  "class_array": {
+    "stdout": "30\n3\n2\n3\n11\n0\n3\n13\n11\n1\n19\n3\n2\n5\n23\n37\n"
+  },
+  "class_nested_owners": {
+    "stdout": "filled\n7\nready\nempty\n3\nfallback\n"
+  },
+  "early_unread": {
+    "stdout": "1\n0\n"
+  },
+  "enum_array": {
+    "stdout": "Choice.Second\nChoice.Second\nChoice.First\n2\n1\nSingleton.Only\n"
+  },
+  "error_in_unused_function": {
+    "source_error": "{folder}_wrong_result.xr:1:36: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "function_reads_published": {
+    "stdout": "1\n"
+  },
+  "inherited_class": {
+    "stdout": "Cat\nmeow\nRex\nwoof\nLabrador\n7\n"
+  },
+  "initializer_enum_error": {
+    "exit": 1,
+    "stdout": "42\n",
+    "stderr": "[Uncaught Error] Failure.Unsupported(WireVersion.Http2, \"request\")\n"
+  },
+  "initializer_enum_error_wrong_type": {
+    "source_error": ":5:51: error: E0352: this value has another type than this place needs: `OtherVersion` instead of `WireVersion`"
+  },
+  "initializers": {
+    "stdout": "1\n7\nmanaged\n1\n"
+  },
+  "json_immutable": {
+    "source_error": ":2:1: error: E0353: only a `var` can be assigned to"
+  },
+  "json_nested_arrays": {
+    "stdout": "2\n2\ntrue\ntrue\nchanged\n雪\nstart\n1\nfirst\nfirst\nwritten\ntail\nfirst\n1\nold\ntrue\nnew\n1\n2\n3\n"
+  },
+  "json_values": {
+    "stdout": "int\n7\nbool\ntrue\nfloat\n-0.0\nnull\n99\nint\n"
+  },
+  "mixed": {
+    "stdout": "42\n41\n41\nleaf!\n0\n2.0\n42\nleaf!!\n1\n2.5\n"
+  },
+  "nullable_array_elements": {
+    "stdout": "1\ntrue\n3\n2\n"
+  },
+  "object_fields": {
+    "stdout": "false false\ntrue true 7 m 1.5 true [1]\nback\n"
+  },
+  "optional_group": {
+    "stdout": "7\ntrue\n7\ntrue\nfalse\n0\ntrue\nfalse\n11\ntrue\n11\n"
+  },
+  "read_in_call_cycle": {
+    "source_error": ":6:7: error: E0372: this uses `state` before it has a value (second → first → state); line 7 gives it one"
+  },
+  "read_on_untaken_branch": {
+    "source_error": ":6:7: error: E0372: this uses `state` before it has a value (top → leaf → state); line 7 gives it one"
+  },
+  "read_through_calls": {
+    "source_error": ":4:7: error: E0372: this uses `state` before it has a value (top → middle → leaf → state); line 5 gives it one"
+  },
+  "rune": {
+    "stdout": "界\n🍀\n界\n"
+  },
+  "scalar_enum": {
+    "stdout": "-1\n42\n-7\n-1\n42\n66560\n-32768\n"
+  },
+  "scalar_enum_wrong_type": {
+    "source_error": ":4:13: error: E0352: this value has another type than this place needs: `B` instead of `A`"
+  },
+  "scalar_reload": {
+    "stdout": "3\nfalse\n40\ntrue\n3\n41\n5\n44\n"
+  },
+  "scalar_union": {
+    "stdout": "7\n-1\n42\n"
+  },
+  "shared_dependency": {
+    "stdout": "23\n"
+  },
+  "string_map": {
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "string_map_missing": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "string_sender_array_push": {
+    "stdout": "false\ntrue\noffline\n"
+  },
+  "unit": {
+    "stdout": "1\n2\n()\n"
+  },
+  "unit_enum": {
+    "stdout": "Choice.First\nnow=Choice.Second\nChoice.Second\nnull\nSingleton.Only\n"
+  },
+  "unit_enum_wrong_type": {
+    "source_error": ":5:23: error: E0352: this value has another type than this place needs: `OtherChoice` instead of `Choice`"
+  },
+  "unpublished": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "unpublished_array": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "unpublished_const": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "unpublished_cycle": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "unrelated_main_slot": {
+    "stdout": "0\njob\n1\n"
+  },
+  "unused_owner_module": {
+    "stdout": "1\n"
+  },
+  "updates_in_functions": {
+    "stdout": "3\n7\n12\n5\n12\n15\n7\n15\n"
+  }
+}

@@ -1,4 +1,0 @@
-fn xray_print_score(n: i64) -> i64 {
-    print("score", n)
-    return n + 1
-}

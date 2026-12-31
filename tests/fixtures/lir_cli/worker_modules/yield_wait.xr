@@ -1,0 +1,4 @@
+import {worker} from "./_callee_yield_wait"
+export fn run()->string{return await go worker("A\0B")}
+
+print(run())

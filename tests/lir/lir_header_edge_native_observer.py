@@ -1,6 +1,5 @@
 """Exercise an actual generated Header MOVE edge helper against live frames."""
 
-from pathlib import Path
 import re
 
 
@@ -19,9 +18,9 @@ def _helper(emitted):
     raise ValueError("generated C has no single Header MOVE edge helper")
 
 
-def header_edge_paranoid(generated):
+def header_edge_paranoid(emitted):
     """Paranoid builds check that the edge's target is empty before writing it."""
-    _, _, body, _, target = _helper(Path(generated).read_text(encoding="utf-8"))
+    _, _, body, _, target = _helper(emitted)
     return f"if (*(XrtManagedHeader **)(xrl_bytes + {target})) return XRT_MANAGED_ARGUMENT;" in body
 
 
@@ -105,7 +104,9 @@ static void run_header_mode(enum HeaderMode mode) {
         final.bytes,final.blocks,empty.bytes,empty.blocks);
     REQUIRE(fflush(stdout)==0); xrt_billing_owner_drop(billing);
 }
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
     for (unsigned mode=0;mode<HEADER_MODE_COUNT;++mode)
         if (mode!=OCCUPIED_TARGET || observed_paranoid) run_header_mode((enum HeaderMode)mode);
     return 0;
@@ -113,9 +114,7 @@ int main(void) {
 '''
 
 
-def header_edge_observer_source(generated):
-    generated = Path(generated)
-    emitted = generated.read_text(encoding="utf-8")
+def header_edge_observer(emitted):
     helper, function, body, source, target = _helper(emitted)
     # A verified edge reads no runtime state: no busy, pending or locations.
     if re.search(r"busy|pending|locations|xrt_place_edge_transfer|xrt_managed_", body):
@@ -132,9 +131,8 @@ def header_edge_observer_source(generated):
             '#include <inttypes.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n'
             '#define REQUIRE(c) do { if (!(c)) { fprintf(stderr,"Header edge observer line %d: %s\\n",'
             '__LINE__,#c); abort(); } } while (0)\n')
-    text += f'#include "{generated.name}"\n'
     text += f'''static const size_t observed_slots[] = {{{slots[0]}, {slots[1]}}};
-static const bool observed_paranoid = {"true" if header_edge_paranoid(generated) else "false"};
+static const bool observed_paranoid = {"true" if header_edge_paranoid(emitted) else "false"};
 static const XrtManagedFrameSpec *observed_frame_spec(void) {{ return &xrl_frame_{function}; }}
 static XrtManagedStatus observed_helper(XrtManagedFrame *frame, void *payload, const XrtPlacePublication *scalars) {{
     return {helper}(frame,payload,scalars);

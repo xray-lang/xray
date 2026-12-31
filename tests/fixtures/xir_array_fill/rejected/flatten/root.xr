@@ -1,1 +1,0 @@
-fn bad()->Array<i64>{var xs:Array<i64?>=[null];return xs.fill(null)}

@@ -21,8 +21,8 @@
 #include <stdlib.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "exec fd %d: %s\n", __LINE__, #c); exit(1); } } while (0)
-enum { NET_EXEC_FDS = 1024, NET_EXEC_WAIT_MS = 5000 };
-#define NET_EXEC_WAIT UINT64_C(5000000000)
+enum { NET_EXEC_FDS = 1024, NET_EXEC_WAIT_MS = 60000 };
+#define NET_EXEC_WAIT UINT64_C(60000000000)
 
 typedef struct NetExecProbe {
     const char *executable;

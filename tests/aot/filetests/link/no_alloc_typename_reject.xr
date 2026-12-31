@@ -1,5 +1,0 @@
-fn xray_no_alloc_typename_reject(value: JSON.Value) -> string {
-    return typeName(value)
-}
-
-print(xray_no_alloc_typename_reject(42))

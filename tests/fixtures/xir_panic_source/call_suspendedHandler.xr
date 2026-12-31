@@ -1,0 +1,3 @@
+import { suspendedHandler } from "./root"
+
+print(suspendedHandler())

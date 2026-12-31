@@ -1,0 +1,2 @@
+fn f(a:i64,b:i64=2)->i64{return a+b}
+print(f(other:1))

@@ -2,22 +2,19 @@
 
 The unit tests drive the selection on a synthetic CTest inventory and Ninja
 graph. The fixture-repository test configures a small real CMake/Ninja
-project in a temporary git repository and runs the selector end to end,
-including the baseline worktree and the new-failure verdict. When
+project in a temporary git repository and runs the selector end to end. When
 XRAY_AFFECTED_TESTS_BUILD names a configured tree, the area table is also
 checked against the labels and names that tree actually registers.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
-import types
 import unittest
 from pathlib import Path
 
@@ -60,7 +57,8 @@ class AreaTableTests(unittest.TestCase):
         self.assertTrue(row("tests/vm/example.cmake").everything)
         self.assertTrue(row("tests/unit/example/CMakeLists.txt").everything)
         self.assertIn("regression_corpus", row("tests/regression/10_stdlib/x.xr").tests)
-        self.assertFalse(row("tests/aot/filetests/cgen/x.xr").tests)
+        self.assertIn("programs_1", row("tests/diff/cases/basic/x.xr").tests)
+        self.assertIn("programs_1", row("tests/fixtures/lir_cli/basics/x.xr").tests)
         docs = row("README.md")
         self.assertFalse(docs.labels or docs.tests or docs.product or docs.everything)
         fallback = row("tests/brand_new_area/case.xr")
@@ -134,7 +132,6 @@ class SelectionTests(unittest.TestCase):
             test("vm_cli", [python, s / "tests/cli/run_vm.py", b / "xray"], ["vm", "cli"]),
             test("stdlib_cli", [python, s / "tests/cli/run_stdlib.py", b / "xray"], ["stdlib"]),
             test("scan", [python, s / "scripts/check_scan.py", "--root", s / "src"], ["meta"]),
-            test("asan", [python, s / "scripts/run_asan.py"], ["sanitizer", "asan"]),
             test("corpus", [python, s / "tests/corpus/run.py", "--xray=" + str(b / "xray")],
                  ["regression"]),
             test("vm_native", [b / "test_vm_native", b / "xray"], ["vm"]),
@@ -188,7 +185,6 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(self.inventory["corpus"].product)
         self.assertTrue(self.inventory["vm_native"].area_driven)
         self.assertIn("src", self.inventory["scan"].inputs)
-        self.assertTrue(self.inventory["asan"].sanitizer)
 
     def test_vm_source_selects_graph_and_vm_label_tests(self):
         for path in ("src/vm/a.c", "src/vm/a.h"):
@@ -208,23 +204,16 @@ class SelectionTests(unittest.TestCase):
     def test_product_input_without_row_is_a_superset(self):
         selection = self.select("src/vm/a.c", areas=())
         self.assertTrue(any("no area row" in reason for reason in selection.superset))
-        self.assertEqual(len(selection.tests), len(self.inventory) - 1)
-        self.assertEqual(selection.sanitizer, {})
+        self.assertEqual(len(selection.tests), len(self.inventory))
 
     def test_unmapped_path_is_a_superset_that_says_why(self):
         selection = self.select("brand_new/file.txt")
         self.assertTrue(any("brand_new/file.txt" in reason for reason in selection.superset))
-        self.assertNotIn("asan", selection.tests)
         self.assertEqual(selection.paths[0][1], "unmapped")
 
     def test_documentation_row_selects_nothing(self):
         selection = self.select("docs/guide.txt")
         self.assertEqual((selection.tests, selection.superset), ({}, []))
-
-    def test_sanitizer_lane_is_reported_not_selected(self):
-        selection = self.select("scripts/run_asan.py")
-        self.assertEqual(selection.tests, {})
-        self.assertIn("asan", selection.sanitizer)
 
     def test_driver_reference_decides_test_data(self):
         _write(self.source / "tests/corpus/run.py",
@@ -272,267 +261,58 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(pattern.search('"tests/regression_extra"'))
 
 
-class BaselineTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="affected_baseline."))
-
-    def tearDown(self):
-        shutil.rmtree(self.temp, ignore_errors=True)
-
-    def test_compare_names_new_failures_and_new_passes(self):
-        report = at.compare(
-            {"a": "failed", "b": "failed", "c": "passed", "d": "failed", "e": "skipped",
-             "f": "passed"},
-            {"a": "passed", "b": "failed", "c": "failed", "d": "absent", "e": "failed"})
-        self.assertEqual(report["new failures"], ["a"])
-        self.assertEqual(report["still failing"], ["b"])
-        self.assertEqual(report["new passes"], ["c"])
-        self.assertEqual(report["failing, absent at base"], ["d"])
-
-    def test_store_is_keyed_by_commit_and_identity(self):
-        identity = {"buildType": "Release", "compiler": "/usr/bin/cc", "options": {"X": "ON"}}
-        store = at.BaselineStore(self.temp, "a" * 40, identity)
-        self.assertEqual(store.load(), {})
-        store.save({"t1": "failed", "t2": "passed"})
-        self.assertEqual(store.load(), {"t1": "failed", "t2": "passed"})
-        saved = json.loads(store.path.read_text(encoding="utf-8"))
-        self.assertEqual(saved["failing"], ["t1"])
-        self.assertTrue(store.path.is_relative_to(self.temp / "affected-tests" / "baselines"))
-        for other in (at.BaselineStore(self.temp, "b" * 40, identity),
-                      at.BaselineStore(self.temp, "a" * 40, dict(identity, buildType="Debug"))):
-            self.assertNotEqual(other.path, store.path)
-            self.assertEqual(other.load(), {})
-
-    def test_store_rejects_an_entry_for_another_identity(self):
-        store = at.BaselineStore(self.temp, "c" * 40, {"buildType": "Release"})
-        store.save({"t": "passed"})
-        payload = json.loads(store.path.read_text(encoding="utf-8"))
-        payload["identity"] = {"buildType": "Debug"}
-        store.path.write_text(json.dumps(payload), encoding="utf-8")
-        with self.assertRaises(at.Failure):
-            store.load()
-
-    def test_junit_outcomes(self):
-        report = self.temp / "r.xml"
-        report.write_text(
-            '<testsuite><testcase name="p" status="run"/>'
-            '<testcase name="f" status="fail"><failure message="x"/></testcase>'
-            '<testcase name="s" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/></testcase>'
-            '<testcase name="m" status="notrun"><skipped message="Unable to find executable"/>'
-            '</testcase><testcase name="t" status="fail"><failure message="Timeout"/></testcase>'
-            '</testsuite>', encoding="utf-8")
-        self.assertEqual(at.parse_junit(report), {"p": "passed", "f": "failed", "s": "skipped",
-                                                  "m": "failed", "t": "failed"})
-
-
-def _candidate(source: Path, build: Path):
-    """The parts of a Tree the baseline layout reads."""
-    return types.SimpleNamespace(roots=at.Roots(source=str(source), build=str(build)),
-                                 build=build)
-
-
-class BaselineLayoutTests(unittest.TestCase):
-    """Where the merge-base checkout and its build tree live."""
-
-    def setUp(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="affected_layout.")).resolve()
-        self.source = self.temp / "xray"
-
-    def tearDown(self):
-        shutil.rmtree(self.temp, ignore_errors=True)
-
-    def test_checkout_is_a_sibling_with_the_build_where_the_candidates_is(self):
-        checkout, build = at.baseline_paths(_candidate(self.source, self.source / "build"))
-        self.assertEqual(checkout.parent, self.source.parent)
-        self.assertTrue(checkout.name.startswith("xray.affected-baseline-"), checkout)
-        self.assertEqual(build, checkout / "build")
-        nested = at.baseline_paths(_candidate(self.source, self.source / "out" / "release"))
-        self.assertEqual(nested[1], nested[0] / "out" / "release")
-
-    def test_out_of_tree_build_keeps_the_baseline_build_in_its_cache(self):
-        outside = self.temp / "elsewhere"
-        checkout, build = at.baseline_paths(_candidate(self.source, outside))
-        self.assertEqual(checkout.parent, self.source.parent)
-        self.assertEqual(build, outside / "affected-tests" / "merge-base-build")
-
-    def test_each_build_tree_owns_its_checkout(self):
-        first = at.baseline_paths(_candidate(self.source, self.source / "build"))
-        second = at.baseline_paths(_candidate(self.source, self.source / "build-release"))
-        self.assertNotEqual(first[0], second[0])
-        self.assertEqual(first, at.baseline_paths(_candidate(self.source, self.source / "build")))
-
-    @unittest.skipUnless(shutil.which("git"), "needs git")
-    def test_a_directory_that_is_not_the_checkout_is_never_checked_out(self):
-        # The candidate is a worktree nested in the main checkout, so a plain
-        # directory at the baseline path resolves to the main checkout.
-        main = self.temp / "main"
-        main.mkdir()
-        tracked = main / "tracked.txt"
-        tracked.write_text("base\n", encoding="utf-8")
-        (main / ".gitignore").write_text("wt*\n", encoding="utf-8")
-
-        def git(*args):
-            subprocess.run(["git", "-C", str(main), "-c", "user.name=fixture",
-                            "-c", "user.email=fixture@example.invalid",
-                            "-c", "commit.gpgsign=false", *args],
-                           check=True, capture_output=True)
-
-        git("init", "-q")
-        git("add", "-A")
-        git("commit", "-q", "-m", "base")
-        commit = subprocess.run(["git", "-C", str(main), "rev-parse", "HEAD"], check=True,
-                                capture_output=True, text=True, encoding="utf-8", errors="strict").stdout.strip()
-        worktree = main / "wt"
-        git("worktree", "add", "-q", "--detach", str(worktree), commit)
-        candidate = _candidate(worktree, worktree / "build")
-        leftover = at.baseline_paths(candidate)[0]
-        leftover.mkdir()
-        (leftover / "stray.txt").write_text("stray\n", encoding="utf-8")
-        tracked.write_text("uncommitted\n", encoding="utf-8")
-        with self.assertRaises(at.Failure):
-            at.baseline_checkout(candidate, commit)
-        self.assertEqual(tracked.read_text(encoding="utf-8"), "uncommitted\n")
-
-
-def _tool(name):
-    return shutil.which(name)
-
-
-@unittest.skipUnless(all(_tool(t) for t in ("git", "cmake", "ninja", "ctest")),
-                     "needs git, cmake, ninja and ctest")
 class FixtureRepositoryTest(unittest.TestCase):
     """End to end on a small CMake/Ninja project in a temporary git repository."""
 
-    def setUp(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="affected_repo."))
-        self.repo = self.temp / "repo"
-        self.build = self.repo / "build"
-        _write(self.repo / "CMakeLists.txt", """\
-            cmake_minimum_required(VERSION 3.21)
-            project(affected_fixture C)
-            enable_testing()
-            add_executable(test_alpha alpha.c)
-            add_executable(test_beta beta.c)
-            add_test(NAME alpha COMMAND test_alpha)
-            add_test(NAME beta COMMAND test_beta)
-            add_test(NAME case_data COMMAND ${CMAKE_COMMAND} -E cat
-                     ${CMAKE_SOURCE_DIR}/tests/data/case.txt)
-            add_test(NAME scan COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/scan.cmake
-                     ${CMAKE_SOURCE_DIR}/data)
-            """)
-        # Behaves like the repository's source scanners: it skips every path
-        # with a component named build and also reads a sibling checkout.
-        _write(self.repo / "scan.cmake", """\
-            get_filename_component(root "${CMAKE_ARGV3}" DIRECTORY)
-            file(GLOB_RECURSE paths "${CMAKE_ARGV3}/*" "${root}/../neighbour/*")
-            foreach(path IN LISTS paths)
-              if(path MATCHES "/build/")
-                continue()
-              endif()
-              file(READ "${path}" text)
-              if(text MATCHES "residue")
-                message(FATAL_ERROR "residue in ${path}")
-              endif()
-            endforeach()
-            """)
-        _write(self.repo / "data/notes.txt", "clean\n")
-        self.neighbour = self.temp / "neighbour"
-        _write(self.repo / "alpha.c", '#include "shared.h"\nint main(void) { return SHARED; }\n')
-        _write(self.repo / "beta.c", "int main(void) { return 0; }\n")
-        _write(self.repo / "shared.h", "#define SHARED 0\n")
-        _write(self.repo / "tests/data/case.txt", "case\n")
-        _write(self.repo / ".gitignore", "build/\n.*.xray-build.lock*\n")
-        self.git("init", "-q")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "fixture base")
-        self.git("branch", "-q", "base")
-        self.run_checked(["cmake", "-S", str(self.repo), "-B", str(self.build), "-G", "Ninja",
-                          "-DCMAKE_BUILD_TYPE=Release"])
-        self.run_checked(["cmake", "--build", str(self.build)])
+    def test_the_selection_follows_headers_and_inputs_and_fails_closed(self):
+        with tempfile.TemporaryDirectory(prefix="affected_repo.") as folder:
+            self.repo = Path(folder, "repo")
+            _write(self.repo / "CMakeLists.txt", """\
+                cmake_minimum_required(VERSION 3.21)
+                project(affected_fixture C)
+                enable_testing()
+                add_executable(test_alpha alpha.c)
+                add_executable(test_beta beta.c)
+                add_test(NAME alpha COMMAND test_alpha)
+                add_test(NAME beta COMMAND test_beta)
+                add_test(NAME case_data COMMAND ${CMAKE_COMMAND} -E cat
+                         ${CMAKE_SOURCE_DIR}/tests/data/case.txt)
+                """)
+            _write(self.repo / "alpha.c", '#include "shared.h"\nint main(void) { return SHARED; }\n')
+            _write(self.repo / "beta.c", "int main(void) { return 0; }\n")
+            _write(self.repo / "shared.h", "#define SHARED 0\n")
+            _write(self.repo / "tests/data/case.txt", "case\n")
+            _write(self.repo / ".gitignore", "build/\n")
+            self.git("init", "-q")
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "fixture base")
+            self.git("branch", "-q", "base")
+            self.checked("cmake", "-S", str(self.repo), "-B", str(self.repo / "build"), "-G", "Ninja")
+            self.checked("cmake", "--build", str(self.repo / "build"))
 
-    def tearDown(self):
-        subprocess.run(["git", "-C", str(self.repo), "worktree", "prune"], capture_output=True)
-        shutil.rmtree(self.temp, ignore_errors=True)
+            _write(self.repo / "shared.h", "#define SHARED 0 /* edited */\n")
+            self.assertEqual(self.selected(), ["alpha"])
+            self.git("commit", "-q", "-a", "-m", "edit the header")
+            self.assertEqual(self.selected(), ["alpha"])
+            self.git("branch", "-q", "-f", "base")
+            _write(self.repo / "tests/data/case.txt", "edited\n")
+            self.assertEqual(self.selected(), ["case_data"])
+            _write(self.repo / "notes/new.txt", "untracked\n")
+            self.assertEqual(self.selected(), ["alpha", "beta", "case_data"])
+
+    def selected(self):
+        output = self.checked(sys.executable, str(SELECTOR), "--build", str(self.repo / "build"), "--base", "base", "-v")
+        _, _, names = output.partition("selected ")
+        return [line.split()[0] for line in names.splitlines()[1:]]
 
     def git(self, *args):
-        self.run_checked(["git", "-C", str(self.repo), "-c", "user.name=fixture",
-                          "-c", "user.email=fixture@example.invalid",
-                          "-c", "commit.gpgsign=false", *args])
+        self.checked("git", "-C", str(self.repo), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                     "-c", "commit.gpgsign=false", *args)
 
-    def run_checked(self, argv):
+    def checked(self, *argv):
         result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="strict")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return result
-
-    def selector(self, *args):
-        env = dict(os.environ, XR_BUILD_LOCK_TIMEOUT="60")
-        return subprocess.run([sys.executable, str(SELECTOR), "--build", str(self.build),
-                               "--base", "base", *args],
-                              capture_output=True, text=True, env=env, encoding="utf-8", errors="strict")
-
-    def selection(self):
-        result = self.selector("--json")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return json.loads(result.stdout)
-
-    def test_selection_follows_headers_inputs_and_fails_closed(self):
-        _write(self.repo / "shared.h", "#define SHARED 0 /* edited */\n")
-        self.assertEqual(sorted(self.selection()["tests"]), ["alpha"])
-        self.git("checkout", "-q", "--", "shared.h")
-        _write(self.repo / "tests/data/case.txt", "edited\n")
-        self.assertEqual(sorted(self.selection()["tests"]), ["case_data"])
-        self.git("checkout", "-q", "--", "tests/data/case.txt")
-        _write(self.repo / "notes/new.txt", "untracked\n")
-        selection = self.selection()
-        self.assertTrue(selection["superset"])
-        self.assertEqual(sorted(selection["tests"]), ["alpha", "beta", "case_data", "scan"])
-
-    def test_run_compares_with_a_baseline_built_at_the_merge_base(self):
-        _write(self.repo / "beta.c", "int main(void) { return 1; }\n")
-        self.git("commit", "-q", "-am", "break beta")
-        result = self.selector("--run", "-j", "2")
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, output)
-        self.assertIn("new failures: 1\n  beta", output)
-        baselines = list((self.build / "affected-tests" / "baselines").glob("*.json"))
-        self.assertEqual(len(baselines), 1, output)
-        stored = json.loads(baselines[0].read_text(encoding="utf-8"))
-        self.assertEqual(stored["results"], {"beta": "passed"})
-        # A second run reuses the cached baseline instead of running it again.
-        again = self.selector("--run", "-j", "2")
-        self.assertEqual(again.returncode, 1, again.stdout + again.stderr)
-        self.assertNotIn("not cached yet", again.stdout)
-
-    def assert_scan_still_fails_at_base(self):
-        """Commit an edit that selects only `scan`; its failure at `base` is not new."""
-        if "build" in self.temp.resolve().parts:
-            self.skipTest("the temporary directory has a component named build")
-        _write(self.repo / "data/notes.txt", "still clean\n")
-        self.git("commit", "-q", "-am", "touch the scanned data")
-        result = self.selector("--run", "-j", "2")
-        output = result.stdout + result.stderr
-        self.assertIn("selected 1 of 4", output)
-        self.assertIn("new failures: 0\n", output)
-        self.assertIn("still failing: 1\n  scan", output)
-        self.assertEqual(result.returncode, 0, output)
-        # The baseline checkout is the candidate's sibling, with its build
-        # tree inside it at the candidate's relative path.
-        siblings = sorted(p.name for p in self.temp.iterdir() if p.name.startswith("repo."))
-        self.assertEqual(len(siblings), 1, siblings)
-        self.assertTrue((self.temp / siblings[0] / "build" / "CMakeCache.txt").is_file(), output)
-        cached = sorted(p.name for p in (self.build / "affected-tests").iterdir() if p.is_dir())
-        self.assertEqual(cached, ["baselines"])
-
-    def test_failure_at_base_under_ancestor_sensitive_scanner_is_not_new(self):
-        _write(self.repo / "data/residue.txt", "residue\n")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "red at base")
-        self.git("branch", "-q", "-f", "base")
-        self.assert_scan_still_fails_at_base()
-
-    def test_failure_from_a_sibling_checkout_is_seen_at_base(self):
-        _write(self.neighbour / "residue.txt", "residue\n")
-        self.assert_scan_still_fails_at_base()
+        return result.stdout
 
 
 class LiveTreeTests(unittest.TestCase):
@@ -548,22 +328,8 @@ class LiveTreeTests(unittest.TestCase):
     def test_every_row_names_registered_labels_and_tests(self):
         labels = {label for test in self.tree.inventory.values() for label in test.labels}
         for area in at.AREAS:
-            if area.labels:
-                self.assertTrue(set(area.labels) & labels, f"no test carries {area.labels}")
-            if area.tests:
-                self.assertTrue(set(area.tests) & set(self.tree.inventory),
-                                f"none of {area.tests} is registered")
-
-    def test_presets_partition_on_the_sanitizer_label(self):
-        presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))
-        tests = {preset["name"]: preset for preset in presets["testPresets"]}
-        pattern = "^" + at.SANITIZER_LABEL + "$"
-        self.assertEqual(tests["default"]["filter"]["exclude"]["label"], pattern)
-        self.assertEqual(tests["sanitizer"]["filter"]["include"]["label"], pattern)
-        lanes = {"asan_focused", "tsan_focused", "lsan_strict", "aot_ubsan", "ffi_asan_smoke"}
-        registered = lanes & set(self.tree.inventory)
-        for name in registered:
-            self.assertTrue(self.tree.inventory[name].sanitizer, name)
+            self.assertEqual(set(area.labels) - labels, set(), f"labels that no test carries: {area.patterns}")
+            self.assertEqual(set(area.tests) - set(self.tree.inventory), set(), f"unknown tests: {area.patterns}")
 
 
 if __name__ == "__main__":

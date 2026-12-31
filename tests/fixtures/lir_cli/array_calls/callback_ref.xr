@@ -1,0 +1,3 @@
+const xs:Array<i64>=[1]
+var f:fn(i64)->i64=fn(x){return x}
+print(xs.map(ref f))

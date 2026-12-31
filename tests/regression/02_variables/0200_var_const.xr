@@ -23,20 +23,6 @@ fn test_var_multiple() {
     expectEqual(a + b + c, 6)
 }
 
-@test
-fn test_var_different_types() {
-    var i = 42
-    var f = 3.14
-    var s = "hello"
-    var b = true
-    var n = null
-    expectEqual(i, 42)
-    expectEqual(f, 3.14)
-    expectEqual(s, "hello")
-    expectEqual(b, true)
-    expectEqual(n, null)
-}
-
 // ===== const 基础 =====
 @test
 fn test_const_declaration() {

@@ -1,0 +1,6 @@
+// The import of the module that declares the method makes it available.
+import { makeC } from "./_child"
+import { P } from "./_parent"
+print(P().greet())
+const made = makeC()
+print(made.greet())

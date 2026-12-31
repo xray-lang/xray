@@ -26,7 +26,7 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
-#include "../xir_point_step.h"
+#include "../../fault_points.h"
 static const char json_domain_source[]="struct User {name:string;age:i64}\n"
     "var user=User{name:\"Alice\",age:30}\n"
     "var data:JSON.Object={\"name\":\"Alice\",\"age\":30,\"ok\":true,\"ratio\":1.5,\"nil\":null}\n"
@@ -87,7 +87,7 @@ static void packet_failures(const XrXirArtifact *producer) {
     size_t writer_sites=source_fixture_compile_attempts;CHECK(writer_sites);
     xr_xir_compile_checked_packet_free(&measured);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    for(size_t p=0;p<writer_sites;++p) {
+    for(size_t p=0;p<writer_sites;p=fault_point_next(p,writer_sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p;source_fixture_compile_injected=false;
         XrXirCheckedPacket refused={0};
         CHECK(xr_xir_compile_checked_write(producer,&refused,&diagnostic)==XR_XIR_OUT_OF_MEMORY);
@@ -98,7 +98,7 @@ static void packet_failures(const XrXirArtifact *producer) {
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(producer,&packet,&diagnostic)==XR_XIR_OK);
     live=source_fixture_compile_live;bytes=source_fixture_compile_bytes;
     size_t reader_sites=0;
-    for(size_t p=0;p<=reader_sites;++p) {
+    for(size_t p=0;p<=reader_sites;p=fault_point_next(p,reader_sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;source_fixture_compile_injected=false;
         XrXirCompileContext context={0};XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
         XrCompileResourceStatus made=xr_compile_resources_new(&limits,&context.resources);
@@ -127,7 +127,7 @@ static void packet_controls(const XrXirArtifact *producer) {
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     XrXirCheckedPacket packet={0};CHECK(xir_checked_write(producer,&packet,NULL,&control)==XR_XIR_OK);
     size_t writes=state.polls;xr_xir_compile_checked_packet_free(&packet);CHECK(writes);
-    for(size_t point=1;point<=writes;++point) {
+    for(size_t point=1;point<=writes;point=fault_point_next(point,writes+1)) {
         state=(JsonColdCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_checked_write(producer,&packet,NULL,&control)==XR_XIR_CANCELLED && !packet.bytes && !packet.length);
@@ -142,7 +142,7 @@ static void packet_controls(const XrXirArtifact *producer) {
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     XrXirArtifact *received=NULL;CHECK(xir_checked_read(&context,packet.bytes,packet.length,&received,NULL,&control)==XR_XIR_OK);
     size_t reads=state.polls;facts(received);xr_xir_compile_artifact_free(received);received=NULL;CHECK(reads);
-    for(size_t point=1;point<=reads;++point) {
+    for(size_t point=1;point<=reads;point=fault_point_next(point,reads+1)) {
         state=(JsonColdCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_checked_read(&context,packet.bytes,packet.length,&received,NULL,&control)==XR_XIR_CANCELLED && !received);
@@ -172,7 +172,7 @@ typedef struct Cancel {size_t polls,trigger;} Cancel;
 static bool cancel(const void *opaque) {Cancel *state=(Cancel *)opaque;++state->polls;return state->trigger && state->polls>=state->trigger;}
 static void failures_for(const char *program, size_t length, bool inspect_folded) {
     size_t sites=0;
-    for(size_t p=0;p<=sites;p+=p?point_step(sites):1) {
+    for(size_t p=0;p<=sites;p=fault_point_next(p,sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;source_fixture_compile_injected=false;
         XrXirSourceResult result={0};XrXirStatus status=check_text(program,length,NULL,&result);
         if(!p) {CHECK(status==XR_XIR_OK);sites=source_fixture_compile_attempts;CHECK(sites);if (inspect_folded) facts(result.checked);}
@@ -181,7 +181,7 @@ static void failures_for(const char *program, size_t length, bool inspect_folded
     }
     source_fixture_compile_fail_at=SIZE_MAX;
     size_t polls=0;
-    for(size_t p=0;p<=polls;p+=p?point_step(polls):1) {
+    for(size_t p=0;p<=polls;p=fault_point_next(p,polls+1)) {
         Cancel state={0,p};XrCompileRequestControl control={0};
         CHECK(xr_compile_request_control_init(&(XrCompileRequestOptions){.cancel_poll=cancel,.cancel_context=&state},&control)==XR_COMPILE_RESOURCE_OK);
         XrXirSourceResult result={0};XrXirStatus status=check_text(program,length,&control,&result);
@@ -386,35 +386,7 @@ static void owned_tags(void) {
     zero();
 }
 
-int main(int argc, char **argv) {
-    if (argc == 2 && !strcmp(argv[1], "--enum-encode-failures")) {
-        const char enum_writer[] = "enum WireKind { Text, Binary, Other }\n"
-            "fn write(value: WireKind) -> JSON.Value { return JSON.value(value) }\n";
-        failures_for(enum_writer, sizeof(enum_writer)-1, false);
-        return 0;
-    }
-    if (argc == 2 && !strcmp(argv[1], "--enum-decode-failures")) {
-        const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
-            "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";
-        failures_for(enum_reader, sizeof(enum_reader)-1, false);
-        const char array_reader[] = "enum WireKind { Text, Binary }\n"
-            "fn read(value: JSON.Value) -> Array<WireKind>? { return JSON.decode<Array<WireKind>>(value) }\n";
-        failures_for(array_reader, sizeof(array_reader)-1, false);
-        return 0;
-    }
-    if (argc == 2 && !strcmp(argv[1], "--nullable-class-array-failures")) {
-        const char reader[] = "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
-            "fn read(value: JSON.Value) -> Array<Parcel>? { return JSON.decode<Array<Parcel>?>(value)! }\n";
-        failures_for(reader, sizeof(reader)-1, false);
-        return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--projection-failures")) {
-        const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
-            "const result=comptime read(\"a\\0b\")\n";
-        failures_for(projection,sizeof(projection)-1,false);
-        return 0;
-    }
-    CHECK(argc==1);
+int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
@@ -431,6 +403,21 @@ int main(int argc, char **argv) {
     CHECK(check_text(bounded, sizeof(bounded)-1, NULL, &bounded_result) == XR_XIR_OK);
     xr_xir_compile_source_result_free(&bounded_result);
     zero();
+    const char enum_writer[] = "enum WireKind { Text, Binary, Other }\n"
+        "fn write(value: WireKind) -> JSON.Value { return JSON.value(value) }\n";
+    failures_for(enum_writer, sizeof(enum_writer)-1, false);
+    const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
+        "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";
+    failures_for(enum_reader, sizeof(enum_reader)-1, false);
+    const char array_reader[] = "enum WireKind { Text, Binary }\n"
+        "fn read(value: JSON.Value) -> Array<WireKind>? { return JSON.decode<Array<WireKind>>(value) }\n";
+    failures_for(array_reader, sizeof(array_reader)-1, false);
+    const char reader[] = "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
+        "fn read(value: JSON.Value) -> Array<Parcel>? { return JSON.decode<Array<Parcel>?>(value)! }\n";
+    failures_for(reader, sizeof(reader)-1, false);
+    const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
+        "const result=comptime read(\"a\\0b\")\n";
+    failures_for(projection,sizeof(projection)-1,false);
     puts("JSON owner phase: independent cold Catalog and consumer import");fflush(stdout);cold_catalog();
     puts("Folded JSON common values, Source, HIR, and Checked PASS");return 0;
 }

@@ -1,0 +1,14 @@
+struct Box {
+    xs: Array<(i8, string)>
+}
+
+fn answer() -> bool {
+    const b = Box{xs: [(7, "ab")]}
+    return b.xs[0][0] == 7
+}
+
+fn run() -> bool {
+    return comptime answer()
+}
+
+print(run())

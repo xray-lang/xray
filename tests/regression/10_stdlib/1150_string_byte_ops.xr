@@ -67,34 +67,6 @@ fn test_byte_at_equals_char_at_ascii() {
     }
 }
 
-
 // ===== DNA reverse complement =====
 
 var COMP = {"A": "T", "T": "A", "C": "G", "G": "C"}
-
-fn reverseComplement(seq: string) -> string {
-    var reversed = seq.reversed()
-    var sb = StringBuilder()
-    var j = 0
-    var byteCount = len(seq.bytes())
-    while (j < byteCount) {
-        // j < len keeps this rune access in bounds.
-        var c = reversed.runes().nth(j).toString()
-        var comp = COMP.get(c)
-        if (comp != null) {
-            sb.append(comp)
-        } else {
-            sb.append(c)
-        }
-        j = j + 1
-    }
-    return sb.toString()
-}
-
-@test
-fn test_reverse_complement() {
-    expectEqual(reverseComplement("ACGT"), "ACGT")
-    expectEqual(reverseComplement("AAAA"), "TTTT")
-    expectEqual(reverseComplement("CCCC"), "GGGG")
-    expectEqual(reverseComplement("AACG"), "CGTT")
-}

@@ -1,0 +1,35 @@
+{
+  "array_field": {
+    "stdout": "4\n"
+  },
+  "array_field_changed": {
+    "stdout": "4\n"
+  },
+  "array_field_same": {
+    "stdout": "4\n"
+  },
+  "array_field_same_changed": {
+    "source_error": ":14:5: error: E0382: the Slice of the class field `H.buf` conflicts with the call of `code`, which may change that field of the same object in `q`"
+  },
+  "callable_field": {
+    "stdout": "4\n"
+  },
+  "callable_field_called": {
+    "source_error": ":7:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "composite_1": {
+    "stdout": "8\n"
+  },
+  "composite_12": {
+    "stdout": "8\n"
+  },
+  "descendant_field": {
+    "stdout": "4\n"
+  },
+  "descendant_field_same": {
+    "source_error": ":23:5: error: E0382: the Slice of the class field `D.buf` conflicts with the call of `code`, which may change that field of the same object in `touch`"
+  },
+  "scalar_object": {
+    "stdout": "8\n"
+  }
+}

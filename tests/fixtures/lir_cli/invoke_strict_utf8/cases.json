@@ -1,8 +1,6 @@
 {
   "recovered_assert": {
-    "exit": 0,
-    "stdout": "A\n65\nA\ncleanup\n65 value\n",
-    "stderr": ""
+    "stdout": "A\n65\nA\ncleanup\n65 value\n"
   },
   "recovered_assert_borrow": {
     "exit": 1,
@@ -15,27 +13,19 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
   },
   "recovered_decode": {
-    "exit": 0,
-    "stdout": "invalid\nA\n",
-    "stderr": ""
+    "stdout": "invalid\nA\n"
   },
   "narrowed_slice_rebind": {
     "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "window": {
-    "exit": 0,
-    "stdout": "A\u0000é\n\na\nA\u0000é\n",
-    "stderr": ""
+    "stdout": "A\u0000é\n\na\nA\u0000é\n"
   },
   "imported_error_signature": {
-    "exit": 0,
-    "stdout": "A\n",
-    "stderr": ""
+    "stdout": "A\n"
   },
   "routing": {
-    "exit": 0,
-    "stdout": "C\u0000Z\nfallback\nC\u0000Z\n19\n17\n19\nDC\n",
-    "stderr": ""
+    "stdout": "C\u0000Z\nfallback\nC\u0000Z\n19\n17\n19\nDC\n"
   },
   "assert_invalid": {
     "exit": 1,
@@ -43,9 +33,7 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
   },
   "narrowed_slice_mutable": {
-    "exit": 0,
-    "stdout": "[66]\n[65]\n",
-    "stderr": ""
+    "stdout": "[66]\n[65]\n"
   },
   "narrowed_slice_reassignment": {
     "source_error": ":5:33: error: E0379: this value may be null: check it for null or unwrap it with ! first"
@@ -54,48 +42,32 @@
     "source_error": ":3:37: error: the view has another element type than the value it borrows from"
   },
   "invalid_encodings": {
-    "exit": 0,
-    "stdout": "17\n17\n17\n17\n17\n",
-    "stderr": ""
+    "stdout": "17\n17\n17\n17\n17\n"
   },
   "read_io": {
-    "exit": 0,
-    "stdout": "A\u0000é\nnot UTF-8 text: strict-invalid.txt\n",
-    "stderr": ""
+    "stdout": "A\u0000é\nnot UTF-8 text: strict-invalid.txt\n"
   },
   "read_lines": {
-    "exit": 0,
-    "stdout": "a\ntrue\nΩ\nnot UTF-8 text: strict-lines.bin\nb\nc\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "a\ntrue\nΩ\nnot UTF-8 text: strict-lines.bin\nb\nc\ntrue\ntrue\n"
   },
   "resumed_window": {
-    "exit": 0,
-    "stdout": "A\u0000é\n",
-    "stderr": ""
+    "stdout": "A\u0000é\n"
   },
   "live_window_across_suspend": {
-    "exit": 0,
-    "stdout": "A\u0000é\n",
-    "stderr": ""
+    "stdout": "A\u0000é\n"
   },
   "ws_message": {
     "stdlib_module": "ws",
-    "exit": 0,
-    "stdout": "true\nA\ntrue\n",
-    "stderr": ""
+    "stdout": "true\nA\ntrue\n"
   },
   "unwrapped_bytes": {
-    "exit": 0,
-    "stdout": "A\u0000é\nA\u0000é\n\ntrue\ntrue\ntrue\nZ\n1\n",
-    "stderr": ""
+    "stdout": "A\u0000é\nA\u0000é\n\ntrue\ntrue\ntrue\nZ\n1\n"
   },
   "unwrapped_wrong_element": {
     "source_error": ":2:39: error: strict UTF-8 conversion requires Slice<u8>"
   },
   "unwrapped_stored_view": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "unwrapped_null": {
     "exit": 1,

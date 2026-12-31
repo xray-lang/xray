@@ -1,32 +1,23 @@
 {
   "boundaries": {
-    "exit": 0,
-    "stdout": "26198\n27143\n27907\n113042\n457343\n",
-    "stderr": ""
+    "stdout": "26198\n27143\n27907\n113042\n457343\n"
   },
-  "nested": {
-    "exit": 0,
-    "stdout": "99070\n175349\n",
-    "stderr": ""
+  "channel_worker": {
+    "stdout": "65\n"
   },
   "closures": {
-    "exit": 0,
-    "stdout": "80\n156\n",
-    "stderr": ""
-  },
-  "narrow_callbacks": {
-    "exit": 0,
-    "stdout": "4\n4\n4\n4\n4.0\n-128\n-32768\n-2147483648\n0\n",
-    "stderr": ""
-  },
-  "spill_callback": {
-    "exit": 0,
-    "stdout": "42\n45\n",
-    "stderr": ""
+    "stdout": "80\n156\n"
   },
   "mixed": {
-    "exit": 0,
-    "stdout": "169.0/70/-71\n",
-    "stderr": ""
+    "stdout": "169.0/70/-71\n"
+  },
+  "narrow_callbacks": {
+    "stdout": "4\n4\n4\n4\n4.0\n-128\n-32768\n-2147483648\n0\n"
+  },
+  "nested": {
+    "stdout": "99070\n175349\n"
+  },
+  "spill_callback": {
+    "stdout": "42\n45\n"
   }
 }

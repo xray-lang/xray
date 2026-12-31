@@ -1,3 +1,2 @@
---> 3:1 E0352
-misplaced 3:13
-type 'i64' does not support indexed access
+--> 3:14 E0322
+this value takes no index

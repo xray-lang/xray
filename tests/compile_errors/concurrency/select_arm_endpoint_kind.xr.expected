@@ -1,0 +1,11 @@
+--> 6:18
+a receiving arm of `select` needs a Receiver
+
+--> 10:18
+a receiving arm of `select` needs a Receiver
+
+--> 14:10
+a sending arm of `select` needs a Sender
+
+--> 19:12
+`closed` in a `select` needs a Sender or a Receiver

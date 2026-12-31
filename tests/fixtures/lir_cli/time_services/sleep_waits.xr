@@ -1,0 +1,6 @@
+import time
+const a: i64 = time.monotonic()
+time.sleep(120)
+const b: i64 = time.monotonic()
+print(b - a >= 120)
+print(b - a < 5000)

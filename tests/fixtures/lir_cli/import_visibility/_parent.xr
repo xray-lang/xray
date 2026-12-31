@@ -1,0 +1,4 @@
+export open class P {
+    init() {}
+    greet() -> string { return "p" }
+}

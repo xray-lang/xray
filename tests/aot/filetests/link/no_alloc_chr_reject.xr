@@ -1,5 +1,0 @@
-fn xray_no_alloc_chr_reject(value: i64) -> string {
-    return chr(value)
-}
-
-print(xray_no_alloc_chr_reject(65))

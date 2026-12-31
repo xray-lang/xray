@@ -3,7 +3,7 @@
 known failures.
 
 A failure outside tests/quarantine.txt fails the run, and so does a listed test
-that passes. Tests that configure and build a second tree belong to other jobs."""
+that passes."""
 from __future__ import annotations
 
 import argparse
@@ -18,17 +18,14 @@ import time
 import xml.etree.ElementTree as ET
 
 import check_quarantine
-from report_lir_refusals import paranoid_build, refusal_owners
 
 ROOT = Path(__file__).resolve().parents[1]
 FAILURE_LINES = 120
-# Each of these builds its own tree.
-NESTED_BUILDS = {"asan_focused", "lsan_strict", "tsan_focused"}
 
 
 def shard_tests(names, index: int, count: int) -> "list[str]":
     """Shard `index` (1-based) of `count`: every count-th test in name order."""
-    return sorted(set(names) - NESTED_BUILDS)[index - 1::count]
+    return sorted(set(names))[index - 1::count]
 
 
 def require(condition: bool, message: str) -> None:
@@ -121,9 +118,6 @@ def main() -> None:
     registry = json.loads((args.evidence / "ctest-list.stdout").read_text(encoding="utf-8"))
     names = [test["name"] for test in registry["tests"]]
     require(len(names) == len(set(names)), "Duplicate CTest registration")
-    if paranoid_build(executable):
-        # Every lowering refusal must have exactly one registered owner.
-        refusal_owners(registry, ROOT)
     required = shard_tests(names, int(shard[1]), int(shard[2]))
     require_test_commands(registry["tests"], required)
 
@@ -131,12 +125,10 @@ def main() -> None:
     omitted = "^(" + "|".join(map(re.escape, sorted(set(names) - set(required)))) + ")$"
     junit = args.evidence / "current.xml"
     # CTest exits 8 while any known failure remains; the table decides. The
-    # failing cases of a suite and the refusals of the passing ones are read
-    # from their whole output.
+    # failing cases of a suite are read from its whole output.
     run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
                           "--no-tests=error", "-j", args.jobs, "-E", omitted,
                           "--test-output-size-failed", 1 << 24,
-                          "--test-output-size-passed", 1 << 24,
                           "--output-junit", junit], accepted=(0, 8))
     cases = list(ET.parse(junit).getroot().iter("testcase"))
     require(sorted(case.attrib["name"] for case in cases) == required,

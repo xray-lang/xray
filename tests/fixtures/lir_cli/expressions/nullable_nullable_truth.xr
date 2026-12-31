@@ -1,0 +1,1 @@
+fn f(value:bool?){if(value){}}

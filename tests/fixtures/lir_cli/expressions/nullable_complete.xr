@@ -1,0 +1,40 @@
+fn layer<T>(value:move T)->T?{return value}
+fn none<T>()->T?{return null}
+var visits=0
+fn fallback()->i64{visits=visits+100;return 9}
+fn once(value:i64)->i64{visits=visits+1;return value}
+fn take(value:i64?)->i64{return value??fallback()}
+print(once(7)!,once(8)??fallback(),visits)
+print(take(3),take(null),visits)
+var some:i64?=5
+var absent:i64?=null
+print(some==(null),(null)==absent,(null)!=some)
+fn reset(value:ref i64?)->i64{value=null;return 9}
+fn guarded(value:i64?)->i64{
+    var saved=value
+    if(saved!=null){const held=saved??reset(ref saved);return saved+held}
+    return 0
+}
+print(guarded(7),guarded(null))
+fn clear(value:ref i64?)->bool{value=null;return true}
+fn invalidated(value:i64?)->i64{
+    var saved=value
+    if(saved!=null&&clear(ref saved)){return saved??9}
+    return 0
+}
+print(invalidated(7))
+fn triple(value:i64???)->i64{
+    if(value!=null&&value!=null){
+        print(value! == null,value!! == null,(value!)! == null)
+        return 14
+    }
+    return -1
+}
+print(triple(layer<i64??>(layer<i64?>(none<i64>()))))
+var text:string?="a\0中😀"
+print(text!,text??"unused")
+print(none<string>()??"none")
+var flag:bool?=false
+print(flag!=null,flag!)
+var number:f64?=-0.0
+print(number!=null,(number??1.0)==0.0)

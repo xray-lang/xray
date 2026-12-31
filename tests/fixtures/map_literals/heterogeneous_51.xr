@@ -1,0 +1,4 @@
+struct User { name:string; age:i64 }
+var user=User{name:"A",age:30}
+print(user.name)
+print(user.age)

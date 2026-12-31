@@ -1,4 +1,0 @@
-{
-  "first": ":4:9: error: E0305: this label does not name a loop around it",
-  "native_refusal": true
-}

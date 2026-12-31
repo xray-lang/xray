@@ -1,0 +1,2 @@
+import {inspectMethods} from "./_methods-values"
+print(inspectMethods())

@@ -1,0 +1,32 @@
+{
+  "json_object_literal_over_254": {
+    "stdout": "771\n"
+  },
+  "match_arms_over_32": {
+    "stdout": "135\n-1\n"
+  },
+  "print_args_over_16": {
+    "stdout": "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20\n"
+  },
+  "reg_pressure_over_254": {
+    "stdout": "901\n"
+  },
+  "string_parts_over_64": {
+    "stdout": "140\n"
+  },
+  "struct_literal_over_32": {
+    "stdout": "63\n"
+  },
+  "symbol_over_254": {
+    "stdout": "771\n"
+  },
+  "tuple_literal_over_15_jit_args": {
+    "stdout": "41\n"
+  },
+  "upval_capture_over_254": {
+    "stdout": "772\n"
+  },
+  "var_count": {
+    "stdout": "44850\n"
+  }
+}

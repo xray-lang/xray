@@ -1,0 +1,2 @@
+fn unrelated<JSON>() {}
+var user={"name":"A","age":30}

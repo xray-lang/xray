@@ -1,0 +1,10 @@
+fn answer() -> string {
+    const a: Array<bool> = [false]
+    return a.join("")
+}
+
+fn run() -> string {
+    return comptime answer()
+}
+
+print(run())

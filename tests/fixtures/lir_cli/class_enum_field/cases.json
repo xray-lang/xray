@@ -5,51 +5,33 @@
     "stderr": "[Uncaught Error] Signal.Stopped\n"
   },
   "ordinary_record": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "payload_enum": {
-    "exit": 0,
-    "stdout": "-1\n91\n",
-    "stderr": ""
+    "stdout": "-1\n91\n"
   },
   "optional_enum": {
-    "exit": 0,
-    "stdout": "91\n",
-    "stderr": ""
+    "stdout": "91\n"
   },
   "rune_record": {
-    "exit": 0,
-    "stdout": "true\n7\nrecord\n\ud83d\ude42\ntrue\n8\nrecord\nauto\ntrue\n0\nrecord\n\u0000\n",
-    "stderr": ""
+    "stdout": "true\n7\nrecord\n🙂\ntrue\n8\nrecord\nauto\ntrue\n0\nrecord\n\u0000\n"
   },
   "rune_record_class": {
-    "exit": 0,
-    "stdout": "auto\n\ud83d\ude42\n",
-    "stderr": ""
+    "stdout": "auto\n🙂\n"
   },
   "owned_record_enum": {
-    "exit": 0,
-    "stdout": "early\nlate\nlabel\nold\n2\nlabel\nold\n2\nlabel\nsource\n2\nempty\nfieldless\n",
-    "stderr": ""
+    "stdout": "early\nlate\nlabel\nold\n2\nlabel\nold\n2\nlabel\nsource\n2\nempty\nfieldless\n"
   },
   "owned_enum_class": {
-    "exit": 0,
-    "stdout": "none\nleft+right\nfirst row\n",
-    "stderr": ""
+    "stdout": "none\nleft+right\nfirst row\n"
   },
   "wrong_nominal": {
     "source_error": ":8:25: error: E0352: this value has another type than this place needs: `Other` instead of `NumberParseError`"
   },
   "optional_payload": {
-    "exit": 0,
-    "stdout": "present\ndiagnostic\nabsent\nempty\n7\n",
-    "stderr": ""
+    "stdout": "present\ndiagnostic\nabsent\nempty\n7\n"
   },
   "optional_overwrite": {
-    "exit": 0,
-    "stdout": "empty\ntrue\nkept 17\n",
-    "stderr": ""
+    "stdout": "empty\ntrue\nkept 17\n"
   }
 }

@@ -1,0 +1,35 @@
+import crypto
+
+fn isHex(text: string) -> bool {
+    var bytes: Slice<u8> = text.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        var c = bytes[i] as i64
+        var digit = c >= 48 && c <= 57
+        var lower = c >= 97 && c <= 102
+        if (!digit && !lower) { return false }
+    }
+    return true
+}
+
+print(crypto.timingSafeEqual("abc", "abc"))
+print(crypto.timingSafeEqual("abc", "abd"))
+print(crypto.timingSafeEqual("abc", "ab"))
+print(crypto.timingSafeEqual("", ""))
+var r8 = crypto.randomBytes(8)
+var r16 = crypto.randomBytes(16)
+print(len(r8) == 16)
+print(isHex(r8))
+print(len(r16) == 32)
+print(isHex(r16))
+var uuid = crypto.uuid()
+var parts = uuid.split("-")
+var variant = uuid.runes().nth(19)
+print(len(uuid) == 36)
+print(len(parts) == 5)
+print(len(parts[0]) == 8)
+print(len(parts[1]) == 4)
+print(len(parts[2]) == 4)
+print(len(parts[3]) == 4)
+print(len(parts[4]) == 12)
+print(uuid.runes().nth(14) == '4')
+print(variant == '8' || variant == '9' || variant == 'a' || variant == 'b')

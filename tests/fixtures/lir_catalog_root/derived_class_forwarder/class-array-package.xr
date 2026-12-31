@@ -1,2 +1,0 @@
-import "./generic-forward" as forwarder
-import {Parcel} from "./class-array-models"

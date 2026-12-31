@@ -1,0 +1,15 @@
+class H {
+    n: i64
+    init() { this.n = 4 }
+}
+fn q(data: Slice<u8>, h: H) -> i64 {
+    return len(data) + h.n
+}
+fn code(data: Slice<u8>, h: H) -> i64 {
+    return q(data, h)
+}
+fn run() -> i64 {
+    const a: Array<u8> = [1, 2, 3, 4]
+    return code(a[:], H())
+}
+print(run())

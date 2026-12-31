@@ -1,1 +1,0 @@
-type User = { name?: string }

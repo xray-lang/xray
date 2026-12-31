@@ -1,0 +1,976 @@
+{
+  "array_callback_panic": {
+    "exit": 1,
+    "stdout": "3 3\n1\n2\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "array_callback_timer": {
+    "stdout": "3\n6\n2\n"
+  },
+  "array_callback_wrong_type": {
+    "source_error": ":1:22: error: E0352: a parameter of the function has another type than this place gives it"
+  },
+  "array_callbacks": {
+    "stdout": "5\n10\n3:2\n4\n2\n4\n2\n15\n12345\n15\n40\n4\n-1\n3\n-1\ntrue\nfalse\ntrue\nfalse\n0\ntrue\nfalse\n7\n30\n50\n3\n3\n"
+  },
+  "array_clear_read_receiver": {
+    "source_error": ":1:36: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_construction": {
+    "stdout": "1\n4\n7\n3\n0\nx\n101\n"
+  },
+  "array_contains_unconstrained": {
+    "source_error": ":1:72: error: E0358: this type argument does not satisfy the constraint of its parameter"
+  },
+  "array_evaluation_order": {
+    "stdout": "callback\ninitial\n16\n8\n2\n3\n30\n6\n"
+  },
+  "array_join_elements": {
+    "stdout": "receiver\nseparator\na--c\né漢 only [] []\n123 -1, 0, 1\n0 255 0 4294967295 0 18446744073709551615\n0.5 -2.0 1e+300\ntrue/false x+漢\nColor.Red,Color.Green\n1 2||3\n"
+  },
+  "array_join_type_parameter": {
+    "source_error": ":1:48: error: join requires string, number, bool, rune or plain enum elements"
+  },
+  "array_negative_length": {
+    "exit": 1,
+    "stdout": "1048576\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_queries": {
+    "stdout": "true\nfalse\n2\n-1\n1:2:3\n123\n5\ntrue,false\nfalse\n-1\n0\n0\n3\n0\n2\n0\n2\n"
+  },
+  "array_reordering": {
+    "stdout": "0\n-7\n9\n4\n1\n4\n1\n7\nfirst\n3\n尾\n2\n2\n2\n2\n2\n2\nfalse\ntrue\nfalse\n3\n2.5\n2.5\n3\n1\nright\n6\nleft\n2\n3\nenum\n5\n-1\n20\n30\n7\n7\n6\n8\n"
+  },
+  "array_reverse_const_field": {
+    "source_error": ":3:8: error: E0377: field access is not permitted"
+  },
+  "array_reverse_const_receiver": {
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_reverse_extra_argument": {
+    "source_error": ":2:7: error: E0355: too many call arguments"
+  },
+  "array_reverse_generic_read_receiver": {
+    "source_error": ":1:30: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_reverse_private_field": {
+    "source_error": ":3:8: error: E0377: field 'items' is private: only 'Buffer' itself can use it"
+  },
+  "array_reverse_read_receiver": {
+    "source_error": ":1:29: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_reverse_temporary_receiver": {
+    "source_error": ":1:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_short_circuit": {
+    "stdout": "false\n2\ntrue\n2\n3\n3\n1\n2\ntrue\nfalse\n0\n"
+  },
+  "array_swap_index_range": {
+    "exit": 1,
+    "stdout": "[\"a\", \"b\"]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "array_unshift_const_field": {
+    "source_error": ":3:8: error: E0377: field access is not permitted"
+  },
+  "array_unshift_const_receiver": {
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_unshift_generic_read_receiver": {
+    "source_error": ":1:39: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_unshift_missing_argument": {
+    "source_error": ":2:7: error: E0355: missing required call argument"
+  },
+  "array_unshift_private_field": {
+    "source_error": ":3:8: error: E0377: field 'items' is private: only 'Buffer' itself can use it"
+  },
+  "array_unshift_read_receiver": {
+    "source_error": ":1:29: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "array_unshift_temporary_receiver": {
+    "source_error": ":1:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "call_argument_not_a_function": {
+    "source_error": ":2:16: error: a function is required here"
+  },
+  "call_argument_returns_nothing": {
+    "source_error": ":3:1: error: a call that returns nothing cannot be an argument"
+  },
+  "call_type_argument_conflict": {
+    "source_error": ":4:18: error: E0352: this value has another type than this place needs: `bool` instead of `string`"
+  },
+  "call_type_argument_unknown": {
+    "source_error": ":2:14: error: E0365: the call does not tell what every type parameter stands for; write the type arguments"
+  },
+  "callback_function_values": {
+    "stdout": "7\n7\n2\n53\n"
+  },
+  "captured_enum_cycle": {
+    "lowering_error": ":6:11: captured variable that a function value in it could keep alive is not supported by LIR lowering yet"
+  },
+  "captured_function_changed_by_called_closure": {
+    "source_error": "error: what this runs is not known well enough to check the borrows around it"
+  },
+  "captured_function_changed_by_nested_closure": {
+    "source_error": "error: what this runs is not known well enough to check the borrows around it"
+  },
+  "captured_function_changed_in_earlier_round": {
+    "source_error": "error: what this runs is not known well enough to check the borrows around it"
+  },
+  "captured_function_kept_after_closure_changed_it": {
+    "source_error": "error: what this runs is not known well enough to check the borrows around it"
+  },
+  "captured_function_variable_cycle": {
+    "lowering_error": ":5:5: captured variable that a function value in it could keep alive is not supported by LIR lowering yet"
+  },
+  "captured_lent_object": {
+    "stdout": "b\n"
+  },
+  "captured_lent_set": {
+    "stdout": "2\n"
+  },
+  "captured_nested_array": {
+    "stdout": "2 6\n"
+  },
+  "captured_union_narrows": {
+    "stdout": "4\n6\n4\nthree!\n"
+  },
+  "captured_variable_holds_lent_function": {
+    "lowering_error": ":12:16: captured variable that holds a function of a caller is not supported by LIR lowering yet"
+  },
+  "caught_failure_keeps_variables": {
+    "stdout": "204\n12\n4 -3\n"
+  },
+  "channel_message_kinds": {
+    "stdout": "-7\n200\n1.5\n18446744073709551615\n1\n3\n42\n3\ntrue\n2\n-1\n1\n"
+  },
+  "channel_send_takes_message": {
+    "stdout": "106\n133\n3\n6\n9\n5 0\ntrue\ntrue\ntrue\n24\nmoved text\n2\n7.5\ntrue\ntrue\n2\ntrue\ntrue\ntrue\n6\n"
+  },
+  "class_array_field_elements": {
+    "stdout": "2\n1.5\ntrue\nn2\n3\n"
+  },
+  "class_constructor_field_mutation": {
+    "stdout": "[1]\n"
+  },
+  "class_default_construction": {
+    "stdout": "42\nc:8\n9\n"
+  },
+  "class_field_places": {
+    "stdout": "2\n3\n10\n6\n5\n108\n7\n14\n"
+  },
+  "class_method_named": {
+    "stdout": "1\nheld open\nclosed\n1\nheld open 1\nclosed\n1 open\nended closed\nclosed\n"
+  },
+  "class_missing_default": {
+    "source_error": ":5:13: error: this type has no constructor"
+  },
+  "class_not_defaultable": {
+    "source_error": ":5:9: error: E0352: a value of this type has no default: give the first value"
+  },
+  "class_ref_across_wait": {
+    "stdout": "1\ndefer sees open\n2 closed\ndefer sees open\n2 closed\n"
+  },
+  "class_ref_in_loop": {
+    "stdout": "48\n"
+  },
+  "closure_across_wait": {
+    "stdout": "8\n13\n3\n5\n6\n2 2\n8\n2\n8\n13\n3\n5\n6\n2 2\n8\n2\n0\n"
+  },
+  "closure_c_functions": {
+    "stdout": "4\n10 6\n2\n9 16\n28\n31\n"
+  },
+  "closure_given_up": {
+    "stdout": "6 1\n8241 12300\n6 1\n8241 12300\n0\ntrue true start,note 1,note 0\ntrue\n"
+  },
+  "closure_inferred_contract": {
+    "stdout": "bad\n-1\n9\n8\n4\n16\nearly 0\nsmall big\n"
+  },
+  "closure_nested_captures": {
+    "stdout": "39\n22\n!abc\n5\n"
+  },
+  "closure_payload_suspends": {
+    "stdout": "a:/p0a:?.\nfixed a\nmissing /p2\na:/taska:?.\nb:/p0b:?.\nfixed b\nmissing /p2\nb:/taskb:?.\n0\n"
+  },
+  "closure_string_captures": {
+    "stdout": "a1!\n2\nb?\nb?\nc3$\nc3\nc2#\nd4%\n2\ne5&\ne5&\ntx2\ntx1\ntx3\ntx1\na1!\n2\nb?\nb?\nc3$\nc3\nc2#\nd4%\n2\ne5&\ne5&\ntx2\ntx1\ntx3\ntx1\n0\n"
+  },
+  "closure_task_callbacks": {
+    "stdout": "4\n6\n6\n6\ngate\ngate\n0\nfalse\nhi!\nafter yo\n"
+  },
+  "closure_value_owners": {
+    "stdout": "204\n408\n0\n5\n5\n10\n222\n222\n0\n"
+  },
+  "constructor_type_argument_unknown": {
+    "source_error": ":5:11: error: E0365: the call does not tell what every type parameter stands for; write the type arguments"
+  },
+  "enum_and_optional_text": {
+    "stdout": "Level.High! High Hidden.Two One\nBoxed.Full/Full Boxed.Bare/Bare\nLine Shape.Line Shape.Dot\nLeft Choice.Right\nSingle.Only Only Level.Low\nLow+High Level.Low|Level.High\n<Level.High>\nLevel.Low\nLevel.Low\n12 NumberParseError.InvalidSyntax InvalidSyntax\nnull here null/here [65, 66] null\n"
+  },
+  "for_range": {
+    "stdout": "10\n0\n0\n10\n3\n1\n8\n6\nmax\n3\n0\n0\n20\n100\n"
+  },
+  "function_value_borrowed_argument": {
+    "source_error": ":8:5: error: E0383: this function value uses `r`, which is only borrowed here, so it cannot escape through a generic or stored value parameter; let it use a `copy`"
+  },
+  "function_value_borrowed_element": {
+    "source_error": ":8:5: error: E0383: this function value uses `r`, which is only borrowed here, so it cannot escape through a generic or stored value parameter; let it use a `copy`"
+  },
+  "function_value_conflicting_ref": {
+    "source_error": ":8:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+  },
+  "function_value_handles": {
+    "stdout": "true\nfalse\n3\nfalse\ntrue\n1\n2\ntrue\n0.5\n"
+  },
+  "json_decode_default_order": {
+    "stdout": "n\nm\nl\nc\no\nt\nz\n1 2 Color.Blue 9 t n1 z\nn\nm\nl\nc\no\nt\nz\n1 2 Color.Blue 9 t n1 z\nn\nl\nt\n2 2 Color.Red -1 t n1 T\nm\nl\nc\no\nt\n1 2 Color.Blue 9 t q3 y\nn\nm\nl\nc\no\nz\n1 2 Color.Blue 9 x n4 z\n"
+  },
+  "json_decode_error_unhandled": {
+    "source_error": ":2:44: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
+  },
+  "json_decode_errors": {
+    "stdout": "ParseError.MissingField\nParseError.UnknownField\nParseError.DuplicateField\nParseError.DuplicateField\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nread\n--\nread\nParseError.TypeMismatch\nread\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.DuplicateField\nParseError.DuplicateField\nParseError.DuplicateField\nParseError.UnknownField\nParseError.DuplicateField\n--\nParseError.TypeMismatch\nParseError.TypeMismatch\nread\nread\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nread\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.TypeMismatch\nread\nParseError.OutOfRange\nread\nParseError.OutOfRange\nread\nread\nread\nParseError.OutOfRange\nread\nParseError.OutOfRange\n--\nread\nread\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.TypeMismatch\nread\nParseError.TypeMismatch\nread\nParseError.TypeMismatch\nread\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.InvalidSyntax\n--\nread\nread\nParseError.InvalidSyntax\n"
+  },
+  "json_decode_private_constructor": {
+    "source_error": ":4:18: error: E0358: this type argument does not satisfy the constraint of its parameter: JSON class decoding requires an accessible public explicit constructor"
+  },
+  "json_decode_shapes": {
+    "stdout": "1 Level.High 1 5 none\nfalse 7 0.5 200 12\nfalse\n1 Level.High 1 5 none\nfalse 7 0.5 200 12\n9 Level.Low 0 1 none\ntrue 3 1.0 2 18446744073709551615\n1 -1 none\nq\n4 -1\n1.5\nPathError.TypeMismatch\n--\nmade 3\n3 o\ntrue\nmade 1\nmade 2\n2\nmade 4\np true\nn\n5\n--\nn 2 {\"a\": 1, \"b\": [true]}\n5 {\"m\": 6}\ntrue 7 0 w\ntrue false true 2.5\nParseError.MissingField\nParseError.InvalidSyntax\n"
+  },
+  "json_decode_tuple": {
+    "source_error": ":1:18: error: E0358: this type argument does not satisfy the constraint of its parameter: a document does not say which type of a tuple or a union it holds"
+  },
+  "json_encode_set": {
+    "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: a Set has no JSON form; encode an Array of its elements"
+  },
+  "json_encode_shapes": {
+    "stdout": "{\"id\":1,\"name\":\"a\\\"b\",\"ratio\":1.5,\"big\":7,\"mark\":\"z\",\"note\":null}\n{\"id\":1,\"name\":\"a\\\"b\",\"ratio\":1.5,\"big\":7,\"mark\":\"z\",\"note\":null}\n{\"left\":1,\"right\":\"High\",\"many\":[1,2]}\n{\"left\":null,\"right\":[3,true],\"many\":[\"q\",null]}\n{\"items\":{\"k\":5}}\n[{\"id\":1},{\"id\":2}]\n{\"x\":7,\"c\":\"x\"}\n[1,\"x\",\"Low\"]\n{\"id\":1,\"name\":\"a\\\"b\",\"ratio\":1.5,\"big\":7,\"mark\":\"z\",\"note\":null}\n[1,\"two\"]\n[1,null]\n[1,255]\n{\n \"r\": {\n  \"id\": 1,\n  \"name\": \"a\\\"b\",\n  \"ratio\": 1.5,\n  \"big\": 7,\n  \"mark\": \"z\",\n  \"note\": null\n }\n}\n[1,2.5,null,true,{\"a\":\"b\"}]\n"
+  },
+  "json_encode_unexported": {
+    "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: another module declares the type and does not export it"
+  },
+  "json_encode_wide_unsigned": {
+    "source_error": ":3:12: error: E0358: this type argument does not satisfy the constraint of its parameter: no number of a JSON document holds every u64"
+  },
+  "json_merge_shapes": {
+    "stdout": "{\"id\":3,\"name\":\"x\",\"extra\":[1,2],\"more\":null}\n{\"a\":1,\"b\":true}\n"
+  },
+  "library_text_members": {
+    "stdout": "[\"a\", \"b\", \"\", \"c\"]\n[\"\"]\n[\"é\", \"é\"]\n[\"\", \"a\"]\n1 two one 1 two 1\nbb abc\ntrue true true true\na, b, c pq true\n0x0\n0x9\n0xa\n0xff\n0x1000\n-0x1\n-0x10\n0x7fffffffffffffff\n-0x8000000000000000\n12 12\n12 12.0\n-7 -7\n-7 -7.0\n1.5 NumberParseError.InvalidSyntax\n1.5 1.5\n1e3 NumberParseError.InvalidSyntax\n1e3 1000.0\n99999999999999999999 NumberParseError.OutOfRange\n99999999999999999999 1e+20\nx NumberParseError.InvalidSyntax\nx NumberParseError.InvalidSyntax\n NumberParseError.InvalidSyntax\n NumberParseError.InvalidSyntax\ntrue null\n0 a\n1 b\nseen a-b\nseen -\nseen +\na+b\n"
+  },
+  "literal_divisor_before_operand": {
+    "exit": 1,
+    "stdout": "right\n-12 3 4.5\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "map_changed_after_call_in_loop": {
+    "stdout": "1\n2\n40\n1\n2\n41\n"
+  },
+  "match_statement_arms": {
+    "stdout": "3 [\"dot\", \"t1\"] 10 1 20\n"
+  },
+  "module_destructure": {
+    "stdout": "2 seed!! 2 right\n"
+  },
+  "module_state_private_library": {
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `original`"
+  },
+  "module_state_private_library_base": {
+    "stdout": ""
+  },
+  "move_into_each_place": {
+    "stdout": "3\n4\n[1, 2, 3, 9]\n[1, 2, 3, 7] row\n3\n2\n8\n3\nvw\n8\ntrue\n3\n4\n3\n1\n"
+  },
+  "named_assertion_arguments": {
+    "stdout": "checked\n"
+  },
+  "narrowing_shadowed_name": {
+    "stdout": "1\n2\n4\n3\n5\n"
+  },
+  "nested_function_forward_use": {
+    "source_error": ":4:16: error: nested function is used before its declaration completes"
+  },
+  "nested_function_recursion": {
+    "stdout": "120005\n42\n6765\n17\n"
+  },
+  "nested_function_shadow_guard": {
+    "source_error": ":3:19: error: E0372: this name is used before its declaration"
+  },
+  "nested_optional_rows": {
+    "stdout": "x none 0\n1.5 t true\n7\ntrue\nx\n"
+  },
+  "null_assignment_invalidates": {
+    "source_error": ":9:20: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."
+  },
+  "null_closure_write_blocks": {
+    "source_error": ":9:20: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."
+  },
+  "null_field_never_narrows": {
+    "source_error": ":7:23: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."
+  },
+  "null_narrowing": {
+    "lowering_error": ":78:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
+  "null_unnarrowed_member": {
+    "source_error": ":6:14: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."
+  },
+  "nullable_contract_call_argument_mutation": {
+    "source_error": ":6:49: error: E0379: this value may be null: check it for null or unwrap it with ! first"
+  },
+  "nullable_contract_call_value_order": {
+    "stdout": "8\n9\n7\n"
+  },
+  "nullable_contract_dead_ref_default": {
+    "stdout": "14\n"
+  },
+  "nullable_contract_factory_lazy_trace": {
+    "stdout": "9\n101\n9\n1\n-1\n1\n9\n1\n7\n1\n7\n1\ntrue\n1\nfalse\n1\n"
+  },
+  "nullable_contract_grouped_logic": {
+    "stdout": "8\n8\n7\n"
+  },
+  "nullable_contract_grouped_null": {
+    "stdout": "9\n8\n"
+  },
+  "nullable_contract_mutation_rechecks": {
+    "stdout": "8\n12\n"
+  },
+  "nullable_contract_new_binding_no_claim": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:8:9-8:9\n"
+  },
+  "nullable_contract_ordered_assignment": {
+    "stdout": "14\n1\n14\n2\n7\n2\n"
+  },
+  "nullable_contract_ordered_assignment_later_write": {
+    "source_error": ":6:35: error: E0352: this value may be null, and this place does not take null"
+  },
+  "nullable_contract_ref_coalesce": {
+    "stdout": "9\n"
+  },
+  "nullable_contract_ref_fact_invalidates": {
+    "source_error": ":8:18: error: E0379: this value may be null: check it for null or unwrap it with ! first"
+  },
+  "nullable_contract_return_no_claim": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:9:1-9:1\n"
+  },
+  "nullable_contract_triple_claims": {
+    "stdout": "true\ntrue\ntrue\n14\n"
+  },
+  "nullable_contract_triple_third_fault": {
+    "exit": 1,
+    "stdout": "true\ntrue\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:8:9-8:9\n"
+  },
+  "nullable_contract_wrong_dead_default": {
+    "source_error": ":3:34: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  },
+  "nullable_operators": {
+    "stdout": "6\n107\ntrue\ntrue\nfalse\n5\nabc\nnone\ntrue\ntrue\n9\ntrue\ntrue\n12\n1\n"
+  },
+  "nullable_unwrap_panic": {
+    "exit": 1,
+    "stdout": "3\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:5:5-5:5\n"
+  },
+  "optional_kept_for_handler": {
+    "stdout": "1\ntrue 4\nfalse 4\nfalse 4\n"
+  },
+  "reduce_takes_accumulator": {
+    "stdout": "n123\nnone\n3 9\n104\nreset3\n10\nz123\nr1,r2,r3\n2\n"
+  },
+  "ref_across_modules": {
+    "stdout": "9\n0\n9\n"
+  },
+  "ref_argument_const": {
+    "source_error": ":4:11: error: E0356: a ref argument must be a `var`, or a field or element of one"
+  },
+  "ref_argument_field_place": {
+    "stdout": "7\n"
+  },
+  "ref_argument_module_state": {
+    "stdout": "7\n"
+  },
+  "ref_arguments_alias": {
+    "source_error": ":4:18: error: E0382: ref arguments of one call must not alias"
+  },
+  "ref_class_receiver": {
+    "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
+  },
+  "ref_function_value": {
+    "source_error": ":5:7: error: E0356: a ref parameter requires a ref argument"
+  },
+  "ref_marker_on_read_parameter": {
+    "source_error": ":4:5: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+  },
+  "ref_needs_marker": {
+    "source_error": ":4:7: error: E0356: a ref parameter requires a ref argument"
+  },
+  "ref_parameters": {
+    "stdout": "3\n9\n0\nc\n3.5\n1.0\ntrue\n20\n3.5\n4.5\n"
+  },
+  "ref_receivers": {
+    "stdout": "8\n3\n8\n9\n"
+  },
+  "rune_contract_arithmetic": {
+    "source_error": ":1:22: error: E0324: this operator does not take values of these types: `rune` and `i64`"
+  },
+  "rune_contract_bad_utf8": {
+    "source_error": ":1:20: error: source must be valid UTF-8"
+  },
+  "rune_contract_empty": {
+    "source_error": ":1:19: error: rune literal cannot be empty"
+  },
+  "rune_contract_high_range": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_contract_implicit_integer": {
+    "source_error": ":1:25: error: E0352: this value has another type than this place needs: `rune` instead of `i64`"
+  },
+  "rune_contract_multi_scalar": {
+    "source_error": ":1:19: error: rune literal must contain exactly one Unicode scalar value"
+  },
+  "rune_contract_ordinary_error_not_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_contract_range_cleanup": {
+    "exit": 1,
+    "stdout": "65\n1\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_contract_relation": {
+    "source_error": ":1:22: error: E0324: this operator does not take values of these types: `rune` and `rune`"
+  },
+  "rune_contract_scalar_domain": {
+    "stdout": "0 A 😀 55295 57344 1114111\n0 65 😀\n"
+  },
+  "rune_contract_surrogate": {
+    "source_error": ":1:19: error: rune literal must be a valid Unicode scalar value"
+  },
+  "rune_contract_surrogate_range": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_contract_text_order": {
+    "stdout": "true true true true true\ntrue true true true\n"
+  },
+  "rune_contract_too_large": {
+    "source_error": ":1:19: error: rune literal must be a valid Unicode scalar value"
+  },
+  "rune_contract_value_family": {
+    "stdout": "true 66 128512 A|😀\n"
+  },
+  "rune_contract_wrong_constructor": {
+    "source_error": ":1:19: error: rune construction requires i64"
+  },
+  "string_conversion": {
+    "stdout": "9223372036854775808\n9223372036854775808\nu=9223372036854775808:18446744073709551615\ntruex1.5\n-42|3.25|false\ntrue\n"
+  },
+  "template_string_conversions": {
+    "stdout": "100.0 0.1 0.3333333333333333 0.1 -9223372036854775808 18446744073709551615 200 true false\n3|inner|42\n1-2-3\nabc\nx\nxx\npre-x-post\n"
+  },
+  "template_string_unconvertible": {
+    "source_error": ":3:16: error: a value of this type cannot be shown as text"
+  },
+  "throwing_plain_enum_results": {
+    "stdout": "0 false false true\nnone\nLevel.Low Level.Low\n-1\n-1\n1 false false false\nat 1 0.5\nLevel.Low Level.Low\n2\n2\n2 false true false\nat 2 0.5\nLevel.High Level.Low\n2\n3\n3 false true false\nat 3 0.5\nLevel.High Level.High\n2\n4\n4 true false true\nFault.Bad\n"
+  },
+  "type_alias_declaration": {
+    "stdout": "42\n"
+  },
+  "type_name": {
+    "stdout": "i64\nstring\nf64\nArray\nPoint\nColor\nbool\nfunction\nnull\ni64\nbool\nu8\nBox<i64>\ni8\ni16\ni32\ni64\nu16\nu32\nu64\nf32\nAtomic\nArray\nnull\nWrap<Pair<i64, Array<u8>>>\ni64\n1\nArray\n2\n()\n3\n()\n4\nnull\nnull\nColor\n"
+  },
+  "type_name_error": {
+    "source_error": ":2:42: error: `typeName` does not take a value of the general error type"
+  },
+  "type_name_extra_argument": {
+    "source_error": ":1:7: error: typeName takes one value"
+  },
+  "type_name_generic_family": {
+    "stdout": "Array\nfunction\n"
+  },
+  "type_name_generic_nominal": {
+    "source_error": ":2:47: error: `typeName` does not take a value whose type is a type parameter"
+  },
+  "type_name_generic_nullable": {
+    "source_error": ":1:42: error: `typeName` does not take a value whose type is a type parameter"
+  },
+  "type_name_generic_value": {
+    "source_error": ":1:41: error: `typeName` does not take a value whose type is a type parameter"
+  },
+  "type_name_import_library": {
+    "stdout": ""
+  },
+  "type_name_import_shadow": {
+    "stdout": "import:8?\n"
+  },
+  "type_name_no_argument": {
+    "source_error": ":1:7: error: typeName takes one value"
+  },
+  "type_name_nullable_error": {
+    "source_error": ":1:43: error: `typeName` does not take a value of the general error type"
+  },
+  "type_name_ref_argument": {
+    "source_error": ":2:7: error: typeName takes one value"
+  },
+  "type_name_shadow": {
+    "stdout": "shadow:7!\nlocal:true\n"
+  },
+  "type_name_static": {
+    "source_error": ":1:7: error: typeName takes one value"
+  },
+  "type_through_a_module": {
+    "stdout": "3 4 frame\nframe 3\n45\n5\n7\n"
+  },
+  "unreachable_closure": {
+    "source_error": ":3:11: error: a function value or `comptime` in a statement that can never run is not supported"
+  },
+  "unreachable_loop_step": {
+    "stdout": "6\ndone\n0 -1\n"
+  },
+  "unreachable_statements": {
+    "stdout": "1\n2\nfalse\n4\ncaught\n"
+  },
+  "user_numeric_names": {
+    "stdout": "42\n"
+  },
+  "variable_storage_across_wait": {
+    "stdout": "defer sees open\n2 closed\ndefer sees open\n2 closed\nexit sees open\n1 closed\nexit sees open\n0 closed\n"
+  },
+  "write_behind_cancelled_wait": {
+    "stdout": "go\nfirst-value\n2\nsecond-value\n2\nr-0\n2\nr-x\n2\ngo\nsecond-value\n12\n"
+  },
+  "generics": {
+    "stdout": "42\n"
+  },
+  "generic_value_struct": {
+    "stdout": "42\n"
+  },
+  "array_runtime_length": {
+    "stdout": "42\n"
+  },
+  "class_alias_escape": {
+    "stdout": "42\n"
+  },
+  "generic_nested_class": {
+    "stdout": "42\n"
+  },
+  "static_methods": {
+    "stdout": "42\n"
+  },
+  "cross_module_static_coroutine": {
+    "stdout": "7\n"
+  },
+  "integer_conversions": {
+    "stdout": "255\n"
+  },
+  "integer_arithmetic": {
+    "stdout": "0\n"
+  },
+  "bool_conditions": {
+    "stdout": "42\n"
+  },
+  "integer_comparisons": {
+    "stdout": "0\n"
+  },
+  "text_program": {
+    "stdout": "hello, world\nanswer=42 true x\ncode 3 xxx yes no\n7\n"
+  },
+  "module_receiver_suspend": {
+    "stdout": "42\n"
+  },
+  "generic_scalar_class": {
+    "stdout": "42\n"
+  },
+  "class_identity": {
+    "stdout": "42\n"
+  },
+  "constructor_folding": {
+    "stdout": "1006\n"
+  },
+  "byte_comparison": {
+    "stdout": "42\n"
+  },
+  "class_alias_borrow": {
+    "stdout": "42\n"
+  },
+  "cross_module_coroutine": {
+    "stdout": "7\n"
+  },
+  "integer_width": {
+    "stdout": "42\n"
+  },
+  "two_modules": {
+    "stdout": "42\n"
+  },
+  "struct_string": {
+    "stdout": "42\n"
+  },
+  "parameter_coroutine": {
+    "stdout": "42\n"
+  },
+  "canonical_initializer": {
+    "stdout": "42\n"
+  },
+  "class_field_self_assignment": {
+    "stdout": "42\n"
+  },
+  "string_slice": {
+    "stdout": "42\n"
+  },
+  "narrow_array": {
+    "stdout": "42\n"
+  },
+  "class_alias_transfer": {
+    "stdout": "42\n"
+  },
+  "typed_body_nominal_order": {
+    "stdout": "42\n"
+  },
+  "public_const_inputs": {
+    "stdout": "41\nv\u0000é\ntrue\n1.5\n2\n2\n5\n11\n3\n2\n"
+  },
+  "nested_array_copy": {
+    "stdout": "2360\n"
+  },
+  "owned_tuple": {
+    "stdout": "415\n"
+  },
+  "string_alias": {
+    "stdout": "62\n"
+  },
+  "struct_copy": {
+    "stdout": "415\n"
+  },
+  "nullable_layers": {
+    "stdout": "107\n"
+  },
+  "array_copy": {
+    "stdout": "130\n"
+  },
+  "finite_error_cycle": {
+    "stdout": "42\n"
+  },
+  "generic_method_value": {
+    "stdout": "69\n"
+  },
+  "witness_diamond": {
+    "stdout": "53\n"
+  },
+  "finite_error_values": {
+    "stdout": "42\n"
+  },
+  "finite_error_branching": {
+    "stdout": "42\n"
+  },
+  "init_contextual": {
+    "stdout": "51\n"
+  },
+  "init_nominal_kind": {
+    "stdout": "42\n"
+  },
+  "generic_class_phantom": {
+    "stdout": "41\n"
+  },
+  "const_values": {
+    "stdout": "561\n"
+  },
+  "finite_error_single_variant": {
+    "stdout": "42\n"
+  },
+  "finite_error_loop": {
+    "stdout": "42\n"
+  },
+  "witness_forward": {
+    "stdout": "42\n"
+  },
+  "init_module_authority": {
+    "stdout": "50\n"
+  },
+  "comptime_float": {
+    "stdout": "42\n"
+  },
+  "builder_concat_order": {
+    "stdout": "42\n"
+  },
+  "explicit_witness": {
+    "stdout": "41\n"
+  },
+  "quoted_literals_214": {
+    "stdout": "3\n65\n0\n255\n255\n3\n0\n15\n36\n123\n5\n0\n"
+  },
+  "module_state_one_right": {
+    "stdout": "module-owned-text\n"
+  },
+  "class_identity_more": {
+    "stdout": "41\n"
+  },
+  "callback_boundary": {
+    "stdout": "17\n25\n42\n"
+  },
+  "go_execution_import_default": {
+    "stdout": "42\n"
+  },
+  "go_execution_generic": {
+    "stdout": "42\n"
+  },
+  "go_execution_context_match_existing": {
+    "stdout": "42\n"
+  },
+  "array_source_bounds": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n"
+  },
+  "root_execution_native_init_failure": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: root-init-failure\n    at {source}:2:5\n"
+  },
+  "task_constructed_parameters": {
+    "stdout": "[10, 20]\n[[\"owned\", \"array\"], [\"typed\"]]\n42\n[10, 20]\n(42, \"owned\")\n7\n"
+  },
+  "go_closure_closure": {
+    "stdout": "42\n"
+  },
+  "missing_families_generator": {
+    "stdout": "42\n"
+  },
+  "module_state_zero": {
+    "stdout": "41\n"
+  },
+  "task_class_results": {
+    "stdout": "7\n"
+  },
+  "array_iteration": {
+    "stdout": "41\nmapped\n10\n11\n20\n41\n"
+  },
+  "array_iteration_reader": {
+    "stdout": "41\n41\n41\n41\n41\n"
+  },
+  "class_inline": {
+    "stdout": "41\n"
+  },
+  "float_source": {
+    "stdout": "3.5 1.5\n4.0 1.75\ninf -inf nan -0.0\n"
+  },
+  "effect_source_methods": {
+    "stdout": "11\n13\n36\n"
+  },
+  "array_remove_matrix3": {
+    "stdout": "[\"a\u0000中\", \"a\u0000中\", null, null]\n[[7], [7], null, null]\n[(7, \"a\u0000中\"), (7, \"a\u0000中\"), null, null]\n"
+  },
+  "array_remove_matrix4": {
+    "stdout": "[null, null, null, null]\n[null, null, null, null]\n14\n"
+  },
+  "array_remove_matrix2": {
+    "stdout": "[7, 7, null, null]\n[7, 7, null, null]\n[true, true, null, null]\n['中', '中', null, null]\n[1.5, 1.5, null, null]\n[1.5, 1.5, null, null]\n"
+  },
+  "array_remove_shadow_ref": {
+    "stdout": "9\n8\nmapped\n"
+  },
+  "array_remove_matrix7": {
+    "stdout": "16\ntrue\n"
+  },
+  "array_remove_matrix1": {
+    "stdout": "[-7, -7, null, null]\n[-7, -7, null, null]\n[-7, -7, null, null]\n[-7, -7, null, null]\n[7, 7, null, null]\n[7, 7, null, null]\n"
+  },
+  "array_remove_matrix6": {
+    "stdout": "16\ntrue\n"
+  },
+  "generic_fields": {
+    "stdout": "41\nmapped\n"
+  },
+  "go_product": {
+    "stdout": "A\u0000B\n21\n"
+  },
+  "nullable_string_print": {
+    "stdout": "null heap-é中😀\u0000tail\n null\nonce! 1\nheap-é中😀\u0000tail changed changed heap-é中😀\u0000tail\nline\nbreak null\nowned-result\nnull\nnull\n"
+  },
+  "dependency_ready_value": {
+    "stdout": "0\n41\n12\n41\n12\n"
+  },
+  "dependency_ready": {
+    "stdout": "41\nready-owned\n[\"ready-owned\", \"second-owned\"]\n"
+  },
+  "task_empty_results": {
+    "stdout": "[]\n[[]]\nnull\n[]\n([], null)\n7\n"
+  },
+  "class_array": {
+    "stdout": "41\n41\n41\n"
+  },
+  "class_array_reader": {
+    "stdout": "41\n"
+  },
+  "task_bool_generic": {
+    "stdout": "false\n"
+  },
+  "task_bool_escape": {
+    "stdout": "7\n"
+  },
+  "task_bool_direct": {
+    "stdout": "true\n"
+  },
+  "unit_slot_failure_failing": {
+    "exit": 1,
+    "stdout": "A\nB\n",
+    "stderr": "[Uncaught Error] InitFailure.Stopped(\"initialization-owned-long-payload-after-owner-destruction\", 41)\n"
+  },
+  "task_scalar_parameters": {
+    "stdout": "-128\n-32768\n-2147483648\n255\n65535\n4294967295\n18446744073709551615\n1.5\n1.5\nx\n-42\ntrue\nowned\n()\n7\n"
+  },
+  "task_constructed": {
+    "stdout": "[10, 20]\n[[\"owned\", \"array\"], [\"typed\"]]\n42\n[10, 20]\n(42, \"owned\")\n7\n"
+  },
+  "array_capacity_string_build": {
+    "stdout": "0\n"
+  },
+  "array_capacity_reserve_cow": {
+    "stdout": "0\n3479\n[3, 4]\n"
+  },
+  "array_capacity_string_append_producer": {
+    "stdout": "ab\u0000Ω\n40\n"
+  },
+  "array_entries_matrix3": {
+    "stdout": "[(0, \"a\u0000中\"), (1, \"a\u0000中\")]\n[(0, [7]), (1, [7])]\n[(0, (7, \"a\u0000中\")), (1, (7, \"a\u0000中\"))]\n"
+  },
+  "array_entries_matrix4": {
+    "stdout": "[(0, null), (1, null)]\n[(0, null), (1, null)]\n14\n[(0, 7), (1, 7)]\n[(0, null), (1, null)]\n[(0, 7), (1, 7)]\n"
+  },
+  "array_entries_matrix2": {
+    "stdout": "[(0, 7), (1, 7)]\n[(0, 7), (1, 7)]\n[(0, true), (1, true)]\n[(0, '中'), (1, '中')]\n[(0, 1.5), (1, 1.5)]\n[(0, 1.5), (1, 1.5)]\n"
+  },
+  "array_entries_matrix1": {
+    "stdout": "[(0, -7), (1, -7)]\n[(0, -7), (1, -7)]\n[(0, -7), (1, -7)]\n[(0, -7), (1, -7)]\n[(0, 7), (1, 7)]\n[(0, 7), (1, 7)]\n"
+  },
+  "array_entries_matrix6": {
+    "stdout": "16\ntrue\n"
+  },
+  "atomic_native20": {
+    "stdout": "(42, true)\n(true, true)\n(42, true)\n(40, false)\n(40, true)\n(40, false)\n(true, true)\n(false, false)\n(false, true)\n(false, false)\n(42, true)\n(38, true)\n(42, true)\n(40, true)\n(40, true)\n(40, true)\n(true, true)\n(false, true)\n"
+  },
+  "source_late_result_reader": {
+    "stdout": "mapped\n"
+  },
+  "array_resize_matrix3": {
+    "stdout": "[\"a\u0000中\", \"a\u0000中\", \"a\u0000中\", \"a\u0000中\", \"a\u0000中\", \"a\u0000中\"]\n[[7], [7], [7], [7], [7], [7]]\n[(7, \"a\u0000中\"), (7, \"a\u0000中\"), (7, \"a\u0000中\"), (7, \"a\u0000中\"), (7, \"a\u0000中\"), (7, \"a\u0000中\")]\n"
+  },
+  "array_resize_matrix4": {
+    "stdout": "[null, null, null, null, null, null]\n[null, null, null, null, null, null]\n28\n[7, 7, 7, 7, 7, 7]\n[null, null, null, null, null, null]\n[7, 7, 7, 7, 7, 7]\n"
+  },
+  "array_resize_matrix2": {
+    "stdout": "[7, 7, 7, 7, 7, 7]\n[7, 7, 7, 7, 7, 7]\n[true, true, true, true, true, true]\n['中', '中', '中', '中', '中', '中']\n[1.5, 1.5, 1.5, 1.5, 1.5, 1.5]\n[1.5, 1.5, 1.5, 1.5, 1.5, 1.5]\n"
+  },
+  "array_resize_matrix1": {
+    "stdout": "[-7, -7, -7, -7, -7, -7]\n[-7, -7, -7, -7, -7, -7]\n[-7, -7, -7, -7, -7, -7]\n[-7, -7, -7, -7, -7, -7]\n[7, 7, 7, 7, 7, 7]\n[7, 7, 7, 7, 7, 7]\n"
+  },
+  "array_resize_matrix6": {
+    "stdout": "16\ntrue\n"
+  },
+  "source_nested_nullable_default_permission_control": {
+    "stdout": "41\n"
+  },
+  "task_struct_results": {
+    "stdout": "7\n"
+  },
+  "task_recursive_class_results": {
+    "stdout": "7\n"
+  },
+  "nested_nullable_source_hidden_transitive": {
+    "stdout": "41\n"
+  },
+  "nested_nullable_source_single": {
+    "stdout": "41\n"
+  },
+  "nested_nullable_source_hidden_local": {
+    "stdout": "41\n"
+  },
+  "task_unit_unknown_waiter": {
+    "stdout": "41\n7\n"
+  },
+  "task_unit_generic": {
+    "stdout": "41\n7\n"
+  },
+  "task_unit_explicit_null": {
+    "stdout": "41\n7\n"
+  },
+  "task_unit_explicit_unit": {
+    "stdout": "41\n7\n"
+  },
+  "atomic_a2_runtime_faults": {
+    "stdout": "2.0\n2.0\n"
+  },
+  "task_scalars": {
+    "stdout": "-128\n-32768\n-2147483648\n255\n65535\n4294967295\n18446744073709551615\n1.5\n1.5\nx\n-42\ntrue\nowned\n()\n7\n"
+  },
+  "initialization_failure_failing": {
+    "exit": 1,
+    "stdout": "A\nB\n",
+    "stderr": "[Uncaught Error] InitFailure.Stopped(\"initialization-owned-long-payload-after-owner-destruction\", 41)\n"
+  },
+  "default_invoke": {
+    "stdout": "41\n41\n41\n41\n41\n41\n41\n41\n41\n41\ncaught-owned\n41\n"
+  },
+  "prelude_original_array_error_invoke_root": {
+    "stdout": "42\n"
+  },
+  "prelude_catch_only_root": {
+    "stdout": "42\n"
+  },
+  "prelude_enum_field": {
+    "stdout": "42\n"
+  },
+  "prelude_ordering": {
+    "stdout": "42\n"
+  },
+  "enum_identity_reader": {
+    "stdout": "41\nBox.Full\nEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\nVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\n"
+  },
+  "enum_identity": {
+    "stdout": "41\nBox.Full\nEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\nVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\n1\n"
+  },
+  "array_generated": {
+    "stdout": "[\"a世\", \"a世\"]\n[]\n[42, 42]\n[[\"a世\", \"a世\"]]\n[[42, 42], [42, 42], [42, 42]]\n[[99, 42], [42, 42], [42, 42]]\n9\n[\"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\", \"a\u0000b\"]\n[\"a世\", \"a世\"]\n"
+  },
+  "panic_source_initialization": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "go_null_go": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "go_null_match": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "go_null_match_block": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "go_null_ordinary": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "go_null_spawn": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "go_null_grouped": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
+  },
+  "module_unit_after_error": {
+    "exit": 1,
+    "stderr": "[Uncaught Error] Stop.Now\n"
+  }
+}

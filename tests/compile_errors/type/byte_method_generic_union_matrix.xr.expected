@@ -1,5 +1,11 @@
---> 2:12 E0354
-Array has no member 'appendFrom'
+--> 2:12
+this method needs an Array<u8> that can be written
 
---> 3:12 E0354
-Array has no member 'repeatFrom'
+--> 3:12
+this method needs an Array<u8> that can be written
+
+--> 8:12
+this method needs an Array<u8> that can be written
+
+--> 9:12
+this method needs an Array<u8> that can be written

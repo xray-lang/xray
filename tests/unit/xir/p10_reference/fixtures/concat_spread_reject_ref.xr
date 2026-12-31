@@ -1,5 +1,0 @@
-export fn referenceAnswer() -> i64 {
-    var part = [2]
-    const values = [1].concat(ref part)
-    return len(values)
-}

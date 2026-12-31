@@ -1,0 +1,3 @@
+struct Target { a:i64=0 }
+struct Source { a:i64 }
+const value=Target{...Source{a:1},...Source{a:2}}

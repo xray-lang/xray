@@ -1,0 +1,12 @@
+var text = "seed"
+fn read(n: i64) -> string {
+    if (n < 0) { return text }
+    if (n > 0) {
+        text = "changed"
+        return text
+    }
+    return text
+}
+print(read(-1))
+print(read(1))
+print(read(0))

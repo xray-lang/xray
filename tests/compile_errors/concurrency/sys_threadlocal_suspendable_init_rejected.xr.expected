@@ -1,3 +1,2 @@
---> 8:0
-misplaced 8:36
-sys.ThreadLocal initializer cannot be suspendable
+--> 9:5
+a nosuspend function must not suspend: the closure at line 8 -> `suspends`, which may suspend

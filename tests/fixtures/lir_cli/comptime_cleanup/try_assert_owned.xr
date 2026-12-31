@@ -1,0 +1,17 @@
+enum ProbeError { Bad { message: string, number: i64 } }
+fn number(ok: bool) throws(ProbeError) -> i64 {
+    if (ok) { return 17 }
+    throw ProbeError.Bad { message: "é\0界", number: 23 }
+}
+export fn raw() -> i64 { return try! number(false) }
+export fn message() -> string {
+    try { const ignored = number(false); return "unexpected" }
+    catch (p: ProbeError) {
+        return match (p) { ProbeError.Bad { message: text, number: n } => n == 23 ? "received " + text : "bad payload", }
+    }
+}
+fn divide(n: i64) -> i64 { return 12 / n }
+export fn originalPanic() -> i64 { return divide(0) }
+export fn foldedCode() -> i64 { return comptime try! number(true) }
+
+const denied = comptime raw()

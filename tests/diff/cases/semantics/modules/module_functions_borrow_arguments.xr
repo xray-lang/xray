@@ -1,0 +1,7 @@
+import { sumLengths, sumBytes } from "./_borrowed_arg_lib"
+
+const words = ["one", "three", ""]
+const bytes: Array<u8> = [1, 2, 250]
+print(sumLengths(words), sumLengths(words), sumBytes(bytes), sumBytes(bytes))
+print(words, bytes)
+print(sumLengths(["temporary"]))

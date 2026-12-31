@@ -1,0 +1,3 @@
+fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }
+struct Report { label: string; rate: f64 }
+print(decoded<string | Map<string, Report>>("typed"))

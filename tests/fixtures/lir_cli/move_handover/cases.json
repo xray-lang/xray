@@ -1,212 +1,128 @@
 {
   "array_to_task": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "callee_releases": {
-    "exit": 0,
-    "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\n",
-    "stderr": ""
+    "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\n"
   },
   "channel_message_releases": {
-    "exit": 0,
-    "stdout": "false\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\n2\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\n",
-    "stderr": ""
+    "stdout": "false\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\n2\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\n"
   },
   "class": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "class_array": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "class_reference_written": {
-    "exit": 0,
-    "stdout": "2\n3\n4 [7, 8]\n6\nkept 8\n7\n9\n",
-    "stderr": ""
+    "stdout": "2\n3\n4 [7, 8]\n6\nkept 8\n7\n9\n"
   },
   "const_array": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "const_array_one_branch": {
-    "exit": 0,
-    "stdout": "2\n0\n",
-    "stderr": ""
+    "stdout": "2\n0\n"
   },
   "constructor_releases": {
-    "exit": 0,
-    "stdout": "false\n2 true\nfalse\n7 true\nfalse false\nrefused true\n",
-    "stderr": ""
+    "stdout": "false\n2 true\nfalse\n7 true\nfalse false\nrefused true\n"
   },
   "edited_bindings": {
-    "exit": 0,
-    "stdout": "3214\n0\n1452\n52\n",
-    "stderr": ""
+    "stdout": "3214\n0\n1452\n52\n"
   },
   "function_value": {
-    "exit": 0,
-    "stdout": "7\n16\n3\n13\n3\n13\n15\n6\n-10\n",
-    "stderr": ""
+    "stdout": "7\n16\n3\n13\n3\n13\n15\n6\n-10\n"
   },
   "function_value_releases": {
-    "exit": 0,
-    "stdout": "1\ntrue\n1\ntrue\n2\ntrue\n1\n1\ntrue\n1\ntrue\n1\ntrue\n",
-    "stderr": ""
+    "stdout": "1\ntrue\n1\ntrue\n2\ntrue\n1\n1\ntrue\n1\ntrue\n1\ntrue\n"
   },
   "generic_method": {
-    "exit": 0,
-    "stdout": "3\nab3\n1 2\nx2 y2\n",
-    "stderr": ""
+    "stdout": "3\nab3\n1 2\nx2 y2\n"
   },
   "interface_releases": {
-    "exit": 0,
-    "stdout": "false\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\n2\ntrue\ntrue\n2\nfalse\n",
-    "stderr": ""
+    "stdout": "false\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\n2\ntrue\ntrue\n2\nfalse\n"
   },
   "interface_value": {
-    "exit": 0,
-    "stdout": "11\n18\n64\n46\n",
-    "stderr": ""
+    "stdout": "11\n18\n64\n46\n"
   },
   "into_channel": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "into_throwing_call": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "method_family_releases": {
-    "exit": 0,
-    "stdout": "2\ntrue\n30\ntrue\n700\ntrue\n",
-    "stderr": ""
+    "stdout": "2\ntrue\n30\ntrue\n700\ntrue\n"
   },
   "method_releases": {
-    "exit": 0,
-    "stdout": "false\nrelayed 1\ntrue\n1\ntrue\nrefused true\ntrue\nfalse\ngiven true\ntrue\nfalse kept false\ntrue\nfalse\ntrue\n3\ntrue\n",
-    "stderr": ""
+    "stdout": "false\nrelayed 1\ntrue\n1\ntrue\nrefused true\ntrue\nfalse\ngiven true\ntrue\nfalse kept false\ntrue\nfalse\ntrue\n3\ntrue\n"
   },
   "moved_callback": {
-    "exit": 0,
-    "stdout": "6\n11\n7\n-1\n8\n",
-    "stderr": ""
+    "stdout": "6\n11\n7\n-1\n8\n"
   },
   "name_of_moved_value": {
-    "exit": 0,
-    "stdout": "more 7\n6\n[1, 2] [1, 2, 3] [1, 2, 4]\n[1, 2] two [1, 2, 3]\na [1] [1, 2]\n",
-    "stderr": ""
+    "stdout": "more 7\n6\n[1, 2] [1, 2, 3] [1, 2, 4]\n[1, 2] two [1, 2, 3]\na [1] [1, 2]\n"
   },
   "one_branch": {
-    "exit": 0,
-    "stdout": "2\n2\n2\n0\n",
-    "stderr": ""
+    "stdout": "2\n2\n2\n0\n"
   },
   "reduce_accumulator": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "ref_class_array": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "sender_shared_with_task": {
-    "exit": 0,
-    "stdout": "7\nopen\n",
-    "stderr": ""
+    "stdout": "7\nopen\n"
   },
   "sender_to_call": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "sender_to_task": {
-    "exit": 0,
-    "stdout": "7\n",
-    "stderr": ""
+    "stdout": "7\n"
   },
   "suspending_call": {
-    "exit": 0,
-    "stdout": "17\n",
-    "stderr": ""
+    "stdout": "17\n"
   },
   "suspending_call_arguments": {
-    "exit": 0,
-    "stdout": "4\n1\nfalse\nfalse\n-1\n1\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "4\n1\nfalse\nfalse\n-1\n1\ntrue\ntrue\n"
   },
   "suspending_call_mixed": {
-    "exit": 0,
-    "stdout": "7\n",
-    "stderr": ""
+    "stdout": "7\n"
   },
   "task_arguments": {
-    "exit": 0,
-    "stdout": "12\n10\n4\ny 0 2 b 7 true text\n3\n7\n5\n2\nrefused\n",
-    "stderr": ""
+    "stdout": "12\n10\n4\ny 0 2 b 7 true text\n3\n7\n5\n2\nrefused\n"
   },
   "task_holds_parameters": {
-    "exit": 0,
-    "stdout": "1\nwaiting false\n9\nended -2\n2\nwaiting false\n9\nended -2\n3\nwaiting false\n9\nended -2\n4\nwaiting false\n9\nended -2\n5\nwaiting false\n9\nended -2\n65536\ntask waiting 1\n8\ntask ended 0\n65536\ntask waiting 1\n8\ntask ended 0\n",
-    "stderr": ""
+    "stdout": "1\nwaiting false\n9\nended -2\n2\nwaiting false\n9\nended -2\n3\nwaiting false\n9\nended -2\n4\nwaiting false\n9\nended -2\n5\nwaiting false\n9\nended -2\n65536\ntask waiting 1\n8\ntask ended 0\n65536\ntask waiting 1\n8\ntask ended 0\n"
   },
   "task_sender_releases": {
-    "exit": 0,
-    "stdout": "45\nfalse\n0\n190\n3\n3\n1\nrefused\n1\n0\nfalse\n0\ntrue\nfalse\n3\n10\n9\n3\n7\n",
-    "stderr": ""
+    "stdout": "45\nfalse\n0\n190\n3\n3\n1\nrefused\n1\n0\nfalse\n0\ntrue\nfalse\n3\n10\n9\n3\n7\n"
   },
   "task_value_releases": {
-    "exit": 0,
-    "stdout": "65536\nafter it ends 0\nwhile it waits 0\n65536\nafter it waited 0\nwaiting 0\nafter it handed on 0\n65536\na list once read 0\n131072\na list after it 0\n",
-    "stderr": ""
+    "stdout": "65536\nafter it ends 0\nwhile it waits 0\n65536\nafter it waited 0\nwaiting 0\nafter it handed on 0\n65536\na list once read 0\n131072\na list after it 0\n"
   },
   "throwing_callee_releases": {
-    "exit": 0,
-    "stdout": "1\ntrue\nrefused true\ntrue\n",
-    "stderr": ""
+    "stdout": "1\ntrue\nrefused true\ntrue\n"
   },
   "var_array": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "var_class": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "var_map": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "var_sender": {
-    "exit": 0,
-    "stdout": "7\n",
-    "stderr": ""
+    "stdout": "7\n"
   },
   "var_set": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "var_string": {
-    "exit": 0,
-    "stdout": "3\n",
-    "stderr": ""
+    "stdout": "3\n"
   },
   "var_string_array": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   }
 }

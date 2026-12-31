@@ -1,2 +1,5 @@
---> 8:19 E0352
-cannot pass const-derived value 'view' to mutating parameter 1 of 'overwrite'
+--> 7:15 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 13:15 E0352
+this value has another type than this place needs: `Slice<u8>` instead of `MutSlice<u8>`

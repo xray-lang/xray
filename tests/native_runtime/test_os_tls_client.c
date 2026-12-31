@@ -180,7 +180,7 @@ static void record_free(void *context, void *allocation) {
     xr_free(allocation);
 }
 
-static uint64_t operation_deadline(void) { return xr_time_monotonic_ms() + 5000; }
+static uint64_t operation_deadline(void) { return xr_time_monotonic_ms() + 60000; }
 
 static void run_server(uint16_t port, bool require_client) {
     uint8_t alpn[] = {8, 'h', 't', 't', 'p', '/', '1', '.', '1', 2, 'h', '2'};

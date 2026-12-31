@@ -1,5 +1,0 @@
-fn xray_no_alloc_range_literal_reject() -> i64 {
-    return (1..4).count()
-}
-
-print(xray_no_alloc_range_literal_reject())

@@ -1,0 +1,80 @@
+{
+  "built_in_argument_names": {
+    "stdout": "3\n(2, true)\n3\n"
+  },
+  "consumed_string_map_formals": {
+    "stdout": "axxxxxx\naxxxxxx\naxxxxxxx\naxxxxxxx\naxxxxxxxxxx\n4\n6\naxxxxxxx!8\n0\n!0\n"
+  },
+  "default_param_as_function_value": {
+    "stdout": "a:8080\nb:9\n"
+  },
+  "function_named_cancelled": {
+    "stdout": "4\nfalse\n"
+  },
+  "function_type_surface": {
+    "stdout": "42\n42\n20\n-10\n12\n-6\n36\n1001\n[100, 200, 300]\n"
+  },
+  "function_values_from_anywhere": {
+    "stdout": "-10\n14\n0\n2\n"
+  },
+  "inline_managed_calls": {
+    "stdout": "15\n80\n3\nxray\ngo!!!\nxray!!go!!!\n55\n25\n12\n12\n"
+  },
+  "lambda_forms": {
+    "source_error": ":30:14: error: generic anonymous function syntax is not yet supported by the compiler"
+  },
+  "lambda_inference_sources": {
+    "stdout": "3\n12\n8\n9\n1.0\n10\n20\n10\n11\n11\n"
+  },
+  "landing_formal_arrays": {
+    "stdout": "25\n14\n33\n4\n14\n5\n6\n16\n3\n10\n2\n5\n7\n10\n15\n10\n3000\n2\n"
+  },
+  "landing_formal_maps": {
+    "stdout": "5\n33\n5\n6\n4\n9\n4\n7\n0\n1\n3\n"
+  },
+  "landing_formal_strings": {
+    "stdout": "ababababababababababababab\n26\nababababababababababababab\nabababababababababababababééé\n26\nababababababababababababab-----\n2405\n26\n"
+  },
+  "named_function_forms": {
+    "stdout": "7\nlog explicit-unit\npong\nlocalhost:8080 tls=false\nlocalhost:443 tls=false\nlocalhost:443 tls=true\n3\n2\n42\nxyz\n15\n"
+  },
+  "parenthesized_function_type": {
+    "stdout": "1\n42\ntrue\n2\n"
+  },
+  "string_result_direct_call": {
+    "stdout": "pos\nneg\npos\npos\n"
+  },
+  "unit_return_expression": {
+    "stdout": "inner\ninner\n1\n2\n"
+  },
+  "unit_value_rendering": {
+    "stdout": "()\n(1, 2)\n"
+  },
+  "user_is_windows_lookalike": {
+    "stdout": "false\ntrue\n"
+  },
+  "vararg_functions": {
+    "stdout": "0\n7\n15\n0.0\n7.0\n3\n\nonly\na, b, c\n23\n"
+  },
+  "stronger_callback_through_value": {
+    "stdout": "4\n9\n5\n8\n"
+  },
+  "lent_beside_a_view": {
+    "stdout": "72 [4, 9]\n71 5\n72 c!\n210 [1, 2]\n"
+  },
+  "lent_through_function_value": {
+    "stdout": "true 9 2.5 420 42\ntrue\nwas 3 ab3\n[1, 2] {\"a\": 1, \"b\": 2} {2: \"b\"} true\n2 ab new 2 b some 2\n4\n[1, 2] [\"module\", \"lent\"] a1 ba1\n1 on time\nnull late\nab!\n"
+  },
+  "lent_through_function_value_waits": {
+    "stdout": "111 abcbc [1, 2, 3, 2, 3] 3 m23 nopop 2\nba1\nnull\na12 ba1a12\ncleanup sees changed\ncancelled\n"
+  },
+  "literal_takes_the_mode_of_its_place": {
+    "stdout": "6\n12\n10\n[\"a\", \"b\", \"c\"]\n[\"start\", \"x\", \"y\"]\n"
+  },
+  "ref_parameter_of_every_container": {
+    "stdout": "7 aq 2\n2\n{\"a\": [\"1\", \"2\"], \"b\": []}\n2\n[\"1\"]\n1\n[1, 4, null]\n3\n1\n1\n(\"b\", [2, 3])\n1\n[1.5, 2.5] true 9\n1\n2\n"
+  },
+  "ref_arguments_replace_values": {
+    "stdout": "7\n3\n5\n2\n11\n22\n30\n40\n10\n50\n9\n40\n15\n"
+  }
+}

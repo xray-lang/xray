@@ -1,3 +1,0 @@
-import { left } from "./left"
-@test
-fn expectedFailure() { expectEqual(left(),"wrong") }

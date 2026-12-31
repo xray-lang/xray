@@ -1,0 +1,2 @@
+class Box{value:i64;init(value:i64){this.value=value};read()->i64{const f=fn(value:i64)->i64{return this.value+value};return f(4)}}
+print(Box(5).read())

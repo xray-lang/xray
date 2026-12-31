@@ -1,0 +1,3 @@
+interface I{f()->i64
+f()->i64}
+print(9)

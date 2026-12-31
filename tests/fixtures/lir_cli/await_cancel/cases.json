@@ -5,83 +5,125 @@
     "stderr": "[Uncaught Cancellation] at {source}:22:5-22:5\n"
   },
   "observe": {
-    "exit": 0,
-    "stdout": "child-cleanup\n2\n2\nalive\n",
-    "stderr": ""
+    "stdout": "child-cleanup\n2\n2\nalive\n"
   },
   "scope_failure": {
-    "exit": 0,
-    "stdout": "child-cleanup\nhelper-cleanup\nbody-cleanup\nscope-error\nalive\n",
-    "stderr": ""
+    "stdout": "child-cleanup\nhelper-cleanup\nbody-cleanup\nscope-error\nalive\n"
   },
   "scope_independent": {
     "exit": 1,
     "stdout": "child-cleanup\nbody-cleanup\nroot-cleanup\n",
     "stderr": "[Uncaught Cancellation] at {source}:18:13-18:13\n"
   },
-  "all_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
-  "first_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
+  "all_cancel": {
+    "exit": 1,
+    "stdout": "child-cleanup\nroot-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"
+  },
+  "first_cancel": {
+    "exit": 1,
+    "stdout": "child-cleanup\nroot-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"
+  },
   "closed_results": {
-    "exit": 0,
-    "stdout": "1\n1\n1\nalive\n",
-    "stderr": ""
+    "stdout": "1\n1\n1\nalive\n"
   },
-  "timeout_success": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "timeout_i64_limits": {"exit": 0, "stdout": "-9223372036854775808\n9223372036854775807\nexpired\n", "stderr": ""},
-  "timeout_i64_nested_error": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
-  "timeout_i64_cancelled_input": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:4:1-4:1\n"},
-  "timeout_i64_typed_worker": {"exit": 0, "stdout": "", "stderr": ""},
-  "timeout_unit": {"exit": 0, "stdout": "unit\n", "stderr": ""},
-  "timeout_unit_uncaught": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
-  "timeout_unit_caught": {"exit": 0, "stdout": "expired\n", "stderr": ""},
-  "timeout_unit_owned": {"exit": 0, "stdout": "held 12\nheld 12\n", "stderr": "", "c_count": {"xrt_managed_frame_park(": 2, "xrt_managed_frame_resume(": 2}},
+  "timeout_success": {
+    "stdout": "42\n"
+  },
+  "timeout_i64_limits": {
+    "stdout": "-9223372036854775808\n9223372036854775807\nexpired\n"
+  },
+  "timeout_i64_nested_error": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] Timeout.Timeout\n"
+  },
+  "timeout_i64_cancelled_input": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:4:1-4:1\n"
+  },
+  "timeout_i64_typed_worker": {
+    "stdout": ""
+  },
+  "timeout_unit": {
+    "stdout": "unit\n"
+  },
+  "timeout_unit_uncaught": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] Timeout.Timeout\n"
+  },
+  "timeout_unit_caught": {
+    "stdout": "expired\n"
+  },
+  "timeout_unit_owned": {
+    "stdout": "held 12\nheld 12\n",
+    "c_count": {
+      "xrt_managed_frame_park(": 2,
+      "xrt_managed_frame_resume(": 2
+    }
+  },
   "timeout_unit_active_defer": {
-    "exit": 0,
-    "stdout": "unit\ncleanup\n",
-    "stderr": ""
+    "stdout": "unit\ncleanup\n"
   },
-  "timeout_error": {"exit": 0, "stdout": "business-error\n", "stderr": ""},
-  "timeout_error_bare_await": {"exit": 0, "stdout": "error\n", "stderr": ""},
-  "timeout_error_first": {"exit": 0, "stdout": "error\n", "stderr": ""},
-  "timeout_error_nonzero": {"exit": 0, "stdout": "second\n", "stderr": ""},
-  "timeout_error_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:1-10:1\n"},
+  "timeout_error": {
+    "stdout": "business-error\n"
+  },
+  "timeout_error_bare_await": {
+    "stdout": "error\n"
+  },
+  "timeout_error_first": {
+    "stdout": "error\n"
+  },
+  "timeout_error_nonzero": {
+    "stdout": "second\n"
+  },
+  "timeout_error_cancelled": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:10:1-10:1\n"
+  },
   "timeout_cancel": {
     "exit": 1,
     "stdout": "child-cleanup\nroot-cleanup\n",
     "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"
   },
   "timeout_expired": {
-    "exit": 0,
-    "stdout": "child-cleanup\ntimeout\n2\nalive\n",
-    "stderr": ""
+    "stdout": "child-cleanup\ntimeout\n2\nalive\n"
   },
-  "parent_scope_cancel": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:22:5-22:5\n"},
+  "parent_scope_cancel": {
+    "exit": 1,
+    "stdout": "child-cleanup\nparent-cleanup\nroot-cleanup\n",
+    "stderr": "[Uncaught Cancellation] at {source}:22:5-22:5\n"
+  },
   "a03_a07_a08_spec": {
-    "exit": 0,
-    "stdout": "business error\ndirect throw\n",
-    "stderr": ""
+    "stdout": "business error\ndirect throw\n"
   },
   "a03_a07_a08_spec_closed": {
-    "exit": 0,
-    "stdout": "business error\ndirect throw\n",
-    "stderr": ""
+    "stdout": "business error\ndirect throw\n"
   },
   "a02_error_expressions": {
     "exit": 1,
     "stdout": "propagated\ntrue\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
   },
-  "a11_generic_business": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "a12_declared_indirect": {"exit": 0, "stdout": "42\n", "stderr": ""},
+  "a11_generic_business": {
+    "stdout": "42\n"
+  },
+  "a12_declared_indirect": {
+    "stdout": "42\n"
+  },
   "a15_separate_channels": {
     "exit": 1,
     "stdout": "business\n",
-    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:3:21\n"
+    "stderr": "[Uncaught Panic] E0445: \n    at {source}:3:21\n"
   },
   "a16_handler_escape": {
     "exit": 1,
     "stdout": "1\n",
-    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:7:41\n"
+    "stderr": "[Uncaught Panic] E0445: \n    at {source}:7:41\n"
   },
   "a17_independent_panic": {
     "exit": 1,
@@ -108,11 +150,17 @@
     "stdout": "child-cleanup\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
   },
-  "a17_assert_uncaught": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"},
+  "a17_assert_uncaught": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
   "a21_cancel_cleanup_fatal": {
     "exit": 70,
     "stdout": "child-cleanup\n",
-    "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n    at {raw_source}:5:9\n[Prior Cancellation]\n"
+    "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n    at {source}:5:9\n[Prior Cancellation]\n"
   },
-  "timeout_parenthesized_read": {"exit": 0, "stdout": "42\n", "stderr": ""}
+  "timeout_parenthesized_read": {
+    "stdout": "42\n"
+  }
 }

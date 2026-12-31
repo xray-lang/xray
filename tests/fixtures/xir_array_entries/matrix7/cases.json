@@ -1,0 +1,10 @@
+{
+  "call_checkPayload": {
+    "stdout": ""
+  },
+  "call_fatalDivide": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  }
+}

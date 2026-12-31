@@ -1,3 +1,2 @@
---> 0:1 E0365
-misplaced 1:8
-runtime enum wrapper type 'EnumValue' has been removed
+--> 1:8 E0351
+there is no type with this name here: `EnumValue`

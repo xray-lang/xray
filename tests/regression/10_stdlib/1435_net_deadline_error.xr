@@ -38,7 +38,7 @@ fn acceptAndClose(lst: NetListener) {
 @test
 fn test_accept_deadline_timeout() {
     const maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     const lst = maybeLst!
     var deadline = time.monotonic() + 20
     expect(net.setAcceptDeadline(lst, deadline))
@@ -56,7 +56,7 @@ fn test_accept_closed_reports_closed() {
     // The other half of the accept null contract: a closed listener
     // reports NetError.Closed, distinct from a deadline elapse.
     const maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     const lst = maybeLst!
     net.close(lst)
 
@@ -68,12 +68,12 @@ fn test_accept_closed_reports_closed() {
 @test
 fn test_read_deadline_timeout() {
     const maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     const lst = maybeLst!
     var port = net.port(lst)
     go acceptSlowWrite(lst)
 
-    var c = net.dial("127.0.0.1", port)
+    var c = try! net.dial("127.0.0.1", port)
     expect(!net.isTLS(c))
     expect(net.setReadDeadline(c, time.monotonic() + 20))
 
@@ -91,12 +91,12 @@ fn test_read_deadline_timeout() {
 @test
 fn test_closed_handle_error() {
     const maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     const lst = maybeLst!
     var port = net.port(lst)
     go acceptAndClose(lst)
 
-    var c = net.dial("127.0.0.1", port)
+    var c = try! net.dial("127.0.0.1", port)
     net.close(c)
 
     expectEqual(net.writeBytes(c, Array<u8>([120])), -1)

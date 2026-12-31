@@ -45,42 +45,6 @@ fn test_enum_cause_chain() {
 }
 
 @test
-fn test_enum_to_string() {
-    var e = TestErr.Msg { s: "boom" }
-    var s = string(e)
-    expect(len(s) > 0)
-}
-
-@test
-fn test_enum_throw_and_catch() {
-    var caught_msg = ""
-    try {
-        throw TestErr.Msg { s: "oops" }
-    } catch (e) {
-        match (e) { TestErr.Msg { s } => { caught_msg = s }, }
-    }
-    expectEqual(caught_msg, "oops")
-}
-
-@test
-fn test_enum_throw_with_wrapped() {
-    var primary_msg = ""
-    var cause_msg = ""
-    try {
-        throw TestErr.Wrapped { msg: "wrapped", cause: "primary" }
-    } catch (e) {
-        match (e) {
-            TestErr.Wrapped { msg, cause } => {
-                primary_msg = msg
-                cause_msg = cause
-            },
-        }
-    }
-    expectEqual(primary_msg, "wrapped")
-    expectEqual(cause_msg, "primary")
-}
-
-@test
 fn test_enum_typed_catch() {
     var caught = false
     try {

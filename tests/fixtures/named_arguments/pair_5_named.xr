@@ -1,0 +1,2 @@
+fn invoke(){const xs=[1,2,3];const init=4;const cb=(a:move i64,b:i64)=>a+b;print(xs.reduce(initial:init,callback:cb))}
+invoke()

@@ -1,0 +1,202 @@
+{
+  "array_of_any_element_lent": {
+    "stdout": "4 c a 2\nkept 5 4\n6\nd b 4\n7 7 q7 p7\n1 7 y\n0 7 q7\nkept 3 2\n4\n5 5 4\ntrue true 5 0\nkept 3 2\n4\n5 5 4\n[7] [2, 3] [7]\nkept 2 1\n3\n4 4 3\n8 8\nkept 2 1\n3\n4 4 3\n1 2\n3 t s 1\n4 u\n4 [5, 1, 2] [1] [0] 2\n"
+  },
+  "auto_borrow_heap_readonly_param": {
+    "stdout": "3\n4\n7\n"
+  },
+  "auto_borrow_value_struct_return_downgrade": {
+    "stdout": "9\n2\n1\n2\n"
+  },
+  "binding_lent_to_call": {
+    "stdout": "3001051\n2,5,8,bad11,14,[0, 0, 0, 10, 1, -1, 20, 2, -2, 30, 3, -3, 40, 4, -4]\n-1\nabcabcbcabcabcbcbcabcabcbcabcabcbcbc\n512\n12 [1, 3, 0, 3, 0, 3, 0] x!?!?!?\n5052 5050\n[\"a\", \"b\", \"cc\", \"d\"]\n"
+  },
+  "binding_lent_to_view": {
+    "stdout": "[0, 10, 20, 30, 40, 99]\n[2, 0, -1, 1, -1, 2, 0, 3, 0, 4, 0, 5, 0]\n300 23\n674 674\ncaught [5, 0, 1, 2]\ncaught [5, 8, 9, 2]\n[9, 8, 3, 4]\n3\n[1, 2, 3] [100, 2, 3]\n[2, 5][7, 4]\n"
+  },
+  "callable_through_mutable_tuple": {},
+  "class_field_part_lent": {
+    "stdout": "bad nxymx+\nnxymx+ [\"a\", \"b\", \"c\"] 6 o\nnx nx 1 2\nn [\"a\"] 1\n"
+  },
+  "class_parameter_field_lent": {
+    "stdout": "[7, 7] [\"n0\", \"n1\"] 2 []\n"
+  },
+  "closure_mutable_scalar_direct_call": {
+    "stdout": "25\n"
+  },
+  "collections_lent_over_waits": {
+    "stdout": "2 2\n3 true\ntxy\n5 in. 2 {\"a\":\"a\",\"a2\":\"a\",\"both\":\"1\",\"in\":\"in\",\"in2\":\"in\"}\nleft true true\nended true true\ncancelled\n"
+  },
+  "copies_and_shared_identity": {
+    "stdout": "2 3\n[4] [4, 5]\n1 [0, 1]\n2\n[0, 1] [0, 1, 7]\n5 [1, 0] [8, 0, 3]\n9\n3 3\n2 true\n"
+  },
+  "copies_of_every_kind": {
+    "stdout": "[1, 2, 3] [10, 2, 3]\n[[1], [2, 3]] [[7], [2, 3, 4]]\n[\"a\", \"b\"] [\"a\", \"b\", \"c\"]\n[true, false] [false, false]\n[1.5, 2.5] [1.5, 5.0]\n[1, 2] [1, 2, 3]\n1 2 1 2\n1 2\n1 2\n1 2\n1\n1 2\n1 2 1\n[[1], [2, 3]] [[1, 1], [2, 3]]\n[1,\"x\",[1,\"z\"]] [9,\"x\",[1,\"z\"]]\n{\"a\":[1,\"z\"]} {\"a\":[1,\"z\"],\"b\":1}\n{\"a\":[1,{\"b\":[2]}]}\n4 3\n0 1\n"
+  },
+  "copy_happens_at_once": {
+    "stdout": "array 1 0\n[1, 2, 3, 4] [9, 2, 3, 4]\nnested 4 0\n[[1], [2], [3]] [[9], [2], [9]]\nmap 3 0\n1 2\nenum 3 0\n2 2\nobjects 1 0\n3 3\ndeep 121 0\n2 3\nplain 0 2\n[[1], [2]] [[9], [2]]\n"
+  },
+  "copy_native_class_graph": {
+    "stdout": "2\n2\n1 2\n"
+  },
+  "copy_preserves_type": {
+    "stdout": "42\n42\n6\n"
+  },
+  "escaping_parameter_pushed_into_array": {},
+  "escaping_parameter_stored_into_field": {
+    "stdout": "42\n"
+  },
+  "fields_read_between_changes": {
+    "stdout": "1 0 101\n2 r2 1 end\nr3 [3, 4] 3 swapped 3\nswapped [1, 2] after [1, 2, 9]\n102 0 afterswapped afterswapped\nswappedswapped\nswappedswapped true\nr2 3 2\n[2, 3, 5] [1, 2]\n10\n3\nswapped 3 [3, 4] 2\nr9 7 [6, 7]\n"
+  },
+  "fields_read_over_waits": {
+    "stdout": "18\n24\nleft r1\n2\nleft r1\ncaught\n3\n"
+  },
+  "fields_read_where_they_lie": {
+    "stdout": "2 l30 1 20 t3 2\n50 77 changed l50\n3 30 l30 3 u\n77 40 changed\n5 l50 5 l20 t3\nglobal 20\n24 57 12 -1 92\n161 5 0\n11 l120 120 true\nl130 13 14 l14 tail\n12\n32\nl10 1 t1\nl20 2 t2\nl30 3 t3\n0 changed 4\n1 l50 50\n7.5 8 true 7.0\nl200 200 20\n-1\n6 6\ntrue\n"
+  },
+  "forwarded_borrows": {
+    "stdout": "9 18 5 10\nlist one three 0 (3)\n3 4 more one three 0 extra (4)\n5\n0 1.5 true t0 0 true\none,three;0,closed\n521\nclosure0 one three 0 (3)\n9 18 5 10\nlist one three 1 (3)\n3 4 more one three 1 extra (4)\n5\n1 1.5 true t1 1 true\none,three;1,closed\n521\nclosure1 one three 1 (3)\n9 18 5 10\nlist one three 2 (3)\n3 4 more one three 2 extra (4)\n5\n2 1.5 true t2 2 true\none,three;2,closed\n521\nclosure2 one three 2 (3)\n"
+  },
+  "go_array_argument_snapshot": {
+    "stdout": "16\n[100, 2, 3, 4]\n"
+  },
+  "handles_lent_to_calls": {
+    "stdout": "101 11 11\n102 111 102\n8 7 202 112 3\n1001 302\n22 21\ntrue\n1001 5\n32 31\n42 41\n"
+  },
+  "in_alias_reassigned_copy_escape_allowed": {
+    "stdout": "6\n"
+  },
+  "in_closure_copy_capture_allowed": {
+    "stdout": "4\n5\n"
+  },
+  "in_forward_function_param_copy_escape_allowed": {
+    "stdout": "3\n4\n"
+  },
+  "in_function_param_copy_escape_allowed": {
+    "stdout": "4\n5\n"
+  },
+  "in_go_copy_argument_allowed": {
+    "stdout": "5\n4\n"
+  },
+  "in_mutator_scalar_from_borrow": {
+    "stdout": "5\n"
+  },
+  "in_return_scalar_from_borrow": {
+    "stdout": "3\n"
+  },
+  "in_store_scalar_from_borrow": {
+    "stdout": "4\n"
+  },
+  "inline_values_lent_over_waits": {
+    "stdout": "2055 3566\ncaught 2\n3 [0, 1, 2, 3] 2.0\n8626 3611\nleaving in\n1\n3\n6\n"
+  },
+  "inline_values_lent_to_calls": {
+    "stdout": "b 0 a.. 7 [2, 3, 5, 7] 2 0.25\na.. [2, 3, 5, 7] a... 6\nsquare\nside 4\nnone\ntrue\n3 [3, 3]\ntrue\nword\nnull\n2 two\n2 3 4 1 6 6 2\ntrue 2.5 8 255 z 2\n[3, 6] [4, 4, 6] 3 2 [4]\n[1.0, 1.0]\n[2, 3, 5, 7, 9, 12] 3\n1 105 105 [9]\ntop. [2, 3] 8 1.5 [6, 6]\n"
+  },
+  "inline_values_lent_to_throwing_calls": {
+    "stdout": "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9] !o!o!o! 645 4\n[1, 1] 10 [9, 9] caught\nsized 10\n10 aaaa\n101 caught\nleaving 101\n11\ncaught 13 13\n16\n"
+  },
+  "large_values_kept_with_a_word": {
+    "stdout": "8 3 3 9 [1] [1]\n8 11 8 11 [1, 8] 11\n1 1 3 3 7\n3 40 44 13 9\n1 5\n8 2 2 [5, 103, 3, 3, 3, 5, 3, 3]\n3 false 1 0\n1 3\n3 3\n9 16\n"
+  },
+  "lent_values_across_tasks": {
+    "stdout": "w0 421 20 w0 190 w0/311\nw1 494 20 w1 191 w1/374\nw2 567 20 w2 192 w2/437\nw3 640 20 w3 193 w3/500\nw4 713 20 w4 194 w4/563\nw5 786 20 w5 195 w5/626\nw6 859 20 w6 196 w6/689\nw7 932 20 w7 197 w7/752\nw8 1005 20 w8 198 w8/815\nw9 1078 20 w9 199 w9/878\nw10 1181 20 w10 200 w10/941\nw11 1254 20 w11 201 w11/1004\nw12 1327 20 w12 202 w12/1067\nw13 1400 20 w13 203 w13/1130\nw14 1473 20 w14 204 w14/1193\nw15 1546 20 w15 205 w15/1256\nw16 1619 20 w16 206 w16/1319\nw17 1692 20 w17 207 w17/1382\nw18 1765 20 w18 208 w18/1445\nw19 1838 20 w19 209 w19/1508\nw20 1911 20 w20 210 w20/1571\nw21 1984 20 w21 211 w21/1634\nw22 2057 20 w22 212 w22/1697\nw23 2130 20 w23 213 w23/1760\n426\n427\n428\n429\n"
+  },
+  "lent_values_through_calls": {
+    "stdout": "104 167\n137110\n1330\n12007 1 row\n401 502\n14451 4 capcap\n"
+  },
+  "loop_ref_array_pop_backedge": {
+    "stdout": "14\n"
+  },
+  "map_values_edited_in_place": {
+    "stdout": "{\"a\": [1, 10, 2, 1], \"b\": [9]} {\"a\": [1], \"b\": [2]} [1]\n{\"a\": [1, 10, 2, 1, 4, 1], \"b\": [9, 1, 9]} [9, 1] 1\n{\"p\": [1, 2], \"q\": null} {\"p\": [1], \"q\": null}\n[1, 5] deux! [1] two [1]\n{\"x\": {\"z\": [3]}} {\"x\": {\"y\": [1]}} {\"y\": [1]}\n{0: Set([\"b\"])} {0: Set([\"a\"])}\n[{\"k\": [3]}] [{\"k\": [1]}]\n[1] {true: [\"t\", \"u\"]} [] {true: [\"t\"]}\nx text n2 items [1, 2]\ny items [] none\nz items [3] text abc\n{\"n\": \"was null\", \"s\": null} {\"n\": null, \"s\": \"s\"}\n{\"a\":1,\"n\":1,\"b\":\"t\"} {\"a\":1}\ncaught {\"a\": [1, 100]}\ncaught {\"a\": [1, 100, 10]}\ncaught {\"a\": [1, 100, 10, -1, 100]}\n{\"a\": [1, 100, 10, -1, 100, 100, 200, 10, 20, -1, 100, 200, -2]} {\"a\": [1]}\n[4] {1: [1, 2]} {1: [1]}\n{\"a\": [4, 7, 2, 7]} {\"a\": [1]}\n"
+  },
+  "map_values_lent": {
+    "stdout": "key 1\nkey 2\nkey 1\n3 3 1 2\nkey 1\nkey 1\nkey 1\nx! x false 1.5\nkey 1\n3 q? 1 q\nkey 1\ncaught\n{\"k1\":\"w1\",\"k2\":\"w1\"} {\"k1\":1,\"k2\":\"two\"}\n2 {\"a\":\"w1\"}\nkey 2\ncaught\n2 2 {\"k1\":1,\"k2\":\"w1\"}\n{\"a\":\"w1\"} 2 g!\n"
+  },
+  "map_values_lent_over_waits": {
+    "stdout": "caught\ncaught\n{\"k1\":\"x1\",\"k2\":\"cd\"} {\"k1\":1,\"k2\":\"two\"}\n{\"k1\":\"x1\",\"k2\":\"cd\"} {\"k1\":1,\"k2\":\"y1\"}\n1 2\nended\ncancelled\n"
+  },
+  "maps_lent_to_calls": {
+    "stdout": "2 1 2\nnew 1 1\ntrue\n4 4.0 1.5\ntrue false {\"b\":\"x\"}\n1 5 {\"o\":6} true 1 [\"x\", \"y\"]\na++ t++ [9, 2, 7, 7] 3\na t [1, 2] 1\n{\"p\":1,\"added\":true} r+.\n{\"p\":1} r\n{\"p\":null,\"added\":true} r+.+. r+.\n0+. 1 {\"n\":true}\n"
+  },
+  "maps_lent_to_throwing_calls": {
+    "stdout": "1\n2\nfull 3\n{\"a\":1,\"b\":2,\"c\":3}\nfull 3 k2!\nfull 3 2\nfull 3 true\nw\nfull 2 3 1\nfull\n{\"z\":0,\"a\":1} {\"m\":1,\"a\":1,\"b\":1}\n"
+  },
+  "move_into_go": {
+    "stdout": "3\n"
+  },
+  "move_local_heap": {
+    "stdout": "4\n5\n"
+  },
+  "move_local_in_fn": {
+    "stdout": "3\n4\n50\n"
+  },
+  "move_while_compiling": {
+    "stdout": "3357 3357\n312 312\n4 3 ab 4 3 ab\n32 32\n"
+  },
+  "moved_on_some_ways": {
+    "stdout": "[1, 2]\nnull\n[\"a\", \"bc\"]\n1 2.5\n[[1, 2]]\n[5] [1.5] [\"st\"] [[0]]\n[5, 5, 5] [1.5, 1.5, 1.5] [\"st\", \"st\", \"st\"] [[1], [1], [1]]\n"
+  },
+  "moved_params_over_waits": {
+    "stdout": "dot|dot\nl 3 2|l 3 2\na+b2|a+b2\ntext a1! number 4?\n7\n2 -1\nk+l [\"s2\"] [[1, 2]]\ntask 8 0|task 8 0\n"
+  },
+  "object_fields_through_readonly_holders": {
+    "stdout": "[\"changed\"] 4 t 1\n[\"array of structs\", \"lent\"] [\"array\", \"both\"] !\n[\"built\", \"own\", \"outside\"] 2 [\"built too\", \"lent\"]\n[\"field\", \"checked\", \"forced\", \"lent\"] 4\n[\"x\", \"x\"] x\n[\"result\", \"element\"] 5\nbad\n[\"may\", \"may\"]\niv [\"old\"] 0 7\n5 [\"may\", \"may\", \"each\", \"closure\"]\n"
+  },
+  "part_edited_in_place": {
+    "stdout": "1:[\"a\"]:[7, 8]:1:n+ 2\n2:[\"a\", \"b\"]:[7, 9]:1:n++ -1\n1:[\"x0\"]:[1, 0]:1:n0\n2:[\"x1\"]:[2, 1]:1:n1\n5:[\"x0\", \"last\"]:[1, 0]:1:n0\n[11, 0][] false 1\n1:[]:[1]:0:n\n2:[]:[2]:0:n\n[1][2, 3] true 0\ntopa 3:[\"a\"]:[3]:0:n 3:[\"a\"]:[3, 1]:0:n [0, 1]\ntopabc 3:[\"a\", \"bc\"]:[3, 1]:0:n 3:[\"a\", \"bc\"]:[3, 1, 1]:0:n [0, 1, 2]\n4:[]:[4]:0:n 5:[\"f\"]:[-1]:0:n 5:[]:[5]:0:n\n"
+  },
+  "part_lent_to_call": {
+    "stdout": "1\n2\n3\n[0, 1, 2]|[\"n1\", \"n2\", \"n3\"]|1|t|2|1.5|true|1|b|1,2 11 0\n[]|[]|0||0|1.0|false|0|none|1,2\n[0]|[\"n1\"]|1|t|0|1.5|true|1|b|1,2 1 2\n[]|[]|0||0|1.0|false|0|none|1,2 true\n[0]|[\"n1\"]|1|t|0|1.5|true|1|b|1,2 1 2\n[]|[]|0||0|1.0|false|0|none|1,2 true\n1\n1\nbad [0, 1]|[\"r0\"]|0||0|1.0|false|0|none|1,2\nbad [0, 1]|[]|0||0|1.0|false|0|none|1,2\nbad +-+\n3\n3\n[0, 1, 2]|[\"r0\", \"r2\"]|0||0|1.0|false|0|none|1,2\n[]|[\"r0\", \"r2\"]|0|+-++-|0|1.0|false|0|none|1,2 [0, 1, 2]|[]|0||0|1.0|false|0|none|1,2\n[]|[]|0||0|1.0|false|0|none|1,2\nthrown\nbag\ntext [\"b\"]\nlist\nbad [\"a+-+\", \"b+-\"]\n[\"a+-+\", \"b+-+-\"] [\"a\", \"b\"]\n[\"ag\"]\nbad [0, 1]|[\"n1\"]|0||0|1.0|false|0|none|1,2\nbad [0, 1, 2, 1]|[\"n1\", \"n3\"]|0||2|1.0|false|0|none|1,2\n"
+  },
+  "parts_of_every_kind_lent": {
+    "stdout": "a+ chosen none x:11 ap! 2 15 2 [1, 7] 1 2\na++ chosen chosen none x/l ap!! 3 20 3 [2, 7] 2 3\nb - none bp 1 -1 1 [1] 0 1\nc+ chosen none y:11 cp! 2 25 2 [1, 7] 1 2\nc++ chosen chosen none y/l cp!! 3 30 3 [2, 7] 2 3\nz:11 p! 2\nl++ chosen chosen none l+/l lp!! 3 15 3 [2, 7] 2 3\n"
+  },
+  "parts_outlive_no_release": {
+    "stdout": "3\n4\n0\none 1 s1 2 b1\ntwo a 9 s2 0\n2 19 77 17 77\n"
+  },
+  "recursive_enum_element_write": {
+    "stdout": "x1 n1(c1) self(x1 n1(c1) n1(c1)) / a1 b1 n1(c1)\n<x1 self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))|a1 b1 n1(c1)> self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))\nself(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1)) <x1 self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))|a1 b1 n1(c1)>\nd1(d2(d3(self(x1 n1(c1) n1(c1)))))\na1 h(a1 b1 n1(c1)) n1(c1) / a1 b1 n1(c1)\nn1(c1) / row1 b1 n1(c1) / a1 b1 n1(c1)\nx2 n2(c2) self(x2 n2(c2) n2(c2)) / a2 b2 n2(c2)\n<x2 self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))|a2 b2 n2(c2)> self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))\nself(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2)) <x2 self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))|a2 b2 n2(c2)>\nd1(d2(d3(self(x2 n2(c2) n2(c2)))))\na2 h(a2 b2 n2(c2)) n2(c2) / a2 b2 n2(c2)\nn2(c2) / row2 b2 n2(c2) / a2 b2 n2(c2)\nt top(t u)\n"
+  },
+  "ref_param_write_invalidates_prior_copy": {
+    "stdout": "2\n-1\n5\n7\n7\n"
+  },
+  "ref_params_wait_and_throw": {
+    "stdout": "returned 22 11\nlate 22\nearly 2 22\ncounted 10\n40 20\n5 25\nadded 18\na c\nc1 b2 1\ncaught c11 b2 2\nkept c11\n[1] [true] {\"n\": 1}\ncaught [true, true] {\"n\": 2}\n25 11 row+0\n25 [1, 12] [\"x+0\", \"y\"]\nt1 o2 1\ncaught t11 o2 2\ncaught 2 b [2, 3]\n"
+  },
+  "returned_string_argument": {
+    "stdout": "saved\nfirst\nlast\nsaved! saved!\nfresh\nobserved fresh!\nfresh!\n"
+  },
+  "shared_binding_boundaries": {
+    "stdout": "2\n4\n"
+  },
+  "shared_copy_to_shared": {
+    "stdout": "3\n2\n1\n"
+  },
+  "shared_freeze_go": {
+    "stdout": "2\n2\n"
+  },
+  "stack_closure_cell_capture": {
+    "stdout": "12\n"
+  },
+  "string_append_of_moved_binding": {
+    "stdout": "hello therehello there!\nhello therehello there?.\nabab abababab\n"
+  },
+  "text_grows_in_place": {
+    "stdout": "a ab3 ab3ab3c\nab3ab3c<ab3ab3c!>\nab3ab3c<ab3ab3c!>z1 ab3ab3c<ab3ab3c!>z1\nab3ab3c<ab3ab3c!>z1ab3ab3c<ab3ab3c!>z1\nab3ab3c<ab3ab3c!>z1ab3ab3c<ab3ab3c!>z1ab3ab3c<ab3ab3c!>z1ab3ab3c<ab3ab3c!>z1n1\nlrllrllrllrl rlrl\nx x12px12px12px12pTx12px12pTp0,q1,p2,\ng gg1ttgg1tt\ngg1ttgg1tt0;1;2;3;\né漢😀1.5true 10\n"
+  },
+  "value_struct_alias_copy_param": {
+    "stdout": "13\n1\n"
+  },
+  "values_held_over_loops": {
+    "stdout": "0 0 0\n0 2\n2\n1 0 0\n0 12\n10\n2 1 1\n0 22\n18\n3 3 3\n1 32\n26\n4 6 3\n4 42\n34\n5 10 7\n10 42\n42\n6 15 12\n20 42\n-1\none/one one/2 2/1\n2 t 0\nt0 2\n2 t0 0\nt04 2\n2 t01 1\nt0117 12\n2 t012 3\nt012! 31\nt0123 3 5 t01 7\n2 8 t012 9 t01234 6\n"
+  },
+  "values_that_exist_once": {
+    "stdout": "1 1:p1\n1:p1+q\n1:p1+q\n2:p2 closed 1:p1+q\n3:p3 2\n4:p4\n5:p5 6:p6\n8:p8 9\n7:p7 nothing\n7:p7 0:p0\n10:p10\ntrue closed 10:p10\n12:p12 11:p11\nclosed 12:p12\nclosed 22:p22\n32:p32\n0 13:p13\n1 13:p13\nclosed 13:p13\n14:p14 closed 15:p15 16:p16\n"
+  },
+  "view_of_current_value": {
+    "stdout": "1357\n9 117\n37\n98 abcabcabz\n52 43\n"
+  }
+}

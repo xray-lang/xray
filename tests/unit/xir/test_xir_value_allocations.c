@@ -15,7 +15,7 @@
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 #include "xir_value_compile_owner.h"
 static size_t value_allocation_calls, live, fail_at = SIZE_MAX;
 static bool closed_fail_all;
@@ -743,25 +743,7 @@ static void domain_identity_bytes_case(void) {
     CHECK(live == baseline);
 }
 #include "xir_signed_rc_cases.h"
-int main(int argc, char **argv) {
-    if (argc != 1) {
-        if (argc == 2 && !strcmp(argv[1], "--signed-rc")) { signed_rc_cases(); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--closed-threads")) { closed_thread_cases(); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--path-replacement")) { value_path_replacement_cases(true); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--path-replacement-normal")) { value_path_replacement_cases(false); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--foreign-write-fi")) { foreign_write_fi_cases(); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--foreign-array-fi")) { foreign_array_fi_cases(); return 0; }
-        if (argc == 2 && !strcmp(argv[1], "--array-set-callback")) { array_set_callback_case(); return 0; }
-        if (argc != 4 || strcmp(argv[1], "--cross-domain-ring")) return 2;
-        unsigned mode = !strcmp(argv[2], "grow") ? 0u : !strcmp(argv[2], "alias") ? 1u :
-            !strcmp(argv[2], "spare") ? 2u : 3u;
-        unsigned order = !strcmp(argv[3], "A-B") ? 0u : !strcmp(argv[3], "B-A") ? 1u : 2u;
-        if (order >= 2) return 2;
-        if (!strcmp(argv[2], "nested")) { cross_domain_nested_case(order); return 0; }
-        if (!strcmp(argv[2], "set")) { cross_domain_set_case(order); return 0; }
-        if (mode >= 3) return 2;
-        cross_domain_ring_case(mode, order); return 0;
-    }
+static void managed_value_cases(void) {
     signed_rc_cases();
     retired_execution_storage();
     value_path_replacement_cases(true);value_path_cases();
@@ -793,5 +775,51 @@ int main(int argc, char **argv) {
     domain_identity_bytes_case();
     printf("Managed allocation failures: %zu; every domain and value physically released\n", count);
     CHECK(!value_compile_live && !value_compile_bytes);
-    return 0;
+}
+#include "xir_compile_domain_cases.h"
+#include "xir_array_capacity_cases.h"
+#include "xir_array_grow_budget_cases.h"
+#include "xir_graph_quiescence_cases.h"
+#include "xir_hash_key_cases.h"
+#include "xir_hash_cases.h"
+#include "xir_hash_contains_cases.h"
+#include "xir_hash_position_cases.h"
+#include "xir_hash_projection_cases.h"
+#include "xir_map_key_path_cases.h"
+#include "xir_map_value_cases.h"
+#include "xir_read_loan_cases.h"
+#include "xir_set_algebra_cases.h"
+
+/* The kernel above is compiled here once, with its allocations counted, for all
+ * of these groups. A name on the command line runs that group alone. */
+static const struct { const char *name; void (*run)(void); } groups[] = {
+    {"managed-values", managed_value_cases},
+    {"compile-domain", compile_domain_cases},
+    {"array-capacity", array_capacity_cases},
+    {"array-grow-budget", array_grow_budget_cases},
+    {"graph-quiescence", graph_quiescence_cases},
+    {"hash-keys", hash_key_cases},
+    {"hash", hash_cases},
+    {"hash-contains", hash_contains_cases},
+    {"hash-position", hash_position_cases},
+    {"hash-projection", hash_projection_cases},
+    {"map-key-path", map_key_path_cases},
+    {"map-value", map_value_cases},
+    {"read-loan", read_loan_cases},
+    {"set-algebra", set_algebra_cases},
+    {"closed-threads", closed_thread_cases},
+};
+int main(int argc, char **argv) {
+    CHECK(argc <= 2);
+    const char *name = argc < 2 ? NULL : argv[1] + (strncmp(argv[1], "--", 2) ? 0 : 2);
+    bool found = false;
+    for (size_t i = 0; i < sizeof(groups) / sizeof(*groups); ++i) {
+        /* The first group contains the threads; alone they serve a race check. */
+        if (name ? strcmp(name, groups[i].name) != 0 : groups[i].run == closed_thread_cases) continue;
+        found = true;
+        groups[i].run();
+        CHECK(!live && !value_compile_live && !value_compile_bytes && fail_at == SIZE_MAX);
+    }
+    if (!found) fprintf(stderr, "%s names no group\n", name);
+    return found ? 0 : 2;
 }

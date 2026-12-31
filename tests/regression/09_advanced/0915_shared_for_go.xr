@@ -33,26 +33,6 @@ fn test_shared_typeof_for_go() {
 }
 
 @test
-fn test_shared_channel_for_go() {
-    const ch = Channel<i64>(3)
-    scope {
-        for (i in 0..3) {
-            go fn() {
-                ch.send(1)
-            }()
-        }
-    }
-    var sum = 0
-    for (i in 0..3) {
-        sum = sum + match (ch.recv()) {
-            Recv.Value { value: v } => v,
-            _ => 0,
-        }
-    }
-    expectEqual(sum, 3)
-}
-
-@test
 fn test_shared_no_for_baseline() {
     const counter = Atomic(0)
     scope {

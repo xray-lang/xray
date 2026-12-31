@@ -1,0 +1,5 @@
+interface Measure { read() -> i64 }
+class Base implements Measure { init() {} read() -> i64 { return 1 } }
+class Child extends Base implements Measure { init() { super() } override read() -> i64 { return 2 } }
+var values=[Child(),Base()]
+for(v in values) { print(v.read()) }

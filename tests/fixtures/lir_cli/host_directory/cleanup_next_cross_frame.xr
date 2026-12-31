@@ -1,3 +1,0 @@
-import io
-
-io.directoryProbeNextAcross(0)

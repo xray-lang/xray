@@ -1,0 +1,2 @@
+struct R { private x: i64 }
+const value = JSON.decodeObject<R>({"x": 3})

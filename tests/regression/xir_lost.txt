@@ -1,5 +1,0 @@
-# Tests of the tests/regression corpus that passed once and fail now.
-#
-# Every line is `<corpus-relative path>::<test name> | <first diagnostic>`. The
-# list may only shrink. scripts/check_regression_corpus.py fails when a listed
-# test disappears or passes; `--update` then moves it back to xir_passing.txt.

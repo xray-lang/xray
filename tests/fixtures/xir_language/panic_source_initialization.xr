@@ -1,0 +1,2 @@
+import "./_panic_source_initialization_faults" as faults
+faults.divide(0)

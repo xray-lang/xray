@@ -1,13 +1,9 @@
 {
   "empty_arrays": {
-    "exit": 0,
-    "stdout": "0\n0\n0\n200\n19\n100\n99\n",
-    "stderr": ""
+    "stdout": "0\n0\n0\n200\n19\n100\n99\n"
   },
   "array_release_on_branch": {
-    "exit": 0,
-    "stdout": "2\n0\n200\n100\n9\n2\n12\n100\n2\n",
-    "stderr": ""
+    "stdout": "2\n0\n200\n100\n9\n2\n12\n100\n2\n"
   },
   "array_bounds_in_cleanup": {
     "exit": 1,
@@ -20,128 +16,78 @@
     "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "normal_return": {
-    "exit": 0,
-    "stdout": "1\n22\n101\n7\n",
-    "stderr": ""
+    "stdout": "1\n22\n101\n7\n"
   },
   "literal_lifo": {
-    "exit": 0,
-    "stdout": "active\nbody\n\n中\u0000Ω\nafter\nlast\n",
-    "stderr": ""
+    "stdout": "active\nbody\n\n中\u0000Ω\nafter\nlast\n"
   },
   "literal_dynamic": {
-    "exit": 0,
-    "stdout": "dynamic 7\n",
-    "stderr": ""
+    "stdout": "dynamic 7\n"
   },
   "literal_reused": {
-    "exit": 0,
-    "stdout": "reused\nreused\n",
-    "stderr": ""
+    "stdout": "reused\nreused\n"
   },
   "literal_capture": {
-    "exit": 0,
-    "stdout": "captured\n",
-    "stderr": ""
+    "stdout": "captured\n"
   },
   "eager_immutable": {
-    "exit": 0,
-    "stdout": "41\n17\n41\n",
-    "stderr": ""
+    "stdout": "41\n17\n41\n"
   },
   "per_iteration": {
-    "exit": 0,
-    "stdout": "0\n12\n1\n13\n2\n3\n",
-    "stderr": ""
+    "stdout": "0\n12\n1\n13\n2\n3\n"
   },
   "rest_parameter": {
-    "exit": 0,
-    "stdout": "body\n3\n4\nbody\n0\n1\n",
-    "stderr": ""
+    "stdout": "body\n3\n4\nbody\n0\n1\n"
   },
   "override_method": {
-    "exit": 0,
-    "stdout": "body\ncleanup\n2\n1\n",
-    "stderr": ""
+    "stdout": "body\ncleanup\n2\n1\n"
   },
   "shared_exit": {
-    "exit": 0,
-    "stdout": "1\n402\n2\n401\n7\n402\n401\n-1\n",
-    "stderr": ""
+    "stdout": "1\n402\n2\n401\n7\n402\n401\n-1\n"
   },
   "result_snapshot": {
-    "exit": 0,
-    "stdout": "99\n22\n",
-    "stderr": ""
+    "stdout": "99\n22\n"
   },
   "class_receiver": {
-    "exit": 0,
-    "stdout": "false\n7\nfalse\n13\nfalse\n",
-    "stderr": ""
+    "stdout": "false\n7\nfalse\n13\nfalse\n"
   },
   "class_array_push": {
-    "exit": 0,
-    "stdout": "false\nfalse\n1\n8\n2\n",
-    "stderr": ""
+    "stdout": "false\nfalse\n1\n8\n2\n"
   },
   "class_checked_batch_call": {
-    "exit": 0,
-    "stdout": "0\n1\n21\n1\n2\n0\n",
-    "stderr": ""
+    "stdout": "0\n1\n21\n1\n2\n0\n"
   },
   "class_checked_direct_call": {
-    "exit": 0,
-    "stdout": "false\nfalse\n1\n8\n2\n8\n13\n",
-    "stderr": ""
+    "stdout": "false\nfalse\n1\n8\n2\n8\n13\n"
   },
   "class_empty_shift_tuple": {
-    "exit": 0,
-    "stdout": "null\ntrue\nfalse\nnull\nfalse\nfalse\n",
-    "stderr": ""
+    "stdout": "null\ntrue\nfalse\nnull\nfalse\nfalse\n"
   },
   "class_array_shift": {
-    "exit": 0,
-    "stdout": "8\ntrue\nfalse\n13\ntrue\n21\ntrue\nnull\nfalse\nfalse\n0\n3\n8\n13\n21\n",
-    "stderr": ""
+    "stdout": "8\ntrue\nfalse\n13\ntrue\n21\ntrue\nnull\nfalse\nfalse\n0\n3\n8\n13\n21\n"
   },
   "class_i64_fields": {
-    "exit": 0,
-    "stdout": "false\ntrue\n21\n2\nfalse\n",
-    "stderr": ""
+    "stdout": "false\ntrue\n21\n2\nfalse\n"
   },
   "class_atomic_i64_subtract": {
-    "exit": 0,
-    "stdout": "-9223372036854775808\n9223372036854775807\nfalse\n9223372036854775807\n-1\nfalse\n",
-    "stderr": ""
+    "stdout": "-9223372036854775808\n9223372036854775807\nfalse\n9223372036854775807\n-1\nfalse\n"
   },
   "class_atomic_i64": {
-    "exit": 0,
-    "stdout": "9223372036854775807\n-9223372036854775808\nfalse\n-9223372036854775808\n9223372036854775807\nfalse\n-9223372036854775800\nfalse\n-9223372036854775800\n-41\nfalse\n",
-    "stderr": ""
+    "stdout": "9223372036854775807\n-9223372036854775808\nfalse\n-9223372036854775808\n9223372036854775807\nfalse\n-9223372036854775800\nfalse\n-9223372036854775800\n-41\nfalse\n"
   },
   "class_nested_atomic_cleanup": {
-    "exit": 0,
-    "stdout": "false\n0\n1\n",
-    "stderr": ""
+    "stdout": "false\n0\n1\n"
   },
   "class_present_shift_tuple": {
-    "exit": 0,
-    "stdout": "8\ntrue\nfalse\nnull\nfalse\nfalse\n",
-    "stderr": ""
+    "stdout": "8\ntrue\nfalse\nnull\nfalse\nfalse\n"
   },
   "class_scalar_captures": {
-    "exit": 0,
-    "stdout": "17\n-22\n",
-    "stderr": ""
+    "stdout": "17\n-22\n"
   },
   "other_class_companion": {
-    "exit": 0,
-    "stdout": "7\n",
-    "stderr": ""
+    "stdout": "7\n"
   },
   "other_class_receiver": {
-    "exit": 0,
-    "stdout": "false\n",
-    "stderr": ""
+    "stdout": "false\n"
   }
 }

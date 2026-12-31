@@ -1,0 +1,3 @@
+import { information } from "./root"
+
+print(typeName(information()))

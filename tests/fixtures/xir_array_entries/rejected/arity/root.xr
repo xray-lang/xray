@@ -1,1 +1,0 @@
-export fn main()->i64{const xs=[7];const out=xs.entries(1);return 0}

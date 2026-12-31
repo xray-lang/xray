@@ -1,0 +1,16 @@
+import io
+import { IoError } from io
+import path
+
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/file-link")))
+attempt(() => io.symlink(path.Path("真实目录"), path.Path("链接/dir-link")))
+attempt(() => io.symlink(path.Path("absent"), path.Path("链接/missing-link")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/occupied")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("missing-parent/link")))
+attempt(() => io.symlink(path.Path("目标.txt\0ignored"), path.Path("链接/nul-link")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/nul-link\0ignored")))
+attempt(() => io.symlink(path.Path("真实目录"), path.Path("beside")))

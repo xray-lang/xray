@@ -1,2 +1,2 @@
---> 8:35 E0383
-cannot store Slice view in enum payload 'Hold.Slice.view'
+--> 2:19 E0383
+a view cannot be stored in another value, because it only borrows its data

@@ -4,7 +4,6 @@
     "set_env": {
       "XRAY_INIT_ROOT_FIXTURE_FAIL": "none"
     },
-    "exit": 0,
     "stdout_utf8": "prerequisite:ready\nalpha:enter\nalpha:later\nbeta:enter\nbeta:later\ndependent:ready\nentry\n64\n",
     "stderr_utf8": ""
   },
@@ -31,7 +30,6 @@
     "set_env": {
       "XRAY_INIT_ROOT_FIXTURE_FAIL": "none"
     },
-    "exit": 0,
     "stdout_utf8": "prerequisite:ready\nalpha:enter\nalpha:later\nbeta:enter\nbeta:later\ndependent:ready\nentry\n64\n",
     "stderr_utf8": ""
   },
@@ -54,7 +52,6 @@
     "set_env": {
       "XRAY_INIT_ROOT_FIXTURE_FAIL": "none"
     },
-    "exit": 0,
     "stdout_utf8": "structured:enter\ntrue\n9\nlong-lived\nentry\n19\n",
     "stderr_utf8": ""
   },

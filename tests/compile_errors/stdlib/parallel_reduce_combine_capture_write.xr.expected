@@ -1,2 +1,2 @@
---> 10:13
-parallel.reduce combine callback cannot assign to captured variable 'seen'
+--> 5:9 E0358
+sendable function captures must be immutable and Sendable

@@ -1,6 +1,0 @@
-fn raw() -> Ptr<u8> {
-    const local = c"local"
-    return unsafe { local.ptr() }
-}
-
-print(raw().isNull())

@@ -1,0 +1,44 @@
+import io
+import os
+import path
+
+// A name of the library is free for a function of the program.
+fn platform() -> string { return "user platform" }
+fn __platform() -> string { return "user __platform" }
+fn arch() -> string { return "user arch" }
+fn __arch() -> string { return "user __arch" }
+fn __cpuCount() -> i64 { return -7 }
+fn __exit(code: i64) -> i64 { return code }
+
+print(platform())
+print(__platform())
+print(arch())
+print(__arch())
+print(__cpuCount())
+print(__exit(7))
+
+fn hostname() -> string { return os.hostname() }
+fn cwd() -> string { return (try! os.cwd()).toString() }
+
+print(os.platform())
+print(os.arch())
+print(os.eol == "\r\n")
+print(os.cpuCount())
+print(hostname())
+print(cwd())
+print(os.pid())
+print(os.parentPid())
+print(os.totalMemory())
+print(os.freeMemory())
+print(os.uptime())
+
+const uid = os.uid()
+const gid = os.gid()
+print(uid == null ? "none" : "${uid!}")
+print(gid == null ? "none" : "${gid!}")
+
+const reading = os.loadAverage()
+if (reading == null) { print("none") } else {
+    const values = reading!
+    print("${len(values)} ${values[0]} ${values[1]} ${values[2]}")
+}

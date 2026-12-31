@@ -1,0 +1,5 @@
+import csv
+import { CsvDocument } from csv
+fn parse() { csv.parse("x") }
+fn report() { csv.parseReport("x") }
+fn write() { csv.stringify(CsvDocument()) }

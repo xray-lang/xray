@@ -1,0 +1,2 @@
+var object:JSON.Object={"x":1}
+var path:JSON.Path=["x",0]

@@ -1,0 +1,3 @@
+import {read} from "./nested_integer_generic_provider"
+const rows = try! read<Array<Array<Array<rune>>>>("[[[1.5]]]")
+print(len(rows))

@@ -1,7 +1,8 @@
 {
   "captures": {
-    "exit": 0,
-    "stdout": "[ab][null][null][b]\n[a][null]\n[a][null]\n[ab][ab][a]\n[a][null][null][b]\n<a|><|b>\n3-3[]\n[a][b]\n[a][a]\n[a]\n",
-    "stderr": ""
+    "stdout": "[ab][null][null][b]\n[a][null]\n[a][null]\n[ab][ab][a]\n[a][null][null][b]\n<a|><|b>\n3-3[]\n[a][b]\n[a][a]\n[a]\n"
+  },
+  "private": {
+    "source_error": ":1:7: error: E0351: there is no value with this name here: `__unicodePropId`"
   }
 }

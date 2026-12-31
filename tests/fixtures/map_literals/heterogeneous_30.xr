@@ -1,0 +1,2 @@
+const key="name"
+var user={"fn":"A","age":30}

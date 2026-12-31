@@ -1,3 +1,0 @@
-import {Hidden, readDefault} from "./generic-forward"
-const item = try! readDefault<Hidden?>("null")
-print(item == null)

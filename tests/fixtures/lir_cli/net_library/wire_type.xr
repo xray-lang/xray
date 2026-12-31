@@ -1,0 +1,3 @@
+// The protocol list of a handshake is bytes.
+fn shake(conn: NetConn, wire: Array<i64>) -> i64 { return conn._connectTls("localhost", 0, wire) }
+export fn probe() {}

@@ -1,0 +1,5 @@
+fn run() -> Array<i8> {
+    return comptime Array<i8>.withCapacity(2)
+}
+
+print(run())

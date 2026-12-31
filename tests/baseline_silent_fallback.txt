@@ -1,7 +1,0 @@
-# Baseline list of silent fallback ("default: break;") violations.
-# Format: <relative-path>:<line>
-# Generated 2026-05-27 by scripts/check_codegen_invariants.sh --update-baseline
-# Total: 0
-# Owner: xingleixu
-# Removal plan: progressively reduce this baseline to 0.
-# Any *new* silent fallback outside this list is rejected by CI.

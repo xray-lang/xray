@@ -1,0 +1,6 @@
+{
+  "closed_listener_descriptor": {
+    "posix": true,
+    "stdout": "x\ntrue\nfd\n"
+  }
+}

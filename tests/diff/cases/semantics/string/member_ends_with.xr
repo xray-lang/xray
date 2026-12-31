@@ -1,0 +1,12 @@
+fn probe(s: string, n: string) -> bool {
+    return s.endsWith(n)
+}
+
+fn referenceAnswer() -> i64 {
+    if (!probe("é🙂\0", "🙂\0") || probe("é🙂\0", "é") || !probe("", "")) {
+        return 0
+    }
+    return 42
+}
+
+print(referenceAnswer())

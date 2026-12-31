@@ -1,0 +1,22 @@
+// Places where the marker cannot stand.
+interface Readable { unsafe fn read() -> i64 }
+
+fn run() {
+    unsafe fn inner() {}
+}
+const f = unsafe fn() -> i64 { return 1 }
+
+class Constructor { unsafe fn init() {} }
+
+class Field { unsafe fn value: i64 = 1 }
+
+class BareClass { unsafe read() -> i64 { return 1 } }
+
+struct BareStruct { unsafe read() -> i64 { return 1 } }
+
+enum BareEnum { Low, High
+    unsafe rank() -> i64 { return 1 } }
+
+nosuspend unsafe fn order() {}
+
+unsafe unsafe fn twice() {}

@@ -1,0 +1,4 @@
+@entry(main)
+import { run } from "./root"
+
+run()

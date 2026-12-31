@@ -5,12 +5,10 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * fuzz_parser.c - Fuzzing harness for the parser
+ * fuzz_parser.c - Fuzzing harness for the lexer and the parser
  *
- * Build the fuzz_parser target with ENABLE_FUZZING.
- *
- * Run:
- *   ./fuzz_parser corpus/ -max_len=4096
+ * KEY CONCEPT:
+ *   The parser recovers from mistakes, so it reads every token of an input.
  */
 
 #include <stdint.h>
@@ -80,46 +78,3 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     xr_free(input);
     return 0;
 }
-
-#ifdef FUZZ_STANDALONE
-/*
- * Standalone mode for testing without libFuzzer
- * Usage: ./fuzz_parser_standalone < input.xr
- */
-#include <stdio.h>
-
-int main(int argc, char **argv) {
-    /* Read from stdin or file */
-    FILE *f = stdin;
-    if (argc > 1) {
-        f = fopen(argv[1], "rb");
-        if (!f) {
-            perror("fopen");
-            return 1;
-        }
-    }
-
-    /* Read entire input */
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    uint8_t *data = malloc(size);
-    if (!data) {
-        fclose(f);
-        return 1;
-    }
-    fread(data, 1, size, f);
-
-    if (f != stdin) {
-        fclose(f);
-    }
-
-    /* Run fuzzer */
-    int result = LLVMFuzzerTestOneInput(data, size);
-
-    free(data);
-    printf("Parser processed %ld bytes successfully\n", size);
-    return result;
-}
-#endif

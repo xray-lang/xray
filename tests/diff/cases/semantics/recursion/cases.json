@@ -1,0 +1,5 @@
+{
+  "self_recursion": {
+    "stdout": "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n55\n3628800\n6\n21\n1024.0\ntrue\ntrue\n"
+  }
+}

@@ -1,0 +1,25 @@
+class H {
+    n: i64
+    init() { this.n = 0 }
+    touch() { this.n = 1 }
+}
+class D extends H {
+    buf: Array<u8>
+    init() {
+        super()
+        this.buf = []
+    }
+    override touch() { this.buf.push(1) }
+}
+fn q(data: Slice<u8>, h: H) -> i64 {
+    h.touch()
+    return len(data)
+}
+fn code(data: Slice<u8>, h: H) -> i64 {
+    return q(data, h)
+}
+fn run() -> i64 {
+    const h = D()
+    return code(h.buf[:], h)
+}
+print(run())

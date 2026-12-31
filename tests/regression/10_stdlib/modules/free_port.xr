@@ -1,0 +1,23 @@
+// A port for a server that is told its number and does not say which one it got.
+import net
+
+fn isFree(port: i64) -> bool {
+    try {
+        net.close(net.listen(port, 1))
+        return true
+    } catch (e) {
+        return false
+    }
+}
+
+// The systems hand out numbers from 32768 on by themselves. Such a number, once it is
+// released here, may go to any other process before the server listens.
+export fn freePort() -> i64 {
+    const given = try! net.listen(0, 1)
+    var port = 20000 + net.port(given) % 12000
+    net.close(given)
+    while (!isFree(port)) {
+        port += 1
+    }
+    return port
+}

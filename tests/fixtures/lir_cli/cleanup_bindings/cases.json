@@ -1,28 +1,18 @@
 {
   "loop_variable": {
-    "exit": 0,
-    "stdout": "10\n11\n",
-    "stderr": ""
+    "stdout": "10\n11\n"
   },
   "given_back_after_move": {
-    "exit": 0,
-    "stdout": "2\n5\n",
-    "stderr": ""
+    "stdout": "2\n5\n"
   },
   "consumed_by_cleanup": {
-    "exit": 0,
-    "stdout": "work A\nclose A\n1\nclose A\ncaught\n",
-    "stderr": ""
+    "stdout": "work A\nclose A\n1\nclose A\ncaught\n"
   },
   "method_reads_module_constant": {
-    "exit": 0,
-    "stdout": "0\n",
-    "stderr": ""
+    "stdout": "0\n"
   },
   "nested_and_leaving": {
-    "exit": 0,
-    "stdout": "step 0\nstep 1\nstep 2\nouter seen 3\nouter inner cleanup\n300\nstep 0\nstep 1\nouter seen 2\nouter inner cleanup\n1\n",
-    "stderr": ""
+    "stdout": "step 0\nstep 1\nstep 2\nouter seen 3\nouter inner cleanup\n300\nstep 0\nstep 1\nouter seen 2\nouter inner cleanup\n1\n"
   },
   "cancelled_wait": {
     "exit": 1,
@@ -30,13 +20,9 @@
     "stderr": "[Uncaught Cancellation] at {source}:29:5-29:5\n"
   },
   "match_arm": {
-    "exit": 0,
-    "stdout": "after\n0\nbig 9\nleave big\n9\nbox\nleave box 1\nafter\n0\nround 0\nround 1\nleave text 3\nafter\n0\nleave one\npicked\none!\nleave other\npicked\nnone\nend 0\nskip\nend 2\n",
-    "stderr": ""
+    "stdout": "after\n0\nbig 9\nleave big\n9\nbox\nleave box 1\nafter\n0\nround 0\nround 1\nleave text 3\nafter\n0\nleave one\npicked\none!\nleave other\npicked\nnone\nend 0\nskip\nend 2\n"
   },
   "closure_in_cleanup": {
-    "exit": 0,
-    "stdout": "round 1\n12 13 13\n13 14 14\nround 3\n14 15 15\n",
-    "stderr": ""
+    "stdout": "round 1\n12 13 13\n13 14 14\nround 3\n14 15 15\n"
   }
 }

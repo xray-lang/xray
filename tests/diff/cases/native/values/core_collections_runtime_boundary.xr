@@ -1,0 +1,28 @@
+fn run_collections_boundary() {
+    var label = "  alpha,beta  ".trim()
+    var parts = label.split(",")
+    print(len(parts))
+    print(parts[0])
+    print("xo".repeat(3))
+    print(("pre" + "fix").startsWith("pre"))
+    var xs: Array<i64> = [1, 2, 3]
+    xs.push(4)
+    print(len(xs))
+    print(xs[2])
+    print(xs.join("|"))
+    var view: Slice<i64> = xs[1:3]
+    print(len(view))
+    var scores: Map<string, i64> = { "a": 1 }
+    scores.set("b", 2)
+    print(scores.get("b"))
+    print(scores.containsKey("a"))
+    scores.delete("a")
+    print(len(scores))
+    var seen: Set<string> = Set(["x"])
+    seen.add("y")
+    print(seen.contains("y"))
+    seen.delete("x")
+    print(len(seen))
+}
+
+run_collections_boundary()

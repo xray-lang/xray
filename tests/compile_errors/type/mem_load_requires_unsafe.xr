@@ -1,4 +1,0 @@
-import mem
-
-var p = mem.ptr<u8>(0)
-var value = mem.load<u32>(p)

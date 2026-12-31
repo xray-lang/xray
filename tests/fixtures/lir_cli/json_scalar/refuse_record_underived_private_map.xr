@@ -1,0 +1,10 @@
+import {box} from "./public_generic_encode_provider"
+import {makeReport} from "./public_generic_record_encode_provider"
+struct Hidden { private value: string; init(value: string) { this.value = value } }
+fn verify() {
+    const reference = makeReport("visible", 1, 0.0)
+    assert(reference.zeta.value == 1)
+    const values: Map<string, Hidden> = {"a": Hidden("private")}
+    print(box(values))
+}
+verify()

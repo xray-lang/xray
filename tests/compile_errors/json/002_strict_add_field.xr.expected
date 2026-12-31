@@ -1,2 +1,2 @@
---> 6:1 E0352
-type 'Point' does not allow adding field 'z'
+--> 7:1 E0380
+there is no field with this name: `z`

@@ -1,1 +1,0 @@
-export var SHARED_COUNTERS: [i64; 2] = [3, 5]

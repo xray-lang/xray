@@ -1,0 +1,20 @@
+fn step(value: i64) -> i64 {
+    return value
+}
+
+fn finish(value: i64) -> i64 {
+    return step(value)
+}
+
+struct Box {
+    n: i64
+    extra: bool
+}
+
+fn referenceAnswer() -> i64 {
+    const stored = Box{n: 42, extra: true}
+    const value = stored.n
+    return finish(value)
+}
+
+print(referenceAnswer())

@@ -1,3 +1,0 @@
-var values = ["a", "b"]
-var span: Slice<string> = values[:]
-span.fill("z")

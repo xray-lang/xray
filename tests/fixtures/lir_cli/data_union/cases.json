@@ -1,0 +1,63 @@
+{
+  "path_array": {},
+  "reordered": {},
+  "duplicate": {},
+  "duplicate_scalar": {},
+  "empty": {},
+  "alias": {},
+  "parameter": {},
+  "return": {},
+  "integer_context": {},
+  "negative_context": {},
+  "float_context": {},
+  "integer_float_context": {},
+  "same_integer_family_literal": {
+    "source_error": "{source}:1:24: error: E0328: ambiguous: integer literal has more than one data-union integer member; annotate the value with one member type"
+  },
+  "same_float_family_literal": {
+    "source_error": "{source}:1:24: error: E0328: ambiguous: float literal has more than one data-union float member; annotate the value with one member type"
+  },
+  "same_integer_family": {},
+  "same_float_family": {},
+  "integer_family_cap_removed": {},
+  "whole_integer_family": {},
+  "integer_widen": {
+    "source_error": "{source}:2:27: error: E0352: the type of this value is not a member of the union"
+  },
+  "array_store": {},
+  "wrong_member": {
+    "source_error": "{source}:1:27: error: E0352: the type of this value is not a member of the union"
+  },
+  "integer_range": {
+    "source_error": "{source}:1:26: error: E0352: this number does not fit the type it must have here"
+  },
+  "float_exact": {
+    "source_error": "{source}:1:27: error: integer literal is not exactly representable in its floating context"
+  },
+  "typed_no_float": {
+    "source_error": "{source}:2:27: error: E0352: the type of this value is not a member of the union"
+  },
+  "signedness": {
+    "source_error": "{source}:2:27: error: E0352: the type of this value is not a member of the union"
+  },
+  "error_member": {
+    "source_error": "{source}:1:12: error: E0352: a member of a data union must be a stored value; a view, a function value or a handle cannot be one"
+  },
+  "nominal_member": {},
+  "view_member": {
+    "source_error": "{source}:1:15: error: E0352: a member of a data union must be a stored value; a view, a function value or a handle cannot be one"
+  },
+  "type_parameter_member": {
+    "source_error": "{source}:1:15: error: E0399: a data union member carries a type parameter; declare a named enum in generic code"
+  },
+  "union_conversion": {
+    "source_error": "{source}:2:33: error: E0329: a union value does not convert to another union implicitly; rebuild it with match, one arm per member"
+  },
+  "ambiguous_literal_code": {
+    "source_error": "{source}:1:24: error: E0328: ambiguous: integer literal has more than one data-union integer member; annotate the value with one member type"
+  },
+  "implicit_heterogeneous": {
+    "source_error": "{source}:1:18: error: E0326: Array literal elements have different types: i64 and string\n{source}:1:15: note: the first element is i64; without a declared Array type, every element must be i64\n{source}:1:14: note: for a fixed number of elements, use a tuple: (1, \"hello\")\n{source}:1:5: note: to keep both types in one Array, declare Array<i64 | string>"
+  },
+  "error_union_unchanged": {}
+}

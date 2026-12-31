@@ -1,18 +1,12 @@
 {
   "success": {
-    "exit": 0,
-    "stdout": "-9223372036854775808\n9223372036854775807\n1.25\n17\n12\n23\n2.5\n-0.0\n0.0\nTypeMismatch\nTypeMismatch\nTypeMismatch\nOutOfRange\nOutOfRange\nInvalidSyntax\nTypeMismatch\nInvalidSyntax\nOutOfRange\nOutOfRange\n42\n",
-    "stderr": ""
+    "stdout": "-9223372036854775808\n9223372036854775807\n1.25\n17\n12\n23\n2.5\n-0.0\n0.0\nTypeMismatch\nTypeMismatch\nTypeMismatch\nOutOfRange\nOutOfRange\nInvalidSyntax\nTypeMismatch\nInvalidSyntax\nOutOfRange\nOutOfRange\n42\n"
   },
   "implicit_dependencies": {
-    "exit": 0,
-    "stdout": "1\n-0.0\n",
-    "stderr": ""
+    "stdout": "1\n-0.0\n"
   },
   "missing_try": {
-    "exit": 0,
-    "stdout": "123\n",
-    "stderr": ""
+    "stdout": "123\n"
   },
   "wrong_bound": {
     "source_error": ":2:17: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
@@ -24,9 +18,7 @@
     "source_error": ":2:22: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Decodable"
   },
   "comptime": {
-    "exit": 0,
-    "stdout": "41\n2.5\ntrue\ntrue\ntrue\n42\n42\n",
-    "stderr": ""
+    "stdout": "41\n2.5\ntrue\ntrue\ntrue\n42\n42\n"
   },
   "comptime_bad_type": {
     "source_error": ":1:17: error: comptime forced try raised panic"

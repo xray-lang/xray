@@ -1,2 +1,2 @@
---> 10:1 E0352
-not assignable to 'f'
+--> 10:5 E0352
+the function returns another type than this place needs

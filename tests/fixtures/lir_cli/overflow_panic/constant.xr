@@ -1,0 +1,3 @@
+// A constant is computed where the module starts, and its overflow is reported there.
+const doubled = 9223372036854775807 * 2
+print(doubled)

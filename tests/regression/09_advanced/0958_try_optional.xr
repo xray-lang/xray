@@ -128,19 +128,6 @@ fn findUser(id: i64) -> User? {
 }
 
 @test
-fn test_catch_function_return() {
-    print("8. function with optional object return type using try-catch in body")
-    var u = findUser(1)
-    expect(!(u == null))
-    expectEqual(u!.name, "Alice")
-    print("   PASS")
-
-    var v = findUser(-1)
-    expectEqual(v, null)
-    print("   PASS")
-}
-
-@test
 fn test_catch_batch() {
     print("9. batch try-catch for multiple independent fallible ops")
     fn fetchName() throws(OptErr) -> string { throw OptErr.Msg { message: "no name" } }

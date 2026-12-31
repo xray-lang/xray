@@ -1,0 +1,4 @@
+const (sender, receiver) = Channel<i64>(1)
+_ = sender.send(7)
+print(match (receiver.recv()) { Recv.Value { value: x } => x, _ => -1, })
+sender.close()

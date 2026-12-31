@@ -1,2 +1,2 @@
---> 1:39 E0356
-JSON.stringify() indent must be a non-null i64
+--> 1:41 E0352
+this value has another type than this place needs: `string` instead of `i64`

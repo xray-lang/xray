@@ -1,0 +1,75 @@
+{
+  "task_result": {
+    "stdout": "child-cleanup\n0\n1\n2\n42\nerror é\u0000界\n0\n0\n1\n42\n"
+  },
+  "task_result_crlf": {
+    "stdout": "child-cleanup\n0\n1\n2\n42\nerror é\u0000界\n0\n0\n1\n42\n"
+  },
+  "value_union": {},
+  "recursive_type": {},
+  "readonly_class": {
+    "stdout": "42\n"
+  },
+  "union_result": {
+    "stdout": "42\n"
+  },
+  "never_error": {
+    "source_error": "{source}:2:31: error: a TaskResult whose error type is Never has no Error"
+  },
+  "wrong_error_bound": {
+    "source_error": "{source}:3:7: error: this TaskResult does not list the error that it is given"
+  },
+  "old_arity": {
+    "source_error": "{source}:1:9: error: E0357: this type takes another number of type arguments"
+  },
+  "poll_argument": {
+    "source_error": "{source}:3:6: error: this member of Task takes no arguments"
+  },
+  "result_readonly": {
+    "source_error": "{source}:3:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+  },
+  "ordinary_null_type": {
+    "source_error": "{source}:1:6: error: this type syntax is not yet supported by the compiler"
+  },
+  "ctfe": {
+    "source_error": "{source}:3:9: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "recursive_error": {
+    "source_error": "{source}:3:41: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, `TaskResult<i64, Loop>` is not Sendable"
+  },
+  "recursive_union": {
+    "source_error": "{source}:4:39: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, `TaskResult<i64, Other | Loop>` is not Sendable"
+  },
+  "retired_variant": {
+    "source_error": "{source}:1:47: error: E0380: this pattern names no variant, or gives another payload than its variant has"
+  },
+  "retired_type": {
+    "source_error": "{source}:1:14: error: E0351: there is no type with this name here: `PanicInfo`"
+  },
+  "observe": {
+    "stdout": "0\n42\n1\nerror\n2\ncancelled\n"
+  },
+  "worker_replaced": {
+    "exit": 1,
+    "stdout": "waiting\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: B.Bad(\"panic é\u0000界\")\n[Replaced Error] A.Bad(\"replaced é\u0000界\")\n"
+  },
+  "local_replaced": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: B.Bad(\"panic é\u0000界\")\n[Replaced Error] UnsafeError.Bad(LocalPayload(value: 7))\n"
+  },
+  "cancel_cleanup": {
+    "exit": 70,
+    "stdout": "fatal-started\nfatal-cleanup\n",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n"
+  },
+  "unit_array": {
+    "stdout": "2\n0\n2\n"
+  },
+  "nested_text": {
+    "stdout": "nested é\u0000界\nnested é\u0000界\nnested é\u0000界\n"
+  },
+  "error_snapshot": {
+    "stdout": "worker é\u0000界\nworker é\u0000界\nlocal é\u0000界\nlocal é\u0000界\nnested é\u0000界\nnested é\u0000界\n"
+  }
+}

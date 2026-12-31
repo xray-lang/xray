@@ -1,0 +1,208 @@
+{
+  "array_index_set_append_oob": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "array_index_set_gap_oob": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 3)\n"
+  },
+  "array_index_set_negative_oob": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "assertion_same_t_parity": {
+    "stdout": "assertion-same-t-parity-ok\n"
+  },
+  "catch_panic": {
+    "exit": 1,
+    "stdout": "ok:5\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "catch_panic_nested": {
+    "exit": 1,
+    "stdout": "negative\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "checked_call_value_kinds": {
+    "stdout": "text 5 1.5 x true\n3 true 0.5\n3 3\n[[1, 2], [3]] a 2\n{\"a\": 1} 2\np c\none\n[\"w\"] 6\nn 7 8\n10\n3\nsome [4] 5\nr node false\n6 3 true\nunion\n14 15 30\n40\ntrue\nrefused\nrefused\n64\n256\nneg n-3\na present x\nb present null\nc absent\nno key\n"
+  },
+  "checked_function_value_kinds": {
+    "stdout": "s-tag-1\nneg\nbig 10\na+held\nneg\nbig 10\nxpp 1\nneg\nbig 10\ny pp\nneg\nbig 10\n42\nneg\nbig 10\n5 t-tag-\nneg\nbig 10\none\nneg\nbig 10\nheld\nneg\nbig 10\n7 5 1\nneg\nbig 10\n2.5\nneg\nbig 10\n-tag- held 40 pp\n"
+  },
+  "checked_function_value_places": {
+    "stdout": "zero\nownok1\nneg -4\nownok2\nplain\nok2\nzero\nown\nwok2\nzero\nleft before 3\nok3!\nleft before -3\nneg -3\nseven\nzero\nok1\nagain neg -1\nagain zero\nok1\nagain zero\n2\nleft before 4\nnone ok4!\nok2\nzero\nneg -2\n3\nc ok1\nzero\nc ok5\nneg 5\n3 0\nslow ok2\nzero\nneg -2\nslow \ntask ok2\nzero\nneg -2\ntask \nok6\nzero\n"
+  },
+  "checked_generic_errors": {
+    "stdout": "5\n13\nno\nno\nno\nno\ntwo\ntwo\n72\nlate\n92\n92\nkept!\nraised\n[5, 6, 4]\n[\"w4\", \"w5\", \"w3\"]\nno\n43\ntrue\n"
+  },
+  "checked_requirement_errors": {
+    "stdout": "2\n0\n1 0 1 0\ncalm n0\nsharp n0\nboth 1 both 0\n4\n2\n2 1 2 1\ncalm n1\nsharp n1\nboth 2 both 1\n6\ncaught\n3 -1 3 -2\ncalm n2\nsharp n2\nboth 3 failure\n8\ncaught\n4 -1 4 -2\ncalm n3\nsharp n3\nboth 4 failure\n5 1\ncalm ab\nsharp ab\ncalm ab\ndone ab\nsharp ab\ndone ab\ncalm abcd\nempty\ncalm abcd\ndone abcd\ndone abcd\nempty\n"
+  },
+  "checked_requirement_methods": {
+    "stdout": "-1 w0\n0\n0 w1\n1\n1 w2\n-2\nbase 2\n-3\nbase 3\n-4\n"
+  },
+  "checked_requirement_references": {
+    "stdout": "call0 direct0\ntwo call0 two direct0\ncall1 direct1\ntwo call1 two direct1\ncaught 2\ntwo call2 two direct2\n"
+  },
+  "checked_requirement_suspending": {
+    "stdout": "2 -1\n2 -1\ndrawn dry\ndrawn dry\ndry\n"
+  },
+  "checked_requirement_values": {
+    "stdout": "open 0 / label 0 / 0\nnone / label 0 / empty\n6\n6\nopen 1 / label 1 / 1\nstrict item 0 / label 1 / 1\n9\nrefused\nopen 2 / label 2 / 2\nstrict item 0 / label 2 / 2\n12\nrefused\nopen 3 / label 3 / 3\nstrict item 0 / label 3 / label 3 item 0\n15\nrefused\n0\n"
+  },
+  "core_assertion_channels": {
+    "stdout": "assertion-channels-ok\n"
+  },
+  "core_assertion_channels_assert": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: invariant\n    at {source}:5:5\n"
+  },
+  "core_assertion_channels_panic": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_nested_function_call": {
+    "stdout": "body\nnested-cleanup\ndone\n"
+  },
+  "defer_stack_growth": {
+    "stdout": "200\n42\nok\n"
+  },
+  "div_by_zero": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "error_boundary": {
+    "stdout": "now\nlate 7\nno 2\nplain\n40\nleave trace 0\nnow\nleave trace 1\nlate 7\nleave trace 2\nrest 2\nleave trace 3\nrest 3\nleave trace 4\n47\nnow\neither\nlate 1\nexact 1\nrefused 0\nrefused 1\nrefused 2\nrefused 3\nchecked 4\n-1\nagain\nno 2\nagain\nplain\n40\n-2\nnot broken 2\nnot broken 3\n40\nlate 7\nrest 1\nrest 2\nno 2\nrest 3\nplain\n43\n40\nnull\n40\n50\n"
+  },
+  "error_boundary_asserted": {
+    "exit": 1,
+    "stdout": "50\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Broken.Late(7)\n"
+  },
+  "error_boundary_suspending": {
+    "stdout": "leave trace 0\nnow\nleave trace 0\nnow\nleave trace 1\nlate 7\nleave trace 1\nlate 7\nleave trace 2\nrest\nleave trace 2\nrest\nleave trace 3\nrest\nleave trace 3\nrest\nleave trace 4\nvalue 4 trace 4!\nleave trace 4\nvalue 4 trace 4!\nquiet caught 0\nquiet caught 1\nquiet caught 2\nquiet caught 3\nquiet 4\n0\n100\n1100\n1102\n1105\nheld 0\nheld 1\ntrue\nfalse\n"
+  },
+  "error_container_payloads": {
+    "stdout": "0\n{\"a\": 1, \"b\": 2} {4: \"x\"} Set([\"q\", \"r\"]) true false\n2 t 5 null false\n(3, \"p\") (true,) s 8 3 null\n[[1], [], [2, 4]] [{\"a\": 1}, {}] s [\"g\", null]\n{\"a\": {\"b\": {\"c\": {\"d\": 1}}}} 6\n130 0 {} Set([])\n{\"a\": 1, \"b\": 2} Set([\"q\", \"r\"])\n[[1], [], [2, 4]] 4\nother\n(3, \"p\") 2\nfault\nodd\n0\n0\n"
+  },
+  "error_nested_payload": {
+    "exit": 1,
+    "stdout": "disk\n7\n",
+    "stderr": "[Uncaught Error] Failure.Failed(Detail.Message(\"disk\"))\n"
+  },
+  "error_recursive_payloads": {
+    "stdout": "tree 4 d\ncode 35\nother\n3\ntask tree 4 d\ntask code 35\nlate 2 v\n5\n"
+  },
+  "errors_past_nested_owners": {
+    "stdout": "Plain.Zero\nbad-0\nPlain.Zero\nbad-0\nPlain.Zero\nbad-0\nPlain.Zero\nbad-0\ntrue\n"
+  },
+  "fixed_array_index_oob_panic_shape": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 4)\n"
+  },
+  "fixed_array_index_oob_panic_shape_ref": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 4)\n"
+  },
+  "fixed_array_index_oob_panic_shape_write": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 4)\n"
+  },
+  "for_inside_try": {
+    "stdout": "4 -1\n6 -1 0\n4 -1\n"
+  },
+  "force_unwrap_error_shape": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:4:1-4:1\n"
+  },
+  "function_value_error_unions": {
+    "stdout": "a\ntwo a\na\n5\ntwo 5\n5\na\ntwo a\nb\ntwo b\n2\ntwo 2\nb\ntwo b\nsame b\nsame 3\n"
+  },
+  "function_value_with_fewer_errors": {
+    "stdout": "calm0\ncalm0\ncalm0\nok1\nok1\nwide zero\nany zero\nwide neg -2\nany neg -2\nt1\nt2\nt3\nwide zero\nok4\nt0\nt4\ncalm0\nwide zero\ncalm5\nt0\nzero\nt0\ncalm0\ncalm0\nwide zero\nt0\nt6\ncalm0\nzero\ns ok7\nwide zero\ncalm0\nt0\nzero\nholder8\nt9\nwide zero\ncalm0\nwide zero\nt0\n1\n3\n6\n6\nw1\nw2\ntask1\ntask2\ncalm3\n"
+  },
+  "generic_error_values": {
+    "stdout": "none\ntask none\nwaited\n1 one\n2 two 1\ntask 2\nwaited\neither none\neither 0\n"
+  },
+  "handler_starts_with_a_copy": {
+    "stdout": "0\n0\n\n0\n0\nde\nbc! one [1, 1]\ncleanup de\ninner de\nbc! two bc\ncleanup de\nouter de\n"
+  },
+  "initializer_error_union_catch": {
+    "stdout": "1 w2\ncaught 0\ncaught -1\nw3\n4\n"
+  },
+  "interface_method_errors": {
+    "stdout": "got 6 odd low 3 got 10\n607\n1020\nodd\n6\n-1\n10\nclosed 7\n10\nclosed -9\nlow 9\n9\n10\nodd\n10\n11\nodd\nv0v1v2\nlow 3\nodd\n15\nodd\ngot 5\nodd\nr0,r1 odd big\n6\nbig\nodd\ninner odd\n4\ninner low 1\n2\ninner low 2\nouter low 1\n-7\n7\n"
+  },
+  "match_non_exhaustive_panic_shape": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"
+  },
+  "match_without_an_arm": {
+    "exit": 1,
+    "stdout": "20\na kept\n1 2\nx1\nx1x2\n[5]\nthrown\ntwenty\ncleanup\nkept\n",
+    "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"
+  },
+  "module_code_catches_each_error": {
+    "stdout": "under 1\nneg\n1\nbig n10\n5\nbad\n"
+  },
+  "panic_edge_owner_cleanup": {
+    "exit": 1,
+    "stdout": "1\n2\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 9 (length 3)\n"
+  },
+  "panic_exception_shape": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "panic_exception_shape_bounds": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: PathError.TypeMismatch\n"
+  },
+  "panic_exception_shape_divide": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "panic_exception_shape_fill": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: PathError.TypeMismatch\n"
+  },
+  "panic_exception_shape_length": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0446: try! failed: PathError.TypeMismatch\n"
+  },
+  "panic_exception_shape_modulo": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
+  "panic_exception_shape_repeat": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: Array<u8>.repeatFrom range/grow failed\n"
+  },
+  "panic_exception_shape_write": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 3)\n"
+  },
+  "string_array_round_trip_oob": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 5)\n"
+  },
+  "string_number_conversion_panic_shape": {
+    "stdout": "-7\ni64.InvalidSyntax\noverflow.OutOfRange\n1500.0\ninf\nf64.InvalidSyntax\ntrue\ntrue\n"
+  },
+  "throwing_call_in_loop": {
+    "stdout": "left the loop\n8\nleft the loop\n-2\nleft the loop\ncancelled\nend\n"
+  },
+  "thrown_parameters": {
+    "stdout": "kept\nkept\nany\nkept\nleft kept\nkept\nkept\nkept\nany\nkept\nleft kept\nkept\n2\nkept\nkept\nkept\n"
+  },
+  "type_cast_panic_shape": {
+    "stdout": "true\n3\nsafe-null\n"
+  },
+  "type_check_panic_shape": {
+    "stdout": "true\ntrue\ntrue\n"
+  },
+  "variant_clauses_cover_enum": {
+    "stdout": "read 0 parsed 0\nparsed 0\ninside\n0\nmissing not there\nmissing\ninside\nmissing in defer\ndenied by owner denied by owner\nout denied by owner\ninside\nanother in defer\nlate 7 too late by 7\nout late 7\ninside\nanother in defer\nread 0 empty\nempty\ninside\n0\nmissing bad at 5\nbad at 5\ninside\nmissing in defer\n"
+  }
+}

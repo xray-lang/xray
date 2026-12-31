@@ -1,9 +1,0 @@
-fn id(x: i64) -> i64 {
-    return x
-}
-
-fn wrap() -> i64 {
-    return id(7)
-}
-
-print(wrap())

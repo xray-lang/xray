@@ -1,0 +1,1 @@
+fn f(value:i64?)->i64{var saved=value;if(saved!=null){saved=null;return saved+1};return 0}

@@ -1,0 +1,49 @@
+{
+  "access_before_nosuspend": {
+    "source_error": ":5:41: error: E0382: this use conflicts with a view, a reference or a capture that is still in use\n{source}:7:45: error: a nosuspend function must not suspend: the closure at line 7, which may suspend"
+  },
+  "access_before_root": {
+    "source_error": ":5:41: error: E0382: this use conflicts with a view, a reference or a capture that is still in use\n{source}:8:14: error: E0358: a task cannot share `shared`: class `Box` does not implement Sendable"
+  },
+  "aggregate_equality": {
+    "source_error": ":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "bound_method_owner_parameter": {
+    "stdout": "1\n"
+  },
+  "bound_method_receiver": {
+    "stdout": "1\n"
+  },
+  "cleanup_hidden": {
+    "source_error": ":5:75: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "default_class_borrowed_input": {},
+  "default_class_existing_alias": {
+    "source_error": ":5:41: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "default_class_existing_alias_read": {
+    "source_error": ":5:41: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "default_class_native": {},
+  "default_class_opaque": {},
+  "default_class_positive": {},
+  "default_class_unknown": {},
+  "default_class_wrong_type": {
+    "source_error": ":3:87: error: E0352: this value has another type than this place needs: `i64` instead of `Options`"
+  },
+  "generic_equality": {
+    "source_error": ":5:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "immutable_reference": {
+    "source_error": ":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "immutable_scalar": {},
+  "latent_reference": {},
+  "mutable_scalar": {
+    "source_error": ":4:75: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
+  "nominal_equality": {},
+  "primitive_equality": {},
+  "pure_recursive": {},
+  "string_equality": {}
+}

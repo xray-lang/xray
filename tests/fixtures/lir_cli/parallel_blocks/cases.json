@@ -4,7 +4,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -13,7 +12,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -22,7 +20,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -31,7 +28,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -40,7 +36,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -49,7 +44,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -58,7 +52,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
@@ -67,7 +60,6 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "0.0\n",
     "stderr_utf8": ""
   },
@@ -76,7 +68,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "0.0\n",
     "stderr_utf8": ""
   },
@@ -85,7 +76,6 @@
     "set_env": {
       "XRAY_WORKERS": "3"
     },
-    "exit": 0,
     "stdout_utf8": "0.0\n",
     "stderr_utf8": ""
   },
@@ -94,7 +84,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "0.0\n",
     "stderr_utf8": ""
   },
@@ -103,7 +92,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "0.0\n",
     "stderr_utf8": ""
   },
@@ -112,7 +100,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "120\ntrue\n",
     "stderr_utf8": ""
   },
@@ -121,7 +108,6 @@
     "set_env": {
       "XRAY_WORKERS": "8"
     },
-    "exit": 0,
     "stdout_utf8": "120\ntrue\n",
     "stderr_utf8": ""
   },
@@ -139,7 +125,6 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "exit": 0,
     "stdout_utf8": "5\n6\n7\n8\n41\n82\n",
     "stderr_utf8": ""
   }

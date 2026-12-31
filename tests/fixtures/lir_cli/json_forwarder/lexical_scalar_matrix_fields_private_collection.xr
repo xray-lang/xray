@@ -1,0 +1,4 @@
+import {Hidden, read} from "./lexical_scalar_matrix_fields_provider"
+
+const rows = try! read<Array<Hidden>>("[]")
+print(len(rows))

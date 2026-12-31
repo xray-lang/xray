@@ -1,3 +1,2 @@
---> ?
-misplaced 13:4
-parallel.forEach expected (Range, inline (item) lambda[, literal parallel.Options(...)])
+--> 13:4 E0352
+this value has another type than this place needs: `Options` instead of `parallel.Options`

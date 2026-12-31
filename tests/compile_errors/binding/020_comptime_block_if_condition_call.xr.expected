@@ -1,2 +1,0 @@
---> 6:9 E0352
-comptime if condition must be evaluable at compile time

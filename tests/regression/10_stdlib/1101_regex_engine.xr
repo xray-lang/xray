@@ -1,19 +1,4 @@
-// Engine-level regex coverage, carried over from tests/unit/regex/test_regex.c.
-//
-// That file tested the C automata through their internal headers. The automata
-// are Xray now (stdlib/prelude/regex.xr), so the same behaviour is asserted
-// through the public surface instead. Case names below mirror the C test names
-// so the two can be compared.
-//
-// Three C cases have no equivalent and are not lost:
-//   core_parse_flags_matches_regex_engine_flags   the flag mask now has one
-//       owner, rxParseFlags in regex.xr, so there are no two values to drift
-//   core_match_field_schema_matches_regex_match_class   Regex.Match is now an
-//       ordinary source class whose constructor and fields share one owner
-//   core_int_argument_rules_match_adapters   the adapters are gone
-// replace_alloc and iterator_* covered C-internal entry points that no longer
-// exist; their observable behaviour is covered by replace_* and find_all_basic.
-
+// The matching rules of regular expressions, through the public interface.
 
 // Whether compile accepts the pattern.
 fn accepts(pattern: string) -> bool {

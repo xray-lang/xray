@@ -1,0 +1,3 @@
+import { bounds } from "./root"
+
+bounds()

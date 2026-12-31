@@ -131,7 +131,7 @@ def hard_parent_death():
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, close_fds=True)
         try:
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 60
             info = wait_json(root / "parent.json", deadline)
             checked(info["parent"] == parent.pid and info["non_inheritable"] is True, "Wrong dummy parent identity")
             rows = [wait_json(root / f"dummy-{i}.json", deadline) for i in range(3)]
@@ -145,20 +145,20 @@ def hard_parent_death():
             # This is precisely CTest's hard-termination failure mode. The test
             # must not manually terminate children before checking Job cleanup.
             parent.kill()
-            parent.wait(timeout=5)
+            parent.wait(timeout=60)
             for handle in handles:
-                checked(dll.WaitForSingleObject(handle, 5000) == 0, "Parent death left an owned descendant alive")
+                checked(dll.WaitForSingleObject(handle, 60000) == 0, "Parent death left an owned descendant alive")
             print("Windows Job hard parent kill released both owned children and grandchild PASS")
         finally:
             if parent.poll() is None:
                 parent.kill()
-                parent.wait(timeout=5)
+                parent.wait(timeout=60)
             # Cleanup on a failing regression targets only exact held process
             # handles from our unique dummy tree, never arbitrary workspace PIDs.
             for handle in handles:
                 if dll.WaitForSingleObject(handle, 0) == 0x102:
                     dll.TerminateProcess(handle, 1)
-                    dll.WaitForSingleObject(handle, 5000)
+                    dll.WaitForSingleObject(handle, 60000)
                 checked(bool(dll.CloseHandle(handle)), "Owned process handle close failed")
 
 

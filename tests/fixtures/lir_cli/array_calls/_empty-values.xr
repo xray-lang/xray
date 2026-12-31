@@ -1,0 +1,1 @@
+export fn inspectEmpty()->bool{const xs:Array<i64>=[];var seen:i64=0;xs.forEach(...(),...(fn(x,index){seen=seen+x+index},),...());const none=xs.find(...(fn(x){return x==1},));return xs.every(...(fn(x){return false},)) && !xs.some(...(fn(x){return true},)) && xs.findIndex(...(fn(x){return true},))==(-1) && none==null && seen==0 && xs.reduce(...(fn(a,x){return a+x},7))==7}

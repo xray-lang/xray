@@ -1,0 +1,3 @@
+import { throughOrdinary } from "./root"
+
+throughOrdinary()

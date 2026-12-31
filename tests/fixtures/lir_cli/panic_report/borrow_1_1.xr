@@ -1,0 +1,6 @@
+fn main() {
+ var xs: Array<Array<i64>> = [[10,20,30], [40,50,60]]
+ defer { print("cleanup") }
+ print(xs[0][1])
+}
+main()

@@ -1,0 +1,5 @@
+enum A{Bad}
+enum B{Bad}
+fn work()->TaskResult<i64,A|B>{return TaskResult<i64,A|B>.Error{error:B.Bad}}
+export fn answer()->i64{var task=go work();const result=task.awaitResult();return 42}
+print(answer())

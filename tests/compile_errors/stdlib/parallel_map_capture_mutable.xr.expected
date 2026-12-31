@@ -1,2 +1,2 @@
---> 5:48
-parallel.map callback cannot capture mutable variable 'scale'
+--> 5:9 E0358
+sendable function captures must be immutable and Sendable

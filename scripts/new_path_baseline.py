@@ -14,21 +14,21 @@ Then:
 For feedback during implementation, select only the affected benchmarks:
 
     python3 new_path_baseline.py --root <root> --build <build> --work <new-dir> \
-        --no-census --bench fib --bench loop10m --lua <lua> --python <python>
+        --bench fib --bench loop10m --lua <lua> --python <python>
 
 For the independent regex user-module scaling sample gate:
 
     python3 new_path_baseline.py --root <root> --build <build> --work <new-dir> \
-        --compile-scale --no-census --no-bench
+        --compile-scale --no-bench
 
 The scaling mode retains all samples and returns 1 when its M2 sample gate fails.
 
 String append is opt-in. Prepare its native products before the timing window:
 
     python3 new_path_baseline.py --root <root> --build <build> --work <prepared> \
-        --no-census --bench string-append --prepare-only --cc <compiler>
+        --bench string-append --prepare-only --cc <compiler>
     python3 new_path_baseline.py --root <root> --build <build> --work <samples> \
-        --no-census --prepared-bench <prepared>/prepared-bench.json --samples 3
+        --prepared-bench <prepared>/prepared-bench.json --samples 3
 
 The default String sizes are 4M, 8M and 16M appends. Repeat --string-size to
 select explicit sizes, including small functional prechecks. String samples
@@ -57,11 +57,6 @@ Windows runners. VM rows, which have no placement, compare medians of their
 launches. Startup and 1M are retained as diagnostics, built once by
 `xray build`.
 
-The driver census runs every original smoke input through lir_vm_run, then
-emits, links and runs the generated C. lir_c_run takes no standard library
-path: it resolves imports from the source table embedded at build time, so
-its result matches --stdlib only when both come from the same commit.
-Product scores come from tests/smoke/run_smoke.py, including real test suites.
 Public CLI scalar measurements use scripts/run_scalar_performance.py.
 
 Pass --lua to add a Lua interpreter, built with the same compiler and -O2, to
@@ -78,7 +73,6 @@ compiler and also supports MSVC and clang-cl.
 import argparse
 import collections
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -381,15 +375,6 @@ def tool(build, name):
     return min(hits, key=lambda p: len(p.parts))
 
 
-def load_smoke(root):
-    sys.path.insert(0, str(root / "tests/smoke"))
-    spec = importlib.util.spec_from_file_location("run_smoke", root / "tests/smoke/run_smoke.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["run_smoke"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def libraries(build):
     found = []
     for directory, name in LIBS:
@@ -414,70 +399,6 @@ def link_generated(args, root, c_file, exe):
                *libraries(args.build), *system, "-o", str(exe)]
     done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="strict")
     return "" if done.returncode == 0 else done.stderr[-400:]
-
-
-def census(args, root, smoke):
-    work = args.work / "census"
-    work.mkdir(parents=True, exist_ok=True)
-    cases = json.load(open(root / "tests/smoke/cases.json"))["cases"]
-    fixed = {c["id"] for c in json.load(open(root / "tests/smoke/original-baseline.json"))["cases"]
-             if "removed" not in c}
-    sources = smoke.discover(root)
-    vm, cgen = tool(args.build, "lir_vm_run"), tool(args.build, "lir_c_run")
-    env = dict(os.environ, NO_COLOR="1")
-    rows = []
-    for case in cases:
-        if case["id"] not in fixed:
-            continue
-        source = sources[case["id"].split("native:", 1)[-1]]
-        stem = re.sub(r"[^A-Za-z0-9_]", "_", case["id"])
-        path = root / source.path
-        if source.text is not None:
-            path = work / f"{stem}.xr"
-            path.write_text(source.text, encoding="utf-8", newline="\n")
-        expected = (root / case["stdout"]).read_bytes()
-        row = {"id": case["id"], "current_path": case["expect"]}
-        try:
-            done = subprocess.run([str(vm), str(path), "--stdlib", str(root / "stdlib")],
-                                  capture_output=True, env=env, cwd=root, timeout=args.timeout)
-            row["vm"] = done.returncode == 0 and done.stdout == expected
-            row["first_reject"] = done.stderr.decode("utf-8", "replace").strip().split("\n")[0][:600]
-        except subprocess.TimeoutExpired:
-            row["vm"], row["first_reject"] = False, "timeout"
-        c_file = work / f"{stem}.c"
-        done = subprocess.run([str(cgen), str(path), str(c_file)], capture_output=True, env=env, cwd=root)
-        row["c_emitted"] = done.returncode == 0
-        row["native"] = None
-        if row["c_emitted"] and not args.no_native:
-            exe = work / (stem + EXE)
-            error = link_generated(args, root, c_file, exe)
-            if error:
-                row["native"], row["link_error"] = False, error
-            else:
-                ran = subprocess.run([str(exe)], capture_output=True, cwd=root, timeout=args.timeout)
-                row["native"] = ran.returncode == 0 and ran.stdout == expected
-        rows.append(row)
-    return rows
-
-
-def report_census(rows, no_native):
-    passed = [r for r in rows if r["vm"]]
-    print(f"\nfixed rows: {len(rows)}; VM pass {len(passed)}; C emitted "
-          f"{sum(r['c_emitted'] for r in rows)}" +
-          ("" if no_native else f"; native pass {sum(bool(r['native']) for r in rows)}"))
-    groups = collections.Counter()
-    for row in rows:
-        if row["vm"]:
-            continue
-        reject = row["first_reject"]
-        groups["frontend (source)" if ": source " in reject else
-               "lowering: module slots" if "module " in reject else
-               "lowering: other" if ": lower " in reject else "other"] += 1
-    for name, count in groups.most_common():
-        print(f"  {count:3d} {name}")
-    print("passing rows:")
-    for row in passed:
-        print(f"  {row['id']}")
 
 
 def string_command(command, env, prefix, timeout):
@@ -1366,7 +1287,6 @@ def main():
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--no-native", action="store_true", help="skip linking generated C (use on MSVC)")
     parser.add_argument("--no-bench", action="store_true")
-    parser.add_argument("--no-census", action="store_true")
     parser.add_argument("--compile-scale", action="store_true",
                         help="measure 1/2/4/8/16 independent regex user modules against the M2 sample gate")
     parser.add_argument("--lua", type=pathlib.Path, help="Lua interpreter to compare against")
@@ -1388,7 +1308,7 @@ def main():
                         help="code offsets per gated native product and C reference, spread over 64 bytes")
     preparation = parser.add_mutually_exclusive_group()
     preparation.add_argument("--prepare-only", action="store_true",
-                             help="compile benchmark products and save commands without timing or census")
+                             help="compile benchmark products and save commands without timing")
     preparation.add_argument("--prepared-bench", type=pathlib.Path,
                              help="time the exact products from a prepared-bench.json without rebuilding")
     parser.add_argument("--include-carrier", action="store_true",
@@ -1429,7 +1349,6 @@ def main():
             parser.error("--gate-string requires a fresh dual-backend run at the default sizes with at least "
                          f"{STRING_GATE_MIN_BLOCKS} matched blocks")
         args.append_forms = True
-        args.no_census = True
         args.string_size = STRING_GATE_SIZES
     if args.append_forms:
         if args.no_bench or args.prepared_bench or (args.bench and "string-append" not in args.bench):
@@ -1449,9 +1368,6 @@ def main():
                 identity.get("buildProfile") != "Release"):
             sys.exit("String performance requires the current commit's clean Release CLI")
     result = {"version": version.strip()}
-    if not args.no_census and not (args.prepare_only or args.prepared_bench):
-        result["rows"] = census(args, args.root, load_smoke(args.root))
-        report_census(result["rows"], args.no_native)
     if not args.no_bench:
         if args.prepare_only:
             result["prepared_bench"] = prepare_bench(args, args.root)

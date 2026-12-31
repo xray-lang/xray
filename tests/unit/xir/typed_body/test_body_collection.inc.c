@@ -42,13 +42,13 @@ static void array_interface_candidates(const XrXirCompileContext *compile) {
     size_t sites=physical_attempts-first,polls=cancellation.polls;
     CHECK(sites && polls && physical_live==live && physical_bytes==bytes);
     shared.declaration=99;
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         physical_fail=physical_attempts+point;
         CHECK(xr_xir_typed_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_OUT_OF_MEMORY);
         physical_fail=SIZE_MAX;
         CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
     }
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_xir_typed_array_shared_interface(compile,&types,&witnesses,&input,&control,&shared)==XR_XIR_CANCELLED);
@@ -134,7 +134,7 @@ static void collection_receivers(void) {
     size_t live=physical_live,bytes=physical_bytes,first=physical_attempts;
     CHECK(xr_xir_typed_collection_check(&compile,&types,&input,NULL,&out,&error)==XR_XIR_OK);size_t sites=physical_attempts-first;
     CHECK(sites>0);
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         out=(XrXirTypedCollection){.key=XR_XIR_RUNE,.value=XR_XIR_RUNE,.count=77,.operands=88};
         error=(XrXirTypedCollectionError){.kind=XR_XIR_TYPED_COLLECTION_DUPLICATE,.first=77,.second=88};
         physical_fail=physical_attempts+point;
@@ -147,7 +147,7 @@ static void collection_receivers(void) {
     Cancel cancellation={0,SIZE_MAX};XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_typed_collection_check(&compile,&types,&input,&control,&out,&error)==XR_XIR_OK);size_t polls=cancellation.polls;
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_xir_typed_collection_check(&compile,&types,&input,&control,&out,&error)==XR_XIR_CANCELLED && physical_live==live && physical_bytes==bytes);
@@ -163,7 +163,7 @@ static void collection_receivers(void) {
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_xir_typed_collection_check(&compile,&types,&input,&control,&out,&error)==(duplicate?XR_XIR_BAD_TYPE:XR_XIR_OK));
         polls=cancellation.polls;CHECK(polls>16);
-        for(size_t point=1;point<=polls;++point) {
+        for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
             cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
             CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
             out=(XrXirTypedCollection){.count=77,.operands=88};error=(XrXirTypedCollectionError){.first=77,.second=88};

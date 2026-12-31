@@ -1,0 +1,5 @@
+struct Row { value: i64 }
+fn take(value: i64) -> i64 { return value }
+export fn probe(value: i64) -> i64 { var row: Row = Row{ value: value }; return take(row.value) }
+
+print(probe(-7))

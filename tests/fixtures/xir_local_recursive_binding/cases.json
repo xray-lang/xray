@@ -1,0 +1,20 @@
+{
+  "borrow": {
+    "source_error": "{source}:2:74: error: E0351: there is no value with this name here: `f`"
+  },
+  "defer_write": {
+    "source_error": "{source}:1:74: error: E0351: there is no value with this name here: `f`"
+  },
+  "nested_write": {
+    "source_error": "{source}:1:74: error: E0351: there is no value with this name here: `f`"
+  },
+  "other_uninitialized": {
+    "source_error": "{source}:1:55: error: E0351: there is no value with this name here: `absent`"
+  },
+  "rebind_old": {
+    "source_error": "{source}:1:74: error: E0351: there is no value with this name here: `f`"
+  },
+  "shadow": {
+    "source_error": "{source}:1:74: error: E0351: there is no value with this name here: `f`"
+  }
+}

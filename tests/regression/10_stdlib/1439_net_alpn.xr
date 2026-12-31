@@ -80,9 +80,9 @@ fn test_alpn_total_wire_length_boundary() {
 @test
 fn test_negotiated_protocol_is_null_without_tls_session() {
     var maybeListener = tryListen()
-    if (maybeListener == null) { return }
+    expect(maybeListener != null)
     var listener = maybeListener!
-    var conn = net.dial("127.0.0.1", net.port(listener))
+    var conn = try! net.dial("127.0.0.1", net.port(listener))
     var accepted = net.accept(listener)
     expectEqual(net.negotiatedProtocol(conn), null)
     net.close(conn)

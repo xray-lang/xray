@@ -1,0 +1,12 @@
+fn probe(s: string, n: string) -> i64? {
+    return s.indexOf(n)
+}
+
+fn referenceAnswer() -> i64 {
+    if (probe("é🙂aé", "é") != 0 || probe("é🙂aé", "a") != 2 || probe("é🙂aé", "x") != null) {
+        return 0
+    }
+    return 42
+}
+
+print(referenceAnswer())

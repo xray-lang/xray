@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../fault_points.h"
 #include <stddef.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 typedef union PoolBlock {long double alignment;void *pointer_alignment;size_t bytes;} PoolBlock;
@@ -19,7 +20,8 @@ static void *physical_malloc(size_t bytes) {
     block->bytes=bytes;atomic_fetch_add(&physical_live,1);atomic_fetch_add(&physical_bytes,bytes);return block+1;
 }
 static void physical_free(void *pointer) {
-    if(!pointer)return;PoolBlock *block=(PoolBlock *)pointer-1;
+    if(!pointer)return;
+    PoolBlock *block=(PoolBlock *)pointer-1;
     CHECK(atomic_load(&physical_live));atomic_fetch_sub(&physical_live,1);atomic_fetch_sub(&physical_bytes,block->bytes);xr_free(block);
 }
 #pragma push_macro("xr_malloc")
@@ -29,7 +31,11 @@ static void physical_free(void *pointer) {
 #define xr_malloc(n) physical_malloc(n)
 #define xr_free(p) physical_free(p)
 #include "base/xcompile_resources.c"
+#if XR_OS_WINDOWS
 #include "os/win/thread_win.c"
+#else
+#include "os/unix/thread_unix.c"
+#endif
 #pragma pop_macro("xr_free")
 #pragma pop_macro("xr_malloc")
 static _Atomic bool release_reads;
@@ -62,22 +68,27 @@ static XrXirStatus trace(const char *root,XrCompileResourceLimits limits,unsigne
     XrCompileResourceStatus made=xr_compile_resources_new(&limits,&resources);
     if(made!=XR_COMPILE_RESOURCE_OK)return xir_compile_resource_status(made);
     const char *roots[]={root};XlspIndexScanOptions scan={resources,roots,1,ignore_file,NULL};
-    XrXirStatus status=xlsp_index_scan(&scan,&paths);if(status!=XR_XIR_OK)goto done;CHECK(paths.count==3);
+    XrXirStatus status=xlsp_index_scan(&scan,&paths);if(status!=XR_XIR_OK)goto done;
+    CHECK(paths.count==3);
     XlspIndexPoolOptions options={resources,1024,workers};status=xlsp_index_pool_new(&options,&pool);if(status!=XR_XIR_OK)goto done;
     atomic_store(&release_reads,false);atomic_store(&read_arrivals,0);
     status=xlsp_index_pool_submit_batch(pool,paths.values,paths.count,71);if(status!=XR_XIR_OK)goto done;
-    if(workers==2){unsigned wait=0;while(atomic_load(&read_arrivals)<2&&wait++<5000)xr_thread_sleep_ms(1);CHECK(atomic_load(&read_arrivals)==2);}
+    if(workers==2){unsigned wait=0;while(atomic_load(&read_arrivals)<2&&wait++<5000)xr_thread_sleep_ms(1);
+        CHECK(atomic_load(&read_arrivals)==2);}
     if(cancel==1)xlsp_index_pool_cancel_all(pool);
     if(cancel>=2){bool found=false;const char *target=cancel==3?"emoji-":"alpha.xr";
-        for(size_t i=0;i<paths.count;++i)if(strstr(paths.values[i],target)){size_t width=strlen(paths.values[i]);CHECK(width<sizeof(cancel_path));memcpy(cancel_path,paths.values[i],width+1);found=true;}CHECK(found);
+        for(size_t i=0;i<paths.count;++i)if(strstr(paths.values[i],target)){size_t width=strlen(paths.values[i]);CHECK(width<sizeof(cancel_path));memcpy(cancel_path,paths.values[i],width+1);found=true;}
+        CHECK(found);
         if(cancel!=4)xlsp_index_pool_cancel_file(pool,cancel_path);}
     xlsp_index_paths_free(&paths);xr_compile_resources_release(resources);external=false;atomic_store(&release_reads,true);
     for(unsigned wait=0;wait<20000;++wait){XrLspIndexResult *batch=cancel==4?NULL:xlsp_index_pool_poll(pool);
-        if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;tail=batch;}
+        if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;
+            tail=batch;}
         uint64_t submitted=0,completed=0;xlsp_index_pool_get_progress(pool,&submitted,&completed);CHECK(submitted==3&&completed<=3);
         if(completed==3&&xlsp_index_pool_is_idle(pool)){
             if(cancel==4)xlsp_index_pool_cancel_file(pool,cancel_path);
-            batch=xlsp_index_pool_poll(pool);if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;tail=batch;}break;}
+            batch=xlsp_index_pool_poll(pool);if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;
+                tail=batch;}break;}
         xr_thread_sleep_ms(1);if(wait==19999)CHECK(false);}
     {size_t count=0,cancelled=0;unsigned healthy=0;for(XrLspIndexResult *n=results;n;n=n->next){++count;
         if(cancel==1)CHECK(atomic_load(&n->cancel_requested)&&!n->index);
@@ -103,31 +114,31 @@ static void atomic_admission(const char *root) {
     atomic_store(&release_reads,true);CHECK(xlsp_index_pool_submit_batch(pool,paths.values,3,71)==XR_XIR_OK);
     xlsp_index_pool_free(pool);xlsp_index_paths_free(&paths);xr_compile_resources_release(resources);CHECK(!atomic_load(&physical_live)&&!atomic_load(&physical_bytes));
 }
-static void constructor_faults(unsigned workers,bool faults) {
+static void constructor_faults(unsigned workers) {
     size_t sites=0;
-    for(size_t probe=0;probe<=sites;++probe){atomic_store(&physical_calls,0);physical_fail=probe?probe-1:SIZE_MAX;
+    for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1){atomic_store(&physical_calls,0);physical_fail=probe?probe-1:SIZE_MAX;
         XrCompileResources *resources=NULL;XrLspIndexPool *pool=NULL;XrXirStatus status=XR_XIR_OK;
         XrCompileResourceStatus made=xr_compile_resources_new(&default_limits,&resources);
         if(made!=XR_COMPILE_RESOURCE_OK)status=XR_XIR_OUT_OF_MEMORY;
         else {XlspIndexPoolOptions options={resources,1024,workers};status=xlsp_index_pool_new(&options,&pool);}
-        if(!probe){CHECK(status==XR_XIR_OK&&pool);if(faults)sites=atomic_load(&physical_calls);}
+        if(!probe){CHECK(status==XR_XIR_OK&&pool);sites=atomic_load(&physical_calls);}
         else CHECK((status==XR_XIR_OUT_OF_MEMORY||status==XR_XIR_IO)&&!pool&&atomic_load(&physical_calls)>=probe);
         xlsp_index_pool_free(pool);xr_compile_resources_release(resources);CHECK(!atomic_load(&physical_live)&&!atomic_load(&physical_bytes));
     }
-    physical_fail=SIZE_MAX;printf("LSP index constructor workers=%u actual FI=%zu full=%d; every prefix joined, physical=0/0\n",workers,sites,faults?1:0);
+    physical_fail=SIZE_MAX;printf("LSP index constructor workers=%u actual FI=%zu; every prefix joined, physical=0/0\n",workers,sites);
 }
 int main(int argc,char **argv) {
-    CHECK(argc==2||(argc==3&&!strcmp(argv[2],"--normal")));bool faults=argc==2;size_t sites=0;XrCompileResourceStats needed={0};
+    CHECK(argc==2);size_t sites=0;XrCompileResourceStats needed={0};
     atomic_store(&physical_calls,0);physical_fail=SIZE_MAX;CHECK(trace(argv[1],default_limits,1,false,&needed)==XR_XIR_OK);sites=atomic_load(&physical_calls);
-    if(faults)for(size_t site=0;site<sites;++site){atomic_store(&physical_calls,0);physical_fail=site;XrXirStatus s=trace(argv[1],default_limits,1,false,NULL);
+    for(size_t site=0;site<sites;site=fault_point_next(site,sites)){atomic_store(&physical_calls,0);physical_fail=site;XrXirStatus s=trace(argv[1],default_limits,1,false,NULL);
         CHECK((s==XR_XIR_OUT_OF_MEMORY||s==XR_XIR_IO)&&atomic_load(&physical_calls)>site);}
     physical_fail=SIZE_MAX;
-    if(faults)for(int delta=-1;delta<=1;++delta){
+    for(int delta=-1;delta<=1;++delta){
         CHECK(needed.peak_bytes&&needed.peak_bytes<INT64_MAX);
         XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?needed.peak_bytes-1:needed.peak_bytes+(unsigned)delta,true};
             CHECK(trace(argv[1],exact,1,false,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));}
     CHECK(trace(argv[1],default_limits,1,false,NULL)==XR_XIR_OK);
     CHECK(trace(argv[1],default_limits,2,false,NULL)==XR_XIR_OK);CHECK(trace(argv[1],default_limits,2,1,NULL)==XR_XIR_OK);CHECK(trace(argv[1],default_limits,2,2,NULL)==XR_XIR_OK);CHECK(trace(argv[1],default_limits,2,3,NULL)==XR_XIR_OK);CHECK(trace(argv[1],default_limits,2,4,NULL)==XR_XIR_OK);atomic_admission(argv[1]);
-    constructor_faults(1,faults);constructor_faults(2,faults);constructor_faults(64,faults);
-    printf("LSP actual parallel index/scan Source+OS starter FI=%zu full=%d;2 real read entrants, cancellation, atomic batch, pool/Session/input death, physical=0/0\n",sites,faults?1:0);return 0;
+    constructor_faults(1);constructor_faults(2);constructor_faults(64);
+    printf("LSP actual parallel index/scan Source+OS starter FI=%zu;2 real read entrants, cancellation, atomic batch, pool/Session/input death, physical=0/0\n",sites);return 0;
 }

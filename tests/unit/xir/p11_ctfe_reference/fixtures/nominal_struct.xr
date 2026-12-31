@@ -1,3 +1,0 @@
-struct Pair { x:i8; text:string }
-fn answer()->bool { const p=Pair{x:7,text:"a\0b"}; return p.x==7 && p.text=="a\0b" }
-export fn run()->bool { return comptime answer() }

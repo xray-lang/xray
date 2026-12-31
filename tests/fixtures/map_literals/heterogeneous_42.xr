@@ -1,0 +1,1 @@
+fn test() { var user={"name":"A","age":30} }

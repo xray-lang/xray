@@ -1,0 +1,2 @@
+const n:i8=1
+var user={"name":"A","n":n}

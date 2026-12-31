@@ -1,0 +1,11 @@
+import "./_cross_module_static_coroutine_library" as library
+
+fn answer() -> i64 {
+    return library.Worker.child(7)
+}
+
+fn consumerAnswer() -> i64 {
+    return answer()
+}
+
+print(consumerAnswer())

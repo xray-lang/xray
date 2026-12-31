@@ -1,0 +1,26 @@
+var first = 3
+var second = first + 4
+var counter = 1
+var total = 0
+fn adjust(n: i64) -> i64 {
+    first = first + n
+    second = second + first
+    return second
+}
+fn bump(n: i64) -> i64 {
+    var i = 0
+    while (i < n) {
+        counter = counter + 2
+        total = total + counter
+        i = i + 1
+    }
+    return total
+}
+print(first)
+print(second)
+print(adjust(2))
+print(first)
+print(second)
+print(bump(3))
+print(counter)
+print(total)

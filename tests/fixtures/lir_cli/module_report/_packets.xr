@@ -1,0 +1,10 @@
+import { scale } from "./_packet_values"
+
+export struct Packet {
+    value: i64
+    offset: i64
+}
+
+export fn packetScore(packet: Packet) -> i64 {
+    return scale(packet.value) + packet.offset
+}

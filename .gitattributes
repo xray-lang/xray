@@ -1,96 +1,21 @@
-# GitHub Linguist overrides for xray source files.
-#
-# Until xray has its own grammar registered with github-linguist,
-# map .xr / .xrc to TypeScript for transitional syntax highlighting.
-# TypeScript matches xray closely on:
-#   - type annotations (`name: int`, `: ReturnType`)
-#   - template strings with ${...} interpolation
-#   - class / extends / super / this / new / static / override
-#   - for (x in arr), import / export
-# Mismatch: `fn` keyword (TS uses `function`) — minor visual difference only.
-*.xr   linguist-language=TypeScript
-*.xrc  linguist-language=TypeScript
+# Every host checks the text files out with the line ends that they are written with. The
+# formatter, the digests of sources and the byte offsets in diagnostics see them, and the
+# tests compare output byte for byte.
+* text=auto eol=lf
 
-# Ensure .xr files count toward repo language stats and are not treated
-# as vendored/generated/documentation.
-*.xr   linguist-detectable=true
-*.xrc  linguist-detectable=true
+# Files that hold line ends, UTF-16 or NUL as data.
+tests/fixtures/value_arrows/block_interpolation.xr -text
+tests/fixtures/lir_cli/**/*_crlf.xr -text
+tests/unit/cli/dependency_facts/fixtures/*.deps -text
+tests/unit/cli/dependency_facts/fixtures/*.log -text
+tests/unit/cli/dependency_facts/fixtures/*.rsp -text
+tests/unit/cli/dependency_facts/fixtures/*.target -text
 
-# The formatter, source digests and byte offsets in diagnostics all see line
-# endings, so a checkout keeps the LF that Xray sources are written with.
-*.xr   text eol=lf
-"tests/fixtures/public_source_nul/坏 库.xr" -text
+# GitHub knows no Xray grammar. TypeScript comes closest: type annotations, `${...}` in
+# strings, classes and imports look the same, only `fn` does not.
+*.xr   linguist-language=TypeScript linguist-detectable=true
+*.xrc  linguist-language=TypeScript linguist-detectable=true
 
-# Baseline fixture digests bind the exact bytes executed on every host.
-tests/benchmarks/target-machine/source_run/helper.edited.txt text eol=lf
-
-# Performance plans bind the checked-in input bytes on every host.
-bench/array-access/* text eol=lf
-bench/managed-value-layout/* text eol=lf
-
-# Native declaration identities hash canonical UTF-8 text. Keep their governed
-# source inputs and generated projections LF-only across checkout settings.
-stdlib/defs/*.def text eol=lf
-stdlib/prelude/*.def text eol=lf
-src/shared/xnative_declarations.inc.c text eol=lf
-src/shared/xprelude_source.inc.c text eol=lf
-
-# Mark xisagen-generated files so GitHub auto-collapses them in PRs.
-# These are derived from the definitions under xisa/, which are the single
-# source of truth; the build regenerates a file whose definitions changed.
+# Generated from the definitions under xisa/. GitHub folds them in a pull request.
 *_gen.h  linguist-generated=true
 *_gen.c  linguist-generated=true
-
-# Expected program output is compared byte for byte on every host. Exceptions
-# with their own line endings follow further down.
-*.expected text eol=lf
-*.out text eol=lf
-*.stdout text eol=lf
-*.stderr text eol=lf
-tests/unit/xir/p11_ctfe_reference/fixtures/*.stdout -text
-tests/unit/xir/p11_ctfe_reference/fixtures/*.stderr -text
-
-# Every backend-difference oracle and protocol sidecar is a byte payload, not
-# prose: the runner compares program stdout against these bytes exactly, so a
-# CRLF checkout would turn every oracle case into a false divergence between the
-# VM and the native binary.
-tests/diff/cases/**/*.args -text
-# HTTP header lines end in CRLF.
-tests/diff/cases/semantics/stdlib/http_request_head_pure_direct.xr.expected -text
-tests/diff/cases/**/*.stdin -text
-
-# Consumer fixtures and generated censuses are compared with exact original
-# constructor bytes.  Preserve LF on every host without weakening those checks.
-tests/unit/xir/product_consumers/fixtures/** text eol=lf
-
-# Owner-registry generation and checkout use the same canonical LF bytes.
-src/shared/xr_semantic_owner_ids_gen.h text eol=lf
-
-# Preserve raw output oracle bytes, including NUL and explicit line endings.
-tests/unit/xir/p11_ctfe_reference/fixtures/try_assert*.stdout -text
-
-# Task outcome fixtures bind exact source and query-oracle bytes.
-tests/unit/xir/task_result/fixtures/task_result.expected.json text eol=lf
-
-/tests/fixtures/xir_records/* text eol=lf
-/tests/smoke/expected/readme_record.txt text eol=lf
-
-# Public constant product fixtures keep exact Source and stdout bytes.
-tests/unit/xir/public_const_inputs/* text eol=lf
-
-# CSV document and typed-error consumers compare exact LF source and output.
-tests/cli/fixtures/csv/* text eol=lf
-
-# The original quoted literal oracle binds exact LF bytes.
-tests/smoke/expected/quoted_literals.txt text eol=lf
-tests/smoke/expected/classes.txt text eol=lf
-tests/smoke/expected/json_processing.txt text eol=lf
-
-# Class output is compared with the independent six-line byte oracle.
-tests/fixtures/xir_class_inheritance/classes.expected.txt text eol=lf
-
-# Array Source and stdout witnesses keep their authored bytes across checkouts.
-tests/fixtures/lir_cli/array_lower/* text eol=lf
-
-# Stack boundary tests compile the exact bytes audited by the package manifest.
-tests/fixtures/lir_cli/stack_depth/fixture.c text eol=lf

@@ -1,0 +1,2 @@
+import {inspectGrowth} from "./_growth-values"
+print(comptime inspectGrowth())

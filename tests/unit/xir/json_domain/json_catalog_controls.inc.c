@@ -6,7 +6,7 @@
 static void json_catalog_failures(const XrXirLibraryInput *input) {
     const size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     size_t sites=0;
-    for(size_t p=0;p<=sites;++p) {
+    for(size_t p=0;p<=sites;p=fault_point_next(p,sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;
         source_fixture_compile_injected=false;
         XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
@@ -31,7 +31,7 @@ static void json_consumer_failures(const XrXirLibraryCatalog *catalog,const char
     const XrXirCompileContext *context=xr_xir_compile_library_catalog_context(catalog);
     CHECK(context && context->resources);
     size_t sites=0;
-    for(size_t p=0;p<=sites;++p) {
+    for(size_t p=0;p<=sites;p=fault_point_next(p,sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;
         source_fixture_compile_injected=false;
         XrXirSourceResult result={0};
@@ -43,7 +43,7 @@ static void json_consumer_failures(const XrXirLibraryCatalog *catalog,const char
     }
     source_fixture_compile_fail_at=SIZE_MAX;
     size_t polls=0;
-    for(size_t p=0;p<=polls;++p) {
+    for(size_t p=0;p<=polls;p=fault_point_next(p,polls+1)) {
         JsonColdCancel state={0,p?p:SIZE_MAX};XrCompileRequestControl control={0};
         XrCompileRequestOptions options={.cancel_poll=json_cold_cancel,.cancel_context=&state};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
@@ -296,7 +296,7 @@ static void json_recursive_budget_case(const char *program, uint32_t kind, const
     size_t active = source_fixture_compile_live, bytes = source_fixture_compile_bytes;
     const uint32_t marker = XR_XIR_CONSTRAINT_JSON_ENCODABLE;
     size_t allocations = 0;
-    for (size_t p = 0; p <= allocations; ++p) {
+    for (size_t p = 0; p <= allocations; p = fault_point_next(p, allocations + 1)) {
         source_fixture_compile_attempts = 0;
         source_fixture_compile_fail_at = p ? p - 1 : SIZE_MAX;
         source_fixture_compile_injected = false;
@@ -322,7 +322,7 @@ static void json_recursive_budget_case(const char *program, uint32_t kind, const
     CHECK(xr_xir_compile_type_markers_prove(&work, &proof, subject, marker) == XR_XIR_BUDGET);
     work.limits.instructions = high;
     size_t polls = 0;
-    for (size_t p = 0; p <= polls; ++p) {
+    for (size_t p = 0; p <= polls; p = fault_point_next(p, polls + 1)) {
         JsonColdCancel state = {0, p ? p : SIZE_MAX};
         XrCompileRequestOptions options = {.cancel_poll=json_cold_cancel, .cancel_context=&state};
         XrCompileRequestControl control = {0};

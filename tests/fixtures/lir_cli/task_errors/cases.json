@@ -1,42 +1,84 @@
 {
-  "startup_typed_invoke": {"exit": 0, "stdout": "reply-0\nreply-1\nmissing-2\n", "stderr": ""},
+  "startup_typed_invoke": {
+    "stdout": "reply-0\nreply-1\nmissing-2\n"
+  },
   "direct_nested_enum_error": {
-    "exit": 0,
-    "stdout": "missing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\nmissing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\ntrue\n",
-    "stderr": ""
+    "stdout": "missing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\nmissing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\ntrue\n"
   },
-  "direct_nullable_string": {"exit": 0, "stdout": "absent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\nabsent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\ntrue\n", "stderr": ""},
-  "direct_owned_tuple": {"exit": 0, "stdout": "201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\n201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\ntrue\n", "stderr": ""},
-  "direct_string_error": {"exit": 0, "stdout": "first-1\nlast-2\nmissing\nnormal\nlast-2\nfirst-1\nlast-2\nmissing\nnormal\nlast-2\ntrue\n", "stderr": ""},
-  "direct_zero_arg_error": {"exit": 0, "stdout": "zero\nround-1\nround-2\n", "stderr": ""},
-  "step_error_words": {"exit": 0, "stdout": "at step 0 10 -3\nat step 1 11 -3\ntrue 18446744073709551615\nfalse 18446744073709551615\nLevel.Mid grade step 4 4\nLevel.High grade step 5 5\nplain\nplain\npassed\n", "stderr": ""},
-  "test_role_step_error": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] TestFailure.Failed(\"sum: 3 != 4\", 5, 5)\n"},
-  "step_error_uncaught": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.Text(\"two\")\n"},
-  "step_error_uncaught_unit": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.B\n"},
-  "started_step_uncaught_call": {"exit": 1, "stdout": "s2 s1\n", "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"},
-  "started_step_uncaught_value": {"exit": 1, "stdout": "s2 s1 s3\n", "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"},
-  "wide_step_error": {"exit": 0, "stdout": "one\ntwo\n", "stderr": ""},
-  "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
-  "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},
+  "direct_nullable_string": {
+    "stdout": "absent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\nabsent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\ntrue\n"
+  },
+  "direct_owned_tuple": {
+    "stdout": "201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\n201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\ntrue\n"
+  },
+  "direct_string_error": {
+    "stdout": "first-1\nlast-2\nmissing\nnormal\nlast-2\nfirst-1\nlast-2\nmissing\nnormal\nlast-2\ntrue\n"
+  },
+  "direct_zero_arg_error": {
+    "stdout": "zero\nround-1\nround-2\n"
+  },
+  "step_error_words": {
+    "stdout": "at step 0 10 -3\nat step 1 11 -3\ntrue 18446744073709551615\nfalse 18446744073709551615\nLevel.Mid grade step 4 4\nLevel.High grade step 5 5\nplain\nplain\npassed\n"
+  },
+  "test_role_step_error": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] TestFailure.Failed(\"sum: 3 != 4\", 5, 5)\n"
+  },
+  "step_error_uncaught": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Error] Fault.Text(\"two\")\n"
+  },
+  "step_error_uncaught_unit": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Error] Fault.B\n"
+  },
+  "started_step_uncaught_call": {
+    "exit": 1,
+    "stdout": "s2 s1\n",
+    "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"
+  },
+  "started_step_uncaught_value": {
+    "exit": 1,
+    "stdout": "s2 s1 s3\n",
+    "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"
+  },
+  "wide_step_error": {
+    "stdout": "one\ntwo\n"
+  },
+  "await_i64": {
+    "stdout": "42\nb failed\n"
+  },
+  "await_result": {
+    "stdout": "42\nerror\n"
+  },
   "await_result_variants": {
-    "exit": 0,
-    "stdout": "0\nerror\nerror\nerror\n40\n",
-    "stderr": ""
+    "stdout": "0\nerror\nerror\nerror\n40\n"
   },
-  "await_result_parameter_error": {"exit": 0, "stdout": "second\n42\n", "stderr": ""},
-  "await_string": {"exit": 0, "stdout": "v5\nb failed\n", "stderr": ""},
-  "await_unit": {"exit": 0, "stdout": "5\nb failed\n", "stderr": ""},
-  "await_variants": {"exit": 0, "stdout": "ok 0\nbad\nworse\nworst\nok 40\n", "stderr": ""},
-  "channel_worker": {"exit": 0, "stdout": "3\nnegative\nclosed\n", "stderr": ""},
+  "await_result_parameter_error": {
+    "stdout": "second\n42\n"
+  },
+  "await_string": {
+    "stdout": "v5\nb failed\n"
+  },
+  "await_unit": {
+    "stdout": "5\nb failed\n"
+  },
+  "await_variants": {
+    "stdout": "ok 0\nbad\nworse\nworst\nok 40\n"
+  },
+  "channel_worker": {
+    "stdout": "3\nnegative\nclosed\n"
+  },
   "panic_info_across_await": {
     "exit": 1,
     "stdout": "100\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_await": {
-    "exit": 0,
-    "stdout": "value 42\nlive 1\ncleanup\nworse\nlive -1\ncleanup\n",
-    "stderr": ""
+    "stdout": "value 42\nlive 1\ncleanup\nworse\nlive -1\ncleanup\n"
   },
   "recovered_await_fatal": {
     "exit": 1,
@@ -44,9 +86,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_observed": {
-    "exit": 0,
-    "stdout": "observed 42\n42\nlive 1\nobserved error\nworse\nlive -1\n",
-    "stderr": ""
+    "stdout": "observed 42\n42\nlive 1\nobserved error\nworse\nlive -1\n"
   },
   "recovered_observed_fatal": {
     "exit": 1,
@@ -54,25 +94,35 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_scope": {
-    "exit": 0,
-    "stdout": "joined\nlive 1\ncleanup\nworse\nlive -1\ncleanup\n",
-    "stderr": ""
+    "stdout": "joined\nlive 1\ncleanup\nworse\nlive -1\ncleanup\n"
   },
   "recovered_scope_fatal": {
     "exit": 1,
     "stdout": "joined\nlive 1\ncleanup\nworse\nlive -1\ncleanup\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "scope_error": {"exit": 0, "stdout": "joined\nworse\nalive\n", "stderr": ""},
-  "scope_first_error": {"exit": 0, "stdout": "bad\nalive\n", "stderr": ""},
-  "scope_in_task": {"exit": 0, "stdout": "10\nerror\n", "stderr": ""},
-  "scope_panic_first": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "scope_string_members": {"exit": 0, "stdout": "ok\nempty\nlong\n", "stderr": ""},
-  "scope_unit_members": {"exit": 0, "stdout": "joined\nworst\n", "stderr": ""},
+  "scope_error": {
+    "stdout": "joined\nworse\nalive\n"
+  },
+  "scope_first_error": {
+    "stdout": "bad\nalive\n"
+  },
+  "scope_in_task": {
+    "stdout": "10\nerror\n"
+  },
+  "scope_panic_first": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scope_string_members": {
+    "stdout": "ok\nempty\nlong\n"
+  },
+  "scope_unit_members": {
+    "stdout": "joined\nworst\n"
+  },
   "recovered_step_call": {
-    "exit": 0,
-    "stdout": "42\n2\nlive 2\ncleanup\nworse\nlive -1\ncleanup\n",
-    "stderr": ""
+    "stdout": "42\n2\nlive 2\ncleanup\nworse\nlive -1\ncleanup\n"
   },
   "recovered_step_call_late": {
     "exit": 1,
@@ -85,9 +135,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_step_error": {
-    "exit": 0,
-    "stdout": "42\nlive 2\nworse\nlive -1\n",
-    "stderr": ""
+    "stdout": "42\nlive 2\nworse\nlive -1\n"
   },
   "recovered_step_error_late": {
     "exit": 1,
@@ -100,9 +148,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_step_sync": {
-    "exit": 0,
-    "stdout": "2\n42\nlive 2\ncleanup\n-1\nworse\nlive -1\ncleanup\n",
-    "stderr": ""
+    "stdout": "2\n42\nlive 2\ncleanup\n-1\nworse\nlive -1\ncleanup\n"
   },
   "recovered_step_sync_late": {
     "exit": 1,
@@ -114,7 +160,14 @@
     "stdout": "2\n42\nlive 2\ncleanup\n-1\nworse\nlive -1\ncleanup\n0\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "step_chain": {"exit": 0, "stdout": "100\n300\nlate\nlate\n", "stderr": ""},
-  "unit_suspend": {"exit": 0, "stdout": "0\nodd\n2\nodd\n", "stderr": ""},
-  "unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (work), result 0 at {source}:8:11\n"}
+  "step_chain": {
+    "stdout": "100\n300\nlate\nlate\n"
+  },
+  "unit_suspend": {
+    "stdout": "0\nodd\n2\nodd\n"
+  },
+  "unobserved": {
+    "stdout": "alive\n",
+    "stderr": "[Unobserved Error] task #1 (work), result 0 at {source}:8:11\n"
+  }
 }

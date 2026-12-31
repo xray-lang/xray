@@ -141,7 +141,7 @@
     },
     "exit": 1,
     "stdout_utf8": "start\n",
-    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {raw_source}:21:5\n"
+    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {source}:21:5\n"
   },
   "join_running": {
     "source": "join.xr",
@@ -150,14 +150,13 @@
     },
     "exit": 1,
     "stdout_utf8": "start\n",
-    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {raw_source}:21:5\n"
+    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {source}:21:5\n"
   },
   "allowed_w1": {
     "source": "allowed.xr",
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "exit": 0,
     "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n",
     "stderr_utf8": ""
   },
@@ -166,7 +165,6 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "exit": 0,
     "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n",
     "stderr_utf8": ""
   }

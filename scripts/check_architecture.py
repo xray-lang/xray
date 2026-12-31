@@ -8,6 +8,7 @@
   suffix   an included C fragment is named .inc.c, .inc.h or .def, not .inc
   size     no further .c file passes 3000 lines, no further .h file 800
   platform a src/os file that a build list names exists for every platform
+  comments source text names no document path and no stage of a plan
 
 The size rule names the files that are already over the limit. Splitting one
 means deleting its row; the check fails on a row that is no longer needed.
@@ -33,7 +34,7 @@ LAYERS = {
     "toolchain": FOUNDATION | {"frontend"},
     "frontend": FOUNDATION | {"toolchain"},
     "types": FOUNDATION,
-    "hir": FOUNDATION | {"frontend", "types", "xir"},
+    "hir": FOUNDATION | {"frontend", "types"},
     "module": FOUNDATION | {"frontend", "toolchain", "types", "xir"},
     "xir": FOUNDATION | {"frontend", "hir", "module", "toolchain", "types"},
     "runtime": FOUNDATION,
@@ -68,6 +69,9 @@ ALLOW_ALLOC = "xr:allow-raw-alloc"
 TOKENS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 PLATFORMS = ("unix", "win")
+# Documents move and plans end; the code stays.
+OUTDATED_TALK = re.compile(r"docs/[\w/.+-]+\.md|本次重构|本阶段|这一步|\bPhase\s*[0-9A-F]\.[0-9]"
+                           r"|\b(?:CORO-[0-9]+|[ACFX]-0[0-9])\b")
 PLATFORM_SOURCE = re.compile(r"\bsrc/os/[\w./${}]+\.[ch]\b")
 
 
@@ -142,6 +146,8 @@ def check(root: Path) -> list[str]:
             if (layer != "os" and path not in ALLOC_OWNERS and (found := RAW_ALLOC.search(line))
                     and ALLOW_ALLOC not in original[number - 1]):
                 problems.append(f"{path}:{number}: use xr_{found.group(1)}")
+        problems += [f"{path}:{text.count(chr(10), 0, found.start()) + 1}: {found.group()} is not for a comment"
+                     for found in OUTDATED_TALK.finditer(text)]
         limit, lines = LIMITS.get(Path(path).suffix), text.count("\n")
         if limit and "generated" not in path:
             if lines > limit and path not in OVERSIZE:

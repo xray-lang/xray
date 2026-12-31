@@ -1,0 +1,2 @@
+fn decode<T>() -> i64 where T: JSON.Decodable {return 23}
+print(decode<rune>())

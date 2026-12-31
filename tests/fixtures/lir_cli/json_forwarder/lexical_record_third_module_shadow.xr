@@ -1,0 +1,10 @@
+import {read} from "./lexical_record_model_forwarder"
+import {PublicModel} from "./class_array_models"
+
+fn readShadowed<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    const JSON = 0
+    return JSON.parse<T>(text)
+}
+
+const record = try! readShadowed<PublicModel<string>>("{\"rows\":[[\"竹\"]]}")
+print(1)

@@ -1,0 +1,3 @@
+import encoding
+print(encoding.hexValid("0g"))
+print(encoding.hexValid("abc"))

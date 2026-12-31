@@ -2,10 +2,13 @@
 #include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_open.h"
 #include "api/xsource_compile.h"
+#if XR_OS_WINDOWS
 #include "base/xwindows_utf8.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../fault_points.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "xir_sdk_resource_test.h"
 #include "lsp_open_json_owner.h"
@@ -60,7 +63,8 @@ static XrXirStatus open_once(const char *root_uri,const char *lib_uri,unsigned m
     }
 done:
     if(stats)*stats=sdk_stats(resources);
-    if(caller_lease)xr_compile_resources_release(resources);xlsp_source_open_free(open);xlsp_source_buffer_free(buffer);
+    if(caller_lease)xr_compile_resources_release(resources);
+    xlsp_source_open_free(open);xlsp_source_buffer_free(buffer);
     xlsp_source_syntax_free(syntax);xlsp_source_workspace_free(workspace);CHECK(!runtime_live&&!runtime_bytes);
     if(diagnostics)open_diagnostic_facts(diagnostics,mode);
     if(definition)CHECK(!strcmp(xjson_get_string(definition,"uri"),lib_uri));
@@ -76,7 +80,7 @@ static void open_json_cases(const char *root_uri,const char *lib_uri) {
         XlspSourceBuffer *buffer=xlsp_source_open_take_buffer(open);XlspSyntaxSnapshot *syntax=xlsp_source_open_take_syntax(open);
         CHECK(!xlsp_source_open_take_workspace(open));xr_compile_resources_release(resources);
         size_t sites=0;
-        for(size_t probe=0;probe<=sites;++probe) {
+        for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
             lsp_json_calls=0;lsp_json_fail=probe?probe-1:SIZE_MAX;lsp_json_injected=false;
             XrJsonValue *out=NULL;XrXirStatus status=xlsp_source_open_diagnostics_json(open,buffer,syntax,&out);
             if(!probe){CHECK(status==XR_XIR_OK);open_diagnostic_facts(out,mode);sites=lsp_json_calls;CHECK(sites);}
@@ -95,30 +99,16 @@ static void open_json_cases(const char *root_uri,const char *lib_uri) {
 }
 #include "lsp_open_diagnostic_routing.h"
 #include "lsp_source_request_cases.h"
-#ifdef XR_LSP_SOURCE_WORKER_CASES
 #include "lsp_source_async_cases.h"
-#endif
 static int open_run(int argc,char **argv) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_ledger;(void)sdk_unlimited;
-    CHECK(argc==3||argc==4);XrCompileResourceLimits limits=xr_source_compile_default_resource_limits();
-    if(argc==4) {
-        if(!strcmp(argv[3],"--source-request")||!strcmp(argv[3],"--source-request-faults")) {
-            source_request_cases(argv[1],argv[2],!strcmp(argv[3],"--source-request-faults"));
-#ifdef XR_LSP_SOURCE_WORKER_CASES
-            source_async_cases(argv[1],argv[2]);
-#endif
-            return 0;
-        }
-        bool faults=!strcmp(argv[3],"--diagnostic-routing-faults");
-        CHECK(faults||!strcmp(argv[3],"--diagnostic-routing"));
-        routing_run(argv[1],argv[2],faults);return 0;
-    }
+    CHECK(argc==3);XrCompileResourceLimits limits=xr_source_compile_default_resource_limits();
     /* A program with a mistake is constructed again without it, and that is when
      * it holds the most. A limit that only the second construction meets leaves
      * the first answer in place; a lower one ends the request. */
     for(unsigned mode=0;mode<3;++mode) {
         size_t sites=0;XrCompileResourceStats stats={0};
-        for(size_t probe=0;probe<=sites;++probe) {
+        for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
             runtime_attempts=0;runtime_fail_at=probe?probe-1:SIZE_MAX;
             XrXirStatus status=open_once(argv[1],argv[2],mode,limits,probe?NULL:&stats);
             if(!probe){CHECK(status==XR_XIR_OK);sites=runtime_attempts;CHECK(sites);}
@@ -141,9 +131,14 @@ static int open_run(int argc,char **argv) {
         CHECK(open_once(argv[1],argv[2],mode,limits,NULL)==XR_XIR_OK);
         printf("LSP open mode=%u actual compiler sites=%zu, charged held-memory boundary, producer death, physical=0/0\n",mode,sites);
     }
-    open_json_cases(argv[1],argv[2]);routing_run(argv[1],argv[2],false);return 0;
+    open_json_cases(argv[1],argv[2]);routing_run(argv[1],argv[2]);
+    source_request_cases(argv[1],argv[2]);source_async_cases(argv[1],argv[2]);return 0;
 }
+#if XR_OS_WINDOWS
 int wmain(int argc,wchar_t **wide) {
     XrWinPathStatus status;char **argv=xr_win_utf16_arguments(argc,wide,&status);CHECK(argv);
     int result=open_run(argc,argv);xr_win_utf8_arguments_free(argc,argv);return result;
 }
+#else
+int main(int argc,char **argv) {return open_run(argc,argv);}
+#endif

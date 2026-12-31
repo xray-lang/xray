@@ -1,8 +1,0 @@
-// death: E0432
-var a = [10, 20, 30]
-var ai = a.iterator()
-while (ai.hasNext()) {
-    print("arr " + string(ai.next()))
-}
-print("arr-has " + string(ai.hasNext()))
-print("unreachable " + string(ai.next()))

@@ -1,9 +1,0 @@
-fn escaped_int_slice() -> Slice<i64> {
-    var src = Array<i64>(4, 0)
-    src[0] = 10
-    src[1] = 20
-    var view: Slice<i64> = src[0:2]
-    return view
-}
-
-print(len(escaped_int_slice()))

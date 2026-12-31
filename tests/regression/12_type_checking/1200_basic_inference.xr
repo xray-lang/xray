@@ -27,12 +27,6 @@ fn test_bool_literal() {
     expectEqual(typeName(y), "bool")
 }
 
-@test
-fn test_null_literal() {
-    var x = null
-    expectEqual(typeName(x), "null")
-}
-
 // ===== Array Inference =====
 @test
 fn test_array_int() {
@@ -58,14 +52,6 @@ fn test_array_nested() {
     var arr = [[1, 2], [3, 4]]
     expectEqual(typeName(arr), "Array")
     expectEqual(arr[0][0], 1)
-}
-
-// ===== Map Inference =====
-@test
-fn test_map_basic() {
-    var m = {"a": 1, "b": 2}
-    expectEqual(typeName(m), "Map")
-    expectEqual(m.get("a"), 1)
 }
 
 @test
@@ -146,15 +132,6 @@ fn test_ternary_same_type() {
     var x = true ? 1 : 2
     expectEqual(typeName(x), "i64")
     expectEqual(x, 1)
-}
-
-@test
-fn test_ternary_different_types() {
-    var cond = true
-    // When types differ, result is the common type or any
-    var x = cond ? 1 : "hello"
-    // Either int, string, or any depending on implementation
-    expect(x == 1)
 }
 
 // ===== Variable Reassignment =====

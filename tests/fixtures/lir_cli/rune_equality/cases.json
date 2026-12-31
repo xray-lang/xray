@@ -1,8 +1,6 @@
 {
   "runes_context": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "runes_invalid_arity": {
     "source_error": ":2:10: error: `runes` takes no arguments"
@@ -14,9 +12,7 @@
     "source_error": ":3:36: error: E0352: `==` and `!=` need two values of one type"
   },
   "from_rune": {
-    "exit": 0,
     "stdout": "雪 true 1\n😀 1\nA é 雪 😀\n1 2 3 4\ntrue true true\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_string_rune_create(": 2
     }
@@ -37,14 +33,10 @@
     "source_error": ":1:14: error: string.fromRune requires its declared static signature"
   },
   "letter": {
-    "exit": 0,
-    "stdout": "true false\ntrue 1\ntrue true false false false\ntrue true true true true\nfalse false false false\ntrue true true false\nfalse false false false false\n",
-    "stderr": ""
+    "stdout": "true false\ntrue 1\ntrue true false false false\ntrue true true true true\nfalse false false false\ntrue true true false\nfalse false false false false\n"
   },
   "number": {
-    "exit": 0,
-    "stdout": "true true false false\ntrue 1\ntrue 2\nfalse true true\nfalse true true\nfalse true true\nfalse true true\nfalse true true\ntrue false true\ntrue false true\nfalse false false\nfalse false false\nfalse false false\nfalse false false\nfalse false false\n",
-    "stderr": ""
+    "stdout": "true true false false\ntrue 1\ntrue 2\nfalse true true\nfalse true true\nfalse true true\nfalse true true\nfalse true true\ntrue false true\ntrue false true\nfalse false false\nfalse false false\nfalse false false\nfalse false false\nfalse false false\n"
   },
   "number_arity": {
     "source_error": ":1:13: error: E0355: this method does not take these arguments"
@@ -59,14 +51,10 @@
     "source_error": ":1:8: error: expected ')' after argument list"
   },
   "equality": {
-    "exit": 0,
-    "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",
-    "stderr": ""
+    "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n"
   },
   "optional": {
-    "exit": 0,
-    "stdout": "true false\nfalse true\nfalse true\ntrue false\nfalse true\ntrue false\n",
-    "stderr": ""
+    "stdout": "true false\nfalse true\nfalse true\ntrue false\nfalse true\ntrue false\n"
   },
   "ordering": {
     "source_error": ":2:17: error: E0324: this operator does not take values of these types: `rune` and `rune`"
@@ -87,8 +75,6 @@
     "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "scalar": {
-    "exit": 0,
-    "stdout": "😀\n😀\n128512\ntrue\ntrue\n57344\n1114111\n1\ntrue\ntrue\ntrue\nfalse\n7\ntrue\n0\n4294967295\n0\n1\n",
-    "stderr": ""
+    "stdout": "😀\n😀\n128512\ntrue\ntrue\n57344\n1114111\n1\ntrue\ntrue\ntrue\nfalse\n7\ntrue\n0\n4294967295\n0\n1\n"
   }
 }

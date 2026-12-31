@@ -5,7 +5,7 @@ fn worker(view: Slice<u8>) -> i64 {
 fn bad() {
     var bytes = Array<u8>(4)
     var view: Slice<u8> = bytes[0:2]
-    var task = go worker(move view)
+    var task = go worker(view)
     print(await task)
 }
 

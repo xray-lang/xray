@@ -1,0 +1,3 @@
+const ORIGINAL="same"
+const ALIAS=ORIGINAL
+const value={ORIGINAL:1, ALIAS:2}

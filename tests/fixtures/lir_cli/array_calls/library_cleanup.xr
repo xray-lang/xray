@@ -1,0 +1,2 @@
+import {text,order} from "./_cleanup-values"
+print(comptime text(),comptime order())

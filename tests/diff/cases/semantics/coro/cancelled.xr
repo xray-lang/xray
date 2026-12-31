@@ -1,0 +1,10 @@
+// A program that nothing cancelled sees `false`.
+
+fn test_cancelled() {
+    const is_cancelled = Task.isCancelled()
+    print(is_cancelled)
+}
+
+test_cancelled()
+
+test_cancelled()

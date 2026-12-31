@@ -1,0 +1,11 @@
+enum GoErr { Failed { reason: string } }
+
+fn fail() throws(GoErr) -> i64 {
+    throw GoErr.Failed { reason: "observed" }
+}
+
+var task = go fail()
+match (task.awaitResult()) {
+    TaskResult.Error { error: err } => print("caught"),
+    _ => print("unexpected"),
+}

@@ -1,31 +1,45 @@
 {
-  "array_equal": {"exit": 0, "stdout": "arrays equal\n", "stderr": ""},
-  "array_not_equal": {"exit": 0, "stdout": "arrays unequal\n", "stderr": ""},
-  "default_shared_view": {"exit": 0, "stdout": "7\n7\n7\n", "stderr": ""},
-  "default_separate_view": {"exit": 0, "stdout": "9\n42\n", "stderr": ""},
-  "default_invoke_view": {"exit": 0, "stdout": "7\n7\n", "stderr": ""},
-  "default_ref_separate_read": {"exit": 0, "stdout": "7\n10\n", "stderr": ""},
-  "expect_equal_callers": {"exit": 0, "stdout": "library: Color.Red != Color.Green\nlibrary: Mine.One != Mine.Two\nlibrary: null != Mine.Two\nuser: 1 != 2\nstruct: Fifth.V != Fifth.W\nstatic: Fourth.P != Fourth.Q\nmethod: Third.A != Third.B\nclosure: Side.Left != Side.Right\nTone.Low != null\nvalue: Sixth.M != Sixth.N\ntask: 4 != 3\ncleanup\n[\"x\", \"y\"] != [\"x\"]\n\"a\" != \"b\"\nread 3: 1 != 2\nequal\n3\n", "stderr": ""},
-  "expect_equal_values": {"exit": 0, "stdout": "1 != 2\nsum: 1 != 2\nequal\n0.30000000000000004 != 0.3\nnan != nan\n1.5 != 2.0\n255 != 0\ntrue != false\n\"a\" != \"\"\nname: \"a\" != \"b\"\n\"null\" != \"a\nb\"\nColor.Red != Color.Green\n[1, 2] != [1]\n[\"a\"] != [\"a\", \"b\"]\n[[1], [2]] != [[1], []]\n4 != null\n[\"a\", null] != [\"a\", \"\"]\n1 != 2\n\"x\" != \"y\"\nTone.Low != Tone.High\n[1.0] != [2.0]\nbox: Side.Left != Side.Right\n", "stderr": ""},
-  "expect_throws_owned_result": {
-    "exit": 0,
-    "stdout": "alias alive\nlast receiver released\n",
-    "stderr": ""
+  "array_equal": {
+    "stdout": "arrays equal\n"
   },
-  "json_rest_method": {"exit": 0, "stdout": "7\n7\n{\"extra\":true}\ntrue\n", "stderr": ""},
-  "scalar_tuple_result": {"exit": 0, "stdout": "2\n6\nfalse\n2\n2\ntrue\nnegative length\n", "stderr": ""},
+  "array_not_equal": {
+    "stdout": "arrays unequal\n"
+  },
+  "default_shared_view": {
+    "stdout": "7\n7\n7\n"
+  },
+  "default_separate_view": {
+    "stdout": "9\n42\n"
+  },
+  "default_invoke_view": {
+    "stdout": "7\n7\n"
+  },
+  "default_ref_separate_read": {
+    "stdout": "7\n10\n"
+  },
+  "expect_equal_callers": {
+    "stdout": "library: Color.Red != Color.Green\nlibrary: Mine.One != Mine.Two\nlibrary: null != Mine.Two\nuser: 1 != 2\nstruct: Fifth.V != Fifth.W\nstatic: Fourth.P != Fourth.Q\nmethod: Third.A != Third.B\nclosure: Side.Left != Side.Right\nTone.Low != null\nvalue: Sixth.M != Sixth.N\ntask: 4 != 3\ncleanup\n[\"x\", \"y\"] != [\"x\"]\n\"a\" != \"b\"\nread 3: 1 != 2\nequal\n3\n"
+  },
+  "expect_equal_values": {
+    "stdout": "1 != 2\nsum: 1 != 2\nequal\n0.30000000000000004 != 0.3\nnan != nan\n1.5 != 2.0\n255 != 0\ntrue != false\n\"a\" != \"\"\nname: \"a\" != \"b\"\n\"null\" != \"a\nb\"\nColor.Red != Color.Green\n[1, 2] != [1]\n[\"a\"] != [\"a\", \"b\"]\n[[1], [2]] != [[1], []]\n4 != null\n[\"a\", null] != [\"a\", \"\"]\n1 != 2\n\"x\" != \"y\"\nTone.Low != Tone.High\n[1.0] != [2.0]\nbox: Side.Left != Side.Right\n"
+  },
+  "expect_throws_owned_result": {
+    "stdout": "alias alive\nlast receiver released\n"
+  },
+  "json_rest_method": {
+    "stdout": "7\n7\n{\"extra\":true}\ntrue\n"
+  },
+  "scalar_tuple_result": {
+    "stdout": "2\n6\nfalse\n2\n2\ntrue\nnegative length\n"
+  },
   "direct_error_with_live_tasks": {
-    "exit": 0,
     "stdout": "12\ncaught\n11\n12\n0\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
   "invoke_resume_owner_edges": {
-    "exit": 0,
-    "stdout": "22\n25\n",
-    "stderr": ""
+    "stdout": "22\n25\n"
   },
   "uncaught_error_with_live_task": {
     "exit": 1,
@@ -36,72 +50,56 @@
     }
   },
   "a08_direct_throw_mixed": {
-    "exit": 0,
-    "stdout": "business\n",
-    "stderr": ""
+    "stdout": "business\n"
   },
   "direct_throw_scalar_payload": {
-    "exit": 0,
-    "stdout": "37\n",
-    "stderr": ""
+    "stdout": "37\n"
   },
   "record_result": {
-    "exit": 0,
-    "stdout": "9\n9\ntrue\ntrue\n10\n10\n",
-    "stderr": ""
+    "stdout": "9\n9\ntrue\ntrue\n10\n10\n"
   },
   "indirect_unit_owned_error": {
-    "exit": 0,
-    "stdout": "10\n20\ncafé!\n",
-    "stderr": ""
+    "stdout": "10\n20\ncafé!\n"
   },
   "indirect_unit_panic": {
     "exit": 1,
     "stdout": "started\n",
-    "stderr": "[Uncaught Panic] E0445: unexpected panic\n    at {raw_source}:5:5\n"
+    "stderr": "[Uncaught Panic] E0445: unexpected panic\n    at {source}:5:5\n"
   },
   "assert_throws_distinct": {
-    "exit": 0,
-    "stdout": "parcel\nmessage\ncount\nparcel again\nafter\n",
-    "stderr": ""
+    "stdout": "parcel\nmessage\ncount\nparcel again\nafter\n"
   },
   "assert_throws_unexpected_panic": {
     "exit": 1,
     "stdout": "body\n",
-    "stderr": "[Uncaught Panic] E0445: action panic\n    at {raw_source}:5:5\n"
+    "stderr": "[Uncaught Panic] E0445: action panic\n    at {source}:5:5\n"
   },
   "assert_throws_normal": {
     "exit": 1,
     "stdout": "body\n",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:8:5\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {source}:8:5\n"
   },
   "assert_throws_never_string": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:4:1\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {source}:4:1\n"
   },
   "assert_throws_record_normal": {
     "exit": 1,
     "stdout": "body\n",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:10:5\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {source}:10:5\n"
   },
   "assert_throws_explicit": {
     "source_error": ":2:1: error: this type argument follows from the callback and cannot be written"
   },
   "closed_send": {
-    "exit": 0,
-    "stdout": "owned payload\nsend-cleanup\n",
-    "stderr": ""
+    "stdout": "owned payload\nsend-cleanup\n"
   },
   "a03_panic_only_pure": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "await_never_aggregates": {
-    "exit": 0,
-    "stdout": "42\n42\n42\n",
-    "stderr": ""
+    "stdout": "42\n42\n42\n"
   },
   "await": {
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
@@ -119,9 +117,7 @@
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "nested_never_string_argument": {
-    "exit": 0,
-    "stdout": "prepare\n42\n",
-    "stderr": ""
+    "stdout": "prepare\n42\n"
   },
   "nested_never_string_error": {
     "exit": 1,
@@ -129,9 +125,7 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Problem.Rejected\n"
   },
   "success": {
-    "exit": 0,
-    "stdout": "ordinary\nvalue\n17\nunit\ndone\n",
-    "stderr": ""
+    "stdout": "ordinary\nvalue\n17\nunit\ndone\n"
   },
   "scalar_failure": {
     "exit": 1,
@@ -166,19 +160,13 @@
     "source_error": ":5:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "markers": {
-    "exit": 0,
-    "stdout": "42\n42\n42\n42\n42\n",
-    "stderr": ""
+    "stdout": "42\n42\n42\n42\n42\n"
   },
   "a10_consumed_sources": {
-    "exit": 0,
-    "stdout": "42\n42\nalive\n",
-    "stderr": ""
+    "stdout": "42\n42\nalive\n"
   },
   "a10_dead_handler_generic_storage": {
-    "exit": 0,
-    "stdout": "1\n42\n5\n6\n",
-    "stderr": ""
+    "stdout": "1\n42\n5\n6\n"
   },
   "a10_dead_handler_redundant": {
     "source_error": ":3:56: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
@@ -237,9 +225,7 @@
     "source_error": ":2:69: error: Task.timeout requires its Task and i64 duration"
   },
   "select_send": {
-    "exit": 0,
-    "stdout": "sent\npayload\n",
-    "stderr": ""
+    "stdout": "sent\npayload\n"
   },
   "xml_strict_diagnostic": {
     "exit": 1,
@@ -247,19 +233,13 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.At(Problem.MismatchedTag, 2, 15, \"Mismatched closing tag\")\n"
   },
   "checked_generic_callback_state": {
-    "exit": 0,
-    "stdout": "42\nnegative\n44\n",
-    "stderr": ""
+    "stdout": "42\nnegative\n44\n"
   },
   "callback_escaping": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "callback_suspend": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "parallel_module_mutable": {
     "source_error": ":9:35: error: E0363: a `sendable fn` cannot capture the `var` `total` (a closure → add → total); pass its value as an argument"
@@ -274,19 +254,13 @@
     "source_error": ":9:9: error: a nosuspend function must not suspend: the closure at line 8, which may suspend"
   },
   "parallel_task": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "parallel_user_shadow": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "parallel_foreach_capture": {
-    "exit": 0,
     "stdout": "2\n530944\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -300,17 +274,13 @@
     }
   },
   "parallel_map_order": {
-    "exit": 0,
     "stdout": "2\n1024\n0\n261121\n262144\n1046529\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_map_small": {
-    "exit": 0,
     "stdout": "7\n11\n2\n11\n0\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -324,22 +294,16 @@
     }
   },
   "parallel_map_into": {
-    "exit": 0,
-    "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
-    "stderr": ""
+    "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n"
   },
   "parallel_foreach_limits": {
-    "exit": 0,
-    "stdout": "0\nbad workers\n0\n7\n0\n",
-    "stderr": ""
+    "stdout": "0\nbad workers\n0\n7\n0\n"
   },
   "parallel_reduce_effectful": {
     "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
   },
   "parallel_reduce_sum": {
-    "exit": 0,
     "stdout": "2\n530961\n17\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -369,17 +333,13 @@
     }
   },
   "parallel_map_into_workers": {
-    "exit": 0,
     "stdout": "2\n1024\n-1013\n9\n11\n1033\ntrue\n2\n22\n22\ntrue\n0\ntrue\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_plan_lanes": {
-    "exit": 0,
     "stdout": "2\n2\n2\n42\n0\n2048\nnegative workers\n0\n10240\nclosed\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -399,9 +359,7 @@
     "source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"
   },
   "parallel_plan_reduce": {
-    "exit": 0,
     "stdout": "523793\n2\n21\n1023\n-37\nnegative workers\n47\nclosed\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -415,25 +373,19 @@
     }
   },
   "parallel_reduce_local_combine": {
-    "exit": 0,
     "stdout": "999\n523776\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_reduce_branch_combine": {
-    "exit": 0,
     "stdout": "1\n17\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_plan_maps": {
-    "exit": 0,
     "stdout": "2\n21\n1024\n9488\n9999\n10000\n10511\n0\n2\n21\n2048\n1024\n9488\n9999\n10000\n10511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -447,33 +399,25 @@
     }
   },
   "parallel_foreach_owned_atomic": {
-    "exit": 0,
     "stdout": "523776\ntrue\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_map_scalars": {
-    "exit": 0,
     "stdout": "256\n0\n127\n128\n255\n256\n9223372036854775808\n9223372036854775936\n9223372036854776063\n512\n-128.25\n-0.75\n-0.25\n127.25\n0\n2\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_map_into_scalars": {
-    "exit": 0,
     "stdout": "true\ntrue\ntrue\ntrue\ntrue\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
   },
   "parallel_plan_map_scalars": {
-    "exit": 0,
     "stdout": "129\n0\n1\n9223372036854776832\n9223372036854776960\n9223372036854777087\n-63.625\n-0.125\n0.375\n63.875\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n3\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -482,9 +426,7 @@
     "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
   },
   "parallel_reduce_scalars": {
-    "exit": 0,
     "stdout": "1\n9223372036854907136\n192.75\n19.25\n2\n-63.5\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     }
@@ -493,9 +435,7 @@
     "source_error": ":9:1: error: parallel.reduce combine requires a side-effect-free scalar function"
   },
   "parallel_plan_reduce_scalars": {
-    "exit": 0,
     "stdout": "129\n239\n9223372036854873984\n9223372036854775808\n30.25\n-19.25\n2\n3\n-63.625\nclosed\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     },
@@ -506,9 +446,7 @@
     }
   },
   "parallel_map_strings": {
-    "exit": 0,
     "stdout": "256\nliteral\nvalue--127\nvalue--1\nliteral\nvalue-127\n0\n2\nworker literal\n",
-    "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
     },
@@ -525,9 +463,7 @@
     }
   },
   "scoped_callback": {
-    "exit": 0,
-    "stdout": "42\n-18\n2\n",
-    "stderr": ""
+    "stdout": "42\n-18\n2\n"
   },
   "rune_error_payload": {
     "exit": 1,

@@ -14,16 +14,16 @@ fn test_json_scalar_widening() {
 
 @test
 fn test_json_parse_object_and_array() {
-    var root = JSON.parseValue("{\"user\":{\"name\":\"Ada\"},\"items\":[1,2,3]}")
-    expectEqual(JSON.require<string>(root, ["user", "name"]), "Ada")
-    expectEqual(JSON.require<i64>(root, ["items", 1]), 2)
+    var root = try! JSON.parseValue("{\"user\":{\"name\":\"Ada\"},\"items\":[1,2,3]}")
+    expectEqual(try! JSON.require<string>(root, ["user", "name"]), "Ada")
+    expectEqual(try! JSON.require<i64>(root, ["items", 1]), 2)
     expect(JSON.isObject(root))
 }
 
 @test
 fn test_json_object_alias_is_map() {
-    var obj: JSON.Object = JSON.parseObject("{\"port\":8080}")
+    var obj: JSON.Object = try! JSON.parseObject("{\"port\":8080}")
     obj.set("host", "localhost")
     expectEqual(typeName(obj), "Map")
-    expectEqual(JSON.require<string>(obj, ["host"]), "localhost")
+    expectEqual(try! JSON.require<string>(obj, ["host"]), "localhost")
 }

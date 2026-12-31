@@ -1,0 +1,16 @@
+@entry(main)
+import time
+import {storedLength} from "./_array_owner_module"
+fn read(a:Array<string>)->i64 {return len(a)}
+main fn exercise() {
+var empty:Array<string> = []; var emptyCopy=copy empty
+var numbers=[1, 2, 3]; var numbersCopy=copy numbers
+var text="世"; var words=[text, text+"😀"]; var copied=copy words
+var nested=[words, copied]; var nestedCopy=copy nested
+words=["replacement"]; nested=[]; text="changed"
+print(len(emptyCopy), len(numbersCopy), read(copied), len(nestedCopy))
+time.sleep(1)
+print(read(copied), len(words), len(nestedCopy), storedLength())
+}
+exercise()
+exercise()

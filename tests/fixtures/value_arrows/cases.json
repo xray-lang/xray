@@ -1,0 +1,78 @@
+{
+  "bare": {
+    "source_error": "{source}:1:15: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "empty": {
+    "source_error": "{source}:1:16: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "typed": {
+    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "block": {
+    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "match": {
+    "source_error": "{source}:1:27: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "guard": {
+    "source_error": "{source}:1:39: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "receive": {
+    "source_error": "{source}:1:35: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "send": {
+    "source_error": "{source}:1:29: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "timeout": {
+    "source_error": "{source}:1:30: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "default": {
+    "source_error": "{source}:1:23: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "interpolation": {
+    "source_error": "{source}:1:33: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "raw_interpolation": {
+    "source_error": "{source}:1:34: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "block_interpolation": {
+    "source_error": "{source}:2:24: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "nested_interpolation": {
+    "source_error": "{source}:1:37: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+  },
+  "return": {
+    "source_error": "{source}:1:10: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "function_type": {
+    "source_error": "{source}:1:20: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "fn_lambda": {
+    "source_error": "{source}:1:24: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "nosuspend": {
+    "source_error": "{source}:1:34: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "escaping": {
+    "source_error": "{source}:1:33: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "method": {
+    "source_error": "{source}:1:22: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "interpolation_type": {
+    "source_error": "{source}:1:27: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  },
+  "literal_block": {
+    "source_error": "{source}:1:33: error: loop labels can only annotate loops"
+  },
+  "missing_comma": {
+    "source_error": "{source}:2:2: error: expected ',' between match arms"
+  },
+  "check": {},
+  "syntax": {
+    "source_error": "{source}:5:30: error: E0351: there is no type with this name here: `Buffer`\n{source}:7:24: error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint"
+  },
+  "runtime": {
+    "stdout": "8\n7\n9\n12\n11\n"
+  }
+}

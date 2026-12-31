@@ -1,0 +1,6 @@
+@entry(main)
+import {next} from "./_library"
+export main fn advance() -> i64 { return next() }
+
+print(advance())
+print(advance())

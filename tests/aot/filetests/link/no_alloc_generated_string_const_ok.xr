@@ -1,7 +1,0 @@
-import os
-
-fn xray_no_alloc_os_arch_const_ok() -> string {
-    return os.arch()
-}
-
-print(xray_no_alloc_os_arch_const_ok())

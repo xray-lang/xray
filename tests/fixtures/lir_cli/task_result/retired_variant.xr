@@ -1,0 +1,1 @@
+fn old(r:TaskResult<i64,Never>) { match (r) { TaskResult.Panic { info: _ } => {}, _ => {}, } }

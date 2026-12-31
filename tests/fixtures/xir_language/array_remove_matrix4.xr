@@ -1,0 +1,62 @@
+import "./_array_remove_matrix4_producer" as producer
+
+struct Record {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+}
+
+struct Empty {
+}
+
+enum Flag {
+    Empty,
+    Text { text: string }
+}
+
+class Box {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+}
+
+fn layer<T>(item: move T) -> T? {
+    return item
+}
+
+fn case0() -> Array<i64??> {
+    return producer.round<i64?>(null)
+}
+
+fn case1() -> Array<i64???> {
+    return producer.round<i64??>(layer<i64?>(null))
+}
+
+fn case2() -> i64 {
+    var values = [fn() -> i64 {
+        return 7
+    }, fn() -> i64 {
+        return 7
+    }]
+    const first = values.shift()!
+    const last = values.pop()!
+    const empty = values.pop()
+    const empty2 = values.shift()
+    if (empty != null || empty2 != null) {
+        return -1
+    }
+    return first() + last()
+}
+
+fn case3() -> Array<Box?> {
+    return producer.round<Box>(Box(7))
+}
+
+print(case0())
+print(case1())
+print(case2())
+case3()

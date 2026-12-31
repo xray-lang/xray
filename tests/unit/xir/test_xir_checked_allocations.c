@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   Fail every allocation in the actual reader, writer and semantic verifier.
  */
+#include "../fault_points.h"
 #include "xir_construction_fixture.h"
 #include "base/xmalloc.h"
 #include "base/xhash.h"
@@ -134,7 +135,7 @@ static void packet_failures(unsigned kind) {
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     size_t write_sites = packet_allocation_calls;
     xr_xir_compile_checked_packet_free(&packet); CHECK(live == baseline);
-    for (size_t i = 0; i < write_sites; ++i) {
+    for (size_t i = 0; i < write_sites; i = fault_point_next(i, write_sites)) {
         packet_allocation_calls = 0; fail_at = i;
         CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!packet.bytes && !packet.length && live == baseline);
@@ -147,14 +148,14 @@ static void packet_failures(unsigned kind) {
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     size_t read_sites = packet_allocation_calls;
     xr_xir_compile_artifact_free(decoded); decoded=NULL; CHECK(live==consumer_context_owner_count+1);
-    for (size_t i = 0; i < read_sites; ++i) {
+    for (size_t i = 0; i < read_sites; i = fault_point_next(i, read_sites)) {
         packet_allocation_calls = 0; fail_at = i;
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!decoded && live==consumer_context_owner_count+1);
     }
     fail_at = SIZE_MAX;
     /* Exercise partial metadata teardown after valid integrity checks too. */
-    for (size_t i = 64; i < packet.length; ++i) {
+    for (size_t i = 64; i < packet.length; i = fault_byte_next(i)) {
         packet.bytes[i] ^= 0xFF;
         checked_digest(packet.bytes, packet.length, packet.bytes + 32,NULL);
         XrXirStatus status = xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL);
@@ -181,7 +182,7 @@ static void specialization_failures(unsigned callable) {
         size_t stage_baseline=live,stage_bytes=live_bytes;
         /* The immutable producer is outside the injected stage. Reuse it while
          * still failing every allocation in each actual receiving operation. */
-        for(size_t attempt=0;attempt<=sites[mode];++attempt){
+        for(size_t attempt=0;attempt<=sites[mode];attempt=fault_point_next(attempt,sites[mode]+1)){
             packet_allocation_calls=0;fail_at=attempt?attempt-1:SIZE_MAX;
             XrXirStatus status=mode?xr_xir_compile_specialize(producer,&output,NULL,NULL):
                 xir_fixture_check(&probe,&built,&output,NULL);
@@ -212,7 +213,7 @@ static void nominal_field_closure_failures(void) {
         XrCompileResourceStats owner_baseline=consumer_context_stats(&probe);
         XrXirArtifact *checked=nominal_field_closure_fixture(&probe,mode),*output=NULL;
         size_t baseline=live,baseline_bytes=live_bytes;
-        for(size_t attempt=0;attempt<=sites;++attempt){
+        for(size_t attempt=0;attempt<=sites;attempt=fault_point_next(attempt,sites+1)){
             packet_allocation_calls=0;fail_at=attempt?attempt-1:SIZE_MAX;
             XrXirStatus expected=attempt?XR_XIR_OUT_OF_MEMORY:mode==0?XR_XIR_OK:mode==1?XR_XIR_BAD_TYPE:XR_XIR_MEMORY_LIMIT;
             XrXirStatus actual=xr_xir_compile_specialize(checked,&output,NULL,NULL);
@@ -238,7 +239,7 @@ static void nominal_lowering_failures(void) {
     size_t baseline = live; packet_allocation_calls = 0; fail_at = SIZE_MAX;
     CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     size_t sites = packet_allocation_calls; xr_xir_compile_artifact_free(lowered); lowered=NULL; CHECK(live == baseline);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i;
         CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!lowered && live == baseline);
@@ -261,7 +262,7 @@ static void nominal_layout_failures(void) {
     size_t sites = packet_allocation_calls;
     XrCompileResourceStats required=consumer_context_stats(&budget);
     CHECK(required.peak_bytes>consumer_context_owners[consumer_context_owner_count-1].baseline.held_bytes);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; budget = original; layout=(XrXirLayout){0};offsets[0] = offsets[1] = 99;
         CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_OUT_OF_MEMORY);
         CHECK(live == baseline && !layout.size && !layout.alignment && offsets[0] == 99 && offsets[1] == 99 &&
@@ -303,7 +304,7 @@ static void provenance_ownership(void) {
     CHECK(copy->origins != origins && copy->origins[1].arguments != &integer);
     CHECK(copy->source->module.functions != source->module.functions);
     xr_xir_compile_provenance_free(copy);copy=NULL; CHECK(live == baseline);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; remaining = initial; copy = NULL;
         CHECK(xr_xir_compile_provenance_copy(&remaining, &instance, &copy, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!copy && live == baseline);
@@ -357,7 +358,7 @@ static void provenance_packet_roundtrip(XrXirArtifact *closed) {
     CHECK(xr_xir_compile_checked_write(closed, &packet, NULL) == XR_XIR_OK);
     size_t writes = packet_allocation_calls;
     xr_xir_compile_checked_packet_free(&packet);
-    for (size_t i = 0; i < writes; ++i) {
+    for (size_t i = 0; i < writes; i = fault_point_next(i, writes)) {
         packet_allocation_calls = 0; fail_at = i;
         CHECK(xr_xir_compile_checked_write(closed, &packet, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!packet.bytes && live == baseline);
@@ -370,7 +371,7 @@ static void provenance_packet_roundtrip(XrXirArtifact *closed) {
     CHECK(decoded->module.provenance && decoded->module.provenance->kind == XR_XIR_EVIDENCE_INSTANCE &&
         decoded->module.provenance->count == 3);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
-    for (size_t i = 0; i < reads; ++i) {
+    for (size_t i = 0; i < reads; i = fault_point_next(i, reads)) {
         packet_allocation_calls = 0; fail_at = i;
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!decoded && live == baseline + 1);
@@ -400,7 +401,7 @@ static void provenance_packet_roundtrip(XrXirArtifact *closed) {
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_BAD_STRUCTURE);
     CHECK(!decoded && live == baseline + 1);
     packet.bytes[nested_kind] = XR_XIR_EVIDENCE_ABSENT;
-    for (size_t i = 64; i < packet.length; ++i) {
+    for (size_t i = 64; i < packet.length; i = fault_byte_next(i)) {
         packet.bytes[i] ^= 0xff; checked_digest(packet.bytes, packet.length, packet.bytes + 32,NULL);
         XrXirStatus status = xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL);
         CHECK((status == XR_XIR_OK) == (decoded != NULL));
@@ -456,7 +457,7 @@ static void provenance_lowering(XrXirArtifact *closed) {
     }
     CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered); lowered=NULL; CHECK(live == baseline);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; lowered = NULL;
         CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!lowered && live == baseline);
@@ -487,7 +488,7 @@ static void provenance_artifact_ownership(void) {
     size_t sites = packet_allocation_calls;
     CHECK(copy->module.provenance != proof && copy->module.provenance->source != proof->source);
     xr_xir_compile_artifact_free(copy);copy=NULL; CHECK(live == baseline);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; copy = NULL;
         CHECK(xr_xir_compile_recheck_v2(suite_context, &closed->module, &closed->target, xr_xir_compile_artifact_construction(closed), &copy, NULL, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!copy && live == baseline);

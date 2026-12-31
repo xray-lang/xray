@@ -80,66 +80,9 @@ fn test_extends_with_type_args() {
 
 // ===== 接口属性签名 =====
 
-interface HasLength {
-    length: i64
-}
-
-class PropertyBuffer implements HasLength {
-    size: i64
-
-    init(s: i64) {
-        this.size = s
-    }
-
-    length: i64 {
-        fn() { return this.size }
-    }
-}
-
-@test
-fn test_interface_property() {
-    var b = PropertyBuffer(10)
-    expectEqual(b.length, 10)
-}
-
 // ===== 接口属性 + const 修饰 =====
 
-interface Identifiable {
-    const id: i64
-    name: string
-}
-
-class Item implements Identifiable {
-    item_id: i64
-    item_name: string
-
-    init(id: i64, name: string) {
-        this.item_id = id
-        this.item_name = name
-    }
-
-    id: i64 {
-        fn() { return this.item_id }
-    }
-
-    name: string {
-        fn() { return this.item_name }
-    }
-}
-
-@test
-fn test_interface_const_property() {
-    var it = Item(7, "widget")
-    expectEqual(it.id, 7)
-    expectEqual(it.name, "widget")
-}
-
 // ===== 泛型接口 + 属性混合 =====
-
-interface SizedCollection<T> {
-    length: i64
-    first() -> T
-}
 
 @test
 fn test_generic_interface_with_property_declares() {

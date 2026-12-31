@@ -1,0 +1,3 @@
+class Item{}
+class Base{child:Item}
+class Child extends Base{}

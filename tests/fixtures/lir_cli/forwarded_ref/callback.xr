@@ -1,0 +1,20 @@
+// A callback changes the variable that its caller passes on by reference,
+// in a run and in a value computed while compiling.
+fn forward<T>(f: fn(ref T) -> i64, x: ref T) -> i64 { return f(ref x) }
+fn answer() -> i64 {
+    var x = 40
+    return forward<i64>(fn(value) -> i64 { value += 2; return value }, ref x)
+}
+fn apply<T>(f: fn(ref T) -> i64, x: ref T, seed: move T) -> i64 {
+    x = move seed
+    return f(ref x)
+}
+fn exercise() -> i64 {
+    var a = 1
+    var b = 9
+    const first = apply<i64>(fn(v) -> i64 { v += 2; return v }, ref a, 20)
+    const second = apply<i64>(fn(v) -> i64 { v += 4; return v }, ref b, 30)
+    return first * 1000000 + second * 10000 + a * 100 + b
+}
+print(answer(), comptime answer())
+print(exercise(), comptime exercise())

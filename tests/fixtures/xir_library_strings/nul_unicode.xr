@@ -1,1 +1,0 @@
-export fn bad()->string{return "a\u{0}b";}

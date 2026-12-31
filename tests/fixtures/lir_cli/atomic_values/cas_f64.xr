@@ -1,0 +1,6 @@
+const counter = Atomic(1.5)
+const alias = counter
+var (old, matched) = alias.compareExchange(1.5, 2.25)
+print(old == 1.5, matched, counter.load() == 2.25)
+var (failed, rejected) = counter.compareExchange(1.5, 9.0)
+print(failed == 2.25, rejected, alias.load() == 2.25)

@@ -125,11 +125,3 @@ fn test_copy_const_map_returns_mutable_owned_copy() {
     expectEqual(len(n), 2)
 }
 
-@test
-fn test_copy_const_object_returns_mutable_owned_copy() {
-    const b = CopyBox(1)
-    var c = copy b
-    c.value = 2
-    expectEqual(b.value, 1)
-    expectEqual(c.value, 2)
-}

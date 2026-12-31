@@ -1,0 +1,2 @@
+fn holds<T: AtomicNumber>(value: T) -> bool { return true }
+print(holds(1))

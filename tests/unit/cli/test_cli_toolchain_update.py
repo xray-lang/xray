@@ -8,7 +8,6 @@ import tomllib
 
 exe, parent = map(lambda value: Path(value).resolve(), sys.argv[1:3])
 parent.mkdir(parents=True, exist_ok=True)
-resources = sys.argv[3:] == ["--resources"]
 records = []
 with tempfile.TemporaryDirectory(prefix="transaction-中-", dir=parent) as directory:
     root = Path(directory)
@@ -64,10 +63,9 @@ with tempfile.TemporaryDirectory(prefix="transaction-中-", dir=parent) as direc
     for i, target in enumerate(targets):
         assert data["target"][target] == {"provider": "msvc", "compiler": f"C:/owned/{i}/cl.exe"}
     print("8 concurrent writers: all disjoint updates retained", flush=True)
-    if resources:
-        result = subprocess.run([str(exe), str(config), "faults"], capture_output=True, timeout=300)
-        sys.stdout.buffer.write(result.stdout)
-        sys.stdout.flush()
-        assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
+    result = subprocess.run([str(exe), str(config), "faults"], capture_output=True, timeout=300)
+    sys.stdout.buffer.write(result.stdout)
+    sys.stdout.flush()
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
     assert set(config.parent.iterdir()) == {config, Path(str(config) + ".lock")}
 (parent / "records.json").write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

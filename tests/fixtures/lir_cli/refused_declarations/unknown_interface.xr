@@ -1,0 +1,4 @@
+class Row implements Countable {
+    size() -> i64 { return 1 }
+}
+print(Row().size())

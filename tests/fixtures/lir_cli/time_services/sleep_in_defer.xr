@@ -1,0 +1,6 @@
+import time
+fn work() {
+    defer { time.sleep(1); print("clean") }
+    print("body")
+}
+work()

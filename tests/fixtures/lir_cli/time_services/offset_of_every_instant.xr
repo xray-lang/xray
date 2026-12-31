@@ -1,0 +1,5 @@
+import time
+for (at in [-9223372036854775807, -1, 32536850400000, 9223372036854775807]) {
+    const off = time.localOffset(at)
+    print(off >= -86400000 && off <= 86400000)
+}

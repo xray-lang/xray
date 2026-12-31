@@ -1,1 +1,0 @@
-var xs=[1];var value=7;xs.fill(ref value)

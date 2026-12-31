@@ -1,0 +1,2 @@
+var small: u8 = 7
+var value: i32 | string = small

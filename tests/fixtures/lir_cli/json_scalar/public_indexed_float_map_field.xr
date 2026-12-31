@@ -1,4 +1,4 @@
-import {Report, defaultsRun, read, readKnownReport, readReport} from "./generic-forward"
+import {Report, defaultsRun, read, readKnownReport, readReport} from "./indexed_float_map_field_reader"
 
 fn verify() {
     const first = readReport("{\"first\":0,\"reading\":{\"rates\":{\"雪\":-0,\"under\":-1e-400,\"minimum\":5e-324,\"tie\":9007199254740993},\"unused\":[true]},\"label\":\"北\",\"tail\":null}", JSON.UnknownFields.Ignore)

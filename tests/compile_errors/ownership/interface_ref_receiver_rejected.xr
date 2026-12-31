@@ -1,0 +1,8 @@
+// A method of an interface has no `ref` receiver, so nothing can be changed through one.
+interface Mutator {
+    ref bump() -> i64
+}
+
+fn mutate(counter: Mutator) -> i64 {
+    return counter.bump()
+}

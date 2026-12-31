@@ -1,0 +1,38 @@
+{
+  "clock_read_in_defer": {
+    "stdout": "body\ntrue\n"
+  },
+  "cpu_clock_and_offset": {
+    "stdout": "true\ntrue\ntrue\n"
+  },
+  "offset_of_every_instant": {
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "sleep_without_time": {
+    "stdout": "ok\n"
+  },
+  "sleep_waits": {
+    "stdout": "true\ntrue\n"
+  },
+  "sleep_in_defer": {
+    "stdout": "body\nclean\n"
+  },
+  "clocks_agree": {
+    "stdout_pattern": "true\ntrue\ntrue\n[12]\\d{12}\n"
+  },
+  "local_mean_time_ahead": {
+    "posix": true,
+    "set_env": {
+      "TZ": "LMT-8:05:43"
+    },
+    "stdout": "29143000\n29143000\n29143000\n29143000\n29143000\n"
+  },
+  "local_mean_time_behind": {
+    "source": "local_mean_time_ahead.xr",
+    "posix": true,
+    "set_env": {
+      "TZ": "LMT+4:56:02"
+    },
+    "stdout": "-17762000\n-17762000\n-17762000\n-17762000\n-17762000\n"
+  }
+}

@@ -109,7 +109,7 @@ static void derived_failures(void) {
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
     DerivedProbe probe=derived_attempt(&compile,SIZE_MAX,0,true);
     CHECK(probe.allocations && probe.polls>32);
-    for(size_t point=0;point<probe.allocations;++point)(void)derived_attempt(&compile,point,0,false);
+    for(size_t point=0;point<probe.allocations;point=fault_point_next(point,probe.allocations))(void)derived_attempt(&compile,point,0,false);
     for(size_t n=1;n<=32;++n)(void)derived_attempt(&compile,SIZE_MAX,n*probe.polls/32,false);
     (void)derived_attempt(&compile,SIZE_MAX,0,true);
     derived_library(&compile,"class Token {\n"

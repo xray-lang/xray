@@ -1,4 +1,4 @@
-import { bumpRef } from "../../fixtures/param_mode_import_lib"
+import { bumpRef } from "./lib/ref_exports"
 
 fn main() {
     var value = 1

@@ -1,8 +1,6 @@
 {
   "nullable_union_join": {
-    "exit": 0,
-    "stdout": "xy\n2\n4\n4\n42\n-1\n",
-    "stderr": ""
+    "stdout": "xy\n2\n4\n4\n42\n-1\n"
   },
   "nullable_union_reassigned": {
     "source_error": ":6:16: error: E0352: `len` does not take a value of this type"
@@ -11,9 +9,7 @@
     "source_error": ":5:28: error: E0379: this value may be null: check it for null or unwrap it with ! first"
   },
   "union_short_circuit": {
-    "exit": 0,
-    "stdout": "42 -1 -1\n42 -2 -2\n",
-    "stderr": ""
+    "stdout": "42 -1 -1\n42 -2 -2\n"
   },
   "union_residual": {
     "source_error": ":3:12: error: E0352: `len` does not take a value of this type"
@@ -22,9 +18,7 @@
     "source_error": ":6:16: error: E0352: `len` does not take a value of this type"
   },
   "closure_readonly": {
-    "exit": 0,
-    "stdout": "42 42 2\n",
-    "stderr": ""
+    "stdout": "42 42 2\n"
   },
   "closure_ref_after": {
     "source_error": ":5:31: error: E0379: this value may be null: check it for null or unwrap it with ! first"
@@ -36,14 +30,10 @@
     "source_error": ":3:50: error: E0379: this value may be null: check it for null or unwrap it with ! first"
   },
   "local_const_still_narrows": {
-    "exit": 0,
-    "stdout": "5\n",
-    "stderr": ""
+    "stdout": "5\n"
   },
   "top_level_const_runs": {
-    "exit": 0,
-    "stdout": "5\nabsent\n8\n",
-    "stderr": ""
+    "stdout": "5\nabsent\n8\n"
   },
   "top_level_var_rejected": {
     "source_error": ":11:26: error: E0352: this value may be null, and this place does not take null"

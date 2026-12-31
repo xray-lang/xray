@@ -1,1 +1,0 @@
-const xs=[1];xs.resize(2,7)

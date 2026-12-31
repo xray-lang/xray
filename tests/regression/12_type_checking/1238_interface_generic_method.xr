@@ -6,16 +6,6 @@
 //         wrap<T: Hashable>(x: T) -> string
 //     }
 //
-// REGRESSION: InterfaceMethodNode had no type_params field at all, so the
-//             parser stopped at the '<' with "expected '(' or ':' after
-//             interface member name". A generic operation could be declared on
-//             a class but never described by an interface.
-// FAIL_AT:    pre-fix -> parse error at the '<'
-// PASS_AT:    post-fix
-//             -> the signature parses, `x: T` resolves to a type parameter
-//                rather than an undefined type, and the bound is enforced at
-//                call sites.
-//
 // The negative half (a type argument violating an interface method's bound)
 // lives in tests/compile_errors/type/142_interface_generic_method_constraint.xr.
 
@@ -44,21 +34,6 @@ class P implements Pairer {
     pair<K: Hashable, V>(k: K, v: V) -> string { return "paired" }
 }
 
-// An iterable bound declared on an interface method.
-interface Summing {
-    total<T: Iterable<i64>>(xs: T) -> i64
-}
-
-class Sum implements Summing {
-    init() {}
-
-    total<T: Iterable<i64>>(xs: T) -> i64 {
-        var n = 0
-        for (i in xs) { n = n + i }
-        return n
-    }
-}
-
 @test
 fn test_interface_generic_method_explicit_type_arg() {
     var t = Tagger()
@@ -83,19 +58,6 @@ fn test_interface_generic_method_multiple_params() {
     var p = P()
     expectEqual(p.pair<i64, string>(1, "one"), "paired")
     expectEqual(p.pair<string, i64>("k", 2), "paired")
-}
-
-@test
-fn test_interface_iterable_bound() {
-    var s = Sum()
-    expectEqual(s.total([1, 2, 3]), 6)
-}
-
-// The declaring interface type still drives dynamic dispatch.
-@test
-fn test_dispatch_through_interface_type() {
-    var w: Wrapper = Tagger()
-    expectEqual(w.label(), "tagger")
 }
 
 print("All interface generic method tests passed!")

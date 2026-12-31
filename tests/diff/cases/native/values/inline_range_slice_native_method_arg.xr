@@ -1,0 +1,6 @@
+fn decode(raw: Array<u8>, end: i64) -> string {
+    return string.fromUtf8Lossy(raw[0:end])
+}
+
+var data: Array<u8> = [104, 105]
+print(decode(data, 2))

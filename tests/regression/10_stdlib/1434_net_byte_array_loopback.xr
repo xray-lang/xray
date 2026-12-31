@@ -33,6 +33,8 @@ fn serveBytesMaxLen(c: move NetConn) {
     if (n > 0) {
         net.writeBytes(c, buf)
     }
+    // A connection that closes with unread bytes is reset, and the reply is lost.
+    while (net.readInto(c, ref buf) > 0) {}
     net.close(c)
 }
 
@@ -45,14 +47,14 @@ fn acceptBytesMaxLen(lst: move NetListener) {
 @test
 fn test_byte_array_echo_roundtrip() {
     var maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     var port = net.port(lst)
     expect(port > 0)
 
     go acceptBytesEcho(move lst)
 
-    var c = net.dial("127.0.0.1", port)
+    var c = try! net.dial("127.0.0.1", port)
     var payload = Array<u8>([65, 0, 255, 66])
     expectEqual(net.writeBytes(c, payload), 4)
 
@@ -71,14 +73,14 @@ fn test_byte_array_echo_roundtrip() {
 @test
 fn test_read_into_maxlen_controls_length() {
     var maybeLst = tryListen(8)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     var port = net.port(lst)
     expect(port > 0)
 
     go acceptBytesMaxLen(move lst)
 
-    var c = net.dial("127.0.0.1", port)
+    var c = try! net.dial("127.0.0.1", port)
     var payload = Array<u8>([80, 81, 82, 83, 84])
     expectEqual(net.writeBytes(c, payload), 5)
 

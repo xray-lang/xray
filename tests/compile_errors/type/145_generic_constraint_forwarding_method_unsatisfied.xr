@@ -4,6 +4,10 @@
 //
 // Positive coverage: tests/regression/12_type_checking/1251_generic_constraint_forwarding.xr
 
+interface Ranked {
+    rank() -> i64
+}
+
 class Forwarder {
     init() {}
 
@@ -12,8 +16,6 @@ class Forwarder {
     }
 }
 
-fn outerC<T: Comparable>(x: T) -> T {
-    return Forwarder().pick(x)
+fn outerC<T: Ranked>(x: move T) -> T {
+    return Forwarder().pick(move x)
 }
-
-print(outerC(3))

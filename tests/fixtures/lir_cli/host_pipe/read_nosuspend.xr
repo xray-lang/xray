@@ -1,7 +1,0 @@
-import os
-
-nosuspend fn readOnce(reader: os.PipeReader) -> Array<u8> {
-    return reader.read(8)
-}
-
-print(0)

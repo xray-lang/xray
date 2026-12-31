@@ -1,0 +1,21 @@
+import {Report, initializedNote, readReport} from "./initializer_provider"
+import {counted} from "./counters"
+
+print(initializedNote())
+const explicit = try! readReport<Report>(unknown: JSON.UnknownFields.Reject, text: "{\"note\":null,\"id\":7}")
+print(explicit.note == null)
+print(explicit.id)
+
+fn localDefault() -> string {
+    counted.add(1)
+    return "湖"
+}
+
+struct LocalReport {
+    id: i64
+    note: string? = localDefault()
+}
+
+const local: LocalReport = try! readReport("{\"id\":8,\"extra\":null}")
+print(local.note ?? "missing")
+print(counted.load())

@@ -1,9 +1,0 @@
-import mem
-
-fn address() -> i64 {
-    var buffer = mem.Buffer(8)
-    var ptr = unsafe { buffer.borrowPtr() }
-    return mem.addr(ptr)
-}
-
-print(address())

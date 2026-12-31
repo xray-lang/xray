@@ -1,8 +1,0 @@
-const ch = Channel<i64>(0)
-var sent = ch.sendTimeout(7, 10)
-print(match (sent) {
-    TrySendResult.Sent => "sent",
-    TrySendResult.Full { value } => "timeout",
-    _ => "closed",
-})
-ch.close()

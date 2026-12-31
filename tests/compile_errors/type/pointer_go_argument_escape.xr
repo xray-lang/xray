@@ -1,10 +1,12 @@
-fn read(ptr: Ptr<u8>) -> u8 {
+import mem
+
+fn read(ptr: MutPtr<u8>) -> u8 {
     return unsafe { ptr.deref() }
 }
 
 fn run() {
-    const local = c"x"
-    var task = go read(unsafe { local.ptr() })
+    var buffer = mem.Buffer(8)
+    var task = go read(buffer.borrowPtr())
     print(await task)
 }
 

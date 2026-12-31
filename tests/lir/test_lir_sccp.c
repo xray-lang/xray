@@ -338,11 +338,16 @@ int main(int argc, char **argv) {
         puts("Sparse integer propagation and owned reconstruction passed");
         return 0;
     }
-    CHECK(argc == 3 || argc == 4);
-    XrLirModule *m = make_case(argv[1]);
-    CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
-    if (!strcmp(argv[2], "after")) m = optimize_and_retire(m);
-    if (argc == 4) emit_c(m, argv[3]);
-    else { uint64_t bits = run_vm(m); if (strcmp(argv[1], "effects")) printf("%" PRIu64 "\n", bits); }
+    /* FOLDER NAME...: write the C of each case and run the printing one. */
+    CHECK(argc > 2);
+    for (int i = 2; i < argc; ++i)
+        for (int after = 0; after < 2; ++after) {
+            char path[4096];
+            int length = snprintf(path, sizeof(path), "%s/%s-%s.c", argv[1], argv[i], after ? "after" : "before");
+            CHECK(length > 0 && (size_t)length < sizeof(path));
+            emit_c(after ? optimize_and_retire(make_case(argv[i])) : make_case(argv[i]), path);
+            if (!strcmp(argv[i], "effects"))
+                (void)run_vm(after ? optimize_and_retire(make_case(argv[i])) : make_case(argv[i]));
+        }
     return 0;
 }

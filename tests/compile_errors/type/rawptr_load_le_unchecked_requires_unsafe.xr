@@ -1,4 +1,0 @@
-fn read(src: Slice<u8>) -> i64 {
-    var p = unsafe { src.ptr() }
-    return (p.loadLE<u16>(0) as i64)
-}

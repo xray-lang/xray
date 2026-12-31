@@ -1,0 +1,273 @@
+{
+  "array_capacity_panic_shared_core": {
+    "stdout": "true\ntrue\n"
+  },
+  "array_char_compact": {
+    "stdout": "3\nrune\nb\n20013\n128512\na|中|😀|z\naxxz\n1\n-1\n6\nq\nq\naqqxxz\n97\n3\nkkk\nA-中-😀\nrune\n"
+  },
+  "array_dead_argument_transfer": {
+    "stdout": "1\n101\n101\n301\n32\n7\n12\n4\n2\n2\n1\n6\n1\n7\n4\n3\n2\n2\n3\n9\n"
+  },
+  "array_every_element_kind": {
+    "stdout": "- 3c 2? -\n1a - 2? 4\ntrue 8\n128\n-1 9 3 none two9\nfalse true 0.5 2.5\n3 c d a 2\ntrue true\n6 f\ngroup 2 5\nempty\nline 2? 3q\nempty dot 1p\ndot 1p\n7 -1\n0 2r - 2 1?\ny 2\n1 0\n5t 6? 2\n"
+  },
+  "array_fill_bounds": {
+    "exit": 1,
+    "stdout": "[1, 0, 0]\n[1, 0, 0]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 9 (length 3)\n"
+  },
+  "array_fill_ref_cross_module": {
+    "stdout": "3\n1\n4\n5\n3\n0\n"
+  },
+  "array_hof_shared_core": {
+    "stdout": "4\n3\n12\n2\n1\n3\n1234\n10\n3\nnull\n2\n-1\ntrue\nfalse\ntrue\nfalse\n12\n3\n11\n13\n2\n2\n3\n"
+  },
+  "array_library_edits": {
+    "stdout": "[\"a\", \"b\", \"c\"] [\"a\", \"b\", \"c\"]\n[\"c\", \"b\", \"a\"]\n[\"a\", \"b\", \"c\"] [\"a\", \"b\", \"c\"]\n[\"z\", \"a\", \"b\", \"c\"]\n[\"z\", \"q\", \"q\", \"c\"]\n[\"z\", \"q\", \"q\", \"r\"]\n[\"w\", \"w\", \"w\", \"w\"] [\"w\", \"w\", \"v\", \"v\"]\n[\"w\", \"w\"]\n[\"w\", \"w\", \"m\", \"m\", \"m\"]\n[\"w\", \"w\", \"m\", \"m\", \"m\"] [\"w\", \"w\", \"m\", \"m\", \"m\", \"1\", \"2\", \"3\"]\n[\"w\", \"w\", \"m\", \"m\", \"m\", \"x\", \"y\"]\n[] 0 [\"b\", \"a\", \"c\"]\n[\"1a\", \"2d\", \"3c\", \"3b\"]\n[\"9u\", \"7g\", \"3c\", \"2d\", \"1a\", \"0f\"]\n[\"9u\", \"7g\", \"3c\", \"2d\", \"1a\", \"0f\", \"9u\", \"7g\", \"3c\", \"2d\", \"1a\", \"0f\"]\nm\nn\n.\n.\n[0, 1, 2, 3] [\"y\", \"x\"] [3, 1, 2] [\"y\", \"x\"]\n[0, 5, 2, 3, 8, 8] 8\n[] [\"y\", \"x\"]\n[\"0\", \"a\", \"b\", \"c\"] [\"c\", \"b\", \"a\", \"0\"]\n[1, 2, 3] [5, 6, 1]\n[5, 6, 1] [1, 2, 3]\n[\"g\", \"g0\", \"g1\"]\n[1, 3, 200] [200, 3, 1]\n[-1.0, 0.0, 2.5] [-1.0, 0.0, 2.5, 9.5]\n[\"c\", \"b\", \"a\"]\n[\"z\", \"a\", \"b\", \"c\"]\n[false, true] [true, true]\ntrue\n"
+  },
+  "array_literal_index_target": {
+    "stdout": "1\n3\n99\n4\n99\n103\n"
+  },
+  "array_member_declared_selector_refused": {
+    "stdout": "10\nfalse\ntrue\n"
+  },
+  "array_member_reference_element_refused": {
+    "stdout": "z\nw\n0\ntrue\n"
+  },
+  "array_member_scalar_target": {
+    "stdout": "0\n4\n3\n-1\ntrue\nfalse\n4\n0\n4\n2\n9\n9\n6\n9\n7\n4\n4\n1\n8\n8\n4\n1\n8\n"
+  },
+  "array_narrow_numbers": {
+    "stdout": "[-128, -56, 127, -1] -128 -56 -1 4\n[-32768, -2] true 1\n[-2147483648, 2147483647, 5] 4\n[1, 65535, 40000] [0, 65535, 40000] 65536\nfalse true\n[0.1, 1.5, -2.25] false -2.25\nfalse true [-0.0]\n[-3, 1, 5, 9] [-6, 2, 10, 18] [1, 5, 9]\n12 -3 9 [5, 1]\n[7, 4, 1] [7, 4, 1, 8] 7+4+1\n[3] true\n[-7, -7, -7] [60000, 60000] [0.5, 0.5] []\n[1, -1, -300] [0.25] [1, -1] 0\n21 [11, -20, 30]\n[1, -4] [2, 6] true false\n[-4, -3, -5] [0.0, 0.5, 1.0]\n[4, -4, 2]\n-11\n3 -3\n"
+  },
+  "array_narrow_optional": {
+    "stdout": "-1 2 -7 3\ntrue 1\n4 true true 0.5\n2 ñ a\ntrue\n[0, -1] true 9\n60000 true\ntrue -9 8 3\n-0.5 2.5\n1 -128 x n\ntrue false false\n"
+  },
+  "array_owner_merges": {
+    "stdout": "2\n4\n4\n2\n99\n3\n3\n"
+  },
+  "array_push_scalar_target": {
+    "stdout": "5\n4\n-5\n2\n1.25\nfalse\n7\n"
+  },
+  "array_repeat_kinds": {
+    "stdout": "blank [1, 2]\nfirst [7]\nblank [1, 2, 3]\n0\n7 7 3\nsquare 4\nnamed dot\nempty\ntrue false true\n11 8\n[0, 8] [0, 0] [0, 0, 9]\n[\"a\", \"b\"] [\"z\", \"b\"]\n1 2\n-\nmid\n-\nonly none\n12\n1 x\n2 y\n0 true\n3 true changed n2\n3 n0 [2]\ntrue\n1 square 1\n"
+  },
+  "array_resize_reserve_shared_core": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_reverse_shared_core": {
+    "stdout": "4\n3\n2\n1\nfalse\ntrue\nfalse\ntrue\nright\nmiddle\nleft\n40\n30\n20\n10\n"
+  },
+  "array_shift_shared_core": {
+    "stdout": "1\n2\n3\n4\ntrue\nfalse\ntrue\nfalse\nleft\nmiddle\nright\n10\n20\n30\n40\n"
+  },
+  "array_sort_shared_core": {
+    "stdout": "1\n2\n3\n4\na\naa\nab\nb\n2\n2\n5\n9\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\na\nz\né\n中\n"
+  },
+  "array_swap": {
+    "stdout": "[4, 2, 3, 1] [1, 2, 3, 4]\n[3, 2, 1]\n[2.5, 1.5]\n[false, true]\n[\"c\", \"b\", \"a\"] [\"a\", \"b\", \"c\"]\ny 2 x 1\nt dot\n2 7\n1 2 1\n[\"g2\", \"g1\", \"g0\"]\n[\"q\", \"j\", \"k\"] 4\n[\"apple\", \"fig\", \"kiwi\", \"pear\"] a b c\n"
+  },
+  "array_take_ends": {
+    "stdout": "4 1 [2, 3] [1, 2, 3, 4]\n1 3 [2]\n1.5 [2.5]\ntrue true [false]\ntrue 1\ntrue true 0\nx z [\"y\"] [\"x\", \"y\", \"z\"]\n1 1 [2] 1\n14 5 1\n2 1\nthree 1 two 1 3 three\n0.5 2\ntrue true\ns 1\n1 a 1\nfalse m true 0\nl 5 1 2 [\"k\", \"l\"]\nk n 0 0\np q nobody 0\ng0 g2 [\"g1\"] [\"g0\", \"g1\", \"g2\"]\n303 202 101 303 101\n"
+  },
+  "array_typed_fill_storage_shared_core": {
+    "exit": 1,
+    "stdout": "5\n1\n1\n1\n7\n7\n7\n9\n9\n4\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\n4\n3\n3\n255\n255\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -4 (length 6)\n"
+  },
+  "array_unshift_shared_core": {
+    "stdout": "1\n2\n3\n4\ntrue\nfalse\ntrue\nfalse\nleft\nmiddle\nright\n10\n20\n30\n40\n"
+  },
+  "byte_array_append_repeat_safe_shared_core": {
+    "exit": 1,
+    "stdout": "3\n[66, 67, 68]\n9\n[66, 67, 68, 66, 67, 68, 66, 67, 68]\n4\n[88, 89, 88, 89]\n",
+    "stderr": "[Uncaught Panic] E0430: Array<u8>.repeatFrom range/grow failed\n"
+  },
+  "byte_array_bool_short_circuit_liveness_shared_core": {
+    "stdout": "unmasked\nmasked\n"
+  },
+  "byte_array_int_arg_shared_core": {
+    "stdout": "true\ntrue\ntrue\n"
+  },
+  "byte_uint8_specialization_shared_core": {
+    "stdout": "8\n1\n1\n7\n7\n7\n7\n"
+  },
+  "container_print": {
+    "stdout": "[1, 2, 3]\n[1.5, 0.1, 100.0]\n[\"a\", \"b\", \"c\"]\n[[1, 2], [3, 4]]\n[true, false, true]\n(1, \"x\", 2.5)\n(42,)\n[10, 20, 30]\n[[\"x\"], [\"y\", \"z\"]]\n{1: 10, 2: 20, 3: 30}\nSet([1, 2, 3])\n{\"a\": 1, \"b\": 2}\n{1: [1, 2], 2: [3, 4]}\n{}\nSet([\"x\", \"y\"])\n"
+  },
+  "element_compound_assignment": {
+    "stdout": "[11, 15, 90]\n[3, 7, 90]\n[3, 7, 182]\n[4, 1]\n[1.5, 0.5]\n[\"a\", \"bca!\"]\n1 14 3\n3 1\n3.0 2.0\n[\"az\"]\n1\n[[1, 2], [13, 4]] [[1, 2], [3, 4]]\n[101, 9] ab\n[2] 10\n[10] [2]\n[2, 44]\n[1002, 90]\n"
+  },
+  "element_compound_missing_key_panic": {
+    "exit": 1,
+    "stdout": "2\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "element_compound_shortened_panic": {
+    "exit": 1,
+    "stdout": "[1, 7]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+  },
+  "fixed_array_elements": {
+    "stdout": "579 2\n2145 8 9\n1701 2712 3\n10 3\n7 3\n4 a\n15\n3 2\n7\n579 2\n2145 8 9\n1701 2712 3\n10 3\n7 3\n4 a\n15\n3 2\n7\n"
+  },
+  "fixed_record_values": {
+    "stdout": "fill 1\nfill 2\nrow-2 12\nfill 3\nfill 6\n2 row-6 13\nrow-3 row-3\n"
+  },
+  "hof_index_param": {
+    "stdout": "[1000, 2000, 3000]\n[1000, 2001, 3002]\n[10, 20]\n0:10\n1:20\n"
+  },
+  "iterator_protocol_exhausted_array_entry_yield": {
+    "exit": 1,
+    "stdout": "arr-entry 0=10\narr-entry 1=20\narr-entry 2=30\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_array_nth_yield": {
+    "exit": 1,
+    "stdout": "arr-nth 30\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"
+  },
+  "iterator_protocol_exhausted_empty_yield": {
+    "exit": 1,
+    "stdout": "empty-has false\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_map_entry_yield": {
+    "exit": 1,
+    "stdout": "map-entry k=1\nmap-entry j=2\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_map_yield": {
+    "exit": 1,
+    "stdout": "map k\nmap j\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_rune": {
+    "exit": 1,
+    "stdout": "rune a\nrune b\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_rune_nth": {
+    "exit": 1,
+    "stdout": "rune-nth b\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"
+  },
+  "iterator_protocol_exhausted_set_yield": {
+    "exit": 1,
+    "stdout": "set 7\nset 8\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_protocol_exhausted_yield": {
+    "exit": 1,
+    "stdout": "arr 10\narr 20\narr 30\narr-has false\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "json_forin_shared_core": {
+    "stdout": "static keys=11\nstatic pairs=11\ndynamic keys=11\ndynamic pairs=11\nkeys length=2\nvalues length=2\nentries length=2\n"
+  },
+  "map_build_in_fn": {
+    "stdout": "6\n0\n9\n25\n55\n3\n4\n"
+  },
+  "map_entries_and_values": {
+    "stdout": "[(\"b\", 2), (\"a\", 1), (\"c\", 3)] {\"b\": 2, \"a\": 1}\nb 2\na 1\nb=2\na=1\n[]\n5 1\n[(\"p\", [1.5, 2.5])] true false\ntrue false false\nfalse true\ntrue true false\ntrue false\n2\nb 2\na 1\n"
+  },
+  "map_every_key_kind": {
+    "stdout": "{-9223372036854775808: \"min\", 0: \"none\", 9223372036854775807: \"max\"} min false\ntrue false {-9223372036854775808: \"min\", 9223372036854775807: \"max\"}\n[-9223372036854775808, 9223372036854775807, 0]\n{-128: 1, 127: 2, -1: 3} 2 false\n256 0 255\n{18446744073709551615: \"top\", 1: \"one\"} true\n3 minus nan again one false\ntrue false [\"minus\", \"one\"]\n2 3 {1.5: 1, -0.0: 3}\n{true: \"sure\", false: \"no\"} no\n{'a': 1, '中': 3, 'z': 26} 3 false\n{\"key0\": 90, \"key1\": 91, \"key2\": 92, \"key3\": 93, \"key4\": 94, \"key5\": 95, \"key6\": 96, \"key7\": 97, \"key8\": 98, \"key9\": 99} true false\n1 11\nH false [\"H\", \"l\"] 2\n1 true false 1\nstill one true\nstill one\n1 true 0\n{1: \"a\", 2: \"B\", 3: \"C\", 4: \"D\"} {1: \"a\", 2: \"b\"} {1: \"a\", 2: \"b\", 3: \"C\", 4: \"D\"}\n"
+  },
+  "map_every_value_kind": {
+    "stdout": "10 one 2 deux\n1 two 2\ntrue deux\n6 [1, 2] [1, 2, 3]\n11 80 11 11\n1 dot 3p\n2 dot 3p\n3 group 2 4\ntrue true\n14 107 49\nfalse true\n118\n{\"a\": [\"x\", \"y\"], \"b\": [\"z\"]} {\"a\": [\"changed\", \"y\"], \"b\": [\"z\"]}\n{\"m\": {\"k\": 2, \"l\": 3}} 3\n{1: Set([\"a\", \"b\"])} 2\n42 1\n{\"a\": null, \"b\": null, \"c\": \"three\"} true three true\ntwo -\n{1: null, 2: [1, 2]}\n2 two one {\"p\": (1, \"one\"), \"q\": (2, \"two\")}\n{\"a\": -5, \"b\": 7} {\"a\": 255} {\"a\": 1.5} {\"a\": 0.1, \"b\": -0.0} {\"on\": true, \"off\": false} {\"a\": 'x'}\n2 255 1.5 0.1 false x\n"
+  },
+  "map_first_managed_value": {
+    "stdout": "32\n"
+  },
+  "map_float_key_identity": {
+    "stdout": "nan set size=1\nnan set contains=true\nnan map size=1\nnan map containsKey=true\nnan map get=second\nnan map size after delete=0\nzero map size=1\nzero get=neg\nneg zero get=neg\n0.0 == -0.0 -> true\nnan == nan -> false\n"
+  },
+  "map_index_missing_key_panic": {
+    "exit": 1,
+    "stdout": "7\ntrue\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_index_missing_key_panic_nullable": {
+    "stdout": "true\ntrue\n"
+  },
+  "map_json_concrete_type_check": {
+    "stdout": "map=7\ncaught-map-key\ncaught-map-value\ncaught-fn\ncaught-var\ncaught-return\n"
+  },
+  "map_key_contextual_literal": {
+    "stdout": "size after int literal=1\nsize after float literal=1\nget via int literal=float-literal\nget via float literal=float-literal\nkey=1.0\nwide size=1\nwide get=one\nset size=1\nset contains int literal=true\n"
+  },
+  "map_loop_reads": {
+    "stdout": "10\n15\n16\n4284\n78\n9\n0\n"
+  },
+  "map_loop_reads_kept": {
+    "stdout": "12\n10\n0\n9\n36\n15\n"
+  },
+  "map_loop_reads_keys": {
+    "stdout": "8\n9\nyyy\n20511\n3\n"
+  },
+  "map_loop_reads_missing": {
+    "exit": 1,
+    "stdout": "4\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_set_derived_key_fields": {
+    "source_error": ":11:7: error: this form of class declaration is not supported"
+  },
+  "map_set_display": {
+    "stdout": "{} Set([]) {\"k\": {}} [Set([])]\n{1: 'x', 2: '\"'} {\"quote\"d\": \"a\\b\"} Set([\"é\", \"中\"])\n{\"f\": 1.0, \"g\": 1e+300, \"h\": -0.0} {1.5: true} {'c': false} Set([2.0, 0.1])\n{1: [[1], [2, 3]], 2: []} {\"s\": [Set([1]), Set([])]}\n{\"t\": (1, \"a\", 'b', 2.5)} [(\"k\", {\"v\": 1})] ({\"a\": 1}, Set([true]))\n{\"none\": null, \"some\": {1: \"x\"}} {1: \"x\"} null\n{1: [\"a\", null]} [[\"a\", null]] [1]\n{true: null, false: 0} null 0\nin {\"a\": 1} and Set([1, 2]) {\"a\": 1}Set(['q'])\n{1: {2: {3: 4}}} {1: {2: {3: 4}}} 11\n"
+  },
+  "map_set_places": {
+    "stdout": "{1: 2.5} {1: 1.5, 2: 2.5} Set([\"m\"]) {\"t\": {\"on\": true, \"off\": false}}\n0 2\n5 2 Set([\"t\", \"u\"]) {1: true, 2: false}\n1 1 Set([\"t\"]) null\n{2: [\"two\", \"deux\"], 1: [\"un\"]} Set([2]) 3\n[{}, {7: \"g\"}] [{1: \"a\"}, {}]\n[Set(['x', 'y']), Set(['x'])]\n{\"k\": [1]} Set([2]) ({\"k\": [1]}, Set([2]))\n9 8 Set([2])\n[\"new\"]\n"
+  },
+  "map_set_static_missing_key_prehashed": {
+    "exit": 1,
+    "stdout": "true\nfalse\n7\ntrue\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_struct_missing_key_panic": {
+    "exit": 1,
+    "stdout": "one true\n5\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "range_to_array_too_large_shared_core": {
+    "stdout": "10000001\n0\n10000000\n"
+  },
+  "set_every_element_kind": {
+    "stdout": "Set([3, 1, 2, 5]) Set([3, 1, 2]) 4 true false\ntrue false Set([1, 2, 5])\n[1, 2, 5, 3] true\n1253\nSet([]) 0 false 3\n256 true\n3 true true true Set([1.5, 0.0])\nSet(['x', 'y', 'é']) ['x', 'y', 'é']\nSet([true, false])\nSet([\"w0\", \"w1\", \"w2\"]) true false\n2 false true\nSet([3, 1, 2, 4, 5]) Set([4, 2, 1, 5, 3])\nSet([1, 2]) Set([2, 1])\nSet([3]) Set([4, 5])\nSet([3, 4, 5]) Set([3, 1, 2]) Set([4, 2, 1, 5])\ntrue true false true true\ntrue false Set([])\nSet([3, 1, 2, 9]) Set([3, 1, 2])\nSet([\"a\", \"b\", \"c\"]) Set([0.0])\n[Set([\"a\", \"c\"]), Set([\"b\"])] [Set([\"a\"]), Set([\"b\"])]\ntrue\nSet([1]) 1\nSet([1, 2])\nSet([\"n\"]) 3\n"
+  },
+  "span_active_borrow_branch_nll_shared_core": {
+    "stdout": "1\n2\n2\n2\n2\n"
+  },
+  "span_active_borrow_disjoint_owner_shared_core": {
+    "stdout": "1\n1\n1\n10\n1\n3\n1\n8\n"
+  },
+  "span_active_borrow_nested_owner_shared_core": {
+    "stdout": "1\n7\n2\n1\n3\n2\n"
+  },
+  "span_active_borrow_scope_shared_core": {
+    "stdout": "1\n7\n2\n9\n"
+  },
+  "string_equality_by_content": {
+    "stdout": "true\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\n"
+  },
+  "string_held_append": {
+    "stdout": "loop:11:xababababab\n35\ncopy:5:start\nafter:10:start-more\nself:8:abababab\nmid:4:é-é-\nutf8:6:é-é-é-\nempty:4:eüüü\nrepeat:8:abababab\n"
+  },
+  "string_held_batched": {
+    "stdout": "6\ntrue\nxyxyxy\n7\n9\n8\naaa\nbabaabaaa\n903\n"
+  },
+  "string_held_reads": {
+    "stdout": "210\nabcd\n1234\nabcd\n"
+  },
+  "string_held_suffix_loops": {
+    "stdout": "37\ntrue\naa\n111\ntrue\nbcdbcd\n259\ntrue\nefghijkefghijk\n296\ntrue\nlmnopqrslmnopqrs\n333\ntrue\ntuvwxyz01tuvwxyz01\n592\ntrue\n0123456789abcdef0123456789abcdef\n629\ntrue\n0123456789abcdefg0123456789abcdefg\n1591\ntrue\nthe quick brown fox jumps over the lazy dogthe quick brown fox jumps over the lazy dog\n37\ntrue\néé\n111\ntrue\n日本語日本語\n111\ntrue\nab😀ab😀\n200\nxyxyxy\n<a><a><a><bcd><bcd><bcd><efghijk><efghijk><efghijk><lmnopqrs><lmnopqrs><lmnopqrs>\n81\n"
+  },
+  "take_over": {
+    "stdout": "3 [[3, 4], [3], [3]]\n{\"k\": [9], \"j\": [7]}\nSet([\"ab\"])\n2 [5]\nsent\n[1, 2]\n[[1], [2]]\n{\"c\": [3]}\n{\"d\": [4]}\n[[6]]\n[[7], [8]]\n([9], 1)\n[10]\n[[6], [11]]\n[1, 5]\n[[1], [3]] [3]\n[[3]] [3]\n[[3], [1], [2]]\n[[4], [3], [1], [2]] [4, 5]\n"
+  },
+  "value_format_truncation_shared_core": {
+    "stdout": "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, ...(3 more)]\n{0: 100, 1: 101, 2: 102, 3: 103, 4: 104, 5: 105, 6: 106, 7: 107, 8: 108, 9: 109, 10: 110, 11: 111, 12: 112, 13: 113, 14: 114, 15: 115, 16: 116, 17: 117, 18: 118, 19: 119, 20: 120, 21: 121, 22: 122, 23: 123, 24: 124, 25: 125, 26: 126, 27: 127, 28: 128, 29: 129, 30: 130, 31: 131, ...(3 more)}\nSet([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, ...(3 more)])\n"
+  }
+}

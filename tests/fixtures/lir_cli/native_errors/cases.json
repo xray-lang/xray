@@ -1,0 +1,18 @@
+{
+  "compress_invalid_data": {
+    "stdout": "true\nCompressionError.InvalidData\ntrue\nCompressionError.InvalidData\ntrue\nCompressionError.InvalidData\n"
+  },
+  "crypto_decrypt_length": {
+    "stdout": "true\nCryptoError.InvalidLength\nCryptoError.InvalidLength\nCryptoError.InvalidLength\ntrue\n"
+  },
+  "crypto_random_length": {
+    "stdout": "true\nCryptoError.InvalidLength\nCryptoError.InvalidLength\nCryptoError.InvalidLength\n"
+  },
+  "utf8_valid": {
+    "stdout": "ok\n"
+  },
+  "utf8_uncaught": {
+    "exit": 1,
+    "stderr": "[Uncaught Error] Utf8Error.InvalidUtf8\n"
+  }
+}

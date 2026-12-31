@@ -1,5 +1,5 @@
 import {Ticket, decodeRows, decodeObjectRows, findRows, requireRows, retained, defaultCount}
-    from "./generic-forward"
+    from "./generic_materialized_record_map_reader"
 
 struct LocalTicket { label: string; rank: i64 = 5 }
 var policyCalls = 0

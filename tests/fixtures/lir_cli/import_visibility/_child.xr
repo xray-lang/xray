@@ -1,0 +1,5 @@
+import { P } from "./_parent"
+export class C extends P {
+    init() { super() }
+}
+export fn makeC() -> C { return C() }

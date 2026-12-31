@@ -1,0 +1,20 @@
+{
+  "two_loop_names": {
+    "source_error": "{source}:2:1: error: a range for-in binds one name"
+  },
+  "assigned_loop_name": {
+    "source_error": "{source}:2:16: error: E0353: only a `var` can be assigned to"
+  },
+  "class_like_a_range": {
+    "source_error": "{source}:4:11: error: E0323: `for` cannot go through a value of this type"
+  },
+  "class_without_text": {
+    "source_error": "{source}:2:7: error: a value of this type cannot be shown as text"
+  },
+  "constraint_without_implementation": {
+    "source_error": "{source}:2:7: error: E0358: this type argument does not satisfy the constraint of its parameter"
+  },
+  "text_plus_range": {
+    "source_error": "{source}:2:12: error: E0324: this operator does not take values of these types: `string` and `Range<i64>`"
+  }
+}

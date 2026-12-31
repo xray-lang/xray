@@ -1,0 +1,343 @@
+{
+  "cfn_helper_pure": {},
+  "cfn_helper_suspend": {
+    "source_error": ":4:24: error: a nosuspend function must not suspend: `callback` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "cfn_indirect": {},
+  "cfn_reference": {},
+  "cfn_reject_anonymous": {
+    "source_error": ":1:36: error: a CFn value is a function that a module declares, so it captures nothing"
+  },
+  "cfn_reject_argument": {
+    "source_error": ":1:21: error: CFn requires one function type"
+  },
+  "cfn_reject_captured": {
+    "source_error": ":3:40: error: a CFn and a function are different types"
+  },
+  "cfn_reject_fn_alias": {
+    "source_error": ":3:36: error: a CFn and a function are different types"
+  },
+  "cfn_reject_nested": {
+    "source_error": ":3:40: error: a CFn and a function are different types"
+  },
+  "cfn_reject_ordinary": {
+    "source_error": ":4:8: error: a CFn and a function are different types"
+  },
+  "cfn_reject_ordinary_assignment": {
+    "source_error": ":3:31: error: a CFn and a function are different types"
+  },
+  "cfn_reject_rest": {
+    "source_error": ":1:21: error: variadic C callback type is not yet supported by the compiler"
+  },
+  "cfn_reject_signature": {
+    "source_error": ":2:39: error: a CFn needs a function with its signature that cannot throw"
+  },
+  "cfn_reject_suspend": {
+    "source_error": ":2:24: error: a nosuspend function must not suspend: `callback`, which may suspend"
+  },
+  "cfn_reject_throwing_reference": {
+    "source_error": ":3:36: error: a CFn needs a function with its signature that cannot throw"
+  },
+  "cfn_reject_throwing_type": {
+    "source_error": ":2:21: error: CFn callbacks must not throw business errors"
+  },
+  "cfn_signature": {},
+  "cfn_storable": {},
+  "class_field_escaping_parameter": {
+    "stdout": "1\n"
+  },
+  "class_field_named_function": {
+    "stdout": "1\n"
+  },
+  "closed_dispatch_erased": {
+    "source_error": ":14:9: error: a nosuspend function must not suspend: the closure at line 12, which calls a function value that may suspend"
+  },
+  "closed_dispatch_late_erased": {
+    "source_error": ":15:9: error: a nosuspend function must not suspend: the closure at line 12, which calls a function value that may suspend"
+  },
+  "closed_dispatch_pure": {},
+  "closed_dispatch_reference": {},
+  "closed_dispatch_suspend": {
+    "source_error": ":15:9: error: a nosuspend function must not suspend: the closure at line 14 -> `value`, which may suspend"
+  },
+  "compress_bound_receivers": {
+    "stdout": "1\n"
+  },
+  "defer_helper_pure": {},
+  "defer_helper_suspend": {},
+  "generator_defer_pure": {},
+  "generic_stringable": {
+    "stdout": "42\nhello\n"
+  },
+  "native_declaration_rejected": {
+    "source_error": ":2:4: error: @native declares only functions of the standard library"
+  },
+  "nominal_stringable": {
+    "stdout": "make\ndisplay\nPATCH\nmake\ndisplay\nbefore X-VENDOR after\nchild\n<child>\nresumed\n"
+  },
+  "nominal_stringable_no_suspend": {
+    "source_error": ":11:36: error: a nosuspend function must not suspend: `convert` -> `toString` -> `sleep` -> `__sleep`, which may suspend"
+  },
+  "nominal_stringable_requires_witness": {
+    "source_error": ":14:7: error: a value of this type cannot be shown as text"
+  },
+  "nosuspend_await": {
+    "source_error": ":3:30: error: a nosuspend function must not suspend: the closure at line 3, which may suspend"
+  },
+  "nosuspend_callable_chain": {
+    "source_error": ":3:58: error: a nosuspend function must not suspend: the closure at line 3 -> `forward`, which calls a function value that may suspend"
+  },
+  "nosuspend_chain": {
+    "source_error": ":4:54: error: a nosuspend function must not suspend: the closure at line 4 -> `entry` -> `bridge` -> `leaf`, which may suspend"
+  },
+  "nosuspend_chain_truncated": {
+    "source_error": ":10:5: error: a nosuspend function must not suspend: the closure at line 9 -> `upstream_function_with_a_long_name_that_fills_the_report` -> `intermediate_function_with_a_long_name_that_fills_the_report` -> `first_function_with_a_long_name_that_fills_the_report` -> `second_function_with_a_long_name_that_fills_the_report` -> `third_function_with_a_long_name_that_fills_the_report` -> ..."
+  },
+  "nosuspend_cursor_captured_write": {
+    "source_error": ":5:11: error: a nosuspend function must not suspend: `captured`, which may suspend"
+  },
+  "nosuspend_cursor_module_slot": {
+    "source_error": ":5:33: error: a nosuspend function must not suspend: `stored`, which may suspend"
+  },
+  "nosuspend_cursor_rebound_generator": {
+    "source_error": ":5:20: error: a nosuspend function must not suspend: `rebound`, which may suspend"
+  },
+  "nosuspend_cursor_ref_write": {
+    "source_error": ":6:5: error: a nosuspend function must not suspend: `lent`, which may suspend"
+  },
+  "nosuspend_decl_bound_before_cfn": {
+    "source_error": ":3:41: error: this function does not declare the promise its use here needs"
+  },
+  "nosuspend_decl_cfn_before_bound": {
+    "source_error": ":4:41: error: this function does not declare the promise its use here needs"
+  },
+  "nosuspend_decl_cfn_explicit": {
+    "stdout": "8\n"
+  },
+  "nosuspend_decl_default_evaluation": {
+    "source_error": ":10:42: error: a nosuspend function must not suspend: `effectDefaultUse` -> `effectDefault` -> `defaultCondition`, which may suspend"
+  },
+  "nosuspend_decl_default_suspends": {
+    "source_error": ":3:5: error: a nosuspend function must not suspend: the closure at line 2, which may suspend"
+  },
+  "nosuspend_decl_default_unqualified": {
+    "source_error": ":2:49: error: this function does not declare the promise its use here needs"
+  },
+  "nosuspend_decl_default_values": {},
+  "nosuspend_decl_erased_alias": {
+    "source_error": ":8:34: error: the function may suspend, but this place needs a nosuspend function"
+  },
+  "nosuspend_decl_fixed_bounds": {
+    "stdout": "7\n"
+  },
+  "nosuspend_decl_requirement_pure": {
+    "stdout": "42\n43\n"
+  },
+  "nosuspend_decl_requirement_suspends": {
+    "source_error": ":8:9: error: a nosuspend function must not suspend: `sample`, which may suspend"
+  },
+  "nosuspend_decl_requirement_unpromised": {
+    "source_error": ":8:50: error: a nosuspend function must not suspend: `read`, which calls a function value that may suspend"
+  },
+  "nosuspend_decl_unqualified_callback": {
+    "source_error": ":1:14: error: a nosuspend function must not suspend: `dynamic` -> parameter `f` of `dynamic`, which calls a function value that may suspend"
+  },
+  "nosuspend_decl_unused_await": {
+    "source_error": ":2:32: error: a nosuspend function must not suspend: `unused`, which may suspend"
+  },
+  "nosuspend_fixed_callable": {
+    "source_error": ":2:39: error: a nosuspend function must not suspend: the closure at line 2 -> parameter `callback` of the closure at line 2, which calls a function value that may suspend"
+  },
+  "nosuspend_generator_nth": {
+    "source_error": ":6:5: error: a nosuspend function must not suspend: `nth`, which may suspend"
+  },
+  "nosuspend_helper_pure": {},
+  "nosuspend_helper_suspend": {
+    "source_error": ":4:54: error: a nosuspend function must not suspend: the closure at line 4 -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  },
+  "nosuspend_iterator_parameter_nth": {
+    "source_error": ":1:14: error: a nosuspend function must not suspend: `nth`, which may suspend"
+  },
+  "nosuspend_literal": {},
+  "nosuspend_strengthen": {
+    "source_error": ":2:35: error: this function does not declare the promise its use here needs"
+  },
+  "nosuspend_string_cursor": {
+    "stdout": "3 0\né 雪\na b\n😀\n"
+  },
+  "nosuspend_string_runes_nth": {
+    "stdout": "雪\n😀\n"
+  },
+  "nosuspend_string_runes_timer": {
+    "source_error": ":4:5: error: a nosuspend function must not suspend: `nth` -> `sleep` -> `__sleep`, which may suspend"
+  },
+  "pure_import_go": {},
+  "pure_recursive_import": {},
+  "pure_scoped_go": {},
+  "redundant_root_apply": {
+    "source_error": ":1:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_capture_fixed": {
+    "source_error": ":1:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_capture_pure": {
+    "source_error": ":1:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_capture_root": {
+    "source_error": ":2:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_fixed": {
+    "source_error": ":1:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_forward": {
+    "source_error": ":1:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "redundant_root_root": {
+    "source_error": ":2:35: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
+  },
+  "root_array_literal": {},
+  "root_array_mutated": {
+    "source_error": ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → rooted → state); pass its value as an argument"
+  },
+  "root_callable_domains": {
+    "stdout": "42\n42\n3\n"
+  },
+  "root_callable_explicit_nosuspend_suspend_rejected": {
+    "source_error": ":3:5: error: a nosuspend function must not suspend: the closure at line 1, which may suspend"
+  },
+  "root_callable_main_erasure_rejected": {
+    "source_error": ":2:12: error: E0338: this function runs only on the main thread, and a function kept here can be called from anywhere; give this place a 'main fn' type"
+  },
+  "root_callable_main_parameter_rejected": {
+    "source_error": ":2:54: error: E0338: this function runs only on the main thread, and the code here can run on any thread; declare `relay` as 'main fn'"
+  },
+  "root_callable_main_worker_rejected": {
+    "source_error": ":5:12: error: E0338: this function runs only on the main thread, and the code here can run on any thread; declare `execute` as 'main fn'"
+  },
+  "root_callable_sendable_array_rejected": {
+    "source_error": ":3:49: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
+  },
+  "root_callable_sendable_root_rejected": {
+    "source_error": ":3:40: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
+  },
+  "root_cleanup": {
+    "source_error": ":3:12: error: E0363: a task cannot capture the `var` `state`; pass its value as an argument"
+  },
+  "root_const": {},
+  "root_default": {
+    "source_error": ":4:12: error: E0363: a task cannot capture the `var` `state` (worker → helper → state); pass its value as an argument"
+  },
+  "root_default_callback": {
+    "stdout": "42\n"
+  },
+  "root_default_callback_capture": {
+    "source_error": ":5:14: error: E0363: a task cannot capture the `var` `state` (worker → apply → a closure → read → state); pass its value as an argument"
+  },
+  "root_default_callback_escaping": {},
+  "root_default_callback_fixed": {},
+  "root_default_callback_fixed_local": {},
+  "root_default_callback_identity": {
+    "stdout": "42\n"
+  },
+  "root_default_callback_invoke": {
+    "stdout": "126\n"
+  },
+  "root_default_callback_nested": {
+    "stdout": "84\n"
+  },
+  "root_default_callback_nested_annotation": {},
+  "root_default_callback_nested_capture": {
+    "source_error": ":12:14: error: E0363: a task cannot capture the `var` `state` (worker → apply → a closure → a closure → rooted → state); pass its value as an argument"
+  },
+  "root_default_callback_nested_fixed": {},
+  "root_default_callback_throws": {
+    "stdout": "107\n17\n31\n"
+  },
+  "root_default_callback_throws_capture": {
+    "source_error": ":11:14: error: E0363: a task cannot capture the `var` `state` (worker → apply → read → state); pass its value as an argument"
+  },
+  "root_default_callback_throws_escaping": {},
+  "root_default_callback_throws_fixed": {},
+  "root_default_callback_throws_invalid": {
+    "source_error": ":5:58: error: the function may throw an error that this place does not accept"
+  },
+  "root_default_callback_throws_stored": {
+    "source_error": ":9:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `worker`, which calls a function value that may suspend"
+  },
+  "root_default_callback_throws_suspend": {
+    "source_error": ":11:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `wait`, which may suspend"
+  },
+  "root_default_early": {
+    "source_error": ":2:17: error: E0372: this uses `state` before it has a value (read → state); line 3 gives it one"
+  },
+  "root_default_named": {
+    "source_error": ":5:14: error: E0363: a task cannot capture the `var` `state` (worker → add → read → state); pass its value as an argument"
+  },
+  "root_factory_alias": {
+    "source_error": ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → mk → leaf → state); pass its value as an argument"
+  },
+  "root_factory_chain": {
+    "source_error": ":6:14: error: E0363: a task cannot capture the `var` `state` (start → mk → leaf → state); pass its value as an argument"
+  },
+  "root_factory_parameter": {
+    "source_error": ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → mk → leaf → state); pass its value as an argument"
+  },
+  "root_generic_array": {
+    "source_error": ":5:12: error: E0363: a task cannot capture the `var` `state` (worker → leaf → state); pass its value as an argument"
+  },
+  "root_generic_array_pure": {},
+  "root_generic_forward": {
+    "source_error": ":6:14: error: E0363: a task cannot capture the `var` `state` (worker → leaf → state); pass its value as an argument"
+  },
+  "root_generic_forward_pure": {},
+  "root_generic_generator": {},
+  "root_generic_identity": {
+    "source_error": ":5:14: error: E0363: a task cannot capture the `var` `state` (worker → leaf → state); pass its value as an argument"
+  },
+  "root_generic_identity_pure": {},
+  "root_generic_scalar": {
+    "stdout": "7\n"
+  },
+  "root_generic_tuple": {
+    "source_error": ":5:12: error: E0363: a task cannot capture the `var` `state` (worker → leaf → state); pass its value as an argument"
+  },
+  "root_generic_tuple_pure": {},
+  "root_import": {
+    "source_error": ":2:33: error: E0338: `left` runs only on the main thread, and the code here can run on any thread; declare `worker` as 'main fn'"
+  },
+  "root_mutable": {
+    "source_error": ":4:12: error: E0363: a task cannot capture the `var` `state` (relay → leaf → state); pass its value as an argument"
+  },
+  "root_open_callback": {
+    "source_error": ":5:12: error: E0363: a task cannot capture the `var` `count` (worker → update → count); pass its value as an argument"
+  },
+  "root_open_callback_pure": {
+    "stdout": "41\n"
+  },
+  "root_parameter_capture": {},
+  "root_parameter_escape": {},
+  "root_parameter_forward": {},
+  "root_parameter_recursive": {},
+  "root_tuple_keeps_rooted": {
+    "source_error": ":8:14: error: E0363: a task cannot capture the `var` `state` (worker → rooted → state); pass its value as an argument"
+  },
+  "root_tuple_literal": {},
+  "root_tuple_rooted": {
+    "source_error": ":7:14: error: E0363: a task cannot capture the `var` `state` (worker → rooted → state); pass its value as an argument"
+  },
+  "signature_generic_try": {},
+  "signature_missing_try": {
+    "source_error": ":3:28: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
+  },
+  "signature_redundant_try": {
+    "source_error": ":2:13: error: E0336: this expression cannot throw; remove the `try`"
+  },
+  "signature_throws": {},
+  "stdlib_connection_callbacks": {},
+  "tuple_call_result": {
+    "stdout": "1\n"
+  },
+  "tuple_module_binding": {
+    "stdout": "1\n"
+  }
+}

@@ -1,4 +1,4 @@
-import {decodeMap, findMap, objectMap, requireMap} from "./generic-forward"
+import {decodeMap, findMap, objectMap, requireMap} from "./generic_bool_map_reader"
 
 fn rejected<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {

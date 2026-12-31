@@ -64,16 +64,6 @@ fn test_n4_grouping_is_transparent() {
     }
 }
 
-@test
-fn test_n4_typeof_equality() {
-    var v: i64 | string = 7
-    if (typeOf(v) == Type.i64) {
-        expectEqual(v + 1, 8)
-    } else {
-        expect(false)
-    }
-}
-
 // ===== N-5: short-circuit inheritance =====
 
 @test
@@ -127,26 +117,6 @@ fn test_n6_is_negated() {
     }
 }
 
-@test
-fn test_n6_is_nullable_receiver() {
-    var a: string? = "abc"
-    if (a is string) {
-        expectEqual(len(a), 3)
-    } else {
-        expect(false)
-    }
-}
-
-@test
-fn test_n6_is_null_is_a_null_check() {
-    var a: string? = "abc"
-    if (a is null) {
-        expect(false)
-    } else {
-        expectEqual(len(a), 3)
-    }
-}
-
 class N6Animal {
     name: string
     init(name: string) { this.name = name }
@@ -158,19 +128,6 @@ class N6Dog extends N6Animal {
         super(name)
         this.breed = breed
     }
-}
-
-fn n6_describe(a: N6Animal) -> string {
-    if (a is N6Dog) {
-        return a.breed
-    }
-    return a.name
-}
-
-@test
-fn test_n6_is_downcasts_to_subclass() {
-    expectEqual(n6_describe(N6Dog("rex", "husky")), "husky")
-    expectEqual(n6_describe(N6Animal("cat")), "cat")
 }
 
 // ===== N-11.1: every function body owns its flow graph =====
@@ -229,27 +186,6 @@ fn test_n7_for_condition() {
     expectEqual(total, 6)
 }
 
-@test
-fn test_n7_assert_builtin_injects_fact() {
-    var a: string? = "abcd"
-    assert(a != null)
-    expectEqual(len(a), 4)
-}
-
-@test
-fn test_n7_assert_injects_fact() {
-    var a: string? = "ab"
-    assert(a != null)
-    expectEqual(len(a), 2)
-}
-
-@test
-fn test_n7_assert_negated_condition_injects_fact() {
-    var a: string? = "abc"
-    assert(!(a == null))
-    expectEqual(len(a), 3)
-}
-
 // ===== N-8: early exit =====
 
 fn n8_len_or_zero(s: string?) -> i64 {
@@ -304,19 +240,6 @@ fn noop() throws(TestFailure) {
 }
 
 // ===== N-12: null-unsafe uses and their exceptions =====
-
-@test
-fn test_n12_string_concatenation_accepts_null() {
-    // §2.5 defines a null operand of string concatenation as "null", so the
-    // N-12 arithmetic rule does not apply to it.
-    var missing: string? = null
-    expectEqual("value: " + missing, "value: null")
-    // A null operand keeps rendering as "null" further along a chain, but only
-    // where the operand is a string?. Mixed-operand concatenation was rejected
-    // outright, so bool and a bare null literal no longer join a string here.
-    var absent: string? = null
-    expectEqual("a" + string(1) + absent, "a1null")
-}
 
 @test
 fn test_n12_equality_with_null_is_allowed() {

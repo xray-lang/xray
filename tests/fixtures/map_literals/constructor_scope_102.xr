@@ -1,0 +1,2 @@
+fn unrelated<Array>(){}
+var values=[1,"a"]

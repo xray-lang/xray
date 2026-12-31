@@ -1,0 +1,7 @@
+{
+  "call_run": {
+    "exit": 1,
+    "stdout": "thrown\n",
+    "stderr": "[Uncaught Panic] E0445: task-panic\n    at {folder}worker.xr:10:5\n"
+  }
+}

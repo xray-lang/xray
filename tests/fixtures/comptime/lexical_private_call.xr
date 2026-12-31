@@ -1,0 +1,15 @@
+struct Box {
+    private static seven() -> i64 {
+        return 7
+    }
+
+    static answer() -> i64 {
+        return comptime Box.seven()
+    }
+}
+
+fn run() -> i64 {
+    return comptime Box.answer()
+}
+
+print(run())

@@ -1,0 +1,7 @@
+fn main() {
+    const array = [1, 2]
+    const value = Set(array)
+    print(len(value))
+}
+
+main()

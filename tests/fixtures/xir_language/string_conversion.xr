@@ -12,3 +12,5 @@ fn main() {
     print(string(n) == n.toString())
 }
 main()
+
+// overflow-checks: off

@@ -1,0 +1,3 @@
+fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }
+struct Report { label: string }
+print(decoded<bool | Report | Array<i64>>(false))

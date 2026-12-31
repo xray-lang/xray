@@ -1,0 +1,3 @@
+fn empty()->(){print(7);return ()}
+fn answer()->i64{var xs:Array<i64>=[1,2];xs.reverse(...empty());return xs[0]}
+print(comptime answer())

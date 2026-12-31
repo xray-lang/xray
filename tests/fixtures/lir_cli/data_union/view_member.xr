@@ -1,0 +1,1 @@
+fn use(value: Slice<i64> | i64) {}

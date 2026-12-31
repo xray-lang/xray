@@ -5,16 +5,42 @@ raises with full context. Uses the test's own interpreter as the child.
 import contextlib
 import io
 import os
+import re
 import sys
+import time
 import unittest
 from unittest import mock
 
 from _support import bootstrap_xraytest
 
 bootstrap_xraytest()
-from xraytest import proc  # noqa: E402
+from xraytest import platform, proc  # noqa: E402
 
 PY = sys.executable
+
+
+def _windows_process_is_running(pid: int) -> bool:
+    """Return whether an owned child PID still has a live process handle."""
+    import ctypes
+    from ctypes import wintypes
+
+    synchronize = 0x00100000
+    wait_timeout = 0x00000102
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    handle = kernel32.OpenProcess(synchronize, False, pid)
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 class RunTest(unittest.TestCase):
@@ -36,11 +62,6 @@ class RunTest(unittest.TestCase):
         )
         self.assertEqual(r.stdout, b"echoed")
 
-    def test_timeout_returns_timed_out_not_exception(self):
-        r = proc.run([PY, "-c", "import time; time.sleep(10)"], timeout=0.5)
-        self.assertTrue(r.timed_out)
-        self.assertFalse(r.ok)
-
     def test_an_instrumented_build_stretches_the_limit(self):
         script = [PY, "-c", "import time; time.sleep(1)"]
         with mock.patch.dict(os.environ, XRAY_TEST_TIMEOUT_SCALE="100"):
@@ -58,6 +79,45 @@ class RunTest(unittest.TestCase):
     def test_decode_helpers_only_when_asked(self):
         r = proc.run([PY, "-c", "import sys; sys.stdout.write('text')"])
         self.assertEqual(r.stdout_text(), "text")
+
+
+class EnvTimeoutTest(unittest.TestCase):
+    def test_a_number_replaces_the_default_and_zero_removes_the_limit(self):
+        for value, limit in ((None, 120.0), ("0", None), ("45", 45.0), ("notanumber", 120.0)):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"XT_TO": value} if value else {}):
+                self.assertEqual(platform.env_timeout("XT_TO", 120), limit)
+
+
+# Looking at the threads of a command first takes as long as the host's debugger does.
+@mock.patch.object(proc, "_report_hang", new=mock.Mock())
+class TimeoutTest(unittest.TestCase):
+    def test_timeout_kills_child_process_tree(self):
+        # The child spawns a grandchild that inherits both capture pipes. The
+        # timeout must kill the complete tree, preserve output already written,
+        # and return without waiting for the grandchild to close those pipes.
+        code = (
+            "import subprocess, sys, time; "
+            "child = subprocess.Popen([sys.executable, '-c', "
+            "'import time; time.sleep(30)']); "
+            "print(f'child_pid={child.pid};stdout=ready', flush=True); "
+            "print('stderr=ready', file=sys.stderr, flush=True); "
+            "time.sleep(30)"
+        )
+        start = time.monotonic()
+        argv = [sys.executable, "-c", code]
+        r = proc.run(argv, timeout=0.5)
+        elapsed = time.monotonic() - start
+        self.assertEqual(r.argv, tuple(argv))
+        self.assertTrue(r.timed_out)
+        self.assertFalse(r.ok)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(len(r.stdout.splitlines()), 1)
+        self.assertRegex(r.stdout.strip(), rb"^child_pid=\d+;stdout=ready$")
+        self.assertEqual(r.stderr.splitlines(), [b"stderr=ready"])
+        self.assertLess(elapsed, 10)
+        child_pid = int(re.search(rb"child_pid=(\d+)", r.stdout).group(1))
+        if os.name == "nt":
+            self.assertFalse(_windows_process_is_running(child_pid))
 
 
 class MissingExecutableTest(unittest.TestCase):

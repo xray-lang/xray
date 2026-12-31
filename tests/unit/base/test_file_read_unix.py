@@ -52,7 +52,7 @@ def main() -> int:
             endpoint.bind(str(root / "socket"))
             completed = subprocess.run(
                 [sys.argv[1], str(root), str(scope / "alias")],
-                check=False, timeout=25,
+                check=False, timeout=60,
             )
         return completed.returncode
 

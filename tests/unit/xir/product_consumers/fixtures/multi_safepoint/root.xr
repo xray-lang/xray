@@ -1,6 +1,0 @@
-fn answer() -> i64 {
-  Task.yieldNow()
-  Task.yieldNow()
-  return 42
-}
-export fn consumerAnswer() -> i64 { return answer() }

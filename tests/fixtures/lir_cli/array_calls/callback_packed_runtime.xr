@@ -1,0 +1,10 @@
+import {markerPacked} from "./_packed-runtime-values"
+var tracePacked:i64=0
+var targetPacked:Array<i64>=[1,2]
+const oldPacked=targetPacked
+fn receiverPacked()->Array<i64>{tracePacked=tracePacked*10+markerPacked();return targetPacked}
+fn emptyPacked(tag:i64)->(){tracePacked=tracePacked*10+tag;if(tag==2){targetPacked=[5]};return ()}
+fn callbackPacked()->fn(move i64,i64)->i64{tracePacked=tracePacked*10+3;const delta=targetPacked[0];return fn(a:move i64,x:i64)->i64{return a+x+delta}}
+fn initialPacked()->i64{tracePacked=tracePacked*10+5;targetPacked=[9];return 4}
+const totalPacked=receiverPacked().reduce(...(...emptyPacked(2),callbackPacked(),...emptyPacked(4),initialPacked(),...emptyPacked(6)))
+print(tracePacked,totalPacked,len(oldPacked),oldPacked[0],targetPacked[0])

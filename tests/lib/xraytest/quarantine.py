@@ -18,6 +18,7 @@ HOSTS = {"macos", "linux", "windows"}
 BUILDS = {"release", "asan", "ubsan", "tsan"}
 KINDS = {"defect", "nondeterministic", "platform", "unimplemented"}
 FIELDS = ("test", "where", "kind", "lane", "date", "ledger", "reason")
+SANITIZER_REPORT = re.compile(r"(?:Address|Leak|Memory|Thread|UndefinedBehavior)Sanitizer:|: runtime error: ")
 UNITTEST_CASE = re.compile(r"^(?:FAIL|ERROR): (\w+) \(", re.MULTILINE)
 
 
@@ -91,7 +92,10 @@ def read_junit(path: Path) -> "dict[str, tuple[str, str]]":
         if name in results:
             raise QuarantineError(f"duplicate result for {name}")
         bad = case.find("failure") is not None or case.find("error") is not None
-        skipped = case.find("skipped") is not None or case.attrib.get("status") in ("notrun", "disabled")
+        skip = case.find("skipped")
+        # CTest reports a test that it could not start as skipped.
+        bad = bad or skip is not None and skip.get("message") == "Unable to find executable"
+        skipped = skip is not None or case.attrib.get("status") in ("notrun", "disabled")
         results[name] = ("fail" if bad else "skip" if skipped else "run",
                          case.findtext("system-out") or "")
     if not results:
@@ -111,6 +115,8 @@ def compare(entries, results, registered, host: str, build: str) -> "list[str]":
         rows = listed.get(test)
         if outcome == "fail" and not rows:
             problems.append(f"new failure: {test}")
+        elif outcome == "fail" and SANITIZER_REPORT.search(output):
+            problems.append(f"sanitizer report: {test}")
         if not rows or outcome == "skip":
             continue
         required = {row.case for row in rows if row.kind != "nondeterministic"}

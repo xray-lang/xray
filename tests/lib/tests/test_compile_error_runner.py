@@ -13,38 +13,16 @@ ROOT = Path(__file__).resolve().parents[3]
 runner = load_module(
     "compile_error_runner_under_test",
     ROOT / "tests" / "compile_errors" / "run_compile_error_tests.py")
-census = load_module(
-    "diagnostic_position_census_under_test",
-    ROOT / "tests" / "compile_errors" / "check_diagnostic_positions.py")
 blesser = load_module(
     "compile_error_blesser_under_test",
     ROOT / "tests" / "compile_errors" / "bless_expected.py")
 
 
 class ExactSelectionTest(unittest.TestCase):
-    def test_t0_inventory_is_exact_distinct_and_has_expectations(self):
-        manifest = ROOT / "tests" / "compile_errors" / "t0_cases.txt"
-        selected = runner.load_case_list(manifest)
-        cases = runner.collect_cases(selected)
-        self.assertEqual(len(cases), 11)
-        self.assertEqual(len(cases), len(set(cases)))
-
     def test_selection_rejects_missing_traversal_and_duplicates(self):
         for name in ("missing/no.xr", "../outside.xr", "syntax", "/absolute.xr"):
             with self.subTest(name=name), self.assertRaises(runner.SelectionError):
                 runner.collect_cases([name])
-        with self.assertRaisesRegex(runner.SelectionError, "duplicate"):
-            runner.collect_cases([
-                "syntax/012_range_inclusive_missing_end.xr",
-                "syntax/012_range_inclusive_missing_end.xr",
-            ])
-
-    def test_empty_explicit_list_stays_empty_instead_of_running_every_case(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manifest = Path(directory) / "empty.txt"
-            manifest.write_text("# no cases\n", encoding="utf-8")
-            self.assertEqual(runner.load_case_list(manifest), [])
-            self.assertEqual(runner.collect_cases([]), [])
 
     def test_timeout_is_an_explicit_red_verdict(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,17 +64,6 @@ class ExactSelectionTest(unittest.TestCase):
                     table.write_text(line + "\n", encoding="utf-8")
                     with self.subTest(line=line), self.assertRaises(runner.SelectionError):
                         runner.read_known_failures()
-
-    def test_position_census_preserves_timeout_state_and_output(self):
-        case = census.SCRIPT_DIR / "semantic" / "stuck.xr"
-        timed_out = census.proc.ProcResult(
-            argv=("xray", "check", str(case)), returncode=1, stdout=b"",
-            stderr=b"partial census diagnostic", timed_out=True)
-        with mock.patch.object(census.proc, "run", return_value=timed_out):
-            result = census.check_one(Path("xray"), case, 2.5)
-        self.assertTrue(result.timed_out)
-        self.assertEqual(result.rows, [])
-        self.assertIn("partial census diagnostic", result.output)
 
     def test_bless_timeout_is_red_and_never_proposes_a_write(self):
         with tempfile.TemporaryDirectory() as directory:

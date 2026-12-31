@@ -1,0 +1,11 @@
+// A method belongs to the module that declares its type, and a type that the module
+// keeps to itself does not get out through a value.
+import { makeC } from "./_child"
+import { A, makeDerived, makeS, take } from "./_hidden"
+
+print(makeC().greet())
+const call = makeC().greet
+print(makeDerived().greet())
+const secret = makeS()
+print(A(1).n)
+print(take(1))

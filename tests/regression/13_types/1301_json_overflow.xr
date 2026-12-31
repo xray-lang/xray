@@ -2,20 +2,20 @@
 
 @test
 fn test_json_object_growth() {
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     for (i in 0..32) {
         obj.set("f" + string(i), i)
     }
     expectEqual(len(obj), 32)
-    expectEqual(JSON.require<i64>(obj, ["f0"]), 0)
-    expectEqual(JSON.require<i64>(obj, ["f31"]), 31)
+    expectEqual(try! JSON.require<i64>(obj, ["f0"]), 0)
+    expectEqual(try! JSON.require<i64>(obj, ["f31"]), 31)
 }
 
 @test
 fn test_json_object_update_after_growth() {
-    var obj: JSON.Object = JSON.parseObject("{}")
+    var obj: JSON.Object = try! JSON.parseObject("{}")
     for (i in 0..20) { obj.set("k" + string(i), i) }
     obj.set("k7", 700)
     expectEqual(len(obj), 20)
-    expectEqual(JSON.require<i64>(obj, ["k7"]), 700)
+    expectEqual(try! JSON.require<i64>(obj, ["k7"]), 700)
 }

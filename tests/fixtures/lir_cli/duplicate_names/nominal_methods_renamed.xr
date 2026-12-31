@@ -1,0 +1,14 @@
+enum Fault{Bad}
+class Box {
+value:i64
+init(value:i64=4) throws(Fault){this.value=value}
+/*é😀*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}
+/*é😀*/ next(delta:i64=0) throws(Fault)->i64{return this.value+delta}
+}
+struct Pair {
+value:i64
+/*é😀*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}
+/*é😀*/ next(delta:i64=0) throws(Fault)->i64{return this.value+delta}
+}
+fn first<T>(tag:T) throws(Fault)->i64{var box=Box();return box.pick()}
+print(first<i64>(0)+Pair{value:5}.pick())

@@ -1,5 +1,5 @@
 // anchor: collection-iteration-insertion-order
-// Map and Set iterate in insertion order, identically across VM / JIT / AOT:
+// Map and Set iterate in insertion order, identically on both backends:
 // update keeps a key's position, delete+reinsert moves it to the end, and the
 // (k) / (k,v) / keys() / values() projections all agree.
 var m: Map<string, i64> = {}

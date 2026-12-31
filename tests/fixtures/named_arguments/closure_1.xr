@@ -1,0 +1,2 @@
+fn mark(v:i64)->i64{print(v);return v}
+fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};return add(b:mark(2),a:mark(1))};print(outer())

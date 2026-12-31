@@ -1,3 +1,2 @@
---> 4:16 E0363
-go closure cannot capture mutable variable 'answer'
-hint: declare 'answer' as const, or pass the value as an explicit go argument (go worker(answer))
+--> 3:9 E0363
+a task cannot capture a `var`; pass its value as an argument

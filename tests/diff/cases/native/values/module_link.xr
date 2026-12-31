@@ -1,0 +1,2 @@
+import { triple, add_one } from "./_module_link_math_lib"
+print(add_one(triple(14)))

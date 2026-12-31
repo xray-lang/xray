@@ -1,0 +1,8 @@
+export fn text()->string { return "世" + "😀" }
+export class Label {
+  text:string
+  init(s:string) {this.text=s}
+  length()->i64 {return len(this.text)}
+}
+const saved:string="世😀"
+export fn storedLength()->i64 {return Label(saved).length()}

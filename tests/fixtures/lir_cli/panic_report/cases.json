@@ -1,0 +1,102 @@
+{
+  "div": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "oob": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 9 (length 3)\n"
+  },
+  "assert_message_0": {
+    "stdout": "before\nmessage\ncleanup\nafter\n"
+  },
+  "assert_message_1": {
+    "exit": 1,
+    "stdout": "before\nmessage\n",
+    "stderr": "[Uncaught Panic] E0445: 消息: ready\n    at {source}:2:44\n"
+  },
+  "assert_message_2": {
+    "exit": 1,
+    "stdout": "before\nmessage\n",
+    "stderr": "[Uncaught Panic] E0445: \n    at {source}:2:44\n"
+  },
+  "assert_message_3": {
+    "exit": 1,
+    "stdout": "before\nmessage\n",
+    "stderr": "[Uncaught Panic] E0445: longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\n    at {source}:2:44\n"
+  },
+  "defer_i64_1_0": {
+    "stdout": "20\ncleanup\n"
+  },
+  "defer_i64_1_1": {
+    "stdout": "cleanup\n"
+  },
+  "defer_i64_3_0": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "defer_i64_3_1": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "defer_i64__1_0": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "defer_i64__1_1": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "defer_string_1_0": {
+    "stdout": "two\ncleanup\n"
+  },
+  "defer_string_1_1": {
+    "stdout": "cleanup\n"
+  },
+  "defer_string_3_0": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "defer_string_3_1": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "defer_string__1_0": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "defer_string__1_1": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "borrow_0_1": {
+    "stdout": "20\ncleanup\n"
+  },
+  "borrow_0_3": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "borrow_1_1": {
+    "stdout": "20\ncleanup\n"
+  },
+  "borrow_1_3": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  },
+  "nested": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "cleanup_error": {
+    "exit": 1,
+    "stdout": "before\ncleanup\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 9 (length 3)\n[Replaced Error] Failure.Bad\n"
+  },
+  "cleanup_cancel": {
+    "exit": 70,
+    "stdout": "before\ncleanup\n",
+    "stderr": "[Fatal Cleanup] E0430: array index out of range: 9 (length 3)\n[Prior Cancellation]\n"
+  }
+}

@@ -1,3 +1,0 @@
-scope {
-    go fn() { print(1) }()
-}

@@ -1,0 +1,68 @@
+// 1405_crypto_utils.xr
+// Test: crypto utility functions
+//
+// Coverage:
+//   - timingSafeEqual
+//   - Hash length validation for all algorithms
+
+import crypto
+
+// ============================================================
+// timingSafeEqual tests
+// ============================================================
+
+fn test_timing_safe_equal_same() throws(TestFailure) {
+    expect(crypto.timingSafeEqual("hello", "hello"))
+}
+
+fn test_timing_safe_equal_different() throws(TestFailure) {
+    expect(!crypto.timingSafeEqual("hello", "world"))
+}
+
+fn test_timing_safe_equal_different_length() throws(TestFailure) {
+    expect(!crypto.timingSafeEqual("short", "longer string"))
+}
+
+fn test_timing_safe_equal_empty() throws(TestFailure) {
+    expect(crypto.timingSafeEqual("", ""))
+}
+
+fn test_timing_safe_equal_hmac_verify() throws(TestFailure) {
+    // Typical usage: verify HMAC
+    var expected = crypto.hmac("sha256", "secret", "data")!
+    var actual = crypto.hmac("sha256", "secret", "data")!
+    expect(crypto.timingSafeEqual(expected, actual))
+}
+
+fn test_timing_safe_equal_hmac_mismatch() throws(TestFailure) {
+    var expected = crypto.hmac("sha256", "secret", "data")!
+    var tampered = crypto.hmac("sha256", "secret", "tampered")!
+    expect(!crypto.timingSafeEqual(expected, tampered))
+}
+
+// ============================================================
+// All hash lengths
+// ============================================================
+
+fn test_all_hash_lengths() throws(TestFailure) {
+    expectEqual(len(crypto.md5("x")), 32)
+    expectEqual(len(crypto.sha1("x")), 40)
+    expectEqual(len(crypto.sha256("x")), 64)
+    expectEqual(len(crypto.sha512("x")), 128)
+}
+
+fn test_all_hmac_lengths() throws(TestFailure) {
+    expectEqual(len(crypto.hmac("md5", "k", "d")!), 32)
+    expectEqual(len(crypto.hmac("sha1", "k", "d")!), 40)
+    expectEqual(len(crypto.hmac("sha256", "k", "d")!), 64)
+    expectEqual(len(crypto.hmac("sha512", "k", "d")!), 128)
+}
+
+try! test_timing_safe_equal_same()
+try! test_timing_safe_equal_different()
+try! test_timing_safe_equal_different_length()
+try! test_timing_safe_equal_empty()
+try! test_timing_safe_equal_hmac_verify()
+try! test_timing_safe_equal_hmac_mismatch()
+try! test_all_hash_lengths()
+try! test_all_hmac_lengths()

@@ -1,0 +1,28 @@
+import { identityNumber, identityTextResult, identityLongResult, identityNameResult } from "./_enum_identity_enum_identity_reader"
+import { identityCount } from "./_enum_identity_enum_identity_value"
+
+fn enumIdentityNumber() -> i64 {
+    return identityNumber()
+}
+
+fn enumIdentityText() -> string {
+    return identityTextResult()
+}
+
+fn enumIdentityLong() -> string {
+    return identityLongResult()
+}
+
+fn enumIdentityName() -> string {
+    return identityNameResult()
+}
+
+fn enumIdentityCount() -> i64 {
+    return identityCount()
+}
+
+print(enumIdentityNumber())
+print(enumIdentityText())
+print(enumIdentityLong())
+print(enumIdentityName())
+print(enumIdentityCount())

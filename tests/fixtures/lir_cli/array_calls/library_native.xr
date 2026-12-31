@@ -1,0 +1,2 @@
+import {answer,magnitude} from "./_native-values"
+print(comptime answer(),comptime magnitude())

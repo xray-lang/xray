@@ -1,115 +1,99 @@
 {
- "error_argument": {
-  "exit": 0,
-  "stdout": "kept!\nother\nkept!\nkept?\nother\nkept.\nkept.\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_assertion": {
-  "exit": 1,
-  "stdout": "before!\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: Timeout.Timeout\n"
- },
- "error_cleanup_arm": {
-  "exit": 0,
-  "stdout": "active\nclosed\n",
-  "stderr": ""
- },
- "error_array": {
-  "exit": 0,
-  "stdout": "kept! other kept!\nother\nkept! true\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_array_task": {
-  "source_error": ":7:11: error: E0358: the Task argument `values` must be Sendable: `Error` is not Sendable"
- },
- "error_cleanup_replaced": {
-  "exit": 1,
-  "stdout": "",
-  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Broken\n[Replaced Error] Refusal.Denied(\"original!\")\n"
- },
- "error_capture": {
-  "exit": 0,
-  "stdout": "captured!\ncaptured!\ncaptured!\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_cell": {
-  "exit": 0,
-  "stdout": "other kept!\nkept?\nkept?\ntrue\nkept?\nother other\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_cell_sendable": {
-  "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
- },
- "error_cell_task": {
-  "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
- },
- "error_join": {
-  "exit": 0,
-  "stdout": "joined!\njoined!\nother\nother\nsingle?\nother\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_sendable": {
-  "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
- },
- "error_tuple": {
-  "exit": 0,
-  "stdout": "kept! 7\nother\nkept!\ntrue\ntrue\n",
-  "stderr": ""
- },
- "error_tuple_task": {
-  "source_error": ":7:11: error: E0358: the Task argument `pair` must be Sendable: `Error` is not Sendable"
- },
- "error_task": {
-  "source_error": ":7:11: error: E0358: a value the Task captures must be Sendable: `Error` is not Sendable"
- },
- "error_widen_alias": {
-  "exit": 0,
-  "stdout": "kept!\nkept!\nother\n!\ntrue\ntrue\n",
-  "stderr": ""
- },
- "catch_and_assert": {
-  "exit": 1,
-  "stdout": "3\n-1\nunexpected x@3\nempty\nok:2\n5\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Bad(\"unexpected x\", 3)\n"
- },
- "relay_and_discard": {
-  "exit": 1,
-  "stdout": "short:a!\nlong:2bc~bc\ngone\n3\n300\n3\n",
-  "stderr": "[Uncaught Error] Fault.Long(2, \"top\", \"level\")\n"
- },
- "array_field": {
-  "exit": 1,
-  "stdout": "b [1, 2]\n0\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: ListError.Many([\"a\", \"b\"], [2, 3])\n"
- },
- "array_number_fields": {
-  "exit": 1,
-  "stdout": "0\n0\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n",
-  "stderr": "[Uncaught Error] Bad.Every([-1, 2], [-300, 4], [-70000], [2], [255], [65535, 1], [4000000000], [7], [0.1, 2.5], [0.5], [true, false], [a, 中, b], [\"s\"])\n"
- },
- "struct_field": {
-  "exit": 1,
-  "stdout": "0\n1 a x\n2 b\n7 in\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: SpotError.Through([Step(spot: Spot(line: 1, name: \"a\"), cause: Cause.Unknown), Step(spot: Spot(line: 2, name: \"b\"), cause: Cause.Read(7, \"in\"))], Cause.Read(7, \"in\"))\n"
- },
- "map_field": {
-  "exit": 1,
-  "stdout": "0\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: TableError.Bad({\"a\": 1, \"b\": 2}, {4: \"x\"}, Set([\"q\", \"r\"]), Set([Level.High]))\n"
- },
- "nullable_and_tuple_fields": {
-  "exit": 1,
-  "stdout": "0\n(1, \"p\") (true,) [\"g\", null]\n2 t 5 null\n0\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Maybe(Spot(line: 2, name: \"s\"), Cause.Read(7, \"in\"), \"t\", 5, null, null)\n"
- },
- "tuple_field": {
-  "exit": 1,
-  "stdout": "",
-  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Pair((1, \"p\"), (true,), [(Spot(line: 1, name: \"s\"), 8), (Spot(line: 1, name: \"s\"), null)], [\"g\", null])\n"
- },
- "nested_container_fields": {
-  "exit": 1,
-  "stdout": "0\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Deep([[1], [], [2, 3]], [{\"a\": 1}, {}], {\"k\": [Spot(line: 4, name: \"s\")]}, {\"a\": {\"b\": {\"c\": ...}}}, Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, ...(2 more)]), {}, Set([]), 6)\n"
- }
+  "error_argument": {
+    "stdout": "kept!\nother\nkept!\nkept?\nother\nkept.\nkept.\ntrue\ntrue\n"
+  },
+  "error_assertion": {
+    "exit": 1,
+    "stdout": "before!\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Timeout.Timeout\n"
+  },
+  "error_cleanup_arm": {
+    "stdout": "active\nclosed\n"
+  },
+  "error_array": {
+    "stdout": "kept! other kept!\nother\nkept! true\ntrue\ntrue\n"
+  },
+  "error_array_task": {
+    "source_error": ":7:11: error: E0358: the Task argument `values` must be Sendable: `Error` is not Sendable"
+  },
+  "error_cleanup_replaced": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Broken\n[Replaced Error] Refusal.Denied(\"original!\")\n"
+  },
+  "error_capture": {
+    "stdout": "captured!\ncaptured!\ncaptured!\ntrue\ntrue\n"
+  },
+  "error_cell": {
+    "stdout": "other kept!\nkept?\nkept?\ntrue\nkept?\nother other\ntrue\ntrue\n"
+  },
+  "error_cell_sendable": {
+    "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
+  },
+  "error_cell_task": {
+    "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
+  },
+  "error_join": {
+    "stdout": "joined!\njoined!\nother\nother\nsingle?\nother\ntrue\ntrue\n"
+  },
+  "error_sendable": {
+    "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
+  },
+  "error_tuple": {
+    "stdout": "kept! 7\nother\nkept!\ntrue\ntrue\n"
+  },
+  "error_tuple_task": {
+    "source_error": ":7:11: error: E0358: the Task argument `pair` must be Sendable: `Error` is not Sendable"
+  },
+  "error_task": {
+    "source_error": ":7:11: error: E0358: a value the Task captures must be Sendable: `Error` is not Sendable"
+  },
+  "error_widen_alias": {
+    "stdout": "kept!\nkept!\nother\n!\ntrue\ntrue\n"
+  },
+  "catch_and_assert": {
+    "exit": 1,
+    "stdout": "3\n-1\nunexpected x@3\nempty\nok:2\n5\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Bad(\"unexpected x\", 3)\n"
+  },
+  "relay_and_discard": {
+    "exit": 1,
+    "stdout": "short:a!\nlong:2bc~bc\ngone\n3\n300\n3\n",
+    "stderr": "[Uncaught Error] Fault.Long(2, \"top\", \"level\")\n"
+  },
+  "array_field": {
+    "exit": 1,
+    "stdout": "b [1, 2]\n0\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: ListError.Many([\"a\", \"b\"], [2, 3])\n"
+  },
+  "array_number_fields": {
+    "exit": 1,
+    "stdout": "0\n0\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n",
+    "stderr": "[Uncaught Error] Bad.Every([-1, 2], [-300, 4], [-70000], [2], [255], [65535, 1], [4000000000], [7], [0.1, 2.5], [0.5], [true, false], [a, 中, b], [\"s\"])\n"
+  },
+  "struct_field": {
+    "exit": 1,
+    "stdout": "0\n1 a x\n2 b\n7 in\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: SpotError.Through([Step(spot: Spot(line: 1, name: \"a\"), cause: Cause.Unknown), Step(spot: Spot(line: 2, name: \"b\"), cause: Cause.Read(7, \"in\"))], Cause.Read(7, \"in\"))\n"
+  },
+  "map_field": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: TableError.Bad({\"a\": 1, \"b\": 2}, {4: \"x\"}, Set([\"q\", \"r\"]), Set([Level.High]))\n"
+  },
+  "nullable_and_tuple_fields": {
+    "exit": 1,
+    "stdout": "0\n(1, \"p\") (true,) [\"g\", null]\n2 t 5 null\n0\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Maybe(Spot(line: 2, name: \"s\"), Cause.Read(7, \"in\"), \"t\", 5, null, null)\n"
+  },
+  "tuple_field": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Pair((1, \"p\"), (true,), [(Spot(line: 1, name: \"s\"), 8), (Spot(line: 1, name: \"s\"), null)], [\"g\", null])\n"
+  },
+  "nested_container_fields": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Deep([[1], [], [2, 3]], [{\"a\": 1}, {}], {\"k\": [Spot(line: 4, name: \"s\")]}, {\"a\": {\"b\": {\"c\": ...}}}, Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, ...(2 more)]), {}, Set([]), 6)\n"
+  }
 }

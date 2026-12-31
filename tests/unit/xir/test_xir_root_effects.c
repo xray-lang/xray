@@ -6,6 +6,7 @@
  *
  * test_xir_root_effects.c - Numeric semantic summary ownership and failure boundaries
  */
+#include "../fault_points.h"
 #include "base/xmalloc.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_effects.h"
@@ -87,7 +88,7 @@ static XrXirSourceSnapshot *root_generator_call_owner(const XrXirSourceSnapshot 
     attempts=0;injected=false;
     CHECK(root_call_snapshot_copy(source,&copy)==XR_XIR_OK);
     size_t sites=attempts;xr_xir_compile_source_snapshot_free(copy);effect_mark_check(baseline);
-    for(size_t site=0;site<sites;++site) {
+    for(size_t site=0;site<sites;site=fault_point_next(site,sites)) {
         copy=NULL;attempts=0;injected=false;fail_at=site;
         XrXirStatus status=root_call_snapshot_copy(source,&copy);fail_at=SIZE_MAX;
         if(status!=XR_XIR_OUT_OF_MEMORY||!injected||copy)
@@ -323,7 +324,7 @@ static void stored_environment_ownership(void) {
         CHECK(stored_environment_case(artifact,relocated != 0) == XR_XIR_OK);
         sites[relocated] = attempts;
         effect_mark_check(retained);
-        for (size_t site = 0; site < sites[relocated]; ++site) {
+        for (size_t site = 0; site < sites[relocated]; site = fault_point_next(site, sites[relocated])) {
             attempts = 0; injected = false; fail_at = site;
             CHECK(stored_environment_case(artifact,relocated != 0) == XR_XIR_OUT_OF_MEMORY && injected);
             fail_at = SIZE_MAX; effect_mark_check(retained);
@@ -400,7 +401,7 @@ static void direct_equations(void) {
     CHECK(effect_checked_suspend_mask(roots, roots->function[2].root) == 2);
     effect_checked_roots_free(roots);
     effect_mark_check(mark);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         roots = NULL;
         attempts = 0;
         injected = false;
@@ -518,7 +519,7 @@ static void effect_term_index_ownership(void) {
     EffectMark mark=effect_mark();attempts=0;
     CHECK(effect_term_index_construct(&effect_context)==XR_XIR_OK);
     size_t sites=attempts;CHECK(sites>0);effect_mark_check(mark);
-    for (size_t point=0;point<sites;++point) {
+    for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         attempts=0;injected=false;fail_at=point;
         XrXirStatus status=effect_term_index_construct(&effect_context);
         fail_at=SIZE_MAX;
@@ -547,7 +548,7 @@ static void generic_resource_failures(void) {
         effect_terms_scratch_retired(roots->terms));
     effect_checked_roots_free(roots);
     effect_mark_check(mark);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         roots = NULL;
         attempts = 0;
         injected = false;
@@ -646,7 +647,7 @@ static void module_interface_lifetime(void) {
         .functions = functions, .function_count = 4, .declarations = &declarations, .generics = generics};
     EffectMark baseline = effect_mark();
     size_t sites = 0;
-    for (size_t point = 0; point <= sites; ++point) {
+    for (size_t point = 0; point <= sites; point = fault_point_next(point, sites + 1)) {
         memcpy(rows, original, sizeof(rows));
         for (uint32_t f = 0; f < 4; ++f)
             functions[f] = (XrXirFunction){.name = "f", .name_length = 1, .instructions = rows[f],
@@ -1041,7 +1042,7 @@ static void iterator_plan_owners(void) {
     for (uint32_t f = 0; f < WIDTH; ++f) CHECK(xir_effects_iterator_waits(&artifact, &plan, f, f + 1));
     xr_compile_resources_free(plan.waits);
     effect_mark_check(baseline);
-    for (size_t site = 0; site < sites; ++site) {
+    for (size_t site = 0; site < sites; site = fault_point_next(site, sites)) {
         plan = (XirIteratorPlan){0};
         attempts = 0; injected = false; fail_at = site;
         XrXirStatus status = xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
@@ -1273,7 +1274,7 @@ static void execution_site_order(void) {
     CHECK(oracle.calls == 2 && oracle.captures == 2);
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         roots = NULL; attempts = 0; injected = false; fail_at = point;
         CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(injected && !roots);
@@ -1368,7 +1369,7 @@ static void restriction_owner_relocation(void) {
     size_t sites = attempts;
     effect_check_restrictions_clear(&copy);
     effect_mark_check(held);
-    for (size_t i = 0; i < sites; ++i) {
+    for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         attempts = 0; injected = false; fail_at = i;
         CHECK(effect_check_restrictions_copy(&effect_context, roots, &view, &copy) == XR_XIR_OUT_OF_MEMORY);
         CHECK(injected);
@@ -1601,7 +1602,7 @@ static void task_transfer_ownership(void) {
     CHECK(task_transfer_case(true)==XR_XIR_BAD_TYPE);
     size_t sites=attempts;
     effect_mark_check(baseline);
-    for (size_t site=0;site<sites;++site) {
+    for (size_t site=0;site<sites;site=fault_point_next(site,sites)) {
         attempts=0;injected=false;fail_at=site;
         CHECK(task_transfer_case(true)==XR_XIR_OUT_OF_MEMORY && injected);
         fail_at=SIZE_MAX;effect_mark_check(baseline);
@@ -1662,7 +1663,7 @@ static void stored_lifetime_ownership(void) {
     CHECK(stored_lifetime_case(false,true)==XR_XIR_OK);
     size_t relocated_sites=attempts;
     effect_mark_check(baseline);
-    for (size_t site=0;site<relocated_sites;++site) {
+    for (size_t site=0;site<relocated_sites;site=fault_point_next(site,relocated_sites)) {
         attempts=0;injected=false;fail_at=site;
         CHECK(stored_lifetime_case(false,true)==XR_XIR_OUT_OF_MEMORY && injected);
         fail_at=SIZE_MAX;effect_mark_check(baseline);
@@ -1671,7 +1672,7 @@ static void stored_lifetime_ownership(void) {
     CHECK(stored_lifetime_case(true,false)==XR_XIR_OK);
     size_t sites=attempts;
     effect_mark_check(baseline);
-    for (size_t site=0;site<sites;++site) {
+    for (size_t site=0;site<sites;site=fault_point_next(site,sites)) {
         attempts=0;injected=false;fail_at=site;
         CHECK(stored_lifetime_case(true,false)==XR_XIR_OUT_OF_MEMORY && injected);
         fail_at=SIZE_MAX;effect_mark_check(baseline);
@@ -2087,7 +2088,7 @@ static void control_summary_kernel(void) {
     CHECK(effect_control_rows(summary)[0].witness.callee == 1 && effect_control_rows(summary)[0].witness.distance == 2);
     xr_compile_resources_free(summary);
     effect_mark_check(baseline);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         summary = NULL;
         attempts = 0;
         injected = false;
@@ -2119,124 +2120,76 @@ static void control_summary_kernel(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 1 || (argc == 2 && (!strcmp(argv[1], "--control-summary") ||
-        !strcmp(argv[1], "--source-storage") || !strcmp(argv[1], "--lifetimes") || !strcmp(argv[1], "--cleanup-flow") ||
-        !strcmp(argv[1], "--conversion") ||
-        !strcmp(argv[1], "--module-borrows") || !strcmp(argv[1], "--module-export") ||
-        !strcmp(argv[1], "--preparation-locations") || !strcmp(argv[1], "--entry-footprint") ||
-        !strcmp(argv[1], "--callback-arguments"))));
+    CHECK(argc <= 2);
     effect_case_begin();
-    if (argc==2 && !strcmp(argv[1],"--callback-arguments")) {
-        callback_argument_cases(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--preparation-locations")) {
-        preparation_failure_locations(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--module-export")) {
-        module_effect_export_cases(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--module-borrows")) {
-        module_borrow_owner_cases(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--conversion")) {
-        conversion_owner_cases(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--lifetimes")) {
-        root_lifetime_classes();
-        closure_placement_ownership(); effect_case_end(); return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--cleanup-flow")) {
-        cleanup_flow_cases(); effect_case_end(); return 0;
-    }
-    /* The aggregate preserves its original order. Each selected process owns
-     * its own ledger and retains every probe's complete failure replay. */
-    static const struct {
-        void (*run)(void);
-        bool control;
-    } probes[] = {
-        {preparation_failure_locations,false},
-        {module_effect_export_cases,false},
-        {cleanup_flow_cases,false},
-        {closure_placement_ownership,false},
-        {root_lifetime_classes,false},
-        {module_interface_lifetime,false},
-        {direct_equations,true},
-        {generic_resource_failures,false},
-        {storage_workspace_ownership,false},
-        {storage_anchor_cases,false},
-        {captured_cell_bound_types,false},
-        {stored_environment_ownership,false},
-        {entry_footprint_ownership,false},
-        {result_environment_ownership,false},
-        {conversion_owner_cases,false},
-        {callback_entry_owner_cases,false},
-        {callback_receiver_owner_cases,false},
-        {view_loan_transport_cases,false},
-        {checkpoint_cases,true},
-        {control_summary_detached,true},
-        {control_modules_close_in_dependency_order,true},
-        {module_search_workspace,true},
-        {module_search_siblings,true},
-        {module_interleaved_call_sites,true},
-        {module_argument_call_sites,true},
-        {module_resume_arguments,true},
-        {suspension_call_edges,true},
-        {suspension_parameter_equations,true},
-        {suspension_wide_terms,true},
-        {iterator_plan_owners,true},
-        {suspension_last_cell,true},
-        {suspension_reason_order,true},
-        {suspension_dependency_reclosure,true},
-        {execution_site_order,false},
-        {execution_origin_namespaces,false},
-        {restriction_owner_relocation,false},
-        {stored_lifetime_ownership,false},
-        {task_transfer_ownership,false},
-        {scoped_task_transfer_ownership,false},
-        {task_binding_exits,false},
-        {c_callable_parameter_equations,true},
-        {point_request_failure,false},
-        {execution_instance_parameters,false},
-        {execution_storable_boundaries,false},
-        {execution_cell_input_boundaries,false},
-        {execution_symbolic_environment_inputs,false},
-        {execution_callable_result_upper,false},
-        {signal_escaping_contracts,false},
-        {storage_environment_guard_cases,false},
-        {declared_body_errors,true},
-        {parallel_pending_declaration,true},
-        {control_summary_kernel,true},
-        {local_error_atom_cases,true},
-        {callback_argument_cases,false},
+    /* Every probe replays its own failures and leaves the memory as it found it.
+     * A name on the command line runs that probe alone. */
+#define PROBE(function) {#function, function}
+    static const struct { const char *name; void (*run)(void); } probes[] = {
+        PROBE(preparation_failure_locations),
+        PROBE(module_effect_export_cases),
+        PROBE(cleanup_flow_cases),
+        PROBE(closure_placement_ownership),
+        PROBE(root_lifetime_classes),
+        PROBE(module_interface_lifetime),
+        PROBE(direct_equations),
+        PROBE(generic_resource_failures),
+        PROBE(storage_workspace_ownership),
+        PROBE(storage_anchor_cases),
+        PROBE(captured_cell_bound_types),
+        PROBE(stored_environment_ownership),
+        PROBE(entry_footprint_ownership),
+        PROBE(result_environment_ownership),
+        PROBE(conversion_owner_cases),
+        PROBE(callback_entry_owner_cases),
+        PROBE(callback_receiver_owner_cases),
+        PROBE(view_loan_transport_cases),
+        PROBE(checkpoint_cases),
+        PROBE(control_summary_detached),
+        PROBE(control_modules_close_in_dependency_order),
+        PROBE(module_search_workspace),
+        PROBE(module_search_siblings),
+        PROBE(module_interleaved_call_sites),
+        PROBE(module_argument_call_sites),
+        PROBE(module_resume_arguments),
+        PROBE(suspension_call_edges),
+        PROBE(suspension_parameter_equations),
+        PROBE(suspension_wide_terms),
+        PROBE(iterator_plan_owners),
+        PROBE(suspension_last_cell),
+        PROBE(suspension_reason_order),
+        PROBE(suspension_dependency_reclosure),
+        PROBE(execution_site_order),
+        PROBE(execution_origin_namespaces),
+        PROBE(restriction_owner_relocation),
+        PROBE(stored_lifetime_ownership),
+        PROBE(task_transfer_ownership),
+        PROBE(scoped_task_transfer_ownership),
+        PROBE(task_binding_exits),
+        PROBE(c_callable_parameter_equations),
+        PROBE(point_request_failure),
+        PROBE(execution_instance_parameters),
+        PROBE(execution_storable_boundaries),
+        PROBE(execution_cell_input_boundaries),
+        PROBE(execution_symbolic_environment_inputs),
+        PROBE(execution_callable_result_upper),
+        PROBE(signal_escaping_contracts),
+        PROBE(storage_environment_guard_cases),
+        PROBE(declared_body_errors),
+        PROBE(parallel_pending_declaration),
+        PROBE(control_summary_kernel),
+        PROBE(local_error_atom_cases),
+        PROBE(callback_argument_cases),
+        PROBE(module_borrow_owner_cases),
     };
-    bool control_only = argc==2 && !strcmp(argv[1],"--control-summary");
-    bool entry_only = argc==2 && !strcmp(argv[1],"--entry-footprint");
-    bool storage_only = argc==2 && !strcmp(argv[1],"--source-storage");
-    const char *progress_setting=getenv("XR_TEST_PROGRESS");
-    bool progress=progress_setting && !strcmp(progress_setting,"1");
-    for (size_t p=0;p<sizeof(probes)/sizeof(probes[0]);++p)
-        if (entry_only ? probes[p].run==entry_footprint_ownership :
-            (argc==1 || probes[p].control==control_only) &&
-            (!storage_only || (probes[p].run!=entry_footprint_ownership &&
-                probes[p].run!=callback_argument_cases))) {
-            clock_t started=0;
-            if (progress) {
-                started=clock();
-                fprintf(stderr,"[xir-test] probe[%zu/%zu] BEGIN control=%u ticks=%lld clock_rate=%lld\n",p,
-                    sizeof(probes)/sizeof(probes[0]),(unsigned)probes[p].control,
-                    (long long)started,(long long)CLOCKS_PER_SEC);
-                fflush(stderr);
-            }
-            probes[p].run();
-            if (progress) {
-                clock_t finished=clock();
-                long long elapsed=started!=(clock_t)-1 && finished!=(clock_t)-1 && finished>=started ?
-                    (long long)(finished-started) : -1;
-                fprintf(stderr,"[xir-test] probe[%zu/%zu] END control=%u ticks=%lld elapsed_ticks=%lld\n",p,
-                    sizeof(probes)/sizeof(probes[0]),(unsigned)probes[p].control,(long long)finished,elapsed);
-                fflush(stderr);
-            }
-        }
+#undef PROBE
+    size_t run = 0;
+    for (size_t p = 0; p < sizeof(probes) / sizeof(*probes); ++p) {
+        if (argc == 2 && strcmp(argv[1], probes[p].name)) continue;
+        probes[p].run();
+        ++run;
+    }
+    CHECK(run);
     effect_case_end();
     return 0;
 }

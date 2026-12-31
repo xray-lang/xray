@@ -1,5 +1,5 @@
 import parallel
-import { importedSuspends } from "../../fixtures/thread_spawn_suspendable_lib"
+import { importedSuspends } from "./lib/suspendable"
 
 parallel.forEach(0..4, (i) => {
     print(importedSuspends())

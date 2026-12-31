@@ -1,0 +1,1 @@
+fn aliased<JSON,T>() -> i64 where T: JSON.Encodable {return 0}

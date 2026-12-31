@@ -1,0 +1,130 @@
+// 1400_crypto_hash.xr
+// 作者：xingleixu@gmail.com
+// 测试：crypto 库哈希函数测试
+//
+// 覆盖功能：
+//   - MD5 哈希
+//   - SHA1 哈希
+//   - SHA256 哈希
+
+import crypto
+
+// ============================================================
+// 第一部分：MD5 哈希测试
+// ============================================================
+
+fn test_md5_empty_string() throws(TestFailure) {
+    // 空字符串的 MD5 哈希值
+    var hash = crypto.md5("")
+    expectEqual(hash, "d41d8cd98f00b204e9800998ecf8427e")
+}
+
+fn test_md5_hello() throws(TestFailure) {
+    // "hello" 的 MD5 哈希值
+    var hash = crypto.md5("hello")
+    expectEqual(hash, "5d41402abc4b2a76b9719d911017c592")
+}
+
+fn test_md5_hello_world() throws(TestFailure) {
+    // "Hello World" 的 MD5 哈希值
+    var hash = crypto.md5("Hello World")
+    expectEqual(hash, "b10a8db164e0754105b7a99be72e3fe5")
+}
+
+fn test_md5_numbers() throws(TestFailure) {
+    // 数字字符串的 MD5 哈希值
+    var hash = crypto.md5("123456")
+    expectEqual(hash, "e10adc3949ba59abbe56e057f20f883e")
+}
+
+fn test_md5_long_string() throws(TestFailure) {
+    // 较长字符串的 MD5
+    var hash = crypto.md5("The quick brown fox jumps over the lazy dog")
+    expectEqual(hash, "9e107d9d372bb6826bd81d3542a419d6")
+}
+
+// ============================================================
+// 第二部分：SHA1 哈希测试
+// ============================================================
+
+fn test_sha1_empty_string() throws(TestFailure) {
+    // 空字符串的 SHA1 哈希值
+    var hash = crypto.sha1("")
+    expectEqual(hash, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
+}
+
+fn test_sha1_hello() throws(TestFailure) {
+    // "hello" 的 SHA1 哈希值
+    var hash = crypto.sha1("hello")
+    expectEqual(hash, "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d")
+}
+
+fn test_sha1_hello_world() throws(TestFailure) {
+    // "Hello World" 的 SHA1 哈希值
+    var hash = crypto.sha1("Hello World")
+    expectEqual(hash, "0a4d55a8d778e5022fab701977c5d840bbc486d0")
+}
+
+fn test_sha1_long_string() throws(TestFailure) {
+    // 较长字符串的 SHA1
+    var hash = crypto.sha1("The quick brown fox jumps over the lazy dog")
+    expectEqual(hash, "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12")
+}
+
+// ============================================================
+// 第三部分：SHA256 哈希测试
+// ============================================================
+
+fn test_sha256_empty_string() throws(TestFailure) {
+    // 空字符串的 SHA256 哈希值
+    var hash = crypto.sha256("")
+    expectEqual(hash, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+}
+
+fn test_sha256_hello() throws(TestFailure) {
+    // "hello" 的 SHA256 哈希值
+    var hash = crypto.sha256("hello")
+    expectEqual(hash, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+}
+
+fn test_sha256_hello_world() throws(TestFailure) {
+    // "Hello World" 的 SHA256 哈希值
+    var hash = crypto.sha256("Hello World")
+    expectEqual(hash, "a591a6d40bf420404a011733cfb7b190d62c65bf0bcda32b57b277d9ad9f146e")
+}
+
+fn test_sha256_long_string() throws(TestFailure) {
+    // 较长字符串的 SHA256
+    var hash = crypto.sha256("The quick brown fox jumps over the lazy dog")
+    expectEqual(hash, "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592")
+}
+
+// ============================================================
+// 第四部分：哈希长度验证
+// ============================================================
+
+fn test_hash_lengths() throws(TestFailure) {
+    // MD5 始终返回 32 字符
+    expectEqual(len(crypto.md5("test")), 32)
+    
+    // SHA1 始终返回 40 字符
+    expectEqual(len(crypto.sha1("test")), 40)
+    
+    // SHA256 始终返回 64 字符
+    expectEqual(len(crypto.sha256("test")), 64)
+}
+
+try! test_md5_empty_string()
+try! test_md5_hello()
+try! test_md5_hello_world()
+try! test_md5_numbers()
+try! test_md5_long_string()
+try! test_sha1_empty_string()
+try! test_sha1_hello()
+try! test_sha1_hello_world()
+try! test_sha1_long_string()
+try! test_sha256_empty_string()
+try! test_sha256_hello()
+try! test_sha256_hello_world()
+try! test_sha256_long_string()
+try! test_hash_lengths()

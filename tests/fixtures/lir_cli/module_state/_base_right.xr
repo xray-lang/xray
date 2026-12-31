@@ -1,0 +1,3 @@
+import "./_base_value" as base
+const own = 2
+export fn read() -> i64 { return base.read() + own }

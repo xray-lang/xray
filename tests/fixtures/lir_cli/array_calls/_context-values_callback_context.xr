@@ -1,0 +1,2 @@
+fn copied<T>(xs:Array<T>)->Array<T>{return xs.map(...(fn(x){return copy x},))}
+export fn inspectContext()->bool{const xs:Array<i8>=[1,2,3];const copy=copied<i8>(xs);const words=xs.map(...(fn(x){return x.toString()},));const initial:i8=4;const small=xs.reduce(...(fn(a,x){return a+x},...(initial,)));const total=xs.reduce(...(fn(a,x){return a+(x as i64)},...(0,)));return copy[0]==1 && copy[2]==3 && words[0]=="1" && words[2]=="3" && small==10 && total==6}

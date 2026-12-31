@@ -1,0 +1,35 @@
+// Every operation of a channel that may wait is refused.
+import parallel
+
+const (tx, rx) = Channel<i64>(4)
+
+parallel.forEach(0..4, (i) => {
+    for (msg in rx) { print(msg) }
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    _ = rx.recv()
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    print(rx.recvOr(-1))
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    _ = rx.recvTimeout(0)
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    _ = tx.send(i)
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    _ = tx.sendTimeout(i, 0)
+}, parallel.Options(2))
+
+parallel.forEach(0..4, (i) => {
+    select {
+        msg from rx => { print(msg) }
+        closed rx => {}
+    }
+}, parallel.Options(2))

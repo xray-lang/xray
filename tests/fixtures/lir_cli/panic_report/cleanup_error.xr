@@ -1,0 +1,9 @@
+enum Failure { Bad }
+fn work(index: i64) throws(Failure) {
+    var xs = [1, 2, 3]
+    defer { print("outer") }
+    defer { print("cleanup"); xs[index] = 0 }
+    print("before")
+    throw Failure.Bad
+}
+try { work(9) } catch (e: Failure) { print("caught") }

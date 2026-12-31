@@ -90,7 +90,7 @@ static XrLirModule *map_fixture(uint32_t copies) {
     return c.module;
 }
 
-static XrLirModule *map_state_fixture(void) {
+static inline XrLirModule *map_state_fixture(void) {
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     OK(xr_lir_map_catalog_install(c.module, false, false, false, false, false));

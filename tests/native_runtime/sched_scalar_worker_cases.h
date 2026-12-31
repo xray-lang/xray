@@ -16,7 +16,7 @@ static XrtTaskResult scalar_meet(const int64_t *args,uint32_t count) {
     atomic_fetch_or(&scalar_arrivals,1u<<index);
     uint64_t start=xr_time_monotonic_ns();
     while (atomic_load(&scalar_arrivals)!=3u) {
-        CHECK(xr_time_monotonic_ns()-start<UINT64_C(3000000000));
+        CHECK(xr_time_monotonic_ns()-start<UINT64_C(60000000000));
         xr_thread_yield();
     }
     return (XrtTaskResult){.value=30+(int64_t)index};
@@ -28,7 +28,7 @@ static XrtTaskResult scalar_hold_runner(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     atomic_store(&scalar_hold_state,1u);
     uint64_t start=xr_time_monotonic_ns();
-    while (atomic_load(&scalar_hold_state)!=2u) CHECK(xr_time_monotonic_ns()-start<UINT64_C(3000000000));
+    while (atomic_load(&scalar_hold_state)!=2u) CHECK(xr_time_monotonic_ns()-start<UINT64_C(60000000000));
     return (XrtTaskResult){.value=2};
 }
 static XrtTaskResult scalar_constant(const int64_t *args,uint32_t count) {
@@ -119,7 +119,7 @@ static XrtTaskResult scalar_hold(const int64_t *args,uint32_t count) {
     atomic_store(&scalar_started,true);
     uint64_t start=xr_time_monotonic_ns();
     while (!atomic_load(&scalar_continue)) {
-        CHECK(xr_time_monotonic_ns()-start<UINT64_C(3000000000));
+        CHECK(xr_time_monotonic_ns()-start<UINT64_C(60000000000));
         xr_thread_yield();
     }
     atomic_store(&scalar_returned,true);
@@ -129,7 +129,7 @@ static XrtTaskResult scalar_observe_start(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     uint64_t start=xr_time_monotonic_ns();
     while (!atomic_load(&scalar_started)) {
-        CHECK(xr_time_monotonic_ns()-start<UINT64_C(3000000000));
+        CHECK(xr_time_monotonic_ns()-start<UINT64_C(60000000000));
         xr_thread_yield();
     }
     return (XrtTaskResult){.value=args[0]};
@@ -166,7 +166,7 @@ static XrtTaskResult scalar_meet_group(const int64_t *args,uint32_t count) {
     scalar_lane_markers[index]=&scalar_thread_marker;
     uint64_t start=xr_time_monotonic_ns();
     while (atomic_load(&scalar_lane_bits)!=(1u<<lanes)-1u) {
-        CHECK(xr_time_monotonic_ns()-start<UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns()-start<UINT64_C(60000000000));
         xr_thread_yield();
     }
     return (XrtTaskResult){.value=(int64_t)index+300};

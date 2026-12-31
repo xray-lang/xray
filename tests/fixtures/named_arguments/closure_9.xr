@@ -1,0 +1,1 @@
+fn outer()->i64{const base=7;fn add(a:i64,...tail:i64)->i64{return base+a+len(tail)};return add(a:3)};print(outer())

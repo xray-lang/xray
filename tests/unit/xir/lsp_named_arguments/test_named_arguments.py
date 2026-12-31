@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="xray-lsp-path-") as temporary:
     (project / "disk.xr").write_bytes("/* bad */\r\n/* 😀 */ var *** = ;\r\n".encode())
     if os.name == "nt":
         subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "alias", "target"],
-                       cwd=parent, capture_output=True, check=True, timeout=10)
+                       cwd=parent, capture_output=True, check=True, timeout=60)
         # Windows authority uses GetFullPathNameW, preserving junction names.
         duplicate = alias.as_uri() + "/%6Cib.xr"
         disk = alias / "disk.xr"

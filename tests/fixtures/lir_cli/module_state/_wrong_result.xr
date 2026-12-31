@@ -1,0 +1,1 @@
+export fn unused() -> i64 { return "wrong" }

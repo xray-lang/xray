@@ -1,4 +1,0 @@
-import { dependencyValue } from "./modules/bytecode_build_entry_failure_lib"
-
-var invalid: i64 = "entry compilation must fail"
-print(dependencyValue() + invalid)

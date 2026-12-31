@@ -1,0 +1,15 @@
+// The fields of a class may be changed by any of its methods, so a method of a
+// class takes no `ref` receiver.
+class Counter {
+    value: i64
+
+    init(value: i64) {
+        this.value = value
+    }
+
+    ref bump() {
+        this.value = this.value + 1
+    }
+}
+
+Counter(1).bump()

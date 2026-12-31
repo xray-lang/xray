@@ -1,4 +1,0 @@
-@c_export
-fn xray_type_identity_owner(value: i64) -> i64 {
-    return typeOf(value)
-}

@@ -1,0 +1,3 @@
+enum A{Bad}
+enum B{Bad}
+const r=TaskResult<i64,A>.Error{error:B.Bad}

@@ -1,0 +1,1 @@
+const value = JSON.decode<rune>(JSON.value("A"))

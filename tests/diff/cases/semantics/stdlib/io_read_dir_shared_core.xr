@@ -55,7 +55,8 @@ var hasRecursiveA = false
 var hasRecursiveAB = false
 var hasRecursiveDeep = false
 for (var i = 0; i < len(recursive); i++) {
-    var raw = recursive[i].toString()
+    // The names inside a folder come with the separator of the host.
+    var raw = recursive[i].toString().replaceAll("\\", "/")
     if (raw == "top.txt") { hasRecursiveTop = true }
     if (raw == "a") { hasRecursiveA = true }
     if (raw == "a/b") { hasRecursiveAB = true }

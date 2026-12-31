@@ -1,15 +1,3 @@
-// REGRESSION: Bug #3/#4 - x64 JIT error propagation across nested calls
-//             (commit 9da287d).
-// FAIL_AT:    pre-9da287d on x64 with --jit-force
-//             -> Bug #3: errors thrown from JIT-compiled callees were
-//                silently discarded because the x64 backend skipped the
-//                error check after a call that ARM64 already emits.
-//             -> Bug #4: the rebuilt error value lost its heap type tag,
-//                so downstream type checks misclassified it.
-// PASS_AT:    9da287d+ on x64 and on ARM64 (already correct).
-// REQUIRES_JIT_FORCE
-// Triggering shape: deeply nested fn that throw, with try-catch at the
-// outer scope (test_cross_function / test_deep_call_stack below).
 /*
 ** Error handling regression suite (value-return error model).
 **

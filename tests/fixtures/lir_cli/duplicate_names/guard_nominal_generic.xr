@@ -1,0 +1,2 @@
+class C{pick<T,T>(value:move T)->T{return value}}
+print(0)

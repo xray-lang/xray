@@ -1,0 +1,10 @@
+import "./_callback_boundary_worker" as library
+
+fn run() -> Task<i64> {
+    const task: Task<i64> = go library.work()
+    const answer = await task
+    print(answer)
+    return task
+}
+
+run()

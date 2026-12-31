@@ -2,10 +2,13 @@
 #include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_code_lens.h"
 #include "api/xsource_compile.h"
+#if XR_OS_WINDOWS
 #include "base/xwindows_utf8.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../fault_points.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "xir_sdk_resource_test.h"
 #include "lsp_open_json_owner.h"
@@ -108,30 +111,28 @@ static XrXirStatus once(const char *root_uri,const char *lib_uri,unsigned mode,
 }
 static int run(int argc,char **argv) {
     (void)sdk_ledger;(void)sdk_unlimited;
-    CHECK(argc==3||argc==4);bool full=argc==3;CHECK(full||!strcmp(argv[3],"--normal"));
+    CHECK(argc==3);
     for(unsigned mode=0;mode<3;++mode) {
         XrCompileResourceStats measured={0};runtime_attempts=0;runtime_fail_at=SIZE_MAX;
         CHECK(once(argv[1],argv[2],mode,limits,&measured,SIZE_MAX,NULL)==XR_XIR_OK);
         size_t source_sites=runtime_attempts,json_sites=lsp_json_calls;CHECK(source_sites&&json_sites);
-        if(full) {
-            for(size_t fault=0;fault<source_sites;++fault) {
-                runtime_attempts=0;runtime_fail_at=fault;
-                CHECK(once(argv[1],argv[2],mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>fault);
-            }
-            runtime_fail_at=SIZE_MAX;
-            for(size_t fault=0;fault<json_sites;++fault) {
-                bool injected=false;
-                CHECK(once(argv[1],argv[2],mode,limits,NULL,fault,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);
-            }
-            for(int delta=-1;delta<=1;++delta) {
-                CHECK(measured.peak_bytes&&measured.peak_bytes<INT64_MAX);
-                XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?measured.peak_bytes-1:measured.peak_bytes+(unsigned)delta,true};
-                CHECK(once(argv[1],argv[2],mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
-            }
+        for(size_t fault=0;fault<source_sites;fault=fault_point_next(fault,source_sites)) {
+            runtime_attempts=0;runtime_fail_at=fault;
+            CHECK(once(argv[1],argv[2],mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>fault);
+        }
+        runtime_fail_at=SIZE_MAX;
+        for(size_t fault=0;fault<json_sites;fault=fault_point_next(fault,json_sites)) {
+            bool injected=false;
+            CHECK(once(argv[1],argv[2],mode,limits,NULL,fault,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);
+        }
+        for(int delta=-1;delta<=1;++delta) {
+            CHECK(measured.peak_bytes&&measured.peak_bytes<INT64_MAX);
+            XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,delta<0?measured.peak_bytes-1:measured.peak_bytes+(unsigned)delta,true};
+            CHECK(once(argv[1],argv[2],mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
         CHECK(once(argv[1],argv[2],mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OK);
-        printf("Source CodeLens mode=%u SourceFI=%zu JSONFI=%zu full=%u; binding counts, exactUTF16, producer death, physical=0/0\n",
-            mode,source_sites,json_sites,full?1u:0u);
+        printf("Source CodeLens mode=%u SourceFI=%zu JSONFI=%zu; binding counts, exactUTF16, producer death, physical=0/0\n",
+            mode,source_sites,json_sites);
     }
     return 0;
 }

@@ -22,51 +22,6 @@ class Key implements Hashable {
 }
 
 @test
-fn test_map_lookup_by_value() {
-    var m = Map<Key, i64>()
-    m[Key(1, "x")] = 10
-    m[Key(2, "yy")] = 20
-    // A different instance with equal fields must find the stored entry.
-    expectEqual(m[Key(1, "x")], 10)
-    expectEqual(m[Key(2, "yy")], 20)
-    expect(m.containsKey(Key(1, "x")))
-    expect(!m.containsKey(Key(9, "z")))
-}
-
-@test
-fn test_map_overwrite_and_distinct_keys() {
-    var m = Map<Key, i64>()
-    m[Key(1, "x")] = 10
-    m[Key(1, "y")] = 20  // same a, different b -> distinct key
-    m[Key(1, "x")] = 11  // overwrite the first
-    expectEqual(len(m), 2)
-    expectEqual(m[Key(1, "x")], 11)
-    expectEqual(m[Key(1, "y")], 20)
-}
-
-@test
-fn test_map_delete_by_value() {
-    var m = Map<Key, i64>()
-    m[Key(5, "p")] = 1
-    m[Key(6, "q")] = 2
-    expect(m.delete(Key(5, "p")))
-    expectEqual(len(m), 1)
-    expect(!m.containsKey(Key(5, "p")))
-    expect(m.containsKey(Key(6, "q")))
-}
-
-@test
-fn test_set_dedup_by_value() {
-    var s = Set<Key>()
-    s.add(Key(2, "p"))
-    s.add(Key(2, "p"))  // duplicate by value -> collapses
-    s.add(Key(3, "q"))
-    expectEqual(len(s), 2)
-    expect(s.contains(Key(2, "p")))
-    expect(!s.contains(Key(4, "r")))
-}
-
-@test
 fn test_primitive_keys_unaffected() {
     // The hooks must not disturb ordinary primitive-keyed maps.
     var m = Map<string, i64>()

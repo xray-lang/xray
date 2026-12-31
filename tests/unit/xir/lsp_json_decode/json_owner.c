@@ -11,8 +11,4 @@
 #define xr_realloc clone_test_realloc
 #define xr_free clone_test_free
 #define xr_strdup clone_test_strdup
-#ifdef DECODE_BEFORE
-#include "before_xjson.c"
-#else
 #include "base/xjson.c"
-#endif

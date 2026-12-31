@@ -28,8 +28,8 @@ fn test_array_push_json_objects() {
         arr.push(JSON.value(NamedItem{ id: i, name: "item" + string(i) }))
     }
     expectEqual(len(arr), 100)
-    expectEqual(JSON.require<i64>(arr[0], ["id"]), 0)
-    expectEqual(JSON.require<i64>(arr[99], ["id"]), 99)
+    expectEqual(try! JSON.require<i64>(arr[0], ["id"]), 0)
+    expectEqual(try! JSON.require<i64>(arr[99], ["id"]), 99)
 }
 
 @test
@@ -53,10 +53,10 @@ fn test_array_push_mixed_types() {
         arr.push(true)
     }
     expectEqual(len(arr), 200)
-    expectEqual(JSON.require<i64>(arr[0], []), 0)
-    expectEqual(JSON.require<string>(arr[1], []), "s0")
-    expectEqual(JSON.require<i64>(arr[2], ["v"]), 0)
-    expectEqual(JSON.require<bool>(arr[3], []), true)
+    expectEqual(try! JSON.require<i64>(arr[0], []), 0)
+    expectEqual(try! JSON.require<string>(arr[1], []), "s0")
+    expectEqual(try! JSON.require<i64>(arr[2], ["v"]), 0)
+    expectEqual(try! JSON.require<bool>(arr[3], []), true)
 }
 
 @test
@@ -68,7 +68,7 @@ fn test_array_set_overwrites() {
         arr[i] = JSON.value(IndexedData{ index: i, data: "value_" + string(i) })
     }
     for (i in 0..5) {
-        expectEqual(JSON.require<i64>(arr[i], ["index"]), i)
+        expectEqual(try! JSON.require<i64>(arr[i], ["index"]), i)
     }
 }
 
@@ -96,7 +96,7 @@ fn first_json(xs: Array<JSON.Value>) -> JSON.Value {
 fn test_array_self_assignment_keeps_element_alive() {
     var arr: Array<JSON.Value> = [JSON.value(IdentifiedItem{ id: 1 })]
     arr[0] = arr[0]
-    expectEqual(JSON.require<i64>(arr[0], ["id"]), 1)
+    expectEqual(try! JSON.require<i64>(arr[0], ["id"]), 1)
 }
 
 @test
@@ -104,6 +104,6 @@ fn test_returned_array_element_survives_replacement() {
     var arr: Array<JSON.Value> = [JSON.value(IdentifiedItem{ id: 7 })]
     var saved = first_json(arr)
     arr[0] = JSON.value(IdentifiedItem{ id: 9 })
-    expectEqual(JSON.require<i64>(saved, ["id"]), 7)
-    expectEqual(JSON.require<i64>(arr[0], ["id"]), 9)
+    expectEqual(try! JSON.require<i64>(saved, ["id"]), 7)
+    expectEqual(try! JSON.require<i64>(arr[0], ["id"]), 9)
 }

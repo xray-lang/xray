@@ -1,0 +1,5 @@
+// What the module asks the host stays its own.
+import {
+    __hasTLS, __connectFd, __listenFd, __streamRead, __writeBytes, __connShutdown, __connLastCode,
+    __connIsTLS, __tlsHandshake,
+} from net

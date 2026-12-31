@@ -103,7 +103,7 @@ static void local_error_atom_cases(void) {
         effect_mark_check(mark);
         size_t sites=attempts;
         CHECK(sites);
-        for (size_t site=0;site<sites;++site) {
+        for (size_t site=0;site<sites;site=fault_point_next(site,sites)) {
             attempts=0;fail_at=site;injected=false;reachable=42;
             XrXirStatus status=reach?xir_compile_local_error_reachability(&effect_context,&module,0,&reachable,1):
                 xir_compile_local_errors_verify(&effect_context,&module,NULL);

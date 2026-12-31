@@ -1,0 +1,7 @@
+{
+  "call_caught": {
+    "exit": 1,
+    "stdout": "12\n",
+    "stderr": "[Uncaught Panic] E0445: argument failure\n    at {folder}root.xr:17:64\n"
+  }
+}

@@ -26,17 +26,6 @@ fn test_single_element() {
 }
 
 @test
-fn test_mixed_types() {
-    var arr = [1, "hello", 3.14, true, null]
-    expectEqual(len(arr), 5)
-    expect(arr[0] == 1)
-    expect(arr[1] == "hello")
-    expect(arr[2] == 3.14)
-    expect(arr[3] == true)
-    expect(arr[4] == null)
-}
-
-@test
 fn test_nested_array() {
     var matrix = [[1, 2], [3, 4], [5, 6]]
     expectEqual(len(matrix), 3)

@@ -1,0 +1,16 @@
+fn carry(x: f64) -> f64 {
+    print(7)
+    return x
+}
+fn negative(x: f64) -> f64 {
+    print(13)
+    return -x
+}
+fn add(x: f64) -> f64 { return x + 1.0 }
+fn addSingle(x: f32) -> f32 { return x + 1.0 }
+
+carry(1.25)
+negative(1.25)
+add(2.0)
+addSingle(2.0)
+print(2)

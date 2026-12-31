@@ -1,2 +1,0 @@
-tests/regression/10_stdlib/1433_net_loopback.xr
-tests/diff/cases/semantics/stdlib/net_byte_io_direct.xr

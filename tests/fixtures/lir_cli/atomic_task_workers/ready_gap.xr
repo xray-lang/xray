@@ -1,3 +1,5 @@
+import os
+
 fn waitForReply(phase: Atomic<i64>, limit: i64) -> i64 {
     phase.store(1)
     var n: i64 = 0
@@ -38,10 +40,10 @@ fn publishReply(phase: Atomic<i64>) -> i64 {
 // The limit only ends the wait when one worker runs both tasks. With two
 // workers it must outlast the time that a busy machine keeps the other task
 // from running, so it lasts for seconds.
-fn run() {
+fn run(limit: i64) {
     const phase = Atomic(0)
-    const waiter = go waitForReply(phase, 2000000000)
-    const bridge = go passBridge(phase, 2000000000)
+    const waiter = go waitForReply(phase, limit)
+    const bridge = go passBridge(phase, limit)
     const crossed = await bridge
     const publisher = go publishReply(phase)
     const waiting = await waiter
@@ -49,4 +51,4 @@ fn run() {
     print(waiting + crossed + published)
 }
 
-run()
+run(i64.tryParse((try! os.args())[0])!)

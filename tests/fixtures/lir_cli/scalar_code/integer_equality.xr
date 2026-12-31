@@ -1,0 +1,10 @@
+fn equality(x: i64, y: i64) -> string {
+    if (x == y) { return "equal" }
+    if (x != y) { return "different" }
+    return "neither"
+}
+
+const least = -9223372036854775807 - 1
+const greatest = 9223372036854775807
+print(equality(0, 0), equality(1, 2), equality(1, 1), equality(0, -1))
+print(equality(-1, -1), equality(least, least), equality(least, greatest), equality(greatest, greatest))

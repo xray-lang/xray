@@ -1,0 +1,6 @@
+fn apply(f: fn(ref i64, ref i64) -> i64, x: ref i64) -> i64 { return f(ref x, ref x) }
+fn exercise() -> i64 {
+    var a = 1
+    return apply(fn(v, w) -> i64 { v += w; return v }, ref a)
+}
+print(comptime exercise())

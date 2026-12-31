@@ -1,0 +1,131 @@
+{
+  "array_object_spread": {
+    "stdout": "[0, 1, 2, 3]\n[1, 2, 3, 99]\n[1, 2, 3, 42, 4, 5]\n6\n[1, 2, 3]\n3\n[4, 5]\n[1, 2, 3, 7]\n[\"x\", \"y\", \"mid\", \"z\"]\n[1, 2, 3]\n3\n1 2 3\n1 20\n1 7 8\n1 11\n100 200\n1 2\n"
+  },
+  "array_spread_eval_order": {
+    "stdout": "1234\n[10, 11, 2, 30, 31, 4]\n6\n5\n[7, 8, 5, 7, 8]\n[7, 8]\n2\n"
+  },
+  "object_spread_eval_order": {
+    "stdout": "1234\n30\n31\n4\n56\n1\n6\n789\n8\n200\n9\n"
+  },
+  "library_spread_query": {
+    "stdout": "122011590\n"
+  },
+  "library_spread_callback": {
+    "stdout": "12\n"
+  },
+  "array_spread_generic": {
+    "stdout": "3342\n"
+  },
+  "call_spread_owned": {
+    "stdout": "42\n"
+  },
+  "call_spread_defaults": {
+    "stdout": "711\n"
+  },
+  "tuple_spread_nested": {
+    "stdout": "323119\n"
+  },
+  "call_spread_order": {
+    "stdout": "12303111758\n"
+  },
+  "call_spread_empty": {
+    "stdout": "127828\n"
+  },
+  "call_spread_nullable_defaults": {
+    "stdout": "1204117\n"
+  },
+  "library_spread_mutation": {
+    "stdout": "1311719360\n"
+  },
+  "call_spread_generic": {
+    "stdout": "42\n"
+  },
+  "concat_spread_order": {
+    "stdout": "123161\n"
+  },
+  "concat_spread_empty": {
+    "stdout": "42\n"
+  },
+  "library_spread_generic": {
+    "stdout": "13742\n"
+  },
+  "tuple_spread_concat_context": {
+    "stdout": "42\n"
+  },
+  "tuple_spread_wide": {
+    "stdout": "42\n"
+  },
+  "library_spread_shape": {
+    "stdout": "12071266\n"
+  },
+  "call_spread_inferred_result": {
+    "stdout": "373737\n"
+  },
+  "tuple_spread_concat": {
+    "stdout": "42\n"
+  },
+  "tuple_spread_structure": {
+    "stdout": "42\n"
+  },
+  "call_spread_empty_effects": {
+    "stdout": "1312205\n"
+  },
+  "call_spread_context": {
+    "stdout": "42\n"
+  },
+  "call_spread_suspend": {
+    "stdout": "12303111755\n"
+  },
+  "concat_spread_generic": {
+    "stdout": "42\n"
+  },
+  "library_spread_suspend": {
+    "stdout": "121117\n"
+  },
+  "concat_spread_mixed": {
+    "stdout": "42\n"
+  },
+  "tuple_spread_order": {
+    "stdout": "12303111758\n"
+  },
+  "array_spread_order": {
+    "stdout": "12303074782\n"
+  },
+  "call_spread_task": {
+    "stdout": "37\n"
+  },
+  "tuple_spread_callable": {
+    "stdout": "17\n"
+  },
+  "call_spread_nested": {
+    "stdout": "42\n"
+  },
+  "call_spread_dispatch": {
+    "stdout": "40097\n"
+  },
+  "call_spread_ref": {
+    "stdout": "42\n"
+  },
+  "tuple_spread_concat_order": {
+    "stdout": "12342\n"
+  },
+  "array_spread_nested": {
+    "stdout": "323119\n"
+  },
+  "concat_spread_literal": {
+    "stdout": "42\n"
+  },
+  "concat_spread_named": {
+    "stdout": "42\n"
+  },
+  "call_spread_cow_order": {
+    "stdout": "12303111755\n"
+  },
+  "concat_spread_array": {
+    "stdout": "2\n"
+  },
+  "array_spread_suspend": {
+    "stdout": "12331124\n"
+  }
+}

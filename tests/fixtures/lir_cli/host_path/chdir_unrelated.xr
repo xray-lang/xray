@@ -1,8 +1,0 @@
-import os
-
-class Unrelated {
-    raw: string
-    init(raw: string) { this.raw = raw }
-}
-
-try! os.chdir(Unrelated("目录"))

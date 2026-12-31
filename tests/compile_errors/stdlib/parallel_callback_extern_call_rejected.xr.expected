@@ -1,2 +1,0 @@
---> 6:26
-parallel.forEach callback cannot throw or suspend; call to extern function 'abs' is not allowed in a parallel callback

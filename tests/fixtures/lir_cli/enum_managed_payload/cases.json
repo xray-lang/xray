@@ -1,90 +1,60 @@
 {
- "callback": {
-  "exit": 0,
-  "stdout": "42\n9\n7\n9\n54\n1\n2\n3\n",
-  "stderr": "",
-  "c_count": {
-   "xrt_native_managed_failure(": 0,
-   "XRT_MANAGED_REFCOUNT, UINT32_C(0)": 0
-  }
- },
- "string_route": {
-  "exit": 0,
-  "stdout": "row-a42\nrow-a42\n",
-  "stderr": ""
- },
- "payload_across_wait": {
-  "exit": 0,
-  "stdout": "one 3 3\n3\none 4 4\n4\n0\n",
-  "stderr": ""
- },
- "string_captures": {
-  "exit": 0,
-  "stdout": "甲!one。\ntwo?\n甲!three。\nsaved!\nowner!42\nowner!43\n",
-  "stderr": ""
- },
- "callback_record": {
-  "exit": 0,
-  "stdout": "static\n4\nhandler\n42\nhandler\n43\nstatic\n4\n",
-  "stderr": ""
- },
- "callback_routes": {
-  "exit": 0,
-  "stdout": "static\n4\nhandler\n42\nhandler\n42\nstatic\n4\nhandler\n42\nhandler\n42\n",
-  "c_count": {
-   "xrt_native_array_inline_aggregate_set(": 1
+  "callback": {
+    "stdout": "42\n9\n7\n9\n54\n1\n2\n3\n",
+    "c_count": {
+      "xrt_native_managed_failure(": 0,
+      "XRT_MANAGED_REFCOUNT, UINT32_C(0)": 0
+    }
   },
-  "stderr": ""
- },
- "callback_borrow": {
-  "source_error": ":3:5: error: E0398: parameter 'cb' cannot escape through aggregate or collection storage. Declare 'cb: escaping fn(...)'"
- },
- "callback_pair": {
-  "exit": 0,
-  "stdout": "step 4 30 14 15\nstep 7 9 17 7\nstep 4 30 14 15\n15\n",
-  "stderr": ""
- },
- "text_payload": {
-  "exit": 0,
-  "stdout": "text:hello\nempty\ncount\n",
-  "stderr": ""
- },
- "unused_array_arm": {
-  "exit": 0,
-  "stdout": "alpha\n",
-  "stderr": ""
- },
- "payload_shapes": {
-  "exit": 0,
-  "stdout": "nothing\nleft+right\nnumbers:2\nbox:boxed\nnested:deep:4\nnested:deep:4\nleft+right\nbox:boxed\nnested:deep:4\n",
-  "stderr": ""
- },
- "optional": {
-  "exit": 0,
-  "stdout": "none\nempty\n2\nitem-3\nitem-4\nitem-4\n",
-  "stderr": ""
- },
- "moves": {
-  "exit": 0,
-  "stdout": "xy\nxy\nxyxy\nxy3\nxy\n",
-  "stderr": ""
- },
- "take": {
-  "exit": 0,
-  "stdout": "empty\n-1\nnone/none\ncount:1\n-1\nnone/none\nl2+r2\n-1\nnone/none\ntext-3\n6\ntext-3/text-3\ntext-7\ntext-3;text-7;text-11;\n",
-  "stderr": "",
-  "c_count": {
-   "xrt_managed_drop(v": 1
+  "string_route": {
+    "stdout": "row-a42\nrow-a42\n"
+  },
+  "payload_across_wait": {
+    "stdout": "one 3 3\n3\none 4 4\n4\n0\n"
+  },
+  "string_captures": {
+    "stdout": "甲!one。\ntwo?\n甲!three。\nsaved!\nowner!42\nowner!43\n"
+  },
+  "callback_record": {
+    "stdout": "static\n4\nhandler\n42\nhandler\n43\nstatic\n4\n"
+  },
+  "callback_routes": {
+    "stdout": "static\n4\nhandler\n42\nhandler\n42\nstatic\n4\nhandler\n42\nhandler\n42\n",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_set(": 1
+    }
+  },
+  "callback_borrow": {
+    "source_error": ":3:5: error: E0398: parameter 'cb' cannot escape through aggregate or collection storage. Declare 'cb: escaping fn(...)'"
+  },
+  "callback_pair": {
+    "stdout": "step 4 30 14 15\nstep 7 9 17 7\nstep 4 30 14 15\n15\n"
+  },
+  "text_payload": {
+    "stdout": "text:hello\nempty\ncount\n"
+  },
+  "unused_array_arm": {
+    "stdout": "alpha\n"
+  },
+  "payload_shapes": {
+    "stdout": "nothing\nleft+right\nnumbers:2\nbox:boxed\nnested:deep:4\nnested:deep:4\nleft+right\nbox:boxed\nnested:deep:4\n"
+  },
+  "optional": {
+    "stdout": "none\nempty\n2\nitem-3\nitem-4\nitem-4\n"
+  },
+  "moves": {
+    "stdout": "xy\nxy\nxyxy\nxy3\nxy\n"
+  },
+  "take": {
+    "stdout": "empty\n-1\nnone/none\ncount:1\n-1\nnone/none\nl2+r2\n-1\nnone/none\ntext-3\n6\ntext-3/text-3\ntext-7\ntext-3;text-7;text-11;\n",
+    "c_count": {
+      "xrt_managed_drop(v": 1
+    }
+  },
+  "record_options": {
+    "stdout": "「\n；\nfirst:second\n\"\nauto\nnone\n"
+  },
+  "map_payloads": {
+    "stdout": "2\nempty\n41\n2\n1 0 -1\nada empty\n2\nempty\n41\n2\n1 0 -1\nada empty\n"
   }
- },
- "record_options": {
-  "exit": 0,
-  "stdout": "「\n；\nfirst:second\n\"\nauto\nnone\n",
-  "stderr": ""
- },
- "map_payloads": {
-  "exit": 0,
-  "stdout": "2\nempty\n41\n2\n1 0 -1\nada empty\n2\nempty\n41\n2\n1 0 -1\nada empty\n",
-  "stderr": ""
- }
 }

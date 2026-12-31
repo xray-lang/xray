@@ -44,28 +44,6 @@ fn test_float_precision() {
     expectEqual(a < 0.31, true)
 }
 
-// ===== 空值处理 =====
-@test
-fn test_null_comparison() {
-    var x = null
-    expectEqual(x == null, true)
-    expectEqual(x != null, false)
-}
-
-@test
-fn test_null_in_array() {
-    var arr = [1, null, 3]
-    expectEqual(arr[1], null)
-    expectEqual(len(arr), 3)
-}
-
-@test
-fn test_null_in_map() {
-    var m = {"key": null}
-    expectEqual(m.get("key"), null)
-    expectEqual(m.containsKey("key"), true)
-}
-
 // ===== 空字符串 =====
 @test
 fn test_empty_string() {

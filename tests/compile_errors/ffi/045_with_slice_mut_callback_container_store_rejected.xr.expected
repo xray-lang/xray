@@ -1,2 +1,2 @@
---> 8:22 E0383
-cannot pass Slice view to mutating method 'push'
+--> 6:23 E0383
+a view cannot be stored in another value, because it only borrows its data

@@ -1,0 +1,121 @@
+{
+  "argument_kinds": {
+    "stdout": "-- many\n1 true c 2.5\ne 2 7 8 i\nnull node 8 m 200\ntext\nf 9\n5 6\n-- kept\n11\n12 false [1, 50, 60]\n-- moved\na\nb\nc\n-- shared\nold\nnew\n-- channel\n1 1\n2 3\n3 6\n-- iterators\na1\nb2\n-- defaults\ndefault\ntwice\ntwice\n1\n2\n3\n"
+  },
+  "body_awaits": {
+    "stdout": "7\n2\n"
+  },
+  "body_calls_what_waits": {
+    "stdout": "7\n"
+  },
+  "body_defers": {
+    "stdout": "1\ncleanup\n"
+  },
+  "body_reads_module_state": {
+    "stdout": "0\na1 late\nb11 late true 12\na13 late\nb14 late\nc15 late\n15\n"
+  },
+  "body_task_scope": {
+    "stdout": "1\n"
+  },
+  "body_yields_now": {
+    "stdout": "1\n2\n"
+  },
+  "calls_that_throw": {
+    "stdout": "from 0\n0\n10\n1\n11\n0\n10\nleft\n0\n10\n0\n0\nkept 0\n0\nkept 0\n0\nfrom 1\n10\n20\n11\n21\n10\n20\nleft\n10\n20\n10\n10\nkept 1\n10\nkept 1\n10\nfrom 2\n20\nlate at 3\n21\nlate at 3\n20\nleft\nlate at 3\n20\nlate at 3\n20\n20\nlost\nanother error\nfrom 3\nlate at 3\nlate at 3\nleft\nlate at 3\nlate at 3\n-1\n-2\nkept 3\nlate at 3\nkept 3\nlate at 3\nfrom 4\nbroken\nbroken\nleft\nbroken\nbroken\n-1\n-2\nkept 4\nbroken\nkept 4\nbroken\nlate at 3\n"
+  },
+  "cleanup_during_change": {
+    "stdout": "clear\n  a: 0 0 0, 0 0 0, false false false\n  grow: 0 0 0, 0 0 0, false false false\n  b: 1 1 1, 1 1 1, false false false\nelement\n  c: 1 1 1, 1 1 1, false false false\narray\n  d: 1 1 1, 1 1 1, false false false\n  wipe: 2 1 1, 1 1 1, false false false\n  wiped: 0 0 0, 0 0 0, false false false\nmap\n  e: 0 1 0, 0 0 0, false false false\n  f: 0 0 0, 0 0 0, false false false\noptional\n  h: 0 0 0, 0 0 0, false false false\nrows\n  i: 0 0 1, 0 0 0, false false false\n  j: 0 0 1, 0 0 0, false false false\n  grow: 0 0 1, 0 0 0, false false false\nwiped rows\n  wipe: 1 1 2, 1 1 1, false false false\n  wiped: 0 0 0, 0 0 0, false false false\nfield\n  k: 0 0 0, 0 0 0, false true false\n  l: 0 0 0, 0 0 0, false false false\narray of a field\n  m: 0 0 0, 0 0 0, false false false\n  grow: 0 0 0, 0 0 0, false false false\nmap of a field\n  n: 1 1 1, 1 2 1, false false false\n  o: 1 1 1, 1 1 1, false false false\nstruct of a field\n  p: 1 1 1, 1 1 1, false false false\n  q: 1 1 1, 1 1 0, false false false\n  wipe: 1 1 1, 1 1 0, false false false\n  wiped: 0 0 0, 0 0 0, false false false\n  r: 0 0 0, 0 0 0, false false false\nlent array\n  the call goes on\n  s: 0 0 0, 0 0 0, false false false\n  grow: 0 0 0, 0 0 0, false false false\nlent optional\n  the call goes on\n  t: 1 1 1, 1 1 1, false false false\nlent element\n  the call goes on\n  u: 1 1 1, 1 1 1, false false false\n  the call goes on\n  wipe: 1 1 1, 1 1 1, false false false\n  wiped: 0 0 0, 0 0 0, false false false\n0 0 0, 0 0 0, false false false\n"
+  },
+  "cleanup_during_wait": {
+    "stdout": "waits\nclosed x after 1\nx is gone\ngoes on\nclosed a after 4\ncleared\nfirst has 0\npopped\nclosed c after 8\nclosed y after 9\ny is gone\nclosed b after 11\npopped again\nsecond has 0\npopped\nno wait\npopped again\nclosed e after 17\nclosed d after 18\nthird has 0\npopped\nclosed h after 21\ncancels\nfourth still has 2\nclosed f after 24\nclosed g after 25\ncancelled\n"
+  },
+  "early_stop": {
+    "stdout": "-- drained\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\nbody-end\n-- break on first\nenter\nproduce 0\ntake 0\n-- break in the middle\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\n-- never driven\ncreated\n-- restart\nenter\nproduce 0\nproduce 1\nbody-end\nenter\nproduce 0\nproduce 1\nbody-end\nsums 1 1\n"
+  },
+  "element_kinds": {
+    "stdout": "-- struct\np0 p1 2\ntrue p1 false p0\n1 2.5 c d 5\n-- enum\ntrue\nfalse\nempty\ns at 7\n-- tuple\n1 one\n2 two\n-- nullable\n5\n-1\ntext\nnone\nnone\nplace\n-- union\nnumber\ntext six\n-- collections\n2 r0 1\n2 r1 2\nin a map\n2 true\n6\n-- objects\n0 same\n1 1\n41\n42\n1\n11\n-- type parameters\nheld\nheld\ngeneric\ngeneric\n2\n2\n3\n3\n-- words\n200\n255\n0.5\n-1.5\na\né\n3\n-- iterators\np0\np0\np1\n-- nothing but the turn\ntick 0\ntock\ntick 1\ntock\n"
+  },
+  "erased_error": {
+    "stdout": "1\n2\n3\n1\nbroken\n1\nworse: because 2\n1\nanother kind\n"
+  },
+  "error_kinds": {
+    "stdout": "-- one error type\np0\np1\npoints closed\ndone\np0\np1\npoints closed\nbad 2 end 2\np0\np1\npoints closed\nworse\n-- found again\np1 p2\npoints closed\nbad 3 end 2\nbad 3 end 2\nbad 3 end 2\n-- a union of errors\np0!\npoints closed\neither closed\ndone\np0!\npoints closed\neither closed\nbad 1 end 2\np0!\npoints closed\neither closed\nworse\np0!\npoints closed\neither closed\nn is 3\n-- any error\np0!?\npoints closed\neither closed\ncaught\np0!?\npoints closed\neither closed\ncaught\n-- caught in the body\nok0\nafter 0\ncaught 1 0\nok2\nafter 2\n"
+  },
+  "generator_functions": {
+    "stdout": "-- methods\ns2\ns3\nbb\nccc\na\nbb\nccc\n-- interfaces\nfixed0\nfixed1\nhanded5\n-- function values\nc0\nc1\nd0\nd0\nd2\n-- recursion\n[\"x\", \"y\", \"z\"]\n[\"x\", \"z\", \"y\"]\n[\"y\", \"x\", \"z\"]\n[\"y\", \"z\", \"x\"]\n[\"z\", \"x\", \"y\"]\n[\"z\", \"y\", \"x\"]\n-- handed on\n10\nq0 q1\n5\n"
+  },
+  "generator_in_coroutine": {
+    "stdout": "await 10\nscope 48\nmain 3\nearly 100\n"
+  },
+  "heap_value_yield": {
+    "stdout": "1:2\n3:4\n5:6\n"
+  },
+  "iterator_error_beats_exhaustion": {
+    "stdout": "direct 1\ndirect-caught boom\nlooped 1\nlooped-caught boom\n"
+  },
+  "iterator_exhausted": {
+    "exit": 1,
+    "stdout": "yielded 5\nhas false\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_exhausted_again": {
+    "exit": 1,
+    "stdout": "yielded 5\nhas false\nhas-after false\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_exhausted_empty": {
+    "exit": 1,
+    "stdout": "empty-has false\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+  },
+  "iterator_exhausted_nth": {
+    "exit": 1,
+    "stdout": "direct 5\nnth-in-range 5\n",
+    "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"
+  },
+  "iterator_param_loop_carried": {
+    "stdout": "10\n0\n1\n130\n10\n"
+  },
+  "kept_by_functions": {
+    "stdout": "0 1\nclosed a\nclosure ended\ntrue 0 true\n0 0 1\nend of captured\nclosed c\nclosed d\nclosed b\n--\n0\nclosed e\nswapped 0\n1\nstill open 2 true\n0\nclosed g\nfilled 0 1\n0 0\n1\nclosed i\nswapped 0\nclosed j\nend of lent\nclosed k\nclosed h\nclosed f\n--\n0\n1 0\n1 2\n0\n1 true\nend of exchanged\nclosed n\nclosed l\nclosed m\n"
+  },
+  "kept_element_kinds": {
+    "stdout": "a x p [1, 2] one\nsome null y\nclosed words\nclosed points\nclosed rows\nclosed pairs\nclosed maybe\n--\none\nclosed one\ncaught Bad\ninner two\nclosed inner two\nclosed two\ncaught Other\ninner inner any\nclosed inner inner any\nclosed inner any\nclosed any\ncaught something\ninner inner again\nclosed inner inner again\nclosed inner again\nclosed again\ncleared\n--\n2 2 4\nclosed a\n4\n6\nclosed b\nwaited\n--\n1\n4\nclosed streams\nstreams end\n2 5\nclosed streams\ndropped with its element\nclosed first stream\nclosed second stream\n--\n1 3\nclosed g2\none is kept\nclosed g1\n--\n1\n2\nclosed left early\n1\nclosed read to the end\nfalse false\nnothing closes twice\n--\nclosed task 5\n5\n"
+  },
+  "kept_in_objects": {
+    "stdout": "0 1 2\nclosed r.source\nreplaced 0\n0\none left 1\nclosed r.x\nend of fields\nclosed again\n--\n0 w one\n1\n0\nclosed n.source\nend of derived\nclosed n.y\nclosed words of w\n--\n0\n0\n0\nclosed p\nclosed s\nboxes gone box of q 1\n0\nouter inner 1\nclosed t\nclosed q\n"
+  },
+  "kept_in_values": {
+    "stdout": "a 0\nb 0\nclosed b\n1 false\nc 0\nd 0\nclosed a\nreplaced 4\nclosed c\npopped\nclosed d\nsum 1\nsum 0\nclosed idle\nsum 1\ne 0\nclosed e\ncleared 0\nf 0\nend of arrays\nclosed f\n--\nx 0\ny 0\nz 0\nclosed x\nreplaced 2\nx 1\ny 1\nclosed y\ndeleted 1\nclosed z\n--\ns1 0\nfirst 1\ns2 0\nclosed s1\nfield replaced\ns3 0\nclosed s2\nstruct replaced\nh 0\n1\nclosed h\nclosed s3\n--\nt1 0\nt2 0\n1 7 1\nclosed t1\nclosed t2\n--\nn1 0\n1\nclosed n1\nnull true\nn2 0\nn3 0\nclosed n2\nend of nullables\nclosed n3\n--\n-1\ne1 0\n1 2\ne2 0\ne3 0\nclosed e1\n11\nclosed e2\nclosed e3\noff\n--\nr1 0\nr2 0\nr3 0\nclosed r2\nclosed r3\ninner cleared\nm1 0\n1 2\nm2 0\nnone some 2\nclosed m2\nclosed m1\nclosed r1\n--\ns1 0\ns2 0\ns3 0\ns4 0\ns5 0\n1 1 1\nclosed s3\nclosed s4\nroom gone true\nclosed s1\nclosed s2\nclosed s5\nall gone\n--\nv 0\nv 0\nclosed v\nclosed v\n2\nend\n"
+  },
+  "kept_in_variables": {
+    "stdout": "0 0 -1 0 -1\nclosed current\n1 0 0 1 1\nstill in the desk\nclosed maybe\nitem is named 0 0\nclosed item\n0\nclosed second\nrenewed 0\na\nclosed library\na b\nlibrary true a\nend\nclosed library again\nclosed kept in the library\nclosed fixed\nclosed from a call\nclosed last\nclosed named\nclosed pair\n"
+  },
+  "left_early": {
+    "stdout": "-- break\na0\na goes on\na inner 0\na1\na inner 1\na outer 1\n-- return\nf inner 0\nf outer 1\nf0\n-- throw\nt inner 0\nt outer 1\ncaught\n-- end of the scope\nh0\nscope ends\nh inner 0\nh outer 1\n-- another value\nr0\nr inner 0\nr outer 1\nreplaced\ns goes on\ns inner 0\ns ends\ns outer 1\ns0 false\n-- one inside another\nn goes on\nn inner 0\nn1\nn inner 1\nn outer 1\nchosen closed\n-- while the body waits\ns0\ns1\nslow closed\nstarted\nslow closed\ncancelled\n"
+  },
+  "nested_generator": {
+    "stdout": "-- drained\ninner 0\nouter 0\ntake 0\ninner 1\nouter 1\ntake 2\ninner 2\nouter 2\ntake 4\ninner-end\nouter-end\nsum 6\n-- outer abandoned\ninner 0\nouter 0\ntake 0\ninner 1\nouter 1\ntake 2\n-- three levels\ninner 0\nouter 0\ndeep 1\ninner 1\nouter 1\ndeep 3\ninner-end\nouter-end\n"
+  },
+  "objects_in_place": {
+    "stdout": "10 n0\n11 n1\n12 n2\nleaf0! leaf2! 2\neven0\nnone\neven2\nn0 true\n"
+  },
+  "tasks_and_captures": {
+    "stdout": "30\n9 1 9\ngood p3\nlow low\nbig too big: 30\n29\np1\np2\nlow\n1 2\n11 12\n21 22\n3 23 24\n101\n102\n103\n103\n"
+  },
+  "value_yield": {
+    "stdout": "start 3\nyield 0\ntake 0\nyield 1\ntake 1\nyield 2\ntake 2\ndone 3\nsum 3\nstart 5\nyield 0\npartial 0\nyield 1\npartial 1\npartial-sum 1\n"
+  },
+  "yield_copy_of_parameter": {
+    "stdout": "2\n"
+  },
+  "yield_named_value": {
+    "stdout": "[[\"first\"], [\"first\", \"i0\"], [\"first\", \"i0\", \"i1\"]]\n[\"first\", \"mine\"] [\"first\", \"i0\"]\n0 p3\n1 p3'\n2 p3''\n0\n1\n2 2\nt!\nt!\nt!2\nlabel\nchanged\n2 b\n1 a\n2 b\n"
+  },
+  "yield_throw": {
+    "stdout": "x 1\ncaught boom\n"
+  },
+  "yield_tuple_with_copy": {
+    "stdout": "2\n"
+  }
+}

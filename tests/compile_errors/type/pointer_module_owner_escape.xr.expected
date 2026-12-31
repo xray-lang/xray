@@ -1,2 +1,2 @@
---> 4:16 E0352
-cannot store raw pointer borrow in module-level binding
+--> 4:16 E0383
+cannot store a pointer in a module-level binding, because nothing keeps its data alive

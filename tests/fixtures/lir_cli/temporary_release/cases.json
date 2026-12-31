@@ -1,158 +1,96 @@
 {
   "awaited_array": {
-    "exit": 0,
-    "stdout": "grown 1\n1\n",
-    "stderr": ""
+    "stdout": "grown 1\n1\n"
   },
   "clear_nullable": {
-    "exit": 0,
-    "stdout": "held 1\ncleared 0\n",
-    "stderr": ""
+    "stdout": "held 1\ncleared 0\n"
   },
   "map_length_then_set": {
-    "exit": 0,
-    "stdout": "grown 0\n40007\n",
-    "stderr": ""
+    "stdout": "grown 0\n40007\n"
   },
   "read_then_write": {
-    "exit": 0,
-    "stdout": "grown 0\n1048576\n1\n",
-    "stderr": ""
+    "stdout": "grown 0\n1048576\n1\n"
   },
   "ref_after_initializer": {
-    "exit": 0,
-    "stdout": "grown 0\n1\n",
-    "stderr": ""
+    "stdout": "grown 0\n1\n"
   },
   "ref_read_modify_write": {
-    "exit": 0,
-    "stdout": "grown 0\n2\n",
-    "stderr": ""
+    "stdout": "grown 0\n2\n"
   },
   "replace_element": {
-    "exit": 0,
-    "stdout": "built 2\nreplaced 2\nreplaced 2\n2\n0\n",
-    "stderr": ""
+    "stdout": "built 2\nreplaced 2\nreplaced 2\n2\n0\n"
   },
   "replace_local": {
-    "exit": 0,
-    "stdout": "first 1\nsecond 1\nloop 1\n1\n0\n",
-    "stderr": ""
+    "stdout": "first 1\nsecond 1\nloop 1\n1\n0\n"
   },
   "replace_order": {
-    "exit": 0,
-    "stdout": "first 0\nsecond 1\nafter 1\n1\n",
-    "stderr": ""
+    "stdout": "first 0\nsecond 1\nafter 1\n1\n"
   },
   "replaced_arrays": {
-    "exit": 0,
-    "stdout": "grown 1\n4\n",
-    "stderr": ""
+    "stdout": "grown 1\n4\n"
   },
   "sender_replaced": {
-    "exit": 0,
-    "stdout": "before open\nafter closed\n",
-    "stderr": ""
+    "stdout": "before open\nafter closed\n"
   },
   "sender_replaced_receive": {
-    "exit": 0,
-    "stdout": "-1\n",
-    "stderr": ""
+    "stdout": "-1\n"
   },
   "snapshot_finished": {
-    "exit": 0,
-    "stdout": "0\ngrown 0\n1\n",
-    "stderr": ""
+    "stdout": "0\ngrown 0\n1\n"
   },
   "snapshot_in_loop": {
-    "exit": 0,
-    "stdout": "grown 0\n6\n",
-    "stderr": ""
+    "stdout": "grown 0\n6\n"
   },
   "string_length_then_append": {
-    "exit": 0,
-    "stdout": "grown 0\n1048577\n1048578\n",
-    "stderr": ""
+    "stdout": "grown 0\n1048577\n1048578\n"
   },
   "swap_through_local": {
-    "exit": 0,
-    "stdout": "grown 0\n3\n",
-    "stderr": ""
+    "stdout": "grown 0\n3\n"
   },
   "take_out_of_field": {
-    "exit": 0,
-    "stdout": "grown 0\n7\n",
-    "stderr": ""
+    "stdout": "grown 0\n7\n"
   },
   "temp_argument": {
-    "exit": 0,
-    "stdout": "11\nafter 0\n",
-    "stderr": ""
+    "stdout": "11\nafter 0\n"
   },
   "temp_before_cancelled_wait": {
-    "exit": 0,
-    "stdout": "1\nwaiting 1\ndefer 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "1\nwaiting 1\ndefer 0\nafter 0\n"
   },
   "temp_default_argument": {
-    "exit": 0,
-    "stdout": "11\nafter 0\n",
-    "stderr": ""
+    "stdout": "11\nafter 0\n"
   },
   "temp_discarded": {
-    "exit": 0,
-    "stdout": "after 0\n",
-    "stderr": ""
+    "stdout": "after 0\n"
   },
   "temp_failed_argument": {
-    "exit": 0,
-    "stdout": "11\nafter 0\ncaught 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "11\nafter 0\ncaught 0\nafter 0\n"
   },
   "temp_in_arms": {
-    "exit": 0,
-    "stdout": "10\n11\ntrue true 0\n1 0 true\n0\n16\ntrue false 0\n1 1 false\nafter 0\n",
-    "stderr": ""
+    "stdout": "10\n11\ntrue true 0\n1 0 true\n0\n16\ntrue false 0\n1 1 false\nafter 0\n"
   },
   "temp_in_constructor": {
-    "exit": 0,
-    "stdout": "11 0 11 0\nleaving 0\n11 0\nleaving 0\n11 0\nafter 0\n",
-    "stderr": ""
+    "stdout": "11 0 11 0\nleaving 0\n11 0\nleaving 0\n11 0\nafter 0\n"
   },
   "temp_in_generator": {
-    "exit": 0,
-    "stdout": "source 2\nsource 102\nsource 1000\narms 10000\narms 10002\narms 5001\narms 5000\narms 10002\narms 5001\nearly 2\nafter 0\n",
-    "stderr": ""
+    "stdout": "source 2\nsource 102\nsource 1000\narms 10000\narms 10002\narms 5001\narms 5000\narms 10002\narms 5001\nearly 2\nafter 0\n"
   },
   "temp_initializer": {
-    "exit": 0,
-    "stdout": "after 0\n1\n",
-    "stderr": ""
+    "stdout": "after 0\n1\n"
   },
   "temp_loop_body": {
-    "exit": 0,
-    "stdout": "item 0\nitem 0\nitem 0\nafter 0\n33\n",
-    "stderr": ""
+    "stdout": "item 0\nitem 0\nitem 0\nafter 0\n33\n"
   },
   "temp_loop_source": {
-    "exit": 0,
-    "stdout": "item 2\nitem 2\nafter 0\nitem 2\nafter 0\n",
-    "stderr": ""
+    "stdout": "item 2\nitem 2\nafter 0\nitem 2\nafter 0\n"
   },
   "temp_moved_argument": {
-    "exit": 0,
-    "stdout": "callee 1000 0 2\nreplaced 3\ncallee 1500 0 3\ncallee 1000 1 2\ncallee 1000 1 2\nrefused 1000 2\ncaught 0\ncallee 1000 2 2\ncaught 0\ncallee 1000 0 2\ncallee 1000 1 2\nafter 0\n",
-    "stderr": ""
+    "stdout": "callee 1000 0 2\nreplaced 3\ncallee 1500 0 3\ncallee 1000 1 2\ncallee 1000 1 2\nrefused 1000 2\ncaught 0\ncallee 1000 2 2\ncaught 0\ncallee 1000 0 2\ncallee 1000 1 2\nafter 0\n"
   },
   "temp_on_one_path": {
-    "exit": 0,
-    "stdout": "choice 0 0\nlogic false 0\nchoice 1 0\nlogic true 0\n",
-    "stderr": ""
+    "stdout": "choice 0 0\nlogic false 0\nchoice 1 0\nlogic true 0\n"
   },
   "temp_return": {
-    "exit": 0,
-    "stdout": "defer 0\n11\n0\n",
-    "stderr": ""
+    "stdout": "defer 0\n11\n0\n"
   },
   "unreachable_clause_reads_early": {
     "source_error": ":9:5: error: E0372: this variable may be read before it has a value"

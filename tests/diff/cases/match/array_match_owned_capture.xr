@@ -1,0 +1,23 @@
+fn make(items: Array<i64>) -> fn() -> i64 {
+    return match (items) {
+        [head, ..tail] => fn() -> i64 {
+            var copy = copy tail
+            copy[0] = head
+            return copy[0] + tail[0]
+        },
+        _              => fn() -> i64 {
+            return 0
+        },
+    }
+}
+
+fn finish(value: i64) -> i64 {
+    return value
+}
+
+fn referenceAnswer() -> i64 {
+    const action = make([40, 2])
+    return finish(action())
+}
+
+print(referenceAnswer())

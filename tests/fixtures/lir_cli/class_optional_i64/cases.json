@@ -1,52 +1,36 @@
 {
   "callback_after_nullable": {
-    "exit": 0,
-    "stdout": "0 -1\n42 -99\n-42 -1\n",
-    "stderr": ""
+    "stdout": "0 -1\n42 -99\n-42 -1\n"
   },
   "callback_mixed": {
-    "exit": 0,
-    "stdout": "53 33\n11 -8\n0 255\n-2.5 1.25\n",
-    "stderr": ""
+    "stdout": "53 33\n11 -8\n0 255\n-2.5 1.25\n"
   },
   "callback_mixed_mismatch": {
     "source_error": ":3:13: error: E0352: a parameter of the function has another type than this place gives it"
   },
   "callback_parameters": {
-    "exit": 0,
-    "stdout": "42 -1 0\n-42 -1\n19 -8 22\n11 -1 -1\n0\n-9\n2\n-9\n4\n-9\n",
-    "stderr": ""
+    "stdout": "42 -1 0\n-42 -1\n19 -8 22\n11 -1 -1\n0\n-9\n2\n-9\n4\n-9\n"
   },
   "callback_parameters_mismatch": {
     "source_error": ":3:12: error: E0352: a parameter of the function has another type than this place gives it"
   },
   "callback_scalars": {
-    "exit": 0,
-    "stdout": "true true true true\n-42 255 true\n4294967295 18446744073709551615\n1.25 2.125 a\n",
-    "stderr": ""
+    "stdout": "true true true true\n-42 255 true\n4294967295 18446744073709551615\n1.25 2.125 a\n"
   },
   "callback_result": {
-    "exit": 0,
-    "stdout": "42 -1 -42\n0 -1\n42\n0\n-9\n2\n-9\n4\n-9\n",
-    "stderr": ""
+    "stdout": "42 -1 -42\n0 -1\n42\n0\n-9\n2\n-9\n4\n-9\n"
   },
   "callback_result_mismatch": {
     "source_error": ":3:12: error: E0352: the function returns another type than this place needs"
   },
   "roundtrip": {
-    "exit": 0,
-    "stdout": "7\n0\n1\n-29\n",
-    "stderr": ""
+    "stdout": "7\n0\n1\n-29\n"
   },
   "direct_step": {
-    "exit": 0,
-    "stdout": "-9\nnull\n-9\nnull\n",
-    "stderr": ""
+    "stdout": "-9\nnull\n-9\nnull\n"
   },
   "mutable_roundtrip": {
-    "exit": 0,
-    "stdout": "true\n-29\n0\n-29\ntrue\n",
-    "stderr": ""
+    "stdout": "true\n-29\n0\n-29\ntrue\n"
   },
   "mutable_wrong_type": {
     "source_error": ":9:18: error: E0352: this value has another type than this place needs: `bool` instead of `i64?`"
@@ -55,8 +39,6 @@
     "source_error": ":6:25: error: E0352: this value has another type than this place needs: `bool` instead of `i64?`"
   },
   "ordinary_record": {
-    "exit": 0,
-    "stdout": "5\n",
-    "stderr": ""
+    "stdout": "5\n"
   }
 }

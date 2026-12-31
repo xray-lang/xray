@@ -1,0 +1,4 @@
+export fn bumpRef(value: ref i64) -> i64 {
+    value = value + 1
+    return value
+}

@@ -1,0 +1,4 @@
+fn q(n: i64) -> i64 { return n / 0 }
+print(1)
+print(q(8))
+print(99)

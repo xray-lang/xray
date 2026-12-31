@@ -1,2 +1,2 @@
---> 8:5 E0352
-Variable initializer: cannot assign 'i64?' to 'i64' without null check. Use '??' default or '!' unwrap
+--> 8:19 E0352
+this value may be null, and this place does not take null

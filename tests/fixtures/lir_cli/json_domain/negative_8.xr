@@ -1,0 +1,2 @@
+const JSON=1
+var value:JSON.Value=null

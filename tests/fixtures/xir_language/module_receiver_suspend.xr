@@ -1,0 +1,12 @@
+import { Worker } from "./_module_receiver_suspend_library"
+
+fn answer() -> i64 {
+    var worker = Worker(40)
+    return worker.child(2)
+}
+
+fn consumerAnswer() -> i64 {
+    return answer()
+}
+
+print(consumerAnswer())

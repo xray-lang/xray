@@ -1,0 +1,4 @@
+import time
+time.sleep(0)
+time.sleep(-9)
+print("ok")

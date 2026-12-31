@@ -1,0 +1,5 @@
+import {Base} from "./_owner_child"
+class Mid extends Base{value:i64}
+class Leaf extends Mid{init(){super()}}
+const result=Leaf()
+print(result.n,result.value)

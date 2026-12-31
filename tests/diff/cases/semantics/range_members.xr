@@ -1,0 +1,62 @@
+var pages = 1..=3
+print(pages.contains(3))
+print(pages.contains(4))
+print(pages.contains(0))
+print(len(pages))
+print(pages.toString())
+var listed = pages.toArray()
+print(len(listed))
+print(listed[0])
+print(listed[2])
+var half = 1..3
+print(half.contains(3))
+print(half.toString())
+var empty = 5..5
+print(len(empty))
+print(empty.toString())
+
+fn mark(n: i64) -> Range<i64> {
+    print(n)
+    return Range(-n, n, n > 1)
+}
+print(mark(1), string(mark(2)), "x=${mark(3)}")
+var low = -9223372036854775807 - 1
+var high = 9223372036854775807
+print(low..=high)
+print(string(high..low))
+print(string(1..5) + "!", "empty=${10..10}")
+
+fn produce() -> Range<i64> {
+    print("read")
+    return 1..=3
+}
+for (i in produce()) { print(i) }
+var original = 4..=6
+for (n in original) {
+    original = 10..20
+    print(n)
+}
+var emptyMin = low..low
+for (i in emptyMin) { print("bad") }
+var singleMin = low..=low
+for (i in singleMin) { print(i); continue }
+var reversed = high..=low
+for (i in reversed) { print("bad") }
+var full = low..=high
+for (i in full) { print(i); break }
+var almost = (high - 1)..high
+for (i in almost) { print(i) }
+fn first(r: Range<i64>) -> i64 {
+    for (i in r) { return i }
+    return 8
+}
+print(first(low..=high), first(high..=low))
+var outer = 1..=3
+var inner = 1..=3
+items: for (i in outer) {
+    for (j in inner) {
+        if (i == 2) { continue items }
+        if (j == 2) { break }
+        print(i, j)
+    }
+}

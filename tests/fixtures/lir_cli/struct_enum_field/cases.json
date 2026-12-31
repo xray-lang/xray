@@ -1,37 +1,23 @@
 {
   "construct_read_write": {
-    "exit": 0,
-    "stdout": "standard required false\nstandard optional false\nurl required true\nstandard required false\nurl 3\nUrlSafe\n1\nstandard required false\nurl forbidden false\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "standard required false\nstandard optional false\nurl required true\nstandard required false\nurl 3\nUrlSafe\n1\nstandard required false\nurl forbidden false\ntrue\ntrue\n"
   },
   "pass_return_ref": {
-    "exit": 0,
-    "stdout": "default: standard required false\nexplicit: url forbidden false\nnamed: standard optional false\nstandard required false\nurl required false\nurl optional true\nurl required false\nurl optional true\n",
-    "stderr": ""
+    "stdout": "default: standard required false\nexplicit: url forbidden false\nnamed: standard optional false\nstandard required false\nurl required false\nurl optional true\nurl required false\nurl optional true\n"
   },
   "module_values": {
-    "exit": 0,
-    "stdout": "url false\nstandard true\nurl true\nstandard false\nstandard false\nurl false\ntrue\n",
-    "stderr": ""
+    "stdout": "url false\nstandard true\nurl true\nstandard false\nstandard false\nurl false\ntrue\n"
   },
   "embedded_values": {
-    "exit": 0,
-    "stdout": "std url inner\nurl std inner\npicked url\ntrue\ntrue\na url\nb std\nurl\npair url 4\n",
-    "stderr": ""
+    "stdout": "std url inner\nurl std inner\npicked url\ntrue\ntrue\na url\nb std\nurl\npair url 4\n"
   },
   "optional_and_thrown": {
-    "exit": 0,
-    "stdout": "url none\ntrue\ntrue\nnone url\ntrue\ntrue\nurl 2\n",
-    "stderr": ""
+    "stdout": "url none\ntrue\ntrue\nnone url\ntrue\ntrue\nurl 2\n"
   },
   "wide_tags": {
-    "exit": 0,
-    "stdout": "299 255 x 2\n256 255 x! 3\ntrue\n7\n3\n256\n",
-    "stderr": ""
+    "stdout": "299 255 x 2\n256 255 x! 3\ntrue\n7\n3\n256\n"
   },
   "payload_enum": {
-    "exit": 0,
-    "stdout": "payload\n1 -1\n1 73 first\n",
-    "stderr": ""
+    "stdout": "payload\n1 -1\n1 73 first\n"
   }
 }

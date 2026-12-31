@@ -1,0 +1,6 @@
+const value = b"AB"
+print(len(value))
+print(value[1])
+var words: [i64; 2] = [1, 2]
+words[1] = 5
+print(words[0] + words[1])

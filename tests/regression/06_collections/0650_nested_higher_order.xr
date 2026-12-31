@@ -192,20 +192,6 @@ fn test_chain_with_type_change() {
     expectEqual(result[1], "6")
 }
 
-@test
-fn test_reduce_to_map() {
-    var pairs = [("a", 1), ("b", 2), ("c", 3)]
-    var seed: Map<string, i64> = {}
-    var obj = pairs.reduce(fn(acc, pair) {
-        var next = copy acc
-        next.set(pair[0], pair[1])
-        return next
-    }, move seed)
-    expectEqual(obj.get("a"), 1)
-    expectEqual(obj.get("b"), 2)
-    expectEqual(obj.get("c"), 3)
-}
-
 // ===== Higher-Order Functions with Closures =====
 @test
 fn test_map_with_closure_capture() {
@@ -451,20 +437,6 @@ fn test_unique_via_reduce() {
     expectEqual(len(unique), 4)
     expectEqual(unique[0], 1)
     expectEqual(unique[3], 4)
-}
-
-@test
-fn test_count_by_reduce() {
-    var words = ["apple", "banana", "apple", "cherry", "banana", "apple"]
-    var seed: Map<string, i64> = {}
-    var counts = words.reduce(fn(acc, word) {
-        var next = copy acc
-        next.set(word, (next.get(word) ?? 0) + 1)
-        return next
-    }, move seed)
-    expectEqual(counts.get("apple"), 3)
-    expectEqual(counts.get("banana"), 2)
-    expectEqual(counts.get("cherry"), 1)
 }
 
 // ===== Return Type Inference Through Chains =====

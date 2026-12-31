@@ -1,0 +1,3 @@
+enum A{Bad}
+enum B{Bad}
+fn ordinary(v:A|B){}

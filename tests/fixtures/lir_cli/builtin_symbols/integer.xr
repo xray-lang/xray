@@ -1,0 +1,2 @@
+fn half<T: Integer>(value: T) -> T { return value / (2 as T) }
+print(half(8))

@@ -1,0 +1,10 @@
+import {marker} from "./_order-runtime-values"
+var trace:i64=0
+var target:Array<i64>=[1,2]
+const old=target
+fn receiver()->Array<i64>{trace=trace*10+marker();return target}
+fn empty(tag:i64)->(){trace=trace*10+tag;if(tag==2){target=[5]};return ()}
+fn callback()->(fn(move i64,i64)->i64,){trace=trace*10+3;const delta=target[0];return (fn(a:move i64,x:i64)->i64{return a+x+delta},)}
+fn initial()->i64{trace=trace*10+5;target=[9];return 4}
+const total=receiver().reduce(...empty(2),...callback(),...empty(4),initial(),...empty(6))
+print(trace,total,len(old),old[0],target[0])

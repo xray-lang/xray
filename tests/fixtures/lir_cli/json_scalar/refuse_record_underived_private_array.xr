@@ -1,0 +1,4 @@
+struct Hidden { private value: string; init(value: string) { this.value = value } }
+fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }
+const values: Array<Hidden> = [Hidden("private")]
+print(box(values))

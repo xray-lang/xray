@@ -1,4 +1,0 @@
-{
-  "line": 5,
-  "message": "E0363: a task cannot capture a `var`; pass its value as an argument"
-}

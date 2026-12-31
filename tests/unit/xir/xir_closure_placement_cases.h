@@ -169,7 +169,7 @@ static void closure_placement_ownership(void) {
     CHECK(closure_placement_receive_case(artifact) == XR_XIR_OK);
     size_t sites = attempts;
     effect_mark_check(retained);
-    for (size_t point = 0; point < sites; ++point) {
+    for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
         attempts = 0; injected = false; fail_at = point;
         CHECK(closure_placement_receive_case(artifact) == XR_XIR_OUT_OF_MEMORY && injected);
         fail_at = SIZE_MAX;

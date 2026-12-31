@@ -1,0 +1,17 @@
+fn zero() -> i64 { return 7 }
+fn two(a: i64, b: i64) -> i64 { return a * 10 + b }
+fn work(n: i64) -> i64 { return two(n, n + 1) + zero() }
+fn choose(flag: bool) -> i64 { return flag ? 3 : 7 }
+fn identity(x: i64) -> i64 { return x as i64 }
+fn leaf(x: i64) -> i64 {
+    print(x)
+    return x
+}
+fn call(x: i64) -> i64 { return leaf(x) }
+print(work(2))
+print(work(4))
+print(choose(true))
+print(choose(false))
+print(identity(-9223372036854775807 - 1))
+print(identity(9223372036854775807))
+print(call(7))

@@ -1,0 +1,1 @@
+interface I{f(value:i64=0)->i64}

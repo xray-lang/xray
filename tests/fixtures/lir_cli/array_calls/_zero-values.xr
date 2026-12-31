@@ -1,0 +1,2 @@
+fn empty()->(){return ()}
+export fn inspectZero()->bool{const seed:Array<i8>=[1,2];const result=seed.concat(...empty(),...(),...empty());const plain=seed.concat();return len(result)==2 && result[0]==1 && result[1]==2 && len(plain)==2 && plain[0]==1 && plain[1]==2}

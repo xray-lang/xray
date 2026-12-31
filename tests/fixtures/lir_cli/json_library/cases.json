@@ -1,0 +1,129 @@
+{
+  "isvalid_documents": {
+    "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\n"
+  },
+  "isvalid_shadow": {
+    "stdout": "true\nfalse\n"
+  },
+  "isvalid_both_owners": {
+    "stdout": "true\n"
+  },
+  "isvalid_extra": {
+    "source_error": "{source}:1:26: error: E0327: unknown named argument"
+  },
+  "isvalid_extra_positional": {
+    "source_error": "{source}:1:12: error: E0355: too many call arguments"
+  },
+  "isvalid_no_argument": {
+    "source_error": "{source}:1:12: error: E0355: missing required call argument"
+  },
+  "isvalid_unqualified": {
+    "source_error": "{source}:2:7: error: E0351: there is no value with this name here: `jsonValid`"
+  },
+  "isvalid_type_argument": {
+    "source_error": "{source}:1:12: error: E0357: give all type arguments of the call or none"
+  },
+  "isvalid_wrong_type": {
+    "source_error": "{source}:1:20: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
+  },
+  "parse_error_classify": {
+    "stdout": "syntax\ntype\nrange\nmissing\nunknown\nduplicate\n1.25\n"
+  },
+  "parse_error_shadow": {
+    "stdout": "syntax\ntype\nrange\nmissing\nunknown\nduplicate\n1.25\n"
+  },
+  "parse_error_callback_effect": {
+    "stdout": "42\n"
+  },
+  "parse_error_pattern": {
+    "stdout": "error\ninteger\n"
+  },
+  "parse_error_policy": {
+    "stdout": "reject\nignore\nfalse\n"
+  },
+  "parse_error_policy_shadow": {
+    "stdout": "local\n"
+  },
+  "parse_error_encode_error": {
+    "stdout": "42\nnon-finite\n42\n"
+  },
+  "parse_error_unqualified": {
+    "source_error": "{source}:1:19: error: E0351: there is no type with this name here: `ParseError`"
+  },
+  "parse_error_unknown_member": {
+    "source_error": "{source}:1:60: error: E0380: the enum has no such variant or static method: `NotAParseError`"
+  },
+  "parse_error_encode_error_bad_variant": {
+    "source_error": "{source}:1:62: error: E0380: the enum has no such variant or static method: `OutOfRange`"
+  },
+  "parse_error_policy_bad_variant": {
+    "source_error": "{source}:1:26: error: E0380: the enum has no such variant or static method: `UnknownField`"
+  },
+  "parse_error_policy_unqualified": {
+    "source_error": "{source}:1:16: error: E0351: there is no type with this name here: `UnknownFields`"
+  },
+  "parse_error_unhandled": {
+    "source_error": "{source}:2:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
+  },
+  "parse_error_foreign": {
+    "source_error": "{source}:2:38: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ParseError`)"
+  },
+  "import_bare": {
+    "source_error": "{source}:1:1: error: E0501: module 'json' not found"
+  },
+  "import_private": {
+    "source_error": "{source}:1:1: error: E0502: module 'std/json/number-decoding' cannot be imported from here"
+  },
+  "syntax_invalid": {
+    "library_copy": "json",
+    "stdout": "false\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\n"
+  },
+  "syntax_valid": {
+    "library_copy": "json",
+    "stdout": "true\ntrue\ntrue\ntrue\n"
+  },
+  "dynamic_document_invalid": {
+    "library_copy": "json",
+    "stdout": "true duplicate\ntrue duplicate\ntrue duplicate\ntrue duplicate\nfalse syntax\nfalse syntax\ntrue object\n"
+  },
+  "dynamic_document_valid": {
+    "library_copy": "json",
+    "stdout": "true object\ntrue other\ntrue object\ntrue object\ntrue object\ntrue range\ntrue other\ntrue range\ntrue other\ntrue range\ntrue other\ntrue other\ntrue range\ntrue range\nfalse syntax\ntrue object\nfalse syntax\ntrue object\n"
+  },
+  "numbers_invalid": {
+    "library_copy": "json",
+    "stdout": "range\nrange\nsyntax\nsyntax\nsyntax\nnull\nnull\n"
+  },
+  "numbers_offsets": {
+    "library_copy": "json",
+    "stdout": "-1\n-1\n-1\n6\n-1\n8\n-1\n-1\n"
+  },
+  "numbers_valid": {
+    "library_copy": "json",
+    "stdout": "1.25\n-125.0\n1.7976931348623157e+308\n5e-324\n0.0\n-0.0\n-0.0\n"
+  },
+  "float_encoding_invalid": {
+    "library_copy": "json",
+    "stdout": "null\n[null,-0.0]\ntrue\ntrue\ntrue\n"
+  },
+  "float_encoding_valid": {
+    "library_copy": "json",
+    "stdout": "10.0 true\n120.0 true\n1000000000000000.0 true\n9999999999999998.0 true\n1e+16 true\n123456789.125 true\n0.0001 true\n0.00012 true\n1e-5 true\n1.5e-7 true\n0.1 true\n1.0 true\n0.0 true\n-0.0 true\n-10.0 true\n1250000000.0 true\n5e-324 true\n2.2250738585072014e-308 true\n1.7976931348623157e+308 true\n-1e+300 true\n"
+  },
+  "quote_invalid": {
+    "library_copy": "json",
+    "stdout": "false\n\"{\\\"name\\\":}\"\ntrue\nfalse\n\"\\\"bare\\nnewline\\\"\"\ntrue\nfalse\n\"\\\"\\\\uD800\\\"\"\ntrue\nfalse\n\"true false\"\ntrue\n"
+  },
+  "quote_valid": {
+    "library_copy": "json",
+    "stdout": "\"\"\n\"a\\nb\\tc\\\"d\\\\e\"\n\"/é你好🚀\"\n\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"\n"
+  },
+  "unquote_invalid": {
+    "library_copy": "json",
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
+  "unquote_valid": {
+    "library_copy": "json",
+    "stdout": "true\nraw 雪😀\nleft中😀右\ntrue\ntrue\ntrue\n"
+  }
+}

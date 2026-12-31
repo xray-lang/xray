@@ -1,0 +1,4 @@
+struct User{name:string;age:i64}
+var user=User{name:"Alice",age:30}
+var data:JSON.Object={"name":"Alice","age":30}
+data["traceId"]="req-1"

@@ -1,0 +1,2 @@
+enum Choice { A, B }
+const value={Choice.A:1, Choice.A:2}

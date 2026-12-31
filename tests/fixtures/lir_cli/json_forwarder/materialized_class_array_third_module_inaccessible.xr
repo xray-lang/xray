@@ -1,0 +1,5 @@
+import {decode} from "./materialized_class_array_provider"
+import {HiddenParcel} from "./class_array_models"
+
+const value = try! JSON.parseValue("[]")
+print(decode<Array<HiddenParcel>>(value, JSON.UnknownFields.Reject) == null)

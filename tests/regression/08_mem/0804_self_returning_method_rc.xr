@@ -74,27 +74,6 @@ fn test_resize_escapes_receiver_death() {
     expectEqual(r[3], 9)
 }
 
-fn build_appended() -> StringBuilder {
-    var b = StringBuilder()
-    return b.append("xy")
-}
-
-@test
-fn test_stringbuilder_append_escapes_receiver_death() {
-    expectEqual(build_appended().toString(), "xy")
-}
-
-fn build_cleared() -> StringBuilder {
-    var b = StringBuilder()
-    b.append("dropped")
-    return b.clear()
-}
-
-@test
-fn test_stringbuilder_clear_escapes_receiver_death() {
-    expectEqual(build_cleared().toString(), "")
-}
-
 // ===== escaping through an optional-chain merge =====
 // The aliased result reaches the print/compare through a phi, so the retain has
 // to land on the branch that actually called the method.
@@ -117,31 +96,9 @@ fn test_optional_chain_null_receiver() {
 // ===== chained self-returns =====
 // Each link aliases the same object; the chain must not release it twice.
 
-fn build_chained() -> Array<i64> {
-    var a = [3, 1, 2]
-    return a.sort().reverse()
-}
-
-@test
-fn test_chained_self_returns() {
-    var r = build_chained()
-    expectEqual(len(r), 3)
-    expectEqual(r[0], 3)
-    expectEqual(r[2], 1)
-}
-
 // ===== the result is still usable alongside the receiver =====
 // The alias must not be over-retained either: receiver and result are the same
 // object, and mutating through one is visible through the other.
-
-@test
-fn test_alias_shares_storage_with_receiver() {
-    var a = [1, 2, 3]
-    var r = a.reverse()
-    a.push(4)
-    expectEqual(len(r), 4)
-    expectEqual(r[3], 4)
-}
 
 // ===== loop-carried: one alias per iteration, no leak, no early free =====
 

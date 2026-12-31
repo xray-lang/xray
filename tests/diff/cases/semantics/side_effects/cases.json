@@ -1,0 +1,8 @@
+{
+  "arg_order": {
+    "stdout": "A\nB\nC\n6\nX\nY\n30\n"
+  },
+  "short_circuit": {
+    "stdout": "A\nelse1\nC\nthen2\n"
+  }
+}

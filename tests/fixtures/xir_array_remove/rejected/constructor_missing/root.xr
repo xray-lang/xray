@@ -1,2 +1,0 @@
-class Holder<T: Copyable>{value:T init(value:move T){this.value=move value} pop()->T{return copy this.value} shift()->T{return copy this.value}}
-fn unused(){const v=Holder<i64>()}

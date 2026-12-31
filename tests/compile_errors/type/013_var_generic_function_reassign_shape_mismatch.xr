@@ -1,10 +1,10 @@
-fn id<T>(x: move T) -> T {
-    return x
+fn same<T: Copyable>(x: T) -> T {
+    return copy x
 }
 
-fn to_string<U>(x: U) -> string {
-    return string(x)
+fn textOf<U>(x: U) -> string {
+    return "text"
 }
 
-var f = id
-f = to_string
+var f = same<i64>
+f = textOf<i64>

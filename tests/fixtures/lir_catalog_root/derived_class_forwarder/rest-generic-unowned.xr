@@ -1,3 +1,0 @@
-import {Details, Parcel, arbitrary} from "./generic-forward"
-const item = Parcel(Details{code:1}, 2)
-print(arbitrary<Parcel>(item).value.id)

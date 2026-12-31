@@ -1,0 +1,2 @@
+const xs={"a":1}
+print(xs.get(other:"a"))

@@ -1,3 +1,0 @@
-const ch: Channel<Array<i64>> = Channel(1)
-var xs = [1, 2, 3]
-ch.send(xs)

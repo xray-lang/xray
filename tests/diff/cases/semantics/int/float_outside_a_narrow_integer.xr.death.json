@@ -1,5 +1,0 @@
-{
-  "exit": 1,
-  "stdout": "255\n0\n",
-  "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
-}

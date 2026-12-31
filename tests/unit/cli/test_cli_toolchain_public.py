@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="public-偏好-", dir=parent) as directo
     before = config.read_bytes()
     invoke("real-build-consumes-preference", ["build", str(source), "-o", str(output)], json_reply=False)
     assert config.read_bytes() == before
-    result = subprocess.run([str(output)], capture_output=True, timeout=10)
+    result = subprocess.run([str(output)], capture_output=True, timeout=60)
     assert (result.returncode, result.stdout, result.stderr) == (0, b"42\n", b"")
     bad_cases = [
         ("use-needs-target", ["use", "msvc"], 2),

@@ -1,0 +1,2 @@
+const object:Map<string,JSON.Value>={"snow":JSON.value("雪")}
+const root=JSON.value(object)

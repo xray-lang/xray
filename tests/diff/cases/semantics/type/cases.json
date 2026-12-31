@@ -1,0 +1,5 @@
+{
+  "enum_inside_enum_values": {
+    "stdout": "(4, \"x\") 9\n41 (1, \"y\")\nempty\n(4, \"x\") 9\n41 (1, \"y\")\nempty\n41 (1, \"y\")\n(4, \"x\") 9\nnothing\n"
+  }
+}

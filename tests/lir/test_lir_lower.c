@@ -147,8 +147,8 @@ static XrLirLowered lower_text(const char *text) {
     CHECK(located > 0);
     return output;
 }
-static void golden(const char *programs, const char *directory, const char *name) {
-    char *source = read_file(programs, name, "xr");
+static void golden(const char *programs, const char *program, const char *directory, const char *name) {
+    char *source = read_file(programs, program, "xr");
     XrLirLowered output = lower_text(source);
     xr_free(source);
     Text text = {0}, again = {0};
@@ -2446,7 +2446,7 @@ static void cancel_checkpoint(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 3);
+    CHECK(argc == 4);
     atomic_text_snapshots();
     cancel_checkpoint();
     task_options_print();
@@ -2494,8 +2494,8 @@ int main(int argc, char **argv) {
     module_call_closures();
     frame_cells_source(argv[1]);
     local_boundaries();
-    golden(argv[1], argv[2], "source-fib");
-    golden(argv[1], argv[2], "source-sum");
+    golden(argv[3], "fib", argv[2], "source-fib");
+    golden(argv[3], "sum", argv[2], "source-sum");
     puts("source-backed scalar LIR lowering passed");
     return 0;
 }

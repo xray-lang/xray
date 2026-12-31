@@ -1,0 +1,33 @@
+{
+  "class_explicit": {
+    "lowering_error": ":7:5: Map key type is not supported by LIR lowering yet"
+  },
+  "class_implicit_key": {
+    "lowering_error": ":7:5: Map key type is not supported by LIR lowering yet"
+  },
+  "generic_owner": {
+    "lowering_error": ":8:5: Map key type is not supported by LIR lowering yet"
+  },
+  "ordinary_business_methods": {},
+  "reject_argument": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "reject_hashcode": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "reject_missing": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "reject_private": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "reject_result": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "reject_static": {
+    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+  },
+  "struct_explicit": {
+    "lowering_error": ":6:5: Map key type is not supported by LIR lowering yet"
+  }
+}

@@ -1,0 +1,2 @@
+var saved = [["module", "世"], ["other"]]
+export main fn storedLength()->i64 {return len(saved)}

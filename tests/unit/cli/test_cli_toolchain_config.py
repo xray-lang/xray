@@ -5,7 +5,6 @@ import sys
 import tempfile
 
 exe, parent = map(lambda value: Path(value).resolve(), sys.argv[1:3])
-normal_only = sys.argv[3:] == ["--normal"]
 parent.mkdir(parents=True, exist_ok=True)
 valid = '''schema = 1
 [native]
@@ -38,8 +37,6 @@ cases = [
 with tempfile.TemporaryDirectory(prefix="owned-中-", dir=parent) as directory:
     root = Path(directory)
     for name, text, expected in cases:
-        if normal_only and expected == "faults":
-            expected = "0"
         path = root / f"{name}.toml"
         if text is not None:
             path.write_text(text, encoding="utf-8", newline="\n")

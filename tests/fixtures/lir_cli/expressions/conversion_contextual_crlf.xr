@@ -1,0 +1,10 @@
+fn apply(callback:fn(i64)->i64)->i64{return callback(41)}
+fn answer()->i64{
+ const narrow:i8=7;const wide:i64=narrow;const lifted:i64?=wide
+ const pair:(i64,i64?)=(narrow,lifted);const branch:i64=true?narrow:wide
+ const callback:fn(i64)->i64=fn(value:i64)->i64{return value+1}
+ return pair[0]+branch+callback(27)+(lifted!-7)
+}
+const inferred=fn(value:i64){return value+1}
+print(answer(),apply(inferred),apply(fn(value:i64)->i64{return value+1}))
+print("cv\0中")

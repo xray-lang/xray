@@ -6,8 +6,6 @@
     "source_error": ":5:5: error: E0382: the Slice of the module variable `moduleText` conflicts with the call of `mutate`, which changes it"
   },
   "vectors": {
-    "exit": 0,
-    "stdout": "4100c3a9e282acf09f9880\ne697a7\nhex, UTF-8 and UTF-16\nhex length 1\nhex digit 1 71\nodd 1\nlow 2 56320\nmissing 0 55296\ninvalid 2 65\n",
-    "stderr": ""
+    "stdout": "4100c3a9e282acf09f9880\ne697a7\nhex, UTF-8 and UTF-16\nhex length 1\nhex digit 1 71\nodd 1\nlow 2 56320\nmissing 0 55296\ninvalid 2 65\n"
   }
 }

@@ -1,3 +1,0 @@
-class Box { value: i64 init(value: i64) { this.value = value } }
-fn worker() -> i64 { var box = Box(42); box.value = box.value + 1; return box.value }
-export fn main() -> i64 { return await go worker() }

@@ -1,0 +1,27 @@
+{
+  "call_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_fatalReturn": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_fatalPanic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "call_fatalError": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Problem.Failed\n"
+  },
+  "call_memberFailure": {
+    "exit": 1,
+    "stdout": "100\n100 9\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  }
+}

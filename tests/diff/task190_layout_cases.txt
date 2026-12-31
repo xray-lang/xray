@@ -1,3 +1,0 @@
-tests/diff/cases/semantics/ffi/extern_layout_introspection.xr
-tests/diff/cases/semantics/ffi/mem_view_extern_layout.xr
-tests/diff/cases/semantics/stdlib/mem_layout_introspection.xr

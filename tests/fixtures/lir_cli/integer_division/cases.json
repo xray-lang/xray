@@ -1,0 +1,31 @@
+{
+  "by_zero": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "computed_divisors": {
+    "stdout": "2\n2\n1\nleft\nright\n2\nleft\nright\n-1\n"
+  },
+  "constant_divisors": {
+    "stdout": "-3074457345618258602\n-4611686018427387904\n-9223372036854775808\n-79\n-2\n0\n-32\n-49\n98\n-1\n-2\n0\n-2\n-3\n7\n-7\n-1\n0\n0\n0\n1\n-1\n-1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n-1\n1\n1\n0\n2\n3\n-7\n7\n1\n0\n32\n49\n-98\n1\n2\n0\n3074457345618258602\n4611686018427387903\n-9223372036854775807\n78\n1\n0\n"
+  },
+  "constant_zero": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "remainder_by_zero": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
+  "remainder_module_zero": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
+  "signs": {
+    "stdout": "95086309658296657\n-79\n3074457345618258602\n-2\n-9223372036854775808\n0\n-9223372036854775808\n0\n-4611686018427387904\n0\n-3074457345618258602\n-2\n-95086309658296657\n-79\n1\n-1\n32\n-2\n98\n0\n-98\n0\n-49\n0\n-32\n-2\n-1\n-1\n0\n-7\n2\n-1\n7\n0\n-7\n0\n-3\n-1\n-2\n-1\n0\n-7\n0\n-1\n0\n-1\n1\n0\n-1\n0\n0\n-1\n0\n-1\n0\n-1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n1\n0\n1\n-1\n0\n1\n0\n0\n1\n0\n1\n0\n1\n0\n7\n-2\n1\n-7\n0\n7\n0\n3\n1\n2\n1\n0\n7\n-1\n1\n-32\n2\n-98\n0\n98\n0\n49\n0\n32\n2\n1\n1\n-95086309658296657\n78\n-3074457345618258602\n1\n-9223372036854775807\n0\n9223372036854775807\n0\n4611686018427387903\n1\n3074457345618258602\n1\n95086309658296657\n78\n"
+  }
+}

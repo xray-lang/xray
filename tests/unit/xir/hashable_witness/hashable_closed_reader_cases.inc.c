@@ -24,7 +24,7 @@ static void closed_reader_failures(const XrXirCompileContext *compile,const XrXi
     source_fixture_compile_attempts=0;output=(XirMetadataFunctionSignature){0};
     CHECK(xir_metadata_module_signature(module,compile,function,NULL,NULL,&output)==XR_XIR_OK);
     size_t sites=source_fixture_compile_attempts;CHECK(sites);
-    for(size_t point=0;point<sites;++point) {
+    for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=point;source_fixture_compile_injected=false;
         output=(XirMetadataFunctionSignature){0};
         CHECK(xir_metadata_module_signature(module,compile,function,NULL,NULL,&output)==XR_XIR_OUT_OF_MEMORY);
@@ -37,7 +37,7 @@ static void closed_reader_failures(const XrXirCompileContext *compile,const XrXi
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xir_metadata_module_signature(module,compile,function,NULL,&control,&output)==XR_XIR_OK);
     size_t polls=cancellation.polls;CHECK(polls);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};output=(XirMetadataFunctionSignature){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_metadata_module_signature(module,compile,function,NULL,&control,&output)==XR_XIR_CANCELLED);

@@ -1,0 +1,14 @@
+fn sendAnswer(tx: Sender<i64>) {
+    _ = tx.send(42)
+}
+const (tx, rx) = Channel<i64>(2)
+go sendAnswer(tx)
+select {
+    value from rx => {
+        print("received ${value}")
+    }
+    after 1000    => {
+        print("timeout")
+    }
+}
+tx.close()

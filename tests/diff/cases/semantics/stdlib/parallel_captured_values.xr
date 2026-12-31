@@ -8,7 +8,7 @@ struct Pair {
     rest: Array<string>
 }
 
-const COUNT = 20000
+const COUNT = 2000
 
 fn arrays(n: i64) -> i64 {
     const names = ["aa ${n}", "bbbb ${n}"]

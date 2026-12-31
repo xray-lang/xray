@@ -1,0 +1,5 @@
+{
+  "functional": {
+    "stdout": "counter: 1, 2, 3\ntwice(addOne, 5) = 7\ndoubleThenAdd(5) = 20\ntriple(7) = 21\nquadruple(7) = 28\nsum of even squares: 220\nfib(0) = 0\nfib(1) = 1\nfib(2) = 1\nfib(3) = 2\nfib(4) = 3\nfib(5) = 5\nfib(6) = 8\nfib(7) = 13\nfib(8) = 21\nfib(9) = 34\n"
+  }
+}

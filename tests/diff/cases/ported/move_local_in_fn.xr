@@ -4,7 +4,7 @@
 // initializer when a native-local PTR array was moved into a TAGGED-declared
 // local (`XrValue t = <xrt_array_t*>`). Top-level move and `return move x`
 // were unaffected, so this exercises the in-function bind-to-local path.
-// Must agree across VM/JIT/AOT.
+// Must agree on both backends.
 fn take_owned() -> Array<i64> {
     var buf = [10, 20, 30]
     var taken = buf

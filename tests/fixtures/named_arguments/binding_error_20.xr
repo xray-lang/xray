@@ -1,0 +1,2 @@
+var xs=[1,2]
+xs.set(value:9,0)

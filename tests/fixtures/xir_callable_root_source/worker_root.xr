@@ -1,4 +1,0 @@
-var state:i64=7
-fn leaf()->i64{return state}
-fn worker()->i64{const f=leaf;return f()}
-fn main()->i64{return await go worker()}

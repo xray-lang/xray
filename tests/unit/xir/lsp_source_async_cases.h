@@ -32,7 +32,8 @@ static void source_async_submit(XrLspAsync *async,SourceAsyncCase *owner) {
 static void source_async_wait(XrLspAsync *async,SourceAsyncCase *owner,bool started) {
     for(unsigned i=0;i<2000;++i) {
         if(started?atomic_load(&owner->started):owner->completions!=0)return;
-        if(!started)xlsp_async_poll(async);xr_thread_sleep_ms(1);
+        if(!started)xlsp_async_poll(async);
+        xr_thread_sleep_ms(1);
     }
     CHECK(false);
 }

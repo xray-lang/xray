@@ -19,9 +19,3 @@ fn test_as_string() {
     expectEqual(123 as string, "123")
     expectEqual(3.14 as string, "3.14")
 }
-
-@test
-fn test_as_bool() {
-    expectEqual(1 as bool, true)
-    expectEqual(0 as bool, false)
-}

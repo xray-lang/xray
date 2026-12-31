@@ -1,18 +1,14 @@
 {
   "blank_lines": {
-    "exit": 0,
-    "stdout": "\na\n\n\nb\n\n",
-    "stderr": ""
+    "stdout": "\na\n\n\nb\n\n"
   },
   "function_display": {
-    "exit": 0,
-    "stdout": "made 40\nmade 1\nmade 2\nvalues <fn> <fn> end\nmade 3\nmade 4\ntemplate=<fn> text=<fn>\n<fn>\n<fn> <fn> 42\n43\n",
-    "stderr": ""
+    "stdout": "made 40\nmade 1\nmade 2\nvalues <fn> <fn> end\nmade 3\nmade 4\ntemplate=<fn> text=<fn>\n<fn>\n<fn> <fn> 42\n43\n"
   },
   "function_display_failure": {
     "exit": 1,
     "stdout": "made 1\nmade 2\n",
-    "stderr": "[Uncaught Panic] E0445: function producer failed\n    at {raw_source}:3:5\n"
+    "stderr": "[Uncaught Panic] E0445: function producer failed\n    at {source}:3:5\n"
   },
   "function_display_c_abi": {
     "source_error": ":4:5: error: a value of this type cannot be shown as text"
@@ -21,9 +17,7 @@
     "source_error": ":2:16: error: E0352: a value of this type cannot be converted to string"
   },
   "unit": {
-    "exit": 0,
-    "stdout": "1\n2\nbefore () between () after\n3\n4\n() () () null ()\n5\n6\npieces=()()() fold=() ()42()\n",
-    "stderr": ""
+    "stdout": "1\n2\nbefore () between () after\n3\n4\n() () () null ()\n5\n6\npieces=()()() fold=() ()42()\n"
   },
   "unit_explicit": {
     "source_error": ":2:7: error: E0352: a value of this type cannot be converted to string"
@@ -32,9 +26,7 @@
     "source_error": ":3:6: error: E0352: this value has another type than this place needs: `()` instead of `string`"
   },
   "unit_local": {
-    "exit": 0,
-    "stdout": "1\n2\n3\n() () ()\n5\n6\n() 2\n1\n2\n4\n() () ()\n5\n6\n() 2\n",
-    "stderr": ""
+    "stdout": "1\n2\n3\n() () ()\n5\n6\n() 2\n1\n2\n4\n() () ()\n5\n6\n() 2\n"
   },
   "unit_alias": {
     "lowering_error": ":4:11: observable local Unit Cell identity is not supported by LIR lowering yet"
@@ -42,7 +34,7 @@
   "unit_null_assertion": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:10:5\n"
+    "stderr": "[Uncaught Panic] E0445: \n    at {source}:10:5\n"
   },
   "unit_wrong": {
     "source_error": ":4:9: error: E0352: this value has another type than this place needs: `i64` instead of `()`"
@@ -51,9 +43,7 @@
     "source_error": ":4:5: error: E0353: only a `var` can be assigned to"
   },
   "unit_module": {
-    "exit": 0,
     "stdout": "1\n2\n3\n() ()\n()\n",
-    "stderr": "",
     "c_count": {
       "xrt_module_construct(": 1,
       "xrt_module_publish(": 1,
@@ -61,49 +51,33 @@
     }
   },
   "scalars": {
-    "exit": 0,
-    "stdout": "42\n-9223372036854775808 9223372036854775807\n200 0 1.0 -0.0 nan inf -inf 0.1\na é 中 true false  text 2.5\n",
-    "stderr": ""
+    "stdout": "42\n-9223372036854775808 9223372036854775807\n200 0 1.0 -0.0 nan inf -inf 0.1\na é 中 true false  text 2.5\n"
   },
   "f32_widen": {
-    "exit": 0,
-    "stdout": "0.10000000149011612 0.10000000149011612\n-0.0 1.5\n0.10000000149011612 7.0\n",
-    "stderr": ""
+    "stdout": "0.10000000149011612 0.10000000149011612\n-0.0 1.5\n0.10000000149011612 7.0\n"
   },
   "f32_arithmetic": {
-    "exit": 0,
-    "stdout": "1.0 1.0 -0.0 -inf 0.0\n0.0 0.0 0.0 nan -0.0\n0.3 -0.1 0.020000001 0.5 -0.2\n0.0\n0.0\n1e-45\n5.5\n",
-    "stderr": ""
+    "stdout": "1.0 1.0 -0.0 -inf 0.0\n0.0 0.0 0.0 nan -0.0\n0.3 -0.1 0.020000001 0.5 -0.2\n0.0\n0.0\n1e-45\n5.5\n"
   },
   "implicit_float_narrow": {
     "source_error": ":1:35: error: E0352: this value has another type than this place needs: `f64` instead of `f32`"
   },
   "f64_narrow": {
-    "exit": 0,
-    "stdout": "0.0 -0.0 nan\ninf -inf\n1.0 1.0000002\n1e-45 -0.0\n3.4028235e+38 -3.4028235e+38\ninf -inf\n",
-    "stderr": ""
+    "stdout": "0.0 -0.0 nan\ninf -inf\n1.0 1.0000002\n1e-45 -0.0\n3.4028235e+38 -3.4028235e+38\ninf -inf\n"
   },
   "int_to_float": {
-    "exit": 0,
-    "stdout": "true true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\n-128.0 -128.0 65535.0 65535.0 4294967300.0 4294967295.0\n",
-    "stderr": ""
+    "stdout": "true true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\n-128.0 -128.0 65535.0 65535.0 4294967300.0 4294967295.0\n"
   },
   "implicit_int_to_float": {
     "source_error": ":1:36: error: E0352: this value has another type than this place needs: `i64` instead of `f32`"
   },
   "f32_compare": {
-    "exit": 0,
-    "stdout": "true false false true false true\nfalse true false false false false\nfalse true false false false false\nfalse true false false false false\nfalse true false false true true\nfalse true true true false false\n1 2 3\n",
-    "stderr": ""
+    "stdout": "true false false true false true\nfalse true false false false false\nfalse true false false false false\nfalse true false false false false\nfalse true false false true true\nfalse true true true false false\n1 2 3\n"
   },
   "composite": {
-    "exit": 0,
-    "stdout": "(1, \"two\")\n7 null\n(1, \"two\") 7 named 3 r false end 0.5\n",
-    "stderr": ""
+    "stdout": "(1, \"two\")\n7 null\n(1, \"two\") 7 named 3 r false end 0.5\n"
   },
   "strings": {
-    "exit": 0,
-    "stdout": "w1 2 false\nw2 2 true\nw3 2 false\n  \na  b\n",
-    "stderr": ""
+    "stdout": "w1 2 false\nw2 2 true\nw3 2 false\n  \na  b\n"
   }
 }

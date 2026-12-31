@@ -1,0 +1,3 @@
+var value:JSON.Value=null
+var absent:JSON.Value?=null
+var some:JSON.Value?=value

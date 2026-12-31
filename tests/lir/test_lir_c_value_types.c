@@ -134,7 +134,7 @@ static void write_output(const char *path, const XrLirCOutput *output, const Fix
     CHECK(fwrite(output->bytes, 1, output->length, stream) == output->length);
     CHECK(fprintf(stream,
         "static XrlValue_%zu identity(XrlValue_%zu value) { return value; }\n"
-        "int main(void) {\n"
+        "int main(int argc, char **argv) {\n    (void)argc;\n    (void)argv;\n"
         "    XrlValue_%zu input = {1, NULL, INT64_C(42)};\n"
         "    XrlValue_%zu result = identity(input);\n"
         "    XrlValue_%zu some = {1, result};\n"

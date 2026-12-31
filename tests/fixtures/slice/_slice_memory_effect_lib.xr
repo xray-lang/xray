@@ -1,3 +1,0 @@
-export fn grow(data: ref Array<u8>) {
-    data.push(99)
-}

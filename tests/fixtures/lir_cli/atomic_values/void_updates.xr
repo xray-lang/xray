@@ -1,0 +1,6 @@
+const counter = Atomic(40)
+const alias = counter
+alias.add(4)
+print(counter.load())
+counter.sub(2)
+print(alias.load())

@@ -1,0 +1,3 @@
+import {Hidden, decode} from "./materialized_optional_provider"
+const raw = try! JSON.parseValue("{\"label\":\"private\"}")
+print(decode<Hidden?>(raw) == null)

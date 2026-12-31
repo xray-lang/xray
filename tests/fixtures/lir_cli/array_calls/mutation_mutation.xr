@@ -1,0 +1,2 @@
+import {inspect} from "./_mutation-values"
+print(comptime inspect())

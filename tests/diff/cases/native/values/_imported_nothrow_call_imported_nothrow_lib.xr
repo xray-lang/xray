@@ -1,0 +1,5 @@
+export fn importedNothrow(value: u64) -> u64 {
+    var scratch: [u64; 32] = [0; 32]
+    scratch[0] = value
+    return scratch[0] + 1
+}

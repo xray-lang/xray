@@ -1,0 +1,3 @@
+struct Target { a:i64 }
+struct Empty {}
+const value=Target{...Empty{}}

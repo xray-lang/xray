@@ -1,0 +1,54 @@
+enum Problem { Failed }
+var counter: i64 = 0
+fn leaf(value: ref i64) -> i64 { value += 1; return value; }
+fn middle(value: ref i64) -> i64 { const action = leaf; action(ref value); value += 1; return value; }
+fn run() -> i64 { const action = middle; return action(ref counter); }
+fn cellCounter() -> i64 { return counter; }
+
+fn throwing(value: ref i64) throws(Problem) {
+    defer { value += 10; print(value); }
+    value += 1;
+    throw Problem.Failed;
+}
+fn caughtThrow() -> i64 {
+    try { const action = throwing; action(ref counter); } catch(e: Problem) { }
+    counter += 1;
+    return counter;
+}
+fn uncaughtThrow() throws(Problem) -> i64 { const action = throwing; action(ref counter); return 0; }
+fn panicking(value: ref i64) -> i64 {
+    defer { value += 10; print(value); }
+    value += 1;
+    print(value);
+    return 10 / 0;
+}
+fn caughtPanic() -> i64 {
+    const action = panicking;
+    return action(ref counter);
+}
+
+fn paused(value: ref i64) -> i64 {
+    defer { value += 10; print(value); }
+    value += 1;
+    print(value);
+    Task.yieldNow();
+    value += 2;
+    return value;
+}
+fn bridge(value: ref i64) -> i64 {
+    defer { value += 100; print(value); }
+    const action = paused; const result = action(ref value);
+    value += 4;
+    return result;
+}
+fn suspended() -> i64 {
+    var value = counter;
+    defer { counter = value; }
+    const action = bridge;
+    const result = action(ref value);
+    return result;
+}
+fn main() -> i64 { return run(); }
+
+print(suspended(),cellCounter())
+print(run())

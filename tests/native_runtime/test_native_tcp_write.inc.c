@@ -62,7 +62,7 @@ static bool tcp_write_peer_read(TcpWriteProbe *probe, int wait_ms) {
 }
 
 static void check_write_prefix(TcpWriteProbe *probe) {
-    const uint64_t end = xr_time_monotonic_ms() + 5000;
+    const uint64_t end = xr_time_monotonic_ms() + 60000;
     for (;;) {
         const uint64_t now = xr_time_monotonic_ms();
         CHECK(now < end);

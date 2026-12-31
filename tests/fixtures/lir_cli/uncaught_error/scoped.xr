@@ -1,0 +1,14 @@
+enum GoErr { Failed }
+
+fn fail() throws(GoErr) {
+    throw GoErr.Failed
+}
+
+fn group() throws(GoErr) {
+    scope {
+        go fail()
+    }
+}
+
+try { group() } catch (e) { print("caught") }
+print("after")

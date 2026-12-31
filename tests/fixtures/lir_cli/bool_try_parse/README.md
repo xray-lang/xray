@@ -14,6 +14,3 @@ with a one-byte payload at offset one.
 `bool_try_parse_rejects_bool_call.xr` pins the removed `bool(x)` conversion:
 conditions take bool values, and text becomes a bool only through
 `bool.tryParse`.
-
-Run the cases with
-`run_lir_invoke_try_assert.py --fixtures tests/fixtures/lir_cli/bool_try_parse --compiler <cc>`.

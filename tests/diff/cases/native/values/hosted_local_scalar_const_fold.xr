@@ -1,0 +1,8 @@
+const CAPACITY: i64 = 256
+
+fn remaining(used: i64) -> i64 {
+    var scratch: [u8; 128] = [0; 128]
+    return CAPACITY - used + (scratch[0] as i64)
+}
+
+print(remaining(1))

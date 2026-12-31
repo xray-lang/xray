@@ -1,0 +1,10 @@
+fn finish(value: i64) -> i64 {
+    return value
+}
+
+fn referenceAnswer() -> i64 {
+    const result = [1].concat(...([10], ...([11], [20])))
+    return finish(result[0] + result[1] + result[2] + result[3])
+}
+
+print(referenceAnswer())

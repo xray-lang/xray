@@ -1,4 +1,4 @@
-fn genericArray<T>(values: Array<T>, src: Slice<T>) {
+fn genericArray<T>(values: ref Array<T>, src: Slice<T>) {
     values.appendFrom(src)
     values.repeatFrom(1, 1)
 }

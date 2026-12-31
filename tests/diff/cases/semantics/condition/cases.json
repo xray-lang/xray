@@ -1,0 +1,14 @@
+{
+  "bool_nullable_explicit": {
+    "stdout": "yes\nnull-flag\ncoalesced-false\n"
+  },
+  "nullable_presence": {
+    "stdout": "absent\nempty-but-present\nzero-but-present\nabsent4\n"
+  },
+  "operand_before_colon": {
+    "stdout": "9\none\ntwo\n4\n()\n3\n4\nb\n8 5\n2 3 [20, 30]\n"
+  },
+  "operands_settle_a_condition": {
+    "stdout": "no a yes ab\nyes abc no a\nno a no abc\nyes ab no a\nno a yes ab\nno abc no a\nno a yes abc\nyes ab no a\nnone in 3 out 7 in 9 out -1 gg\nkept 9223372036854775806\n3 ..\n14 0 1 0\nfalse true ll\n"
+  }
+}

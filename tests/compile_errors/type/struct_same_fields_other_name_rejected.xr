@@ -1,0 +1,14 @@
+// A struct converts by its name alone. Neither more fields nor the very same
+// fields make another struct assignable (§2.10.1).
+struct User { name: string }
+struct Same { name: string }
+struct Full {
+    name: string
+    age: i64
+}
+
+fn main() {
+    var full = Full{ name: "Ann", age: 18 }
+    var fromFull: User = full
+    var fromSame: User = Same{ name: "Ann" }
+}

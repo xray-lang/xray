@@ -1,0 +1,19 @@
+var calls=0
+fn small()->i8{calls=calls+1;return 3}
+fn large()->i64{calls=calls+10;return 40}
+fn choose(t:bool,a:i8,b:i64)->i64{return t?a:b}
+fn late(t:bool)->i64{return t?small():large()}
+fn guard(x:i64?)->i64{return x!=null?x:99}
+fn observe(t:bool,a:i64)->i64{
+    var value=t?(null):a
+    return value??7
+}
+fn reverse(t:bool,a:i64)->i64{
+    var value=t?a:null
+    return value??8
+}
+print(choose(true,1,2),choose(false,1,2))
+print(late(true),calls,late(false),calls)
+print(guard(null),guard(5),observe(true,6),observe(false,6))
+print(reverse(true,9),reverse(false,9))
+print(false?small():(true?large():small()),calls)

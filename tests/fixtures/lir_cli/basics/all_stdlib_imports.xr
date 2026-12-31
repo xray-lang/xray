@@ -1,0 +1,30 @@
+import base64
+import cluster
+import compress
+import crypto
+import csv
+import datetime
+import encoding
+import http
+import http2
+import io
+import log
+import math
+import mem
+import net
+import os
+import parallel
+import path
+import runtime
+import sync
+import sys
+import time
+import toml
+import url
+import ws
+import xml
+import yaml
+print(42)
+// What `comptime` runs is lowered together with everything that a module brings.
+print(comptime (1 + 2))
+print(len("a1b".findAll(re"[a-z]")))

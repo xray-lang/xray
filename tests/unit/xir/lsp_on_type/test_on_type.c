@@ -110,18 +110,17 @@ static void adapter_invalid(void) {
         size_t before=runtime_attempts;CHECK(!xlsp_on_type_handle(&server,params)&&server.source_failure.stage==16&&server.source_failure.status==XR_XIR_BAD_STRUCTURE&&runtime_attempts==before);xjson_free(params);CHECK(!lsp_json_live&&!lsp_json_bytes);}
     xlsp_document_store_free(server.doc_table);CHECK(destroyed==1&&!runtime_live&&!runtime_bytes);
 }
-int main(int argc,char **argv) {
+int main(void) {
     (void)sdk_fixture_malloc;(void)sdk_fixture_free;(void)sdk_unlimited;
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--normal")));bool full=argc==1;
     for(unsigned mode=0;mode<sizeof(examples)/sizeof(*examples);++mode) {
         XrCompileResourceStats stats={0};runtime_attempts=0;runtime_fail_at=SIZE_MAX;CHECK(once(mode,limits,&stats,SIZE_MAX,NULL)==XR_XIR_OK);size_t sites=runtime_attempts,json_sites=lsp_json_calls;
-        if(full){for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}runtime_fail_at=SIZE_MAX;
-            for(size_t i=0;i<json_sites;++i){bool injected=false;CHECK(once(mode,limits,NULL,i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}
-            CHECK(stats.peak_bytes&&stats.peak_bytes<UINT64_MAX);for(int delta=-1;delta<=1;++delta){XrCompileResourceLimits exact=limits;exact.memory_limit=delta<0?stats.peak_bytes-1:stats.peak_bytes+(unsigned)delta;CHECK(once(mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));}CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OK);}
-        printf("Source on-type mode=%u SourceFI=%zu JSONFI=%zu full=%u prefix lexer/strictUTF16/full indent physical0/0\n",mode,sites,json_sites,full?1u:0u);
+        for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}runtime_fail_at=SIZE_MAX;
+        for(size_t i=0;i<json_sites;++i){bool injected=false;CHECK(once(mode,limits,NULL,i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}
+        CHECK(stats.peak_bytes&&stats.peak_bytes<UINT64_MAX);for(int delta=-1;delta<=1;++delta){XrCompileResourceLimits exact=limits;exact.memory_limit=delta<0?stats.peak_bytes-1:stats.peak_bytes+(unsigned)delta;CHECK(once(mode,exact,NULL,SIZE_MAX,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));}CHECK(once(mode,limits,NULL,SIZE_MAX,NULL)==XR_XIR_OK);
+        printf("Source on-type mode=%u SourceFI=%zu JSONFI=%zu prefix lexer/strictUTF16/full indent physical0/0\n",mode,sites,json_sites);
     }
     invalid();adapter_invalid();runtime_attempts=0;CHECK(adapter(SIZE_MAX,NULL)==XR_XIR_OK);size_t sites=runtime_attempts,json_sites=lsp_json_calls;
-    if(full){for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(adapter(SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}runtime_fail_at=SIZE_MAX;
-        for(size_t i=0;i<json_sites;++i){bool injected=false;CHECK(adapter(i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}}
-    printf("Actual on-type adapter SourceFI=%zu JSONFI=%zu full=%u document death physical0/0\n",sites,json_sites,full?1u:0u);return 0;
+    for(size_t i=0;i<sites;++i){runtime_attempts=0;runtime_fail_at=i;CHECK(adapter(SIZE_MAX,NULL)==XR_XIR_OUT_OF_MEMORY&&runtime_attempts>i);}runtime_fail_at=SIZE_MAX;
+    for(size_t i=0;i<json_sites;++i){bool injected=false;CHECK(adapter(i,&injected)==XR_XIR_OUT_OF_MEMORY&&injected);}
+    printf("Actual on-type adapter SourceFI=%zu JSONFI=%zu document death physical0/0\n",sites,json_sites);return 0;
 }

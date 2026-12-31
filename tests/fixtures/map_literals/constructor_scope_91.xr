@@ -1,0 +1,2 @@
+fn unrelated<Map>(){}
+var user={"name":"A","age":30}

@@ -8,11 +8,15 @@ import shutil
 import subprocess
 import sys
 
-from test_lir_c_native import run
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.artifacts import attempt_folder, run_attempt
-from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
+from xraytest.artifacts import run_attempt
+from xraytest.generated_c import Image, add_arguments, execute, own_main, shown, work_folder
+
+
+def run(command, *, cwd, env=None, expected_exit=0):
+    result = execute(command, cwd, env=env)
+    assert result.returncode == expected_exit, (command, shown(result))
+    return result
 
 
 def abs_generated(args):
@@ -42,13 +46,13 @@ def private_dependency(args, root):
         for target in targets:
             graph = subprocess.check_output(
                 [*command, "-t", "query", target],
-                cwd=build, encoding="utf-8", timeout=10, errors="strict",
+                cwd=build, encoding="utf-8", timeout=60, errors="strict",
             )
             dependencies = {os.path.normcase(line.strip()) for line in graph.splitlines()}
             assert os.path.normcase(str(lexical_source)) in dependencies
             assert os.path.normcase(inventory.relative_to(build).as_posix()) in dependencies
         invocations = subprocess.check_output(
-            [*command, "-t", "commands", *targets], cwd=build, encoding="utf-8", timeout=10, errors="strict",
+            [*command, "-t", "commands", *targets], cwd=build, encoding="utf-8", timeout=60, errors="strict",
         ).splitlines()
         bundle = [line for line in invocations if " --bundle " in line]
         assert len(bundle) == 1 and all(path.name in bundle[0] for path in outputs), bundle
@@ -199,7 +203,7 @@ def authority_cases(args, root):
     return empty
 
 
-def bundle_cases(args, root):
+def bundle_cases(args, root, image):
     published = [args.generated, abs_generated(args)]
     if args.interface:
         published.append(args.interface)
@@ -228,7 +232,7 @@ def bundle_cases(args, root):
     assert [path.read_bytes() for path in pending] == prior
 
     if args.interface:
-        unrepresented_exports(args, root, stdlib, math_source, stock, pending)
+        unrepresented_exports(args, root, stdlib, math_source, stock, pending, image)
         interface_suspension(args, root, stdlib, math_source, stock)
         helper = math_source.with_name("_bundle_helper.xr")
         helper.write_text("export fn blend(a: f64, b: f64, t: f64) -> f64 { return a * (b + t) }\n",
@@ -264,7 +268,7 @@ def interface_suspension(args, root, stdlib, math_source, stock):
     assert probe("Task.checkpoint()\nreturn probeHelper()") != sync
 
 
-def unrepresented_exports(args, root, stdlib, math_source, stock, pending):
+def unrepresented_exports(args, root, stdlib, math_source, stock, pending, image):
     fixtures = {
         "enum": (
             "export enum VerifiedMark { Ready }",
@@ -287,11 +291,10 @@ def unrepresented_exports(args, root, stdlib, math_source, stock, pending):
         math_source.write_text(f"{stock}\n{declaration}\n", encoding="utf-8")
         entry = root / f"import-{name}.xr"
         entry.write_text(guest, encoding="utf-8")
-        binary = root / f"import-{name}{'.exe' if os.name == 'nt' else ''}"
-        vm = run([args.xray, "run", entry], cwd=root, env=env)
-        run([args.xray, "build", entry, "-o", binary, "--cc", args.compiler], cwd=root, env=env)
-        native = run([binary], cwd=root, env=env)
-        assert vm.stdout == native.stdout == b"42\n" and not vm.stderr and not native.stderr
+        generated = root / f"import-{name}.c"
+        assert shown(run([args.xray, "run", entry], cwd=root, env=env)) == (0, b"42\n", b"")
+        run([args.xray, "build", "-c", entry, "-o", generated], cwd=root, env=env)
+        add_program(image, "import-" + name, generated, b"42\n")
         failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)
         assert b"cannot project the complete Checked interface" in failure.stderr
         assert [path.read_bytes() for path in pending] == before
@@ -309,17 +312,11 @@ def expected_interface(source):
     return result
 
 
-def link_archive(args, root, empty):
-    consumer = root / "consumer.c"
-    consumer.write_text(
-        r'''#include "xray_native_runtime.h"
+CONSUMER = r'''
+#include "xray_native_runtime.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(_WIN32)
-#include <fcntl.h>
-#include <io.h>
-#endif
 #ifdef XRAY_TEST_MATH_INTERFACE
 #include "xir/xxir_builtin_stdlib.h"
 #include "xir/xxir_target.h"
@@ -440,10 +437,9 @@ static int check_abs(Unary absolute) {
     return 0;
 }
 
-int main(void) {
-#if defined(_WIN32)
-    if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
-#endif
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
 #ifdef XRAY_TEST_MATH_INTERFACE
     Unary absolute = NULL;
     Ternary blend = NULL;
@@ -459,37 +455,16 @@ int main(void) {
     double b = blend(5.0, -3.0, 1.5);
     return printf("%.1f\n%.1f\n", a, b) < 0;
 }
-''',
-        encoding="ascii",
-    )
-    binary = root / ("consumer.exe" if os.name == "nt" else "consumer")
-    public_include = args.internal_include.parent / "include"
-    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
-    if args.kind == "msvc":
-        crt = {"MultiThreaded": "/MT", "MultiThreadedDebug": "/MTd",
-               "MultiThreadedDLL": "/MD", "MultiThreadedDebugDLL": "/MDd"}
-        command = [args.compiler, "/nologo", "/std:c11", "/W4", "/WX",
-                   crt[args.msvc_runtime], "/I" + str(public_include),
-                   consumer, args.archive, "advapi32.lib", "userenv.lib", "ws2_32.lib", "/Fe:" + str(binary)]
-        if args.interface:
-            command += ["/DXRAY_TEST_MATH_INTERFACE", "/D_CRT_SECURE_NO_WARNINGS",
-                        "/I" + str(args.internal_include)]
-        command += sanitizer_flags
-        if args.asan:
-            command += ["/Zi", "/link", "/INCREMENTAL:NO"]
-        elif sanitizer_libs:
-            command += ["/link", *sanitizer_libs]
-    else:
-        command = [args.compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                   "-I" + str(public_include), consumer, args.archive, "-o", binary]
-        command += ["-ladvapi32", "-luserenv", "-lws2_32"] if os.name == "nt" else ["-lm", "-pthread"]
-        if args.interface:
-            command += ["-DXRAY_TEST_MATH_INTERFACE", "-I" + str(args.internal_include)]
-        command += sanitizer_flags
-        if args.tsan:
-            command.extend(["-fsanitize=thread", "-fno-omit-frame-pointer"])
-    run(command, cwd=root)
-    completed = run([binary], cwd=empty, env=dict(os.environ, XRAY_STDLIB_PATH=str(empty)))
+'''
+
+
+def add_program(image, name, generated, output):
+    image.add(name, own_main(generated.read_text(encoding="ascii")), "")
+    image.expected[name] = output
+
+
+def run_consumer(args, image, empty):
+    completed = run([image.path, "consumer"], cwd=empty, env=dict(os.environ, XRAY_STDLIB_PATH=str(empty)))
     wanted = b"4.0\n-7.0\n"
     if args.interface:
         source = (args.stdlib / "math/math.xr").read_bytes()
@@ -500,8 +475,8 @@ int main(void) {
     assert not list(empty.iterdir())
 
 
-def ordinary_import_binding(args, root, empty):
-    fixtures = args.internal_include.parent / "tests/fixtures/lir_cli/math_archive_binding"
+def ordinary_import_binding(args, root, empty, image):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/math_archive_binding"
     altered = root / "altered-math"
     shutil.copytree(args.stdlib, altered)
     math = altered / "math/math.xr"
@@ -521,17 +496,19 @@ def ordinary_import_binding(args, root, empty):
     ):
         source = fixtures / program
         generated = root / (name + ".c")
-        native = root / (name + (".exe" if os.name == "nt" else ""))
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
-        vm = run([args.xray, "run", source], cwd=root, env=env)
+        assert shown(run([args.xray, "run", source], cwd=root, env=env)) == (0, expected, b""), name
         run([args.xray, "build", "-c", source, "-o", generated], cwd=root, env=env)
         # Count the prototype and the calls in each reachable body. Even
         # without a direct call, the callable body must reference the archive.
         text = generated.read_bytes()
         assert text.count(b"xray_stdlib_math_lerp(") == bindings, (name, generated)
-        run([args.xray, "build", source, "-o", native], cwd=root, env=env)
-        aot = run([native], cwd=root, env=env)
-        assert vm.stdout == aot.stdout == expected and vm.stderr == aot.stderr == b"", name
+        add_program(image, name, generated, expected)
+        if name == "canonical":
+            # The archive that a build links by itself.
+            native = root / ("linked" + (".exe" if os.name == "nt" else ""))
+            run([args.xray, "build", source, "-o", native], cwd=root, env=env)
+            assert shown(run([native], cwd=root, env=env)) == (0, expected, b"")
         if args.bytecode:
             # The C count also includes the declaration. The VM must select
             # the archive at both direct and function-value call sites.
@@ -556,33 +533,34 @@ def ordinary_import_binding(args, root, empty):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--producer", type=Path, required=True)
     parser.add_argument("--xray", type=Path, required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--generated", type=Path, required=True)
     parser.add_argument("--interface", type=Path)
     parser.add_argument("--bytecode", type=Path)
-    parser.add_argument("--internal-include", type=Path, required=True)
-    parser.add_argument("--stdlib", type=Path, required=True)
-    parser.add_argument("--compiler", type=Path, required=True)
-    parser.add_argument("--kind", choices=["msvc", "gnu"], required=True)
-    parser.add_argument("--msvc-runtime")
-    parser.add_argument("--work", type=Path, required=True)
-    add_native_sanitizers(parser)
-    parser.add_argument("--tsan", action="store_true")
-    parser.add_argument("native_test", nargs=argparse.REMAINDER)
+    add_arguments(parser)
     args = parser.parse_args()
     assert bool(args.interface) == bool(args.bytecode)
-    args.work.mkdir(parents=True, exist_ok=True)
-    root = attempt_folder("stdlib-export-", args.work)
+    args.stdlib = args.source_root / "stdlib"
+    # The archive with the exports takes the place of the runtime before the system libraries.
+    args.library = [args.archive, *args.library[1:]]
+    root = work_folder(args)
+    define = "/D" if args.kind == "msvc" else "-D"
+    image = Image(args, root, "clients", private=True,
+                  options=[define + "XRAY_TEST_MATH_INTERFACE"] if args.interface else [])
+    image.expected = {}
+    image.add("consumer", "", CONSUMER)
     empty = authority_cases(args, root)
     private_dependency(args, root)
-    bundle_cases(args, root)
-    link_archive(args, root, empty)
-    ordinary_import_binding(args, root, empty)
-    print("Same-build standard library archive and authority checks passed", flush=True)
-    subprocess.run(args.native_test[1:], check=True)
+    bundle_cases(args, root, image)
+    ordinary_import_binding(args, root, empty, image)
+    image.build()
+    run_consumer(args, image, empty)
+    for name, output in image.expected.items():
+        assert shown(image.run(name)) == (0, output, b""), name
+    print("Same-build standard library archive and authority checks passed")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,2 @@
+fn f(value:string)->string{return value}
+var values=[1,...[f(1)]]

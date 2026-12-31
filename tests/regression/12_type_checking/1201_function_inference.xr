@@ -177,22 +177,3 @@ fn test_recursive_fibonacci() {
     }
     expectEqual(fib(10), 55)
 }
-
-// Mutual recursion - now supported via function hoisting
-@test
-fn test_mutual_recursion() {
-    fn isEven(n: i64) -> bool {
-        if (n == 0) {
-            return true
-        }
-        return isOdd(n - 1)
-    }
-    fn isOdd(n: i64) -> bool {
-        if (n == 0) {
-            return false
-        }
-        return isEven(n - 1)
-    }
-    expectEqual(isEven(10), true)
-    expectEqual(isOdd(10), false)
-}

@@ -1,0 +1,5 @@
+fn run() -> Array<i8?> {
+    return comptime [null, 7]
+}
+
+print(run())

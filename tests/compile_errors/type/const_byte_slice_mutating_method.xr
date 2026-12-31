@@ -1,3 +1,0 @@
-var bytes = Array<u8>(2)
-const span: Slice<u8> = bytes[:]
-span.fill(9)

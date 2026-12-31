@@ -1,7 +1,0 @@
-import os
-
-nosuspend fn writeOnce(writer: os.PipeWriter, bytes: Array<u8>) -> bool {
-    return writer.write(bytes)
-}
-
-print(0)

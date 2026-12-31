@@ -1,0 +1,3 @@
+const xs:Array<i64>=[1]
+var ys:Array<i64>=[2]
+print(xs.concat(ref ys))

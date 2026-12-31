@@ -28,7 +28,7 @@ static void debug_snapshot_variant(const XrXirSourceRequest *request,unsigned mo
     XrXirSourceSnapshot *copy=NULL;
     CHECK(xr_xir_compile_source_snapshot_copy_v2(context,view,result.checked->construction,&copy)==XR_XIR_OK);
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
-    for (size_t n=0;n<attempts;++n) {
+    for (size_t n=0;n<attempts;n=fault_point_next(n,attempts)) {
         source_fixture_compile_injected=false;
         source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
         CHECK(xr_xir_compile_source_snapshot_debug_copy(copy,debug,module)==XR_XIR_OUT_OF_MEMORY);

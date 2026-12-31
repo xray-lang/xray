@@ -1,0 +1,2 @@
+var path:JSON.Path=["user",0,"name"]
+var same:Array<string|i64>=path

@@ -1,0 +1,26 @@
+{
+  "print_evaluation_order": {
+    "stdout": "-- three args --\na1\na2\na3\n1 2 3\n-- repeated expression --\nb1\nb1\nb1\n4 5 6\n-- mixed shapes --\nc1\nc2\n7 lit 8\n-- single arg --\nd1\n9\n-- calls --\n9\n"
+  },
+  "print_group_atomic_on_panic_success": {
+    "stdout": "-- after --\na b c\n"
+  },
+  "print_separator_exact": {
+    "stdout": "x\n \na \n b\na 1 true\np q r s\na b c\n1 2\n"
+  },
+  "print_terminator_exact": {
+    "stdout": "l1\nl2\nl3\nm1\nm2\nz\n\nt \n0\n1\n2\nend\n"
+  },
+  "print_unsigned_widths": {
+    "source_error": ":17:9: error: usize type is not yet supported by the compiler"
+  },
+  "print_value_shapes": {
+    "stdout": "0\n42\n-7\n9223372036854775807\n1.5\n3.0\n-2.25\ntrue\nfalse\nhi\n\nnull\nnull\n()\n42 1.5 true hi null ()\n"
+  },
+  "print_zero_and_value": {
+    "stdout": "a\n\n"
+  },
+  "print_zero_args": {
+    "stdout": "\n"
+  }
+}

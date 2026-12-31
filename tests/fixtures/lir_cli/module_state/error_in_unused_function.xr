@@ -1,0 +1,3 @@
+import "./_wrong_result" as invalid
+
+print(1)

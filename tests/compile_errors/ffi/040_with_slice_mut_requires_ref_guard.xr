@@ -1,7 +1,6 @@
 import mem
 
-var guard = 0
-var p = mem.mutPtr<u8>(0)
+var buffer = mem.Buffer(8)
 unsafe {
-    mem.withSliceMut<u8>(p, 0, guard, fn(view: ref Slice<u8>) { print(len(view)) })
+    mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), buffer, fn(view: MutSlice<u8>) { print(len(view)) })
 }

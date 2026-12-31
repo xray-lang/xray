@@ -1,9 +1,0 @@
-class LegacyHash implements Hashable {
-    equals(other: LegacyHash) -> bool {
-        return true
-    }
-
-    hashCode() -> i64 {
-        return 1
-    }
-}

@@ -1,0 +1,11 @@
+{
+  "concurrency": {
+    "stdout": "received 42\n"
+  },
+  "count": {
+    "stdout": "21\n"
+  },
+  "record": {
+    "stdout": "1\n2\n3\nhello, alice\n"
+  }
+}

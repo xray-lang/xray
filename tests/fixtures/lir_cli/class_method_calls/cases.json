@@ -1,13 +1,9 @@
 {
   "slice_dispatch_state": {
-    "exit": 0,
-    "stdout": "19 32 1\n1\n",
-    "stderr": ""
+    "stdout": "19 32 1\n1\n"
   },
   "slice_dispatch_array": {
-    "exit": 0,
-    "stdout": "19 34 5\n",
-    "stderr": ""
+    "stdout": "19 34 5\n"
   },
   "slice_dispatch_conflict": {
     "source_error": ":19:5: error: E0382: the Slice of the module variable `data` conflicts with the call of `first`, which changes it"
@@ -19,14 +15,10 @@
     "source_error": ":4:5: error: a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`"
   },
   "receiver_class_ordinary": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "shadow_enum_field": {
-    "exit": 0,
-    "stdout": "0 42 -1\n",
-    "stderr": ""
+    "stdout": "0 42 -1\n"
   },
   "shadow_enum_missing": {
     "source_error": ":6:19: error: E0380: there is no field with this name: `Ready`"
@@ -35,9 +27,7 @@
     "source_error": ":9:28: error: a static method is named through its type, not through a value"
   },
   "shadow_static_owner": {
-    "exit": 0,
-    "stdout": "7 42 -1 42\n",
-    "stderr": ""
+    "stdout": "7 42 -1 42\n"
   },
   "shadow_static_nonmethod": {
     "source_error": ":5:20: error: E0380: an integer has no such member: `value`"
@@ -46,100 +36,64 @@
     "source_error": ":4:15: error: E0380: only a static method can be called on a type: `count`"
   },
   "match_payload_scope": {
-    "exit": 0,
-    "stdout": "first\nleft-7\nsecond\nright-8\nfirst\nleft-7\nsecond\nright-8\ntrue\n",
-    "stderr": ""
+    "stdout": "first\nleft-7\nsecond\nright-8\nfirst\nleft-7\nsecond\nright-8\ntrue\n"
   },
   "match_callback_return": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "match_callback_field": {
-    "exit": 0,
-    "stdout": "left-7 right-8\nleft-7 right-8\ntrue\n",
-    "stderr": ""
+    "stdout": "left-7 right-8\nleft-7 right-8\ntrue\n"
   },
   "catch_payload_scope": {
-    "exit": 0,
-    "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n",
-    "stderr": ""
+    "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n"
   },
   "direct_function_class_result": {
-    "exit": 0,
-    "stdout": "zero\nready-41\n1\nafter-42\n7\nready-41\n1\nafter-42\n7\ntrue\ncancelled\ncancelled\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "zero\nready-41\n1\nafter-42\n7\nready-41\n1\nafter-42\n7\ntrue\ncancelled\ncancelled\ntrue\ntrue\n"
   },
   "read_arguments": {
-    "exit": 0,
-    "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n",
-    "stderr": ""
+    "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n"
   },
   "direct_step_optional_class": {
-    "exit": 0,
-    "stdout": "true\ntrue\nfalse\nfalse\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "true\ntrue\nfalse\nfalse\ntrue\ntrue\n"
   },
   "direct_step_class_result": {
-    "exit": 0,
-    "stdout": "5\n5\n42\n43\ntrue\ntrue\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "5\n5\n42\n43\ntrue\ntrue\ntrue\ntrue\n"
   },
   "direct_step_class_result_cancel": {
-    "exit": 0,
-    "stdout": "cancelled\ncancelled\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "cancelled\ncancelled\ntrue\ntrue\n"
   },
   "dispatch_cancel_cleanup": {
-    "exit": 0,
-    "stdout": "method cleanup\nreturned 2\ncaller cleanup\ncompleted\nmethod cleanup\ncaller cleanup\ncancelled\n",
-    "stderr": ""
+    "stdout": "method cleanup\nreturned 2\ncaller cleanup\ncompleted\nmethod cleanup\ncaller cleanup\ncancelled\n"
   },
   "direct_step_string_argument": {
-    "exit": 0,
-    "stdout": "message\ntrue\ngo-message\nfalse\n",
-    "stderr": ""
+    "stdout": "message\ntrue\ngo-message\nfalse\n"
   },
   "payloadless_enum_argument": {
-    "exit": 0,
-    "stdout": "method\n4\n4\n",
-    "stderr": ""
+    "stdout": "method\n4\n4\n"
   },
   "payloadless_enum_argument_bound": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "payloadless_enum_argument_suspend": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "payloadless_enum_argument_foreign": {
     "source_error": ":9:27: error: E0352: this value has another type than this place needs: `ForeignKind` instead of `Kind`"
   },
   "payloaded_enum_argument": {
-    "exit": 0,
-    "stdout": "value\n",
-    "stderr": ""
+    "stdout": "value\n"
   },
   "string": {
-    "exit": 0,
-    "stdout": "route-method\nroute-retained\n",
-    "stderr": ""
+    "stdout": "route-method\nroute-retained\n"
   },
   "temporary": {
-    "exit": 0,
-    "stdout": "constructed\ntemporary-method\n",
-    "stderr": ""
+    "stdout": "constructed\ntemporary-method\n"
   },
   "move_with_live_alias": {
     "source_error": ":8:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "class_union_after_loan": {
-    "exit": 0,
-    "stdout": "4\n",
-    "stderr": ""
+    "stdout": "4\n"
   },
   "class_union_active_loan": {
     "source_error": ":10:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
@@ -148,72 +102,46 @@
     "source_error": ":10:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "class_union_narrow_live_view": {
-    "exit": 0,
-    "stdout": "42\n2\n",
-    "stderr": ""
+    "stdout": "42\n2\n"
   },
   "move_with_view": {
-    "exit": 0,
-    "stdout": "14\n",
-    "stderr": ""
+    "stdout": "14\n"
   },
   "local_move": {
-    "exit": 0,
-    "stdout": "17\n37\n",
-    "stderr": ""
+    "stdout": "17\n37\n"
   },
   "atomic_fields": {
-    "exit": 0,
-    "stdout": "7\nfalse\n1.5\n11\ntrue\n2.5\n32\n37\n",
-    "stderr": ""
+    "stdout": "7\nfalse\n1.5\n11\ntrue\n2.5\n32\n37\n"
   },
   "atomic_field_record": {
-    "exit": 0,
-    "stdout": "4\n",
-    "stderr": ""
+    "stdout": "4\n"
   },
   "atomic_field_rebind": {
-    "exit": 0,
-    "stdout": "6 6 4\n",
-    "stderr": ""
+    "stdout": "6 6 4\n"
   },
   "worker_read_closed_sendable": {
-    "exit": 0,
-    "stdout": "21\n89\n2\n55\n",
-    "stderr": ""
+    "stdout": "21\n89\n2\n55\n"
   },
   "state": {
-    "exit": 0,
-    "stdout": "42\n43\n",
-    "stderr": ""
+    "stdout": "42\n43\n"
   },
   "hir_scope_cross_module": {
-    "exit": 0,
-    "stdout": "11\n110\n",
-    "stderr": ""
+    "stdout": "11\n110\n"
   },
   "_hir_scope_import": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "method_body_generic_call": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "exported_nominal_witness": {
-    "exit": 0,
-    "stdout": "10\n20\n",
-    "stderr": ""
+    "stdout": "10\n20\n"
   },
   "exported_nominal_witness_unproved": {
     "source_error": ":8:7: error: E0358: this type argument does not satisfy the constraint of its parameter"
   },
   "contextual_generic_callback": {
-    "exit": 0,
-    "stdout": "first\nlast\n2\ncallback\ntrue\n",
-    "stderr": ""
+    "stdout": "first\nlast\n2\ncallback\ntrue\n"
   },
   "contextual_generic_callback_unknown_input": {
     "source_error": ":2:17: error: E0365: the program does not tell the type of this parameter; write it"
@@ -225,40 +153,28 @@
     "source_error": ":3:17: error: E0327: unknown named argument"
   },
   "method_named": {
-    "exit": 0,
     "stdout": "route\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_environment_create(&input": 0
     }
   },
   "method_value_borrowed": {
-    "exit": 0,
     "stdout": "1128 916 5\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_environment_create(&input": 0
     }
   },
   "method_override_present": {
-    "exit": 0,
-    "stdout": "raw-route\nother\n",
-    "stderr": ""
+    "stdout": "raw-route\nother\n"
   },
   "method_inherited_present": {
-    "exit": 0,
-    "stdout": "raw-route\nother\n",
-    "stderr": ""
+    "stdout": "raw-route\nother\n"
   },
   "method_returned": {
-    "exit": 0,
-    "stdout": "route\n",
-    "stderr": ""
+    "stdout": "route\n"
   },
   "method_passed": {
-    "exit": 0,
-    "stdout": "route\n",
-    "stderr": ""
+    "stdout": "route\n"
   },
   "typed_error": {
     "exit": 1,
@@ -266,97 +182,61 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed\n"
   },
   "typed_propagation": {
-    "exit": 0,
-    "stdout": "23\n12\n",
-    "stderr": ""
+    "stdout": "23\n12\n"
   },
   "log_json_typed_fields": {
-    "exit": 0,
-    "stdout": "{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"not finite\",\"value\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"from a logger\",\"bad\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n\n",
-    "stderr": ""
+    "stdout": "{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"not finite\",\"value\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"from a logger\",\"bad\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n\n"
   },
   "log_logger_text": {
-    "exit": 0,
-    "stdout": "TIME WARN slow response module=http ms=42\n\n",
-    "stderr": ""
+    "stdout": "TIME WARN slow response module=http ms=42\n\n"
   },
   "cleanup": {
-    "exit": 0,
-    "stdout": "cleanup\n42\n",
-    "stderr": ""
+    "stdout": "cleanup\n42\n"
   },
   "dynamic_state": {
-    "exit": 0,
-    "stdout": "argument\nbase 5\nargument\nchild 12\nargument\ngrand 5\nargument\nchild 12\nargument\nbase 5\nargument\ngrand 5\n",
-    "stderr": ""
+    "stdout": "argument\nbase 5\nargument\nchild 12\nargument\ngrand 5\nargument\nchild 12\nargument\nbase 5\nargument\ngrand 5\n"
   },
   "_dynamic_base": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "_dynamic_child": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "_method_value_state": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "dynamic_cross_module": {
-    "exit": 0,
-    "stdout": "base\nchild\n",
-    "stderr": ""
+    "stdout": "base\nchild\n"
   },
   "dynamic_array_result": {
-    "exit": 0,
-    "stdout": "1\n1\n42\n2\n",
-    "stderr": ""
+    "stdout": "1\n1\n42\n2\n"
   },
   "array_argument": {
-    "exit": 0,
-    "stdout": "255\n-1\n",
-    "stderr": ""
+    "stdout": "255\n-1\n"
   },
   "dynamic_array_arguments": {
-    "exit": 0,
-    "stdout": "base-0\nchild-256\nnext-129\nchild-256\n",
-    "stderr": ""
+    "stdout": "base-0\nchild-256\nnext-129\nchild-256\n"
   },
   "implicit_base_super": {
-    "exit": 0,
-    "stdout": "base.a\nbase.b\nchild.c\nchild.body\n2\n3\n9\n8\nbase\n",
-    "stderr": ""
+    "stdout": "base.a\nbase.b\nchild.c\nchild.body\n2\n3\n9\n8\nbase\n"
   },
   "implicit_base_super_cross_module": {
-    "exit": 0,
-    "stdout": "6\n9\n",
-    "stderr": ""
+    "stdout": "6\n9\n"
   },
   "_implicit_base_super_import": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "implicit_base_super_bad_arity": {
     "source_error": ":4:14: error: E0355: too many call arguments"
   },
   "interface_array": {
-    "exit": 0,
-    "stdout": "add\nmul\nadd\nadd-4.0 = 5.0\nmul-3.0 = 15.0\nadd-7.0 = 8.0\n14.0\n4.0\n",
-    "stderr": ""
+    "stdout": "add\nmul\nadd\nadd-4.0 = 5.0\nmul-3.0 = 15.0\nadd-7.0 = 8.0\n14.0\n4.0\n"
   },
   "interface_array_read": {
-    "exit": 0,
-    "stdout": "receiver\nfirst\nsecond\nxy:B24\nfirst\nsecond\nsecond\nxy:B24:A7\nsource:A9\nsource:B40\n",
-    "stderr": ""
+    "stdout": "receiver\nfirst\nsecond\nxy:B24\nfirst\nsecond\nsecond\nxy:B24:A7\nsource:A9\nsource:B40\n"
   },
   "interface_effect_unused": {
-    "exit": 0,
-    "stdout": "11\n",
-    "stderr": ""
+    "stdout": "11\n"
   },
   "interface_effect_used": {
     "source_error": ":13:5: error: a nosuspend function must not suspend: `run` -> `read` -> `sleep` -> `__sleep`, which may suspend"
@@ -377,17 +257,13 @@
     "source_error": ":6:17: error: interface method arguments must use their declared modes"
   },
   "interface_member_edit": {
-    "exit": 0,
-    "stdout": "8\n6\n22\n11\n15\n28\n15\n26\n",
-    "stderr": ""
+    "stdout": "8\n6\n22\n11\n15\n28\n15\n26\n"
   },
   "interface_member_outside": {
     "source_error": ":6:13: error: interface value requires a class already present in the inferred array"
   },
   "interface_member_move": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
+    "stdout": "2\n"
   },
   "interface_member_enum": {
     "source_error": ":8:12: error: E0352: this value has another type than this place needs: `B` instead of `Box`"
@@ -399,7 +275,7 @@
     "source_error": ":5:17: error: interface does not declare this method"
   },
   "interface_array_ambiguous": {
-    "source_error": ":5:20: error: E0326: Array literal elements have different types: A and B"
+    "source_error": ":5:20: error: E0326: Array literal elements have different types: A and B\n{source}:5:15: note: the first element is A; without a declared Array type, every element must be A\n{source}:5:14: note: for a fixed number of elements, use a tuple: (A(), B())\n{source}:5:5: note: to keep both types in one Array, declare Array<A | B>"
   },
   "interface_array_virtual_receiver": {
     "source_error": ":6:14: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
@@ -408,9 +284,7 @@
     "source_error": ":5:17: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
   },
   "interface_array_exported_concrete": {
-    "exit": 0,
-    "stdout": "1\n",
-    "stderr": ""
+    "stdout": "1\n"
   },
   "interface_array_private_display": {
     "source_error": ":5:1: error: a value of this type cannot be shown as text"
@@ -422,14 +296,10 @@
     "source_error": ":6:14: error: the elements of an array of an interface must support the same classes"
   },
   "interface_array_references": {
-    "exit": 0,
-    "stdout": "6\n6\n2\n6\n2\n6\n9\n2\n2\n9\n",
-    "stderr": ""
+    "stdout": "6\n6\n2\n6\n2\n6\n9\n2\n2\n9\n"
   },
   "tag_array_set": {
-    "exit": 0,
     "stdout": "0 1 2\n2 1 0\n1 0\n",
-    "stderr": "",
     "c_count": {
       "xrt_native_array_inline_aggregate_set(": 4
     }
@@ -438,23 +308,15 @@
     "source_error": ":6:22: error: E0352: this value has another type than this place needs: `Width` instead of `Kind`"
   },
   "tag_array_fill": {
-    "exit": 0,
-    "stdout": "true true\n",
-    "stderr": ""
+    "stdout": "true true\n"
   },
   "enum_array_set": {
-    "exit": 0,
-    "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n",
-    "stderr": ""
+    "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n"
   },
   "class_array_byte_sender": {
-    "exit": 0,
-    "stdout": "17 true\nfalse\ntrue\n",
-    "stderr": ""
+    "stdout": "17 true\nfalse\ntrue\n"
   },
   "class_array_replace": {
-    "exit": 0,
-    "stdout": "3\n90\n90\n3\n",
-    "stderr": ""
+    "stdout": "3\n90\n90\n3\n"
   }
 }

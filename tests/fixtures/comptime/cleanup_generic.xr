@@ -1,0 +1,15 @@
+fn adjust<T>(v: T) -> i64 {
+    var x = 40
+    {
+        defer {
+            x = x + 2
+        }
+    }
+    return x
+}
+
+fn run() -> i64 {
+    return comptime adjust<i8>(1)
+}
+
+print(run())

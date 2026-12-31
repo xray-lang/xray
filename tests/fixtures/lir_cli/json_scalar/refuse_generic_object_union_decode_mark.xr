@@ -1,0 +1,2 @@
+fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }
+print(decoded<string | JSON.Object>("typed"))

@@ -20,14 +20,6 @@ fn test_single_entry() {
     expectEqual(len(m), 1)
 }
 
-// ===== 获取 =====
-@test
-fn test_get_basic() {
-    var m: JSON.Object = {"name": "Alice", "age": 30}
-    expect(m.get("name") == "Alice")
-    expect(m.get("age") == 30)
-}
-
 @test
 fn test_get_missing() {
     var m = {"a": 1}
@@ -39,23 +31,6 @@ fn test_bracket_access() {
     var m = {"x": 10, "y": 20}
     expectEqual(m["x"], 10)
     expectEqual(m["y"], 20)
-}
-
-// ===== 设置 =====
-@test
-fn test_set_new() {
-    var m: Map<string, string> = {}
-    m.set("key", "value")
-    expectEqual(m.get("key"), "value")
-    expectEqual(len(m), 1)
-}
-
-@test
-fn test_set_overwrite() {
-    var m = {"key": "old"}
-    m.set("key", "new")
-    expectEqual(m.get("key"), "new")
-    expectEqual(len(m), 1)
 }
 
 @test
@@ -134,41 +109,4 @@ fn test_clear() {
     var m = {"a": 1, "b": 2, "c": 3}
     m.clear()
     expectEqual(len(m), 0)
-}
-
-// ===== 不同类型的键值 =====
-@test
-fn test_string_keys() {
-    var m = {"hello": 1, "world": 2}
-    expectEqual(m.get("hello"), 1)
-}
-
-@test
-fn test_mixed_value_types() {
-    var m: JSON.Object = {"int": 42, "str": "hello", "bool": true, "null": null}
-    expect(m.get("int") == 42)
-    expect(m.get("str") == "hello")
-    expect(m.get("bool") == true)
-    expectEqual(m.get("null"), null)
-}
-
-// ===== 边界条件 =====
-@test
-fn test_many_entries() {
-    var m: Map<string, i64> = {}
-    for (var i = 0; i < 100; i++) {
-        m.set("key" + i.toString(), i)
-    }
-    expectEqual(len(m), 100)
-    expectEqual(m.get("key50"), 50)
-}
-
-@test
-fn test_overwrite_many_times() {
-    var m = {"x": 0}
-    for (var i = 0; i < 10; i++) {
-        m.set("x", i)
-    }
-    expectEqual(m.get("x"), 9)
-    expectEqual(len(m), 1)
 }

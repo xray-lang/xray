@@ -1,0 +1,16 @@
+import {Envelope, Report, readBound, recordText} from "./multi_binder_provider"
+
+fn verify() {
+    const record = try! readBound<Report, bool>("{\"id\":7}", false)
+    print(record.id)
+    const empty = try! readBound<Envelope, bool>(recordText("{\"seal\":1}"), true)
+    print(empty.branch == null)
+    const raw = "{\"seal\":8,\"branch\":{\"item\":{\"title\":\"a\"},\"marker\":4}}"
+    const present: Envelope = try! readBound(unknown: JSON.UnknownFields.Reject,
+        witness: true, text: recordText(raw))
+    print(present.branch?.item?.title ?? "missing")
+    const wrong = "{\"branch\":{\"item\":{\"title\":\"b\"},\"marker\":5},\"seal\":false}"
+    try { readBound<Envelope, bool>(recordText(wrong), false) }
+    catch (error: JSON.ParseError) { print(error) }
+}
+verify()

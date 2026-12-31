@@ -23,12 +23,12 @@ static size_t envelope_cases_run(void) {
     }
     return count;
 }
-static void envelope_lifetimes(bool failures) {
+static void envelope_lifetimes(void) {
     XrJsonValue *input=parsed("{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"id\":\"a\\u0000b\\ud83d\\ude00\",\"params\":{}}");
     XlspProtocolEnvelope occupied={0};occupied.kind=XLSP_ENVELOPE_REQUEST;XlspProtocolEnvelope saved=occupied;size_t before=id_calls;
     CHECK(xlsp_protocol_envelope_decode(input,&occupied)==XLSP_PROTOCOL_BAD_ARGUMENT&&!memcmp(&saved,&occupied,sizeof(saved))&&id_calls==before);
     XlspProtocolEnvelope out={0};
-    if(failures){id_fail=id_calls;CHECK(xlsp_protocol_envelope_decode(input,&out)==XLSP_PROTOCOL_OUT_OF_MEMORY&&id_calls==id_fail+1&&!out.kind&&!id_live);id_fail=SIZE_MAX;}
+    id_fail=id_calls;CHECK(xlsp_protocol_envelope_decode(input,&out)==XLSP_PROTOCOL_OUT_OF_MEMORY&&id_calls==id_fail+1&&!out.kind&&!id_live);id_fail=SIZE_MAX;
     before=id_calls;CHECK(xlsp_protocol_envelope_decode(input,&out)==XLSP_PROTOCOL_OK&&id_calls==before+1);
     identity_facts(&out.id);xjson_free(input);identity_facts(&out.id);xlsp_protocol_envelope_clear(&out);envelope_zero();
     input=parsed("{\"id\":1,\"id\":2}");XlspRequestId id={0};before=id_calls;
@@ -53,10 +53,9 @@ static size_t envelope_mutations(void) {
     CHECK(xlsp_protocol_envelope_decode(input,&out)==XLSP_PROTOCOL_INVALID_NOTIFICATION&&!out.kind);xjson_free(input);envelope_zero();
     return 5;
 }
-int main(int argc,char **argv) {
-    CHECK(argc==1||(argc==2&&!strcmp(argv[1],"--resources")));bool failures=argc==2;
-    size_t count=envelope_cases_run();envelope_lifetimes(failures);size_t mutations=envelope_mutations();
-    if(failures)CHECK(!protocol_existing_main());
+int main(void) {
+    size_t count=envelope_cases_run();envelope_lifetimes();size_t mutations=envelope_mutations();
+    CHECK(!protocol_existing_main());
     envelope_zero();
-    printf("Envelope cases=%zu mutations=%zu id_sites=1 full_FI=%u id_owner_dead=1 borrowed_DOM_contract=1 JSON0/0 id0/0\n",count,mutations,failures?1u:0u);return 0;
+    printf("Envelope cases=%zu mutations=%zu id_sites=1 id_owner_dead=1 borrowed_DOM_contract=1 JSON0/0 id0/0\n",count,mutations);return 0;
 }

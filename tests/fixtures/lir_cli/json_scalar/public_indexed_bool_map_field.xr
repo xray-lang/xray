@@ -1,4 +1,4 @@
-import {Packet, defaultsRun, read, readKnownPacket, readPacket} from "./generic-forward"
+import {Packet, defaultsRun, read, readKnownPacket, readPacket} from "./indexed_bool_map_field_reader"
 
 fn verify() {
     const first = readPacket("{\"first\":0,\"settings\":{\"flags\":{\"灯\":false,\"开\":true},\"unused\":[true]},\"label\":\"保留\",\"last\":null}", JSON.UnknownFields.Ignore)

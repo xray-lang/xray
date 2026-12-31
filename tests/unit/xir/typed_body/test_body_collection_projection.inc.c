@@ -149,7 +149,7 @@ static void collection_projection_owner(unsigned mode) {
     CHECK(xr_xir_typed_body_project(body,use,&f.projection,&control,NULL)==XR_XIR_OK);
     size_t project_polls=cancellation.polls;CHECK(project_polls>0);xr_xir_typed_body_free(body);
     size_t live=physical_live,bytes=physical_bytes;
-    for(size_t point=0;point<allocations;++point) {
+    for(size_t point=0;point<allocations;point=fault_point_next(point,allocations)) {
         collection_projection_fixture(&f,mode,&compile);body=collection_projection_body(&f,resources);
         use=(XrXirTypedBodyUse){body,777};error=(XrXirTypedCollectionError){.kind=XR_XIR_TYPED_COLLECTION_NONVALUE};
         physical_fail=physical_attempts+point;
@@ -161,7 +161,7 @@ static void collection_projection_owner(unsigned mode) {
     cancellation=(Cancel){0,SIZE_MAX};control=(XrCompileRequestControl){0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_typed_body_collection_construct(body,&f.input,&control,&use,&error)==XR_XIR_OK);
     size_t construct_polls=cancellation.polls;xr_xir_typed_body_free(body);CHECK(construct_polls>0);
-    for(size_t point=1;point<=construct_polls;++point) {
+    for(size_t point=1;point<=construct_polls;point=fault_point_next(point,construct_polls+1)) {
         collection_projection_fixture(&f,mode,&compile);body=collection_projection_body(&f,resources);
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         use=(XrXirTypedBodyUse){body,777};error=(XrXirTypedCollectionError){.kind=XR_XIR_TYPED_COLLECTION_NONVALUE};
@@ -169,7 +169,7 @@ static void collection_projection_owner(unsigned mode) {
         CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !xr_xir_typed_body_use_count(body));
         xr_xir_typed_body_free(body);CHECK(physical_live==live && physical_bytes==bytes);
     }
-    for(size_t point=1;point<=project_polls;++point) {
+    for(size_t point=1;point<=project_polls;point=fault_point_next(point,project_polls+1)) {
         collection_projection_fixture(&f,mode,&compile);body=collection_projection_body(&f,resources);
         CHECK(xr_xir_typed_body_collection_construct(body,&f.input,NULL,&use,&error)==XR_XIR_OK);
         CHECK(xr_xir_typed_body_consume(body,use,&action)==XR_XIR_OK && xr_xir_typed_body_emit(body,use,(XrXirType)256,f.input.count)==XR_XIR_OK);

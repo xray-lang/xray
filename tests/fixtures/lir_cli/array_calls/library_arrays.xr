@@ -1,0 +1,2 @@
+import {inspect} from "./_arrays-values"
+print(comptime inspect())

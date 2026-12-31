@@ -1,0 +1,7 @@
+{
+  "program_options": {"arguments": ["--sandbox", "--unknown=1", "--", "value"], "stdout": "[\"--sandbox\", \"--unknown=1\", \"--\", \"value\"]\n"},
+  "variadic_value": {"stdout": "42\n"},
+  "fixed_values": {"stdout": "2\n66\n6\n"},
+  "refused": {"source_error": ":2:13: error: this fixed byte length is not yet supported by the compiler\n{source}:3:1: error: scope has no direct go member; use an ordinary block\n{source}:4:13: error: this fixed array element is not yet supported by the compiler\n{source}:5:4: error: this parameter declaration syntax is not yet supported by the compiler\n{source}:6:5: error: usize type is not yet supported by the compiler\n{source}:7:13: error: usize type is not yet supported by the compiler"},
+  "comptime_exit": {"source_error": ":6:16: error: `comptime` cannot run this: it only computes from values known while compiling"}
+}

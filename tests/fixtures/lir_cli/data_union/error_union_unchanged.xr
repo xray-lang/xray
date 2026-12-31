@@ -1,0 +1,3 @@
+enum Left { Fault }
+enum Right { Fault }
+fn fail() throws(Left | Right) { throw Left.Fault }

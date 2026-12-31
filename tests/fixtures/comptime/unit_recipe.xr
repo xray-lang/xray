@@ -1,0 +1,9 @@
+fn noop() {
+}
+
+fn run() -> i64 {
+    comptime noop()
+    return 42
+}
+
+print(run())

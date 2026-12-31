@@ -1,0 +1,2 @@
+var xs:Array<i8>=[1]
+xs.fill(...(1,0,1,2))

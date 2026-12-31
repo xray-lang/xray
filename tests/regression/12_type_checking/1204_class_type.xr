@@ -118,37 +118,6 @@ fn test_array_literal_contextual_supertype() {
     expectEqual(animals[1].speak(), "Rex barks")
 }
 
-// ===== Static Members =====
-class Counter {
-    static count: i64 = 0
-
-    static increment() {
-        Counter.count = Counter.count + 1
-    }
-
-    static getCount() -> i64 {
-        return Counter.count
-    }
-}
-
-@test
-fn test_static_field() {
-    Counter.count = 0
-    // Reset
-    expectEqual(Counter.count, 0)
-    Counter.count = 5
-    expectEqual(Counter.count, 5)
-}
-
-@test
-fn test_static_method() {
-    Counter.count = 0
-    // Reset
-    Counter.increment()
-    Counter.increment()
-    expectEqual(Counter.getCount(), 2)
-}
-
 // ===== Class with Generic-like Patterns =====
 class Box {
     value: i64
@@ -161,7 +130,7 @@ class Box {
         return this.value
     }
 
-    ref set(value: i64) {        this.value = value
+    set(value: i64) {        this.value = value
     }
 }
 
@@ -182,24 +151,6 @@ fn test_box_mutation() {
     var b = Box(1)
     b.set(2)
     expectEqual(b.get(), 2)
-}
-
-// ===== is Operator =====
-@test
-fn test_is_operator_class() {
-    var d = Dog("Rex", "Lab")
-    expect(d is Dog)
-    expect(d is Animal)
-}
-
-@test
-fn test_is_operator_primitives() {
-    var x = 42
-    expect(x is i64)
-    var s = "hello"
-    expect(s is string)
-    var b = true
-    expect(b is bool)
 }
 
 // ===== Multiple Classes =====

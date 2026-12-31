@@ -1,0 +1,1 @@
+export { Base as Animal } from "./_facade"

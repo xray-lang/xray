@@ -1,0 +1,8 @@
+class Root{n:i64=1}
+class Leaf extends Root{}
+class Peer{n:i64=1}
+fn wide(){var x=Leaf()
+x.n=7
+var y:Root?=move x
+print(y!.n)}
+wide()

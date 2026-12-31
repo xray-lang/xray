@@ -62,7 +62,8 @@ static XrXirStatus routing_once(const char *root_uri,const char *lib_uri,unsigne
     else CHECK(!params);
 done:
     if(stats)*stats=sdk_stats(resources);
-    if(caller_lease)xr_compile_resources_release(resources);xlsp_source_open_free(open);
+    if(caller_lease)xr_compile_resources_release(resources);
+    xlsp_source_open_free(open);
     xlsp_source_buffer_free(buffer);xlsp_source_syntax_free(syntax);CHECK(!runtime_live&&!runtime_bytes);
     if(params)routing_facts(params,root_uri,lib_uri,mode);
     xjson_free(params);CHECK(!lsp_json_live&&!lsp_json_bytes);return status;
@@ -76,7 +77,7 @@ static void routing_json_cases(const char *root_uri,const char *lib_uri) {
     XlspSourceBuffer *buffer=xlsp_source_open_take_buffer(open);XlspSyntaxSnapshot *syntax=xlsp_source_open_take_syntax(open);
     CHECK(!xlsp_source_open_take_workspace(open));xr_compile_resources_release(resources);
     size_t sites=0;
-    for(size_t probe=0;probe<=sites;++probe) {
+    for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
         lsp_json_calls=0;lsp_json_fail=probe?probe-1:SIZE_MAX;lsp_json_injected=false;
         XrJsonValue *params=NULL;XrXirStatus status=xlsp_source_open_diagnostics_params_json(open,buffer,syntax,&params);
         if(!probe){CHECK(status==XR_XIR_OK);routing_facts(params,root_uri,lib_uri,0);sites=lsp_json_calls;CHECK(sites);}
@@ -92,15 +93,15 @@ static void routing_json_cases(const char *root_uri,const char *lib_uri) {
     routing_facts(params,root_uri,lib_uri,0);xjson_free(params);CHECK(!lsp_json_live&&!lsp_json_bytes);
     printf("LSP routed diagnostic actual JSON sites=%zu, occupied/producer death, physical=0/0\n",sites);
 }
-static void routing_run(const char *root_uri,const char *lib_uri,bool faults) {
+static void routing_run(const char *root_uri,const char *lib_uri) {
     XrCompileResourceLimits limits=xr_source_compile_default_resource_limits();
     for(unsigned mode=0;mode<4;++mode) {
         XrXirStatus expected=XR_XIR_OK;
         size_t sites=0;XrCompileResourceStats stats={0};
-        for(size_t probe=0;probe<=sites;++probe) {
+        for(size_t probe=0;probe<=sites;probe=probe?fault_point_next(probe-1,sites)+1:1) {
             runtime_attempts=0;runtime_fail_at=probe?probe-1:SIZE_MAX;
             XrXirStatus status=routing_once(root_uri,lib_uri,mode,limits,probe?NULL:&stats);
-            if(!probe){CHECK(status==expected);if(faults)sites=runtime_attempts;}
+            if(!probe){CHECK(status==expected);sites=runtime_attempts;}
             else {
                 if(status!=XR_XIR_OUT_OF_MEMORY||runtime_attempts<probe)
                     fprintf(stderr,"LSP routed fault mode=%u probe=%zu/%zu status=%u attempts=%zu\n",mode,probe,sites,(unsigned)status,runtime_attempts);
@@ -108,14 +109,14 @@ static void routing_run(const char *root_uri,const char *lib_uri,bool faults) {
             }
         }
         runtime_fail_at=SIZE_MAX;
-        if(faults)for(int delta=-1;delta<=1;++delta) {
+        for(int delta=-1;delta<=1;++delta) {
             CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
             XrCompileResourceLimits exact={.memory_mode=XR_COMPILE_MEMORY_FINITE,
                 .memory_limit=(uint64_t)((int64_t)stats.peak_bytes+delta),.profile_allocations=true};
             /* The first two have a type mistake, so a second construction holds the most. */
             CHECK(routing_once(root_uri,lib_uri,mode,exact,NULL)==(delta<0&&mode>1?XR_XIR_MEMORY_LIMIT:expected));
         }
-        if(faults)CHECK(routing_once(root_uri,lib_uri,mode,limits,NULL)==expected);
+        CHECK(routing_once(root_uri,lib_uri,mode,limits,NULL)==expected);
         printf("LSP routed diagnostic mode=%u compiler sites=%zu, owned params, physical=0/0\n",mode,sites);
     }
     routing_json_cases(root_uri,lib_uri);

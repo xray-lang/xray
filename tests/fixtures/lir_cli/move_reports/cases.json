@@ -1,18 +1,12 @@
 {
   "accept_read_before_move": {
-    "exit": 0,
-    "stdout": "1\n[1] [2, 8]\n",
-    "stderr": ""
+    "stdout": "1\n[1] [2, 8]\n"
   },
   "accept_refilled": {
-    "exit": 0,
-    "stdout": "1\n2\n3\n[1, 1, 1]\n",
-    "stderr": ""
+    "stdout": "1\n2\n3\n[1, 1, 1]\n"
   },
   "accept_wait_with_cleanup": {
-    "exit": 0,
-    "stdout": "[0, 1]\n1\n[1] [2, 1]\ncleanup\n",
-    "stderr": ""
+    "stdout": "[0, 1]\n1\n[1] [2, 1]\ncleanup\n"
   },
   "after_refill": {
     "source_error": ":7:5: error: E0396: 'x' used after move, on at least one path (moved at line 6)"

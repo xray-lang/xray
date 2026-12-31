@@ -1,0 +1,54 @@
+{
+  "blocking_recv_progress": {
+    "stdout": "start\n19900\ndone\n"
+  },
+  "busy_poll_progress": {
+    "stdout": "100\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "busy_poll_progress_single_worker": {
+    "stdout": "100\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "cancel_reaches_cpu_loop": {
+    "stdout": "spawn\ncancelled\ndone\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "cancel_responsive_blocking": {
+    "stdout": "spawn\ncancelled\ndone\n"
+  },
+  "channel_handoff_not_deadlock": {
+    "stdout": "18431808000\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "deadlock_reported": {
+    "exit": 1,
+    "stdout": "before recv\n",
+    "stderr": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-8:2 to receive from the channel made at {source}:4:1-4:33\n"
+  },
+  "orphan_reported": {
+    "exit": 1,
+    "stdout": "main exits\n",
+    "stderr": "[Fatal] E0701: deadlock: 1 task is still waiting after the top-level code ended, and nothing can wake it\n  task 1 (child) started at {source}:16:1-16:1: waits at {source}:7:9-10:6 to receive from the channel made at {source}:15:1-15:33\n"
+  },
+  "timer_between_long_turns_single_worker": {
+    "stdout": "true\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "timer_during_parallel_single_worker": {
+    "stdout": "in the middle: true\ndone\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+const count = Atomic<i64>(0)
+export fn mark(text: string) -> i64 { print(text); return count.fetchAdd(1) + 1 }
+const initialized = mark("shared")
+export fn shared() -> i64 { return initialized }
+export fn total() -> i64 { return count.load() }

@@ -1,0 +1,9 @@
+fn narrow(x: f64) -> f32 {
+    return x as f32
+}
+
+fn run() -> f32 {
+    return comptime narrow(16777217.0)
+}
+
+print(run())

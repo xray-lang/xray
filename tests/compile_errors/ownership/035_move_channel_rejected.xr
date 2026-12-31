@@ -1,5 +1,0 @@
-fn main() {
-    const ch: Channel<i64> = Channel(1)
-    var moved = move ch
-    print(moved)
-}

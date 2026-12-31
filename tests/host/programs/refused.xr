@@ -1,0 +1,40 @@
+import os
+import { Path } from path
+
+const given = try! os.args()
+const missing = given[0]
+const plain = given[1]
+const directory = given[2]
+const shell = os.platform() == os.Platform.Windows ? "cmd.exe" : "sh"
+
+fn name(error: os.ProcessError) -> string {
+    return match (error) {
+        os.ProcessError.NotFound { program } => "not found (${program == missing})",
+        os.ProcessError.PermissionDenied { program } => "not permitted",
+        os.ProcessError.NotExecutable { program } => "not executable",
+        os.ProcessError.BadDirectory { path } => "bad directory (${path == missing})",
+        os.ProcessError.Failed { action, reason } => "failed: ${reason}",
+    }
+}
+
+// A launch that the host refuses is an ordinary error, and it says which refusal it was.
+fn probe(label: string, program: string, args: Array<string>, cwd: Path? = null) {
+    var answer = "started"
+    try { os.start(program, args, cwd: cwd) } catch (error) { answer = name(error) }
+    print("${label}: ${answer}")
+}
+probe("missing name", "xray-no-such-program", [])
+probe("missing path", missing, [])
+probe("empty name", "", [])
+probe("plain text file", plain, [])
+probe("directory", directory, [])
+probe("NUL in name", "sh\0suffix", [])
+probe("NUL in argument", shell, ["a\0b"])
+probe("missing directory", shell, [], Path(missing))
+
+fn collected(program: string) {
+    var answer = "ran"
+    try { os.run(program) } catch (error) { answer = name(error) }
+    print("run ${answer}")
+}
+collected(missing)

@@ -1,7 +1,0 @@
-fn bytesView(bytes: Slice<u8>) -> i64 {
-    var raw: Slice<u8> = bytes.asBytes()
-    return len(raw)
-}
-
-var bytes = Array<u8>(4, 0)
-print(bytesView(bytes[:]))

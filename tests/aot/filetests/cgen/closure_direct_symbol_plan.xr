@@ -1,8 +1,0 @@
-fn directClosure() -> i64 {
-    const f = fn() -> i64 {
-        return 41
-    }
-    return f() + 1
-}
-
-print(directClosure())

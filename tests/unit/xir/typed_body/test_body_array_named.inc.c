@@ -22,7 +22,7 @@ static void array_named_binding_receivers(void) {
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_typed_body_call_bind_open(body,signature,&control,&error)==XR_XIR_OK);
     size_t polls=cancellation.polls;CHECK(polls>0);
-    for(size_t point=1;point<=polls;++point) {
+    for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         signature=binding_signature(body,input);live=physical_live;bytes=physical_bytes;
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);

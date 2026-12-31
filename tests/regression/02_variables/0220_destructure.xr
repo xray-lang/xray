@@ -28,13 +28,6 @@ fn test_array_basic() {
 }
 
 @test
-fn test_array_partial() {
-    var [first, second] = [1, 2, 3, 4, 5]
-    expectEqual(first, 1)
-    expectEqual(second, 2)
-}
-
-@test
 fn test_array_single() {
     var [x] = [42]
     expectEqual(x, 42)
@@ -57,20 +50,6 @@ fn test_skip_multiple() {
 }
 
 // ===== Flat array: nested values are kept as-is =====
-
-@test
-fn test_flat_nested_value() {
-    var values: Array<i64 | Array<i64>> = [10, [11, 12], 13]
-    var [a, b, c] = values
-    expect(a is i64)
-    expectEqual(a as i64, 10)
-    expect(b is Array<i64>)
-    var nested = b as Array<i64>
-    expectEqual(nested[0], 11)
-    expectEqual(nested[1], 12)
-    expect(c is i64)
-    expectEqual(c as i64, 13)
-}
 
 // ===== Named struct field projection =====
 

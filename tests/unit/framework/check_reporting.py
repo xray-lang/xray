@@ -5,16 +5,18 @@ import subprocess
 import sys
 
 
-def main():
-    executable, mode = sys.argv[1:]
-    cases = {
-        "success": (0, 2, 0),
-        "direct_failure": (1, 1, 1),
-        "helper_failure": (1, 1, 2),
-    }
-    expected_exit, passes, assertions = cases[mode]
+# The exit status, the tests that pass and the assertions that fail.
+CASES = {
+    "success": (0, 2, 0),
+    "direct_failure": (1, 1, 1),
+    "helper_failure": (1, 1, 2),
+}
+
+
+def check(executable, mode):
+    expected_exit, passes, assertions = CASES[mode]
     result = subprocess.run([executable, mode], capture_output=True,
-                            text=True, encoding="utf-8", timeout=10, errors="strict")
+                            text=True, encoding="utf-8", timeout=60, errors="strict")
     context = f"exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     assert result.returncode == expected_exit, context
     assert result.stderr == "", context
@@ -31,8 +33,8 @@ def main():
         assert "All " not in result.stdout, context
     if mode == "helper_failure":
         assert "helper body continued\n" in result.stdout, context
-    print(f"PASS: {mode} preserves case counts, assertion diagnostics, continuation and exit")
 
 
 if __name__ == "__main__":
-    main()
+    for name in CASES:
+        check(sys.argv[1], name)

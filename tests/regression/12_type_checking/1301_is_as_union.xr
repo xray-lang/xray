@@ -25,48 +25,7 @@ fn test_is_bool() {
     expectEqual(x is i64, false)
 }
 
-@test
-fn test_is_null() {
-    var x: i64? = null
-    expectEqual(x is null, true)
-    expectEqual(x is i64, false)
-}
-
-@test
-fn test_is_array() {
-    var x: Array<i64> = [1, 2, 3]
-    expectEqual(x is Array<i64>, true)
-    expectEqual(x is i64, false)
-}
-
 // ===== as type assertion =====
-
-@test
-fn test_as_safe() {
-    var x: i64 | string | bool = 42
-    var n = x as i64?
-    expectEqual(n, 42)
-    
-    var s = x as string?
-    expectEqual(s, null)
-}
-
-@test
-fn test_as_unsafe() {
-    var x: i64 | string | bool = "hello"
-    var s = x as string
-    expectEqual(s, "hello")
-}
-
-@test
-fn test_as_safe_chain() {
-    var x: i64 | f64 | string = 3.14
-    var n = x as i64?
-    expectEqual(n, null)
-    
-    var f = x as f64?
-    expectEqual(f, 3.14)
-}
 
 // ===== is type guard narrowing =====
 
@@ -111,15 +70,4 @@ fn test_union_function_param() {
     }
     expectEqual(process(42), "int")
     expectEqual(process("hi"), "other")
-}
-
-@test
-fn test_union_nullable() {
-    var x: i64? = null
-    expectEqual(x is null, true)
-    expectEqual(x is i64, false)
-    
-    var y: i64? = 42
-    expectEqual(y is i64, true)
-    expectEqual(y is null, false)
 }

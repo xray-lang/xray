@@ -1,0 +1,1 @@
+fn f(value:i64)->bool{return value==null}

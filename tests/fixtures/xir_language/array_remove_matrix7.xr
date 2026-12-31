@@ -1,0 +1,30 @@
+import "./_array_remove_matrix7_producer" as producer
+
+class Holder<T: Copyable> {
+    value: T
+
+    init(value: move T) {
+        this.value = copy value
+    }
+
+    pop() -> T {
+        return copy this.value
+    }
+
+    shift() -> T {
+        return copy this.value
+    }
+}
+
+fn case0() -> i64 {
+    const value = Holder<i64>(7)
+    return value.pop() + value.shift() + producer.identity<i64>(2)
+}
+
+fn case1() -> bool {
+    const value = Holder<bool>(true)
+    return value.pop() && value.shift() && producer.identity<bool>(true)
+}
+
+print(case0())
+print(case1())

@@ -1,0 +1,3 @@
+import { fatalError } from "./root"
+
+fatalError()

@@ -1,0 +1,4 @@
+export fn round<T>(item: move T) -> Array<(i64, T)> {
+    const values = [copy item, copy item]
+    return values.entries()
+}

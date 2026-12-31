@@ -215,7 +215,9 @@ static void schedule(void) {
     xr_rbc_execution_free(&execution);
     xr_rbc_program_destroy(program);
 }
-static void emit_offset_range(const char *path, unsigned mode) {
+/* A call whose result nobody reads can still end the program, so each order of
+ * the optimizations keeps it in the C and in the bytecode. */
+static void discarded_offset(unsigned mode) {
     SourceFixture source=source_fixture("import time\nfn invalid(){\n"
         "time.localOffset(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
     XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false};
@@ -230,7 +232,7 @@ static void emit_offset_range(const char *path, unsigned mode) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};XrCompileResources *resources=NULL;
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrLirCRequest emit={lir.module,lir.entry,resources,"offset-range.c",NULL};XrLirCOutput output={0};
-    CHECK(xr_lir_emit_c(&emit,&output,NULL)==XR_LIR_C_OK && output.bytes && output.length);
+    CHECK(xr_lir_emit_c(&emit,&output,NULL)==XR_LIR_C_OK && strstr(output.bytes," = xrt_clock_utc_offset_at("));
     XrRbcProgram *program=NULL;CHECK(xr_rbc_compile(lir.module,lir.entry,&program,NULL)==XR_RBC_COMPILE_OK);
     xr_lir_lowered_free(&lir);xr_compile_resources_release(resources);
     XrRbcExecution *execution=NULL;CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
@@ -240,14 +242,6 @@ static void emit_offset_range(const char *path, unsigned mode) {
     expect_range = false;
     xr_rbc_execution_free(&execution);
     xr_rbc_program_destroy(program);
-    CHECK(path);
-    FILE *file=NULL;
-#if defined(XR_OS_WINDOWS)
-    CHECK(!fopen_s(&file,path,"wb"));
-#else
-    file=fopen(path,"wb");
-#endif
-    CHECK(file && fwrite(output.bytes,1,output.length,file)==output.length && !fclose(file));
     xr_lir_c_output_free(&output);
 }
 int main(int argc, char **argv) {
@@ -259,11 +253,8 @@ int main(int argc, char **argv) {
         VM_REPLAY(embedded_offset());
         VM_REPLAY(nested());
         VM_REPLAY(source_failure(!strcmp(vm_death_argument, "offset")));
-        VM_REPLAY(emit_offset_range(NULL, (unsigned)(vm_death_argument[0]-'0')));
+        VM_REPLAY(discarded_offset((unsigned)(vm_death_argument[0]-'0')));
         return 2;
-    }
-    if (argc==4 && !strcmp(argv[1],"emit-offset") && strlen(argv[3])==1 && argv[3][0]>='0' && argv[3][0]<='3') {
-        emit_offset_range(argv[2],(unsigned)(argv[3][0]-'0'));return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "schedule")) {
         schedule();
@@ -273,6 +264,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "offset")) {
         embedded_offset();
         source_failure(true);
+        for (unsigned mode = 0; mode < 4; ++mode) discarded_offset(mode);
         puts("UTC offset exact timestamps and fatal out-of-range diagnostics passed");
         return 0;
     }

@@ -1,0 +1,11 @@
+// A type with the methods of an interface still has to name it in `implements`.
+interface Named { name() -> string }
+
+struct Plain {
+    value: string
+    name() -> string { return this.value }
+}
+
+fn show<T: Named>(value: T) -> string { return value.name() }
+
+print(show(Plain{value: "x"}))

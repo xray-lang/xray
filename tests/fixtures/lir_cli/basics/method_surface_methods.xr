@@ -1,0 +1,15 @@
+class Meter {
+    value:i64
+    init(v:i64){this.value=v}
+    read()->i64{return this.value}
+}
+class Parts {year:i64;id:i64;init(){this.year=2024;this.id=11}}
+var m=Meter(7)
+print(m.value)
+print(m.read())
+m.value=9
+print(m.value)
+print(m.read())
+var parts=Parts()
+print(parts.year)
+print(parts.id)

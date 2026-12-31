@@ -1,0 +1,6 @@
+// A file starts once, after the files that it imports and in the order of its imports.
+import {left} from "./_left"
+import {right} from "./_right"
+import {mark, total} from "./_shared"
+const initialized = mark("root")
+print(left(), right(), initialized, total())

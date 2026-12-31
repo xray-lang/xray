@@ -1,0 +1,707 @@
+// A part of the net module: what its own operations report while a socket of the
+// test is at the other end. The first argument selects a function below, the
+// others are its port numbers and settings.
+import os
+import runtime
+
+fn dialed(port: i64) -> NetConn {
+    const conn = NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 60000))
+    assert(conn._lastCode() == 0)
+    return conn
+}
+
+fn until(ready: Atomic<i64>) {
+    const deadline = time.monotonic() + 60000
+    while (ready.load() == 0 && time.monotonic() < deadline) { time.sleep(1) }
+    assert(ready.load() != 0)
+}
+
+fn attempt(host: string, port: i64, deadline: i64) -> i64 {
+    return __connLastCode(__connectFd(host, port, deadline))
+}
+
+fn closeMoved(conn: move NetConn) { conn._close() }
+
+fn closeWhileHeld(port: i64) {
+    const storage = __connectFd("127.0.0.1", port, time.monotonic() + 60000)
+    var conn = NetConn(storage)
+    const alias = conn
+    print(__connLastCode(storage), runtime.liveHandles())
+    alias._close()
+    print(runtime.liveHandles())
+    closeMoved(move conn)
+    print(runtime.liveHandles())
+}
+
+fn listenLifecycle(forceV4: bool, address: string) {
+    const storage = __listenFd(0, 8, forceV4)
+    const listener = NetListener(storage!)
+    const alias = listener
+    const port = alias._port()
+    print(port > 0 && port <= 65535, runtime.liveHandles())
+    print(__listenFd(port, 8, true) == null)
+    const peer = __connectFd(address, port, time.monotonic() + 60000)
+    print(__connLastCode(peer))
+    NetConn(peer)._close()
+    listener._close()
+    print(alias._port() == port, runtime.liveHandles())
+    alias._close()
+    print(runtime.liveHandles())
+}
+
+fn connect(open: i64, refused: i64, ipv6: bool) {
+    print(attempt("127.0.0.1", open, time.monotonic() + 60000))
+    // Windows may report a refusal of the loopback only after it tried again.
+    print(attempt("127.0.0.1", refused, time.monotonic() + 60000))
+    print(attempt("localhost", open, time.monotonic() + 60000))
+    print(attempt("127.0.0.1", open, time.monotonic()))
+    closeWhileHeld(open)
+    listenLifecycle(true, "127.0.0.1")
+    listenLifecycle(false, ipv6 ? "::1" : "127.0.0.1")
+}
+
+fn acceptOne(address: string, forceV4: bool) {
+    const listener = NetListener(__listenFd(0, 8, forceV4)!)
+    assert(listener._lastCode() == 0)
+    const port = listener._port()
+    assert(fd(listener) >= 0 && port > 0)
+    assert(!listener._setDeadline(-1))
+    assert(listener._setDeadline(time.monotonic() + 40))
+    print(listener._accept() == null)
+    assert(listener._lastCode() == 1)
+    assert(listener._setDeadline(0) && listener._lastCode() == 1)
+    const client = __connectFd(address, port, time.monotonic() + 60000)
+    print(__connLastCode(client))
+    const accepted = listener._accept()
+    print(accepted != null)
+    assert(listener._lastCode() == 0)
+    print(runtime.liveHandles())
+    const acceptedConn = NetConn(accepted!)
+    const clientConn = NetConn(client)
+    const acceptedFd = fd(acceptedConn)
+    const clientFd = fd(clientConn)
+    assert(acceptedFd >= 0 && clientFd >= 0 && acceptedFd != clientFd)
+    acceptedConn._close()
+    assert(fd(acceptedConn) == -1 && fd(clientConn) == clientFd)
+    clientConn._close()
+    listener._close()
+    assert(fd(clientConn) == -1 && fd(listener) == -1 && listener._lastCode() == 0)
+    print(listener._accept() == null)
+    assert(listener._lastCode() == 2 && !listener._setDeadline(0))
+    print(runtime.liveHandles())
+}
+
+fn deadlines(address: string, forceV4: bool) {
+    const listener = NetListener(__listenFd(0, 8, forceV4)!)
+    const client = NetConn(__connectFd(address, listener._port(), time.monotonic() + 60000))
+    const accepted = NetConn(listener._accept()!)
+    print(setReadDeadline(client, 9223372036854775807))
+    print(!setWriteDeadline(client, -1))
+    print(setWriteDeadline(accepted, time.monotonic() + 60000))
+    print(setDeadline(client, 0))
+    print(!accepted._setDeadline(0, 3))
+    client._close()
+    print(!setReadDeadline(client, 0))
+    accepted._close()
+    listener._close()
+    print(runtime.liveHandles())
+}
+
+fn completed() -> i64 { return 37 }
+
+fn borrowAcrossAccept(other: Task<i64>) -> i64 {
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    listener._setDeadline(time.monotonic() + 40)
+    const accepted = listener._accept()
+    listener._close()
+    if (accepted != null) { return -1 }
+    return await other
+}
+
+fn waitAccept(ready: Atomic<i64>) -> i64 {
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    print(runtime.liveHandles())
+    ready.store(listener._port())
+    const accepted = listener._accept()
+    print(99)
+    listener._close()
+    return accepted == null ? 1 : 0
+}
+
+fn rebinds(port: i64) -> bool {
+    const timeout = time.monotonic() + 60000
+    while (time.monotonic() < timeout) {
+        const reopened = __listenFd(port, 8, true)
+        if (reopened != null) {
+            NetListener(reopened!)._close()
+            return true
+        }
+        time.sleep(1)
+    }
+    return false
+}
+
+fn cancelAccept() {
+    const ready = Atomic<i64>(0)
+    var task = go waitAccept(ready)
+    until(ready)
+    task.cancel()
+    task.cancel()
+    print(task.awaitResult().ordinal, rebinds(ready.load()), runtime.liveHandles())
+}
+
+fn lastErrors() {
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    assert(lastError(listener) == null)
+    assert(listener._setDeadline(time.monotonic() + 40))
+    assert(listener._accept() == null)
+    assert(lastError(listener)! == NetError.Timeout)
+    assert(listener._setDeadline(0))
+    // The name is resolved on another thread before the connect starts.
+    const client = try! _dialTcp("localhost", listener._port(), time.monotonic() + 60000)
+    assert(lastError(client) == null)
+    const accepted = listener._accept()!
+    assert(lastError(listener) == null)
+    NetConn(accepted)._close()
+    client._close()
+    assert(lastError(client)! == NetError.Closed)
+    listener._close()
+    assert(lastError(listener) == null)
+    assert(listener._accept() == null)
+    assert(lastError(listener)! == NetError.Closed)
+    print("errors")
+}
+
+fn acceptAll(ipv6: bool) {
+    acceptOne("127.0.0.1", true)
+    deadlines("127.0.0.1", true)
+    if (ipv6) {
+        acceptOne("::1", false)
+        deadlines("::1", false)
+    }
+    var other = go completed()
+    print(borrowAcrossAccept(other))
+    cancelAccept()
+    lastErrors()
+}
+
+fn readToEnd(port: i64) {
+    const storage = __connectFd("127.0.0.1", port, time.monotonic() + 60000)
+    const conn = NetConn(storage)
+    assert(!conn._isTLS())
+    assert(readBytes(conn, 0) == null && conn._lastCode() == 8)
+    assert(readBytes(conn, -1) == null && conn._lastCode() == 8)
+    assert(conn._setDeadline(time.monotonic(), 0))
+    assert(conn._read(4) == null && conn._lastCode() == 1)
+    print(__connLastCode(storage))
+    assert(conn._setDeadline(0, 0))
+    assert(conn._setDeadline(time.monotonic(), 1))
+    var bytes = Array<u8>()
+    var chunk = readBytes(conn, 4)
+    while (chunk != null) {
+        assert(len(chunk!) > 0 && len(chunk!) <= 4)
+        for (byte in chunk!) { bytes.push(byte) }
+        chunk = readBytes(conn, 4)
+    }
+    assert(readBytes(conn) == null && conn._lastCode() == 0)
+    var edited = bytes
+    edited[0] = 19 as u8
+    print(bytes, edited[0])
+    const alias = conn
+    alias._close()
+    assert(!conn._isTLS() && conn._lastCode() == 2)
+    print(conn._read(4) == null, readBytes(conn, 0) == null, __connLastCode(storage), runtime.liveHandles())
+}
+
+fn waitRead(port: i64, mode: string, ready: Atomic<i64>) -> i64 {
+    const conn = dialed(port)
+    if (mode == "timeout") { assert(conn._setDeadline(time.monotonic() + 200, 0)) }
+    if (mode == "cancel") {
+        print(conn._read(1)![0])
+        ready.store(1)
+    }
+    if (mode == "reset") {
+        // A second connection tells the peer that the first connect has
+        // completed, so its reset tests recv rather than connect.
+        dialed(port)._close()
+    }
+    const read = conn._read(4)
+    print(read == null, conn._lastCode())
+    conn._close()
+    return 0
+}
+
+fn failingRead(port: i64, mode: string) {
+    const ready = Atomic<i64>(0)
+    var task = go waitRead(port, mode, ready)
+    if (mode == "cancel") {
+        until(ready)
+        time.sleep(20)
+        task.cancel()
+    }
+    print(task.awaitResult().ordinal, runtime.liveHandles())
+}
+
+fn writeAll(port: i64) {
+    const conn = dialed(port)
+    var data = Array<u8>([255, 128, 0, 65, 66, 0])
+    const snapshot = data
+    print(writeBytes(conn, data))
+    data[0] = 19 as u8
+    assert(snapshot[0] == 255 as u8)
+    print(writeBytes(conn, Array<u8>()), conn._lastCode())
+    conn._close()
+    print(writeBytes(conn, snapshot), conn._lastCode())
+}
+
+const large = 16 * 1024 * 1024
+
+fn writeAgainstFullPeer(port: i64) {
+    const conn = dialed(port)
+    const data = Array<u8>(large, 165 as u8)
+    assert(conn._setDeadline(time.monotonic() + 200, 1))
+    const sent = writeBytes(conn, data)
+    assert(sent > 0 && sent < len(data))
+    print(sent, conn._lastCode())
+    conn._close()
+}
+
+fn writeSnapshot(port: i64) {
+    const conn = dialed(port)
+    assert(conn._setDeadline(time.monotonic() + 60000, 1))
+    var bytes = Array<u8>(large, 165 as u8)
+    const snapshot = bytes
+    bytes[len(bytes) - 1] = 168 as u8
+    print(writeBytes(conn, snapshot))
+    assert(conn._lastCode() == 0)
+    assert(bytes[len(bytes) - 1] == 168 as u8 && snapshot[len(snapshot) - 1] == 165 as u8)
+    conn._close()
+}
+
+fn waitWrite(port: i64, started: Atomic<i64>) -> i64 {
+    const conn = dialed(port)
+    const data = Array<u8>(large, 165 as u8)
+    started.store(1)
+    const sent = writeBytes(conn, data)
+    conn._close()
+    return sent
+}
+
+fn cancelWrite(port: i64) {
+    const started = Atomic<i64>(0)
+    var task = go waitWrite(port, started)
+    until(started)
+    time.sleep(30)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+// The peer answers only after it has seen the end of what the program sends.
+fn halfClose(port: i64) {
+    const conn = dialed(port)
+    const alias = conn
+    print(negotiatedProtocol(conn) == null, conn._lastCode())
+    print(writeBytes(conn, Array<u8>([110, 97, 116, 105, 118, 101])))
+    print(conn._shutdown(17), shutdownWrite(alias), conn._lastCode())
+    print(writeBytes(conn, Array<u8>([32])))
+    var bytes = Array<u8>()
+    var chunk = readBytes(conn, 4)
+    while (chunk != null) {
+        for (byte in chunk!) { bytes.push(byte) }
+        chunk = readBytes(conn, 4)
+    }
+    print(bytes, conn._lastCode())
+    conn._close()
+    print(shutdownWrite(alias), alias._lastCode())
+    print(negotiatedProtocol(conn) == null, conn._lastCode())
+}
+
+fn forward(conn: NetConn, buffer: ref Array<u8>) -> i64 {
+    assert(conn._lastCode() == 0)
+    const count = readInto(conn, ref buffer)
+    assert(count == len(buffer))
+    return count
+}
+
+fn readIntoBuffer(port: i64) {
+    const conn = dialed(port)
+    var buffer = Array<u8>(8, 9 as u8)
+    const snapshot = buffer
+    const capacity = buffer.capacity
+    assert(readInto(conn, ref buffer, 0) == -1 && readInto(conn, ref buffer, -1) == -1)
+    assert(conn._lastCode() == 8 && len(buffer) == 8 && buffer[0] == 9 as u8)
+    assert(conn._setDeadline(time.monotonic(), 0))
+    assert(readInto(conn, ref buffer) == -1)
+    assert(conn._lastCode() == 1 && len(buffer) == 8 && buffer[0] == 9 as u8)
+    assert(conn._setDeadline(0, 0))
+    assert(conn._write(Array<u8>(1, 33 as u8)) == 1)
+    var bytes = Array<u8>()
+    var count = readInto(conn, ref buffer, 3)
+    assert(count > 0 && count <= 3)
+    while (count > 0) {
+        assert(len(buffer) == count && buffer.capacity == capacity)
+        for (byte in buffer) { bytes.push(byte) }
+        count = forward(conn, ref buffer)
+    }
+    assert(count == 0 && len(buffer) == 0 && buffer.capacity == capacity && conn._lastCode() == 0)
+    assert(len(snapshot) == 8 && snapshot[0] == 9 as u8 && snapshot[7] == 9 as u8)
+    conn._close()
+    assert(readInto(conn, ref buffer) == -1 && conn._lastCode() == 2)
+    assert(len(buffer) == 0 && buffer.capacity == capacity)
+    print(bytes)
+}
+
+fn copyTo(input: i64, output: i64) {
+    const src = dialed(input)
+    const dst = dialed(output)
+    print(copy(src, dst, 1024))
+    assert(shutdownWrite(dst))
+    src._close()
+    dst._close()
+}
+
+fn hostErrors(port: i64) {
+    const socket = dialed(port)
+    assert(lastErrno(socket) == 0)
+    assert(socket._setDeadline(time.monotonic(), 0))
+    assert(socket._read(1) == null && socket._lastCode() == 1)
+    print(lastErrno(socket))
+    assert(socket._setDeadline(0, 0))
+    assert(socket._write(Array<u8>(1, 33 as u8)) == 1)
+    assert(socket._read(1)![0] == 90 as u8 && socket._lastCode() == 0)
+    print(lastErrno(socket))
+    assert(socket._write(Array<u8>(1, 63 as u8)) == 1)
+    assert(socket._read(1) == null && socket._lastCode() == 3)
+    print(lastErrno(socket))
+    print(lastErrno(socket))
+    // The write half is still open. A successful empty write clears the reset.
+    assert(socket._write(Array<u8>()) == 0 && socket._lastCode() == 0)
+    print(lastErrno(socket))
+    if (socket._shutdown(1)) {
+        assert(socket._lastCode() == 0 && lastErrno(socket) == 0)
+        assert(socket._write(Array<u8>()) == -1 && socket._lastCode() == 2)
+    } else {
+        assert(lastErrno(socket) != 0)
+    }
+    socket._close()
+
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    assert(listener._setDeadline(time.monotonic()))
+    assert(listener._accept() == null && listener._lastCode() == 1)
+    print(lastErrno(listener))
+    assert(listener._setDeadline(0))
+    const peer = dialed(listener._port())
+    const accepted = NetConn(listener._accept()!)
+    assert(listener._lastCode() == 0)
+    print(lastErrno(listener))
+    peer._close()
+    accepted._close()
+    listener._close()
+}
+
+fn rejects(port: i64, address: string, invalid: bool) -> bool {
+    try {
+        close(udpBind(port, address))
+        return false
+    } catch (NetError.Invalid) {
+        return invalid
+    } catch (NetError.Io) {
+        return !invalid
+    } catch (error) {
+        return false
+    }
+}
+
+fn wildcardOpens() throws(NetError) -> bool {
+    const wildcard = udpBind(0)
+    return fd(wildcard) >= 0
+}
+
+fn rejectsMulticast(group: string, port: i64, ttl: i64) -> bool {
+    try {
+        close(udpMulticastBind(group, port, ttl))
+        return false
+    } catch (NetError.Invalid) {
+        return true
+    } catch (error) {
+        return false
+    }
+}
+
+fn multicastLifecycle(port: i64) throws(NetError) {
+    const group = "239.255.42.77"
+    assert(rejectsMulticast("127.0.0.1", port, 1))
+    assert(rejectsMulticast("239.255.42.256", port, 1))
+    assert(rejectsMulticast(group, 0, 1) && rejectsMulticast(group, 65536, 1))
+    assert(rejectsMulticast(group, port, -1) && rejectsMulticast(group, port, 256))
+    const baseline = runtime.liveHandles()
+    const quiet = udpMulticastBind(group, port)
+    const loopback = udpMulticastBind(group, port, 0, true)
+    assert(fd(quiet) >= 0 && fd(loopback) >= 0 && fd(quiet) != fd(loopback))
+    assert(!isTLS(quiet) && !isTLS(loopback) && runtime.liveHandles() == baseline + 2)
+    close(quiet)
+    assert(fd(loopback) >= 0 && runtime.liveHandles() == baseline + 1)
+    close(loopback)
+    assert(fd(quiet) == -1 && fd(loopback) == -1 && runtime.liveHandles() == baseline)
+    close(udpBind(port))
+    print("multicast-bind")
+}
+
+fn datagramBind(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError) {
+    assert(rejects(-1, "", true) && rejects(65536, "", true))
+    assert(rejects(0, "not-an-address", false))
+    assert(rejects(0, "127.0.0.1\0invisible", false))
+    assert(rejects(heldUdpPort, "127.0.0.1", false))
+    const baseline = runtime.liveHandles()
+    const conn = udpBind(port, "127.0.0.1")
+    const alias = conn
+    assert(runtime.liveHandles() == baseline + 1)
+    assert(fd(alias) >= 0 && !isTLS(alias))
+    assert(rejects(port, "127.0.0.1", false))
+    close(alias)
+    close(conn)
+    assert(fd(conn) == -1 && runtime.liveHandles() == baseline)
+    close(udpBind(port, "127.0.0.1"))
+    assert(wildcardOpens() && runtime.liveHandles() == baseline)
+    if (ipv6) { close(udpBind(0, "::1")) }
+    assert(runtime.liveHandles() == baseline)
+    print("datagram-bind")
+    multicastLifecycle(port)
+}
+
+fn datagramSend(port: i64, host: string) throws(NetError) {
+    const baseline = runtime.liveHandles()
+    const sender = udpBind(0, host)
+    const payload = Array<u8>([0, 128, 255, 42])
+    assert(sendTo(sender, payload, host, port, 60000) == 4)
+    assert(sendTo(sender, Array<u8>(), host, port, 0) == 0)
+    close(sender)
+    assert(sendTo(sender, payload, host, port) == -1)
+    assert(runtime.liveHandles() == baseline)
+    print("datagram-send")
+}
+
+fn waitDatagram(ready: Atomic<i64>) throws(NetError) -> i64 {
+    const conn = udpBind(0, "127.0.0.1")
+    var buffer = Array<u8>(4)
+    ready.store(1)
+    const packet = recvFrom(conn, ref buffer, -1)
+    print("returned from recvFrom")
+    return 10
+}
+
+fn cancelDatagram() {
+    const baseline = runtime.liveHandles()
+    const ready = Atomic<i64>(0)
+    var task = go waitDatagram(ready)
+    until(ready)
+    time.sleep(30)
+    assert(task.poll() == null)
+    task.cancel()
+    assert(task.awaitResult().ordinal == 2 && runtime.liveHandles() == baseline)
+}
+
+fn datagramReceive(host: string, firstPort: i64, secondPort: i64) throws(NetError) {
+    const conn = udpBind(0, host)
+    assert(sendTo(conn, Array<u8>([9]), host, firstPort, 60000) == 1)
+    var buffer = Array<u8>(4)
+    const alias = buffer
+    const first = recvFrom(conn, ref buffer, 60000)
+    assert(first != null && first!.n == 4 && first!.host == host && first!.port == firstPort)
+    assert(len(buffer) == 4 && (buffer[0] as i64) == 0 && (buffer[1] as i64) == 128)
+    assert((buffer[2] as i64) == 255 && (buffer[3] as i64) == 2)
+    assert(len(alias) == 4 && (alias[1] as i64) == 0 && (alias[2] as i64) == 0)
+    assert(sendTo(conn, Array<u8>([10]), host, secondPort, 60000) == 1)
+    const kept = buffer
+    const empty = recvFrom(conn, ref buffer, 60000)
+    assert(empty != null && empty!.n == 0 && empty!.host == host && empty!.port == secondPort)
+    assert(len(buffer) == 0 && (kept[2] as i64) == 255)
+    buffer = kept
+    assert(recvFrom(conn, ref buffer, 10) == null)
+    assert(len(buffer) == 4 && (buffer[2] as i64) == 255)
+    close(conn)
+    assert(recvFrom(conn, ref buffer) == null && len(buffer) == 4)
+    print("datagram-receive")
+}
+
+// A product either verifies its peers or has no TLS at all, and says which.
+fn capability() {
+    print(hasTLS())
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    const conn = dialed(listener._port())
+    if (!hasTLS()) {
+        print(conn._connectTls("localhost", 0, Array<u8>()), conn._lastCode(), conn._isTLS())
+        try { dial("127.0.0.1", 0, DialOptions(tls: true)) }
+        catch (e: NetError) { print(e.name) }
+    }
+    try { TlsClientContext.create(verifyPeer: false); print("made") }
+    catch (e: NetError) { print(e.name) }
+}
+
+fn h2() -> Array<u8> { return Array<u8>([2, 104, 50]) }
+
+fn secured(port: i64) -> NetConn {
+    const deadline = time.monotonic() + 60000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(conn._connectTls("tls.xray.test", deadline, h2()) == 0 && isTLS(conn))
+    return conn
+}
+
+fn tlsHandshake(port: i64, hostname: string, timeout: i64) {
+    const conn = dialed(port)
+    const code = conn._connectTls(hostname, time.monotonic() + timeout, h2())
+    assert(isTLS(conn) == (code == 0))
+    print(code, runtime.liveHandles())
+    conn._close()
+    assert(isTLS(conn) == (code == 0))
+    print(runtime.liveHandles())
+}
+
+fn waitHandshake(port: i64, ready: Atomic<i64>) -> i64 {
+    const conn = dialed(port)
+    ready.store(1)
+    const outcome = conn._connectTls("tls.xray.test", time.monotonic() + 60000, h2())
+    print(99)
+    return outcome
+}
+
+fn cancelHandshake(port: i64, controlPort: i64) {
+    const ready = Atomic<i64>(0)
+    var task = go waitHandshake(port, ready)
+    until(ready)
+    // The peer opens this port when it has seen the first message.
+    const deadline = time.monotonic() + 60000
+    while (attempt("127.0.0.1", controlPort, time.monotonic() + 500) != 0) {
+        assert(time.monotonic() < deadline)
+        time.sleep(1)
+    }
+    task.cancel()
+    print(task.awaitResult().ordinal, runtime.liveHandles())
+}
+
+fn tlsProtocol(port: i64) {
+    const deadline = time.monotonic() + 60000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(negotiatedProtocol(conn) == null)
+    assert(conn._connectTls("tls.xray.test", deadline, h2()) == 0)
+    const selected = negotiatedProtocol(conn)
+    assert(conn._lastCode() == 0)
+    assert(conn._write(Array<u8>(1, 33 as u8)) == 1)
+    assert(conn._read(1)![0] == 63 as u8)
+    conn._close()
+    print(selected ?? "none")
+    print(negotiatedProtocol(conn) == null, conn._lastCode())
+}
+
+fn tlsRead(port: i64) {
+    const conn = secured(port)
+    assert(readBytes(conn, 0) == null && conn._lastCode() == 8 && isTLS(conn))
+    assert(conn._setDeadline(time.monotonic(), 0))
+    assert(conn._read(4) == null)
+    print(conn._lastCode())
+    assert(conn._setDeadline(0, 0))
+    const first = conn._read(4)!
+    const second = conn._read(4)!
+    var edited = first
+    edited[0] = 19 as u8
+    print(first, edited[0], second)
+    print(len(conn._read(4)!), conn._lastCode())
+    conn._close()
+    print(conn._read(4) == null, conn._lastCode(), runtime.liveHandles())
+}
+
+fn waitTlsRead(port: i64, mode: string, ready: Atomic<i64>) -> i64 {
+    const conn = secured(port)
+    if (mode == "timeout") { assert(conn._setDeadline(time.monotonic() + 200, 0)) }
+    if (mode == "cancel") {
+        print(conn._read(1)![0])
+        ready.store(1)
+    }
+    print(conn._read(4) == null, conn._lastCode())
+    print(conn._read(4) == null, conn._lastCode())
+    return 0
+}
+
+fn failingTlsRead(port: i64, mode: string) {
+    const ready = Atomic<i64>(0)
+    var task = go waitTlsRead(port, mode, ready)
+    if (mode == "cancel") {
+        until(ready)
+        time.sleep(20)
+        task.cancel()
+    }
+    print(task.awaitResult().ordinal, runtime.liveHandles())
+}
+
+fn tlsWrite(port: i64, timeout: i64) {
+    const conn = secured(port)
+    const bytes = Array<u8>(large, 165 as u8)
+    assert(conn._setDeadline(time.monotonic(), 0))
+    if (timeout != 0) { assert(conn._setDeadline(time.monotonic() + timeout, 1)) }
+    print(writeBytes(conn, bytes), conn._lastCode())
+    conn._close()
+    assert(isTLS(conn))
+    print(writeBytes(conn, bytes), conn._lastCode())
+}
+
+fn waitTlsWrite(port: i64, started: Atomic<i64>) -> i64 {
+    const conn = secured(port)
+    const bytes = Array<u8>(large, 165 as u8)
+    assert(writeBytes(conn, Array<u8>([165])) == 1)
+    started.store(1)
+    return writeBytes(conn, bytes)
+}
+
+fn cancelTlsWrite(port: i64) {
+    const started = Atomic<i64>(0)
+    var task = go waitTlsWrite(port, started)
+    until(started)
+    time.sleep(30)
+    task.cancel()
+    print(task.awaitResult().ordinal, runtime.liveHandles())
+}
+
+// A stream with TLS cannot be closed in one direction, and stays usable.
+fn tlsShutdown(port: i64) {
+    const conn = secured(port)
+    print(shutdownWrite(conn), conn._lastCode(), isTLS(conn))
+    print(writeBytes(conn, Array<u8>([255, 128, 0, 65])), conn._lastCode())
+    conn._close()
+}
+
+fn run(name: string, text: Array<string>) throws(NetError) {
+    var at: Array<i64> = []
+    for (value in text) { at.push(i64.tryParse(value) ?? 0) }
+    if (name == "connect") { connect(at[1], at[2], at[3] != 0) }
+    if (name == "accept") { acceptAll(at[1] != 0) }
+    if (name == "read") { readToEnd(at[1]) }
+    if (name == "failing read") { failingRead(at[1], text[2]) }
+    if (name == "write") { writeAll(at[1]) }
+    if (name == "write to full peer") { writeAgainstFullPeer(at[1]) }
+    if (name == "write snapshot") { writeSnapshot(at[1]) }
+    if (name == "cancel write") { cancelWrite(at[1]) }
+    if (name == "half close") { halfClose(at[1]) }
+    if (name == "read into") { readIntoBuffer(at[1]) }
+    if (name == "copy") { copyTo(at[1], at[2]) }
+    if (name == "host errors") { hostErrors(at[1]) }
+    if (name == "datagram bind") { datagramBind(at[1], at[2], at[3] != 0) }
+    if (name == "datagram send") { datagramSend(at[1], text[2]) }
+    if (name == "datagram receive") {
+        cancelDatagram()
+        datagramReceive(text[1], at[2], at[3])
+    }
+    if (name == "capability") { capability() }
+    if (name == "handshake") { tlsHandshake(at[1], text[2], at[3]) }
+    if (name == "cancel handshake") { cancelHandshake(at[1], at[2]) }
+    if (name == "protocol") { tlsProtocol(at[1]) }
+    if (name == "tls read") { tlsRead(at[1]) }
+    if (name == "failing tls read") { failingTlsRead(at[1], text[2]) }
+    if (name == "tls write") { tlsWrite(at[1], at[2]) }
+    if (name == "cancel tls write") { cancelTlsWrite(at[1]) }
+    if (name == "tls shutdown") { tlsShutdown(at[1]) }
+}
+
+export fn probe() {
+    const text = try! os.args()
+    try! run(text[0], text)
+}

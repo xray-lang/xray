@@ -1,0 +1,8 @@
+struct Child { name: string }
+struct Row { child: Child }
+fn read(xs: Array<Row>, index: i64) -> string { return xs[index].child.name }
+export fn probe(index: i64) -> string {
+var xs: Array<Row> = [Row{ child: Child{ name: "a" } }]
+return read(xs, index)
+}
+print(probe(0))

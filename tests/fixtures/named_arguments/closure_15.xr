@@ -1,0 +1,1 @@
+fn apply(callback:fn(i64)->i64)->i64{return callback(a:1)};print(apply((a:i64)=>a))

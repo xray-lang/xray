@@ -1,2 +1,3 @@
---> 5:20 E0383
-cannot capture Slice view in closure
+--> 4:5 E0383
+misplaced 5:20
+a view cannot be stored in another value, because it only borrows its data

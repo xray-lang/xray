@@ -1,0 +1,127 @@
+{
+  "chdir": {
+    "files": {
+      "file": "keep",
+      "目录/marker.txt": "child-only"
+    },
+    "final": {
+      "file": "keep"
+    },
+    "stdout": "no such file: missing\nnot a directory: file\ncannot enter 目录\u0000ignored: path contains a NUL byte\ntrue\ndone\ntrue\ntrue\ndone\ntrue\n"
+  },
+  "mkdir": {
+    "files": {
+      "file": "keep"
+    },
+    "final": {
+      "file": "keep",
+      "目录/": ""
+    },
+    "absent": [
+      "missing",
+      "must-not-exist"
+    ],
+    "stdout": "done\ndone\nnot a directory: file\nno such file: missing/child\ncannot create must-not-exist\u0000ignored: path contains a NUL byte\n"
+  },
+  "mkdirp": {
+    "files": {
+      "occupied": "sentinel"
+    },
+    "final": {
+      "occupied": "sentinel",
+      "probe-root/child/grandchild/": ""
+    },
+    "absent": [
+      "must-not-exist"
+    ],
+    "stdout": "done\ndone\nnot a directory: occupied\ncannot create must-not-exist\u0000ignored: path contains a NUL byte\n"
+  },
+  "recovered": {
+    "files": {
+      "must-stay": "untouched"
+    },
+    "final": {
+      "must-stay": "untouched"
+    },
+    "absent": [
+      "must-not-exist",
+      "absent-directory"
+    ],
+    "stdout": "no such file: absent-directory\ncannot rename must-stay: path contains a NUL byte\npaths retired\nretained\n"
+  },
+  "remove": {
+    "files": {
+      "nonempty/child": "nonempty",
+      "删除.txt": "removed\u0000file",
+      "must-stay": "untouched",
+      "target-dir/sentinel": "linked file"
+    },
+    "directory_link": [
+      "target-dir",
+      "link-dir"
+    ],
+    "final": {
+      "nonempty/child": "nonempty",
+      "must-stay": "untouched",
+      "target-dir/sentinel": "linked file"
+    },
+    "absent": [
+      "删除.txt",
+      "link-dir"
+    ],
+    "stdout": "done\nno such file: 删除.txt\ncannot remove nonempty: directory is not empty\ndone\nno such file: link-dir\ncannot remove must-stay\u0000ignored: path contains a NUL byte\n"
+  },
+  "open_refused": {
+    "stdout_posix_utf8": "no such file: missing/child\nno such file: missing/child\nno such file: missing\nis a directory: 目录\nis a directory: 目录\nnot a directory: file/child\ncannot open file\u0000ignored: path contains a NUL byte\n",
+    "stdout_windows_utf8": "no such file: missing/child\nno such file: missing/child\nno such file: missing\nis a directory: 目录\nis a directory: 目录\nno such file: file/child\ncannot open file\u0000ignored: path contains a NUL byte\n",
+    "files": {
+      "file": "keep",
+      "目录/marker.txt": "child-only"
+    },
+    "final": {
+      "file": "keep",
+      "目录/marker.txt": "child-only"
+    },
+    "absent": [
+      "missing"
+    ]
+  },
+  "kinds": {
+    "files": {
+      "file": "keep",
+      "数据.txt": "snapshot",
+      "目录/": ""
+    },
+    "final": {
+      "数据.txt": "snapshot",
+      "目录/": ""
+    },
+    "absent": [
+      "不存在"
+    ],
+    "stdout": "true\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n"
+  },
+  "stat": {
+    "stdout_posix_utf8": "8\n-7\ntrue\nfalse\ntrue\nno such file: 不存在\nnot a directory: file/child\n",
+    "stdout_windows_utf8": "8\n-7\ntrue\nfalse\ntrue\nno such file: 不存在\nno such file: file/child\n",
+    "files": {
+      "file": "keep",
+      "数据.txt": "snapshot"
+    },
+    "final": {
+      "数据.txt": "snapshot"
+    },
+    "absent": [
+      "不存在"
+    ]
+  },
+  "deep": {
+    "absent": [
+      "root"
+    ],
+    "stdout": "72\n146\nfalse\n"
+  },
+  "refused": {
+    "source_error": ":10:15: error: E0352: this value has another type than this place needs: `string` instead of `path.Path`\n{source}:11:15: error: E0352: this value has another type than this place needs: `Unrelated` instead of `path.Path`\n{source}:12:16: error: E0352: this value has another type than this place needs: `Unrelated` instead of `path.Path`\n{source}:13:43: error: E0352: this value has another type than this place needs: `Unrelated` instead of `path.Path`\n{source}:14:18: error: E0352: this value has another type than this place needs: `Unrelated` instead of `path.Path`"
+  }
+}

@@ -124,7 +124,7 @@ static void pinned_result_beside_main(void *context) {
         }
         uint64_t start = xr_time_monotonic_ns();
         while (xr_signed_rc_read(&test.text->references) != -1) {
-            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
             xrt_blocking_enter(&call);
             xr_thread_sleep_ms(1);
             xrt_blocking_leave(&call);

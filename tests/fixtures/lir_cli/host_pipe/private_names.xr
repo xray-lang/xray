@@ -1,0 +1,32 @@
+// What the os module asks the host stays its own.
+import {
+    __pipeOpen,
+    __pipeRead,
+    __pipeWrite,
+    __pipeClose,
+    __processSpawn,
+    __processPoll,
+    __processSignal,
+    __processAbandon,
+    __isLinux,
+    __isArm64,
+    __cpuCount,
+    __hostname,
+    __workingDirectory,
+    __uid,
+    __gid,
+    __totalMemory,
+    __freeMemory,
+    __uptime,
+    __getpid,
+    __ppid,
+    __loadavg,
+    __kill,
+    __envValue,
+    __environmentBlock,
+    __argumentBlock,
+    __accountName,
+    __accountHome,
+} from os
+import { __threadPause } from sys
+import { __FileStorage } from io

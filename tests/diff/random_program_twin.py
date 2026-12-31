@@ -17,7 +17,6 @@ from __future__ import annotations
 from collections import namedtuple as record
 from fractions import Fraction
 import math
-import os
 import struct as _struct
 import sys
 
@@ -28,6 +27,7 @@ F32_MAX = (2 - 2**-23) * 2.0**127
 EXIT_OK = 0
 EXIT_PANIC = 3
 EXIT_TOO_BIG = 4
+EXIT_ERROR = 5  # a mistake of the twin itself
 
 # The specification is silent here: this is the limit both runtimes print.
 MAX_SHOWN = 32  # elements an array displays before it counts the rest
@@ -69,12 +69,13 @@ class Leave(Exception):
 
 _lines: list[str] = []
 _steps = 0
+_ended: tuple[int, str, bytes] | None = None
 
 
 def tick() -> None:
     global _steps
     _steps += 1
-    if _steps > MAX_STEPS:
+    if _steps > MAX_STEPS or _ended:
         raise TooBig("steps")
 
 
@@ -328,15 +329,31 @@ class Cell:
 
 
 def run(program) -> None:
-    """Run a twin and exit with the status the harness expects."""
-    sys.setrecursionlimit(20_000)
     program()
     finish(EXIT_OK)
 
 
 def finish(status: int, reason: str = "") -> None:
-    sys.stderr.write(reason)
-    sys.stderr.flush()
-    sys.stdout.buffer.write("".join(line + "\n" for line in _lines).encode("utf-8"))
-    sys.stdout.buffer.flush()
-    os._exit(status)
+    """Keep how the program ended. What a cleanup does after that no longer counts."""
+    global _ended
+    if _ended is None:
+        _ended = status, reason, "".join(line + "\n" for line in _lines).encode("utf-8")
+
+
+def evaluate(source: str) -> tuple[int, str, bytes]:
+    """Run a twin and return its status, the reason of a panic and its output."""
+    global _ended, _steps
+    _ended, _steps = None, 0
+    _lines.clear()
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(20_000)
+    try:
+        exec(compile(source, "twin", "exec"), {"__name__": "twin"})
+    except (Panic, TooBig):
+        pass
+    except Exception as error:
+        if _ended is None:
+            return EXIT_ERROR, f"{type(error).__name__}: {error}", b""
+    finally:
+        sys.setrecursionlimit(limit)
+    return _ended

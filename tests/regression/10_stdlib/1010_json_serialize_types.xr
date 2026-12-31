@@ -17,20 +17,20 @@ enum Color { Red, Green, Blue }
 @test
 fn test_stringify_enum() {
     var obj = ColorEnvelope{ color: Color.Red }
-    var s = JSON.stringify(obj)
+    var s = try! JSON.stringify(obj)
     expectEqual(s, "{\"color\":\"Red\"}")
 }
 
 @test
 fn test_stringify_enum_value_direct() {
-    var s = JSON.stringify(Color.Blue)
+    var s = try! JSON.stringify(Color.Blue)
     expectEqual(s, "\"Blue\"")
 }
 
 @test
 fn test_stringify_datetime_projection() {
     var dt = datetime.createUTC(2026, 4, 30, 9, 0, 0)
-    var s = JSON.stringify(dt.toISOString())
+    var s = try! JSON.stringify(dt.toISOString())
     expect(s.contains("2026"))
     expect(s.contains("04"))
     expect(s.contains("30"))
@@ -40,7 +40,7 @@ fn test_stringify_datetime_projection() {
 fn test_stringify_datetime_projection_in_object() {
     var dt = datetime.createUTC(2026, 1, 15, 12, 30, 0)
     var obj = DatedItem{ created: dt.toISOString(), name: "test" }
-    var s = JSON.stringify(obj)
+    var s = try! JSON.stringify(obj)
     expect(s.contains("\"created\""))
     expect(s.contains("2026"))
     expect(s.contains("\"name\":\"test\""))

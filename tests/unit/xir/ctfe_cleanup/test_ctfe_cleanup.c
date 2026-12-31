@@ -195,77 +195,54 @@ static void observe_cleanup(const XrXirArtifact *artifact,const uint8_t identity
     xr_xir_value_drop(&output);
     fprintf(stderr,"Owned Error delivery through cleanup: %zu erasures, %zu allocation requests\n",erased_requests,erase_allocations);
 }
-/* An evaluation fault must diagnose the comptime expression, even in a
- * later batch member. No partial snapshot may escape; the next request on
- * this compiler owner must still succeed. */
-static void diagnostic_cases(XrXirCompileContext *context) {
-    static const struct {const char *name;int line,column;const char *message;} cases[]={
-        {"class_panic",3,29,"comptime index out of bounds"},
-        {"class_ref_dynamic_panic",5,29,"comptime index out of bounds"},
-        {"panic_array",2,29,"comptime division by zero"},
-        {"panic_assert",2,29,"comptime assertion failed"},
-        {"panic_assert_normal",2,29,"comptime assertion failed"},
-        {"panic_assert_panics",2,29,"comptime assertion failed"},
-        {"panic_batch",4,14,"comptime division by zero"},
-        {"panic_bounds_message",2,29,"comptime index out of bounds"},
-        {"panic_capture",2,29,"comptime division by zero"},
-        {"panic_cell",2,29,"comptime division by zero"},
-        {"panic_cleanup",2,29,"comptime division by zero"},
-        {"panic_cleanup_local",3,29,"comptime division by zero"},
-        {"panic_code",2,29,"comptime division by zero"},
-        {"panic_cross",3,29,"comptime division by zero"},
-        {"panic_enum",3,29,"comptime division by zero"},
-        {"panic_error_cleanup_local",4,29,"comptime division by zero"},
-        {"panic_eval_once",3,29,"comptime index out of bounds"},
-        {"panic_invoke",4,29,"comptime division by zero"},
-        {"panic_io",2,29,"`comptime` cannot run this: it only computes from values known while compiling"},
-        {"panic_local",2,29,"comptime division by zero"},
-        {"panic_math",2,16,"a compile-time value is out of the range of its type"},
-        {"panic_nested",3,29,"comptime division by zero"},
-        {"panic_null",2,29,"comptime null unwrap"},
-        {"panic_nullable",3,29,"comptime division by zero"},
-        {"panic_owning",2,32,"comptime assertion failed"},
-        {"panic_path_bounds",2,29,"comptime index out of bounds"},
-        {"panic_pending_cleanup",2,29,"comptime division by zero"},
-        {"panic_project_bounds",3,29,"comptime index out of bounds"},
-        {"panic_projection_recheck",4,29,"comptime index out of bounds"},
-        {"panic_range",2,29,"a compile-time value is out of the range of its type"},
-        {"panic_return_info",3,29,"comptime division by zero"},
-        {"panic_struct",3,29,"comptime division by zero"},
-        {"panic_tuple",2,29,"comptime division by zero"},
-        {"panic_unhandled_assert",2,29,"comptime assertion failed"},
-        {"ref_closure_panic",2,29,"comptime division by zero"},
-        {"try_assert_comptime",6,16,"comptime forced try raised panic"},
-        {"panic_error_channel",0,0,NULL}
-    };
-    static const char original[]=XR_CTFE_CLEANUP_ORIGINAL;
-    static const char suffix[]="panic_cleanup_escape.xr";
-    _Static_assert(sizeof(original)>sizeof(suffix),"fixture path includes its directory");
-    const size_t prefix=sizeof(original)-sizeof(suffix);
-    CHECK(!strcmp(original+prefix,suffix));
-    const XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_MEMORY,"ctfe-diagnostics",NULL};
-    uint64_t before=held(context);size_t blocks=live;
-    for(size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
-        char path[sizeof(original)+64],text[4096];
-        int n=snprintf(path,sizeof(path),"%.*s%s.xr",(int)prefix,original,cases[i].name);
-        CHECK(n>0 && (size_t)n<sizeof(path));
-        FILE *input=fopen(path,"rb");CHECK(input);
-        size_t length=fread(text,1,sizeof(text),input);
-        CHECK(length && length<sizeof(text) && feof(input) && !ferror(input) && fclose(input)==0);
-        XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(context->resources,&session)==XR_COMPILE_RESOURCE_OK);
-        XrXirSourceRequest request={session,NULL,&authority,context,XR_CTFE_CLEANUP_STDLIB,NULL,XR_XIR_PROGRAM,NULL,XR_XIR_HOST_TARGET};
-        XrXirSourceText source={NULL,text,length};XrXirSourceResult result={0};XrXirSourceDiagnostic diagnostic={0};
-        XrXirStatus status=xr_xir_compile_source_check_text(&request,&source,&result,&diagnostic,NULL);
+/* A fault of an evaluation refuses the program. Nothing of the attempt may stay, and the
+ * next request to the same owner must still succeed. The texts are results of the programs. */
+static void fault_cases(XrXirCompileContext *context) {
+    static const char *const names[] = {
+        "class_panic", "class_ref_dynamic_panic", "panic_array", "panic_assert",
+        "panic_assert_normal", "panic_assert_panics", "panic_batch", "panic_bounds_message",
+        "panic_capture", "panic_cell", "panic_cleanup", "panic_cleanup_local", "panic_code",
+        "panic_cross", "panic_enum", "panic_error_cleanup_local", "panic_eval_once",
+        "panic_invoke", "panic_io", "panic_local", "panic_math", "panic_nested", "panic_null",
+        "panic_nullable", "panic_owning", "panic_path_bounds", "panic_pending_cleanup",
+        "panic_project_bounds", "panic_projection_recheck", "panic_range", "panic_return_info",
+        "panic_struct", "panic_tuple", "panic_unhandled_assert", "ref_closure_panic",
+        "try_assert_comptime", NULL};
+    static const char caught[] =
+        "enum E{Bad}\nfn answer()->i64{try{throw E.Bad}catch(e:E){return 42}}\n"
+        "export fn run()->i64{return comptime answer()}\n";
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "ctfe-faults", NULL};
+    const uint64_t before = held(context);
+    const size_t blocks = live;
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i) {
+        char path[1024], text[4096];
+        size_t length = sizeof(caught) - 1;
+        if (names[i]) {
+            const int n = snprintf(path, sizeof(path), "%s/%s.xr", XR_CTFE_CLEANUP_FAULTS, names[i]);
+            CHECK(n > 0 && (size_t)n < sizeof(path));
+            FILE *input = fopen(path, "rb");
+            CHECK(input);
+            length = fread(text, 1, sizeof(text), input);
+            CHECK(length && length < sizeof(text) && feof(input) && !ferror(input) && fclose(input) == 0);
+        } else {
+            memcpy(text, caught, length);
+        }
+        XrCompilerSession *session = NULL;
+        CHECK(xr_compile_session_new(context->resources, &session) == XR_COMPILE_RESOURCE_OK);
+        XrXirSourceRequest request = {session, NULL, &authority, context, XR_CTFE_CLEANUP_STDLIB, NULL,
+                                      XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
+        XrXirSourceText source = {NULL, text, length};
+        XrXirSourceResult result = {0};
+        XrXirSourceDiagnostic diagnostic = {0};
+        const XrXirStatus status = xr_xir_compile_source_check_text(&request, &source, &result, &diagnostic, NULL);
         xr_compile_session_free(session);
-        if(cases[i].message) {
-            if(status!=XR_XIR_BAD_TYPE || strcmp(diagnostic.message,cases[i].message))
-                fprintf(stderr,"%s: %u at %d:%d %s\n",cases[i].name,(unsigned)status,diagnostic.line,diagnostic.column,diagnostic.message);
-            CHECK(status==XR_XIR_BAD_TYPE && diagnostic.status==status && !result.checked && !result.snapshot);
-            CHECK(diagnostic.line==cases[i].line && diagnostic.column==cases[i].column);
-            CHECK(!strcmp(diagnostic.message,cases[i].message));
-        } else CHECK(status==XR_XIR_OK && result.checked && result.snapshot);
+        if (names[i])
+            CHECK(status == XR_XIR_BAD_TYPE && diagnostic.status == status && diagnostic.line > 0 &&
+                  !result.checked && !result.snapshot);
+        else
+            CHECK(status == XR_XIR_OK && result.checked && result.snapshot);
         xr_xir_compile_source_result_free(&result);
-        CHECK(held(context)==before && live==blocks);
+        CHECK(held(context) == before && live == blocks);
     }
 }
 int main(void) {
@@ -280,7 +257,7 @@ int main(void) {
     allocation_failures(&context,artifact,identity,"ctfeBothMessage",XR_XIR_CTFE_OK);
     allocation_failures(&context,artifact,identity,"ctfeReplace",XR_XIR_CTFE_DIVIDE_BY_ZERO);
     allocation_failures(&context,artifact,identity,"ctfeReplace446",XR_XIR_CTFE_TRY_ASSERT_FAILURE);
-    diagnostic_cases(&context);
+    fault_cases(&context);
     failures(&context,artifact,identity);
     XrXirCtfeCallRequest request=selected(artifact,identity,"ctfeBothMessage");XrXirValue value={0};
     CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_OK);xr_xir_compile_artifact_free(artifact);

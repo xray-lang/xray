@@ -1,2 +1,0 @@
-import { value } from "./base"
-export fn left()->string { return value() }

@@ -1,0 +1,2 @@
+fn outer()->i64{var value=4;const f:fn(ref i64)->i64=fn(value)->i64{value+=1;return value};return f(ref value)+value-1}
+print(outer())

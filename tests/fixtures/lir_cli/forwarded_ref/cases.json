@@ -1,0 +1,4 @@
+{
+  "callback": {"stdout": "42 42\n22342234 22342234\n"},
+  "alias": {"source_error": ":1:83: error: E0382: ref arguments of one call must not alias"}
+}

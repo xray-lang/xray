@@ -1,0 +1,1 @@
+fn f(a:i8,b:u8)->i8{return a+b}

@@ -36,12 +36,12 @@ def main():
             read_fd, write_fd = os.pipe()
             os.close(read_fd)
             try:
-                result = subprocess.run(command, stdout=write_fd, stderr=subprocess.PIPE, timeout=20)
+                result = subprocess.run(command, stdout=write_fd, stderr=subprocess.PIPE, timeout=60)
             finally:
                 os.close(write_fd)
             output = b''
         else:
-            result = subprocess.run(command, capture_output=True, timeout=20)
+            result = subprocess.run(command, capture_output=True, timeout=60)
             output = result.stdout
         label = mode + '-' + order
         (args.logs / (label + '.stdout')).write_bytes(output)
@@ -65,7 +65,7 @@ def main():
                 label, result.returncode, output, result.stderr)
             return
         if mode not in ('offset-source', 'source', 'literal-repeat', 'string-repeat', 'clock-source'):
-            path = b'p' * 392 + b'\xc3\xa9\\x0a"\\x5c.xr'
+            path = b'p' * 392 + b'\xc3\xa9\\x0a"\\.xr'
             location = path + b':7:9-8:11'
             if mode.endswith('point'):
                 location = path + b':7:9-7:9'

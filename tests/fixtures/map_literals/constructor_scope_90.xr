@@ -1,0 +1,1 @@
+fn f(){var user:Map<string,string|i64>={"name":"A","age":30}}

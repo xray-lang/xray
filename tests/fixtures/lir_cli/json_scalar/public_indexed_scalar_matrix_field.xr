@@ -1,4 +1,4 @@
-import {read, Report} from "./generic-forward"
+import {read, Report} from "./indexed_scalar_matrix_field_reader"
 
 fn verify() {
     const text = "{\"first\":7,\"data\":{\"names\":[[],[\"雪\",\"a\\u0000b\"]],\"flags\":[[true,false]],\"mirrors\":[[false,true]],\"optional\":[[false]],\"readings\":[[-0.0,3.25]],\"nestedExtra\":99},\"last\":1}"

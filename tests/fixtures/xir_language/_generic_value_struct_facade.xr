@@ -1,0 +1,9 @@
+export { Box as OriginBox } from "./_generic_value_struct_library"
+
+export struct Box<R: Copyable> {
+    value: R
+
+    readAs<U>(_marker: U) -> R {
+        return copy this.value
+    }
+}

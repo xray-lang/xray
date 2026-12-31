@@ -10,12 +10,6 @@ class RequestTrace extends Trace {
     init() { super() }
 }
 
-class Response {
-    code: i64
-    data: string?
-    init() {}
-}
-
 fn mkzero() -> i64 { return 0 }
 
 @test
@@ -51,34 +45,9 @@ fn test_panic_stack_has_frames() {
     level1()
 }
 
-@test(panics: "E0420")
-fn test_panic_stack_frames_are_strings() {
-    fn inner(trace: ref Trace) -> i64 {
-        trace.frames.push("inner")
-        var z = mkzero()
-        return 100 / z
-    }
-    var trace = Trace()
-    trace.frames.push("outer")
-    expectEqual(typeName(trace.frames[0]), "string")
-    inner(ref trace)
-}
-
 @test
 fn test_subclass_exception_stack_is_array() {
     var trace = RequestTrace()
     expectEqual(typeName(trace.frames), "Array")
     expectEqual(len(trace.frames), 0)
-}
-
-@test
-fn test_exception_code_default_zero() {
-    var response = Response()
-    expectEqual(response.code, 0)
-}
-
-@test
-fn test_exception_data_default_null() {
-    var response = Response()
-    expect(response.data == null)
 }

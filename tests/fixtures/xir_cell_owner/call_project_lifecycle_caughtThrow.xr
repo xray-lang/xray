@@ -1,0 +1,4 @@
+@entry(main)
+import { caughtThrow, cellCounter } from "./project_lifecycle"
+
+print(caughtThrow(),cellCounter())

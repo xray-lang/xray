@@ -1,0 +1,1 @@
+fn f(x:string)->i64{return x as i64}

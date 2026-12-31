@@ -1,0 +1,2 @@
+fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }
+print(invalid(21))

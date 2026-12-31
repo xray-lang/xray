@@ -1,0 +1,32 @@
+// A type is one type under each of its names.
+import { Animal } from "./zoo"
+import { Base } from "./_holder"
+import { Base64Options as Aliased } from base64
+import { Options as Alias, Padding } from "./_options"
+import { Box, Marker, Cell } from "./_owner"
+import { Public, Tag, Ref, Surface } from "./_facade"
+import "./_bridge" as chain
+
+class Cat extends Animal {
+    override speak() -> string { return "meow" }
+}
+print(Cat().speak())
+
+// The type of the private field stays unnamed here.
+class Child extends Base {}
+print(Child().read())
+
+var x = Alias{}
+x.padding = Padding.Forbidden
+var y = Aliased{}
+print(x.padding == Padding.Required, y.padding == Padding.Required)
+
+class Tile implements Surface { area() -> i64 { return 11 } }
+fn read(value: Box) -> i64 { return value.value }
+fn readCell(value: Cell) -> i64 { return value.value }
+fn matches(x: Marker) -> bool { return x == Tag.Some }
+print(read(Public(7)))
+print(read(chain.Second(9)))
+print(readCell(Ref(10)))
+print(matches(Tag.Some))
+print(Tile().area())

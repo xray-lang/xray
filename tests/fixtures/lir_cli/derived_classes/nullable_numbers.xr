@@ -1,0 +1,5 @@
+class Root{n:i64=1}
+class Leaf extends Root{}
+class Peer{n:i64=1}
+var x:i8=3
+var bad:i64?=x

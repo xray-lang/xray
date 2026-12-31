@@ -1,0 +1,31 @@
+// Regression: a receive-only blocking select must wake when a producer
+// refills a buffered channel after the select coroutine has gone to sleep.
+
+fn produce(tx: Sender<i64>, count: i64) {
+    for (var i = 0; i < count; i++) {
+        _ = tx.send(i)
+    }
+    tx.close()
+}
+
+fn test_select_wakes_after_buffer_refill() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(10)
+    var task = go produce(tx, 50)
+
+    var received = 0
+    var sum = 0
+    while (received < 50) {
+        select {
+            msg from rx => {
+                received++
+                sum = sum + msg
+            }
+        }
+    }
+
+    await task
+    expectEqual(received, 50)
+    expectEqual(sum, 1225)
+}
+
+try! test_select_wakes_after_buffer_refill()

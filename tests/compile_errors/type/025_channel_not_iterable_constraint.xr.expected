@@ -1,2 +1,2 @@
---> 21:7 E0358
-Type 'Channel<i64>' does not satisfy constraint 'Iterable<i64>' for type parameter 'T'
+--> 16:7 E0358
+this type argument does not satisfy the constraint of its parameter

@@ -1,0 +1,4 @@
+@entry(main)
+import { caughtPanic } from "./class_project_lifecycle"
+
+caughtPanic()

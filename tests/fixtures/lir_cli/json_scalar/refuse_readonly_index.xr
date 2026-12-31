@@ -1,0 +1,2 @@
+const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}
+try! JSON.set(root["entry"], ["x"], 2)

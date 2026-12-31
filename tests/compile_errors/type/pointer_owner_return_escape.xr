@@ -5,4 +5,4 @@ fn raw() -> MutPtr<u8> {
     return unsafe { buffer.borrowPtr() }
 }
 
-print(raw().isNull())
+_ = raw()

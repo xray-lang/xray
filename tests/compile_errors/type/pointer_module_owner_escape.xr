@@ -3,4 +3,8 @@ import mem
 var buffer = mem.Buffer(8)
 const leaked = unsafe { buffer.borrowPtr() }
 
-print(leaked.isNull())
+fn show() {
+    print(unsafe { leaked.deref() })
+}
+
+show()

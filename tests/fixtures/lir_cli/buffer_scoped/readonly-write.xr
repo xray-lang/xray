@@ -1,8 +1,0 @@
-import mem
-
-fn run() {
-    var buffer = mem.Buffer(4)
-    const bytes = buffer.asBytes()
-    bytes[0] = 1
-}
-run()

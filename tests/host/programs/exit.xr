@@ -1,0 +1,11 @@
+import os
+
+fn run(code: i64?) {
+    defer { print("guest defer") }
+    print("before exit")
+    if (code == null) { os.exit() } else { os.exit(code!) }
+    print("after exit")
+}
+
+const given = try! os.args()
+run(len(given) == 0 ? null : i64.tryParse(given[0])!)

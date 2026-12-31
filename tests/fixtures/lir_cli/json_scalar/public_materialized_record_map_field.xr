@@ -1,4 +1,4 @@
-import {readBatch, readBatchObject, findBatch, requireBatch, defaultsRun} from "./generic-forward"
+import {readBatch, readBatchObject, findBatch, requireBatch, defaultsRun} from "./materialized_record_map_field_reader"
 
 var policyCalls = 0
 fn ignore() -> JSON.UnknownFields {

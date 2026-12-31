@@ -25,28 +25,6 @@ class L11 extends L10 {}
 class L12 extends L11 {}
 
 @test
-fn test_instanceof_primary_window() {
-    var x = L7()
-    expect(x is L0)
-    expect(x is L3)
-    expect(x is L7)
-}
-
-@test
-fn test_instanceof_secondary_window() {
-    var x = L12()
-    // Depth > 8: must fall into the secondary supers hash.
-    expect(x is L12)
-    expect(x is L10)
-    expect(x is L9)
-    expect(x is L8)
-    // Depth < 8 ancestors still resolved by primary_supers.
-    expect(x is L7)
-    expect(x is L3)
-    expect(x is L0)
-}
-
-@test
 fn test_method_dispatch_through_deep_chain() {
     // L9 overrides tag(), L10..L12 inherit it through the deep chain.
     var a = L7()

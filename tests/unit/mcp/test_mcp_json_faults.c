@@ -37,7 +37,8 @@ static void record(void *pointer,size_t bytes) {
 static bool fail(void) { if(attempts++==fail_at){injected=true;return true;}return false; }
 void *mcp_fault_malloc(size_t size) { if(fail())return NULL;void *p=xr_malloc(size);record(p,size);return p; }
 void *mcp_fault_calloc(size_t count,size_t size) {
-    if(fail())return NULL;CHECK(!size || count<=SIZE_MAX/size);
+    if(fail())return NULL;
+    CHECK(!size || count<=SIZE_MAX/size);
     void *p=xr_calloc(count,size);record(p,count*size);return p;
 }
 void *mcp_fault_realloc(void *pointer,size_t bytes) {
@@ -139,8 +140,13 @@ static void syntax_fallback_one(void) {
 int main(int argc,char **argv) {
     xr_test_suppress_dialogs();
     if(argc==2 && !strcmp(argv[1],"--syntax-fallback-one")){syntax_fallback_one();return 0;}
-    for(unsigned kind=11;kind<25;++kind)complete_case(kind);return 0;
+    for(unsigned kind=11;kind<25;++kind)complete_case(kind);
+    return 0;
 }
 #else
-int main(void) { xr_test_suppress_dialogs();for(unsigned kind=0;kind<11;++kind)complete_case(kind);return 0; }
+int main(void) {
+    xr_test_suppress_dialogs();
+    for(unsigned kind=0;kind<11;++kind)complete_case(kind);
+    return 0;
+}
 #endif

@@ -1,0 +1,2 @@
+// Structural object types were removed. Fixed fields are declared by a struct.
+type Entity = { id: i64, name: string }

@@ -79,7 +79,7 @@ def _run(xray: Path, case: Path, timeout: float | None) -> DiagnosticRun:
     env["XRAY_TYPEPATH"] = (f"{case.parent}{os.pathsep}{inherited}"
                             if inherited else str(case.parent))
     env["NO_COLOR"] = "1"
-    result = proc.run([xray, case], env=env, timeout=timeout)
+    result = proc.run([xray, "check", case], env=env, timeout=timeout)
     output = result.combined_text().rstrip("\n")
     return DiagnosticRun(parse_diagnostics(output), result.timed_out, output)
 
@@ -159,7 +159,7 @@ def _seed(emitted: list[Diagnostic], case_name: str) -> list[Assertion]:
 
 def bless_one(xray: Path, case: Path, timeout: float | None,
               create_new: bool) -> Blessing:
-    expected, _ = expected_path_for(case)
+    expected = expected_path_for(case)
 
     if not expected.is_file():
         if not create_new:

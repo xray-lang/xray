@@ -1,0 +1,18 @@
+import {marker} from "./_order-runtime-values"
+var trace:i64=0
+var target:Array<i64>=[1,2]
+const old=target
+fn reset()->(){trace=trace*10+marker();target=[8,9];return ()}
+fn item()->(i64,){trace=trace*10+2;target=[3];return (7,)}
+fn grow()->(i64,i64){trace=trace*10+3;target=[4,5];return (3,6)}
+fn fill()->(i64,i64){trace=trace*10+4;target=[1,2,3,4];return (8,1)}
+fn empty(tag:i64)->(){trace=trace*10+tag;return ()}
+fn readReset()->(){trace=trace*10+7;target=[6];return ()}
+const removed=target.pop(...reset())
+target.unshift(...item())
+const resized=target.resize(...grow())
+const filled=target.fill(...fill())
+const shifted=target.shift(...empty(5))
+const reversed=target.reverse(...empty(6))
+const snapshot=target.entries(...readReset())
+print(trace,removed!,len(old),old[0],len(resized),resized[2],len(filled),filled[3],shifted!,len(reversed),len(snapshot),target[0])

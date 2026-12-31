@@ -12,7 +12,7 @@ static bool anchor_cancel(const void *context) {
 static void storage_anchor_cancellation(const XrXirModule *module, const XirExecutionOwner *execution) {
     EffectMark baseline = effect_mark();
     size_t polls = 0;
-    for (size_t stop = 0; stop <= polls; ++stop) {
+    for (size_t stop = 0; stop <= polls; stop = fault_point_next(stop, polls + 1)) {
         AnchorCancel cancel = {0, stop};
         XrCompileRequestOptions options = {.cancel_poll=anchor_cancel, .cancel_context=&cancel};
         XrCompileRequestControl control = {0};

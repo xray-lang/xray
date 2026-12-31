@@ -1,1 +1,1 @@
-export { Animal } from "../animal"
+export { Animal } from "../_zoo_animal"

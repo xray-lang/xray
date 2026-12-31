@@ -1,5 +1,0 @@
-fn xray_no_alloc_float_tofixed_reject(value: f64) -> string {
-    return value.toFixed(2)
-}
-
-print(xray_no_alloc_float_tofixed_reject(3.14159))

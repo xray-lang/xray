@@ -1,0 +1,13 @@
+export { Box as OriginBox } from "./_generic_scalar_class_library"
+
+export class Box<T: Copyable> {
+    value: T
+
+    init(value: move T) {
+        this.value = move value
+    }
+
+    get() -> T {
+        return copy this.value
+    }
+}

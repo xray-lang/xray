@@ -126,7 +126,7 @@ fn serve_binary_response(lst: NetListener, framing: string) {
 
 fn expect_binary_response(framing: string) throws(HttpError | TestFailure) {
     var maybeLst = tryListen(0, 1)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     go serve_binary_response(lst, framing)
 
@@ -189,7 +189,7 @@ fn test_request_rejects_url_userinfo() {
 @test
 fn test_request_preserves_custom_method_token() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     const (lines, replies) = Channel<string>(1)
     go capture_request_line(lst, lines)
@@ -207,7 +207,7 @@ fn test_request_preserves_custom_method_token() throws(HttpError) {
 @test
 fn test_request_defaults_identity_accept_encoding() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     const (requests, replies) = Channel<string>(1)
     go capture_request_raw(lst, requests, "\r\n\r\n")
@@ -225,7 +225,7 @@ fn test_request_defaults_identity_accept_encoding() throws(HttpError) {
 @test
 fn test_request_ignores_no_body_status_payload() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     go serve_raw_response(
         lst,
@@ -276,7 +276,7 @@ fn test_connect_response_ends_at_its_headers() {
 @test
 fn test_request_body_is_written_as_bytes() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
-    if (maybeLst == null) { return }
+    expect(maybeLst != null)
     var lst = maybeLst!
     const (requests, replies) = Channel<string>(1)
     go capture_request_raw(lst, requests, "\r\n\r\nxr")

@@ -3,16 +3,12 @@
     "source_error": ":8:12: error: method requires importing the module that declares its receiver type"
   },
   "_source_name_leaf": {
-    "exit": 0,
-    "stdout": "",
-    "stderr": ""
+    "stdout": ""
   },
   "source_name_module": {
-    "exit": 0,
-    "stdout": "11\n90\n91\n",
-    "stderr": ""
+    "stdout": "11\n90\n91\n"
   },
   "source_name_duplicate": {
-    "source_error": ":4:4: error: E0302: this name is declared twice"
+    "source_error": ":4:4: error: E0302: this name is declared twice\n{source}:1:4: note: first declaration is here"
   }
 }

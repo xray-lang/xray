@@ -1,0 +1,35 @@
+// At the root, growth and release must charge the same heap even when
+// there is no current coroutine. The next allocation observes the refund.
+var round = 0
+while (round < 8) {
+    var frames: Array<i64> = []
+    var depth = 0
+    while (depth < 16) {
+        frames.push(depth)
+        depth += 1
+    }
+    assert(len(frames) == 16 && frames[15] == 15)
+    round += 1
+}
+
+// Plain buffer growth and release must balance through the same owner.
+var churn = 0
+while (churn < 50) {
+    var values: Array<i64> = []
+    var index = 0
+    while (index < 40) {
+        values.push(index)
+        index = index + 1
+    }
+    assert(len(values) == 40 && values[39] == 39)
+    churn = churn + 1
+}
+
+print("array-growth-accounting-ok")
+enum Failure { Bad }
+fn fail() throws(Failure) -> i64 { throw Failure.Bad }
+fn traced(depth: i64) -> i64 {
+    if (depth > 0) { return 1 + traced(depth - 1) }
+    return try! fail()
+}
+print(traced(8))

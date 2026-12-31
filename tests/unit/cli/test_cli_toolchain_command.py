@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="command-中-", dir=parent) as directory
     env = dict(os.environ, LOCALAPPDATA=str(root / "用户配置"))
     config = Path(env["LOCALAPPDATA"]) / "Xray/toolchains.toml"
     config.parent.mkdir(parents=True)
-    command = [str(exe), str(config), *sys.argv[3:]]
+    command = [str(exe), str(config)]
     result = subprocess.run(command, env=env, capture_output=True, timeout=590)
     record = {"argv": command, "exit": result.returncode, "stdout": result.stdout.decode("utf-8"),
               "stderr": result.stderr.decode("utf-8")}

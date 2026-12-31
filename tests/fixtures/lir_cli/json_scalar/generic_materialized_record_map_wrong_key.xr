@@ -1,4 +1,4 @@
-import {Ticket, decodeRows} from "./generic-forward"
+import {Ticket, decodeRows} from "./generic_materialized_record_map_reader"
 
 fn run() {
     const input = try! JSON.parseValue("{}")

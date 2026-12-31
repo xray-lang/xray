@@ -1,0 +1,4 @@
+fn answer()->i64{defer{var n=1/0};return 42}
+export fn run()->i64{return answer()}
+
+const denied = comptime answer()

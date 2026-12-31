@@ -1,0 +1,13 @@
+import {marker} from "./_order-runtime-values"
+var trace:i64=0
+fn receiver()->string{trace=trace*10+marker();return "aba"}
+fn empty()->(){trace=trace*10+2;return ()}
+fn pattern()->(string,){trace=trace*10+3;return ("b",)}
+const found=receiver().contains(...empty(),...pattern(),...empty())
+var xs:Array<i64>=[3,7]
+const old=xs
+xs.clear(...empty())
+var target:Array<i64>=[1]
+fn index()->(i64,){target=[9];return (0,)}
+const before=target.get(...index())
+print(trace,found,len(xs),len(old),before,target.get(0))

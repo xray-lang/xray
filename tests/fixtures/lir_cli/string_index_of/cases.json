@@ -1,0 +1,5 @@
+{
+  "negative_start": {"exit": 1, "stdout": "receiver\nneedle\nstart\n", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+  "overflow_start": {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+  "searches": {"stdout": "2\n5\n3\n4\n6\nnull\n7\n8\nnull\n2\n0\nnull\nreceiver\nneedle\nstart\n1\nchanged receiver\nchanged needle\nneedle\nstart\n1\n", "c_count": {"xrt_native_string_index_of(": 14}}
+}

@@ -1,0 +1,14 @@
+{
+  "main": {
+    "stdout": "entry report\nalpha:41 beta:42 42\n"
+  },
+  "extended": {
+    "stdout": "entry report\nrow:42|row:43 tail:44 44\n"
+  },
+  "star_reexport": {
+    "source_error": "{folder}_star_facade.xr:1:1: error: only `export { name } from` can export the names of another module"
+  },
+  "error_in_entry": {
+    "source_error": "{source}:3:20: error: E0352: this value has another type than this place needs: `string` instead of `i64`"
+  }
+}

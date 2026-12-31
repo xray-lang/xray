@@ -1,0 +1,3 @@
+const counter = Atomic(40)
+const alias = counter
+print(42)

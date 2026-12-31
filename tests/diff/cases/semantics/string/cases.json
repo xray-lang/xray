@@ -1,0 +1,79 @@
+{
+  "builtin_runtime_string_split": {
+    "stdout": "4\na\n0\nb\n0\n"
+  },
+  "char_scalar": {
+    "stdout": "A\nA\n65\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\n😀\n128512\n4\na\né\n😀\nz\n-- for value --\na\n97\né\n233\n😀\n128512\nz\n122\n-- for key value --\n0\na\n1\né\n2\n😀\n3\nz\n4\n1\né\n"
+  },
+  "interpolation_display_shapes": {
+    "stdout": "b=true c=Color.Green r=1.5 n=null\nlit=false f=0.0\n"
+  },
+  "literal_joined_with_other_text": {
+    "stdout": "first\nfirst\nfirst\nfirst\nsecond\nsecond\nsecond\nsecond\nsecond\nsecond\nthird\nthird\nthird\nthird\ntaken\nliteral 0\ntaken\nliteral 1\ntaken\ntaken\n60\nxyyyyyy\n"
+  },
+  "quoted_literals_variable_block": {
+    "stdout": "hello \"Xray\"\n\nXray\\n\"\"\"\n3\n65\n0\n66\n3\n92\n3\n0\n3\n0\n"
+  },
+  "rune_string_conversion": {
+    "stdout": "a\nb\n😀\ntrue\np\ntrue\ntrue\nz\ny\n42\ntrue\nfalse\n2.5\n"
+  },
+  "slice_unicode_positions": {
+    "stdout": "101 0\n202 0\n303 0\nzé🙂a中zé🙂a中 🙂a中zé🙂a中zé🙂a中\n205 null 302\n"
+  },
+  "string_indexof_start_shared_core": {
+    "exit": 1,
+    "stdout": "3\n7\nnull\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "template_nested_quotes": {
+    "stdout": "x\nvalue=a}b\nvalue\nouter inner Ada\n}\n\"\n"
+  },
+  "unicode_escape": {
+    "stdout": "HI\n世界\n😀\n你好\n€A\n1\n4\ntrue\n1114111\nt:7❤A\nH7世\n6\n\\u{48}\n"
+  },
+  "member_discard_bytes": {
+    "stdout": "42\n"
+  },
+  "member_starts_with": {
+    "stdout": "42\n"
+  },
+  "member_last_index": {
+    "stdout": "42\n"
+  },
+  "member_replace_parameters": {
+    "stdout": "42\n"
+  },
+  "member_comptime": {
+    "stdout": "42\n"
+  },
+  "member_dynamic": {
+    "stdout": "42\n"
+  },
+  "member_replace_chain": {
+    "stdout": "c\u0000a\n42\n"
+  },
+  "member_omitted": {
+    "stdout": "42\n"
+  },
+  "member_constant": {
+    "stdout": "42\n"
+  },
+  "member_ends_with": {
+    "stdout": "42\n"
+  },
+  "member_replace_all": {
+    "stdout": "\u0000🙂🙂\n42\n"
+  },
+  "member_copy_bytes": {
+    "stdout": "[65, 0, 195, 169, 240, 159, 153, 130]\n42\n"
+  },
+  "string_owned_lifetime": {
+    "stdout": "🙂\u0000🙂\n[65, 0, 195, 169, 240, 159, 153, 130]\n42\n"
+  },
+  "member_contains": {
+    "stdout": "42\n"
+  },
+  "member_replace": {
+    "stdout": "字\u0000é🙂\n42\n"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "c_reserved_name_in_output": {
+    "stdout": "xy\nxy\nxyxy\nxy3\nxy\n1\n"
+  },
+  "dispatch_with_rewritten_parameter": {
+    "stdout": "bark\nxy\ngeneric\npq\n"
+  },
+  "held_loop_bounds_are_parameters": {
+    "stdout": "10\n"
+  },
+  "inline_after_moved_payload": {
+    "stdout": "15\n"
+  },
+  "many_map_value_types_and_slice": {
+    "stdout": "8387\n"
+  },
+  "recursion_bound_wide_constants": {
+    "stdout": "4\n"
+  }
+}

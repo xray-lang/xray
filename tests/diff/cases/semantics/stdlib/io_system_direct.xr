@@ -99,7 +99,8 @@ var linked = true
 try { io.symlink(file, link) } catch (e: IoError) { linked = false }
 print(linked || os.platform() == os.Platform.Windows)
 print(io.isSymlink(link) == linked)
-print(!linked || (try! io.readlink(link)).toString() == file.toString())
+// Windows keeps the full target of a link, in its own words: \\?\ in front and its separators.
+print(!linked || (try! io.readlink(link)).toString().replaceAll("\\", "/").endsWith(file.toString().replaceAll("\\", "/")))
 
 var tmpFile = try! io.createTempFile()
 print(len(tmpFile.toString()) > 0)

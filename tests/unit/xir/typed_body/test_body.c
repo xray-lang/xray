@@ -14,7 +14,7 @@
 #include "types/xty_nominal.h"
 #include "shared/xnative_declaration.h"
 #include "base/xmalloc.h"
-#include "../xir_point_step.h"
+#include "../../fault_points.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -120,20 +120,7 @@ static void typed_owners(void) {
 #include "test_body_declared_closures.inc.c"
 #include "test_body_reexports.inc.c"
 #include "test_body_derived.inc.c"
-int main(int argc,char **argv) {
-    if (argc==2 && !strcmp(argv[1],"--derived-allocations")) {
-        derived_failures();
-        return 0;
-    }
-    if (argc==2 && !strcmp(argv[1],"--reexport-allocations")) {
-        reexport_allocation_failures();
-        return 0;
-    }
-    if (argc==4 && !strcmp(argv[1],"--named-sources")) {
-        named_source_failures((size_t)atoi(argv[2]),(size_t)atoi(argv[3]));
-        return 0;
-    }
-    CHECK(argc==1);
+int main(void) {
     declared_closure_receivers();
     call_binding_receivers();
     collection_receivers();
@@ -150,6 +137,9 @@ int main(int argc,char **argv) {
     tuple_receivers();
     nominal_receivers();
     map_literal_metadata_owners();
+    named_source_failures();
+    derived_failures();
+    reexport_allocation_failures();
     puts("Typed body owner, distinct uses, two uses of one value and controlled growth PASS");
     return 0;
 }

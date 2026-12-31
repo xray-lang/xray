@@ -2,7 +2,7 @@
   "recovered_observe_unit_sibling_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {raw_source}:10:5\n",
+    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {source}:10:5\n",
     "set_env": {
       "XRAY_WORKERS": "4"
     }
@@ -10,54 +10,142 @@
   "recovered_observe_unit_child_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {raw_source}:10:5\n",
+    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {source}:10:5\n",
     "set_env": {
       "XRAY_WORKERS": "4"
     }
   },
   "worker_startup": {
-    "exit": 0,
     "stdout": "entered\n42\ndone\n",
-    "stderr": "",
-    "set_env": {"XRAY_WORKERS": "2"}
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
   },
-  "module_const": {"exit": 0, "stdout": "saved-host\n72\nsaved-host\n", "stderr": ""},
-  "copy_move": {"exit": 0, "stdout": "[41, 2, 3, 99]\n41\n[1, 22, 3]\n", "stderr": ""},
-  "scoped_endpoints": {"exit": 0, "stdout": "10\n10\n3\n", "stderr": ""},
-  "spawn_loop": {"exit": 0, "stdout": "0\n0\n100\n10000\n", "stderr": ""},
-  "spawn_loop_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: member 1\n    at {raw_source}:4:19\n"},
-  "spawn_loop_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"},
-  "send_loop": {"exit": 0, "stdout": "1\n2\n3\n70\n80\n", "stderr": ""},
+  "module_const": {
+    "stdout": "saved-host\n72\nsaved-host\n"
+  },
+  "copy_move": {
+    "stdout": "[41, 2, 3, 99]\n41\n[1, 22, 3]\n"
+  },
+  "scoped_endpoints": {
+    "stdout": "10\n10\n3\n"
+  },
+  "spawn_loop": {
+    "stdout": "0\n0\n100\n10000\n"
+  },
+  "spawn_loop_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: member 1\n    at {source}:4:19\n"
+  },
+  "spawn_loop_cancel": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"
+  },
+  "send_loop": {
+    "stdout": "1\n2\n3\n70\n80\n"
+  },
   "send_loop_panic": {
     "exit": 1,
     "stdout": "10\n41\n71\n77\n",
-    "stderr": "[Uncaught Panic] E0445: closed at 42\n    at {raw_source}:31:13\n"
+    "stderr": "[Uncaught Panic] E0445: closed at 42\n    at {source}:31:13\n"
   },
-  "send_loop_cancel": {"exit": 1, "stdout": "41\n71\n77\n", "stderr": "[Uncaught Cancellation] at {source}:39:5-39:5\n"},
-  "send_loop_resume": {"exit": 0, "stdout": "41\n42\n43\n0\n", "stderr": ""},
-  "observe_unit": {"exit": 0, "stdout": "ready child\nready observed\npending child\npending observed\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
-  "observe_unit_child_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {raw_source}:10:5\n", "set_env": {"XRAY_WORKERS": "4"}},
-  "observe_unit_sibling_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {raw_source}:10:5\n", "set_env": {"XRAY_WORKERS": "4"}},
-  "observe_unit_parent_cancel": {"exit": 1, "stdout": "child retired\nparent retired\nowner retired\n", "stderr": "[Uncaught Cancellation] at {source}:21:5-21:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "observe_unit_duplicate": {"exit": 0, "stdout": "", "stderr": ""},
-  "observe_i64": {"exit": 0, "stdout": "", "stderr": ""},
-  "observe_i64_pair": {"exit": 0, "stdout": "4713\n", "stderr": ""},
-  "observe_i64_duplicate": {"exit": 0, "stdout": "4747\n", "stderr": ""},
-  "observe_i64_reassign": {"exit": 0, "stdout": "4713\n", "stderr": ""},
-  "join": {"exit": 0, "stdout": "1\n1\n3\n", "stderr": ""},
-  "timer_join_ready": {"exit": 0, "stdout": "child\nparent-body\nparent-cleanup\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
-  "timer_join_panic": {
+  "send_loop_cancel": {
     "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: scope child\n    at {raw_source}:2:14\n",
+    "stdout": "41\n71\n77\n",
+    "stderr": "[Uncaught Cancellation] at {source}:39:5-39:5\n"
+  },
+  "send_loop_resume": {
+    "stdout": "41\n42\n43\n0\n"
+  },
+  "observe_unit": {
+    "stdout": "ready child\nready observed\npending child\npending observed\n",
     "set_env": {
       "XRAY_WORKERS": "1"
     }
   },
-  "timer_join_owned_string": {"exit": 0, "stdout": "child\nowned 41\nparent-cleanup\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
-  "timer_join_module_endpoint": {"exit": 0, "stdout": "3\nparent-body\nparent-cleanup\n", "stderr": ""},
-  "timer_join_string_member": {"exit": 0, "stdout": "owned 41\nparent-body\nparent-cleanup\n", "stderr": ""},
-  "owned_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: scope failure 42\n    at {raw_source}:2:5\n"},
-  "panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "parent_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"}
+  "observe_unit_child_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {source}:10:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "observe_unit_sibling_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: scope Unit failed\n    at {source}:10:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    }
+  },
+  "observe_unit_parent_cancel": {
+    "exit": 1,
+    "stdout": "child retired\nparent retired\nowner retired\n",
+    "stderr": "[Uncaught Cancellation] at {source}:21:5-21:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "observe_unit_duplicate": {
+    "stdout": ""
+  },
+  "observe_i64": {
+    "stdout": ""
+  },
+  "observe_i64_pair": {
+    "stdout": "4713\n"
+  },
+  "observe_i64_duplicate": {
+    "stdout": "4747\n"
+  },
+  "observe_i64_reassign": {
+    "stdout": "4713\n"
+  },
+  "join": {
+    "stdout": "1\n1\n3\n"
+  },
+  "timer_join_ready": {
+    "stdout": "child\nparent-body\nparent-cleanup\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "timer_join_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: scope child\n    at {source}:2:14\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "timer_join_owned_string": {
+    "stdout": "child\nowned 41\nparent-cleanup\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "timer_join_module_endpoint": {
+    "stdout": "3\nparent-body\nparent-cleanup\n"
+  },
+  "timer_join_string_member": {
+    "stdout": "owned 41\nparent-body\nparent-cleanup\n"
+  },
+  "owned_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: scope failure 42\n    at {source}:2:5\n"
+  },
+  "panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parent_cancel": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"
+  }
 }

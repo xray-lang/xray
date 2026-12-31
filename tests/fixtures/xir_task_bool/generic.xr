@@ -1,8 +1,0 @@
-fn worker<T: Sendable>(value: move T) -> T { return value }
-fn spawn<T: Sendable>(value: move T) -> Task<T> { return go worker(move value) }
-export fn main() -> bool {
-    const task: Task<bool> = spawn(false)
-    const first = await task
-    const second = await task
-    return first || second
-}

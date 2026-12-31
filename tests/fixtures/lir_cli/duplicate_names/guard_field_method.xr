@@ -1,0 +1,3 @@
+struct S{pick:i64
+pick()->i64{return 1}}
+print(0)

@@ -1,0 +1,20 @@
+{
+  "call_synchronous": {
+    "stdout": "88\n"
+  },
+  "call_worker": {
+    "stdout": "88\n"
+  },
+  "call_direct": {
+    "stdout": "1\n88\n"
+  },
+  "call_forwarded": {
+    "stdout": "88\n"
+  },
+  "call_escaped": {
+    "stdout": "88\n"
+  },
+  "call_main": {
+    "lowering_error": ":71:5: channel message type is not supported by LIR lowering yet"
+  }
+}

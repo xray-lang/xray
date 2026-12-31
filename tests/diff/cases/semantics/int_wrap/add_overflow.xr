@@ -1,5 +1,5 @@
 // anchor: int-twos-complement-wrap
-// Two's-complement wrap must match across VM / JIT / AOT (and constant fold).
+// Two's-complement wrap must match on both backends (and constant fold).
 var maxv: i64 = 9223372036854775807
 print(maxv + 1)
 

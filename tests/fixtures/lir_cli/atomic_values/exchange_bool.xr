@@ -1,0 +1,3 @@
+const flag = Atomic(false)
+const alias = flag
+print(alias.swap(true), flag.load())

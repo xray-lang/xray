@@ -99,7 +99,7 @@ XrRbcProgram *rbc_record_push_fixture(unsigned pushes, bool siblings);
 static size_t record_push_failures(unsigned pushes, bool siblings) {
     XrRbcProgram *program = rbc_record_push_fixture(pushes, siblings);
     uint64_t expected = 2 * pushes + (siblings ? 1 : 8);
-    size_t failures = allocation_sweep("record", 2u * pushes + (unsigned)siblings, program, SIZE_MAX, 0, NULL);
+    size_t failures = allocation_sweep("record", 2u * pushes + (unsigned)siblings, program, NULL, 0, 0, NULL);
     array_forwarding_run_retired(program, NULL, 0, expected);
     CHECK(!live_allocations);
     return failures;
@@ -111,7 +111,7 @@ static void array_local_allocation_cases(void) {
     ArrayForwardFixture c=array_local_fixture(true,true);
     callable_allocation_failures(c.module,c.function,42,"local Array snapshot and guest call");
     XrRbcProgram *program=array_forwarding_compile(array_local_fixture(true,true));
-    (void)allocation_sweep("local", 0, program, SIZE_MAX, 0, NULL); array_forwarding_run_retired(program,NULL,0,42); CHECK(!live_allocations);
+    (void)allocation_sweep("local", 0, program, NULL, 0, 0, NULL); array_forwarding_run_retired(program,NULL,0,42); CHECK(!live_allocations);
     /* The first push detaches from the saved record. Later pushes grow an
      * unshared backing. The first successful budget must refund the whole bill. */
     for (unsigned siblings = 0; siblings < 2; ++siblings) {

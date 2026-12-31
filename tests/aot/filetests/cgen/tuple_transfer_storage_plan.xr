@@ -1,6 +1,0 @@
-fn pair() -> (i64, i64) {
-    return (10, 20)
-}
-
-var task = go pair()
-print(await task)

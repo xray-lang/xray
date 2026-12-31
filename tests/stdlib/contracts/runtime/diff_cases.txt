@@ -1,2 +1,0 @@
-tests/stdlib/contracts/runtime/cases/runtime_counters.xr
-tests/stdlib/contracts/runtime/cases/runtime_selective_import.xr

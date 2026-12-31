@@ -1,0 +1,9 @@
+struct Row { name: string }
+fn read(flag: bool, a: Row, b: Row) -> string { var row = flag ? a : b; return row.name }
+export fn probe(flag: bool) -> string {
+var a: Row = Row{ name: "a" }
+var b: Row = Row{ name: "b" }
+return read(flag, a, b)
+}
+print(probe(true))
+print(probe(false))

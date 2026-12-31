@@ -1,23 +1,15 @@
 {
   "align_bool": {
-    "exit": 0,
-    "stdout": "a=true,41\nb=false,-7\nsame=true\n",
-    "stderr": ""
+    "stdout": "a=true,41\nb=false,-7\nsame=true\n"
   },
   "align_natural": {
-    "exit": 0,
-    "stdout": "w=9\n",
-    "stderr": ""
+    "stdout": "w=9\n"
   },
   "align_wide": {
-    "exit": 0,
-    "stdout": "a=7,41\nb=-3,9\n",
-    "stderr": ""
+    "stdout": "a=7,41\nb=-3,9\n"
   },
   "align_high": {
-    "exit": 0,
-    "stdout": "tag=5,6\nread=11\n",
-    "stderr": ""
+    "stdout": "tag=5,6\nread=11\n"
   },
   "align_below": {
     "source_error": ":2:8: error: explicit struct alignment is below the alignment its fields require"
@@ -29,9 +21,7 @@
     "source_error": ":2:19: error: align requires a positive power of two"
   },
   "align_128": {
-    "exit": 0,
-    "stdout": "second\n42\n",
-    "stderr": ""
+    "stdout": "second\n42\n"
   },
   "align_over": {
     "source_error": ":2:8: error: explicit struct alignment exceeds the supported maximum"
@@ -43,50 +33,34 @@
     "source_error": ":2:8: error: explicit struct alignment is below the alignment its fields require"
   },
   "align_one_legal": {
-    "exit": 0,
-    "stdout": "on=true\n",
-    "stderr": ""
+    "stdout": "on=true\n"
   },
   "align_field_update": {
-    "exit": 0,
-    "stdout": "接続,8\nold,5\nchanged,9\nlocal,7\nchanged,0\nlocal,0\n",
-    "stderr": ""
+    "stdout": "接続,8\nold,5\nchanged,9\nlocal,7\nchanged,0\nlocal,0\n"
   },
   "align_heap": {
-    "exit": 0,
-    "stdout": "second\n42\n",
-    "stderr": ""
+    "stdout": "second\n42\n"
   },
   "align_generic_low": {
     "source_error": ":1:8: error: explicit struct alignment is below the alignment its fields require"
   },
   "align_generic_nested": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "generic_call_bad": {
     "source_error": ":1:8: error: explicit struct alignment is below the alignment its fields require"
   },
   "generic_call_ok": {
-    "exit": 0,
-    "stdout": "true\n",
-    "stderr": ""
+    "stdout": "true\n"
   },
   "sync_padded": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "align_pod": {
-    "exit": 0,
-    "stdout": "42\n",
-    "stderr": ""
+    "stdout": "42\n"
   },
   "fixed_fields": {
-    "exit": 0,
-    "stdout": "packet\n1\n250\n255\n65\n71\ntrue\ntrue\n",
-    "stderr": ""
+    "stdout": "packet\n1\n250\n255\n65\n71\ntrue\ntrue\n"
   },
   "fixed_field_bounds": {
     "exit": 1,
@@ -94,14 +68,10 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 4)\n"
   },
   "fixed_index_write": {
-    "exit": 0,
-    "stdout": "31\n31\n7\n250\n2\n255\ntrue\n",
-    "stderr": ""
+    "stdout": "31\n31\n7\n250\n2\n255\ntrue\n"
   },
   "fixed_index_rebind": {
-    "exit": 0,
-    "stdout": "12\n4\n99\n6\n",
-    "stderr": ""
+    "stdout": "12\n4\n99\n6\n"
   },
   "fixed_index_bounds": {
     "exit": 1,
@@ -112,13 +82,9 @@
     "source_error": ":3:5: error: E0353: only a `var` can be assigned to"
   },
   "align_comptime": {
-    "exit": 0,
-    "stdout": "true\n42\n",
-    "stderr": ""
+    "stdout": "true\n42\n"
   },
   "align_class_inherited": {
-    "exit": 0,
-    "stdout": "[9, 2] 11 base!\n[9, 2] 111 base! 106 kid?\n",
-    "stderr": ""
+    "stdout": "[9, 2] 11 base!\n[9, 2] 111 base! 106 kid?\n"
   }
 }

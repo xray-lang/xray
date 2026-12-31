@@ -1,0 +1,3 @@
+fn encodable<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }
+struct Hidden { private label: string }
+print(encodable<string | Hidden>("typed"))

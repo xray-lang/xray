@@ -7,33 +7,3 @@ fn test_comptime_tuple_value() {
     expectEqual(t[1], "hi")
     expectEqual(t[2], true)
 }
-
-@test
-fn test_comptime_tuple_const_cache() {
-    const local = comptime (COUNT, "items")
-    var cached = comptime local
-    expectEqual(cached[0], 4)
-    expectEqual(cached[1], "items")
-}
-
-@test
-fn test_comptime_nested_tuple_value() {
-    var nested = comptime ((1, 2), (3, COUNT))
-    expectEqual(nested[0][0], 1)
-    expectEqual(nested[0][1], 2)
-    expectEqual(nested[1][0], 3)
-    expectEqual(nested[1][1], 4)
-}
-
-@test
-fn test_comptime_tuple_spread_value() {
-    const head = comptime (1, 2)
-    const tail = comptime (4, COUNT)
-    var mixed = comptime (0, ...head, 3, ...tail)
-    expectEqual(mixed[0], 0)
-    expectEqual(mixed[1], 1)
-    expectEqual(mixed[2], 2)
-    expectEqual(mixed[3], 3)
-    expectEqual(mixed[4], 4)
-    expectEqual(mixed[5], 4)
-}

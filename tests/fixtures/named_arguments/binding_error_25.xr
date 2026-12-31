@@ -1,0 +1,2 @@
+const xs=Set([1,2])
+xs.forEach(visitor:(value)=>print(value))

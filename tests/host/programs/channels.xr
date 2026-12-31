@@ -1,0 +1,24 @@
+import os
+import { Path } from path
+
+const given = try! os.args()
+
+// Every kind of input reaches the child as it is, over three pipes at once.
+fn main() throws(os.ProcessError) {
+    const cwd = given[2]
+    const args = [given[1], "echo", cwd, "quoted \"value\\", ""]
+    const environment: Map<string, string> = {"XRAY_MESSAGE": "from argv", "XRAY_UNUSED": "other"}
+    const input = os.pipe()
+    const out = os.pipe()
+    const err = os.pipe()
+    const child = os.start(given[0], args, cwd: Path(cwd), env: environment,
+        stdin: input.reader, stdout: out.writer, stderr: err.writer)
+    // The child has these ends now, so this side of them is closed.
+    print("${len(input.reader.read())} ${out.writer.write([1 as u8])}")
+    print(input.writer.write([65, 66, 67, 0, 128, 255]))
+    input.writer.close()
+    print(out.reader.readAll())
+    print(err.reader.readAll())
+    print(match (child.wait()) { os.ExitStatus.Exited { code } => code, _ => -1 })
+}
+main()

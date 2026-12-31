@@ -1,0 +1,3 @@
+struct R { private x: i64 }
+const value: R? = null
+print(try! JSON.stringify(value))

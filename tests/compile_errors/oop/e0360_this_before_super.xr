@@ -1,15 +1,12 @@
-// super() 之前实例还没被父类初始化，读 this.name 读到的是未定义的存储。
+// 参数在父类构造之前求值，此时 this.name 还没有值，读它就是在 super() 之前访问 this。
 class Animal {
     name: string
     init(name: string) { this.name = name }
 }
 class Dog extends Animal {
-    label: string
-    init(name: string) {
-        var shown = this.name
-        super(name)
-        this.label = shown
+    init() {
+        super(this.name)
     }
 }
-var d = Dog("rex")
-print(d.label)
+var d = Dog()
+print(d.name)

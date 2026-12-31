@@ -1,0 +1,6 @@
+fn main() {
+ var values: Array<string> = ["old", "two", "three"]
+ defer { print("cleanup") }
+ values[3] = "newer"
+}
+main()

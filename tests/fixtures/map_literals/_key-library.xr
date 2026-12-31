@@ -1,0 +1,1 @@
+export struct Original implements Hashable{value:i64;equals(other:Original)->bool{return this.value==other.value};hash()->i64{return this.value}}

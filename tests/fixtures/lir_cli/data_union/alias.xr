@@ -1,0 +1,2 @@
+type Value = i64 | string
+var value: Value = "hello"

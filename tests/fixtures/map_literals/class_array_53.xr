@@ -1,0 +1,5 @@
+interface Measure { read() -> i64 }
+class One implements Measure { init() {} read() -> i64 { return 1 } }
+class Two implements Measure { init() {} read() -> i64 { return 2 } }
+class Three { init() {} read() -> i64 { return 3 } }
+var values: Array<One | Two | Three> = [One(), Two(), One(), Three()]

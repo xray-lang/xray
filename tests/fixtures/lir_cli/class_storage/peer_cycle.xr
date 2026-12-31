@@ -1,0 +1,9 @@
+// Two objects that own each other could never be released.
+class Node {
+    peer: Node?
+    init() { this.peer = null }
+}
+var left = Node()
+var right = Node()
+left.peer = right
+right.peer = left

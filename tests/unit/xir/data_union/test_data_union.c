@@ -1,4 +1,5 @@
 /* Finite ordinary union: real Source/HIR/Checked ownership and failure gates. */
+#include "../../fault_points.h"
 #include "types/xty_data_union.h"
 #include "types/xcompile_memory.h"
 #include "types/xty_pool.h"
@@ -63,7 +64,7 @@ static void packet_failures(const XrXirArtifact *producer) {
     size_t writer_sites=source_fixture_compile_attempts;CHECK(writer_sites);
     xr_xir_compile_checked_packet_free(&measured);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    for(size_t p=0;p<writer_sites;++p) {
+    for(size_t p=0;p<writer_sites;p=fault_point_next(p,writer_sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p;source_fixture_compile_injected=false;
         XrXirCheckedPacket refused={0};
         CHECK(xr_xir_compile_checked_write(producer,&refused,&diagnostic)==XR_XIR_OUT_OF_MEMORY);
@@ -74,7 +75,7 @@ static void packet_failures(const XrXirArtifact *producer) {
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(producer,&packet,&diagnostic)==XR_XIR_OK);
     live=source_fixture_compile_live;bytes=source_fixture_compile_bytes;
     size_t reader_sites=0;
-    for(size_t p=0;p<=reader_sites;++p) {
+    for(size_t p=0;p<=reader_sites;p=fault_point_next(p,reader_sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;source_fixture_compile_injected=false;
         XrXirCompileContext context={0};XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
         XrCompileResourceStatus made=xr_compile_resources_new(&limits,&context.resources);
@@ -112,7 +113,7 @@ typedef struct Cancel {size_t polls,trigger;} Cancel;
 static bool cancel(const void *opaque) {Cancel *state=(Cancel *)opaque;++state->polls;return state->trigger && state->polls>=state->trigger;}
 static void failures(void) {
     size_t sites=0;
-    for(size_t p=0;p<=sites;++p) {
+    for(size_t p=0;p<=sites;p=fault_point_next(p,sites+1)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;source_fixture_compile_injected=false;
         XrXirSourceResult result={0};XrXirStatus status=check_text(source,sizeof(source)-1,NULL,&result);
         if(!p) {CHECK(status==XR_XIR_OK);sites=source_fixture_compile_attempts;CHECK(sites);facts(result.checked);}
@@ -121,7 +122,7 @@ static void failures(void) {
     }
     source_fixture_compile_fail_at=SIZE_MAX;
     size_t polls=0;
-    for(size_t p=0;p<=polls;++p) {
+    for(size_t p=0;p<=polls;p=fault_point_next(p,polls+1)) {
         Cancel state={0,p};XrCompileRequestControl control={0};
         CHECK(xr_compile_request_control_init(&(XrCompileRequestOptions){.cancel_poll=cancel,.cancel_context=&state},&control)==XR_COMPILE_RESOURCE_OK);
         XrXirSourceResult result={0};XrXirStatus status=check_text(source,sizeof(source)-1,&control,&result);

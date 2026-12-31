@@ -1,0 +1,3 @@
+struct Item{x:i64}
+var item=Item{x:1}
+var value:JSON.Value=item
