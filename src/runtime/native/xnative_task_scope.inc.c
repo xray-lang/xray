@@ -192,12 +192,15 @@ static void scope_member_finished(XrtScheduler *s, XrtTask *task) {
     XrtTaskScope *scope = task_scope(task);
     XR_CHECK(scope->scheduler == s && scope->pending, "completed task must be a pending scope member");
     --scope->pending;
-    XrtTaskResult result = task->step.result;
-    if (scope->isolated && result.kind == XRT_TASK_ERROR &&
-        xrt_native_task_error_taken(result).kind != XRT_TASK_ERROR) ++scope->failed;
-    else if (result.kind == XRT_TASK_ERROR) {
-        if (!result.failure) result.value |= (int64_t)((uint64_t)scope_member(task)->member_error << 32);
-        scope_record(scope,result);
+    /* Whoever awaited the task may be taking its value away right now; an
+     * error stays. */
+    if (task->step.result.kind == XRT_TASK_ERROR) {
+        XrtTaskResult result = task->step.result;
+        if (scope->isolated && xrt_native_task_error_taken(result).kind != XRT_TASK_ERROR) ++scope->failed;
+        else {
+            if (!result.failure) result.value |= (int64_t)((uint64_t)scope_member(task)->member_error << 32);
+            scope_record(scope,result);
+        }
     } else scope_release_member(scope,task);
     scope_finish(scope);
 }
