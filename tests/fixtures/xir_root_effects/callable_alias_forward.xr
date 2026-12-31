@@ -1,7 +1,7 @@
 fn wrap(callback: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
     return fn(value: i64) -> i64 { return callback(value) }
 }
-fn relay(callback: escaping nosuspend fn(i64) -> i64) -> fn(i64) -> i64 {
+fn relay(callback: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
     const a0: fn(i64) -> i64 = callback
     const a1: fn(i64) -> i64 = a0
     const a2: fn(i64) -> i64 = a1

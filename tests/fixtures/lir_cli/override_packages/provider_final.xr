@@ -1,0 +1,9 @@
+export class Base {
+    init() {}
+    value() -> i64 { return 1 }
+}
+
+@strict(suspend)
+export fn invoke(receiver: Base) -> i64 {
+    return receiver.value()
+}

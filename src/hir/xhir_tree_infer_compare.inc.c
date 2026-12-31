@@ -512,7 +512,7 @@ static void write_comparison(HirTyper *t, HirFieldComparison shape, XrHirDefId f
         put(t, &form, ", N0");
         put_arguments(t, &form, owner);
     }
-    put(t, &form, ")\nnosuspend fn compare");
+    put(t, &form, ")\nfn compare");
     put_comparison_header(t, &form, owner, relation);
     if (def_at(t, owner)->comparisons & (relation.equality ? XR_HIR_HAS_EQUAL : XR_HIR_HAS_LESS)) {
         put(t, &form, relation.equality ? "    return a == b\n}\n" :
@@ -531,7 +531,7 @@ static void write_comparison(HirTyper *t, HirFieldComparison shape, XrHirDefId f
     if (form.read) {
         put(t, &form, "    return ");
         put(t, &form, form.read);
-        put(t, &form, "(a, b)\n}\nnosuspend fn ");
+        put(t, &form, "(a, b)\n}\nfn ");
         put(t, &form, form.read);
         put_comparison_header(t, &form, owner, relation);
     }
@@ -543,7 +543,7 @@ static void write_comparison(HirTyper *t, HirFieldComparison shape, XrHirDefId f
     put(t, &form, relation.equality || relation.inclusive ? "    return true\n}\n" : "    return false\n}\n");
     const XrHirDefId reader = close_form(t, &form);
     if (reader) {
-        def_at(t, reader)->flags |= XR_HIR_DEF_COMPARE_FIELDS;
+        def_at(t, reader)->flags |= XR_HIR_DEF_COMPARE_FIELDS | XR_HIR_DEF_NO_SUSPEND;
         if (key)
             HIR_ROWS(SIGNATURES, XrHirSignature)[def_at(t, owner)->signature - 1].comparisons.equal = reader;
         /* Nested comparisons of private fields run with the type's

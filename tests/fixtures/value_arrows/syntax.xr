@@ -1,6 +1,6 @@
-fn modifiers(first: nosuspend fn(i64) -> i64,
+fn modifiers(first: fn(i64) -> i64,
              second: escaping fn(i64) -> i64,
-             third: escaping nosuspend fn(i64) -> i64) {}
+             third: escaping fn(i64) -> i64) {}
 const mutate = (value: ref i64) => { value += 1 }
 const consume = (value: move Buffer) => value
 const empty = () => {}

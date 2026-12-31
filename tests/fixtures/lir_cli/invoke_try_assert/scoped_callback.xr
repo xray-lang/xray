@@ -2,7 +2,7 @@ enum Failure {
     Negative
 }
 
-fn checked(callback: nosuspend fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
+fn checked(callback: fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
     const result = callback(value)
     if (result < 0) {
         throw Failure.Negative
@@ -10,13 +10,13 @@ fn checked(callback: nosuspend fn(i64) -> i64, value: i64) throws(Failure) -> i6
     return result
 }
 
-fn forwarded(callback: nosuspend fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
+fn forwarded(callback: fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
     return checked(callback, value)
 }
 
 fn work(seed: i64) {
     var sum = seed
-    const transform: nosuspend fn(i64) -> i64 = value => {
+    const transform: fn(i64) -> i64 = value => {
         sum += value
         return sum
     }

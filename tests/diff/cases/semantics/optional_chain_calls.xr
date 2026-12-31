@@ -98,7 +98,7 @@ fn functions(empty: Tree?) {
     print(tree?.run?.(arg(1)), hits)
     tree!.run = fn(x: i64) -> i64 { return x + 100 }
     print(tree?.run?.(arg(1)), empty?.run?.(arg(1)), hits)
-    const later: (fn(i64) -> i64)? = fn(x: i64) -> i64 {
+    const later: (suspend fn(i64) -> i64)? = fn(x: i64) -> i64 {
         time.sleep(1)
         return x * 3
     }

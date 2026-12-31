@@ -48,7 +48,7 @@ fn early(n: i64) -> i64 {
 }
 
 const seen = Atomic<i64>(0)
-fn count(body: nosuspend fn()) { body() }
+fn count(body: fn()) { body() }
 fn counted(n: i64) -> i64 {
     for (i in 0..n) { count(() => { seen.fetchAdd(1) }) }
     return n

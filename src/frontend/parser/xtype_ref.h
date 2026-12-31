@@ -79,8 +79,8 @@ typedef struct XrTypeRef {
     bool requires_nothrow;             /* FUNCTION: compiler-inferred HOF specialization */
     bool function_rest;               /* FUNCTION: final READ element type */
     bool parameter_escaping;           /* Explicit qualifier on a parameter type occurrence. */
-    bool requires_nosuspend;           /* FUNCTION: explicit source type qualifier */
-    bool nosuspend_first;              /* FUNCTION: written before the execution bound */
+    bool may_suspend;                  /* FUNCTION: 'suspend' written in front */
+    bool through_alias;                /* the source names an alias of this type */
     uint16_t groups;                   /* Parentheses that the source wrote around the type. */
     XrCallableThreadSyntax callable_thread; /* FUNCTION: explicit root execution bound */
     XrThrowsClause throws_clause;      /* FUNCTION: explicit source error clause */

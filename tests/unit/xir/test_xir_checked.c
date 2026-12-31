@@ -292,9 +292,9 @@ static void callable_contracts(void) {
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     const uint32_t signature_wire[] = {3,0,0,
-        XR_XIR_TYPE_CALLABLE,0,1,XR_XIR_I64,0,0,XR_XIR_STRING,XR_XIR_NEVER,0,
-        XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,0,
-        XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_UNIT,XR_XIR_NEVER,0};
+        XR_XIR_TYPE_CALLABLE,0,1,XR_XIR_I64,0,0,XR_XIR_STRING,XR_XIR_NEVER,XR_XIR_CALLABLE_NO_SUSPEND,
+        XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,XR_XIR_CALLABLE_NO_SUSPEND,
+        XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_UNIT,XR_XIR_NEVER,XR_XIR_CALLABLE_NO_SUSPEND};
     (void)packet_find_fields(&packet,signature_wire,sizeof(signature_wire)/sizeof(*signature_wire));
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
@@ -303,7 +303,8 @@ static void callable_contracts(void) {
     XrXirModule module = *xr_xir_compile_artifact_module(closed);
     CHECK(!module.generics && module.types->count == 3);
     const XrXirTypeNode *nested = xr_xir_callable_signature(module.types, (XrXirType) 257);
-    CHECK(nested && nested->parameter_count == 1 && nested->parameters[0].type == 256 && nested->result == 256 && nested->flags == 0u);
+    CHECK(nested && nested->parameter_count == 1 && nested->parameters[0].type == 256 && nested->result == 256 &&
+        nested->flags == XR_XIR_CALLABLE_NO_SUSPEND);
     CHECK(module.functions[1].result == XR_XIR_CONSTRUCTED_TYPE_BASE + 1);
     XrXirCompileContext sendable_budget = consumer_context_default();
     CHECK(xr_xir_compile_type_satisfies(&sendable_budget, &module, 0, (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE, (XrXirConstraint){.markers = XR_XIR_CONSTRAINT_SENDABLE}) == XR_XIR_BAD_TYPE);
@@ -316,7 +317,7 @@ static void callable_contracts(void) {
     XrXirTypes types = {signatures, 3, NULL, NULL}; module.types = &types;
     for (unsigned attack = 0; attack < 10; ++attack) {
         XrXirTypeNode saved = signatures[2];
-        if (attack == 0) signatures[0].flags = 1;
+        if (attack == 0) signatures[0].flags = 0; /* a parameter of another function type leaves nothing open */
         if (attack == 1) parameter.mode = 1;
         if (attack == 2) parameter.type = XR_XIR_UNIT;
         if (attack == 3) parameter.type = (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -328,7 +329,7 @@ static void callable_contracts(void) {
         if (attack == 9) signatures[2].parameters = &parameter;
         CHECK(xir_fixture_verify(suite_context, &module, NULL) != XR_XIR_OK);
         parameter = (XrXirCallableParameter) {XR_XIR_I64, 0,0};
-        signatures[0].flags = 0; signatures[2] = saved; types.count = 3;
+        signatures[0].flags = XR_XIR_CALLABLE_NO_SUSPEND; signatures[2] = saved; types.count = 3;
     }
     CHECK(xir_fixture_verify(suite_context, &module, NULL) == XR_XIR_OK);
     XrXirCompileContext budget = consumer_context_default(); budget.limits.parameters = 1;
@@ -378,7 +379,7 @@ static void generic_callable_depth(void) {
         signatures[i].kind = XR_XIR_TYPE_CALLABLE;
         signatures[129+i].kind = XR_XIR_TYPE_CALLABLE;
         signatures[i].element=signatures[129+i].element=XR_XIR_NEVER;
-        signatures[i].flags = signatures[129+i].flags = 0;
+        signatures[i].flags = signatures[129+i].flags = XR_XIR_CALLABLE_NO_SUSPEND;
         signatures[i].result = (XrXirType) (i ? XR_XIR_CONSTRUCTED_TYPE_BASE+i-1 : XR_XIR_TYPE_PARAMETER_BASE);
         signatures[i].parameter_span = 1;
         signatures[129+i].result = i ? (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+129+i-1) : XR_XIR_STRING;
@@ -499,8 +500,8 @@ static void nonescape_bound_prefix(void) {
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirType thunk = XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
     XrXirTypeNode nodes[] = {
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=callable}
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_NO_SUSPEND},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=callable,.flags=XR_XIR_CALLABLE_NO_SUSPEND}
     };
     XrXirTypes types = {.nodes=nodes,.count=2};
     XrXirInstruction root[] = {
@@ -1633,13 +1634,13 @@ int main(void) {
     consumer_context=consumer_context_default();
     callable_contracts(); function_ir_rejections();
     XrXirArtifact *checked = checked_fixture(suite_context), *decoded = NULL;
-    XrXirFunctionEffects control = {XR_XIR_EFFECT_UNKNOWN, true};
+    XrXirFunctionEffects control = {true, true};
     CHECK(xr_xir_checked_control(NULL, 0, &control) == XR_XIR_BAD_STRUCTURE);
     CHECK(xr_xir_checked_control(checked, 0, NULL) == XR_XIR_BAD_STRUCTURE);
     const uint32_t last = checked->module.function_count - 1;
     CHECK(xr_xir_checked_control(checked, last + 1, &control) == XR_XIR_BAD_VALUE);
     CHECK(xr_xir_checked_control(checked, UINT32_MAX, &control) == XR_XIR_BAD_VALUE);
-    CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional);
+    CHECK(control.may_suspend && control.suspend_conditional);
     CHECK(xr_xir_checked_control(checked, last, &control) == XR_XIR_OK);
     CHECK(xr_xir_checked_control(checked, 3, &control) == XR_XIR_OK);
     const XrXirEffectFacts original = xr_xir_effects_read(checked->checked_effects, 3);
@@ -1648,17 +1649,17 @@ int main(void) {
         XrXirArtifact unavailable = *checked;
         unavailable.checked_effects = NULL;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
-        XrXirFunctionEffects sentinel = {XR_XIR_EFFECT_UNKNOWN, true};
+        XrXirFunctionEffects sentinel = {true, true};
         unavailable = *checked;
         unavailable.context = consumer_context_default();
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
         CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel) == XR_XIR_BAD_STRUCTURE);
-        CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
+        CHECK(sentinel.may_suspend && sentinel.suspend_conditional);
         unavailable = *checked;
         ++unavailable.module.function_count;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
         CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel) == XR_XIR_BAD_STRUCTURE);
-        CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
+        CHECK(sentinel.may_suspend && sentinel.suspend_conditional);
         unavailable = *checked;
         unavailable.evaluation_only = 1;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STAGE);
@@ -1687,8 +1688,8 @@ int main(void) {
     xr_xir_compile_checked_packet_free(&second);
     CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
     /* The copied facts outlive their producer. */
-    CHECK(original.control.suspend == XR_XIR_EFFECT_NONE);
-    CHECK(control.suspend == original.control.suspend &&
+    CHECK(!original.control.may_suspend);
+    CHECK(control.may_suspend == original.control.may_suspend &&
         control.suspend_conditional == original.control.suspend_conditional);
     CHECK(xr_xir_compile_artifact_module(decoded)->functions[3].error_type == XR_XIR_NEVER);
     const XrXirDeclarations *d = xr_xir_compile_artifact_module(decoded)->declarations;

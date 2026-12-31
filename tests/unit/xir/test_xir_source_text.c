@@ -1801,7 +1801,7 @@ static void timeout_shape(const XrXirArtifact *artifact) {
             CHECK(done->op == XR_XIR_TASK_AWAIT && done->args[0] == wait->args[0]);
             const XrXirTypeNode *task = xr_xir_type_node(module->types, xr_xir_operand_type(body, wait->args[0]));
             CHECK(task && task->kind == XR_XIR_TYPE_TASK);
-            CHECK(xr_xir_effects_read(effects, f).control.suspend == XR_XIR_EFFECT_MAY);
+            CHECK(xr_xir_effects_read(effects, f).control.may_suspend);
             ++waits;
         }
     }

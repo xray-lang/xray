@@ -1,12 +1,12 @@
 import time
 
-fn choose(bias: i64, cutoff: i64) -> fn(i64) -> i64 {
+fn choose(bias: i64, cutoff: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         if (x <= cutoff) { time.sleep(1) }
         return (x * 5 - bias) ^ 3
     }
 }
-fn withPrint(cutoff: i64) -> fn(i64) -> i64 {
+fn withPrint(cutoff: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         if (x == cutoff) { time.sleep(1) }
         print(x)

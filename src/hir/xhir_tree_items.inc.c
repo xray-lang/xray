@@ -491,6 +491,17 @@ static bool is_test(const HirCallable *callable) {
     return false;
 }
 
+/* Whether the declaration itself forbids a wait. The operators do as well; a
+ * library function chosen by its type arguments stands in for one of them. */
+static bool never_waits(const HirCallable *callable) {
+    for (int i = 0; i < callable->attribute_count; ++i) {
+        const XrAttribute *attribute = callable->attributes ? callable->attributes[i] : NULL;
+        if (attribute && (attribute->kind == ATTR_STRICT || attribute->kind == ATTR_BY_TYPE))
+            return true;
+    }
+    return false;
+}
+
 /* A default sees the parameters before it and not the ones after. The node
  * stands at the written mode, and the definition at the name. */
 static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrParamNode *parameter) {
@@ -541,7 +552,8 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     XrHirDefinition *row = def_at(b, definition);
     row->node = node;
     row->flags |= callable.flags | (xr_function_is_unsafe(callable.modifiers) ? XR_HIR_DEF_UNSAFE : 0u) |
-        (xr_function_is_nosuspend(callable.modifiers) ? XR_HIR_DEF_NO_SUSPEND : 0u) | thread_flags(&callable);
+        (xr_function_is_suspend(callable.modifiers) ? XR_HIR_DEF_SUSPENDS : 0u) |
+        (never_waits(&callable) ? XR_HIR_DEF_NO_SUSPEND : 0u) | thread_flags(&callable);
     XrHirDefId outer_function = b->function, outer_receiver = b->receiver;
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);

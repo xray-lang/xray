@@ -2,7 +2,7 @@ fn worker() -> i64 { return 1 }
 
 class Base {
     init() {}
-    value() -> i64 { return 1 }
+    suspend fn value() -> i64 { return 1 }
 }
 
 class Derived extends Base {
@@ -11,7 +11,7 @@ class Derived extends Base {
 }
 
 fn accept(value: Base) {
-    const limited: nosuspend fn() -> i64 = fn() -> i64 {
+    const limited: fn() -> i64 = fn() -> i64 {
         return value.value()
     }
 }

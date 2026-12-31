@@ -49,5 +49,8 @@
   },
   "sendable_generic_parts": {
     "stdout": "3 2\n3 p 4\n2\ndeep\n"
+  },
+  "declared_suspension_in_classes": {
+    "stdout": "plain 21 22\n0\n1\n2\nwaited 0\nwaited 1\n5 6 7 8\n0\n1\nwaited 0\nwaited 1\n9\nslow 42 23\n0\n10\n20\nwaited 0\nwaited 10\n10 7 14 9\n0\n10\nwaited 0\nwaited 10\n37\n221\n444\n"
   }
 }

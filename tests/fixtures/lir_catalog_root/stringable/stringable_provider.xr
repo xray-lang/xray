@@ -7,14 +7,16 @@ export class Base implements Stringable {
 
 class Child extends Base {
     init() { super() }
-    override toString() -> string {
-        time.sleep(1)
-        return "child"
-    }
+    override toString() -> string { return "child" }
 }
 
 export fn make() -> Base {
     return Child()
+}
+
+export fn slowly() -> string {
+    time.sleep(1)
+    return "slow"
 }
 
 export class Bare {

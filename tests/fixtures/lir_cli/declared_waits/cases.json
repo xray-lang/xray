@@ -1,0 +1,29 @@
+{
+  "both_kinds": {
+    "stdout": "31\n30\n"
+  },
+  "plain_calls": {
+    "stdout": "31\n21\n",
+    "c_count": {
+      "XrtTaskStep xrl_f": 0
+    }
+  },
+  "spread_functions": {
+    "stdout": "5\n16\n45\n"
+  },
+  "class_callbacks": {
+    "stdout": "6111015 7 40\n11220155 16 420\n-1010101 -2 -2\n6111015\n11220155\n"
+  },
+  "frame_closure_beside_wait": {
+    "stdout": "1 30\n1 30\n"
+  },
+  "generic_function_arguments": {
+    "stdout": "8 8 15\n"
+  },
+  "c_entry_beside_value": {
+    "stdout": "405 10 6 14 4\n"
+  },
+  "closures_over_callbacks": {
+    "stdout": "7\n16\n8\n23\n16\n9\n20\ntext!\n7\n2\n7\n[2, 3, 4]\n[8, 9]\nodd\n2\n8\n3\n7\n"
+  }
+}

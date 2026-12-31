@@ -125,10 +125,11 @@
 #define XR_ERR_ANALYZE_BORROW_CONFLICT 382
 #define XR_ERR_ANALYZE_BORROW_ESCAPE 383
 #define XR_ERR_ANALYZE_BORROW_SOURCE 384
-/* A generator body reached, or could not be proven not to reach, the scheduler.
- * A generator frame is resumed by the iterator driving it; parking it on the
- * scheduler instead strands the driver and drops the remaining yields. */
-#define XR_ERR_ANALYZE_GENERATOR_SUSPEND 385
+/* A function that may suspend stands where a call must never suspend: in a place
+ * whose type is a plain `fn`, for a callback that its receiver calls without
+ * waiting, for a method that never does, in a thread or under
+ * `@strict(suspend)`. */
+#define XR_ERR_ANALYZE_MUST_NOT_SUSPEND 385
 /* A generator body registered a deferred action.  A generator abandoned before
  * exhaustion is never resumed, so the deferred action would silently not run --
  * an unrunnable cleanup in the language's only deterministic cleanup mechanism. */

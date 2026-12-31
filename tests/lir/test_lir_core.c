@@ -3307,7 +3307,8 @@ static void identity_cell_failure_edges(void) {
     }
 }
 
-/* A synchronous function may be used at a suspending type, but never the reverse. */
+/* A sendable function may be used at a plain type, but never the reverse. Whether
+ * a call through a value can wait stands at the call and not in the type. */
 static void callable_failure_bit(void) {
     enum { QUIET_CALL, QUIET_WITH_EDGE, WIDEN, NARROW, LOUD_REF, VARIANTS };
     for (unsigned variant = QUIET_CALL; variant < VARIANTS; ++variant) {
@@ -3315,7 +3316,7 @@ static void callable_failure_bit(void) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirCallableParameter parameter = {.type = XR_LIR_I64};
         XrLirCallableType signature = {.parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
-            .flags = XR_LIR_CALLABLE_NO_SUSPEND};
+            .flags = XR_LIR_CALLABLE_SENDABLE};
         XrLirType quiet_type = 0, loud_type = 0;
         OK(xr_lir_callable_type(m, &signature, &quiet_type));
         signature.flags = 0;
@@ -3352,7 +3353,8 @@ static void callable_failure_bit(void) {
             value = widened;
         }
         XrLirValue operands[] = {value, input}, result;
-        XrLirInstruction call = {.op = XR_LIR_CALL_INDIRECT, .type = XR_LIR_I64, .operands = operands, .operand_count = 2};
+        XrLirInstruction call = {.op = XR_LIR_CALL_INDIRECT, .type = XR_LIR_I64, .operands = operands, .operand_count = 2,
+            .bits = variant == WIDEN ? 0 : XR_LIR_CALL_SYNC};
         OK(xr_lir_emit_value(m, entry, &call, &result));
         if (variant == QUIET_WITH_EDGE || variant == WIDEN) {
             XrLirType landing_type = XR_LIR_U8;

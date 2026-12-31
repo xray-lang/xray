@@ -113,7 +113,7 @@ static XrXirStatus effect_unwind_values(EffectSharedLoan *check, uint32_t functi
     const XrXirFunction *body = &check->input.module->functions[function];
     for (uint32_t i = 0; i < body->instruction_count && effect_check_poll(check->build); ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        check->facts[i] &= XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_OPEN;
+        check->facts[i] &= XIR_INSTRUCTION_SUSPENDS;
         if (!check->facts[i] || xr_xir_instruction_may_cancel(op)) continue;
         /* A block would not name its unwind tree for any other operation. */
         if (op->op != XR_XIR_SCOPE_BEGIN && op->op != XR_XIR_SCOPE_JOIN) return XR_XIR_BAD_STRUCTURE;
@@ -134,8 +134,11 @@ static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t
     const EffectCheckedRoots *roots = build->roots;
     const XrXirFunction *body = &check->input.module->functions[function];
     uint32_t node = roots->function[function].root;
-    if (!body->instruction_count || (!effect_checked_suspend_mask(roots, node) &&
-        !xr_xir_function_timed_test(check->input.module->declarations, function))) return XR_XIR_OK;
+    /* A generator hands its task to the consumer at each yield. */
+    const XrXirDeclarations *declarations = check->input.module->declarations;
+    const bool yields = declarations && (declarations->functions[function].promises & XR_XIR_FUNCTION_GENERATOR);
+    if (!body->instruction_count || (!yields && !effect_checked_waits(roots, node) &&
+        !xr_xir_function_timed_test(declarations, function))) return XR_XIR_OK;
     bool has_view = false, has_ref = false, unwinds = false;
     for (uint32_t b = 0; b < body->block_count; ++b) unwinds |= body->blocks[b].unwind != 0;
     for (uint32_t p = 0; p < body->parameter_count && effect_check_poll(build); ++p)

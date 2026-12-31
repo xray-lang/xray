@@ -295,7 +295,8 @@ static SourceTypeRefForm source_type_ref_form(const SourceContext *ctx, const So
         .name = made ? ((const SourceMadeType *)type)->name : source_tree_text(ctx, row->name),
         .parameter_escaping = row->flags & XR_HIR_SYNTAX_ESCAPING,
         .function_rest = row->flags & XR_HIR_SYNTAX_REST_LAST,
-        .requires_nosuspend = row->flags & XR_HIR_SYNTAX_NO_SUSPEND, .lends = row->flags & XR_HIR_SYNTAX_LENDS,
+        .may_suspend = row->flags & XR_HIR_SYNTAX_SUSPENDS, .through_alias = row->flags & XR_HIR_SYNTAX_ALIASED,
+        .lends = row->flags & XR_HIR_SYNTAX_LENDS,
         .throws_clause = {.line = (int)row->throws_line,
             .column = (int)row->throws_column},
         .name_span = row->range,
@@ -744,7 +745,7 @@ static SourceFunctionDeclForm source_function_decl_form(const SourceContext *ctx
         .return_type = source_written_type(ctx, signature->result), .borrow_origins = source_lenders(ctx, signature),
         .borrow_origin_count = (int)signature->origin_count, .body = source_only(ctx, node),
         .is_extern = flags & XR_HIR_DEF_EXTERN, .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
-        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND, .thread = source_thread_promise(flags),
+        .never_waits = flags & XR_HIR_DEF_NO_SUSPEND, .thread = source_thread_promise(flags),
         .native = signature->native ? &ctx->tree->view.attributes[signature->native - 1] : NULL,
         .attributes = source_attributes(ctx, signature), .attr_count = (int)signature->attribute_count,
         .extern_abi = source_tree_text(ctx, signature->extern_abi), .extern_flags = signature->extern_flags,
@@ -764,13 +765,14 @@ static SourceMethodDeclForm source_method_decl_form(const SourceContext *ctx, co
         .borrow_origins = source_lenders(ctx, signature), .borrow_origin_count = (int)signature->origin_count,
         .borrow_origin_syntax = (XrBorrowOriginSyntaxState)signature->origin_syntax, .body = source_only(ctx, node),
         .receiver_mode = receiver ? (XrParamMode)receiver->mode : XR_PARAM_READ,
-        .attr_count = (int)signature->attribute_count,
+        .attributes = source_attributes(ctx, signature), .attr_count = (int)signature->attribute_count,
         .is_constructor = method->kind == XR_HIR_DEF_CONSTRUCTOR, .is_override = flags & XR_HIR_DEF_OVERRIDE,
         .is_static = flags & XR_HIR_DEF_STATIC, .is_private = flags & XR_HIR_DEF_PRIVATE,
         .is_protected = flags & XR_HIR_DEF_PROTECTED, .is_getter = flags & XR_HIR_DEF_GETTER,
         .is_setter = flags & XR_HIR_DEF_SETTER, .is_static_constructor = flags & XR_HIR_DEF_TYPE_INIT,
         .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
-        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND, .thread = source_thread_promise(flags)};
+        .never_waits = flags & XR_HIR_DEF_NO_SUSPEND, .may_suspend = flags & XR_HIR_DEF_SUSPENDS,
+        .thread = source_thread_promise(flags)};
     if (receiver) form.receiver_mode_span = (XrNameSpan){(int)receiver->range.line, (int)receiver->range.column};
     form.params = source_parameters(ctx, node, &form.param_count);
     form.is_variadic = form.param_count &&

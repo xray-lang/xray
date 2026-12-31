@@ -1,13 +1,14 @@
 @entry(main)
 
-type MainRead = main nosuspend fn() -> i64
+type MainRead = main fn() -> i64
 type WorkerRead = sendable fn() -> i64
 
 class State { counter: i64 = 39 }
 const state = State()
 
 fn read() -> i64 { return state.counter }
-nosuspend fn pure() -> i64 { return 3 }
+@strict(suspend)
+fn pure() -> i64 { return 3 }
 
 fn preserve(callback: escaping main fn() -> i64) -> main fn() -> i64 {
     return callback

@@ -1,0 +1,9 @@
+// `print` and string templates call `toString` where nothing may wait.
+import time
+
+class Slow implements Stringable {
+    init() {}
+    toString() -> string { time.sleep(1); return "slow" }
+}
+
+print("${Slow()}")

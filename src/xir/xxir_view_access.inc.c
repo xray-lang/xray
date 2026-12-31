@@ -851,7 +851,7 @@ static XrXirStatus view_access_callable_captures(ViewAccess *a,const XrXirViewOw
         if(status!=XR_XIR_OK || empty)return status;
         bool conditional=false;status=view_access_callback_entry(a,event,receiver,&conditional);
         if (status!=XR_XIR_OK || conditional) return status;
-        /* Arity and NoSuspend do not describe an unknown callable's captures. */
+        /* The type of an unknown function does not describe its captures. */
         return view_access_unknown_code(a,event);
     }
     const XrXirInstruction *binding=&a->body->instructions[producer];

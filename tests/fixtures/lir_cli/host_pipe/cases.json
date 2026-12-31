@@ -1,11 +1,42 @@
 {
-  "open_cancel": {"set_env": {"XRAY_WORKERS": "1"}, "stdout": "1\npipe published and retired\ntask cancelled at checkpoint\n"},
-  "read_cancel": {"set_env": {"XRAY_WORKERS": "1"}, "stdout": "[5]\npipe read cancelled and retired\n"},
-  "write_cancel": {"set_env": {"XRAY_WORKERS": "1"}, "stdout": "pipe write cancelled and retired\n"},
-  "recovered_wait": {"set_env": {"XRAY_WORKERS": "1"}, "exit": 1, "stderr": "[Uncaught Panic] E0445: pipe retired\n    at {source}:23:5\n"},
-  "private_names": {"source_error": ":3:5: error: E0503: the module exports nothing with the name `__pipeOpen`\n{source}:4:5: error: E0503: the module exports nothing with the name `__pipeRead`\n{source}:5:5: error: E0503: the module exports nothing with the name `__pipeWrite`\n{source}:6:5: error: E0503: the module exports nothing with the name `__pipeClose`\n{source}:7:5: error: E0503: the module exports nothing with the name `__processSpawn`\n{source}:8:5: error: E0503: the module exports nothing with the name `__processPoll`\n{source}:9:5: error: E0503: the module exports nothing with the name `__processSignal`\n{source}:10:5: error: E0503: the module exports nothing with the name `__processAbandon`\n{source}:11:5: error: E0503: the module exports nothing with the name `__isLinux`\n{source}:12:5: error: E0503: the module exports nothing with the name `__isArm64`\n{source}:13:5: error: E0503: the module exports nothing with the name `__cpuCount`\n{source}:14:5: error: E0503: the module exports nothing with the name `__hostname`\n{source}:15:5: error: E0503: the module exports nothing with the name `__workingDirectory`\n{source}:16:5: error: E0503: the module exports nothing with the name `__uid`\n{source}:17:5: error: E0503: the module exports nothing with the name `__gid`\n{source}:18:5: error: E0503: the module exports nothing with the name `__totalMemory`\n{source}:19:5: error: E0503: the module exports nothing with the name `__freeMemory`\n{source}:20:5: error: E0503: the module exports nothing with the name `__uptime`\n{source}:21:5: error: E0503: the module exports nothing with the name `__getpid`\n{source}:22:5: error: E0503: the module exports nothing with the name `__ppid`\n{source}:23:5: error: E0503: the module exports nothing with the name `__loadavg`\n{source}:24:5: error: E0503: the module exports nothing with the name `__kill`\n{source}:25:5: error: E0503: the module exports nothing with the name `__envValue`\n{source}:26:5: error: E0503: the module exports nothing with the name `__environmentBlock`\n{source}:27:5: error: E0503: the module exports nothing with the name `__argumentBlock`\n{source}:28:5: error: E0503: the module exports nothing with the name `__accountName`\n{source}:29:5: error: E0503: the module exports nothing with the name `__accountHome`\n{source}:31:10: error: E0503: the module exports nothing with the name `__threadPause`\n{source}:32:10: error: E0503: the module exports nothing with the name `__FileStorage`"},
-  "nosuspend": {"source_error": ":4:5: error: a nosuspend function must not suspend: `readOnce` -> `read` -> `__pipeRead`, which may suspend\n{source}:7:5: error: a nosuspend function must not suspend: `writeOnce` -> `write` -> `__pipeWrite`, which may suspend"},
-  "closed_ends": {"stdout": "0\n0\nfalse\n[1, 2]\n"},
-  "roundtrip": {"stdout": "[0, 128]\n[255]\n[0]\n[128]\n[255]\n[]\n"},
-  "task_handoff": {"stdout": "300000\n42\n"}
+  "open_cancel": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\npipe published and retired\ntask cancelled at checkpoint\n"
+  },
+  "read_cancel": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "[5]\npipe read cancelled and retired\n"
+  },
+  "write_cancel": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "pipe write cancelled and retired\n"
+  },
+  "recovered_wait": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0445: pipe retired\n    at {source}:23:5\n"
+  },
+  "private_names": {
+    "source_error": ":3:5: error: E0503: the module exports nothing with the name `__pipeOpen`\n{source}:4:5: error: E0503: the module exports nothing with the name `__pipeRead`\n{source}:5:5: error: E0503: the module exports nothing with the name `__pipeWrite`\n{source}:6:5: error: E0503: the module exports nothing with the name `__pipeClose`\n{source}:7:5: error: E0503: the module exports nothing with the name `__processSpawn`\n{source}:8:5: error: E0503: the module exports nothing with the name `__processPoll`\n{source}:9:5: error: E0503: the module exports nothing with the name `__processSignal`\n{source}:10:5: error: E0503: the module exports nothing with the name `__processAbandon`\n{source}:11:5: error: E0503: the module exports nothing with the name `__isLinux`\n{source}:12:5: error: E0503: the module exports nothing with the name `__isArm64`\n{source}:13:5: error: E0503: the module exports nothing with the name `__cpuCount`\n{source}:14:5: error: E0503: the module exports nothing with the name `__hostname`\n{source}:15:5: error: E0503: the module exports nothing with the name `__workingDirectory`\n{source}:16:5: error: E0503: the module exports nothing with the name `__uid`\n{source}:17:5: error: E0503: the module exports nothing with the name `__gid`\n{source}:18:5: error: E0503: the module exports nothing with the name `__totalMemory`\n{source}:19:5: error: E0503: the module exports nothing with the name `__freeMemory`\n{source}:20:5: error: E0503: the module exports nothing with the name `__uptime`\n{source}:21:5: error: E0503: the module exports nothing with the name `__getpid`\n{source}:22:5: error: E0503: the module exports nothing with the name `__ppid`\n{source}:23:5: error: E0503: the module exports nothing with the name `__loadavg`\n{source}:24:5: error: E0503: the module exports nothing with the name `__kill`\n{source}:25:5: error: E0503: the module exports nothing with the name `__envValue`\n{source}:26:5: error: E0503: the module exports nothing with the name `__environmentBlock`\n{source}:27:5: error: E0503: the module exports nothing with the name `__argumentBlock`\n{source}:28:5: error: E0503: the module exports nothing with the name `__accountName`\n{source}:29:5: error: E0503: the module exports nothing with the name `__accountHome`\n{source}:31:10: error: E0503: the module exports nothing with the name `__threadPause`\n{source}:32:10: error: E0503: the module exports nothing with the name `__FileStorage`"
+  },
+  "strict_suspend": {
+    "source_error": ":5:5: error: E0385: `readOnce` must never suspend: `readOnce` -> `read` -> `__pipeRead`, which may suspend\n{source}:9:5: error: E0385: `writeOnce` must never suspend: `writeOnce` -> `write` -> `__pipeWrite`, which may suspend"
+  },
+  "closed_ends": {
+    "stdout": "0\n0\nfalse\n[1, 2]\n"
+  },
+  "roundtrip": {
+    "stdout": "[0, 128]\n[255]\n[0]\n[128]\n[255]\n[]\n"
+  },
+  "task_handoff": {
+    "stdout": "300000\n42\n"
+  }
 }

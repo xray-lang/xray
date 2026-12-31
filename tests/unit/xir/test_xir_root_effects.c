@@ -342,9 +342,9 @@ static void stored_environment_ownership(void) {
 }
 #include "xir_entry_footprint_cases.h"
 #include "xir_result_environment_cases.h"
-/* A callback's wait stays symbolic in every function that takes the callback,
- * whether it calls it or only binds it into a closure, and in the closure. It
- * becomes a fact where the callback is known. */
+/* A callback's wait stays symbolic in a function that calls the callback and in
+ * a closure that binds it. The function that only makes the closure does not
+ * wait. The wait becomes a fact where the callback is known. */
 static void direct_equations(void) {
     XrXirTypeNode callable = {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_I64,
         .element = XR_XIR_NEVER};
@@ -387,18 +387,14 @@ static void direct_equations(void) {
     attempts = 0;
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     size_t sites = attempts;
-    CHECK(effect_check_suspend_bits(roots, roots->function[0].root)[0] == 4);
-    CHECK(effect_check_suspend_bits(roots, roots->function[1].root)[0] == 2);
-    CHECK(effect_check_suspend_bits(roots, roots->function[2].root)[0] == 2);
-    CHECK(effect_check_suspend_bits(roots, roots->function[3].root)[0] == 4);
-    CHECK(effect_check_suspend_bits(roots, roots->function[3].result)[0] == 4);
-    /* The call may wait through its argument, and nothing says what the
-     * function value that it returns does. */
-    CHECK(effect_check_suspend_bits(roots, roots->function[4].root)[0] == 3);
+    CHECK(effect_check_suspend_bits(roots, roots->function[0].root)[0] == 2);
+    CHECK(effect_check_suspend_bits(roots, roots->function[1].root)[0] == 1);
+    CHECK(effect_check_suspend_bits(roots, roots->function[2].root)[0] == 1);
+    CHECK(effect_check_suspend_bits(roots, roots->function[3].root)[0] == 0);
+    CHECK(effect_check_suspend_bits(roots, roots->function[3].result)[0] == 2);
+    CHECK(effect_check_suspend_bits(roots, roots->function[4].root)[0] == 1);
     CHECK(roots->modules == 1 && roots->module_offsets[0] == 0 && roots->module_offsets[1] == 5);
     CHECK(!roots->module_functions);
-    CHECK(effect_checked_suspend_mask(roots, roots->function[0].root) == 1);
-    CHECK(effect_checked_suspend_mask(roots, roots->function[2].root) == 2);
     effect_checked_roots_free(roots);
     effect_mark_check(mark);
     for (size_t point = 0; point < sites; point = fault_point_next(point, sites)) {
@@ -427,7 +423,7 @@ static void direct_equations(void) {
     memset(&callable, 0xCE, sizeof(callable));
     memset(apply, 0xCE, sizeof(apply));
     memset(returned, 0xCE, sizeof(returned));
-    CHECK(effect_check_suspend_bits(roots, roots->function[4].root)[0] == 3);
+    CHECK(effect_check_suspend_bits(roots, roots->function[4].root)[0] == 1);
     CHECK(!effect_check_evaluate(roots, roots->function[4].root));
     effect_checked_roots_free(roots);
     effect_mark_check(mark);
@@ -571,7 +567,7 @@ static void generic_resource_failures(void) {
     uint32_t resolved = root_find(module, "instantiateRequirement");
     effect_artifact_free(artifact);
     CHECK(roots->terms->types.interfaces && roots->terms->types.nominals);
-    CHECK(!effect_checked_suspend_mask(roots, roots->function[resolved].root));
+    CHECK(!effect_check_suspend_bits(roots, roots->function[resolved].root)[0]);
     effect_checked_roots_free(roots);
     printf("generic numeric binding: %zu allocation failures, retired scratch and producer-dead projection PASS\n", sites);
 }
@@ -609,7 +605,7 @@ static void control_summary_detached(void) {
     CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
     effect_checked_roots_free(roots);
     const EffectControlRow *control_rows = effect_control_rows(summary);
-    CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.callee == 1);
+    CHECK(control_rows[0].facts.may_suspend && control_rows[0].witness.callee == 1);
     CHECK(control_rows[0].witness.distance == 2 && control_rows[1].witness.callee == 2);
     CHECK(control_rows[2].witness.cause == XR_XIR_EFFECT_CAUSE_SUSPEND);
     xr_compile_resources_free(summary);
@@ -700,7 +696,7 @@ static void module_interface_lifetime(void) {
             uint32_t selected = roots->call[roots->node[entry].calls].target;
             CHECK(selected != roots->function[1].root && module_dependency_count(roots, selected, entry) == 1);
             CHECK(module_dependency_count(roots, roots->function[1].root, entry) == 0);
-            CHECK(effect_checked_suspend_mask(roots, roots->function[0].root) == 2);
+            CHECK(effect_check_suspend_bits(roots, roots->function[0].root)[0] == 1);
             CHECK(roots->node[roots->function[0].root].access_denied &&
                 roots->node[roots->function[1].root].access_denied);
             CHECK(!roots->node[roots->function[2].root].access_denied &&
@@ -735,8 +731,8 @@ static XrXirStatus execution_formal_oracle(void *context, const XirExecutionSite
     return XR_XIR_OK;
 }
 
-/* An indirect call needs one edge from its receiver. A callback passed on to
- * that receiver or to an abstract requirement needs its own suspension edge. */
+/* An indirect call needs one edge from its receiver. A callback that it passes
+ * on has none: the type that the call goes by says whether the call waits. */
 static void suspension_call_edges(void) {
     enum { SIMPLE, NESTED, REQUIREMENT };
     static const struct {
@@ -811,22 +807,18 @@ static void suspension_call_edges(void) {
         CHECK(combined == (requirement ? 0u : 1u));
         uint8_t seed = requirement && !(cases[i].flags & XR_XIR_CALLABLE_NO_SUSPEND);
         CHECK(roots->node[root].suspend_seed == seed);
-        CHECK(effect_check_suspend_bits(roots, root)[0] == (uint64_t)(seed | (requirement ? 0 : 4) |
-            (cases[i].waits ? 2 : 0)));
-        if (receivers != (requirement ? 0u : 1u) || callbacks != (nested || requirement ? 1u : 0u)) {
+        CHECK(effect_check_suspend_bits(roots, root)[0] == (requirement ? (uint64_t)seed : UINT64_C(2)));
+        if (receivers != (requirement ? 0u : 1u) || callbacks) {
             fprintf(stderr, "suspension case %zu receiver %u callback %u aliases %u dependencies %u\n",
                 i, receivers, callbacks, roots->aliases, roots->dependencies);
             unique = false;
         }
         if (!requirement) {
-            /* An unwind-only invocation no longer contributes a wait. It
-             * must still propagate the receiver's package dispatch witness. */
+            /* An unwind-only invocation no longer contributes a wait. */
             roots->node[first + functions[0].parameter_count + 1].unwinding = true;
-            roots->node[first].package_dispatch_seed = 1;
             effect_suspend_reset(roots);
             CHECK(module_search_close(&effect_context, roots, NULL) == XR_XIR_OK);
-            CHECK(roots->node[root].package_dispatch == 1);
-            CHECK(!(effect_check_suspend_bits(roots, root)[0] & 2u));
+            CHECK(!(effect_check_suspend_bits(roots, root)[0] & EFFECT_SUSPENDS));
         }
         effect_checked_roots_free(roots);
         roots = NULL;
@@ -865,6 +857,9 @@ static void suspension_parameter_equations(void) {
         functions[parameters[p]].parameters = parameter;
         functions[parameters[p]].parameter_count = 1;
     }
+    rows[0][0] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT};
+    rows[0][1] = (XrXirInstruction){.op = XR_XIR_RETURN};
+    functions[0].instruction_count = 2;
     rows[2][0] = (XrXirInstruction){.op = XR_XIR_TASK_YIELD};
     rows[2][1] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[2].instruction_count = 2;
@@ -901,10 +896,12 @@ static void suspension_parameter_equations(void) {
     rows[10][3] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT, .immediate = 3};
     rows[10][4] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[10].instruction_count = 5;
+    /* Two functions hand the callback to each other, and one calls it. */
     for (uint32_t f = 13; f < 15; ++f) {
         rows[f][0] = (XrXirInstruction){.op = XR_XIR_CALL, .args = {0, 1}, .immediate = f == 13 ? 14 : 13};
-        rows[f][1] = (XrXirInstruction){.op = XR_XIR_RETURN};
-        functions[f].instruction_count = 2;
+        if (f == 14) rows[f][1] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT};
+        rows[f][f - 12] = (XrXirInstruction){.op = XR_XIR_RETURN};
+        functions[f].instruction_count = f - 11;
     }
     XrXirDefaultBinding binding = {.owner_kind = XR_XIR_DEFAULT_PARAMETER, .owner = 0, .ordinal = 0, .function = 8};
     XrXirDefaultTable defaults = {.records = &binding, .count = 1};
@@ -912,13 +909,9 @@ static void suspension_parameter_equations(void) {
         .function_count = 17, .defaults = &defaults};
     EffectCheckedRoots *roots = NULL;
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
-    CHECK(effect_check_suspend_bits(roots, roots->function[0].root)[0] == 4);
-    CHECK(effect_checked_suspend_mask(roots, roots->function[0].root) == 1);
-    const uint8_t expected[] = {1, 0, 2, 0, 2, 0, 1, 1, 0, 0, 1, 0, 2, 1, 1, 0, 2};
+    const uint8_t expected[] = {2, 0, 1, 0, 1, 0, 2, 0, 0, 0, 2, 0, 1, 2, 2, 0, 1};
     for (uint32_t f = 0; f < 17; ++f)
-        CHECK(effect_checked_suspend_mask(roots, roots->function[f].root) == expected[f]);
-    CHECK(effect_check_suspend_bits(roots, roots->function[13].root)[0] == 4);
-    CHECK(effect_check_suspend_bits(roots, roots->function[14].root)[0] == 4);
+        CHECK(effect_check_suspend_bits(roots, roots->function[f].root)[0] == expected[f]);
     uint32_t captures = 0;
     bool complete = false;
     CHECK(xir_execution_visit_value_captures(roots, 3, 0,
@@ -943,7 +936,7 @@ static void suspension_parameter_equations(void) {
     }
     memset(rows, 0xCE, sizeof(rows));
     memset(functions, 0xCE, sizeof(functions));
-    CHECK(effect_checked_suspend_mask(roots, roots->function[4].root) == 2);
+    CHECK(effect_check_suspend_bits(roots, roots->function[4].root)[0] == 1);
     CHECK(!effect_check_evaluate(roots, roots->function[4].root));
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
@@ -1078,36 +1071,31 @@ static void suspension_wide_terms(void) {
     EffectCallCause cause = {0};
     for (uint32_t t = 0; t < WIDTH * 2; ++t) {
         uint32_t p = t % WIDTH;
-        uint32_t formal = (t < WIDTH ? callee->first : callee->contents) + p;
         uint32_t actual = (t < WIDTH ? caller->first : caller->contents) + (WIDTH - 1 - p);
-        bits[(t + 2) / 64] |= UINT64_C(1) << ((t + 2) % 64);
-        roots->node[formal].suspend_bound = 1;
-        CHECK(effect_checked_suspend_mask(roots, call.target) == 1);
+        const uint32_t bit = effect_suspend_bit(t);
+        bits[bit / 64] |= UINT64_C(1) << (bit % 64);
         CHECK(!effect_call_facts(roots, &call, &cause));
-        effect_check_suspend_bits(roots, actual)[0] = 2;
+        effect_check_suspend_bits(roots, actual)[0] = 1;
         CHECK(effect_call_facts(roots, &call, &cause) == XIR_INSTRUCTION_SUSPENDS);
         CHECK(cause.node == actual && cause.parameter == p);
         effect_check_suspend_bits(roots, actual)[0] = 0;
-        bits[(t + 2) / 64] = 0;
+        bits[bit / 64] = 0;
     }
     /* The first value supplies the cause, the last cell contributes spawn.
      * An unconditional cause takes precedence over both. */
-    bits[1] = 1;
-    bits[4] = 8;
+    bits[0] = UINT64_C(1) << 63;
+    bits[4] = 4;
     effect_check_suspend_bits(roots, caller->first + WIDTH - 1 - 62)[0] = 1;
-    effect_check_suspend_bits(roots, caller->contents)[0] = 2;
+    effect_check_suspend_bits(roots, caller->contents)[0] = 1;
     roots->node[caller->contents].task_creation = true;
     CHECK(effect_call_facts(roots, &call, &cause) == (XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_SPAWNS));
     CHECK(cause.parameter == 62 && cause.node == caller->first + WIDTH - 1 - 62);
-    bits[0] = 2;
+    bits[0] |= EFFECT_SUSPENDS;
     CHECK(effect_call_facts(roots, &call, &cause) == (XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_SPAWNS));
     CHECK(cause.parameter == UINT32_MAX && cause.node == call.target);
     call.count = 0;
-    bits[0] = 0;
+    bits[0] ^= EFFECT_SUSPENDS;
     CHECK(!effect_call_facts(roots, &call, &cause));
-    call.protocol = 1;
-    CHECK(effect_call_facts(roots, &call, &cause) == XIR_INSTRUCTION_SUSPENDS);
-    CHECK(cause.parameter == 62 && cause.node == callee->first + 62);
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
 }
@@ -1129,7 +1117,7 @@ static XrXirStatus suspension_check_step(void *context, const XirSuspendCauseSte
     return XR_XIR_OK;
 }
 
-/* The last cell can end exactly at bit 63 or start the next word.
+/* The last cell can be the last one of a word or start the next one.
  * In either case the callee's last parameter receives the caller's first. */
 static void suspension_last_cell(void) {
     EffectMark baseline = effect_mark();
@@ -1150,12 +1138,12 @@ static void suspension_last_cell(void) {
         for (uint32_t p = 0; p < width; ++p)
             CHECK(effect_check_argument(&build, caller->first + (width - 1 - p)));
         CHECK(effect_check_call_record(&build, caller->root, (EffectCheckCall){.target=callee->root, .count=width}));
-        uint32_t bit = 2 * width + 1;
+        const uint32_t bit = effect_suspend_bit(2 * width - 1);
         effect_check_suspend_bits(roots, callee->root)[bit / 64] = UINT64_C(1) << (bit % 64);
-        effect_check_suspend_seed(roots, caller->contents, 2, 0);
+        effect_check_suspend_seed(roots, caller->contents, 0, false);
         CHECK(effect_check_suspend_apply(roots, caller->root, 0));
         CHECK(!effect_check_suspend_apply(roots, caller->root, 0));
-        CHECK(effect_checked_suspend_mask(roots, caller->root) == 2);
+        CHECK(effect_check_suspend_bits(roots, caller->root)[0] == 1);
         EffectFinalOutcomes owner = {0};
         XrXirEffects effects = {.resources=effect_context.resources, .count=2,
             .outcomes_owner=&owner, .checked_roots=roots};
@@ -1551,7 +1539,7 @@ static XrXirStatus stored_lifetime_case(bool opaque_result,bool relocate) {
 static XrXirStatus task_transfer_case(bool callable_element) {
     XrXirType array=XR_XIR_CONSTRUCTED_TYPE_BASE+1,task=array+1;
     XrXirTypeNode nodes[]={
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_NO_SUSPEND},
         {.kind=XR_XIR_TYPE_ARRAY,.element=callable_element?XR_XIR_CONSTRUCTED_TYPE_BASE:XR_XIR_I64},
         {.kind=XR_XIR_TYPE_TASK,.element=XR_XIR_UNIT,.result=XR_XIR_NEVER}
     };
@@ -1711,7 +1699,8 @@ static void execution_instance_parameters(void) {
         {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .result = type_parameter,
             .parameters = &callback_parameter, .parameter_count = 1, .parameter_span = 1},
         {.kind = XR_XIR_TYPE_CELL, .element = type_parameter, .parameter_span = 1},
-        {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .result = XR_XIR_UNIT}
+        {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .result = XR_XIR_UNIT,
+            .flags = XR_XIR_CALLABLE_SUSPENDS}
     };
     XrXirTypes types = {.nodes = nodes, .count = 4};
     CHECK(xr_xir_compile_types_structure_verify(&effect_context, &types) == XR_XIR_OK);
@@ -1753,7 +1742,7 @@ static void execution_instance_parameters(void) {
     CHECK(array && array->kind == XR_XIR_TYPE_ARRAY && array->element == XR_XIR_CONSTRUCTED_TYPE_BASE + 3);
     CHECK(xir_execution_parameter(roots, &site, 2, &formal) == XR_XIR_OK && formal.cell &&
         xr_xir_cell_element(closed, formal.type) == XR_XIR_CONSTRUCTED_TYPE_BASE + 3);
-    CHECK(effect_check_suspend_bits(roots, roots->function[instance].root)[0] == 8);
+    CHECK(effect_check_suspend_bits(roots, roots->function[instance].first + 1)[0] == UINT64_C(1) << effect_suspend_bit(1));
     CHECK(effect_check_suspend_bits(roots, roots->function[instance].contents + 2)[0] == 1);
     CHECK(roots->node[roots->function[instance].first + 4].storable_value);
     CHECK(roots->node[roots->function[instance].first + 4].type == XR_XIR_CONSTRUCTED_TYPE_BASE + 3);
@@ -1930,8 +1919,7 @@ static void execution_symbolic_environment_inputs(void) {
     effect_mark_check(baseline);
 }
 
-/* Nothing is known of the function that a callback returns, except for what
- * its type promises. */
+/* The function that a callback returns does what its type says. */
 static void execution_callable_result_upper(void) {
     EffectMark baseline = effect_mark();
     XrXirType returned = XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -1952,10 +1940,10 @@ static void execution_callable_result_upper(void) {
         .instructions = code, .instruction_count = 3, .result = XR_XIR_I64, .error_type = XR_XIR_NEVER};
     XrXirModule module = {.types = &types, .functions = &function, .function_count = 1};
     for (uint32_t bounded = 0; bounded < 2; ++bounded) {
-        nodes[0].flags = bounded ? XR_XIR_CALLABLE_NO_SUSPEND : 0;
+        nodes[0].flags = bounded ? XR_XIR_CALLABLE_NO_SUSPEND : XR_XIR_CALLABLE_SUSPENDS;
         EffectCheckedRoots *roots = NULL;
         CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
-        CHECK(effect_checked_suspend_mask(roots, roots->function[0].root) == (bounded ? 0 : 1));
+        CHECK(effect_check_suspend_bits(roots, roots->function[0].root)[0] == (bounded ? 0 : 1));
         effect_checked_roots_free(roots);
         effect_mark_check(baseline);
     }
@@ -2054,7 +2042,7 @@ static void control_summary_kernel(void) {
     EffectMark baseline = effect_mark();
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
     for (uint32_t f = 0; f < count; ++f) {
-        CHECK(effect_control_rows(summary)[f].facts.suspend == XR_XIR_EFFECT_MAY);
+        CHECK(effect_control_rows(summary)[f].facts.may_suspend);
         CHECK(module.functions[f].error_type == XR_XIR_NEVER);
         CHECK(!effect_control_rows(summary)[f].facts.suspend_conditional);
         CHECK(effect_control_rows(summary)[f].witness.distance == count - f - 1);
@@ -2071,7 +2059,7 @@ static void control_summary_kernel(void) {
     rows[3][0].immediate = 3;
     summary = NULL;
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
-    for (uint32_t f = 0; f < 4; ++f) CHECK(effect_control_rows(summary)[f].facts.suspend == XR_XIR_EFFECT_NONE);
+    for (uint32_t f = 0; f < 4; ++f) CHECK(!effect_control_rows(summary)[f].facts.may_suspend);
     xr_compile_resources_free(summary);
 
     XrXirInstruction terminal[3] = {
@@ -2084,7 +2072,7 @@ static void control_summary_kernel(void) {
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
     size_t sites = attempts;
     for (uint32_t f = 0; f < 4; ++f)
-        CHECK(effect_control_rows(summary)[f].facts.suspend == (f < 3 ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
+        CHECK(effect_control_rows(summary)[f].facts.may_suspend == (f < 3));
     CHECK(effect_control_rows(summary)[0].witness.callee == 1 && effect_control_rows(summary)[0].witness.distance == 2);
     xr_compile_resources_free(summary);
     effect_mark_check(baseline);
@@ -2113,7 +2101,7 @@ static void control_summary_kernel(void) {
     xr_free(functions);
     xr_free(rows);
     xr_free(blocks);
-    CHECK(effect_control_rows(summary)[0].facts.suspend == XR_XIR_EFFECT_MAY && effect_control_rows(summary)[0].witness.callee == 1);
+    CHECK(effect_control_rows(summary)[0].facts.may_suspend && effect_control_rows(summary)[0].witness.callee == 1);
     xr_compile_resources_free(summary);
     effect_mark_check(baseline);
     printf("control summaries: iterative long chain, seeded/unseeded SCC, %zu allocation failures and detached owner PASS\n", sites);

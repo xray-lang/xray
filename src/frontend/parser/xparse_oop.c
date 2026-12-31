@@ -994,15 +994,13 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
         return NULL;
     }
-    if ((class_member || !xr_parser_check_name(parser, "nosuspend")) && xr_parser_check_modified_fn(parser)) {
-        if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
+    if (xr_parser_refuse_bare_suspend(parser)) return NULL;
+    if (xr_parser_check_modified_fn(parser)) {
+        if (!xr_parser_take_modified_fn(parser, &modifiers, class_member && !is_static && !is_private)) return NULL;
         bool named = xr_parser_check(parser, TK_NAME) && !xr_parser_check_name(parser, XR_INIT_MEMBER_NAME);
-        if (modifiers.nosuspend.span.line && (!class_member || receiver_mode != XR_PARAM_READ || !named)) {
-            xr_parser_error_at_current(parser, "nosuspend fn requires a named class method");
-            return NULL;
-        }
         if (!named) {
             xr_parser_error_at_current(parser, modifiers.unsafe.span.line ? "unsafe fn requires a named method" :
+                modifiers.suspend.span.line ? "suspend fn requires a named method" :
                 "main fn and pinned fn require a named method");
             return NULL;
         }
@@ -1092,10 +1090,10 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
 
     // Distinguish field and method: methods have a parameter list, generic params, or constructor.
     bool method_start = xr_parser_check(parser, TK_LPAREN) || xr_parser_check(parser, TK_LT) || is_constructor;
-    if ((modifiers.unsafe.span.line || modifiers.nosuspend.span.line || modifiers.thread.span.line) && !method_start) {
+    if ((modifiers.unsafe.span.line || modifiers.suspend.span.line || modifiers.thread.span.line) && !method_start) {
         xr_parser_error_at_current(parser, modifiers.unsafe.span.line ?
-            "unsafe fn requires a method parameter list" : modifiers.nosuspend.span.line ?
-            "nosuspend fn requires a method parameter list" : "main fn and pinned fn require a method parameter list");
+            "unsafe fn requires a method parameter list" : modifiers.suspend.span.line ?
+            "suspend fn requires a method parameter list" : "main fn and pinned fn require a method parameter list");
         return NULL;
     }
     if (method_start) {
@@ -1877,8 +1875,9 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
 
     XrFunctionModifiers modifiers = {0};
+    if (xr_parser_refuse_bare_suspend(parser)) return NULL;
     if (xr_parser_check_modified_fn(parser)) {
-        if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
+        if (!xr_parser_take_modified_fn(parser, &modifiers, true)) return NULL;
         /* A caller that reaches a method through its interface cannot see which
          * implementation runs, so no implementation may ask it for an unsafe block. */
         if (modifiers.unsafe.span.line) {
@@ -1886,8 +1885,8 @@ AstNode *xr_parse_interface_member(Parser *parser) {
             return NULL;
         }
         if (!xr_parser_check(parser, TK_NAME)) {
-            xr_parser_error_at_current(parser, modifiers.nosuspend.span.line ?
-                "nosuspend fn requires a named interface method" :
+            xr_parser_error_at_current(parser, modifiers.suspend.span.line ?
+                "suspend fn requires a named interface method" :
                 "main fn and pinned fn require a named interface method");
             return NULL;
         }

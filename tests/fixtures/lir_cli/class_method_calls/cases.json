@@ -239,7 +239,7 @@
     "stdout": "11\n"
   },
   "interface_effect_used": {
-    "source_error": ":13:5: error: a nosuspend function must not suspend: `run` -> `read` -> `sleep` -> `__sleep`, which may suspend"
+    "source_error": ":14:5: error: E0385: `run` must never suspend: `run` -> `read` -> `sleep` -> `__sleep`, which may suspend"
   },
   "interface_read_arity": {
     "source_error": ":5:17: error: interface method requires its declared arguments"
@@ -281,7 +281,7 @@
     "source_error": ":6:14: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
   },
   "interface_array_exported": {
-    "source_error": ":5:17: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
+    "source_error": ":6:17: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
   },
   "interface_array_exported_concrete": {
     "stdout": "1\n"

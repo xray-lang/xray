@@ -1,9 +1,10 @@
 var values: Array<u8> = [3, 7]
-nosuspend fn write() -> u8 {
+@strict(suspend)
+fn write() -> u8 {
     values[1] = 4
     return 5
 }
-var callback: nosuspend fn() -> u8 = write
+var callback: fn() -> u8 = write
 fn selected(first: u8 = callback()) -> u8 { return first }
 
 fn exercise() {

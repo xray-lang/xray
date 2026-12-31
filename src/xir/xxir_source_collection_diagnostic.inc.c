@@ -48,11 +48,17 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
             length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
     }
     if(node.kind==XR_XIR_TYPE_CELL)return xr_value_format_text(sink,"ref ") && source_type_text(ctx,sink,node.element,depth+1,qualify);
-    if(node.kind==XR_XIR_TYPE_NULLABLE)return source_type_text(ctx,sink,node.element,depth+1,qualify) && xr_value_format_text(sink,"?");
+    if (node.kind == XR_XIR_TYPE_NULLABLE) {
+        /* The `?` after a function type belongs to its result. */
+        const bool callable = xr_xir_type_is_callable(&ctx->types, node.element);
+        return (!callable || xr_value_format_text(sink, "(")) &&
+            source_type_text(ctx, sink, node.element, depth + 1, qualify) &&
+            xr_value_format_text(sink, callable ? ")?" : "?");
+    }
     if(node.kind==XR_XIR_TYPE_TUPLE || node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION || node.kind==XR_XIR_TYPE_CALLABLE) {
         bool union_type=node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION;
         const uint32_t says=node.kind==XR_XIR_TYPE_CALLABLE?node.flags:0u;
-        if(!xr_value_format_text(sink,says&XR_XIR_CALLABLE_NO_SUSPEND?"nosuspend ":"") ||
+        if(!xr_value_format_text(sink,says&XR_XIR_CALLABLE_SUSPENDS?"suspend ":"") ||
             !xr_value_format_text(sink,says&XR_XIR_CALLABLE_MAIN?"main ":says&XR_XIR_CALLABLE_PINNED?"pinned ":
                 says&XR_XIR_CALLABLE_SENDABLE?"sendable ":""))return false;
         if(!union_type && !xr_value_format_text(sink,node.kind==XR_XIR_TYPE_CALLABLE?"fn(":"("))return false;

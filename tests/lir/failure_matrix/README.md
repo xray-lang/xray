@@ -74,7 +74,7 @@ exploratory run and cannot establish sanitizer evidence.
   injects fatal failures. For the error probe it returns a scalar sentinel
   which the throwing wrapper translates to Failure.Bad. The scalar provider
   cannot report cancellation, so the cancellation probe calls time.sleep.
-* native_vm calls parallel.map with a single nosuspend lane. The native
+* native_vm calls parallel.map with a single lane that never waits. The native
   batch scheduler calls rbc_parallel_map_lane in the VM. The caller owns the
   value across that call. The lane catches a declared error locally. Its
   result selects cancellation at the first legal sleep in the caller.

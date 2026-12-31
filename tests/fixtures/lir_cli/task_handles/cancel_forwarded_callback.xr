@@ -1,17 +1,17 @@
 import runtime
 import time
-fn call(ready: Sender<i64>, cb: escaping sendable fn() -> i64) {
+fn call(ready: Sender<i64>, cb: escaping suspend sendable fn() -> i64) {
     _ = ready.send(1)
     print(cb())
 }
-fn forwardedGroup(ready: Sender<i64>, callback: escaping sendable fn() -> i64) {
+fn forwardedGroup(ready: Sender<i64>, callback: escaping suspend sendable fn() -> i64) {
     scope {
         go call(ready, callback)
         time.sleep(10000)
     }
 }
 fn group(ready: Sender<i64>, value: i64) {
-    const callback: sendable fn() -> i64 = fn() -> i64 {
+    const callback: suspend sendable fn() -> i64 = fn() -> i64 {
         time.sleep(10000)
         return value
     }

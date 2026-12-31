@@ -1,0 +1,2 @@
+--> 10:8 E0385
+a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: `pausing`, which may suspend

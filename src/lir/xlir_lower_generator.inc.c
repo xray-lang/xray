@@ -28,11 +28,6 @@ static bool lower_iterator_throws(const Lower *c, XrXirType type) {
     return node && node->kind == XR_XIR_TYPE_ITERATOR && !lower_empty_error(node->result);
 }
 
-static bool lower_generator_body(const Lower *c, uint32_t function) {
-    return function < c->source->function_count &&
-        (c->source->declarations->functions[function].promises & XR_XIR_FUNCTION_GENERATOR) != 0;
-}
-
 static bool lower_iterator_pull(XrXirOp op) {
     return xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE;
 }

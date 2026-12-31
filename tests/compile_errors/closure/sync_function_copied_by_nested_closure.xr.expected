@@ -1,0 +1,2 @@
+--> 10:11 E0385
+`outer` must never suspend: `outer` -> parameter `slot` of the closure at line 10 -> `pausing` -> `sleep` -> `__sleep`, which may suspend

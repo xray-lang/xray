@@ -2,15 +2,18 @@
 // another place is in use.
 var shared = [1, 2]
 
-nosuspend fn grow(a: ref Array<i64>) -> i64 {
+@strict(suspend)
+fn grow(a: ref Array<i64>) -> i64 {
     a.push(9)
     return len(a)
 }
-nosuspend fn set(a: ref i64?) -> i64 {
+@strict(suspend)
+fn set(a: ref i64?) -> i64 {
     a = 5
     return 1
 }
-nosuspend fn name(a: ref string) -> i64 {
+@strict(suspend)
+fn name(a: ref string) -> i64 {
     a += "!"
     return len(a)
 }
@@ -24,7 +27,7 @@ fn optionals(part: Slice<i64>, change: fn(ref i64?) -> i64, a: ref i64?) -> i64 
 fn texts(part: Slice<i64>, change: fn(ref string) -> i64, a: ref string) -> i64 {
     return change(ref a) + part[0]
 }
-fn inside(change: nosuspend fn(ref Array<i64>) -> i64) -> i64 {
+fn inside(change: fn(ref Array<i64>) -> i64) -> i64 {
     var own = [5]
     return change(ref own) * 100 + own[1]
 }

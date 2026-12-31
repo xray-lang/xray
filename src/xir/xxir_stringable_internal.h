@@ -63,7 +63,7 @@ static inline bool xir_stringable_schema(const XrXirTypes *types,const XrXirDecl
     const XrXirInterfaceMethod *method=interface->methods;
     const XrXirTypeNode *signature=xr_xir_callable_signature(types,method->signature);
     if (!xir_stringable_literal(method->name,"toString") || method->receiver || method->own_parameter_count ||
-        method->constraints || !signature || signature->flags || signature->parameter_span ||
+        method->constraints || !signature || signature->flags!=XR_XIR_CALLABLE_NO_SUSPEND || signature->parameter_span ||
         signature->parameter_count || signature->parameters || signature->result!=XR_XIR_STRING ||
         signature->element!=XR_XIR_NEVER) return false;
     uint32_t selected=UINT32_MAX;
@@ -88,7 +88,7 @@ static inline bool xir_stringable_body(const XrXirModule *m,uint32_t index,XrXir
     if (identity->exported!=1 || identity->nominal_owner || identity->method_kind || identity->member_access ||
         identity->native_callable || identity->test_role ||
         identity->test_timeout_milliseconds || identity->test_panic_code ||
-        (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
+        (identity->promises & ~XR_XIR_FUNCTION_NO_SUSPEND) ||
         (m->generics && (m->generics[index].parameter_count || m->generics[index].argument_count)) ||
         f->parameter_count!=1 || !f->parameters || f->consume_parameter_count || f->consume_parameters ||
         f->parameters[0]!=subject || f->result!=XR_XIR_STRING ||

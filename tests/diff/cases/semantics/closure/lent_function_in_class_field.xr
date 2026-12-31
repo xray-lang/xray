@@ -1,34 +1,34 @@
 // A function in a field of an object can be lent. The callee writes the field,
 // and every other holder of the object sees the function that it leaves there.
-type Op = nosuspend fn(i64) -> i64
+type Op = fn(i64) -> i64
 
-fn scaled(k: i64) -> nosuspend fn(i64) -> i64 {
+fn scaled(k: i64) -> fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         return x * k
     }
 }
 
-fn put(slot: ref nosuspend fn(i64) -> i64, k: i64) {
+fn put(slot: ref fn(i64) -> i64, k: i64) {
     slot = scaled(k)
 }
 
-fn wrap(slot: ref nosuspend fn(i64) -> i64) {
+fn wrap(slot: ref fn(i64) -> i64) {
     const old = slot
     slot = fn(x: i64) -> i64 {
         return old(x) + 1
     }
 }
 
-fn step(slot: ref nosuspend fn(i64) -> i64, n: ref i64) -> i64 {
+fn step(slot: ref fn(i64) -> i64, n: ref i64) -> i64 {
     n += 14
     slot = scaled(n)
     return n + 100
 }
 
 class Base {
-    f: nosuspend fn(i64) -> i64
+    f: fn(i64) -> i64
 
-    init(f: escaping nosuspend fn(i64) -> i64) {
+    init(f: escaping fn(i64) -> i64) {
         this.f = f
     }
 
@@ -40,7 +40,7 @@ class Base {
 class Sub extends Base {
     name: string
     n: i64
-    g: (nosuspend fn(i64) -> i64)?
+    g: (fn(i64) -> i64)?
 
     init(name: string) {
         super(scaled(2))
@@ -51,7 +51,7 @@ class Sub extends Base {
 }
 
 class Holder {
-    list: Array<nosuspend fn(i64) -> i64>
+    list: Array<fn(i64) -> i64>
 
     init() {
         this.list = [scaled(1), scaled(2)]
@@ -59,7 +59,7 @@ class Holder {
 }
 
 struct Row {
-    op: nosuspend fn(i64) -> i64
+    op: fn(i64) -> i64
     text: string
 }
 
@@ -73,7 +73,7 @@ class Table {
     }
 }
 
-fn flip(slot: ref (nosuspend fn(i64) -> i64)?, k: i64) {
+fn flip(slot: ref (fn(i64) -> i64)?, k: i64) {
     if (slot == null) {
         slot = scaled(k)
     } else {
@@ -81,7 +81,8 @@ fn flip(slot: ref (nosuspend fn(i64) -> i64)?, k: i64) {
     }
 }
 
-nosuspend fn plain(x: i64) -> i64 {
+@strict(suspend)
+fn plain(x: i64) -> i64 {
     return x
 }
 

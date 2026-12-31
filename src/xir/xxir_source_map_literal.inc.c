@@ -34,6 +34,12 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
     bool known=expected.present;XrXirType key=XR_XIR_UNIT,element=XR_XIR_UNIT;
     if(known) {
         const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,expected.type);key=type->element;element=type->result;
+    } else {
+        /* The map keeps its values, so the type of a function in it is settled. */
+        SourceExpectedType written;if(!source_known_type(ctx,node,&written))return false;
+        const XrXirTypeNode *type=written.present?xr_xir_type_node(&ctx->types,written.type):NULL;
+        known=type && type->kind==XR_XIR_TYPE_MAP && xr_xir_type_is_callable(&ctx->types,type->result);
+        if(known){key=type->element;element=type->result;}
     }
     uint32_t count=(uint32_t)map.count,used=0;
     SourceValue *operands=count?source_alloc(ctx,(size_t)count*2,sizeof(*operands)):NULL;

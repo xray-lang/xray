@@ -5,7 +5,8 @@ unsafe fn plain(value: i64) -> i64 {
     return value + 1
 }
 
-unsafe nosuspend fn quick(value: i64) -> i64 {
+@strict(suspend)
+unsafe fn quick(value: i64) -> i64 {
     return value * 2
 }
 

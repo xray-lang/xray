@@ -20,13 +20,13 @@ print(round() + round())
 print(runtime.liveBytes() - w)
 
 enum Refused { Negative }
-fn apply(f: nosuspend fn(i64) -> i64, n: i64) throws(Refused) -> i64 {
+fn apply(f: fn(i64) -> i64, n: i64) throws(Refused) -> i64 {
     if (n < 0) { throw Refused.Negative }
     return f(n)
 }
 fn counted() {
     var sum = 1
-    const add: nosuspend fn(i64) -> i64 = v => { sum += v; return sum }
+    const add: fn(i64) -> i64 = v => { sum += v; return sum }
     print(try! apply(add, 4))
     try { print(apply(add, -1)) } catch (Refused.Negative) { print(sum) }
     print(try! apply(add, 5))

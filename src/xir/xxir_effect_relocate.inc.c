@@ -187,7 +187,7 @@ static XrXirStatus effect_relocation_allocate(const XrXirCompileContext *memory,
         next.root = next_tail + (uint32_t)(old.root - first_tail);
         next.result = next_tail + (uint32_t)(old.result - first_tail);
         next.last = next.first + (uint32_t)expressions - 1;
-        next.bits = NULL;
+        next.bits = next.requires = NULL;
         relocation->functions[f] = next;
         relocation->functions[f].bits = xir_compile_calloc(memory, (size_t)expressions * stride,
             sizeof(uint64_t), &relocation->status);
@@ -223,12 +223,10 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
             if (relocation->status != XR_XIR_OK) return relocation->status;
             EffectCheckNode node = roots->node[n];
             if (node.component != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-            for (uint32_t bit = 0; bit < 2; ++bit) {
-                node.suspend_reason[bit] = effect_relocation_node(relocation, node.suspend_reason[bit]);
-                node.suspend_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_instruction[bit]);
-                node.suspend_order[bit] = effect_relocation_instruction(relocation, f, node.suspend_order[bit]);
-                node.suspend_seed_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_seed_instruction[bit]);
-            }
+            node.suspend_reason = effect_relocation_node(relocation, node.suspend_reason);
+            node.suspend_instruction = effect_relocation_instruction(relocation, f, node.suspend_instruction);
+            node.suspend_order = effect_relocation_instruction(relocation, f, node.suspend_order);
+            node.suspend_seed_instruction = effect_relocation_instruction(relocation, f, node.suspend_seed_instruction);
             relocation->nodes[target] = node;
             memcpy(effect_equation_row(&next, target), effect_equation_row(&old, n),
                 (size_t)old.stride * sizeof(uint64_t));

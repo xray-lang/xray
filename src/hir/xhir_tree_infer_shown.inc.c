@@ -83,7 +83,7 @@ static void write_shown_tuple(HirTyper *t, HirTupleComparison *row, XrHirDefId f
         .host = naming_host(t, type, def_at(t, function)->module, 0) + 1};
     put(t, &form, "@by_type(N0, ");
     put_type(t, &form, type);
-    put(t, &form, ")\nnosuspend fn describe");
+    put(t, &form, ")\nfn describe");
     put_tuple_binders(t, &form, tuple.parameter_span, "");
     put(t, &form, "(value: ");
     put_type(t, &form, type);
@@ -140,7 +140,7 @@ static void write_shown_record(HirTyper *t, XrHirDefId owner, XrHirDefId functio
     HirForm form = {.named = {owner, function}, .name_count = 2};
     put(t, &form, "@by_type(N1, N0");
     put_arguments(t, &form, owner);
-    put(t, &form, ")\nnosuspend fn describe");
+    put(t, &form, ")\nfn describe");
     put_parameters(t, &form, owner, 0);
     put(t, &form, "(value: N0");
     put_arguments(t, &form, owner);

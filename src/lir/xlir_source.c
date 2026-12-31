@@ -160,7 +160,7 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
         XrXirFunctionEffects control;
         role->synchronous = role->role != XR_XIR_TEST_ROLE_SKIP &&
             xr_xir_compile_specialization_control(map->closed, role->function, &control) == XR_XIR_OK &&
-            control.suspend == XR_XIR_EFFECT_NONE;
+            !control.may_suspend;
         if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
     return XR_XIR_OK;
@@ -309,19 +309,14 @@ static const char *source_library_entry(const XrXirSourceResult *source, const X
 
 static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendReport *output) {
     const XrXirModule *module = xr_xir_compile_artifact_module(closed);
-    XrLirSuspendReport report = {.collected = true};
+    output->functions = module->function_count;
+    output->waiting = 0;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         XrXirFunctionEffects control;
-        if (xr_xir_compile_specialization_control(closed, i, &control) != XR_XIR_OK)
-            ++report.unavailable;
-        else if (control.suspend == XR_XIR_EFFECT_NONE)
-            ++report.synchronous;
-        else if (control.suspend == XR_XIR_EFFECT_MAY)
-            ++report.may_suspend;
-        else
-            ++report.unresolved;
+        if (xr_xir_compile_specialization_control(closed, i, &control) != XR_XIR_OK) return;
+        output->waiting += control.may_suspend;
     }
-    *output = report;
+    output->collected = true;
 }
 
 /* Query helpers can return unsupported while selecting an implementation.
@@ -364,7 +359,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         !xr_xir_compile_source_failure_empty(&failure->source_failure))
         return XR_LIR_SOURCE_BAD_ARGUMENT;
 
-    if (report) *report = (XrLirSuspendReport){0};
+    if (report) *report = (XrLirSuspendReport){.listener = report->listener};
     XrCompilerSession *session = NULL;
     XrModuleIdentityAuthority authority = {0};
     char *root = NULL;
@@ -392,7 +387,8 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     XrXirStatus checked = catalog
         ? xr_xir_compile_source_check_entry_sha256(&input, &source, &failure->source,
             &failure->source_failure, &source_sha256)
-        : xr_xir_compile_source_project_file(&input, package, &source, &failure->source,
+        : xr_xir_compile_source_project_file(&input, package,
+            report && report->listener.waits ? &report->listener : NULL, &source, &failure->source,
             &failure->source_failure);
     if (checked != XR_XIR_OK)
         goto cleanup;

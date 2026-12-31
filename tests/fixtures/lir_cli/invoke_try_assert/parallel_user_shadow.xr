@@ -2,7 +2,7 @@ enum TestErr {
     Error
 }
 
-fn forEach(body: nosuspend fn(i64)) throws(TestErr) {
+fn forEach(body: fn(i64)) throws(TestErr) {
     body(1)
 }
 

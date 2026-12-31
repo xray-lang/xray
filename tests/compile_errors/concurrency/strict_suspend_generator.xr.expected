@@ -1,0 +1,5 @@
+--> 14:9 E0385
+`slowly` must never suspend: `slowly` -> `sleep` -> `__sleep`, which may suspend
+
+--> 22:9 E0385
+`inner` must never suspend: `inner` -> `sleep` -> `__sleep`, which may suspend

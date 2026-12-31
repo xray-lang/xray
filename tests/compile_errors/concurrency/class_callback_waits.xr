@@ -1,0 +1,25 @@
+// What a method may do with a callback is known from the method that the call
+// names. An override keeps to that, so the call needs no more.
+class Plain {
+    init() {}
+    run(f: fn(i64) -> i64) -> i64 { return f(1) }
+    keep(f: fn(i64) -> i64) -> i64 {
+        const never: fn(i64) -> i64 = f
+        return never(1)
+    }
+}
+
+class Again extends Plain {
+    init() { super() }
+    override run(f: fn(i64) -> i64) -> i64 { return f(f(1)) }
+}
+
+fn slow(x: i64) -> i64 {
+    Task.yieldNow()
+    return x * 10
+}
+
+@strict(suspend)
+fn quick(plain: Plain) -> i64 { return plain.run(slow) }
+
+print(quick(Again()))

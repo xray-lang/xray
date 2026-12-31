@@ -116,7 +116,7 @@ TEST(types_keep_their_parentheses_and_words) {
                "var a: Array<(i64)> = b\n",
                "var a: (i64,) = b\n",
                "var a: ((i64, string))? = b\n",
-               "fn f(a: nosuspend main fn(), b: main nosuspend fn()) {\n}\n");
+               "fn f(a: suspend main fn(), b: escaping suspend sendable fn()) {\n}\n");
 }
 
 TEST(constraints_stay_where_they_are) {

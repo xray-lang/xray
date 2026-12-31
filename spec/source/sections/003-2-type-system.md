@@ -781,11 +781,19 @@ var f: Mapper2<i64, string> = (n) => string(n)
 
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
-普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，它也不能是 `main fn` 或 `pinned fn`。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
+普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，它也不能是 `main fn` 或 `pinned fn`。它的调用可能等待时写作 `suspend sendable fn`，服务器保存的连接回调写作 `escaping suspend sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
 
-函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
+**函数类型里的等待**
 
-函数类型还可带上下文前缀 `pinned` 或 `main`，如 `pinned fn() -> T`、`main fn()`，表示函数值要求的线程，规则见 §5.2.11。二者至多写一个，与 `nosuspend` 的先后不限。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`main` 函数值只能转换为 `main` 函数类型；`CFn` 回调不能要求线程。
+函数类型默认同步：调用一个 `fn(T1, T2) throws(E) -> R` 类型的值从不挂起。调用可能挂起时写作 `suspend fn(T1, T2) throws(E) -> R`。`suspend` 写在 `escaping` 之后，`sendable`、`main`、`pinned` 和 `fn` 之前；它是上下文关键字，只在函数类型和方法声明（§5.2.11）的 `fn` 之前识别，其它位置是普通名字，也不越过未分组的语句换行。它是函数类型身份的一部分，与 `throws(E)` 无关，经别名、可空和嵌套类型后都保留。
+
+- `fn` 的值可以放在 `suspend fn` 的位置，反过来不行（`E0352`）。函数引用和匿名函数放在 `fn` 的位置时，编译器检查它从不挂起；做不到就报 `E0385`，诊断从这个函数一直列到挂起的原因。
+- 字段、元素、返回值、`escaping` 参数、类型实参、模块变量、写了类型的局部变量，以及接口方法和没有函数体的函数的参数，都按写出的类型。没有写类型的模块变量、元组成员、数组和 Map 字面量的元素，以及被 `ref` 引用的局部变量，按同步的 `fn` 处理。其它没有写类型的局部变量跟随它保存的函数。
+- 函数、方法和匿名函数的不逃逸参数，如果类型就是一个不带 `sendable` 的函数类型，不写 `suspend`（写了报 `E0374`），由函数体决定：调用它的函数是否挂起跟随实参；把它放到同步位置的函数要求实参从不挂起，违反时在调用处报 `E0385`；没有用到它时没有要求。推导结果是函数摘要和模块接口的一部分。经别名写入的 `suspend` 在这种参数上不起作用。
+- 函数引用作为值时，它自己的函数参数按上面第二条处理：除非所在位置的类型写了 `suspend fn`，否则都是同步的。
+- `CFn` 从不挂起。
+
+函数类型还可带上下文前缀 `pinned` 或 `main`，如 `pinned fn() -> T`、`main fn()`，表示函数值要求的线程，规则见 §5.2.11。二者至多写一个，写在 `suspend` 之后。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`main` 函数值只能转换为 `main` 函数类型；`CFn` 回调不能要求线程。
 
 **函数参数的调用期限**
 
@@ -794,8 +802,8 @@ var f: Mapper2<i64, string> = (n) => string(n)
 - 不逃逸参数可被调用、转交给不逃逸参数、绑定到局部常量或变量、参与条件值选择，并被不逃逸的局部闭包捕获。别名、条件值和捕获闭包保留同一不逃逸限制。
 - 不逃逸值不能进入字段、数组、Map、Set、聚合或模块存储，不能从函数返回，不能被逃逸闭包捕获，不能传给 `escaping` 参数，不能写入 `ref` 所指变量。局部变量自身的保存与赋值保留不逃逸限制。
 - 不逃逸值不能作为普通泛型 `T` 的值，也不能作为 `go`、Task 或生成器的实参或捕获。即使一次结构化调用会等待任务结束，这个边界仍成立。单态化保留原 `T` 值的可保存合同。
-- 字段、普通局部存储、集合元素和返回值上的函数类型保持可逃逸规则。`ref fn(...)` 所指变量里的函数值保持原有可保存规则。`CFn` 保持 `nosuspend` 要求。
-- 函数的挂起摘要组合自身挂起和每个不逃逸函数参数的实参挂起性，包括未被使用的形参。依赖在各调用点分别代入，递归转交保留参数依赖。定义级 `nosuspend` 承诺须对签名允许的全部实参成立。可逃逸参数和固定存储函数值按类型上的效应位处理。
+- 字段、普通局部存储、集合元素和返回值上的函数类型保持可逃逸规则。`ref fn(...)` 所指变量里的函数值保持原有可保存规则。
+- 函数的挂起摘要由函数体得出：自身是否挂起，以及它调用了哪些不逃逸函数参数。每个调用点代入实参，递归转交保留对参数的依赖。`@strict(suspend)`（§5.2.11）的承诺须对签名允许的全部实参成立。
 - 不逃逸闭包可以捕获 Slice、`ref` 等借用。捕获借用的闭包不能逃逸，违反时报告 `E0383`。其它借用来源、存活和独占访问要求继续适用。
 - 覆写方法、接口实现和函数类型比较要求每个函数参数的 `escaping` 标志精确相等。
 - 不逃逸参数越过期限时在违规使用处报告 `E0398`，指出参数名和去向，并提示相应参数改为 `escaping fn(...)`。`throws` 继续由签名陈述，错误类型不按 callback 实参推导。
@@ -812,7 +820,7 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 ```
 <!-- /xr-source -->
 
-末尾 READ rest 在函数类型中写作 `fn(...T) -> R`，带固定前缀时为 `fn(P, ...T) -> R`。rest 是真实 callable 类型事实；体内物理 Array 不使它与 `fn(Array<T>) -> R` 或固定元数类型相等，也不隐式适配。取值、泛型替换、嵌套类型、格式化及冷库接收均保留该事实。`throws`、root 与 `nosuspend` 仍按各自既有规则匹配；这不增加 C 可变参数 ABI。
+末尾 READ rest 在函数类型中写作 `fn(...T) -> R`，带固定前缀时为 `fn(P, ...T) -> R`。rest 是真实 callable 类型事实；体内物理 Array 不使它与 `fn(Array<T>) -> R` 或固定元数类型相等，也不隐式适配。取值、泛型替换、嵌套类型、格式化及冷库接收均保留该事实。`throws`、线程要求与 `suspend` 仍按各自既有规则匹配；这不增加 C 可变参数 ABI。
 
 #### 2.8.1 函数的错误类型与闭包
 
@@ -2163,11 +2171,19 @@ matching the expression side and §2.7 — a comma makes a tuple, `(T)` groups �
 a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
-An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and it cannot be a `main fn` or a `pinned fn`. It may suspend. Use `nosuspend sendable fn` to require both guarantees, or `escaping sendable fn` for a connection handler retained by the server. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
+An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and it cannot be a `main fn` or a `pinned fn`. Write `suspend sendable fn` when a call of it can suspend, and `escaping suspend sendable fn` for a connection handler that a server keeps. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
 
-A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
+**Suspension in function types**
 
-A function type may also carry the contextual prefix `pinned` or `main`, as in `pinned fn() -> T` and `main fn()`, for the thread that the function value asks for; §5.2.11 has the rules. At most one of them is written, before or after `nosuspend`. A `pinned` function value converts only to a `pinned` or `main` function type, and a `main` function value only to a `main` one. A `CFn` callback cannot ask for a thread.
+A function type is synchronous unless it says otherwise: calling a value of type `fn(T1, T2) throws(E) -> R` never suspends. Write `suspend fn(T1, T2) throws(E) -> R` when a call can suspend. `suspend` stands after `escaping` and before `sendable`, `main`, `pinned` and `fn`. It is a contextual keyword, recognized only before the `fn` of a function type or of a method declaration (§5.2.11), without crossing an ungrouped statement line boundary. It is an ordinary name elsewhere. It belongs to the identity of the function type, independently of `throws(E)`, and survives aliases, nullable types and nesting.
+
+- A `fn` value may stand where a `suspend fn` is wanted, but not the reverse (`E0352`). When a function reference or a function literal stands where a `fn` is wanted, the compiler checks that it never suspends. Otherwise it reports `E0385` and lists the calls from that function to the cause.
+- Fields, elements, results, `escaping` parameters, type arguments, module variables, local variables with a written type, and the parameters of interface methods and of functions without a body go by the type that is written. A module variable without a written type, a member of a tuple, an element of an array or Map literal and a local variable that a `ref` refers to are synchronous `fn` values. Any other local variable without a written type follows the functions that it holds.
+- A non-escaping parameter of a function, method or function literal whose type is itself a function type without `sendable` never carries `suspend` (`E0374`). The body decides: a function that calls the parameter suspends when its argument does; a function that puts it where a `fn` is wanted needs an argument that never suspends, and a call that breaks this is reported there as `E0385`; a function that does not use it asks for nothing. The result is part of the function summary and of the module interface. A `suspend` that comes from an alias has no effect on such a parameter.
+- When a function reference is used as a value, its own function parameters go by the second rule: they are synchronous unless the type of the place says `suspend fn`.
+- A `CFn` never suspends.
+
+A function type may also carry the contextual prefix `pinned` or `main`, as in `pinned fn() -> T` and `main fn()`, for the thread that the function value asks for; §5.2.11 has the rules. At most one of them is written, after `suspend`. A `pinned` function value converts only to a `pinned` or `main` function type, and a `main` function value only to a `main` one. A `CFn` callback cannot ask for a thread.
 
 **Function parameter invocation lifetime**
 
@@ -2176,8 +2192,8 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - A non-escaping parameter can be called, forwarded to another non-escaping parameter, bound to a local constant or variable, selected by a conditional expression, and captured by a non-escaping local closure. Aliases, conditional values and capturing closures preserve its restriction.
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
 - Non-escaping values cannot be ordinary generic `T` values, or arguments or captures of `go`, Task or generators. Structured joining preserves this boundary. Monomorphization preserves the storable contract of an original `T` parameter.
-- Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules. `CFn` retains its `nosuspend` requirement.
-- A suspension summary combines intrinsic suspension with each non-escaping function argument, including unused parameters. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. A definition-level `nosuspend` promise must hold for every argument allowed by its signature. Escaping parameters and fixed stored function values use the type effect bits.
+- Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules.
+- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. The promise of `@strict(suspend)` (§5.2.11) must hold for every argument that the signature allows.
 - A non-escaping closure may capture loans such as Slice and `ref`. A closure retaining a loan cannot escape, and violations report `E0383`. Borrow origin, lifetime and exclusive-access checks continue to apply.
 - Overrides, interface implementations and function-type matching require exact equality of each function parameter's `escaping` flag.
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
@@ -2194,7 +2210,7 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 ```
 <!-- /xr-source -->
 
-A final READ rest is written `fn(...T) -> R`, or `fn(P, ...T) -> R` with a fixed prefix. Rest is an authentic callable type fact: the physical Array in the body does not make it equal or implicitly adaptable to `fn(Array<T>) -> R` or a fixed-arity type. Function values, generic substitution, nested types, formatting and cold-library reception retain the fact. Existing error, root and `nosuspend` matching remains independent; this does not introduce a C varargs ABI.
+A final READ rest is written `fn(...T) -> R`, or `fn(P, ...T) -> R` with a fixed prefix. Rest is an authentic callable type fact: the physical Array in the body does not make it equal or implicitly adaptable to `fn(Array<T>) -> R` or a fixed-arity type. Function values, generic substitution, nested types, formatting and cold-library reception retain the fact. Errors, the thread and `suspend` are still matched by their own rules; this does not introduce a C varargs ABI.
 
 #### 2.8.1 Function Error Types and Closures
 

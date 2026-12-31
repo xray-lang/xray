@@ -108,7 +108,7 @@ static XrHirDefId tuple_comparison(HirTyper *t, XrHirTypeId actual, HirRelation 
         .host = naming_host(t, type, def_at(t, function)->module, 0) + 1};
     put(t, &form, "@by_type(N0, ");
     put_type(t, &form, type);
-    put(t, &form, ")\nnosuspend fn compare");
+    put(t, &form, ")\nfn compare");
     put_tuple_binders(t, &form, tuple.parameter_span, relation.equality ? ": Equal" : ": Comparable");
     put(t, &form, "(a: ");
     put_type(t, &form, type);

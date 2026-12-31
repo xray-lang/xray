@@ -174,9 +174,8 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
 static bool source_array_known_element(SourceContext *ctx, const SourceNode *node, SourceExpectedType *output) {
     SourceExpectedType known;
     if (!source_known_type(ctx, node, &known)) return false;
-    if (!known.present || !xr_xir_type_is_array(&ctx->types, known.type)) return true;
-    const XrXirType element = xr_xir_array_element(&ctx->types, known.type);
-    if (!xr_xir_callable_signature(&ctx->types, element)) *output = (SourceExpectedType){true, element, true};
+    if (known.present && xr_xir_type_is_array(&ctx->types, known.type))
+        *output = (SourceExpectedType){true, xr_xir_array_element(&ctx->types, known.type), true};
     return true;
 }
 /* A fixed array owns its length in the type, so a literal either repeats one
@@ -252,7 +251,11 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
     if (literal.count && (!elements || !entries)) return false;
     for (int i = 0; i < literal.count; ++i) {
         if (!source_collection_expression(ctx,literal.elements[i],element,!expected.present || expected.inferred,&elements[i])) return false;
-        if (!i && !element.present) element = (SourceExpectedType){true,elements[i].type, true};
+        if (!i && !element.present) {
+            element = (SourceExpectedType){true,elements[i].type, true};
+            if (!source_settle(ctx, &element.type) ||
+                !source_expression_convert(ctx, literal.elements[i], element, &elements[i])) return false;
+        }
         if(!i && expected.inferred && elements[i].type!=element.type) {
             element=(SourceExpectedType){true,elements[i].type,true};expected.present=false;
         }

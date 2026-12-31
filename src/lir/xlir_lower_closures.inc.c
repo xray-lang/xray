@@ -43,17 +43,13 @@ static bool lower_owned_cell(const Lower *c, uint32_t function, uint32_t value) 
     return lower_closure_fact(c, function, xr_xir_borrowed_binding(&c->source->functions[function], value),
         LOWER_CELL_OWNED);
 }
-/* References lowered entirely as calls have no environment. */
-static bool lower_direct_reference(const Lower *c, uint32_t function, uint32_t instruction) {
-    return c->direct_refs && c->direct_refs[function] && c->direct_refs[function][instruction];
-}
 /* The number of values that the function value made at INSTRUCTION captures. A
  * method that is called at once makes none. */
 static uint32_t lower_closure_size(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     if (op->op == XR_XIR_CLASS_METHOD_REF) return lower_class_call(c, function, instruction) ? 1 : 0;
     if (op->op == XR_XIR_FUNCTION_REF) return lower_direct_reference(c, function, instruction) ? 0 : op->args[1];
-    return lower_adapts_error(c, &c->source->functions[function], op) ? 1 : 0;
+    return lower_adapts_callable(c, &c->source->functions[function], op) ? 1 : 0;
 }
 static uint32_t lower_closure_capture(const XrXirFunction *f, const XrXirInstruction *reference, uint32_t p) {
     return reference->op == XR_XIR_FUNCTION_REF ? f->operands[reference->args[0] + p] : reference->args[0];
@@ -80,7 +76,7 @@ static XrLirType lower_owned_cell_type(const Lower *c, XrXirType type) {
 static XrLirType lower_stored_type(const LowerFunction *f, uint32_t value, XrXirType type) {
     if (lower_owned_cell(f->owner, f->owner->function, value)) return lower_owned_cell_type(f->owner, type);
     const XrXirInstruction *made = lower_place_definition(f->source, value);
-    if (made && lower_adapts_error(f->owner, f->source, made))
+    if (made && lower_adapts_callable(f->owner, f->source, made))
         return lower_type(f->owner, lower_made_callable(f->owner, f->source, made));
     XrXirType contents = lower_binding_contents(f->owner, f->source, value);
     return contents == XR_XIR_NEVER ? lower_type(f->owner, type) : lower_cell_type(f->owner, contents);
@@ -141,11 +137,11 @@ static bool lower_owned_cell_mark(Lower *c, uint32_t function, uint32_t value, b
 /* The operation gives its result the environment of its operand. */
 static bool lower_closure_alias(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     return (op->op == XR_XIR_COPY || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_FUNCTION_WEAKEN) &&
-        !lower_adapts_error(c, f, op);
+        !lower_adapts_callable(c, f, op);
 }
 /* The operation captures its operands in an environment. */
 static bool lower_closure_captures_operands(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    return op->op == XR_XIR_FUNCTION_REF || lower_adapts_error(c, f, op);
+    return op->op == XR_XIR_FUNCTION_REF || lower_adapts_callable(c, f, op);
 }
 static bool lower_moves_argument(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call, uint32_t a) {
     if (call->op == XR_XIR_CALL || call->op == XR_XIR_INVOKE) {

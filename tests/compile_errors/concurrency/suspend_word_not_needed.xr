@@ -1,0 +1,29 @@
+// The body of a function that can be read shows whether it suspends, so the
+// word stands only where callers know no more than a type.
+type Job = suspend fn()
+
+fn borrowed(body: suspend fn()) { body() }
+
+fn throughAlias(body: Job) { body() }
+
+class Alone {
+    init() {}
+    suspend fn run() {}
+}
+
+class Parent {
+    init() {}
+    suspend fn run() {}
+    @strict(suspend)
+    suspend fn both() {}
+}
+
+class Child extends Parent {
+    init() { super() }
+}
+
+const inner = (body: suspend fn()) => { body() }
+borrowed(() => {})
+throughAlias(() => {})
+inner(() => {})
+Alone().run()

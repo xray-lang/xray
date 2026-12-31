@@ -4,7 +4,7 @@
 import { jsonFrameStep, jsonWhitespaceEnd } from "./syntax"
 import { jsonStringAt } from "./string-decoding"
 
-nosuspend fn put(numbers: ref Array<i64>, index: i64, value: i64) {
+fn put(numbers: ref Array<i64>, index: i64, value: i64) {
     if (index == len(numbers)) { numbers.push(value) } else { numbers[index] = value }
 }
 
@@ -12,7 +12,7 @@ nosuspend fn put(numbers: ref Array<i64>, index: i64, value: i64) {
 // byte after the last, and the number of the entry that follows it. That of a
 // container comes before those of its content, and the entry that follows it is
 // behind all of these. A name comes before its value.
-export nosuspend fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+export fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
     var states: Array<i64> = [0]
     var opened: Array<i64> = [0]
     var entries: Array<i64> = []
@@ -54,7 +54,7 @@ export nosuspend fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> 
 }
 
 // Whether the name at an entry is written as `key`, without an escape.
-nosuspend fn names(bytes: Array<u8>, index: Array<i64>, at: i64, key: string) -> bool {
+fn names(bytes: Array<u8>, index: Array<i64>, at: i64, key: string) -> bool {
     const name = key.bytes()
     const start = index[at] + 1
     if (index[at + 1] - start - 1 != len(name)) { return false }
@@ -66,7 +66,7 @@ nosuspend fn names(bytes: Array<u8>, index: Array<i64>, at: i64, key: string) ->
 
 // The entry of the value of each key, or -1 for one that is not there. A name
 // whose entry is not followed by its value has been set aside.
-export nosuspend fn jsonMembers(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
+export fn jsonMembers(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
         throws(JSON.ParseError) -> Array<i64> {
     if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
     const end = index[at + 2]
@@ -92,7 +92,7 @@ export nosuspend fn jsonMembers(bytes: Array<u8>, index: Array<i64>, at: i64, ke
     return places
 }
 
-nosuspend fn jsonScattered(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
+fn jsonScattered(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
         throws(JSON.ParseError) -> Array<i64> {
     var slots = Map<string, i64>()
     var places: Array<i64> = []

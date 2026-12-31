@@ -7,33 +7,40 @@ import { ParallelError } from parallel
 const arrived = Atomic<i64>(0)
 const pairStates = Atomic<i64>(0)
 
-nosuspend fn initialize(lane: i64) -> i64 {
+@strict(suspend)
+fn initialize(lane: i64) -> i64 {
     return lane + 1
 }
 
-nosuspend fn laneTerm(state: i64) -> i64 {
+@strict(suspend)
+fn laneTerm(state: i64) -> i64 {
     if (state == 1 || state == 2) { return 1 }
     return 1000
 }
 
-nosuspend fn byteAt(state: i64, index: i64) -> u8 {
+@strict(suspend)
+fn byteAt(state: i64, index: i64) -> u8 {
     return ((index + laneTerm(state)) & 255) as u8
 }
 
-nosuspend fn firstByte(left: u8, right: u8) -> u8 {
+@strict(suspend)
+fn firstByte(left: u8, right: u8) -> u8 {
     if (left != 0) { return left }
     return right
 }
 
-nosuspend fn wordAt(state: i64, index: i64) -> u64 {
+@strict(suspend)
+fn wordAt(state: i64, index: i64) -> u64 {
     return (index + 128 + laneTerm(state) * 256) as u64
 }
 
-nosuspend fn addWords(left: u64, right: u64) -> u64 {
+@strict(suspend)
+fn addWords(left: u64, right: u64) -> u64 {
     return left + right
 }
 
-nosuspend fn fractionAt(state: i64, index: i64) -> f64 {
+@strict(suspend)
+fn fractionAt(state: i64, index: i64) -> f64 {
     if (index == -128 || index == 0) {
         pairStates.add(state, Ordering.Relaxed)
         arrived.add(1, Ordering.Relaxed)
@@ -42,11 +49,13 @@ nosuspend fn fractionAt(state: i64, index: i64) -> f64 {
     return (index as f64) * 0.5 + (laneTerm(state) as f64) * 0.25 + 0.125
 }
 
-nosuspend fn addFractions(left: f64, right: f64) -> f64 {
+@strict(suspend)
+fn addFractions(left: f64, right: f64) -> f64 {
     return left + right
 }
 
-nosuspend fn firstFraction(left: f64, right: f64) -> f64 {
+@strict(suspend)
+fn firstFraction(left: f64, right: f64) -> f64 {
     if (left != 0.0) { return left }
     return right
 }

@@ -265,7 +265,7 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     }
     case XR_XIR_TYPE_CALLABLE: case XR_XIR_TYPE_TUPLE:
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
-            if (!interface_component(context, &hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |
+            if (!interface_component(context, &hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_WAIT |
                 XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_THREAD)) return XR_XIR_UNSUPPORTED;
             /* A returned view needs a lender contract, including when a
              * callback returns it inside a tuple or optional. */
@@ -473,12 +473,20 @@ static bool interface_exported(const XrHirTreeView *tree, const XrHirNode *node)
         tree->definitions[node->data - 1].flags & XR_HIR_DEF_EXPORTED;
 }
 
+/* `@strict(suspend)` checks the body that it stands on. What another module can
+ * learn, whether a call can wait, is in the effects already. */
+static bool interface_attributes_silent(const XrHirTreeView *tree, const XrHirSignature *signature) {
+    for (uint32_t i = 0; i < signature->attribute_count; ++i)
+        if (tree->attributes[signature->first_attribute + i].kind != ATTR_STRICT) return false;
+    return true;
+}
+
 static XrXirStatus interface_declared_function(ModuleInterface *context, const XrHirNode *node) {
     if (node->kind != XR_HIR_NODE_FUNCTION) return XR_XIR_UNSUPPORTED;
     const XrHirTreeView *tree = context->tree;
     const XrHirDefinition *function = &tree->definitions[node->data - 1];
     const XrHirSignature *signature = &tree->signatures[function->signature - 1];
-    if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || signature->attribute_count ||
+    if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || !interface_attributes_silent(tree, signature) ||
         signature->origin_count || (signature->type_parameter_count && function->kind != XR_HIR_DEF_FUNCTION))
         return XR_XIR_UNSUPPORTED;
     for (uint32_t i = 2; i < node->count; ++i) {
@@ -639,7 +647,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     XrFingerprint *output) {
     const XrXirFunctionIdentity *identity = &interface->declarations->functions[index];
     const XrXirFunction *function = &interface->checked->module.functions[index];
-    const uint32_t declared = XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST |
+    const uint32_t declared = XR_XIR_FUNCTION_SUSPENDS | XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST |
         XR_XIR_FUNCTION_THREAD_FLAGS;
     if (identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->native_callable || identity->capture_count ||
         identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | declared))) return XR_XIR_UNSUPPORTED;
@@ -709,10 +717,10 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         bool escaping = xr_xir_function_parameter_escaping(function, p);
         interface_integer(&hash, escaping);
         if (!escaping && xr_xir_callable_signature(types, type)) {
-            bool depends;
-            step = xir_effects_interface_callback(interface->checked, index, p, &depends);
+            XirInterfaceCallback callback;
+            step = xir_effects_interface_callback(interface->checked, index, p, &callback);
             if (step != XR_XIR_OK) return step;
-            interface_integer(&hash, depends);
+            interface_integer(&hash, callback);
         }
         /* Source packs the final read-only rest into an Array. Its name
          * is local to the body because callers pass these values by position. */

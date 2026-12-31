@@ -4,7 +4,7 @@ import time
 enum Low { Dry }
 struct High { level: i64 }
 interface Pump<T, E: Error> {
-    draw(limit: i64) throws(E) -> T
+    suspend fn draw(limit: i64) throws(E) -> T
 }
 class Well implements Pump<i64, Low> {
     left: i64

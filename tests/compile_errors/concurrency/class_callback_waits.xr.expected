@@ -1,0 +1,2 @@
+--> 23:33 E0385
+`quick` must never suspend: `quick` -> parameter `f` of `run` -> `slow`, which may suspend

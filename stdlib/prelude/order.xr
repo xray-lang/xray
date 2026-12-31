@@ -3,112 +3,112 @@
 
 // The compiler writes one implementation of each requested comparison for
 // a type that derives it. A missing implementation cannot decide a result.
-nosuspend fn missingComparison() -> bool {
+fn missingComparison() -> bool {
     const none: Array<bool> = []
     return none[0]
 }
 
 @by_type
-export nosuspend fn less<T: Comparable>(a: T, b: T) -> bool {
+export fn less<T: Comparable>(a: T, b: T) -> bool {
     return missingComparison()
 }
 
 // An unordered field makes both <= and > false.
 @by_type
-export nosuspend fn atMost<T: Comparable>(a: T, b: T) -> bool {
+export fn atMost<T: Comparable>(a: T, b: T) -> bool {
     return missingComparison()
 }
 
 // Sort places NaNs after all ordered values. Booleans and runes have a
 // sorting order even though they cannot be operands of <.
 @by_type
-export nosuspend fn before<T>(a: T, b: T) -> bool {
+export fn before<T>(a: T, b: T) -> bool {
     return missingComparison()
 }
 
 @by_type(before, bool)
-nosuspend fn boolBefore(a: bool, b: bool) -> bool { return !a && b }
+fn boolBefore(a: bool, b: bool) -> bool { return !a && b }
 
 @by_type(before, rune)
-nosuspend fn runeBefore(a: rune, b: rune) -> bool { return i64(a) < i64(b) }
+fn runeBefore(a: rune, b: rune) -> bool { return i64(a) < i64(b) }
 
 @by_type(before, f32)
-nosuspend fn f32Before(a: f32, b: f32) -> bool { return a < b || (a == a && b != b) }
+fn f32Before(a: f32, b: f32) -> bool { return a < b || (a == a && b != b) }
 
 @by_type(before, f64)
-nosuspend fn f64Before(a: f64, b: f64) -> bool { return a < b || (a == a && b != b) }
+fn f64Before(a: f64, b: f64) -> bool { return a < b || (a == a && b != b) }
 
 @by_type(less, string)
 @by_type(before, string)
-nosuspend fn stringLess(a: string, b: string) -> bool { return a < b }
+fn stringLess(a: string, b: string) -> bool { return a < b }
 
 @by_type(atMost, string)
-nosuspend fn stringAtMost(a: string, b: string) -> bool { return a <= b }
+fn stringAtMost(a: string, b: string) -> bool { return a <= b }
 
 @by_type(less, i8)
 @by_type(before, i8)
-nosuspend fn i8Less(a: i8, b: i8) -> bool { return a < b }
+fn i8Less(a: i8, b: i8) -> bool { return a < b }
 
 @by_type(atMost, i8)
-nosuspend fn i8AtMost(a: i8, b: i8) -> bool { return a <= b }
+fn i8AtMost(a: i8, b: i8) -> bool { return a <= b }
 
 @by_type(less, i16)
 @by_type(before, i16)
-nosuspend fn i16Less(a: i16, b: i16) -> bool { return a < b }
+fn i16Less(a: i16, b: i16) -> bool { return a < b }
 
 @by_type(atMost, i16)
-nosuspend fn i16AtMost(a: i16, b: i16) -> bool { return a <= b }
+fn i16AtMost(a: i16, b: i16) -> bool { return a <= b }
 
 @by_type(less, i32)
 @by_type(before, i32)
-nosuspend fn i32Less(a: i32, b: i32) -> bool { return a < b }
+fn i32Less(a: i32, b: i32) -> bool { return a < b }
 
 @by_type(atMost, i32)
-nosuspend fn i32AtMost(a: i32, b: i32) -> bool { return a <= b }
+fn i32AtMost(a: i32, b: i32) -> bool { return a <= b }
 
 @by_type(less, i64)
 @by_type(before, i64)
-nosuspend fn i64Less(a: i64, b: i64) -> bool { return a < b }
+fn i64Less(a: i64, b: i64) -> bool { return a < b }
 
 @by_type(atMost, i64)
-nosuspend fn i64AtMost(a: i64, b: i64) -> bool { return a <= b }
+fn i64AtMost(a: i64, b: i64) -> bool { return a <= b }
 
 @by_type(less, u8)
 @by_type(before, u8)
-nosuspend fn u8Less(a: u8, b: u8) -> bool { return a < b }
+fn u8Less(a: u8, b: u8) -> bool { return a < b }
 
 @by_type(atMost, u8)
-nosuspend fn u8AtMost(a: u8, b: u8) -> bool { return a <= b }
+fn u8AtMost(a: u8, b: u8) -> bool { return a <= b }
 
 @by_type(less, u16)
 @by_type(before, u16)
-nosuspend fn u16Less(a: u16, b: u16) -> bool { return a < b }
+fn u16Less(a: u16, b: u16) -> bool { return a < b }
 
 @by_type(atMost, u16)
-nosuspend fn u16AtMost(a: u16, b: u16) -> bool { return a <= b }
+fn u16AtMost(a: u16, b: u16) -> bool { return a <= b }
 
 @by_type(less, u32)
 @by_type(before, u32)
-nosuspend fn u32Less(a: u32, b: u32) -> bool { return a < b }
+fn u32Less(a: u32, b: u32) -> bool { return a < b }
 
 @by_type(atMost, u32)
-nosuspend fn u32AtMost(a: u32, b: u32) -> bool { return a <= b }
+fn u32AtMost(a: u32, b: u32) -> bool { return a <= b }
 
 @by_type(less, u64)
 @by_type(before, u64)
-nosuspend fn u64Less(a: u64, b: u64) -> bool { return a < b }
+fn u64Less(a: u64, b: u64) -> bool { return a < b }
 
 @by_type(atMost, u64)
-nosuspend fn u64AtMost(a: u64, b: u64) -> bool { return a <= b }
+fn u64AtMost(a: u64, b: u64) -> bool { return a <= b }
 
 @by_type(less, f32)
-nosuspend fn f32Less(a: f32, b: f32) -> bool { return a < b }
+fn f32Less(a: f32, b: f32) -> bool { return a < b }
 
 @by_type(atMost, f32)
-nosuspend fn f32AtMost(a: f32, b: f32) -> bool { return a <= b }
+fn f32AtMost(a: f32, b: f32) -> bool { return a <= b }
 
 @by_type(less, f64)
-nosuspend fn f64Less(a: f64, b: f64) -> bool { return a < b }
+fn f64Less(a: f64, b: f64) -> bool { return a < b }
 
 @by_type(atMost, f64)
-nosuspend fn f64AtMost(a: f64, b: f64) -> bool { return a <= b }
+fn f64AtMost(a: f64, b: f64) -> bool { return a <= b }

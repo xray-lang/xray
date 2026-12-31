@@ -34,10 +34,12 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
     CHECK(artifact->module.function_count == full.function_count);
     attempts = 0;
     XirInterfaceSuspension preserved = XIR_INTERFACE_BY_CALLBACK;
-    bool term = true;
-    CHECK(xir_effects_interface_callback(NULL, 0, 0, &term) == XR_XIR_BAD_STRUCTURE && term);
+    XirInterfaceCallback term = XIR_INTERFACE_CALLBACK_SYNC;
+    CHECK(xir_effects_interface_callback(NULL, 0, 0, &term) == XR_XIR_BAD_STRUCTURE &&
+        term == XIR_INTERFACE_CALLBACK_SYNC);
     CHECK(xir_effects_interface_callback(artifact, 0, 0, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xir_effects_interface_callback(artifact, full.function_count, 0, &term) == XR_XIR_BAD_VALUE && term);
+    CHECK(xir_effects_interface_callback(artifact, full.function_count, 0, &term) == XR_XIR_BAD_VALUE &&
+        term == XIR_INTERFACE_CALLBACK_SYNC);
     CHECK(xir_effects_interface_contract(NULL, 0, UINT32_MAX, NULL, &preserved) == XR_XIR_BAD_STRUCTURE &&
         preserved == XIR_INTERFACE_BY_CALLBACK);
     CHECK(xir_effects_interface_contract(artifact, 0, UINT32_MAX, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
@@ -48,7 +50,7 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
         XrXirEffectFacts facts = xr_xir_effects_read(artifact->checked_effects, f);
         CHECK(facts.status == XR_XIR_OK);
         XirInterfaceSuspension expected = facts.control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
-            facts.control.suspend == XR_XIR_EFFECT_NONE ? XIR_INTERFACE_SYNC : XIR_INTERFACE_MAY_SUSPEND;
+            !facts.control.may_suspend ? XIR_INTERFACE_SYNC : XIR_INTERFACE_MAY_SUSPEND;
         XirInterfaceSuspension initial = expected == XIR_INTERFACE_SYNC ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
         XirInterfaceSuspension suspends = initial;
         XrXirStatus status = xir_effects_interface_contract(artifact, f, UINT32_MAX, NULL, &suspends);
@@ -59,14 +61,15 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
             CHECK(status == XR_XIR_UNSUPPORTED && suspends == initial);
         else CHECK(status == XR_XIR_OK && suspends == expected);
         const XrXirFunction *body = &artifact->module.functions[f];
-        CHECK(xir_effects_interface_callback(artifact, f, body->parameter_count, &term) == XR_XIR_BAD_VALUE && term);
+        CHECK(xir_effects_interface_callback(artifact, f, body->parameter_count, &term) == XR_XIR_BAD_VALUE &&
+            term == XIR_INTERFACE_CALLBACK_SYNC);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
-            bool depends = false;
-            status = xir_effects_interface_callback(artifact, f, p, &depends);
-            if (!xr_xir_callable_signature(artifact->module.types, body->parameters[p]) ||
+            XirInterfaceCallback callback = XIR_INTERFACE_CALLBACK_SYNC;
+            status = xir_effects_interface_callback(artifact, f, p, &callback);
+            if (!xr_xir_callable_wait_open(artifact->module.types, body->parameters[p]) ||
                 xr_xir_function_parameter_escaping(body, p))
-                CHECK(status == XR_XIR_BAD_TYPE && !depends);
-            else CHECK(status == XR_XIR_OK && depends);
+                CHECK(status == XR_XIR_BAD_TYPE && callback == XIR_INTERFACE_CALLBACK_SYNC);
+            else CHECK(status == XR_XIR_OK && callback != XIR_INTERFACE_CALLBACK_SYNC);
         }
     }
     CHECK(!attempts);
@@ -622,12 +625,12 @@ static void module_interface_callback_loans(void) {
     CHECK(roots->callback_loans_closed && roots->function[f].callback_loans);
     EffectMark before = effect_mark();
     XirInterfaceLoans loans = {0};
-    XirInterfaceSuspension value = XIR_INTERFACE_BY_CALLBACK;
+    XirInterfaceSuspension value = XIR_INTERFACE_MAY_SUSPEND;
     CHECK(xir_effects_interface_contract(source, f, UINT32_MAX, NULL, &value) == XR_XIR_UNSUPPORTED);
     roots->callback_loans_closed = false;
     CHECK(xir_effects_interface_contract(source, f, UINT32_MAX, &loans, &value) == XR_XIR_UNSUPPORTED);
     roots->callback_loans_closed = true;
-    CHECK(!loans.items && !loans.count && value == XIR_INTERFACE_BY_CALLBACK);
+    CHECK(!loans.items && !loans.count && value == XIR_INTERFACE_MAY_SUSPEND);
     for (size_t site = 0;; ++site) {
         attempts = 0; injected = false; fail_at = site;
         XrXirStatus status = xir_effects_interface_contract(source, f, UINT32_MAX, &loans, &value);
@@ -636,11 +639,11 @@ static void module_interface_callback_loans(void) {
             CHECK(!injected && attempts == site && site > 0);
             break;
         }
-        CHECK(injected && status == XR_XIR_OUT_OF_MEMORY && value == XIR_INTERFACE_BY_CALLBACK);
+        CHECK(injected && status == XR_XIR_OUT_OF_MEMORY && value == XIR_INTERFACE_MAY_SUSPEND);
         CHECK(!loans.items && !loans.count);
         effect_mark_check(before);
     }
-    CHECK(value == XIR_INTERFACE_SYNC && loans.items && loans.count == 2);
+    CHECK(value == XIR_INTERFACE_BY_CALLBACK && loans.items && loans.count == 2);
     CHECK(xir_effects_interface_contract(source, f, UINT32_MAX, &loans, &value) == XR_XIR_BAD_STRUCTURE);
     xr_xir_compile_artifact_free(source);
     unsigned seen = 0;
@@ -665,10 +668,12 @@ static void module_export_callback_loans(void) {
     compare_interface_effects(source, view);
     module_export_callback_pair(view,invoke,1,0);module_export_callback_pair(view,relay,0,1);
     module_callback_loan_queries(source, view);
-    XirInterfaceSuspension keep = XIR_INTERFACE_SYNC;
-    XirInterfaceLoans none = {0};
-    CHECK(xir_effects_interface_contract(source, invoke, UINT32_MAX, &none, &keep) == XR_XIR_UNSUPPORTED);
-    CHECK(!none.items && !none.count && keep == XIR_INTERFACE_SYNC);
+    XirInterfaceSuspension follows = XIR_INTERFACE_SYNC;
+    XirInterfaceLoans lent = {0};
+    CHECK(xir_effects_interface_contract(source, invoke, UINT32_MAX, &lent, &follows) == XR_XIR_OK);
+    CHECK(follows == XIR_INTERFACE_BY_CALLBACK && lent.count == 1 && lent.items[0].callback_parameter == 1 &&
+        lent.items[0].loan_kind == XIR_MODULE_EFFECT_PARAMETER && lent.items[0].loan_parameter == 0);
+    xr_compile_resources_free(lent.items);
     xir_effects_module_export_free(owned);owned=NULL;
     module_callback_producer_failures(source);
     CHECK(xr_xir_compile_specialize(source,&closed,NULL,NULL)==XR_XIR_OK && closed);

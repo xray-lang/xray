@@ -44,13 +44,13 @@ import time
 fn upTo(n: i64) -> Iterator<i64> {
     for (i in 0..n) { yield i }
 }
-fn waits(bias: i64, trip: i64) -> fn(i64) -> i64 {
+fn waits(bias: i64, trip: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         if (x == trip) { time.sleep(1) }
         return x + bias
     }
 }
-fn pulls(bias: i64) -> fn(i64) -> i64 {
+fn pulls(bias: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         var total = bias
         for (i in upTo(x)) { total += i }

@@ -22,9 +22,12 @@ static XrHirTypeId closure_type(HirTyper *t, XrHirDefId callable, XrHirTypeId re
     }
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = xr_hir_type_of(error),
         .result = xr_hir_type_of(result), .parameters = rows, .parameter_count = parameters.count,
-        .flags = (def_at(t, callable)->flags & XR_HIR_DEF_MAIN ? XR_XIR_CALLABLE_MAIN :
+        /* A method that says `suspend` waits, whatever its body does. One of
+         * an interface has no body, so without the word it does not. */
+        .flags = (def_at(t, callable)->flags & XR_HIR_DEF_SUSPENDS ? XR_XIR_CALLABLE_SUSPENDS :
+                def_at(t, def_at(t, callable)->parent)->kind == XR_HIR_DEF_INTERFACE ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
+            (def_at(t, callable)->flags & XR_HIR_DEF_MAIN ? XR_XIR_CALLABLE_MAIN :
                 def_at(t, callable)->flags & XR_HIR_DEF_PINNED ? XR_XIR_CALLABLE_PINNED : 0u) |
-            (def_at(t, callable)->flags & XR_HIR_DEF_NO_SUSPEND ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
             (parameters.rest ? XR_XIR_CALLABLE_REST : 0u)});
 }
 
@@ -39,17 +42,15 @@ static XrHirTypeId function_type(HirTyper *t, XrHirDefId callable) {
 static XrHirTypeId named_function(HirTyper *t, XrHirTypeId type, XrHirTypeId wanted) {
     const XrXirTypeNode *from = xr_hir_pool_node(t->tree, type);
     const XrXirTypeNode *to = wanted == HIR_FREE ? NULL : xr_hir_pool_node(t->tree, without_optional(t, wanted));
-    if (!from || from->kind != XR_XIR_TYPE_CALLABLE || !to || to->kind != XR_XIR_TYPE_CALLABLE)
+    if (!from || from->kind != XR_XIR_TYPE_CALLABLE)
         return type;
     XrXirTypeNode made = *from;
-    const uint32_t place = XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE;
-    const uint32_t foreign = XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
-    if (to->flags & XR_XIR_CALLABLE_C_ABI)
-        made.flags |= foreign;
-    else if (!(to->flags & XR_XIR_CALLABLE_NO_SUSPEND))
-        made.flags &= ~(uint32_t)XR_XIR_CALLABLE_NO_SUSPEND;
+    if (!to || to->kind != XR_XIR_TYPE_CALLABLE)
+        return xr_hir_pool_add_value(t->tree, made, NULL);
+    const uint32_t place = XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_WAIT |
+        XR_XIR_CALLABLE_C_ABI;
     made.flags = (made.flags & ~place) | (to->flags & place);
-    return xr_hir_pool_add(t->tree, made);
+    return xr_hir_pool_add_value(t->tree, made, to);
 }
 
 /* `name<T>` gives the function for these types. */
@@ -209,7 +210,7 @@ static XrHirTypeId infer_closure(HirTyper *t, XrHirId node, XrHirTypeId wanted) 
     /* The call of a generator only makes its Iterator, which names the errors. */
     XrHirTypeId error = signature_of(t, definition)->throws_type ? error_of(t, definition) :
         is_generator(t, node) ? scalar(XR_XIR_NEVER) : inner.thrown;
-    return wanted == HIR_FREE ? closure_type(t, definition, result, error) : 0;
+    return wanted == HIR_FREE ? named_function(t, closure_type(t, definition, result, error), HIR_FREE) : 0;
 }
 
 /* The class of an element that says its class by itself, or zero. */
@@ -258,7 +259,7 @@ static XrHirTypeId infer_loose_array(HirTyper *t, XrHirId node) {
         bool spread = node_at(t, child)->kind == XR_HIR_NODE_SPREAD;
         XrHirTypeId type = infer(t, child, !element ? HIR_FREE : spread ? array_of(t, element) : element);
         type = spread && type ? xr_hir_pool_element(t->tree, type) : type;
-        element = i ? element : type;
+        element = i ? element : xr_hir_pool_settled(t->tree, type); /* an array keeps the functions in it */
         apart |= element != type;
         spreads |= spread;
     }
@@ -298,7 +299,7 @@ static XrHirTypeId infer_repeat(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     bool free = wanted == HIR_FREE;
     XrHirTypeId element = free ? HIR_FREE : xr_hir_pool_is(t->tree, wanted, XR_XIR_TYPE_FIXED_ARRAY) ?
         xr_hir_pool_element(t->tree, wanted) : 0;
-    element = infer_child(t, node, 0, element);
+    element = keep_child(t, node, 0, infer_child(t, node, 0, element));
     (void)infer_child(t, node, 1, HIR_FREE);
     if (!free)
         return element ? wanted : 0;
@@ -337,8 +338,9 @@ static XrHirTypeId infer_map(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
             continue;
         }
         XrHirTypeId a = infer_child(t, node, i, key), b = infer_child(t, node, i + 1, value);
+        if (value == HIR_FREE)
+            value = keep_child(t, node, i + 1, b);
         key = key == HIR_FREE ? a : key;
-        value = value == HIR_FREE ? b : value;
     }
     if (!open)
         return map ? wanted : 0;

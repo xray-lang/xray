@@ -78,7 +78,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         const SourceName *equals=hash?source_hashable_equality(ctx,owner):NULL;
         if(!equals || equals->kind!=SOURCE_FUNCTION || hash->kind!=SOURCE_FUNCTION)continue;
         /* The witness gets the interface's effect obligation. The body
-         * must prove it just as for an explicit nosuspend requirement. */
+         * must prove it just as for a method of the interface. */
         const uint32_t previous=ctx->identities[hash->index].promises;
         ctx->identities[hash->index].promises|=XR_XIR_FUNCTION_NO_SUSPEND;
         XrXirHashableWitness candidate={owner->type,equals->index,hash->index};
@@ -113,7 +113,8 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         if(status!=XR_XIR_BAD_TYPE || required[n->nominal.declaration])
             return source_fail(ctx,ctx->nominal_sources[n->nominal.declaration]->node,status,"the type does not have the methods Hashable needs");
         XrXirFunctionIdentity *refused=&ctx->identities[rows[i].hash_function];
-        if(!(refused->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND))
+        const SourceNode *written=ctx->bodies[rows[i].hash_function].node;
+        if(!written || !(source_definition(ctx,written)->flags & XR_HIR_DEF_NO_SUSPEND))
             refused->promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
         for(uint32_t j=i+1;j<count;++j) {
             if(!attempts--)return source_fail(ctx,NULL,XR_XIR_BUDGET,"Hashable candidate removal budget exhausted");

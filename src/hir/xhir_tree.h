@@ -177,7 +177,7 @@ enum {
     XR_HIR_FLAG_PAIR = 1u << 21,         /* FOR_IN: two names are written; `_` is one without a node */
     XR_HIR_FLAG_DECLARES = 1u << 22,     /* DESTRUCTURE: the names are new */
     XR_HIR_FLAG_MUTABLE = 1u << 23,      /* DESTRUCTURE: declared with var */
-    XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref or move; CATCH: its header */
+    XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref; CATCH: its header */
     XR_HIR_FLAG_COUNTED = 1u << 25,      /* BLOCK, LOOP: written for (a; b; c); the block holds what `a` declares */
     XR_HIR_FLAG_PATH = 1u << 26,         /* VARIANT_SHAPE: written without a list of fields */
     XR_HIR_FLAG_TYPED = 1u << 27,        /* FOR_IN: the first name has a written type */
@@ -263,7 +263,8 @@ enum {
     XR_HIR_DEF_PROTECTED = 1u << 6,
     XR_HIR_DEF_OPEN = 1u << 7,
     XR_HIR_DEF_WEAK = 1u << 8,
-    XR_HIR_DEF_FLEXIBLE = 1u << 9,
+    XR_HIR_DEF_FLEXIBLE = 1u << 9, /* FIELD */
+    XR_HIR_DEF_SUSPENDS = 1u << 9, /* METHOD: written `suspend fn`, so its callers expect a wait */
     XR_HIR_DEF_PACKED = 1u << 10,
     XR_HIR_DEF_OVERRIDE = 1u << 11,
     XR_HIR_DEF_GETTER = 1u << 12,
@@ -273,7 +274,7 @@ enum {
     XR_HIR_DEF_GENERATOR = 1u << 15,
     XR_HIR_DEF_EXTERN = 1u << 16,
     XR_HIR_DEF_UNSAFE = 1u << 17,
-    XR_HIR_DEF_NO_SUSPEND = 1u << 18,
+    XR_HIR_DEF_NO_SUSPEND = 1u << 18, /* FUNCTION, METHOD: `@strict(suspend)`, or a function that may never wait */
     XR_HIR_DEF_REST = 1u << 19,       /* PARAMETER; BINDING: the rest of an array */
     XR_HIR_DEF_MOVE_ONLY = 1u << 19,  /* STRUCT, ENUM: no value of it can be copied */
     XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
@@ -286,6 +287,7 @@ enum {
     XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
     XR_HIR_DEF_MOVED = 1u << 27,        /* BINDING, PARAMETER: some `move` gives its value away */
     XR_HIR_DEF_GONE = 1u << 28,         /* IMPORT: withdrawn, the other module has no such name */
+    XR_HIR_DEF_REFERRED = 1u << 28,     /* BINDING: some `ref` names it or a part of it */
     XR_HIR_DEF_MAIN = 1u << 29,         /* FUNCTION, METHOD: runs only on the main thread */
     XR_HIR_DEF_BORROWED = 1u << 29,     /* BINDING: written `= ref place`, stands for that place */
     XR_HIR_DEF_PINNED = 1u << 30,       /* FUNCTION, METHOD: runs only where the thread stays the same */
@@ -489,10 +491,11 @@ typedef enum XrHirSyntaxKind {
     XR_HIR_SYNTAX_KIND_COUNT
 } XrHirSyntaxKind;
 enum {
-    XR_HIR_SYNTAX_NO_SUSPEND = 1u << 0,
+    XR_HIR_SYNTAX_SUSPENDS = 1u << 0, /* `suspend fn(...)` */
     XR_HIR_SYNTAX_ESCAPING = 1u << 1,
     XR_HIR_SYNTAX_REST_LAST = 1u << 2,
-    XR_HIR_SYNTAX_LENDS = 1u << 3 /* a function type that says what its result borrows from */
+    XR_HIR_SYNTAX_LENDS = 1u << 3, /* a function type that says what its result borrows from */
+    XR_HIR_SYNTAX_ALIASED = 1u << 4 /* a function type that the source names through an alias */
 };
 
 /* A type as written, with its names resolved. */

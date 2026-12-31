@@ -190,7 +190,7 @@ static XrSourceCompileStatus source_compile(
             .stdlib_path = stdlib, .lockfile = xr_source_authority_lockfile(authority),
             .linkage_kind = XR_XIR_PROGRAM, .libraries = request->libraries, .target = request->target};
         const XrProject *project = xr_source_authority_project(authority);
-        detail.source.status = xr_xir_compile_source_project_file(&input, project ? project->native_plan : NULL,
+        detail.source.status = xr_xir_compile_source_project_file(&input, project ? project->native_plan : NULL, NULL,
             validation_only ? NULL : &source, &detail.source.diagnostic, &detail.source.failure);
         status = xr_source_compile_from_xir(detail.source.status, detail.source.failure.origin);
     }

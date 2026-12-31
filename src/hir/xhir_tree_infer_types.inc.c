@@ -208,7 +208,7 @@ static XrHirTypeId builtin_type(HirTyper *t, const XrHirDefinition *definition, 
         if (count != 1 || !node || node->kind != XR_XIR_TYPE_CALLABLE)
             return 0;
         XrXirTypeNode foreign = *node;
-        foreign.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
+        foreign.flags = (foreign.flags & ~(uint32_t)XR_XIR_CALLABLE_WAIT) | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
         return xr_hir_pool_add(t->tree, foreign);
     }
     /* No value is a channel: making one gives both of its ends. */
@@ -325,7 +325,7 @@ static XrHirTypeId written_function(HirTyper *t, XrHirSyntaxId syntax) {
         [XR_CALLABLE_THREAD_PINNED] = XR_XIR_CALLABLE_PINNED,
     };
     uint32_t flags = (row.detail < sizeof(threads) / sizeof(*threads) ? threads[row.detail] : 0) |
-        (row.flags & XR_HIR_SYNTAX_NO_SUSPEND ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
+        (row.flags & XR_HIR_SYNTAX_SUSPENDS ? XR_XIR_CALLABLE_SUSPENDS : XR_XIR_CALLABLE_NO_SUSPEND) |
         (row.flags & XR_HIR_SYNTAX_REST_LAST ? XR_XIR_CALLABLE_REST : 0u);
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = xr_hir_type_of(error),
         .result = xr_hir_type_of(result), .parameters = parameters, .parameter_count = count, .flags = flags});
@@ -456,6 +456,26 @@ static XrHirTypeId field_parameter(HirTyper *t, const XrHirDefinition *parameter
     return def_at(t, field)->kind == XR_HIR_DEF_FIELD ? member_type(t, field, self_type(t, owner)) : 0;
 }
 
+/* A callback parameter that ends with the call says nothing about waiting: the
+ * body shows how it calls the function. Without a body, or for a function that
+ * other tasks run or that is kept, the written type says it. */
+static XrHirTypeId written_parameter(HirTyper *t, const XrHirDefinition *parameter) {
+    const XrHirDefinition row = *parameter;
+    const XrHirDefinition *function = def_at(t, row.parent);
+    const bool body = !(function->flags & XR_HIR_DEF_EXTERN) && def_at(t, function->parent)->kind != XR_HIR_DEF_INTERFACE;
+    XrHirTypeId type = written_type(t, row.type);
+    if (row.flags & XR_HIR_DEF_REST)
+        return xr_hir_pool_of(t->tree, XR_XIR_TYPE_ARRAY, type);
+    const XrXirTypeNode *node = xr_hir_pool_node(t->tree, type);
+    if (!body || row.mode == XR_PARAM_REF || !node || node->kind != XR_XIR_TYPE_CALLABLE ||
+        node->flags & (XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_C_ABI) ||
+        syntax_at(t, row.type)->flags & XR_HIR_SYNTAX_ESCAPING)
+        return type;
+    XrXirTypeNode open = *node;
+    open.flags &= ~(uint32_t)XR_XIR_CALLABLE_WAIT;
+    return xr_hir_pool_add(t->tree, open);
+}
+
 /* A function that names the binding it is the value of: its header says what
  * it is before its body is read. */
 static XrHirTypeId recursive_function(HirTyper *t, XrHirId binding) {
@@ -480,8 +500,10 @@ static XrHirTypeId value_type(HirTyper *t, XrHirDefId definition) {
     XrHirTypeId type = 0;
     if (row->kind == XR_HIR_DEF_RECEIVER)
         type = self_type(t, receiver_owner(t, definition));
-    else if (row->type && (row->kind == XR_HIR_DEF_PARAMETER || row->kind == XR_HIR_DEF_BINDING ||
-            row->kind == XR_HIR_DEF_FIELD || row->kind == XR_HIR_DEF_PROPERTY))
+    else if (row->type && row->kind == XR_HIR_DEF_PARAMETER)
+        type = written_parameter(t, row);
+    else if (row->type && (row->kind == XR_HIR_DEF_BINDING || row->kind == XR_HIR_DEF_FIELD ||
+            row->kind == XR_HIR_DEF_PROPERTY))
         type = row->flags & XR_HIR_DEF_REST ?
             xr_hir_pool_of(t->tree, XR_XIR_TYPE_ARRAY, written_type(t, row->type)) : written_type(t, row->type);
     else if (row->kind == XR_HIR_DEF_VARIANT)

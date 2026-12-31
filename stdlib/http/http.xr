@@ -684,7 +684,7 @@ export fn router<T>() -> Router<T> {
 
 enum _ServerRouteAction {
     Static { response: _StaticResponse },
-    Handler { callback: sendable fn(HttpRequest) -> HttpResponse },
+    Handler { callback: suspend sendable fn(HttpRequest) -> HttpResponse },
 }
 
 struct _ServerRouteEntry {
@@ -1067,7 +1067,7 @@ export class Server {
         return this.addRoute(method, path, _ServerRouteAction.Static { response: response ?? _staticErrorResponse() })
     }
 
-    routeHandler(method: string, path: string, handler: escaping sendable fn(HttpRequest) -> HttpResponse) -> bool {
+    routeHandler(method: string, path: string, handler: escaping suspend sendable fn(HttpRequest) -> HttpResponse) -> bool {
         return this.addRoute(method, path, _ServerRouteAction.Handler { callback: handler })
     }
 

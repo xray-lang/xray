@@ -19,7 +19,7 @@ struct Point {
 
 fn call(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
 
-fn made(word: string) -> fn(i64) -> i64 {
+fn made(word: string) -> suspend fn(i64) -> i64 {
     const box = Box("${word}!")
     const list = ["${word}a", "${word}b"]
     return fn(x: i64) -> i64 {

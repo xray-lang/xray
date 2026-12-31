@@ -9,7 +9,7 @@ class Derived extends Base {
 }
 
 fn accept(value: Base) {
-    const limited: nosuspend fn() -> i64 = fn() -> i64 {
+    const limited: fn() -> i64 = fn() -> i64 {
         var erased: fn() -> i64 = fn() -> i64 { return 0 }
         erased = value.value
         return erased()

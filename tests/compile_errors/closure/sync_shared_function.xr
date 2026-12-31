@@ -1,0 +1,15 @@
+// The callback can put any function into a variable that it shares.
+fn ready() -> i64 { return 7 }
+fn pausing() -> i64 {
+    Task.yieldNow()
+    return 9
+}
+@strict(suspend)
+fn apply(f: fn()) { f() }
+@strict(suspend)
+fn probe() {
+    var run = ready
+    apply(fn() { run = pausing })
+    run()
+}
+probe()

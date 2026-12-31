@@ -1,2 +1,0 @@
---> 8:33
-a nosuspend function must not suspend: `checked` -> parameter `cb` of `run` -> `checked`, which calls a function value that may suspend

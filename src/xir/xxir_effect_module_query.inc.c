@@ -313,8 +313,9 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     *output = owned; return XR_XIR_OK;
 }
 
-/* A public signature names the callback and lender by parameter ordinal.
- * Only a synchronous callback needs no proof of a loan across suspension. */
+/* A public signature names the callback and lender by parameter ordinal. What
+ * the callback does to a wait of this function is part of the same signature,
+ * and only the caller's own task can write what a Slice parameter shows. */
 static XrXirStatus effect_interface_loans(const XrXirArtifact *artifact, uint32_t function,
     EffectModuleProjection projection, size_t count, XirInterfaceLoans *output) {
     const EffectCheckFunction *row = &projection.roots->function[function];
@@ -336,8 +337,7 @@ static XrXirStatus effect_interface_loans(const XrXirArtifact *artifact, uint32_
         const XrXirTypeNode *callback = xr_xir_callable_signature(types, body->parameters[p]);
         const XrXirTypeNode *slice = xr_xir_type_node(types, body->parameters[loan->loan_parameter]);
         if (loan->loan_kind != XIR_MODULE_EFFECT_PARAMETER || !slice || slice->kind != XR_XIR_TYPE_SLICE ||
-            !callback || !(callback->flags & XR_XIR_CALLABLE_NO_SUSPEND) ||
-            xr_xir_function_parameter_escaping(body, p)) status = XR_XIR_UNSUPPORTED;
+            !callback || xr_xir_function_parameter_escaping(body, p)) status = XR_XIR_UNSUPPORTED;
     }
     if (status == XR_XIR_OK) *output = (XirInterfaceLoans){items, (uint32_t)count};
     else xr_compile_resources_free(items);
@@ -378,27 +378,28 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
         if (status != XR_XIR_OK) return status;
     }
     *output = control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
-        control.suspend != XR_XIR_EFFECT_NONE ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
+        control.may_suspend ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
     return XR_XIR_OK;
 }
 
 /* Read the formal's term even when an independent wait already sets the
  * function bit. The term identifies the parameter, never its witness. */
 XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *artifact, uint32_t function,
-    uint32_t parameter, bool *output) {
+    uint32_t parameter, XirInterfaceCallback *output) {
     if (!output) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = effect_artifact_row(artifact, function, NULL);
     if (status != XR_XIR_OK) return status;
     const EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
     const EffectCheckFunction *row = &roots->function[function];
     const XrXirFunction *body = &artifact->module.functions[function];
-    const uint64_t bit = (uint64_t)parameter + 2;
-    if (row->parameters != body->parameter_count || !row->bits) return XR_XIR_BAD_STRUCTURE;
+    if (row->parameters != body->parameter_count || !row->bits || !row->requires) return XR_XIR_BAD_STRUCTURE;
     if (parameter >= row->parameters) return XR_XIR_BAD_VALUE;
-    if (bit / 64 >= effect_suspend_words(row->parameters)) return XR_XIR_BAD_STRUCTURE;
     if (!xr_xir_callable_signature(artifact->module.types, body->parameters[parameter]) ||
         xr_xir_function_parameter_escaping(body, parameter)) return XR_XIR_BAD_TYPE;
-    *output = (effect_check_suspend_bits(roots, row->root)[bit / 64] & (UINT64_C(1) << (bit % 64))) != 0;
+    const uint32_t bit = effect_suspend_bit(parameter);
+    *output = effect_suspend_has(row->requires, bit) ? XIR_INTERFACE_CALLBACK_SYNC :
+        effect_suspend_has(effect_check_suspend_bits(roots, row->root), bit) ? XIR_INTERFACE_CALLBACK_FOLLOWED :
+        XIR_INTERFACE_CALLBACK_FREE;
     return XR_XIR_OK;
 }
 
@@ -417,10 +418,9 @@ XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *
      * change the physical instruction count without changing this result. */
     if (!row->default_callback || row->parameters || body->parameter_count || row->result != row->last ||
         roots->node[row->result].function != helper || roots->node[row->result].type != body->result ||
-        !xr_xir_callable_signature(artifact->module.types, body->result)) return XR_XIR_BAD_STRUCTURE;
-    const uint8_t mask = effect_checked_suspend_mask(roots, row->result);
-    if (*effect_check_suspend_bits(roots, row->result) != mask) return XR_XIR_BAD_STRUCTURE;
-    *may_suspend = mask != 0;
+        !xr_xir_callable_signature(artifact->module.types, body->result) ||
+        *effect_check_suspend_bits(roots, row->result) & ~EFFECT_SUSPENDS) return XR_XIR_BAD_STRUCTURE;
+    *may_suspend = effect_checked_waits(roots, row->result);
     return XR_XIR_OK;
 }
 

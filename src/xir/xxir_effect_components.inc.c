@@ -291,7 +291,6 @@ static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
             }
             node->component = UINT32_MAX;
             node->queued = false;
-            node->package_dispatch = node->package_dispatch_seed;
         }
     }
     if (next != roots->nodes || roots->scheduled_calls != roots->calls) return XR_XIR_BAD_STRUCTURE;

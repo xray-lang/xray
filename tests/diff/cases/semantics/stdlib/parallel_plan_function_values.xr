@@ -1,0 +1,26 @@
+// A plan takes a declared function, a function kept in a variable and one kept
+// in a field as well as a lambda, because none of them can suspend.
+import { Options, Plan } from parallel
+
+const total = Atomic<i64>(0)
+
+fn scaled(state: i64, item: i64) {
+    total.add(item * 10 + state, Ordering.Relaxed)
+}
+
+struct Work {
+    body: sendable fn(i64, i64)
+}
+
+var plan = Plan<i64>(Options(2), (lane) => 1)
+
+plan.forEach(0..4, scaled)
+print(total.load(Ordering.Relaxed))
+
+const kept: sendable fn(i64, i64) = scaled
+plan.forEach(0..4, kept)
+print(total.load(Ordering.Relaxed))
+
+const work = Work{ body: scaled }
+plan.forEach(0..4, work.body)
+print(total.load(Ordering.Relaxed))

@@ -11,12 +11,12 @@ struct Pair {
 }
 const base = "abcd"
 const table = {"x": 7}
-type Work = sendable fn(i64) -> string
-type Count = sendable fn(i64) -> i64
+type Work = suspend sendable fn(i64) -> string
+type Count = suspend sendable fn(i64) -> i64
 
 class Jobs {
     work: Work
-    init(work: escaping sendable fn(i64) -> string) { this.work = work }
+    init(work: escaping suspend sendable fn(i64) -> string) { this.work = work }
 }
 
 fn run(f: Work, x: i64) -> string { return f(x) }

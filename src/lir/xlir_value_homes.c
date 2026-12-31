@@ -238,7 +238,7 @@ static bool lir_home_lent_integers(LirHomeBuilder *b, XrLirHomeBinding *bindings
         for (uint32_t n = 0; n < f->blocks[block].instruction_count; ++n) {
             const XrLirInstructionView *v = &f->blocks[block].instructions[n].view;
             bool waits = v->callee ? m->functions[v->callee - 1].may_suspend :
-                v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT;
+                xr_lir_indirect_wait(v);
             if (!waits || v->op == XR_LIR_FUNCTION_REF) continue;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 const XrLirInstructionView *cell = xr_lir_internal_value_definition(f, v->operands[a]);

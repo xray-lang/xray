@@ -93,6 +93,7 @@ struct SourceContext {
     XrXirTarget target;
     /* Borrowed only by this synchronous construction, never semantic history. */
     XrCompileRequestControl *request;
+    const XrXirWaitListener *waits;
     uint32_t remaining_blocks, remaining_instructions;
     /* One more than the value the latest generator call produced, directly
      * or through its factory; zero before any. produce admits exactly that
@@ -197,6 +198,7 @@ struct SourceContext {
     /* Whether the names written in the current call reached its parameters,
      * and the built-in member that was last looked up for it. */
     bool argument_names_bound;
+    const SourceNode *called_name; /* the callee that is being read, when it is a name */
     const XrNativeMemberDeclaration *call_member;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;

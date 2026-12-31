@@ -83,8 +83,7 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: callback-17-界\n    at {source}:29:27\n"
+    "stderr": "[Uncaught Panic] E0445: callback-17-界\n    at {source}:30:27\n"
   },
   "release_on_failure": {
     "set_env": {

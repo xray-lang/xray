@@ -316,7 +316,7 @@ def parse_exported_names(text: str) -> list[str]:
     recognized.
     """
     pattern = re.compile(
-        r"(?m)^export\s+(?:(?:final|move|packed|unsafe|nosuspend|main|pinned)\s+)*"
+        r"(?m)^export\s+(?:(?:final|move|packed|unsafe|main|pinned)\s+)*"
         r"(?:fn|class|struct|union|interface|enum|type|const|shared)\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)"
     )
@@ -338,7 +338,7 @@ CLASS_RE = re.compile(
     r"(?:\s+implements\s+[^{}]+)?\s*\{"
 )
 TOP_FN_RE = re.compile(
-    r"(?m)^(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"(?m)^(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*"
     r"(?:<[^>]+>)?\("
 )
 TOP_CONST_RE = re.compile(
@@ -350,7 +350,7 @@ TYPE_ALIAS_RE = re.compile(
 )
 MEMBER_METHOD_RE = re.compile(
     r"^\s*(?:(?P<static>static)\s+|(?P<receiver>ref)\s+)?"
-    r"(?:(?:unsafe\s+)?(?:nosuspend\s+)?(?:(?:main|pinned)\s+)?fn\s+)?"
+    r"(?:(?:unsafe\s+)?(?:(?:main|pinned)\s+)?fn\s+)?"
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<generics><[^>]+>)?\s*\("
 )
 MEMBER_SIGNATURE_START_RE = MEMBER_METHOD_RE
@@ -1108,7 +1108,7 @@ def prelude_functions(root: Path) -> list[dict[str, Any]]:
     text = path.read_text(encoding="utf-8")
     out = []
     for name in gen_native_declarations.prelude_function_names(root):
-        found = re.search(r"((?:^//[^\n]*\n)+)^export (?:nosuspend )?fn " + name + r"([<(].*) \{$", text, re.M)
+        found = re.search(r"((?:^//[^\n]*\n)+)^export fn " + name + r"([<(].*) \{$", text, re.M)
         if not found:
             raise ValueError(f"{name} needs a comment and a signature on one line in {path.name}")
         out.append(

@@ -1,9 +1,11 @@
 @by_type
-export nosuspend fn equal<T: Equal>(a: T, b: T) -> bool { return true }
+@strict(suspend)
+export fn equal<T: Equal>(a: T, b: T) -> bool { return true }
 
 struct Missing { value: i64 }
 
 @by_type(equal, Missing)
-nosuspend fn fake(a: Missing, b: Missing) -> bool { return true }
+@strict(suspend)
+fn fake(a: Missing, b: Missing) -> bool { return true }
 
 print(equal(Missing{value: 1}, Missing{value: 2}))

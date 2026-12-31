@@ -401,7 +401,7 @@ static void module_borrow_owner_cases(void) {
         fixture.callback_parameter=(XrXirCallableParameter){fixture.parameter,XR_PARAM_REF,false};
         fixture.nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
             .parameters=&fixture.callback_parameter,.parameter_count=1,
-            .flags=unknown?0:XR_XIR_CALLABLE_SENDABLE};
+            .flags=XR_XIR_CALLABLE_NO_SUSPEND|(unknown?0:XR_XIR_CALLABLE_SENDABLE)};
         fixture.types.count=2;
         fixture.functions[2].parameters=&fixture.callback_type;
         fixture.functions[2].parameter_count=1;

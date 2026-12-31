@@ -50,8 +50,8 @@
   "fn_lambda": {
     "source_error": "{source}:1:24: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
   },
-  "nosuspend": {
-    "source_error": "{source}:1:34: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+  "suspend": {
+    "source_error": "{source}:1:32: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
   },
   "escaping": {
     "source_error": "{source}:1:33: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"

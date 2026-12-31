@@ -1,0 +1,2 @@
+--> 5:5 E0385
+`sum` must never suspend: `sum` -> `reduce`, which may suspend

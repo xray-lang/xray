@@ -3,7 +3,7 @@
 // none. Positions count characters.
 
 // The last of `limit` parts holds the rest of the text.
-export nosuspend fn split(text: string, by: string, limit: i64? = null) -> Array<string> {
+export fn split(text: string, by: string, limit: i64? = null) -> Array<string> {
     assert(len(by) > 0, "a separator is not empty")
     var parts: Array<string> = []
     if (limit != null && limit! <= 0) { return parts }
@@ -20,7 +20,7 @@ export nosuspend fn split(text: string, by: string, limit: i64? = null) -> Array
 }
 
 // The places that hold `by`, none overlapping another.
-export nosuspend fn count(text: string, by: string) -> i64 {
+export fn count(text: string, by: string) -> i64 {
     assert(len(by) > 0, "a search text is not empty")
     var found = 0
     var at = text.indexOf(by)

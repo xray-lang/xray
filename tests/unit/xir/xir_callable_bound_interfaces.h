@@ -11,7 +11,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_implementation.h"
 static XrXirStatus bound_implementation(const XrXirCompileContext *context,
-    uint32_t flags,bool promised,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
+    uint32_t flags,bool suspends,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
     XrXirType receiver=XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_NOMINAL},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=flags}};
@@ -22,16 +22,15 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     XrXirInterfaceTable interfaces={&interface,1};XrXirTypes types={nodes,2,&nominals,&interfaces};
     XrXirInstruction init={.op=XR_XIR_RETURN};
     XrXirInstruction answer[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={0,0}}};
-    XrXirInstruction measure[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={1,0}}};
-    XrXirBlock one={.count=1},two={.count=2};
+    XrXirInstruction measure[]={{.op=suspends?XR_XIR_TASK_YIELD:XR_XIR_CONST_INT,.type=suspends?XR_XIR_UNIT:XR_XIR_I64},{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={2,0}}};
+    XrXirBlock one={.count=1},two={.count=2},three={.count=3};
     XrXirFunction functions[]={
         {.name="entry",.name_length=5,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=answer,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&one,.block_count=1,.instructions=&init,.instruction_count=1,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
-        {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=measure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
+        {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&three,.block_count=1,.instructions=measure,.instruction_count=3,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source={"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[3]={{0}};
     identities[2].exported=1;identities[2].nominal_owner=1;identities[2].method_kind=XR_XIR_READ_METHOD;
-    if(promised)identities[2].promises=XR_XIR_FUNCTION_NO_SUSPEND;
     XrXirImplementationBinding binding={{0,NULL,0},0,2};
     XrXirImplementation implementation={0,{0,NULL,0},&binding,1};XrXirImplementationTable table={&implementation,1};
     XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,.entry_function=0,.implementations=&table};
@@ -80,27 +79,30 @@ static XrXirStatus bound_invoke(const XrXirCompileContext *context,uint32_t flag
     XrXirModule module={XR_XIR_BUILT,functions,3,&declarations,NULL,&types,NULL,XR_XIR_PROGRAM,NULL};
     return xir_fixture_check(context, &module, output, diagnostic);
 }
-/* The method keeps the promise of its requirement not to wait. Without a
- * known method the call waits unless the requirement says that it does not. */
+/* The method keeps what its requirement says of a call. Without a known method
+ * the requirement alone answers whether the call waits, and a function value
+ * that the caller gives answers for itself when its type leaves that open. */
 static void bound_interfaces(void) {
-    static const uint32_t flags[]={0,1,2,3,4,5,8,9};
     XrXirCompileContext context=bound_owner(bound_caps());XrXirDiagnostic diagnostic={0};
-    for(uint32_t n=0;n<8;++n) {
-        const bool waits=!(flags[n]&XR_XIR_CALLABLE_NO_SUSPEND);
-        for(uint32_t promised=0;promised<2;++promised) {
-            XrXirArtifact *checked=NULL;const bool allowed=waits || promised;
-            XrXirStatus status=bound_implementation(&context,flags[n],promised!=0,&checked,&diagnostic);
-            if(status!=(allowed?XR_XIR_OK:XR_XIR_BAD_TYPE))fprintf(stderr,"impl flags%u promised%u status%u f%u i%u\n",flags[n],promised,status,diagnostic.function,diagnostic.instruction);
-            CHECK(status==(allowed?XR_XIR_OK:XR_XIR_BAD_TYPE) && (checked!=NULL)==allowed);
+    for(uint32_t n=0;n<BOUND_FLAGS;++n) {
+        const uint32_t flags=bound_flags(n), wait=n/THREADS;
+        for(uint32_t suspends=0;suspends<2;++suspends) {
+            XrXirArtifact *checked=NULL;const bool allowed=wait==WAIT_DECLARED || (wait==WAIT_NEVER && !suspends);
+            XrXirStatus status=bound_implementation(&context,flags,suspends!=0,&checked,&diagnostic);
+            const XrXirStatus expected=allowed?XR_XIR_OK:XR_XIR_BAD_TYPE;
+            if(status!=expected)fprintf(stderr,"impl flags%u suspends%u status%u f%u i%u\n",flags,suspends,status,diagnostic.function,diagnostic.instruction);
+            CHECK(status==expected && (checked!=NULL)==allowed);
             xr_xir_compile_artifact_free(checked);
         }
         for(uint32_t invoke=0;invoke<2;++invoke) {
             XrXirArtifact *checked=NULL;XrXirEffects *effects=NULL;
-            XrXirStatus status=invoke?bound_invoke(&context,flags[n],&checked,&diagnostic):bound_requirement(&context,flags[n],&checked,&diagnostic);
-            if(status!=XR_XIR_OK)fprintf(stderr,"abstract flags%u invoke%u status%u f%u i%u\n",flags[n],invoke,status,diagnostic.function,diagnostic.instruction);
+            if(!invoke && wait==WAIT_OPEN)continue;
+            XrXirStatus status=invoke?bound_invoke(&context,flags,&checked,&diagnostic):bound_requirement(&context,flags,&checked,&diagnostic);
+            if(status!=XR_XIR_OK)fprintf(stderr,"abstract flags%u invoke%u status%u f%u i%u\n",flags,invoke,status,diagnostic.function,diagnostic.instruction);
             CHECK(status==XR_XIR_OK && checked && xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
             XrXirEffectFacts read=xr_xir_effects_read(effects,2);
-            CHECK(read.status==XR_XIR_OK && read.control.suspend==(waits?XR_XIR_EFFECT_UNKNOWN:XR_XIR_EFFECT_NONE));
+            CHECK(read.status==XR_XIR_OK && read.control.may_suspend==(wait!=WAIT_NEVER) &&
+                read.control.suspend_conditional==(wait==WAIT_OPEN));
             xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);
         }
     }

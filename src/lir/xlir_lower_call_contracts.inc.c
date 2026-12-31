@@ -412,7 +412,11 @@ static bool lower_direct_slice_reference(Lower *c, const XrXirFunction *f,
     bool borrowed = false;
     for (uint32_t p = 0; p < body->parameter_count; ++p) {
         XrXirType type = body->parameters[p];
-        if (signature->parameters[p].type != type || signature->parameters[p].mode != XR_PARAM_READ) return false;
+        const XrXirType written = signature->parameters[p].type;
+        /* A callback's type says whether it may wait only above this level. */
+        if (written != type && (!xr_xir_callable_signature(types, type) || !lower_receive_type(c, type) ||
+                lower_type(c, written) != lower_type(c, type))) return false;
+        if (signature->parameters[p].mode != XR_PARAM_READ) return false;
         const XrXirTypeNode *shape = xr_xir_type_node(types, type);
         if (shape && shape->kind == XR_XIR_TYPE_MUT_SLICE) return false;
         borrowed |= shape && shape->kind == XR_XIR_TYPE_SLICE;
@@ -432,13 +436,22 @@ static bool lower_direct_slice_reference(Lower *c, const XrXirFunction *f,
 }
 
 #include "xlir_lower_boxes.inc.c"
-/* The one signature that the references of CALLEE share. */
+static bool lower_c_callable(const Lower *c, XrLirType type) {
+    XrLirCallableType signature;
+    return xr_lir_callable_type_view(c->module, type, &signature) == XR_LIR_OK && (signature.flags & XR_LIR_CALLABLE_C_ABI);
+}
+/* The one signature that the references of CALLEE share. A reference for C has
+ * a helper of its own where the function is also an ordinary value. */
 static bool lower_closure_type(Lower *c, uint32_t callee, XrLirType type) {
     if (!c->closure_types) {
         c->closure_types = lower_alloc(c, c->source->function_count, sizeof(*c->closure_types));
         if (!c->closure_types) return false;
     }
     XrLirType *shared = &c->closure_types[callee];
+    if (*shared && lower_c_callable(c, *shared) != lower_c_callable(c, type)) {
+        if (lower_c_callable(c, *shared)) *shared = type;
+        return true;
+    }
     if (!*shared || xr_lir_callable_accepts(c->module, *shared, type)) *shared = type;
     else if (!xr_lir_callable_accepts(c->module, type, *shared))
         return lower_unsupported(c, "function reference signature conversion");

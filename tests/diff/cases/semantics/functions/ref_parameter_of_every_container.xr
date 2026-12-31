@@ -17,5 +17,5 @@ fn g(f: fn(ref (string, Array<i64>)) -> i64) -> i64 { var v = ("a", [1]); const 
 print(g((v) => { v = ("b", [2, 3]); return 1 }))
 fn h(f: fn(ref Array<f64>, ref bool, ref u8) -> i64) -> i64 { var v = [1.5]; var b = false; var c: u8 = 1; const n = f(ref v, ref b, ref c); print(v, b, c); return n }
 print(h((v, b, c) => { v.push(2.5); b = true; c = 9; return 1 }))
-fn nested(f: nosuspend fn(ref Array<Array<string>>) -> i64) -> i64 { var a = [["x"]]; return f(ref a) }
+fn nested(f: fn(ref Array<Array<string>>) -> i64) -> i64 { var a = [["x"]]; return f(ref a) }
 print(nested((v) => { v[0].push("z"); return len(v[0]) }))

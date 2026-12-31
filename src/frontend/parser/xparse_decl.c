@@ -76,10 +76,9 @@ static bool current_starts_unsafe_extern(Parser *parser) {
 /* ========== Function Parsing ========== */
 
 static bool parse_function_prefix(Parser *parser, XrFunctionModifiers *modifiers) {
-    /* A local function can ask for a thread, but makes no promise to callers outside. */
-    if ((!parser->scope_depth || xr_parser_check_name(parser, "main") || xr_parser_check_name(parser, "pinned")) &&
-        xr_parser_check_modified_fn(parser))
-        return xr_parser_take_modified_fn(parser, modifiers);
+    /* A local function can ask for a thread. No caller outside sees whether it is unsafe. */
+    if ((!parser->scope_depth || !xr_parser_check(parser, TK_UNSAFE)) && xr_parser_check_modified_fn(parser))
+        return xr_parser_take_modified_fn(parser, modifiers, false);
     return xr_parser_match(parser, TK_FN);
 }
 
@@ -449,6 +448,15 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         }
+    } else if (attr->kind == ATTR_STRICT) {
+        xr_parser_consume(parser, TK_LPAREN, "expected '(' after @strict");
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (!xr_parser_match_name(parser, "suspend")) {
+            xr_parser_error_at_current(parser, "@strict takes one guarantee: suspend");
+            return NULL;
+        }
+        xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @strict");
+        if (!xr_parser_healthy(parser)) return NULL;
     } else if (attr->kind == ATTR_DEPRECATED) {
         // Optional message: @deprecated("use X instead")
         if (xr_parser_match(parser, TK_LPAREN)) {

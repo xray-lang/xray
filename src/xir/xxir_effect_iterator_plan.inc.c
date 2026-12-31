@@ -36,7 +36,7 @@ static bool effect_iterator_pull_sync(const XrXirArtifact *artifact, uint32_t fu
         row->parameters != body->parameter_count || row->values != (uint64_t)body->parameter_count + body->instruction_count ||
         row->first >= roots->nodes || row->values > roots->nodes - row->first || pull->args[0] >= row->values ||
         !effect_iterator_type(producer->module.types, xr_xir_operand_type(body, pull->args[0]))) return false;
-    return !effect_checked_suspend_mask(roots, row->first + pull->args[0]);
+    return !effect_checked_waits(roots, row->first + pull->args[0]);
 }
 
 /* A missing producer set during admission must not prune a cleanup edge.

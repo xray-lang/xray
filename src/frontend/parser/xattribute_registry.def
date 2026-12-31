@@ -25,3 +25,6 @@ XR_PUBLIC_ATTRIBUTE(INLINE, "inline", "function | method", "none", "native-code-
                     "prefer native call-edge elimination; no semantic, effect, or ABI impact", "stable")
 XR_PUBLIC_ATTRIBUTE(NOINLINE, "noinline", "function | method", "none", "native-code-shape", "native-codegen", true,
                     "preserve a native call boundary; no semantic, effect, or ABI impact", "stable")
+XR_PUBLIC_ATTRIBUTE(STRICT, "strict", "function | method", "suspend", "guarantee", "analysis", true,
+                    "refuses a function that can wait, itself or through what it calls; no code generation impact",
+                    "stable")

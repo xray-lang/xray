@@ -22,6 +22,6 @@
 
 The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. They also run with random worker counts and scheduler seeds, except `indirect_callable`, whose local function variable is assigned twice and still stops at a lowering refusal. The `thread_spawn` case starts a thread inside a cleanup.
 
-The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the inferred prohibition for a contextual `nosuspend` function literal, and the existing restrictions on business errors and returns.
+The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the refusal of a function literal that waits in a place for a plain `fn`, and the existing restrictions on business errors and returns.
 
 The `task_exit/` execution profile saves a normal scalar return through the last cleanup, waits for a queued worker, and resumes that cleanup once. A failed child preserves its panic and skips the remaining instructions in the cleanup.

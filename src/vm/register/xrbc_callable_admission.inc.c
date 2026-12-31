@@ -87,7 +87,7 @@ static bool rbc_callable_accepts(const XrRbcModule *m, uint32_t expected, uint32
     const XrRbcCallableType *a = &m->callable_types[expected - 1], *b = &m->callable_types[actual - 1];
     if (a->parameter_count != b->parameter_count || a->result.kind != b->result.kind || a->result.type != b->result.type ||
         a->error_type != b->error_type ||
-        (a->flags & 2u) != (b->flags & 2u) || ((a->flags & (XRT_VALUE_NO_SUSPEND | XRT_VALUE_SENDABLE)) & ~b->flags)) return false;
+        (a->flags & 2u) != (b->flags & 2u) || ((a->flags & XRT_VALUE_SENDABLE) & ~b->flags)) return false;
     for (uint32_t p = 0; p < a->parameter_count; ++p) {
         XrRbcCallableParameter x = a->parameters[p], y = b->parameters[p];
         if (x.value.kind != y.value.kind || x.value.type != y.value.type ||
@@ -226,8 +226,8 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
     for (size_t t = 0; t < m->callable_type_count; ++t) {
         XrRbcCallableType type = m->callable_types[t];
         if (type.parameter_count > 65536 || (type.parameter_count && !type.parameters) ||
-            (type.flags & ~(uint32_t)(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) ||
-            ((type.flags & XRT_VALUE_C_ABI) && (!(type.flags & XRT_VALUE_NO_SUSPEND) || (type.flags & XRT_VALUE_SENDABLE))) ||
+            (type.flags & ~(uint32_t)(XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) ||
+            ((type.flags & XRT_VALUE_C_ABI) && (type.flags & XRT_VALUE_SENDABLE)) ||
             ((type.flags & 2u) && rbc_callable_needs_homes(type)) ||
             !rbc_callable_value_valid(m, type.result, t) || type.result.kind == XR_RBC_CALLABLE_LENT ||
             (type.result.kind == XR_RBC_CALLABLE_HOME && rbc_callable_scoped_bytes(image, type.result.type)))

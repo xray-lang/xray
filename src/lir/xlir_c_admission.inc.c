@@ -376,12 +376,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
  * synchronous arguments. Only their common cancellation path needs a check. */
 static bool c_call_may_cancel(LirC *c, const XrLirInstructionView *v) {
     if (!c->view.may_suspend) return false;
-    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
-        XrLirCallableType signature;
-        XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature),
-            "an indirect call retains its verified callable type");
-        return !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
-    }
+    if (xr_lir_indirect_call(v->op)) return xr_lir_indirect_wait(v);
     return c->request->module->functions[v->callee - 1].may_suspend;
 }
 static void c_admit(LirC *c) {

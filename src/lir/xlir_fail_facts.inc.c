@@ -17,9 +17,9 @@ static bool lir_suspend_point(const XrLirModule *m, const XrLirFunctionData *f,
             m->functions[op->callee - 1].may_suspend && !m->functions[op->callee - 1].may_error;
     if (op->op == XR_LIR_CALL_INDIRECT) {
         XrLirCallableType signature;
-        return op->operand_count &&
+        return op->operand_count && xr_lir_indirect_wait(op) &&
             xr_lir_callable_type_view(m, f->values[op->operands[0] - 1].type, &signature) == XR_LIR_OK &&
-            !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+            !signature.throws;
     }
     return xr_lir_internal_suspends(op);
 }
@@ -41,11 +41,6 @@ static const char *lir_control_declaration(const XrLirModule *m, const XrLirFunc
         return "task error metadata disagrees with its worker";
     if (f->may_error != (f->error != 0))
         return "error fact disagrees with the declared error type";
-    XrLirCallableType signature;
-    if (f->kind == XR_LIR_FUNCTION_DEFINITION && f->closure.callable && f->may_suspend &&
-        xr_lir_callable_type_view(m, f->closure.callable, &signature) == XR_LIR_OK &&
-        (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
-        return "suspending closure has a synchronous type";
     return NULL;
 }
 
@@ -58,13 +53,10 @@ static const char *lir_control_site(const XrLirModule *m, const XrLirFunctionDat
      * the producer, whose declaration already requires suspension. */
     if (!f->may_suspend && xr_lir_internal_suspends(op))
         return "synchronous function contains a suspending task instruction";
-    XrLirCallableType signature;
-    if (op->op == XR_LIR_FUNCTION_REF && m->functions[op->callee - 1].may_suspend &&
-        xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
-        (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
-        return "suspending target has a synchronous function type";
-    if (!f->may_suspend && lir_calls_suspending_target(m, f, op))
-        return "synchronous function calls a suspending target";
+    if (lir_calls_suspending_target(m, f, op)) {
+        if (!f->may_suspend) return "synchronous function calls a suspending target";
+        if (xr_lir_indirect_call(op->op) && !xr_lir_indirect_wait(op)) return "synchronous call has a suspending target";
+    }
     return NULL;
 }
 

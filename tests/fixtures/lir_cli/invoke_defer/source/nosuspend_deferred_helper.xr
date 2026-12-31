@@ -1,7 +1,0 @@
-fn finish() {
-    defer { Task.yieldNow() }
-}
-nosuspend fn checked() {
-    finish()
-}
-checked()

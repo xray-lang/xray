@@ -1,0 +1,5 @@
+@strict(suspend)
+fn forbidden() {
+    Task.yieldNow()
+}
+forbidden()

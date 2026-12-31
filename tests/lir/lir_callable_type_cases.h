@@ -17,7 +17,7 @@ static void callable_type_owners(void) {
     OK(xr_lir_callable_type(source, &shape, &ordinary));
     OK(xr_lir_callable_type(source, &shape, &again));
     CHECK(again == ordinary);
-    shape.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+    shape.flags = XR_LIR_CALLABLE_SENDABLE;
     OK(xr_lir_callable_type(source, &shape, &restricted));
     CHECK(restricted != ordinary);
     CHECK(xr_lir_callable_accepts(source, ordinary, restricted));
@@ -28,7 +28,7 @@ static void callable_type_owners(void) {
         wrong.parameters = &changed;
         if (n == 0) changed.type = XR_LIR_U64;
         if (n == 1) wrong.result = XR_LIR_U64;
-        if (n == 2) wrong.flags |= XR_LIR_CALLABLE_C_ABI;
+        if (n == 2) wrong.flags = XR_LIR_CALLABLE_C_ABI;
         XrLirType different = 0;
         OK(xr_lir_callable_type(source, &wrong, &different));
         CHECK(!xr_lir_callable_accepts(source, ordinary, different));
@@ -100,7 +100,7 @@ static void callable_type_owners(void) {
     OK(xr_lir_callable_type_view(target, received_parameter, &view));
     CHECK(view.parameters[0].type == XR_LIR_I64 && !view.flags);
     OK(xr_lir_callable_type_view(target, received_result, &view));
-    CHECK(view.flags == XR_LIR_CALLABLE_NO_SUSPEND);
+    CHECK(view.flags == XR_LIR_CALLABLE_SENDABLE);
     OK(xr_lir_callable_type_view(copy, nested, &view));
     CHECK(view.parameters[0].type == ordinary && view.result == restricted);
     XrLirTypeLayout layout = {.size=123};
@@ -138,7 +138,7 @@ static void throwing_callable_type_identity(void) {
     OK(xr_lir_callable_type(source, &signature, &reader));
     OK(xr_lir_callable_type(source, &signature, &again));
     CHECK(reader == again);
-    signature.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+    signature.flags = XR_LIR_CALLABLE_SENDABLE;
     OK(xr_lir_callable_type(source, &signature, &quiet));
     CHECK(xr_lir_callable_accepts(source, reader, quiet));
     CHECK(!xr_lir_callable_accepts(source, quiet, reader));
@@ -202,7 +202,7 @@ static void throwing_callable_type_rejections(void) {
         switch (attempt) {
         case 0: signature.throws = false; break;
         case 1: signature.error_type = XR_LIR_I64; break;
-        default: signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND; break;
+        default: signature.flags = XR_LIR_CALLABLE_C_ABI; break;
         }
         XrLirType output = 0;
         CHECK(xr_lir_callable_type(m, &signature, &output) == XR_LIR_INVALID_ARGUMENT && !output);
@@ -219,7 +219,7 @@ static void callable_type_rejections(void) {
         switch (attempt) {
         case 0: shape.parameters = NULL; break;
         case 1: shape.flags = 128; break;
-        case 2: shape.flags = XR_LIR_CALLABLE_C_ABI; break;
+        case 2: shape.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_SENDABLE; break;
         case 3: parameter.mode = (XrParamMode)99; break;
         case 4: parameter.type = XR_LIR_TYPE_COUNT; break;
         case 5: parameter.array_element = XR_LIR_I64; break;
@@ -254,7 +254,7 @@ static void nullable_array_callable_shapes(void) {
         CHECK(!xr_lir_callable_accepts(module, read, other));
         parameter.type = bytes;
         if (attempt < 2) {
-            signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND;
+            signature.flags = XR_LIR_CALLABLE_C_ABI;
             if (attempt == 0) parameter.type = XR_LIR_I64;
             else signature.result = XR_LIR_I64;
         } else {

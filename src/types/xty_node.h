@@ -66,6 +66,13 @@ typedef struct XrXirCallableParameter {
 /* What a function type promises, and which thread it asks for. A function that
  * asks for none runs wherever its caller does. */
 #define XR_XIR_CALLABLE_NO_SUSPEND 1u
+/* A call of it can wait. A written type says one of the two: `suspend fn`, or
+ * a plain `fn` for one that never waits. With neither, the functions behind
+ * the value decide: it is a callback parameter that ends with the call, or a
+ * local without a written type. Such a type stands inside another one only as
+ * a parameter of a function or in the cell of a variable. */
+#define XR_XIR_CALLABLE_SUSPENDS 64u
+#define XR_XIR_CALLABLE_WAIT (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SUSPENDS)
 /* It holds only Sendable values, so any worker may run it. */
 #define XR_XIR_CALLABLE_SENDABLE 2u
 #define XR_XIR_CALLABLE_MAIN 4u

@@ -126,23 +126,12 @@ static XrHirTypeId read_piece(HirTyper *t, const HirPieces *pieces, uint32_t at,
     return piece->actual;
 }
 
-static XrHirTypeId named_function(HirTyper *t, XrHirTypeId type, XrHirTypeId wanted);
-
-/* A function that was read by its name before its place was known promises what
- * the place asks for all the same. */
-static XrHirTypeId settled_type(HirTyper *t, uint32_t at, XrHirTypeId type, XrHirTypeId wanted) {
-    XrHirId node = piece_node(t, at);
-    if (!node || !type || type == wanted || node_at(t, node)->kind != XR_HIR_NODE_REFERENCE)
-        return type;
-    const uint8_t kind = def_at(t, subject_of(t, node_at(t, node)->data))->kind;
-    return kind == XR_HIR_DEF_FUNCTION || kind == XR_HIR_DEF_METHOD || kind == XR_HIR_DEF_BUILTIN_FUNCTION ?
-        set_type(t, node, named_function(t, type, wanted)) : type;
-}
-
 /* Puts a piece that was read into a place of type `wanted`. */
 static XrHirTypeId settle_piece(HirTyper *t, uint32_t at, XrHirTypeId wanted) {
     const HirPiece piece = *piece_at(t, at);
-    XrHirTypeId type = settled_type(t, at, piece.actual, wanted);
+    XrHirTypeId type = piece.actual;
+    if (node_at(t, piece.owner)->kind == XR_HIR_NODE_TUPLE) /* a tuple keeps the functions in it */
+        wanted = xr_hir_pool_settled(t->tree, wanted == HIR_FREE ? type : wanted);
     if (!piece.element)
         type = place_child(t, piece.owner, piece.at, type, wanted);
     else if (wanted != HIR_FREE && type != wanted)

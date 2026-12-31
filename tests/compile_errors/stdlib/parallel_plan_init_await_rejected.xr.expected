@@ -1,3 +1,2 @@
---> 8:9
-misplaced 8:17
-a nosuspend function must not suspend: the closure at line 7, which may suspend
+--> 7:34 E0385
+`init` of `Plan` takes a function that never suspends: the closure at line 7, which may suspend

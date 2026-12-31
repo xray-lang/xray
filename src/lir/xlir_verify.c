@@ -237,7 +237,7 @@ static bool lir_slice_source(const XrLirModule *m, const XrLirFunctionData *f, u
 static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirType result, XrLirType element) {
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(m, type, &signature) != XR_LIR_OK ||
-        signature.flags != (XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE) || signature.throws ||
+        signature.flags != XR_LIR_CALLABLE_SENDABLE || signature.throws ||
         !signature.parameter_count || signature.parameter_count > 2 || signature.result != result ||
         signature.result_element != element) return false;
     for (uint32_t p = 0; p < signature.parameter_count; ++p)
@@ -1096,7 +1096,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY && v->op != XR_LIR_TASK_GATHER &&
         v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
-        !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) && v->bits)
+        !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) &&
+        !(xr_lir_indirect_call(v->op) && v->bits == XR_LIR_CALL_SYNC) && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->callee) ||

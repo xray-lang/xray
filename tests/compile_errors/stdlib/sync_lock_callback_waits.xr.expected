@@ -1,4 +1,5 @@
---> 6:23
-a nosuspend function must not suspend: the closure at line 6 -> `sleep` -> `__sleep`, which may suspend
---> 7:24
-a nosuspend function must not suspend: the closure at line 7 -> `lock` -> `acquire`
+--> 6:9 E0385
+`lock` needs a function that never suspends for `body`, see line 307 there: the closure at line 6 -> `sleep` -> `__sleep`, which may suspend
+
+--> 7:10 E0385
+`read` needs a function that never suspends for `body`, see line 357 there: the closure at line 7 -> `lock` -> `acquire` -> `_park`, which may suspend

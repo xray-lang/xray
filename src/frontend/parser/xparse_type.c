@@ -168,6 +168,7 @@ static XrTypeRef *expand_type_alias(Parser *parser, XrTypeAlias *alias, Token us
 
     alias->is_expanding = true;
     XrTypeRef *result = clone_subst_type_ref(parser, alias->type_ref, alias, type_args);
+    if (result) result->through_alias = true;
     if (!xr_parser_healthy(parser)) return NULL;
     alias->is_expanding = false;
     return result;
@@ -287,7 +288,7 @@ static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
             if (!xr_parser_healthy(parser) || !result) return NULL;
             result->requires_nothrow = src->requires_nothrow;
             result->parameter_escaping = src->parameter_escaping;
-            result->requires_nosuspend = src->requires_nosuspend;
+            result->may_suspend = src->may_suspend;
             result->callable_thread = src->callable_thread;
             result->function_rest = src->function_rest;
             result->throws_clause = src->throws_clause;
@@ -455,26 +456,32 @@ static void xr_parse_reject_postfix_param_mode(Parser *parser) {
 
 typedef struct XrFunctionTypePrefix {
     XrCallableThreadSyntax root;
-    bool nosuspend, nosuspend_first, repeated;
+    bool suspend, suspend_late, repeated;
+    const char *misplaced; /* what is wrong with a word that stands after 'suspend' */
 } XrFunctionTypePrefix;
 
 /* Keep names available as ordinary type references unless they qualify fn. */
 static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *prefix) {
     *prefix = (XrFunctionTypePrefix){0};
     if (xr_parser_check(parser, TK_FN)) return true;
-    if (!xr_parser_check_name(parser, "nosuspend") && !xr_parser_check_name(parser, "main") &&
+    if (!xr_parser_check_name(parser, "suspend") && !xr_parser_check_name(parser, "main") &&
         !xr_parser_check_name(parser, "sendable") && !xr_parser_check_name(parser, "pinned")) return false;
     XrParserStreamState saved = xr_parser_stream_save(parser);
     while (xr_parser_healthy(parser)) {
-        if (xr_parser_check_name(parser, "nosuspend")) {
-            prefix->repeated |= prefix->nosuspend;
-            prefix->nosuspend = true;
-            prefix->nosuspend_first = prefix->root == XR_CALLABLE_THREAD_OMITTED;
+        if (xr_parser_check_name(parser, "suspend")) {
+            prefix->repeated |= prefix->suspend;
+            prefix->suspend = true;
+            prefix->suspend_late |= prefix->root != XR_CALLABLE_THREAD_OMITTED;
         } else {
             XrCallableThreadSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_THREAD_MAIN :
                 xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_THREAD_SENDABLE :
                 xr_parser_check_name(parser, "pinned") ? XR_CALLABLE_THREAD_PINNED : XR_CALLABLE_THREAD_OMITTED;
-            if (!root) break;
+            if (!root) {
+                if (prefix->suspend && parser->current.line == saved.current.line)
+                    prefix->misplaced = xr_parser_check_name(parser, "escaping") ? "write 'escaping' before 'suspend'" :
+                        xr_parser_check_name(parser, "CFn") ? "a CFn never waits, so its type has no 'suspend'" : NULL;
+                break;
+            }
             prefix->repeated |= prefix->root != XR_CALLABLE_THREAD_OMITTED;
             prefix->root = root;
         }
@@ -482,6 +489,7 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
     }
     if (xr_parser_check(parser, TK_FN) &&
         (xr_parser_in_group(parser) || parser->current.line == saved.current.line)) return true;
+    if (prefix->misplaced) return true;
     xr_parser_stream_restore(parser, &saved);
     return false;
 }
@@ -802,8 +810,16 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
     Token function_token = parser->current;
     XrFunctionTypePrefix prefix;
     if (xr_parse_function_type_prefix(parser, &prefix)) {
+        if (prefix.misplaced) {
+            xr_parser_error_at_current(parser, prefix.misplaced);
+            return NULL;
+        }
         if (prefix.repeated) {
             xr_parser_error_at_current(parser, "function type qualifiers may specify each execution bound only once");
+            return NULL;
+        }
+        if (prefix.suspend_late) {
+            xr_parser_error_at_current(parser, "write 'suspend' before 'main', 'sendable' or 'pinned'");
             return NULL;
         }
         xr_parser_advance(parser);
@@ -976,8 +992,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
         if (result) {
             result->throws_clause = throws_clause;
-            result->requires_nosuspend = prefix.nosuspend;
-            result->nosuspend_first = prefix.nosuspend_first;
+            result->may_suspend = prefix.suspend;
             result->callable_thread = prefix.root;
             result->function_rest = function_rest;
         }

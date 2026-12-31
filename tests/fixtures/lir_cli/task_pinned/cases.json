@@ -3,10 +3,10 @@
     "stdout": "10\n3\n12\n1\n"
   },
   "callable_name_utf8": {
-    "source_error": ":3:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `这是一个在专属线程上运行并...` as 'pinned fn'"
+    "source_error": ":4:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `这是一个在专属线程上运行并...` as 'pinned fn'"
   },
   "callable_required": {
-    "source_error": ":8:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `call` as 'pinned fn'"
+    "source_error": ":9:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `call` as 'pinned fn'"
   },
   "cfn_callback": {
     "source_error": ":2:16: error: CFn callbacks cannot require a pinned thread"
@@ -39,6 +39,6 @@
     "stdout": "true false true false false\n"
   },
   "weaken": {
-    "source_error": ":7:12: error: E0338: this function runs only where the thread stays the same, and a function kept here can be called from anywhere; give this place a 'pinned fn' type"
+    "source_error": ":8:12: error: E0338: this function runs only where the thread stays the same, and a function kept here can be called from anywhere; give this place a 'pinned fn' type"
   }
 }

@@ -5,7 +5,7 @@ class Connection {
     conn: net.NetConn
     init(conn: net.NetConn) { this.conn = conn }
 }
-fn run(conn: net.NetConn, cb: escaping sendable fn(ref Connection)) {
+fn run(conn: net.NetConn, cb: escaping suspend sendable fn(ref Connection)) {
     var local = Connection(conn)
     cb(ref local)
 }

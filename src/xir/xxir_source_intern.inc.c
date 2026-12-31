@@ -187,7 +187,53 @@ static bool source_type_keeps_no_view(SourceContext *ctx, const XrXirTypeNode *n
         if (source_can_lend_view(ctx, node->parameters[p])) ++sources;
     return source_view_result_has_one_source(ctx, sources);
 }
+static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type);
+/* A function type that is kept inside another one says whether a call waits, and
+ * what its callback parameters do. What it leaves open is the plain `fn` there. */
+static bool source_settle(SourceContext *ctx, XrXirType *type) {
+    if (xr_xir_callable_settled(&ctx->types, *type)) return true;
+    XrXirTypeNode settled = *xr_xir_callable_signature(&ctx->types, *type);
+    if (!(settled.flags & XR_XIR_CALLABLE_WAIT)) settled.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+    if (xr_xir_callable_callback_open(&ctx->types, *type)) {
+        XrXirCallableParameter *kept = source_alloc(ctx, settled.parameter_count, sizeof(*kept));
+        if (!kept || !source_copy_bytes(ctx, NULL, kept, settled.parameters, settled.parameter_count * sizeof(*kept)))
+            return false;
+        settled.parameters = kept;
+        for (uint32_t p = 0; p < settled.parameter_count; ++p)
+            if (!source_settle(ctx, &kept[p].type)) return false;
+    }
+    return source_intern_type_raw(ctx, settled, type);
+}
+static bool source_settle_parts(SourceContext *ctx, XrXirTypeNode *node) {
+    if ((node->kind != XR_XIR_TYPE_CELL && !source_settle(ctx, &node->element)) || !source_settle(ctx, &node->result))
+        return false;
+    const bool function = node->kind == XR_XIR_TYPE_CALLABLE;
+    const uint32_t slots = xr_xir_type_parameter_slots(node), arguments = node->nominal.argument_count;
+    XrXirCallableParameter *kept = NULL;
+    for (uint32_t p = 0; p < slots; ++p) {
+        if (function ? xr_xir_callable_parameter_settled(&ctx->types, &node->parameters[p]) :
+            xr_xir_callable_settled(&ctx->types, node->parameters[p].type)) continue;
+        if (!kept) {
+            kept = source_alloc(ctx, slots, sizeof(*kept));
+            if (!kept || !source_copy_bytes(ctx, NULL, kept, node->parameters, slots * sizeof(*kept))) return false;
+            node->parameters = kept;
+        }
+        if (!source_settle(ctx, &kept[p].type)) return false;
+    }
+    XrXirType *own = NULL;
+    for (uint32_t a = 0; a < arguments; ++a) {
+        if (xr_xir_callable_settled(&ctx->types, node->nominal.arguments[a])) continue;
+        if (!own) {
+            own = source_alloc(ctx, arguments, sizeof(*own));
+            if (!own || !source_copy_bytes(ctx, NULL, own, node->nominal.arguments, arguments * sizeof(*own))) return false;
+            node->nominal.arguments = own;
+        }
+        if (!source_settle(ctx, &own[a])) return false;
+    }
+    return true;
+}
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type) {
+    if (!source_settle_parts(ctx, &node)) return false;
     uint32_t span = xr_xir_type_span(&ctx->types,
         node.kind == XR_XIR_TYPE_CALLABLE ? node.result : node.element);
     if (node.kind == XR_XIR_TYPE_MAP || node.kind == XR_XIR_TYPE_CALLABLE ||
@@ -311,21 +357,38 @@ static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
     XrXirTypeNode signature=*actual;signature.flags|=XR_XIR_CALLABLE_REST;
     return source_intern_type(ctx,signature,type);
 }
-/* A function that becomes a value here has the type that the place asks for.
- * The thread check and the capture proof hold its body to that type. */
-static bool source_authentic_reference_context(SourceContext *ctx, uint32_t function,
-    const XrXirTypeNode *context, bool no_suspend, XrXirType *type) {
-    const uint32_t place = context ? context->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE) :
-        xir_thread_flags(ctx->identities[function].promises);
+/* A function that becomes a value has the thread, the sharing and the waiting
+ * of the place that takes it. The checks of the thread, of the captures and of
+ * the effects hold its body to that. Without a place the value says nothing
+ * about waiting, and the calls of it follow the body. What its callback
+ * parameters do is settled: a call through the value does not see the body. */
+static bool source_reference_flags(SourceContext *ctx, uint32_t thread,
+    const XrXirTypeNode *context, XrXirType *type) {
+    const uint32_t place = context ?
+        context->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_WAIT) : thread;
     XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
-    signature.flags = (signature.flags & ~XR_XIR_CALLABLE_THREAD) | place | (no_suspend ? XR_XIR_CALLABLE_NO_SUSPEND : 0u);
+    signature.flags = (signature.flags & ~(XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_WAIT)) | place;
+    XrXirCallableParameter *kept = NULL;
+    for (uint32_t p = 0; p < signature.parameter_count; ++p) {
+        if (!xr_xir_callable_wait_open(&ctx->types, signature.parameters[p].type)) continue;
+        if (!kept) {
+            kept = source_alloc(ctx, signature.parameter_count, sizeof(*kept));
+            if (!kept || !source_copy_bytes(ctx, NULL, kept, signature.parameters,
+                    signature.parameter_count * sizeof(*kept))) return false;
+            signature.parameters = kept;
+        }
+        const XrXirType asked = context && p < context->parameter_count ? context->parameters[p].type : XR_XIR_UNIT;
+        if (xr_xir_callable_signature(&ctx->types, asked) &&
+            xr_xir_callable_parameter_takes(&ctx->types, kept[p].type, asked)) kept[p].type = asked;
+        else if (!source_settle(ctx, &kept[p].type)) return false;
+    }
     return source_intern_type(ctx, signature, type);
 }
 static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker,
     bool same_thread);
 static bool source_captures_read(SourceContext *ctx);
 static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node);
-static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
+static bool source_reference_type(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
     if (context && (context->flags & XR_XIR_CALLABLE_SENDABLE) &&
@@ -348,21 +411,9 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
         signature.flags = (signature.flags & ~XR_XIR_CALLABLE_THREAD) |
             XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND |
             (context->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE));
-        if (!source_intern_type(ctx, signature, type)) return false;
-        ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
-        return true;
+        return source_intern_type(ctx, signature, type);
     }
-    const XrXirFunctionIdentity *identity = &ctx->identities[function];
-    bool no_suspend = context ? (context->flags & XR_XIR_CALLABLE_NO_SUSPEND) != 0 :
-        (identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) != 0;
-    if (context && no_suspend) {
-        /* CFn adaptation checks its target without qualifying other uses of a module function. */
-        const uint32_t required = identity->nominal_owner ? XR_XIR_FUNCTION_NO_SUSPEND :
-            XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
-        if (!(identity->promises & required))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this function does not declare the promise its use here needs");
-    }
-    return source_authentic_reference_context(ctx, function, context, no_suspend, type);
+    return source_reference_flags(ctx, xir_thread_flags(ctx->identities[function].promises), context, type);
 }
 static bool source_cell_type(SourceContext *ctx, XrXirType element, XrXirType *type) {
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CELL, element,

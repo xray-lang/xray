@@ -1,4 +1,4 @@
-fn make_worker() -> fn() -> i64 {
+fn make_worker() -> suspend fn() -> i64 {
     return fn() -> i64 {
         Task.yieldNow()
         return 41

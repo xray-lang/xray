@@ -34,10 +34,9 @@ typedef enum XrLirValueLayoutStatus {
  * admission. Array's exact element is an explicit existing shape fact; every
  * other key requires array_element=0. Ordinary keys have environment_function
  * zero. An environment key names this module's exact closure target and its
- * original signature, even when a value weakens NoSuspend. Its raw entry is
- * descriptive; receiving code must provide its own real CodeLease and binding.
- * Only requested roots and their earlier
- * type dependencies are projected. Records and Nullable use natural inline C11
+ * original signature. Its raw entry is descriptive; receiving code must
+ * provide its own real CodeLease and binding. Only requested roots and their
+ * earlier type dependencies are projected. Records and Nullable use natural inline C11
  * layout, not the old boxed transport. Empty Records have one private storage
  * byte and no language fields. Callable plans use the canonical fixed binding
  * layout and copy exact parameter contracts and receiving dependencies. A

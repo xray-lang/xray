@@ -15,45 +15,38 @@
 #define CHECK(c) do { if(!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1); } } while(0)
 #include "xir_callable_bound_owner.h"
 #include "xir/xxir_effects.c"
+/* A function type says two things on its own: whether a call waits, and which
+ * threads it is made for. */
+enum { WAIT_OPEN, WAIT_NEVER, WAIT_DECLARED, WAITS };
+enum { THREAD_PLAIN, THREAD_SENDABLE, THREAD_MAIN, THREAD_PINNED, THREADS, BOUND_FLAGS=WAITS*THREADS };
+static const uint32_t wait_flags[WAITS]={0,XR_XIR_CALLABLE_NO_SUSPEND,XR_XIR_CALLABLE_SUSPENDS};
+static const uint32_t thread_flags[THREADS]={0,XR_XIR_CALLABLE_SENDABLE,XR_XIR_CALLABLE_MAIN,XR_XIR_CALLABLE_PINNED};
+static uint32_t bound_flags(uint32_t n) { return wait_flags[n/THREADS]|thread_flags[n%THREADS]; }
+
 #include "xir_callable_bound_fixture.h"
 #include "xir_callable_bound_interfaces.h"
 #include "xir_callable_bound_packet.h"
 _Static_assert(XR_XIR_CALLABLE_NO_SUSPEND==1 && XR_XIR_CALLABLE_SENDABLE==2 &&
     XR_XIR_CALLABLE_MAIN==4 && XR_XIR_CALLABLE_PINNED==8 && XR_XIR_CALLABLE_THREAD==12 &&
-    XR_XIR_CALLABLE_REST==16 && XR_XIR_CALLABLE_C_ABI==32,
+    XR_XIR_CALLABLE_REST==16 && XR_XIR_CALLABLE_C_ABI==32 && XR_XIR_CALLABLE_SUSPENDS==64,
     "The flags of a function type are one stored contract");
 
-/* Every set of flags without a rest parameter and without the C calling
- * convention: plain, non-waiting, sendable, both, main, pinned. */
-static const uint32_t bound_flags[]={0,1,2,3,4,5,8,9};
-enum { BOUND_FLAGS=sizeof(bound_flags)/sizeof(bound_flags[0]) };
-
 static void bound_matrix(void) {
-    /* A row can stand where the column is asked for. The thread is not part of
-     * it: the check of the program tree compares that. */
-    static const bool compatible[BOUND_FLAGS][BOUND_FLAGS]={
-        {true,false,false,false,true,false,true,false},
-        {true,true,false,false,true,true,true,true},
-        {true,false,true,false,true,false,true,false},
-        {true,true,true,true,true,true,true,true},
-        {true,false,false,false,true,false,true,false},
-        {true,true,false,false,true,true,true,true},
-        {true,false,false,false,true,false,true,false},
-        {true,true,false,false,true,true,true,true}};
-    /* A choice between two functions asks for the stricter thread and keeps
-     * only what both promise. */
-    static const uint32_t joins[BOUND_FLAGS][BOUND_FLAGS]={
-        {0,0,0,0,4,4,8,8},{0,1,0,1,4,5,8,9},{0,0,2,2,4,4,8,8},{0,1,2,3,4,5,8,9},
-        {4,4,4,4,4,4,4,4},{4,5,4,5,4,5,4,5},{8,8,8,8,4,4,8,8},{8,9,8,9,4,5,8,9}};
-    static const uint32_t level[BOUND_FLAGS]={0,0,0,0,2,2,1,1};
+    /* A row can stand where the column is asked for. A type that leaves its
+     * waiting open belongs to a known function, and the effects answer for it.
+     * The check of the program tree compares the thread. */
+    static const bool waits[WAITS][WAITS]={{true,true,true},{true,true,true},{true,false,true}};
+    static const bool threads[THREADS][THREADS]={
+        {true,false,true,true},{true,true,true,true},{true,false,true,true},{true,false,true,true}};
+    static const uint32_t level[THREADS]={0,0,2,1};
     static const uint32_t c_flags[]={33,35,37,41};
     uint32_t accepted=0, rejected=0, admitted=0;
     XrXirCompileContext context=bound_owner(bound_caps());
-    for(uint32_t flags=0;flags<256;++flags) {
+    for(uint32_t flags=0;flags<512;++flags) {
         bool ordinary=false, valid=false;
         for(uint32_t i=0;i<BOUND_FLAGS;++i) {
-            ordinary|=bound_flags[i]==flags;
-            valid|=(bound_flags[i]|XR_XIR_CALLABLE_REST)==flags;
+            ordinary|=bound_flags(i)==flags;
+            valid|=(bound_flags(i)|XR_XIR_CALLABLE_REST)==flags;
         }
         for(uint32_t i=0;i<sizeof(c_flags)/sizeof(c_flags[0]);++i) valid|=c_flags[i]==flags;
         valid|=ordinary;admitted+=valid;
@@ -63,10 +56,10 @@ static void bound_matrix(void) {
         XrXirTypes types={&node,1,NULL,NULL};
         CHECK(xr_xir_compile_types_structure_verify(&context,&types)==(valid?XR_XIR_OK:XR_XIR_BAD_TYPE));
     }
-    CHECK(admitted==20);
+    CHECK(admitted==2*BOUND_FLAGS+4);
     for(uint32_t a=0;a<BOUND_FLAGS;++a)for(uint32_t b=0;b<BOUND_FLAGS;++b) {
-        const uint32_t source=bound_flags[a],target=bound_flags[b];
-        const bool allowed=compatible[a][b];
+        const uint32_t source=bound_flags(a),target=bound_flags(b);
+        const bool allowed=waits[a/THREADS][b/THREADS] && threads[a%THREADS][b%THREADS];
         CHECK(xr_xir_callable_flags_compatible(source,target)==allowed);
         XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=source},
             {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=target}};
@@ -76,26 +69,15 @@ static void bound_matrix(void) {
         CHECK(xr_xir_compile_callable_weakening(&context,&types,XR_XIR_CONSTRUCTED_TYPE_BASE,receive)==
             (allowed?XR_XIR_OK:XR_XIR_BAD_TYPE));
         if (allowed) ++accepted; else ++rejected;
-        uint32_t joined=UINT32_MAX;
-        CHECK(xr_xir_callable_flags_join(source,target,&joined) && joined==joins[a][b]);
-        CHECK(xr_xir_callable_flags_valid(joined));
-        CHECK(xr_xir_callable_flags_compatible(source,joined) && xr_xir_callable_flags_compatible(target,joined));
         /* A rest parameter and the calling convention have to be the same. */
         CHECK(xr_xir_callable_flags_compatible(source|XR_XIR_CALLABLE_REST,target|XR_XIR_CALLABLE_REST)==allowed);
         CHECK(!xr_xir_callable_flags_compatible(source|XR_XIR_CALLABLE_REST,target));
         CHECK(!xr_xir_callable_flags_compatible(source,target|XR_XIR_CALLABLE_REST));
-        CHECK(xr_xir_callable_flags_join(source|XR_XIR_CALLABLE_REST,target|XR_XIR_CALLABLE_REST,&joined) &&
-            joined==(joins[a][b]|XR_XIR_CALLABLE_REST));
-        uint32_t untouched=71;
-        CHECK(!xr_xir_callable_flags_join(source|XR_XIR_CALLABLE_REST,target,&untouched) && untouched==71);
     }
-    CHECK(accepted==39 && rejected==25);
-    for(uint32_t i=0;i<BOUND_FLAGS;++i)CHECK(xr_xir_callable_thread_level(bound_flags[i])==level[i]);
-    uint32_t untouched=71;
-    CHECK(!xr_xir_callable_flags_join(12,4,&untouched) && untouched==71);
-    CHECK(!xr_xir_callable_flags_join(2,6,&untouched) && untouched==71);
+    CHECK(accepted==8*13 && rejected==9*16-8*13);
+    for(uint32_t i=0;i<BOUND_FLAGS;++i)CHECK(xr_xir_callable_thread_level(bound_flags(i))==level[i%THREADS]);
     CHECK(!xr_xir_callable_flags_compatible(12,4) && !xr_xir_callable_flags_compatible(4,12));
-    CHECK(!xr_xir_callable_flags_join(2,2,NULL));
+    CHECK(!xr_xir_callable_flags_compatible(65,1) && !xr_xir_callable_flags_compatible(1,65));
     CHECK(xr_xir_compile_callable_weakening(NULL,NULL,XR_XIR_UNIT,XR_XIR_UNIT)==XR_XIR_BAD_STRUCTURE);
     bound_owner_free(&context);
 }
@@ -106,8 +88,10 @@ static void bound_nested(void) {
     XrXirCallableParameter parameters[]={{XR_XIR_CONSTRUCTED_TYPE_BASE,0,0},
         {(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),0,0}};
     XrXirTypeNode nodes[]={
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_SENDABLE},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_MAIN},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
+            .flags=XR_XIR_CALLABLE_NO_SUSPEND|XR_XIR_CALLABLE_SENDABLE},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
+            .flags=XR_XIR_CALLABLE_NO_SUSPEND|XR_XIR_CALLABLE_MAIN},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameters[0],.parameter_count=1,.result=XR_XIR_I64,.flags=3},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameters[1],.parameter_count=1,.result=XR_XIR_I64,.flags=0}};
     XrXirTypes types={nodes,4,NULL,NULL};
@@ -137,9 +121,6 @@ static void bound_c_callable_types(void) {
     CHECK(!xr_xir_type_is_c_callable(&types, XR_XIR_I64));
     CHECK(!xr_xir_callable_flags_compatible(ordinary, callback));
     CHECK(!xr_xir_callable_flags_compatible(callback, ordinary));
-    uint32_t joined = 71;
-    CHECK(!xr_xir_callable_flags_join(ordinary, callback, &joined) && joined == 71);
-    CHECK(xr_xir_callable_flags_join(callback, callback, &joined) && joined == callback);
     nodes[1].element = XR_XIR_ERROR;
     CHECK(xr_xir_compile_types_structure_verify(&context, &types) == XR_XIR_BAD_TYPE);
     nodes[1].element = XR_XIR_NEVER;
@@ -203,14 +184,15 @@ static void bound_facts(void) {
     if(status!=XR_XIR_OK)fprintf(stderr,"bound fixture status%u f%u b%u i%u\n",status,diagnostic.function,diagnostic.block,diagnostic.instruction);
     CHECK(status==XR_XIR_OK && checked);
     XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
-    /* Only the promise not to wait says anything of waiting. A sendable
-     * function and one that asks for a thread may wait like any other. */
-    for(uint32_t f=0;f<13;++f) {
+    /* A call of a parameter waits when the caller gives a function that does,
+     * unless the type of the parameter settles it. The thread says nothing. */
+    for(uint32_t f=0;f<15;++f) {
         XrXirEffectFacts read=xr_xir_effects_read(effects,f);
-        const bool unknown=f>=6 && f<12;
-        if(read.status!=XR_XIR_OK || read.control.suspend!=(unknown?XR_XIR_EFFECT_UNKNOWN:XR_XIR_EFFECT_NONE))
-            fprintf(stderr,"bound facts f%u status%u suspend%u\n",f,read.status,read.control.suspend);
-        CHECK(read.status==XR_XIR_OK && read.control.suspend==(unknown?XR_XIR_EFFECT_UNKNOWN:XR_XIR_EFFECT_NONE));
+        const bool follows=f>=7 && f<11, waits=follows || f>=13;
+        if(read.status!=XR_XIR_OK || read.control.may_suspend!=waits || read.control.suspend_conditional!=follows)
+            fprintf(stderr,"bound facts f%u status%u suspend%d conditional%d\n",f,read.status,
+                read.control.may_suspend,read.control.suspend_conditional);
+        CHECK(read.status==XR_XIR_OK && read.control.may_suspend==waits && read.control.suspend_conditional==follows);
     }
     XrCompileResourceStats before=bound_stats(&context);
     CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_BAD_STRUCTURE);
@@ -222,7 +204,7 @@ static void bound_facts(void) {
 static void bound_references(void) {
     XrXirCompileContext context=bound_owner(bound_caps());XrXirDiagnostic diagnostic={0};
     static const struct { uint32_t advertised, referenced; bool allowed; } cases[]={
-        {0,3,true},{1,3,true},{2,3,true},{3,3,true},{2,11,true},{4,11,false}};
+        {0,3,true},{1,3,true},{2,3,true},{3,3,true},{2,11,true},{4,11,true},{5,14,true},{4,14,false}};
     for(size_t n=0;n<sizeof(cases)/sizeof(cases[0]);++n) {
         XrXirArtifact *checked=NULL;
         XrXirStatus status=bound_fixture(&context,cases[n].advertised,cases[n].referenced,&checked,&diagnostic);
@@ -250,14 +232,14 @@ static XrXirStatus bound_physical_call(void *context,const XirExecutionSite *sit
         site->protocol==2 && !site->unresolved) ++*count;
     return XR_XIR_OK;
 }
-/* A conversion forgets promises, not the function behind the value. */
+/* A conversion forgets what the type says, not the function behind the value. */
 static void bound_weak_execution(void) {
     XrXirCompileContext context=bound_owner(bound_caps());XrXirArtifact *checked=NULL;
     XrXirDiagnostic diagnostic={0};
     CHECK(bound_fixture_build(&context,0,3,true,&checked,&diagnostic)==XR_XIR_OK && checked);
     XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK);
     XrXirEffectFacts facts=xr_xir_effects_read(effects,11);
-    CHECK(facts.status==XR_XIR_OK && facts.control.suspend==XR_XIR_EFFECT_UNKNOWN);
+    CHECK(facts.status==XR_XIR_OK && !facts.control.may_suspend);
     uint32_t calls=0;
     CHECK(xir_execution_visit_calls(effects->checked_roots,bound_physical_call,&calls)==XR_XIR_OK && calls==1);
     xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);bound_owner_free(&context);

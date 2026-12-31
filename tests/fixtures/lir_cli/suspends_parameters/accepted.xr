@@ -3,59 +3,73 @@ fn worker() -> i64 { return 7 }
 
 // A default callback counts like a passed one.
 fn apply1(callback: fn() -> i64 = fn() -> i64 { return 7 }) -> i64 { return callback() }
-const limited1: nosuspend fn() -> i64 = fn() -> i64 { return apply1() }
+const limited1: fn() -> i64 = fn() -> i64 { return apply1() }
 print(limited1())
 
 // Two functions that call each other.
 fn first2(n: i64, callback: fn() -> i64) -> i64 { if (n < 1) { return callback() }; return second2(n - 1, callback) }
 fn second2(n: i64, callback: fn() -> i64) -> i64 { return first2(n, callback) }
-const limited2: nosuspend fn() -> i64 = fn() -> i64 { return first2(2, fn() -> i64 { return 7 }) }
+const limited2: fn() -> i64 = fn() -> i64 { return first2(2, fn() -> i64 { return 7 }) }
 print(limited2())
 
 // A callback behind a generic function and a local one.
 fn outer3<T>(values: Array<T>, callback: fn(Array<T>) -> i64) -> i64 { const apply = fn(f: fn(Array<T>) -> i64) -> i64 { return f(values) }; return apply(callback) }
-const limited3: nosuspend fn() -> i64 = fn() -> i64 { return outer3<i64>([1,2], fn(values: Array<i64>) -> i64 { return 7 }) }
+const limited3: fn() -> i64 = fn() -> i64 { return outer3<i64>([1,2], fn(values: Array<i64>) -> i64 { return 7 }) }
 print(limited3())
 
 // Only a call counts, not a use as a value.
 fn suspending4() -> i64 { return await go worker() }
-const limited4: nosuspend fn() -> i64 = fn() -> i64 { const unused = suspending4; return 7 }
+const limited4: fn() -> i64 = fn() -> i64 { const unused = suspending4; return 7 }
 print(limited4())
 
 // A closure that calls the parameter.
 fn apply5(callback: fn() -> i64) -> i64 { const thunk = fn() -> i64 { return callback() }; return thunk() }
-const limited5: nosuspend fn() -> i64 = fn() -> i64 { return apply5(fn() -> i64 { return 7 }) }
+const limited5: fn() -> i64 = fn() -> i64 { return apply5(fn() -> i64 { return 7 }) }
 print(limited5())
 
 // A variable that holds the parameter.
 fn apply6(callback: fn() -> i64) -> i64 { var alias = callback; alias = callback; return alias() }
-const limited6: nosuspend fn() -> i64 = fn() -> i64 { return apply6(fn() -> i64 { return 7 }) }
+const limited6: fn() -> i64 = fn() -> i64 { return apply6(fn() -> i64 { return 7 }) }
 print(limited6())
 
 // A callback that is passed on.
 fn apply7(callback: fn() -> i64) -> i64 { return callback() }
-const limited7: nosuspend fn() -> i64 = fn() -> i64 { return apply7(fn() -> i64 { return 7 }) }
+const limited7: fn() -> i64 = fn() -> i64 { return apply7(fn() -> i64 { return 7 }) }
 print(limited7())
 
 // A callback of an interface method.
 interface Apply8 { apply(callback: fn() -> i64) -> i64 }
 struct Token8 implements Apply8 { apply(callback: fn() -> i64) -> i64 { return callback() } }
 fn call8<T: Apply8>(value: T, callback: fn() -> i64) -> i64 { return value.apply(callback) }
-const limited8: nosuspend fn() -> i64 = fn() -> i64 { return call8<Token8>(Token8{}, fn() -> i64 { return 7 }) }
+const limited8: fn() -> i64 = fn() -> i64 { return call8<Token8>(Token8{}, fn() -> i64 { return 7 }) }
 print(limited8())
 
 // An interface method without one.
 interface Read9 { read() -> i64 }
 struct Token9 implements Read9 { read() -> i64 { return 7 } }
 fn call9<T: Read9>(value: T) -> i64 { return value.read() }
-const limited9: nosuspend fn() -> i64 = fn() -> i64 { return call9<Token9>(Token9{}) }
+const limited9: fn() -> i64 = fn() -> i64 { return call9<Token9>(Token9{}) }
 print(limited9())
 
-// A callback that nobody calls.
+// A callback that nobody calls may even suspend.
 fn ignore10(callback: fn() -> i64) -> i64 { return 7 }
-const limited10: nosuspend fn() -> i64 = fn() -> i64 { return ignore10(fn() -> i64 { return 99 }) }
+const limited10: fn() -> i64 = fn() -> i64 { return ignore10(fn() -> i64 { return await go worker() }) }
 print(limited10())
 
 // A C function pointer is no function value.
 fn use11(callback: CFn<fn(i64) -> i64>) -> bool { return true }
 print(true)
+
+// A kept function that calls the callback asks for one that never suspends.
+fn apply12(callback: fn() -> i64) -> i64 { const limited: fn() -> i64 = fn() -> i64 { return callback() }; return limited() }
+print(apply12(fn() -> i64 { return 7 }))
+
+// An escaping parameter may be called later, and its type says that it never suspends.
+fn apply13(callback: escaping fn() -> i64) -> i64 { return callback() }
+const limited13: fn() -> i64 = fn() -> i64 { return apply13(fn() -> i64 { return 7 }) }
+print(limited13())
+
+// A variable that a closure captures.
+fn apply14(callback: escaping fn() -> i64) -> i64 { var alias = callback; const thunk = fn() -> i64 { return alias() }; return thunk() }
+const limited14: fn() -> i64 = fn() -> i64 { return apply14(fn() -> i64 { return 7 }) }
+print(limited14())

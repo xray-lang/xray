@@ -3,40 +3,22 @@ fn worker() -> i64 { return 7 }
 
 // A default callback.
 fn apply1(callback: fn() -> i64 = fn() -> i64 { return await go worker() }) -> i64 { return callback() }
-const limited1: nosuspend fn() -> i64 = fn() -> i64 { return apply1() }
+const limited1: fn() -> i64 = fn() -> i64 { return apply1() }
 print(limited1())
 
-// A parameter that may be anything.
-fn apply2(callback: fn() -> i64) { const limited: nosuspend fn() -> i64 = fn() -> i64 { return callback() } }
-
-// An escaping parameter may be called later.
-fn apply3(callback: escaping fn() -> i64) -> i64 { return callback() }
-const limited3: nosuspend fn() -> i64 = fn() -> i64 { return apply3(fn() -> i64 { return 7 }) }
-print(limited3())
-
 // A callback behind a generic function and a local one.
-fn outer4<T>(values: Array<T>, callback: fn(Array<T>) -> i64) -> i64 { const apply = fn(f: fn(Array<T>) -> i64) -> i64 { return f(values) }; return apply(callback) }
-const limited4: nosuspend fn() -> i64 = fn() -> i64 { return outer4<i64>([1,2], fn(values: Array<i64>) -> i64 { return await go worker() }) }
-print(limited4())
-
-// A variable that a closure captures.
-fn apply5(callback: fn() -> i64) -> i64 { var alias = callback; const thunk = fn() -> i64 { return alias() }; return thunk() }
-const limited5: nosuspend fn() -> i64 = fn() -> i64 { return apply5(fn() -> i64 { return 7 }) }
-print(limited5())
+fn outer2<T>(values: Array<T>, callback: fn(Array<T>) -> i64) -> i64 { const apply = fn(f: fn(Array<T>) -> i64) -> i64 { return f(values) }; return apply(callback) }
+const limited2: fn() -> i64 = fn() -> i64 { return outer2<i64>([1,2], fn(values: Array<i64>) -> i64 { return await go worker() }) }
+print(limited2())
 
 // A callback that is passed on.
-fn apply6(callback: fn() -> i64) -> i64 { return callback() }
-const limited6: nosuspend fn() -> i64 = fn() -> i64 { return apply6(fn() -> i64 { return await go worker() }) }
-print(limited6())
+fn apply3(callback: fn() -> i64) -> i64 { return callback() }
+const limited3: fn() -> i64 = fn() -> i64 { return apply3(fn() -> i64 { return await go worker() }) }
+print(limited3())
 
 // A callback of an interface method.
-interface Apply7 { apply(callback: fn() -> i64) -> i64 }
-struct Token7 implements Apply7 { apply(callback: fn() -> i64) -> i64 { return callback() } }
-fn call7<T: Apply7>(value: T, callback: fn() -> i64) -> i64 { return value.apply(callback) }
-const limited7: nosuspend fn() -> i64 = fn() -> i64 { return call7<Token7>(Token7{}, fn() -> i64 { return await go worker() }) }
-print(limited7())
-
-// A callback that nobody calls.
-fn ignore8(callback: fn() -> i64) -> i64 { return 7 }
-const limited8: nosuspend fn() -> i64 = fn() -> i64 { return ignore8(fn() -> i64 { return await go worker() }) }
-print(limited8())
+interface Apply4 { apply(callback: fn() -> i64) -> i64 }
+struct Token4 implements Apply4 { apply(callback: fn() -> i64) -> i64 { return callback() } }
+fn call4<T: Apply4>(value: T, callback: fn() -> i64) -> i64 { return value.apply(callback) }
+const limited4: fn() -> i64 = fn() -> i64 { return call4<Token4>(Token4{}, fn() -> i64 { return await go worker() }) }
+print(limited4())

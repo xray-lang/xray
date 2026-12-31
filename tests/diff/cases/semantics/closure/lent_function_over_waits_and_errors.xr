@@ -2,7 +2,7 @@
 // it stored until then is what the lender has afterwards.
 import time
 
-type Op = nosuspend fn(i64) -> i64
+type Op = fn(i64) -> i64
 
 enum Fault { Plain }
 

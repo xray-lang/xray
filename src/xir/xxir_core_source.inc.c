@@ -13,7 +13,8 @@
 #include "xir_core_declarations_source.inc.c"
 #include "xxir_core_source_identity.h"
 
-enum { SOURCE_CORE_TYPES=2 };
+/* The failure enum, the written type of the callback, and the type that its parameter has. */
+enum { SOURCE_CORE_TYPES=3 };
 static bool source_core_contract(SourceContext *ctx) {
     if (!ctx->core_factory || ctx->graph->spec_count != 1 || ctx->function_count != 16 ||
         !ctx->has_generics || ctx->types.count != SOURCE_CORE_TYPES || !ctx->types.nominals ||

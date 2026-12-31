@@ -196,6 +196,9 @@ static void supported_control(void) {
         "fn flags(n:i64)->bool{var flag=true\nvar i=0\nwhile(i<n){flag=!flag\ni=i+1}\nreturn "
         "flag}\n"
         "fn answer()->i64{return flags(3) ? 10 : 20}\nprint(answer())\n",
+        "fn make(x:i64) -> fn() -> i64 { return fn() -> i64 { return x } }\n"
+        "fn probe() { const a = [3]\nconst run = make(7)\n"
+        "const view:Slice<i64> = a[:]\nprint(run())\nprint(view[0]) }\nprobe()\n",
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         XrLirLowered output = lower_text(cases[i]);
@@ -328,25 +331,26 @@ static void unsupported(void) {
     /* The callback may change the shared storage that a view shows. Check both
      * orders of the shared view and a view of a local Array. */
     source_fixture_rejected("class Box { data:Array<i64> = [1] }\n"
-             "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"
+             "fn make(x:Box) -> fn() { return fn() { x.data[0] = 42 } }\n"
              "fn probe() { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
              "const local:Slice<i64> = a[:]\nconst shared:Slice<i64> = box.data[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
              "the Slice of the class field `Box.data` conflicts with the call of a function value");
     source_fixture_rejected("var data:Array<i64> = [1]\n"
-             "fn make() -> nosuspend fn() { return fn() { data[0] = 42 } }\n"
+             "fn make() -> fn() { return fn() { data[0] = 42 } }\n"
              "fn probe() { const run = make()\nconst a = [3]\n"
              "const shared:Slice<i64> = data[:]\nconst local:Slice<i64> = a[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
              "the Slice of the module variable `data` conflicts with the call of a function value");
     /* A join cannot make the field arm count as a local constructor. */
     rejected("class Box { data:Array<i64> = [1] }\n"
-             "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"
+             "fn make(x:Box) -> fn() { return fn() { x.data[0] = 42 } }\n"
              "fn probe(flag:bool) { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
              "const selected = flag ? a : box.data\nconst view:Slice<i64> = selected[:]\n"
              "run()\nprint(view[0]) }\nprobe(false)\n",
              "indirect call with a live Slice requires captured binding effect facts");
-    rejected("fn make(x:i64) -> fn() -> i64 { return fn() -> i64 { return x } }\n"
+    /* A function that may wait lets another task run while the view is live. */
+    rejected("fn make(x:i64) -> suspend fn() -> i64 { return fn() -> i64 { return x } }\n"
              "fn probe() { const a = [3]\nconst run = make(7)\n"
              "const view:Slice<i64> = a[:]\nprint(run())\nprint(view[0]) }\nprobe()\n",
              "indirect call with a live Slice requires captured binding effect facts");
@@ -1693,7 +1697,7 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         CHECK(length > 0 && (size_t)length < sizeof(path));
         char *text = read_file(programs,path,"xr");
         XrLirLowered output = lower_text(text); xr_free(text);
-        unsigned assertions = 0, weakenings = 0;
+        unsigned assertions = 0;
         for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
             XrLirFunction function; XrLirFunctionView view;
             OK(xr_lir_function_at(output.module,f,&function));
@@ -1706,11 +1710,10 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
                     XrLirInstructionView op;
                     OK(xr_lir_instruction_view(output.module,block,i,&op));
                     assertions += op.op == XR_LIR_ASSERT_CONDITION;
-                    weakenings += op.op == XR_LIR_FUNCTION_WEAKEN;
                 }
             }
         }
-        CHECK(n ? weakenings != 0 : assertions == 1);
+        CHECK(assertions == (n ? 0u : 1u));
         xr_lir_lowered_free(&output);
     }
 }

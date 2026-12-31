@@ -1,7 +1,7 @@
 // A call may be lent a variable that holds a function. What the callee leaves
 // in it is what the caller calls afterwards.
 
-type Op = nosuspend fn(i64) -> i64
+type Op = fn(i64) -> i64
 
 class Counter {
     n: i64
@@ -19,7 +19,7 @@ fn put(slot: ref Op, k: i64) {
     slot = scaled(k)
 }
 
-fn store(slot: ref Op, next: escaping nosuspend fn(i64) -> i64) {
+fn store(slot: ref Op, next: escaping fn(i64) -> i64) {
     slot = next
 }
 
@@ -28,7 +28,7 @@ fn relay(slot: ref Op, k: i64) {
     put(ref slot, k)
 }
 
-fn swap(slot: ref Op, next: escaping nosuspend fn(i64) -> i64) -> Op {
+fn swap(slot: ref Op, next: escaping fn(i64) -> i64) -> Op {
     const old = slot
     slot = next
     return old

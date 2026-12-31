@@ -354,7 +354,7 @@ static bool token_is_name(Parser *parser, const Token *token, const char *name, 
 }
 
 static bool token_is_function_modifier(Parser *parser, const Token *token) {
-    return token->type == TK_UNSAFE || token_is_name(parser, token, "nosuspend", 9) ||
+    return token->type == TK_UNSAFE || token_is_name(parser, token, "suspend", 7) ||
            token_is_name(parser, token, "main", 4) || token_is_name(parser, token, "pinned", 6);
 }
 
@@ -437,13 +437,13 @@ XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span) {
     return XR_PARAM_READ;
 }
 
-bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) {
+bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers, bool declares_wait) {
     while (!xr_parser_check(parser, TK_FN)) {
         const bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
         const bool is_main = xr_parser_check_name(parser, "main");
         const bool is_thread = is_main || xr_parser_check_name(parser, "pinned");
         XrFunctionModifierSyntax *syntax = is_unsafe ? &modifiers->unsafe :
-            is_thread ? &modifiers->thread : &modifiers->nosuspend;
+            is_thread ? &modifiers->thread : &modifiers->suspend;
         if (syntax->span.line) {
             xr_parser_error_at_current(parser, is_thread && is_main != modifiers->is_main ?
                 "a function is main or pinned, not both" : "a function modifier may be written only once");
@@ -454,8 +454,13 @@ bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) 
                 "write 'main' right before 'fn'" : "write 'pinned' right before 'fn'");
             return false;
         }
-        if (is_unsafe && modifiers->nosuspend.span.line) {
-            xr_parser_error_at_current(parser, "write 'unsafe' before 'nosuspend'");
+        if (is_unsafe && modifiers->suspend.span.line) {
+            xr_parser_error_at_current(parser, "write 'unsafe' before 'suspend'");
+            return false;
+        }
+        if (!is_unsafe && !is_thread && !declares_wait) {
+            xr_parser_error_at_current(parser, "remove 'suspend': the body shows whether this function can wait. Function "
+                "types, interface methods and methods that a subclass can override write it");
             return false;
         }
         modifiers->is_main |= is_main;
@@ -467,8 +472,20 @@ bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) 
     return xr_parser_healthy(parser);
 }
 
+bool xr_parser_refuse_bare_suspend(Parser *parser) {
+    if (!xr_parser_healthy(parser) || !xr_parser_check_name(parser, "suspend")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    const Token next = xr_scanner_scan(&lookahead);
+    if (!xr_parser_healthy(parser) || next.type != TK_NAME || next.line != parser->current.line) return false;
+    xr_parser_error_at_current(parser, "write a method that can wait as 'suspend fn name(...)'");
+    return true;
+}
+
 const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers) {
-    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line && !modifiers->thread.span.line) return NULL;
+    if (!modifiers->unsafe.span.line && !modifiers->suspend.span.line && !modifiers->thread.span.line) return NULL;
     XrFunctionModifiers *kept = ast_alloc(parser->compiler_session, sizeof(*kept));
     if (kept) *kept = *modifiers;
     return kept;

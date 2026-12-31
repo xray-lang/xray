@@ -28,8 +28,11 @@ typedef enum XrLirSourceStatus {
     XR_LIR_SOURCE_TEST_SELECTION_FAILED
 } XrLirSourceStatus;
 
+/* The caller may fill in the listener, which hears why each written function
+ * can wait. The counts are of the functions that the program needs. */
 typedef struct XrLirSuspendReport {
-    uint32_t synchronous, may_suspend, unresolved, unavailable;
+    XrXirWaitListener listener;
+    uint32_t functions, waiting;
     bool collected;
 } XrLirSuspendReport;
 

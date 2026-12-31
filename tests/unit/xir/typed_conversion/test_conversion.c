@@ -42,7 +42,8 @@ static void relations(void) {
         {.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64,
             .flags=XR_XIR_CALLABLE_NO_SUSPEND},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64,
+            .flags=XR_XIR_CALLABLE_SUSPENDS},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)257},
         {.kind=XR_XIR_TYPE_TUPLE,.parameters=&field,.parameter_count=1}};
     XrXirTypes types={.nodes=nodes,.count=5};XrXirTypedConversionContext context={.compile=&owner,.types=&types};

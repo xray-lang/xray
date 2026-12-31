@@ -978,14 +978,31 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
         !source_error_clause_type(ctx, &throws, &error)) return false;
     --ctx->depth;
     if (!source_signature(ctx, parameters, count, result, error, type)) return false;
-    if (!source_type_ref_form(ctx, ref).requires_nosuspend && !source_type_ref_form(ctx, ref).function_rest && !source_type_ref_form(ctx, ref).callable_thread) return true;
     XrXirTypeNode qualified = *xr_xir_callable_signature(&ctx->types, *type);
-    if (source_type_ref_form(ctx, ref).requires_nosuspend) qualified.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+    qualified.flags |= source_type_ref_form(ctx, ref).may_suspend ? XR_XIR_CALLABLE_SUSPENDS : XR_XIR_CALLABLE_NO_SUSPEND;
     if (source_type_ref_form(ctx, ref).function_rest) qualified.flags |= XR_XIR_CALLABLE_REST;
     if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_MAIN) qualified.flags |= XR_XIR_CALLABLE_MAIN;
     if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_SENDABLE) qualified.flags |= XR_XIR_CALLABLE_SENDABLE;
     if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_PINNED) qualified.flags |= XR_XIR_CALLABLE_PINNED;
     return source_intern_type(ctx, qualified, type);
+}
+/* The type of a callback parameter as the body sees it. When the function
+ * neither keeps the callback nor passes it to other tasks, its body shows how
+ * the callback is called, so the type leaves open whether a call waits. */
+static bool source_callback_type(SourceContext *ctx, const SourceParameter *parameter, XrXirType *type) {
+    const SourceParameterForm form = source_parameter_form(ctx, parameter);
+    const XrXirTypeNode *node = xr_xir_callable_signature(&ctx->types, *type);
+    if (!node || !form.type || form.is_rest || form.passing_mode == XR_PARAM_REF ||
+        (node->flags & (XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_C_ABI)) ||
+        source_type_ref_form(ctx, form.type).parameter_escaping) return true;
+    const SourceTypeRefForm written = source_type_ref_form(ctx, form.type);
+    if (written.may_suspend && !written.through_alias)
+        return source_fail_position(ctx, (SourceNode *)parameter, written.line, written.column, XR_XIR_BAD_TYPE,
+            "E0374: the body shows whether a call of this parameter can wait; remove 'suspend', or write "
+            "'escaping suspend fn' if the function keeps the callback");
+    XrXirTypeNode open = *node;
+    open.flags &= ~(uint32_t)XR_XIR_CALLABLE_WAIT;
+    return source_intern_type(ctx, open, type);
 }
 static bool source_c_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     if (source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children || !source_type_ref_form(ctx, ref).children[0] ||
@@ -1002,6 +1019,8 @@ static bool source_c_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXir
     /* C may call back on any thread, so nothing pins the callback's thread. */
     if (found->flags & XR_XIR_CALLABLE_PINNED)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require a pinned thread");
+    if (found->flags & XR_XIR_CALLABLE_SUSPENDS)
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "C cannot wait inside a callback, so remove 'suspend' from this CFn");
     XrXirTypeNode signature = *found;
     signature.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
@@ -1696,6 +1715,12 @@ static bool finish_body(SourceContext *ctx);
 static bool source_generator_yield(SourceContext *ctx,SourceNode *node,bool top);
 #include "xxir_source_requirement_calls.inc.c"
 #include "xxir_source_requirement_values.inc.c"
+/* `@strict` is the only attribute of a function that is not a module's own. */
+static bool source_only_strict(const XrHirAttribute *attributes, int count) {
+    for (int a = 0; a < count; ++a)
+        if (attributes[a].kind != ATTR_STRICT) return false;
+    return true;
+}
 #include "xxir_source_methods.inc.c"
 static bool source_mem_length_marker(SourceContext *ctx,uint32_t nominal,const SourceTypeRef *ref) {
     if (!ref || !source_is_type_name(ref) || source_type_ref_form(ctx, ref).nchildren || !source_type_ref_form(ctx, ref).name ||
@@ -2078,6 +2103,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
         if (named && source_text_same(ctx, callee, source_variable_form(ctx, callee).name, "Task"))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Task has no constructor; start one with go");
         /* What is called is checked first: it may not exist at all. */
+        if (source_is_name(callee)) ctx->called_name = callee;
         if (!indirect_ready && !expression(ctx, callee, &indirect)) return false;
         if (call.type_arg_count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0357: a function value takes no type arguments");
         return source_indirect_call(ctx,node,indirect,value);
@@ -2536,7 +2562,7 @@ static bool source_function_value(SourceContext *ctx, SourceNode *node, SourceNa
         !source_signature(ctx,parameters,count,result,error_type,&op.type)) return false;
     if ((ctx->identities[symbol->index].promises & XR_XIR_FUNCTION_REST) &&
         !source_signature_rest(ctx,&op.type)) return false;
-    if (!source_reference_promise(ctx, node, symbol->index, expected, &op.type)) return false;
+    if (!source_reference_type(ctx, node, symbol->index, expected, &op.type)) return false;
     return source_type_arguments(ctx, node, arguments.substitution.types, arguments.count, &op) && source_recipe_record(ctx,op,value);
 }
 static bool source_explicit_reference(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
@@ -2756,6 +2782,23 @@ static bool source_member_expression(SourceContext *ctx, SourceNode *node, Sourc
     if(!source_query_module_qualifier(ctx,node,base))return false;
     return source_imported_value(ctx, node, base, imported_declaration(ctx, base, member.name), context, value);
 }
+static bool source_name_is_function(const SourceContext *ctx, const SourceName *symbol) {
+    return symbol->node && !symbol->is_parameter && source_item(ctx, symbol->node) == XR_HIR_DEF_FUNCTION &&
+        xr_xir_callable_signature(&ctx->types, symbol->type);
+}
+/* A nested function that is read as a value becomes one like any other. */
+static bool source_name_settle(SourceContext *ctx, SourceNode *node, SourceExpectedType context,
+    SourceValue *value) {
+    const XrXirType element = context.present ? xr_xir_nullable_element(&ctx->types, context.type) : XR_XIR_UNIT;
+    const XrXirTypeNode *place = !context.present ? NULL :
+        xr_xir_callable_signature(&ctx->types, element == XR_XIR_UNIT ? context.type : element);
+    const uint32_t thread = xr_xir_callable_signature(&ctx->types, value->type)->flags & XR_XIR_CALLABLE_THREAD;
+    XrXirType settled = value->type;
+    XrXirTypedConversion conversion;
+    if (!source_reference_flags(ctx, thread, place, &settled)) return false;
+    return settled == value->type || (source_conversion_plan(ctx, node, value->type,
+        (SourceExpectedType){true, settled, false}, &conversion) && source_conversion_emit(ctx, &conversion, value));
+}
 static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
     const bool named = source_is_name(node);
     const char *name = named ? source_variable_form(ctx, node).name : "this";
@@ -2775,7 +2818,9 @@ static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpect
     if ((symbol->kind == SOURCE_SLOT || symbol->kind == SOURCE_CONSTANT) && source_constant_known(symbol))
         return source_constant_value(ctx, node, symbol, value);
     const SourceNarrowing known = source_narrowing(ctx, node, symbol);
-    return source_binding_read(ctx, symbol, value) && source_narrow_value(ctx, node, known, value);
+    return source_binding_read(ctx, symbol, value) && (node == ctx->called_name ||
+        !source_name_is_function(ctx, symbol) || source_name_settle(ctx, node, context, value)) &&
+        source_narrow_value(ctx, node, known, value);
 }
 static bool source_name_assignment(SourceContext *ctx, SourceNode *node) {
     SourceName *symbol = visible_name(ctx, source_assignment_form(ctx, node).name);
@@ -3256,6 +3301,7 @@ static bool source_test_role(SourceContext *ctx, SourceNode *node, XrXirFunction
     for (int a = 0; a < decl.attr_count; ++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrHirAttribute *attribute = &decl.attributes[a];
+        if (attribute->kind == ATTR_STRICT) continue; /* A promise about the body goes with any role. */
         if (identity->test_role)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "conflicting test attributes");
         switch (attribute->kind) {
@@ -3304,7 +3350,7 @@ static bool source_package_c_declaration(SourceContext *ctx, SourceNode *node, X
     if (decl.extern_flags & XR_EXTERN_REENTERS)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl.extern_abi, "C") || decl.body || decl.type_param_count ||
-        decl.is_unsafe || decl.is_nosuspend || decl.attr_count ||
+        decl.is_unsafe || decl.attr_count ||
         decl.param_count != 1 || !decl.params || !decl.params[0] ||
         source_parameter_form(ctx, decl.params[0]).passing_mode != XR_PARAM_READ || source_parameter_form(ctx, decl.params[0]).is_rest || source_parameter_form(ctx, decl.params[0]).default_value)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
@@ -3338,7 +3384,7 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     if ((source_is_exported(ctx, node) && !(decl.native->native & XR_NATIVE_ENTRY_BUILTIN)) ||
         decl.attr_count != 1 || decl.type_param_count ||
         source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.type ||
-        decl.is_unsafe || decl.is_nosuspend ||
+        decl.is_unsafe ||
         (decl.thread == XR_XIR_FUNCTION_MAIN) != !!(decl.native->native & XR_NATIVE_ENTRY_MAIN) ||
         decl.thread == XR_XIR_FUNCTION_PINNED)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
@@ -3358,8 +3404,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
         (!decl.is_extern && !decl.body) || decl.param_count > 65536 || decl.param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = source_is_exported(ctx, node)};
-    if (decl.is_nosuspend)
-        identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
+    if (decl.never_waits) identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     if (decl.is_unsafe) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
     if (!decl.is_extern) identity.promises |= decl.thread;
     if (decl.is_extern && !(decl.native ? source_native_declaration(ctx, node, &identity) :
@@ -3438,6 +3483,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
             if (!source_array_element_type(ctx,body->parameters[i],&body->parameters[i])) return false;
             identity.promises|=XR_XIR_FUNCTION_REST;
         }
+        if (!decl.is_extern && !source_callback_type(ctx, param, &body->parameters[i])) return false;
         /* A ref parameter is the caller's mutable cell: reads and writes in the body reach the
          * caller's binding through it, exactly as a captured mutable variable does. */
         if (by_reference && !source_ref_parameter_type(ctx, param, body->parameters[i], &body->parameters[i])) return false;
@@ -3689,23 +3735,6 @@ static bool collect_declarations(SourceContext *ctx) {
     }
     if (missing) ctx->diagnostic = ctx->mistakes->first;
     return !missing;
-}
-static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
-    SourceFunction *body = &ctx->bodies[function];
-    SourceNode *node = body->node;
-    if (parameter >= ctx->functions[function].parameter_count)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "callable promise parameter is missing");
-    const XrXirTypeNode *found = xr_xir_callable_signature(&ctx->types, body->parameters[parameter]);
-    if (!found || (found->flags & XR_XIR_CALLABLE_NO_SUSPEND))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "callable promise target is invalid or duplicated");
-    XrXirTypeNode qualified = *found;
-    qualified.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
-    if (!source_intern_type(ctx, qualified, &body->parameters[parameter])) return false;
-    const XrXirDefaultBinding *binding = NULL;
-    if (!source_default_binding_get(ctx, NULL, function, parameter, &binding)) return false;
-    if (binding) ctx->functions[binding->function].result = body->parameters[parameter];
-    ctx->function = function; ctx->module = body->module;
-    return source_query_parameters(ctx, body->declaration);
 }
 #include "xxir_source_hashable.inc.c"
 #include "xxir_source_implements.inc.c"
@@ -4025,9 +4054,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
      * Callable parameter storage is source-arena owned and does not relocate. */
     XrXirTypeNode context_copy = {0};
     if (context) { context_copy = *context; context = &context_copy; }
-    bool no_suspend = context && (context->flags & XR_XIR_CALLABLE_NO_SUSPEND);
     SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
-    if (decl.is_extern || decl.attr_count || decl.type_param_count ||
+    if (decl.is_extern || !source_only_strict(decl.attributes, decl.attr_count) || decl.type_param_count ||
         decl.borrow_origin_count || !decl.body || decl.param_count < 0 || decl.param_count > 65536)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE,
             decl.type_param_count ? "generic anonymous function syntax" : "this anonymous function syntax");
@@ -4087,7 +4115,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     ctx->identities[index].capture_owner = outer + 1;
     ctx->identities[index].nominal_owner = ctx->identities[outer].nominal_owner;
     ctx->identities[index].method_kind = ctx->identities[index].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;
-    ctx->identities[index].promises = (no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0) | decl.thread;
+    ctx->identities[index].promises = (decl.never_waits ? XR_XIR_FUNCTION_NO_SUSPEND : 0) | decl.thread;
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
@@ -4117,10 +4145,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
      * and the body can name the function it belongs to. */
     uint32_t factory=index;
     if(ok) ok=source_generator_declaration(ctx,node,index,&ctx->identities[index],scan.count);
-    if(ok && (ctx->identities[index].promises & XR_XIR_FUNCTION_GENERATOR)) {
-        ctx->identities[index].promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
-        ok=source_generator_closure_factory(ctx,node,index,no_suspend,&factory);
-    }
+    if (ok && (ctx->identities[index].promises & XR_XIR_FUNCTION_GENERATOR))
+        ok = source_generator_closure_factory(ctx, node, index, &factory);
     if(ok&&source_item(ctx, node) == XR_HIR_DEF_FUNCTION)ok=source_nested_argument_functions(ctx,factory);
     bool nested_function = source_item(ctx, node) == XR_HIR_DEF_FUNCTION;
     if (ok && (nested_function || scan.self_used)) {
@@ -4135,7 +4161,15 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         (nested_function || source_signature(ctx, parameters, (uint32_t) decl.param_count, ctx->functions[factory].result,
             ctx->functions[factory].error_type, &type));
     if(ok&&(ctx->identities[factory].promises&XR_XIR_FUNCTION_REST))ok=source_signature_rest(ctx,&type);
-    if (ok) ok = source_authentic_reference_context(ctx, index, context, no_suspend, &type);
+    /* The name of a nested function stands for the function until it is read as
+     * a value: a call by the name sees what the function does. */
+    const uint32_t thread = xir_thread_flags(ctx->identities[index].promises);
+    if (ok && nested_function && thread) {
+        XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, type);
+        signature.flags |= thread;
+        ok = source_intern_type(ctx, signature, &type);
+    }
+    if (ok && !nested_function) ok = source_reference_flags(ctx, thread, context, &type);
     if (ok && context && (context->flags & XR_XIR_CALLABLE_SENDABLE))
         ok = source_captures_share(ctx, node, index, "a `sendable fn`", false);
     body=&ctx->bodies[index];

@@ -351,7 +351,7 @@ static void typed_metadata_and_code(void) {
     XrtValueParameterSpec parameter={integer,XR_PARAM_READ,false,argument,5};
     size_t function_owner=offsetof(XrtFunction,owner);
     XrtValuePlan *signature = new_plan(&f,(XrtValuePlanSpec){.kind=XRT_VALUE_FUNCTION,.size=sizeof(XrtFunction),.alignment=alignof(XrtFunction),
-        .owned_offsets=&function_owner,.owned_count=1,.signature={&parameter,1,integer,XRT_VALUE_NO_SUSPEND,false}});
+        .owned_offsets=&function_owner,.owned_count=1,.signature={&parameter,1,integer,XRT_VALUE_SENDABLE,false}});
     CodeAudit audit={0}; CodeOwner *code=code_new(&audit);
     XrtValueSlotSpec captures[]={{.type = integer},{cell,8,capture,5,0},{.type = signature, .offset = 16}};
     size_t owned[]={8,32};
@@ -366,7 +366,7 @@ static void typed_metadata_and_code(void) {
     OK(xrt_value_plan_view(env,&view)); CHECK(view.entry.ordinal==7 && view.capture_count==3 && view.owned_offsets[1]==32);
     CHECK(!memcmp(view.captures[1].name,"cache",5));
     OK(xrt_value_plan_view(view.entry.signature,&fn));
-    CHECK(fn.signature.flags==XRT_VALUE_NO_SUSPEND && fn.signature.parameter_count==1 && !memcmp(fn.signature.parameters[0].name,"value",5));
+    CHECK(fn.signature.flags==XRT_VALUE_SENDABLE && fn.signature.parameter_count==1 && !memcmp(fn.signature.parameters[0].name,"value",5));
     CHECK(fn.signature.parameters[0].mode==XR_PARAM_READ && !fn.signature.parameters[0].escaping);
     OK(xrt_value_plan_view(view.captures[1].type,&captured_cell)); CHECK(captured_cell.kind==XRT_VALUE_CELL && captured_cell.element);
     audit.billing=f.billing; audit.final_bytes=xrt_billing_owner_stats(f.billing).bytes;
@@ -512,7 +512,7 @@ static void raw_image_fixture(RawImageFixture *raw) {
         .first_owned=2,.owned_count=2,.nullable_element=3,.nullable_payload=8};
     raw->types[4]=(XrtValueImageType){.kind=XRT_VALUE_RECORD,.size=1,.alignment=1};
     raw->types[5]=(XrtValueImageType){.kind=XRT_VALUE_FUNCTION,.size=sizeof(XrtFunction),.alignment=alignof(XrtFunction),
-        .first_owned=4,.owned_count=1,.parameter_count=1,.result=1,.flags=XRT_VALUE_NO_SUSPEND};
+        .first_owned=4,.owned_count=1,.parameter_count=1,.result=1,.flags=XRT_VALUE_SENDABLE};
     raw->types[6]=(XrtValueImageType){.kind=XRT_VALUE_ENVIRONMENT,.size=8,.alignment=8,
         .first_capture=3,.capture_count=1,.entry_ordinal=42,.entry_signature=6};
     raw->image=(XrtValueImage){raw->types,7,raw->slots,4,&raw->parameter,1,raw->owned,5,raw->names,20,NULL,0};

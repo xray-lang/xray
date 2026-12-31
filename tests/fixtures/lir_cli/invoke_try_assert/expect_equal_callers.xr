@@ -33,7 +33,8 @@ fn cleaned() throws(TestFailure) {
     const words: Array<string> = ["x", "y"]
     expectEqual(words, ["x"])
 }
-nosuspend fn direct(a: string, b: string) throws(TestFailure) { expectEqual(a, b) }
+@strict(suspend)
+fn direct(a: string, b: string) throws(TestFailure) { expectEqual(a, b) }
 var count = 0
 fn next() -> i64 { count += 1; return count }
 const none: Mine? = null

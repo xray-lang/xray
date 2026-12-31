@@ -1,5 +1,5 @@
 /* Functions that a call of a function value gives go into containers. */
-type Op = fn(i64)->i64
+type Op = suspend fn(i64)->i64
 fn adder(k: i64)->Op { return fn(x: i64)->i64 { return x + k } }
 const make = adder
 var list: Array<Op> = [make(1), make(2)]

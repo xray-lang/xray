@@ -2,7 +2,7 @@ class Box {
     number: i64
     init(number: i64) { this.number = number }
 }
-fn run(callback: escaping sendable fn(ref Box)) -> i64 {
+fn run(callback: escaping suspend sendable fn(ref Box)) -> i64 {
     var local = Box(41)
     const original = local
     callback(ref local)
@@ -10,7 +10,7 @@ fn run(callback: escaping sendable fn(ref Box)) -> i64 {
     return local.number
 }
 fn main() {
-    const increment: sendable fn(ref Box) = fn(box: ref Box) {
+    const increment: suspend sendable fn(ref Box) = fn(box: ref Box) {
         Task.yieldNow()
         box.number = box.number + 1
         box = Box(73)

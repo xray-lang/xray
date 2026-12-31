@@ -1,0 +1,11 @@
+--> 5:19 E0374
+the body shows whether a call of this parameter can wait; remove 'suspend', or write 'escaping suspend fn' if the function keeps the callback
+
+--> 11:16 E0374
+no subclass can override this method, so its body shows whether it waits; remove 'suspend'
+
+--> 18:16 E0374
+'@strict(suspend)' says that this method never waits, and 'suspend fn' says that an override can; remove one of them
+
+--> 25:22 E0374
+the body shows whether a call of this parameter can wait; remove 'suspend', or write 'escaping suspend fn' if the function keeps the callback

@@ -13,10 +13,10 @@
 /* The returned signature promises a synchronous call that uses no variables
  * of the caller. Checking those promises is independent of lowering a live
  * Slice across an indirect call. */
-static void indirect_returned_nosuspend(void) {
+static void indirect_returned_sync(void) {
     static const char text[] =
         "class Box { data:Array<i64> = [1] }\n"
-        "fn make(x:i64) -> nosuspend sendable fn() -> i64 {\n"
+        "fn make(x:i64) -> sendable fn() -> i64 {\n"
         "    return fn() -> i64 {\n"
         "        return x\n"
         "    }\n"
@@ -31,7 +31,7 @@ static void indirect_returned_nosuspend(void) {
         "probe()\n";
     XrCompilerSession *session = NULL;
     CHECK(xr_compile_session_new(effect_context.resources, &session) == XR_COMPILE_RESOURCE_OK);
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "returned-nosuspend", NULL};
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "returned-sync", NULL};
     XrXirSourceRequest request = {session, NULL, &authority, &effect_context, NULL, NULL,
         XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
     XrXirSourceText input = {NULL, text, sizeof(text) - 1};
@@ -104,8 +104,8 @@ static void indirect_default_joins(const XrXirArtifact *artifact) {
         uint32_t f = root_find(&artifact->module, names[i]);
         XrXirEffectFacts read = xr_xir_effects_read(effects, f);
         CHECK(read.status == XR_XIR_OK);
-        if (i < 2) CHECK(read.control.suspend == XR_XIR_EFFECT_NONE);
-        if (i == 3) CHECK(read.control.suspend == XR_XIR_EFFECT_UNKNOWN);
+        if (i < 2) CHECK(!read.control.may_suspend);
+        if (i == 3) CHECK(read.control.may_suspend);
     }
     xr_xir_compile_effects_free(effects);
     effect_mark_check(before);
@@ -141,7 +141,7 @@ static void indirect_default_roundtrip(void) {
 
 static void callback_argument_cases(void) {
     EffectMark baseline=effect_mark();
-    indirect_returned_nosuspend();
+    indirect_returned_sync();
     indirect_default_conversion();
     indirect_default_roundtrip();
     XrXirArtifact *rejected=root_source("reject_kept_callback_generic.xr",XR_XIR_BAD_TYPE);CHECK(!rejected);

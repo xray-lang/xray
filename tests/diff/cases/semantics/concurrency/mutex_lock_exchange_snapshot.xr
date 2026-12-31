@@ -2,9 +2,10 @@
 import sync
 
 const m = sync.Mutex<Array<i64>>([1, 2, 3])
-nosuspend fn wait(v: ref Array<i64>) -> i64 { v.push(1); return len(v) }
+@strict(suspend)
+fn wait(v: ref Array<i64>) -> i64 { v.push(1); return len(v) }
 print(m.lock(wait))
-const twice: nosuspend fn(ref Array<i64>) -> bool = (v: ref Array<i64>) => { v.push(9); return m.tryLock((w: ref Array<i64>) => len(w)) == null }
+const twice: fn(ref Array<i64>) -> bool = (v: ref Array<i64>) => { v.push(9); return m.tryLock((w: ref Array<i64>) => len(w)) == null }
 print(m.lock(twice), m.snapshot())
 const text = sync.Mutex<string>("a")
 _ = text.lock((v: ref string) => { v += "b"; return len(v) })

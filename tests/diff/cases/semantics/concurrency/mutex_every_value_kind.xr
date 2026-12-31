@@ -17,7 +17,7 @@ for (var i = 0; i < 3; i++) {
 }
 const fixed = sync.Mutex<Fixed>(Fixed("one"))
 print(fixed.exchange(Fixed("two")).name, fixed.lock((v) => v.name))
-const call = sync.Mutex<nosuspend sendable fn(i64) -> i64>((x: i64) => x + 1)
+const call = sync.Mutex<sendable fn(i64) -> i64>((x: i64) => x + 1)
 print(call.lock((v) => v(4)))
 _ = call.exchange((x: i64) => x * 10)
 print(call.lock((v) => v(4)))

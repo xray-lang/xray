@@ -203,13 +203,11 @@ E0336 检查覆盖直接 throw、嵌套区域和内部多余表达式。旧式 p
 | 新增上下文关键字 | `copy` | G10 |
 | | `weak` | 字段修饰（Task328 A13） |
 | | `throws` | Task329 |
-| | `nosuspend` | 函数类型前缀，如 `nosuspend fn(i64) -> S`（Task328 A5）；仅类型语境识别，普通同名identifier不全局保留 |
+| | `suspend` | 函数类型、接口方法与可覆写方法的前缀，如 `suspend fn(i64) -> S`；只在 `fn` 之前识别，其它位置是普通名字 |
 | | `isolated` | `scope(isolated)`（G2） |
 | 不是关键字 | `re"..."`、`r"..."` | 由扫描器在"后面紧跟引号"时识别，`re`、`r` 仍是普通名字 |
 | 注解表（§12.5） | `@strict`、`@allow(overflow)` | G10、G3 |
 | 类型名 | `bool`、`string`、`rune`、`i8`…`f64` 共 15 个 | 都不作词法关键字，统一放进内建类型注册表，与 `Array`、`Channel` 一样不可重新声明。`bool`、`string`、`rune` 移出 `xkeywords.def`，规范不再把数值类型列为保留字 |
-
-该nosuspend源码切片已贯通实际alias/E替换、AST身份/格式化重解析、现役A2保证及SourceSDK退休后执行；普通同名identifier和未承诺的fn值规则保持。完整parallel导入入口在VM/native严格输出1LF，未据此关闭其它G12关键字迁移；当前资格统一见STATUS。
 
 其余修正：
 

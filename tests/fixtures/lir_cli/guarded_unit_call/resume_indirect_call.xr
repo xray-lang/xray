@@ -9,7 +9,8 @@ fn first() {
     print(2)
 }
 
-nosuspend fn immediate() { print(4) }
+@strict(suspend)
+fn immediate() { print(4) }
 
 run(first)
 run(immediate)

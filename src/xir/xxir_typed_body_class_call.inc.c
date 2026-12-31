@@ -34,12 +34,11 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_method(XrXirTypedBody *body,XrXirType
         !receiver||receiver->kind!=XR_XIR_TYPE_NOMINAL||receiver->nominal.declaration!=identity->nominal_owner-1||
         !xr_xir_type_is_class(body->types,call.parameters[0].type)||call.parameters[0].mode!=XR_PARAM_READ||
         !type||!(type->flags&XR_XIR_CALLABLE_REST)!=!(identity->promises&XR_XIR_FUNCTION_REST)||type->parameter_count!=call.argument_count-1||
-        (type->parameter_count&&!type->parameters)||type->result!=function->result||type->element!=function->error_type||
-        ((type->flags&XR_XIR_CALLABLE_NO_SUSPEND)&&!(identity->promises&XR_XIR_FUNCTION_NO_SUSPEND)))
+        (type->parameter_count&&!type->parameters)||type->result!=function->result||type->element!=function->error_type)
         return XR_XIR_BAD_TYPE;
     for(uint32_t p=0;p<type->parameter_count;++p) {
         if(!(p%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
-        if(type->parameters[p].type!=call.parameters[p+1].type||
+        if(!xr_xir_callable_parameter_takes(body->types,call.parameters[p+1].type,type->parameters[p].type)||
             type->parameters[p].mode!=call.parameters[p+1].mode || type->parameters[p].escaping != call.parameters[p+1].escaping)return XR_XIR_BAD_TYPE;
     }
     HirBodyUse first=body->uses[call.first_argument];

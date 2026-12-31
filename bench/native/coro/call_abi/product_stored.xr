@@ -1,6 +1,6 @@
 import time
 
-fn pick(bias: i64, trip: i64) -> fn(i64) -> i64 {
+fn pick(bias: i64, trip: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         if (x == trip) { time.sleep(1) }
         return x + bias

@@ -964,7 +964,7 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:(i64,string))->bool{return true}",
         "export fn probe(arg:(string,i64))->bool{return true}",
         "export fn probe(arg:fn()->i64)->bool{return arg()>0}",
-        "export fn probe(arg:nosuspend fn()->i64)->bool{return arg()>0}",
+        "export fn probe(arg:fn()->i64)->bool{return true}",
         "export fn probe(arg:fn()->bool)->bool{return arg()}",
         /* A callback's thread requirement is public even when no call runs. */
         "export fn probe(arg:fn()->string)->bool{return true}",
@@ -983,7 +983,7 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:fn(string,i64)->bool)->bool{return arg(\"x\",1)}",
         "export fn probe(arg:fn(i64,string)->bool)->bool{return arg(1,\"x\")}",
         "export fn probe(arg:escaping fn()->bool)->bool{return arg()}",
-        "export fn probe(arg:escaping nosuspend fn()->i64)->bool{return arg()>0}",
+        "export fn probe(arg:escaping suspend fn()->i64)->bool{return arg()>0}",
         "export fn probe(arg:fn(fn()->bool)->bool)->bool{return true}",
         "export fn probe(arg:fn(main fn()->bool)->bool)->bool{return true}",
         "export fn probe(arg:fn(pinned fn()->bool)->bool)->bool{return true}",
@@ -1020,6 +1020,10 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:Slice<u8>)->bool{return true}",
         "export fn probe(arg:Slice<i64>, b:Slice<u8>)->bool{return true}",
         "export fn probe(arg:Slice<u8>, b:Slice<i64>)->bool{return true}",
+        /* The view is live while the callback runs, before it, or no callback runs. */
+        "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return cb() && arg[0]==1}",
+        "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return arg[0]==1 && cb()}",
+        "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return arg[0]==1}",
         "export fn probe(arg:fn(Slice<i64>)->bool)->bool{return true}",
         "export fn probe(arg:fn(Slice<u8>)->bool)->bool{return true}",
         "export fn probe(arg:fn(Slice<u8>)->(bool,i64))->bool{return true}",
@@ -1139,8 +1143,9 @@ static void module_interface_revisions(XrXirSourceRequest request, const char *l
         [DIRECT_WAIT] = {"fn pause() { Task.yieldNow() }\n"
          "export fn combine(left: i64, right: i64) -> i64 { pause()\nreturn left + right }\n"
          "export fn identity(value: bool) -> bool { return value }\n", false},
+        /* The mark checks this body. A caller reads whether the function can wait. */
         [SYNC_MARK] = {"export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
-         "export nosuspend fn identity(value: bool) -> bool { return value }\n", false},
+         "@strict(suspend)\nexport fn identity(value: bool) -> bool { return value }\n", true},
         [REST_TAIL] = {"export fn combine(left: i64, ...right: i64) -> i64 { return left + right[0] }\n"
          "export fn identity(value: bool) -> bool { return value }\n", false},
     };
@@ -1212,7 +1217,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export fn value(initial:i64=0,...items:i64)->i64{return initial}\n",
         "export fn value(input: i64=42) -> i64 { return input }\n",
         "fn f()->i64{return 1}\nexport fn value(cb:fn()->i64=f)->i64{return cb()}\n",
-        "nosuspend fn f()->i64{return 1}\nexport fn value(cb:nosuspend fn()->i64=f)->i64{return cb()}\n",
+        "fn f()->i64{return 1}\nexport fn value(cb:escaping suspend fn()->i64=f)->i64{return cb()}\n",
         "fn f()->i64{return 1}\nexport fn value(cb:fn() throws(Error)->i64=f) throws(Error)->i64{return cb()}\n",
         "export fn value(input:ref Array<string>)->bool{return true}\n",
         "export fn value(input:ref Array<i64>)->bool{return true}\n",
@@ -1235,7 +1240,6 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     const char *unsupported_exports[] = {
         /* The first body has no returning path and thus no proven lender. */
         "enum Failure { Empty }\nexport fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{throw Failure.Empty}\n",
-        "export fn tail(part:Slice<i64>,cb:fn()->i64)->Slice<i64>{print(cb());return part}\n",
         "enum Failure { Bad }\nexport fn tail(part:Slice<i64>) throws(Failure)->Slice<i64>{return part}\n",
         "export fn consume(input:ref fn()->i64)->i64{return input()}\n",
         "export fn consume(input:move fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
@@ -1252,7 +1256,6 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>?)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->(Slice<i64>,i64))->bool{return true}\n",
-        "export fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n",
         "struct Box { n: i64 }\nexport fn value(input:ref Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:i64 | Box)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Array<i64> | Array<Box>)->bool{return true}\n",
@@ -1274,7 +1277,6 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export enum Failure { Bad\ncode<T>(value:T)->i64{return 1} }\n",
         "struct Local { code:i64 }\nexport enum Failure { Bad\nstatic code(input:Local)->i64{return input.code} }\n",
         "export enum Failure { Bad\ncode(input:ref fn()->i64)->i64{return input()} }\n",
-        "export enum Failure { Bad\ncode(part:Slice<i64>,cb:fn()->i64)->i64{return cb()+part[0]} }\n",
         "export enum Failure<T> { Bad { code:T } }\n",
         "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value() throws(Failure)->bool{return true}\n",
@@ -1515,10 +1517,10 @@ static void module_moved_callback_inputs(const XrXirSourceRequest *request, cons
             CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == same);
         }
     }
-    /* An explicit ordinary function type already allows a wait, so adding
-     * one to consume changes the adapter's inputs but not its own contract. */
+    /* A `suspend fn` already allows a wait, so adding one to consume changes
+     * the adapter's inputs but not its own contract. */
     const char stored[] = "import {consume} from \"./leaf\"\n"
-        "export fn apply(value:i64)->i64{const action:fn()->i64=fn()->i64{return value+2}\n"
+        "export fn apply(value:i64)->i64{const action:suspend fn()->i64=fn()->i64{return value+2}\n"
         "return consume(move action)}\n";
     edits[1].text = stored;
     edits[1].length = sizeof(stored) - 1;

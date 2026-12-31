@@ -113,7 +113,7 @@ def program(site: str, owner: str, family: str) -> str:
         imports += "import time\n"
         fault = "if (kind == 8) { time.sleep(1) }"
     elif native_source(site, family):
-        head += "nosuspend fn query(kind: i64) { if (os.uptime() < 0) { print(kind) } }\n"
+        head += "fn query(kind: i64) { if (os.uptime() < 0) { print(kind) } }\n"
         fault = "query(kind)"
     elif family == "cancel":
         imports += "import time\n"
@@ -156,7 +156,7 @@ fn first(n: i64, kind: i64) {
         if family == "cancel":
             # Only the caller may suspend. The native callback selects the
             # cancellation site by returning its lane result to that caller.
-            return f"""{imports}{head}nosuspend fn exercise(n: i64) -> i64 {{
+            return f"""{imports}{head}fn exercise(n: i64) -> i64 {{
     const kind = len((try! os.env("XR_MATRIX"))!)
     return n + kind
 }}
@@ -178,11 +178,11 @@ print("entered")
 call(0)
 print("done")
 """
-        signature = "nosuspend fn exercise(n: i64) -> i64"
+        signature = "fn exercise(n: i64) -> i64"
         setup = arg + "\n    "
         arg = ""
         finish = "\n    return -1"
-        # A nosuspend worker cannot create tasks or block on a channel.
+        # A worker that must not wait cannot create tasks or block on a channel.
         # Own the value in the suspended caller across the foreign call.
         create = consume = ""
         wrapper = f"""fn visit() {{
@@ -225,7 +225,7 @@ def error_program(site, resource):
         # os.uptime has a scalar ABI. Translate the injected host sentinel at
         # the typed wrapper, without manufacturing an error in the OS ABI.
         fault = "if (os.uptime() < 0) { throw Failure.Bad }"
-    head += """nosuspend fn attempt(n: i64, kind: i64, twice: i64) throws(Failure) {
+    head += """fn attempt(n: i64, kind: i64, twice: i64) throws(Failure) {
     defer { print("retire"); if (twice == 2) { print(42 / n) } }
     """ + fault + """
 }
@@ -241,10 +241,10 @@ def error_program(site, resource):
             action = f"{label}(n, kind, twice)"
     catch = 'catch (e: Failure) { assert(e == Failure.Bad); print("caught") }'
     if site == "native_vm":
-        # The lane signature is nosuspend and nonthrowing. Catch the real
+        # A lane neither waits nor throws. Catch the real
         # throws call in the lane while its suspended caller owns the value.
         imports += "import parallel\n"
-        return f"""{imports}{head}nosuspend fn lane(n: i64) -> i64 {{
+        return f"""{imports}{head}fn lane(n: i64) -> i64 {{
     {args}
     defer {{ print("outer") }}
     defer {{ print("inner") }}

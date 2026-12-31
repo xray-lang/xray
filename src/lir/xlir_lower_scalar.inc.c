@@ -641,7 +641,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
         op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
         return lower_fixed_instruction(f, b, i);
-    if (op->op != XR_XIR_FUNCTION_REF && lower_adapts_error(c, f->source, op)) {
+    if (op->op != XR_XIR_FUNCTION_REF && lower_adapts_callable(c, f->source, op)) {
         XrLirValue input = {0};
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, lower_made_callable(c, f->source, op)),
             .operands=&input, .operand_count=1, .source=lower_source(c),
@@ -687,7 +687,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, lower_made_callable(c, f->source, op)),
             .callee=c->functions[callee], .operands=captures, .operand_count=count, .source=lower_source(c)};
         reference.bits = heap ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME;
-        if (good && lower_adapts_error(c, f->source, op)) good = lower_error_adapter(c, f->source, op, &reference.callee);
+        if (good && lower_adapts_callable(c, f->source, op)) good = lower_error_adapter(c, f->source, op, &reference.callee);
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;

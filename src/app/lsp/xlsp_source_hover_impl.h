@@ -131,7 +131,7 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
         if(n->kind==XR_XIR_TYPE_CALLABLE||n->kind==XR_XIR_TYPE_TUPLE) {
             if(!f->stage) {
                 if(n->kind==XR_XIR_TYPE_CALLABLE) {
-                    if(n->flags&XR_XIR_CALLABLE_NO_SUSPEND)hover_text(b,"nosuspend ");
+                    if(n->flags&XR_XIR_CALLABLE_SUSPENDS)hover_text(b,"suspend ");
                     if(n->flags&XR_XIR_CALLABLE_SENDABLE)hover_text(b,"sendable ");
                     if(n->flags&XR_XIR_CALLABLE_MAIN)hover_text(b,"main ");
                     if(n->flags&XR_XIR_CALLABLE_PINNED)hover_text(b,"pinned ");

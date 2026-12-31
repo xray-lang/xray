@@ -4,7 +4,7 @@ static void callable_composition_fixture(XrLirModule **output, XrLirFunction *ro
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirCallableParameter parameter = {.type=XR_LIR_I64};
     XrLirCallableType shape = {.parameters=&parameter, .parameter_count=1, .result=XR_LIR_I64,
-        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+        .flags=XR_LIR_CALLABLE_SENDABLE};
     XrLirType strong = 0, weak = 0;
     OK(xr_lir_callable_type(c.module, &shape, &strong));
     shape.flags = 0;

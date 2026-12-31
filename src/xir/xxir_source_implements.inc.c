@@ -88,26 +88,15 @@ static bool source_thread_mismatch(SourceContext *ctx, uint32_t function, const 
         ctx->identities[function].promises & XR_XIR_FUNCTION_MAIN ? "main" : "pinned", declared);
     return source_fail(ctx, ctx->bodies[function].node, XR_XIR_BAD_TYPE, message);
 }
-static bool source_implementation_promises(SourceContext *ctx, uint32_t function, XrXirType signature) {
-    const XrXirTypeNode *found = xr_xir_callable_signature(&ctx->types,signature);
-    XrXirTypeNode requirement = *found;
+static bool source_implementation_fits(SourceContext *ctx, uint32_t function, XrXirType signature) {
+    const XrXirTypeNode requirement = *xr_xir_callable_signature(&ctx->types,signature);
     const char *reason = NULL;
     XrXirStatus escape_status = xr_xir_escape_callable_match(&ctx->functions[function], 1, &requirement, &reason);
     if (escape_status != XR_XIR_OK)
         return source_fail(ctx, ctx->bodies[function].node, escape_status, reason);
-    if (requirement.flags & XR_XIR_CALLABLE_NO_SUSPEND)
-        ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     if (xr_xir_callable_thread_level(xir_thread_flags(ctx->identities[function].promises)) >
             xr_xir_callable_thread_level(requirement.flags))
         return source_thread_mismatch(ctx, function, "the interface method it implements");
-    if (ctx->functions[function].parameter_count != requirement.parameter_count + 1) return true;
-    for (uint32_t p = 0; p < requirement.parameter_count; ++p) {
-        const XrXirTypeNode *expected = xr_xir_callable_signature(&ctx->types,requirement.parameters[p].type);
-        if (!expected || !(expected->flags & XR_XIR_CALLABLE_NO_SUSPEND)) continue;
-        const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types,ctx->functions[function].parameters[p + 1]);
-        if (actual && !(actual->flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
-            !source_parameter_promise(ctx,function,p + 1)) return false;
-    }
     return true;
 }
 static bool source_implementation_signature(SourceContext *ctx, SourceNode *node,
@@ -131,7 +120,7 @@ static bool source_implementation_signature(SourceContext *ctx, SourceNode *node
 static bool source_implementation_bindings(SourceContext *ctx, XrXirImplementation *implementation) {
     SourceName *owner = ctx->nominal_sources[implementation->nominal_declaration];
     /* Imported witness identities were fully mapped with their function unit.
-     * Do not regenerate them by lexical name or strengthen their promises here.
+     * Do not regenerate them by lexical name here.
      * The common verifier below proves all mapped requirements and signatures. */
     if (owner->checked_library) return true;
     ctx->module = owner->module;
@@ -165,7 +154,7 @@ static bool source_implementation_bindings(SourceContext *ctx, XrXirImplementati
             xr_xir_interface_closure_application(closure,requirement->application),&bindings[r].requirement)) goto done;
         bindings[r].member = requirement->member; bindings[r].function = method->index;
         if (!source_implementation_signature(ctx,owner->node,&bindings[r],nominal_count,&signature) ||
-            !source_implementation_promises(ctx,method->index,signature)) goto done;
+            !source_implementation_fits(ctx,method->index,signature)) goto done;
     }
     implementation->bindings = bindings; implementation->binding_count = count; ok = true;
 done:
@@ -334,7 +323,6 @@ static bool source_implementations_bind(SourceContext *ctx) {
         if (xr_xir_callable_thread_level(xir_thread_flags(identity->promises)) >
                 xr_xir_callable_thread_level(xir_thread_flags(ctx->identities[base->index].promises)))
             return source_thread_mismatch(ctx, f, "the method it overrides");
-        if (source_method_promises_no_suspend(ctx, f)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }
     XirClassDeclarationSite misfit=XIR_CLASS_DECLARATION_SITE_NONE;
     XirClassMethodIndex methods={0};

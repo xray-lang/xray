@@ -73,6 +73,9 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_write_str(ctx, info ? info->spelling : "unknown");
             break;
         }
+        case ATTR_STRICT:
+            xfmt_write_str(ctx, "@strict(suspend)");
+            break;
         case ATTR_DEPRECATED:
             xfmt_write_str(ctx, "@deprecated");
             if (attr->str_arg) {
@@ -204,8 +207,8 @@ static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModi
     if (xr_function_is_unsafe(modifiers)) {
         xfmt_write_str(ctx, "unsafe ");
     }
-    if (xr_function_is_nosuspend(modifiers)) {
-        xfmt_write_str(ctx, "nosuspend ");
+    if (xr_function_is_suspend(modifiers)) {
+        xfmt_write_str(ctx, "suspend ");
     }
     if (modifiers->thread.span.line) {
         xfmt_write_str(ctx, modifiers->is_main ? "main " : "pinned ");

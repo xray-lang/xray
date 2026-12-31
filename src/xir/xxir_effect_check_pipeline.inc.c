@@ -168,22 +168,18 @@ XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *contex
     return XR_XIR_OK;
 }
 
-static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint32_t node) {
-    const EffectCheckFunction *function = &roots->function[roots->node[node].function];
-    EffectSuspendContract contract = effect_suspend_contract(roots, node);
-    uint8_t mask = (uint8_t)(contract.bits[0] & 3u);
-    for (uint32_t w = 0; w < effect_suspend_words(contract.parameters); ++w) {
-        uint64_t terms = effect_suspend_word(contract, w);
-        while (terms) {
-            EffectSuspendInput input = effect_suspend_take(contract, w, &terms);
-            mask |= roots->node[effect_suspend_formal(function, input)].suspend_bound;
-        }
-    }
-    return mask;
+/* A callback whose function is not known yet may wait. */
+static bool effect_checked_waits(const EffectCheckedRoots *roots, uint32_t node) {
+    const uint64_t *bits = effect_check_suspend_bits(roots, node);
+    uint64_t any = 0;
+    for (uint32_t w = 0; w < effect_suspend_words(roots->function[roots->node[node].function].parameters); ++w)
+        any |= bits[w];
+    return any != 0;
 }
 
 #include "xxir_effect_instruction.inc.c"
 #include "xxir_effect_shared_loan_suspend.inc.c"
+#include "xxir_effect_sync.inc.c"
 
 static XrXirStatus effect_checked_control_project(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, EffectControlSummary **output) {
@@ -203,37 +199,35 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
         const EffectCheckFunction *function = effect_checked_root_row(roots, f);
         if (!function) { status = XR_XIR_BAD_STRUCTURE; break; }
         uint32_t node = function->root;
-        uint8_t mask = effect_checked_suspend_mask(roots, node);
-        rows[f].facts = (XrXirFunctionEffects){mask & 2 ? XR_XIR_EFFECT_MAY :
-            mask & 1 ? XR_XIR_EFFECT_UNKNOWN : XR_XIR_EFFECT_NONE,
-            mask && !(effect_check_suspend_bits(roots, node)[0] & 3u)};
-        if (!mask) continue;
-        uint32_t bit = mask & 2 ? 1 : 0;
-        uint32_t source = node;
-        const EffectCheckNode *reason = &roots->node[source];
+        const bool waits = effect_checked_waits(roots, node);
+        const bool always = (effect_check_suspend_bits(roots, node)[0] & EFFECT_SUSPENDS) != 0;
+        rows[f].facts = (XrXirFunctionEffects){.may_suspend = waits, .suspend_conditional = waits && !always};
+        if (!waits) continue;
+        const EffectCheckNode *reason = &roots->node[node];
         XrXirEffectWitness *witness = &rows[f].witness;
         witness->callee = UINT32_MAX;
         witness->instruction = UINT32_MAX;
-        witness->distance = reason->suspend_distance[bit];
-        if (!(effect_check_suspend_bits(roots, source)[0] & (UINT64_C(1) << bit))) {
+        witness->distance = reason->suspend_distance;
+        if (!always) {
             witness->cause = XR_XIR_EFFECT_CAUSE_INDIRECT;
             witness->distance = 0;
             continue;
         }
-        uint32_t current = source;
+        uint32_t current = node;
         for (uint32_t step = 0; step < roots->nodes; ++step) {
             reason = &roots->node[current];
-            uint32_t call = reason->suspend_call[bit];
+            uint32_t call = reason->suspend_call;
             if (call != UINT32_MAX) {
                 witness->cause = XR_XIR_EFFECT_CAUSE_CALL;
                 witness->instruction = roots->call[call].instruction;
                 witness->callee = roots->function[roots->node[roots->call[call].target].function].declaration;
                 break;
             }
-            uint32_t next = reason->suspend_reason[bit];
+            uint32_t next = reason->suspend_reason;
             if (next == current) {
-                witness->cause = bit ? XR_XIR_EFFECT_CAUSE_SUSPEND : XR_XIR_EFFECT_CAUSE_INDIRECT;
-                witness->instruction = reason->suspend_instruction[bit];
+                witness->cause = reason->suspend_cause == XIR_WAIT_OPERATION ? XR_XIR_EFFECT_CAUSE_SUSPEND :
+                    XR_XIR_EFFECT_CAUSE_INDIRECT;
+                witness->instruction = reason->suspend_instruction;
                 break;
             }
             if (next >= roots->nodes) { status = XR_XIR_BAD_STRUCTURE; break; }
@@ -298,7 +292,7 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                 if (status != XR_XIR_OK) break;
                 EffectCheckCall call = roots->call[c];
                 EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-                if (call.fixed_effects || call.protocol == EFFECT_CALL_WORKER_SPAWN ||
+                if (call.fixed_effects || call.declared || call.protocol == EFFECT_CALL_WORKER_SPAWN ||
                     call.protocol == EFFECT_CALL_MAIN_SPAWN ||
                     (call.target == callee.result && !call.default_result)) continue;
                 EffectSuspendContract contract = effect_suspend_contract(roots, call.target);
@@ -311,10 +305,9 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                         EffectSuspendInput input = effect_suspend_take(contract, w, &terms);
                         if (input.parameter >= call.count) continue;
                         uint32_t source = effect_suspend_actual(roots, &call, input);
-                        const uint64_t *argument = effect_check_suspend_bits(roots, source);
-                        if (!(argument[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
+                        if (!effect_suspend_has(effect_check_suspend_bits(roots, source), effect_suspend_bit(term))) continue;
                         XirSuspendCauseStep step = {walk->emitted ? function.declaration : walk->creator, call.instruction,
-                            callee.declaration, input.parameter, false, true, false};
+                            callee.declaration, input.parameter, false, true, XIR_WAIT_FUNCTION};
                         status = walk->visit(walk->context, &step);
                         walk->emitted = true;
                         next_node = call.target;
@@ -331,8 +324,7 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                 EffectCheckAlias alias = roots->alias[a];
                 if (!alias.suspension || visited[alias.source] == epoch ||
                     roots->node[alias.source].function != roots->node[current].function) continue;
-                const uint64_t *bits = effect_check_suspend_bits(roots, alias.source);
-                if (!(bits[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
+                if (!effect_suspend_has(effect_check_suspend_bits(roots, alias.source), effect_suspend_bit(term))) continue;
                 visited[alias.source] = epoch;
                 queue[count++] = alias.source;
             }
@@ -343,6 +335,25 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
     }
     xr_compile_resources_free(scratch);
     return status;
+}
+
+static XrXirStatus effect_suspend_trace_from(const EffectCheckedRoots *roots, uint32_t node, uint32_t first,
+    EffectCallCause cause, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control);
+
+XR_FUNC XrXirStatus xir_effects_sync_failure(const XrXirEffects *effects, XirSyncFailure *output) {
+    if (!effects || !effects->checked_roots || !output) return XR_XIR_BAD_STRUCTURE;
+    *output = effects->checked_roots->sync_failure;
+    return XR_XIR_OK;
+}
+
+XR_FUNC XrXirStatus xir_effects_sync_trace(const XrXirEffects *effects, XirSuspendCauseVisitor visit,
+    void *context, XrCompileRequestControl *control) {
+    if (!effects || !effects->checked_roots || !visit) return XR_XIR_BAD_STRUCTURE;
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    uint32_t node = roots->sync_failure.cause;
+    if (roots->sync_failure.kind == XIR_SYNC_KEPT || node == UINT32_MAX) return XR_XIR_OK;
+    return node < roots->nodes ? effect_suspend_trace_from(roots, node, UINT32_MAX,
+        (EffectCallCause){node, UINT32_MAX}, visit, context, control) : XR_XIR_BAD_STRUCTURE;
 }
 
 XR_FUNC XrXirStatus xir_effects_suspend_trace(const XrXirEffects *effects,
@@ -367,48 +378,46 @@ XR_FUNC XrXirStatus xir_effects_suspend_trace(const XrXirEffects *effects,
         }
         if (first == UINT32_MAX) return XR_XIR_OK;
     }
-    uint8_t mask = effect_checked_suspend_mask(roots, cause.node);
-    if (!mask) return XR_XIR_OK;
-    uint32_t bit = mask & 2 ? 1 : 0;
+    return effect_suspend_trace_from(roots, node, first, cause, visit, context, control);
+}
+
+/* FIRST is the call to begin with, or UINT32_MAX for the nearest cause of NODE. */
+static XrXirStatus effect_suspend_trace_from(const EffectCheckedRoots *roots, uint32_t node, uint32_t first,
+    EffectCallCause cause, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control) {
+    XrXirStatus scan = XR_XIR_OK;
+    uint32_t progress = 0;
+    if (!effect_checked_waits(roots, cause.node)) return XR_XIR_OK;
     EffectSuspendContract contract = effect_suspend_contract(roots, cause.node);
-    if (first == UINT32_MAX && !(contract.bits[0] & (UINT64_C(1) << bit))) {
-        const EffectCheckFunction *body = &roots->function[roots->node[node].function];
-        for (uint32_t w = 0; w < effect_suspend_words(contract.parameters); ++w) {
-            scan = xir_receive_step(control, &progress);
-            if (scan != XR_XIR_OK) return scan;
-            uint64_t terms = effect_suspend_word(contract, w);
-            while (terms) {
-                scan = xir_receive_step(control, &progress);
-                if (scan != XR_XIR_OK) return scan;
-                EffectSuspendInput input = effect_suspend_take(contract, w, &terms);
-                if (!(roots->node[effect_suspend_formal(body, input)].suspend_bound & (1u << bit))) continue;
-                XirSuspendCauseStep step = {function, UINT32_MAX, function, input.parameter, true, true, false};
-                return visit(context, &step);
-            }
-        }
-        return XR_XIR_BAD_STRUCTURE;
+    const bool always = (contract.bits[0] & EFFECT_SUSPENDS) != 0;
+    for (uint32_t w = 0; first == UINT32_MAX && !always; ++w) {
+        uint64_t terms = effect_suspend_word(contract, w);
+        if (!terms) continue;
+        uint32_t function = roots->function[roots->node[node].function].declaration;
+        XirSuspendCauseStep step = {function, UINT32_MAX, function,
+            effect_suspend_take(contract, w, &terms).parameter, true, true, XIR_WAIT_FUNCTION};
+        return visit(context, &step);
     }
     for (uint32_t count = 0; count < roots->nodes; ++count) {
         scan = xir_receive_step(control, &progress);
         if (scan != XR_XIR_OK) return scan;
         const EffectCheckNode *reason = &roots->node[node];
         uint32_t current = roots->function[reason->function].declaration;
-        uint32_t call_index = reason->suspend_call[bit];
-        uint32_t next = reason->suspend_reason[bit];
-        uint32_t parameter = reason->suspend_parameter[bit];
+        uint32_t call_index = reason->suspend_call;
+        uint32_t next = reason->suspend_reason;
+        uint32_t parameter = reason->suspend_parameter;
         if (first != UINT32_MAX) {
             call_index = first;
             first = UINT32_MAX;
             parameter = cause.parameter;
             /* A callback that the caller received itself has no further cause. */
-            next = contract.bits[0] & (UINT64_C(1) << bit) ? cause.node : node;
+            next = always ? cause.node : node;
         }
         if (call_index != UINT32_MAX) {
             if (call_index >= roots->calls) return XR_XIR_BAD_STRUCTURE;
             const EffectCheckCall *call = &roots->call[call_index];
             uint32_t callee = roots->function[roots->node[call->target].function].declaration;
             XirSuspendCauseStep step = {current, call->instruction, callee,
-                parameter, next == node, parameter != UINT32_MAX, false};
+                parameter, next == node, parameter != UINT32_MAX, XIR_WAIT_FUNCTION};
             EffectSuspendParameterTrace walk = {visit, context, current, false};
             XrXirStatus status = XR_XIR_OK;
             if (call->protocol == 4 && next != node && step.parameter_dependency && step.parameter < call->count) {
@@ -423,8 +432,8 @@ XR_FUNC XrXirStatus xir_effects_suspend_trace(const XrXirEffects *effects,
             if (!walk.emitted) status = visit(context, &step);
             if (status != XR_XIR_OK || next == node) return status;
         } else if (next == node) {
-            XirSuspendCauseStep step = {current, reason->suspend_instruction[bit], UINT32_MAX,
-                UINT32_MAX, true, false, bit != 0};
+            XirSuspendCauseStep step = {current, reason->suspend_instruction, UINT32_MAX,
+                UINT32_MAX, true, false, (XirWaitCause)reason->suspend_cause};
             return visit(context, &step);
         }
         if (next >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
@@ -484,21 +493,6 @@ XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *memory
     XrXirDiagnostic *pending = &effects->checked_roots->restrictions.view.pending;
     if (pending->status == XR_XIR_OK) *pending = *diagnostic;
     return XR_XIR_OK;
-}
-
-/* Declaration diagnostics borrow the sole closed constructor before its final
- * ownership move. Public queries still require successful publication. */
-XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
-    uint32_t *origin, uint32_t *instruction) {
-    if (!effects || !effects->checked_roots || !origin || !instruction) return false;
-    const EffectCheckedRoots *roots = effects->checked_roots;
-    if (function >= roots->functions) return false;
-    uint32_t index = roots->node[roots->function[function].root].package_dispatch;
-    if (!index || index > roots->pending_count) return false;
-    const EffectCheckPending *dispatch = &roots->pending[index - 1];
-    *origin = dispatch->function;
-    *instruction = dispatch->instruction;
-    return true;
 }
 
 static XrXirStatus effect_checked_task_transfers(const XrXirCompileContext *memory,
@@ -575,6 +569,8 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     xr_compile_resources_free(build.application_index);
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
+    if (status == XR_XIR_OK) status = effect_sync_close(&build);
+    xir_compile_class_method_index_free(&build.class_methods);
     if (status == XR_XIR_OK) {
         status = effect_shared_loans_suspend(&build, input, diagnostic);
         /* A shared loan can also conflict with module access at the same call.

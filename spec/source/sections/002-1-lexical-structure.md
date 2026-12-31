@@ -271,13 +271,13 @@ IdContinue ::= IdStart | '0'..'9'
 | `after` | `select` 的超时分支 (`after 1000 => ...`) |
 | `panic` | 保留字。运行时故障不可捕获（§8.2） |
 | `throws` | 函数、方法、构造器、fn lambda 与函数类型的参数列表之后，声明错误类型 |
-| `escaping` | 参数类型中 `fn` 或 `nosuspend fn` 前，声明函数值可跨调用保存 |
+| `escaping` | 参数类型中 `fn` 或 `suspend fn` 前，声明函数值可跨调用保存 |
 | `copy` | 位置的显式复制表达式（§2.14） |
 | `main` | 函数声明与函数类型上表示只在主线程上运行的前缀（§5.2.11）、`go(main)` 选项（§10.2），以及入口文件的 `@entry(main)` |
-| `nosuspend` | 函数声明与函数类型的无挂起承诺前缀 |
 | `open` | 在 `export open class` 中允许跨文件继承（§5.3），其他位置是普通名字 |
 | `override` | 类实例方法的显式覆写标记 |
 | `pinned` | 函数声明与函数类型上表示线程不能改变的前缀（§5.2.11），以及 `go(pinned)` 选项（§10.2） |
+| `suspend` | 函数类型、接口方法与可覆写方法的前缀，表示调用可能挂起（§2.8、§5.2.11）；也是 `@strict(suspend)` 的实参 |
 | `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
 <!-- /xr-source -->
 
@@ -889,13 +889,13 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `after` | `select` timeout arm (`after 1000 => ...`) |
 | `panic` | Reserved word. Runtime panics cannot be caught (§8.2) |
 | `throws` | after the parameter list of a function, method, initializer, fn lambda, or function type; declares its error type |
-| `escaping` | Before `fn` or `nosuspend fn` in a parameter type, allowing the function value to outlive the invocation |
+| `escaping` | Before `fn` or `suspend fn` in a parameter type, allowing the function value to outlive the invocation |
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `main` | Prefix of a function declaration or type that runs only on the main thread (§5.2.11), the `go(main)` option (§10.2), and `@entry(main)` in the entry file |
-| `nosuspend` | Prefix of a function declaration or type that promises not to suspend |
 | `open` | Permits inheritance from other files in `export open class` (§5.3). An ordinary name elsewhere |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | Prefix of a function declaration or type that needs the thread to stay the same (§5.2.11), and the `go(pinned)` option (§10.2) |
+| `suspend` | Prefix of a function type, an interface method or an overridable method whose calls can suspend (§2.8, §5.2.11); also the argument of `@strict(suspend)` |
 | `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
 <!-- /xr-source -->
 

@@ -3,7 +3,8 @@ fn slow() -> Iterator<rune> {
     yield 'D'
 }
 
-nosuspend fn first<T>(unused: T) -> rune {
+@strict(suspend)
+fn first<T>(unused: T) -> rune {
     return "A".runes().nth(0)
 }
 

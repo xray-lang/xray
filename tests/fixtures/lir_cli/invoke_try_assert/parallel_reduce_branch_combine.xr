@@ -1,6 +1,7 @@
 import parallel
 
-nosuspend fn firstNonzero(left: i64, right: i64) -> i64 {
+@strict(suspend)
+fn firstNonzero(left: i64, right: i64) -> i64 {
     if (left != 0) {
         return left
     }

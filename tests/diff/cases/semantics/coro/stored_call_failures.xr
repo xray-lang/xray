@@ -35,7 +35,7 @@ fn check(x: i64, wait: bool) throws(Fault) -> i64 {
 
 // The stored function recovers from an error, before or after a wait, and the
 // next call comes back at once.
-fn recovering(bias: i64, wait: bool) -> fn(i64) -> i64 {
+fn recovering(bias: i64, wait: bool) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         if (x % 2 == 0) {
             return x + bias
@@ -58,7 +58,7 @@ fn upTo(n: i64) -> Iterator<i64> {
     }
 }
 
-fn pulling(bias: i64) -> fn(i64) -> i64 {
+fn pulling(bias: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         var total = bias
         for (i in upTo(x)) {

@@ -22,7 +22,7 @@ static XrXirStatus entry_suspend_parameter_step(void *context, const XirSuspendC
 
 static void entry_suspend_parameter_ownership(void) {
     EffectMark baseline = effect_mark();
-    uint64_t source[] = {4, 4}, target[] = {4, 4};
+    uint64_t source[] = {2, 2}, target[] = {2, 2};
     EffectCheckFunction functions[] = {
         {.first=0,.parameters=1,.stride=1,.root=1,.declaration=0,.bits=source},
         {.first=2,.parameters=1,.stride=1,.root=3,.declaration=1,.bits=target}};
@@ -153,7 +153,7 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
         XrXirFunctionEffects control;
         CHECK(xir_effects_declaration_read(&effect_context, effects, cleanup, &control, NULL) == XR_XIR_OK);
         const EffectCheckNode *body = effect_declaration_body(&effect_context, effects, cleanup, NULL);
-        CHECK(control.suspend == XR_XIR_EFFECT_NONE && module->functions[cleanup].error_type == XR_XIR_NEVER &&
+        CHECK(!control.may_suspend && module->functions[cleanup].error_type == XR_XIR_NEVER &&
             body && !body->task_creation);
     }
     XirStorageRelocation map = {0};

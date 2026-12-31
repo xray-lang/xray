@@ -211,8 +211,7 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
     }
     XrHirTypeId given = read_piece(t, pieces, at, wanted);
     t->open_result = false;
-    if (shape->result)
-        given = settle_piece(t, at, wanted);
+    given = settle_piece(t, at, shape->result ? wanted : given);
     const XrXirTypeNode *found = xr_hir_pool_node(t->tree, given);
     return found && found->kind == XR_XIR_TYPE_CALLABLE ? xr_hir_type_id(found->result) : 0;
 }

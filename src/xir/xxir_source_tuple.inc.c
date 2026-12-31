@@ -49,12 +49,16 @@ typedef struct SourceTuplePrefix {
     XrXirTypedTupleContext context;
     uint32_t offset,count;
 } SourceTuplePrefix;
+/* The members a call expects of a tuple that is spread over its parameters. A
+ * tuple settles the functions in it, also where a parameter leaves them open. */
 static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fields,uint32_t count,SourceTuplePrefix *out) {
     XrXirTypedTupleExpected *received=count?source_alloc(ctx,count,sizeof(*received)):NULL;
     if(count&&!received)return false;
     for(uint32_t p=0;p<count;++p) {
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        received[p]=(XrXirTypedTupleExpected){fields[p].type,fields[p].present,fields[p].inferred};
+        XrXirType member=fields[p].type;
+        if(fields[p].present&&!source_settle(ctx,&member))return false;
+        received[p]=(XrXirTypedTupleExpected){member,fields[p].present,fields[p].inferred};
     }
     XrXirTypedTupleContextInput input={.types=&ctx->types,.fields=received,.count=count,.kind=XR_XIR_TYPED_TUPLE_PREFIX};
     XrXirTypedTupleContext context={0};const char *reason=NULL;
@@ -80,6 +84,14 @@ static SourceExpectedType source_tuple_field_context(SourceContext *ctx,SourceNo
         source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: the tuple has another number of elements than the type here");return (SourceExpectedType){0};
     }
     return (SourceExpectedType){expected.present,expected.type,expected.inferred};
+}
+/* A tuple keeps its members, so the type of a function in it is settled. */
+static SourceExpectedType source_tuple_function_context(SourceContext *ctx, const SourceNode *node, uint32_t index) {
+    SourceExpectedType tuple;
+    const XrXirTypeNode *type = source_known_type(ctx, node, &tuple) && tuple.present ?
+        xr_xir_tuple_signature(&ctx->types, tuple.type) : NULL;
+    const XrXirType member = type && index < type->parameter_count ? type->parameters[index].type : XR_XIR_UNIT;
+    return (SourceExpectedType){xr_xir_callable_signature(&ctx->types, member) != NULL, member, true};
 }
 static bool source_tuple_shape(SourceContext *ctx,SourceNode *node,XrXirType type,XrXirTypedTupleShape *shape,XrXirTypedTupleInfo *info) {
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_tuple_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
@@ -151,6 +163,7 @@ static bool source_tuple_literal(SourceContext *ctx,SourceNode *node,SourceExpec
         SourceNode *child=literal.elements[i];SourceValue element={0};
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple literal entry is missing");
         SourceExpectedType hint=source_tuple_field_context(ctx,node,expected.present?&context:NULL,i);
+        if (!hint.present) hint = source_tuple_function_context(ctx, node, i);
         if (!source_expression(ctx,child,hint,&element)) return false;
         fields[i]=(XrXirCallableParameter){element.type,0,0};
         values[i]=element;
@@ -197,6 +210,7 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
         if (!source_is(child, XR_HIR_NODE_SPREAD)) {
             if (count>=65536) return source_fail(ctx,child,XR_XIR_BUDGET,"Tuple expanded arity exhausted");
             SourceExpectedType hint=source_tuple_field_context(ctx,child,context,count);
+            if (!hint.present) hint = source_tuple_function_context(ctx, node, count);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
             if (!source_expression(ctx,child,hint,&element)) return false;
             SourceValue *grown=source_query_append(ctx,fields,&count,&capacity,sizeof(*fields));

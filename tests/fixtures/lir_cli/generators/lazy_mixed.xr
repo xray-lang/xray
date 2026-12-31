@@ -4,7 +4,8 @@ fn delayed(n: i64) -> Iterator<i64> {
     yield n
 }
 
-nosuspend fn make(n: i64) -> Iterator<i64> {
+@strict(suspend)
+fn make(n: i64) -> Iterator<i64> {
     return delayed(n)
 }
 

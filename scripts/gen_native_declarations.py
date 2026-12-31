@@ -14,7 +14,7 @@ TYPE_HEADER = re.compile(r'(?:(?:struct|class) (\w+)(?:<([\w: ,&=]+)>)? \{|fn (\
 # The operation of the member below. `builtin`: the compiler expands it. `unimplemented`: no back end has it.
 NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemented)\)')
 # A function of the library file of a type, on one line. Its first parameter is the receiver, unless it is static.
-LIBRARY_FUNCTION = re.compile(r'export (?:nosuspend )?fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
+LIBRARY_FUNCTION = re.compile(r'export fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
 # The function below runs when the callback of this member leaves out its last parameter.
 BRIEF_MARKER = re.compile(r'// @brief (\w+)')
 # The function below is the member of this name, which is a keyword and so cannot name a function.
@@ -596,7 +596,7 @@ def prelude_function_names(root):
     text = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
     names = re.findall(r'^XR_BUILTIN_PRELUDE_FUNCTION\("([A-Za-z_][A-Za-z_0-9]*)"\)$', text, re.M)
     source = (root / 'stdlib' / PRELUDE_FUNCTIONS).read_text(encoding='utf-8')
-    exported = re.findall(r'^export (?:nosuspend )?fn ([A-Za-z_][A-Za-z_0-9]*)', source, re.M)
+    exported = re.findall(r'^export fn ([A-Za-z_][A-Za-z_0-9]*)', source, re.M)
     if not names or names != exported:
         raise ValueError(f'builtin_symbols.def must name the exports of {PRELUDE_FUNCTIONS} in their order')
     return names

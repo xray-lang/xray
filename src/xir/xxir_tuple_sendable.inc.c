@@ -70,7 +70,7 @@ static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *envi
         if (!d->fields) return XR_XIR_BAD_STRUCTURE;
         for (uint32_t f = 0; f < count; ++f) {
             XrXirStatus status = xir_type_match_read(work,&(XirTypeMatchRead){environment->types,environment->types,
-                node->nominal.arguments,arity,d->fields[f].type,node->nominal.fields[f],read});
+                node->nominal.arguments,arity,d->fields[f].type,node->nominal.fields[f],read,false});
             if (status != XR_XIR_OK) return status;
         }
     }

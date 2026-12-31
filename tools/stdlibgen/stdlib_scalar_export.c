@@ -118,7 +118,7 @@ static const char *emit_scalar(XrCompileResources *resources, const XrXirSourceS
      * direct calls only, so no callable or native entry can escape that check. */
     XrXirFunctionEffects control;
     if (xr_xir_compile_specialization_control(closed, output->closed_index, &control) != XR_XIR_OK ||
-        control.suspend != XR_XIR_EFFECT_NONE || control.suspend_conditional)
+        control.may_suspend)
         return "validate closed scalar effects";
 
     XrLirLowered lowered = {0};

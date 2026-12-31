@@ -9,10 +9,9 @@
 #ifndef XXIR_EFFECTS_H
 #define XXIR_EFFECTS_H
 #include "xxir.h"
-typedef enum XrXirEffect { XR_XIR_EFFECT_NONE, XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY } XrXirEffect;
 typedef struct XrXirFunctionEffects {
-    XrXirEffect suspend;
-    /* Every suspension term depends on an actual parameter or its contents. */
+    bool may_suspend;
+    /* It waits only if a callback that the caller passes does. */
     bool suspend_conditional;
 } XrXirFunctionEffects;
 

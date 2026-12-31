@@ -295,7 +295,7 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
         if (access == XIR_JSON_FIELD_DENY) return XR_XIR_UNSUPPORTED;
         if (declaration && member.resolved) {
             XirTypeMatchRead match = {types, types, instance->arguments, arity,
-                member.template_type, member.type, proof->read};
+                member.template_type, member.type, proof->read, false};
             status = xir_type_match_read_metered(proof->work, &match,
                 proof->environment->control, NULL, NULL, &proof->budget.remaining);
             if (status != XR_XIR_OK) return status;
@@ -860,7 +860,7 @@ static XrXirStatus proof_match(ConstraintProof *proof, const ConstraintObligatio
     const XrXirTypes *to = xr_xir_interface_closure_types(closure);
     for (uint32_t a = 0; a < fact->argument_count; ++a) {
         XirTypeMatchRead match = {from,to,task->arguments,task->argument_count,
-            required->arguments[a],fact->arguments[a],proof->read};
+            required->arguments[a],fact->arguments[a],proof->read,false};
         XrXirStatus status = from && to && from->nominals != to->nominals ?
             xir_type_match_read_identities(proof->budget,&match,proof->environment.control,&proof->nominal_work) :
             xir_type_match_read(proof->budget,&match);

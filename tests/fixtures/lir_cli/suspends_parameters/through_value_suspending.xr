@@ -1,6 +1,7 @@
 import time
 fn slow() -> i64 { time.sleep(1); return 7 }
-nosuspend fn limited() -> i64 {
+@strict(suspend)
+fn limited() -> i64 {
     const apply = fn(f: fn() -> i64) -> i64 { return f() }
     return apply(slow)
 }

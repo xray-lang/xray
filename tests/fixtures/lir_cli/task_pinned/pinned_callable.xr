@@ -2,7 +2,8 @@
 // task, including one started as a scope member.
 @entry(main)
 
-nosuspend fn three() -> i64 {
+@strict(suspend)
+fn three() -> i64 {
     return 3
 }
 

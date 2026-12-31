@@ -43,7 +43,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
     uint32_t ordinal) {
     if (!type || type->parameter_count > 65536 ||
         (type->parameter_count && !type->parameters) ||
-        (type->flags & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_SENDABLE)) ||
+        (type->flags & ~(XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_SENDABLE)) ||
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
         xr_lir_value_ref_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
@@ -53,7 +53,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
             !xr_lir_error_carrier(m, type->error_type)))) return false;
     bool c_abi = (type->flags & XR_LIR_CALLABLE_C_ABI) != 0;
-    if (c_abi && (!(type->flags & XR_LIR_CALLABLE_NO_SUSPEND) || (type->flags & XR_LIR_CALLABLE_SENDABLE) || type->throws ||
+    if (c_abi && ((type->flags & XR_LIR_CALLABLE_SENDABLE) || type->throws ||
         xr_lir_inline_array_ordinal(m, type->result_element) ||
         xr_lir_nullable_array_element(m, type->result))) return false;
     for (uint32_t p = 0; p < type->parameter_count; ++p) {

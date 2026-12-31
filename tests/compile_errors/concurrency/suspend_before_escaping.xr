@@ -1,0 +1,1 @@
+fn keeps(body: suspend escaping fn()) {}

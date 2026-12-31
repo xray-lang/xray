@@ -9,12 +9,12 @@ fn __replaceFirst(text: string, search: string, replacement: string) -> string
 fn __replaceEvery(text: string, search: string, replacement: string) -> string
 
 // Puts `with` in place of the first `by`.
-export nosuspend fn replace(text: string, by: string, with: string) -> string {
+export fn replace(text: string, by: string, with: string) -> string {
     assert(len(by) > 0, "a search text is not empty")
     return __replaceFirst(text, by, with)
 }
 
-export nosuspend fn replaceAll(text: string, by: string, with: string) -> string {
+export fn replaceAll(text: string, by: string, with: string) -> string {
     assert(len(by) > 0, "a search text is not empty")
     return __replaceEvery(text, by, with)
 }

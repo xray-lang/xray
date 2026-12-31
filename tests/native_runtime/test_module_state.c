@@ -1080,7 +1080,7 @@ static void function_state(void) {
         {.kind=XRT_VALUE_I64,.size=8,.alignment=8},
         {.kind=XRT_VALUE_FUNCTION,.size=sizeof(XrtFunction),.alignment=alignof(XrtFunction),.owned_count=1,.result=1},
         {.kind=XRT_VALUE_FUNCTION,.size=sizeof(XrtFunction),.alignment=alignof(XrtFunction),
-            .first_owned=1,.owned_count=1,.result=1,.flags=XRT_VALUE_NO_SUSPEND},
+            .first_owned=1,.owned_count=1,.result=1,.flags=XRT_VALUE_SENDABLE},
         {.kind=XRT_VALUE_ENVIRONMENT,.alignment=1,.entry_ordinal=7,.entry_signature=3},
         {.kind=XRT_VALUE_CELL,.size=8,.alignment=8,.first_owned=2,.owned_count=1,.element=1},
         {.kind=XRT_VALUE_ENVIRONMENT,.size=8,.alignment=8,.capture_count=1,.entry_ordinal=8,.entry_signature=3}};
@@ -1130,7 +1130,7 @@ static void function_state(void) {
     XrtModuleAccess access; OK(xrt_module_access(state,0,&access));
     size_t calls = receiver.calls + creator.calls;
     OK(xrt_module_begin(state,0)); XrtModuleRef *reference = NULL;
-    /* The caller has already admitted NoSuspend weakening. Independent plans
+    /* The caller has already admitted a function that never waits. Independent plans
      * and the actual stronger Env signature do not change this value's type. */
     OK(xrt_module_construct(state,0,&first,&reference)); OK(xrt_module_publish(reference));
     OK(xrt_module_initialize(state,1,&first)); OK(xrt_module_ready(state,0));

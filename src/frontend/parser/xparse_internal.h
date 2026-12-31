@@ -165,8 +165,12 @@ XR_FUNC bool xr_parser_check_unsafe_field(Parser *parser);
 XR_FUNC bool xr_parser_check_entry_mark(Parser *parser);
 XR_FUNC bool xr_parser_check_move_type(Parser *parser);
 XR_FUNC XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span);
-/* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one. */
-XR_FUNC bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers);
+/* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one.
+ * Only an interface method and a method that a subclass can override declare
+ * that they can wait. */
+XR_FUNC bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers, bool declares_wait);
+/* Reports a method written 'suspend name(...)', without 'fn'. */
+XR_FUNC bool xr_parser_refuse_bare_suspend(Parser *parser);
 /* The record a declaration points to, or NULL when no modifier is written. */
 XR_FUNC const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers);
 XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);

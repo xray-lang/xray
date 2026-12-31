@@ -31,6 +31,11 @@ static bool build_options_supported(const XrCliInvocation *inv) {
     return true;
 }
 
+static void build_report_wait(void *context, const char *path, int line, int column, const char *reason) {
+    (void)context;
+    fprintf(stderr, "%s:%d:%d: %s\n", path, line, column, reason);
+}
+
 XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     if (!inv) return XR_CLI_EXIT_INTERNAL;
 #if XR_OS_WINDOWS
@@ -60,18 +65,13 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     XrCompileResources *resources = NULL;
     XrLirLowered lowered = {0};
     XrLirCOutput output = {0};
-    XrLirSuspendReport report = {0};
+    XrLirSuspendReport report = {.listener = {NULL, build_report_wait}};
     bool verbose = xr_cli_opt_bool(&inv->options, "verbose") || (inv->ctx && inv->ctx->verbose);
     XrSourceAuthority *authority = NULL;
     int result = xr_cli_lir_compile_with_report(input, overflow, &resources, &lowered,
         verbose ? &report : NULL, &authority);
-    if (report.collected) {
-        uint32_t potential = report.may_suspend + report.unresolved + report.unavailable;
-        fprintf(stderr, "Closed function suspension (source facts): potentially_suspending=%u/%u "
-            "synchronous=%u may_suspend=%u unresolved=%u unavailable=%u\n", potential,
-            potential + report.synchronous, report.synchronous, report.may_suspend,
-            report.unresolved, report.unavailable);
-    }
+    if (report.collected)
+        fprintf(stderr, "functions that can wait: %u of %u\n", report.waiting, report.functions);
     if (result == XR_CLI_EXIT_OK) {
         XrLirCRequest request = {lowered.module, lowered.entry, resources, input, NULL};
         XrLirCDiagnostic diagnostic = {0};

@@ -5,7 +5,7 @@ fn claim() -> i64 {
     if (flag.load()) { return 2 }
     return 1
 }
-fn unsigned(bias: u64) -> fn(u64) -> u64 {
+fn unsigned(bias: u64) -> suspend fn(u64) -> u64 {
     return fn(n: u64) -> u64 {
         if (n == 4) { time.sleep(1) }
         return n + bias

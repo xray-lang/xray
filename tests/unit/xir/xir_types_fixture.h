@@ -19,9 +19,10 @@ static XrXirArtifact *callable_fixture(const XrXirCompileContext *context) {
     XrXirType fn1 = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + 1);
     XrXirType generic = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;
     XrXirCallableParameter parameters[] = {{XR_XIR_I64, 0,0}, {fn0, 0,0}};
-    XrXirTypeNode signatures[] = {{XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, parameters, 1, XR_XIR_STRING, 0,0, {0}},
-        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, parameters + 1, 1, fn0, 0,0, {0}},
-        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, NULL, 0, XR_XIR_UNIT, 0,0, {0}}};
+    const uint32_t flags = XR_XIR_CALLABLE_NO_SUSPEND;
+    XrXirTypeNode signatures[] = {{XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, parameters, 1, XR_XIR_STRING, flags,0, {0}},
+        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, parameters + 1, 1, fn0, flags,0, {0}},
+        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, NULL, 0, XR_XIR_UNIT, flags,0, {0}}};
     XrXirTypes types = {signatures, 3, NULL, NULL};
     XrXirInstruction caller_ops[] = {{XR_XIR_CALL, fn1, {0, 1}, {0}, 1, {0, 1}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {1, 0}, {0}, 0, {0}}};
@@ -42,7 +43,7 @@ static XrXirArtifact *callable_fixture(const XrXirCompileContext *context) {
     memset(signatures, 0xCC, sizeof(signatures)); memset(parameters, 0xCC, sizeof(parameters));
     const XrXirTypes *owned = xr_xir_compile_artifact_module(checked)->types;
     CHECK(owned && owned->count == 3);
-    for (uint32_t i = 0; i < 3; ++i) CHECK(owned->nodes[i].flags == 0u);
+    for (uint32_t i = 0; i < 3; ++i) CHECK(owned->nodes[i].flags == flags);
     return checked;
 }
 static XrXirArtifact *function_ir_fixture(const XrXirCompileContext *context) {

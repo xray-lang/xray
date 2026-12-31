@@ -3,7 +3,8 @@ import { ParallelError } from parallel
 const sum = Atomic<i64>(0)
 const calls = Atomic<i64>(0)
 
-nosuspend fn add(i: i64) {
+@strict(suspend)
+fn add(i: i64) {
     sum.add(i, Ordering.Relaxed)
     calls.add(1, Ordering.Relaxed)
 }

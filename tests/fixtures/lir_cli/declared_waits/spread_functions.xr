@@ -1,0 +1,6 @@
+import time
+fn twice(value: i64, f: fn(i64) -> i64) -> i64 { return f(f(value)) }
+const pair = (3, (n: i64) => n + 1)
+print(twice(...pair))
+print(twice(...(4, (n: i64) => n * 2)))
+print(twice(5, ...((n: i64) => n * 3,)))

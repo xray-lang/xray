@@ -14,7 +14,7 @@ fn store(handler: escaping sendable fn(i64) -> i64) -> Action {
     return Action.Handle { callback: handler }
 }
 
-fn weaker(handler: escaping nosuspend sendable fn(i64) -> i64) -> Action {
+fn weaker(handler: escaping sendable fn(i64) -> i64) -> Action {
     const alias = handler
     return Action.Handle { callback: alias }
 }

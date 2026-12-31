@@ -27,7 +27,7 @@
     "source_error": ":12:5: error: borrow of shared storage may not cross a call or await that can suspend"
   },
   "returned_ready": {
-    "source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":11:5: error: E0382: the Slice of the class field `Box.data` conflicts with the call of a function value, which runs code that may change that field too"
   },
   "returned_ref": {
     "source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"

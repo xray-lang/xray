@@ -49,8 +49,8 @@ static bool source_type_selection_declare(SourceContext *ctx, SourceNode *node, 
         const XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
         if (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB && !spec->host)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@by_type declares only functions of the standard library");
-        if (!decl.is_nosuspend || decl.is_unsafe || decl.is_extern)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a @by_type function is a plain nosuspend function");
+        if (decl.is_unsafe || decl.is_extern)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a @by_type function is a plain function");
         if (!attribute->text) {
             if (!decl.type_param_count)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a function chosen by type has type parameters");

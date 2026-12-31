@@ -2,7 +2,7 @@
 // parameter: the error leaves the caller, is caught, or gives null, and a value
 // of the method lets it through. A type whose method cannot throw fits as well.
 enum Bad { Odd, Low { by: i64 } }
-interface Src { next(n: i64) throws(Bad) -> i64 }
+interface Src { suspend fn next(n: i64) throws(Bad) -> i64 }
 class A implements Src {
     k: i64
     init(k: i64) { this.k = k }

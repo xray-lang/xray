@@ -7,7 +7,8 @@ fn wait() throws(Fault) -> i64 {
 fn apply(cb: fn() throws(Fault) -> i64 = answer) throws(Fault) -> i64 {
     return cb()
 }
-nosuspend fn worker() -> i64 {
+@strict(suspend)
+fn worker() -> i64 {
     try { return apply(true ? answer : wait) } catch(e) { return 17 }
 }
 print(worker())

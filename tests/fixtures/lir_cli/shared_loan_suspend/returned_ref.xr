@@ -1,5 +1,5 @@
 class Box { data:i64 = 1 }
-fn make(x:i64) -> fn(value:ref i64) -> i64 {
+fn make(x:i64) -> suspend fn(value:ref i64) -> i64 {
     return fn(value:ref i64) -> i64 {
         Task.yieldNow()
         return x + value

@@ -445,29 +445,28 @@ static void callable_step_boundaries(void) {
 static void callable_step_receivers(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    const uint32_t flags[] = {XR_LIR_CALLABLE_SENDABLE, XR_LIR_CALLABLE_NO_SUSPEND,
-        XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE, 0,
-        XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI};
+    const uint32_t flags[] = {XR_LIR_CALLABLE_SENDABLE, 0, XR_LIR_CALLABLE_C_ABI};
+    enum { PLAIN = sizeof(flags) / sizeof(*flags), SHAPES = PLAIN + 7 };
     XrLirCRequest request = {.module=m};
     LirC c = {.request=&request};
-    XrLirType types[12];
+    XrLirType types[SHAPES];
     XrLirCallableType signature = {.result=XR_LIR_I64};
-    for (uint32_t n = 0; n < 12; ++n) {
+    for (uint32_t n = 0; n < SHAPES; ++n) {
         XrLirCallableParameter parameter = {.type=XR_LIR_STRING};
-        signature.flags = n < 5 ? flags[n] : 0;
-        if (n >= 5) {
+        signature.flags = n < PLAIN ? flags[n] : 0;
+        if (n >= PLAIN) {
             signature.parameters = &parameter;
             signature.parameter_count = 1;
-            if (n == 6) parameter.mode = XR_PARAM_MOVE;
-            if (n == 7 || n == 8) {
+            if (n == PLAIN + 1) parameter.mode = XR_PARAM_MOVE;
+            if (n == PLAIN + 2 || n == PLAIN + 3) {
                 parameter.type = types[0];
-                parameter.escaping = n == 8;
+                parameter.escaping = n == PLAIN + 3;
             }
-            if (n == 9 || n == 10) {
+            if (n == PLAIN + 4 || n == PLAIN + 5) {
                 parameter.type = XR_LIR_ARRAY;
-                parameter.array_element = n == 9 ? XR_LIR_I64 : XR_LIR_U8;
+                parameter.array_element = n == PLAIN + 4 ? XR_LIR_I64 : XR_LIR_U8;
             }
-            if (n == 11) {
+            if (n == PLAIN + 6) {
                 signature.throws = true;
                 signature.error_type = XR_LIR_ERASED_ERROR;
             }

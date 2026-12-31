@@ -1,0 +1,2 @@
+--> 2:1
+remove 'suspend': the body shows whether this function can wait. Function types, interface methods and methods that a subclass can override write it

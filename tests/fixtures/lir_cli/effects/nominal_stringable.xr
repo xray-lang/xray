@@ -1,5 +1,3 @@
-import time
-
 class Token implements Stringable {
     const wire: string
     init(wire: string) { this.wire = wire }
@@ -29,15 +27,6 @@ fn throughBase(value: Base) {
     print("<${value}>")
 }
 
-class DelayedToken implements Stringable {
-    init() {}
-    toString() -> string {
-        time.sleep(1)
-        return "resumed"
-    }
-}
-
 print(string(make("PATCH")))
 print("before ${make("X-VENDOR")} after")
 throughBase(Child())
-print(string(DelayedToken()))

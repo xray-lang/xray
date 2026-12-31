@@ -1,0 +1,2 @@
+--> 14:5 E0385
+`bad` must never suspend: `bad` -> the closure at line 14 -> `pause` -> `sleep` -> `__sleep`, which may suspend

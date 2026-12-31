@@ -3,7 +3,8 @@ fn suspending() -> i64 { Task.yieldNow(); return 9 }
 fn worker() -> i64 { return 1 }
 fn tasking() -> i64 { const child = go worker(); return 9 }
 fn invoke(callback: fn() -> i64) -> i64 { return callback() }
-nosuspend fn probe() {
+@strict(suspend)
+fn probe() {
     var callback = pure
     defer { print(invoke(callback)) }
     defer { callback = suspending; assert(false, "after write") }

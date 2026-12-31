@@ -1,7 +1,8 @@
 fn pure() -> i64 { return 7 }
 fn suspending() -> i64 { Task.yieldNow(); return 9 }
 fn invoke(callback: fn() -> i64) -> i64 { return callback() }
-nosuspend fn probe(flag: bool) {
+@strict(suspend)
+fn probe(flag: bool) {
     var callback = pure
     defer { print(invoke(callback)) }
     defer {

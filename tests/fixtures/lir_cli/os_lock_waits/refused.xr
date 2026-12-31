@@ -10,7 +10,8 @@ const once = sys.OsOnce()
 const barrier = try! sys.OsBarrier(1)
 const cv = sys.OsCondvar()
 
-nosuspend fn nothing() {}
+@strict(suspend)
+fn nothing() {}
 fn lockAfterTry() { a.tryWithLock(() => { b.withLock(nothing) }) }
 
 fn attempt(name: string) {

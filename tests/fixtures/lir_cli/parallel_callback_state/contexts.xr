@@ -3,18 +3,21 @@ import parallel
 const trace = ContextKey<i64>(7)
 const region = ContextKey<string>("-")
 
-nosuspend fn busy() -> i64 {
+@strict(suspend)
+fn busy() -> i64 {
     var spin = 0
     for (i in 0..20000) { spin += i % 3 }
     return spin
 }
 
-nosuspend fn seen(x: i64) -> i64 {
+@strict(suspend)
+fn seen(x: i64) -> i64 {
     if (busy() == 0) { return -1 }
     return trace.get()
 }
 
-nosuspend fn provides(x: i64) -> i64 {
+@strict(suspend)
+fn provides(x: i64) -> i64 {
     var wrong = 0
     for (i in 0..50) {
         provide (trace: x * 1000 + i, region: "lane") {

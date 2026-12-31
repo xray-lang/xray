@@ -3,7 +3,8 @@
 const (gate, input) = Channel<i64>(1)
 const (ready, start) = Channel<i64>(1)
 
-nosuspend fn sumUntilCancelled(limit: i64) -> i64 {
+@strict(suspend)
+fn sumUntilCancelled(limit: i64) -> i64 {
     var sum = 0
     var i = 1
     while (i <= limit) {

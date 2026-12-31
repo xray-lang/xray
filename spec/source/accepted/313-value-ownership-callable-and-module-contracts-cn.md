@@ -43,7 +43,7 @@
 8. go 入队失败或启动前取消也必须释放已接管资源；不得把资源退回已失效的源变量，责任记录见 316。
 9. 不可复制资源不能被普通可复制闭包按值捕获；首版拒绝捕获其消费 receiver 的方法值，只允许直接 `resource.finish()`。
 10. 按 2026-10-20 Task331 G10 的后续决定，可复制类型也可声明 move 参数/receiver，显式 `move x` 转移后源绑定失效；class 方法仍不声明 receiver 模式。普通可复制值在默认模式下保留逻辑复制，自动移动只省复制，不能改变 deinit、错误或外部副作用的既定顺序。2026-11-13 补充（[释放时机决策](../../../../xray-docs/analysis/313-decision-release-timing-2026-11-13-cn.md)）：最后一次使用落在取得所有权的位置时，隐式移动与显式 `move` 结果相同，绑定此后不再持有值；其余绑定在作用域结束时按声明逆序释放，只有不含身份的值可以更早。`@strict(copy)` 的实现随 H3 冻结，不作为 R3 消费参数的前置，完整规则见[零开销所有权决定](../../../../xray-docs/design/native/ownership-zero-overhead-cn.md)。
-11. 资源句柄（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-resource-lifetime-2026-11-13-cn.md)）：标准库句柄由运行时持有的存储拥有 OS 资源，最后一个引用释放时关闭，显式 `close()` 保留；用户包装 C 资源用持有句柄与 `nosuspend` `CFn` 释放函数的标准库原语；不给 class 增加用户可写的 `deinit`。本节的不可复制资源加 `deinit` 只用于 freestanding 与驱动，标准库句柄不改成不可复制。
+11. 资源句柄（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-resource-lifetime-2026-11-13-cn.md)）：标准库句柄由运行时持有的存储拥有 OS 资源，最后一个引用释放时关闭，显式 `close()` 保留；用户包装 C 资源用持有句柄与 `CFn` 释放函数的标准库原语；不给 class 增加用户可写的 `deinit`。本节的不可复制资源加 `deinit` 只用于 freestanding 与驱动，标准库句柄不改成不可复制。
 
 ### 2.4 Slice/MutSlice 与返回来源
 

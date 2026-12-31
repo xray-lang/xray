@@ -1,0 +1,2 @@
+// Cancellation is asked for with `Task.isCancelled()`. There is no second name.
+Task.checkCancelled()

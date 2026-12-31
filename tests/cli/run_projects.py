@@ -41,15 +41,16 @@ SCALARS = ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64")
 PACKAGES = (
     ("file_local", "final", "base", "1\n"),
     ("library_closed", "final", "child", "closed"),
-    ("open_descendant", "descendant", "base", "dispatch"),
+    ("open_descendant", "descendant", "base", "1\n"),
     ("ordinary", "ordinary", "child", "2\n"),
     ("closed_subclass", "ordinary", "closed_subclass", "1\n"),
-    ("open_without_override", "open", "base", "dispatch"),
-    ("open_with_override", "open", "child", "dispatch"),
+    ("open_without_override", "open", "base", "1\n"),
+    ("open_with_override", "open", "child", "2\n"),
     ("inherited_promise", "promised", "child", "2\n"),
     ("suspending_override", "promised", "suspending", "override"),
+    ("suspending_override_unpromised", "open", "suspending", "override"),
 )
-# A manifest cannot promise what the source does not say, so this changes no refusal.
+# A manifest cannot promise what the source does not say, so this changes nothing.
 OLD_DECLARATIONS = b"""[declarations]
 version = 1
 [[declarations.function]]
@@ -135,7 +136,7 @@ class Suite:
                 "" if not reported else f"[Uncaught Panic] E0422: {report}" if code else report),
                 *([f"--overflow-checks={option}"] if option else []))
         self.install_packages()
-        for name, provider, _, result in PACKAGES:
+        for name, _, _, result in PACKAGES:
             if result.endswith("\n"):
                 add(f"package-{name}", self.folder / f"consumers/{name}.xr", (0, result, ""))
         return sources, options, results
@@ -153,7 +154,7 @@ class Suite:
         """Every provider is a package in the cache, and one project may use them all."""
         lock = []
         for provider in sorted({provider for _, provider, _, _ in PACKAGES}):
-            files = {"src/main.xr": (FIXTURES / f"nosuspend_packages/provider_{provider}.xr").read_bytes()}
+            files = {"src/main.xr": (FIXTURES / f"override_packages/provider_{provider}.xr").read_bytes()}
             if provider == "open":
                 files["xray.toml"] = OLD_DECLARATIONS
             data = io.BytesIO()
@@ -172,25 +173,22 @@ class Suite:
         write(project / "xray.lock", "".join(lock))
         write(project / "xray.toml", '[package]\nname = "fixture/consumer"\nversion = "1.0.0"\nmain = "ordinary.xr"\n')
         for name, provider, consumer, _ in PACKAGES:
-            text = (FIXTURES / f"nosuspend_packages/consumer_{consumer}.xr").read_text(encoding="utf-8")
+            text = (FIXTURES / f"override_packages/consumer_{consumer}.xr").read_text(encoding="utf-8")
             assert text.count('"fixture/dispatch"') == 1
             write(project / f"{name}.xr", text.replace("fixture/dispatch", f"fixture/{provider}"))
 
-    def check_package(self, name: str, provider: str, reason: str) -> None:
+    def check_package(self, name: str, reason: str) -> None:
         entry = self.folder / f"consumers/{name}.xr"
         code, output, errors = self.xray("check", entry, cwd=entry.parent)
         if reason.endswith("\n"):
             same((code, output, errors), (0, "", ""))
             return
-        module = self.home / f".xray/packages/fixture/{provider}/1.0.0/src/main.xr"
         if reason == "closed":
             place, text = f"{entry}:3:7", ("the library does not open class 'Base' for inheritance. "
                                            "Store a 'Base' in a field and write your own methods")
-        elif reason == "dispatch":
-            place, text = marked(module, "// rejected dispatch"), (
-                "another package may override this method, so the method itself must be declared nosuspend")
         else:
-            place, text = marked(entry, "// rejected override"), "a nosuspend function must not suspend: "
+            place, text = marked(entry, "// rejected override"), (
+                "E0385: the method that `value` overrides never suspends. Remove the wait: ")
         same((code, output), (1, ""))
         assert errors.startswith(f"{place}:") and text in errors.splitlines()[0], errors
         self.everywhere(entry, (code, output, errors))
@@ -328,19 +326,17 @@ class Suite:
         same(len(set(texts)), 1)
         assert b"int64_t xray_lir_entry(void)" in texts[0] and b"int main(void)" in texts[0]
         same((reports[0], reports[1:]), ("", [reports[1]] * 3))
-        assert re.fullmatch(r"Closed function suspension \(source facts\): potentially_suspending=0/([1-9]\d*) "
-                            r"synchronous=\1 may_suspend=0 unresolved=0 unavailable=0\n", reports[1]), reports[1]
+        assert re.fullmatch(r"functions that can wait: 0 of [1-9]\d*\n", reports[1]), reports[1]
         product = self.folder / "plain/main.exe"
         code, printed, report = self.xray("build", "--verbose", source, "-o", product)
         same((code, printed), (0, f"Built: {product}\n"))
         assert report.startswith(reports[1]) and "C compiler " in report, report
-        # Both instances of a generic function call a stored parameter, and nothing uses the await.
-        report = self.xray("build", "-c", "-v", FIXTURES / "suspend_report/instances.xr", "-o", output)[2]
-        found = re.search(r"potentially_suspending=(\d+)/(\d+) synchronous=(\d+) may_suspend=(\d+) unresolved=(\d+) "
-                          r"unavailable=(\d+)\n", report)
-        potential, total, synchronous, *others = map(int, found.groups())
-        same((potential, others, total - synchronous), (3, [1, 2, 0], 3))
-        assert synchronous > 0
+        # Both instances of a generic function wait only if their callback does. The one function is reported once.
+        instances = FIXTURES / "suspend_report/instances.xr"
+        report = self.xray("build", "-c", "-v", instances, "-o", output)[2]
+        assert re.fullmatch(re.escape(f"{instances}:1:4: can wait: `wait`, which may suspend, line 2\n"
+                                      f"{instances}:5:4: can wait if `f` does: `apply`\n")
+                            + r"functions that can wait: 3 of [1-9]\d*\n", report), report
 
     def check_refused_builds(self) -> None:
         """A build that fails leaves the earlier file as it is."""
@@ -435,8 +431,8 @@ def main() -> int:
     products = build_products(suite.binary, sources, suite.folder, suite.library, options)
     checks = [(f"{name} on {backend}", partial(suite.check_result, products[name][backend], results[name]))
               for name in sources for backend in BACKENDS]
-    checks += [(f"package-{name}: check", partial(suite.check_package, name, provider, result))
-               for name, provider, _, result in PACKAGES]
+    checks += [(f"package-{name}: check", partial(suite.check_package, name, result))
+               for name, _, _, result in PACKAGES]
     checks += [(f"format: {name}", partial(suite.check_format, name)) for name in (*FORMATTED, *UNFORMATTED)]
     checks += [(f"test: overflow checks {mode}", partial(suite.check_test_overflow, mode, reported, passes))
                for mode, reported, passes in (("off", False, True), ("report", True, True), ("panic", True, False))]

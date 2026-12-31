@@ -1,0 +1,7 @@
+import time
+
+@strict(suspend)
+fn nth() -> rune {
+    time.sleep(1)
+    return "雪".runes().nth(0)
+}

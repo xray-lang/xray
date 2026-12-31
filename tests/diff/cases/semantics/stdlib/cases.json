@@ -450,5 +450,8 @@
   },
   "sync_namespace_import": {
     "stdout": "100\n0\n7\n8\n42\n"
+  },
+  "parallel_plan_function_values": {
+    "stdout": "64\n128\n192\n"
   }
 }

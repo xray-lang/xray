@@ -535,10 +535,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
-    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: nosuspend sendable fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"map", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: nosuspend sendable fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
-    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, output: ref Array<T>, body: nosuspend sendable fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, initial: move A, body: nosuspend sendable fn(i64) -> A, combine: nosuspend sendable fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
+    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: sendable fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"map", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: sendable fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
+    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, output: ref Array<T>, body: sendable fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, initial: move A, body: sendable fn(i64) -> A, combine: sendable fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
     {"ParallelError", XLSP_SYM_CLASS, "type ParallelError", "Enum type", NULL, 0},
     {"Options", XLSP_SYM_CLASS, "type Options", "Class type", NULL, 0},
     {"Plan", XLSP_SYM_CLASS, "type Plan", "Class type", NULL, 0},
@@ -667,7 +667,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {
     {"recvTimeout", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, timeout: i64): WsMessage?", "", NULL, 0},
     {"ping", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn): bool", "", NULL, 0},
     {"close", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, code?: i64, reason?: string) throws(WsError): ()", "", NULL, 0},
-    {"serve", XLSP_SYM_FUNCTION, "fn(port: i64, handler: escaping sendable fn(ref WsConn), running: Atomic<bool>, maxMessage?: i64): bool", "", NULL, 0},
+    {"serve", XLSP_SYM_FUNCTION, "fn(port: i64, handler: escaping suspend sendable fn(ref WsConn), running: Atomic<bool>, maxMessage?: i64): bool", "", NULL, 0},
     {"WsError", XLSP_SYM_CLASS, "type WsError", "Enum type", NULL, 0},
     {"ParsedFrame", XLSP_SYM_CLASS, "type ParsedFrame", "Class type", NULL, 0},
     {"WsUrl", XLSP_SYM_CLASS, "type WsUrl", "Class type", NULL, 0},

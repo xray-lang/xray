@@ -73,8 +73,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     }
     XrLirCallableType shape = {.parameters=parameters, .parameter_count=node->parameter_count,
         .result=result_type, .result_element=lower_array_element(c, node->result),
-        .flags=(node->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_LIR_CALLABLE_NO_SUSPEND : 0u) |
-            (c_abi ? XR_LIR_CALLABLE_C_ABI : 0u) |
+        .flags=(c_abi ? XR_LIR_CALLABLE_C_ABI : 0u) |
             (!c_abi && (node->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_LIR_CALLABLE_SENDABLE : 0u)};
     if (good && throws) {
         shape.throws = true;

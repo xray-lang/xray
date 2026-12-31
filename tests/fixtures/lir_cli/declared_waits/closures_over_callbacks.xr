@@ -1,0 +1,104 @@
+// A closure whose type says that it never waits captures a callback of its
+// function. Each callback type also has a function that does wait.
+fn worker() -> i64 { return 7 }
+fn call(callback: fn() -> i64) -> i64 { return callback() }
+print(call(fn() -> i64 { return await go worker() }))
+
+// The closure calls the callback itself.
+fn direct(callback: fn() -> i64) -> i64 {
+    const kept: fn() -> i64 = fn() -> i64 { return callback() }
+    return kept() + callback()
+}
+print(direct(fn() -> i64 { return 8 }))
+
+// It passes the callback on.
+fn passed(callback: fn() -> i64) -> i64 {
+    const kept: fn() -> i64 = fn() -> i64 { return call(callback) }
+    return kept()
+}
+print(passed(fn() -> i64 { return 8 }))
+
+// Only one of two callbacks never waits.
+fn both(first: fn() -> i64, second: fn() -> i64) -> i64 {
+    const kept: fn() -> i64 = fn() -> i64 { return first() }
+    return kept() + second() + first()
+}
+print(both(fn() -> i64 { return 8 }, fn() -> i64 { return await go worker() }))
+
+// The value gets its type later than the closure does.
+fn later(callback: fn() -> i64) -> i64 {
+    const made = fn() -> i64 { return callback() }
+    const kept: fn() -> i64 = made
+    return kept() + made()
+}
+print(later(fn() -> i64 { return 8 }))
+
+// The callback itself gets the type, and is a closure over another callback.
+fn typed(callback: fn() -> i64) -> i64 {
+    const kept: fn() -> i64 = callback
+    return kept()
+}
+fn around(callback: fn() -> i64) -> i64 { return typed(fn() -> i64 { return callback() + 1 }) }
+print(around(fn() -> i64 { return 8 }))
+
+// The closure changes a variable too.
+fn summed(callback: fn() -> i64, count: i64) -> i64 {
+    var total = 0
+    const add: fn(i64) -> i64 = fn(k: i64) -> i64 { total += callback() * k; return total }
+    for (i in 0..count) { _ = add(i) }
+    return total
+}
+print(summed(fn() -> i64 { return 2 }, 5))
+
+// Results that own memory, results that are values, and errors.
+fn text(callback: fn() -> string) -> string {
+    const kept: fn() -> string = fn() -> string { return callback() + "!" }
+    return kept()
+}
+fn anyText(callback: fn() -> string) -> string { return callback() }
+print(text(fn() -> string { return "text" }))
+print(anyText(fn() -> string { return string(await go worker()) }))
+
+struct Point {
+    x: i64
+    y: i64
+}
+fn point(callback: fn() -> Point) -> Point {
+    const kept: fn() -> Point = fn() -> Point { return callback() }
+    return kept()
+}
+fn anyPoint(callback: fn() -> Point) -> i64 { return callback().x }
+print(point(fn() -> Point { return Point{ x: 1, y: 2 } }).y)
+print(anyPoint(fn() -> Point { return Point{ x: await go worker(), y: 0 } }))
+
+fn mapped(callback: fn(i64) -> i64) -> Array<i64> {
+    const items = [1, 2, 3]
+    const kept: fn() -> Array<i64> = fn() -> Array<i64> { return items.map(callback) }
+    return kept()
+}
+print(mapped(fn(x: i64) -> i64 { return x + 1 }))
+print([1, 2].map(fn(x: i64) -> i64 { return x + await go worker() }))
+
+enum Odd { odd { value: i64 } }
+fn checked(callback: fn(i64) throws(Odd) -> i64, n: i64) throws(Odd) -> i64 {
+    const kept: fn(i64) throws(Odd) -> i64 = fn(k: i64) throws(Odd) -> i64 { return callback(k) }
+    return kept(n)
+}
+fn anyChecked(callback: fn(i64) throws(Odd) -> i64) throws(Odd) -> i64 { return callback(1) }
+fn even(n: i64) throws(Odd) -> i64 {
+    if (n % 2 == 1) { throw Odd.odd{ value: n } }
+    return n
+}
+for (n in 1..3) {
+    try { print(checked(even, n)) } catch (e: Odd) { print("odd") }
+}
+try { print(anyChecked(fn(n: i64) throws(Odd) -> i64 { return n + await go worker() })) } catch (e: Odd) { print("odd") }
+
+// A generic function.
+fn generic<T>(value: T, callback: fn(T) -> i64) -> i64 {
+    const kept: fn(T) -> i64 = fn(v: T) -> i64 { return callback(v) }
+    return kept(value)
+}
+fn anyGeneric<T>(value: T, callback: fn(T) -> i64) -> i64 { return callback(value) }
+print(generic<string>("abc", fn(s: string) -> i64 { return 3 }))
+print(anyGeneric<string>("abc", fn(s: string) -> i64 { return await go worker() }))

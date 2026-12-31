@@ -3,7 +3,8 @@ fn slow() -> Iterator<rune> {
     yield 'D'
 }
 
-nosuspend fn readLetters() {
+@strict(suspend)
+fn readLetters() {
     const values = "ABC".runes()
     const alias = values
     print(values.hasNext(), alias.next(), values.nth(1))

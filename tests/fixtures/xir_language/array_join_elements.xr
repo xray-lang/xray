@@ -4,7 +4,8 @@ enum Color { Red, Green }
 fn separator() -> string { print("separator"); return "-" }
 fn words() -> Array<string> { print("receiver"); return ["a", "", "c"] }
 
-nosuspend fn row(cells: Array<i64>) -> string { return cells.join(" ") }
+@strict(suspend)
+fn row(cells: Array<i64>) -> string { return cells.join(" ") }
 
 fn lines(rows: Array<Array<i64>>) -> string {
     var out: Array<string> = []

@@ -33,8 +33,7 @@ static XrXirStatus view_access_uncaptured_reference(ViewAccess *a,const XrXirFun
             signature->result!=function->result || signature->element!=function->error_type ||
             !module->declarations || !module->declarations->functions)return XR_XIR_OK;
         const XrXirFunctionIdentity *identity=&module->declarations->functions[target];
-        if(((signature->flags&XR_XIR_CALLABLE_NO_SUSPEND) && !(identity->promises&XR_XIR_FUNCTION_NO_SUSPEND)) ||
-            !!(signature->flags&XR_XIR_CALLABLE_REST)!=!!(identity->promises&XR_XIR_FUNCTION_REST))return XR_XIR_OK;
+        if(!!(signature->flags&XR_XIR_CALLABLE_REST)!=!!(identity->promises&XR_XIR_FUNCTION_REST))return XR_XIR_OK;
         for(uint32_t p=0;p<signature->parameter_count;++p) {
             status=xir_receive_step(a->cells?a->cells->control:NULL,&progress);if(status!=XR_XIR_OK)return status;
             const XrXirCallableParameter *parameter=&signature->parameters[p];

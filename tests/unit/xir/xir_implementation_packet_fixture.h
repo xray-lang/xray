@@ -8,7 +8,7 @@ static XrXirStatus implementation_packet_fixture(const XrXirCompileContext *cont
     XrXirType receiver = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, argument = XR_XIR_I64;
     XrXirTypeNode nodes[2] = {0};
     nodes[0].kind = XR_XIR_TYPE_NOMINAL;
-    nodes[1].kind = XR_XIR_TYPE_CALLABLE;nodes[1].element=XR_XIR_NEVER;nodes[1].flags = 0;
+    nodes[1].kind = XR_XIR_TYPE_CALLABLE;nodes[1].element=XR_XIR_NEVER;nodes[1].flags = XR_XIR_CALLABLE_NO_SUSPEND;
     nodes[1].result = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE; nodes[1].parameter_span = 1;
     XrXirNominalDeclaration nominal = {.module={"alpha",5},.name={"Meter",5},.exported=1,.kind=XR_XIR_NOMINAL_STRUCT};
     XrXirNominalTable nominals = {&nominal,1,NULL};
@@ -52,6 +52,6 @@ static void implementation_packet_owned(const XrXirArtifact *artifact) {
     CHECK(table->records[0].bindings[0].requirement.arguments[0] == XR_XIR_I64);
     CHECK(module->declarations->functions[2].method_kind == XR_XIR_READ_METHOD);
     CHECK(module->functions[0].instructions[0].immediate == 41);
-    CHECK(module->types->nodes[1].flags == 0u);
+    CHECK(module->types->nodes[1].flags == XR_XIR_CALLABLE_NO_SUSPEND);
 }
 #endif // XIR_IMPLEMENTATION_PACKET_FIXTURE_H

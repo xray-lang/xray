@@ -57,7 +57,7 @@ static bool converts(HirTyper *t, XrHirTypeId actual, XrHirTypeId wanted) {
         return true;
     if (xr_hir_pool_is(t->tree, wanted, XR_XIR_TYPE_NULLABLE)) {
         XrHirTypeId element = xr_hir_pool_element(t->tree, wanted);
-        return element == actual || is_below(t, actual, element);
+        return element == actual || is_below(t, actual, element) || promises(t, actual, element);
     }
     if (is_scalar(wanted, XR_XIR_ERROR))
         return def_at(t, xr_hir_pool_definition(t->tree, actual))->kind == XR_HIR_DEF_ENUM ||
@@ -94,10 +94,33 @@ static bool is_awaited_place(HirTyper *t, XrHirTypeId wanted) {
         xr_hir_pool_node(t->tree, wanted)->result == XR_XIR_UNIT;
 }
 
+static XrHirTypeId named_function(HirTyper *t, XrHirTypeId type, XrHirTypeId wanted);
+static XrHirTypeId place_child(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId actual, XrHirTypeId wanted);
+
+/* A function that was read before its place was known promises what the place
+ * asks for all the same. */
+static XrHirTypeId function_in_place(HirTyper *t, XrHirId node, XrHirTypeId type, XrHirTypeId wanted) {
+    const XrHirNode *value = node_at(t, node);
+    bool made = value->kind == XR_HIR_NODE_CLOSURE;
+    if (value->kind == XR_HIR_NODE_REFERENCE) {
+        const uint8_t kind = def_at(t, subject_of(t, value->data))->kind;
+        made = kind == XR_HIR_DEF_FUNCTION || kind == XR_HIR_DEF_METHOD || kind == XR_HIR_DEF_BUILTIN_FUNCTION;
+    }
+    if (value->kind == XR_HIR_NODE_CONDITIONAL && xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_CALLABLE)) {
+        for (uint32_t arm = 1; arm < 3; ++arm)
+            (void)place_child(t, node, arm, node_at(t, child_of(t, node, arm))->type, wanted);
+        return set_type(t, node, wanted);
+    }
+    return made && type ? set_type(t, node, named_function(t, type, wanted)) : type;
+}
+
 /* Puts a child whose own type is known in its place. */
 static XrHirTypeId place_child(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId actual, XrHirTypeId wanted) {
     XrHirId child = child_of(t, node, at);
     if (wanted == HIR_FREE || actual == wanted || is_awaited_place(t, wanted) || !healthy(t))
+        return actual;
+    actual = function_in_place(t, child, actual, wanted);
+    if (actual == wanted)
         return actual;
     if (child == t->path_root && actual == json_object(t))
         return actual; /* the path starts at an object */
@@ -113,6 +136,12 @@ static XrHirTypeId place_child(HirTyper *t, XrHirId node, uint32_t at, XrHirType
 static XrHirTypeId infer_child(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId wanted) {
     XrHirId child = child_of(t, node, at);
     return child ? place_child(t, node, at, infer(t, child, wanted), wanted) : 0;
+}
+
+/* The type of a child whose value is kept. The type of a function in it says
+ * whether a call waits, for the calls do not see the function. */
+static XrHirTypeId keep_child(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId actual) {
+    return place_child(t, node, at, actual, xr_hir_pool_settled(t->tree, actual));
 }
 
 /* The type a collection or function literal is read in, without the optional

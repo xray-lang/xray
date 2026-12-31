@@ -28,7 +28,7 @@ static void match_types(HirTyper *t, HirBinder *binder, XrHirTypeId formal, XrHi
     if (xr_xir_type_is_parameter(plain)) {
         uint32_t at = (uint32_t)plain - XR_XIR_TYPE_PARAMETER_BASE;
         if (at < binder->count && !binder->with[at])
-            binder->with[at] = actual;
+            binder->with[at] = xr_hir_pool_settled(t->tree, actual);
         return;
     }
     const XrXirTypeNode *from = xr_hir_pool_node(t->tree, formal), *to = xr_hir_pool_node(t->tree, actual);

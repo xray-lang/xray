@@ -1181,10 +1181,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (xr_xir_type_is_cell(c->source->types, target->parameters[p]) && type != XR_LIR_I64_CELL &&
                 type != XR_LIR_MAP_STRING_I64_CELL && !lower_receive_box(c, target->parameters[p])) return false;
         }
-        return (lower_adapts_error(c, f, op) || lower_closure_type(c, callee, lower_type(c, op->type))) &&
+        return (lower_adapts_callable(c, f, op) || lower_closure_type(c, callee, lower_type(c, op->type))) &&
             lower_mark(c, callee);
     }
-    if (op->op == XR_XIR_FUNCTION_WEAKEN && !lower_adapts_error(c, f, op)) {
+    if (op->op == XR_XIR_FUNCTION_WEAKEN && !lower_adapts_callable(c, f, op)) {
         if (!lower_receive_type(c, xr_xir_operand_type(f, op->args[0]))) return false;
         if (!xr_lir_callable_accepts(c->module, lower_type(c, op->type), lower_type(c, xr_xir_operand_type(f, op->args[0]))))
             return lower_unsupported(c, "function reference signature conversion");
@@ -1622,8 +1622,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
         if (!session || role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
             xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
-            (control.suspend != XR_XIR_EFFECT_NONE &&
-                (control.suspend != XR_XIR_EFFECT_MAY || !lower_test_timer(c, test))) ||
+            (control.may_suspend && !lower_test_timer(c, test)) ||
             !xir_test_failure_type(c->source->types, test->error_type))
             return lower_unsupported(c, "test deadline requires a synchronous action throwing only TestFailure");
     }

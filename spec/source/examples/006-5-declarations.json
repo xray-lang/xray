@@ -173,6 +173,11 @@
       }
     }
   },
+  "decl-suspend": {
+    "fence": "xray @run @id=decl-suspend",
+    "code": "interface Source {\n    suspend fn next() -> i64\n}\n\nclass Ticks implements Source {\n    value: i64\n    init() { this.value = 0 }\n    next() -> i64 {\n        Task.yieldNow()\n        this.value += 1\n        return this.value\n    }\n}\n\nstruct Job {\n    name: string\n    body: suspend fn() -> i64\n}\n\nfn sum<S: Source>(source: S, count: i64) -> i64 {\n    var total = 0\n    for (i in 0..count) { total += source.next() }\n    return total\n}\n\nfn apply(value: i64, change: fn(i64) -> i64) -> i64 { return change(value) }\n\n@strict(suspend)\nfn twice(n: i64) -> i64 { return apply(n, fn(x: i64) -> i64 { return x * 2 }) }\n\nconst ticks = Ticks()\nconst job = Job{ name: \"sum\", body: fn() -> i64 { return sum(ticks, 3) } }\nprint(job.name, twice(job.body()))",
+    "output": "sum 12\n"
+  },
   "decl-unsafe-fn": {
     "fence": "xray @id=decl-unsafe-fn @run",
     "code": "import mem\n\n// 调用者保证：从 address 起的 count 个字节有效。\nunsafe fn total(address: Ptr<u8>, count: i64) -> i64 {\n    var sum = 0\n    for (var i = 0; i < count; i++) {\n        sum += unsafe { address[i] } as i64\n    }\n    return sum\n}\n\n// buffer 同时给出地址和长度，所以这个函数自己就能保证前提，调用者不用写 unsafe。\nfn totalOf(buffer: mem.Buffer) -> i64 {\n    return unsafe { total(buffer.borrowPtr(), len(buffer)) }\n}\n\nfn main() {\n    var buffer = mem.Buffer(4)\n    unsafe { mem.set(buffer.borrowPtr(), 2, len(buffer)) }\n    print(totalOf(buffer))   // 输出：8\n}\n\nmain()",

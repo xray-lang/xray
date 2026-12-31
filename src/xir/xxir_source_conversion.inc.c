@@ -52,7 +52,8 @@ static bool source_conversion_emit(SourceContext *ctx,const XrXirTypedConversion
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_IDENTITY)return true;
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_INTERFACE)return source_interface_injection(ctx,conversion,value);
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_NULLABLE && conversion->declared_bound!=conversion->source) {
-        if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,conversion->declared_bound,
+        const XrXirOp view=xr_xir_type_is_callable(&ctx->types,conversion->source)?XR_XIR_FUNCTION_WEAKEN:XR_XIR_COPY;
+        if(!source_recipe_record(ctx,(XrXirInstruction){view,conversion->declared_bound,
             {value->id,0},{0},0,{0}},value))return false;
     }
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_DATA_UNION && conversion->selected_member!=conversion->source) {

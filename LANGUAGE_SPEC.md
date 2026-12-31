@@ -376,13 +376,13 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `after` | `select` timeout arm (`after 1000 => ...`) |
 | `panic` | Reserved word. Runtime panics cannot be caught (§8.2) |
 | `throws` | after the parameter list of a function, method, initializer, fn lambda, or function type; declares its error type |
-| `escaping` | Before `fn` or `nosuspend fn` in a parameter type, allowing the function value to outlive the invocation |
+| `escaping` | Before `fn` or `suspend fn` in a parameter type, allowing the function value to outlive the invocation |
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `main` | Prefix of a function declaration or type that runs only on the main thread (§5.2.11), the `go(main)` option (§10.2), and `@entry(main)` in the entry file |
-| `nosuspend` | Prefix of a function declaration or type that promises not to suspend |
 | `open` | Permits inheritance from other files in `export open class` (§5.3). An ordinary name elsewhere |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | Prefix of a function declaration or type that needs the thread to stay the same (§5.2.11), and the `go(pinned)` option (§10.2) |
+| `suspend` | Prefix of a function type, an interface method or an overridable method whose calls can suspend (§2.8, §5.2.11); also the argument of `@strict(suspend)` |
 | `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
 <!-- /xr-source -->
 
@@ -1528,11 +1528,19 @@ matching the expression side and §2.7 — a comma makes a tuple, `(T)` groups �
 a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
-An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and it cannot be a `main fn` or a `pinned fn`. It may suspend. Use `nosuspend sendable fn` to require both guarantees, or `escaping sendable fn` for a connection handler retained by the server. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
+An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and it cannot be a `main fn` or a `pinned fn`. Write `suspend sendable fn` when a call of it can suspend, and `escaping suspend sendable fn` for a connection handler that a server keeps. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
 
-A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
+**Suspension in function types**
 
-A function type may also carry the contextual prefix `pinned` or `main`, as in `pinned fn() -> T` and `main fn()`, for the thread that the function value asks for; §5.2.11 has the rules. At most one of them is written, before or after `nosuspend`. A `pinned` function value converts only to a `pinned` or `main` function type, and a `main` function value only to a `main` one. A `CFn` callback cannot ask for a thread.
+A function type is synchronous unless it says otherwise: calling a value of type `fn(T1, T2) throws(E) -> R` never suspends. Write `suspend fn(T1, T2) throws(E) -> R` when a call can suspend. `suspend` stands after `escaping` and before `sendable`, `main`, `pinned` and `fn`. It is a contextual keyword, recognized only before the `fn` of a function type or of a method declaration (§5.2.11), without crossing an ungrouped statement line boundary. It is an ordinary name elsewhere. It belongs to the identity of the function type, independently of `throws(E)`, and survives aliases, nullable types and nesting.
+
+- A `fn` value may stand where a `suspend fn` is wanted, but not the reverse (`E0352`). When a function reference or a function literal stands where a `fn` is wanted, the compiler checks that it never suspends. Otherwise it reports `E0385` and lists the calls from that function to the cause.
+- Fields, elements, results, `escaping` parameters, type arguments, module variables, local variables with a written type, and the parameters of interface methods and of functions without a body go by the type that is written. A module variable without a written type, a member of a tuple, an element of an array or Map literal and a local variable that a `ref` refers to are synchronous `fn` values. Any other local variable without a written type follows the functions that it holds.
+- A non-escaping parameter of a function, method or function literal whose type is itself a function type without `sendable` never carries `suspend` (`E0374`). The body decides: a function that calls the parameter suspends when its argument does; a function that puts it where a `fn` is wanted needs an argument that never suspends, and a call that breaks this is reported there as `E0385`; a function that does not use it asks for nothing. The result is part of the function summary and of the module interface. A `suspend` that comes from an alias has no effect on such a parameter.
+- When a function reference is used as a value, its own function parameters go by the second rule: they are synchronous unless the type of the place says `suspend fn`.
+- A `CFn` never suspends.
+
+A function type may also carry the contextual prefix `pinned` or `main`, as in `pinned fn() -> T` and `main fn()`, for the thread that the function value asks for; §5.2.11 has the rules. At most one of them is written, after `suspend`. A `pinned` function value converts only to a `pinned` or `main` function type, and a `main` function value only to a `main` one. A `CFn` callback cannot ask for a thread.
 
 **Function parameter invocation lifetime**
 
@@ -1541,8 +1549,8 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - A non-escaping parameter can be called, forwarded to another non-escaping parameter, bound to a local constant or variable, selected by a conditional expression, and captured by a non-escaping local closure. Aliases, conditional values and capturing closures preserve its restriction.
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
 - Non-escaping values cannot be ordinary generic `T` values, or arguments or captures of `go`, Task or generators. Structured joining preserves this boundary. Monomorphization preserves the storable contract of an original `T` parameter.
-- Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules. `CFn` retains its `nosuspend` requirement.
-- A suspension summary combines intrinsic suspension with each non-escaping function argument, including unused parameters. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. A definition-level `nosuspend` promise must hold for every argument allowed by its signature. Escaping parameters and fixed stored function values use the type effect bits.
+- Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules.
+- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. The promise of `@strict(suspend)` (§5.2.11) must hold for every argument that the signature allows.
 - A non-escaping closure may capture loans such as Slice and `ref`. A closure retaining a loan cannot escape, and violations report `E0383`. Borrow origin, lifetime and exclusive-access checks continue to apply.
 - Overrides, interface implementations and function-type matching require exact equality of each function parameter's `escaping` flag.
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
@@ -1559,7 +1567,7 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 ```
 <!-- /xr-source -->
 
-A final READ rest is written `fn(...T) -> R`, or `fn(P, ...T) -> R` with a fixed prefix. Rest is an authentic callable type fact: the physical Array in the body does not make it equal or implicitly adaptable to `fn(Array<T>) -> R` or a fixed-arity type. Function values, generic substitution, nested types, formatting and cold-library reception retain the fact. Existing error, root and `nosuspend` matching remains independent; this does not introduce a C varargs ABI.
+A final READ rest is written `fn(...T) -> R`, or `fn(P, ...T) -> R` with a fixed prefix. Rest is an authentic callable type fact: the physical Array in the body does not make it equal or implicitly adaptable to `fn(Array<T>) -> R` or a fixed-arity type. Function values, generic substitution, nested types, formatting and cold-library reception retain the fact. Errors, the thread and `suspend` are still matched by their own rules; this does not introduce a C varargs ABI.
 
 #### 2.8.1 Function Error Types and Closures
 
@@ -3008,7 +3016,7 @@ Cooperative CPU yielding uses `Task.yieldNow()` (see §10.10); bare `yield` is n
 
 yield expr delivers one owned element and parks the producer; yield () delivers a real Unit element rather than EOS. Task.yieldNow() produces no element and returns the current task to the scheduler queue. Neither keeps a suspended call on the host C stack.
 
-hasNext() may advance the producer to a yield, terminal outcome or actual external wait. Repeated hasNext() preserves a cache without advancing again. next() transfers one element owner and reports E0432 on exhaustion (§5.3.5). Consumption may suspend through the producer and cannot promise no_suspend at its definition. Creating a lazy Iterator neither executes production nor immediately inherits its throw.
+hasNext() may advance the producer to a yield, terminal outcome or actual external wait. Repeated hasNext() preserves a cache without advancing again. next() transfers one element owner and reports E0432 on exhaustion (§5.3.5). Whether consumption can suspend follows the producer that reaches it. Creating a lazy Iterator neither executes production nor immediately inherits its throw.
 
 #### 3.16.2 Generator waits and one consumer
 
@@ -3682,8 +3690,8 @@ work()
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe modifier is allowed on module-level declarations.
 ThreadModifier ::= 'main' | 'pinned'
 EntryMark ::= '@' 'entry' '(' 'main' ')'
            // On a line of its own, before the first import or declaration of the entry file.
@@ -3773,7 +3781,7 @@ localhost 443 true
 - Defaults may use private names accessible to their declaration; exported callers gain no direct access to those names. Check defaults at their declaration and execute through the same Checked specialization and revalidation pipeline, without caller-side rebinding or runtime AST expansion that bypasses authority. Constructor argument defaults run before field defaults and the constructor body and cannot observe partially constructed `this`.
 
 - Ordinary generic calls complete type-argument inference and all constraint proofs from explicit arguments and existing result context before evaluating omitted defaults. An omitted default contributes no additional caller-side inference evidence; its definition still checks against the formal generic type and original constraints.
-- Default computation does not inherit the body promises of the called function or constructor. Expecting a `no_suspend` callable constrains that returned callable, not automatically the computation producing it. A constructor body's `no_suspend` promise does not automatically forbid suspension in defaults evaluated beforehand by the caller; complete evaluation must still satisfy the actual caller's promises.
+- Default computation does not inherit the body promises of the called function or constructor. Expecting a synchronous function value constrains that value only, not the expression that computes it. A constructor whose body never suspends does not forbid suspension in defaults evaluated beforehand by the caller; complete evaluation must still satisfy the actual caller's promises.
 
 ##### Named Argument Binding
 
@@ -3929,7 +3937,7 @@ sum(1, 2, 3)        // total = 6
 
 - An ordinary named function or a method may declare one final READ rest parameter, `...name: T`, without a default, `ref` or `move`. Instance and static methods of a class, struct or enum follow the same rules. Anonymous functions, constructors, operators and interface members cannot have one. Nested named functions retain authentic capture and owner rules.
 - An overriding method has a rest parameter exactly when the method it overrides has one. A method with a rest parameter does not satisfy an interface requirement written with `Array<T>`.
-- The body receives a read-only `Array<T>` binding. Elements meet existing Array storage and copying requirements; rest adds no Sendable or NoSuspend promise. Ordinary value copying, COW, identity and failed cleanup apply.
+- The body receives a read-only `Array<T>` binding. Elements meet existing Array storage and copying requirements; rest does not ask them to be Sendable. Ordinary value copying, COW, identity and failed cleanup apply.
 - Fixed parameters retain ordinary argument and default rules. Legal trailing defaults precede rest; a dynamic Array cannot supply fixed parameters.
 - Function values retain their rest shape, `fn(...T) -> R` or `fn(P, ...T) -> R`. These are distinct from ordinary `fn(Array<T>) -> R` and fixed-arity functions, without implicit adapters. Existing result, error and execution-promise matching still applies. Calling a function value does not acquire declaration defaults.
 - Calls may use static Tuple spreads and at most one final Array spread of the same element type (§3.9), after ordinary rest arguments. The tail becomes one owned Array. Evaluate explicit arguments once from left to right, then omitted fixed-prefix defaults.
@@ -4147,9 +4155,56 @@ allow = []
 
 Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and error signatures are independent.
 
-#### Source Declarations of Non-Suspension
+#### `suspend fn` and `@strict(suspend)`: declaring whether a call can suspend
 
-Write `nosuspend fn` on a module-level function, class method or interface method requirement to promise non-suspension. A function's own promise and a callable parameter's type appear at their respective source locations. Write the parameter as `callback: nosuspend fn(T) -> R`. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for definition-time checks on witnesses and overrides and for dispatch across packages.
+Named functions, ordinary methods and function literals carry no mark. The compiler infers from the body whether they can suspend. Only what hides the body from its callers declares it: function types (§2.8), interface methods, and methods that a subclass can override.
+
+<!-- xr-source:example decl-suspend -->
+```xray @run @id=decl-suspend
+interface Source {
+    suspend fn next() -> i64
+}
+
+class Ticks implements Source {
+    value: i64
+    init() { this.value = 0 }
+    next() -> i64 {
+        Task.yieldNow()
+        this.value += 1
+        return this.value
+    }
+}
+
+struct Job {
+    name: string
+    body: suspend fn() -> i64
+}
+
+fn sum<S: Source>(source: S, count: i64) -> i64 {
+    var total = 0
+    for (i in 0..count) { total += source.next() }
+    return total
+}
+
+fn apply(value: i64, change: fn(i64) -> i64) -> i64 { return change(value) }
+
+@strict(suspend)
+fn twice(n: i64) -> i64 { return apply(n, fn(x: i64) -> i64 { return x * 2 }) }
+
+const ticks = Ticks()
+const job = Job{ name: "sum", body: fn() -> i64 { return sum(ticks, 3) } }
+print(job.name, twice(job.body()))
+```
+```output
+sum 12
+```
+<!-- /xr-source -->
+
+- An interface method is synchronous unless it says otherwise. When an implementation can suspend, the interface writes `suspend fn next() -> i64`; without it, an implementation that suspends is reported as `E0385` at the implementation. The implementation itself does not write `suspend`. A function type that the interface leaves plain on a parameter is synchronous.
+- An override must not suspend more than the method it overrides: when the body of the parent method never suspends, an override that does is reported as `E0385` at the override. A parent method that never suspends itself but lets its subclasses do so is written `suspend fn`, and a call through a parent reference then counts as one that can suspend. `suspend` is an error (`E0374`) on static and private methods, constructors, operators, named functions, and methods that no subclass can override.
+- `@strict(suspend)` on a named function or method requires that it never suspends, whatever arguments it is given. The check covers the whole chain of calls; a violation is reported as `E0385` with that chain. On a method that can be overridden, every override has to keep to it. It does not change the function type and is not part of the module interface.
+- `yield` in a generator body is not a suspension: `@strict(suspend)` on a generator checks the other operations of the body.
+- `CFn` callbacks, the body of a dedicated thread, comparison operators and the `defer` bodies of generators must never suspend anyway and need no mark.
 
 #### `unsafe fn`: the caller keeps the promise
 
@@ -4189,7 +4244,7 @@ main()
 
 Rules:
 
-- Module-level functions and the static and instance methods of classes, structs and enums can be marked. Write `unsafe` before `nosuspend`, and every other modifier before `unsafe`, as in `private static unsafe fn`. Constructors, operators, local functions, function literals and test functions cannot be marked.
+- Module-level functions and the static and instance methods of classes, structs and enums can be marked. Write `unsafe` before `suspend`, and every other modifier before `unsafe`, as in `private static unsafe fn`. Constructors, operators, local functions, function literals and test functions cannot be marked.
 - The call must appear directly inside `unsafe { }`. That includes `go` calls and functions of another module. The implicit `iterator()` call of a `for` loop is checked the same way.
 - The marker does not turn the body into an `unsafe` block. Reading or writing a raw pointer in the body, or calling another `unsafe fn`, still needs `unsafe { }`.
 - An `unsafe fn` is not a function value: it cannot be assigned, passed as an argument, or taken as a bound method value. Where a function value is needed, wrap it in an ordinary function or closure that keeps the promise itself.
@@ -4252,7 +4307,7 @@ helper()
 ```
 <!-- /xr-source -->
 
-- **Form.** `main` or `pinned` stands right before `fn`, and only one of them may be written. `unsafe`, `nosuspend` and the other modifiers come before it, as in `export nosuspend main fn`. Module-level functions, local functions, the methods of classes, structs, enums and interfaces, `extern "C"` functions, test functions and function types can carry it. A method that does keeps its `fn`, as in `main fn draw() { }`. Constructors and field defaults cannot, because they can run anywhere.
+- **Form.** `main` or `pinned` stands right before `fn`, and only one of them may be written. `unsafe`, `suspend` and the other modifiers come before it, as in `export unsafe main fn`. Module-level functions, local functions, the methods of classes, structs, enums and interfaces, `extern "C"` functions, test functions and function types can carry it. A method that does keeps its `fn`, as in `main fn draw() { }`. Constructors and field defaults cannot, because they can run anywhere.
 - **Entry.** A program has no fixed thread by default: after a wait its top-level statements may go on on another thread, and `Task.isMain()` is `false`. A line `@entry(main)` before the first import or declaration of the entry file makes the top-level statements run on the main thread. It is written once and only in the entry file; in a library file it is refused with `E0338`. It does not change what the functions of the file ask for.
 - **Starting a task on the main thread.** Only code on the main thread may write `go(main)`. A task elsewhere that needs something done there sends the data through a Channel to a receiver on the main thread. The arguments of `go(main)` stay on the main thread, so it can take ordinary mutable objects, which need not be Sendable. What `go(main)` runs may not use an outer `var` either (§5.2.8).
 - **Function values.** A function that asks for less fits a place that allows more: a `fn` fits `pinned fn` and `main fn`, and a `pinned fn` fits `main fn`. The reverse does not hold. Keeping a `main fn` in a variable, field or container of an ordinary function type, or passing it to an `escaping fn` parameter, is refused with `E0338`.
@@ -4262,7 +4317,7 @@ helper()
 
 #### Worked Examples
 
-A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
+When a function literal stands where a synchronous `fn` is wanted, the compiler checks at its definition, under the current generic constraints, that it never suspends; specialization cannot supply a missing proof. Function values that it captures still go by their own types. Where no type is written, the body of the literal decides whether it can suspend (§2.8).
 
 A default argument expression uses the parameter's declared expected type and is checked at its definition, even if no call omits that argument. Returning a restricted callable does not promise that computing the default cannot suspend; default evaluation effects still belong to the caller when an argument is omitted.
 
@@ -4321,12 +4376,13 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | SuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodSignature Block
+                      // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
@@ -4711,7 +4767,7 @@ xray's interface implementation is **explicit** (unlike Go's structural implemen
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('suspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -4788,7 +4844,7 @@ An interface is identified by its canonical module and declaration name; an appl
 
 Inheritance must be acyclic, including unused declarations. The same originating member under the same substitution is deduplicated; same-named members from different origins merge for lookup only when their complete contracts are identical, retaining every implementation obligation. Contracts include member kind, receiver, parameter count/modes/types, result type and callable promises. A mismatch rejects as ambiguous, without choosing by inheritance, constraint or import order. Redeclaring an inherited member also requires an exact match. Parameter names do not affect signature equality, but each declaration's manifest binds its own parameter names.
 
-A witness must be a public instance method of the implementing type, exactly matching parameter, result and receiver contracts. Static, private, protected, constructor and cleanup functions cannot serve as witnesses. Apart from error-type subset covariance, no general covariance/contravariance conversion is introduced. An implementation may strengthen its own function-level `no_suspend` guarantee, but cannot strengthen caller parameter obligations or weaken interface guarantees. Merged same-named requirements must bind the same method identity of that type.
+A witness must be a public instance method of the implementing type, exactly matching parameter, result and receiver contracts. Static, private, protected, constructor and cleanup functions cannot serve as witnesses. Apart from error-type subset covariance, no general covariance/contravariance conversion is introduced. An implementation of a `suspend fn` may never suspend, but it must not suspend more than the interface says, nor require that a parameter which the interface declares `suspend fn` never suspends. Merged same-named requirements must bind the same method identity of that type.
 
 Generic constraints conjoin markers and interface applications, with identical duplicates idempotent. A derived interface entails ancestor requirements through explicit type substitution. Definition-site member access must bind a requirement identity and complete signature provided by the constraints; extra methods of a concrete argument cannot supply missing proof, and unused invalid generics reject too. Proof and cache identity must include the parameter environment. An abstract method has no checked implementation body: its `throws` signature alone determines its error type, with omission meaning `Never`. Other capabilities retain their own public contracts or unknown-callable upper bounds when undeclared. Implementations prove these obligations at definition time.
 
@@ -6567,7 +6623,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
 | `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
-The sole method of `Hashable` is `nosuspend fn hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
+The sole method of `Hashable` is the synchronous `hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
 
 <!-- xr-source:example generics-hashable-contract -->
 ```xray @check
@@ -6842,14 +6898,14 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 
 | Dimension | Language guarantee |
 |--|--|
-| Function colouring | None. Ordinary functions carry no `async` / `suspend` marker; the compiler infers whether each function may suspend. Ordinary calls never depend on that inference for legality; only contexts requiring non-suspension check it. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for those contexts and the package dispatch rule |
+| Function colouring | None. Named functions carry no `async` / `suspend` marker; the compiler infers from the body whether a function can suspend. Only function types, interface methods and methods that can be overridden declare `suspend` (§2.8, §5.2.11). Ordinary calls never depend on that inference for legality; only places that require non-suspension check it |
 | Scheduling | Cooperative: switches happen only at suspension points (`await`, channel operations, `select`, `Task.yieldNow()`, sleep, IO). Preemption is not guaranteed; a loop backedge is neither a yield point nor a cancellation checkpoint |
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
-| Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
+| Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so a `CFn` callback never suspends (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.checkpoint()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type is synchronous; write `suspend fn` when a call can suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.checkpoint()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
-Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
+A call through an interface goes by the declaration of the interface method, and a call through a parent reference goes by the parent method. The call never suspends when the interface method does not say `suspend`, or when the body of the parent method does not suspend and the method does not say so either. Implementations and overrides are checked at their own definitions, so adding one never changes a call elsewhere. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2).
 
 ### 10.2 `go` — start a coroutine
 
@@ -7044,11 +7100,11 @@ Task publication and repeated observation require copyable, Sendable T and E. Th
 
 **Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO, the wait for the members at the end of a `scope` (§10.7) and the wait for a `parallel` batch (§15.10). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
-`Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
+`Task.checkpoint()` is a suspension point for long computations and cannot be called in a function that must never suspend. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
-A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
+A synchronous call is never cancelled: a function that never suspends always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
-`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
+`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a function that must never suspend may call it, and it still returns `true` while a `defer` masks the request.
 
 An embedding host may withdraw an execution. That asks every task of the execution to cancel, the top-level code and the tasks started afterwards included: a task starts to unwind at its next cancellation point or in the wait it is in, a `defer` masks the request as usual, and a wait during cleanup completes as usual. Once the top-level code has unwound, the execution ends cancelled. The body of a `Thread` has no cancellation points and runs to its end.
 
@@ -7312,10 +7368,10 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 |--|--|
 | `Sender<T>`, `Receiver<T>` | Synchronized sending or receiving of Sendable values |
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
-| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
-| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`; `write<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
-| `sys.OsMutex` | `withLock(body: nosuspend fn())`, `tryWithLock(body: nosuspend fn()) -> bool` |
-| `sys.OsRwLock` | `read(body: nosuspend fn())`, `write(body: nosuspend fn())` |
+| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`; `write<U>(body: fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
+| `sys.OsMutex` | `withLock(body: fn())`, `tryWithLock(body: fn()) -> bool` |
+| `sys.OsRwLock` | `read(body: fn())`, `write(body: fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
 `Mutex<T>` and `RwLock<T>` guard one `Sendable` value, and only the methods in the table can use it:
@@ -7799,7 +7855,7 @@ fn test_with_assertions() {
 - Functions annotated with `@test` are auto-discovered and run by `xray test`; ordinary functions are not.
 - Test naming convention: `test_xxx` (snake_case), descriptive.
 - Tests take no arguments and return no value. Tests and hooks implicitly declare `throws(TestFailure)`. Calls to the `expect` family propagate this error by default. Other `throws(E)` calls follow §8.1.
-- Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not imply `no_suspend`.
+- Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not require that the function never suspends; write `@strict(suspend)` next to `@test` when it must not.
 - Discovery selects declarations in the current entry module only. Imported tests do not run automatically. Each test file may own module state when used as an entry; this does not relax the state restrictions on imported modules.
 - A file may contain **any number** of `@test` functions; they run in declaration order within that file. Each file runs in its own child process. Multiple files may run in parallel with `-j N`.
 
@@ -8664,7 +8720,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 `parallel` exports `forEach`, `map`, `mapInto`, `reduce` and `Plan` for structured CPU-parallel work. `parallel` is not a language keyword; import the module explicitly.
 
-Each call is one batch, and every callback has ended when it returns. A callback runs synchronously and cannot suspend, throw or start tasks. Its function type cannot require `main` or `pinned`, even when the batch uses a single lane. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
+Each call is one batch, and every callback has ended when it returns. A callback runs synchronously and cannot suspend, throw or start tasks. Its function type cannot require `main` or `pinned`, even when the batch uses a single lane. The batch itself is a suspension point (§10.4), so a function that must never suspend, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
 
 The items of a batch form blocks in their order. The two parts of `parallel.Options(workers, chunkSize)` decide separate things: `workers` is the most lanes to use, where 0 means all of them; `chunkSize` is how many items form a block, and a size that is not positive throws `ParallelError.NonPositiveChunkSize`.
 
@@ -10279,7 +10335,7 @@ Source nth(index:i64) binds the same governed declaration and produces ITERATOR_
 
 Source for-in over a built-in Iterator<T> evaluates its receiver once and obtains each owned value through the same canonical hasNext/next operations. Unit bindings have no SSA payload. Loop bindings stay readonly, and a closure captures the value from its own iteration. A real lexical cleanup helper registers before loop entry. Continue retains that registration; break, return, throw, panic and cancellation close through the existing cleanup frontier. Array snapshots and ranges retain their original path without an Iterator helper. Iterator<Unit> loops do not widen ordinary generic T argument domains.
 
-A for-in over a custom value calls iterator() exactly once through ordinary method rules, then uses the same lexical loop on its canonical Iterator result. Nominal READ methods and generic witnesses from declared interfaces retain visibility, complete arguments and defaults, generic proofs, invocation effects and real Source references. A method spelling grants no authority. A ref receiver borrows its original writable path with each selector evaluated once; the ordinary factory return ends that loan, and no value copy recovers write authority. A method that actually yields still cannot retain external ref parameters. A yield in the method's own body installs the same Generator role. Every READ or static generator method exposes one ordinary creation factory while its original body becomes a private Generator entry. Direct calls, bound method values, static method values and declared-interface witnesses select that same public factory. Defaults belong to the factory; the lexical receiver and body locals retain their original method declaration. The factory only creates a parked producer through GENERATOR_NEW; ordinary CALL never executes production. A declared function-level no_suspend constrains creation, not a producer that may wait; parameter obligations retain their actual declared types. Verified custom entries cover ordinary and generator methods, escaping bound values, generic method values, explicit calls, declared-interface witnesses and witness values, static defaults, actual factory waits/Errors and ref factories. Prelude Iterable governance, complete remaining receiver/callable capture and worker contexts, labelled/tuple loop heads and remaining legal protocols are not yet complete. An ordinary user interface is not qualified as built-in Iterable.
+A for-in over a custom value calls iterator() exactly once through ordinary method rules, then uses the same lexical loop on its canonical Iterator result. Nominal READ methods and generic witnesses from declared interfaces retain visibility, complete arguments and defaults, generic proofs, invocation effects and real Source references. A method spelling grants no authority. A ref receiver borrows its original writable path with each selector evaluated once; the ordinary factory return ends that loan, and no value copy recovers write authority. A method that actually yields still cannot retain external ref parameters. A yield in the method's own body installs the same Generator role. Every READ or static generator method exposes one ordinary creation factory while its original body becomes a private Generator entry. Direct calls, bound method values, static method values and declared-interface witnesses select that same public factory. Defaults belong to the factory; the lexical receiver and body locals retain their original method declaration. The factory only creates a parked producer through GENERATOR_NEW; ordinary CALL never executes production. Creation never suspends; `@strict(suspend)` constrains the producer body, where `yield` itself is not a suspension; parameter obligations retain their actual declared types. Verified custom entries cover ordinary and generator methods, escaping bound values, generic method values, explicit calls, declared-interface witnesses and witness values, static defaults, actual factory waits/Errors and ref factories. Prelude Iterable governance, complete remaining receiver/callable capture and worker contexts, labelled/tuple loop heads and remaining legal protocols are not yet complete. An ordinary user interface is not qualified as built-in Iterable.
 
 Internal ITERATOR_CLOSE181 has one Iterator operand, a Unit result and dedicated normal/error successors. It adds no Source close() method. Close skips ordinary producer execution and uses the common FIFO executor to finish only already registered cleanup admitted to neither throw a language Error nor suspend in the language, then resumes the consumer. Internal WAIT_ITERATOR_CLOSE7 authenticates the complete identity in the existing Call wait slot. Cancellation preserves this join without duplicate enqueue or premature unlink. The operation has no language Error or suspension effect. User defer calls to hasNext/next, time.sleep or Task.yieldNow, and escaping Errors, retain the E0387/E0392 obligations. Closing an already terminal producer returns Unit without replaying its sticky body Error. Execution failures and panics retain the common exit protocol.
 
@@ -10430,7 +10486,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a callee reaching a lent module binding and container access through another path during reference iteration, with qualification of path overlap and reference iteration in §17 |
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy`, or a borrowed value that cannot be copied is given away (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
-| `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | Legacy analyzer prohibition on generator scheduling; current Checked generators use the independent frame/consumer wait rules of §3.16.2 and actual admission limits of §17.39 |
+| `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | A function that may suspend stands where one must never suspend: a place whose type is a plain `fn`, a callback parameter that has to be synchronous, a method for an interface or parent method without `suspend fn`, or a `@strict(suspend)` function. The diagnostic lists the calls down to the cause |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | Legacy analyzer prohibition on generator defer; current Checked generators use the registered-cleanup and close rules of §3.16.3 instead |
 | `E0387` | `XR_ERR_ANALYZE_DEFER_MAY_THROW` | an error can escape a `defer` cleanup block (see §8.3.1) |
 | `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | the program exceeds the monomorphization instance budget (breadth); each instance clones a whole declaration; see §9.4 |
@@ -10591,8 +10647,7 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= ('nosuspend' | ThreadModifier)* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
-             // Each prefix is written at most once, in either order.
+FunctionType ::= 'suspend'? ('sendable' | ThreadModifier)? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -10815,8 +10870,8 @@ Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe modifier is allowed on module-level declarations.
 ThreadModifier ::= 'main' | 'pinned'
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
 ExternFnDecl ::= Visibility? ThreadModifier? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
@@ -10837,12 +10892,13 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | SuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodSignature Block
+                      // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
@@ -10856,7 +10912,7 @@ StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('suspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'

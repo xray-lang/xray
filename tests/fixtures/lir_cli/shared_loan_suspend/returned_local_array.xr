@@ -1,4 +1,4 @@
-fn make(x:i64) -> nosuspend fn() -> i64 {
+fn make(x:i64) -> fn() -> i64 {
     return fn() -> i64 { return x }
 }
 fn probe() {

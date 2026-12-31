@@ -1,0 +1,33 @@
+// A stored `fn` is an ordinary C call in an ordinary C function. Only what goes
+// through a `suspend fn` runs as a task that can be resumed.
+struct Quick {
+    run: fn(i64) -> i64
+}
+
+struct Slow {
+    run: suspend fn(i64) -> i64
+}
+
+fn quick(h: Quick, n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) { sum += h.run(i) }
+    return sum
+}
+
+@strict(suspend)
+fn strict(h: Quick, n: i64) -> i64 { return quick(h, n) + 1 }
+
+fn slow(h: Slow, n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) { sum += h.run(i) }
+    return sum
+}
+
+fn main() {
+    var step = 2
+    step += 1
+    const by = step
+    print(strict(Quick{ run: (i) => i * by }, 5))
+    print(slow(Slow{ run: (i) => { Task.yieldNow(); return i * by } }, 5))
+}
+main()

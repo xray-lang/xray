@@ -230,7 +230,7 @@ static XrRbcProgram *raw_callable_program(void) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter={.type=XR_LIR_I64};
     XrLirCallableType signature={.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64,
-        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+        .flags=XR_LIR_CALLABLE_SENDABLE};
     XrLirType callable=0,weak=0,integer=XR_LIR_I64;
     OK(xr_lir_callable_type(c.module,&signature,&callable));
     signature.flags=0; OK(xr_lir_callable_type(c.module,&signature,&weak));

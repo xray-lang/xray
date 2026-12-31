@@ -144,7 +144,7 @@ static int64_t static_entry(void *environment) { (void)environment; return 0; }
 static XrtValuePlan *signature_plan(Fixture *f,const XrtValuePlan *result) {
     size_t offset=offsetof(FnBits,owner);
     return plan_new(f,(XrtValuePlanSpec){.kind=XRT_VALUE_FUNCTION,.size=sizeof(FnBits),.alignment=alignof(FnBits),
-        .owned_offsets=&offset,.owned_count=1,.signature={.result=result,.flags=XRT_VALUE_NO_SUSPEND}});
+        .owned_offsets=&offset,.owned_count=1,.signature={.result=result,.flags=XRT_VALUE_SENDABLE}});
 }
 typedef struct Mixed { int64_t seed; XrtManagedHeader *map,*integer,*cache; } Mixed;
 static XrtValuePlan *mixed_plan(Fixture *f,XrtManagedLease code) {

@@ -122,7 +122,7 @@ HANDLE_FIELD_PATTERN = re.compile(
 )
 
 PURE_EXPORT_PATTERN = re.compile(
-    r'^(?:export)\s+(?:(?:final|move|packed|unsafe|nosuspend|main|pinned)\s+)*'
+    r'^(?:export)\s+(?:(?:final|move|packed|unsafe|main|pinned)\s+)*'
     r'(?:fn|class|struct|union|interface|enum|type|const|shared)\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)',
     re.M,
@@ -132,7 +132,7 @@ PURE_DOC_PATTERN = re.compile(
     re.M,
 )
 PURE_FN_PATTERN = re.compile(
-    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+'
+    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*'
     r'(?P<params>\((?:[^(){}]|\([^(){}]*\)|\{\s*\})*\))\s*'
     r'(?:throws\s*\((?P<error>[^(){}\n]+)\)\s*)?'

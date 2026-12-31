@@ -1,0 +1,6 @@
+// A function that arrives as an element of a tuple is a stored function.
+import time
+
+fn twice(value: i64, f: fn(i64) -> i64) -> i64 { return f(f(value)) }
+
+print(twice(...(4, (n: i64) => { time.sleep(1); return n * 2 })))

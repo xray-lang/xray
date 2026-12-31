@@ -1,0 +1,33 @@
+// Nothing here can wait, whatever functions the program stores. So no function
+// needs a form that can be stopped and resumed.
+struct Quick {
+    run: fn(i64) -> i64
+}
+
+class Table {
+    private const _steps: Array<fn(i64) -> i64>
+    init(steps: move Array<fn(i64) -> i64>) { this._steps = move steps }
+    all(n: i64) -> i64 {
+        var value = n
+        for (step in this._steps) { value = step(value) }
+        return value
+    }
+}
+
+fn quick(h: Quick, n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) { sum += h.run(i) }
+    return sum
+}
+
+@strict(suspend)
+fn strict(h: Quick, n: i64) -> i64 { return quick(h, n) + 1 }
+
+fn main() {
+    var step = 2
+    step += 1
+    const by = step
+    print(strict(Quick{ run: (i) => i * by }, 5))
+    print(Table([(n) => n + by, (n) => n * by]).all(4))
+}
+main()

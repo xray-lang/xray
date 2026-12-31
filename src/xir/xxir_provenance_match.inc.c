@@ -734,7 +734,7 @@ static XrXirStatus provenance_hashable(ProvenanceMatch *c) {
                     return XR_XIR_BAD_STRUCTURE;
             }
             XirTypeMatchRead request={c->source->types,c->destination->types,equals->arguments,count,
-                raw->nominal_type,row->nominal_type,NULL};
+                raw->nominal_type,row->nominal_type,NULL,false};
             XrXirStatus status=xir_type_match_read_controlled(c->remaining,&request,c->control,NULL,NULL);
             if(status!=XR_XIR_OK)return status;
             found=true;break;

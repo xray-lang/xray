@@ -1,3 +1,2 @@
---> 4:45
-misplaced 4:38
-the function may suspend, but this place needs a nosuspend function
+--> 4:45 E0352
+a call of this function can wait, and the type of this place is a 'fn' that never does; write 'suspend fn' there

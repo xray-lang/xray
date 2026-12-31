@@ -40,6 +40,19 @@ static XrXirStatus callable_weakening_head(const XrXirTypes *types,
         !xr_xir_error_bound_accepts(types, (*from)->element, (*to)->element)) return XR_XIR_BAD_TYPE;
     return XR_XIR_OK;
 }
+XR_FUNC bool xr_xir_callable_parameter_takes(const XrXirTypes *types, XrXirType has, XrXirType given) {
+    if (has == given) return true;
+    const XrXirTypeNode *own = xr_xir_callable_signature(types, has), *other = xr_xir_callable_signature(types, given);
+    if (!own || !other || (own->flags & XR_XIR_CALLABLE_WAIT)) return false;
+    XrXirTypeNode settled = *own;
+    settled.flags |= other->flags & XR_XIR_CALLABLE_WAIT;
+    return xr_xir_type_node_same(&settled, other);
+}
+static bool callable_parameter_fits(const XrXirTypes *types, const XrXirCallableParameter *has,
+    const XrXirCallableParameter *given) {
+    return has->mode == given->mode && has->escaping == given->escaping &&
+        xr_xir_callable_parameter_takes(types, has->type, given->type);
+}
 XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
     XrXirType source, XrXirType target, void *work_owner, bool (*charge)(void *, uint64_t)) {
     if (!work_owner || !charge) return XR_XIR_BAD_STRUCTURE;
@@ -49,8 +62,7 @@ XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
     if (status != XR_XIR_OK) return status;
     for (uint32_t p = 0; p < from->parameter_count; ++p) {
         if (!charge(work_owner, 1)) return XR_XIR_BUDGET;
-        if (from->parameters[p].type != to->parameters[p].type ||
-            from->parameters[p].mode != to->parameters[p].mode || from->parameters[p].escaping != to->parameters[p].escaping) return XR_XIR_BAD_TYPE;
+        if (!callable_parameter_fits(types, &from->parameters[p], &to->parameters[p])) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }
@@ -61,8 +73,7 @@ XrXirStatus xr_xir_compile_callable_weakening(const XrXirCompileContext *context
     XrXirStatus status = callable_weakening_head(types, source, target, &from, &to);
     if (status != XR_XIR_OK) return status;
     for (uint32_t p = 0; p < from->parameter_count; ++p)
-        if (from->parameters[p].type != to->parameters[p].type ||
-            from->parameters[p].mode != to->parameters[p].mode || from->parameters[p].escaping != to->parameters[p].escaping) return XR_XIR_BAD_TYPE;
+        if (!callable_parameter_fits(types, &from->parameters[p], &to->parameters[p])) return XR_XIR_BAD_TYPE;
     return XR_XIR_OK;
 }
 static XrXirStatus nominal_identities_verify(const XrXirNominalTable *table, XrXirCompileContext *budget);
@@ -333,6 +344,19 @@ static bool type_error_component(const XrXirTypes *types, XrXirType type, uint32
         ((xr_xir_type_is_enum(types,type) || error_union_node(types,type)) &&
             id-XR_XIR_CONSTRUCTED_TYPE_BASE<earlier);
 }
+/* A function type inside another type says whether a call of it waits. */
+static bool type_parts_settled(const XrXirTypes *types, const XrXirTypeNode *node) {
+    if ((node->kind != XR_XIR_TYPE_CELL && !xr_xir_callable_settled(types, node->element)) ||
+        !xr_xir_callable_settled(types, node->result)) return false;
+    for (uint32_t p = 0; p < xr_xir_type_parameter_slots(node); ++p)
+        if (node->kind == XR_XIR_TYPE_CALLABLE ? !xr_xir_callable_parameter_settled(types, &node->parameters[p]) :
+            !xr_xir_callable_settled(types, node->parameters[p].type)) return false;
+    for (uint32_t a = 0; a < node->nominal.argument_count; ++a)
+        if (!xr_xir_callable_settled(types, node->nominal.arguments[a])) return false;
+    for (uint32_t f = 0; f < node->nominal.field_count; ++f)
+        if (!xr_xir_callable_settled(types, node->nominal.fields[f])) return false;
+    return true;
+}
 static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCompileContext *remaining) {
     const XrXirTypeNode *node = &types->nodes[index];
     uint32_t span = 0;
@@ -476,7 +500,7 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
         }
     } else return XR_XIR_BAD_TYPE;
     if (types->nominals && types->nominals->identities && span) return XR_XIR_BAD_TYPE;
-    return node->parameter_span == span ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    return node->parameter_span == span && type_parts_settled(types, node) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 XR_FUNC uint32_t xr_xir_type_node_hash(const XrXirTypeNode *node) {
     uint32_t key[] = {node->kind, (uint32_t)node->element, (uint32_t)node->result, node->flags, node->parameter_count,

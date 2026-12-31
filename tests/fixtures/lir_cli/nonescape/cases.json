@@ -9,7 +9,7 @@
     "stdout": "7\n"
   },
   "cleanup_cell_write_after_registration": {
-    "source_error": ":6:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+    "source_error": ":7:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
   },
   "cleanup_cell_write_before_registration": {
     "stdout": "7\n"
@@ -25,37 +25,37 @@
   },
   "cleanup_first_panic_branch": {
     "exit": 1,
-    "stderr": "[Uncaught Panic] E0445: after write\n    at {source}:10:13\n"
+    "stderr": "[Uncaught Panic] E0445: after write\n    at {source}:11:13\n"
   },
   "cleanup_lifo_first_panic_after_write": {
-    "source_error": ":8:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+    "source_error": ":9:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
   },
   "cleanup_lifo_read_then_suspend": {
     "stdout": "7\n"
   },
   "cleanup_lifo_real_panic_before_restore": {
     "exit": 1,
-    "stderr": "[Uncaught Panic] E0445: before restore registration\n    at {source}:9:5\n"
+    "stderr": "[Uncaught Panic] E0445: before restore registration\n    at {source}:10:5\n"
   },
   "cleanup_lifo_restore_then_read": {
     "stdout": "7\n"
   },
   "cleanup_lifo_suspend_then_read": {
-    "source_error": ":6:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+    "source_error": ":7:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
   },
   "cleanup_nested_first_panic": {
     "exit": 1,
-    "stderr": "[Uncaught Panic] E0445: inner write\n    at {source}:11:17\n"
+    "stderr": "[Uncaught Panic] E0445: inner write\n    at {source}:12:17\n"
   },
   "cleanup_nested_restore": {
     "stdout": "7\n"
   },
   "cleanup_ref_fn_erasure": {
-    "source_error": ":7:13: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+    "source_error": ":8:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a `suspend fn`"
   },
   "cleanup_registered_handler": {
     "exit": 1,
-    "stderr": "[Uncaught Panic] E0445: after write outside inner handler\n    at {source}:10:13\n"
+    "stderr": "[Uncaught Panic] E0445: after write outside inner handler\n    at {source}:11:13\n"
   },
   "cleanup_snapshot_task_late": {
     "stdout": "7\n"
@@ -104,11 +104,11 @@
   "owned_scalar_capture": {},
   "ref_forward": {},
   "ref_replacement": {},
-  "ref_written_nosuspend": {
+  "ref_written_sync": {
     "stdout": "8 8\n"
   },
   "ref_written_suspending": {
-    "source_error": ":8:5: error: a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a function value that may suspend"
+    "source_error": ":9:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a `suspend fn`"
   },
   "reject_array": {
     "source_error": ":2:11: error: E0398: parameter 'callback' cannot escape through aggregate or collection storage. Declare 'callback: escaping fn(...)'"

@@ -1,6 +1,7 @@
 import parallel
 
-nosuspend fn fail(i: i64) -> i64 {
+@strict(suspend)
+fn fail(i: i64) -> i64 {
     return 100 / (i - 87)
 }
 

@@ -11,12 +11,14 @@ const invalid = Atomic<i64>(0)
 const visits = Atomic<i64>(0)
 const stateSum = Atomic<i64>(0)
 
-nosuspend fn initialize(lane: i64) -> i64 {
+@strict(suspend)
+fn initialize(lane: i64) -> i64 {
     initialized.add(1, Ordering.Relaxed)
     return 10 + lane
 }
 
-nosuspend fn visit(state: i64, index: i64) {
+@strict(suspend)
+fn visit(state: i64, index: i64) {
     if (index == 0 || index == 512) {
         pairStates.add(state, Ordering.Relaxed)
         entered.add(1, Ordering.Relaxed)
@@ -28,7 +30,8 @@ nosuspend fn visit(state: i64, index: i64) {
     visits.add(1, Ordering.Relaxed)
 }
 
-nosuspend fn countState(state: i64, index: i64) {
+@strict(suspend)
+fn countState(state: i64, index: i64) {
     stateSum.add(state, Ordering.Relaxed)
 }
 

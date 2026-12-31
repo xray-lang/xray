@@ -1,0 +1,1 @@
+fn bad(action: suspend fn(i64) => i64) {}

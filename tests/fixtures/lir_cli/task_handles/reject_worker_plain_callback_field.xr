@@ -1,7 +1,8 @@
 struct Routes {
-    callback: nosuspend fn() -> i64
+    callback: fn() -> i64
 }
-nosuspend fn named() -> i64 { return 1 }
+@strict(suspend)
+fn named() -> i64 { return 1 }
 fn launch(routes: Routes) -> i64 { return routes.callback() }
 fn run() {
     const task = go launch(Routes{callback: named})

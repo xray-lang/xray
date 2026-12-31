@@ -96,7 +96,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
         CHECK(xir_native_callable_verify(module, i) == XR_XIR_OK);
         XrXirEffectFacts facts = xr_xir_effects_read(effects, i);
         CHECK(facts.status == XR_XIR_OK && module->functions[i].error_type == XR_XIR_NEVER &&
-            facts.control.suspend == (suspends ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
+            facts.control.may_suspend == suspends);
         reject_forged(module, i);
         ++declared;
         waiting += suspends;
@@ -108,7 +108,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     for (uint32_t function = wrapper, step = 0; !reached; ++step) {
         CHECK(step < module->function_count);
         XrXirEffectFacts facts = xr_xir_effects_read(effects, function);
-        CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_MAY &&
+        CHECK(facts.status == XR_XIR_OK && facts.control.may_suspend &&
             facts.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL);
         function = facts.suspend_witness.callee;
         reached = xr_native_entry(module->declarations->functions[function].native_callable);

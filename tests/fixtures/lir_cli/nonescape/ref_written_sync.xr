@@ -1,0 +1,14 @@
+type Quiet = fn() -> i64
+@strict(suspend)
+fn first() -> i64 { return 7 }
+@strict(suspend)
+fn second() -> i64 { return 8 }
+fn invoke(callback: fn() -> i64) -> i64 { return callback() }
+fn replace(callback: ref Quiet) { callback = second }
+@strict(suspend)
+fn probe() {
+    var callback: Quiet = first
+    replace(ref callback)
+    print(invoke(callback), callback())
+}
+probe()

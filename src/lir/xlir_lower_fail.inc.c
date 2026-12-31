@@ -283,9 +283,9 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
         return false;
     if (call->op == XR_LIR_CALL_INDIRECT) {
         XrLirCallableType signature;
-        return call->operand_count &&
+        return call->operand_count && !(call->bits & XR_LIR_CALL_SYNC) &&
             xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) == XR_LIR_OK &&
-            !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+            !signature.throws;
     }
     if (!call->callee.id || call->callee.id > m->function_count) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];

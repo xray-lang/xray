@@ -1,5 +1,5 @@
 import time
-fn capture(n: i64) -> fn(i64) -> i64 {
+fn capture(n: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 { time.sleep(1); return n + x }
 }
 fn number() -> i64 { time.sleep(1); return 40 }

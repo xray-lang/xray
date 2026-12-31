@@ -646,7 +646,7 @@ static void record_field_frontier(void) {
         XrLirType field = XR_LIR_TYPE_INVALID, output = XR_LIR_I64;
         if (n < sizeof(rejected) / sizeof(*rejected)) field = rejected[n];
         else if (n == sizeof(rejected) / sizeof(*rejected)) {
-            XrLirCallableType signature = {.result=XR_LIR_I64, .flags=XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND};
+            XrLirCallableType signature = {.result=XR_LIR_I64, .flags=XR_LIR_CALLABLE_C_ABI};
             OK(xr_lir_callable_type(m, &signature, &field));
         } else
             OK(xr_lir_cell_type(m, (XrLirCellType){XR_LIR_I64,0}, &field));

@@ -99,7 +99,7 @@ static bool member_equal(MemberContext *c, XrXirType a, XrXirType b) {
     if (a == b) return true;
     XrXirTypes from = c->types;
     XrXirCompileContext match = c->remaining;
-    XirTypeMatchRead use={&from,&c->types,c->root_arguments,c->root_count,a,b,c->read};
+    XirTypeMatchRead use={&from,&c->types,c->root_arguments,c->root_count,a,b,c->read,false};
     XrXirStatus status = xir_type_match_read(&match,&use);
 
     if (status != XR_XIR_OK && status != XR_XIR_BAD_TYPE) c->status = status;
@@ -318,7 +318,7 @@ static bool member_condition_contains(MemberContext *c, XrXirConstraint facts, X
             bool same = true;
             for (uint32_t p = 0; same && p < a->count; ++p) {
                 XrXirCompileContext match = parents.remaining;
-                XirTypeMatchRead use={&parents.types,&c->types,c->root_arguments,c->root_count,a->arguments[p],wanted->arguments[p],c->read};
+                XirTypeMatchRead use={&parents.types,&c->types,c->root_arguments,c->root_count,a->arguments[p],wanted->arguments[p],c->read,false};
                 XrXirStatus status = xir_type_match_read(&match,&use);
 
                 if (status != XR_XIR_OK && status != XR_XIR_BAD_TYPE) parents.status = status;

@@ -1,0 +1,13 @@
+// The type of a kept function fills in for a type parameter, also where that
+// parameter is the argument or the result of a callback.
+fn invoke<A, B>(callback: fn(A) -> B, value: A) -> B { return callback(value) }
+fn hold<A>(callback: fn(A) -> i64, value: A) -> i64 { return callback(value) }
+fn same(f: escaping fn(i64) -> i64) -> fn(i64) -> i64 { return f }
+fn use(f: escaping fn(i64) -> i64) -> i64 { return f(4) }
+fn make(n: i64) -> fn(i64) -> i64 { return (x) => x * n }
+fn two(x: i64) -> i64 { return x * 2 }
+
+const both = invoke<fn(i64) -> i64, fn(i64) -> i64>
+const argument = hold<fn(i64) -> i64>
+const result = invoke<i64, fn(i64) -> i64>
+print(both(same, two)(4), argument(use, two), result(make, 3)(5))

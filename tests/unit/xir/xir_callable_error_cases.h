@@ -112,7 +112,7 @@ static void callable_error_interface(const XrXirCompileContext *work) {
     XrXirTypeNode nodes[2]={
         {.kind=XR_XIR_TYPE_NOMINAL},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,
-         .result=XR_XIR_I64,.parameter_span=1}};
+         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_NO_SUSPEND,.parameter_span=1}};
     XrXirNominalDeclaration nominal={.module={"alpha",5},.name={"Meter",5},.exported=1,
         .kind=XR_XIR_NOMINAL_STRUCT};
     XrXirNominalTable nominals={&nominal,1,NULL};
@@ -193,7 +193,8 @@ static void callable_error_fixture(CallableErrorFixture *f,XrXirType error) {
     f->nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_I64,.result=XR_XIR_STRING};
     for (uint32_t n=0;n<2;++n) f->nodes[n+2]=(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={.arguments=&f->map_arguments[n],.argument_count=1}};
-    f->nodes[4]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=error,.result=XR_XIR_I64};
+    f->nodes[4]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=error,.result=XR_XIR_I64,
+        .flags=XR_XIR_CALLABLE_NO_SUSPEND};
     f->nodes[5]=f->nodes[4];f->nodes[5].element=error==XR_XIR_ERROR?XR_XIR_NEVER:XR_XIR_ERROR;
     uint32_t type_count=6;
     if (error!=XR_XIR_NEVER && error!=XR_XIR_ERROR) {
@@ -257,7 +258,7 @@ static void callable_error_resign(XrXirCheckedPacket *packet) {
     xr_sha256_final(&digest,packet->bytes+32);
 }
 static void callable_error_bad_packet(const XrXirCompileContext *work,const XrXirCheckedPacket *packet,XrXirType error) {
-    const uint32_t words[]={XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_I64,(uint32_t)error,0};
+    const uint32_t words[]={XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_I64,(uint32_t)error,XR_XIR_CALLABLE_NO_SUSPEND};
     uint8_t pattern[sizeof(words)];
     for (size_t w=0;w<sizeof(words)/sizeof(words[0]);++w)
         for (uint32_t b=0;b<4;++b) pattern[w*4+b]=(uint8_t)(words[w]>>(b*8));

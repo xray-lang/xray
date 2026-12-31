@@ -93,6 +93,7 @@ typedef struct SourceInput {
     bool call_observations;
     bool validation_only;
     const XrNativePackagePlan *native_package;
+    const XrXirWaitListener *waits;
     XrXirSourceText text;
     const XrModuleOverlayInput *overlays;
     size_t overlay_count;
@@ -222,6 +223,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
         goto done;
     }
     ctx.target = request->target;
+    ctx.waits = input.waits;
     ctx.native_package = input.native_package;
     ctx.compile = *request->context;
     ctx.mistakes = mistakes;
@@ -461,11 +463,11 @@ XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *request,
 }
 
 XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest *request,
-    const XrNativePackagePlan *package, XrXirSourceResult *output,
+    const XrNativePackagePlan *package, const XrXirWaitListener *waits, XrXirSourceResult *output,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
     XrXirSourceResult discarded = {0};
     XrXirStatus status = source_check_input(request,
-        (SourceInput){.native_package = package, .validation_only = !output},
+        (SourceInput){.native_package = package, .waits = waits, .validation_only = !output},
         output ? output : &discarded, diagnostic, failure);
     xr_xir_compile_source_result_free(&discarded);
     return status;
@@ -473,7 +475,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest 
 
 XR_FUNC XrXirStatus xr_xir_compile_source_validate(const XrXirSourceRequest *request,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    return xr_xir_compile_source_project_file(request, NULL, NULL, diagnostic, failure);
+    return xr_xir_compile_source_project_file(request, NULL, NULL, NULL, diagnostic, failure);
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_check_entry_sha256(const XrXirSourceRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure,

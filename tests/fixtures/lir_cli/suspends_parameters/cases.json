@@ -1,12 +1,12 @@
 {
   "accepted": {
-    "stdout": "7\n7\n7\n7\n7\n7\n7\n7\n7\n7\ntrue\n"
+    "stdout": "7\n7\n7\n7\n7\n7\n7\n7\n7\n7\ntrue\n7\n7\n7\n"
   },
   "defer": {
     "stdout": "7\n8\n"
   },
   "refused": {
-    "source_error": ":6:55: error: a nosuspend function must not suspend: the closure at line 6 -> parameter `callback` of `apply1` -> `apply1` -> the closure at line 5, which may suspend\n{source}:10:75: error: a nosuspend function must not suspend: the closure at line 10 -> parameter `callback` of the closure at line 10, which calls a function value that may suspend\n{source}:14:55: error: a nosuspend function must not suspend: the closure at line 14 -> `apply3`, which calls a function value that may suspend\n{source}:19:55: error: a nosuspend function must not suspend: the closure at line 19 -> parameter `callback` of `outer4` -> the closure at line 19, which may suspend\n{source}:24:55: error: a nosuspend function must not suspend: the closure at line 24 -> `apply5` -> the closure at line 23, which calls a function value that may suspend\n{source}:29:55: error: a nosuspend function must not suspend: the closure at line 29 -> parameter `callback` of `apply6` -> the closure at line 29, which may suspend\n{source}:36:55: error: a nosuspend function must not suspend: the closure at line 36 -> parameter `callback` of `call7` -> the closure at line 36, which may suspend\n{source}:41:55: error: a nosuspend function must not suspend: the closure at line 41 -> parameter `callback` of `ignore8` -> the closure at line 41, which may suspend"
+    "source_error": ":6:31: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 6 -> parameter `callback` of `apply1` -> `apply1` -> the closure at line 5, which may suspend\n{source}:11:52: error: E0385: `outer2` needs a function that never suspends for `callback`, see line 10 there: the closure at line 11 -> the closure at line 11, which may suspend\n{source}:16:31: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 16 -> parameter `callback` of `apply3` -> the closure at line 16, which may suspend\n{source}:23:52: error: E0385: `call4` needs a function that never suspends for `callback`, see line 22 there: the closure at line 23 -> the closure at line 23, which may suspend"
   },
   "borrowed_capture": {
     "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
@@ -15,9 +15,9 @@
     "stdout": "14 35 3 15\n"
   },
   "through_value_suspending": {
-    "source_error": ":5:5: error: a nosuspend function must not suspend: `limited` -> parameter `f` of the closure at line 4 -> `slow` -> `sleep` -> `__sleep`, which may suspend"
+    "source_error": ":6:18: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: `slow` -> `sleep` -> `__sleep`, which may suspend"
   },
   "through_value_written_type": {
-    "source_error": ":6:5: error: a nosuspend function must not suspend: `limited` -> parameter `f` of the closure at line 5 -> `limited`, which calls a function value that may suspend"
+    "stdout": "7\n"
   }
 }

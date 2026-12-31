@@ -1,11 +1,11 @@
 import runtime
 import time
-fn call(ready: Sender<i64>, cb: escaping sendable fn() -> i64) {
+fn call(ready: Sender<i64>, cb: escaping suspend sendable fn() -> i64) {
     _ = ready.send(1)
     print(cb())
 }
 fn group(ready: Sender<i64>, value: i64) {
-    const cb: sendable fn() -> i64 = fn() -> i64 {
+    const cb: suspend sendable fn() -> i64 = fn() -> i64 {
         time.sleep(10000)
         return value
     }

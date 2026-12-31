@@ -8,13 +8,13 @@ class Response {
     init(number: i64) { this.number = number }
 }
 
-nosuspend fn fast(req: Request) -> Response { return Response(req.number + 2) }
+fn fast(req: Request) -> Response { return Response(req.number + 2) }
 
-fn now(callback: escaping nosuspend sendable fn(Request) -> Response) -> i64 {
+fn now(callback: escaping sendable fn(Request) -> Response) -> i64 {
     return callback(Request(38)).number
 }
 
-fn serve(callback: escaping sendable fn(Request) -> Response) -> i64 {
+fn serve(callback: escaping suspend sendable fn(Request) -> Response) -> i64 {
     const req = Request(41)
     Task.yieldNow()
     callback(req)
@@ -25,7 +25,7 @@ fn serve(callback: escaping sendable fn(Request) -> Response) -> i64 {
 
 fn run(delta: i64) {
     const extra = delta
-    const wait: sendable fn(Request) -> Response = fn(req: Request) -> Response {
+    const wait: suspend sendable fn(Request) -> Response = fn(req: Request) -> Response {
         Task.yieldNow()
         return Response(req.number + extra)
     }

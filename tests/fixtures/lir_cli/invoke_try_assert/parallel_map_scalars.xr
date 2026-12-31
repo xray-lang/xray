@@ -2,16 +2,19 @@ import parallel
 
 const arrived = Atomic<i64>(0)
 
-nosuspend fn byteAt(index: i64) -> u8 {
+@strict(suspend)
+fn byteAt(index: i64) -> u8 {
     return index as u8
 }
 
-nosuspend fn wordAt(index: i64) -> u64 {
+@strict(suspend)
+fn wordAt(index: i64) -> u64 {
     const high: u64 = 9223372036854775808
     return high + (index as u64)
 }
 
-nosuspend fn fractionAt(index: i64) -> f64 {
+@strict(suspend)
+fn fractionAt(index: i64) -> f64 {
     if (index == -256 || index == 0) {
         arrived.add(1, Ordering.Relaxed)
         while (arrived.load(Ordering.Relaxed) < 2) {}

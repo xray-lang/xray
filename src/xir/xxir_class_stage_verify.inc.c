@@ -458,6 +458,11 @@ static XrXirStatus class_stage_derived(const XrXirCompileContext *context,const 
     if(status==XR_XIR_OK)status=class_stage_parent_body(context,module,pair,base,(XirClassStageCheck){control,NULL});
     return status;
 }
+static bool class_stage_open(const XrXirNominalTable *table, uint32_t declaration) {
+    const uint32_t kind = table->declarations ? table->declarations[declaration].kind : table->identities[declaration].kind;
+    const uint32_t flags = table->declarations ? table->declarations[declaration].flags : table->identities[declaration].flags;
+    return kind == XR_XIR_NOMINAL_CLASS && (flags & XR_XIR_NOMINAL_OPEN);
+}
 XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirCompileContext *context,const XrXirModule *module,
     const XirClassMethodIndex *index,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
@@ -469,7 +474,7 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirCompileContext *co
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(class_stage_parent(table,n)) {
             status=class_stage_derived(context,module,index,n,control);if(status!=XR_XIR_OK)return status;
-        } else if (module->linkage_kind == XR_XIR_LIBRARY && class_declared_open(table, n)) {
+        } else if (module->linkage_kind == XR_XIR_LIBRARY && class_stage_open(table, n)) {
             /* No child needs to be present yet. Require the helper here,
              * then verify its constructor pair with all other helpers below. */
             if (!index->field_helpers) return XR_XIR_BAD_STRUCTURE;

@@ -1,0 +1,2 @@
+@strict(suspend)
+fn dynamic(f: escaping suspend fn() -> i64) -> i64 { return f() }

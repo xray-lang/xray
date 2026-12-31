@@ -1,10 +1,12 @@
 import parallel
 
-nosuspend fn initialize(lane: i64) -> i64 {
+@strict(suspend)
+fn initialize(lane: i64) -> i64 {
     return lane + 10
 }
 
-nosuspend fn visit(state: i64, index: i64) {
+@strict(suspend)
+fn visit(state: i64, index: i64) {
     if (index == 87) {
         print(state / (index - 87))
     }

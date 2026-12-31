@@ -7,7 +7,7 @@
  * xxir_effect_obligations.inc.c - Definition-context control obligations
  *
  * KEY CONCEPT:
- *   Known escaping errors and uncertain suspension are separate obligations.
+ *   Escaping errors and calls that must not wait are separate obligations.
  */
 #include "../types/xty_constraints.h"
 #include "xxir_class_method_internal.h"
@@ -36,56 +36,37 @@ static XrXirStatus declaration_cleanups_read(XirEffectInput input, const XrXirCo
     return task_exit_walk(&input.module->functions[f], walk, &context);
 }
 
-/* A cause inside a cleanup is related to the entry of its innermost copy,
- * which has the position of the defer statement. */
-static XrXirStatus declaration_function_suspend_verify(XirEffectInput input,
-    const XrXirCompileContext *remaining, const XrXirEffects *facts, uint32_t f,
-    XrXirDiagnostic *diagnostic, bool *follow_call) {
-    const XrXirModule *module = input.module;
-    const XrXirFunctionIdentity *functions = module->declarations->functions;
-    if (!(functions[f].promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
-    XrXirFunctionEffects control;
-    XrXirEffectWitness witness;
-    XrXirStatus status = xir_effects_declaration_read(remaining, facts, f, &control, &witness);
-    if (status != XR_XIR_OK) return status;
-    if (control.suspend != XR_XIR_EFFECT_NONE) {
-        *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NO_SUSPEND, 0};
+/* Names the first promise not to wait that the program breaks. A cause inside a
+ * cleanup is related to the entry of its innermost copy, which has the position
+ * of the defer statement. */
+static XrXirStatus declaration_waits_verify(XirEffectInput input, const XrXirCompileContext *remaining,
+    const XrXirEffects *facts, XrXirDiagnostic *diagnostic) {
+    XirSyncFailure failure;
+    XrXirStatus status = xir_effects_sync_failure(facts, &failure);
+    if (status != XR_XIR_OK || failure.kind == XIR_SYNC_KEPT) return status;
+    if (failure.function >= input.module->function_count) return XR_XIR_BAD_STRUCTURE;
+    *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, failure.function, UINT32_MAX, failure.instruction,
+        XR_XIR_DIAGNOSTIC_NO_SUSPEND, 0};
+    if (failure.kind == XIR_SYNC_PROMISE) {
+        XrXirFunctionEffects control;
+        XrXirEffectWitness witness;
+        status = xir_effects_declaration_read(remaining, facts, failure.function, &control, &witness);
+        if (status != XR_XIR_OK) return status;
         if (!witness.cause) return XR_XIR_BAD_STRUCTURE;
         diagnostic->instruction = witness.instruction;
-        const XrXirFunction *function = &module->functions[f];
-        for (uint32_t b = 0; b < function->block_count; ++b) {
-            XrXirBlock block = function->blocks[b];
-            if (witness.instruction >= block.first && witness.instruction - block.first < block.count) {
-                diagnostic->block = b; break;
-            }
-        }
-        if (diagnostic->block != UINT32_MAX) {
-            TaskExitWalk walk = {0};
-            XrXirStatus read = declaration_cleanups_read(input, remaining, f, &walk);
-            if (read == XR_XIR_OK) diagnostic->related = walk.within[witness.instruction];
-            task_exit_walk_free(&walk);
-            if (read != XR_XIR_OK) return read;
-        }
-        if (follow_call) *follow_call = witness.cause == XR_XIR_EFFECT_CAUSE_CALL;
-        return XR_XIR_BAD_TYPE;
     }
-    uint32_t origin, instruction;
-    if (xir_effects_declaration_open_dispatch(facts, f, &origin, &instruction)) {
-        uint32_t block = UINT32_MAX;
-        if (origin < module->function_count) {
-            const XrXirFunction *body = &module->functions[origin];
-            for (uint32_t b = 0; b < body->block_count; ++b)
-                if (instruction >= body->blocks[b].first &&
-                    instruction - body->blocks[b].first < body->blocks[b].count) {
-                    block = b;
-                    break;
-                }
-        }
-        status = XR_XIR_BAD_TYPE;
-        *diagnostic = (XrXirDiagnostic){status, origin, block, instruction,
-            XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH,0};
+    const XrXirFunction *function = &input.module->functions[failure.function];
+    for (uint32_t b = 0; b < function->block_count && diagnostic->block == UINT32_MAX; ++b)
+        if (diagnostic->instruction >= function->blocks[b].first &&
+            diagnostic->instruction - function->blocks[b].first < function->blocks[b].count) diagnostic->block = b;
+    if (failure.kind == XIR_SYNC_PROMISE && diagnostic->block != UINT32_MAX) {
+        TaskExitWalk walk = {0};
+        status = declaration_cleanups_read(input, remaining, failure.function, &walk);
+        if (status == XR_XIR_OK) diagnostic->related = walk.within[diagnostic->instruction];
+        task_exit_walk_free(&walk);
+        if (status != XR_XIR_OK) return status;
     }
-    return status;
+    return XR_XIR_BAD_TYPE;
 }
 
 /* A generator that is given up runs its cleanups where its consumer lets go of
@@ -116,54 +97,6 @@ static XrXirStatus declaration_generator_cleanup_verify(XirEffectInput input,
     return status;
 }
 
-typedef struct DeclarationDispatchTrace {
-    XirEffectInput input;
-    const XrXirCompileContext *remaining;
-    const XrXirEffects *facts;
-    XrXirDiagnostic *diagnostic;
-    uint32_t progress;
-    XirClassMethodIndex class_methods;
-} DeclarationDispatchTrace;
-
-/* Follow the selected effect cause and preserve the order of independent failures. */
-static XrXirStatus declaration_dispatch_trace(void *opaque, const XirSuspendCauseStep *step) {
-    DeclarationDispatchTrace *trace = opaque;
-    const XrXirModule *module = trace->input.module;
-    const XrXirDeclarations *declarations = module->declarations;
-    uint32_t function = step->callee;
-    XrXirStatus status = xir_receive_step(trace->input.control, &trace->progress);
-    if (status != XR_XIR_OK || function >= module->function_count) return status;
-    const XrXirFunctionIdentity *identity = &declarations->functions[function];
-    if (!identity->nominal_owner || !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
-
-    bool declared = (identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) != 0;
-    if (!declared && (identity->promises & XR_XIR_FUNCTION_OVERRIDE)) {
-        status = xir_compile_class_method_index_prepare(trace->remaining, module, &trace->class_methods, trace->input.control);
-        if (status == XR_XIR_OK) status = xir_compile_class_method_declared_no_suspend(module, &trace->class_methods,
-            function, &declared, trace->input.control);
-        if (status != XR_XIR_OK) return status;
-    }
-    const XrXirImplementationTable *implementations = declarations->implementations;
-    const XrXirInterfaceTable *interfaces = module->types->interfaces;
-    for (uint32_t r = 0; !declared && implementations && r < implementations->count; ++r) {
-        status = xir_receive_step(trace->input.control, &trace->progress);
-        if (status != XR_XIR_OK) return status;
-        const XrXirImplementation *implementation = &implementations->records[r];
-        for (uint32_t b = 0; !declared && b < implementation->binding_count; ++b) {
-            status = xir_receive_step(trace->input.control, &trace->progress);
-            if (status != XR_XIR_OK) return status;
-            const XrXirImplementationBinding *binding = &implementation->bindings[b];
-            if (binding->function != function) continue;
-            const XrXirInterfaceDeclaration *interface = &interfaces->declarations[binding->requirement.declaration];
-            const XrXirTypeNode *signature = xr_xir_callable_signature(module->types,
-                interface->methods[binding->member].signature);
-            declared = signature && (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
-        }
-    }
-    return declared ? declaration_function_suspend_verify(trace->input, trace->remaining, trace->facts,
-        function, trace->diagnostic, NULL) : XR_XIR_OK;
-}
-
 /* A single obligation requires the full check below, including later functions. */
 static bool declaration_effects_present(const XrXirModule *module) {
     if (!module->declarations) return false;
@@ -171,11 +104,14 @@ static bool declaration_effects_present(const XrXirModule *module) {
     for (uint32_t f = 0; f < module->function_count; ++f) {
         if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR))
             return true;
+        for (uint32_t p = 0; p < module->functions[f].parameter_count; ++p)
+            if (xr_xir_type_is_callable(module->types, module->functions[f].parameters[p])) return true;
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
             XrXirOp op = module->functions[f].instructions[i].op;
             if (xr_xir_op_is_spawn(op) || op == XR_XIR_CHANNEL_PRODUCE ||
                 op == XR_XIR_TASK_AWAIT || op == XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
                 op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF || op == XR_XIR_GENERATOR_NEW ||
+                op == XR_XIR_FUNCTION_WEAKEN ||
                 xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE) return true;
             if (module->declarations->slot_count && (op == XR_XIR_CALL || op == XR_XIR_INVOKE ||
                 op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op))) return true;
@@ -245,7 +181,7 @@ static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileCo
             if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {
                 XrXirFunctionEffects body;
                 status = xir_effects_declaration_read(remaining, facts, (uint32_t)op->immediate, &body, NULL);
-                if (status == XR_XIR_OK && body.suspend != XR_XIR_EFFECT_NONE) {
+                if (status == XR_XIR_OK && body.may_suspend) {
                     status = XR_XIR_BAD_TYPE;
                     reason = XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
                 }
@@ -253,25 +189,16 @@ static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileCo
             if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason, 0};
         }
     }
-    bool follow_call = false;
-    for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
-        status = declaration_function_suspend_verify(input, remaining, facts, f, diagnostic, &follow_call);
-        if (status == XR_XIR_OK) status = declaration_generator_cleanup_verify(input, remaining, facts, f, diagnostic);
-    }
-    if (follow_call) {
-        XrXirDiagnostic implementation = {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX,
-            XR_XIR_DIAGNOSTIC_NONE,0};
-        DeclarationDispatchTrace trace = {input, remaining, facts, &implementation, 0, {0}};
-        XrXirStatus obligation = xir_effects_suspend_trace(facts, diagnostic->function, UINT32_MAX,
-            declaration_dispatch_trace, &trace, input.control);
-        xir_compile_class_method_index_free(&trace.class_methods);
-        if (obligation != XR_XIR_OK) {
-            status = obligation;
-            if (implementation.status != XR_XIR_OK) *diagnostic = implementation;
-            else diagnostic->status = obligation;
-        }
-    }
-    return status;
+    if (status != XR_XIR_OK) return status;
+    /* Of two functions that break a promise, the first one is reported. */
+    XrXirDiagnostic broken = {0};
+    const XrXirStatus waits = declaration_waits_verify(input, remaining, facts, &broken);
+    const uint32_t before = waits == XR_XIR_BAD_TYPE ? broken.function : module->function_count;
+    for (uint32_t f = 0; status == XR_XIR_OK && f < before; ++f)
+        status = declaration_generator_cleanup_verify(input, remaining, facts, f, diagnostic);
+    if (status != XR_XIR_OK || waits == XR_XIR_OK) return status;
+    *diagnostic = broken;
+    return waits;
 }
 
 /* Borrow PREPARED throughout verification. Without it, keep the temporary

@@ -1,2 +1,2 @@
---> 5:5
-a nosuspend function must not suspend: the closure at line 4 -> `importedSuspends`, which may suspend
+--> 4:33 E0385
+`body` of `map` takes a function that never suspends: the closure at line 4 -> `importedSuspends`, which may suspend

@@ -186,7 +186,8 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, So
         if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||
             source_parameter_form(ctx, param).pattern || source_parameter_form(ctx, param).is_rest || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this"))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of constructor parameter is not supported");
-        if (source_parameter_form(ctx, param).type) { if (!source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[p])) return false; }
+        if (source_parameter_form(ctx, param).type) { if (!source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[p]) ||
+                !source_callback_type(ctx, param, &body->parameters[p])) return false; }
         else {
             XrXirTypedNominalShape shape={0};if(!source_hir_nominal_shape(ctx,node,owner->type,&shape,NULL))return false;
             size_t length=source_text_size(ctx,source_parameter_form(ctx, param).name);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");

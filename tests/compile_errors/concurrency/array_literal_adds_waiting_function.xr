@@ -1,0 +1,13 @@
+// The first element says that the functions of this array never wait.
+
+fn one() -> i64 { return 1 }
+
+fn later(value: i64) -> suspend fn() -> i64 {
+    return () => {
+        Task.yieldNow()
+        return value
+    }
+}
+
+const both = [one, later(2)]
+print(both[0]())

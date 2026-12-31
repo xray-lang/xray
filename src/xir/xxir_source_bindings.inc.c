@@ -25,6 +25,15 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         if (borrowed.declared) return true;
     }
     if (decl.type_annotation && !source_type(ctx, decl.type_annotation, &annotation)) return false;
+    /* The variable of a module keeps its value, and what a `ref` names is also
+     * written elsewhere, so the function type of both is settled. */
+    bool settled = false;
+    if (source_definition(ctx, node)->flags & (XR_HIR_DEF_MODULE_LEVEL | XR_HIR_DEF_REFERRED) && !decl.type_annotation) {
+        settled = source_tree_type(ctx, source_definition(ctx, node)->value, 0, &annotation) &&
+            xr_xir_callable_signature(&ctx->types, annotation);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (!settled) annotation = XR_XIR_UNIT;
+    }
     if (borrowed.evaluated) initial = borrowed.value;
     else if (decl.initializer) {
         SourceNode *saved_initializer=ctx->recursive_initializer;
@@ -40,7 +49,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         pending = closed && pending;
         ctx->constant_initializer_owner = closed && !pending ? ctx->function + 1 : 0;
         bool built=source_expression(ctx,decl.initializer,
-            (SourceExpectedType){decl.type_annotation!=NULL,annotation,false},&initial);
+            (SourceExpectedType){decl.type_annotation!=NULL || settled,annotation,settled},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;

@@ -1,4 +1,5 @@
-nosuspend fn named() -> i64 { return 19 }
+@strict(suspend)
+fn named() -> i64 { return 19 }
 
 fn runWorker(seed: i64) -> i64 {
     const added = seed

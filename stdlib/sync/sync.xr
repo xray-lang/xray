@@ -303,14 +303,16 @@ export class Mutex<T: Sendable> implements Sendable {
         this._value = move value
     }
 
-    lock<U>(body: nosuspend fn(ref T) -> U) -> U {
+    lock<U>(body: fn(ref T) -> U) -> U {
+        const run: fn(ref T) -> U = body
         this._turn.acquire()
         defer { this._turn.release() }
-        return body(ref this._value)
+        return run(ref this._value)
     }
 
     // Null when another task has the lock.
-    tryLock<U>(body: nosuspend fn(ref T) -> U) -> U? {
+    @strict(suspend)
+    tryLock<U>(body: fn(ref T) -> U) -> U? {
         if (!this._turn.tryAcquire()) { return null }
         defer { this._turn.release() }
         return body(ref this._value)
@@ -351,27 +353,31 @@ export class RwLock<T: Sendable> implements Sendable {
         this._value = move value
     }
 
-    read<U>(body: nosuspend fn(T) -> U) -> U {
+    read<U>(body: fn(T) -> U) -> U {
+        const run: fn(T) -> U = body
         this._beginRead()
         defer { this._endRead() }
-        return body(this._value)
+        return run(this._value)
     }
 
     // Null when a writer has the lock.
-    tryRead<U>(body: nosuspend fn(T) -> U) -> U? {
+    @strict(suspend)
+    tryRead<U>(body: fn(T) -> U) -> U? {
         if (!this._tryBeginRead()) { return null }
         defer { this._endRead() }
         return body(this._value)
     }
 
-    write<U>(body: nosuspend fn(ref T) -> U) -> U {
+    write<U>(body: fn(ref T) -> U) -> U {
+        const run: fn(ref T) -> U = body
         this._beginWrite()
         defer { this._gate.release() }
-        return body(ref this._value)
+        return run(ref this._value)
     }
 
     // Null when another task has the lock.
-    tryWrite<U>(body: nosuspend fn(ref T) -> U) -> U? {
+    @strict(suspend)
+    tryWrite<U>(body: fn(ref T) -> U) -> U? {
         if (!this._gate.tryAcquire()) { return null }
         defer { this._gate.release() }
         return body(ref this._value)

@@ -1,0 +1,17 @@
+--> 16:14 E0385
+the method that `run` overrides never suspends. Write `suspend fn` there, or remove the wait: `run` -> `sleep` -> `__sleep`, which may suspend
+
+--> 21:14 E0385
+this override suspends if `body` does, and the method that it overrides never suspends
+
+--> 27:14 E0385
+this override needs a function that never suspends for `body`, and the method that it overrides takes any
+
+--> 33:25 E0385
+the method that `quick` overrides never suspends. Write `suspend fn` there first
+
+--> 48:5 E0385
+the interface `Source` says that `next` never suspends. Write `suspend fn` there, or remove the wait: `next` -> `sleep` -> `__sleep`, which may suspend
+
+--> 49:5 E0385
+this method suspends if `body` does, so write `suspend fn` before its name in the interface

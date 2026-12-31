@@ -213,7 +213,7 @@ static HirForm encoder_form(HirTyper *t, uint32_t host) {
 static void put_encoder(HirTyper *t, HirForm *form, XrHirTypeId type, XrHirDefId definition, uint32_t encoded) {
     put(t, form, "@by_type(N0, ");
     put_type(t, form, type);
-    put(t, form, ")\nnosuspend fn written");
+    put(t, form, ")\nfn written");
     if (definition)
         put_parameters(t, form, definition, encoded);
     else

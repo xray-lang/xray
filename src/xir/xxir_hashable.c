@@ -62,7 +62,7 @@ static XrXirStatus signature_declaration(const XrXirCompileContext *work,
             if(s!=XR_XIR_OK)return s;}
     }
     XirTypeMatchRead match={source->types,module->types,origin->arguments,origin->argument_count,
-        declared->result,actual->result,read};
+        declared->result,actual->result,read,false};
     uint64_t nominal_work=work->limits.instructions;
     XrXirStatus s=xir_type_match_read_identities(work,&match,control,&nominal_work);
     if(s==XR_XIR_OK){match.expected=declared->error_type;match.actual=actual->error_type;
@@ -171,8 +171,7 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     if(id->nominal_owner!=node->nominal.declaration+1 ||
         (!derived && id->method_kind!=(uint32_t)(equals?XR_XIR_STATIC_METHOD:XR_XIR_READ_METHOD)) ||
         !(id->promises&XR_XIR_FUNCTION_NO_SUSPEND) ||
-        (derived && (id->exported || (id->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND))) ||
-        (equals && !derived && !(id->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
+        (derived && id->exported) ||
         id->member_access==XR_XIR_MEMBER_PRIVATE || id->member_access>XR_XIR_MEMBER_PROTECTED ||
         id->native_callable || 
         id->capture_owner || id->capture_count || id->test_role ||

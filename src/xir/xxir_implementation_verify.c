@@ -45,7 +45,7 @@ static XrXirStatus implementation_application_equal(const XrXirTypes *from, cons
     uint64_t nominal_work = budget->limits.instructions;
     for (uint32_t a = 0; a < expected->argument_count; ++a) {
         XirTypeMatchRead match = {from,to,substitution->arguments,substitution->argument_count,
-            expected->arguments[a],actual->arguments[a],NULL};
+            expected->arguments[a],actual->arguments[a],NULL,false};
         XrXirStatus status = from && to && from->nominals != to->nominals ?
             xir_type_match_read_identities(budget,&match,control,&nominal_work) : xir_type_match_read(budget,&match);
         if (status != XR_XIR_OK) return status;
@@ -105,8 +105,7 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
     const XrXirTypeNode *signature = xr_xir_callable_signature(types,requirement->signature);
     if ((generic ? generic->parameter_count : 0) != full_count ||
         !signature || f->parameter_count != signature->parameter_count+1 || !f->parameters ||
-        (identity->promises & (XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST)) ||
-        ((signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND)))
+        (identity->promises & (XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST)))
         return implementation_at(site, XR_XIR_BAD_TYPE, function, XR_XIR_SITE_WHOLE, 0);
     XrXirType *arguments = NULL;
     status = implementation_identity_arguments(full_count,budget,&arguments);
@@ -116,7 +115,9 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
             signature->parameters[a].escaping != (uint32_t)xr_xir_function_parameter_escaping(f,a+1)) {
             status = XR_XIR_BAD_TYPE;
         } else {
-            status = xr_xir_compile_type_substitution_matches_between(budget, types, module->types, arguments, full_count, signature->parameters[a].type, f->parameters[a+1]);
+            /* A method with a body takes a callback without saying whether it waits. */
+            status = xir_type_match_read(budget, &(XirTypeMatchRead){types, module->types, arguments, full_count,
+                signature->parameters[a].type, f->parameters[a+1], NULL, true});
         }
         (void)implementation_at(site, status, function, XR_XIR_SITE_PARAMETER, a);
     }

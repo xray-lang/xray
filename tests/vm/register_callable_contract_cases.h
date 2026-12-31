@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 static void test_raw_callable_contracts(void) {
-    XrRbcCallableType types[] = {{.result={XR_RBC_CALLABLE_SCALAR, XR_POD_I64}, .flags=1},
+    XrRbcCallableType types[] = {{.result={XR_RBC_CALLABLE_SCALAR, XR_POD_I64}, .flags=XRT_VALUE_SENDABLE},
         {.result={XR_RBC_CALLABLE_SCALAR, XR_POD_I64}}};
     uint32_t root_code[] = {fixed_call_word(XR_RBC_AGGREGATE_ACCESS, 0, 0, 0, 0),
         fixed_call_word(XR_RBC_MOV, 2, 0, 0, 0), fixed_call_word(XR_RBC_CALL, 1, 0, 0, 2),
@@ -36,7 +36,7 @@ static void test_raw_callable_contracts(void) {
     reference.slot = root_signatures[0] = 2;
     CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
     reference.slot = root_signatures[0] = 1;
-    types[0].flags = 0; types[1].flags = 1;
+    types[0].flags = 0; types[1].flags = XRT_VALUE_SENDABLE;
     reject_prepare(&module, 0, NULL, 0);
     reference.slot = root_signatures[0] = 2;
     reject_prepare(&module, 0, NULL, 0);

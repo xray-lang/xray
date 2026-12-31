@@ -1,20 +1,20 @@
---> 7:5
-a nosuspend function must not suspend: the closure at line 6, which may suspend
+--> 6:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 6, which may suspend
 
---> 11:5
-a nosuspend function must not suspend: the closure at line 10, which may suspend
+--> 10:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 10, which may suspend
 
---> 15:5
-a nosuspend function must not suspend: the closure at line 14, which may suspend
+--> 14:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 14, which may suspend
 
---> 19:5
-a nosuspend function must not suspend: the closure at line 18, which may suspend
+--> 18:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 18, which may suspend
 
---> 23:5
-a nosuspend function must not suspend: the closure at line 22, which may suspend
+--> 22:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 22, which may suspend
 
---> 27:5
-a nosuspend function must not suspend: the closure at line 26, which may suspend
+--> 26:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 26, which may suspend
 
---> 31:5
-a nosuspend function must not suspend: the closure at line 30, which may suspend
+--> 30:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 30, which may suspend

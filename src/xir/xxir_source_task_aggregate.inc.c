@@ -128,8 +128,9 @@ static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,Sourc
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);
-    if(!member||!member->is_public||!member->is_static||!member->is_method||
-        (member->operation!=XR_NATIVE_OPERATION_TASK_ALL&&member->operation!=XR_NATIVE_OPERATION_TASK_FIRST)||
+    if (!member || !member->is_public || !member->is_static || !member->is_method)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: only a static method can be called on a type");
+    if ((member->operation!=XR_NATIVE_OPERATION_TASK_ALL&&member->operation!=XR_NATIVE_OPERATION_TASK_FIRST)||
         call.arg_count!=1||!call.arguments||call.type_arg_count||
         (call.arg_accesses&&call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate requires its governed static recipe");

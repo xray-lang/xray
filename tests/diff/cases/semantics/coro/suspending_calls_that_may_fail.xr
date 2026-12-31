@@ -76,15 +76,15 @@ fn anyCounter() throws(Miss) -> Counter {
     return Counter(3)
 }
 
-fn apply(n: i64, body: nosuspend fn(i64) -> i64) throws(Miss) -> i64 {
+fn apply(n: i64, body: fn(i64) -> i64) throws(Miss) -> i64 {
     check(n)
     return body(n)
 }
-fn describe(body: nosuspend fn(i64) -> string, n: i64) throws(Miss) -> Array<string> {
+fn describe(body: fn(i64) -> string, n: i64) throws(Miss) -> Array<string> {
     check(n)
     return [body(n), body(n + 1)]
 }
-fn bump(n: i64, counter: Counter, by: nosuspend fn(i64) -> i64) throws(Miss) -> i64 {
+fn bump(n: i64, counter: Counter, by: fn(i64) -> i64) throws(Miss) -> i64 {
     counter.count += by(n)
     check(n)
     counter.count += 1

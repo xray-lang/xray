@@ -15,7 +15,7 @@
 
 /* What a call of the value at NODE may do. */
 static uint8_t effect_value_facts(const EffectCheckedRoots *roots, uint32_t node) {
-    return (uint8_t)((effect_checked_suspend_mask(roots, node) ? XIR_INSTRUCTION_SUSPENDS : 0) |
+    return (uint8_t)((effect_checked_waits(roots, node) ? XIR_INSTRUCTION_SUSPENDS : 0) |
         (roots->node[node].task_creation ? XIR_INSTRUCTION_SPAWNS : 0));
 }
 
@@ -31,9 +31,9 @@ static uint8_t effect_call_facts(const EffectCheckedRoots *roots, const EffectCh
     if (call->target != callee->root || call->protocol == EFFECT_CALL_WORKER_SPAWN ||
         call->protocol == EFFECT_CALL_MAIN_SPAWN) return 0;
     uint8_t facts = roots->node[call->target].task_creation ? XIR_INSTRUCTION_SPAWNS : 0;
-    if (call->fixed_effects) return facts;
+    if (call->fixed_effects || call->declared) return facts;
     EffectSuspendContract contract = effect_suspend_contract(roots, call->target);
-    if (contract.bits[0] & 3u) {
+    if (contract.bits[0] & EFFECT_SUSPENDS) {
         facts |= XIR_INSTRUCTION_SUSPENDS;
         *cause = (EffectCallCause){call->target, UINT32_MAX};
     }
@@ -41,16 +41,9 @@ static uint8_t effect_call_facts(const EffectCheckedRoots *roots, const EffectCh
         uint64_t pending = effect_suspend_word(contract, w);
         while (pending) {
             EffectSuspendInput input = effect_suspend_take(contract, w, &pending);
-            uint32_t source;
-            uint8_t value;
-            if (input.parameter < call->count) {
-                source = effect_suspend_actual(roots, call, input);
-                value = effect_value_facts(roots, source);
-            } else {
-                if (call->protocol != 1) continue;
-                source = effect_suspend_formal(callee, input);
-                value = roots->node[source].suspend_bound ? XIR_INSTRUCTION_SUSPENDS : 0;
-            }
+            if (input.parameter >= call->count) continue;
+            uint32_t source = effect_suspend_actual(roots, call, input);
+            uint8_t value = effect_value_facts(roots, source);
             if (value & ~facts & XIR_INSTRUCTION_SUSPENDS)
                 *cause = (EffectCallCause){source, input.parameter};
             facts |= value;
@@ -59,38 +52,15 @@ static uint8_t effect_call_facts(const EffectCheckedRoots *roots, const EffectCh
     return facts;
 }
 
-/* A call whose targets are not all known is as open as its signature. */
+/* What the type of a function value or the declaration of an interface method
+ * adds to the rows of the targets that are known. */
 static uint8_t effect_pending_facts(const EffectCheckBuild *build, const EffectCheckPending *pending) {
     const EffectCheckedRoots *roots = build->roots;
     const XrXirTypes *types = effect_check_types_read(build);
-    const XrXirTypeNode *signature = NULL;
-    uint8_t value = 0;
-    uint32_t receiver = 0;
-    bool opaque = false;
-    if (pending->kind == EFFECT_CHECK_HIGHER_ORDER && (!pending->linked || pending->opaque_effects)) {
-        signature = xr_xir_callable_signature(types, pending->receiver_type);
-        opaque = pending->opaque_effects;
-        if (!pending->linked) value = effect_value_facts(roots, pending->receiver);
-    } else if (pending->kind == EFFECT_CHECK_REQUIREMENT && !pending->linked) {
-        signature = xr_xir_callable_signature(types,
-            types->interfaces->declarations[pending->selector].methods[pending->member].signature);
-        opaque = true;
-        receiver = 1;
-    }
-    if (!signature) return 0;
-    for (uint32_t a = receiver; a < pending->argument_count; ++a) {
-        const XrXirCallableParameter *parameter = &signature->parameters[a - receiver];
-        if (!parameter->escaping && xr_xir_type_is_callable(types, parameter->type) &&
-            !xr_xir_type_is_c_callable(types, parameter->type))
-            value |= effect_value_facts(roots, roots->argument[pending->argument_first + a]);
-    }
-    /* A callback parameter can still be bound at its caller. An opaque
-     * target, including a returned callable, keeps its signature's bound
-     * at this instruction even if the current implementation never waits. */
-    if (opaque && !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
-        return (uint8_t)(value | XIR_INSTRUCTION_OPEN | XIR_INSTRUCTION_SUSPENDS);
-    if (value & XIR_INSTRUCTION_SUSPENDS) value |= XIR_INSTRUCTION_OPEN;
-    return (uint8_t)(value & (XIR_INSTRUCTION_OPEN | XIR_INSTRUCTION_SPAWNS));
+    if (pending->kind == EFFECT_CHECK_REQUIREMENT)
+        return effect_type_wait(types, types->interfaces->declarations[pending->selector].methods[pending->member].signature) ==
+            EFFECT_WAIT_NEVER ? 0 : XIR_INSTRUCTION_SUSPENDS;
+    return pending->kind == EFFECT_CHECK_HIGHER_ORDER ? effect_value_facts(roots, pending->receiver) : 0;
 }
 
 /* FACTS has one empty row for each instruction of the function. */
@@ -102,8 +72,8 @@ static void effect_instruction_facts(EffectCheckBuild *build, uint32_t function,
         XrXirFunctionEffects effect = {0};
         const XrXirInstruction *op = &body->instructions[i];
         effect_seed_opcode(op->op, &effect);
-        bool suspends = effect.suspend == XR_XIR_EFFECT_MAY || (xr_xir_op_advances_iterator(op->op) &&
-            effect_checked_suspend_mask(roots, row->first + op->args[0]));
+        bool suspends = effect.may_suspend || (xr_xir_op_advances_iterator(op->op) &&
+            effect_checked_waits(roots, row->first + op->args[0]));
         facts[i] = (uint8_t)((suspends ? XIR_INSTRUCTION_SUSPENDS : 0) |
             (xr_xir_op_creates_task(op->op) ? XIR_INSTRUCTION_SPAWNS : 0));
     }

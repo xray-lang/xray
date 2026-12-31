@@ -1,0 +1,102 @@
+// A method that an override makes wait says `suspend fn`. One that only runs
+// its callback says nothing: it waits exactly when the callback does.
+import time
+
+class Step {
+    name: string
+
+    init(name: string) { this.name = name }
+
+    suspend fn run(n: i64) -> i64 { return n }
+
+    quick(n: i64) -> i64 { return n + 1 }
+
+    each(count: i64, body: fn(i64)) {
+        for (i in 0..count) { body(i) }
+    }
+}
+
+class Slow extends Step {
+    init() { super("slow") }
+
+    override run(n: i64) -> i64 {
+        time.sleep(1)
+        return n * 2
+    }
+
+    override quick(n: i64) -> i64 { return n + 2 }
+
+    override each(count: i64, body: fn(i64)) {
+        for (i in 0..count) { body(i * 10) }
+    }
+}
+
+// A field keeps its function, so its type says whether a call can wait.
+class Kept {
+    run: suspend fn(i64) -> i64
+    quick: fn(i64) -> i64
+
+    init(step: Step) {
+        this.run = step.run
+        this.quick = step.quick
+    }
+}
+
+interface Source {
+    suspend fn next() -> i64
+    peek() -> i64
+}
+
+class Counter implements Source {
+    at: i64
+
+    init() { this.at = 0 }
+
+    next() -> i64 {
+        time.sleep(1)
+        this.at += 1
+        return this.at
+    }
+
+    peek() -> i64 { return this.at }
+}
+
+// Never waits itself, although the interface lets a `next` wait.
+class Fixed implements Source {
+    next() -> i64 { return 4 }
+    peek() -> i64 { return 4 }
+}
+
+fn drain<S: Source>(source: S) -> i64 {
+    return source.next() + source.next() * 10 + source.peek() * 100
+}
+
+@strict(suspend)
+fn withoutWait(step: Step, source: Fixed) -> i64 {
+    var sum = step.quick(1) + source.next()
+    step.each(3, (i) => { sum += i })
+    return sum
+}
+
+for (step in [Step("plain"), Slow()]) {
+    print("${step.name} ${step.run(21)} ${step.quick(21)}")
+    step.each(3, (i) => { print(i) })
+    step.each(2, (i) => {
+        time.sleep(1)
+        print("waited ${i}")
+    })
+    const run: suspend fn(i64) -> i64 = step.run
+    const quick = step.quick
+    const kept = Kept(step)
+    print("${run(5)} ${quick(5)} ${kept.run(7)} ${kept.quick(7)}")
+    const each: fn(i64, fn(i64)) = step.each
+    each(2, (i) => { print(i) })
+    const eachWaits: suspend fn(i64, suspend fn(i64)) = step.each
+    eachWaits(2, (i) => {
+        time.sleep(1)
+        print("waited ${i}")
+    })
+    print(withoutWait(step, Fixed()))
+}
+print(drain(Counter()))
+print(drain(Fixed()))

@@ -1,3 +1,4 @@
 @by_type(first, i64)
 @by_type(first, i64)
-nosuspend fn answer(a: i64, b: i64) -> bool { return a == b }
+@strict(suspend)
+fn answer(a: i64, b: i64) -> bool { return a == b }

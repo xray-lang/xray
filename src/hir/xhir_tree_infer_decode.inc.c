@@ -129,7 +129,7 @@ static void put_library(HirTyper *t, HirForm *form, XrHirLibrary library) {
         put_declaration(t, form, function);
 }
 
-/* `@by_type(function, Type) nosuspend fn written<...>(parameters)` */
+/* `@by_type(function, Type) fn written<...>(parameters)` */
 static HirForm open_reader(HirTyper *t, XrHirDefId definition, const HirShape *shape, XrHirLibrary function,
     const char *parameters) {
     HirForm form = {.host = def_at(t, definition)->module + 1, .strings = shape->keys, .decoded = true};
@@ -137,7 +137,7 @@ static HirForm open_reader(HirTyper *t, XrHirDefId definition, const HirShape *s
     put_library(t, &form, function);
     put(t, &form, ", ");
     put_type(t, &form, self_type(t, definition));
-    put(t, &form, ")\nnosuspend fn written");
+    put(t, &form, ")\nfn written");
     put_parameters(t, &form, definition, shape->values);
     put(t, &form, "(");
     put(t, &form, parameters);

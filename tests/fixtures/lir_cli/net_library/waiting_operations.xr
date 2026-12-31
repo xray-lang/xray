@@ -1,14 +1,21 @@
 // Each operation that may wait for the peer says so, also behind a method.
-nosuspend fn readNow(conn: NetConn) -> Array<u8>? { return conn._read(4) }
-nosuspend fn writeNow(conn: NetConn, data: Array<u8>) -> i64 { return conn._write(data) }
-nosuspend fn shakeNow(conn: NetConn, wire: Array<u8>) -> i64 { return conn._connectTls("localhost", 0, wire) }
-nosuspend fn clientNow(conn: NetConn, wire: Array<u8>) -> i64 {
+@strict(suspend)
+fn readNow(conn: NetConn) -> Array<u8>? { return conn._read(4) }
+@strict(suspend)
+fn writeNow(conn: NetConn, data: Array<u8>) -> i64 { return conn._write(data) }
+@strict(suspend)
+fn shakeNow(conn: NetConn, wire: Array<u8>) -> i64 { return conn._connectTls("localhost", 0, wire) }
+@strict(suspend)
+fn clientNow(conn: NetConn, wire: Array<u8>) -> i64 {
     return conn._connectTlsWith(__newTlsClientContext("ca.pem", "", "", wire)!, "localhost", 1000)
 }
-nosuspend fn serverNow(conn: NetConn, wire: Array<u8>) -> i64 {
+@strict(suspend)
+fn serverNow(conn: NetConn, wire: Array<u8>) -> i64 {
     return conn._acceptTls(__newTlsServerContext("server.pem", "key.pem", "ca.pem", true, wire)!, 1000)
 }
 // These answer at once.
-nosuspend fn stopNow(conn: NetConn) -> bool { return conn._shutdown(1) }
-nosuspend fn codeNow(conn: NetConn) -> i64 { return conn._lastCode() }
+@strict(suspend)
+fn stopNow(conn: NetConn) -> bool { return conn._shutdown(1) }
+@strict(suspend)
+fn codeNow(conn: NetConn) -> i64 { return conn._lastCode() }
 export fn probe() {}

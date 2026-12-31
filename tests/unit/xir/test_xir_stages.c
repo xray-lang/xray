@@ -414,7 +414,7 @@ static void constructed_metadata(void) {
     XrXirTypeNode nodes[] = {
         {XR_XIR_TYPE_ARRAY,XR_XIR_STRING,NULL,0,XR_XIR_UNIT,0,0, {0}},
         {XR_XIR_TYPE_CELL,(XrXirType)256,NULL,0,XR_XIR_UNIT,0,0, {0}},
-        {XR_XIR_TYPE_CALLABLE,XR_XIR_NEVER,&input,1,(XrXirType)256,0,0, {0}},
+        {XR_XIR_TYPE_CALLABLE,XR_XIR_NEVER,&input,1,(XrXirType)256,XR_XIR_CALLABLE_NO_SUSPEND,0, {0}},
         {XR_XIR_TYPE_ARRAY,(XrXirType)258,NULL,0,XR_XIR_UNIT,0,0, {0}},
         {XR_XIR_TYPE_ARRAY,(XrXirType)(XR_XIR_TYPE_PARAMETER_LIMIT-1),NULL,0,XR_XIR_UNIT,0,65536, {0}}
     };
@@ -496,7 +496,7 @@ static void constructed_metadata(void) {
     CHECK(copy->nodes[2].parameters != &input);
     memset(nodes,0xCC,sizeof(nodes)); memset(&input,0xCC,sizeof(input));
     CHECK(xr_xir_compile_types_structure_verify(&stage_context, copy) == XR_XIR_OK);
-    CHECK(copy->nodes[2].flags == 0u);
+    CHECK(copy->nodes[2].flags == XR_XIR_CALLABLE_NO_SUSPEND);
     xr_xir_compile_types_free(copy);
 }
 

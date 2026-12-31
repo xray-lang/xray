@@ -14,7 +14,7 @@ static XrXirStatus body_declared_function_valid(const XrXirTypedBody *body,uint3
     for(uint32_t p=0;p<callable->parameter_count;++p) {
         if(!(p%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
         uint32_t physical=p+identity.capture_count;
-        if(callable->parameters[p].type!=declaration.parameters[physical]||
+        if(!xr_xir_callable_parameter_takes(body->types,declaration.parameters[physical],callable->parameters[p].type)||
             !!callable->parameters[p].escaping!=xr_xir_function_parameter_escaping(&declaration,physical)||
             callable->parameters[p].mode!=xr_xir_declared_parameter_mode(body->types,
                 declaration.parameters[physical],declaration.consume_parameters,

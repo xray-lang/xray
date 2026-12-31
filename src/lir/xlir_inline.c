@@ -46,6 +46,8 @@ typedef struct {
     /* Managed inlining still excludes Cell and Ref storage, Slice loans and an
      * entry block with parameters. */
     bool cells_or_refs, slices, entry_parameters;
+    /* A closure of the function keeps its environment in the frame. */
+    bool frame_closures;
     /* A loop of the function has a call that this pass expands. */
     bool expands_in_loop;
     /* Every instruction compares values. It cannot fail or make an owner, so
@@ -68,6 +70,8 @@ typedef struct {
     /* Owners may cross an inlined call: the caller's surviving owners thread
      * through every cloned block and consumed formals enter as parameters. */
     bool managed;
+    /* Some function value of the program can wait when it is called. */
+    bool waiting_values;
 } Inliner;
 /* A pruned call ends in a plain branch. Its failure landing is dropped
  * only when none of the expanded callee's exits can reach it. */
@@ -197,6 +201,12 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_UNCAUGHT_ERROR ||
                     (v.op == XR_LIR_PANIC_ERROR && v.operand_count);
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
+                if (v.op == XR_LIR_FUNCTION_REF) {
+                    const XrLirFunctionData *target = &c->input->functions[v.callee - 1];
+                    info->frame_closures |= v.bits == XR_LIR_CLOSURE_FRAME && v.operand_count &&
+                        !xr_lir_internal_state_operand(target, &v);
+                    c->waiting_values |= target->may_suspend;
+                }
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW && !xr_lir_inline_ref_payload(c->input, v.type);
                 info->borrow_scope |= (v.op == XR_LIR_SLICE_CLEANUP &&
                     xr_lir_internal_formal_value(source, (uint32_t)v.bits)) || inline_lends_to_closure(c, source, &v);
@@ -493,6 +503,9 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (!callee->eligible || callee->straight ||
                 inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
             if (b->owner->managed && callee->expands_in_loop) continue;
+            /* A function that waits comes back on another C stack, and there a
+             * call that takes such a closure is one that may wait. */
+            if (callee->frame_closures && b->view.may_suspend && b->owner->waiting_values) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
                 inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {

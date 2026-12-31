@@ -70,7 +70,7 @@ export fn sort<T>(xs: ref Array<T>, compareFn: fn(a: T, b: T) -> bool) -> Array<
     return runs
 }
 
-nosuspend fn sortRunsInOrder<T>(runs: move Array<T>) -> Array<T> {
+fn sortRunsInOrder<T>(runs: move Array<T>) -> Array<T> {
     const count = len(runs)
     var start = 0
     while (start < count) {
@@ -89,7 +89,7 @@ nosuspend fn sortRunsInOrder<T>(runs: move Array<T>) -> Array<T> {
     return runs
 }
 
-nosuspend fn mergeInOrder<T>(runs: Array<T>, space: move Array<T>, width: i64) -> Array<T> {
+fn mergeInOrder<T>(runs: Array<T>, space: move Array<T>, width: i64) -> Array<T> {
     const count = len(runs)
     var out = space
     var start = 0

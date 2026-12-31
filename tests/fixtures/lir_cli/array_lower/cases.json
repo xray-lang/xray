@@ -458,7 +458,7 @@
   "nested_lifetimes": {
     "stdout": "7\n0\n1\n"
   },
-  "nosuspend_function_written_by_forwarded_closure": {
+  "sync_function_written_by_forwarded_closure": {
     "stdout": "1\n"
   },
   "nullable_array": {

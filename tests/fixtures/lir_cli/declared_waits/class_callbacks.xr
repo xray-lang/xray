@@ -1,0 +1,51 @@
+// A method that is chosen by the class of its receiver waits if the callback
+// does. The calls below pass callbacks of both kinds, with and without a
+// written type, in a task as well, and the strict function passes one that
+// never waits.
+class Plain {
+    init() {}
+    run(f: fn(i64) -> i64) -> i64 { return f(1) }
+    twice(f: fn(i64) -> i64, n: i64) -> i64 { return this.run(f) + this.run((x: i64) => { return f(x + n) }) }
+}
+
+class Again extends Plain {
+    init() { super() }
+    override run(f: fn(i64) -> i64) -> i64 { return f(f(1)) }
+}
+
+class Silent extends Again {
+    init() { super() }
+    override run(f: fn(i64) -> i64) -> i64 { return -1 }
+}
+
+fn slow(x: i64) -> i64 {
+    Task.yieldNow()
+    return x * 10
+}
+
+fn through(plain: Plain, n: i64) -> i64 {
+    const add: fn(i64) -> i64 = (x: i64) => { return x + n }
+    const wait: suspend fn(i64) -> i64 = (x: i64) => {
+        Task.yieldNow()
+        return x + n * 2
+    }
+    const open = (x: i64) => { return slow(x) + n }
+    return plain.run(add) * 1000000 + plain.run(wait) * 10000 + plain.run(slow) * 100 + plain.run(open)
+}
+
+@strict(suspend)
+fn quick(plain: Plain, n: i64) -> i64 {
+    const add: fn(i64) -> i64 = (x: i64) => { return x + n }
+    return plain.run(add) + plain.run((x: i64) => { return x * n })
+}
+
+fn started(again: bool) -> i64 {
+    if (again) { return through(Again(), 5) }
+    return through(Plain(), 5)
+}
+
+for (plain in [Plain(), Again(), Silent()]) { print(through(plain, 5), quick(plain, 3), plain.twice(slow, 2)) }
+for (again in [false, true]) {
+    const task = go started(again)
+    print(await task)
+}

@@ -26,18 +26,18 @@ static void bound_packets(void) {
     /* Locate one independently specified zero-parameter callable record; do
      * not call a production decoder to choose the corruption offset. */
     uint8_t record[24]={0};bound_put32(record,1);bound_put32(record+12,(uint32_t)XR_XIR_I64);
-    bound_put32(record+16,(uint32_t)XR_XIR_NEVER);bound_put32(record+20,2);
+    bound_put32(record+16,(uint32_t)XR_XIR_NEVER);bound_put32(record+20,3);
     size_t offset=0;uint32_t hits=0;
     for(size_t i=64;i+sizeof(record)<=packet.length;++i)if(!memcmp(packet.bytes+i,record,sizeof(record))) { offset=i+20;++hits; }
     CHECK(hits==1);
-    /* Two threads at once, a thread for a sendable function, and a flag that
-     * has no meaning. */
-    static const uint32_t invalid[]={12,6,10,64};
-    for(uint32_t n=0;n<4;++n) {
+    /* Two threads at once, a thread for a sendable function, a promise not to
+     * wait beside the word that allows it, and a flag that has no meaning. */
+    static const uint32_t invalid[]={12,6,10,65,128};
+    for(uint32_t n=0;n<sizeof(invalid)/sizeof(*invalid);++n) {
         bound_put32(packet.bytes+offset,invalid[n]);bound_packet_digest(&packet);
         CHECK(xr_xir_compile_checked_read(&context,packet.bytes,packet.length,&decoded,&diagnostic)==XR_XIR_BAD_TYPE && !decoded);
     }
-    bound_put32(packet.bytes+offset,2);
+    bound_put32(packet.bytes+offset,3);
     bound_packet_digest(&packet);
     CHECK(xr_xir_compile_checked_read(&context,packet.bytes,packet.length,&decoded,&diagnostic)==XR_XIR_OK && decoded);
     xr_xir_compile_artifact_free(decoded);xr_xir_compile_artifact_free(checked);

@@ -215,7 +215,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     if (hidden) arguments[count-1]=f->state;
     XrLirType result=lower_type(c,term->type);
     XrLirInstruction call={.op=indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
-        .type=result,.callee=selected,
+        .type=result,.callee=selected,.bits=indirect ? lower_call_wait(c, f->source, term) : 0,
         .operands=arguments,.operand_count=count,.source=lower_source_at(c,true)};
     XrLirInstruction forward={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=call.source};
     XrLirValue produced={0};

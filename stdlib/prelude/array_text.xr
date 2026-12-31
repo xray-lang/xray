@@ -5,7 +5,7 @@ import {textOf} from "./text"
 
 // The compiler has checked that every element is one that has a text.
 @by_type
-export nosuspend fn join<T>(xs: Array<T>, separator: string = "") -> string {
+export fn join<T>(xs: Array<T>, separator: string = "") -> string {
     var out = ""
     for (i in 0..len(xs)) {
         if (i > 0) { out += separator }
@@ -17,7 +17,7 @@ export nosuspend fn join<T>(xs: Array<T>, separator: string = "") -> string {
 
 // A string is its own text, so nothing is made for an element.
 @by_type(join, string)
-nosuspend fn joinStrings(xs: Array<string>, separator: string) -> string {
+fn joinStrings(xs: Array<string>, separator: string) -> string {
     var out = ""
     for (i in 0..len(xs)) {
         if (i > 0) { out += separator }

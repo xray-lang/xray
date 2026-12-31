@@ -18,7 +18,7 @@ static void inline_array_callable_frontier(void) {
             .mode=scenario == 2 ? XR_PARAM_REF : scenario == 3 ? XR_PARAM_MOVE : XR_PARAM_READ};
         XrLirCallableType signature = {.parameters=&parameter, .parameter_count=scenario ? 1 : 0,
             .result=scenario ? XR_LIR_UNIT : XR_LIR_ARRAY, .result_element=scenario ? 0 : element,
-            .flags=scenario >= 2 ? 0 : XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND};
+            .flags=scenario >= 2 ? 0 : XR_LIR_CALLABLE_C_ABI};
         XrLirStatus status = xr_lir_callable_type(module, &signature, &callable);
         /* The whole array may change hands. Its place may not be borrowed. */
         CHECK(scenario == 3 ? status == XR_LIR_OK && callable : status == XR_LIR_INVALID_ARGUMENT && !callable);

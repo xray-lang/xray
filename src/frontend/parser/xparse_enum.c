@@ -429,11 +429,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
                 xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
                 break;
             }
-            if (!xr_parser_take_modified_fn(parser, &modifiers)) break;
-            if (modifiers.nosuspend.span.line) {
-                xr_parser_error_at_current(parser, "nosuspend fn requires a named class method");
-                break;
-            }
+            if (!xr_parser_take_modified_fn(parser, &modifiers, false)) break;
         }
 
         bool modified = is_static || receiver_mode != XR_PARAM_READ || attr_count != 0 || modifiers.unsafe.span.line;

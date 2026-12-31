@@ -1,2 +1,2 @@
---> 7:9
-a nosuspend function must not suspend: `hash` -> `sleep` -> `__sleep`, which may suspend
+--> 7:9 E0385
+`hash` must never suspend: `hash` -> `sleep` -> `__sleep`, which may suspend

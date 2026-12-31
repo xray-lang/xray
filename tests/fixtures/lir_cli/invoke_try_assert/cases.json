@@ -251,7 +251,7 @@
     "source_error": ":4:24: error: E0358: any worker may run the function of this place, so its type must be a sendable fn"
   },
   "parallel_suspend": {
-    "source_error": ":9:9: error: a nosuspend function must not suspend: the closure at line 8, which may suspend"
+    "source_error": ":8:35: error: E0385: `body` of `forEach` takes a function that never suspends: the closure at line 8, which may suspend"
   },
   "parallel_task": {
     "stdout": ""

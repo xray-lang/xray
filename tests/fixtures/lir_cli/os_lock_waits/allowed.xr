@@ -12,7 +12,8 @@ const cv = sys.OsCondvar()
 const four = parallel.Options(4)
 const ran = Atomic<i64>(0)
 
-nosuspend fn count() { ran.fetchAdd(1) }
+@strict(suspend)
+fn count() { ran.fetchAdd(1) }
 
 // One wait after another, each with nothing held.
 a.withLock(count)

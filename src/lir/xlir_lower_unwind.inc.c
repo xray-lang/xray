@@ -35,9 +35,7 @@ static bool lower_local_wait(const void *context, uint32_t function, uint32_t in
                 cancels = lower_may_cancel(c, method->overrides[i]);
             return cancels;
         }
-        const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types,
-            xr_xir_operand_type(f, (uint32_t)op->immediate));
-        return !signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
+        return lower_call_wait(c, f, op) != XR_LIR_CALL_SYNC;
     }
     default: return xr_xir_instruction_may_cancel(op);
     }

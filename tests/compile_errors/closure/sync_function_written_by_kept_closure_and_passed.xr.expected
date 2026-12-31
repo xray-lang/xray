@@ -1,0 +1,2 @@
+--> 19:5 E0385
+`probe` must never suspend: `probe` -> parameter `f` of `run` -> the closure at line 17 -> `pausing` -> `sleep` -> `__sleep`, which may suspend

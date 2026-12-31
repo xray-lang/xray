@@ -1,0 +1,4 @@
+fn forward(callback: escaping suspend fn() -> i64) -> i64 { return callback() }
+fn apply(callback: escaping suspend fn() -> i64) {
+    const limited: fn() -> i64 = fn() -> i64 { return forward(callback) }
+}

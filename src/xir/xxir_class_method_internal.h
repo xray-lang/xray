@@ -83,10 +83,9 @@ XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *modul
 XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XrXirModule *module,
     const XirClassMethodIndex *index, uint32_t caller, uint32_t instruction,
     XirClassMethodTarget *output, XrCompileRequestControl *control);
-XR_FUNC XrXirStatus xir_compile_class_method_declared_no_suspend(const XrXirModule *module,
-    const XirClassMethodIndex *index, uint32_t slot, bool *output, XrCompileRequestControl *control);
-XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule *module,
-    XrXirType static_receiver, bool *output, XrCompileRequestControl *control);
+/* The method of the nearest ancestor that METHOD overrides, or UINT32_MAX. */
+XR_FUNC XrXirStatus xir_compile_class_method_overridden(const XrXirModule *module,
+    const XirClassMethodIndex *index, uint32_t method, uint32_t *output, XrCompileRequestControl *control);
 /* The declaration that does not fit: a function, or a class. FIELD is its
  * position in the class when one field is the reason. What does not apply is
  * UINT32_MAX. */

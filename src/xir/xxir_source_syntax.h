@@ -95,7 +95,7 @@ typedef struct SourceFunctionDeclForm {
     const XrHirBorrowOrigin *borrow_origins;
     int borrow_origin_count;
     SourceNode *body;
-    bool is_extern, is_unsafe, is_nosuspend;
+    bool is_extern, is_unsafe, never_waits;
     uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
     const XrHirAttribute *native, *attributes;
     int attr_count;
@@ -192,8 +192,9 @@ typedef struct SourceMethodDeclForm {
     XrParamMode receiver_mode;
     XrBorrowOriginSyntaxState borrow_origin_syntax;
     int param_count, borrow_origin_count, attr_count, base_arg_count, type_param_count, condition_count;
+    const XrHirAttribute *attributes;
     bool is_constructor, is_override, is_static, is_private, is_protected, is_getter, is_setter;
-    bool is_variadic, is_static_constructor, is_unsafe, is_nosuspend;
+    bool is_variadic, is_static_constructor, is_unsafe, never_waits, may_suspend;
     uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
 } SourceMethodDeclForm;
 typedef SourceMethodDeclForm SourceInterfaceMethodForm;
@@ -308,7 +309,7 @@ typedef struct SourceProvideBlockForm {
 typedef struct SourceTypeRefForm {
     int nchildren;
     int line, column;
-    bool function_rest, parameter_escaping, requires_nosuspend, lends;
+    bool function_rest, parameter_escaping, may_suspend, through_alias, lends;
     XrCallableThreadSyntax callable_thread;
     SourceThrowsClause throws_clause;
     int fixed_length;

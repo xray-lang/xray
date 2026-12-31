@@ -14,14 +14,14 @@ xray 的并发是**协程 (goroutine 风格) + Channel + 强静态约束**。设
 
 | 维度 | 语言保证 |
 |--|--|
-| 函数着色 | 无。普通函数不写 `async` / `suspend`；编译器推导每个函数是否可能挂起。普通调用的合法性不依赖这个推导，只在要求不挂起的上下文检查它，适用位置和跨包派发规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) |
+| 函数着色 | 无。具名函数不写 `async` / `suspend`；编译器从函数体推导它能否挂起。只有函数类型、接口方法和可以覆写的方法才声明 `suspend`（§2.8、§5.2.11）。普通调用的合法性不依赖这个推导，只在要求不挂起的位置检查它 |
 | 调度 | 协作式：只在挂起点（`await`、Channel、`select`、`Task.yieldNow()`、sleep、IO）切换；不保证抢占，循环后向跳转既不是让出点也不是取消检查点 |
 | 并行 | 协程可能在多个 OS 线程上并行运行（M:N），也可能在两个挂起点之间换到另一个线程；程序不得依赖单线程执行顺序 |
-| 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调必须是 `nosuspend`（§2.8） |
+| 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调从不挂起（§2.8） |
 
-未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.checkpoint()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。多个 worker 时，一个长计算占住 worker 而其它任务在等待，运行时可以另开线程运行它们（§16.4），程序不得依赖这一点。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
+函数类型默认同步，调用可能挂起时写 `suspend fn`（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.checkpoint()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。多个 worker 时，一个长计算占住 worker 而其它任务在等待，运行时可以另开线程运行它们（§16.4），程序不得依赖这一点。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
 
-经接口值或可覆写方法的调用使用执行模型的候选集推导挂起。没有 `nosuspend fn` 源码承诺而候选不闭合时，按可能挂起处理。接口要求或 class 方法声明承诺时，见证和覆写都在自己的定义处证明不挂起，经承诺的调用不挂起。若实现可能来自声明所在包之外，`nosuspend` 上下文只能经带此承诺的要求或方法派发。[执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
+经接口的调用按接口方法的声明处理，经父类引用的调用按父类方法处理：接口方法没有写 `suspend`，或者父类方法的函数体不挂起也没有写 `suspend` 时，这次调用从不挂起。实现和覆写在自己的定义处接受检查，因此增加一个实现不会改变别处调用的性质。规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)。
 
 ### 10.2 `go` — 启动协程
 
@@ -216,11 +216,11 @@ var outcome = t.awaitResult()
 
 **取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep、IO、`scope` 末尾对成员的等待（§10.7）和 `parallel` 的批次等待（§15.10）。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
 
-`Task.checkpoint()` 是供长计算使用的挂起点，不能在 `nosuspend` 函数中调用。有待处理的取消请求时，它从原请求位置开始取消展开，即使这次并未让出；否则，只有当前任务已连续运行较长时间才让出执行权，其余情况立即返回。让出的时机属于实现。
+`Task.checkpoint()` 是供长计算使用的挂起点，不能在要求从不挂起的函数中调用。有待处理的取消请求时，它从原请求位置开始取消展开，即使这次并未让出；否则，只有当前任务已连续运行较长时间才让出执行权，其余情况立即返回。让出的时机属于实现。
 
-同步调用不会被取消：`nosuspend` 函数总是返回，请求保留到调用者的下一个挂起点。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
+同步调用不会被取消：从不挂起的函数总是返回，请求保留到调用者的下一个挂起点。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
 
-`Task.isCancelled()` 返回当前任务是否已收到取消请求，或宿主是否已撤销本次执行。它不挂起、不送达取消，可以在 `nosuspend` 函数中调用；请求被 `defer` 屏蔽时照常返回 `true`。
+`Task.isCancelled()` 返回当前任务是否已收到取消请求，或宿主是否已撤销本次执行。它不挂起、不送达取消，可以在要求从不挂起的函数中调用；请求被 `defer` 屏蔽时照常返回 `true`。
 
 嵌入宿主可以撤销一次执行。撤销相当于向这次执行的每个任务发出取消请求，主流程和此后启动的任务也在内：任务在下一个取消点或正在进行的等待中开始取消展开，`defer` 照常屏蔽它，清理里的等待照常完成。主流程的取消展开结束后，本次执行以取消告终。`Thread` 的函数体没有取消点，照常运行到结束。
 
@@ -482,10 +482,10 @@ MoveExpr ::= 'move' Identifier
 |--|--|
 | `Sender<T>`、`Receiver<T>` | 同步发送或接收 Sendable 值 |
 | `Atomic<T>` | 经受控原子方法修改内部值 |
-| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryLock` 相同，但返回 `U?`；`snapshot() -> T where T: Copyable`；`exchange(next: move T) -> T` |
-| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`；`write<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryRead`、`tryWrite` 相同，但返回 `U?`；`snapshot` 和 `exchange` 与 `Mutex` 相同 |
-| `sys.OsMutex` | `withLock(body: nosuspend fn())`，`tryWithLock(body: nosuspend fn()) -> bool` |
-| `sys.OsRwLock` | `read(body: nosuspend fn())`，`write(body: nosuspend fn())` |
+| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`；`tryLock` 相同，但返回 `U?`；`snapshot() -> T where T: Copyable`；`exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`；`write<U>(body: fn(ref T) -> U) -> U`；`tryRead`、`tryWrite` 相同，但返回 `U?`；`snapshot` 和 `exchange` 与 `Mutex` 相同 |
+| `sys.OsMutex` | `withLock(body: fn())`，`tryWithLock(body: fn()) -> bool` |
+| `sys.OsRwLock` | `read(body: fn())`，`write(body: fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | 阻塞 OS 线程的等待与一次性执行 |
 
 `Mutex<T>` 与 `RwLock<T>` 保护一个 `Sendable` 值，只能用上表的方法使用它：
@@ -740,14 +740,14 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 
 | Dimension | Language guarantee |
 |--|--|
-| Function colouring | None. Ordinary functions carry no `async` / `suspend` marker; the compiler infers whether each function may suspend. Ordinary calls never depend on that inference for legality; only contexts requiring non-suspension check it. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for those contexts and the package dispatch rule |
+| Function colouring | None. Named functions carry no `async` / `suspend` marker; the compiler infers from the body whether a function can suspend. Only function types, interface methods and methods that can be overridden declare `suspend` (§2.8, §5.2.11). Ordinary calls never depend on that inference for legality; only places that require non-suspension check it |
 | Scheduling | Cooperative: switches happen only at suspension points (`await`, channel operations, `select`, `Task.yieldNow()`, sleep, IO). Preemption is not guaranteed; a loop backedge is neither a yield point nor a cancellation checkpoint |
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
-| Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
+| Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so a `CFn` callback never suspends (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.checkpoint()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type is synchronous; write `suspend fn` when a call can suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.checkpoint()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
-Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
+A call through an interface goes by the declaration of the interface method, and a call through a parent reference goes by the parent method. The call never suspends when the interface method does not say `suspend`, or when the body of the parent method does not suspend and the method does not say so either. Implementations and overrides are checked at their own definitions, so adding one never changes a call elsewhere. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2).
 
 ### 10.2 `go` — start a coroutine
 
@@ -942,11 +942,11 @@ Task publication and repeated observation require copyable, Sendable T and E. Th
 
 **Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO, the wait for the members at the end of a `scope` (§10.7) and the wait for a `parallel` batch (§15.10). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
-`Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
+`Task.checkpoint()` is a suspension point for long computations and cannot be called in a function that must never suspend. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
-A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
+A synchronous call is never cancelled: a function that never suspends always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
-`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
+`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a function that must never suspend may call it, and it still returns `true` while a `defer` masks the request.
 
 An embedding host may withdraw an execution. That asks every task of the execution to cancel, the top-level code and the tasks started afterwards included: a task starts to unwind at its next cancellation point or in the wait it is in, a `defer` masks the request as usual, and a wait during cleanup completes as usual. Once the top-level code has unwound, the execution ends cancelled. The body of a `Thread` has no cancellation points and runs to its end.
 
@@ -1210,10 +1210,10 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 |--|--|
 | `Sender<T>`, `Receiver<T>` | Synchronized sending or receiving of Sendable values |
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
-| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
-| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`; `write<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
-| `sys.OsMutex` | `withLock(body: nosuspend fn())`, `tryWithLock(body: nosuspend fn()) -> bool` |
-| `sys.OsRwLock` | `read(body: nosuspend fn())`, `write(body: nosuspend fn())` |
+| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`; `write<U>(body: fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
+| `sys.OsMutex` | `withLock(body: fn())`, `tryWithLock(body: fn()) -> bool` |
+| `sys.OsRwLock` | `read(body: fn())`, `write(body: fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
 `Mutex<T>` and `RwLock<T>` guard one `Sendable` value, and only the methods in the table can use it:

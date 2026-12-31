@@ -1335,36 +1335,36 @@ fn _removeAt(place: ref Value, path: Array<string | i64>, step: i64) {
 // ===== Values of a chosen type =====
 
 @by_type
-nosuspend fn _readAs<T: Readable>(from: Value) -> T? { return null }
+fn _readAs<T: Readable>(from: Value) -> T? { return null }
 
 @by_type(_readAs, bool)
-nosuspend fn _readBool(from: Value) -> bool? {
+fn _readBool(from: Value) -> bool? {
     return match (from) { Value.Bool { value: flag } => flag, _ => null }
 }
 
 @by_type(_readAs, i64)
-nosuspend fn _readInt(from: Value) -> i64? {
+fn _readInt(from: Value) -> i64? {
     return match (from) { Value.Int { value: number } => number, _ => null }
 }
 
 @by_type(_readAs, f64)
-nosuspend fn _readFloat(from: Value) -> f64? {
+fn _readFloat(from: Value) -> f64? {
     return match (from) { Value.Float { value: number } => number.value, _ => null }
 }
 
 @by_type(_readAs, string)
-nosuspend fn _readString(from: Value) -> string? {
+fn _readString(from: Value) -> string? {
     return match (from) { Value.String { value: content } => content, _ => null }
 }
 
 @by_type(_readAs, DateTime)
-nosuspend fn _readDateTime(from: Value) -> DateTime? {
+fn _readDateTime(from: Value) -> DateTime? {
     return match (from) { Value.DateTime { raw } => DateTime(raw), _ => null }
 }
 
 // TOML has no bytes of its own. They are an array of integers from 0 to 255.
 @by_type(_readAs, Array<u8>)
-nosuspend fn _readBytes(from: Value) -> Array<u8>? {
+fn _readBytes(from: Value) -> Array<u8>? {
     match (from) {
         Value.Array { items } => {
             var out: Array<u8> = []
@@ -1380,69 +1380,69 @@ nosuspend fn _readBytes(from: Value) -> Array<u8>? {
 }
 
 @by_type(_readAs, Array<Value>)
-nosuspend fn _readItems(from: Value) -> Array<Value>? {
+fn _readItems(from: Value) -> Array<Value>? {
     return match (from) { Value.Array { items } => copy items, _ => null }
 }
 
 @by_type(_readAs, Value)
-nosuspend fn _readValue(from: Value) -> Value? { return copy from }
+fn _readValue(from: Value) -> Value? { return copy from }
 
 // value - The TOML value of a plain one. An array becomes an array, and a map
 // a table.
 @by_type
-export nosuspend fn value<T: Writable>(from: T) -> Value { return _nothing() }
+export fn value<T: Writable>(from: T) -> Value { return _nothing() }
 
 @by_type(value, Value)
-nosuspend fn _fromValue(from: Value) -> Value { return copy from }
+fn _fromValue(from: Value) -> Value { return copy from }
 
 @by_type(value, bool)
-nosuspend fn _fromBool(from: bool) -> Value { return Value.Bool { value: from } }
+fn _fromBool(from: bool) -> Value { return Value.Bool { value: from } }
 
 @by_type(value, i64)
-nosuspend fn _fromI64(from: i64) -> Value { return Value.Int { value: from } }
+fn _fromI64(from: i64) -> Value { return Value.Int { value: from } }
 
 @by_type(value, i32)
-nosuspend fn _fromI32(from: i32) -> Value { return Value.Int { value: from as i64 } }
+fn _fromI32(from: i32) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, i16)
-nosuspend fn _fromI16(from: i16) -> Value { return Value.Int { value: from as i64 } }
+fn _fromI16(from: i16) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, i8)
-nosuspend fn _fromI8(from: i8) -> Value { return Value.Int { value: from as i64 } }
+fn _fromI8(from: i8) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, u32)
-nosuspend fn _fromU32(from: u32) -> Value { return Value.Int { value: from as i64 } }
+fn _fromU32(from: u32) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, u16)
-nosuspend fn _fromU16(from: u16) -> Value { return Value.Int { value: from as i64 } }
+fn _fromU16(from: u16) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, u8)
-nosuspend fn _fromU8(from: u8) -> Value { return Value.Int { value: from as i64 } }
+fn _fromU8(from: u8) -> Value { return Value.Int { value: from as i64 } }
 
 @by_type(value, f64)
-nosuspend fn _fromF64(from: f64) -> Value { return Value.Float { value: WrittenFloat(from) } }
+fn _fromF64(from: f64) -> Value { return Value.Float { value: WrittenFloat(from) } }
 
 @by_type(value, f32)
-nosuspend fn _fromF32(from: f32) -> Value { return Value.Float { value: WrittenFloat(from as f64) } }
+fn _fromF32(from: f32) -> Value { return Value.Float { value: WrittenFloat(from as f64) } }
 
 @by_type(value, string)
-nosuspend fn _fromString(from: string) -> Value { return Value.String { value: from } }
+fn _fromString(from: string) -> Value { return Value.String { value: from } }
 
 @by_type(value, DateTime)
-nosuspend fn _fromDateTime(from: DateTime) -> Value { return Value.DateTime { raw: from.raw } }
+fn _fromDateTime(from: DateTime) -> Value { return Value.DateTime { raw: from.raw } }
 
 @by_type(value, Array<Value>)
-nosuspend fn _fromItems(from: Array<Value>) -> Value { return Value.Array { items: copy from } }
+fn _fromItems(from: Array<Value>) -> Value { return Value.Array { items: copy from } }
 
 @by_type(value, Array<E>)
-nosuspend fn _fromArray<E: Writable>(from: Array<E>) -> Value {
+fn _fromArray<E: Writable>(from: Array<E>) -> Value {
     var items: Array<Value> = []
     for (item in from) { items.push(value<E>(item)) }
     return Value.Array { items: items }
 }
 
 @by_type(value, Map<string, V>)
-nosuspend fn _fromMap<V: Writable>(from: Map<string, V>) -> Value {
+fn _fromMap<V: Writable>(from: Map<string, V>) -> Value {
     const keys = from.keys()
     var values: Array<Value> = []
     for (key in keys) { values.push(value<V>(from[key])) }

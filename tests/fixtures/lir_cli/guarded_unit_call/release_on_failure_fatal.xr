@@ -3,7 +3,7 @@ class Gate {
 
     init(held: Atomic<bool>) { this.held = held }
 
-    run(body: nosuspend fn()) {
+    run(body: fn()) {
         this.held.store(true, Ordering.Release)
         defer { this.held.store(false, Ordering.Release) }
         body()
@@ -17,7 +17,8 @@ const proceed = Atomic<bool>(false)
 
 // Nothing cancels a synchronous callback: it returns, and the task leaves at
 // its own checkpoint after the gate has opened again.
-nosuspend fn outlastRequest() {
+@strict(suspend)
+fn outlastRequest() {
     started.store(true, Ordering.Release)
     while (!proceed.load(Ordering.Acquire)) {}
 }

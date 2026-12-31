@@ -15,7 +15,7 @@ export fn identityNumber() -> i64 {
 }
 
 export fn identityTextResult() -> string {
-    return identityText<fn() -> string>(Box<fn() -> string>.Full { value: identityCallback })
+    return identityText<suspend fn() -> string>(Box<suspend fn() -> string>.Full { value: identityCallback })
 }
 
 export fn identityLongResult() -> string {

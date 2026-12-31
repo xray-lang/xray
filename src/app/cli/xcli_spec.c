@@ -80,7 +80,7 @@ static const XrCliOptionSpec build_options[] = {
     {"c-only", 'c', XR_CLI_VALUE_NONE, false, false, NULL, "Emit portable C11 source instead of a native executable"},
     {"cc", 'C', XR_CLI_VALUE_STRING, false, false, "CC", "Native compiler path; incompatible with --c-only"},
     {"native", 'N', XR_CLI_VALUE_NONE, false, false, NULL, "Select native output (default); --c-only emits its C source"},
-    {"verbose", 'v', XR_CLI_VALUE_NONE, false, false, NULL, "Report Checked suspension classifications and the selected native compiler"},
+    {"verbose", 'v', XR_CLI_VALUE_NONE, false, false, NULL, "Report which functions can wait and why, and the selected native compiler"},
     {"overflow-checks", 0, XR_CLI_VALUE_STRING, false, false, "MODE",
      "Integer overflow at run time: off, report each position once, or panic"},
     XR_CLI_OPT_END};

@@ -1,0 +1,13 @@
+@strict(suspend)
+fn pure() -> i64 { return 7 }
+
+@strict(suspend)
+fn dynamic(f: fn() -> i64) -> i64 { return f() }
+
+fn literalDefault(f: fn() -> i64 = fn() -> i64 { return 7 }) -> i64 {
+    return dynamic(f)
+}
+
+fn namedDefault(f: fn() -> i64 = pure) -> i64 { return dynamic(f) }
+
+fn use() -> i64 { return literalDefault() + namedDefault() }

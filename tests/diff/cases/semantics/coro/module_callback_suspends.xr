@@ -5,7 +5,7 @@ fn pausing() -> i64 {
     Task.yieldNow()
     return 10
 }
-var held: fn() -> i64 = ready
+var held: suspend fn() -> i64 = ready
 var first = true
 fn run(cb: fn() -> i64) -> i64 { return cb() }
 fn pass(cb: fn() -> i64) -> i64 { return run(cb) }

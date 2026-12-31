@@ -1,6 +1,6 @@
 import time
 
-fn callback(bias: u64, trip: u64) -> fn(u64) -> u64 {
+fn callback(bias: u64, trip: u64) -> suspend fn(u64) -> u64 {
     return fn(n: u64) -> u64 {
         if (n == trip) { time.sleep(1) }
         return n + bias

@@ -248,7 +248,7 @@ static void local_class_callable_signature(void) {
         XrLirCallableParameter argument = {.type=scenario == ORDINARY_CLASS ? payload : reference,
             .mode=scenario == READ_REFERENCE ? XR_PARAM_READ : XR_PARAM_REF};
         XrLirCallableType shape = {.parameters=&argument, .parameter_count=1, .result=XR_LIR_UNIT};
-        if (scenario == FOREIGN_ABI) shape.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND;
+        if (scenario == FOREIGN_ABI) shape.flags = XR_LIR_CALLABLE_C_ABI;
         if (scenario == REFERENCE_CAPTURE) {
             shape.parameters = NULL;
             shape.parameter_count = 0;

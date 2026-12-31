@@ -1,7 +1,8 @@
-import {Base, make} from "std/time/stringable_provider"
+import {slowly} from "std/time/stringable_provider"
 
-nosuspend fn narrow(value: Base) -> string {
-    return string(value)
+@strict(suspend)
+fn narrow() -> string {
+    return slowly()
 }
 
-print(narrow(make()))
+print(narrow())

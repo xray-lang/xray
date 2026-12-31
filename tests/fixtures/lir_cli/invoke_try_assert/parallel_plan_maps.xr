@@ -8,16 +8,19 @@ const entered = Atomic<i64>(0)
 const pairStates = Atomic<i64>(0)
 const visited = Atomic<i64>(0)
 
-nosuspend fn initialize(lane: i64) -> i64 {
+@strict(suspend)
+fn initialize(lane: i64) -> i64 {
     return lane + 10
 }
 
-nosuspend fn checked(state: i64, value: i64) -> i64 {
+@strict(suspend)
+fn checked(state: i64, value: i64) -> i64 {
     if (state == 10 || state == 11) { return value }
     return value + 1000000
 }
 
-nosuspend fn mapState(state: i64, index: i64) -> i64 {
+@strict(suspend)
+fn mapState(state: i64, index: i64) -> i64 {
     if (index == -512 || index == 0) {
         pairStates.add(state, Ordering.Relaxed)
         entered.add(1, Ordering.Relaxed)

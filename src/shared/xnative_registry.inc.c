@@ -192,7 +192,7 @@ static const XrNativeMemberDeclaration native_array_members[] = {
     {34, "sort", "(compareFn?: fn(a: T, b: T) -> bool) -> Array<T>", 56, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 13, 0, "sort", "sortInOrder", "prelude/array_order.xr", NULL, 0},
     {35, "indexOf", "(value: T) -> i64", 6, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_34, 1, 1, 0, "indexOf", NULL, "prelude/array_search.xr", NULL, 0},
     {36, "contains", "(value: T) -> bool", 11, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_35, 1, 7, 0, "contains", NULL, "prelude/array_search.xr", NULL, 0},
-    {37, "join", "(separator?: string) -> string", 8, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_36, 1, 16, 0, "join", NULL, "prelude/array_text.xr", NULL, 0},
+    {37, "join", "(separator?: string) -> string", 8, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_36, 1, 16, 0, "join", NULL, "prelude/array_text.xr", NULL, 0},
 };
 static const char *const native_array_type_parameters[] = {"T"};
 static const XrNativeParameter native_string_parameters_0[] = {
@@ -326,10 +326,10 @@ static const XrNativeMemberDeclaration native_string_members[] = {
     {12, "copyBytes", "() -> Array<u8>", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_STRING_COPY_BYTES, NULL, 0, 19, 0, NULL, NULL, NULL, NULL, 0},
     {13, "bytes", "() -> Slice<u8>", 37, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_STRING_BYTES, NULL, 0, 4, 0, NULL, NULL, NULL, NULL, 0},
     {14, "runes", "() -> Iterator<rune>", 39, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_STRING_RUNES, NULL, 0, 33, 0, NULL, NULL, NULL, NULL, 0},
-    {15, "split", "(by: string | Regex, limit?: i64?) -> Array<string>", 6, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_14, 2, 34, 0, "split", NULL, "prelude/string.xr", native_string_forms_14, 1},
-    {16, "count", "(by: string | Regex) -> i64", 23, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_15, 1, 1, 0, "count", NULL, "prelude/string.xr", native_string_forms_15, 1},
-    {17, "replace", "(by: string | Regex, with: string | fn(Regex.Match) -> string) -> string", 12, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_16, 2, 16, 0, "replace", NULL, "prelude/string_replace.xr", native_string_forms_16, 2},
-    {18, "replaceAll", "(by: string | Regex, with: string | fn(Regex.Match) -> string) -> string", 17, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_17, 2, 16, 0, "replaceAll", NULL, "prelude/string_replace.xr", native_string_forms_17, 2},
+    {15, "split", "(by: string | Regex, limit?: i64?) -> Array<string>", 6, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_14, 2, 34, 0, "split", NULL, "prelude/string.xr", native_string_forms_14, 1},
+    {16, "count", "(by: string | Regex) -> i64", 23, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_15, 1, 1, 0, "count", NULL, "prelude/string.xr", native_string_forms_15, 1},
+    {17, "replace", "(by: string | Regex, with: string | fn(Regex.Match) -> string) -> string", 12, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_16, 2, 16, 0, "replace", NULL, "prelude/string_replace.xr", native_string_forms_16, 2},
+    {18, "replaceAll", "(by: string | Regex, with: string | fn(Regex.Match) -> string) -> string", 17, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_17, 2, 16, 0, "replaceAll", NULL, "prelude/string_replace.xr", native_string_forms_17, 2},
     {19, "trim", "() -> string", 37, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "trim", NULL, "prelude/string_trim.xr", NULL, 0},
     {20, "trimStart", "() -> string", 41, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "trimStart", NULL, "prelude/string_trim.xr", NULL, 0},
     {21, "trimEnd", "() -> string", 45, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "trimEnd", NULL, "prelude/string_trim.xr", NULL, 0},

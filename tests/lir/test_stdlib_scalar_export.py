@@ -187,8 +187,8 @@ def authority_cases(args, root):
 
     # Even a known synchronous body cannot put a function value in the
     # scalar archive.
-    helper = ("nosuspend fn f() -> f64 { return 42.0 }\n"
-              "fn helper() -> f64 {\nconst g: nosuspend fn() -> f64 = f\nreturn g()\n}")
+    helper = ("fn f() -> f64 { return 42.0 }\n"
+              "fn helper() -> f64 {\nconst g: fn() -> f64 = f\nreturn g()\n}")
     check_effects(helper, "return helper()", False, reason=b"scalar export requires a runtime-free call closure")
     check_effects(helper, "return f()", True)
 
@@ -256,7 +256,7 @@ def interface_suspension(args, root, stdlib, math_source, stock):
 
     def probe(body):
         math_source.write_text(
-            stock + "\nnosuspend fn probeHelper() -> f64 { return 42.0 }\n"
+            stock + "\nfn probeHelper() -> f64 { return 42.0 }\n"
             "export fn probe() -> f64 {\n" + body + "\n}\n", encoding="utf-8")
         run([args.producer, stdlib, "--bundle", *pending], cwd=root)
         rows = [line for line in pending[2].read_bytes().splitlines() if b'"probe"' in line]
@@ -264,7 +264,7 @@ def interface_suspension(args, root, stdlib, math_source, stock):
         return rows[0]
 
     sync = probe("return probeHelper()")
-    assert probe("const g: nosuspend fn() -> f64 = probeHelper\nreturn g()") == sync
+    assert probe("const g: fn() -> f64 = probeHelper\nreturn g()") == sync
     assert probe("Task.checkpoint()\nreturn probeHelper()") != sync
 
 

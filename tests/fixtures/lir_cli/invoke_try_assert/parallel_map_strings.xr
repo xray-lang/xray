@@ -2,11 +2,13 @@ import parallel
 
 const arrived = Atomic<i64>(0)
 
-nosuspend fn label(index: i64) -> string {
+@strict(suspend)
+fn label(index: i64) -> string {
     return "value-" + (index as string)
 }
 
-nosuspend fn mapper(index: i64) -> string {
+@strict(suspend)
+fn mapper(index: i64) -> string {
     if (index == -128 || index == 0) {
         arrived.add(1, Ordering.Relaxed)
         while (arrived.load(Ordering.Relaxed) < 2) {}
@@ -15,7 +17,8 @@ nosuspend fn mapper(index: i64) -> string {
     return label(index)
 }
 
-nosuspend fn literal(index: i64) -> string {
+@strict(suspend)
+fn literal(index: i64) -> string {
     return "worker literal"
 }
 

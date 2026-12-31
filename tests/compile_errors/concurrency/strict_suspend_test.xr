@@ -1,0 +1,9 @@
+import time
+
+@test
+@strict(suspend)
+fn test_waits() { time.sleep(1) }
+
+@test
+@strict(suspend)
+fn test_quiet() { print(1) }

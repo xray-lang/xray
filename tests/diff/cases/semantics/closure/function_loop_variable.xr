@@ -43,7 +43,8 @@ for (f in [adds(10), text("abcd"), two]) {
     print("top captures", f(), twice(f))
     show("top captures", () => { return f() + 1 })
 }
-for (f in [waits, one, adds(2)]) {
+const slow: Array<suspend fn() -> i64> = [waits, one, adds(2)]
+for (f in slow) {
     print("top waits", f())
     show("top waits", () => { return f() + 1 })
 }
@@ -71,10 +72,11 @@ fn captures(k: i64) {
 
 fn waiting(k: i64) {
     var total = 0
-    for (f in [waits, adds(k), fn() -> i64 {
+    const slow: Array<suspend fn() -> i64> = [waits, adds(k), fn() -> i64 {
         time.sleep(1)
         return k
-    }]) {
+    }]
+    for (f in slow) {
         total += f()
         const sum = total
         show("in waits", () => { return f() + sum })

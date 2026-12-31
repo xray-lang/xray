@@ -1,2 +1,2 @@
---> 5:5
-a nosuspend function must not suspend: the closure at line 4 -> `sleep` -> `__sleep`, which may suspend
+--> 4:24 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 4 -> `sleep` -> `__sleep`, which may suspend

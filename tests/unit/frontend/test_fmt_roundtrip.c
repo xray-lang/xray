@@ -1028,27 +1028,27 @@ TEST(parameter_modes_comments_roundtrip) {
     teardown();
 }
 
-TEST(nosuspend_declarations_roundtrip) {
+TEST(suspend_declarations_roundtrip) {
     setup();
     const char *source =
-        "export nosuspend /* one */ /* two */ fn read() -> i64 { return 1 }\n"
         "class Base {\n"
-        "    nosuspend /* member */ fn value() -> i64 { return 2 }\n"
-        "    nosuspend() {}\n"
+        "    suspend /* one */ /* two */ fn read() -> i64 { return 1 }\n"
+        "    suspend /* member */ fn value() -> i64 { return 2 }\n"
+        "    suspend() {}\n"
         "}\n"
         "class Child extends Base {\n"
-        "    override nosuspend fn value() -> i64 { return 3 }\n"
+        "    override suspend fn value() -> i64 { return 3 }\n"
         "}\n"
         "interface Readable {\n"
-        "    nosuspend /* requirement */ fn value() -> i64\n"
+        "    suspend /* requirement */ fn value() -> i64\n"
         "    ordinary() -> i64\n"
         "}\n";
     char *first = parse_and_format(source, "<test>");
     ASSERT_NOT_NULL(first);
-    ASSERT_TRUE(contains(first, "export nosuspend /* one */ /* two */ fn read()"));
-    ASSERT_TRUE(contains(first, "nosuspend /* member */ fn value()"));
-    ASSERT_TRUE(contains(first, "override nosuspend fn value()"));
-    ASSERT_TRUE(contains(first, "nosuspend /* requirement */ fn value()"));
+    ASSERT_TRUE(contains(first, "    suspend /* one */ /* two */ fn read()"));
+    ASSERT_TRUE(contains(first, "suspend /* member */ fn value()"));
+    ASSERT_TRUE(contains(first, "override suspend fn value()"));
+    ASSERT_TRUE(contains(first, "suspend /* requirement */ fn value()"));
     ASSERT_TRUE(contains(first, "ordinary() -> i64"));
     ASSERT_FALSE(contains(first, "fn ordinary()"));
     char *second = parse_and_format(first, "<test>");
@@ -1063,10 +1063,9 @@ TEST(unsafe_functions_roundtrip) {
     setup();
     const char *source =
         "export unsafe /* one */ /* two */ fn read() -> i64 { return 1 }\n"
-        "unsafe /* three */ nosuspend /* four */ fn both() -> i64 { return 2 }\n"
         "class Base {\n"
         "    private static unsafe /* member */ fn value() -> i64 { return 2 }\n"
-        "    unsafe nosuspend fn both() {}\n"
+        "    unsafe /* three */ suspend /* four */ fn both() {}\n"
         "    unsafe fn plain() {}\n"
         "    ordinary() {}\n"
         "}\n"
@@ -1085,9 +1084,8 @@ TEST(unsafe_functions_roundtrip) {
     char *first = parse_and_format(source, "<test>");
     ASSERT_NOT_NULL(first);
     ASSERT_TRUE(contains(first, "export unsafe /* one */ /* two */ fn read()"));
-    ASSERT_TRUE(contains(first, "unsafe /* three */ nosuspend /* four */ fn both()"));
     ASSERT_TRUE(contains(first, "private static unsafe /* member */ fn value()"));
-    ASSERT_TRUE(contains(first, "    unsafe nosuspend fn both()"));
+    ASSERT_TRUE(contains(first, "    unsafe /* three */ suspend /* four */ fn both()"));
     ASSERT_TRUE(contains(first, "    unsafe fn plain()"));
     ASSERT_TRUE(contains(first, "override unsafe fn plain()"));
     ASSERT_TRUE(contains(first, "ref unsafe fn move1()"));
@@ -1552,7 +1550,7 @@ RUN_TEST(extern_block_roundtrip);
 RUN_TEST(unsafe_extern_contract_roundtrip);
 RUN_TEST(optional_chain_implicit_link_roundtrip);
 RUN_TEST(parameter_modes_comments_roundtrip);
-RUN_TEST(nosuspend_declarations_roundtrip);
+RUN_TEST(suspend_declarations_roundtrip);
 RUN_TEST(unsafe_functions_roundtrip);
 
 RUN_TEST(branch_arrows_default_aligned);

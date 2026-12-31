@@ -1,0 +1,8 @@
+fn finish() {
+    defer { Task.yieldNow() }
+}
+@strict(suspend)
+fn checked() {
+    finish()
+}
+checked()

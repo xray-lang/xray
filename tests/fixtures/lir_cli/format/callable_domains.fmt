@@ -1,6 +1,6 @@
 @entry(main)
 
-type MainRead = main nosuspend fn() -> i64
+type MainRead = main fn() -> i64
 type WorkerRead = sendable fn() -> i64
 
 class State {
@@ -13,7 +13,8 @@ fn read() -> i64 {
     return state.counter
 }
 
-nosuspend fn pure() -> i64 {
+@strict(suspend)
+fn pure() -> i64 {
     return 3
 }
 

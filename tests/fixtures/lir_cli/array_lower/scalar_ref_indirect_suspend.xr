@@ -2,7 +2,7 @@ import time
 fn paused(value: ref i64) -> i64 { time.sleep(1); value += 1; return value }
 fn run() -> i64 {
     var value = 0
-    const action: fn(ref i64) -> i64 = paused
+    const action: suspend fn(ref i64) -> i64 = paused
     return action(ref value)
 }
 print(run())

@@ -89,7 +89,7 @@ static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStat
         source_substitute(ctx, &selected->substitution, function->error_type, 0, &error_type) &&
         source_signature(ctx, parameters, count, result, error_type, &op.type) &&
         (!(ctx->identities[selected->method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
-        source_reference_promise(ctx, node, selected->method->index, expected, &op.type) &&
+        source_reference_type(ctx, node, selected->method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, selected->substitution.types, selected->substitution.count, &op) &&
         source_query_target_token_reference(ctx,node,
             selected->method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) && source_recipe_record(ctx, op, value);
@@ -127,16 +127,6 @@ static SourceName *source_overridden_method(SourceContext *ctx, uint32_t functio
         base = find_name(ctx, ctx->nominal_methods[parent - 1], ctx->functions[function].name);
     return base;
 }
-/* A promise holds for the method that declares it and for all that replace it. */
-static bool source_method_promises_no_suspend(SourceContext *ctx, uint32_t function) {
-    while (!(ctx->identities[function].promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) {
-        SourceName *base = ctx->identities[function].promises & XR_XIR_FUNCTION_OVERRIDE ?
-            source_overridden_method(ctx, function) : NULL;
-        if (!base) return false;
-        function = base->index;
-    }
-    return true;
-}
 static XrXirCallableParameter source_class_method_parameter(const SourceContext *ctx,
     const XrXirFunction *function, uint32_t index) {
     const XrXirType type = function->parameters[index];
@@ -165,8 +155,8 @@ static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,So
     XrXirType signature;
     if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
     if ((ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) && !source_signature_rest(ctx, &signature)) return false;
-    if (source_method_promises_no_suspend(ctx, method->index)) {
-        XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_NO_SUSPEND;
+    if (ctx->identities[method->index].promises & XR_XIR_FUNCTION_SUSPENDS) {
+        XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_SUSPENDS;
         if(!source_intern_type(ctx,declared,&signature))return false;
     }
     return source_query_target_token_reference(ctx,node,method->declaration,XR_XIR_SOURCE_FUNCTION_VALUE) &&
@@ -495,7 +485,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
         source_substitute(ctx, &substitution, function->error_type, 0, &error_type) &&
         source_signature(ctx, parameters, count, result, error_type, &op.type) &&
         (!(ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
-        source_reference_promise(ctx, node, method->index, expected, &op.type) &&
+        source_reference_type(ctx, node, method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, substitution.types, substitution.count, &op) &&
         source_query_target_token_reference(ctx,node,
             method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) &&
@@ -535,9 +525,14 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             SourceMethodDeclForm method = source_method_decl_form(ctx, node);
             const bool is_operator = source_definition(ctx, node)->operator_code != 0;
-            if (method.is_nosuspend && !is_operator &&
-                (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_constructor))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
+            if (method.may_suspend && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_constructor ||
+                    method.is_static || method.is_private || !xr_hir_class_overridable(source_definition(ctx, owner->node))))
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+                    "E0374: no subclass can override this method, so its body shows whether it waits; remove 'suspend'");
+            if (method.may_suspend && source_definition(ctx, node)->flags & XR_HIR_DEF_NO_SUSPEND)
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+                    "E0374: '@strict(suspend)' says that this method never waits, and 'suspend fn' says that an override can; "
+                    "remove one of them");
             if (method.is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
@@ -553,7 +548,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if ((method.is_private && method.is_protected) ||
                 (method.is_override && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_static || method.type_param_count ||
                     !ctx->nominals.declarations[d].parent)) || method.is_getter || method.is_setter || method.is_static_constructor ||
-                (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||
+                (method.receiver_mode != XR_PARAM_READ && !by_reference) || !source_only_strict(method.attributes, method.attr_count) ||
                 ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_view_method(ctx,owner,&method)) ||
                 !method.body || method.param_count < 0 || method.param_count >= 65536)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method declaration is not supported");
@@ -584,8 +579,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 .exported = access ? 0 : ctx->nominals.declarations[d].exported, .nominal_owner = d + 1, .member_access = access,
                 .promises = method.is_override ? XR_XIR_FUNCTION_OVERRIDE : 0,
                 .method_kind = method.is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD};
-            if (method.is_nosuspend)
-                ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
+            if (method.never_waits) ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+            if (method.may_suspend) ctx->identities[index].promises |= XR_XIR_FUNCTION_SUSPENDS;
             if (method.is_unsafe) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
             ctx->identities[index].promises |= method.thread;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
@@ -622,6 +617,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                     !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i + offset]) ||
                     (body->parameters[i + offset] == XR_XIR_UNIT && !parameter_reference))
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method parameter is not supported");
+                if (!source_callback_type(ctx, param, &body->parameters[i + offset])) return false;
                 if (parameter_reference && !source_ref_parameter_type(ctx, param, body->parameters[i + offset], &body->parameters[i + offset]))
                     return false;
                 if (source_parameter_form(ctx, param).is_rest) {

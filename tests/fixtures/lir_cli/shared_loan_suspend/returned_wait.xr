@@ -1,5 +1,5 @@
 class Box { data:Array<i64> = [1] }
-fn make(x:i64) -> fn() -> i64 {
+fn make(x:i64) -> suspend fn() -> i64 {
     return fn() -> i64 {
         Task.yieldNow()
         return x

@@ -20,7 +20,7 @@ static XrLirModule *assertion_module(bool condition, unsigned transport, XrLirFu
     XrLirModule *module=NULL; OK(xr_lir_module_create(NULL,&module));
     XrLirType parameters[]={XR_LIR_I1,XR_LIR_STRING};
     XrLirCallableParameter args[]={{.type=XR_LIR_I1},{.type=XR_LIR_STRING}};
-    XrLirCallableType signature={.parameters=args,.parameter_count=2,.result=XR_LIR_UNIT,.flags=XR_LIR_CALLABLE_NO_SUSPEND};
+    XrLirCallableType signature={.parameters=args,.parameter_count=2,.result=XR_LIR_UNIT,.flags=XR_LIR_CALLABLE_SENDABLE};
     XrLirType strong=0,weak=0; OK(xr_lir_callable_type(module,&signature,&strong));
     signature.flags=0; OK(xr_lir_callable_type(module,&signature,&weak));
     CHECK(xr_lir_callable_invocation_source(&signature));
@@ -106,7 +106,7 @@ static void invalid_entries(void) {
     XrLirCallableParameter args[]={{.type=XR_LIR_I1},{.type=XR_LIR_STRING}};
     XrLirCallableType signature={.parameters=args,.parameter_count=2,.result=XR_LIR_UNIT};
     CHECK(xr_lir_callable_invocation_source(&signature));
-    signature.flags=XR_LIR_CALLABLE_C_ABI|XR_LIR_CALLABLE_NO_SUSPEND;
+    signature.flags=XR_LIR_CALLABLE_C_ABI;
     CHECK(!xr_lir_callable_invocation_source(&signature));
     signature.flags=0; args[1].mode=XR_PARAM_MOVE; CHECK(!xr_lir_callable_invocation_source(&signature));
     args[1].mode=XR_PARAM_READ; args[0].type=XR_LIR_I64; CHECK(!xr_lir_callable_invocation_source(&signature));

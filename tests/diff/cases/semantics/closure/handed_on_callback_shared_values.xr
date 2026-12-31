@@ -1,11 +1,11 @@
 // A callback that is handed on inside another closure may hold a value that
 // tasks share: an Atomic or a channel end.
-fn run(body: nosuspend fn(i64)) {
+fn run(body: fn(i64)) {
     body(1)
     body(2)
 }
 
-fn handOn(body: nosuspend fn(i64)) {
+fn handOn(body: fn(i64)) {
     run(i => { body(i * 10) })
 }
 
@@ -16,7 +16,7 @@ class Batch<S: Copyable> {
         this._states = copy states
     }
 
-    forEach(body: nosuspend fn(S, i64)) {
+    forEach(body: fn(S, i64)) {
         const states = this._states
         run(i => { body(states[i - 1], i) })
     }

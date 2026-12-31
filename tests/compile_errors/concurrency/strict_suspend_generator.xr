@@ -1,0 +1,30 @@
+// The promise of a generator covers its body, also in a nested function.
+import time
+
+@strict(suspend)
+fn numbers(count: i64) -> Iterator<i64> {
+    for (i in 0..count) {
+        yield i
+    }
+}
+
+@strict(suspend)
+fn slowly(count: i64) -> Iterator<i64> {
+    for (i in 0..count) {
+        time.sleep(1)
+        yield i
+    }
+}
+
+fn outer() {
+    @strict(suspend)
+    fn inner() -> Iterator<i64> {
+        time.sleep(1)
+        yield 1
+    }
+    for (x in inner()) { print(x) }
+}
+
+for (x in numbers(3)) { print(x) }
+for (x in slowly(3)) { print(x) }
+outer()

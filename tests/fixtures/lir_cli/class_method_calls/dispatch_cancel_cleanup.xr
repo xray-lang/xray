@@ -1,6 +1,6 @@
 class Base {
     init() {}
-    value(ready: Sender<i64>, gate: Receiver<i64>) -> i64 { return 1 }
+    suspend fn value(ready: Sender<i64>, gate: Receiver<i64>) -> i64 { return 1 }
 }
 
 class Derived extends Base {

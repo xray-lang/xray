@@ -123,7 +123,7 @@ static void module_interleaved_call_sites(void) {
         EffectControlSummary *summary = NULL;
         CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
         const EffectControlRow *control_rows = effect_control_rows(summary);
-        CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.instruction == 0);
+        CHECK(control_rows[0].facts.may_suspend && control_rows[0].witness.instruction == 0);
         CHECK(control_rows[0].witness.distance == 1 && control_rows[0].witness.callee == 1);
         xr_compile_resources_free(summary);
     }
@@ -190,7 +190,7 @@ static void module_argument_call_sites(void) {
         EffectControlSummary *summary = NULL;
         CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
         const EffectControlRow *control_rows = effect_control_rows(summary);
-        CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.instruction == 3 &&
+        CHECK(control_rows[0].facts.may_suspend && control_rows[0].witness.instruction == 3 &&
             control_rows[0].witness.distance == 2);
         xr_compile_resources_free(summary);
         for (uint32_t i = 0; i < 2; ++i) {

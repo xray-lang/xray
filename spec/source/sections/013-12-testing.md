@@ -42,7 +42,7 @@ fn test_with_assertions() {
 - `@test` 标注的函数会被 `xray test` 自动发现并运行；普通函数不会。
 - 测试函数命名约定：`test_xxx`（snake_case），描述性命名。
 - 测试函数无参数、无返回值。测试与 hook 隐含 `throws(TestFailure)`。调用 `expect` 族默认传播该错误，其余 `throws(E)` 调用仍按 §8.1 检查。
-- 测试与 hook 必须是有函数体的非泛型顶层函数。不能将成员、嵌套函数或闭包用作测试或 hook。函数可以只抛出错误。角色不改变导出权限，不隐含 `no_suspend`。
+- 测试与 hook 必须是有函数体的非泛型顶层函数。不能将成员、嵌套函数或闭包用作测试或 hook。函数可以只抛出错误。角色不改变导出权限，不要求函数从不挂起；需要时在 `@test` 旁边写 `@strict(suspend)`。
 - 测试目录只选择本次入口模块的声明；导入模块中的测试不自动运行。每个测试文件作为自己的入口时可以拥有模块状态，不能因此放宽被导入模块的状态规则。
 - 同一文件可包含**任意数量**的 `@test` 函数；单文件内按声明顺序运行。每个文件在自己的子进程中运行，多个文件可用 `-j N` 并行。
 
@@ -194,7 +194,7 @@ fn test_with_assertions() {
 - Functions annotated with `@test` are auto-discovered and run by `xray test`; ordinary functions are not.
 - Test naming convention: `test_xxx` (snake_case), descriptive.
 - Tests take no arguments and return no value. Tests and hooks implicitly declare `throws(TestFailure)`. Calls to the `expect` family propagate this error by default. Other `throws(E)` calls follow §8.1.
-- Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not imply `no_suspend`.
+- Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not require that the function never suspends; write `@strict(suspend)` next to `@test` when it must not.
 - Discovery selects declarations in the current entry module only. Imported tests do not run automatically. Each test file may own module state when used as an entry; this does not relax the state restrictions on imported modules.
 - A file may contain **any number** of `@test` functions; they run in declaration order within that file. Each file runs in its own child process. Multiple files may run in parallel with `-j N`.
 

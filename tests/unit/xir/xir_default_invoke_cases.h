@@ -78,7 +78,7 @@ static void default_invoke_case(unsigned mode,bool generic) {
     XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked, &effects)==XR_XIR_OK);
     XrXirEffectFacts helper_facts=xr_xir_effects_read(effects,3),entry_facts=xr_xir_effects_read(effects,1);
     CHECK(helper_facts.status==XR_XIR_OK && entry_facts.status==XR_XIR_OK);
-    CHECK(helper_facts.control.suspend==XR_XIR_EFFECT_NONE && entry_facts.control.suspend==XR_XIR_EFFECT_NONE);
+    CHECK(!helper_facts.control.may_suspend && !entry_facts.control.may_suspend);
     CHECK(checked->module.functions[3].error_type==XR_XIR_CONSTRUCTED_TYPE_BASE &&
         checked->module.functions[1].error_type==(mode==15?XR_XIR_ERROR:XR_XIR_NEVER));
     xr_xir_compile_effects_free(effects);

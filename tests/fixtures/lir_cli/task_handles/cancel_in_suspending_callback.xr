@@ -5,11 +5,11 @@ fn waiting() -> i64 {
     time.sleep(60000)
     return 0
 }
-fn invoke(callback: escaping sendable fn() -> i64) -> i64 { return callback() }
+fn invoke(callback: escaping suspend sendable fn() -> i64) -> i64 { return callback() }
 
 fn cancel(seed: i64) {
     const saved = seed
-    const callback: sendable fn() -> i64 = fn() -> i64 {
+    const callback: suspend sendable fn() -> i64 = fn() -> i64 {
         print(saved)
         Task.yieldNow()
         var child = go waiting()

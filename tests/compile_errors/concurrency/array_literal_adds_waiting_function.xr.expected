@@ -1,0 +1,2 @@
+--> 12:20 E0326
+Array literal elements have different types: fn() -> i64 and suspend fn() -> i64

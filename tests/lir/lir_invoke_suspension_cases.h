@@ -83,7 +83,7 @@ static unsigned indirect_suspension_cases(bool retained) {
         if (conditional) {
             OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT}, &wide));
             OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT,
-                .flags=XR_LIR_CALLABLE_NO_SUSPEND}, &narrow));
+                .flags=XR_LIR_CALLABLE_SENDABLE}, &narrow));
             argument = narrow;
         }
         const XrLirCallableParameter formal = {.type=wide, .mode=XR_PARAM_READ};

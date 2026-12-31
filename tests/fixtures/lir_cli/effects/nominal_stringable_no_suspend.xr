@@ -8,5 +8,6 @@ class Token implements Stringable {
     }
 }
 
-nosuspend fn convert() -> string { return string(Token()) }
+@strict(suspend)
+fn convert() -> string { return string(Token()) }
 print(convert())

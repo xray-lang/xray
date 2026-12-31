@@ -25,8 +25,9 @@ static inline uint32_t xr_xir_callable_thread_level(uint32_t flags) {
 }
 static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
     const uint32_t thread = flags & XR_XIR_CALLABLE_THREAD;
-    return !(flags & ~(XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_NO_SUSPEND |
+    return !(flags & ~(XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_WAIT |
                       XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
+        (flags & XR_XIR_CALLABLE_WAIT) != XR_XIR_CALLABLE_WAIT &&
         thread != XR_XIR_CALLABLE_THREAD && (!(flags & XR_XIR_CALLABLE_SENDABLE) || !thread) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
             ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST)));
@@ -34,18 +35,14 @@ static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
 /* Whether a function of type SOURCE can stand where TARGET is asked for. The
  * target may promise less. What it says of the thread is not compared: a
  * function lent to a call runs with the code around the call, and only the
- * check of the program tree knows that code. */
+ * check of the program tree knows that code. A source that leaves its waiting
+ * to the functions behind it fits every place; the effects of the program show
+ * whether those functions keep what the place says. */
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
     return xr_xir_callable_flags_valid(source) && xr_xir_callable_flags_valid(target) &&
         !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
-        !(target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE));
-}
-static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
-    if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||
-        ((left ^ right) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI))) return false;
-    const uint32_t stricter = xr_xir_callable_thread_level(left) > xr_xir_callable_thread_level(right) ? left : right;
-    *output = (stricter & XR_XIR_CALLABLE_THREAD) | (left & right & ~XR_XIR_CALLABLE_THREAD);
-    return true;
+        !((source & XR_XIR_CALLABLE_SUSPENDS) && (target & XR_XIR_CALLABLE_NO_SUSPEND)) &&
+        !(target & ~source & XR_XIR_CALLABLE_SENDABLE);
 }
 XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType type);
 /* Whether two rows describe one type, by everything a type is known by. The
@@ -53,6 +50,34 @@ XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType
 XR_FUNC bool xr_xir_type_node_same(const XrXirTypeNode *a, const XrXirTypeNode *b);
 XR_FUNC uint32_t xr_xir_type_node_hash(const XrXirTypeNode *node);
 XR_FUNC const XrXirTypeNode *xr_xir_callable_signature(const XrXirTypes *types, XrXirType type);
+/* Whether the type is a function type that leaves open whether a call waits. */
+static inline bool xr_xir_callable_wait_open(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_callable_signature(types, type);
+    return node && !(node->flags & XR_XIR_CALLABLE_WAIT);
+}
+static inline bool xr_xir_callable_callback_open(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_callable_signature(types, type);
+    for (uint32_t p = 0; node && p < node->parameter_count; ++p)
+        if (xr_xir_callable_wait_open(types, node->parameters[p].type)) return true;
+    return false;
+}
+/* A function type inside another type is settled: it says whether a call of it
+ * waits, and what each of its callback parameters does. Only the variable that
+ * holds a known function, and a callback parameter that ends with the call,
+ * leave the first to the functions behind them. */
+static inline bool xr_xir_callable_settled(const XrXirTypes *types, XrXirType type) {
+    return !xr_xir_callable_wait_open(types, type) && !xr_xir_callable_callback_open(types, type);
+}
+static inline bool xr_xir_callable_parameter_settled(const XrXirTypes *types, const XrXirCallableParameter *parameter) {
+    const XrXirTypeNode *node = xr_xir_callable_signature(types, parameter->type);
+    return !node || (((node->flags & XR_XIR_CALLABLE_WAIT) ||
+        (!parameter->escaping && !(node->flags & XR_XIR_CALLABLE_SENDABLE))) &&
+        !xr_xir_callable_callback_open(types, parameter->type));
+}
+/* Whether a function whose parameter has the type HAS can take the place of
+ * one whose parameter has the type GIVEN. A callback parameter of a function
+ * with a body takes every callback of its shape, waiting or not. */
+XR_FUNC bool xr_xir_callable_parameter_takes(const XrXirTypes *types, XrXirType has, XrXirType given);
 /* CALLABLE.element is its required canonical error type. Unit denotes an
  * invalid query, never an omitted or inferred error bound. */
 XR_FUNC XrXirType xr_xir_callable_error(const XrXirTypes *types, XrXirType type);

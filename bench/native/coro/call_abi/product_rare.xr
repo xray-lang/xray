@@ -1,5 +1,5 @@
 import time
-fn make(bias: u64, trip: u64) -> fn(u64) -> u64 {
+fn make(bias: u64, trip: u64) -> suspend fn(u64) -> u64 {
     return fn(x: u64) -> u64 {
         if (x == trip) { time.sleep(1) }
         return x + bias

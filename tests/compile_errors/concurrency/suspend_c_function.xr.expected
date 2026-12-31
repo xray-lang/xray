@@ -1,0 +1,2 @@
+--> 1:23
+a CFn never waits, so its type has no 'suspend'

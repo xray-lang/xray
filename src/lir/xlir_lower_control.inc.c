@@ -27,6 +27,11 @@ static bool lower_mark(Lower *c, uint32_t function) {
     return true;
 }
 
+static bool lower_generator_body(const Lower *c, uint32_t function) {
+    return function < c->source->function_count &&
+        (c->source->declarations->functions[function].promises & XR_XIR_FUNCTION_GENERATOR) != 0;
+}
+
 /* A missing summary keeps cancellation possible but grants no permission
  * that requires a known suspension contract. */
 static uint8_t lower_control(const Lower *c, uint32_t function) {
@@ -35,11 +40,13 @@ static uint8_t lower_control(const Lower *c, uint32_t function) {
         XrXirFunctionEffects effects;
         if (xr_xir_compile_specialization_control(c->request->closed, function, &effects) == XR_XIR_OK) {
             *flags |= LOWER_HAS_CONTROL;
-            if (effects.suspend != XR_XIR_EFFECT_NONE) *flags |= LOWER_MAY_SUSPEND;
+            if (effects.may_suspend) *flags |= LOWER_MAY_SUSPEND;
             if (effects.suspend_conditional) *flags |= LOWER_CONDITIONAL;
         } else {
             *flags |= LOWER_MAY_SUSPEND;
         }
+        /* A yield parks the body of a generator, whether or not the body waits. */
+        if (lower_generator_body(c, function)) *flags |= LOWER_MAY_SUSPEND;
     }
     return *flags;
 }
@@ -51,6 +58,13 @@ static bool lower_may_cancel(const Lower *c, uint32_t function) {
 static bool lower_known_wait(const Lower *c, uint32_t function) {
     const uint8_t wait = LOWER_HAS_CONTROL | LOWER_MAY_SUSPEND;
     return (lower_control(c, function) & wait) == wait;
+}
+
+/* What the type of the called function value says of a call through it. */
+static uint64_t lower_call_wait(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
+    const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types,
+        xr_xir_operand_type(f, (uint32_t)call->immediate));
+    return signature && (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) ? XR_LIR_CALL_SYNC : 0;
 }
 
 /* A helper depends on its callbacks only if every waiting arm does. */

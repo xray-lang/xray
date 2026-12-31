@@ -194,7 +194,7 @@ TaskResult 是内建的名义类型。Error(E) 使用 XR_ERROR 载体，构造�
 - **源码之外的合同**：
   - 删除 `xray verify` 合同中的 `no_throw`，改由签名表达；
   - 删除 `xray.toml` `[declarations]` 中与错误相关的字段；
-  - 其中与挂起相关的 `no_suspend` 由 Task328 A5 的 `nosuspend` 承接；
+  - 其中与挂起相关的 `no_suspend` 由函数类型的 `suspend` 标记和 `@strict(suspend)` 承接；
   - `xray verify` 只保留与目标产物形状相关的要求。
 
 ### 329-05 整数filter闭包的业务错误界精度前置（已集成）

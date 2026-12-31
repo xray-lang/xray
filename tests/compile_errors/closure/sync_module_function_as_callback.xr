@@ -1,0 +1,11 @@
+fn ready() -> i64 { return 9 }
+fn pausing() -> i64 {
+    Task.yieldNow()
+    return 10
+}
+var held: fn() -> i64 = ready
+fn run(cb: fn() -> i64) -> i64 { return cb() }
+@strict(suspend)
+fn checked() -> i64 { return run(held) }
+held = pausing
+print(checked())

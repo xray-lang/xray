@@ -171,6 +171,28 @@ static XrXirStatus declaration_instruction(const XrXirFunction *function,
 #include "xxir_task_verify.inc.c"
 #include "xxir_task_scope_verify.inc.c"
 
+/* A function value says of each callback parameter whether it waits. The
+ * function itself takes both kinds, so only that part may differ. */
+static XrXirStatus reference_parameter_matches(const XrXirCompileContext *remaining, const XrXirModule *module,
+    uint32_t caller, const XrXirInstruction *op, XrXirType declared, XrXirType given) {
+    const XrXirTypeNode *own = xr_xir_callable_signature(module->types, declared);
+    const XrXirTypeNode *other = xr_xir_callable_signature(module->types, given);
+    if (!own || !other || (own->flags & XR_XIR_CALLABLE_WAIT))
+        return xr_xir_compile_call_type_matches(remaining, module, caller, op, declared, given);
+    if (((own->flags ^ other->flags) & ~(uint32_t)XR_XIR_CALLABLE_WAIT) ||
+        own->parameter_count != other->parameter_count) return XR_XIR_BAD_TYPE;
+    XrXirStatus status = xr_xir_compile_call_type_matches(remaining, module, caller, op, own->result, other->result);
+    if (status == XR_XIR_OK)
+        status = xr_xir_compile_call_type_matches(remaining, module, caller, op, own->element, other->element);
+    for (uint32_t p = 0; status == XR_XIR_OK && p < own->parameter_count; ++p) {
+        const XrXirCallableParameter *from = &own->parameters[p], *to = &other->parameters[p];
+        status = from->mode != to->mode || (to->escaping != 0) !=
+            xr_xir_substituted_parameter_escaping(module->types, from, module->types, to->type) ? XR_XIR_BAD_TYPE :
+            xr_xir_compile_call_type_matches(remaining, module, caller, op, from->type, to->type);
+    }
+    return status;
+}
+
 static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     const XrXirInstruction *op,VerifyContext *context) {
     const XrXirModule *module=context->module;
@@ -248,9 +270,6 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
             op->args[1] < module->declarations->functions[op->immediate].capture_count ||
             signature->parameter_count != callee->parameter_count - op->args[1])
             return XR_XIR_BAD_TYPE;
-        if ((signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
-            !(module->declarations->functions[op->immediate].promises & XR_XIR_FUNCTION_NO_SUSPEND))
-            return XR_XIR_BAD_TYPE;
         if ((signature->flags & XR_XIR_CALLABLE_C_ABI) &&
             (op->args[1] || callee->error_type != XR_XIR_NEVER ||
              module->declarations->functions[op->immediate].native_callable ||
@@ -276,7 +295,8 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
             signature->parameters[p].mode!=xr_xir_declared_parameter_mode(module->types,
             callee->parameters[p+op->args[1]],callee->consume_parameters,callee->consume_parameter_count,p+op->args[1]))
             return XR_XIR_BAD_TYPE;
-        generic_status = xr_xir_compile_call_type_matches(remaining, module, caller_id, op, callee->parameters[p + op->args[1]], signature->parameters[p].type);
+        generic_status = reference_parameter_matches(remaining, module, caller_id, op,
+            callee->parameters[p + op->args[1]], signature->parameters[p].type);
         if (generic_status != XR_XIR_OK) return generic_status;
     }
     if (module->declarations && !requirement_origin(module,caller_id,(uint32_t)(op - function->instructions)) &&
@@ -1451,8 +1471,11 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                         context->location.function,i,a);
                 if (match != XR_XIR_OK) return match;
             } else if(indirect) {
-                uint32_t operand=function->operands[op->args[0]+a];
-                if(xr_xir_operand_type(function,operand)!=operand_type)return XR_XIR_BAD_TYPE;
+                /* A method that is called by its class leaves open whether its
+                 * callback waits, and then takes both kinds. */
+                const XrXirType given=xr_xir_operand_type(function,function->operands[op->args[0]+a]);
+                if(!xr_xir_callable_parameter_takes(context->module->types,operand_type,given))return XR_XIR_BAD_TYPE;
+                operand_type=given;
             }
             if ((op->op == XR_XIR_SHL_INT || op->op == XR_XIR_SHR_INT) && a == 1) {
                 operand_type = xr_xir_operand_type(function, op->args[1]);

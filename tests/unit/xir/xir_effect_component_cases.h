@@ -51,7 +51,7 @@ static void module_search_growth(const XrXirCompileContext *memory, EffectChecke
     EffectControlSummary *summary = NULL;
     CHECK(effect_checked_control_project(memory, roots, &summary) == XR_XIR_OK);
     const EffectControlRow *control_rows = effect_control_rows(summary);
-    CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.distance == roots->functions - 1);
+    CHECK(control_rows[0].facts.may_suspend && control_rows[0].witness.distance == roots->functions - 1);
     CHECK(control_rows[0].witness.instruction == 0 && control_rows[0].witness.callee == 1);
     xr_compile_resources_free(summary);
 }
@@ -110,7 +110,7 @@ static void module_search_workspace(void) {
     XrXirStatus narrow = module_search_close(&finite, roots, NULL);
     if (attempts) fprintf(stderr, "ordered chain of %u modules: %zu scratch allocations\n", COUNT, attempts);
     CHECK(!attempts);
-    CHECK(effect_checked_suspend_mask(roots, entry) == 2 && roots->node[entry].suspend_distance[1] == COUNT - 1);
+    CHECK(effect_check_suspend_bits(roots, entry)[0] == EFFECT_SUSPENDS && roots->node[entry].suspend_distance == COUNT - 1);
     for (uint32_t f = 1; f < COUNT; ++f)
         CHECK(roots->node[roots->function[f].root].component < roots->node[roots->function[f - 1].root].component);
     if (orphan != XR_XIR_BAD_STRUCTURE || edges != 1 || narrow != XR_XIR_OK)

@@ -374,6 +374,16 @@ static inline bool xr_lir_print_operand(XrLirType type) {
         type == XR_LIR_I1 || type == XR_LIR_STRING;
 }
 
+/* Bits of a call through a function value. The checked program proves of a
+ * marked call that nothing it runs waits, whatever the value names. */
+enum { XR_LIR_CALL_SYNC = 1 };
+static inline bool xr_lir_indirect_call(XrLirOp op) {
+    return op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT;
+}
+static inline bool xr_lir_indirect_wait(const XrLirInstructionView *v) {
+    return xr_lir_indirect_call(v->op) && !(v->bits & XR_LIR_CALL_SYNC);
+}
+
 static inline bool xr_lir_typed_invoke(XrLirOp op) {
     return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_STRING_DECODE;
 }

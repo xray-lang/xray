@@ -42,7 +42,7 @@ typedef struct XrXirBuiltinFunction {
 static inline bool xr_xir_builtin_suspension(const XrXirArtifact *checked, uint32_t function, bool *suspends) {
     XrXirFunctionEffects control;
     if (xr_xir_checked_control(checked, function, &control) != XR_XIR_OK || control.suspend_conditional) return false;
-    *suspends = control.suspend != XR_XIR_EFFECT_NONE;
+    *suspends = control.may_suspend;
     return true;
 }
 

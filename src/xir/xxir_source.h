@@ -19,6 +19,12 @@ struct XrLockfile;
 struct XrNativePackagePlan;
 struct XrXirLibraryCatalog;
 struct AstNode;
+/* Hears of every function that the program wrote and that can wait. PATH and
+ * REASON end with the call. */
+typedef struct XrXirWaitListener {
+    void *context;
+    void (*waits)(void *context, const char *path, int line, int column, const char *reason);
+} XrXirWaitListener;
 typedef struct XrXirSourceRequest {
     struct XrCompilerSession *session;
     const char *entry_path;
@@ -38,10 +44,11 @@ typedef struct XrXirSourceRequest {
  * one-based compiler bytes. Release failure with source_failure_free. */
 XR_FUNC XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
-/* The file entry borrows its exact project-owned native package plan.
+/* The file entry borrows its exact project-owned native package plan. The
+ * optional listener is called after a successful check.
  * A validation-only call supplies no result receiver. */
 XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest *request,
-    const struct XrNativePackagePlan *package, XrXirSourceResult *output,
+    const struct XrNativePackagePlan *package, const XrXirWaitListener *waits, XrXirSourceResult *output,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
 /* Validate a file-backed Program without publishing the final query snapshot.
  * The checked artifact stays private to the operation. Failures retain the

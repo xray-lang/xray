@@ -184,6 +184,10 @@ xray_script_test(random_program_diff_contract "cross" tests/diff/check_fuzz_back
 xray_script_test(random_comparisons "cross" tests/diff/random_comparisons.py
     ARGS --xray $<TARGET_FILE:xray> --seed 1 --count 60 --native 20 TIMEOUT 600
     ENVIRONMENT XRAY_TOOLCHAIN_PROBE_SCALE=4)
+# Random callbacks, closures and stored functions. The script works out which of them wait.
+xray_script_test(random_callbacks "cross" tests/diff/random_callbacks.py
+    ARGS --xray $<TARGET_FILE:xray> --seed 1 --count 60 --native 6 --illegal 5 TIMEOUT 600
+    ENVIRONMENT XRAY_TOOLCHAIN_PROBE_SCALE=4)
 
 # Commands and products.
 xray_script_test(install_public_surface "aot;link" tests/install/run_install_public_surface_tests.py

@@ -130,7 +130,8 @@ for (n in [2, 6]) {
     show(() => { return await go named(n) })
     show(() => { return quick(n) })
     show(() => { return await go quick(n) })
-    for (f in [read, named, quick]) { showValue(f, n) }
+    const readers: Array<suspend fn(i64) throws(Fault) -> string> = [read, named, quick]
+    for (f in readers) { showValue(f, n) }
     show(() => { return sum(n) })
     show(() => { return await go sum(n) })
 }

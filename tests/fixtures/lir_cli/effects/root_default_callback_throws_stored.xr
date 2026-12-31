@@ -4,7 +4,8 @@ fn fail() throws(Fault) -> i64 { throw Fault.Bad }
 fn apply(cb: fn() throws(Fault) -> i64 = answer) throws(Fault) -> i64 {
     return cb()
 }
-nosuspend fn worker() -> i64 {
+@strict(suspend)
+fn worker() -> i64 {
     const stored: fn() -> i64 = answer
     try { return apply(true ? stored : fail) } catch(e) { return 17 }
 }

@@ -1,6 +1,6 @@
 import time
 
-fn choose(cutoff: u64) -> fn(u64) -> u64 {
+fn choose(cutoff: u64) -> suspend fn(u64) -> u64 {
     return fn(x: u64) -> u64 {
         if (x < cutoff) { return x + 2 } else { time.sleep(1) }
         return x - 1

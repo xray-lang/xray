@@ -1,2 +1,2 @@
 import "./pure" as pure
-const limited:nosuspend fn()->i64=fn()->i64{return pure.even(5)}
+const limited:fn()->i64=fn()->i64{return pure.even(5)}

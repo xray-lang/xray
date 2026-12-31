@@ -90,6 +90,7 @@ typedef struct TypeMatchContext {
     void *owner;
     XrXirNominalMatch nominal_match;
     TypeMatchControl *control;
+    bool open_wait;
 } TypeMatchContext;
 static XrXirStatus type_match_charge(TypeMatchContext *c) {
     if(!c->control)return XR_XIR_OK;
@@ -175,8 +176,10 @@ static XrXirStatus type_match_pair(TypeMatchContext *c,XrXirType expected,
         return type_match_union(c,expected,actual,false,frame);
     if (!from) return expected==actual ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (c->source_types==c->types && !from->parameter_span && expected==actual) return XR_XIR_OK;
-    if (!to || from->kind!=to->kind || from->parameter_count!=to->parameter_count || from->flags!=to->flags)
-        return XR_XIR_BAD_TYPE;
+    if (!to || from->kind!=to->kind || from->parameter_count!=to->parameter_count) return XR_XIR_BAD_TYPE;
+    const uint32_t apart=from->flags^to->flags;
+    if (apart && !(c->open_wait && from->kind==XR_XIR_TYPE_CALLABLE && !(apart & ~XR_XIR_CALLABLE_WAIT) &&
+        !(to->flags & XR_XIR_CALLABLE_WAIT))) return XR_XIR_BAD_TYPE;
     if (from->kind==XR_XIR_TYPE_NOMINAL) {
         bool identity=c->nominal_match ? c->nominal_match(c->owner,c->source_types,from,c->types,to) :
             from->nominal.declaration==to->nominal.declaration;
@@ -256,10 +259,11 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
         (request->argument_count && !request->arguments)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext remaining=*context;
     TypeMatchContext c={request->source_types,request->actual_types,request->arguments,
-        request->argument_count,&remaining,scratch,request->memory,owner,nominal_match,control};
+        request->argument_count,&remaining,scratch,request->memory,owner,nominal_match,control,request->open_wait};
     TypeMatchFrame root={0};
     XrXirStatus status=subset ? type_match_union(&c,request->expected,request->actual,true,&root) :
         type_match_pair(&c,request->expected,request->actual,&root);
+    c.open_wait=false;
     if (status!=XR_XIR_OK || (!root.from && !root.errors)) return status;
     uint64_t maximum=(uint64_t)(c.source_types?c.source_types->count:0)+(c.types?c.types->count:0)+2;
     if (maximum>UINT32_MAX) {xir_read_scratch_release(c.read,root.errors);return XR_XIR_OVERFLOW;}
@@ -301,13 +305,13 @@ XR_FUNC XrXirStatus xr_xir_compile_error_substitution_accepts(const XrXirCompile
     const XrXirErrorMatch *match) {
     if (!xir_compile_context_valid(context) || !match) return XR_XIR_BAD_STRUCTURE;
     XirTypeMatchRead request={match->source_types,match->actual_types,match->arguments,
-        match->argument_count,match->bound,match->actual,NULL};
+        match->argument_count,match->bound,match->actual,NULL,false};
     XrXirTypeMatchScratch scratch={context->resources,NULL};
     XrXirStatus status=type_match_run_mode(context,&request,&scratch,true,match->owner,match->nominal_match,NULL);
     type_match_scratch_free(&scratch,NULL);return status;
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between_scratch(const XrXirCompileContext *context,const XrXirTypes *source,const XrXirTypes *actual,const XrXirType *arguments,uint32_t count,XrXirType expected,XrXirType value,XrXirTypeMatchScratch *scratch) {
-    XirTypeMatchRead request={source,actual,arguments,count,expected,value,NULL};
+    XirTypeMatchRead request={source,actual,arguments,count,expected,value,NULL,false};
     return type_match_run(context,&request,scratch);
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between(const XrXirCompileContext *compile_context, const XrXirTypes *source_types, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual) {

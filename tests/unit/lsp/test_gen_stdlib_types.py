@@ -29,14 +29,14 @@ class PureFunctionSignatures(unittest.TestCase):
                           "throws(Base64Error): Array<u8>",
             },
             "parallel": {
-                "forEach": "(range: Range<i64>, body: nosuspend sendable fn(i64), options?: Options) "
+                "forEach": "(range: Range<i64>, body: sendable fn(i64), options?: Options) "
                            "throws(ParallelError): ()",
-                "map": "(range: Range<i64>, body: nosuspend sendable fn(i64) -> T, options?: Options) "
+                "map": "(range: Range<i64>, body: sendable fn(i64) -> T, options?: Options) "
                        "throws(ParallelError): Array<T>",
-                "mapInto": "(range: Range<i64>, output: ref Array<T>, body: nosuspend sendable fn(i64) -> T, "
+                "mapInto": "(range: Range<i64>, output: ref Array<T>, body: sendable fn(i64) -> T, "
                            "options?: Options) throws(ParallelError): ()",
-                "reduce": "(range: Range<i64>, initial: move A, body: nosuspend sendable fn(i64) -> A, "
-                          "combine: nosuspend sendable fn(A, A) -> A, options?: Options) "
+                "reduce": "(range: Range<i64>, initial: move A, body: sendable fn(i64) -> A, "
+                          "combine: sendable fn(A, A) -> A, options?: Options) "
                           "throws(ParallelError): A",
             },
         }
@@ -67,9 +67,9 @@ fn hidden(data: Slice<u8>) throws(MyError) -> i64 { return 2 }
 
     def test_functions_say_what_they_ask_of_their_callers(self):
         source = """export main fn draw() { }
-export nosuspend pinned fn bind(slot: i64) { }
+export pinned fn bind(slot: i64) { }
 export unsafe main fn poke() { }
-export nosuspend fn plain() { }
+export fn plain() { }
 """
         with tempfile.TemporaryDirectory(prefix="lsp-pure-thread-") as directory:
             path = Path(directory) / "example.xr"

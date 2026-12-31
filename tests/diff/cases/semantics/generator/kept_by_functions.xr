@@ -9,13 +9,13 @@ fn count(name: string, n: i64) -> Iterator<i64> {
     }
 }
 
-fn reader(it: move Iterator<i64>) -> fn() -> i64 {
+fn reader(it: move Iterator<i64>) -> suspend fn() -> i64 {
     const own = it
     return () => own.next()
 }
 
 fn captured() {
-    var read: (fn() -> i64)? = reader(count("a", 3))
+    var read: (suspend fn() -> i64)? = reader(count("a", 3))
     if (read != null) {
         print(read(), read())
     }

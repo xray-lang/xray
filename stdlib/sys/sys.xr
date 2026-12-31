@@ -88,7 +88,8 @@ export class OsMutex implements Sendable {
 
     _release() { this._locked.store(false, Ordering.Release) }
 
-    withLock(body: nosuspend fn()) {
+    @strict(suspend)
+    withLock(body: fn()) {
         assert(__swapHeldLock(this._number) == 0, "OsMutex.withLock cannot wait while this thread holds an OS lock")
         // A free lock is taken and given back here, without a further call.
         const (_, free) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
@@ -101,7 +102,8 @@ export class OsMutex implements Sendable {
     }
 
     // False means that another thread holds the lock and the body did not run.
-    tryWithLock(body: nosuspend fn()) -> bool {
+    @strict(suspend)
+    tryWithLock(body: fn()) -> bool {
         const (_, free) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
         if (!free) { return false }
         const outer = __swapHeldLock(this._number)
@@ -129,7 +131,8 @@ export class OsRwLock implements Sendable {
         this._waitingWriters = Atomic<i64>(0)
     }
 
-    read(body: nosuspend fn()) {
+    @strict(suspend)
+    read(body: fn()) {
         assert(__swapHeldLock(_OTHER) == 0, "OsRwLock.read cannot wait while this thread holds an OS lock")
         var round = 0
         while (true) {
@@ -150,7 +153,8 @@ export class OsRwLock implements Sendable {
         body()
     }
 
-    write(body: nosuspend fn()) {
+    @strict(suspend)
+    write(body: fn()) {
         assert(__swapHeldLock(_OTHER) == 0, "OsRwLock.write cannot wait while this thread holds an OS lock")
         this._waitingWriters.fetchAdd(1, Ordering.AcquireRelease)
         var round = 0
@@ -252,7 +256,8 @@ export class OsOnce implements Sendable {
 
     init() { this._state = Atomic<i64>(0) }
 
-    call(body: nosuspend fn()) {
+    @strict(suspend)
+    call(body: fn()) {
         assert(__swapHeldLock(0) == 0, "OsOnce.call cannot wait while this thread holds an OS lock")
         if (this._state.load(Ordering.Acquire) == 2) { return }
         const (_, first) = this._state.compareExchange(0, 1, Ordering.AcquireRelease)
@@ -321,9 +326,9 @@ export class ThreadLocal<T: Copyable, E: Error> {
     _lock: OsMutex
     _values: Map<i64, T>
     _initializing: Map<i64, bool>
-    _init: nosuspend fn() throws(E) -> T
+    _init: fn() throws(E) -> T
 
-    init(init: escaping nosuspend fn() throws(E) -> T) {
+    init(init: escaping fn() throws(E) -> T) {
         this._lock = OsMutex()
         this._values = {}
         this._initializing = {}

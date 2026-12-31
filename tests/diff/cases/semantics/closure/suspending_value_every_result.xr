@@ -11,7 +11,7 @@ struct Point {
 }
 var calls = 0
 
-fn slow(tag: string) -> fn(i64) -> string {
+fn slow(tag: string) -> suspend fn(i64) -> string {
     return fn(n: i64) -> string {
         time.sleep(1)
         calls += 1
@@ -19,9 +19,9 @@ fn slow(tag: string) -> fn(i64) -> string {
     }
 }
 fn quick(tag: string) -> fn(i64) -> string { return fn(n: i64) -> string { return "${tag}!${n}" } }
-fn pick(n: i64) -> fn(i64) -> string { return n % 2 == 0 ? slow("s") : quick("q") }
+fn pick(n: i64) -> suspend fn(i64) -> string { return n % 2 == 0 ? slow("s") : quick("q") }
 
-fn wait(p: Point) -> fn(i64) -> Step {
+fn wait(p: Point) -> suspend fn(i64) -> Step {
     return fn(n: i64) -> Step {
         if (n > 1) { time.sleep(1) }
         if (n == 3) { return Step.Stop }
@@ -36,19 +36,19 @@ fn show(s: Step) -> string {
         Step.Stop => "stop"
     }
 }
-fn point(f: f64) -> fn(i64) -> Point? {
+fn point(f: f64) -> suspend fn(i64) -> Point? {
     return fn(n: i64) -> Point? {
         time.sleep(1)
         return n == 0 ? null : Point{x: n, y: f}
     }
 }
-fn flags(k: i64) -> fn(i64) -> Array<bool> {
+fn flags(k: i64) -> suspend fn(i64) -> Array<bool> {
     return fn(n: i64) -> Array<bool> {
         time.sleep(1)
         return [n > k, n < k]
     }
 }
-fn sizes(lent: Array<i64>) -> fn(string) -> Map<string, i64> {
+fn sizes(lent: Array<i64>) -> suspend fn(string) -> Map<string, i64> {
     const xs = copy lent
     return fn(k: string) -> Map<string, i64> {
         time.sleep(1)

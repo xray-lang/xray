@@ -1,0 +1,61 @@
+// A caller that knows only the parent or the interface reads what it says, so
+// an override and an implementation keep to it.
+import time
+
+class Step {
+    init() {}
+    run() {}
+    each(body: fn()) {}
+    twice(body: fn()) { body(); body() }
+    later(body: fn()) { body() }
+    quick() {}
+}
+
+class Slow extends Step {
+    init() { super() }
+    override run() { time.sleep(1) }
+}
+
+class Calls extends Step {
+    init() { super() }
+    override each(body: fn()) { body() }
+}
+
+class Strict extends Step {
+    init() { super() }
+    @strict(suspend)
+    override later(body: fn()) { body() }
+}
+
+// Its own body does not wait, but it lets an override wait.
+class Wider extends Step {
+    init() { super() }
+    override suspend fn quick() {}
+}
+
+class Widest extends Wider {
+    init() { super() }
+    override quick() { time.sleep(1) }
+}
+
+interface Source {
+    next() -> i64
+    with(body: suspend fn())
+}
+
+class Waiting implements Source {
+    init() {}
+    next() -> i64 { time.sleep(1); return 1 }
+    with(body: fn()) { body() }
+}
+
+fn use<S: Source>(source: S) { print(source.next()) }
+
+const step: Step = Slow()
+step.run()
+step.each(() => { print(1) })
+step.later(() => { print(1) })
+Calls().each(() => { print(1) })
+Strict().later(() => { print(1) })
+Widest().quick()
+use(Waiting())

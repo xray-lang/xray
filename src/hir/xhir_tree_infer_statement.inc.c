@@ -24,6 +24,11 @@ static void visit_binding(HirTyper *t, XrHirId node) {
     if (written)
         def_at(t, definition)->value = type;
     XrHirTypeId initial = infer_child(t, node, 0, type);
+    /* A module variable outlives the code that sets it, and what a `ref` names
+     * is also written elsewhere. The function type of both is settled like any
+     * other that is kept. */
+    if (!written && def_at(t, definition)->flags & (XR_HIR_DEF_MODULE_LEVEL | XR_HIR_DEF_REFERRED))
+        initial = keep_child(t, node, 0, initial);
     if (!written)
         def_at(t, definition)->value = initial;
     forget(t, definition); /* only an assignment tells more than the declaration */
@@ -560,7 +565,7 @@ static void visit_return(HirTyper *t, XrHirId node) {
     uint32_t count = node_at(t, node)->count;
     XrHirTypeId type = scalar(XR_XIR_UNIT);
     if (count == 1)
-        type = infer_child(t, node, 0, t->here.result);
+        type = keep_child(t, node, 0, infer_child(t, node, 0, t->here.result));
     else if (count)
         infer_children(t, node, 0, 0), type = 0;
     t->here.returned = t->here.returned == HIR_FREE || t->here.returned == type ? type : 0;

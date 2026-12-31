@@ -29,9 +29,9 @@ static void effect_iterator_parameter_seed(EffectCheckBuild *build, uint32_t f, 
     const XrXirTypes *types = build->module->types;
     EffectCheckFunction row = build->roots->function[f];
     if (effect_iterator_type(types, type))
-        effect_check_suspend_seed(build->roots, row.first + p, 2, UINT32_MAX);
+        effect_check_suspend_seed(build->roots, row.first + p, UINT32_MAX, XIR_WAIT_ITERATOR);
     else if (effect_iterator_type(types, xr_xir_contents(types, type)))
-        effect_check_suspend_seed(build->roots, row.contents + p, 2, UINT32_MAX);
+        effect_check_suspend_seed(build->roots, row.contents + p, UINT32_MAX, XIR_WAIT_ITERATOR);
 }
 
 /* Returns whether the instruction makes a variable whose contents are known
@@ -45,7 +45,7 @@ static bool effect_iterator_seed(EffectCheckBuild *build, uint32_t f, uint32_t i
     XrXirPlaceKind place = xr_xir_place_op_kind(op->op);
     if (place == XR_XIR_PLACE_LOCAL) return true;
     if (place != XR_XIR_PLACE_NONE || !effect_iterator_type(types, op->type)) {
-        effect_check_suspend_seed(build->roots, row.contents + value, 2, i);
+        effect_check_suspend_seed(build->roots, row.contents + value, i, XIR_WAIT_ITERATOR);
         return false;
     }
     switch (op->op) {
@@ -56,7 +56,7 @@ static bool effect_iterator_seed(EffectCheckBuild *build, uint32_t f, uint32_t i
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: return false;
     default: break;
     }
-    effect_check_suspend_seed(build->roots, row.first + value, 2, i);
+    effect_check_suspend_seed(build->roots, row.first + value, i, XIR_WAIT_ITERATOR);
     return false;
 }
 
@@ -91,7 +91,7 @@ static bool effect_iterator_escape_seed(EffectCheckBuild *build, uint32_t f) {
             uint32_t binding = xr_xir_borrowed_binding(body, operands[a]);
             if (xr_xir_place_kind(body, binding) == XR_XIR_PLACE_LOCAL &&
                 effect_iterator_type(types, xr_xir_contents(types, xr_xir_operand_type(body, binding))))
-                effect_check_suspend_seed(build->roots, row.contents + binding, 2, i);
+                effect_check_suspend_seed(build->roots, row.contents + binding, i, XIR_WAIT_ITERATOR);
         }
     }
     return true;

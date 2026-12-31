@@ -1,7 +1,7 @@
 {
   "cfn_helper_pure": {},
   "cfn_helper_suspend": {
-    "source_error": ":4:24: error: a nosuspend function must not suspend: `callback` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+    "source_error": ":5:35: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: `callback` -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
   },
   "cfn_indirect": {},
   "cfn_reference": {},
@@ -33,7 +33,7 @@
     "source_error": ":2:39: error: a CFn needs a function with its signature that cannot throw"
   },
   "cfn_reject_suspend": {
-    "source_error": ":2:24: error: a nosuspend function must not suspend: `callback`, which may suspend"
+    "source_error": ":3:35: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: `callback`, which may suspend"
   },
   "cfn_reject_throwing_reference": {
     "source_error": ":3:36: error: a CFn needs a function with its signature that cannot throw"
@@ -49,16 +49,12 @@
   "class_field_named_function": {
     "stdout": "1\n"
   },
-  "closed_dispatch_erased": {
-    "source_error": ":14:9: error: a nosuspend function must not suspend: the closure at line 12, which calls a function value that may suspend"
-  },
-  "closed_dispatch_late_erased": {
-    "source_error": ":15:9: error: a nosuspend function must not suspend: the closure at line 12, which calls a function value that may suspend"
-  },
+  "closed_dispatch_erased": {},
+  "closed_dispatch_late_erased": {},
   "closed_dispatch_pure": {},
   "closed_dispatch_reference": {},
   "closed_dispatch_suspend": {
-    "source_error": ":15:9: error: a nosuspend function must not suspend: the closure at line 14 -> `value`, which may suspend"
+    "source_error": ":14:34: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 14, which calls a `suspend fn`"
   },
   "compress_bound_receivers": {
     "stdout": "1\n"
@@ -73,103 +69,99 @@
     "source_error": ":2:4: error: @native declares only functions of the standard library"
   },
   "nominal_stringable": {
-    "stdout": "make\ndisplay\nPATCH\nmake\ndisplay\nbefore X-VENDOR after\nchild\n<child>\nresumed\n"
+    "stdout": "make\ndisplay\nPATCH\nmake\ndisplay\nbefore X-VENDOR after\nchild\n<child>\n"
   },
   "nominal_stringable_no_suspend": {
-    "source_error": ":11:36: error: a nosuspend function must not suspend: `convert` -> `toString` -> `sleep` -> `__sleep`, which may suspend"
+    "source_error": ":5:5: error: E0385: the interface `Stringable` says that `toString` never suspends. Remove the wait: `toString` -> `sleep` -> `__sleep`, which may suspend\n{source}:12:26: error: E0385: `convert` must never suspend: `convert` -> `toString` -> `sleep` -> `__sleep`, which may suspend"
   },
   "nominal_stringable_requires_witness": {
     "source_error": ":14:7: error: a value of this type cannot be shown as text"
   },
-  "nosuspend_await": {
-    "source_error": ":3:30: error: a nosuspend function must not suspend: the closure at line 3, which may suspend"
+  "sync_await": {
+    "source_error": ":3:20: error: E0385: `callback` of `accept` takes a function that never suspends: the closure at line 3, which may suspend"
   },
-  "nosuspend_callable_chain": {
-    "source_error": ":3:58: error: a nosuspend function must not suspend: the closure at line 3 -> `forward`, which calls a function value that may suspend"
+  "sync_callable_chain": {
+    "source_error": ":3:34: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 3 -> `forward`, which calls a `suspend fn`"
   },
-  "nosuspend_chain": {
-    "source_error": ":4:54: error: a nosuspend function must not suspend: the closure at line 4 -> `entry` -> `bridge` -> `leaf`, which may suspend"
+  "sync_chain": {
+    "source_error": ":4:30: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 4 -> `entry` -> `bridge` -> `leaf`, which may suspend"
   },
-  "nosuspend_chain_truncated": {
-    "source_error": ":10:5: error: a nosuspend function must not suspend: the closure at line 9 -> `upstream_function_with_a_long_name_that_fills_the_report` -> `intermediate_function_with_a_long_name_that_fills_the_report` -> `first_function_with_a_long_name_that_fills_the_report` -> `second_function_with_a_long_name_that_fills_the_report` -> `third_function_with_a_long_name_that_fills_the_report` -> ..."
+  "sync_chain_truncated": {
+    "source_error": ":9:30: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 9 -> `upstream_function_with_a_long_name_that_fills_the_report` -> `intermediate_function_with_a_long_name_that_fills_the_report` -> `first_function_with_a_long_name_that_fills_the_report` -> `second_function_with_a_long_name_that_fills_the_report` -> ..."
   },
-  "nosuspend_cursor_captured_write": {
-    "source_error": ":5:11: error: a nosuspend function must not suspend: `captured`, which may suspend"
+  "sync_cursor_captured_write": {
+    "source_error": ":6:11: error: E0385: `captured` must never suspend: `captured`, which takes from an iterator that may suspend"
   },
-  "nosuspend_cursor_module_slot": {
-    "source_error": ":5:33: error: a nosuspend function must not suspend: `stored`, which may suspend"
+  "sync_cursor_module_slot": {
+    "source_error": ":6:23: error: E0385: `stored` must never suspend: `stored`, which takes from an iterator that may suspend"
   },
-  "nosuspend_cursor_rebound_generator": {
-    "source_error": ":5:20: error: a nosuspend function must not suspend: `rebound`, which may suspend"
+  "sync_cursor_rebound_generator": {
+    "source_error": ":6:20: error: E0385: `rebound` must never suspend: `rebound`, which takes from an iterator that may suspend"
   },
-  "nosuspend_cursor_ref_write": {
-    "source_error": ":6:5: error: a nosuspend function must not suspend: `lent`, which may suspend"
+  "sync_cursor_ref_write": {
+    "source_error": ":7:5: error: E0385: `lent` must never suspend: `lent`, which takes from an iterator that may suspend"
   },
-  "nosuspend_decl_bound_before_cfn": {
-    "source_error": ":3:41: error: this function does not declare the promise its use here needs"
+  "sync_decl_bound_before_cfn": {
+    "stdout": "7\n8\n"
   },
-  "nosuspend_decl_cfn_before_bound": {
-    "source_error": ":4:41: error: this function does not declare the promise its use here needs"
+  "sync_decl_cfn_before_bound": {
+    "stdout": "7\n8\n"
   },
-  "nosuspend_decl_cfn_explicit": {
+  "sync_decl_cfn_explicit": {
     "stdout": "8\n"
   },
-  "nosuspend_decl_default_evaluation": {
-    "source_error": ":10:42: error: a nosuspend function must not suspend: `effectDefaultUse` -> `effectDefault` -> `defaultCondition`, which may suspend"
+  "sync_decl_default_evaluation": {
+    "source_error": ":11:32: error: E0385: `effectDefaultUse` must never suspend: `effectDefaultUse` -> `effectDefault` -> `defaultCondition`, which may suspend"
   },
-  "nosuspend_decl_default_suspends": {
-    "source_error": ":3:5: error: a nosuspend function must not suspend: the closure at line 2, which may suspend"
+  "sync_decl_default_suspends": {
+    "source_error": ":2:49: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 2, which may suspend"
   },
-  "nosuspend_decl_default_unqualified": {
-    "source_error": ":2:49: error: this function does not declare the promise its use here needs"
+  "sync_decl_default_unqualified": {},
+  "sync_decl_default_values": {},
+  "sync_decl_erased_alias": {
+    "source_error": ":9:34: error: E0352: a call of this function can wait, and the type of this place is a 'fn' that never does; write 'suspend fn' there"
   },
-  "nosuspend_decl_default_values": {},
-  "nosuspend_decl_erased_alias": {
-    "source_error": ":8:34: error: the function may suspend, but this place needs a nosuspend function"
-  },
-  "nosuspend_decl_fixed_bounds": {
+  "sync_decl_fixed_bounds": {
     "stdout": "7\n"
   },
-  "nosuspend_decl_requirement_pure": {
+  "sync_decl_requirement_pure": {
     "stdout": "42\n43\n"
   },
-  "nosuspend_decl_requirement_suspends": {
-    "source_error": ":8:9: error: a nosuspend function must not suspend: `sample`, which may suspend"
+  "sync_decl_requirement_suspends": {
+    "source_error": ":6:5: error: E0385: the interface `Measure` says that `sample` never suspends. Write `suspend fn` there, or remove the wait: `sample`, which may suspend"
   },
-  "nosuspend_decl_requirement_unpromised": {
-    "source_error": ":8:50: error: a nosuspend function must not suspend: `read`, which calls a function value that may suspend"
+  "sync_decl_requirement_unpromised": {
+    "source_error": ":9:40: error: E0385: `read` must never suspend: `read`, which calls a `suspend fn`"
   },
-  "nosuspend_decl_unqualified_callback": {
-    "source_error": ":1:14: error: a nosuspend function must not suspend: `dynamic` -> parameter `f` of `dynamic`, which calls a function value that may suspend"
+  "sync_decl_unqualified_callback": {
+    "source_error": ":2:54: error: E0385: `dynamic` must never suspend: `dynamic`, which calls a `suspend fn`"
   },
-  "nosuspend_decl_unused_await": {
-    "source_error": ":2:32: error: a nosuspend function must not suspend: `unused`, which may suspend"
+  "sync_decl_unused_await": {
+    "source_error": ":3:22: error: E0385: `unused` must never suspend: `unused`, which may suspend"
   },
-  "nosuspend_fixed_callable": {
-    "source_error": ":2:39: error: a nosuspend function must not suspend: the closure at line 2 -> parameter `callback` of the closure at line 2, which calls a function value that may suspend"
+  "sync_fixed_callable": {
+    "source_error": ":2:29: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 2, which calls a `suspend fn`"
   },
-  "nosuspend_generator_nth": {
-    "source_error": ":6:5: error: a nosuspend function must not suspend: `nth`, which may suspend"
+  "sync_generator_nth": {
+    "source_error": ":7:5: error: E0385: `nth` must never suspend: `nth`, which takes from an iterator that may suspend"
   },
-  "nosuspend_helper_pure": {},
-  "nosuspend_helper_suspend": {
-    "source_error": ":4:54: error: a nosuspend function must not suspend: the closure at line 4 -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
+  "sync_helper_pure": {},
+  "sync_helper_suspend": {
+    "source_error": ":4:30: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 4 -> parameter `callback` of `invoke` -> `suspending`, which may suspend"
   },
-  "nosuspend_iterator_parameter_nth": {
-    "source_error": ":1:14: error: a nosuspend function must not suspend: `nth`, which may suspend"
+  "sync_iterator_parameter_nth": {
+    "source_error": ":2:4: error: E0385: `nth` must never suspend: `nth`, which takes from an iterator that may suspend"
   },
-  "nosuspend_literal": {},
-  "nosuspend_strengthen": {
-    "source_error": ":2:35: error: this function does not declare the promise its use here needs"
-  },
-  "nosuspend_string_cursor": {
+  "sync_literal": {},
+  "sync_strengthen": {},
+  "sync_string_cursor": {
     "stdout": "3 0\né 雪\na b\n😀\n"
   },
-  "nosuspend_string_runes_nth": {
+  "sync_string_runes_nth": {
     "stdout": "雪\n😀\n"
   },
-  "nosuspend_string_runes_timer": {
-    "source_error": ":4:5: error: a nosuspend function must not suspend: `nth` -> `sleep` -> `__sleep`, which may suspend"
+  "sync_string_runes_timer": {
+    "source_error": ":5:5: error: E0385: `nth` must never suspend: `nth` -> `sleep` -> `__sleep`, which may suspend"
   },
   "pure_import_go": {},
   "pure_recursive_import": {},
@@ -202,8 +194,8 @@
   "root_callable_domains": {
     "stdout": "42\n42\n3\n"
   },
-  "root_callable_explicit_nosuspend_suspend_rejected": {
-    "source_error": ":3:5: error: a nosuspend function must not suspend: the closure at line 1, which may suspend"
+  "root_callable_sync_suspend_rejected": {
+    "source_error": ":1:40: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 1, which may suspend"
   },
   "root_callable_main_erasure_rejected": {
     "source_error": ":2:12: error: E0338: this function runs only on the main thread, and a function kept here can be called from anywhere; give this place a 'main fn' type"
@@ -215,10 +207,10 @@
     "source_error": ":5:12: error: E0338: this function runs only on the main thread, and the code here can run on any thread; declare `execute` as 'main fn'"
   },
   "root_callable_sendable_array_rejected": {
-    "source_error": ":3:49: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
+    "source_error": ":4:49: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
   },
   "root_callable_sendable_root_rejected": {
-    "source_error": ":3:40: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
+    "source_error": ":4:40: error: E0363: a `sendable fn` cannot capture the `var` `counter`; pass its value as an argument"
   },
   "root_cleanup": {
     "source_error": ":3:12: error: E0363: a task cannot capture the `var` `state`; pass its value as an argument"
@@ -262,10 +254,10 @@
     "source_error": ":5:58: error: the function may throw an error that this place does not accept"
   },
   "root_default_callback_throws_stored": {
-    "source_error": ":9:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `worker`, which calls a function value that may suspend"
+    "stdout": "42\n"
   },
   "root_default_callback_throws_suspend": {
-    "source_error": ":11:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `wait`, which may suspend"
+    "source_error": ":12:11: error: E0385: `worker` must never suspend: `worker` -> parameter `cb` of `apply` -> `wait`, which may suspend"
   },
   "root_default_early": {
     "source_error": ":2:17: error: E0372: this uses `state` before it has a value (read → state); line 3 gives it one"

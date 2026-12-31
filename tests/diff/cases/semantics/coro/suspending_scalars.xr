@@ -62,7 +62,7 @@ fn together(x: f64) throws(Bad) {
 
 class Meter {
     scale: f64
-    apply: fn(f64) -> f64
+    apply: suspend fn(f64) -> f64
     init(scale: f64) {
         this.scale = scale
         this.apply = fn(x: f64) -> f64 {
@@ -120,9 +120,9 @@ fn stored() {
 fn objects() {
     const meter = Meter(1.5)
     print(meter.read(2.0, true), meter.read(2.0, false), meter.apply(4.0))
-    const all: Array<fn(f64) -> f64> = [meter.apply, fn(x: f64) -> f64 { return -x }]
+    const all: Array<suspend fn(f64) -> f64> = [meter.apply, fn(x: f64) -> f64 { return -x }]
     for (f in all) { print(f(1.25)) }
-    const maybe: (fn(f64) -> f64)? = meter.apply
+    const maybe: (suspend fn(f64) -> f64)? = meter.apply
     print(maybe?.(0.5))
 }
 

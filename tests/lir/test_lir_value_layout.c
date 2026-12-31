@@ -440,9 +440,9 @@ static void callable_layouts(void) {
     XrLirType callback = 0, c_callback = 0, record = 0, optional = 0, outer = 0, array_result = 0, unit = 0, optional_ref = 0;
     XrLirCallableParameter input = {.type=XR_LIR_I64, .mode=XR_PARAM_READ};
     XrLirCallableType signature = {.parameters=&input, .parameter_count=1, .result=XR_LIR_I64,
-        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+        .flags=XR_LIR_CALLABLE_SENDABLE};
     LIR(xr_lir_callable_type(module, &signature, &callback));
-    signature.flags |= XR_LIR_CALLABLE_C_ABI;
+    signature.flags = XR_LIR_CALLABLE_C_ABI;
     LIR(xr_lir_callable_type(module, &signature, &c_callback));
     XrLirRecordField fields[] = {{"name",4,XR_LIR_STRING, 0, 0}, {"score",5,XR_LIR_I64, 0, 0}};
     LIR(xr_lir_record_type(module,
@@ -496,8 +496,8 @@ static void callable_layouts(void) {
     for (size_t i = 0; i < 4; ++i) CHECK(view(spec.signature.parameters[i + 2].type).kind == arrays[i]);
     CHECK(view(spec.signature.parameters[6].type).kind == XRT_VALUE_RECORD &&
         view(spec.signature.parameters[7].type).kind == XRT_VALUE_NULLABLE);
-    CHECK(view(get(set, callback)).signature.flags == XRT_VALUE_NO_SUSPEND);
-    CHECK(view(get(set, c_callback)).signature.flags == (XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI));
+    CHECK(view(get(set, callback)).signature.flags == XRT_VALUE_SENDABLE);
+    CHECK(view(get(set, c_callback)).signature.flags == XRT_VALUE_C_ABI);
     CHECK(view(view(get(set, array_result)).signature.result).kind == XRT_VALUE_ARRAY_STRING);
     XrtValuePlanSpec reference = view(get(set, integer_ref));
     CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
@@ -541,7 +541,7 @@ static void callable_layouts(void) {
     CHECK(xr_lir_value_layouts_create(module, &rejected, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !set);
     xr_lir_module_destroy(module);
     spec = view(plan);
-    CHECK(spec.signature.parameter_count == 8 && view(spec.signature.result).signature.flags == XRT_VALUE_NO_SUSPEND);
+    CHECK(spec.signature.parameter_count == 8 && view(spec.signature.result).signature.flags == XRT_VALUE_SENDABLE);
     static const unsigned char entry = 0;
     int64_t environment = 42;
     XrtFunction borrowed = {&entry,(uintptr_t)&environment,NULL}, copied = {0};

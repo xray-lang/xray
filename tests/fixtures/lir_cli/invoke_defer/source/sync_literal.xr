@@ -1,0 +1,5 @@
+fn checked(callback: escaping fn()) { callback() }
+
+checked(fn() {
+    defer { Task.yieldNow() }
+})

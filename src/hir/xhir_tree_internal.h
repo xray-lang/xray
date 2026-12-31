@@ -88,6 +88,8 @@ XR_FUNC XrHirDefId xr_hir_tree_name_find(const XrHirTree *tree, XrHirDefId owner
  * A descriptor has one id. A zero operand is a type not known yet, and what is
  * built from it is not known either. */
 XR_FUNC XrHirTypeId xr_hir_pool_add(XrHirTree *tree, XrXirTypeNode node);
+XR_FUNC XrHirTypeId xr_hir_pool_settled(XrHirTree *tree, XrHirTypeId type);
+XR_FUNC XrHirTypeId xr_hir_pool_add_value(XrHirTree *tree, XrXirTypeNode node, const XrXirTypeNode *asked);
 XR_FUNC XrHirTypeId xr_hir_pool_of(XrHirTree *tree, XrXirTypeKind kind, XrHirTypeId element);
 XR_FUNC XrHirTypeId xr_hir_pool_pair(XrHirTree *tree, XrXirTypeKind kind, XrHirTypeId element, XrHirTypeId result);
 XR_FUNC XrHirTypeId xr_hir_pool_optional(XrHirTree *tree, XrHirTypeId element);

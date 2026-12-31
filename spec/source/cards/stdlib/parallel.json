@@ -11,7 +11,7 @@
       "heading": "Safety contract",
       "bullets": [
         "Lane callbacks must not suspend, await, spawn tasks, or throw.",
-        "A batch is a suspension point, so a `nosuspend` function, a `parallel` callback and a callback of a `sys.Os*` lock cannot start one.",
+        "A batch is a suspension point, so a function that must never suspend, a `parallel` callback and a callback of a `sys.Os*` lock cannot start one.",
         "Writable captured state is rejected unless it is protected by an explicit synchronization primitive such as `Atomic<T>`.",
         "`Options(workers)` requests lane parallelism; small ranges and deterministic execution may still choose a sequential fast path."
       ]

@@ -95,7 +95,7 @@ static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     ctx->identities[index].exported = 0;
     ctx->identities[index].capture_owner = outer + 1; ctx->identities[index].capture_count = 1;
     ctx->identities[index].method_kind = ctx->identities[index].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;
-    ctx->identities[index].promises = signature.flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_XIR_FUNCTION_NO_SUSPEND : 0;
+    ctx->identities[index].promises = 0;
     ++ctx->function_count;
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
@@ -150,14 +150,6 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx,request->arguments->refs[p],&types[parent+p])) return false;
     helper.substitution = (SourceSubstitution){types,count};
     if (!source_requirement_prove(ctx,node,helper.selected.member,application,helper.substitution,&helper.signature)) return false;
-    XrXirTypeNode callable = *xr_xir_callable_signature(&ctx->types,helper.signature);
-    const XrXirTypeNode *expected = request->expected.present ? xr_xir_callable_signature(&ctx->types,request->expected.type) : NULL;
-    if (expected && expected->flags & XR_XIR_CALLABLE_NO_SUSPEND) {
-        if (!(callable.flags & XR_XIR_CALLABLE_NO_SUSPEND))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the interface method does not declare the promise its use here needs");
-    } else callable.flags &= ~XR_XIR_CALLABLE_NO_SUSPEND;
-    XrXirType type;
-    if (!source_intern_type(ctx,callable,&type)) return false;
     uint32_t function;
     if (!source_requirement_helper(ctx,node,&helper,&function)) return false;
     uint32_t ambient = ctx->generics[ctx->function].parameter_count;
@@ -167,7 +159,7 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         arguments[p] = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p);
     }
-    XrXirInstruction op = {XR_XIR_FUNCTION_REF,type,{0},{0},function,{0}};
+    XrXirInstruction op = {XR_XIR_FUNCTION_REF,helper.signature,{0},{0},function,{0}};
     return source_type_arguments(ctx,node,arguments,ambient,&op) &&
         source_query_target_token_reference(ctx,node,
             ctx->interface_member_declarations[application.declaration][helper.selected.member],XR_XIR_SOURCE_FUNCTION_VALUE) &&

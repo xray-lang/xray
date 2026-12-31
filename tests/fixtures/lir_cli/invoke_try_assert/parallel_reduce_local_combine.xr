@@ -1,7 +1,8 @@
 import parallel
 
 // A combine step may keep its own state in a variable that nothing else sees.
-nosuspend fn larger(left: i64, right: i64) -> i64 {
+@strict(suspend)
+fn larger(left: i64, right: i64) -> i64 {
     var best = left
     if (right > best) {
         best = right

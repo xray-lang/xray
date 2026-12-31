@@ -119,11 +119,11 @@ static LirSliceCallableCheck lir_slice_unknown_arguments(const LirSliceCallable 
 }
 /* A fresh Array value has no mutable binding a closure can reach. LOCAL
  * alone would also admit a Cell, a field read or an exclusive window. */
-static bool lir_slice_private_arrays(const LirSliceCallable *c, uint32_t receiver) {
+static bool lir_slice_private_arrays(const LirSliceCallable *c, const XrLirInstructionView *call) {
     XrLirCallableType signature;
-    if (!c->flow->checked_inputs ||
-        xr_lir_callable_type_view(c->module, c->function->values[receiver - 1].type, &signature) != XR_LIR_OK ||
-        !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) || (signature.flags & XR_LIR_CALLABLE_C_ABI))
+    if (!c->flow->checked_inputs || xr_lir_indirect_wait(call) ||
+        xr_lir_callable_type_view(c->module, c->function->values[call->operands[0] - 1].type, &signature) != XR_LIR_OK ||
+        (signature.flags & XR_LIR_CALLABLE_C_ABI))
         return false;
     for (size_t n = 0; n < c->flow->count; ++n) {
         if (!(c->flow->scratch[n] & 2u)) continue;
@@ -200,7 +200,7 @@ static LirSliceCallableCheck lir_slice_callable_check(const XrLirModule *m,const
         if (!row) {
             status=lir_slice_unknown_arguments(&c,v);
             if (status==LIR_SLICE_CALLABLE_SAFE && !lir_slice_conditional_formal(&c,v->operands[0],0) &&
-                !lir_slice_private_arrays(&c, v->operands[0]))
+                !lir_slice_private_arrays(&c, v))
                 status=LIR_SLICE_CALLABLE_UNKNOWN;
         } else {
             actuals.arguments=v->operands+1; actuals.argument_count=v->operand_count-1;

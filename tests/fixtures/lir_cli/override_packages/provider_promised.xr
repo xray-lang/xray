@@ -1,0 +1,10 @@
+export open class Base {
+    init() {}
+    @strict(suspend)
+    value() -> i64 { return 1 }
+}
+
+@strict(suspend)
+export fn invoke(receiver: Base) -> i64 {
+    return receiver.value()
+}

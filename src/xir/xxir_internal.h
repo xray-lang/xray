@@ -231,8 +231,6 @@ XR_FUNC const XirExecutionOwner *xir_effects_prepared_execution(const XrXirEffec
 XR_FUNC struct XirStorageFlow *xir_effects_prepared_storage(const XrXirEffects *);
 XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXirEffects *,
     const XrXirDiagnostic *);
-XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
-    uint32_t *origin, uint32_t *instruction);
 /* Read suspension and its optional witness before or after publication.
  * A failed query leaves both destinations intact. */
 XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *,
@@ -393,9 +391,5 @@ XR_FUNC XrXirStatus xir_check(const XrXirCompileContext *context,const XrXirModu
  * Metadata-only verification retains its direct-import checks. */
 XR_FUNC XrXirStatus xir_module_declarations_verify(const XrXirCompileContext *context,
     const XrXirModule *module, XrCompileRequestControl *control);
-
-/* Anonymous and structurally valid non-module identities do not prove a foreign package. */
-XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
-    uint32_t origin, uint32_t target);
 
 #endif // XXIR_INTERNAL_H

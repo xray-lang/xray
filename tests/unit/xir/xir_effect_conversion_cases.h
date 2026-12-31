@@ -53,7 +53,7 @@ static void conversion_access(const ConversionPreparation *preparation, const Xr
     CHECK(valid);
 }
 /* A copy keeps the function that its source names, so the call is known. The
- * weakened value is any function of its type. */
+ * weakened value is any function of its type, which is a `suspend fn` here. */
 static void conversion_facts(const ConversionPreparation *preparation, const XrXirEffects *effects) {
     bool weakened = preparation->copy->op == XR_XIR_FUNCTION_WEAKEN;
     const EffectCheckedRoots *roots = effects->checked_roots;
@@ -70,14 +70,15 @@ static void conversion_facts(const ConversionPreparation *preparation, const XrX
 }
 
 static XrXirStatus conversion_owner_case(XrXirOp conversion, bool nested) {
-    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
-        .result=XR_XIR_I64};
-    XrXirTypes types = {.nodes=&callable,.count=1};
-    XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirTypeNode callables[] = {
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_SUSPENDS}};
+    XrXirTypes types = {.nodes=callables,.count=2};
+    XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE, given = conversion == XR_XIR_FUNCTION_WEAKEN ? fn + 1 : fn;
     XrXirInstruction leaf[] = {{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
         {.op=XR_XIR_RETURN,.args={0}}};
     XrXirInstruction caller[] = {{.op=XR_XIR_FUNCTION_REF,.type=fn},
-        {.op=conversion,.type=fn,.args={0}},
+        {.op=conversion,.type=given,.args={0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},
         {.op=XR_XIR_RETURN,.args={2}}};
     XrXirInstruction outer[] = {{.op=XR_XIR_CALL,.type=XR_XIR_I64,.immediate=1},
@@ -136,7 +137,7 @@ static void conversion_module_slots(void) {
     rejected=root_source("callable_weaken_strengthen.xr",XR_XIR_BAD_TYPE);
     CHECK(!rejected);
     effect_mark_check(baseline);
-    printf("conversion Source: module slots, escaped NoSuspend forwarding, cold effects and module ref refusal PASS\n");
+    printf("conversion Source: module slots, forwarding of a kept callback, cold effects and module ref refusal PASS\n");
 }
 
 static void conversion_owner_failures(XrXirOp conversion, bool nested) {

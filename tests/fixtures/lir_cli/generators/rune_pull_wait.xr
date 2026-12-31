@@ -3,7 +3,8 @@ fn slow() -> Iterator<rune> {
     yield 'D'
 }
 
-nosuspend fn readBoth(values: Iterator<rune>) {
+@strict(suspend)
+fn readBoth(values: Iterator<rune>) {
     print("A".runes().next(), values.next())
 }
 

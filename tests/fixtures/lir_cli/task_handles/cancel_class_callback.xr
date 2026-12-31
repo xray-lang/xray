@@ -16,14 +16,14 @@ fn wait() -> i64 {
     return 0
 }
 
-fn serve(callback: escaping sendable fn(Request) -> Response) -> i64 {
+fn serve(callback: escaping suspend sendable fn(Request) -> Response) -> i64 {
     const req = Request(41)
     return callback(req).number
 }
 
 fn cancel(delta: i64) {
     const extra = delta
-    const callback: sendable fn(Request) -> Response = fn(req: Request) -> Response {
+    const callback: suspend sendable fn(Request) -> Response = fn(req: Request) -> Response {
         const result = Response(req.number + extra)
         Task.yieldNow()
         print(result.number)

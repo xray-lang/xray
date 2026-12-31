@@ -1,2 +1,2 @@
---> 10:13
-a nosuspend function must not suspend: the closure at line 9, which may suspend
+--> 9:28 E0385
+`body` of `forEach` takes a function that never suspends: the closure at line 9, which may suspend

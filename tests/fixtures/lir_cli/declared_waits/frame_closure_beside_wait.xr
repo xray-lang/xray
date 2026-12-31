@@ -1,0 +1,14 @@
+// A loop runs a function that never waits next to one that does. The closure of
+// the first keeps what it captures in the frame, so the call stays a call.
+class Plain {
+    init() {}
+    run(f: fn(i64) -> i64) -> i64 { return f(1) }
+}
+class Again extends Plain {
+    init() { super() }
+    override run(f: fn(i64) -> i64) -> i64 { return f(f(1)) }
+}
+fn slow(x: i64) -> i64 { Task.yieldNow(); return x * 10 }
+fn call(f: fn(i64) -> i64) -> i64 { return f(1) + f(2) }
+fn quick(plain: Plain, n: i64) -> i64 { return plain.run((x: i64) => { return x * n }) }
+for (p in [Plain(), Again()]) { print(quick(p, 1), call(slow)) }

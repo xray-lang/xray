@@ -17,7 +17,8 @@ fn listed(dir: path.Path) -> bool {
     catch (e: io.IoError) { return false }
 }
 fn pollDir() -> bool { return listed(path.Path(".")) }
-nosuspend fn pure() -> bool { return true }
+@strict(suspend)
+fn pure() -> bool { return true }
 fn invoke(cb: fn() -> bool) -> bool { return cb() }
 fn ignore(cb: fn() -> bool) -> bool { return false }
 fn dormant() -> bool { return ignore(pollDir) }
@@ -43,12 +44,12 @@ fn generic<T>(value: T) -> bool { return pollDir() }
 fn instantiated() -> bool { return generic(1) }
 
 fn overwritePure() -> bool {
-    var cb: fn() -> bool = pollDir
+    var cb = pollDir
     cb = pure
     return cb()
 }
 fn overwritePoll() -> bool {
-    var cb: fn() -> bool = pure
+    var cb = pure
     cb = pollDir
     return cb()
 }
@@ -71,12 +72,12 @@ fn closedPure() -> bool {
     return t()
 }
 fn mutablePure() {
-    var cb: fn() -> bool = pollDir
+    var cb = pollDir
     defer { print(cb()) }
     cb = pure
 }
 fn mutablePoll() {
-    var cb: fn() -> bool = pure
+    var cb = pure
     defer { print(cb()) }
     cb = pollDir
 }
@@ -88,4 +89,5 @@ fn closedPoll() -> bool {
 }
 
 // A synchronous host call answers at once; only the wrapper checks.
-nosuspend fn probe() -> bool { return io.exists(path.Path(".")) }
+@strict(suspend)
+fn probe() -> bool { return io.exists(path.Path(".")) }

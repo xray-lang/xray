@@ -1,0 +1,2 @@
+--> 5:19 E0385
+`test_waits` must never suspend: `test_waits` -> `sleep` -> `__sleep`, which may suspend

@@ -33,7 +33,8 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter mode differs from its callable context");
         bool by_reference = mode == XR_PARAM_REF;
         if (source_parameter_form(ctx, param).type) {
-            if (!source_type(ctx, source_parameter_form(ctx, param).type, &type)) return false;
+            if (!source_type(ctx, source_parameter_form(ctx, param).type, &type) ||
+                !source_callback_type(ctx, param, &type)) return false;
         } else if (!context) {
             /* The call around it told the tree what it passes, though not what it wants back. */
             if (!source_tree_type(ctx, source_definition(ctx, param)->value, 0, &type))

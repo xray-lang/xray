@@ -1,3 +1,0 @@
-import time as Clock
-fn use(callback:nosuspend fn()->i64)->i64{return callback()}
-print(use(fn()->i64{Clock.sleep(1);return 42}))

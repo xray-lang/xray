@@ -1,4 +1,4 @@
-fn delayed(callback: escaping sendable fn() -> i64) -> i64 {
+fn delayed(callback: escaping suspend sendable fn() -> i64) -> i64 {
     Task.yieldNow()
     return callback()
 }
@@ -6,9 +6,9 @@ fn delayed(callback: escaping sendable fn() -> i64) -> i64 {
 fn run(seed: i64) {
     const left = seed
     const right = seed + 1
-    const first: sendable fn() -> i64 = fn() -> i64 { Task.yieldNow()
+    const first: suspend sendable fn() -> i64 = fn() -> i64 { Task.yieldNow()
         return left * 10 + right }
-    const second: sendable fn() -> i64 = fn() -> i64 { Task.yieldNow()
+    const second: suspend sendable fn() -> i64 = fn() -> i64 { Task.yieldNow()
         return right * 10 + left }
     const task = go delayed(first)
     const other = go delayed(second)

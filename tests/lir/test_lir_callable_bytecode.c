@@ -563,7 +563,7 @@ static void direct_weakened_formal(bool prefix) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter={.type=XR_LIR_I64};
     XrLirCallableType signature={.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64,
-        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+        .flags=XR_LIR_CALLABLE_SENDABLE};
     XrLirType strong=0,weak=0,scalar=XR_LIR_I64;
     OK(xr_lir_callable_type(c.module,&signature,&strong));
     signature.flags=0; OK(xr_lir_callable_type(c.module,&signature,&weak));
@@ -634,7 +634,7 @@ static void direct_wide_formals(bool many) {
     XrLirCallableType signature = {.result=XR_LIR_I64};
     XrLirType callback = 0, strong = 0, types[COUNT];
     OK(xr_lir_callable_type(c.module, &signature, &callback));
-    signature.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+    signature.flags = XR_LIR_CALLABLE_SENDABLE;
     OK(xr_lir_callable_type(c.module, &signature, &strong));
     XrLirFunction leaf = {0}, use = {0}, root = {0};
     XrLirFunctionSpec spec = {.name="leaf", .name_length=4, .result=XR_LIR_I64};

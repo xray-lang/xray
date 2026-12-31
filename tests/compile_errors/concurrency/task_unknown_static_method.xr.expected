@@ -1,0 +1,2 @@
+--> 2:6 E0380
+only a static method can be called on a type: `checkCancelled`

@@ -1,6 +1,7 @@
 import parallel
 
-nosuspend fn quotient(index: i64) -> i64 {
+@strict(suspend)
+fn quotient(index: i64) -> i64 {
     return 100 / (index - 500)
 }
 

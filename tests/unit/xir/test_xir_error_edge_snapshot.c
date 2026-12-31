@@ -69,9 +69,9 @@ static void ee_golden(const XrXirEffects *effects) {
     XrXirEffectFacts caller = xr_xir_effects_read(effects, 1);
     XrXirEffectFacts target = xr_xir_effects_read(effects, 2);
     CHECK(entry.status == XR_XIR_OK && caller.status == XR_XIR_OK && target.status == XR_XIR_OK);
-    CHECK(entry.control.suspend == XR_XIR_EFFECT_NONE && target.control.suspend == XR_XIR_EFFECT_NONE);
+    CHECK(!entry.control.may_suspend && !target.control.may_suspend);
     const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, 0);
-    CHECK(row && caller.control.suspend == XR_XIR_EFFECT_NONE && effect_outcomes_empty(&effects->outcomes_work));
+    CHECK(row && !caller.control.may_suspend && effect_outcomes_empty(&effects->outcomes_work));
 }
 static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool snapshot) {
     EdgeFixture f;ee_fixture(&f,mode,snapshot);XrXirDiagnostic d={0};XrXirEffects *e=NULL;

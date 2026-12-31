@@ -1,0 +1,8 @@
+fn values() -> Iterator<rune> { yield 'x' }
+
+@strict(suspend)
+fn rebound(text: string, replace: bool) -> bool {
+    var cursor = text.runes()
+    if (replace) { cursor = values() }
+    return cursor.hasNext()
+}

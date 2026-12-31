@@ -3,7 +3,7 @@ class Gate {
 
     init(held: Atomic<bool>) { this.held = held }
 
-    run(body: nosuspend fn()) {
+    run(body: fn()) {
         this.held.store(true, Ordering.Release)
         defer { this.held.store(false, Ordering.Release) }
         body()

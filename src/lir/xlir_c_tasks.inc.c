@@ -369,11 +369,13 @@ static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     return c_word_error_step(c, callee) || c_direct_payload_error_step(c, callee);
 }
 
+/* Whether a call through a function value takes the entry that returns a step. */
+static bool c_indirect_can_step(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
+    return xr_lir_indirect_wait(v) && c_callable_can_step(c, caller->values[v->operands[0] - 1].type);
+}
+
 static bool c_step_call_in(const LirC *c, uint32_t caller, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
-        const XrLirFunctionData *f = &c->request->module->functions[caller - 1];
-        return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
-    }
+    if (xr_lir_indirect_call(v->op)) return c_indirect_can_step(c, &c->request->module->functions[caller - 1], v);
     return (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && c_task_step(c, v->callee);
 }
 
@@ -405,9 +407,9 @@ static bool c_direct_step_result_target(const LirC *c, uint32_t function) {
 /* A call of a function value that may suspend and returns through storage of
  * this call. The error of one that can throw lands there as well. */
 static bool c_indirect_placed_step(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_INVOKE_INDIRECT) return c_callable_can_step(c, caller->values[v->operands[0] - 1].type);
+    if (v->op == XR_LIR_INVOKE_INDIRECT) return c_indirect_can_step(c, caller, v);
     if (v->op != XR_LIR_CALL_INDIRECT || !v->result) return false;
-    return c_callable_can_step(c, caller->values[v->operands[0] - 1].type) &&
+    return c_indirect_can_step(c, caller, v) &&
         c_callable_step_result(c, caller->values[v->result - 1].type) == LIR_C_STEP_PLACED;
 }
 
@@ -427,7 +429,7 @@ static bool c_step_staged_call(const LirC *c, const XrLirFunctionData *caller, c
 
 static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CALL_INDIRECT && v->type == XR_LIR_UNIT && v->operand_count == 1 &&
-        c_callable_can_step(c, f->values[v->operands[0] - 1].type);
+        c_indirect_can_step(c, f, v);
 }
 
 /* A session drives each action to its end before the next begins, so an
@@ -574,8 +576,8 @@ static void c_task_calls(LirC *c) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
-                    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
-                        if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
+                    if (xr_lir_indirect_call(v->op)) {
+                        if (!c_indirect_can_step(c, f, v)) continue;
                     } else if (!v->callee || !c_task_step(c, v->callee)) {
                         if (v->callee && c_step_use_needs_check(c, v)) c->seen[id - 1] |= LIR_C_CHECK_STEP_USES;
                         continue;
@@ -841,6 +843,8 @@ static uint8_t c_task_cell_use(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (argument < callee->parameter_count && callee->parameter_types[argument] == XR_LIR_I64_REF &&
             !c_task_step(c, v->callee)) return C_TASK_CELL_TURN_BORROW;
     }
+    if ((v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) && (v->bits & XR_LIR_CALL_SYNC) && argument)
+        return C_TASK_CELL_TURN_BORROW;
     return C_TASK_CELL_OTHER_ADDRESS_USE;
 }
 

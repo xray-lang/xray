@@ -21,10 +21,10 @@
     "stdout": "1\n2\n3\n7\n4\n9\n",
     "stderr": "[Uncaught Cancellation] at {source}:29:5-29:5\n"
   },
-  "nosuspend_returns": {
+  "strict_suspend_returns": {
     "exit": 1,
     "stdout": "ready\n8\ntrue\n3.5\nfalse\n",
-    "stderr": "[Uncaught Cancellation] at {source}:54:5-54:5\n"
+    "stderr": "[Uncaught Cancellation] at {source}:55:5-55:5\n"
   },
   "payload_error": {
     "stdout": "done\n0\ndone\n1\ndone\n1\n"
@@ -32,7 +32,7 @@
   "is_cancelled": {
     "exit": 1,
     "stdout": "false\nfalse\ntrue\ntrue\n3\ntrue\n",
-    "stderr": "[Uncaught Cancellation] at {source}:35:5-35:5\n"
+    "stderr": "[Uncaught Cancellation] at {source}:36:5-36:5\n"
   },
   "unwind_sync_defer": {
     "exit": 1,
@@ -161,10 +161,10 @@
       "XRAY_WORKERS": "1"
     }
   },
-  "refuses_nosuspend": {
-    "source_error": ":1:24: error: a nosuspend function must not suspend: `check`, which may suspend"
+  "refuses_strict_suspend": {
+    "source_error": ":2:14: error: E0385: `check` must never suspend: `check`, which may suspend"
   },
-  "yield_refuses_nosuspend": {
-    "source_error": ":2:5: error: a nosuspend function must not suspend: `forbidden`, which may suspend"
+  "yield_refuses_strict_suspend": {
+    "source_error": ":3:5: error: E0385: `forbidden` must never suspend: `forbidden`, which may suspend"
   }
 }

@@ -179,7 +179,7 @@ static void callable_direct_weak_fixture(XrLirModule **output, XrLirFunction *ro
     CArrayFixture c = {0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter = {.type=XR_LIR_I64};
     XrLirCallableType signature = {.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64,
-        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+        .flags=XR_LIR_CALLABLE_SENDABLE};
     XrLirType strong = 0, weak = 0;
     OK(xr_lir_callable_type(c.module,&signature,&strong));
     signature.flags = 0; OK(xr_lir_callable_type(c.module,&signature,&weak));

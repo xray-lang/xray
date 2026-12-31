@@ -16,6 +16,8 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     SourceExpectedType element = {expected.present,XR_XIR_UNIT,expected.inferred};
     XrXirType array = expected.present ? expected.type : XR_XIR_UNIT;
     if (expected.present) element.type = xr_xir_array_element(&ctx->types,array);
+    else if (!source_array_known_element(ctx,node,&element) ||
+        (element.present && !source_array_element_type(ctx,element.type,&array))) return false;
     for (int i = 0; i < literal.count; ++i) {
         SourceNode *child = literal.elements[i];
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array literal entry is missing");
@@ -35,7 +37,10 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
         }
         if (!element.present || (!i && expected.inferred && actual!=element.type)) {
             element = (SourceExpectedType){true,actual,true};
-            if (!source_array_element_type(ctx,actual,&array)) return false;
+            if (!source_settle(ctx, &element.type) || (!parts[i].spread &&
+                !source_expression_convert(ctx, child, element, &parts[i].value))) return false;
+            entries[i].value = parts[i].value.type;
+            if (!source_array_element_type(ctx,element.type,&array)) return false;
             if(expected.inferred)expected.present=false;
         }
     }

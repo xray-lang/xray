@@ -1066,7 +1066,7 @@ export fn connect(url: string, options: WsConnectOptions? = null) -> WsConn {
     return WsConn(live, false, url, null, opts.maxMessageSize, response!.initialBytes)
 }
 
-fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), maxMessage: i64) {
+fn _wsServeConn(conn: move NetConn, handler: escaping suspend sendable fn(ref WsConn), maxMessage: i64) {
     var live = conn
     const handshake = _wsReadHandshake(live, 30000)
     if (handshake == null) {
@@ -1128,7 +1128,7 @@ fn _wsListen(port: i64) -> NetListener? {
 // the accept loop; the scope waits for in-flight handlers before returning.
 export fn serve(
     port: i64,
-    handler: escaping sendable fn(ref WsConn),
+    handler: escaping suspend sendable fn(ref WsConn),
     running: Atomic<bool>,
     maxMessage: i64 = _WS_MAX_MESSAGE_BYTES
 ) -> bool {

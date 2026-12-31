@@ -197,7 +197,8 @@ static XrXirValueStatus capture_admit(void *context, const XrXirFunctionBinding 
 static XrXirTypeArena *allocation_arena(XrXirDomain *domain) {
     (void)domain;
     const XrXirTypeNode nodes[] = {
-        {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .result = XR_XIR_I64},
+        {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .result = XR_XIR_I64,
+            .flags = XR_XIR_CALLABLE_NO_SUSPEND},
         {.kind = XR_XIR_TYPE_CELL, .element = XR_XIR_STRING},
         {.kind = XR_XIR_TYPE_CELL, .element = (XrXirType) 256},
         {.kind = XR_XIR_TYPE_CELL, .element = XR_XIR_I64},

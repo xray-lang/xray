@@ -7,13 +7,15 @@ fn change(rows: Array<Array<i64>>, i: i64) -> i64 {
     var row = copy rows[i]
     return consume(move row)
 }
-nosuspend fn own(row: Array<i64>, n: i64) -> i64 {
+@strict(suspend)
+fn own(row: Array<i64>, n: i64) -> i64 {
     if (n < 0) { return own(row, n + 1) }
     var saved = copy row
     saved[0] = 89
     return saved[0] + row[0]
 }
-nosuspend fn forward(rows: Array<Array<i64>>, i: i64) -> i64 { return own(rows[i], -1) }
+@strict(suspend)
+fn forward(rows: Array<Array<i64>>, i: i64) -> i64 { return own(rows[i], -1) }
 fn replace(view: Array<i64>, rows: ref Array<Array<i64>>) -> i64 {
     rows[0] = [89]
     return view[0]

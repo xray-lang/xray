@@ -16,7 +16,6 @@
 #include "../shared/xr_param_mode.h"
 
 enum {
-    XR_LIR_CALLABLE_NO_SUSPEND = 1u,
     XR_LIR_CALLABLE_C_ABI = 2u,
     XR_LIR_CALLABLE_SENDABLE = 256u
 };
@@ -66,8 +65,8 @@ typedef struct XrLirClosureTarget {
  * Query slices borrow their module and never outlive it. */
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *, const XrLirCallableType *, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, XrLirCallableType *);
-/* Call operands can forget NoSuspend. All other signature components, including
- * parameter modes, escape contracts and the C ABI bit, remain exact. */
+/* A value can forget that it is Sendable. All other signature components,
+ * including parameter modes, escape contracts and the C ABI bit, remain exact. */
 XR_FUNC bool xr_lir_callable_accepts(const XrLirModule *, XrLirType expected, XrLirType actual);
 /* This closed entry role has no captures or language-level hidden parameters. */
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *, uint32_t count, XrLirType result);

@@ -1,0 +1,10 @@
+import os
+
+@strict(suspend)
+fn readOnce(reader: os.PipeReader) -> i64 {
+    return len(reader.read())
+}
+@strict(suspend)
+fn writeOnce(writer: os.PipeWriter) -> bool {
+    return writer.write([1 as u8])
+}

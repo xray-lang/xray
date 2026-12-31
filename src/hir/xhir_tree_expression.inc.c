@@ -154,7 +154,7 @@ static XrHirId build_typed(HirBuilder *b, const AstNode *syntax) {
 
 /* ---- Names ---- */
 
-/* `at` is where the ref or move of a place is written, if it has one. */
+/* `at` is where the ref of a place is written, if it has one. */
 static void mark_place(HirBuilder *b, XrHirId node, const char *name, XrNameSpan at) {
     if (!at.line)
         return;
@@ -167,6 +167,9 @@ static XrHirId build_variable(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_REFERENCE, syntax);
     refer(b, node, syntax->as.variable.name, span_of(syntax));
     mark_place(b, node, syntax->as.variable.name, syntax->as.variable.access_marker_span);
+    const XrHirDefId named = node_at(b, node)->flags & XR_HIR_FLAG_MARKED ? node_at(b, node)->data : 0;
+    if (named && def_at(b, named)->kind == XR_HIR_DEF_BINDING)
+        def_at(b, named)->flags |= XR_HIR_DEF_REFERRED;
     return node;
 }
 

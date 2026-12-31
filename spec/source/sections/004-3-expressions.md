@@ -908,7 +908,7 @@ fn countTo(n: i64) -> Iterator<i64> {
 
 yield expr交付一个拥有式元素并停驻producer；yield ()也交付一个真实Unit元素，不表示结束。Task.yieldNow()没有元素，只把当前任务交回调度器队列。两者都不会在宿主C栈上保留待恢复调用。
 
-hasNext()可以推进producer直到下一个产值、终态或真实外部等待；重复hasNext()保留缓存而不重复推进。next()转移一个元素的所有权，耗尽按§5.3.5报告E0432。消费可能沿producer遇到挂起，因此定义处不能承诺no_suspend；创建惰性Iterator本身不立即执行producer，也不立即继承其throw。
+hasNext()可以推进producer直到下一个产值、终态或真实外部等待；重复hasNext()保留缓存而不重复推进。next()转移一个元素的所有权，耗尽按§5.3.5报告E0432。消费能否挂起跟随到达这里的producer；创建惰性Iterator本身不立即执行producer，也不立即继承其throw。
 
 #### 3.16.2 生成器等待与单消费者
 
@@ -1828,7 +1828,7 @@ Cooperative CPU yielding uses `Task.yieldNow()` (see §10.10); bare `yield` is n
 
 yield expr delivers one owned element and parks the producer; yield () delivers a real Unit element rather than EOS. Task.yieldNow() produces no element and returns the current task to the scheduler queue. Neither keeps a suspended call on the host C stack.
 
-hasNext() may advance the producer to a yield, terminal outcome or actual external wait. Repeated hasNext() preserves a cache without advancing again. next() transfers one element owner and reports E0432 on exhaustion (§5.3.5). Consumption may suspend through the producer and cannot promise no_suspend at its definition. Creating a lazy Iterator neither executes production nor immediately inherits its throw.
+hasNext() may advance the producer to a yield, terminal outcome or actual external wait. Repeated hasNext() preserves a cache without advancing again. next() transfers one element owner and reports E0432 on exhaustion (§5.3.5). Whether consumption can suspend follows the producer that reaches it. Creating a lazy Iterator neither executes production nor immediately inherits its throw.
 
 #### 3.16.2 Generator waits and one consumer
 

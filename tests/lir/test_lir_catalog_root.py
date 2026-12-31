@@ -471,7 +471,7 @@ def run_cold_stringable(args, work, fixtures):
 
     for name, message in (
         ("consumer_no_witness", b"a value of this type cannot be shown as text"),
-        ("consumer_nonsuspending", b"`narrow` -> `toString` -> `sleep` -> `__sleep`, which may suspend"),
+        ("consumer_nonsuspending", b"`narrow` -> `slowly` -> `sleep` -> `__sleep`, which may suspend"),
     ):
         source = namespace / f"{name}.xr"
         shutil.copyfile(fixtures / source.name, source)

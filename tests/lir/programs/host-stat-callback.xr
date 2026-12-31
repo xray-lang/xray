@@ -1,17 +1,20 @@
 import io
 import path
 
-nosuspend fn read() -> i64 {
+@strict(suspend)
+fn read() -> i64 {
     defer { print(14) }
     return io.exists(path.Path("file.txt")) ? 7 : 0
 }
 
-nosuspend fn invoke(callback: nosuspend fn() -> i64) -> i64 {
+@strict(suspend)
+fn invoke(callback: fn() -> i64) -> i64 {
     defer { print(15) }
     return callback()
 }
 
-nosuspend fn caller() -> i64 {
+@strict(suspend)
+fn caller() -> i64 {
     defer { print(16) }
     return invoke(read)
 }

@@ -225,6 +225,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         .operands = arguments,
         .operand_count = count,
         .source = lower_source(c),
+        .bits = indirect ? lower_call_wait(c, f->source, op) : 0,
         .callee = indirect ? (XrLirFunction){0} : selected};
     if (good && spawn) good = lower_spawn_bits(c, op, &call);
     if (op->op == XR_XIR_CALL && c->library_call.id && !hidden && callee_index == c->library.function)

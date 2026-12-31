@@ -6,7 +6,7 @@
  *
  * xir_checkpoint_cases.h - Checkpoint suspension through Checked control summaries
  */
-typedef enum CheckpointSuspend { NEVER, MAY, UNKNOWN, BY_CALLBACK } CheckpointSuspend;
+typedef enum CheckpointSuspend { NEVER, MAY, BY_CALLBACK } CheckpointSuspend;
 
 static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
     static const struct { const char *name; CheckpointSuspend suspend; } cases[] = {
@@ -19,13 +19,13 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         {"supplied",NEVER}, {"instantiated",MAY}, {"listed",MAY}, {"readDir",NEVER},
         {"_names",NEVER}, {"__dirOpen",NEVER}, {"__dirNext",NEVER}, {"__dirClose",NEVER}, {"probe",NEVER},
         {"__fileRead",NEVER}, {"__fileOpen",NEVER}, {"__workingDirectory",NEVER},
-        /* The signature states the callback, whether the body calls it or not. */
-        {"invoke",BY_CALLBACK}, {"ignore",BY_CALLBACK}, {"dormant",MAY},
-        /* A mutable binding may hold any function of its type. */
-        {"mutablePure",UNKNOWN}, {"mutablePoll",UNKNOWN},
+        /* Only a callback that the body calls decides the wait. */
+        {"invoke",BY_CALLBACK}, {"ignore",NEVER}, {"dormant",NEVER},
+        /* The functions that a binding holds answer for it. */
+        {"mutablePure",NEVER}, {"mutablePoll",MAY},
         /* Only the source artifact knows a binding that was assigned again;
          * lowering refuses such a binding. Keep these two last. */
-        {"overwritePure",UNKNOWN}, {"overwritePoll",UNKNOWN}
+        {"overwritePure",NEVER}, {"overwritePoll",MAY}
     };
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     XrXirFunctionEffects facts = {0};
@@ -39,24 +39,22 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
             module->provenance->source->checked_effects;
         const uint32_t f = artifact->checked_effects ? index : origin;
         const XrXirEffectFacts read = xr_xir_effects_read(effects, f);
-        CHECK(read.status == XR_XIR_OK && read.control.suspend == facts.suspend &&
+        CHECK(read.status == XR_XIR_OK && read.control.may_suspend == facts.may_suspend &&
             read.control.suspend_conditional == facts.suspend_conditional);
         /* Listing a directory reports a host refusal as an error. */
         bool refuses = !strcmp(cases[i].name, "readDir") || !strcmp(cases[i].name, "_names");
-        XrXirEffect suspend = cases[i].suspend == NEVER ? XR_XIR_EFFECT_NONE :
-            cases[i].suspend == MAY ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_UNKNOWN;
-        bool matches = facts.suspend == suspend &&
+        bool matches = facts.may_suspend == (cases[i].suspend != NEVER) &&
             facts.suspend_conditional == (cases[i].suspend == BY_CALLBACK) &&
             (module->functions[index].error_type != XR_XIR_NEVER) == refuses;
         if (!matches)
             fprintf(stderr, "checkpoint mismatch for %s: suspend %u conditional %u error type %u\n", cases[i].name,
-                (unsigned)facts.suspend, (unsigned)facts.suspend_conditional, (unsigned)module->functions[index].error_type);
+                (unsigned)facts.may_suspend, (unsigned)facts.suspend_conditional, (unsigned)module->functions[index].error_type);
         CHECK(matches);
     }
-    facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, true};
+    facts = (XrXirFunctionEffects){true, true};
     CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts) == XR_XIR_BAD_VALUE);
     CHECK(xr_xir_compile_specialization_control(artifact, 0, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN);
+    CHECK(facts.suspend_conditional && facts.may_suspend);
 }
 
 /* The instance can reuse a retained template after the caller releases
@@ -70,14 +68,14 @@ static void checkpoint_retained_control(const XrXirArtifact *closed, uint32_t in
     evidence.source = &source;
     XrXirFunctionEffects control = {0};
     CHECK(xr_xir_compile_specialization_control(&instance, index, &control) == XR_XIR_OK);
-    CHECK(control.suspend == XR_XIR_EFFECT_MAY && !control.suspend_conditional);
+    CHECK(control.may_suspend && !control.suspend_conditional);
     ++source.module.function_count;
     CHECK(xr_xir_compile_specialization_control(&instance, index, &control) == XR_XIR_BAD_STRUCTURE);
-    CHECK(control.suspend == XR_XIR_EFFECT_MAY && !control.suspend_conditional);
+    CHECK(control.may_suspend && !control.suspend_conditional);
     --source.module.function_count;
     source.evaluation_only = 1;
     CHECK(xr_xir_compile_specialization_control(&instance, index, &control) == XR_XIR_BAD_STAGE);
-    CHECK(control.suspend == XR_XIR_EFFECT_MAY && !control.suspend_conditional);
+    CHECK(control.may_suspend && !control.suspend_conditional);
 }
 
 static void checkpoint_cases(void) {
@@ -113,7 +111,7 @@ static void checkpoint_cases(void) {
         if (origin != generic) continue;
         XrXirFunctionEffects facts = {0};
         CHECK(xr_xir_compile_specialization_control(closed, i, &facts) == XR_XIR_OK);
-        CHECK(facts.suspend == XR_XIR_EFFECT_MAY && !facts.suspend_conditional);
+        CHECK(facts.may_suspend && !facts.suspend_conditional);
         checkpoint_retained_control(closed, i);
         found = true;
     }

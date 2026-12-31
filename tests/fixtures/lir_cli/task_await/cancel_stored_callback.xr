@@ -5,7 +5,7 @@ fn sleeper(ready: Sender<i64>) {
     _ = ready.send(1)
     time.sleep(86400000)
 }
-fn delayed(bias: i64) -> fn(i64) -> i64 {
+fn delayed(bias: i64) -> suspend fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
         const (ready, started) = Channel<i64>(1)
         var task = go sleeper(ready)

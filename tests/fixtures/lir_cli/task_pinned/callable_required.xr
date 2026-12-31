@@ -1,6 +1,7 @@
 // An ordinary task cannot reach a pinned callable; the diagnostic names
 // the chain that needs the pinned thread.
-nosuspend fn three() -> i64 {
+@strict(suspend)
+fn three() -> i64 {
     return 3
 }
 

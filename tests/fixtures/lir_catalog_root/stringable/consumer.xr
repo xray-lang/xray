@@ -1,7 +1,12 @@
 import {Base, Record, make} from "std/time/stringable_provider"
 
+@strict(suspend)
+fn text(value: Base) -> string {
+    return string(value)
+}
+
 fn use(value: Base) {
-    print(string(value))
+    print(text(value))
 }
 
 fn observe() -> Base {

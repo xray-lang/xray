@@ -6,7 +6,7 @@
     "stdout": "42\n"
   },
   "await_in_body": {
-    "source_error": ":8:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+    "source_error": ":8:11: error: E0385: the body of a thread must not suspend: the closure at line 8, which may suspend"
   },
   "await_thread": {
     "source_error": ":8:7: error: a Thread is waited for with join(), not await"
@@ -83,10 +83,10 @@
     "stdout": "hello thread\n99\n1\n3\n"
   },
   "suspends": {
-    "source_error": ":9:7: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+    "source_error": ":9:7: error: E0385: the body of a thread must not suspend: `nap` -> `sleep` -> `__sleep`, which may suspend"
   },
   "sync_in_body": {
-    "source_error": ":6:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+    "source_error": ":6:11: error: E0385: the body of a thread must not suspend: the closure at line 6 -> `lock` -> `acquire` -> `_park`, which may suspend"
   },
   "task_local": {
     "stdout": "19\n19\n"

@@ -30,7 +30,7 @@ static bool rbc_parallel_row(const XrRbcModule *module, const XrRbcValueCode *co
 static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index) {
     if (!index || index > module->callable_type_count) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
-    if ((type->flags & ~XRT_VALUE_SENDABLE) != XRT_VALUE_NO_SUSPEND || !type->parameter_count ||
+    if ((type->flags & ~(uint32_t)XRT_VALUE_SENDABLE) || !type->parameter_count ||
         type->parameter_count > 2 || !type->parameters) return false;
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         const XrRbcCallableParameter *parameter = &type->parameters[p];

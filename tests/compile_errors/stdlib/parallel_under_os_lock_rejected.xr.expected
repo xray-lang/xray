@@ -1,2 +1,2 @@
---> 7:5
-a nosuspend function must not suspend: the closure at line 6 -> `forEach`, which may suspend
+--> 6:3 E0385
+`body` of `withLock` takes a function that never suspends: the closure at line 6 -> `forEach`, which may suspend

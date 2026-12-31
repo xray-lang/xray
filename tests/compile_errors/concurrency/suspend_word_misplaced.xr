@@ -1,0 +1,1 @@
+type Late = sendable suspend fn()

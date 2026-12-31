@@ -121,9 +121,96 @@ static uint32_t pool_span(const XrHirTree *tree, const XrXirTypeNode *node) {
     return span;
 }
 
+static bool pool_settle(XrHirTree *tree, XrXirType *type);
+
+/* A function type that is kept says whether a call of it waits, and what its
+ * callback parameters do. One that leaves it open gets the plain `fn`, which
+ * never waits. */
+XR_FUNC XrHirTypeId xr_hir_pool_settled(XrHirTree *tree, XrHirTypeId type) {
+    const XrXirTypeNode *node = xr_hir_pool_node(tree, type);
+    if (!node || node->kind != XR_XIR_TYPE_CALLABLE || xr_xir_callable_settled(&tree->pool, xr_hir_type_of(type)))
+        return type;
+    XrXirTypeNode settled = *node;
+    if (!(settled.flags & XR_XIR_CALLABLE_WAIT))
+        settled.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+    return xr_hir_pool_add_value(tree, settled, NULL);
+}
+
+/* The type of a function value. A call through it does not see the function, so
+ * each callback parameter says what it does: what `asked`, the type of the
+ * place, says of it, or else that it never waits. */
+XR_FUNC XrHirTypeId xr_hir_pool_add_value(XrHirTree *tree, XrXirTypeNode node, const XrXirTypeNode *asked) {
+    XrXirCallableParameter *kept = NULL;
+    for (uint32_t i = 0; i < node.parameter_count; ++i) {
+        if (xr_xir_callable_settled(&tree->pool, node.parameters[i].type))
+            continue;
+        if (!kept) {
+            kept = pool_vector(tree, node.parameter_count, sizeof(*kept));
+            if (!kept)
+                return 0;
+            memcpy(kept, node.parameters, node.parameter_count * sizeof(*kept));
+            node.parameters = kept;
+        }
+        const XrXirType place = asked && i < asked->parameter_count ? asked->parameters[i].type : XR_XIR_UNIT;
+        if (xr_xir_callable_signature(&tree->pool, place) &&
+            xr_xir_callable_parameter_takes(&tree->pool, kept[i].type, place))
+            kept[i].type = place;
+        else if (!pool_settle(tree, &kept[i].type))
+            return 0;
+    }
+    return xr_hir_pool_add(tree, node);
+}
+
+static bool pool_settle(XrHirTree *tree, XrXirType *type) {
+    if (xr_xir_callable_settled(&tree->pool, *type))
+        return true;
+    XrHirTypeId settled = xr_hir_pool_settled(tree, xr_hir_type_id(*type));
+    *type = settled ? xr_hir_type_of(settled) : *type;
+    return settled != 0;
+}
+
+/* Settles the parts of a type, except a callback parameter that ends with the
+ * call and the cell of a variable. */
+static bool pool_settle_parts(XrHirTree *tree, XrXirTypeNode *node) {
+    if ((node->kind != XR_XIR_TYPE_CELL && !pool_settle(tree, &node->element)) || !pool_settle(tree, &node->result))
+        return false;
+    const bool function = node->kind == XR_XIR_TYPE_CALLABLE;
+    uint32_t slots = xr_xir_type_parameter_slots(node), arguments = node->nominal.argument_count;
+    bool open = false;
+    for (uint32_t i = 0; i < slots && !open; ++i)
+        open = function ? !xr_xir_callable_parameter_settled(&tree->pool, &node->parameters[i]) :
+            !xr_xir_callable_settled(&tree->pool, node->parameters[i].type);
+    if (open) {
+        XrXirCallableParameter *kept = pool_vector(tree, slots, sizeof(*kept));
+        for (uint32_t i = 0; kept && i < slots; ++i) {
+            kept[i] = node->parameters[i];
+            if ((!function || !xr_xir_callable_parameter_settled(&tree->pool, &kept[i])) &&
+                !pool_settle(tree, &kept[i].type))
+                return false;
+        }
+        node->parameters = kept;
+        if (!kept)
+            return false;
+    }
+    open = false;
+    for (uint32_t i = 0; i < arguments && !open; ++i)
+        open = !xr_xir_callable_settled(&tree->pool, node->nominal.arguments[i]);
+    if (open) {
+        XrXirType *kept = pool_vector(tree, arguments, sizeof(*kept));
+        for (uint32_t i = 0; kept && i < arguments; ++i) {
+            kept[i] = node->nominal.arguments[i];
+            if (!pool_settle(tree, &kept[i]))
+                return false;
+        }
+        node->nominal.arguments = kept;
+        return kept != NULL;
+    }
+    return true;
+}
+
 /* The vectors of `node` are copied, so a caller may pass storage of its own. */
 XR_FUNC XrHirTypeId xr_hir_pool_add(XrHirTree *tree, XrXirTypeNode node) {
-    if (!xr_hir_tree_healthy(tree) || !pool_index_grow(tree))
+    if (!xr_hir_tree_healthy(tree) || !pool_settle_parts(tree, &node) || !pool_index_grow(tree))
         return 0;
     uint32_t slot = pool_slot(tree, &node);
     if (tree->pool_index[slot])

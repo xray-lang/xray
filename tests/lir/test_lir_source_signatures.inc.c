@@ -16,13 +16,13 @@ typedef struct SignatureProbe {
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING,
-        CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_SYNC, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_SYNC,
+        CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_WAITS,
         UNION_INPUT, UNION_NUMERIC, UNION_OPTIONAL_MEMBER, UNION_OPTIONAL, UNION_RESULT, UNION_RESULT_NUMERIC,
         UNION_ARRAYS, UNION_ARRAYS_CHANGED, UNION_CALLBACK,
         TAGS, TAGS_ORDER, TAGS_MORE, TAGS_LABEL, TAGS_MOVE, TAGS_NAME, TAGS_BOTH, TAGS_LEFT, TAGS_RIGHT,
         TAGS_VALUE, TAGS_NESTED, TAGS_THROWS, TAGS_CALLBACK, TAGS_ITERATOR, TAGS_TASK, TAGS_NEVER, TAGS_UNION,
         PAYLOAD, PAYLOAD_NAME, PAYLOAD_TYPE, PAYLOAD_ORDER, PAYLOAD_SWAP, PAYLOAD_SPLIT, PAYLOAD_SHIFT,
-        PAYLOAD_ARRAY, PAYLOAD_ARRAY_CHANGED, PAYLOAD_CALLBACK, PAYLOAD_CALLBACK_SYNC, PAYLOAD_CALLBACK_MOVE,
+        PAYLOAD_ARRAY, PAYLOAD_ARRAY_CHANGED, PAYLOAD_CALLBACK, PAYLOAD_CALLBACK_WAITS, PAYLOAD_CALLBACK_MOVE,
         PAYLOAD_CALLBACK_SEND, PAYLOAD_CALLBACK_REF,
         PAYLOAD_DECLARATION, PAYLOAD_MEMBER, PAYLOAD_THROW, PAYLOAD_TASK, PAYLOAD_NESTED_CALLBACK,
         METHOD_READ, METHOD_STATIC, METHOD_REF, METHOD_RENAME, METHOD_MOVE, METHOD_PARAMETER, METHOD_LABEL,
@@ -64,8 +64,8 @@ static const SignatureProbe signature_probes[] = {
         {GENERIC_BOUND_FIRST, "export fn keep<T:Copyable,U>(x:move T,y:move U)->T{return x}"},
         {GENERIC_BOUND_SECOND, "export fn keep<T,U:Copyable>(x:move T,y:move U)->T{return x}"},
         /* Same signature and calls. Only the set of loans live at each call changes. */
-#define LOAN_PROBE(expr) "export fn probe(x:Slice<i64>,y:Slice<i64>,a:nosuspend fn()->i64," \
-                         "b:nosuspend fn()->i64)->i64{return " expr "}"
+#define LOAN_PROBE(expr) "export fn probe(x:Slice<i64>,y:Slice<i64>,a:fn()->i64," \
+                         "b:fn()->i64)->i64{return " expr "}"
         {LOAN_NONE, LOAN_PROBE("x[0]+y[0]+a()+b()")},
         {LOAN_X, LOAN_PROBE("y[0]+a()+b()+x[0]")},
         {LOAN_X, LOAN_PROBE("y[0]+b()+a()+x[0]")},
@@ -74,7 +74,7 @@ static const SignatureProbe signature_probes[] = {
         {LOAN_B, LOAN_PROBE("b()+x[0]+y[0]+a()")},
         {LOAN_ALL, LOAN_PROBE("a()+b()+x[0]+y[0]")},
         {LOAN_ALL, LOAN_PROBE("b()+a()+y[0]+x[0]")},
-        {LOAN_X, "fn relay(p:nosuspend fn()->i64,q:nosuspend fn()->i64,s:Slice<i64>)->i64{return p()+q()+s[0]}\n"
+        {LOAN_X, "fn relay(p:fn()->i64,q:fn()->i64,s:Slice<i64>)->i64{return p()+q()+s[0]}\n"
             LOAN_PROBE("y[0]+relay(a,b,x)")},
 #undef LOAN_PROBE
         /* Every public tag has an ordinal, even without a function mentioning the enum. */
@@ -111,7 +111,7 @@ static const SignatureProbe signature_probes[] = {
         {PAYLOAD_ARRAY, "fn local(data:Array<string>){}\nexport enum Failure { Bad { codes:Array<(i64,string)> } }"},
         {PAYLOAD_ARRAY_CHANGED, "export enum Failure { Bad { codes:Array<(i64,bool)> } }"},
         {PAYLOAD_CALLBACK, "export enum Failure { Bad { check:fn(string)->bool } }"},
-        {PAYLOAD_CALLBACK_SYNC, "export enum Failure { Bad { check:nosuspend fn(string)->bool } }"},
+        {PAYLOAD_CALLBACK_WAITS, "export enum Failure { Bad { check:suspend fn(string)->bool } }"},
         {PAYLOAD_CALLBACK_MOVE, "export enum Failure { Bad { check:fn(move string)->bool } }"},
         {PAYLOAD_CALLBACK_SEND, "export enum Failure { Bad { check:sendable fn(string)->bool } }"},
         {PAYLOAD_CALLBACK_REF, "export enum Failure { Bad { check:fn(ref string)->bool } }"},
@@ -142,16 +142,16 @@ static const SignatureProbe signature_probes[] = {
         {METHOD_INSTANCE_A, "export enum A { Empty\ncode()->i64{return 1} }\nexport enum B { Empty }"},
         {METHOD_INSTANCE_B, "export enum A { Empty }\nexport enum B { Empty\ncode()->i64{return 1} }"},
         {METHOD_CALLBACK, "export enum A { Empty\ncall(cb:fn()->i64)->i64{return cb()} }"},
-        {METHOD_CALLBACK_LEFT, "export enum A { Empty\ncall(x:nosuspend fn()->i64,y:fn()->i64)->i64{return x()+y()} }"},
-        {METHOD_CALLBACK_RIGHT, "export enum A { Empty\ncall(x:fn()->i64,y:nosuspend fn()->i64)->i64{return x()+y()} }"},
+        {METHOD_CALLBACK_LEFT, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return x()} }"},
+        {METHOD_CALLBACK_RIGHT, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return y()} }"},
         {METHOD_CALLBACK_PAIR, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return x()+y()} }"},
         {METHOD_CALLBACK_PAIR, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return y()+x()} }"},
         {METHOD_WAIT, "export enum A { Empty\ncall(cb:fn()->i64)->i64{Task.yieldNow()\nreturn cb()} }"},
-        {METHOD_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+x[0]} }"},
-        {METHOD_NO_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:nosuspend fn()->i64)->i64{return x[0]+cb()} }"},
-        {METHOD_LOAN_LEFT, "export enum A { Empty\nuse(x:Slice<i64>,a:nosuspend fn()->i64,b:nosuspend fn()->i64)"
+        {METHOD_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:fn()->i64)->i64{return cb()+x[0]} }"},
+        {METHOD_NO_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:fn()->i64)->i64{return x[0]+cb()} }"},
+        {METHOD_LOAN_LEFT, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
             "->i64{return a()+x[0]+b()} }"},
-        {METHOD_LOAN_RIGHT, "export enum A { Empty\nuse(x:Slice<i64>,a:nosuspend fn()->i64,b:nosuspend fn()->i64)"
+        {METHOD_LOAN_RIGHT, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
             "->i64{return b()+x[0]+a()} }"},
         {METHOD_LENDER_A, "export enum A { Empty\ntail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
         {METHOD_LENDER_B, "export enum A { Empty\nstatic tail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
@@ -225,9 +225,8 @@ static const SignatureProbe signature_probes[] = {
         {FIELD_ZERO, "export struct Box { value:i64=0; other:i64 }"},
         {CALLBACK_READ, "export fn consume(input:fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE, "export fn consume(input:move fn()->i64)->i64{return input()}"},
-        {CALLBACK_MOVE_SYNC, "export fn consume(input:move nosuspend fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE_ESCAPE, "export fn consume(input:move escaping fn()->i64)->i64{return input()}"},
-        {CALLBACK_MOVE_ESCAPE_SYNC, "export fn consume(input:move escaping nosuspend fn()->i64)->i64{return input()}"},
+        {CALLBACK_MOVE_ESCAPE_WAITS, "export fn consume(input:move escaping suspend fn()->i64)->i64{return input()}"},
         /* Moving the error to a callback or iterator changes the interface even if the body never throws. */
         {PROBE_NEVER, "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_NEVER, "export fn probe(cb:fn() throws(Never)->i64,it:Iterator<i64,Never>) throws(Never)->i64{return 1}"},
@@ -634,10 +633,10 @@ static void module_payload_inputs(const XrXirSourceRequest *request, const char 
         }
     }
     const struct { const char *provider, *message; } rejected[] = {
-        {"export enum Failure { Bad { check:nosuspend fn(i64)->bool } }\n"
+        {"export enum Failure { Bad { check:suspend fn(i64)->bool } }\n"
          "export fn wrap(input:Task<i64,Failure>)->bool{return true}\n",
          "E0358: a Task error must be Sendable: in field `check` of `Failure`, "
-         "`nosuspend fn(i64) -> bool` is a function value, which is not Sendable"},
+         "`suspend fn(i64) -> bool` is a function value, which is not Sendable"},
         {"export enum Failure { Bad { codes:Array<i64> } }\n"
          "export fn get(f:Failure)->Failure{return f}\n",
          "E0383: `f` is only borrowed here, so it cannot be returned; return a `copy`, "
@@ -1079,7 +1078,8 @@ static void module_default_callback_inputs(const XrXirSourceRequest *request, co
         {"fn f()->i64{return 4}\nfn pick()->bool{Task.yieldNow();return true}", "pick() ? f : other", CHOOSE},
         {"fn f()->i64{Task.yieldNow();return 5}\nfn pick()->bool{Task.yieldNow();return true}",
             "pick() ? f : other", CHOOSE | INVOKE},
-        {"fn f()->i64{return 6}\nfn fixed()->fn()->i64{return f}", "fixed()", INVOKE},
+        {"fn f()->i64{return 6}\nfn fixed()->fn()->i64{return f}", "fixed()", 0},
+        {"fn f()->i64{return 6}\nfn fixed()->suspend fn()->i64{return f}", "fixed()", INVOKE},
         {"fn f()->i64{return 7}", "true ? f : other", 0},
         {"fn f()->i64{Task.yieldNow();return 8}", "true ? other : f", INVOKE},
         {"fn f()->i64{return 1}\nfn pick()->bool{return true}", "(comptime pick()) ? f : other", 0},
@@ -1126,7 +1126,7 @@ static void module_default_callback_inputs(const XrXirSourceRequest *request, co
     }
     /* A fixed argument uses the written bound even for a synchronous
      * function reference. Its implementation cannot narrow that bound. */
-    static const char *const qualifiers[] = {"escaping", "sendable"};
+    static const char *const qualifiers[] = {"escaping suspend", "suspend sendable"};
     edits[1].text = relay[0];
     edits[1].length = strlen(edits[1].text);
     for (size_t q = 0; q < sizeof(qualifiers) / sizeof(*qualifiers); ++q) {
@@ -1150,13 +1150,13 @@ static void module_default_callback_inputs(const XrXirSourceRequest *request, co
 
 static void module_callback_loan_inputs(const XrXirSourceRequest *request, const char *const *order,
     const char *leaf, const char *adapter) {
-    const char provider[] = "export fn invoke(part:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+part[0]}\n";
+    const char provider[] = "export fn invoke(part:Slice<i64>,cb:fn()->i64)->i64{return cb()+part[0]}\n";
     const char relay[] = "import {invoke} from \"./leaf\"\n"
-        "export fn relay(cb:nosuspend fn()->i64,part:Slice<i64>)->i64{return invoke(part,cb)}\n";
+        "export fn relay(cb:fn()->i64,part:Slice<i64>)->i64{return invoke(part,cb)}\n";
     const char client[] = "import {relay} from \"./adapter\"\nvar values=[1,2,3]\nvar other=[4,5,6]\n"
-        "nosuspend fn change()->i64{values[0]=9;return 30}\nprint(relay(change,other[0:2]))\n";
+        "fn change()->i64{values[0]=9;return 30}\nprint(relay(change,other[0:2]))\n";
     const char conflict[] = "import {relay} from \"./adapter\"\nvar values=[1,2,3]\nvar other=[4,5,6]\n"
-        "nosuspend fn change()->i64{values[0]=9;return 30}\nprint(relay(change,values[0:2]))\n";
+        "fn change()->i64{values[0]=9;return 30}\nprint(relay(change,values[0:2]))\n";
     XrModuleOverlayInput edits[] = {
         {*request->authority, "leaf.xr", leaf, provider, sizeof(provider) - 1},
         {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},

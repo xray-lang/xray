@@ -95,6 +95,12 @@ XR_FUNC bool xir_effects_iterator_waits(const XrXirArtifact *, const XirIterator
 typedef enum XirInterfaceSuspension {
     XIR_INTERFACE_SYNC, XIR_INTERFACE_MAY_SUSPEND, XIR_INTERFACE_BY_CALLBACK
 } XirInterfaceSuspension;
+/* What a call asks of a callback that it does not keep. */
+typedef enum XirInterfaceCallback {
+    XIR_INTERFACE_CALLBACK_FREE,     /* it is never called */
+    XIR_INTERFACE_CALLBACK_FOLLOWED, /* the call waits if the callback does */
+    XIR_INTERFACE_CALLBACK_SYNC      /* it must never wait */
+} XirInterfaceCallback;
 typedef struct XirInterfaceLoans {
     XirModuleCallbackLoan *items;
     uint32_t count;
@@ -102,7 +108,7 @@ typedef struct XirInterfaceLoans {
 XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *, uint32_t function,
     uint32_t slice_lender, XirInterfaceLoans *loans, XirInterfaceSuspension *output);
 XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *, uint32_t function,
-    uint32_t parameter, bool *output);
+    uint32_t parameter, XirInterfaceCallback *output);
 /* Invocation of the value selected by a nonescaping default, separate from
  * the helper's own evaluation. The default binding must be checked first. */
 XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *, uint32_t helper,

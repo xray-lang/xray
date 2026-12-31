@@ -200,7 +200,7 @@ static bool type_selection_plain(const XrXirModule *module, uint32_t function) {
     const XrXirFunction *body = &module->functions[function];
     return !identity->nominal_owner && !identity->capture_owner && !identity->capture_count &&
         !identity->native_callable && !identity->test_role &&
-        identity->promises == (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) &&
+        identity->promises == XR_XIR_FUNCTION_NO_SUSPEND &&
         !body->escaping_parameter_count && !body->consume_parameter_count;
 }
 

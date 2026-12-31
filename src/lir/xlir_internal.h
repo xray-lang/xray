@@ -461,7 +461,7 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *,
 /* Physical variants in promise order. Use xr_lir_callable_accepts to
  * check the direction of an actual conversion. */
 typedef struct XrLirCallableForms {
-    XrLirType types[4];
+    XrLirType types[2];
     uint32_t count;
 } XrLirCallableForms;
 XR_FUNC XrLirCallableForms xr_lir_internal_callable_forms(const XrLirModule *, XrLirType);

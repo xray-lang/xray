@@ -28,8 +28,6 @@ static bool source_comparison_helper(SourceContext *ctx, SourceNode *node, const
     identity->module = symbol->module;
     identity->nominal_owner = owner + 1;
     identity->method_kind = XR_XIR_MEMBER_HELPER;
-    /* Keep the no-suspension guarantee but not a public declaration. */
-    identity->promises &= ~XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
     return true;
 }
 

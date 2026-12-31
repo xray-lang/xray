@@ -11,7 +11,7 @@ class Plain {
 
 class Checked {
     init() {}
-    run(f: move nosuspend fn(i64) -> i64, refuse: bool) throws(Failure) -> i64 {
+    run(f: move fn(i64) -> i64, refuse: bool) throws(Failure) -> i64 {
         if (refuse) {
             throw Failure.Refused
         }
@@ -46,7 +46,7 @@ fn through(plain: Plain, n: i64) -> i64 {
 
 fn guarded(n: i64, refuse: bool) -> i64 {
     const checked = Checked()
-    const add: nosuspend fn(i64) -> i64 = fn(x: i64) -> i64 { return x + n }
+    const add: fn(i64) -> i64 = fn(x: i64) -> i64 { return x + n }
     try {
         return checked.run(move add, refuse)
     } catch (e) {

@@ -713,7 +713,7 @@ add_subdirectory(xir/typed_body)
 add_subdirectory(hir/tree)
 xray_c_test(test_source_global_callable xir/global_callable/test_global_callable.c NAME source_global_callable
     LINK xray_xir_source TIMEOUT 120)
-xray_c_test(test_nosuspend_type_syntax frontend/nosuspend_type/test_nosuspend_type.c NAME nosuspend_type_syntax
+xray_c_test(test_suspend_type_syntax frontend/suspend_type/test_suspend_type.c NAME suspend_type_syntax
     LINK xray_compiler_parser TIMEOUT 120)
 
 xray_c_test(test_lsp_document_position xir/lsp_document_position.c LINK xray_lsp_document_open

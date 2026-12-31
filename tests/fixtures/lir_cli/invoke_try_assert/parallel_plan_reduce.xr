@@ -7,16 +7,19 @@ import { ParallelError } from parallel
 const entered = Atomic<i64>(0)
 const pairStates = Atomic<i64>(0)
 
-nosuspend fn initialize(lane: i64) -> i64 {
+@strict(suspend)
+fn initialize(lane: i64) -> i64 {
     return lane + 10
 }
 
-nosuspend fn checked(state: i64, value: i64) -> i64 {
+@strict(suspend)
+fn checked(state: i64, value: i64) -> i64 {
     if (state == 10 || state == 11) { return value }
     return value + 1000000
 }
 
-nosuspend fn mapState(state: i64, index: i64) -> i64 {
+@strict(suspend)
+fn mapState(state: i64, index: i64) -> i64 {
     if (index == 0 || index == 512) {
         pairStates.add(state, Ordering.Relaxed)
         entered.add(1, Ordering.Relaxed)
@@ -25,19 +28,23 @@ nosuspend fn mapState(state: i64, index: i64) -> i64 {
     return checked(state, index)
 }
 
-nosuspend fn indexAt(state: i64, index: i64) -> i64 {
+@strict(suspend)
+fn indexAt(state: i64, index: i64) -> i64 {
     return checked(state, index)
 }
 
-nosuspend fn countState(state: i64, index: i64) -> i64 {
+@strict(suspend)
+fn countState(state: i64, index: i64) -> i64 {
     return state
 }
 
-nosuspend fn sum(left: i64, right: i64) -> i64 {
+@strict(suspend)
+fn sum(left: i64, right: i64) -> i64 {
     return left + right
 }
 
-nosuspend fn last(left: i64, right: i64) -> i64 {
+@strict(suspend)
+fn last(left: i64, right: i64) -> i64 {
     return right
 }
 

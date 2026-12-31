@@ -83,12 +83,13 @@ typedef struct XrXirFunctionIdentity {
     uint32_t test_panic_code;
 } XrXirFunctionIdentity;
 
+/* No call of the function may wait. The effects of the program prove it. */
 #define XR_XIR_FUNCTION_NO_SUSPEND 1u
 #define XR_XIR_FUNCTION_GENERATOR 2u
 #define XR_XIR_FUNCTION_REST 4u
 #define XR_XIR_FUNCTION_OVERRIDE 8u
-/* An effective obligation can also come from an interface witness or a C callback. */
-#define XR_XIR_FUNCTION_DECLARED_NO_SUSPEND 16u
+/* A method written `suspend fn`: a subclass can replace it by one that waits. */
+#define XR_XIR_FUNCTION_SUSPENDS 16u
 /* A bodyless declaration owned by the source project's native package. */
 #define XR_XIR_FUNCTION_PACKAGE_C 32u
 /* The caller answers for a condition the callee cannot check, so every call

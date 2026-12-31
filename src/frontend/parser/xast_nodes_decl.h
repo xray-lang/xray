@@ -65,7 +65,7 @@ typedef struct XrFunctionModifierSyntax {
  * every syntax node. */
 typedef struct XrFunctionModifiers {
     XrFunctionModifierSyntax unsafe;
-    XrFunctionModifierSyntax nosuspend;
+    XrFunctionModifierSyntax suspend; /* a method whose callers must expect a wait */
     XrFunctionModifierSyntax thread; /* 'main' or 'pinned' */
     bool is_main;                    /* which of the two */
 } XrFunctionModifiers;
@@ -73,8 +73,8 @@ typedef struct XrFunctionModifiers {
 static inline bool xr_function_is_unsafe(const XrFunctionModifiers *modifiers) {
     return modifiers && modifiers->unsafe.span.line;
 }
-static inline bool xr_function_is_nosuspend(const XrFunctionModifiers *modifiers) {
-    return modifiers && modifiers->nosuspend.span.line;
+static inline bool xr_function_is_suspend(const XrFunctionModifiers *modifiers) {
+    return modifiers && modifiers->suspend.span.line;
 }
 static inline bool xr_function_is_main(const XrFunctionModifiers *modifiers) {
     return modifiers && modifiers->thread.span.line && modifiers->is_main;

@@ -74,13 +74,13 @@
     "stdout": "110\n1001\n101\n42\n"
   },
   "reject_worker_callback_root": {
-    "source_error": ":4:35: error: E0363: a `sendable fn` cannot capture the `var` `state`; pass its value as an argument"
+    "source_error": ":6:35: error: E0363: a `sendable fn` cannot capture the `var` `state`; pass its value as an argument"
   },
   "reject_worker_plain_callback": {
-    "source_error": ":3:18: error: E0358: the Task argument `callback` must be Sendable: `nosuspend fn() -> i64` is a function value, which is not Sendable"
+    "source_error": ":5:18: error: E0358: the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"
   },
   "reject_worker_plain_callback_field": {
-    "source_error": ":7:11: error: E0358: the Task argument `routes` must be Sendable: in field `callback` of `Routes`, `nosuspend fn() -> i64` is a function value, which is not Sendable"
+    "source_error": ":8:11: error: E0358: the Task argument `routes` must be Sendable: in field `callback` of `Routes`, `fn() -> i64` is a function value, which is not Sendable"
   },
   "local_sendable_capture": {
     "stdout": "42\n"

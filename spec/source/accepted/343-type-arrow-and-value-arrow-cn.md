@@ -8,7 +8,7 @@
 
 ### 3.1 规则
 
-1. **类型箭头 `->`**：只出现在函数与方法声明的返回类型、函数类型 `fn(T) -> R`（含 `nosuspend fn`、`escaping fn` 等修饰形式）、fn lambda `fn(x: T) -> R { ... }` 的返回类型中。多返回值 `-> (A, B)` 不变。
+1. **类型箭头 `->`**：只出现在函数与方法声明的返回类型、函数类型 `fn(T) -> R`（含 `suspend fn`、`escaping fn` 等修饰形式）、fn lambda `fn(x: T) -> R { ... }` 的返回类型中。多返回值 `-> (A, B)` 不变。
 2. **值箭头 `=>`**：
    - 箭头 lambda：`x => expr`、`(x, y) => expr`、`(x: T) => expr`、`(x: ref T) => { ... }`；
    - `match` 分支：`Pattern => expr`、`Pattern if (cond) => { ... }`；分支之间仍按 G14 写逗号；

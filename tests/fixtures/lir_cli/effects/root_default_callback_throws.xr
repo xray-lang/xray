@@ -18,7 +18,8 @@ fn forward(cb: fn() throws(Error) -> i64 = identity<fn() -> i64>(answer)) throws
 fn either(cb: fn() throws(Fault | Other) -> i64 = false ? fail : missing) throws(Fault | Other) -> i64 {
     return cb()
 }
-nosuspend fn selected() -> i64 {
+@strict(suspend)
+fn selected() -> i64 {
     try { return invoke() } catch(e) { return -1 }
 }
 fn worker() -> i64 {
@@ -26,10 +27,12 @@ fn worker() -> i64 {
         return apply<i64>() + selected() + forward()
     } catch(e) { return -1 }
 }
-nosuspend fn mixed() -> i64 {
+@strict(suspend)
+fn mixed() -> i64 {
     try { return apply<i64>(false ? answer : fail) } catch(e) { return 17 }
 }
-nosuspend fn different() -> i64 {
+@strict(suspend)
+fn different() -> i64 {
     try { return either(true ? fail : missing) } catch(e) {
         try { return either() } catch(other) { return 31 }
     }

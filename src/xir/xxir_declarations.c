@@ -97,20 +97,6 @@ static int module_name_compare(const XrXirSourceModule *a, const XrXirSourceModu
     int order = count ? memcmp(a->name, b->name, count) : 0;
     return order ? order : a->name_length < b->name_length ? -1 : a->name_length != b->name_length;
 }
-XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
-    uint32_t origin, uint32_t target) {
-    if (!declarations || !declarations->modules || origin >= declarations->module_count ||
-        target >= declarations->module_count || origin == target) return false;
-    const XrXirSourceModule *a = &declarations->modules[origin];
-    const XrXirSourceModule *b = &declarations->modules[target];
-    XrModuleIdentityOriginView left = {0}, right = {0};
-    if (!xr_module_identity_origin_view(a->name, a->name_length, &left) ||
-        !xr_module_identity_origin_view(b->name, b->name_length, &right)) return false;
-    if (left.kind == XR_MODULE_IDENTITY_MEMORY || right.kind == XR_MODULE_IDENTITY_MEMORY) return false;
-    return left.kind != right.kind || left.namespace_length != right.namespace_length ||
-        memcmp(left.namespace_id, right.namespace_id, left.namespace_length);
-}
-
 static void active_dependencies(const XrXirDeclarations *d,const uint32_t *order,uint8_t *active) {
     for(uint32_t i=d->module_count;i>0;--i) {
         const XrXirSourceModule *module=&d->modules[order[i-1]];
@@ -382,7 +368,7 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             (d->functions[i].test_role && d->functions[i].nominal_owner) ||
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
             (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |
-                XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
+                XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_SUSPENDS |
                 XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_THREAD_FLAGS | XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
             (d->functions[i].promises & XR_XIR_FUNCTION_THREAD_FLAGS) == XR_XIR_FUNCTION_THREAD_FLAGS ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_THREAD_FLAGS) &&
@@ -405,19 +391,15 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
               d->functions[i].native_callable || d->functions[i].method_kind ||
               d->functions[i].nominal_owner || d->functions[i].test_role ||
               d->functions[i].capture_owner)) ||
-            ((d->functions[i].promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) &&
-             (!(d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND) ||
-              d->functions[i].native_callable ||
-              (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
-               d->functions[i].method_kind != XR_XIR_READ_METHOD &&
-               d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
+            ((d->functions[i].promises & XR_XIR_FUNCTION_SUSPENDS) &&
+             ((d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND) ||
+              d->functions[i].native_callable || d->functions[i].method_kind != XR_XIR_READ_METHOD)) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_REST) &&
              (d->functions[i].method_kind == XR_XIR_CONSTRUCTOR ||
               d->functions[i].native_callable ||
               d->functions[i].test_role)) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_GENERATOR) &&
-             (d->functions[i].test_role ||
-              (d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND)))) return XR_XIR_BAD_STRUCTURE;
+             d->functions[i].test_role)) return XR_XIR_BAD_STRUCTURE;
     if (kind == XR_XIR_PROGRAM && (d->functions[d->entry_function].module != d->root_module ||
         d->functions[d->entry_function].nominal_owner || d->functions[d->entry_function].test_role ||
         (d->functions[d->entry_function].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_UNSAFE))))

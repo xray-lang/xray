@@ -17,6 +17,6 @@ struct BareStruct { unsafe read() -> i64 { return 1 } }
 enum BareEnum { Low, High
     unsafe rank() -> i64 { return 1 } }
 
-nosuspend unsafe fn order() {}
+class Order { suspend unsafe fn run() {} }
 
 unsafe unsafe fn twice() {}

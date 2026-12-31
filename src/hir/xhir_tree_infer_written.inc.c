@@ -351,7 +351,7 @@ static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function,
     HirForm form = {.named = {definition, function}, .name_count = 2};
     put(t, &form, "@by_type(N1, N0");
     put_arguments(t, &form, definition);
-    put(t, &form, ")\nnosuspend fn written");
+    put(t, &form, ")\nfn written");
     put_parameters(t, &form, definition, 0);
     put(t, &form, "(value: N0");
     put_arguments(t, &form, definition);
@@ -383,7 +383,7 @@ static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function,
         form.named[form.name_count++] = shown;
         put(t, &form, "@by_type(N2, N0");
         put_arguments(t, &form, definition);
-        put(t, &form, ")\nnosuspend fn describe");
+        put(t, &form, ")\nfn describe");
         put_parameters(t, &form, definition, 0);
         put(t, &form, "(value: N0");
         put_arguments(t, &form, definition);

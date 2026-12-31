@@ -1,0 +1,15 @@
+// A function can be a callback for C and an ordinary value in one program.
+fn leaf(value: i64) -> i64 { return value + 1 }
+fn twice(value: i64) -> i64 { return leaf(value) * 2 }
+
+fn valueFirst(n: i64) -> i64 {
+    const kept: fn(i64) -> i64 = leaf
+    const c: CFn<fn(i64) -> i64> = leaf
+    return kept(n) * 100 + c(n + 1)
+}
+fn onlyC(n: i64) -> i64 {
+    const c: CFn<fn(i64) -> i64> = twice
+    return c(n)
+}
+const named: Array<fn(i64) -> i64> = [leaf, twice]
+print(valueFirst(3), onlyC(4), named[0](5), named[1](6), twice(1))

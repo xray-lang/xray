@@ -76,7 +76,8 @@ XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType 
             return needs->mode == XR_PARAM_MOVE ? "a parameter of the function must be declared 'move': this place hands the value over" :
                 needs->mode == XR_PARAM_REF ? "E0352: a parameter of the function must be declared 'ref'" :
                 "a parameter of the function is declared 'move' or 'ref', but this place only lets it read the value";
-        if (!open && has->type != needs->type) return "E0352: a parameter of the function has another type than this place gives it";
+        if (!open && !xr_xir_callable_parameter_takes(types, has->type, needs->type))
+            return "E0352: a parameter of the function has another type than this place gives it";
         if (!open && has->escaping != needs->escaping)
             return has->escaping ? "the function keeps a function value that this place only lends to it" :
                 "a function parameter must be declared 'escaping' here";
@@ -85,7 +86,8 @@ XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType 
     if (!open && from->result != to->result) return "E0352: the function returns another type than this place needs";
     if (!open && !xr_xir_error_bound_accepts(types, from->element, to->element))
         return "the function may throw an error that this place does not accept";
-    if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a nosuspend function";
+    if ((from->flags & XR_XIR_CALLABLE_SUSPENDS) && (to->flags & XR_XIR_CALLABLE_NO_SUSPEND))
+        return "E0352: a call of this function can wait, and the type of this place is a 'fn' that never does; write 'suspend fn' there";
     if (to->flags & ~from->flags & XR_XIR_CALLABLE_SENDABLE)
         return "E0358: any worker may run the function of this place, so its type must be a sendable fn";
     return "the function does not fit the function type of this place";
@@ -140,9 +142,16 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 node.kind=XR_XIR_TYPED_CONVERSION_NULLABLE;
                 XrXirType element=xr_xir_nullable_element(context->types,expected);
                 if(element!=input->actual) {
-                    /* Only a named class ancestor view may precede injection.
-                     * Never recurse into a second contextual conversion. */
-                    if(!xr_xir_class_is_subtype(context->types,input->actual,element))
+                    /* Only the view of a class ancestor or the promise of a
+                     * function may precede injection. Never recurse into a
+                     * second contextual conversion. */
+                    const bool callable=xr_xir_type_is_callable(context->types,element) &&
+                        xr_xir_type_is_callable(context->types,input->actual);
+                    if(callable) {
+                        status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,element);
+                        if(status!=XR_XIR_OK)return conversion_failure(reason,status,
+                            xr_xir_callable_mismatch(context->types,input->actual,element,false));
+                    } else if(!xr_xir_class_is_subtype(context->types,input->actual,element))
                         return conversion_failure(reason,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
                     node.declared_bound=element;
                 }

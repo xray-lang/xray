@@ -10,7 +10,7 @@ fn replace(conn: ref Connection) {
     conn = Connection(7)
 }
 
-fn invoke(handler: escaping fn(ref Connection)) {
+fn invoke(handler: escaping suspend fn(ref Connection)) {
     var local = Connection(1)
     handler(ref local)
     print(local.number)

@@ -1,2 +1,0 @@
-fn worker() -> i64 { return 7 }
-nosuspend fn unused() -> i64 { return await go worker() }

@@ -187,7 +187,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 | `Stringable` | 可调 `.toString()`；几乎所有内置类型默认实现 |
 | `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Receiver<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
 
-`Hashable` 的唯一方法是 `nosuspend fn hash() -> i64`。用户类型声明 `implements Hashable` 时，必须提供公开、不挂起的实例方法 `hash` 和有效的 `==`。可以手写 `operator ==` 或使用 `@derive(Eq)`。手写的两个形参都使用声明类型自己的名字。Xray 没有 `Self` 类型，使用它会得到 `E0365`。下例只检查静态契约。
+`Hashable` 的唯一方法是同步的 `hash() -> i64`。用户类型声明 `implements Hashable` 时，必须提供公开、从不挂起的实例方法 `hash` 和有效的 `==`。可以手写 `operator ==` 或使用 `@derive(Eq)`。手写的两个形参都使用声明类型自己的名字。Xray 没有 `Self` 类型，使用它会得到 `E0365`。下例只检查静态契约。
 
 <!-- xr-source:example generics-hashable-contract -->
 ```xray @id=generics-hashable-contract @check
@@ -636,7 +636,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
 | `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
-The sole method of `Hashable` is `nosuspend fn hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
+The sole method of `Hashable` is the synchronous `hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
 
 <!-- xr-source:example generics-hashable-contract -->
 ```xray @id=generics-hashable-contract @check

@@ -563,7 +563,7 @@ static void pod_facts(void) {
 static void unmodeled_constructed(void) {
     XrLirModule *m=NULL; OK(xr_lir_module_create(NULL,&m));
     XrLirType callable,cell,fixed;
-    OK(xr_lir_callable_type(m,&(XrLirCallableType){.result=XR_LIR_I64,.flags=XR_LIR_CALLABLE_NO_SUSPEND},&callable));
+    OK(xr_lir_callable_type(m,&(XrLirCallableType){.result=XR_LIR_I64,.flags=XR_LIR_CALLABLE_SENDABLE},&callable));
     OK(xr_lir_cell_type(m,(XrLirCellType){XR_LIR_I64,0},&cell)); OK(xr_lir_fixed_array_type(m,XR_LIR_U8,4,&fixed));
     XrLirType parameters[]={callable,cell,fixed}; XrLirFunction function={0};
     XrLirFunctionSpec spec={.name="unmodeled",.name_length=9,.parameters=parameters,.parameter_count=3,.result=XR_LIR_UNIT};
