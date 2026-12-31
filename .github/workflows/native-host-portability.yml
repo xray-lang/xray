@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       scheduler_stress:
-        description: Run every concurrency fixture for 1000 random schedules
+        description: Run the concurrency fixtures under random schedules for 90 minutes
         type: boolean
         default: false
 
@@ -844,7 +844,7 @@ jobs:
             build-tsan/Testing/Temporary
   scheduler-stress:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scheduler_stress)
-    name: Scheduler stress (1000 rounds)
+    name: Scheduler stress (90 minutes)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -857,4 +857,4 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build --parallel 4 --target xray program_image
       - name: Run every concurrency fixture under random worker counts and seeds
-        run: python -X utf8 tests/programs/run_programs.py --binary build/xray --concurrency --rounds 1000 --jobs 4 --output build/scheduler-stress
+        run: python -X utf8 tests/programs/run_programs.py --binary build/xray --concurrency --minutes 90 --jobs 4 --output build/scheduler-stress

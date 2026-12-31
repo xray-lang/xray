@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,10 +48,10 @@ class Programs(unittest.TestCase):
             (self.folder / f"{name}.xr").write_text(text, encoding="utf-8")
         (self.folder / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
 
-    def run_all(self):
+    def run_all(self, *options):
         environment = {name: value for name, value in os.environ.items() if name != "XRAY_TEST_KEEP_OUTPUT"}
         result = subprocess.run([sys.executable, "-X", "utf8", runner.__file__, "--binary", BINARY, "--root", self.root,
-                                 "--output", self.root / "output", "--jobs", "2"],
+                                 "--output", self.root / "output", "--jobs", "2", *options],
                                 env=environment, capture_output=True, text=True, encoding="utf-8", errors="strict")
         return result.returncode, result.stdout, result.stderr
 
@@ -86,6 +87,17 @@ class Programs(unittest.TestCase):
         said = subprocess.run([BINARY, "run", self.folder / "late.xr"], capture_output=True)
         self.assertRegex(said.stderr, runner.CANCEL_ADVICE)
         self.assertEqual(self.run_all()[::2], (0, ""))
+
+    def test_rounds_run_by_count_and_by_time(self):
+        self.write({"hello": {"stdout": "hello\n"}}, hello=HELLO)
+        folder = self.root / runner.ROOTS["diff/"] / runner.CONCURRENCY[0].removeprefix("diff/")
+        folder.parent.mkdir(parents=True)
+        self.folder.rename(folder)
+        for options, enough in ((("--rounds", "5"), lambda runs: runs == 12), (("--minutes", "0"), lambda runs: runs == 2),
+                                (("--minutes", "0.05"), lambda runs: runs > 2)):
+            status, stdout, stderr = self.run_all(*options)
+            self.assertEqual((status, stderr), (0, ""), stdout)
+            self.assertTrue(enough(int(re.search(r"1 cases, (\d+) runs, 0 failed", stdout)[1])), stdout)
 
     def test_the_error_of_a_refused_program_is_exact(self):
         self.write({"refused": {"source_error": ""}}, refused=REFUSED)

@@ -40,16 +40,17 @@ built the way `xray build` builds it, many programs to one executable.
 
 A program that starts tasks or waits also runs with a single worker, which shows a wait
 that only another worker could end. The programs of CONCURRENCY run --rounds more times
-on each backend, each time with another worker count and another scheduler seed. The
-language promises no order for the start or the end of tasks, so what such a program
-states has to hold for every schedule. A case that pins the worker count keeps it: it
-occupies one worker until another makes progress. A failure prints the environment that
-reproduces it, and --seed repeats all draws of a run.
+on each backend, or for --minutes, each time with another worker count and another
+scheduler seed. The language promises no order for the start or the end of tasks, so
+what such a program states has to hold for every schedule. A case that pins the worker
+count keeps it: it occupies one worker until another makes progress. A failure prints
+the environment that reproduces it, and --seed repeats all draws of a run.
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import random
@@ -59,6 +60,7 @@ import socketserver
 import stat
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -353,7 +355,7 @@ class Suite:
             shutil.rmtree(directory, ignore_errors=True)
             shutil.rmtree(temporary, ignore_errors=True)
 
-    def execute(self, cases: list[Case], rounds: int, seed: int) -> int:
+    def execute(self, cases: list[Case], rounds: int, minutes: float | None, seed: int) -> int:
         self.paranoid = any("lowering_error" in case.spec for case in cases) and paranoid_build(self.binary)
         with ThreadPoolExecutor(self.jobs) as pool:
             list(pool.map(self.refused, (case for case in cases if not case.runs)))
@@ -373,34 +375,55 @@ class Suite:
             if native and native.failure:
                 self.fail(case, "native build", native.failure)
 
-        draws, tasks = random.Random(seed), []
+        def runs_of(case: Case, draw: dict):
+            source, probe, native = inputs[case.source]
+            yield case, source, probe, "vm", [self.binary, "run", overflow_checks(source), source], {}, draw
+            if native and native.command:
+                yield case, source, probe, "native", list(native.command), dict(native.environment), draw
+
+        tasks, concurrent = [], []
         for case in cases:
             if not case.runs:
                 continue
             if reason := self.unavailable(case):
                 print(f"skipped {case.label}: {reason}")
                 continue
-            source, probe, native = inputs[case.source]
-            extra = [{}]
+            tasks += runs_of(case, {})
             pinned = case.spec.get("set_env", {}).get("XRAY_WORKERS")
-            if not pinned and WAITS.search(source.read_text(encoding="utf-8")):
-                extra.append({"XRAY_WORKERS": "1"})
-            if case.folder in CONCURRENCY:
-                extra += [{"XRAY_WORKERS": pinned or str(draws.choice(WORKERS)),
-                           "XRAY_SCHEDULER_SEED": str(draws.randrange(1, 1 << 31))} for _ in range(rounds)]
-            interpreter = [self.binary, "run", overflow_checks(source), source]
+            if not pinned and WAITS.search(inputs[case.source][0].read_text(encoding="utf-8")):
+                tasks += runs_of(case, {"XRAY_WORKERS": "1"})
             if "trace" in case.spec:
-                tasks.append((case, source, probe, "vm", interpreter, {}, {"XRAY_BACKTRACE": "1"}))
-            for draw in extra:
-                tasks.append((case, source, probe, "vm", interpreter, {}, draw))
-                if native and native.command:
-                    tasks.append((case, source, probe, "native", list(native.command), dict(native.environment), draw))
+                tasks += [run for run in runs_of(case, {"XRAY_BACKTRACE": "1"}) if run[3] == "vm"]
+            if case.folder in CONCURRENCY:
+                concurrent.append((case, pinned))
+
+        def drawn():
+            draws = random.Random(seed)
+            for _ in range(rounds) if minutes is None else itertools.count() if concurrent else ():
+                for case, pinned in concurrent:
+                    yield from runs_of(case, {"XRAY_WORKERS": pinned or str(draws.choice(WORKERS)),
+                                              "XRAY_SCHEDULER_SEED": str(draws.randrange(1, 1 << 31))})
+
+        every, lock, count = itertools.chain(tasks, drawn()), threading.Lock(), 0
+        end = None if minutes is None else time.monotonic() + minutes * 60
+
+        def work(_) -> None:
+            nonlocal count
+            while True:
+                with lock:
+                    late = end is not None and count >= len(tasks) and time.monotonic() >= end
+                    task = None if late else next(every, None)
+                    count += task is not None
+                if task is None:
+                    return
+                self.run(*task)
+
         with socketserver.UDPServer(("127.0.0.1", 0), DatagramReply) as self.peer, \
                 ThreadPoolExecutor(self.jobs) as pool:
             threading.Thread(target=self.peer.serve_forever, daemon=True).start()
-            list(pool.map(lambda task: self.run(*task), tasks))
+            list(pool.map(work, range(self.jobs)))
             self.peer.shutdown()
-        return len(tasks)
+        return count
 
 
 def main() -> int:
@@ -414,14 +437,15 @@ def main() -> int:
     parser.add_argument("--vm-only", action="store_true", help="build no native code; for an instrumented xray")
     parser.add_argument("--shard", default="1/1", metavar="I/N")
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--minutes", type=float, help="run rounds for this time in the place of --rounds")
     parser.add_argument("--seed", type=int, default=int.from_bytes(os.urandom(4), "little"))
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
     root = args.root.resolve()
     try:
         index, total = map(int, args.shard.split("/"))
-        if not 1 <= index <= total or args.rounds < 0 or args.jobs < 1:
-            raise ValueError("--shard, --rounds or --jobs is out of range")
+        if not 1 <= index <= total or min(args.rounds, args.minutes or 0) < 0 or args.jobs < 1:
+            raise ValueError("--shard, --rounds, --minutes or --jobs is out of range")
         folders = CONCURRENCY if args.concurrency else every_folder(root)
         catalogues = {folder: load(root, folder) for folder in folders}
         cases = shard(catalogues, index - 1, total)
@@ -438,7 +462,7 @@ def main() -> int:
 
     args.output.mkdir(parents=True, exist_ok=True)
     suite = Suite(args)
-    runs = suite.execute(cases, args.rounds, args.seed)
+    runs = suite.execute(cases, args.rounds, args.minutes, args.seed)
     for label, text in sorted(suite.failures):
         print(f"FAIL {label}: {text}\n", file=sys.stderr)
     failed = sorted({label for label, _ in suite.failures})
