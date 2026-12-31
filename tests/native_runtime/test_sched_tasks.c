@@ -23,15 +23,20 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
+#define test_close _close
 #define test_dup _dup
 #define test_dup2 _dup2
-#define test_fileno _fileno
+#define test_pipe(ends) _pipe(ends, 4096, _O_BINARY)
+#define test_read _read
 #else
 #include <unistd.h>
+#define test_close close
 #define test_dup dup
 #define test_dup2 dup2
-#define test_fileno fileno
+#define test_pipe pipe
+#define test_read read
 #endif
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
@@ -1459,35 +1464,40 @@ static void timer_steal(void *unused) {
 
 /* A step still running SCHED_CANCEL_REPORT_NS after its cancellation is
  * reported once on stderr, by name and with where it started; it still
- * completes with its value, since it never checks. */
+ * completes with its value, since it never checks. The step computes until
+ * the report is there, however late a loaded host lets the monitor look. */
 static void cancel_report(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    LongProbe probe = {.compute_ns=UINT64_C(400000000)};
+    LongProbe probe = {0};
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn_at(s,long_compute,&probe,0,NULL,0,1,"spinner",7,NULL,&id) == XRT_MANAGED_OK);
     while (!atomic_load_explicit(&probe.started, memory_order_acquire)) xr_thread_yield();
-    FILE *captured = tmpfile();
-    CHECK(captured);
+    int ends[2];
+    CHECK(test_pipe(ends) == 0);
     fflush(stderr);
     int saved = test_dup(2);
-    CHECK(saved >= 0 && test_dup2(test_fileno(captured), 2) >= 0);
+    CHECK(saved >= 0 && test_dup2(ends[1], 2) >= 0);
+    CHECK(test_close(ends[1]) == 0);
     CHECK(xrt_sched_cancel(s,id,1) == XRT_MANAGED_OK);
+    char text[512] = {0};
+    size_t length = 0;
+    while (length < sizeof(text) - 1u && !strchr(text, '\n') && test_read(ends[0], text + length, 1) == 1) ++length;
+    atomic_store_explicit(&probe.flag, true, memory_order_release);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,id,&result) == XRT_MANAGED_OK);
     fflush(stderr);
     CHECK(test_dup2(saved, 2) >= 0);
+    CHECK(test_close(saved) == 0);
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 1);
     xrt_native_task_release(id,1);
-    char text[512] = {0};
-    rewind(captured);
-    size_t length = fread(text, 1, sizeof(text) - 1u, captured);
-    fclose(captured);
-    const char *line = strstr(text, "[Warning] task #");
-    CHECK(length && line && strstr(line, " (spinner) still runs 100 ms after its cancellation, started at ") &&
-        strstr(line, "; call Task.checkpoint() in its loop\n") && !strstr(line + 1, "[Warning]"));
+    CHECK(strncmp(text, "[Warning] task #", 16) == 0);
+    CHECK(strstr(text, " (spinner) still runs 100 ms after its cancellation, started at "));
+    CHECK(strstr(text, "; call Task.checkpoint() in its loop\n"));
+    CHECK(test_read(ends[0], text, 1) == 0);
+    CHECK(test_close(ends[0]) == 0);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
