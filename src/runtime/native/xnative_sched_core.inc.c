@@ -100,7 +100,8 @@ enum { SCHED_STEAL_ROUNDS = 4 };
 enum { SCHED_THREAD_LIMIT = 2048, SCHED_THREAD_MAX_LIMIT = 8192 };
 #define SCHED_STALL_NS UINT64_C(100000000)
 #define SCHED_EXHAUSTED_NS UINT64_C(1000000000)
-#define SCHED_REPORT_NS UINT64_C(250000000)
+/* Enough for the report on a busy machine. Only a pipe that nobody reads needs all of it. */
+#define SCHED_REPORT_NS UINT64_C(3000000000)
 /* A worker's call counter is odd inside a foreign call. The monitor marks a
  * long call retaken and gives the worker's processor away. */
 #define SCHED_CALL_RETAKEN UINT32_C(0x80000000)
