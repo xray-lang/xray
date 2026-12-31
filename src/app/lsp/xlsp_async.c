@@ -67,7 +67,11 @@ static void task_completed(XrLspAsync *async,XrLspTask *task) {
     if(q->tail)q->tail->next=task;else q->head=task;
     q->tail=task;xr_mutex_unlock(&q->consumer_lock);
 #ifndef XR_OS_WINDOWS
-    if(!previous){char byte=1;(void)xr_pipe_write(async->notify_fd[1],&byte,1);}
+    if(!previous){
+        /* A full pipe already holds a byte that wakes the reader. */
+        char byte=1;
+        if(xr_pipe_write(async->notify_fd[1],&byte,1)<0)return;
+    }
 #else
     (void)previous;
 #endif
