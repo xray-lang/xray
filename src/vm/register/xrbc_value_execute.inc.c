@@ -676,7 +676,7 @@ static XR_AINLINE XrtManagedHeader **rbc_value_owner_home(RbcValueActivation *ac
 static XR_AINLINE const XrtManagedHeader *rbc_value_read_header(const RbcValueActivation *activation, uint32_t value) {
     const XrRbcValuePlace *at = &activation->places[value];
     const uint8_t *bytes = rbc_value_bytes(activation, value);
-    XR_DCHECK(!bytes || (at->size == sizeof(XrtManagedHeader *) && (at->flags & XR_RBC_PLACE_OWNED)),
+    XR_DCHECK(!bytes || at->size == sizeof(XrtManagedHeader *),
         "only a value that is one owner reference is read as a Header");
     if (XR_LIKELY(bytes != NULL)) return *(XrtManagedHeader *const *)(const void *)bytes;
     return at->kind == XR_RBC_PLACE_LITERAL && activation->literals ? activation->literals[at->at] : NULL;
@@ -1126,9 +1126,10 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
     if (home->value_home)
         return rbc_value_dynamic_replace(module, stack, destination, output.address, input.address, copy);
     /* A formal that is its own origin has its Header in an environment, a task
-     * or the entry. It has no Frame slot to copy from, so retain through the
-     * destination home. */
-    if (copy && source.activation->places[source.value].kind==XR_RBC_PLACE_FORMAL &&
+     * or the entry, and a fixed field in its object. Neither has a Frame slot
+     * to copy from, so retain through the destination home. */
+    const XrRbcValuePlace *place=&source.activation->places[source.value];
+    if (copy && (place->kind==XR_RBC_PLACE_FORMAL || !(place->flags & XR_RBC_PLACE_OWNED)) &&
         source.activation->owned_code && home->owner_count==1 && home->size==sizeof(XrtManagedHeader *))
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (copy) {

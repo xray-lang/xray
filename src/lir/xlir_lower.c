@@ -1525,13 +1525,20 @@ static bool lower_inline(Lower *c, XrLirFunction *entry) {
 
 /* Repeated pure integer work and held reads inside a block share one result,
  * so both backends execute every equivalent spelling of an expression once.
- * What a block then only takes apart is read where it lies. */
+ * What a block then only takes apart is read where it lies, and so is every
+ * field that its object never changes. */
 static bool lower_number(Lower *c, XrLirFunction *entry) {
     XrLirModule *numbered = NULL, *result = NULL;
     XrLirStatus status = xr_lir_value_number(c->module, &numbered);
     if (status == XR_LIR_OK) status = xr_lir_part_reads(numbered, &result);
     if (result) xr_lir_module_destroy(numbered);
     else result = numbered;
+    XrLirModule *lent = NULL;
+    if (status == XR_LIR_OK) status = xr_lir_fixed_fields(result, &lent);
+    if (lent) {
+        xr_lir_module_destroy(result);
+        result = lent;
+    }
     if (status != XR_LIR_OK) {
         xr_lir_module_destroy(result);
         c->instruction = UINT32_MAX;

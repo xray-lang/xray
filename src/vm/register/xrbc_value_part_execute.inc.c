@@ -8,9 +8,11 @@
  */
 static XR_AINLINE XrtManagedStatus rbc_value_part_publish(XrRbcStack *stack, RbcValueActivation *activation,
     uint32_t part, XrtManagedStatus status, const void *address) {
-    if (XR_LIKELY(status == XRT_MANAGED_OK))
-        rbc_value_register(stack, activation, part)->bits = (uint64_t)(uintptr_t)address;
-    return status;
+    if (XR_UNLIKELY(status != XRT_MANAGED_OK)) return status;
+    const XrRbcValuePlace *at = &activation->places[part];
+    if (at->kind == XR_RBC_PLACE_FRAME) memcpy(activation->payload + at->at, address, sizeof(XrtManagedHeader *));
+    else rbc_value_register(stack, activation, part)->bits = (uint64_t)(uintptr_t)address;
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_part_field(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access) {

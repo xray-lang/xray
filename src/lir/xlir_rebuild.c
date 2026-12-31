@@ -424,6 +424,21 @@ XR_FUNC XrLirStatus xr_lir_copy_emit(XrLirCopyEmitter *emitter, XrLirOp op, XrLi
     return status;
 }
 
+XR_FUNC XrLirValue xr_lir_copy_value(const XrLirCopyEmitter *emitter, uint32_t source) {
+    XR_DCHECK(source && source <= emitter->rebuild->view.value_count, "a source value has an ordinal");
+    return emitter->rebuild->values[source];
+}
+XR_FUNC XrLirStatus xr_lir_copy_make(XrLirCopyEmitter *emitter, XrLirOp op, XrLirType type, uint64_t bits,
+    XrLirValue operand, XrLirValue *result) {
+    if (!operand.id || type == XR_LIR_UNIT || xr_lir_internal_terminal(op)) return XR_LIR_VERIFY_ERROR;
+    const XrLirInstruction instruction = {.op=op,.type=type,.bits=bits,.operands=&operand,.operand_count=1};
+    return xr_lir_emit_value(emitter->rebuild->output, emitter->block, &instruction, result);
+}
+XR_FUNC void xr_lir_copy_bind(XrLirCopyEmitter *emitter, uint32_t source, XrLirValue value) {
+    XR_DCHECK(source && source <= emitter->rebuild->view.value_count, "a source value has an ordinal");
+    emitter->rebuild->values[source] = value;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *input, XrLirModule **output,
     const XrLirCopyPlan *plan) {
     if (!output || *output || !xr_lir_module_is_readable(input)) return XR_LIR_INVALID_ARGUMENT;

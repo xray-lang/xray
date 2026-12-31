@@ -611,14 +611,16 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
     if (input && (v->op == XR_LIR_STATE_READ ||
         (v->op == XR_LIR_ARRAY_BORROW && input->type == XR_LIR_STATE_REF)))
         return input->state_reference.array_element;
-    if (input && (v->op == XR_LIR_RECORD_FIELD || v->op == XR_LIR_CLASS_FIELD || v->op == XR_LIR_CLASS_TAKE)) {
+    const bool part = v->op == XR_LIR_PART && v->bits;
+    if (input && (part || v->op == XR_LIR_RECORD_FIELD || v->op == XR_LIR_CLASS_FIELD || v->op == XR_LIR_CLASS_TAKE)) {
+        const uint64_t field = v->bits - part;
         XrLirType row = input->type;
         const XrLirRecordField *fields = NULL;
         uint32_t count = 0;
         if (v->op != XR_LIR_RECORD_FIELD) row = xr_lir_field_host(m, row);
-        if (!row || xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || v->bits >= count)
+        if (!row || xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || field >= count)
             return XR_LIR_TYPE_INVALID;
-        return fields[v->bits].array_element;
+        return fields[field].array_element;
     }
     if (input && v->op == XR_LIR_SUM_GET) {
         const XrLirRecordField *fields = NULL; uint32_t field_count = 0;

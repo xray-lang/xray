@@ -282,6 +282,8 @@ XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *, const XrLirFunction
 XR_FUNC bool xr_lir_internal_type_closes(const XrLirModule *, XrLirType type, XrLirType array_element);
 /* Whether V reads a value that stays in the one it takes as operand zero. */
 XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionView *);
+/* Whether V names a field that its object never changes. */
+XR_FUNC bool xr_lir_internal_fixed_part(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 /* Every part is taken apart in its block before its value can change. */
 XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLirFunctionData *, uint32_t function,
     XrLirDiagnostic *);
@@ -321,6 +323,12 @@ static inline bool xr_lir_internal_task_wait(const XrLirInstructionView *v) {
 static inline bool xr_lir_internal_suspends(const XrLirInstructionView *v) {
     if (v->op == XR_LIR_ITERATOR_ADVANCE) return (v->bits & XR_LIR_PULL_WAITS) != 0;
     return v->op == XR_LIR_GENERATOR_YIELD || xr_lir_internal_task_wait(v);
+}
+
+/* Whether another task may run before V has finished. */
+static inline bool xr_lir_internal_waits(const XrLirModule *m, const XrLirInstructionView *v) {
+    return xr_lir_internal_suspends(v) || xr_lir_indirect_wait(v) || ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) &&
+        v->callee && v->callee <= m->function_count && m->functions[v->callee - 1].may_suspend);
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(

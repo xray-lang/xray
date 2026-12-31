@@ -28,7 +28,10 @@ typedef struct XrLirValueHome {
     /* A function value that the frame only reads keeps the type id of its
      * signature plan without an owner slot: a formal, or a frame closure whose
      * offset still names its own bytes. borrow_source names the value
-     * that this one, a payload or a part of it, is read in place from.
+     * that this one, a payload or a part of it, is read in place from. A
+     * fixed part that is one Header keeps that Header at offset, for a
+     * backend whose values have no locals: it counts as one owner that has
+     * no slot, like a borrowed formal.
      * environment_type names the same-image environment that a heap
      * constructor fills. */
     uint32_t borrow_source, environment_type;

@@ -52,6 +52,14 @@ typedef struct XrLirCopyPlan {
 XR_FUNC XrLirStatus xr_lir_copy_emit(XrLirCopyEmitter *, XrLirOp, XrLirType, uint64_t bits,
     const uint32_t *operands, uint32_t count, uint32_t bind);
 
+/* The same with receiving values: VALUE stands for the source value SOURCE
+ * here, MAKE emits an instruction with one operand and a result, and BIND lets
+ * later copied instructions read VALUE for SOURCE. */
+XR_FUNC XrLirValue xr_lir_copy_value(const XrLirCopyEmitter *, uint32_t source);
+XR_FUNC XrLirStatus xr_lir_copy_make(XrLirCopyEmitter *, XrLirOp, XrLirType, uint64_t bits, XrLirValue operand,
+    XrLirValue *result);
+XR_FUNC void xr_lir_copy_bind(XrLirCopyEmitter *, uint32_t source, XrLirValue value);
+
 XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *, XrLirModule **,
     const XrLirCopyPlan *);
 #endif // XLIR_REBUILD_INTERNAL_H

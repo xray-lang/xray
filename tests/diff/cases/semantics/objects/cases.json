@@ -1,4 +1,13 @@
 {
+  "fixed_fields": {
+    "stdout": "8 one! one\n4 3 2 1 one!+ one!\n1 3 24 one?\none\ntwo!\ntwo~ three\nthe holder has ended\ntemp\ntwofour\ntrue true false\nshort no sum 10\ntrue true 9900\nopen\ngot 1 closed\nlast\n"
+  },
+  "fixed_fields_take_no_reference": {
+    "stdout": "27\n",
+    "c_count": {
+      "xrt_managed_retain(owner)": 0
+    }
+  },
   "generic_width_direct_ordinal": {
     "stdout": "adabobcatdot\n"
   }

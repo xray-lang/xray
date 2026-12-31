@@ -261,9 +261,23 @@ static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrR
         !home->byte_count && !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_borrow &&
         code->locations[value].kind == XR_RBC_VALUE_NOWHERE && !(homes->bindings && homes->bindings[value].type);
 }
-/* A read operand: a plain local owner or such a borrowed formal. */
+/* The Header of a fixed field, in a word of this Frame that owns nothing. */
+static inline bool rbc_value_header_lent(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    const XrLirValueHomes *homes = code->homes;
+    if (!image || !image->types || !homes || !homes->values || !code->locations || !value ||
+        value > code->value_count || value > homes->value_count) return false;
+    const XrLirValueHome *home = &homes->values[value];
+    return home->borrow_source && home->type && home->type <= image->type_count && !home->parameter &&
+        home->owner_count == 1 && home->first_owner == SIZE_MAX && home->size == sizeof(XrtManagedHeader *) &&
+        !home->byte_count && !home->value_home && !home->view_workspace && !home->literal_borrow &&
+        homes->frame.payload_size >= home->size && home->offset <= homes->frame.payload_size - home->size &&
+        !(home->offset % _Alignof(XrtManagedHeader *)) && code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
+        !(homes->bindings && homes->bindings[value].type);
+}
+/* A read operand: a plain local owner, such a borrowed formal or a fixed field. */
 static inline bool rbc_value_header_operand(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
-    return rbc_value_header_owner(image, code, value) || rbc_value_header_formal(image, code, value);
+    return rbc_value_header_owner(image, code, value) || rbc_value_header_formal(image, code, value) ||
+        rbc_value_header_lent(image, code, value);
 }
 /* An edge whose only remaining pair is one direct Header move. */
 static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAccess access) {
@@ -491,7 +505,8 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
             (formals->bindings && formals->bindings[to].type)) return false;
         const XrLirValueHome *formal = &formals->values[to];
         if (!rbc_value_header_owner(image, code, from) &&
-            (formals->landing_parameter == p + 1 || !rbc_value_header_formal(image, code, from))) return false;
+            (formals->landing_parameter == p + 1 || (!rbc_value_header_formal(image, code, from) &&
+                !rbc_value_header_lent(image, code, from)))) return false;
         if (!formal->type || formal->type != code->homes->values[from].type ||
             formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source) return false;
     }

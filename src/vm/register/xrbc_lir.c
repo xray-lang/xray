@@ -341,9 +341,10 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
 }
 
 /* A field borrowed from its sum, or a part of another value, is the address
- * of what it stands for in a bits register. */
+ * of what it stands for in a bits register. A Header of its own word is not. */
 static bool rbc_lir_borrowed_field(const RbcLirCompiler *c, uint32_t value) {
-    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
+    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source &&
+        !c->homes->values[value].owner_count;
 }
 
 #include "xrbc_lir_array.inc.c"

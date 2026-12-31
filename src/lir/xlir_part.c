@@ -32,6 +32,22 @@ XR_FUNC bool xr_lir_part_type(const XrLirModule *m, XrLirType type) {
         !layout.size || layout.size > PART_COPIED_BYTES);
 }
 
+XR_FUNC bool xr_lir_fixed_type(const XrLirModule *m, XrLirType type) {
+    return xr_lir_block_owner_type(m, type) && !xr_lir_task_handle(m, type) && !xr_lir_iterator_handle(m, type) &&
+        !xr_lir_failure_snapshot(type) && !xr_lir_cell_value_type(m, type, NULL);
+}
+XR_FUNC bool xr_lir_fixed_field(const XrLirModule *m, XrLirType host, uint64_t field) {
+    XrLirType row;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    return xr_lir_class_payload(m, host, &row) && xr_lir_aggregate_fields(m, row, &fields, &count) == XR_LIR_OK &&
+        field < count && !(fields[field].flags & XR_LIR_RECORD_MUTABLE) && xr_lir_fixed_type(m, fields[field].type);
+}
+XR_FUNC bool xr_lir_internal_fixed_part(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_PART && v->bits && v->operand_count == 1 &&
+        xr_lir_fixed_field(m, f->values[v->operands[0] - 1].type, v->bits - 1);
+}
+
 /* Whether every value that another one can reach is the same after V. */
 XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     if (v->edge_count) return false;
@@ -90,18 +106,29 @@ XR_FUNC XrLirType xr_lir_internal_part(const XrLirModule *m, const XrLirFunction
         shape.element : XR_LIR_TYPE_INVALID;
 }
 
+/* A fixed part, or what lies in the variant of one. */
+static bool part_steady(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    while (v && v->op == XR_LIR_SUM_GET && xr_lir_internal_lends(m, v))
+        v = xr_lir_internal_value_definition(f, v->operands[0]);
+    return v && xr_lir_internal_fixed_part(m, f, v);
+}
 /* LENT keeps, for a part and for what an operation reads out of one without a
- * copy, the stretch of quiet operations that it belongs to. */
+ * copy, the stretch of quiet operations that it belongs to. A fixed part keeps
+ * the stretch without a wait: the frame does not hold it any longer. */
 static XrLirStatus part_verify_block(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     uint32_t block, uint32_t *lent, uint32_t *stretch, XrLirDiagnostic *d) {
     const XrLirBlockData *body = &f->blocks[block - 1];
-    ++*stretch;
+    uint32_t awake = ++*stretch;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrLirInstructionView *v = &body->instructions[i].view;
         for (uint32_t a = 0; a < v->operand_count; ++a) {
             const uint32_t id = v->operands[a];
             if (!lent[id - 1]) continue;
             const XrLirInstructionView *source = xr_lir_internal_value_definition(f, id);
+            if (part_steady(m, f, source)) {
+                if (lent[id - 1] >= awake) continue;
+                return xr_lir_internal_error(d, "a fixed field is read after a wait", function, block, i + 1, &v->source);
+            }
             if (source->op == XR_LIR_PART && (a || !xr_lir_part_reader(v->op)))
                 return xr_lir_internal_error(d, "a part is used as a value of its own", function, block, i + 1, &v->source);
             if (lent[id - 1] != *stretch)
@@ -116,6 +143,7 @@ static XrLirStatus part_verify_block(const XrLirModule *m, const XrLirFunctionDa
                 if (lent[v->edges[e].arguments[a] - 1])
                     return xr_lir_internal_error(d, "a part cannot cross an edge", function, block, i + 1, &v->source);
         if (!xr_lir_internal_part_quiet(m, f, v)) ++*stretch;
+        if (xr_lir_internal_waits(m, v)) awake = *stretch;
         if (v->result && xr_lir_internal_lends(m, v) && (v->op == XR_LIR_PART || lent[v->operands[0] - 1]))
             lent[v->result - 1] = *stretch;
     }

@@ -1363,7 +1363,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (callable ? to->owner_count!=1 || !rbc_value_function(module,code,a.source,false) ||
                 !rbc_callable_accepts(module,rbc_value_signature(module,code,a.result),rbc_value_signature(module,code,a.source)) :
             !from || from->type!=to->type) return false;
-        if (a.operation==XR_RBC_VALUE_COPY && from->borrow_source)
+        if (a.operation==XR_RBC_VALUE_COPY && from->borrow_source && !from->owner_count)
             return rbc_value_field_borrow(module,code,function,a.source,from->borrow_source,from->type);
         return rbc_value_owner(module,code,a.source,false) &&
             (a.operation==XR_RBC_VALUE_COPY || !from->parameter);

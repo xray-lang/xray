@@ -114,6 +114,19 @@ static bool lir_home_reserve(LirHomeBuilder *b, const XrtValuePlanSpec *spec, si
     if (spec->alignment > b->homes->frame.payload_alignment) b->homes->frame.payload_alignment = spec->alignment;
     return true;
 }
+/* A fixed part that is one Header has a word of the Frame that no slot owns.
+ * It names the same Header as the field, so operations read it like a formal
+ * that a caller lends. */
+static bool lir_home_lent_header(LirHomeBuilder *b, XrLirValueHome *home, const XrtValuePlanSpec *spec) {
+    XrtValuePlanSpec word = {.size = spec->size, .alignment = spec->alignment};
+    size_t first;
+    return lir_home_reserve(b, &word, &home->offset, &first);
+}
+static bool lir_home_one_header(const XrtValuePlanSpec *spec) {
+    return spec->size == sizeof(XrtManagedHeader *) && spec->owned_count == 1 && !spec->owned_offsets[0] &&
+        !spec->dynamic_owners && !xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_NULLABLE &&
+        spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_FUNCTION;
+}
 /* The value home retires every owner through its plan. Do not reserve fixed
  * slots even for an aggregate that also has statically placed owners. */
 static bool lir_home_reserve_value(LirHomeBuilder *b, uint32_t type, size_t *offset, uint32_t *row) {
@@ -1327,8 +1340,13 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         const XrLirInstructionView *definition =
             xr_lir_internal_value_definition(&c->input->functions[c->function.id - 1], v);
         if (definition && xr_lir_internal_lends(c->input, definition)) {
-            home->owner_count = 0;
             home->borrow_source = definition->operands[0];
+            if (!b->edits_in_place && lir_home_one_header(&spec) &&
+                xr_lir_internal_fixed_part(c->input, &c->input->functions[c->function.id - 1], definition)) {
+                if (!lir_home_lent_header(b, home, &spec)) return false;
+                continue;
+            }
+            home->owner_count = 0;
             continue;
         }
         if (spec.dynamic_owners) {

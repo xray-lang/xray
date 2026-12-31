@@ -63,7 +63,9 @@ static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *ins
         c->homes->values[instruction->result].type && c->value_code->locations[instruction->result].kind==XR_RBC_VALUE_NOWHERE);
     for (size_t p=0;p<row->count;++p) {
         uint32_t value=c->homes->arguments[row->first+p];
+        /* A lent field is an address in a register, and a value all the same. */
         typed|=(c->homes->values[value].type && c->value_code->locations[value].kind==XR_RBC_VALUE_NOWHERE) ||
+            rbc_lir_borrowed_field(c,value) ||
             (c->homes->bindings && c->homes->bindings[value].type &&
              !(c->homes->bindings[value].kind==XR_LIR_HOME_BINDING_STATE_BORROW && c->homes->bindings[value].source==value));
     }

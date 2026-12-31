@@ -1,0 +1,188 @@
+// A field that its object never changes is read where it lies. The program
+// sees the same values as with a reference of its own, and what ends with the
+// last reference, here a channel, ends at the same place.
+import { Mutex } from sync
+
+class Part {
+    const name: string
+    init(name: string) { this.name = name }
+    label() -> string { return this.name }
+}
+
+class Holder {
+    const part: Part
+    const text: string
+    const items: Array<i64>
+    const counts: Map<string, i64>
+    const maybe: Part?
+    const step: fn(i64) -> i64
+    const tx: Sender<i64>
+    const rx: Receiver<i64>
+    changing: Part
+    init(name: string) {
+        this.part = Part(name)
+        this.text = name + "!"
+        this.items = [1, 2, 3]
+        this.counts = { name: 7 }
+        this.maybe = Part(name + "?")
+        const bias = len(name)
+        this.step = fn(n: i64) -> i64 { return n + bias }
+        const (tx, rx) = Channel<i64>(1)
+        this.tx = tx
+        this.rx = rx
+        this.changing = Part(name + "~")
+    }
+    // The field is read on both sides of a wait.
+    waits() -> i64 {
+        const part = this.part
+        _ = this.tx.send(5)
+        Task.yieldNow()
+        const got = match (this.rx.recv()) {
+            Recv.Value { value } => value,
+            _ => -1,
+        }
+        return got + len(part.label())
+    }
+    // A copy of what is lent here, given to another call and returned.
+    self() -> Holder {
+        const me = this
+        return me
+    }
+    given() -> Part { return this.part }
+    // The copies change and the fields stay.
+    copies() -> string {
+        var items = this.items
+        items.push(9)
+        var counts = this.counts
+        counts["new"] = 1
+        var text = this.text
+        text += "+"
+        return "${len(items)} ${len(this.items)} ${len(counts)} ${len(this.counts)} ${text} ${this.text}"
+    }
+    // One arm keeps the field, the other one only looks at it.
+    either(keep: bool) -> i64 {
+        const part = this.part
+        if (keep) { return hold([part]) }
+        return len(part.name)
+    }
+    around(n: i64) -> i64 {
+        var total = 0
+        for (i in 0..n) { total += this.step(this.items[i % len(this.items)]) }
+        return total
+    }
+    optional() -> string { return this.maybe?.label() ?? "none" }
+    during(change: fn()) -> string {
+        const part = this.part
+        change()
+        return part.label()
+    }
+    // A field that may change is read as before.
+    replace(name: string) -> string {
+        const old = this.changing
+        this.changing = Part(name)
+        return old.label() + " " + this.changing.label()
+    }
+}
+
+fn hold(parts: Array<Part>) -> i64 { return len(parts) }
+
+fn outlives() -> string {
+    // The object ends with this statement and its field goes on.
+    const part = Holder("temp").part
+    print("the holder has ended")
+    return part.label()
+}
+// The channel closes with its last sender: not with the holder, whose field
+// has gone on, but at the end of this function.
+fn closes() -> Receiver<i64> {
+    const holder = Holder("sender")
+    const rx = holder.rx
+    const tx = give(holder)
+    print(open(rx))
+    _ = tx.send(1)
+    return rx
+}
+fn give(holder: Holder) -> Sender<i64> { return holder.tx }
+fn open(rx: Receiver<i64>) -> string {
+    match (rx.tryRecv()) {
+        Recv.Value { value } => { return "got ${value}" },
+        Recv.Empty => { return "open" },
+        Recv.Timeout => { return "late" },
+        Recv.Closed => { return "closed" },
+    }
+}
+fn nested(outer: Pair) -> string {
+    return outer.left.part.name + outer.right.part.label()
+}
+class Pair {
+    const left: Holder
+    const right: Holder
+    init(left: Holder, right: Holder) {
+        this.left = left
+        this.right = right
+    }
+}
+// A lent sum goes on to further calls, and a lent field to one that throws.
+enum Seed {
+    Line { points: Array<i64> },
+    Word { text: string },
+    Nothing,
+}
+enum Refused { Short { name: string } }
+class Row {
+    const seed: Seed
+    const part: Part
+    init(seed: move Seed, name: string) {
+        this.seed = move seed
+        this.part = Part(name)
+    }
+}
+fn isLine(seed: Seed) -> bool { return match (seed) { Seed.Line { points } => true, _ => false } }
+fn isWord(seed: Seed) -> bool { return match (seed) { Seed.Word { text } => true, _ => false } }
+fn isKnown(seed: Seed) -> bool { return isWord(seed) || isLine(seed) }
+fn known(row: Row) -> bool { return isKnown(row.seed) }
+fn width(part: Part) throws(Refused) -> i64 {
+    if (len(part.name) < 3) { throw Refused.Short { name: part.name } }
+    return len(part.name)
+}
+fn sum(rows: Array<Row>) throws(Refused) -> i64 {
+    var total = 0
+    for (row in rows) { total += width(row.part) }
+    return total
+}
+fn tried(rows: Array<Row>) -> string {
+    try {
+        return "sum ${sum(rows)}"
+    } catch (error: Refused) {
+        return match (error) { Refused.Short { name } => "short ${name}" }
+    }
+}
+struct Count { n: i64 }
+fn work(m: Mutex<Count>, n: i64) -> i64 {
+    for (i in 0..n) { _ = m.lock((v) => { v.n += i; return v.n }) }
+    return m.snapshot().n
+}
+
+fn main() {
+    var h = Holder("one")
+    print(h.waits(), h.self().text, h.given().name)
+    print(h.copies())
+    print(h.either(true), h.either(false), h.around(5), h.optional())
+    print(h.during(() => { h = Holder("two") }))
+    print(h.text)
+    print(h.replace("three"))
+    print(outlives())
+    const pair = Pair(h, Holder("four"))
+    print(nested(pair))
+    const rows = [Row(Seed.Line { points: [1] }, "long"), Row(Seed.Word { text: "w" }, "longer"), Row(Seed.Nothing, "no")]
+    print(known(rows[0]), known(rows[1]), known(rows[2]))
+    print(tried(rows), tried([rows[0], rows[1]]))
+    const m = Mutex(Count{ n: 0 })
+    const a = go work(m, 100)
+    const b = go work(m, 100)
+    print(await a <= 9900, await b <= 9900, m.snapshot().n)
+    const rx = closes()
+    print(open(rx), open(rx))
+    print("last")
+}
+main()

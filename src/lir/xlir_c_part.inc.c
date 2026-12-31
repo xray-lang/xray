@@ -10,12 +10,13 @@
  *   A part is a C local that points into the value it is a part of. Its
  *   readers name what the pointer names, so they read fields, tags and items
  *   with the same expressions as they do from a value of their own. Forming a
- *   part makes the checks that copying it made, at the same place.
+ *   part makes the checks that copying it made, at the same place. A fixed
+ *   part of a handful of words is a copy of them: nothing can change the field.
  */
 static bool c_part(const LirC *c, uint32_t id) {
     const XrLirInstructionView *v =
         xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], id);
-    return v && v->op == XR_LIR_PART;
+    return v && v->op == XR_LIR_PART && xr_lir_internal_part_inline(c->request->module, v->type);
 }
 static void c_part_admit(LirC *c, const XrLirInstructionView *v) {
     const XrLirType whole = c_value_type(c, v->operands[0]);
@@ -34,7 +35,8 @@ static void c_part_field(LirC *c, const XrLirInstructionView *v, uint32_t source
     if (xr_lir_field_host(c->request->module, c_value_type(c, whole))) {
         XrLirInstructionView field = *v;
         --field.bits;
-        c_part_open(c, v);
+        if (c_part(c, v->result)) c_part_open(c, v);
+        else c_format(c, "    v%" PRIu32 " = *(%s const *)", v->result, c_type(c, v->type));
         c_text(c, "(const void *)(");
         c_field_address(c, &field);
         c_text(c, ");\n");

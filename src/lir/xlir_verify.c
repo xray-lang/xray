@@ -497,7 +497,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->bits < count && fields[v->bits].type == v->type;
         }
         case XR_LIR_PART:
-            return xr_lir_part_type(m, v->type) && xr_lir_internal_part(m, f, v) == v->type;
+            return (xr_lir_part_type(m, v->type) || xr_lir_internal_fixed_part(m, f, v)) &&
+                xr_lir_internal_part(m, f, v) == v->type;
         case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE: {
             const XrLirRecordField *fields;
             uint32_t count;
@@ -1028,6 +1029,9 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
             (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
+        /* A lent field is there as long as what it lies in. */
+        const XrLirInstructionView *lent = xr_lir_internal_value_definition(f, id);
+        for (; lent && xr_lir_internal_lends(m, lent); lent = xr_lir_internal_value_definition(f, id)) id = lent->operands[0];
         if (!xr_lir_block_owner_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
             xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
@@ -2200,6 +2204,10 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                     return xr_lir_internal_error(d, "consumed call operand requires an owned reference", function, b + 1, i + 1, &v->source);
                 owned[id - 1] = 0;
             }
+            for (uint32_t a = 0; a < v->operand_count; ++a)
+                if (borrowed[v->operands[a] - 1] && !lir_borrow_live(m, f, owned, borrowed[v->operands[a] - 1]))
+                    return xr_lir_internal_error(d, "an operation takes over a value together with its lent field", function,
+                        b + 1, i + 1, &v->source);
             /* A field take leaves its sum owned but only releasable. */
             if (v->op == XR_LIR_SUM_TAKE) {
                 uint32_t sum = v->operands[0];

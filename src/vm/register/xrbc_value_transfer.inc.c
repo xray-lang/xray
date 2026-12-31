@@ -605,7 +605,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return (stored ? rbc_value_flow_reference(state,code,access.source,
                 rbc_value_kind(state->module,code,access.result),false) : rbc_value_flow_host(state,code,access.source)) &&
             (!access.other || rbc_value_flow_bits(state,code,access.other)) &&
-            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
+                .storage=rbc_value_function(state->module,code,access.result,false) ? RBC_CLOSURE_OWNED : 0});
     }
     case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);

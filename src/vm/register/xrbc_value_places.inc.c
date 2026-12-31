@@ -28,8 +28,9 @@ static uint16_t rbc_value_place_flags(const XrRbcModule *module, const XrRbcValu
     if (rbc_value_slice(module, code, value)) flags |= XR_RBC_PLACE_SLICE;
     if (rbc_value_i64_ref(module, code, value)) flags |= XR_RBC_PLACE_I64_REF;
     if (!home || !home->type) return (uint16_t)flags;
-    if (home->owner_count) flags |= XR_RBC_PLACE_OWNED;
-    if (home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) && !home->value_home)
+    const bool owned = home->owner_count && !home->borrow_source;
+    if (owned) flags |= XR_RBC_PLACE_OWNED;
+    if (owned && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) && !home->value_home)
         flags |= XR_RBC_PLACE_OWNER;
     if (!home->vacant && rbc_value_kind_is_present(rbc_value_kind(module, code, value))) flags |= XR_RBC_PLACE_NONNULL;
     return (uint16_t)flags;

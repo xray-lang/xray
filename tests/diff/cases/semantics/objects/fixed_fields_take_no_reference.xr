@@ -1,0 +1,24 @@
+// Reading what an object holds for its whole life takes no reference: the
+// object is there for the whole call.
+class Part {
+    const name: string
+    init(name: string) { this.name = name }
+    width() -> i64 { return len(this.name) }
+}
+class Holder {
+    const part: Part
+    const counts: Map<string, i64>
+    init(name: string) {
+        this.part = Part(name)
+        this.counts = { name: 7 }
+    }
+}
+fn reads(holder: Holder, n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        const part = holder.part
+        total += len(part.name) + part.width() + len(holder.counts)
+    }
+    return total
+}
+print(reads(Holder("four"), 3))

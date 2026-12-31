@@ -8,7 +8,8 @@
  *
  * KEY CONCEPT:
  *   A part is the address of a field, an element, the payload of an optional
- *   or what a reference names. Its register owns nothing, and only sealed
+ *   or what a reference names. A field that is one Header and never changes is
+ *   that Header instead. Its register or word owns nothing, and only sealed
  *   code forms one, because the compiler alone proves that the value around
  *   the part neither moves nor changes before the last look at it.
  */
@@ -31,7 +32,9 @@ static bool rbc_value_part_valid(const XrRbcModule *module, const XrRbcValueCode
     const XrLirValueHome *part = rbc_value_home(code, a.result);
     if (a.first || a.count || a.window || !image || !image->types || !part ||
         !rbc_value_operands_sealed(module, code, function) ||
-        !rbc_value_field_borrow(module, code, function, a.result, a.source, part->type)) return false;
+        !(rbc_value_field_borrow(module, code, function, a.result, a.source, part->type) ||
+            (a.operation == XR_RBC_VALUE_PART_FIELD && part->borrow_source == a.source &&
+                rbc_value_header_lent(image, code, a.result)))) return false;
     if (a.operation == XR_RBC_VALUE_PART_FIELD) {
         const XrtValueImageType *row = rbc_value_field_row(module, code, function, a.source);
         if (!row || a.other || (!xrt_value_kind_has_fields(row->kind) && row->kind != XRT_VALUE_SUM) ||
