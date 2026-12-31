@@ -1,0 +1,48 @@
+// A try inside another one compiles in a branch that no run takes.
+enum Read { Closed, Short{size: i64} }
+enum Parse { Bad{at: i64} }
+fn read(n: i64) throws(Read) -> i64 {
+    if (n > 2) { throw Read.Short{size: n} }
+    return n
+}
+fn parse(n: i64) throws(Parse) -> i64 {
+    if (n > 1) { throw Parse.Bad{at: n} }
+    return n
+}
+fn size(e: Read) -> i64 {
+    return match (e) { Read.Short{size} => size, Read.Closed => 0 }
+}
+fn never() {
+    if (false) {
+        try {
+            print(read(1))
+            try { print(read(3)) } catch (e) { }
+        } catch (e) { }
+    }
+    while (false) {
+        try {
+            print(read(1), parse(1))
+            try { print(read(2)) } catch (e) { print(size(e)) }
+            try { print(read(3), parse(2)) } catch (e: Read) { print(size(e)) } catch (e: Parse) { print("parse") }
+        } catch (e) { print("either") }
+    }
+    print("never")
+}
+fn always(n: i64) {
+    if (true) {
+        try {
+            print(read(n))
+            try { print(read(n + 1)) } catch (e) { print("inner", size(e)) }
+            print(read(n + 1))
+        } catch (e) { print("outer", size(e)) }
+    } else {
+        try {
+            print(read(n))
+            try { print(read(n + 1)) } catch (e) { print("inner", size(e)) }
+        } catch (e) { print("outer", size(e)) }
+    }
+}
+never()
+always(1)
+always(2)
+always(3)

@@ -146,6 +146,9 @@
   "module_code_catches_each_error": {
     "stdout": "under 1\nneg\n1\nbig n10\n5\nbad\n"
   },
+  "nested_try_that_never_runs": {
+    "stdout": "never\n1\n2\n2\n2\ninner 3\nouter 3\nouter 3\n"
+  },
   "panic_edge_owner_cleanup": {
     "exit": 1,
     "stdout": "1\n2\n",

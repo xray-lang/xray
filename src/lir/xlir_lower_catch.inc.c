@@ -503,7 +503,8 @@ static LowerCatchPlan *lower_catch_prepare(Lower *c,const XrXirFunction *f) {
 
 /* An inferred catch-all can have a guarded concrete binding after payload
  * patterns. Cut any proved-impossible forwarding edge before it can introduce
- * an extra input to an outer error PHI. */
+ * an extra input to an outer error PHI. A test that never runs forwards nothing
+ * either. */
 static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
     uint8_t *reachable=NULL;
     bool good=true;
@@ -523,7 +524,7 @@ static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatch
                 reachable,f->block_count);
             if (status!=XR_XIR_OK) break;
         }
-        if (!reachable[b] || !reachable[term->targets[0]] || reachable[term->targets[1]]) continue;
+        if (reachable[b] && (!reachable[term->targets[0]] || reachable[term->targets[1]])) continue;
         plan->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
     }
     xr_free(reachable);
