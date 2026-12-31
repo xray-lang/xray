@@ -10,12 +10,12 @@ main fn add(counter: Counter, name: string) {
     counter.names.push(name)
 }
 
-main fn turn(counter: Counter, name: string) {
+main fn turn(counter: Counter, name: string) -> string {
     for (_ in 0..3) {
         add(counter, name)
         Task.checkpoint()
     }
-    print("${name} done ${Task.isMain()}")
+    return "${name} done ${Task.isMain()}"
 }
 
 fn plain(value: i64) -> i64 { return value * 2 }
@@ -24,8 +24,8 @@ const counter = Counter()
 const a = go(main) turn(counter, "a")
 const b = go(main) turn(counter, "b")
 const c = go plain(21)
-await a
-await b
+print(await a)
+print(await b)
 print(await c)
 print(counter.total, len(counter.names))
 print(Task.isMain())
