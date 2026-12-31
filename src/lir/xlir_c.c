@@ -1041,7 +1041,7 @@ static void c_compact_signature(LirC *c, bool definition) {
     c_format(c, "    XrlColdStep cold; cold.slow = false;\n    int64_t value = xrl_compact%" PRIu32 "(saved, &dependency, &cold", id);
     for (uint32_t p = 0; p < c->view.parameter_count; ++p)
         c_format(c, ", args ? args[%" PRIu32 "] : 0", p);
-    c_text(c, ");\n    if (cold.slow) return cold.step;\n"
+    c_text(c, ");\n    if (cold.slow) return xrt_task_pending_step(&cold.step);\n"
         "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=value}};\n}\n");
 }
 

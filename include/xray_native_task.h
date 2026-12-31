@@ -195,6 +195,19 @@ struct XrtTaskStep {
     /* Where the step waits, for diagnostics; zero when unknown. */
     uint32_t wait_source;
 };
+/* The step that a call of a stored callable left for its caller, which reads
+ * it only when the call says that it is pending. GCC can lose that relation
+ * once it has inlined the callee, and then takes the step for unset. */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+static inline XrtTaskStep xrt_task_pending_step(const XrtTaskStep *step) {
+    return *step;
+}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation. The frame
  * destructor releases captured owners and frees the frame. */

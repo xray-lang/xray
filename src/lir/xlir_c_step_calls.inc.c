@@ -585,7 +585,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         }
         c_text(c, indirect ? ");\n      int64_t value = XRL_STEP_VALUE(got);\n" : ");\n");
         if (!c->task_live) {
-            if (forward) c_format(c, "      if (%s) return cold.step;\n"
+            if (forward) c_format(c, "      if (%s) return xrt_task_pending_step(&cold.step);\n"
                 "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
             else {
                 if (ready) {
@@ -593,7 +593,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                     c_word_result(c, v, "value");
                     c_ready_success(c, ready);
                 } else c_format(c, "      if (%s) {\n", slow);
-                c_step_end(c, "XrtTaskResult xrl_ended = ", "cold.step", site);
+                c_step_end(c, "XrtTaskResult xrl_ended = ", "xrt_task_pending_step(&cold.step)", site);
                 c_step_ended(c, "        ");
                 c_text(c, "        value = xrl_ended.value;\n");
                 if (!ready) c_text(c, "      }\n");
@@ -608,7 +608,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         c_word_result(c, v, "value");
         if (ready) c_ready_success(c, ready);
         else c_format(c, " goto %s%" PRIu32 "; }\n", scalar_done, c->task_pc);
-        c_text(c, "      XrtTaskStep child = cold.step;\n");
+        c_text(c, "      XrtTaskStep child = xrt_task_pending_step(&cold.step);\n");
     } else {
         bool driven = !c->task_live && !forward;
         if (c->task_live || driven) c_text(c, "    { ");

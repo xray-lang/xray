@@ -791,7 +791,7 @@ static void c_step_value_types(LirC *c) {
             "    const XrlFirstUnitCall *call = context;\n"
             "    XrlColdStep cold; XRL_STEP_ARM(cold);\n"
             "    XrlStepValue got = call->entry(call->environment, &cold);\n"
-            "    if (XRL_STEP_SLOW(got, cold)) return cold.step;\n"
+            "    if (XRL_STEP_SLOW(got, cold)) return xrt_task_pending_step(&cold.step);\n"
             "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=XRL_STEP_VALUE(got)}};\n"
             "}\n");
 }
