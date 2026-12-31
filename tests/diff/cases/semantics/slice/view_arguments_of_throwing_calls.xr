@@ -1,0 +1,35 @@
+// A call that may throw takes a view like any other call.
+enum Bad { empty, big { at: i64 } }
+fn head(xs: Slice<i64>) throws(Bad) -> i64 { if (len(xs) == 0) { throw Bad.empty }; return xs[0] }
+fn name(xs: Slice<i64>, s: string) throws(Bad) -> string { if (len(xs) > 2) { throw Bad.big{at: len(xs)} }; return s + "!" }
+fn call(f: fn(Slice<i64>) throws(Bad) -> i64, xs: Slice<i64>) throws(Bad) -> i64 { return f(xs) + 1 }
+class Box { items: Array<i64>; init() { this.items = [4, 5, 6] }
+  has(xs: Slice<i64>) throws(Bad) -> bool { if (len(xs) == 0) { throw Bad.empty }; return this.items[0] == xs[0] } }
+fn f(n: i64) throws(Bad) { var xs = [1, 2, 3]; const v: Slice<i64> = xs[0:n]; print(head(v), name(v, "a" + "b"), call(head, v)); print(Box().has(v)); xs.push(1); print(xs) }
+try { f(2); f(3) } catch (e) { match (e) { Bad.empty => print("empty"), Bad.big{at} => print("big", at) } }
+try { f(0) } catch (e) { print("no") }
+// The object of the call may come from a call that throws as well.
+class Out { left: i64 = 3
+    static open(ok: bool) throws(Bad) -> Out {
+        if (!ok) { throw Bad.empty }
+        return Out()
+    }
+    write(data: Slice<i64>) throws(Bad) -> i64 {
+        if (len(data) > this.left) { throw Bad.big{at: len(data)} }
+        this.left -= len(data)
+        return this.left
+    }
+}
+fn save(ok: bool, xs: Array<i64>) throws(Bad) -> i64 {
+    const out = Out.open(ok)
+    out.write(xs[0:1])
+    return out.write(xs[0:])
+}
+fn show(ok: bool, xs: Array<i64>) {
+    try { print(save(ok, xs)) } catch (e) {
+        match (e) { Bad.empty => print("empty"), Bad.big{at} => print("big", at) }
+    }
+}
+show(true, [1, 2])
+show(false, [1])
+show(true, [1, 2, 3])

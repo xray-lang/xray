@@ -277,6 +277,11 @@ static void c_values_function(LirC *c) {
 static bool c_values_owned_type(const LirC *c, XrLirType type) {
     return xr_lir_block_owner_type(c->request->module, type);
 }
+/* Whether a result of TYPE arrives in the frame of the caller: a value that
+ * owns something, or a Slice with the hold that keeps what it shows. */
+static bool c_landed_result(const LirC *c, XrLirType type) {
+    return c_values_owned_type(c, type) || c_slice_type(c, type);
+}
 /* Large functions can retire hundreds of owners in succession. Use one
  * fixed C array only when its indices exactly match the canonical homes
  * in declaration and pending-exit order. No workspace slots are allocated. */
@@ -317,7 +322,7 @@ static void c_local_owners(LirC *c, bool retire) {
 }
 static void c_values_declarations(LirC *c) {
     if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
-        (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)))
+        c_landed_result(c, c->view.result))
         c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
     if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
@@ -570,7 +575,7 @@ static void c_values_landing_types(LirC *c) {
 static bool c_local_task_slots(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     if (!c_task_step(c, c->function.id) || c_compact_task(c, c->function.id) || c->homes->landing_parameter ||
-        c->view.error || c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) return false;
+        c->view.error || c_landed_result(c, c->view.result)) return false;
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         const XrLirValueHome *home = &c->homes->values[id];
         if (c->homes->bindings && c->homes->bindings[id].kind != XR_LIR_HOME_BINDING_NONE) return false;
@@ -706,7 +711,7 @@ static void c_values_helpers(LirC *c) {
         xr_lir_function_view(c->request->module, c->function, &c->view);
         c_values_function(c);
         if (!c->homes) continue;
-        if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) {
+        if (c_landed_result(c, c->view.result)) {
             bool returns = false;
             for (size_t event = 0; event < c->homes->event_count; ++event)
                 returns |= c->homes->events[event].kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER;
@@ -718,7 +723,7 @@ static void c_values_helpers(LirC *c) {
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
         if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
-            (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
+            c_landed_result(c, c->view.result)) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
@@ -822,7 +827,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
 }
 static bool c_values_signature(LirC *c, bool definition) {
     if (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) return false;
-    if (!c_values_owned_type(c, c->view.result) && !c_slice_type(c, c->view.result)) return false;
+    if (!c_landed_result(c, c->view.result)) return false;
     c_text(c, c->view.error ? "static uint8_t " : "static void ");
     c_function_name(c, c->function.id);
     c_format(c, "(XrlLanding_%" PRIu32 " xrl_result", c->function.id);
@@ -1172,7 +1177,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "    return;\n");
         return true;
     }
-    if (v->op == XR_LIR_RET && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) {
+    if (v->op == XR_LIR_RET && c_landed_result(c, c->view.result)) {
         c_format(c, "    { XrtManagedStatus status = xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(",
             c->function.id, c->block, c->instruction);
         c_text(c,c->homes->owned_frame_needed ? "xrl_root, xrl_frame, " : "NULL, NULL, ");

@@ -214,6 +214,8 @@ typedef struct EffectCheckedRoots {
     EffectModuleMember *module_member;
     uint32_t *module_index;
     uint32_t module_seeds, module_seed_capacity, module_members, module_member_capacity, module_index_capacity;
+    uint8_t *view_flags; /* What the types say about the views in them, for VIEW_TYPES of them. */
+    uint32_t view_types;
     XirTypeReach **reach; /* The relations of types that the questions about finished effects share. */
     EffectCheckCallbackLoan *callback_loan;
     uint32_t callback_loans, callback_loan_capacity;
@@ -303,6 +305,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->module_seed);
     xr_compile_resources_free(roots->module_member);
     xr_compile_resources_free(roots->module_index);
+    xr_compile_resources_free(roots->view_flags);
     if (roots->reach) xir_type_reach_free(*roots->reach);
     xr_compile_resources_free(roots->reach);
     xr_compile_resources_free(roots->callback_loan);

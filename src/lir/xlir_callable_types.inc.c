@@ -47,6 +47,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
         xr_lir_value_ref_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
+        !xr_lir_internal_result_lender_valid(m, type->result, type->result_lender, type->parameter_count) ||
         !lir_callable_class_shape(m, type->result) ||
         !lir_callable_array_shape(m, type->result, type->result_element, ordinal)) return false;
     if (type->throws != (type->error_type != XR_LIR_TYPE_INVALID) ||
@@ -84,7 +85,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
 }
 
 static uint32_t lir_callable_hash(uint32_t hash, const XrLirCallableType *type) {
-    uint32_t fields[] = {type->flags, type->throws, type->error_type, type->result_element};
+    uint32_t fields[] = {type->flags, type->throws, type->error_type, type->result_element, type->result_lender};
     hash ^= xr_hash_bytes(fields, sizeof(fields));
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         XrLirCallableParameter parameter = type->parameters[p];
@@ -97,7 +98,7 @@ static uint32_t lir_callable_hash(uint32_t hash, const XrLirCallableType *type) 
 
 static bool lir_callable_equal(const XrLirCallableType *a, const XrLirCallableType *b) {
     if (a->flags != b->flags || a->throws != b->throws || a->error_type != b->error_type ||
-        a->result != b->result ||
+        a->result != b->result || a->result_lender != b->result_lender ||
         a->result_element != b->result_element || a->parameter_count != b->parameter_count)
         return false;
     for (uint32_t p = 0; p < a->parameter_count; ++p) {

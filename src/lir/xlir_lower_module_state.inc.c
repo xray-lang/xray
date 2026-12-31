@@ -26,6 +26,7 @@ static void lower_modules_free(Lower *c) {
     xr_compile_resources_free(c->iterators.waits);
     xr_free(c->channel_answers);
     xr_free(c->constructed_types);
+    xr_compile_resources_free(c->view_flags);
     xr_free(c->constructed_cells);
     xr_free(c->box_types);
     xr_free(c->constructed_frames);

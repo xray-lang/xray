@@ -26,7 +26,9 @@ static inline uint32_t xr_xir_callable_thread_level(uint32_t flags) {
 static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
     const uint32_t thread = flags & XR_XIR_CALLABLE_THREAD;
     return !(flags & ~(XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_WAIT |
-                      XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
+                      XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE |
+                      XR_XIR_CALLABLE_LENDS_RECEIVER)) &&
+        (!(flags & XR_XIR_CALLABLE_LENDS_RECEIVER) || !(flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE))) &&
         (flags & XR_XIR_CALLABLE_WAIT) != XR_XIR_CALLABLE_WAIT &&
         thread != XR_XIR_CALLABLE_THREAD && (!(flags & XR_XIR_CALLABLE_SENDABLE) || !thread) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
@@ -40,7 +42,7 @@ static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
  * whether those functions keep what the place says. */
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
     return xr_xir_callable_flags_valid(source) && xr_xir_callable_flags_valid(target) &&
-        !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
+        !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_LENDS_RECEIVER)) &&
         !((source & XR_XIR_CALLABLE_SUSPENDS) && (target & XR_XIR_CALLABLE_NO_SUSPEND)) &&
         !(target & ~source & XR_XIR_CALLABLE_SENDABLE);
 }

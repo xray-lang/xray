@@ -529,16 +529,6 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     const XrLirFunctionView *v, XrRbcCompileDiagnostic *d, RbcLirOutputValues *output) {
     d->function = f.id;
     d->block = d->instruction = 0;
-    bool slice_boundary=rbc_lir_slice_type(input,v->result);
-    for (uint32_t p=0;p<v->parameter_count;++p) slice_boundary|=rbc_lir_slice_type(input,v->parameter_types[p]);
-    if (slice_boundary) {
-        XrLirSliceFunctionFact fact={0};
-        if (xr_lir_slice_function_fact(input,f.id,&fact)!=XR_LIR_OK || !fact.available ||
-            fact.parameter_count!=v->parameter_count) {
-            rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,"Slice boundary has no checked caller loan",(XrLirSource){0});
-            return false;
-        }
-    }
     if(v->value_count==UINT32_MAX) {
         rbc_lir_error(d,XR_RBC_COMPILE_LIMIT,"SSA index space is exhausted",(XrLirSource){0});
         return false;

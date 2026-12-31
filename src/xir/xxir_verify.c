@@ -492,7 +492,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             return XR_XIR_BAD_STRUCTURE;
     if (!xr_xir_op_uses_type_arguments(op->op) &&
         (op->type_arguments[0] || op->type_arguments[1])) return XR_XIR_BAD_STRUCTURE;
-    if (op->op == XR_XIR_CONST_BOOL || op->op == XR_XIR_LOCAL_UNINIT || op->op == XR_XIR_EQUAL || op->op == XR_XIR_NULLABLE_IS_SOME) {
+    if (op->op == XR_XIR_CONST_BOOL || op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT || op->op == XR_XIR_EQUAL || op->op == XR_XIR_NULLABLE_IS_SOME) {
         if (op->immediate != 0 && op->immediate != 1)
             return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_CONST_RUNE) {

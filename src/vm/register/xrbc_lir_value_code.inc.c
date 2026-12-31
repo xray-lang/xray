@@ -43,21 +43,21 @@ static bool rbc_lir_aggregate_capture_call(RbcLirCompiler *c, const XrLirInstruc
         if (rbc_lir_aggregate_type(c->input, rbc_lir_value_type(c, instruction->operands[p]))) return true;
     return false;
 }
-static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *instruction) {
-    if (instruction->op != XR_LIR_CALL || !c->homes) return false;
-    /* A guarded release can consume a call directly, without a CALL word.
-     * Find the exact home row for this instruction in source order. */
-    const XrLirHomeCall *row = NULL;
-    while (c->value_call_cursor < c->homes->call_count) {
+/* A guarded release can consume a call directly, without a CALL word.
+ * Find the exact home row for this instruction in source order. */
+static const XrLirHomeCall *rbc_lir_home_call(RbcLirCompiler *c) {
+    while (c->homes && c->value_call_cursor < c->homes->call_count) {
         const XrLirHomeCall *candidate = &c->homes->calls[c->value_call_cursor];
         if (candidate->block > c->diagnostic->block || (candidate->block == c->diagnostic->block &&
             candidate->instruction > c->diagnostic->instruction)) break;
         ++c->value_call_cursor;
-        if (candidate->block == c->diagnostic->block && candidate->instruction == c->diagnostic->instruction) {
-            row = candidate;
-            break;
-        }
+        if (candidate->block == c->diagnostic->block && candidate->instruction == c->diagnostic->instruction) return candidate;
     }
+    return NULL;
+}
+static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *instruction) {
+    if (instruction->op != XR_LIR_CALL || !c->homes) return false;
+    const XrLirHomeCall *row = rbc_lir_home_call(c);
     if (!row) return false;
     bool typed=rbc_lir_scalar_ref_call(c,instruction) || rbc_lir_aggregate_capture_call(c,instruction) || (instruction->result &&
         c->homes->values[instruction->result].type && c->value_code->locations[instruction->result].kind==XR_RBC_VALUE_NOWHERE);
@@ -1111,11 +1111,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         if (!rbc_lir_value_call(c,i)) return true;
         access.operation = XR_RBC_VALUE_CALL; access.source = access.other = 0;
-        if (rbc_lir_slice_type(c->input,i->type)) {
-            if (c->value_call_cursor>UINT32_MAX)
-                return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"Slice call ordinal exceeds typed code");
-            access.other=(uint32_t)c->value_call_cursor;
-        }
+        if (rbc_lir_slice_type(c->input,i->type) && !rbc_lir_slice_call_ordinal(c,&access.other)) return false;
         access.index = c->functions[i->callee - 1] - 1; access.count = i->operand_count;
         access.window = c->register_count - rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input,i)) - 1;
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;

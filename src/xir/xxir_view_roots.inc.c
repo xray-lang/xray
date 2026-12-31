@@ -98,28 +98,22 @@ static XrXirStatus view_root_tuple(ViewRootQuery *q,ViewOriginPair site,const Xr
     }
     return operand==op->args[1] ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
+static ViewCallSources view_root_call_sources(ViewRootCheck *c,XrCompileRequestControl *control) {
+    return (ViewCallSources){c->context,c->module,&c->class_methods,c->flags,c->candidates,control};
+}
 static XrXirStatus view_root_call(ViewRootQuery *q,ViewOriginPair site,const XrXirInstruction *op,
     ViewOriginPair context) {
-    ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];uint32_t candidate=UINT32_MAX;
-    if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) candidate=c->candidates[op->immediate];
-    else if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
-        if (view_pointer_result(c->module->types,op->type)) {
-            if(op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=view_pointer_indirect(c->context,c->module,&c->class_methods,site.first,
-                (uint32_t)op->immediate,c->candidates,q->control,&candidate);
-            if(status!=XR_XIR_OK)return status;
-            if(candidate==UINT32_MAX)return XR_XIR_UNRESOLVED;
-        } else {
-        const XrXirTypeNode *signature=xr_xir_callable_signature(c->module->types,xr_xir_operand_type(body,(uint32_t)op->immediate));
-        if (!signature) return XR_XIR_BAD_TYPE;
-        XrXirStatus status=xir_view_return_candidate(c->module->types,c->flags,signature,&candidate);
-        if (status!=XR_XIR_OK) return status;
-        }
-    } else return view_root_emit(q,site,(ViewOriginPair){context.first|1u,context.second},XR_XIR_VIEW_ROOT_UNRESOLVED);
-    if (candidate==UINT32_MAX-1u) return view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_ABSENT);
-    if (candidate==UINT32_MAX || candidate>=op->args[1]) return XR_XIR_BAD_TYPE;
-    uint32_t value=body->operands[op->args[0]+candidate];
-    if (xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(body,value))) context.first|=1u;
+    ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];
+    const ViewCallSources sources=view_root_call_sources(c,q->control);
+    uint32_t value;
+    XrXirStatus status=view_call_source(&sources,site.first,op,&value);
+    if (status!=XR_XIR_OK) return status;
+    if (value==XR_XIR_VIEW_NO_SOURCE)
+        return view_root_emit(q,site,(ViewOriginPair){context.first|1u,context.second},XR_XIR_VIEW_ROOT_UNRESOLVED);
+    if (value==XR_XIR_VIEW_UNBOUND) return view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_ABSENT);
+    /* The callee chose a part of the place that it was given. So the loan counts
+     * for all of the place, and what the caller did to the part says nothing. */
+    if (!view_flags_at(c->module->types,c->flags,xr_xir_operand_type(body,value))) context.first=1u;
     return view_root_push(q,site.first,value,context.first,0);
 }
 static XrXirStatus view_root_symbolic_slot(ViewRootQuery *q,uint32_t slot,ViewOriginPair context);
@@ -142,8 +136,13 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
                 op->type==XR_XIR_BUFFER_STORAGE && op->immediate==row->field)
                 return view_root_push(q,site.first,op->args[0],context.first,context.second);
         }
-        break;
+        if (!xir_view_part_of_place(c->module->types,op->type)) break;
+        return view_root_push(q,site.first,op->args[0],1u,0);
     }
+    /* A struct that lends a part of itself to a method was read from a place. */
+    case XR_XIR_PLACE_READ:case XR_XIR_STRUCT_GET:case XR_XIR_ARRAY_GET:case XR_XIR_FIXED_ARRAY_GET:case XR_XIR_MAP_GET:
+        if (!xir_view_part_of_place(c->module->types,view_root_selected_type(q,op->type,context))) break;
+        return view_root_push(q,site.first,op->args[0],1u,0);
     case XR_XIR_LOCAL_NEW:case XR_XIR_LOCAL_UNINIT:return context.second ? XR_XIR_BAD_TYPE : view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_CELL);
     case XR_XIR_SLOT_PLACE:
         if (context.second) return XR_XIR_BAD_TYPE;

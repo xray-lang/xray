@@ -14,16 +14,6 @@ static bool c_view_point(LirC *c, const XrLirInstructionView *v) {
     XrLirSliceIntrinsic shape = {0};
     return v->op == XR_LIR_SLICE_CLEANUP || c_view_intrinsic(c, v, &shape);
 }
-static void c_view_admit_signature(LirC *c) {
-    bool boundary = c_slice_type(c, c->view.result);
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
-        boundary |= c_slice_type(c, c->view.parameter_types[p]);
-    if (!boundary) return;
-    XrLirSliceFunctionFact fact = {0};
-    if (xr_lir_slice_function_fact(c->request->module, c->function.id, &fact) != XR_LIR_OK ||
-        !fact.available || fact.parameter_count != c->view.parameter_count)
-        c_error(c, XR_LIR_C_UNSUPPORTED, "Slice boundary has no checked caller loan");
-}
 /* These are positions in the same common Frame, never ownership inferred from
  * the natural Slice plan. The runtime checks each actual slot again when the
  * transaction acquires the Root's guard. */
@@ -397,46 +387,66 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     }
     c_error(c, XR_LIR_C_UNSUPPORTED, "Slice operation has no target execution receiver");
 }
-static void c_view_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    const XrLirHomeCall *call = NULL;
-    if (!c->homes || !c->value_homes || !v->result || !v->callee ||
-        v->callee > xr_lir_function_count(c->request->module)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Slice call has no common receiving boundary"); return;
-    }
-    while (c->view_call_cursor < c->homes->call_count) {
+static const XrLirHomeCall *c_view_call_row(LirC *c) {
+    while (c->homes && c->view_call_cursor < c->homes->call_count) {
         const XrLirHomeCall *candidate = &c->homes->calls[c->view_call_cursor];
         if (candidate->block > c->block || (candidate->block == c->block && candidate->instruction > c->instruction)) break;
         ++c->view_call_cursor;
-        if (candidate->block == c->block && candidate->instruction == c->instruction) { call = candidate; break; }
+        if (candidate->block == c->block && candidate->instruction == c->instruction) return candidate;
     }
-    const XrLirValueHomes *callee = c->value_homes[v->callee - 1];
-    const XrLirHomeWorkspace *workspace = c_view_value_workspace(c, c->homes, v->result);
-    if (!call || !callee || !workspace || call->callee != v->callee || call->result != v->result ||
-        call->count != v->operand_count || call->first > c->homes->argument_count ||
+    return NULL;
+}
+/* Finds where the Slice that this call returns arrives, and holds the call
+ * against its row in the homes. */
+static const XrLirHomeWorkspace *c_view_call_check(LirC *c, const XrLirInstructionView *v) {
+    const bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+    const uint32_t *arguments = indirect ? v->operands + 1 : v->operands;
+    const uint32_t count = v->operand_count - indirect;
+    const XrLirHomeCall *call = c_view_call_row(c);
+    const XrLirHomeWorkspace *workspace = call && v->result ? c_view_value_workspace(c, c->homes, v->result) : NULL;
+    uint32_t lender = UINT32_MAX, type = 0;
+    XrLirCallableType signature;
+    if (!indirect && c->value_homes && v->callee && v->callee <= xr_lir_function_count(c->request->module) &&
+        c->value_homes[v->callee - 1]) {
+        lender = c->value_homes[v->callee - 1]->view_result_parameter;
+        type = c->value_homes[v->callee - 1]->result_type;
+    } else if (indirect && c_callable_type(c, c_value_type(c, v->operands[0]), &signature)) {
+        lender = signature.result_lender - 1;
+        type = c_callable_result_type(c, signature);
+    }
+    if (!workspace || call->callee != (indirect ? 0 : v->callee) || call->result != v->result ||
+        call->count != count || call->first > c->homes->argument_count ||
         call->count > c->homes->argument_count - call->first || (call->count && !c->homes->arguments) ||
-        callee->result_type != c->homes->values[v->result].type ||
+        type != c->homes->values[v->result].type ||
         call->view_result_workspace != c->homes->values[v->result].view_workspace ||
-        call->view_result_parameter >= v->operand_count || call->view_result_parameter != callee->view_result_parameter ||
-        call->view_result_source_argument != v->operands[call->view_result_parameter] ||
-        !c_view_value_valid(c, c->homes, call->view_result_source_argument) ||
+        call->view_result_parameter >= count || call->view_result_parameter != lender ||
+        call->view_result_source_argument != arguments[lender] ||
+        (c->homes->values[call->view_result_source_argument].view_storage &&
+            !c_view_value_valid(c, c->homes, call->view_result_source_argument)) ||
         !c_view_event(c, v, XR_LIR_SLICE_OP_CALL, v->result, call->view_result_workspace,
             call->view_result_source_argument)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Slice call lost its exact caller landing and formal origin"); return;
+        c_error(c, XR_LIR_C_INVALID_LIR, "Slice call lost its exact caller landing and formal origin"); return NULL;
     }
-    for (uint32_t a = 0; a < v->operand_count; ++a)
-        if (c->homes->arguments[call->first + a] != v->operands[a]) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Slice call arguments disagree with their final homes"); return;
+    for (uint32_t a = 0; a < count; ++a)
+        if (c->homes->arguments[call->first + a] != arguments[a]) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Slice call arguments disagree with their final homes"); return NULL;
         }
-    /* Common loan facts establish permission before this physical receiver is
-     * used. Preparing the landing cannot retire the caller's live source. */
+    return workspace;
+}
+static void c_view_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirHomeWorkspace *workspace = c_view_call_check(c, v);
+    if (!workspace) return;
+    /* Preparing the landing cannot retire the caller's live source. */
     c_values_ensure(c, source);
+    const bool moved = c_consumed_arguments_begin(c, v);
     c_text(c, "    "); c_function_name(c, v->callee);
-    XrLirFunctionView signature;
-    xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&signature);
+    XrLirFunctionView callee;
+    xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
     c_format(c, "((XrlLanding_%" PRIu32 "){xrl_frame, %zu, ", v->callee, workspace->first_owner);
     c_format(c, "(void *)((unsigned char *)xrl_payload + %zu)}", workspace->offset);
     for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
-        c_text(c, ", "); c_call_argument(c, signature.parameter_types[a], v->operands[a]);
+        c_text(c, ", "); c_passed_argument(c, v, callee.parameter_types[a], a);
     }
     c_text(c, ");\n");
+    c_consumed_arguments_end(c, moved);
 }

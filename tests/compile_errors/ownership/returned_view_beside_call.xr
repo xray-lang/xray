@@ -1,0 +1,26 @@
+// A call that may change the lender of a returned view is a conflict as well.
+class Log { rows: Array<i64>
+    init() { this.rows = [1, 2] }
+    add() { this.rows.push(1) }
+    first() -> i64 {
+        const view: Slice<i64> = head(ref this.rows)
+        this.add()
+        return view[0]
+    }
+}
+fn head(xs: ref Array<i64>) -> Slice<i64> { return xs[0:2] }
+var all = [1, 2, 3]
+fn grow() { all.push(1) }
+fn module() -> i64 {
+    const view: Slice<i64> = head(ref all)
+    grow()
+    return view[0]
+}
+fn captured() -> i64 {
+    var xs = [1, 2, 3]
+    const add = () => { xs.push(1) }
+    const view: Slice<i64> = head(ref xs)
+    add()
+    return view[0]
+}
+print(1)

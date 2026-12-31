@@ -149,6 +149,7 @@ typedef struct Lower {
     LowerSettled *settled; /* what the source is read from when it lends places */
     XrLirModule *module;
     XrLirType *constructed_types;
+    uint8_t *view_flags; /* What a type borrows, of every constructed type of the source. */
     XrLirType *constructed_cells; /* By the type of the contents. */
     XrLirType plain_cells[XR_XIR_CONSTRUCTED_TYPE_BASE];
     XrLirType *box_types; /* By what a captured variable holds: its object, then the Cell of that object. */
@@ -1418,7 +1419,6 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
 
 #include "xlir_lower_declarations.inc.c"
 
-#include "xlir_lower_slice_facts.inc.c"
 
 #include "xlir_lower_blocks.inc.c"
 
@@ -1807,9 +1807,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             if (roles[i].role != XR_XIR_TEST_ROLE_SKIP)
                 good = lower_test_action(&c, roles[i].function, &test_actions[i]);
     }
-    /* Slice contracts refer to the final function directory. Declare the
-     * ordinary entry before receiving them; no source body is executed here. */
-    if (good && c.views && !local && !exporting) good = lower_wrapper(&c, program_entry, &entry);
     for (uint32_t f = 0; good && f < source->function_count; ++f) {
         if (!lower_active(&c, f)) continue;
         const XrXirFunction *function = &source->functions[f];
@@ -1821,7 +1818,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         }
     }
     if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
-    if (good) good = lower_error_adapters(&c) && lower_task_workers(&c) && lower_slice_effects(&c);
+    if (good) good = lower_error_adapters(&c) && lower_task_workers(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (lower_active(&c, f) && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);

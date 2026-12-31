@@ -31,12 +31,10 @@ static XrtManagedStatus rbc_value_slice_return(const XrRbcModule *module,XrRbcSt
     RbcValueActivation *caller=activation->previous;
     const XrLirHomeCall *call=activation->receiving_slice_call;
     if (!activation->receiving_call || !caller || caller->depth+1!=activation->depth ||
-        !call || call->view_result_parameter!=activation->code->homes->view_result_parameter ||
-        !rbc_value_slice_return_valid(module,activation->code,access)) return XRT_MANAGED_ARGUMENT;
+        !call || !rbc_value_slice_return_valid(module,activation->code,access)) return XRT_MANAGED_ARGUMENT;
     uint32_t result=stack->frames[activation->depth-1].destination;
     const XrLirValueHome *home=rbc_value_home(caller->code,result);
-    if (!home || call->result!=result || call->view_result_workspace!=home->view_workspace ||
-        !rbc_value_slice(module,caller->code,call->view_result_source_argument)) return XRT_MANAGED_ARGUMENT;
+    if (!home || call->result!=result || call->view_result_workspace!=home->view_workspace) return XRT_MANAGED_ARGUMENT;
     RbcValuePayload payload;
     XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&payload);
     if (status!=XRT_MANAGED_OK || payload.size!=sizeof(XrtReadonlyWindow) || payload.lanes)

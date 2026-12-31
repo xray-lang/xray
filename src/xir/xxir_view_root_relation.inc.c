@@ -95,13 +95,15 @@ static XrXirStatus view_root_path_pair(ViewRootCheck *c,const XrXirViewRootEvent
     const XrXirViewRootEvent *right,bool *output) {
     *output=false;
     if (left->kind==XR_XIR_VIEW_ROOT_ABSENT || right->kind==XR_XIR_VIEW_ROOT_ABSENT) {*output=true;return XR_XIR_OK;}
-    if (left->opaque_suffix || right->opaque_suffix || left->kind==XR_XIR_VIEW_ROOT_UNRESOLVED ||
-        right->kind==XR_XIR_VIEW_ROOT_UNRESOLVED) return XR_XIR_OK;
+    if (left->kind==XR_XIR_VIEW_ROOT_UNRESOLVED || right->kind==XR_XIR_VIEW_ROOT_UNRESOLVED) return XR_XIR_OK;
     uint32_t a=0,b=0;bool ao=false,bo=false;XrXirStatus status=view_root_class_suffix(c,left,&a,&ao);
     if (status == XR_XIR_OK)
         status = view_root_class_suffix(c, right, &b, &bo);
     if (status != XR_XIR_OK)
         return status;
+    /* What a call chose is in the place that the path names, or in an object that
+     * this place leads to. So such a path is apart only from storage of a value. */
+    if ((left->opaque_suffix && (right->opaque_suffix || bo)) || (right->opaque_suffix && ao)) return XR_XIR_OK;
     bool same=left->kind==right->kind && left->root_function==right->root_function && left->root_value==right->root_value;
     if (!ao && !bo && left->kind==XR_XIR_VIEW_ROOT_CELL && right->kind==XR_XIR_VIEW_ROOT_CELL && !same) {
         *output=true;return XR_XIR_OK;

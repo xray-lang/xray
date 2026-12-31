@@ -1,2 +1,2 @@
---> 6:14 E0384
-the result is a view, and more than one parameter can be what it borrows from
+--> 2:5 E0384
+this result has more than one possible source, so keep only one view, pointer or ref parameter

@@ -124,7 +124,8 @@ static void source_borrow_explain(SourceContext *ctx, const XrXirModule *module,
     const bool step = xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE;
     const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
     const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
-    const char *call = step ? "a step of the Iterator" : "the call of ", *called = step ? "" : callee.text;
+    const char *call = step ? "a step of the Iterator" : "the call of ", *called = step ? "" :
+        xr_xir_op_is_requirement(op) ? "an interface method" : callee.text;
     const bool field = conflict.field != UINT32_MAX, change = conflict.view == 1;
     /* A field is reached through a value, so no one place stands for its use. */
     const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee &&
@@ -166,4 +167,12 @@ static const char *source_loan_cause(SourceContext *ctx, const XrXirDiagnostic *
         shown.name ? source_format(ctx, text, size, "E0382: this use conflicts with `%s`, which still borrows the same data",
             shown.name) : XR_DIAG_BAD_ARGUMENT;
     return status == XR_DIAG_OK ? text : NULL;
+}
+
+/* Why a view of one parameter cannot be the result that borrows from another. */
+static const char *source_other_source_cause(SourceContext *ctx, const XrXirDiagnostic *location, char *text, size_t size) {
+    if (!location->related || location->function >= ctx->function_count) return NULL;
+    const char *name = source_variable_name(ctx, location->function, location->instruction, location->related - 1u);
+    return name && source_format(ctx, text, size, "E0383: the result borrows from `%s`, so a view of anything else "
+        "cannot be returned", name) == XR_DIAG_OK ? text : NULL;
 }

@@ -1,0 +1,35 @@
+--> 4:50 E0383
+the result borrows from `other`, so a view of anything else cannot be returned
+
+--> 11:4 E0384
+this view has no input to borrow from, so pass the data as a view or a ref parameter
+
+--> 15:4 E0384
+this view has no input to borrow from, so pass the data as a view or a ref parameter
+
+--> 19:4 E0384
+this view has no input to borrow from, so pass the data as a view or a ref parameter
+
+--> 20:4 E0384
+this result has more than one possible source, so keep only one view, pointer or ref parameter
+
+--> 21:4 E0384
+this result has more than one possible source, so keep only one view, pointer or ref parameter
+
+--> 24:5 E0383
+this view borrows from a value that ends with the function
+
+--> 27:30 E0384
+a view can be taken only of a variable; store the value in one first
+
+--> 30:40 E0384
+a view can be taken only of a variable; store the value in one first
+
+--> 32:22 E0384
+the result is a view, and no parameter is a view or a ref that it can borrow from
+
+--> 35:21 E0384
+the result is a view, and more than one parameter can be what it borrows from
+
+--> 36:22 E0384
+the result is a view, and no parameter is a view or a ref that it can borrow from

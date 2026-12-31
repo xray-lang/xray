@@ -344,7 +344,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .task_name_offset=v->task_name_offset, .task_name_length=v->task_name_length,
             .task_error_literal=v->task_error_literal,
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
-            .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .native_entry = v->native_entry, .error = v->error,
+            .result = v->result, .result_lender = v->result_lender, .kind = v->kind, .extern_kind = v->extern_kind, .native_entry = v->native_entry, .error = v->error,
             .main_only = v->main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
@@ -372,7 +372,6 @@ static XrLirStatus inline_declarations(Inliner *c) {
     if (status == XR_LIR_OK) status = xr_lir_startup_entry(c->input, &entry, &module_count);
     if (status == XR_LIR_OK && entry.id)
         status = xr_lir_set_startup_entry(c->output, c->functions[entry.id], module_count);
-    if (status == XR_LIR_OK) status = xr_lir_internal_slice_effects_copy(c->output, c->input, c->functions, c->count);
     return status;
 }
 

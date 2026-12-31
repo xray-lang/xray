@@ -97,27 +97,13 @@ static XrXirStatus view_loan_phi(ViewLoanQuery *q,ViewOriginPair site,ViewOrigin
 }
 static XrXirStatus view_loan_call(ViewLoanQuery *q,ViewOriginPair site,ViewOriginPair context,
     const XrXirInstruction *op) {
-    ViewRootCheck *c=q->root.check;const XrXirFunction *body=c->module->functions+site.first;uint32_t candidate=UINT32_MAX;
-    if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) candidate=c->candidates[op->immediate];
-    else if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
-        if (view_pointer_result(c->module->types,op->type)) {
-            if(op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=view_pointer_indirect(c->context,c->module,&c->class_methods,site.first,(uint32_t)op->immediate,
-                c->candidates,q->root.control,&candidate);
-            if(status!=XR_XIR_OK)return status;
-            if(candidate==UINT32_MAX)return XR_XIR_UNRESOLVED;
-        } else {
-        const XrXirTypeNode *signature=xr_xir_callable_signature(c->module->types,
-            xr_xir_operand_type(body,(uint32_t)op->immediate));
-        if (!signature) return XR_XIR_BAD_TYPE;
-        XrXirStatus status=xir_view_return_candidate(c->module->types,c->flags,signature,&candidate);
-        if (status!=XR_XIR_OK) return status;
-        }
-    }
-    if (candidate==UINT32_MAX-1u) return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_ABSENT,UINT32_MAX,false);
-    if (candidate==UINT32_MAX) return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_UNRESOLVED,UINT32_MAX,false);
-    if (candidate>=op->args[1]) return XR_XIR_BAD_TYPE;
-    return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_CALL,body->operands[op->args[0]+candidate],false);
+    const ViewCallSources sources=view_root_call_sources(q->root.check,q->root.control);
+    uint32_t value;
+    XrXirStatus status=view_call_source(&sources,site.first,op,&value);
+    if (status!=XR_XIR_OK) return status;
+    if (value==XR_XIR_VIEW_UNBOUND) return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_ABSENT,UINT32_MAX,false);
+    if (value==XR_XIR_VIEW_NO_SOURCE) return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_UNRESOLVED,UINT32_MAX,false);
+    return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_CALL,value,false);
 }
 static XrXirStatus view_loan_step(ViewLoanQuery *q,ViewOriginPair site,ViewOriginPair context) {
     ViewRootCheck *c=q->root.check;const XrXirFunction *body=c->module->functions+site.first;

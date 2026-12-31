@@ -1,0 +1,75 @@
+// While a view that a method returned is in use, nothing may change the receiver.
+struct Row { items: Array<i64>; tag: i64
+    head() -> Slice<i64> { return this.items[0:2] }
+    ref tail() -> Slice<i64> { return this.items[1:] }
+    ref add(value: i64) { this.items.push(value) }
+}
+class Box { rows: Array<Row>; items: Array<i64>; row: Row
+    init() {
+        this.items = [4, 5, 6]
+        this.rows = [Row{items: [7, 8, 9], tag: 3}]
+        this.row = Row{items: [1, 2], tag: 1}
+    }
+    view() -> Slice<i64> { return this.items[1:] }
+    one(at: i64) -> Slice<i64> { return this.rows[at].items[0:2] }
+    first() -> Slice<i64> { return this.row.head() }
+    add(value: i64) { this.items.push(value) }
+}
+var table = [Row{items: [1, 2], tag: 0}]
+var single = Row{items: [1, 2], tag: 0}
+fn reset() { table = [] }
+fn renew() { single = Row{items: [], tag: 1} }
+
+fn pushed() -> i64 {
+    var row = Row{items: [1, 2], tag: 0}
+    const view: Slice<i64> = row.head()
+    row.items.push(1)
+    return view[0]
+}
+fn changedByMethod() -> i64 {
+    var row = Row{items: [1, 2], tag: 0}
+    const view: Slice<i64> = row.tail()
+    row.add(1)
+    return view[0]
+}
+fn fieldOfObject() -> i64 {
+    const box = Box()
+    const view: Slice<i64> = box.view()
+    box.items.push(1)
+    return view[0]
+}
+fn objectChangedByMethod() -> i64 {
+    const box = Box()
+    const view: Slice<i64> = box.view()
+    box.add(1)
+    return view[0]
+}
+fn deeper() -> i64 {
+    const box = Box()
+    const view: Slice<i64> = box.one(0)
+    box.rows.push(Row{items: [], tag: 0})
+    return view[0]
+}
+fn throughOneMore() -> i64 {
+    const box = Box()
+    const view: Slice<i64> = box.first()
+    box.row = Row{items: [], tag: 0}
+    return view[0]
+}
+fn structInObject() -> i64 {
+    const box = Box()
+    const view: Slice<i64> = box.row.head()
+    box.row = Row{items: [], tag: 0}
+    return view[0]
+}
+fn element() -> i64 {
+    const view: Slice<i64> = table[0].head()
+    reset()
+    return view[0]
+}
+fn module() -> i64 {
+    const view: Slice<i64> = single.head()
+    renew()
+    return view[0]
+}
+print(1)

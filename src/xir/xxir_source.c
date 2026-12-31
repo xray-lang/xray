@@ -1545,6 +1545,10 @@ static const char *source_read_only(SourceContext *ctx, const SourceName *root) 
 }
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell);
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
+static bool source_view_place(SourceContext *ctx, SourceNode *node);
+static bool source_lending_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
+static bool source_view_settled(SourceContext *ctx, SourceNode *node, bool *settled);
+static bool source_view_binding(SourceContext *ctx, SourceNode *node, SourceValue value, SourceValue *root);
 static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type);
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later);
 static bool source_reference_unread(SourceContext *ctx, SourceNode *reference, SourceNode *read, XrXirType type);

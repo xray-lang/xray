@@ -617,7 +617,7 @@ static void control_summary_detached(void) {
 
 #include "xir_effect_call_schedule_cases.h"
 #include "xir_effect_component_cases.h"
-#include "xir_module_effect_export_cases.h"
+#include "xir_interface_effect_cases.h"
 static void module_interface_lifetime(void) {
     module_borrow_owner_cases();
     uint32_t imported = 1;
@@ -2115,7 +2115,7 @@ int main(int argc, char **argv) {
 #define PROBE(function) {#function, function}
     static const struct { const char *name; void (*run)(void); } probes[] = {
         PROBE(preparation_failure_locations),
-        PROBE(module_effect_export_cases),
+        PROBE(interface_effect_cases),
         PROBE(cleanup_flow_cases),
         PROBE(closure_placement_ownership),
         PROBE(root_lifetime_classes),

@@ -175,10 +175,6 @@ static bool lir_home_temporary(LirHomeBuilder *b, XrLirValueHome *home) {
 }
 static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t value) {
     if (home->parameter) {
-        XrLirSliceFunctionFact fact;
-        if (xr_lir_slice_function_fact(b->compiler.input, b->compiler.function.id, &fact) != XR_LIR_OK ||
-            !fact.available || home->parameter > fact.parameter_count)
-            return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_UNSUPPORTED, "Slice formal has no checked caller loan");
         home->view_storage = XR_LIR_SLICE_STORAGE_BORROWED_FORMAL;
         home->view_parameter = home->parameter - 1;
         return true;
@@ -1416,11 +1412,9 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (!lir_home_spec(b, key, &result, &ordinal)) return false;
         b->homes->result_type = ordinal + 1;
         if (xrt_value_kind_is_window(result.kind)) {
-            XrLirSliceFunctionFact fact;
-            if (xr_lir_slice_function_fact(c->input,c->function.id,&fact) != XR_LIR_OK ||
-                !fact.available || fact.result_parameter >= c->view.parameter_count)
+            if (!c->view.result_lender)
                 return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Slice result lost its unique borrowed origin");
-            b->homes->view_result_parameter = fact.result_parameter;
+            b->homes->view_result_parameter = c->view.result_lender - 1;
         }
     }
     return true;
@@ -1460,37 +1454,38 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input, id, n, &instruction);
-            if (instruction.op == XR_LIR_CALL) {
-                XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,
-                    .result=instruction.result,.first=b->arguments.count,.count=instruction.operand_count,
+            const bool lent = instruction.result && values[instruction.result].view_storage;
+            const bool indirect = instruction.op == XR_LIR_CALL_INDIRECT;
+            if (instruction.op == XR_LIR_CALL || (indirect && lent)) {
+                const uint32_t *operands = indirect ? instruction.operands + 1 : instruction.operands;
+                XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=indirect ? 0 : instruction.callee,
+                    .result=instruction.result,.first=b->arguments.count,.count=instruction.operand_count - indirect,
                     .view_result_parameter=UINT32_MAX,
-                    .landing_argument=xr_lir_landing_formal(c->input, instruction.callee, NULL)};
+                    .landing_argument=indirect ? 0 : xr_lir_landing_formal(c->input, instruction.callee, NULL)};
                 if (call.landing_argument && (!instruction.result || !values[instruction.result].owner_count ||
                     values[instruction.result].first_owner == SIZE_MAX ||
                     values[instruction.operands[call.landing_argument - 1]].first_owner == SIZE_MAX))
                     return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"landing call lost its caller owner slots");
-                if (instruction.result && values[instruction.result].view_storage) {
-                    XrLirSliceFunctionFact callee;
-                    if (xr_lir_slice_function_fact(c->input,instruction.callee,&callee) != XR_LIR_OK ||
-                        !callee.available || callee.result_parameter >= instruction.operand_count ||
-                        values[instruction.result].view_storage != XR_LIR_SLICE_STORAGE_LOCAL_KEEPER)
+                if (lent) {
+                    const uint32_t lender = xr_lir_internal_call_lender(c->input,
+                        &c->input->functions[c->function.id - 1], &instruction);
+                    if (lender == UINT32_MAX || values[instruction.result].view_storage != XR_LIR_SLICE_STORAGE_LOCAL_KEEPER)
                         return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Slice call lost its receiving landing");
                     call.view_result_workspace = values[instruction.result].view_workspace;
-                    call.view_result_parameter = callee.result_parameter;
-                    call.view_result_source_argument = instruction.operands[callee.result_parameter];
-                    if (values[call.view_result_source_argument].type != values[instruction.result].type)
+                    call.view_result_parameter = lender - indirect;
+                    call.view_result_source_argument = instruction.operands[lender];
+                    if (values[call.view_result_source_argument].view_storage &&
+                        values[call.view_result_source_argument].type != values[instruction.result].type)
                         return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Slice call lost its same-family input origin");
                 }
                 bool typed = instruction.result && values[instruction.result].type != 0;
-                const XrLirFunctionData *target = &c->input->functions[instruction.callee - 1];
-                for (uint32_t p = 0; p < instruction.operand_count; ++p) {
-                    uint32_t value = instruction.operands[p];
-                    typed |= target->parameter_types[p] == XR_LIR_I64_REF || values[value].type != 0 ||
-                        (b->homes->bindings && b->homes->bindings[value].type != 0);
-                }
+                const XrLirFunctionData *target = indirect ? NULL : &c->input->functions[instruction.callee - 1];
+                for (uint32_t p = 0; !typed && p < call.count; ++p)
+                    typed = target->parameter_types[p] == XR_LIR_I64_REF || values[operands[p]].type != 0 ||
+                        (b->homes->bindings && b->homes->bindings[operands[p]].type != 0);
                 if (typed) {
-                    for (uint32_t p = 0; p < instruction.operand_count; ++p)
-                        if (!lir_home_append(b, &b->arguments, &instruction.operands[p])) return false;
+                    for (uint32_t p = 0; p < call.count; ++p)
+                        if (!lir_home_append(b, &b->arguments, &operands[p])) return false;
                     if (!lir_home_append(b, &b->calls, &call)) return false;
                 }
             }

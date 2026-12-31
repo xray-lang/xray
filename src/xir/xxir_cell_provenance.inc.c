@@ -522,6 +522,8 @@ static bool cell_proof_roles(CellProofBuild *build) {
             uint32_t id = function->begin+p;
             if (cell_proof_tracking(proof,f,p) != 1) continue;
             uint8_t use = build->uses[id];
+            /* Whoever will call the function lends its parameters for the call. */
+            if (module->declarations && p >= module->declarations->functions[f].capture_count) use |= 2u;
             proof->roles[id] = (use & 1u) ? XR_XIR_CELL_PROOF_OWNED_CAPTURE :
                 (use & 2u) ? XR_XIR_CELL_PROOF_SCOPED_REF : XR_XIR_CELL_PROOF_UNKNOWN;
             if ((!(use & 1u) || (use & 2u)) && !cell_proof_seed(build,id,XR_XIR_CELL_ORIGIN_SCOPED)) return false;

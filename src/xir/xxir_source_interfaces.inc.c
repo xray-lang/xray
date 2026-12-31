@@ -174,7 +174,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     XrXirType result, signature, error;
     if (!source_type(ctx, method.return_type, &result) ||
         !source_error_clause_type(ctx, &method.throws_clause,&error) ||
-        !source_signature(ctx, parameters, count, result, error, &signature)) return false;
+        !source_method_signature(ctx, parameters, count, result, error, &signature)) return false;
     XrXirTypeNode declared = *xr_xir_callable_signature(&ctx->types, signature);
     declared.flags |= method.may_suspend ? XR_XIR_CALLABLE_SUSPENDS : XR_XIR_CALLABLE_NO_SUSPEND;
     if (method.thread) declared.flags = (declared.flags & ~XR_XIR_CALLABLE_THREAD) | xir_thread_flags(method.thread);

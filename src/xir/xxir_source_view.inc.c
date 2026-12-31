@@ -48,19 +48,38 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,result,{0},{0},1,{0}},arguments,3,value);
 }
+/* Whether NODE names a variable, or a part of one, that a view can borrow from. */
+static bool source_view_place(SourceContext *ctx,SourceNode *node) {
+    SourceName *binding=node ? source_ref_binding(ctx,node) : NULL;
+    if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) return true;
+    SourceNode *location = node;
+    if (node && source_is_index(ctx, node) && source_span(ctx, node).column <= 0 &&
+            source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
+            source_span(ctx, source_index_get_form(ctx, node).index).column > 0)
+        location = source_index_get_form(ctx, node).index;
+    return source_fail(ctx,location,XR_XIR_BAD_TYPE,"E0384: a view can be taken only of a variable; store the value in one first");
+}
+/* Whether the path NODE keeps the value that it has now. */
+static bool source_view_settled(SourceContext *ctx,SourceNode *node,bool *settled) {
+    SourceNode *steps[128];uint32_t count;SourceName *start;
+    SourceNode *object=source_path_object(ctx,node);SourceExpectedType from={0};
+    return source_path_nodes(ctx,node,object,steps,&count,&start) &&
+        (!object || source_known_type(ctx,object,&from)) &&
+        source_path_settled(ctx,steps,count,start,object ? from.type : source_read_type(ctx,node,start),settled);
+}
+/* A binding for VALUE, which the path NODE keeps. It stands for the path. But a
+ * constant of this function ends with it, whatever its value came from. */
+static bool source_view_binding(SourceContext *ctx,SourceNode *node,SourceValue value,SourceValue *root) {
+    const SourceName *start=source_path_object(ctx,node) ? NULL : source_ref_binding(ctx,node);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LOCAL_NEW,value.type,{value.id,0},{0},
+        !start || start->is_parameter ? XR_XIR_LOCAL_PATH : XR_XIR_LOCAL_VARIABLE,{0}},root);
+}
 /* What a range is taken from: the view that it narrows, the place of an Array
  * that may change later, or a binding of its own for one that keeps its value. */
 static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_kind,
     SourceValue *root,bool *reborrow) {
-    SourceName *binding=node ? source_ref_binding(ctx,node) : NULL;
-    if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT)) {
-        SourceNode *location = node;
-        if (node && source_is_index(ctx, node) && source_span(ctx, node).column <= 0 &&
-                source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
-                source_span(ctx, source_index_get_form(ctx, node).index).column > 0)
-            location = source_index_get_form(ctx, node).index;
-        return source_fail(ctx,location,XR_XIR_BAD_TYPE,"E0384: a view can be taken only of a variable; store the value in one first");
-    }
+    if (!source_view_place(ctx,node)) return false;
+    SourceName *binding=source_ref_binding(ctx,node);
     XrXirType read_type;uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if (!source_path_type(ctx,node,&read_type)) return false;
     *reborrow=source_view_shape(ctx,read_type,&kind,&element);
@@ -76,15 +95,12 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
     if (!xr_xir_type_is_array(&ctx->types,read_type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,read_type) ? XR_XIR_MAY_BE_NULL :
             read_type==XR_XIR_STRING ? SOURCE_STRING_INDEX : "E0322: a range can be taken only of an Array or a view");
-    SourceNode *steps[128];uint32_t count;SourceName *start;bool settled=false;
-    SourceNode *object=source_path_object(ctx,node);SourceExpectedType from={0};
-    if (!source_path_nodes(ctx,node,object,steps,&count,&start) ||
-        (object && !source_known_type(ctx,object,&from))) return false;
-    if (!source_path_settled(ctx,steps,count,start,object ? from.type : source_read_type(ctx,node,start),&settled)) return false;
+    bool settled=false;
+    if (!source_view_settled(ctx,node,&settled)) return false;
     if (view_kind==XR_XIR_TYPE_MUT_SLICE || !settled)
         return source_value_place_mode(ctx,node,root,view_kind==XR_XIR_TYPE_MUT_SLICE ? SOURCE_PLACE_EDIT : SOURCE_PLACE_READ);
     SourceValue value={0};
-    return expression(ctx,node,&value) && source_binding_new(ctx,value,root);
+    return expression(ctx,node,&value) && source_view_binding(ctx,node,value,root);
 }
 /* Array source ranges normalize only after both explicit bounds were
  * evaluated. The owner length is already selected and never reread here. */

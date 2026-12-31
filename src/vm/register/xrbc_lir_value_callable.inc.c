@@ -46,6 +46,13 @@ static bool rbc_lir_function_environment(RbcLirCompiler *c, const XrLirInstructi
     c->environment_size+=(uint32_t)bytes;
     return true;
 }
+/* The last call row that was found, as an ordinal in typed code. */
+static bool rbc_lir_slice_call_ordinal(RbcLirCompiler *c, uint32_t *ordinal) {
+    if (c->value_call_cursor>UINT32_MAX)
+        return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"Slice call ordinal exceeds typed code");
+    *ordinal=(uint32_t)c->value_call_cursor;
+    return true;
+}
 static bool rbc_lir_function_access(RbcLirCompiler *c, const XrLirInstructionView *instruction,
     XrRbcValueAccess *access) {
     if (instruction->op==XR_LIR_FUNCTION_REF) return rbc_lir_function_environment(c,instruction,access);
@@ -54,6 +61,10 @@ static bool rbc_lir_function_access(RbcLirCompiler *c, const XrLirInstructionVie
         access->index=rbc_lir_callable_ordinal(c,rbc_lir_value_type(c,instruction->operands[0]))+1;
         access->other=0; access->count=instruction->operand_count-1;
         access->window=c->register_count-instruction->operand_count;
+        if (rbc_lir_slice_type(c->input,instruction->type)) {
+            if (!rbc_lir_home_call(c)) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice call lost its home row");
+            if (!rbc_lir_slice_call_ordinal(c,&access->other)) return false;
+        }
         return rbc_lir_value_arguments(c,instruction->operands+1,access->count,&access->first);
     }
     /* Without an owner of its own the result is the same value again. */

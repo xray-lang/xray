@@ -1425,6 +1425,8 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     bool indirect_invoke=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
     bool indirect=access.operation==XR_RBC_VALUE_FUNCTION_CALL || indirect_invoke;
     bool invoke=access.operation==XR_RBC_VALUE_INVOKE || indirect_invoke;
+    const XrLirHomeCall *slice=!invoke && indirect && access.other ?
+        rbc_value_slice_indirect_call(module,caller->code,access) : NULL;
     uint32_t callable=access.source, expected_error=0;
     if (indirect_invoke) {
         callable=caller->code->arguments[access.first++];
@@ -1519,8 +1521,10 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
         if (invoke) {
             child->invoke_error=access.other;
             child->invoke_status=access.window;
-        } else if (!indirect && access.other) {
-            child->receiving_slice_call=rbc_value_slice_call(module,caller->code,receiving,access);
+        } else if (access.other) {
+            /* The body counts what its closure captures before the arguments. */
+            child->receiving_slice_call=!indirect ? rbc_value_slice_call(module,caller->code,receiving,access) :
+                slice && receiving->homes->view_result_parameter==captures+slice->view_result_parameter ? slice : NULL;
             if (!child->receiving_slice_call) return XR_RBC_INVALID;
         }
     }

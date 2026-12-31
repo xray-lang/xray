@@ -1,0 +1,32 @@
+// What a function is lent is apart from the module variables that it uses itself.
+var values: Array<i64> = [3, 7]
+fn read() -> i64 { return values[1] }
+fn selected(x: i64 = read()) -> i64 { return x }
+fn direct(owner: ref Array<i64>) {
+    var view: MutSlice<i64> = owner[1:]
+    print(values[0])
+    values.push(1)
+    view[0] = 9
+    print(view[0], len(values))
+}
+fn helper(owner: ref Array<i64>) {
+    var view: MutSlice<i64> = owner[1:]
+    print(selected())
+    print(view[0])
+}
+fn given(owner: Slice<i64>) -> i64 {
+    const first = owner[0]
+    values[0] += 1
+    return selected() * 100 + owner[1] * 10 + first + values[0]
+}
+fn passed() {
+    var own = [1, 2]
+    direct(ref own)
+    helper(ref own)
+    print(given(own[0:]))
+}
+var other = [1, 2]
+direct(ref other)
+helper(ref other)
+print(given(other[0:]))
+passed()

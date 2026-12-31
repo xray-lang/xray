@@ -81,6 +81,10 @@ typedef struct XrXirCallableParameter {
 #define XR_XIR_CALLABLE_THREAD 12u
 #define XR_XIR_CALLABLE_REST 16u
 #define XR_XIR_CALLABLE_C_ABI 32u
+/* The view that a call of it gives borrows from the object whose method it is.
+ * No written type says so. Only the reference that a dispatching call makes for
+ * itself has it, and it is never kept. */
+#define XR_XIR_CALLABLE_LENDS_RECEIVER 128u
 /* A Task node with this flag is Thread<T>, the handle of an OS thread: the
  * same runtime record as a task, observed with join, done and detach instead
  * of the Task members. Its error type is always Never. */

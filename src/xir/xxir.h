@@ -83,6 +83,10 @@ enum {
  * share nothing with the ones they came from, however deep they lie. Every
  * other copy is another owner of the same containers. */
 enum { XR_XIR_COPY_SHARED, XR_XIR_COPY_SEPARATE };
+/* The immediate of a LOCAL_NEW. A view of a path that keeps its value borrows
+ * from a binding of that value. Such a binding stands for the path, so a view of
+ * it may leave the function if the path starts at what the caller lent. */
+enum { XR_XIR_LOCAL_VARIABLE, XR_XIR_LOCAL_PATH };
 /* The immediate of a FUNCTION_WEAKEN. A type that the source wrote is all that
  * is known of the function from there on. The conversion that a call through a
  * function value makes of its argument still stands for that very function. */
@@ -199,7 +203,7 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_MOVE_CAPTURED, XR_XIR_DIAGNOSTIC_MOVE_LENT,
     XR_XIR_DIAGNOSTIC_VIEW_MULTIPLE_SOURCES, XR_XIR_DIAGNOSTIC_VIEW_NO_SOURCE,
     XR_XIR_DIAGNOSTIC_POINTER_SOURCE, XR_XIR_DIAGNOSTIC_MOVE_VIEW_PARAMETER,
-    XR_XIR_DIAGNOSTIC_LOAN_IN_USE
+    XR_XIR_DIAGNOSTIC_LOAN_IN_USE, XR_XIR_DIAGNOSTIC_VIEW_OTHER_SOURCE
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {

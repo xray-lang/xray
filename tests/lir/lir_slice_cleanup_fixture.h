@@ -51,7 +51,7 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
     bool call=shape==SLICE_CLEANUP_CALL_BEFORE || shape==SLICE_CLEANUP_CALL_AFTER;
     if (call) {
         OK(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="cleanup_relay",.name_length=13,
-            .parameters=&slice,.parameter_count=1,.result=slice},&c.relay));
+            .parameters=&slice,.parameter_count=1,.result=slice,.result_lender=1},&c.relay));
         OK(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="cleanup_reader",.name_length=14,
             .parameters=&slice,.parameter_count=1,.result=XR_LIR_I64},&c.reader));
         OK(xr_lir_define_function(m,c.relay));OK(xr_lir_define_function(m,c.reader));
@@ -67,13 +67,6 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
             .type=XR_LIR_UNIT,.bits=read_input.id});
         OK(xr_lir_set_terminator(m,reader,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
             .operands=&length,.operand_count=1}));
-        /* Install the exact declaration contracts before constructing cleanup
-         * of a CALL result; that builder boundary already requires its origin. */
-        XrLirSliceFunctionFact rows[5]={{0}};
-        for (uint32_t f=1;f<=4;++f) rows[f]=(XrLirSliceFunctionFact){.function=f,
-            .parameter_count=m->functions[f-1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
-        rows[c.relay.id].result_parameter=0;
-        OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.function_count=4}));
     }
     OK(xr_lir_define_function(m,c.root));OK(xr_lir_define_function(m,c.worker));
     XrLirValue input={0};OK(xr_lir_function_parameter(m,c.worker,0,&input));

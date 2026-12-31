@@ -221,7 +221,8 @@ static bool lower_adapter_define(Lower *c, const LowerErrorAdapter *wanted, XrLi
     char name[64];
     int length = snprintf(name, sizeof(name), "error_adapter_%u_%u", c->function, c->instruction);
     XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameter_count=shape.count,
-        .result=signature.result,.error=signature.error_type,.kind=XR_LIR_FUNCTION_DEFINITION};
+        .result=signature.result,.error=signature.error_type,.kind=XR_LIR_FUNCTION_DEFINITION,
+        .result_lender=signature.result_lender ? captures + signature.result_lender : 0};
     XrLirInstruction call = {.op=named ? XR_LIR_CALL : XR_LIR_CALL_INDIRECT,.type=signature.result,.source=lower_source(c)};
     XrLirType thrown = source.error_type;
     if (good && named) {

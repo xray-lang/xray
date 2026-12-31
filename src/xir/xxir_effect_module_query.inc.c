@@ -19,67 +19,13 @@
  */
 #include "xxir_effect_module_export_internal.h"
 
-struct XirModuleEffectExport { XirModuleEffectExportView view; };
-XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *owned) {
-    if (!owned) return;
-    xr_compile_resources_free((void *)owned->view.functions);
-    xr_compile_resources_free((void *)owned->view.terms);
-    xr_compile_resources_free((void *)owned->view.callback_loans);
-    xr_compile_resources_free(owned);
-}
-XR_FUNC XrXirStatus xir_effects_module_export_view(const XirModuleEffectExport *owned, XirModuleEffectExportView *output) {
-    if (!owned || !output) return XR_XIR_BAD_STRUCTURE;
-    *output = owned->view; return XR_XIR_OK;
-}
-static bool effect_module_export_kind(uint8_t kind, XirModuleEffectTermKind *output) {
-    switch (kind) {
-    case EFFECT_MODULE_SLOT: *output=XIR_MODULE_EFFECT_SLOT; return true;
-    case EFFECT_MODULE_CALLBACK: *output=XIR_MODULE_EFFECT_CALLBACK; return true;
-    case EFFECT_MODULE_CAPTURE: *output=XIR_MODULE_EFFECT_CAPTURE; return true;
-    case EFFECT_MODULE_UNKNOWN: *output=XIR_MODULE_EFFECT_UNKNOWN; return true;
-    case EFFECT_MODULE_FIELD: *output=XIR_MODULE_EFFECT_FIELD; return true;
-    case EFFECT_MODULE_PARAMETER: *output=XIR_MODULE_EFFECT_PARAMETER; return true;
-    default: return false;
-    }
-}
 typedef struct EffectModuleProjection {
     const XrXirArtifact *actual, *producer;
     const XrXirProvenance *instance;
     const EffectCheckedRoots *roots;
-    size_t term_limit, callback_loan_limit, value_limit, value_origin_limit, access_limit;
-    uint32_t module_count, slot_count;
-    size_t dependency_count;
+    size_t callback_loan_limit;
+    uint32_t slot_count;
 } EffectModuleProjection;
-
-/* Check slot owners and dependencies on both sides of allocation. The
- * receiving state layout takes both directly from the Artifact declarations. */
-static XrXirStatus effect_module_export_layout(const EffectModuleProjection *projection, size_t *total) {
-    const XrXirDeclarations *actual=projection->actual->module.declarations;
-    const XrXirDeclarations *source=projection->producer->module.declarations;
-    if (!actual || !source || actual->module_count!=projection->module_count ||
-        source->module_count!=projection->module_count ||
-        actual->slot_count!=projection->slot_count || source->slot_count!=projection->slot_count ||
-        (projection->slot_count && (!actual->slots || !source->slots)) ||
-        (projection->module_count && (!actual->modules || !source->modules))) return XR_XIR_BAD_STRUCTURE;
-    if ((uint64_t)projection->module_count*sizeof(*actual->modules)>SIZE_MAX ||
-        (uint64_t)projection->slot_count*sizeof(*actual->slots)>SIZE_MAX) return XR_XIR_OVERFLOW;
-    for (uint32_t slot=0;slot<projection->slot_count;++slot) {
-        uint32_t owner = actual->slots[slot].module;
-        if (owner >= projection->module_count || owner != source->slots[slot].module) return XR_XIR_BAD_STRUCTURE;
-    }
-    size_t count=0;
-    for (uint32_t module=0;module<projection->module_count;++module) {
-        const XrXirSourceModule *a=&actual->modules[module], *b=&source->modules[module];
-        if (a->dependency_count!=b->dependency_count) return XR_XIR_BAD_STRUCTURE;
-        if (a->dependency_count>SIZE_MAX/sizeof(*a->dependencies)-count) return XR_XIR_OVERFLOW;
-        if (a->dependency_count && (!a->dependencies || !b->dependencies ||
-            memcmp(a->dependencies,b->dependencies,(size_t)a->dependency_count*sizeof(*a->dependencies))))
-            return XR_XIR_BAD_STRUCTURE;
-        count+=a->dependency_count;
-    }
-    *total=count;
-    return XR_XIR_OK;
-}
 
 /* The specializing producer retains its exact Source derivation rather than
  * solving the same facts again for each physical function. Its real origins
@@ -101,14 +47,6 @@ static XrXirStatus effect_module_producer(const XrXirArtifact *artifact,
         return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
-static XrXirStatus effect_module_export_projection(const XrXirArtifact *artifact,
-    EffectModuleProjection *projection) {
-    XrXirStatus status = effect_module_producer(artifact, projection);
-    if (status != XR_XIR_OK) return status;
-    projection->module_count = artifact->module.declarations->module_count;
-    projection->slot_count = artifact->module.declarations->slot_count;
-    return effect_module_export_layout(projection, &projection->dependency_count);
-}
 static XrXirStatus effect_module_export_function(const EffectModuleProjection *projection,
     uint32_t function, uint32_t *origin) {
     *origin=projection->instance ? projection->instance->origins[function].function : function;
@@ -127,35 +65,32 @@ static bool effect_module_witness_valid(const EffectModuleProjection *projection
     return !projection->instance || function == UINT32_MAX || function < projection->producer->module.function_count;
 }
 
-static XrXirStatus effect_module_export_set(const EffectModuleProjection *projection, uint32_t node, uint8_t property,
-    XirModuleEffectSpan *span, size_t *used, XirModuleEffectTerm *terms) {
+/* The number of places that the view of NODE borrows from. */
+static XrXirStatus effect_module_origin_count(const EffectModuleProjection *projection, uint32_t node, size_t *count) {
     const EffectCheckedRoots *roots=projection->roots;
     if (node >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
-    if (!roots->module_access) { *span = (XirModuleEffectSpan){0}; return XR_XIR_OK; }
-    size_t first = *used; uint32_t visited = 0;
-    for (uint32_t m = roots->node[node].module_sets[property]; m != UINT32_MAX;) {
-        if (m >= roots->module_members || visited++ >= roots->module_members || *used == SIZE_MAX) return XR_XIR_BAD_STRUCTURE;
-        EffectModuleMember member = roots->module_member[m]; XirModuleEffectTermKind kind;
+    *count = 0;
+    if (!roots->module_access) return XR_XIR_OK;
+    uint32_t visited = 0;
+    for (uint32_t m = roots->node[node].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;) {
+        if (m >= roots->module_members || visited++ >= roots->module_members) return XR_XIR_BAD_STRUCTURE;
+        const EffectModuleMember member = roots->module_member[m];
+        if (member.node != node || member.property != EFFECT_MODULE_ORIGIN) return XR_XIR_BAD_STRUCTURE;
+        m = member.next;
         /* Nothing outside of the function can name a variable of it, and loans of
          * fields are decided here. */
-        if (member.node == node && (member.kind == EFFECT_MODULE_VARIABLE || member.kind == EFFECT_MODULE_CONSTANT ||
-            member.kind == EFFECT_MODULE_OBJECT)) { m = member.next; continue; }
-        if (member.node != node || member.property != property || !effect_module_export_kind(member.kind, &kind)) return XR_XIR_BAD_STRUCTURE;
-        if (kind == XIR_MODULE_EFFECT_SLOT && member.identity >= projection->slot_count) return XR_XIR_BAD_STRUCTURE;
-        if (property == EFFECT_MODULE_ORIGIN && (kind == XIR_MODULE_EFFECT_PARAMETER ||
-            kind == XIR_MODULE_EFFECT_CAPTURE || kind == XIR_MODULE_EFFECT_CALLBACK)) {
-            uint32_t owner = roots->node[node].function;
+        if (member.kind == EFFECT_MODULE_VARIABLE || member.kind == EFFECT_MODULE_CONSTANT ||
+            member.kind == EFFECT_MODULE_OBJECT) continue;
+        if (member.kind == EFFECT_MODULE_SLOT && member.identity >= projection->slot_count) return XR_XIR_BAD_STRUCTURE;
+        if (member.kind == EFFECT_MODULE_PARAMETER || member.kind == EFFECT_MODULE_CAPTURE || member.kind == EFFECT_MODULE_CALLBACK) {
+            const uint32_t owner = roots->node[node].function;
             if (owner >= roots->functions) return XR_XIR_BAD_STRUCTURE;
             if (member.identity >= roots->function[owner].parameters) return XR_XIR_UNSUPPORTED;
         }
         if (!effect_module_witness_valid(projection, member.function)) return XR_XIR_BAD_STRUCTURE;
-        if (terms) {
-            if (*used>=projection->term_limit) return XR_XIR_BAD_STRUCTURE;
-            terms[*used] = (XirModuleEffectTerm){kind,member.identity};
-        }
-        ++*used; m = member.next;
+        ++*count;
     }
-    *span = (XirModuleEffectSpan){*used == first ? 0 : first,*used - first}; return XR_XIR_OK;
+    return XR_XIR_OK;
 }
 static XrXirStatus effect_module_export_loans(const EffectModuleProjection *projection, uint32_t declaration,
     size_t *loans, XirModuleCallbackLoan *destination) {
@@ -185,135 +120,6 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
         ++*loans;
     }
     return XR_XIR_OK;
-}
-
-/* The validated origin set has one entry per (kind, identity). Resolve
- * the sole lender against the instantiated signature. Captures occupy the
- * physical prefix and can never supply an escaping view. */
-static uint32_t effect_module_lender(const EffectCheckedRoots *roots, const EffectCheckFunction *row,
-    const XrXirModule *module, uint32_t function, size_t count) {
-    if (count != 1) return UINT32_MAX;
-    const XrXirFunction *body = &module->functions[function];
-    const XrXirTypeNode *result = xr_xir_type_node(module->types, body->result);
-    if (!result || result->kind != XR_XIR_TYPE_SLICE) return UINT32_MAX;
-    uint32_t link = roots->node[row->result].module_sets[EFFECT_MODULE_ORIGIN];
-    const EffectModuleMember *origin = &roots->module_member[link];
-    uint32_t p = origin->identity;
-    if (origin->kind != EFFECT_MODULE_PARAMETER || p < row->capture_count ||
-        p >= body->parameter_count || !body->parameters || body->parameters[p] != body->result)
-        return UINT32_MAX;
-    return p;
-}
-
-static XrXirStatus effect_module_export_terms(EffectModuleProjection *projection, XirModuleEffectExportView *view, bool copy) {
-    const EffectCheckedRoots *roots = projection->roots;
-    size_t used = 0, value = 0, origins = 0, loans = 0, accesses = 0; XrXirStatus status = XR_XIR_OK;
-    for (uint32_t f = 0; f < view->function_count && status == XR_XIR_OK; ++f) {
-        uint32_t declaration=0; status=effect_module_export_function(projection,f,&declaration);
-        if (status != XR_XIR_OK) return status;
-        const EffectCheckFunction *source = effect_checked_root_row(roots, declaration);
-        const XrXirModule *module = &projection->actual->module;
-        const XrXirFunction *body = &module->functions[f];
-        if (!source || source->parameters != body->parameter_count ||
-            source->result != source->last || roots->node[source->result].function != declaration ||
-            (copy && (value > projection->value_limit || source->values > projection->value_limit - value)))
-            return XR_XIR_BAD_STRUCTURE;
-        XirModuleEffectFunction row = {.module=source->module,.parameter_count=source->parameters,
-            .capture_count=source->capture_count,.result_parameter=UINT32_MAX};
-        /* Checked owns read conflicts. Validate the access chain on both
-         * passes without reserving space for it in the receiving module. */
-        XirModuleEffectSpan access;
-        status = effect_module_export_set(projection, source->root, EFFECT_MODULE_ACCESS, &access, &accesses, NULL);
-        if (status == XR_XIR_OK)
-            status = effect_module_export_set(projection, source->root, EFFECT_MODULE_WRITE, &row.write, &used,
-                copy ? (XirModuleEffectTerm *)view->terms : NULL);
-        XirModuleEffectSpan result = {0};
-        if (status == XR_XIR_OK)
-            status = effect_module_export_set(projection, source->result, EFFECT_MODULE_ORIGIN, &result, &origins, NULL);
-        if (status == XR_XIR_OK && copy)
-            row.result_parameter = effect_module_lender(roots, source, module, f, result.count);
-        size_t first_loan = loans;
-        if (status == XR_XIR_OK)
-            status = effect_module_export_loans(projection, declaration, &loans,
-                copy ? (XirModuleCallbackLoan *)view->callback_loans : NULL);
-        row.callback_loans=(XirModuleEffectSpan){loans==first_loan?0:first_loan,loans-first_loan};
-        if (copy) ((XirModuleEffectFunction *)view->functions)[f] = row;
-        if (source->values > SIZE_MAX - value) return XR_XIR_OVERFLOW;
-        /* The checked banks precede comptime folding, which can shorten a
-         * body. Verify every original local's owner and chain on both passes. */
-        for (uint32_t v = 0; v < source->values && status == XR_XIR_OK; ++v) {
-            uint32_t node = source->first + v;
-            if (roots->node[node].function != declaration) return XR_XIR_BAD_STRUCTURE;
-            XirModuleEffectSpan origin;
-            status = effect_module_export_set(projection, node, EFFECT_MODULE_ORIGIN, &origin, &origins, NULL);
-        }
-        value += source->values;
-    }
-    if (accesses > SIZE_MAX - used || origins > SIZE_MAX - used - accesses) return XR_XIR_BAD_STRUCTURE;
-    if (copy && (used!=view->term_count || loans!=view->callback_loan_count || accesses!=projection->access_limit ||
-        value!=projection->value_limit || origins!=projection->value_origin_limit))
-        return XR_XIR_BAD_STRUCTURE;
-    if (!copy) {
-        view->term_count=used; view->callback_loan_count=loans;
-        projection->value_limit=value; projection->value_origin_limit=origins; projection->access_limit=accesses;
-    }
-    return status;
-}
-static XrXirStatus effect_module_export_allocate(const XrXirCompileContext *context, XirModuleEffectExportView *view) {
-    XrXirStatus status = XR_XIR_OK;
-    view->functions = xir_compile_calloc(context, view->function_count, sizeof(*view->functions), &status);
-    view->terms = xir_compile_calloc(context, view->term_count, sizeof(*view->terms), &status);
-    view->callback_loans=view->callback_loan_count ?
-        xir_compile_calloc(context,view->callback_loan_count,sizeof(*view->callback_loans),&status) : NULL;
-    return status;
-}
-/* Count and copy are separate synchronous reads of the same final input.
- * Compare the construction on both sides of each read. Body correspondence,
- * term walks and layout checks cannot allocate or call out, so a read needs
- * only one pair of comparisons, including for private materializers. */
-static XrXirStatus effect_module_export_pass(EffectModuleProjection *projection,
-    const XrXirEffects *effects, XirModuleEffectExportView *view, bool copy) {
-    const XrXirCompileContext *context = &projection->actual->context;
-    const XrXirArtifact *producer = projection->producer;
-    XirEffectInput input = {&producer->module, producer->construction, NULL};
-    XrXirStatus status = effect_input_facts_match(context, input, effects->input_facts);
-    if (status == XR_XIR_OK) status = effect_source_body_current(context, input.module, effects);
-    if (status == XR_XIR_OK && !input.module->declarations) return XR_XIR_BAD_STRUCTURE;
-    if (status == XR_XIR_OK) status = effect_module_export_terms(projection, view, copy);
-    if (status == XR_XIR_OK && copy) {
-        size_t dependencies = 0;
-        status = effect_module_export_layout(projection, &dependencies);
-        if (status == XR_XIR_OK && dependencies != projection->dependency_count) status = XR_XIR_BAD_STRUCTURE;
-    }
-    if (status == XR_XIR_OK) status = effect_input_facts_match(context, input, effects->input_facts);
-    return status;
-}
-XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact, XirModuleEffectExport **output) {
-    if (!artifact || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    if (artifact->module.stage != XR_XIR_CHECKED && artifact->module.stage != XR_XIR_LOWERED) return XR_XIR_BAD_STAGE;
-    const XrXirCompileContext *context = &artifact->context;
-    EffectModuleProjection projection={0};
-    XrXirStatus status=effect_module_export_projection(artifact,&projection);
-    if (status!=XR_XIR_OK) return status;
-    const XrXirArtifact *producer=projection.producer;
-    const XrXirEffects *effects = producer->program_final ? producer->program_final : producer->checked_effects;
-    if (!effects || !effect_final_outcomes(effects) || !effects->checked_roots)
-        return XR_XIR_BAD_STRUCTURE;
-    projection.roots=effects->checked_roots;
-    XirModuleEffectExportView measured = {.function_count=artifact->module.function_count,
-        .slot_count=projection.slot_count, .module_access_complete=projection.roots->module_access,
-        .callback_loans_complete=projection.roots->callback_loans_closed};
-    status = effect_module_export_pass(&projection, effects, &measured, false);
-    if (status != XR_XIR_OK) return status;
-    projection.term_limit=measured.term_count;
-    projection.callback_loan_limit=measured.callback_loan_count;
-    XirModuleEffectExport *owned = xir_compile_calloc(context, 1, sizeof(*owned), &status);
-    if (!owned) return status;
-    owned->view = measured;
-    status = effect_module_export_allocate(context, &owned->view);
-    if (status == XR_XIR_OK) status = effect_module_export_pass(&projection, effects, &owned->view, true);
-    if (status != XR_XIR_OK) { xir_effects_module_export_free(owned); return status; }
-    *output = owned; return XR_XIR_OK;
 }
 
 /* A public signature names the callback and lender by parameter ordinal. What
@@ -362,9 +168,7 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
     const EffectModuleProjection projection = {.roots = roots, .slot_count = artifact->module.declarations->slot_count};
     const EffectCheckFunction *row = &roots->function[function];
     size_t origins = 0, loans = 0;
-    XirModuleEffectSpan span;
-    status = effect_module_export_set(&projection, row->result,
-        EFFECT_MODULE_ORIGIN, &span, &origins, NULL);
+    status = effect_module_origin_count(&projection, row->result, &origins);
     if (status == XR_XIR_OK) status = effect_module_export_loans(&projection, function, &loans, NULL);
     if (status != XR_XIR_OK) return status;
     if (origins != (slice_lender == UINT32_MAX ? 0u : 1u)) return XR_XIR_UNSUPPORTED;
@@ -372,8 +176,10 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
         if (row->parameters != artifact->module.functions[function].parameter_count ||
             row->result != row->last || roots->node[row->result].function != function)
             return XR_XIR_BAD_STRUCTURE;
-        if (row->capture_count || !roots->callback_loans_closed ||
-            effect_module_lender(roots, row, &artifact->module, function, origins) != slice_lender)
+        const EffectModuleMember *origin = &roots->module_member[roots->node[row->result].module_sets[EFFECT_MODULE_ORIGIN]];
+        if (row->capture_count || !roots->callback_loans_closed || origin->kind != EFFECT_MODULE_PARAMETER ||
+            origin->identity != slice_lender || artifact->module.functions[function].parameters[slice_lender] !=
+                artifact->module.functions[function].result)
             return XR_XIR_UNSUPPORTED;
     }
     if (loans) {
@@ -428,8 +234,7 @@ XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *
 }
 
 /* property selects ACCESS or WRITE terms of the code a call runs. REACH says
- * whether a type leads to the class that declares a field, and is NULL for a
- * field that has no identity. */
+ * whether a type leads to the class that declares a field. */
 typedef struct EffectModuleTarget {
     uint8_t kind, property;
     uint32_t identity;
@@ -437,7 +242,9 @@ typedef struct EffectModuleTarget {
 } EffectModuleTarget;
 
 static XirReachTarget effect_module_object(EffectModuleTarget target) {
-    return (XirReachTarget) {.declaration = target.identity >> XIR_CLASS_FIELD_BITS};
+    /* A field that has no identity may be a field of any class. */
+    return (XirReachTarget) {.declaration = target.identity == XIR_CLASS_FIELD_ANY ? XIR_REACH_EVERY_CLASS :
+        target.identity >> XIR_CLASS_FIELD_BITS};
 }
 
 /* What the questions about one function of the finished module go by. */
@@ -450,7 +257,7 @@ typedef struct EffectModuleQuery {
 } EffectModuleQuery;
 
 static bool effect_module_target_type(EffectModuleTarget target, XrXirType type) {
-    return !target.reach || xir_type_reaches(target.reach, effect_module_object(target), type);
+    return xir_type_reaches(target.reach, effect_module_object(target), type);
 }
 
 static bool effect_module_target_matches(const EffectModuleQuery *q, EffectModuleTarget target, EffectModuleMember member) {
@@ -571,7 +378,7 @@ static bool effect_module_conflict_operands(const EffectModuleQuery *q, const Xr
         const XrXirType given = xr_xir_place_type(q->module->types, body, operand);
         const XrXirType type = declared && a < callee->parameter_count ? callee->parameters[a] : given;
         if (!(effect_module_object_type(q->module->types, type) && effect_module_target_type(target, type)) &&
-            !(target.reach && xir_type_reaches_by_running(target.reach, effect_module_object(target), given))) continue;
+            !xir_type_reaches_by_running(target.reach, effect_module_object(target), given)) continue;
         effect_module_conflict_target(target, conflict);
         if (callee) conflict->callee = (uint32_t) op->immediate;
         return true;
@@ -587,12 +394,11 @@ static bool effect_module_borrow_conflict(EffectModuleQuery *q, const XrXirInstr
     /* The template of an instance has the answer. There a type parameter hides
      * the objects behind it, which the types of the instance would show. */
     if (target.kind == EFFECT_MODULE_FIELD && xir_effect_evidence_is_closed(q->module)) return false;
-    if (target.kind == EFFECT_MODULE_FIELD && target.identity != XIR_CLASS_FIELD_ANY) {
+    if (target.kind == EFFECT_MODULE_FIELD) {
         target.reach = xir_type_reach(q->context, q->module->types, roots->reach, &q->status);
         if (!target.reach) return false;
+        if (effect_module_borrow_op(op->op) && effect_module_conflict_operands(q, op, target, conflict)) return true;
     }
-    if (target.kind == EFFECT_MODULE_FIELD && effect_module_borrow_op(op->op) &&
-        effect_module_conflict_operands(q, op, target, conflict)) return true;
     for (uint32_t c = roots->node[row.root].calls; c != UINT32_MAX; c = roots->call[c].next) {
         EffectCheckCall call = roots->call[c];
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
@@ -648,7 +454,7 @@ static bool effect_module_shared_origin(const EffectCheckedRoots *roots, EffectC
 
 XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *context,
     const XrXirEffects *effects, const XrXirModule *module, uint32_t function, uint32_t value,
-    uint32_t field, XirViewOrigin *output) {
+    XirSharedStorage storage, XirViewOrigin *output) {
     if (!output || !module || !effects || !effects->checked_roots || function >= module->function_count ||
         !xir_effects_context_matches(context, effects, module->function_count)) return XR_XIR_BAD_STRUCTURE;
     *output = (XirViewOrigin){0};
@@ -665,10 +471,11 @@ XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *context,
         if (origin.kind == EFFECT_MODULE_UNKNOWN || origin.kind == EFFECT_MODULE_CALLBACK ||
             (origin.kind == EFFECT_MODULE_CAPTURE && (origin.identity >= row.parameters ||
                 !roots->node[row.first + origin.identity].cell))) output->known = false;
+        output->slot |= origin.kind == EFFECT_MODULE_SLOT && origin.identity == storage.slot;
         if (origin.kind != EFFECT_MODULE_FIELD) continue;
         output->object = true;
-        output->field |= origin.identity == field || origin.identity == XIR_CLASS_FIELD_ANY ||
-            field == XIR_CLASS_FIELD_ANY;
+        output->field |= origin.identity == storage.field || origin.identity == XIR_CLASS_FIELD_ANY ||
+            storage.field == XIR_CLASS_FIELD_ANY;
     }
     return XR_XIR_OK;
 }
@@ -693,7 +500,8 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
         m = roots->module_member[m].next) {
         EffectModuleMember origin = roots->module_member[m];
         const bool shared = effect_module_shared_origin(roots, row, origin);
-        if (defaulted && !shared) return XR_XIR_UNRESOLVED;
+        /* The caller lends nothing to a function that the code of the function changes. */
+        if (defaulted && !shared && origin.kind != EFFECT_MODULE_PARAMETER) return XR_XIR_UNRESOLVED;
         if (shared && effect_module_borrow_conflict(&query, &body->instructions[instruction], instruction, UINT32_MAX,
                 effect_module_view_target(origin, view), output)) {
             output->view = view;

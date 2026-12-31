@@ -1,0 +1,8 @@
+--> 13:1 E0382
+the ref to the module variable `values` conflicts with the call of `direct`, which uses it
+
+--> 14:1 E0382
+the Slice of the module variable `values` conflicts with the call of `given`, which changes it
+
+--> 15:1 E0382
+the ref to the module variable `values` conflicts with the call of `onward`, which uses it in `direct`

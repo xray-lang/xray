@@ -112,7 +112,9 @@ static XrXirStatus view_access_fresh_input(ViewAccess *a,const XrXirViewRootEven
     *disjoint=false;
     XrXirStatus candidate=view_access_class_fresh_input(a,fresh,input,disjoint);
     if(candidate!=XR_XIR_OK || *disjoint)return candidate;
-    if (fresh->opaque_suffix || input->opaque_suffix || fresh->dynamic_identity || input->dynamic_identity ||
+    /* A call may have followed an object, and the input may be storage of it. */
+    if ((fresh->opaque_suffix && (input->opaque_suffix || input->kind!=XR_XIR_VIEW_ROOT_PARAMETER)) ||
+        fresh->dynamic_identity || input->dynamic_identity ||
         fresh->kind!=XR_XIR_VIEW_ROOT_CELL || fresh->root_function!=a->function || input->root_function!=a->function ||
         (input->kind!=XR_XIR_VIEW_ROOT_PARAMETER && input->kind!=XR_XIR_VIEW_ROOT_BORROWED_PARAMETER)) return XR_XIR_OK;
     for (uint32_t i=0;i<fresh->step_count;++i) {
@@ -125,7 +127,7 @@ static XrXirStatus view_access_fresh_input(ViewAccess *a,const XrXirViewRootEven
 static XrXirStatus view_access_overlap(ViewAccess *a,const XrXirViewRootEvent *left,
     const XrXirViewRootEvent *right,uint32_t left_query,uint32_t right_query,bool *overlap) {
     *overlap=false;ViewRootCheck *c=&a->resolver->check;
-    if (left->opaque_suffix || right->opaque_suffix || left->dynamic_identity || right->dynamic_identity ||
+    if (left->dynamic_identity || right->dynamic_identity ||
         left->kind!=right->kind || left->root_function!=a->function || right->root_function!=a->function ||
         left->selection_count!=right->selection_count || (left->selection_count &&
         memcmp(left->selection,right->selection,left->selection_count*sizeof(uint32_t))) ||

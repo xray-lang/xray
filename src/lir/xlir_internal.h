@@ -27,7 +27,6 @@
 #include "xlir_range.h"
 #include "xlir_map.h"
 #include "xlir_ownership.h"
-#include "xlir_slice_facts.h"
 
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5,
     /* These families have catalog rows only in a module that uses them. */
@@ -88,6 +87,7 @@ typedef struct XrLirFunctionData {
     uint32_t *parameters;
     uint32_t parameter_count;
     XrLirType result;
+    uint32_t result_lender; /* See XrLirFunctionView. */
     XrLirType array_result;
     XrLirType error;
     uint32_t initializer_module;
@@ -213,31 +213,15 @@ struct XrLirModule {
     uint32_t state_entry;
     uint32_t startup_entry, startup_module_count;
     bool state_layout_set;
-    XrLirSliceFacts *slice_facts;
 };
 
-/* Only Lower receives these numeric contracts from the exact completed Source
- * artifact. Rebuilding copies them with actual function relocation; neither
- * backend supplies summaries or treats absent terms as an empty WRITE set. */
-/* Lower fills the receiver's tables in place. Publication validates every
- * span and takes the owner only on success. Destroy an unpublished owner. */
-typedef struct XrLirSliceWriter {
-    XrLirSliceFacts *owner;
-    XrLirSliceFunctionFact *functions;
-    XrLirSliceEffect *terms;
-    XrLirSliceCallbackLoan *callback_loans;
-} XrLirSliceWriter;
-XR_FUNC XrLirStatus xr_lir_internal_slice_prepare(uint32_t functions, size_t terms, size_t loans,
-    bool complete, XrLirSliceWriter *empty);
-XR_FUNC XrLirStatus xr_lir_internal_slice_publish(XrLirModule *, XrLirSliceWriter *);
-XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *, XrLirSliceFactsView);
-/* FUNCTION is the last one of the module. It only reads its arguments and gives
- * back a value of its own. */
-XR_FUNC XrLirStatus xr_lir_internal_slice_helper_add(XrLirModule *, uint32_t function);
-XR_FUNC XrLirStatus xr_lir_internal_slice_effects_copy(XrLirModule *, const XrLirModule *,
-    const XrLirFunction *functions, uint32_t count);
-XR_FUNC XrLirStatus xr_lir_internal_slice_function_fact(const XrLirModule *, uint32_t,
-    XrLirSliceFunctionFact *);
+/* Whether LENDER names what a result of the type RESULT borrows from among
+ * COUNT parameters: exactly a Slice has one. */
+XR_FUNC bool xr_lir_internal_result_lender_valid(const XrLirModule *, XrLirType result, uint32_t lender, uint32_t count);
+/* The position of the operand that the Slice which CALL gives borrows from, or
+ * UINT32_MAX if the call gives no Slice. */
+XR_FUNC uint32_t xr_lir_internal_call_lender(const XrLirModule *, const XrLirFunctionData *,
+    const XrLirInstructionView *call);
 
 XR_FUNC bool xr_lir_internal_slice_intrinsic_valid(const XrLirModule *, const XrLirIntrinsic *);
 /* The receiving catalog exists before function construction. This borrowed

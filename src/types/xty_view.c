@@ -71,25 +71,42 @@ XR_FUNC XrXirStatus xir_compile_view_flags_new(const XrXirCompileContext *contex
     return view_flags_build(context,types,output);
 }
 
+typedef struct ViewSources {uint32_t count,last;} ViewSources;
+/* Parameter P can lend what a function returns if it is a ref or holds a view. */
+static void view_source_add(ViewSources *sources,uint32_t p,bool reference,uint32_t leaves) {
+    if (reference) leaves=1;
+    if (!leaves) return;
+    sources->count=sources->count || leaves>1 ? 2u : 1u;sources->last=p;
+}
+XR_FUNC uint32_t xir_view_result_source(const XrXirTypes *types,const uint8_t *flags,
+    XrXirViewSignature signature,uint32_t *sources) {
+    const uint32_t receiver=signature.captures;
+    ViewSources found={0,UINT32_MAX};
+    for (uint32_t p=receiver+(signature.receiver?1u:0u);p<signature.count;++p) {
+        const XrXirType type=signature.parameters[p];
+        view_source_add(&found,p,xr_xir_type_is_cell(types,type),view_leaves_at(types,flags,type));
+    }
+    if (!found.count && signature.receiver && !signature.pointer && receiver<signature.count) found=(ViewSources){1,receiver};
+    *sources=found.count;return found.last;
+}
 XR_FUNC XrXirStatus xir_view_return_candidate(
     const XrXirTypes *types,const uint8_t *flags,const XrXirTypeNode *node,uint32_t *output) {
-    uint32_t result=view_flags_at(types,flags,node->result),candidate=UINT32_MAX;
-    if (result) {
-        uint32_t candidates=0,permission=0;
-        for (uint32_t p=0;p<node->parameter_count;++p) {
-
-            const XrXirCallableParameter *parameter=&node->parameters[p];
-            uint32_t borrowed=view_flags_at(types,flags,parameter->type);
-            if (parameter->mode!=XR_PARAM_REF && !borrowed) continue;
-            uint32_t leaves=parameter->mode==XR_PARAM_REF ? 1u : view_leaves_at(types,flags,parameter->type);
-            candidates=candidates>1 || leaves>1 ? 2u : candidates+leaves;candidate=p;
-            permission=parameter->mode==XR_PARAM_REF ? XR_XIR_VIEW_MUTABLE : borrowed;
-        }
-        if (!candidates && view_pointer_result(types,node->result)) {*output=UINT32_MAX-1u;return XR_XIR_OK;}
-        if (candidates!=1 || ((result&XR_XIR_VIEW_MUTABLE) && !(permission&XR_XIR_VIEW_MUTABLE)))
-            return XR_XIR_BAD_TYPE;
+    const uint32_t result=view_flags_at(types,flags,node->result);
+    const bool receiver=(node->flags&XR_XIR_CALLABLE_LENDS_RECEIVER)!=0;
+    *output=XR_XIR_VIEW_NO_SOURCE;
+    if (!result) return receiver ? XR_XIR_BAD_TYPE : XR_XIR_OK;
+    ViewSources found={0,UINT32_MAX};
+    for (uint32_t p=0;p<node->parameter_count;++p)
+        view_source_add(&found,p,node->parameters[p].mode==XR_PARAM_REF,view_leaves_at(types,flags,node->parameters[p].type));
+    if (receiver) {
+        *output=XR_XIR_VIEW_OF_RECEIVER;return found.count || (result&XR_XIR_VIEW_MUTABLE) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
     }
-    *output=candidate;return XR_XIR_OK;
+    if (!found.count && view_pointer_result(types,node->result)) {*output=XR_XIR_VIEW_UNBOUND;return XR_XIR_OK;}
+    if (found.count!=1) return XR_XIR_BAD_TYPE;
+    const XrXirCallableParameter *lender=&node->parameters[found.last];
+    const uint32_t permission=lender->mode==XR_PARAM_REF ? XR_XIR_VIEW_MUTABLE : view_flags_at(types,flags,lender->type);
+    if ((result&XR_XIR_VIEW_MUTABLE) && !(permission&XR_XIR_VIEW_MUTABLE)) return XR_XIR_BAD_TYPE;
+    *output=found.last;return XR_XIR_OK;
 }
 
 XR_FUNC XrXirStatus xir_view_types_verify(const XrXirCompileContext *context,const XrXirTypes *types) {
@@ -138,16 +155,5 @@ XR_FUNC XrXirStatus xr_xir_compile_view_type_flags(const XrXirCompileContext *co
     uint8_t *flags=NULL;
     XrXirStatus status=view_flags_build(context,types,&flags);
     if (status==XR_XIR_OK) *output=view_flags_at(types,flags,type);
-    xr_compile_resources_free(flags);return status;
-}
-
-XR_FUNC XrXirStatus xr_xir_compile_view_return_candidate(const XrXirCompileContext *context,
-    const XrXirTypes *types,XrXirType callable,uint32_t *output) {
-    if (!xir_compile_context_valid(context) || !output) return XR_XIR_BAD_STRUCTURE;
-    const XrXirTypeNode *node=xr_xir_callable_signature(types,callable);
-    if (!node) return XR_XIR_BAD_TYPE;
-    uint8_t *flags=NULL;
-    XrXirStatus status=view_flags_build(context,types,&flags);
-    if (status==XR_XIR_OK) status=xir_view_return_candidate(types,flags,node,output);
     xr_compile_resources_free(flags);return status;
 }

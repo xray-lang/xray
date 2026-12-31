@@ -47,6 +47,9 @@
   "leaf_view_source": {
     "stdout": "2\n"
   },
+  "lent_places_beside_module_variables": {
+    "stdout": "3\n9 3\n7\n9\n795\n4\n9 4\n7\n9\n796\n"
+  },
   "mixed_join_fixed_ref": {
     "stdout": "104 10\n"
   },
@@ -64,6 +67,24 @@
   "object_passed_on_beside_view": {
     "stdout": "4\n4 4 4\n4\n4\n2 4\n4\n4\n4\n3\n4\n2 2\n"
   },
+  "returned_view_beside_owner": {
+    "stdout": "[4]\n[4, 5]\n[4, 5]\nab 1\n[5, 6]\n1\n[1, 2]\n"
+  },
+  "returned_view_dispatched": {
+    "stdout": "305 506\n3007 508\n12 23\n[10, 20]\n[5, 6]\n31 7\n"
+  },
+  "returned_view_of_receiver": {
+    "stdout": "[1, 2]\n[2, 3]\n[3]\n[5, 6]\n[5, 6, 7]\n[7, 8]\n[20, 21]\n[5]\n3 8 2\n2 2\n[1, 2, 3, 4, 5]\n"
+  },
+  "returned_view_of_ref": {
+    "stdout": "2 2\n[1, 2, 3, 4]\n2 6 1\n[5, 6, 7, 8]\n10\n3\n41\n[30, 21, 22]\n5 15\n3 2 11\n[50, 6, 7, 8] 21\n"
+  },
+  "returned_view_of_shared_places": {
+    "stdout": "1 2\n[1, 2, 3, 9]\n5 2\n[4, 5, 6, 7]\n8\n[7, 8, 9, 1]\n1\n2\n3\n"
+  },
+  "returned_view_through_function": {
+    "stdout": "[1, 2]\n[1, 2, 3, 4]\n[4, 5]\n[4, 5, 6, 1]\n9 [3, 4]\n7\n"
+  },
   "slice_arg_to_tagged_factory": {
     "stdout": "size=3 first=17\n"
   },
@@ -79,8 +100,20 @@
   "string_byte_slice_view": {
     "stdout": "4\n65\n66\n2\n66\n67\n66\n"
   },
+  "view_arguments_of_throwing_calls": {
+    "stdout": "1 ab! 2\nfalse\n[1, 2, 3, 1]\nbig 3\nno\n0\nempty\nbig 3\n"
+  },
+  "view_beside_waiting_call": {
+    "stdout": "7\n3\n"
+  },
   "view_keeps_its_object": {
     "stdout": "2 1 7\n[1, 2, 3]\n1 2 7 0\n3 2 7 0\n5 2 7 [1, 2]\n1 2 7 true\n6 1\n[1, 6]\n1 2\n2\n[8, 9] 0\n9 1\n"
+  },
+  "view_of_chosen_array": {
+    "stdout": "1 42\n3 42\n"
+  },
+  "views_in_uncalled_functions": {
+    "stdout": "ok\n"
   },
   "views_of_class_fields": {
     "stdout": "[1, 9] [2, 5]\n[7] 1 1\n1 5\n7 [4]\n1 [4, 6] [4]\n4 6\n[4, 5, 6, 1] 18\n[8, 5, 6, 1] 0\n"

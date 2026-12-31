@@ -1,0 +1,8 @@
+--> 7:9 E0382
+the Slice of the class field `Log.rows` conflicts with the call of `add`, which may change that field of the same object
+
+--> 16:5 E0382
+the Slice of the module variable `all` conflicts with the call of `grow`, which changes it
+
+--> 23:5 E0382
+the Slice of the variable `xs` conflicts with the call of the closure at line 21, which changes it

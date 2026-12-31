@@ -53,7 +53,6 @@
 #include "lir_slice_state_read_fixture.h"
 #include "lir_fixed_view_cases.h"
 #include "lir_slice_cleanup_fixture.h"
-#include "lir_slice_callback_loan_fixture.h"
 #include "lir_string_fixture.h"
 #include "lir_array_forwarding_bytecode_cases.h"
 
@@ -808,14 +807,19 @@ static void slice_c_raw_entry_rejection(XrLirType element) {
     CHECK(xr_lir_emit_c(&request, &output, NULL) == XR_LIR_C_BAD_ARGUMENT && !output.bytes && !output.length);
     xr_compile_resources_release(resources); xr_lir_module_destroy(fixture.module);
 }
-static void slice_c_unfinished_result_rejection(XrLirType element) {
+/* A Slice result names the parameter that it borrows from. */
+static void slice_c_unfinished_result_rejection(XrLirType element, uint32_t lender) {
     XrLirModule *module = NULL; OK(xr_lir_module_create(NULL, &module));
     XrLirType result = XR_LIR_SLICE_I64;
-    if (element != XR_LIR_TYPE_INVALID) OK(xr_lir_slice_type(module, element, &result));
+    if (element != XR_LIR_TYPE_INVALID) {
+        OK(xr_lir_slice_type(module, element, &result)); OK(xr_lir_slice_catalog_install(module));
+    }
+    const XrLirType parameter = element == XR_LIR_TYPE_INVALID ? XR_LIR_I64 : result;
     XrLirFunction entry = {0};
-    XrLirFunctionSpec spec = {.name="unpublished", .name_length=11, .result=result};
+    XrLirFunctionSpec spec = {.name="unpublished", .name_length=11, .result=result,
+        .parameters=&parameter, .parameter_count=1, .result_lender=lender};
     XrLirStatus declared = xr_lir_declare_function(module, &spec, &entry);
-    if (element == XR_LIR_TYPE_INVALID) {
+    if (element == XR_LIR_TYPE_INVALID || lender != 1) {
         CHECK(declared == XR_LIR_INVALID_ARGUMENT && !entry.module && !entry.id);
         xr_lir_module_destroy(module); return;
     }
@@ -1018,11 +1022,6 @@ static void array_c_output(const char *name, const char *path) {
     XrLirFunction root = {0};
     if (!strncmp(name, "nullable-array-", 15))
         m = nullable_array_fixture(strstr(name, "-u8") ? XR_LIR_U8 : XR_LIR_I64, NULLABLE_ARRAY_VALID, &root);
-    else if (!strncmp(name,"slice-callback-",15)) {
-        SliceCallbackLoanFixture c=slice_callback_loan_fixture(strstr(name,"-u8")?XR_LIR_U8:XR_LIR_I64,
-            strstr(name,"-indirect-")?SLICE_CALLBACK_LOAN_INDIRECT:SLICE_CALLBACK_LOAN_DIRECT);
-        m=c.module;root=c.root;OK(xr_lir_module_finish(m,NULL));
-    }
     else if (!strncmp(name,"slice-proof-",12)) {
         SliceCleanupCase shape=strstr(name,"-bind-")?SLICE_CLEANUP_BIND:
             strstr(name,"-call-before-")?SLICE_CLEANUP_CALL_BEFORE:
@@ -1439,8 +1438,11 @@ int main(int argc, char **argv) {
     array_c_output("string-bindings",NULL);
     array_c_output("string-ref-bindings",NULL);
     slice_c_raw_entry_rejection(XR_LIR_I64); slice_c_raw_entry_rejection(XR_LIR_U8);
-    slice_c_unfinished_result_rejection(XR_LIR_TYPE_INVALID);
-    slice_c_unfinished_result_rejection(XR_LIR_I64); slice_c_unfinished_result_rejection(XR_LIR_U8);
+    slice_c_unfinished_result_rejection(XR_LIR_TYPE_INVALID, 1);
+    for (uint32_t lender = 0; lender < 3; ++lender) {
+        slice_c_unfinished_result_rejection(XR_LIR_I64, lender);
+        slice_c_unfinished_result_rejection(XR_LIR_U8, lender);
+    }
     array_c_output("slice-boundary-i64",NULL); array_c_output("slice-boundary-u8",NULL);
     static const char *const state_slices[]={"slice-state-const-i64","slice-state-const-u8",
         "slice-state-mutable-i64","slice-state-mutable-u8","slice-state-unready-const-i64",
@@ -1457,9 +1459,6 @@ int main(int argc, char **argv) {
     array_c_output("scalar-edge-mixed",NULL);
     array_c_output("scalar-edge-pod",NULL);
     slice_cleanup_proofs();
-    static const char *const callback_products[]={"slice-callback-direct-i64","slice-callback-direct-u8",
-        "slice-callback-indirect-i64","slice-callback-indirect-u8"};
-    for (size_t n=0;n<sizeof(callback_products)/sizeof(*callback_products);++n) array_c_output(callback_products[n],NULL);
     static const char *const cleanup_products[]={"slice-proof-branch-i64","slice-proof-branch-u8",
         "slice-proof-live-i64","slice-proof-live-u8","slice-proof-bind-i64","slice-proof-bind-u8",
         "slice-proof-loop-i64","slice-proof-loop-u8","slice-proof-call-before-i64","slice-proof-call-before-u8",
@@ -1481,7 +1480,6 @@ int main(int argc, char **argv) {
     }
     view_receiving_owners();
     fixed_view_cases();
-    view_reject_exclusive_owner_access();
     callable_backend_frontier();
     callable_vm_execution();
     callable_composition_receiving();

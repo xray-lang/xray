@@ -31,10 +31,4 @@ XR_FUNC XrXirStatus xir_compile_view_static_flags_new(const XrXirCompileContext 
  * Output is assigned only after the finite traversal succeeds. */
 XR_FUNC XrXirStatus xr_xir_compile_view_type_flags(const XrXirCompileContext *context,
     const XrXirTypes *types, XrXirType type, uint32_t *output);
-/* Declared callable parameters exclude physical hidden captures. This returns
- * the parameter of the unique signature candidate, not proof that any returned
- * leaf uses it. Each borrowed input leaf counts, including Tuple and Optional.
- * An ordinary result has the canonical UINT32_MAX candidate. */
-XR_FUNC XrXirStatus xr_xir_compile_view_return_candidate(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirType callable, uint32_t *output);
 #endif // XTY_VIEW_H

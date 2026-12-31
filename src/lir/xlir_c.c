@@ -222,6 +222,8 @@ static void c_record_value_copy_end(LirC *, const XrLirValueHome *, uint32_t);
 static void c_record_publish(LirC *, uint32_t, uint32_t);
 static void c_record_store(LirC *, XrLirType, uint32_t, uint32_t);
 static bool c_values_owned_type(const LirC *, XrLirType);
+static bool c_landed_result(const LirC *, XrLirType);
+static const XrLirHomeWorkspace *c_view_call_check(LirC *, const XrLirInstructionView *);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_carried(LirC *, const XrLirInstructionView *);

@@ -126,6 +126,8 @@ static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
     const XrXirInterfaceMethod *method = &ctx->interfaces.declarations[application.declaration].methods[selected.member];
     /* Copy the node before argument expressions append to the descriptor arena. */
     XrXirTypeNode formal = *xr_xir_callable_signature(&ctx->types,method->signature);
+    if ((formal.flags & XR_XIR_CALLABLE_LENDS_RECEIVER) &&
+        !source_lending_receiver(ctx, source_member_access_form(ctx, call.callee).object, &receiver)) goto done;
     uint32_t own = method->own_parameter_count, parent = application.argument_count;
     const XrXirConstraint *own_constraints=method->constraints;
     if (parent > 65536 || own > 65536-parent || call.type_arg_count < 0 ||

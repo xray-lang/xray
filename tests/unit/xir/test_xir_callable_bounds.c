@@ -49,6 +49,9 @@ static void bound_matrix(void) {
             valid|=(bound_flags(i)|XR_XIR_CALLABLE_REST)==flags;
         }
         for(uint32_t i=0;i<sizeof(c_flags)/sizeof(c_flags[0]);++i) valid|=c_flags[i]==flags;
+        /* Only the reference that a dispatching call makes for itself lends its receiver. */
+        if(flags & XR_XIR_CALLABLE_LENDS_RECEIVER)valid=!(flags & (XR_XIR_CALLABLE_SENDABLE|XR_XIR_CALLABLE_C_ABI)) &&
+            xr_xir_callable_flags_valid(flags & ~XR_XIR_CALLABLE_LENDS_RECEIVER);
         valid|=ordinary;admitted+=valid;
         CHECK(xr_xir_callable_flags_valid(flags)==valid);
         if(valid && !ordinary)continue; /* Those two ask for a signature of their own. */
@@ -56,7 +59,7 @@ static void bound_matrix(void) {
         XrXirTypes types={&node,1,NULL,NULL};
         CHECK(xr_xir_compile_types_structure_verify(&context,&types)==(valid?XR_XIR_OK:XR_XIR_BAD_TYPE));
     }
-    CHECK(admitted==2*BOUND_FLAGS+4);
+    CHECK(admitted==2*BOUND_FLAGS+4+2*WAITS*(THREADS-1));
     for(uint32_t a=0;a<BOUND_FLAGS;++a)for(uint32_t b=0;b<BOUND_FLAGS;++b) {
         const uint32_t source=bound_flags(a),target=bound_flags(b);
         const bool allowed=waits[a/THREADS][b/THREADS] && threads[a%THREADS][b%THREADS];

@@ -209,7 +209,7 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.error=error,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
+            .parameter_count=count,.result=result,.result_lender=base->result_lender,.error=error,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
             .suspend_conditional=base->suspend_conditional,
             .consumed_parameters=formals,.consumed_parameter_count=owners.count,
             .callable_parameters=base->callable_parameters,

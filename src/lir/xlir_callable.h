@@ -39,6 +39,7 @@ typedef struct XrLirCallableType {
     const XrLirCallableParameter *parameters;
     uint32_t parameter_count;
     XrLirType result, result_element;
+    uint32_t result_lender; /* The one-based parameter that a Slice result borrows from, or zero. */
     uint32_t flags;
     bool throws;
     XrLirType error_type; /* Exact admitted nominal Error for a throwing contract. */

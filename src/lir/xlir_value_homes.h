@@ -106,11 +106,13 @@ typedef struct XrLirHomeEdge {
     size_t first, count;
 } XrLirHomeEdge;
 typedef struct XrLirHomeCall {
+    /* CALLEE is zero for a call through a function value, whose arguments do
+     * not include that value. */
     uint32_t block, instruction, callee, result;
     size_t first, count;
     /* One-based caller landing workspace, zero for an ordinary result.
-     * source_argument is the actual borrowed-origin SSA, not an argument
-     * index. result_parameter is the exact callee physical formal ordinal. */
+     * source_argument is the value that the returned Slice borrows from, and
+     * result_parameter its position among the arguments. */
     uint32_t view_result_workspace, view_result_source_argument, view_result_parameter;
     /* One-based operand ordinal of the callee's landing formal, zero for
      * none. The caller places that argument in the result's own slot and the

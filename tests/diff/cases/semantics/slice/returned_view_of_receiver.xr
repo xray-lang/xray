@@ -1,0 +1,45 @@
+// Without a parameter to borrow from, a returned view borrows from the receiver.
+struct Row { items: Array<i64>; tag: i64
+    head() -> Slice<i64> { return this.items[0:2] }
+    ref tail() -> Slice<i64> { return this.items[1:] }
+    part(from: i64) -> Slice<i64> { return this.items[from:] }
+    pick(other: Slice<i64>) -> Slice<i64> { return other[0:1] }
+}
+class Box { rows: Array<Row>; items: Array<i64>; row: Row
+    init() {
+        this.items = [4, 5, 6]
+        this.rows = [Row{items: [7, 8, 9], tag: 3}]
+        this.row = Row{items: [20, 21], tag: 1}
+    }
+    view() -> Slice<i64> { return this.items[1:] }
+    one(at: i64) -> Slice<i64> { return this.rows[at].items[0:2] }
+    first() -> Slice<i64> { return this.row.head() }
+}
+var table = [Row{items: [1, 2], tag: 0}]
+fn keep(row: ref Row) -> Slice<i64> { return row.head() }
+fn deep(rows: ref Array<Row>, at: i64) -> Slice<i64> { return rows[at].head() }
+fn run() {
+    var row = Row{items: [1, 2, 3], tag: 0}
+    const a: Slice<i64> = row.head()
+    print(a)
+    const b: Slice<i64> = row.tail()
+    print(b)
+    const c: Slice<i64> = row.part(2)
+    print(c)
+    row.items.push(4)
+    const box = Box()
+    const d: Slice<i64> = box.view()
+    print(d)
+    box.items.push(7)
+    print(box.view())
+    print(box.one(0))
+    print(box.first())
+    const picked: Slice<i64> = row.pick(box.view())
+    print(picked)
+    print(len(box.view()), box.one(0)[1], row.head()[1])
+    const kept: Slice<i64> = keep(ref row)
+    print(kept[1], deep(ref table, 0)[1])
+    row.items.push(5)
+    print(row.items)
+}
+run()

@@ -14,7 +14,6 @@
 #include "base/xchecks.h"
 
 static size_t attempts, fail_at = SIZE_MAX;
-static size_t observed_callback_loans;
 typedef struct LowerBlock { void *pointer; size_t bytes; } LowerBlock;
 static LowerBlock observed_lower_blocks[1024];
 static size_t lower_live, lower_bytes;
@@ -79,12 +78,6 @@ static XrLirStatus run(const SourceFixture *fixture) {
     if (status == XR_LIR_OK) {
         CHECK(output.module && output.entry.id && output.entry.module == output.module);
         OK(xr_lir_verify(output.module, NULL));
-        observed_callback_loans = 0;
-        if(output.module->slice_facts) {
-            XrLirSliceFactsView facts;OK(xr_lir_slice_facts_view(output.module->slice_facts,&facts));
-            CHECK(!facts.callback_loan_count || (facts.callback_loans_complete && facts.callback_loans));
-            observed_callback_loans=facts.callback_loan_count;
-        }
     } else {
         CHECK(!output.module && !output.entry.id);
         CHECK(failure.diagnostic.status == status && failure.diagnostic.message[0]);
@@ -115,24 +108,6 @@ static void supported_length(void) {
         fail_at=SIZE_MAX;OK(run(&fixture));
     }
     source_fixture_free(&fixture);
-}
-static void callback_loan_lowering_failures(void) {
-    SourceFixture fixture=source_fixture(
-        "var values=[1,2,3]\nvar other=[4,5,6]\n"
-        "fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n"
-        "fn relay(callback:fn()->i64,part:Slice<i64>)->i64{return invoke(part,callback)}\n"
-        "fn change()->i64{values[0]=9\nreturn 0}\nprint(relay(change,other[0:2]))\n");
-    attempts=0;fail_at=SIZE_MAX;OK(run(&fixture));size_t sites=attempts;
-    CHECK(sites && observed_callback_loans>=2);
-    for(size_t point=0;point<sites;++point) {
-        attempts=0;fail_at=point;XrLirStatus status=run(&fixture);fail_at=SIZE_MAX;
-        if(status!=XR_LIR_OUT_OF_MEMORY)
-            fprintf(stderr,"callback relation Lower allocation%zu/%zu status%u\n",point,sites,(unsigned)status);
-        CHECK(status==XR_LIR_OUT_OF_MEMORY);
-    }
-    OK(run(&fixture));CHECK(observed_callback_loans>=2);source_fixture_free(&fixture);
-    CHECK(!lower_live && !lower_bytes);
-    printf("callback relation Lower: %zu real allocation failures refund receiving storage\n",sites);
 }
 static void all_workspace_failures(const char *source) {
     SourceFixture fixture = source_fixture(source);
@@ -725,13 +700,11 @@ int main(void) {
     }
     source_fixture_free(&fixture);
     supported_length();
-    callback_loan_lowering_failures();
     all_workspace_failures(
         "fn use(part:Slice<i64>,read:fn()->i64)->i64{return read()+part[0]}\n"
         "fn marker()->i64{return 4}\n"
         "fn sample()->i64{var values=[1,2,3]\nconst part:Slice<i64>=values[1:]\nconst f=use\n"
         "return f(part,marker)+f(part,marker)}\nprint(sample())\n");
-    CHECK(observed_callback_loans);
     all_workspace_failures(
         "fn numbers()->Iterator<i64>{Task.yieldNow();yield 42}\n"
         "fn labels()->Iterator<string>{yield \"value-${numbers().next()}\"}\n"

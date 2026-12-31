@@ -1,0 +1,15 @@
+// A module variable is not lent to a function that also uses it by its name.
+var values: Array<i64> = [3, 7]
+fn direct(owner: ref Array<i64>) {
+    var view: MutSlice<i64> = owner[1:]
+    print(values[0])
+    print(view[0])
+}
+fn given(owner: Slice<i64>) -> i64 {
+    values.push(1)
+    return owner[0]
+}
+fn onward(owner: ref Array<i64>) { direct(ref owner) }
+direct(ref values)
+print(given(values[0:]))
+onward(ref values)

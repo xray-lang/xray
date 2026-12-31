@@ -94,7 +94,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .task_name_offset=view.task_name_offset, .task_name_length=view.task_name_length,
             .task_error_literal=view.task_error_literal,
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
-            .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .native_entry = view.native_entry, .error = view.error,
+            .result = view.result, .result_lender = view.result_lender, .kind = view.kind, .extern_kind = view.extern_kind, .native_entry = view.native_entry, .error = view.error,
             .main_only = view.main_only,
             .package_pinned = view.package_pinned,
             .package_blocks = view.package_blocks,
@@ -123,7 +123,6 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
     if (status == XR_LIR_OK) status = xr_lir_startup_entry(c->input, &entry, &module_count);
     if (status == XR_LIR_OK && entry.id)
         status = xr_lir_set_startup_entry(c->output, c->functions[entry.id], module_count);
-    if (status == XR_LIR_OK) status = xr_lir_internal_slice_effects_copy(c->output, c->input, c->functions, count);
     return status;
 }
 

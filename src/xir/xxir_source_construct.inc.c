@@ -841,7 +841,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         source_move_cause(ctx, location, related, sizeof(related)) : NULL;
     char borrowed[512];
     const char *lent = location.reason == XR_XIR_DIAGNOSTIC_LOAN_IN_USE || location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
-        source_loan_cause(ctx, &location, borrowed, sizeof(borrowed)) : NULL;
+        source_loan_cause(ctx, &location, borrowed, sizeof(borrowed)) :
+        location.reason == XR_XIR_DIAGNOSTIC_VIEW_OTHER_SOURCE ?
+        source_other_source_cause(ctx, &location, borrowed, sizeof(borrowed)) : NULL;
     SourceNode *site = NULL;
     if (location.function < ctx->function_count) {
         site = ctx->bodies[location.function].node;

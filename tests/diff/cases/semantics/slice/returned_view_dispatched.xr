@@ -1,0 +1,65 @@
+// A method chosen at run time borrows from the same place as the declared one.
+class Store { items: Array<i64>
+    init() { this.items = [1, 2, 3] }
+    own() -> Slice<i64> { return this.items[0:2] }
+    part(from: Slice<i64>) -> Slice<i64> { return from[0:1] }
+}
+class Tail extends Store {
+    init() { super() }
+    override own() -> Slice<i64> { return this.items[1:3] }
+    override part(from: Slice<i64>) -> Slice<i64> { return from[1:2] }
+}
+interface View {
+    own() -> Slice<i64>
+    part(from: Slice<i64>) -> Slice<i64>
+}
+class Counted implements View { items: Array<i64>
+    init() { this.items = [10, 20, 30] }
+    own() -> Slice<i64> { return this.items[0:2] }
+    part(from: Slice<i64>) -> Slice<i64> { return from[0:1] }
+}
+struct Plain implements View { items: Array<i64>
+    own() -> Slice<i64> { return this.items[1:3] }
+    part(from: Slice<i64>) -> Slice<i64> { return from[1:2] }
+}
+fn sum(view: Slice<i64>) -> i64 {
+    var total = 0
+    for (i in 0..len(view)) { total += view[i] }
+    return total
+}
+fn total(store: Store) -> i64 {
+    const own: Slice<i64> = store.own()
+    const added = sum(own)
+    const other = [5, 6]
+    const part: Slice<i64> = store.part(other[0:])
+    return added * 100 + part[0]
+}
+fn chosen<T: View>(value: T) -> i64 {
+    const own: Slice<i64> = value.own()
+    const added = sum(own)
+    const other = [7, 8]
+    const part: Slice<i64> = value.part(other[0:])
+    return added * 100 + part[0]
+}
+fn through(store: ref Store) -> Slice<i64> { return store.own() }
+fn pass<T: View>(value: ref T) -> Slice<i64> { return value.own() }
+fn both(store: Store) -> i64 {
+    var place = store
+    const own: Slice<i64> = through(ref place)
+    return own[0] * 10 + own[1]
+}
+print(total(Store()), total(Tail()))
+print(chosen(Counted()), chosen(Plain{items: [1, 2, 3]}))
+var counted = Counted()
+var plain = Plain{items: [4, 5, 6]}
+print(both(Store()), both(Tail()))
+print(pass(ref counted))
+print(pass(ref plain))
+// What cannot get to any object leaves a view of an unknown class field alone.
+var calls = 0
+fn count() -> i64 { calls += 1; return calls }
+fn beside<T: View>(value: T) -> i64 {
+    const own: Slice<i64> = value.own()
+    return count() + sum(own)
+}
+print(beside(Counted()), beside(Plain{items: [1, 2, 3]}))

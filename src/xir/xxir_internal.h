@@ -50,12 +50,15 @@ static inline bool xir_module_borrow_conflicts(const XirModuleBorrowConflict *co
 }
 XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t, uint32_t, XirModuleBorrowConflict *);
+/* Storage that a use may touch: a module variable, a class field, or UINT32_MAX for neither. */
+typedef struct XirSharedStorage { uint32_t slot, field; } XirSharedStorage;
+#define XIR_NO_SHARED_STORAGE (XirSharedStorage){UINT32_MAX, UINT32_MAX}
 /* What a view borrows from. known is false when a part of the answer is
- * missing; object says that a field of some object has the storage, and field
- * that the field asked for may be the one. */
-typedef struct XirViewOrigin { bool known, object, field; } XirViewOrigin;
+ * missing; object says that a field of some object has the storage, and slot
+ * and field that the storage asked for may be the one. */
+typedef struct XirViewOrigin { bool known, object, slot, field; } XirViewOrigin;
 XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *, const XrXirEffects *,
-    const XrXirModule *, uint32_t function, uint32_t value, uint32_t field, XirViewOrigin *);
+    const XrXirModule *, uint32_t function, uint32_t value, XirSharedStorage storage, XirViewOrigin *);
 /* Whether the code that one call runs conflicts with a view that stays in use. */
 XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t function, uint32_t instruction, uint32_t value, XirModuleBorrowConflict *);

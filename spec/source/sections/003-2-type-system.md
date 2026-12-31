@@ -413,6 +413,38 @@ main()
 
 返回视图的来源首版只由签名确定。先看参数：视图参数与 `ref` 参数是候选，恰有一个时它就是来源，多于一个时拒绝（`E0384`）。没有参数候选时，receiver 是来源：只读 receiver 可作 `Slice` 的来源，`ref` receiver 可作 `Slice` 与 `MutSlice` 的来源；也没有 receiver 时拒绝（`E0384`）。即使函数体始终返回某一个参数，也不从函数体推导来源；不得从函数体或静态存储特例推导跨模块来源。返回局部值的视图同样非法。
 
+<!-- xr-source:example types-returned-view -->
+```xray @id=types-returned-view @run
+class Log {
+    lines: Array<i64> = [4, 5, 6]
+    recent() -> Slice<i64> { return this.lines[1:] }   // 借自接收者
+}
+
+fn head(xs: Slice<i64>, count: i64) -> Slice<i64> { return xs[0:count] }   // 借自 xs
+fn grown(xs: ref Array<i64>) -> Slice<i64> {                                // 借自 xs
+    xs.push(9)
+    return xs[1:]
+}
+
+fn main() {
+    var values = [1, 2, 3]
+    const log = Log()
+    print(head(log.recent(), 1)[0])
+    const view = grown(ref values)
+    print(view[0], len(view))      // view 的最后一次使用
+    values.push(10)                // 此后 values 可以改变
+    print(len(values))
+}
+
+main()
+```
+```output
+5
+2 3
+5
+```
+<!-- /xr-source -->
+
 tuple / Optional 中的每个返回视图都依附该唯一候选，并单独验证可写性；可写返回不能来自只读候选。返回两个 `MutSlice` 还要求显式的不重叠构造合同，普通用户函数不能只凭下标算式建立该保证。
 
 完整类型及操作族的当前实现资格见 §17。
@@ -1786,6 +1818,38 @@ Current implementation qualification of complete type and operation families is 
 ##### Across functions: return-source contracts
 
 The initial return-source rule uses the signature alone. Parameters come first: view parameters and `ref` parameters are candidates; exactly one is the source, and more than one is rejected (`E0384`). With no parameter candidate, the receiver is the source: a read receiver may be the source of a `Slice`, and a `ref` receiver of a `Slice` or a `MutSlice`; with no receiver either, the signature is rejected (`E0384`). The body is never consulted, even if it always returns one particular parameter, and neither body inference nor a static-storage exception supplies a cross-module source contract. Returning a view of a local value is also invalid.
+
+<!-- xr-source:example types-returned-view -->
+```xray @id=types-returned-view @run
+class Log {
+    lines: Array<i64> = [4, 5, 6]
+    recent() -> Slice<i64> { return this.lines[1:] }   // borrows from the receiver
+}
+
+fn head(xs: Slice<i64>, count: i64) -> Slice<i64> { return xs[0:count] }   // borrows from xs
+fn grown(xs: ref Array<i64>) -> Slice<i64> {                                // borrows from xs
+    xs.push(9)
+    return xs[1:]
+}
+
+fn main() {
+    var values = [1, 2, 3]
+    const log = Log()
+    print(head(log.recent(), 1)[0])
+    const view = grown(ref values)
+    print(view[0], len(view))      // last use of view
+    values.push(10)                // values may change from here on
+    print(len(values))
+}
+
+main()
+```
+```output
+5
+2 3
+5
+```
+<!-- /xr-source -->
 
 Each returned view inside a tuple / Optional attaches to that unique candidate and is checked separately for write permission. A writable result cannot originate from a read-only candidate. Returning two `MutSlice` values additionally requires an explicit non-overlapping construction contract; ordinary user functions cannot establish it merely from index arithmetic.
 

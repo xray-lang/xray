@@ -294,6 +294,11 @@ typedef struct XrLirFunctionView {
     const uint32_t *parameters;
     uint32_t parameter_count, block_count, value_count, entry;
     XrLirType result;
+    /* The one-based formal that a returned Slice borrows from, or zero for any
+     * other result. A formal that is a view lends its own storage. Any other
+     * formal lends the value that it stands for, and the result then has a
+     * keeper of the part that the callee chose. */
+    uint32_t result_lender;
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     uint32_t native_entry;

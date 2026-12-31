@@ -1,0 +1,32 @@
+// An argument that the function takes over ends once, also when it returns a view.
+struct Two { a: Array<i64>; b: string }
+class Node { items: Array<i64>; init(items: move Array<i64>) { this.items = items } }
+fn pick(extra: move Array<i64>, xs: Slice<i64>) -> Slice<i64> { return xs[0:len(extra)] }
+fn take(extra: move Array<i64>, xs: ref Array<i64>) -> Slice<i64> { return xs[0:len(extra)] }
+fn one(two: move Two, xs: Slice<i64>) -> Slice<i64> { return xs[0:len(two.a)] }
+fn node(node: move Node, text: move string, xs: ref Array<i64>) -> Slice<i64> {
+    print(text, len(node.items))
+    return xs[1:]
+}
+fn call(f: fn(move Two, Slice<i64>) -> Slice<i64>, xs: Slice<i64>) -> i64 {
+    const two = Two{a: [1], b: "x"}
+    const view: Slice<i64> = f(move two, xs)
+    return len(view)
+}
+fn lend(f: fn(move Array<i64>, ref Array<i64>) -> Slice<i64>) {
+    var xs = [1, 2, 3]
+    const more = [7, 8]
+    const view: Slice<i64> = f(move more, ref xs)
+    print(view)
+}
+var xs = [4, 5, 6]
+const more = [7]
+print(pick(move more, xs[0:]))
+const others = [7, 8]
+print(take(move others, ref xs))
+const two = Two{a: [1, 2], b: "s" + "t"}
+const view: Slice<i64> = one(move two, xs[0:])
+print(view)
+print(node(Node([1]), "a" + "b", ref xs))
+print(call(one, xs[0:]))
+lend(take)

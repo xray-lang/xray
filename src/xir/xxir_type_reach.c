@@ -113,6 +113,12 @@ static bool reach_descends(const XrXirNominalTable *table, uint32_t d, uint32_t 
     return false;
 }
 
+/* Whether an object of the class D is one that the question asks about. */
+static bool reach_is_target(const ReachSearch *s, uint32_t d, bool is_class) {
+    if (s->storage) return false;
+    return s->target.declaration == XIR_REACH_EVERY_CLASS ? is_class : reach_descends(s->r->table, d, s->target.declaration);
+}
+
 /* What a value of the class D is, apart from the fields of the class itself. */
 static void reach_object(ReachSearch *s, uint32_t d, bool ran) {
     const XirTypeReach *r = s->r;
@@ -121,9 +127,9 @@ static void reach_object(ReachSearch *s, uint32_t d, bool ran) {
     if (s->storage && (row.native.native_id == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
         row.native.native_id == XR_NATIVE_DECLARATION_BUFFER_PTR || row.native.native_id == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR))
         s->found = true;
+    const bool is_class = row.kind == XR_XIR_NOMINAL_CLASS;
     /* Another file may extend it with any field. */
-    if ((row.kind == XR_XIR_NOMINAL_CLASS && (row.flags & XR_XIR_NOMINAL_OPEN)) ||
-        (!s->storage && reach_descends(r->table, d, s->target.declaration))) reach_found(s, ran);
+    if ((is_class && (row.flags & XR_XIR_NOMINAL_OPEN)) || reach_is_target(s, d, is_class)) reach_found(s, ran);
     for (uint32_t child = r->child[d]; child; child = r->sibling[child - 1u]) reach_push(s, r->count + child - 1u, ran);
 }
 

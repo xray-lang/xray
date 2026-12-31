@@ -13,7 +13,7 @@
 #include "xlir_string.h"
 #include "xlir_callable.h"
 #include "xlir_cell.h"
-#include "xlir_slice_facts.h"
+#include "xlir_view.h"
 
 typedef struct XrLirOwnershipPlan XrLirOwnershipPlan;
 

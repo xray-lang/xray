@@ -7,43 +7,22 @@
  * lir_view_lower_cases.h - Cold Checked view contracts and receiving owners
  */
 #include "xir/xxir_checked.h"
-#include "xir/xxir_effect_module_export_internal.h"
 #include "lir/xlir_view.h"
-#include "lir/xlir_slice_facts.h"
 #include "lir/xlir_string.h"
 
-/* After Checked retires, every term must describe a possible write.
- * A consuming twin may share its source's span. */
-static void view_received_terms(const XrLirModule *module, const char *name) {
-    XrLirSliceFacts *owner = NULL;
-    XrLirSliceFactsView view = {0};
-    OK(xr_lir_slice_facts_create(module, &owner));
-    OK(xr_lir_slice_facts_view(owner, &view));
-    size_t writes = 0, origins = 0, retained = 0;
-    for (uint32_t f = 1; f <= view.function_count; ++f) {
-        writes += view.functions[f].write.count;
-        const XrLirSliceFunctionFact *row = &view.functions[f];
-        if (row->function && row->result_parameter != UINT32_MAX) {
-            ++origins;
-            CHECK(row->available && row->result_parameter < row->parameter_count);
-            if (!strcmp(name, "view_return")) CHECK(row->result_parameter == 0);
-        }
+/* The declarations still name the lenders after Checked retires. */
+static void view_received_lenders(const XrLirModule *module) {
+    uint32_t lenders = 0;
+    for (uint32_t f = 0; f < xr_lir_function_count(module); ++f) {
+        XrLirFunction function = {0}; XrLirFunctionView view;
+        OK(xr_lir_function_at(module, f, &function)); OK(xr_lir_function_view(module, function, &view));
+        XrLirTypeView result = {0};
+        const bool slice = view.result >= XR_LIR_TYPE_COUNT &&
+            xr_lir_type_view(module, view.result, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_SLICE;
+        CHECK(view.result_lender == (slice ? 1u : 0u));
+        lenders += view.result_lender;
     }
-    for (size_t i = 0; i < view.term_count; ++i) {
-        for (uint32_t f = 1; f <= view.function_count; ++f) {
-            const XrLirSliceFunctionFact *row = &view.functions[f];
-            if (i >= row->write.first && i - row->write.first < row->write.count) {
-                ++retained;
-                break;
-            }
-        }
-    }
-    if (!strcmp(name, "view_return")) CHECK(origins >= 2 && !view.term_count);
-    if (!strcmp(name, "view_module_alias")) CHECK(writes);
-    if (view.term_count != retained)
-        fprintf(stderr, "%s: %zu of %zu loan terms used by the receiver\n", name, retained, view.term_count);
-    CHECK(retained == view.term_count);
-    xr_lir_slice_facts_destroy(owner);
+    CHECK(lenders >= 2);
 }
 
 static void view_cold_checked_sources(const char *programs) {
@@ -78,19 +57,6 @@ static void view_cold_checked_sources(const char *programs) {
         xr_xir_compile_checked_packet_free(&packet);
         CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
         xr_xir_compile_artifact_free(decoded);
-        XirModuleEffectExport *summary = NULL; XirModuleEffectExportView summary_view = {0};
-        XirModuleEffectFunction first_summary = {0}; uint32_t summary_functions = 0;
-        if (!strcmp(names[n],"view_return")) {
-            const XrXirModule *actual=xr_xir_compile_artifact_module(closed);
-            CHECK(xir_effects_module_export_copy(closed,&summary)==XR_XIR_OK && summary);
-            CHECK(xir_effects_module_export_view(summary,&summary_view)==XR_XIR_OK && summary_view.module_access_complete &&
-                summary_view.function_count==actual->function_count);
-            summary_functions=summary_view.function_count; CHECK(summary_functions);
-            memcpy(&first_summary,&summary_view.functions[0],sizeof(first_summary));
-            for (uint32_t f=0;f<summary_functions;++f)
-                CHECK(summary_view.functions[f].parameter_count==actual->functions[f].parameter_count &&
-                    summary_view.functions[f].capture_count==actual->declarations->functions[f].capture_count);
-        }
         XrLirLowered output = {0};
         XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
         XrLirLowerFailure failure = {0};
@@ -103,15 +69,8 @@ static void view_cold_checked_sources(const char *programs) {
         xr_xir_compile_artifact_free(closed);
         source_fixture_free(&fixture);
         xr_compile_resources_release(receiver.resources);
-        if (summary) {
-            CHECK(xir_effects_module_export_view(summary,&summary_view)==XR_XIR_OK &&
-                summary_view.function_count==summary_functions && summary_view.module_access_complete);
-            CHECK(!memcmp(&summary_view.functions[0],&first_summary,sizeof(first_summary)));
-            xir_effects_module_export_free(summary);
-        }
         OK(xr_lir_verify(output.module, NULL));
-        if (!strcmp(names[n], "view_return") || !strcmp(names[n], "view_module_alias") ||
-            !strcmp(names[n], "view_module_const")) view_received_terms(output.module, names[n]);
+        if (!strcmp(names[n], "view_return")) view_received_lenders(output.module);
         if (!strcmp(names[n],"string_parameter_loop")) {
             CHECK(!xr_lir_intrinsic_count(output.module));
             xr_lir_lowered_free(&output);

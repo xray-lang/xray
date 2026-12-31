@@ -1,0 +1,26 @@
+--> 26:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 32:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 38:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use
+
+--> 44:5 E0382
+the Slice of the class field `Box.items` conflicts with the call of `add`, which may change that field of the same object
+
+--> 50:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use
+
+--> 56:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 62:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 67:5 E0382
+the Slice of the module variable `table` conflicts with the call of `reset`, which changes it
+
+--> 72:5 E0382
+the Slice of the module variable `single` conflicts with the call of `renew`, which changes it

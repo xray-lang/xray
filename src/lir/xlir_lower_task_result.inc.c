@@ -85,6 +85,7 @@ static bool lower_task_worker_define(Lower *c, const XrXirInstruction *op, XrLir
     const XrLirArrayShape result = {row ? row : target.array_result};
     const XrLirFunctionSpec spec = {.name=name,.name_length=target.name_length + suffix_length,
         .parameters=types,.parameter_count=count,.result=row ? XR_LIR_ARRAY : target.result,
+        .result_lender=row ? 0 : target.result_lender,
         .kind=XR_LIR_FUNCTION_DEFINITION,
         .callable_parameters=contracts ? rows : NULL,.callable_parameter_count=contracts,.generator=target.generator,
         .consumed_parameters=consumed_count ? consumed : NULL,.consumed_parameter_count=consumed_count,

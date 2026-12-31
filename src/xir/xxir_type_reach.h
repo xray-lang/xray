@@ -16,7 +16,8 @@
 #include "../types/xcompile_memory.h"
 #include "../types/xty_pool.h"
 
-/* The objects of the class DECLARATION, or the storage that holds ELEMENT. */
+#define XIR_REACH_EVERY_CLASS (UINT32_MAX - 1u)
+/* The objects of the class DECLARATION or of every class, or the storage that holds ELEMENT. */
 typedef struct XirReachTarget {
     uint32_t declaration; /* UINT32_MAX asks for ELEMENT. */
     XrXirType element;

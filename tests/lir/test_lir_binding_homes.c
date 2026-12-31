@@ -807,7 +807,6 @@ static void callable_targets_and_join(unsigned shape) {
 }
 #include "lir_slice_homes_cases.h"
 #include "lir_set_homes_cases.h"
-#include "lir_slice_call_cases.h"
 #include "lir_slice_boundary_cases.h"
 #include "lir_cell_homes_cases.h"
 #include "lir_field_homes_cases.h"
@@ -905,7 +904,6 @@ int main(void) {
     field_homes();
     slice_homes();
     set_homes();
-    slice_callback_frontier();
     slice_boundaries();
     const XrLirType elements[]={XR_LIR_I64,XR_LIR_STRING,XR_LIR_U8,XR_LIR_U64};
     for (size_t i=0;i<4;++i) {

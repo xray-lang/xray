@@ -135,25 +135,37 @@ static XrXirCallableParameter source_class_method_parameter(const SourceContext 
             function->consume_parameter_count, index),
         xr_xir_function_parameter_escaping(function, index)};
 }
-/* A direct call skips the bound signature that normally checks the source of a
- * returned view. The same explicit parameters can lend it with or without children. */
-static bool source_direct_method_view(SourceContext *ctx, const SourceName *method) {
+/* Whether the result of METHOD is a view of the value that it is called on. */
+static bool source_method_lends(SourceContext *ctx, const SourceName *method) {
     const XrXirFunction *function = &ctx->functions[method->index];
-    if (!source_type_has_view(ctx, function->result) || !source_class_dispatch_candidate(ctx, method)) return true;
-    uint32_t sources = 0;
+    if (!source_type_has_view(ctx, function->result)) return false;
     for (uint32_t p = 1; p < function->parameter_count; ++p)
-        if (source_can_lend_view(ctx, source_class_method_parameter(ctx, function, p))) ++sources;
-    return source_view_result_has_one_source(ctx, sources);
+        if (source_can_lend_view(ctx, source_class_method_parameter(ctx, function, p))) return false;
+    return true;
 }
+/* A view borrows from a place. RECEIVER was read from OBJECT, so a value that
+ * keeps for good what it holds now gets a binding of its own for the view. */
+static bool source_lending_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver) {
+    if (!source_view_place(ctx, object)) return false;
+    if (!xir_view_part_of_place(&ctx->types, receiver->type)) return true;
+    SourceValue root = {0};
+    bool settled = false;
+    if (!source_view_settled(ctx, object, &settled) || !settled) return ctx->diagnostic.status == XR_XIR_OK;
+    return source_view_binding(ctx, object, *receiver, &root) &&
+        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id, 0}, {0}, 0, {0}}, receiver);
+}
+/* A call makes the reference for itself. Otherwise the reference is a value that
+ * the program keeps, and the type of that value has to name what it borrows. */
 static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,SourceValue receiver,
-    SourceName *method,SourceValue *value) {
+    SourceName *method,bool called,SourceValue *value) {
     XrXirFunction function=ctx->functions[method->index];uint32_t count=function.parameter_count-1;
     XrXirCallableParameter *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
     if(count&&!parameters)return false;
     for (uint32_t p = 0; p < count; ++p)
         parameters[p] = source_class_method_parameter(ctx, &function, p + 1);
     XrXirType signature;
-    if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
+    if(called?!source_method_signature(ctx,parameters,count,function.result,function.error_type,&signature):
+        !source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
     if ((ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) && !source_signature_rest(ctx, &signature)) return false;
     if (ctx->identities[method->index].promises & XR_XIR_FUNCTION_SUSPENDS) {
         XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_SUSPENDS;
@@ -265,9 +277,11 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
             .reference_receiver=reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
+        if (source_method_lends(ctx, method) &&
+            !source_lending_receiver(ctx, source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object, &receiver)) return false;
         /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
-            !source_class_method_reference(ctx,source_call_expr_form(ctx, node).callee,receiver,method,&bound))return false;
+            !source_class_method_reference(ctx,source_call_expr_form(ctx, node).callee,receiver,method,true,&bound))return false;
         XrXirStatus status=xr_xir_typed_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"method dispatch lost its declared argument owner");
         uint32_t reference_before=ctx->query.reference_count;
@@ -294,9 +308,10 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         .prefix={type->nominal.arguments,type->nominal.argument_count},.receiver=&receiver,
         .reference_receiver=reference_receiver,
         .read_receiver=!reference_receiver && source_is_member(ctx, call.callee) ? source_member_access_form(ctx, call.callee).object : NULL};
+    if (!borrows_receiver && !reference_receiver && source_method_lends(ctx, method) &&
+        !source_lending_receiver(ctx, direct.read_receiver, &receiver)) return false;
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
-    if (!borrows_receiver && !source_direct_method_view(ctx, method)) return false;
     XrXirOp kind=(identity->promises & XR_XIR_FUNCTION_GENERATOR) ? XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
     XrXirInstruction op = {kind,prepared.result,{0},{0},method->index,{0}};
     uint32_t reference_before=ctx->query.reference_count;
@@ -460,7 +475,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     if(source_class_virtual_method(ctx,method)) {
         if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
         /* The copy stands between the value and a call that follows it. */
-        return source_class_method_reference(ctx,node,receiver,method,value) &&
+        return source_class_method_reference(ctx,node,receiver,method,false,value) &&
             source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_COPY,.type=value->type,.args={value->id}},value);
     }
     const XrXirFunction *function = &ctx->functions[method->index];

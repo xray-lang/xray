@@ -176,7 +176,6 @@ static void lir_function_free(XrLirFunctionData *f) {
 XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
     if (!m)
         return;
-    xr_lir_slice_facts_destroy(m->slice_facts);
     for (uint32_t i = 0; i < m->function_count; ++i)
         lir_function_free(&m->functions[i]);
     for (uint32_t i = 0; i < m->intrinsic_count; ++i)
@@ -402,7 +401,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->task_name_length > spec->name_length - spec->task_name_offset ||
         memchr(spec->name, 0, spec->name_length) ||
         !lir_types_valid(m, spec->parameters, spec->parameter_count) ||
-        !xr_lir_internal_type_valid(m, spec->result, true) || spec->result == XR_LIR_TASK_GROUP || spec->result == XR_LIR_I64_CELL || spec->result == XR_LIR_I64_REF ||
+        !xr_lir_internal_type_valid(m, spec->result, true) ||
+        !xr_lir_internal_result_lender_valid(m, spec->result, spec->result_lender, spec->parameter_count) ||
+        spec->result == XR_LIR_TASK_GROUP || spec->result == XR_LIR_I64_CELL || spec->result == XR_LIR_I64_REF ||
         spec->result == XR_LIR_STRING_REF || spec->result == XR_LIR_STRING_CELL || spec->result == XR_LIR_STATE ||
         spec->result == XR_LIR_STATE_REF || spec->result == XR_LIR_ARRAY_CELL ||
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
@@ -449,6 +450,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->task_error_literal = spec->task_error_literal;
     f->parameter_count = spec->parameter_count;
     f->result = spec->result;
+    f->result_lender = spec->result_lender;
     f->error = spec->error;
     f->initializer_module = spec->initializer_module;
     f->kind = spec->kind;
@@ -1021,7 +1023,7 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
     const XrLirFunctionData *f = &m->functions[handle.id - 1];
     *out = (XrLirFunctionView) {f->name,        f->name_length,     f->parameter_types,
                                 f->parameters,  f->parameter_count, f->block_count,
-                                f->value_count, f->entry,           f->result,
+                                f->value_count, f->entry,           f->result, f->result_lender,
                                 f->kind,        f->extern_kind,     f->native_entry,
                                 f->callable_parameters, f->callable_parameter_count, f->error,
                                 f->initializer_module,

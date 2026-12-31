@@ -4,11 +4,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_view_pointer_calls.inc.c - Complete targets for pointer return origins
+ * xxir_view_call_source.inc.c - What lends the view or pointer that a call gives
  *
  * KEY CONCEPT:
- *   Every admitted override names the same parameter root or an independently
- *   proven origin. An unknown function value cannot prove either from a type.
+ *   A signature alone says which argument lends a view. A pointer needs the
+ *   functions behind the call: every admitted override names the same parameter
+ *   root or an independently proven origin, which a type cannot show.
  */
 #include "xxir_class_method_internal.h"
 typedef struct ViewPointerTargets {
@@ -21,7 +22,7 @@ static XrXirStatus view_pointer_target(void *owner,const XirClassMethodTarget *t
     ViewPointerTargets *query=owner;
     if(target->function>=query->module->function_count)return XR_XIR_BAD_STRUCTURE;
     uint32_t candidate=query->candidates[target->function];
-    if(candidate<UINT32_MAX-1u) {
+    if(candidate<XR_XIR_VIEW_UNBOUND) {
         if(!candidate)return XR_XIR_UNRESOLVED;
         --candidate;
     }
@@ -41,8 +42,8 @@ static XrXirStatus view_pointer_indirect(const XrXirCompileContext *context,cons
             if(producer->immediate<0 || (uint64_t)producer->immediate>=module->function_count)
                 return XR_XIR_BAD_STRUCTURE;
             uint32_t candidate=candidates[producer->immediate];
-            if(candidate==UINT32_MAX-1u)*output=candidate;
-            else if(candidate<UINT32_MAX-1u && candidate>=producer->args[1])*output=candidate-producer->args[1];
+            if(candidate==XR_XIR_VIEW_UNBOUND)*output=candidate;
+            else if(candidate<XR_XIR_VIEW_UNBOUND && candidate>=producer->args[1])*output=candidate-producer->args[1];
             return XR_XIR_OK;
         }
         if(producer->op==XR_XIR_CLASS_METHOD_REF) {
@@ -59,4 +60,39 @@ static XrXirStatus view_pointer_indirect(const XrXirCompileContext *context,cons
         value=producer->args[0];
     }
     return XR_XIR_OK;
+}
+/* CANDIDATES holds the source that the signature of each function says. */
+typedef struct ViewCallSources {
+    const XrXirCompileContext *context;
+    const XrXirModule *module;
+    XirClassMethodIndex *class_methods;
+    const uint8_t *flags;
+    const uint32_t *candidates;
+    XrCompileRequestControl *control;
+} ViewCallSources;
+/* The value in FUNCTION that lends what CALL gives, XR_XIR_VIEW_UNBOUND, or
+ * XR_XIR_VIEW_NO_SOURCE for a call that does not say. */
+static XrXirStatus view_call_source(const ViewCallSources *c,uint32_t function,const XrXirInstruction *call,uint32_t *value) {
+    const XrXirFunction *body=&c->module->functions[function];
+    const bool indirect=call->op==XR_XIR_CALL_INDIRECT || call->op==XR_XIR_INVOKE_INDIRECT;
+    uint32_t candidate=XR_XIR_VIEW_NO_SOURCE;
+    *value=XR_XIR_VIEW_NO_SOURCE;
+    if (call->args[0]>body->operand_count || call->args[1]>body->operand_count-call->args[0]) return XR_XIR_BAD_STRUCTURE;
+    if (call->op==XR_XIR_CALL || call->op==XR_XIR_INVOKE) {
+        if (call->immediate<0 || (uint64_t)call->immediate>=c->module->function_count) return XR_XIR_BAD_STRUCTURE;
+        candidate=c->candidates[call->immediate];
+        if (candidate==XR_XIR_VIEW_NO_SOURCE) return XR_XIR_BAD_TYPE;
+    } else if (!indirect && !xr_xir_op_is_requirement(call->op)) return XR_XIR_OK;
+    else if (indirect && (call->immediate<0 ||
+        (uint64_t)call->immediate>=(uint64_t)body->parameter_count+body->instruction_count)) return XR_XIR_BAD_STRUCTURE;
+    else if (indirect && view_pointer_result(c->module->types,call->type)) {
+        XrXirStatus status=view_pointer_indirect(c->context,c->module,c->class_methods,function,
+            (uint32_t)call->immediate,c->candidates,c->control,&candidate);
+        if (status!=XR_XIR_OK) return status;
+        if (candidate==XR_XIR_VIEW_NO_SOURCE) return XR_XIR_UNRESOLVED;
+    } else return xir_view_lending_value(c->module,c->flags,body,call,value);
+    *value=candidate;
+    if (candidate==XR_XIR_VIEW_UNBOUND) return XR_XIR_OK;
+    if (candidate>=call->args[1]) return XR_XIR_BAD_STRUCTURE;
+    *value=body->operands[call->args[0]+candidate];return XR_XIR_OK;
 }

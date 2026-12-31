@@ -21,6 +21,32 @@ static bool lower_lent_formal(Lower *c, XrXirType type, XrLirType *carrier) {
     default: return true;
     }
 }
+static bool lower_view_flags(Lower *c) {
+    if (c->view_flags) return true;
+    const XrXirStatus status = xir_compile_view_flags_new(xr_xir_compile_artifact_context(c->request->closed), c->source->types, &c->view_flags);
+    if (status == XR_XIR_OK && c->view_flags) return true;
+    lower_error(c, status == XR_XIR_OUT_OF_MEMORY ? XR_LIR_OUT_OF_MEMORY : XR_LIR_VERIFY_ERROR, "cannot read what a type borrows");
+    return false;
+}
+/* The one-based lender of what a function or a function value returns. The
+ * parameters stand in the same order before and after lowering. */
+static bool lower_result_lender(Lower *c, uint32_t function, XrLirType result, uint32_t *lender) {
+    *lender = 0;
+    if (!xr_lir_internal_slice_type(c->module, result)) return true;
+    if (!lower_view_flags(c)) return false;
+    *lender = xir_function_view_lender(c->source, c->view_flags, function) + 1u;
+    return *lender || lower_unsupported(c, "Slice result origin is unavailable");
+}
+static bool lower_callable_lender(Lower *c, const XrXirTypeNode *node, XrLirType result, uint32_t *lender) {
+    *lender = 0;
+    if (!xr_lir_internal_slice_type(c->module, result)) return true;
+    uint32_t source = XR_XIR_VIEW_NO_SOURCE;
+    if (!lower_view_flags(c)) return false;
+    if (xir_view_return_candidate(c->source->types, c->view_flags, node, &source) != XR_XIR_OK || source >= node->parameter_count)
+        return lower_unsupported(c, "Slice result origin is unavailable");
+    *lender = source + 1;
+    return true;
+}
 static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     if (!c->constructed_types) {
         c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
@@ -75,6 +101,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         .result=result_type, .result_element=lower_array_element(c, node->result),
         .flags=(c_abi ? XR_LIR_CALLABLE_C_ABI : 0u) |
             (!c_abi && (node->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_LIR_CALLABLE_SENDABLE : 0u)};
+    if (good) good = lower_callable_lender(c, node, result_type, &shape.result_lender);
     if (good && throws) {
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);

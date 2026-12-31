@@ -342,18 +342,6 @@ static void unsupported(void) {
              "const shared:Slice<i64> = data[:]\nconst local:Slice<i64> = a[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
              "the Slice of the module variable `data` conflicts with the call of a function value");
-    /* A join cannot make the field arm count as a local constructor. */
-    rejected("class Box { data:Array<i64> = [1] }\n"
-             "fn make(x:Box) -> fn() { return fn() { x.data[0] = 42 } }\n"
-             "fn probe(flag:bool) { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
-             "const selected = flag ? a : box.data\nconst view:Slice<i64> = selected[:]\n"
-             "run()\nprint(view[0]) }\nprobe(false)\n",
-             "indirect call with a live Slice requires captured binding effect facts");
-    /* A function that may wait lets another task run while the view is live. */
-    rejected("fn make(x:i64) -> suspend fn() -> i64 { return fn() -> i64 { return x } }\n"
-             "fn probe() { const a = [3]\nconst run = make(7)\n"
-             "const view:Slice<i64> = a[:]\nprint(run())\nprint(view[0]) }\nprobe()\n",
-             "indirect call with a live Slice requires captured binding effect facts");
     rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
              "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
              "proven acyclic allocation layout");

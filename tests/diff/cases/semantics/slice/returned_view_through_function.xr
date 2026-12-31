@@ -1,0 +1,32 @@
+// A function value says in its type which parameter its result borrows from.
+class Box { items: Array<i64>; init() { this.items = [4, 5, 6] } }
+struct Holder { box: Box }
+fn head(xs: ref Array<i64>) -> Slice<i64> { return xs[0:2] }
+fn through(holder: ref Holder) -> Slice<i64> { return holder.box.items[0:2] }
+fn tail(xs: Slice<i64>) -> Slice<i64> { return xs[1:] }
+fn sum(xs: Slice<i64>) -> i64 {
+    var total = 0
+    for (i in 0..len(xs)) { total += xs[i] }
+    return total
+}
+fn lend(f: fn(ref Array<i64>) -> Slice<i64>) {
+    var xs = [1, 2, 3]
+    const view: Slice<i64> = f(ref xs)
+    print(view)
+    xs.push(4)
+    print(xs)
+}
+fn lendField(f: fn(ref Holder) -> Slice<i64>) {
+    var holder = Holder{box: Box()}
+    const view: Slice<i64> = f(ref holder)
+    print(view)
+    holder.box.items.push(1)
+    print(holder.box.items)
+}
+fn apply(f: fn(Slice<i64>) -> Slice<i64>, g: fn(Slice<i64>) -> i64, xs: Slice<i64>) -> i64 { return g(f(xs)) }
+fn twice(f: fn(Slice<i64>) -> Slice<i64>, xs: Slice<i64>) -> Slice<i64> { return f(f(xs)) }
+lend(head)
+lendField(through)
+const list = [1, 2, 3, 4]
+print(apply(tail, sum, list[0:]), twice(tail, list[0:]))
+print(apply((xs: Slice<i64>) => xs[2:], sum, list[0:]))

@@ -74,9 +74,6 @@ static void fixed_view_catalog(void) {
     CHECK(xr_lir_mutable_window_type(m, fixed_view_row(m, "Row"), &slices[0]) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(m);
 }
-typedef enum FixedViewAccess {
-    FIXED_AFTER_END, FIXED_WRITE_LIVE, FIXED_DROP_LIVE, FIXED_AFTER_DROP
-} FixedViewAccess;
 static void fixed_view_homes(SliceStateReadFixture *c, XrLirType fixed, XrLirType slice, uint32_t item) {
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK);
@@ -105,7 +102,7 @@ static void fixed_view_homes(SliceStateReadFixture *c, XrLirType fixed, XrLirTyp
     xr_lir_value_layouts_destroy(set);
     xrt_billing_owner_drop(billing);
 }
-static void fixed_view_local(FixedViewAccess access) {
+static void fixed_view_local(void) {
     SliceStateReadFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType fixed, ref, slice;
@@ -124,8 +121,6 @@ static void fixed_view_local(FixedViewAccess access) {
         .operands=&one,.operand_count=1});
     XrLirValue cell = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=ref,
         .operands=&array,.operand_count=1});
-    XrLirInstruction drop = {.op=XR_LIR_VALUE_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
-    if (access == FIXED_AFTER_DROP) slice_state_read_effect(&c, drop);
     XrLirValue range[] = {cell,zero,one};
     uint32_t id;
     OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, ref, &id));
@@ -135,19 +130,15 @@ static void fixed_view_local(FixedViewAccess access) {
     XrLirValue child = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=slice,
         .intrinsic=id,.operands=&c.view,.operand_count=1});
     OK(lir_view_end(c.block, c.view));
-    if (access == FIXED_AFTER_END) OK(lir_view_end(c.block, child));
-    if (access == FIXED_AFTER_END || access == FIXED_WRITE_LIVE)
-        slice_state_read_effect(&c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_UPDATE,.type=XR_LIR_UNIT,
-            .operands=range,.operand_count=3});
-    if (access == FIXED_DROP_LIVE) slice_state_read_effect(&c, drop);
-    if (access != FIXED_AFTER_END) OK(lir_view_end(c.block, child));
-    if (access == FIXED_AFTER_END || access == FIXED_WRITE_LIVE) slice_state_read_effect(&c, drop);
+    OK(lir_view_end(c.block, child));
+    slice_state_read_effect(&c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_UPDATE,.type=XR_LIR_UNIT,
+        .operands=range,.operand_count=3});
+    slice_state_read_effect(&c, (XrLirInstruction){.op=XR_LIR_VALUE_CELL_DROP,.type=XR_LIR_UNIT,
+        .operands=&cell,.operand_count=1});
     OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}));
-    CHECK(xr_lir_module_finish(c.module, NULL) == (access == FIXED_AFTER_END ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
-    if (access == FIXED_AFTER_END) {
-        c.reference = cell;
-        fixed_view_homes(&c, fixed, slice, 0);
-    }
+    OK(xr_lir_module_finish(c.module, NULL));
+    c.reference = cell;
+    fixed_view_homes(&c, fixed, slice, 0);
     xr_lir_module_destroy(c.module);
 }
 static void fixed_view_formal(void) {
@@ -190,8 +181,7 @@ static void fixed_view_formal(void) {
     xr_lir_module_destroy(c.module);
 }
 typedef enum FixedViewSlot {
-    FIXED_STATE_READ, FIXED_STATE_ARRAY, FIXED_DYNAMIC_SOURCE, FIXED_STATE_WRONG_ELEMENT, FIXED_STATE_ERASED,
-    FIXED_STATE_ALIAS_WRITE, FIXED_STATE_OTHER_WRITE
+    FIXED_STATE_READ, FIXED_STATE_ARRAY, FIXED_DYNAMIC_SOURCE, FIXED_STATE_WRONG_ELEMENT, FIXED_STATE_ERASED
 } FixedViewSlot;
 static void fixed_view_state(FixedViewSlot mode) {
     SliceStateReadFixture c = {0};
@@ -235,248 +225,29 @@ static void fixed_view_state(FixedViewSlot mode) {
         OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, ref, &id));
     } else OK(xr_lir_slice_fixed_state(c.module, XR_LIR_I64, &id));
     XrLirInstruction create = {.op=XR_LIR_CALL_INTRINSIC,.type=slice,.intrinsic=id,.operands=range,.operand_count=3};
-    if (mode == FIXED_STATE_ARRAY || mode == FIXED_DYNAMIC_SOURCE || mode == FIXED_STATE_WRONG_ELEMENT ||
-        mode == FIXED_STATE_ERASED) {
+    if (mode != FIXED_STATE_READ) {
         CHECK(xr_lir_emit_value(c.module, c.block, &create, &c.view) == XR_LIR_VERIFY_ERROR);
         xr_lir_module_destroy(c.module);
         return;
     }
     c.view = slice_state_read_value(&c, create);
-    if (mode == FIXED_STATE_ALIAS_WRITE || mode == FIXED_STATE_OTHER_WRITE) {
-        slot.bits = mode == FIXED_STATE_OTHER_WRITE;
-        XrLirValue second = slice_state_read_value(&c, slot);
-        range[0] = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_VALUE_REF_STATE,.type=ref,
-            .operands=&second,.operand_count=1});
-        slice_state_read_effect(&c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_UPDATE,.type=XR_LIR_UNIT,
-            .operands=range,.operand_count=3});
-    }
     OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, 0, &id));
     XrLirValue length = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I64,
         .intrinsic=id,.operands=&c.view,.operand_count=1});
     OK(lir_view_end(c.block, c.view));
     OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
         .operands=&length,.operand_count=1}));
-    bool valid = mode == FIXED_STATE_READ || mode == FIXED_STATE_OTHER_WRITE;
-    CHECK(xr_lir_module_finish(c.module, NULL) == (valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
-    xr_lir_module_destroy(c.module);
-}
-/* An incoming ref [i64;1] may point at a mutable State slot of precisely
- * that type. It cannot name the bytes of an Array or of an [i64;2]. */
-static void fixed_view_formal_slot(uint32_t count, bool borrow_formal) {
-    SliceStateReadFixture c = {0};
-    OK(xr_lir_module_create(NULL, &c.module));
-    XrLirType fixed, ref, slice;
-    OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, 1, &fixed));
-    OK(xr_lir_value_ref_type(c.module, fixed, &ref));
-    OK(xr_lir_slice_type(c.module, XR_LIR_I64, &slice));
-    XrLirStateSlot slot = {.mutable=true,.size=8,.alignment=8};
-    XrLirType slot_ref = 0;
-    if (count) {
-        OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, count, &slot.payload));
-        OK(xr_lir_value_ref_type(c.module, slot.payload, &slot_ref));
-        slot.size = 8 * count;
-    } else {
-        slot.payload = XR_LIR_ARRAY;
-        slot.array_element = XR_LIR_I64;
-    }
-    OK(xr_lir_slice_catalog_install(c.module));
-    XrLirStateModule module = {0};
-    OK(xr_lir_set_state_layout(c.module, &(XrLirStateLayout){.modules=&module,.module_count=1,.slots=&slot,
-        .slot_count=1,.payload_size=slot.size,.payload_alignment=8}));
-    XrLirType parameters[] = {ref,XR_LIR_STATE};
-    XrLirFunctionSpec entry = {.name="start",.name_length=5,.result=XR_LIR_UNIT,
-        .parameters=parameters+1,.parameter_count=1};
-    OK(xr_lir_declare_function(c.module, &entry, &c.root));
-    OK(xr_lir_set_state_entry(c.module, c.root));
-    OK(xr_lir_define_function(c.module, c.root));
-    OK(xr_lir_add_block(c.module, c.root, NULL, 0, &c.block));
-    OK(xr_lir_set_entry(c.module, c.root, c.block));
-    OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}));
-    XrLirFunctionSpec spec = {.name="edit",.name_length=4,.result=XR_LIR_I64,
-        .parameters=parameters,.parameter_count=2};
-    OK(xr_lir_declare_function(c.module, &spec, &c.root));
-    OK(xr_lir_define_function(c.module, c.root));
-    XrLirValue formal, state;
-    OK(xr_lir_function_parameter(c.module, c.root, 0, &formal));
-    OK(xr_lir_function_parameter(c.module, c.root, 1, &state));
-    OK(xr_lir_add_block(c.module, c.root, NULL, 0, &c.block));
-    OK(xr_lir_set_entry(c.module, c.root, c.block));
-    c.reference = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,.type=XR_LIR_STATE_REF,
-        .operands=&state,.operand_count=1});
-    XrLirValue zero = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64});
-    XrLirValue one = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64,.bits=1});
-    XrLirValue range[] = {borrow_formal ? formal : c.reference,zero,one};
-    uint32_t id;
-    if (borrow_formal) OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, ref, &id));
-    else if (count) OK(xr_lir_slice_fixed_state(c.module, XR_LIR_I64, &id));
-    else OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, XR_LIR_STATE_REF, &id));
-    c.view = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=slice,
-        .intrinsic=id,.operands=range,.operand_count=3});
-    range[0] = borrow_formal ? slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_VALUE_REF_STATE,
-        .type=slot_ref,.operands=&c.reference,.operand_count=1}) : formal;
-    slice_state_read_effect(&c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_UPDATE,.type=XR_LIR_UNIT,
-        .operands=range,.operand_count=3});
-    OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, 0, &id));
-    XrLirValue length = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I64,
-        .intrinsic=id,.operands=&c.view,.operand_count=1});
-    OK(lir_view_end(c.block, c.view));
-    OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=&length,.operand_count=1}));
-    XrLirDiagnostic diagnostic = {0};
-    XrLirStatus status = xr_lir_module_finish(c.module, &diagnostic);
-    if (count == 1) {
-        CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "live readonly Slice loan"));
-    } else {
-        if (status != XR_LIR_OK) fprintf(stderr, "slot length=%u formal loan=%d: %s\n", count, borrow_formal, diagnostic.message);
-        OK(status);
-    }
-    xr_lir_module_destroy(c.module);
-}
-typedef enum FixedViewJoin {
-    FIXED_JOIN_LOCAL, FIXED_JOIN_SLOT, FIXED_JOIN_DIFFERENT_LENGTH,
-    FIXED_JOIN_DIFFERENT_SLOT, FIXED_JOIN_INPUTS, FIXED_JOIN_MIXED_DISJOINT,
-    FIXED_JOIN_ARRAY_ALIAS, FIXED_JOIN_FIXED_ALIAS, FIXED_JOIN_MIXED_ALIAS
-} FixedViewJoin;
-static void fixed_view_join_write(SliceStateReadFixture *c, FixedViewJoin mode, XrLirType fixed,
-    XrLirType ref, XrLirValue range[3]) {
-    if (mode == FIXED_JOIN_ARRAY_ALIAS) {
-        XrLirValue array = slice_state_read_value(c, (XrLirInstruction){.op=XR_LIR_STATE_READ,
-            .type=XR_LIR_ARRAY,.operands=&c->reference,.operand_count=1});
-        XrLirValue args[] = {c->reference,array};
-        slice_state_read_effect(c, (XrLirInstruction){.op=XR_LIR_STATE_WRITE,.type=XR_LIR_UNIT,
-            .operands=args,.operand_count=2});
-        slice_state_read_effect(c, (XrLirInstruction){.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
-            .operands=&array,.operand_count=1});
-        return;
-    }
-    if (mode == FIXED_JOIN_LOCAL) {
-        XrLirValue array = slice_state_read_value(c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_NEW,.type=fixed,
-            .operands=&range[2],.operand_count=1});
-        range[0] = slice_state_read_value(c, (XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=ref,
-            .operands=&array,.operand_count=1});
-    } else {
-        range[0] = slice_state_read_value(c, (XrLirInstruction){.op=XR_LIR_VALUE_REF_STATE,.type=ref,
-            .operands=&c->reference,.operand_count=1});
-    }
-    slice_state_read_effect(c, (XrLirInstruction){.op=XR_LIR_FIXED_ARRAY_UPDATE,.type=XR_LIR_UNIT,
-        .operands=range,.operand_count=3});
-    if (mode == FIXED_JOIN_LOCAL)
-        slice_state_read_effect(c, (XrLirInstruction){.op=XR_LIR_VALUE_CELL_DROP,.type=XR_LIR_UNIT,
-            .operands=range,.operand_count=1});
-}
-/* One selected window survives both edge cleanups. A write must be safe
- * for every possible source, including the second arm of a mixed join. */
-static void fixed_view_join(FixedViewJoin mode) {
-    SliceStateReadFixture c = {0};
-    OK(xr_lir_module_create(NULL, &c.module));
-    XrLirType fixed, longer, ref, slice;
-    OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, 1, &fixed));
-    OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, 2, &longer));
-    OK(xr_lir_value_ref_type(c.module, fixed, &ref));
-    OK(xr_lir_slice_type(c.module, XR_LIR_I64, &slice));
-    OK(xr_lir_slice_catalog_install(c.module));
-    XrLirStateModule module = {0};
-    XrLirStateSlot slots[3] = {{0}};
-    const bool conflict = mode == FIXED_JOIN_ARRAY_ALIAS || mode == FIXED_JOIN_FIXED_ALIAS ||
-        mode == FIXED_JOIN_MIXED_ALIAS;
-    const bool inputs = mode == FIXED_JOIN_INPUTS;
-    const bool mixed = mode == FIXED_JOIN_MIXED_ALIAS || mode == FIXED_JOIN_MIXED_DISJOINT;
-    for (uint32_t n = 0; n < 3; ++n) {
-        XrLirType type = n == 2 || mode == FIXED_JOIN_FIXED_ALIAS || mode == FIXED_JOIN_DIFFERENT_SLOT || (n == 1 && mixed) ?
-            fixed : mode == FIXED_JOIN_DIFFERENT_LENGTH ? longer : XR_LIR_ARRAY;
-        slots[n] = (XrLirStateSlot){.payload=type,.mutable=true,.size=type == longer ? 16 : 8,
-            .offset=n * 16,.alignment=8,.array_element=type == XR_LIR_ARRAY ? XR_LIR_I64 : 0};
-    }
-    OK(xr_lir_set_state_layout(c.module, &(XrLirStateLayout){.modules=&module,.module_count=1,.slots=slots,
-        .slot_count=3,.payload_size=48,.payload_alignment=8}));
-    XrLirType parameters[] = {slice,slice,XR_LIR_I1,XR_LIR_STATE};
-    XrLirFunctionSpec spec = {.name="select",.name_length=6,.result=XR_LIR_I64,
-        .parameters=parameters+(inputs ? 0 : 2),.parameter_count=inputs ? 4 : 2};
-    OK(xr_lir_declare_function(c.module, &spec, &c.root));
-    OK(xr_lir_set_state_entry(c.module, c.root));
-    OK(xr_lir_define_function(c.module, c.root));
-    XrLirValue flag, state;
-    OK(xr_lir_function_parameter(c.module, c.root, spec.parameter_count - 2, &flag));
-    OK(xr_lir_function_parameter(c.module, c.root, spec.parameter_count - 1, &state));
-    OK(xr_lir_add_block(c.module, c.root, NULL, 0, &c.block));
-    OK(xr_lir_set_entry(c.module, c.root, c.block));
-    XrLirBlock arms[2], join;
-    for (uint32_t n = 0; n < 2; ++n) OK(xr_lir_add_block(c.module, c.root, NULL, 0, &arms[n]));
-    OK(xr_lir_add_block(c.module, c.root, &slice, 1, &join));
-    XrLirValue zero = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64});
-    XrLirValue one = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64,.bits=1});
-    XrLirValue range[] = {{0},zero,one}, views[2];
-    OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-        .operands=&flag,.operand_count=1,.edge_count=2,.edges={{arms[0],NULL,0},{arms[1],NULL,0}}}));
-    uint32_t id;
-    for (uint32_t n = 0; n < 2; ++n) {
-        c.block = arms[n];
-        if (inputs) OK(xr_lir_function_parameter(c.module, c.root, n, &views[n]));
-        else {
-            range[0] = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,
-                .type=XR_LIR_STATE_REF,.bits=n,.operands=&state,.operand_count=1});
-            if (slots[n].payload == XR_LIR_ARRAY)
-                OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, XR_LIR_STATE_REF, &id));
-            else OK(xr_lir_slice_fixed_state(c.module, XR_LIR_I64, &id));
-            views[n] = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=slice,
-                .intrinsic=id,.operands=range,.operand_count=3});
-        }
-        OK(xr_lir_set_terminator(c.module, c.block, &(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
-            .edge_count=1,.edges={{join,&views[n],1}}}));
-    }
-    c.block = join;
-    OK(xr_lir_block_parameter(c.module, join, 0, &c.view));
-    OK(lir_view_end(join, views[0]));
-    OK(lir_view_end(join, views[1]));
-    c.reference = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,
-        .type=XR_LIR_STATE_REF,.bits=conflict ? 1 : 2,.operands=&state,.operand_count=1});
-    fixed_view_join_write(&c, mode, fixed, ref, range);
-    OK(xr_lir_slice_operation(c.module, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, 0, &id));
-    XrLirValue length = slice_state_read_value(&c, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I64,
-        .intrinsic=id,.operands=&c.view,.operand_count=1});
-    OK(lir_view_end(join, c.view));
-    OK(xr_lir_set_terminator(c.module, join, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=&length,.operand_count=1}));
-    if (inputs) {
-        const XrLirSliceFunctionFact facts[] = {{0}, {.function=1,.parameter_count=4,.result_parameter=UINT32_MAX,
-            .available=true,.write={0,1}}};
-        const XrLirSliceEffect write = {XR_LIR_SLICE_EFFECT_SLOT,2};
-        OK(xr_lir_internal_slice_effects_set(c.module, (XrLirSliceFactsView){.functions=facts,.function_count=1,
-            .terms=&write,.term_count=1}));
-    }
-    XrLirDiagnostic diagnostic = {0};
-    XrLirStatus status = xr_lir_module_finish(c.module, &diagnostic);
-    if (conflict) CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "live readonly Slice loan"));
-    else OK(status);
+    OK(xr_lir_module_finish(c.module, NULL));
     xr_lir_module_destroy(c.module);
 }
 static void fixed_view_cases(void) {
     fixed_view_catalog();
-    fixed_view_local(FIXED_AFTER_END);
-    fixed_view_local(FIXED_WRITE_LIVE);
-    fixed_view_local(FIXED_DROP_LIVE);
-    fixed_view_local(FIXED_AFTER_DROP);
+    fixed_view_local();
     fixed_view_formal();
     fixed_view_state(FIXED_STATE_READ);
     fixed_view_state(FIXED_STATE_ARRAY);
     fixed_view_state(FIXED_DYNAMIC_SOURCE);
     fixed_view_state(FIXED_STATE_WRONG_ELEMENT);
     fixed_view_state(FIXED_STATE_ERASED);
-    fixed_view_state(FIXED_STATE_ALIAS_WRITE);
-    fixed_view_state(FIXED_STATE_OTHER_WRITE);
-    fixed_view_formal_slot(1, false);
-    fixed_view_formal_slot(1, true);
-    fixed_view_formal_slot(0, false);
-    fixed_view_formal_slot(2, false);
-    fixed_view_formal_slot(2, true);
-    fixed_view_join(FIXED_JOIN_LOCAL);
-    fixed_view_join(FIXED_JOIN_SLOT);
-    fixed_view_join(FIXED_JOIN_DIFFERENT_LENGTH);
-    fixed_view_join(FIXED_JOIN_ARRAY_ALIAS);
-    fixed_view_join(FIXED_JOIN_FIXED_ALIAS);
-    fixed_view_join(FIXED_JOIN_MIXED_ALIAS);
-    fixed_view_join(FIXED_JOIN_DIFFERENT_SLOT);
-    fixed_view_join(FIXED_JOIN_INPUTS);
-    fixed_view_join(FIXED_JOIN_MIXED_DISJOINT);
 }
 #endif // LIR_FIXED_VIEW_CASES_H

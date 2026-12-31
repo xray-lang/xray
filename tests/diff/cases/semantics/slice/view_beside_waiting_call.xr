@@ -1,0 +1,10 @@
+// A view of a local array stays while a function value waits.
+fn make(x: i64) -> suspend fn() -> i64 { return fn() -> i64 { Task.yieldNow(); return x } }
+fn probe() {
+    const a = [3]
+    const run = make(7)
+    const view: Slice<i64> = a[:]
+    print(run())
+    print(view[0])
+}
+probe()

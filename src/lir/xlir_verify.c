@@ -297,11 +297,8 @@ static bool lir_slice_cleanup_target(const XrLirModule *m, const XrLirFunctionDa
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, (uint32_t)id);
     XrLirSliceIntrinsic role;
     if (!definition || definition->result != id || definition->type != value.type) return false;
-    if (definition->op == XR_LIR_CALL) {
-        XrLirSliceFunctionFact fact;
-        return xr_lir_internal_slice_function_fact(m, definition->callee, &fact) == XR_LIR_OK &&
-            fact.available && fact.result_parameter < definition->operand_count;
-    }
+    if (definition->op == XR_LIR_CALL || definition->op == XR_LIR_CALL_INDIRECT)
+        return xr_lir_internal_call_lender(m, f, definition) != UINT32_MAX;
     return definition->op == XR_LIR_CALL_INTRINSIC && xr_lir_slice_intrinsic_view(m, definition->intrinsic, &role) == XR_LIR_OK &&
         xr_lir_slice_role_creates(role.operation);
 }
@@ -1999,6 +1996,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f,
         f->result == XR_LIR_STATE || f->result == XR_LIR_STATE_REF ||
         f->value_count > f->value_capacity || (f->value_count && !f->values) ||
         (f->parameter_count && (!f->parameters || !f->parameter_types)) ||
+        !xr_lir_internal_result_lender_valid(m, f->result, f->result_lender, f->parameter_count) ||
         !xr_lir_internal_callable_parameters_valid(m, f->parameter_types, f->parameter_count,
             f->callable_parameters, f->callable_parameter_count, false) ||
         !xr_lir_internal_closure_target_valid(m, f))
@@ -2374,7 +2372,6 @@ static XrLirStatus lir_held_chains(const XrLirModule *m, const XrLirFunctionData
 
 #include "xlir_callable_cycles.inc.c"
 #include "xlir_callable_bounds.inc.c"
-#include "xlir_slice_facts.inc.c"
 #include "xlir_slice_verify.inc.c"
 
 typedef struct LirStartupRole {
@@ -2452,8 +2449,6 @@ static XrLirStatus lir_verify_inventory(const XrLirModule *m, XrLirDiagnostic *d
         return lir_status_error(d, XR_LIR_INVALID_ARGUMENT, "invalid literal inventory");
     if (!xr_lir_internal_types_valid(m) || !xr_lir_internal_map_literals_valid(m))
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "constructed type pool is invalid");
-    if (m->slice_facts && !lir_slice_effects_valid(m,m->slice_facts->view))
-        return lir_status_error(d,XR_LIR_VERIFY_ERROR,"Slice receiving summary is invalid");
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_WITH_CAPACITY] = {{0}};
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2] = {{0}};
     uint32_t array_u8_append_bytes[2] = {0}, array_u8_repeat_bytes[2] = {0}, array_string_vacate = 0;

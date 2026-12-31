@@ -413,7 +413,6 @@ static void c_admit(LirC *c) {
         if (!c_request_poll(c))
             return;
         c->error_metadata |= c->view.task_error_literal != 0;
-        c_view_admit_signature(c);
         c_array_admit_shapes(c);
         if (!lir_definition_cell_captures(c->request->module,c->function,&c->view)) {
             c_error(c,XR_LIR_C_UNSUPPORTED,"Cell values require a verified capture formal; Cell result and host ABI remain closed");

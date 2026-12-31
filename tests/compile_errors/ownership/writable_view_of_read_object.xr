@@ -1,0 +1,2 @@
+// A method that only reads its object cannot lend it for writing.
+interface Room { window() -> MutSlice<i64> }

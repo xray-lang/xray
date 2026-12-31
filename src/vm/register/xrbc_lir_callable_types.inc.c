@@ -40,9 +40,8 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     uint32_t family = type == XR_LIR_ARRAY ? rbc_lir_array_family(element) : XR_RBC_ARRAY_FAMILY_COUNT;
     bool inline_array = type == XR_LIR_ARRAY && family == XR_RBC_ARRAY_FAMILY_COUNT;
     XrLirTypeView view;
-    bool scoped_bytes = xr_lir_type_view(input, type, &view) == XR_LIR_OK &&
-        view.kind == XR_LIR_TYPE_SLICE && view.element == XR_LIR_U8 && view.count == 1;
-    if (scoped_bytes || inline_array || xr_lir_hash_table_type(input, type) ||
+    const bool slice = xr_lir_type_view(input, type, &view) == XR_LIR_OK && view.kind == XR_LIR_TYPE_SLICE;
+    if (slice || inline_array || xr_lir_hash_table_type(input, type) ||
         (xr_lir_class_payload(input, type, NULL) && !xr_lir_class_storage(input, type)) ||
         rbc_lir_inline_signature_home_type(input, type) ||
         rbc_lir_nullable_json_scalar(input, type) ||
@@ -160,7 +159,7 @@ static XrRbcCompileStatus rbc_lir_callable_types(const XrLirModule *input, const
             return rbc_lir_error(diagnostic, XR_RBC_COMPILE_OUT_OF_MEMORY,
                 "cannot own invocation parameters", (XrLirSource){0});
         types[ordinal] = (XrRbcCallableType){.parameters=parameters,
-            .parameter_count=signature.parameter_count, .flags=signature.flags};
+            .parameter_count=signature.parameter_count, .flags=signature.flags, .result_lender=signature.result_lender};
         const XrtValuePlan *error = NULL;
         if (signature.throws && xr_lir_value_layouts_lookup(layouts,
             (XrLirValueLayoutKey){signature.error_type,0,0}, &error,

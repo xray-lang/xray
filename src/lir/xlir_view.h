@@ -10,6 +10,14 @@
 #define XLIR_VIEW_H
 #include "xlir_builder.h"
 
+/* A Slice formal shows what its caller keeps. Any other Slice has a keeper of
+ * the storage that it shows. */
+typedef enum XrLirSliceStorage {
+    XR_LIR_SLICE_STORAGE_NONE,
+    XR_LIR_SLICE_STORAGE_BORROWED_FORMAL,
+    XR_LIR_SLICE_STORAGE_LOCAL_KEEPER
+} XrLirSliceStorage;
+
 /* Natural borrowed window operations use no ViewFrame or ViewCell operand.
  * Only the shared verifier may turn these closed instructions into loan facts. */
 typedef enum XrLirSliceOperation {

@@ -26,6 +26,7 @@ typedef struct XrLirFunctionSpec {
     const XrLirType *parameters;
     uint32_t parameter_count;
     XrLirType result;
+    uint32_t result_lender; /* See XrLirFunctionView. */
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     uint32_t native_entry;

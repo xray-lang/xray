@@ -43,33 +43,17 @@ static void ownership_free(void *memory) {
     --live_allocations; live_bytes -= allocation->bytes;
     xr_free(allocation);
 }
-static bool failed_initial_resize, failed_growth;
-static void *ownership_reallocate(void *memory, size_t bytes) {
-    if (attempt == fail_at) {
-        if (memory) failed_growth = true;
-        else failed_initial_resize = true;
-    }
-    void *moved = ownership_allocate(bytes);
-    if (!moved || !memory) return moved;
-    size_t kept = ((OwnershipAllocation *)memory - 1)->bytes;
-    memcpy(moved, memory, kept < bytes ? kept : bytes);
-    ownership_free(memory);
-    return moved;
-}
 #undef xr_malloc
 #undef xr_calloc
-#undef xr_realloc
 #undef xr_free
 #define xr_malloc(bytes) ownership_allocate(bytes)
 #define xr_calloc(count, size) ownership_callocate(count, size)
-#define xr_realloc(memory, bytes) ownership_reallocate(memory, bytes)
 #define xr_free(memory) ownership_free(memory)
 #include "lir/xlir_verify.c"
 #include "lir_array_fixture.h"
 #include "lir_ownership_fixture.h"
 #include "lir_record_fixture.h"
 #include "lir_slice_ownership_fixture.h"
-#include "lir_slice_callable_fixture.h"
 #include "lir_slice_cleanup_fixture.h"
 #include "lir_array_forwarding_fixture.h"
 
@@ -114,43 +98,6 @@ static void sweep(XrLirModule *input, const XrLirOwnershipTypeFact *types, uint3
     xr_lir_ownership_plan_destroy(output);
     CHECK(!live_allocations && !live_bytes);
     printf("ownership snapshot failure points: %zu (verifier %zu)\n", count, verification);
-}
-
-/* Each block parameter joins a different pair of borrowed inputs. The
- * ninth pair grows the verifier's first allocation of eight choices. */
-static void slice_choice_sweep(void) {
-    enum { PAIRS = 9, INPUTS = PAIRS + 1 };
-    XrLirModule *m = NULL;
-    OK(xr_lir_module_create(NULL, &m));
-    OK(xr_lir_slice_catalog_install(m));
-    XrLirType slice, types[INPUTS + 1];
-    OK(xr_lir_slice_type(m, XR_LIR_I64, &slice));
-    for (uint32_t n = 0; n < INPUTS; ++n) types[n] = slice;
-    types[INPUTS] = XR_LIR_I1;
-    XrLirFunction function = {0};
-    XrLirBlock entry = slice_callable_function(m, "choices", types, INPUTS + 1, &function), join = {0};
-    OK(xr_lir_add_block(m, function, types, PAIRS, &join));
-    XrLirValue args[INPUTS], flag;
-    for (uint32_t n = 0; n < INPUTS; ++n) OK(xr_lir_function_parameter(m, function, n, &args[n]));
-    OK(xr_lir_function_parameter(m, function, INPUTS, &flag));
-    OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-        .operands=&flag,.operand_count=1,.edge_count=2,.edges={{join,args,PAIRS},{join,args+1,PAIRS}}}));
-    for (uint32_t n = 0; n < INPUTS; ++n) OK(lir_view_end(join, args[n]));
-    XrLirValue answer = {0};
-    for (uint32_t n = 0; n < PAIRS; ++n) {
-        XrLirValue selected;
-        OK(xr_lir_block_parameter(m, join, n, &selected));
-        answer = slice_callable_role(m, join, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, &selected, 1);
-        OK(lir_view_end(join, selected));
-    }
-    slice_callable_return(join, answer);
-    const XrLirSliceFunctionFact rows[] = {{0}, {.function=function.id,.parameter_count=INPUTS + 1,
-        .result_parameter=UINT32_MAX,.available=true}};
-    OK(xr_lir_internal_slice_effects_set(m, (XrLirSliceFactsView){.functions=rows,.function_count=1}));
-    OK(xr_lir_module_finish(m, NULL));
-    failed_initial_resize = failed_growth = false;
-    sweep(m, NULL, 0);
-    CHECK(failed_initial_resize && failed_growth);
 }
 
 static void rejected_after_collection(void) {
@@ -204,11 +151,8 @@ int main(void) {
     CHECK(xr_lir_value_layouts_ownership(layouts,&types,&type_count)==XR_LIR_VALUE_LAYOUT_OK&&type_count==2);
     sweep(record,types,type_count); xr_lir_value_layouts_destroy(layouts); xrt_billing_owner_drop(billing);
     rejected_after_collection();
-    XrLirModule *callable=slice_callable_fixture(SLICE_CALLABLE_DIRECT);
-    OK(xr_lir_module_finish(callable,NULL));sweep(callable,NULL,0);
     SliceCleanupFixture cleanup=slice_cleanup_fixture(XR_LIR_I64,SLICE_CLEANUP_BRANCH,false);
     OK(xr_lir_module_finish(cleanup.module,NULL));sweep(cleanup.module,NULL,0);
-    slice_choice_sweep();
     puts("LIR ownership snapshot allocation failures passed");
     return 0;
 }

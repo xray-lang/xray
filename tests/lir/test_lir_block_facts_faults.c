@@ -70,58 +70,6 @@ static XrLirModule *fact_module(XrLirBlock *late) {
     }
     return module;
 }
-/* A failed relocation cannot publish a partial directory. Successful
- * publication retains the receiver's allocations, even at the memory limit. */
-static void slice_publication(void) {
-    XrLirModule *m = NULL;
-    REQUIRE(xr_lir_module_create(NULL, &m) == XR_LIR_OK);
-    XrLirType parameters[2];
-    REQUIRE(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT}, parameters) == XR_LIR_OK);
-    REQUIRE(xr_lir_slice_type(m, XR_LIR_I64, &parameters[1]) == XR_LIR_OK);
-    XrLirFunction f;
-    REQUIRE(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="relay", .name_length=5,
-        .parameters=parameters, .parameter_count=2, .result=XR_LIR_UNIT}, &f) == XR_LIR_OK);
-    XrLirSliceWriter write = {0};
-    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, false, &write) == XR_LIR_INVALID_ARGUMENT);
-    REQUIRE(xr_lir_internal_slice_prepare(1, SIZE_MAX, 1, true, &write) == XR_LIR_OUT_OF_MEMORY);
-    REQUIRE(xr_lir_internal_slice_prepare(1, 1, SIZE_MAX, true, &write) == XR_LIR_OUT_OF_MEMORY);
-    fact_attempts = 0;
-    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OK);
-    size_t sites = fact_attempts;
-    REQUIRE(sites && write.owner && write.functions && write.terms && write.callback_loans);
-    xr_lir_slice_facts_destroy(write.owner);
-    write = (XrLirSliceWriter){0};
-    for (size_t point = 0; point < sites; ++point) {
-        fact_attempts = 0;
-        fact_fail_at = point;
-        REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OUT_OF_MEMORY);
-        REQUIRE(!write.owner && !write.functions && !write.terms && !write.callback_loans);
-        REQUIRE(!fact_live && !fact_bytes && !m->slice_facts);
-    }
-    fact_fail_at = SIZE_MAX;
-    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OK);
-    XrLirSliceWriter original = write;
-    REQUIRE(xr_lir_internal_slice_prepare(1, 0, 0, true, &write) == XR_LIR_INVALID_ARGUMENT);
-    write.functions[f.id] = (XrLirSliceFunctionFact){.function=f.id, .parameter_count=2, .available=true,
-        .result_parameter=UINT32_MAX, .write={0,1}, .callback_loans={0,1}};
-    write.terms[0] = (XrLirSliceEffect){XR_LIR_SLICE_EFFECT_CALLBACK, 0};
-    write.callback_loans[0] = (XrLirSliceCallbackLoan){0, XR_LIR_SLICE_EFFECT_PARAMETER, 2};
-    REQUIRE(xr_lir_internal_slice_publish(m, &write) == XR_LIR_INVALID_ARGUMENT);
-    REQUIRE(!m->slice_facts && write.owner == original.owner);
-    write.callback_loans[0].loan_parameter = 1;
-    fact_fail_at = fact_attempts;
-    REQUIRE(xr_lir_internal_slice_publish(m, &write) == XR_LIR_OK && fact_attempts == fact_fail_at);
-    REQUIRE(!write.owner && !write.functions && !write.terms && !write.callback_loans);
-    XrLirSliceFactsView received;
-    REQUIRE(xr_lir_slice_facts_view(m->slice_facts, &received) == XR_LIR_OK);
-    REQUIRE(received.functions == original.functions && received.terms == original.terms &&
-        received.callback_loans == original.callback_loans);
-    fact_fail_at = SIZE_MAX;
-    xr_lir_module_destroy(m);
-    REQUIRE(!fact_live && !fact_bytes);
-    printf("Slice receiver: %zu allocation failures, publication without copying\n", sites);
-}
-
 /* A Buffer lends its window to a helper that may wait only for some
  * callbacks. The declared upper bound alone does not refuse the call. */
 static void borrow_paths(void) {
@@ -166,10 +114,6 @@ static void borrow_paths(void) {
     REQUIRE(xr_lir_emit_effect(m,body,&(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,.type=XR_LIR_UNIT,
         .operands=args,.operand_count=2})==XR_LIR_OK);
     REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
-    XrLirSliceFunctionFact facts[4]={{0}};
-    for (uint32_t i=1;i<=3;++i) facts[i]=(XrLirSliceFunctionFact){.function=i,.parameter_count=m->functions[i-1].parameter_count,
-        .available=true,.result_parameter=UINT32_MAX};
-    REQUIRE(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=facts,.function_count=3})==XR_LIR_OK);
     XrLirDiagnostic d;
     size_t live=fact_live,bytes=fact_bytes;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
@@ -280,7 +224,6 @@ static void wait_and_landing(void) {
 }
 
 int main(void) {
-    slice_publication();
     borrow_paths();
     wait_and_landing();
     size_t sites=0;

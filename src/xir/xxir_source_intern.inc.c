@@ -162,10 +162,33 @@ static bool source_type_has_view(const SourceContext *ctx, XrXirType type) {
 static bool source_can_lend_view(const SourceContext *ctx, XrXirCallableParameter parameter) {
     return parameter.mode == XR_PARAM_REF || source_type_has_view(ctx, parameter.type);
 }
-static bool source_view_result_has_one_source(SourceContext *ctx, uint32_t sources) {
-    return sources == 1 || source_fail(ctx, NULL, XR_XIR_BAD_TYPE, sources ?
-        "E0384: the result is a view, and more than one parameter can be what it borrows from" :
+/* Whether TYPE is or holds a view that can write. */
+static bool source_type_writes_view(const SourceContext *ctx, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    if (node && node->kind == XR_XIR_TYPE_NULLABLE) return source_type_writes_view(ctx, node->element);
+    for (uint32_t p = 0; node && node->kind == XR_XIR_TYPE_TUPLE && p < node->parameter_count; ++p)
+        if (source_type_writes_view(ctx, node->parameters[p].type)) return true;
+    return node && node->kind == XR_XIR_TYPE_MUT_SLICE;
+}
+/* The result of a function type borrows from one parameter that may lend it,
+ * or from the object that the method belongs to. */
+static bool source_view_result_has_source(SourceContext *ctx, const XrXirTypeNode *signature) {
+    const XrXirCallableParameter *lender = NULL;
+    uint32_t sources = 0;
+    for (uint32_t p = 0; p < signature->parameter_count; ++p) {
+        if (!source_can_lend_view(ctx, signature->parameters[p])) continue;
+        lender = &signature->parameters[p]; ++sources;
+    }
+    const bool receiver = !sources && (signature->flags & XR_XIR_CALLABLE_LENDS_RECEIVER);
+    if (sources > 1) return source_fail(ctx, NULL, XR_XIR_BAD_TYPE,
+        "E0384: the result is a view, and more than one parameter can be what it borrows from");
+    if (!sources && !receiver) return source_fail(ctx, NULL, XR_XIR_BAD_TYPE,
         "E0384: the result is a view, and no parameter is a view or a ref that it can borrow from");
+    if (!source_type_writes_view(ctx, signature->result) ||
+        (lender && (lender->mode == XR_PARAM_REF || source_type_writes_view(ctx, lender->type)))) return true;
+    return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, receiver ?
+        "E0384: the result can write, but this method only reads the object that it borrows from; return a `Slice`" :
+        "E0384: the result can write, but the parameter that it borrows from can only be read; return a `Slice`, or take the parameter by `ref`");
 }
 #define SOURCE_VIEW_STORED "E0383: a view cannot be stored in another value, because it only borrows its data"
 /* The checker refuses these types without a place. Here the place is known. A
@@ -182,10 +205,7 @@ static bool source_type_keeps_no_view(SourceContext *ctx, const XrXirTypeNode *n
             SOURCE_VIEW_STORED);
     }
     if (!source_type_has_view(ctx, node->result)) return true;
-    uint32_t sources = 0;
-    for (uint32_t p = 0; p < node->parameter_count; ++p)
-        if (source_can_lend_view(ctx, node->parameters[p])) ++sources;
-    return source_view_result_has_one_source(ctx, sources);
+    return source_view_result_has_source(ctx, node);
 }
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type);
 /* A function type that is kept inside another one says whether a call waits, and
@@ -350,6 +370,16 @@ static bool source_signature(SourceContext *ctx, const XrXirCallableParameter *p
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"what this function throws is not known here yet");
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CALLABLE, error_type,
         parameters, count, result, 0, 0, {0}}, type);
+}
+/* The type of a method without the object that it is called on. A view that the
+ * method gives borrows from that object if no parameter can lend it. */
+static bool source_method_signature(SourceContext *ctx, const XrXirCallableParameter *parameters,
+    uint32_t count, XrXirType result, XrXirType error_type, XrXirType *type) {
+    bool lends = source_type_has_view(ctx, result);
+    for (uint32_t p = 0; p < count && lends; ++p) lends = !source_can_lend_view(ctx, parameters[p]);
+    if (!lends || error_type == XR_XIR_UNIT) return source_signature(ctx, parameters, count, result, error_type, type);
+    return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CALLABLE, error_type,
+        parameters, count, result, XR_XIR_CALLABLE_LENDS_RECEIVER, 0, {0}}, type);
 }
 static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
     const XrXirTypeNode *actual=xr_xir_callable_signature(&ctx->types,*type);

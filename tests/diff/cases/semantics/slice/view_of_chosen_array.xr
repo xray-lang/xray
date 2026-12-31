@@ -1,0 +1,14 @@
+// What `?:` gives is a value of its own, so a write to the field leaves the view alone.
+class Box { data: Array<i64> = [1] }
+fn make(x: Box) -> fn() { return fn() { x.data[0] = 42 } }
+fn probe(flag: bool) {
+    const box = Box()
+    const run = make(box)
+    const a = [3]
+    const selected = flag ? a : box.data
+    const view: Slice<i64> = selected[:]
+    run()
+    print(view[0], box.data[0])
+}
+probe(false)
+probe(true)

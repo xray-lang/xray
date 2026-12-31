@@ -106,19 +106,8 @@ static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcVal
         return rbc_callable_accepts(module,expected.type+1,rbc_value_signature(module,code,value));
     if (expected.kind == XR_RBC_CALLABLE_HOME) {
         const XrtValueImage *image = xr_rbc_module_value_image(module);
-        if (rbc_callable_scoped_bytes(image, expected.type)) {
-            if (!rbc_value_slice(module, code, value)) return false;
-            const XrLirValueHome *home = rbc_value_home(code, value);
-            if (home->type != expected.type || home->view_storage != XR_LIR_SLICE_STORAGE_LOCAL_KEEPER ||
-                !code->homes->events) return false;
-            for (size_t n = 0; n < code->homes->event_count; ++n) {
-                const XrLirHomeEvent *event = &code->homes->events[n];
-                if (event->kind == XR_LIR_OWNERSHIP_VIEW_VALUE && event->source == value &&
-                    event->view_operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW &&
-                    event->view_workspace == home->view_workspace) return true;
-            }
-            return false;
-        }
+        if (rbc_callable_window(image, expected.type))
+            return rbc_value_slice(module, code, value) && rbc_value_home(code, value)->type == expected.type;
         return (rbc_value_container(module, code, value, false) || rbc_value_inline(module, code, value, false)) &&
             rbc_callable_image_value(module, rbc_value_home(code, value)->type, expected);
     }
@@ -211,7 +200,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) return rbc_value_function_new_valid(module,code,function,access);
     if (access.operation==XR_RBC_VALUE_FUNCTION_CALL) {
-        if (access.other || !access.index || access.index>module->callable_type_count ||
+        if (!access.index || access.index>module->callable_type_count ||
             access.index!=rbc_value_signature(module,code,access.source) ||
             access.first>code->argument_count || access.count>code->argument_count-access.first ||
             (access.count && !code->arguments) || access.window>=function->register_count) return false;
@@ -224,7 +213,8 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
                 !rbc_value_callable_pod(module, code, function, value, expected) :
                 !rbc_value_callable_argument(module, code, function, value, expected)) return false;
         }
-        return rbc_value_callable_result(module, code, function, access.result, signature->result);
+        if (signature->result_lender) return rbc_value_slice_indirect_call(module, code, access) != NULL;
+        return !access.other && rbc_value_callable_result(module, code, function, access.result, signature->result);
     }
     /* The same value again: neither side of the alias owns an environment. */
     return access.operation==XR_RBC_VALUE_FUNCTION_ALIAS && !access.index && !access.other && !access.first &&

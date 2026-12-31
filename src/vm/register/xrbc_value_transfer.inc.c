@@ -401,6 +401,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (formal.kind == XR_RBC_CALLABLE_LENT && !rbc_value_flow_lent(state, code, actual, formal.type)) return false;
         }
         if (!access.result) return true;
+        if (rbc_value_slice(state->module,code,access.result))
+            return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_SLICE_BORROWED}});
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
             .storage=rbc_value_function(state->module,code,access.result,false) ? RBC_CLOSURE_OWNED : 0});
     case XR_RBC_VALUE_DISPLAY: {

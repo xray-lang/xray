@@ -220,26 +220,43 @@ static const XrLirHomeWorkspace *rbc_value_slice_stage(const XrRbcValueCode *cod
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;
     return workspace;
 }
-static const XrLirHomeCall *rbc_value_slice_call(const XrRbcModule *module,const XrRbcValueCode *code,
-    const XrRbcValueCode *callee,XrRbcValueAccess access) {
-    if (!callee || !callee->homes || !code || !code->homes || !code->homes->calls || !access.other ||
+/* The row of a call that gives a Slice of TYPE borrowed from argument LENDER.
+ * CALLEE is zero for a call through a function value. VIEW says whether the
+ * formal is a view itself: any other lends its value, or a part of it that
+ * the callee chose. */
+static const XrLirHomeCall *rbc_value_slice_call_row(const XrRbcModule *module,const XrRbcValueCode *code,
+    XrRbcValueAccess access,uint32_t callee,uint32_t lender,uint32_t type,bool view) {
+    if (!code || !code->homes || !code->homes->calls || !access.other ||
         access.other>code->homes->call_count || !rbc_value_slice(module,code,access.result)) return NULL;
     const XrLirHomeCall *call=&code->homes->calls[access.other-1];
     const XrLirValueHome *result=rbc_value_home(code,access.result);
-    uint32_t parameter=call->view_result_parameter;
     if (!result || result->parameter || !call->block || !call->instruction || call->result!=access.result ||
-        call->callee!=callee->homes->source_function || call->view_result_workspace!=result->view_workspace ||
-        !call->view_result_workspace || parameter!=callee->homes->view_result_parameter || parameter>=access.count ||
+        call->callee!=callee || call->view_result_workspace!=result->view_workspace ||
+        !call->view_result_workspace || call->view_result_parameter!=lender || lender>=access.count ||
         call->count!=access.count || call->first>code->homes->argument_count ||
         call->count>code->homes->argument_count-call->first || !code->homes->arguments ||
-        !callee->parameters || parameter>=callee->parameter_count ||
-        !rbc_value_slice(module,callee,callee->parameters[parameter]) ||
-        callee->homes->result_type!=result->type) return NULL;
+        type!=result->type) return NULL;
     for (uint32_t p=0;p<access.count;++p)
         if (code->homes->arguments[call->first+p]!=code->arguments[access.first+p]) return NULL;
-    uint32_t source=code->arguments[access.first+parameter];
-    return call->view_result_source_argument==source && rbc_value_slice(module,code,source) &&
-        rbc_value_home(code,source)->type==result->type ? call : NULL;
+    uint32_t source=code->arguments[access.first+lender];
+    return call->view_result_source_argument==source && rbc_value_slice(module,code,source)==view &&
+        (!view || rbc_value_home(code,source)->type==type) ? call : NULL;
+}
+static const XrLirHomeCall *rbc_value_slice_call(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcValueCode *callee,XrRbcValueAccess access) {
+    if (!callee || !callee->homes || !callee->parameters) return NULL;
+    const uint32_t lender=callee->homes->view_result_parameter;
+    return lender>=callee->parameter_count ? NULL : rbc_value_slice_call_row(module,code,access,
+        callee->homes->source_function,lender,callee->homes->result_type,
+        rbc_value_slice(module,callee,callee->parameters[lender]));
+}
+static const XrLirHomeCall *rbc_value_slice_indirect_call(const XrRbcModule *module,const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    const XrRbcCallableType *signature=&module->callable_types[access.index-1];
+    if (!signature->result_lender || signature->result_lender>signature->parameter_count) return NULL;
+    const XrRbcCallableValue lender=signature->parameters[signature->result_lender-1].value;
+    return rbc_value_slice_call_row(module,code,access,0,signature->result_lender-1,signature->result.type,
+        lender.kind==XR_RBC_CALLABLE_HOME && rbc_callable_window(xr_rbc_module_value_image(module),lender.type));
 }
 static bool rbc_value_slice_return_valid(const XrRbcModule *module,const XrRbcValueCode *code,XrRbcValueAccess access) {
     if (!rbc_value_slice(module,code,access.source) || !code->homes->events || !access.index ||
@@ -248,8 +265,8 @@ static bool rbc_value_slice_return_valid(const XrRbcModule *module,const XrRbcVa
     const XrLirHomeEvent *event=&code->homes->events[access.index-1];
     uint32_t parameter=code->homes->view_result_parameter;
     return parameter<code->parameter_count && code->parameters &&
-        rbc_value_slice(module,code,code->parameters[parameter]) &&
-        rbc_value_home(code,code->parameters[parameter])->type==home->type &&
+        (!rbc_value_slice(module,code,code->parameters[parameter]) ||
+            rbc_value_home(code,code->parameters[parameter])->type==home->type) &&
         code->homes->result_type==home->type && event->kind==XR_LIR_OWNERSHIP_RETURN_TRANSFER &&
         event->view_operation==XR_LIR_SLICE_OP_RETURN && event->source==access.source && !event->target &&
         event->view_parameter==parameter && event->view_storage==home->view_storage &&

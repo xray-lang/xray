@@ -1,0 +1,6 @@
+// Functions that nothing calls are checked with their own parameters as the lenders.
+struct Row { ids: Array<i64> }
+fn first(row: ref Row) -> i64 { const s = ref row.ids; return s[0] }
+fn part(xs: ref Array<i64>) { const s: Slice<i64> = xs[0:1]; print(s[0]) }
+export fn change(xs: ref Array<i64>) { var s: MutSlice<i64> = xs[0:1]; s[0] = 3 }
+print("ok")

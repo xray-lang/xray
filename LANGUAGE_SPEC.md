@@ -1144,6 +1144,38 @@ Current implementation qualification of complete type and operation families is 
 
 The initial return-source rule uses the signature alone. Parameters come first: view parameters and `ref` parameters are candidates; exactly one is the source, and more than one is rejected (`E0384`). With no parameter candidate, the receiver is the source: a read receiver may be the source of a `Slice`, and a `ref` receiver of a `Slice` or a `MutSlice`; with no receiver either, the signature is rejected (`E0384`). The body is never consulted, even if it always returns one particular parameter, and neither body inference nor a static-storage exception supplies a cross-module source contract. Returning a view of a local value is also invalid.
 
+<!-- xr-source:example types-returned-view -->
+```xray @run
+class Log {
+    lines: Array<i64> = [4, 5, 6]
+    recent() -> Slice<i64> { return this.lines[1:] }   // borrows from the receiver
+}
+
+fn head(xs: Slice<i64>, count: i64) -> Slice<i64> { return xs[0:count] }   // borrows from xs
+fn grown(xs: ref Array<i64>) -> Slice<i64> {                                // borrows from xs
+    xs.push(9)
+    return xs[1:]
+}
+
+fn main() {
+    var values = [1, 2, 3]
+    const log = Log()
+    print(head(log.recent(), 1)[0])
+    const view = grown(ref values)
+    print(view[0], len(view))      // last use of view
+    values.push(10)                // values may change from here on
+    print(len(values))
+}
+
+main()
+```
+```output
+5
+2 3
+5
+```
+<!-- /xr-source -->
+
 Each returned view inside a tuple / Optional attaches to that unique candidate and is checked separately for write permission. A writable result cannot originate from a read-only candidate. Returning two `MutSlice` values additionally requires an explicit non-overlapping construction contract; ordinary user functions cannot establish it merely from index arithmetic.
 
 Current implementation qualification of complete type and operation families is specified in §17.

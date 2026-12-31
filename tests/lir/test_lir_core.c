@@ -18,8 +18,6 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include "vm/register/xrbc_lir.h"
-#include "lir_slice_callable_fixture.h"
-#include "lir_slice_callback_loan_fixture.h"
 
 /* Build each error through the type interner. The type must be valid as an
  * ordinary error even when it cannot authorize a test call from startup. */
@@ -460,10 +458,6 @@ static void string_decode_shape(void) {
             }
             test_return(m, ends[b], test_constant(m, ends[b], XR_LIR_I64, b));
         }
-        XrLirSliceFunctionFact facts[] = {{0}, {.function=run.id, .parameter_count=1,
-            .result_parameter=UINT32_MAX, .available=true}};
-        if (status == XR_LIR_OK)
-            OK(xr_lir_internal_slice_effects_set(m, (XrLirSliceFactsView){.functions=facts, .function_count=1}));
         if (status == XR_LIR_OK) status = xr_lir_module_finish(m, NULL);
         CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         xr_lir_module_destroy(m);
@@ -1278,77 +1272,6 @@ static void startup_error_requires_an_initialized_origin(void) {
             CHECK(status==XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,why));
         }
         xr_lir_module_destroy(m);
-    }
-}
-
-static void slice_callback_loan_conditions(void) {
-    const XrLirType elements[]={XR_LIR_I64,XR_LIR_U8};
-    for (size_t family=0;family<2;++family) {
-        for (unsigned shape=0;shape<SLICE_CALLBACK_LOAN_CASE_COUNT;++shape) {
-            SliceCallbackLoanFixture c=slice_callback_loan_fixture(elements[family],(SliceCallbackLoanCase)shape);
-            bool safe=shape==SLICE_CALLBACK_LOAN_DIRECT || shape==SLICE_CALLBACK_LOAN_INDIRECT ||
-                shape==SLICE_CALLBACK_LOAN_EDGE || shape==SLICE_CALLBACK_LOAN_DERIVED;
-            bool alias=shape==SLICE_CALLBACK_LOAN_ALIAS || shape==SLICE_CALLBACK_LOAN_INDIRECT_ALIAS;
-            XrLirStatus expected=safe?XR_LIR_OK:alias?XR_LIR_VERIFY_ERROR:XR_LIR_UNSUPPORTED;
-            XrLirDiagnostic diagnostic={0};XrLirStatus status=xr_lir_module_finish(c.module,&diagnostic);
-            if (status!=expected) fprintf(stderr,"Slice callback loan family%zu case%u: status%u expected%u f%u b%u i%u %s\n",
-                family,shape,(unsigned)status,(unsigned)expected,diagnostic.function,diagnostic.block,diagnostic.instruction,diagnostic.message);
-            CHECK(status==expected);
-            if (safe) {
-                OK(xr_lir_verify(c.module,NULL));XrLirModule *copy=NULL;OK(xr_lir_rebuild(c.module,&copy));
-                XrLirSliceFacts *facts=NULL;OK(xr_lir_slice_facts_create(c.module,&facts));xr_lir_module_destroy(c.module);
-                XrLirSliceFactsView view={0};OK(xr_lir_slice_facts_view(facts,&view));
-                CHECK(view.callback_loans_complete && view.callback_loan_count==2 &&
-                    view.callback_loans[0].callback_parameter==1 && view.callback_loans[0].loan_parameter==0 &&
-                    view.callback_loans[1].callback_parameter==0 && view.callback_loans[1].loan_parameter==1);
-                xr_lir_slice_facts_destroy(facts);OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
-            } else {
-                CHECK(strstr(diagnostic.message,alias?"Array binding write":shape==SLICE_CALLBACK_LOAN_INDIRECT_SLICE?
-                    "Slice use requires a closed readonly loan operation":"captured binding effect facts"));
-                xr_lir_module_destroy(c.module);
-            }
-        }
-        for (unsigned kind=0;kind<3;++kind) {
-            XrLirModule *m=slice_callback_loan_ref_fixture(elements[family],kind);XrLirDiagnostic diagnostic={0};
-            /* The caller has shown that the lent place lies outside the view. */
-            XrLirStatus status=xr_lir_module_finish(m,&diagnostic);
-            if (status!=XR_LIR_OK)
-                fprintf(stderr,"Slice callback reference family%zu kind%u status%u f%u b%u i%u %s\n",
-                    family,kind,(unsigned)status,diagnostic.function,diagnostic.block,diagnostic.instruction,diagnostic.message);
-            CHECK(status==XR_LIR_OK);xr_lir_module_destroy(m);
-        }
-        XrLirModule *captured=slice_callback_loan_capture_fixture(elements[family]);XrLirDiagnostic diagnostic={0};
-        CHECK(xr_lir_module_finish(captured,&diagnostic)==XR_LIR_UNSUPPORTED &&
-            strstr(diagnostic.message,"captured binding effect facts"));xr_lir_module_destroy(captured);
-        XrLirModule *selected=slice_callback_loan_multiroot_fixture(elements[family]);diagnostic=(XrLirDiagnostic){0};
-        CHECK(xr_lir_module_finish(selected,&diagnostic)==XR_LIR_UNSUPPORTED &&
-            strstr(diagnostic.message,"captured binding effect facts"));xr_lir_module_destroy(selected);
-    }
-}
-
-static void slice_callable_captures(void) {
-    for (unsigned shape=0;shape<SLICE_CALLABLE_CASE_COUNT;++shape) {
-        XrLirModule *m=slice_callable_fixture((SliceCallableCase)shape);
-        bool safe=shape==SLICE_CALLABLE_DIRECT || shape==SLICE_CALLABLE_INDIRECT ||
-            shape==SLICE_CALLABLE_ALIAS || shape==SLICE_CALLABLE_INDIRECT_ARGUMENT;
-        bool conflicting=shape==SLICE_CALLABLE_STATE_WRITE || shape==SLICE_CALLABLE_DIRECT_STATE_WRITE ||
-            shape==SLICE_CALLABLE_INDIRECT_STATE_WRITE;
-        XrLirStatus expected=safe?XR_LIR_OK:conflicting?XR_LIR_VERIFY_ERROR:XR_LIR_UNSUPPORTED;
-        const char *expected_message=conflicting?"Array binding write":"captured binding effect facts";
-        XrLirDiagnostic diagnostic={0};
-        XrLirStatus status=xr_lir_module_finish(m,&diagnostic);
-        if (status!=expected || (!safe && !strstr(diagnostic.message,expected_message)))
-            fprintf(stderr,"Slice callable case %u: status %u (expected %u), f%u b%u i%u: %s; expected message: %s\n",
-                shape,(unsigned)status,(unsigned)expected,diagnostic.function,diagnostic.block,
-                diagnostic.instruction,diagnostic.message,safe?"none":expected_message);
-        CHECK(status==expected);
-        if (safe) {
-            OK(xr_lir_verify(m,NULL));XrLirModule *copy=NULL;OK(xr_lir_rebuild(m,&copy));
-            xr_lir_module_destroy(m);OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
-        } else {
-            CHECK(strstr(diagnostic.message,expected_message));
-            xr_lir_module_destroy(m);
-        }
     }
 }
 
@@ -3473,8 +3396,6 @@ int main(void) {
     intrinsic_query_and_transfer();
     first_failure_diagnostic();
     string_decode_shape();
-    slice_callable_captures();
-    slice_callback_loan_conditions();
     puts("scalar LIR construction, queries, ownership and rejection tests passed");
     return 0;
 }

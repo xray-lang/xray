@@ -1,0 +1,38 @@
+// A view keeps its receiver lent also when the method is chosen at run time.
+class Store { items: Array<i64>
+    init() { this.items = [1, 2, 3] }
+    own() -> Slice<i64> { return this.items[0:2] }
+    grow() { this.items = [9] }
+}
+class Tail extends Store {
+    init() { super() }
+    override own() -> Slice<i64> { return this.items[1:3] }
+}
+interface View {
+    own() -> Slice<i64>
+    grow()
+}
+struct Pair { store: Store }
+fn declared(store: Store) -> i64 {
+    const view: Slice<i64> = store.own()
+    store.grow()
+    return view[0]
+}
+fn constrained<T: View>(value: T) -> i64 {
+    const view: Slice<i64> = value.own()
+    value.grow()
+    return view[0]
+}
+fn grown<T: View>(value: T) { value.grow() }
+fn passedOn<T: View, U: View>(value: T, other: U) -> i64 {
+    const view: Slice<i64> = value.own()
+    grown(other)
+    return view[0]
+}
+fn given(pair: Pair) -> i64 { return pair.store.items[0] }
+fn toAnyObject<T: View>(value: T, pair: Pair) -> i64 {
+    const view: Slice<i64> = value.own()
+    const other = given(pair)
+    return view[0] + other
+}
+print(1)

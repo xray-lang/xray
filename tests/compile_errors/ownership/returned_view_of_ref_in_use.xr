@@ -1,0 +1,64 @@
+// While a returned view is in use, nothing may change what its `ref` argument named.
+struct Row { items: Array<i64>; tag: i64 }
+class Box { items: Array<i64>; init() { this.items = [4, 5, 6] } }
+struct Holder { box: Box }
+fn head(xs: ref Array<i64>) -> Slice<i64> { return xs[0:2] }
+fn part(row: ref Row) -> Slice<i64> { return row.items[1:] }
+fn through(holder: ref Holder) -> Slice<i64> { return holder.box.items[0:2] }
+fn clear(xs: ref Array<i64>) { xs = [] }
+
+fn pushed() -> i64 {
+    var xs = [1, 2, 3]
+    const view: Slice<i64> = head(ref xs)
+    xs.push(4)
+    return view[0]
+}
+fn replaced() -> i64 {
+    var xs = [1, 2, 3]
+    const view: Slice<i64> = head(ref xs)
+    xs = [9]
+    return view[0]
+}
+fn lentAgain() -> i64 {
+    var xs = [1, 2, 3]
+    const view: Slice<i64> = head(ref xs)
+    clear(ref xs)
+    return view[0]
+}
+fn partOfStruct() -> i64 {
+    var row = Row{items: [1, 2], tag: 0}
+    const view: Slice<i64> = part(ref row)
+    row.items.push(4)
+    return view[0]
+}
+fn otherField() -> i64 {
+    var row = Row{items: [1, 2], tag: 0}
+    const view: Slice<i64> = part(ref row)
+    row.tag = 4
+    return view[0]
+}
+fn behindAnObject() -> i64 {
+    const box = Box()
+    var holder = Holder{box: box}
+    const view: Slice<i64> = through(ref holder)
+    box.items.push(1)
+    return view[0]
+}
+fn ofParameter(xs: ref Array<i64>) -> i64 {
+    const view: Slice<i64> = head(ref xs)
+    xs.push(1)
+    return view[0]
+}
+fn called(f: fn(ref Array<i64>) -> Slice<i64>) -> i64 {
+    var xs = [1, 2, 3]
+    const view: Slice<i64> = f(ref xs)
+    xs.push(1)
+    return view[0]
+}
+fn calledForField(f: fn(ref Holder) -> Slice<i64>) -> i64 {
+    var holder = Holder{box: Box()}
+    const view: Slice<i64> = f(ref holder)
+    holder.box.items.push(1)
+    return view[0]
+}
+print(1)

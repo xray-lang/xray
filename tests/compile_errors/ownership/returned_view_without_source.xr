@@ -1,0 +1,37 @@
+// A returned view needs one place outside the function that it borrows from.
+struct Row { items: Array<i64>
+    head() -> Slice<i64> { return this.items[0:2] }
+    named(other: ref Array<i64>) -> Slice<i64> { return this.items[0:1] }
+}
+class Box { items: Array<i64>
+    init() { this.items = [4, 5, 6] }
+    view() -> Slice<i64> { return this.items[1:] }
+}
+fn head(xs: ref Array<i64>) -> Slice<i64> { return xs[0:2] }
+fn ofLocal() -> Slice<i64> {
+    var xs = [1, 2, 3]
+    return head(ref xs)
+}
+fn ofLocalObject() -> Slice<i64> {
+    const box = Box()
+    return box.view()
+}
+fn ofObjectParameter(box: Box) -> Slice<i64> { return box.view() }
+fn twoPlaces(a: ref Array<i64>, b: ref Array<i64>) -> Slice<i64> { return a[0:1] }
+fn placeAndView(a: ref Array<i64>, b: Slice<i64>) -> Slice<i64> { return a[0:1] }
+fn otherSource(xs: ref Array<i64>) -> Slice<i64> {
+    const own = [1, 2]
+    return own[0:1]
+}
+fn ofTemporary() -> i64 {
+    const view: Slice<i64> = Box().view()
+    return view[0]
+}
+fn ofTemporaryStruct() -> i64 { return Row{items: [1, 2]}.head()[0] }
+fn boundMethod(box: Box) -> i64 {
+    const view = box.view
+    return view()[0]
+}
+fn functionOfTwo(f: fn(Slice<i64>, Slice<i64>) -> Slice<i64>) {}
+fn functionOfNone(f: fn(i64) -> Slice<i64>) {}
+print(1)

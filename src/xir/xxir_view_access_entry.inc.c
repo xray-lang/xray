@@ -68,7 +68,7 @@ static XrXirStatus view_access_entry_cell(ViewAccess *a,const XrXirViewRootEvent
     *input=false;
     if (!a->cells || event->kind!=XR_XIR_VIEW_ROOT_PARAMETER || event->root_function!=a->function ||
         event->root_value>=a->body->parameter_count || event->step_count || event->selection_count ||
-        event->opaque_suffix || event->dynamic_identity ||
+        event->dynamic_identity ||
         !xr_xir_type_is_cell(a->resolver->check.module->types,a->body->parameters[event->root_value])) return XR_XIR_OK;
 
     XrXirCellProofRole role=a->cells->role(a->cells->owner,a->function,event->root_value);

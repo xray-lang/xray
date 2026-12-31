@@ -55,6 +55,20 @@
     },
     "output": "20\n31\n2\n"
   },
+  "types-returned-view": {
+    "fence": "xray @id=types-returned-view @run",
+    "code": "class Log {\n    lines: Array<i64> = [4, 5, 6]\n    recent() -> Slice<i64> { return this.lines[1:] }   // 借自接收者\n}\n\nfn head(xs: Slice<i64>, count: i64) -> Slice<i64> { return xs[0:count] }   // 借自 xs\nfn grown(xs: ref Array<i64>) -> Slice<i64> {                                // 借自 xs\n    xs.push(9)\n    return xs[1:]\n}\n\nfn main() {\n    var values = [1, 2, 3]\n    const log = Log()\n    print(head(log.recent(), 1)[0])\n    const view = grown(ref values)\n    print(view[0], len(view))      // view 的最后一次使用\n    values.push(10)                // 此后 values 可以改变\n    print(len(values))\n}\n\nmain()",
+    "trivia": {
+      "en": {
+        "36": "   // borrows from the receiver\n",
+        "66": "   // borrows from xs\n",
+        "84": "                                // borrows from xs\n    ",
+        "154": "      // last use of view\n    ",
+        "160": "                // values may change from here on\n    "
+      }
+    },
+    "output": "5\n2 3\n5\n"
+  },
   "types-map": {
     "fence": "xray @id=types-map @check",
     "code": "var m: Map<string, i64> = {\"a\": 1, \"b\": 2}\nvar m2 = {\"a\": 1, \"b\": 2}\nvar empty: Map<string, i64> = {}\nm[\"c\"] = 3\nvar v = m[\"a\"]\nvar maybe = m.get(\"missing\")"

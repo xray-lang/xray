@@ -250,7 +250,7 @@ static void c_callable_types(LirC *c) {
         XR_CHECK(c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature), "receiving callable has its exact signature");
         if (!c_callable_signature_admit(c,signature)) return;
         if (!opened) { c_text(c, "typedef struct XrlFnEntry { union {\n"); opened = true; }
-        bool owned = c_values_owned_type(c,signature.result);
+        bool owned = c_landed_result(c, signature.result);
         c_format(c, "    %s (*s%" PRIu32 ")(uintptr_t", c_callable_entry_result(c, signature, owned), XR_LIR_TYPE_COUNT + t);
         if (owned) c_format(c,", XrlLandingValue_%" PRIu32,c_callable_result_type(c,signature));
         c_callable_parameters(c, signature, false);
@@ -507,7 +507,7 @@ static void c_callable_entries(LirC *c) {
         if (xr_lir_closure_target_view(c->request->module, function, &closure) != XR_LIR_OK || !closure.callable) continue;
         XrLirCallableType signature;
         XR_CHECK(c_callable_type(c,closure.callable,&signature), "closure target carries an admitted signature");
-        bool owned = c_values_owned_type(c,signature.result);
+        bool owned = c_landed_result(c, signature.result);
         XrLirType step_type = 0;
         if (c->step_callables) {
             XrLirCallableForms receivers = c_step_receivers(c, closure.callable);
@@ -616,12 +616,13 @@ static void c_callable_entry(LirC *c, uint32_t value, bool step) {
 static void c_callable_landing(LirC *c, uint32_t destination) {
     const XrLirValueHome *home = &c->homes->values[destination];
     c_format(c,", (XrlLandingValue_%" PRIu32 "){xrl_frame, ",home->type);
-    if (home->value_home) c_text(c, "SIZE_MAX,\n");
+    if (home->view_workspace) c_format(c, "%zu,\n", c->homes->workspaces[home->view_workspace - 1].first_owner);
+    else if (home->value_home) c_text(c, "SIZE_MAX,\n");
     else c_format(c, "%zu,\n", home->first_owner);
     c_format(c,"        (void *)((unsigned char *)xrl_payload + %zu)}", home->offset);
 }
 static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32_t source, bool step) {
-    bool owned = v->result && c_values_owned_type(c,v->type);
+    bool owned = v->result && c_landed_result(c, v->type);
     XrLirCallableType signature;
     if (!c_callable_type(c, c_value_type(c, v->operands[0]), &signature)) {
         c_error(c, XR_LIR_C_INVALID_LIR, "indirect call lost its signature");
@@ -644,8 +645,9 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
 /* A call of the synchronous entry of a function value. The frame of an owned
  * result is open, and the consumed arguments have left their homes. */
 static void c_callable_direct_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    const bool owned = v->result && c_values_owned_type(c,v->type);
-    c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
+    const bool landed = v->result && c_landed_result(c, v->type);
+    if (landed && c_slice_type(c, v->type)) c_view_call_check(c, v);
+    c_text(c,"    "); if (v->result && !landed) { c_value(c,v->result); c_text(c," = "); }
     c_callable_invocation(c,v,source,false);
     c_text(c,");\n");
     if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
@@ -698,7 +700,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
-        if (v->result && c_values_owned_type(c, v->type)) c_values_ensure(c, source);
+        if (v->result && c_landed_result(c, v->type)) c_values_ensure(c, source);
         const bool moved = c_consumed_arguments_begin(c, v);
         c_callable_direct_call(c, v, source);
         c_consumed_arguments_end(c, moved);

@@ -1,0 +1,11 @@
+--> 18:5 E0382
+the Slice of the class field `Store.items` conflicts with the call of `grow`, which may change that field of the same object
+
+--> 23:5 E0382
+the Slice of a class field conflicts with the call of an interface method, which runs code that may change that field too
+
+--> 29:5 E0382
+the Slice of a class field conflicts with the call of `grown`, which runs code that may change that field too
+
+--> 35:11 E0382
+the Slice of a class field conflicts with the call of `given`, which may change that field of the same object

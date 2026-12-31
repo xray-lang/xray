@@ -7,7 +7,7 @@
  * xlir_callable_verify.inc.c - Exact environment and indirect operand matching
  */
 static bool lir_callable_result_matches(const XrLirCallableType *a, const XrLirCallableType *b) {
-    if (a->parameter_count != b->parameter_count || a->result != b->result ||
+    if (a->parameter_count != b->parameter_count || a->result != b->result || a->result_lender != b->result_lender ||
         a->result_element != b->result_element || a->throws != b->throws ||
         a->error_type != b->error_type ||
         (a->flags & XR_LIR_CALLABLE_C_ABI) != (b->flags & XR_LIR_CALLABLE_C_ABI) ||

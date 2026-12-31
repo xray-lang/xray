@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 231,
+    "lower_unsupported_calls": 216,
     "lir_operations": 201,
     "stdlib_name_comparisons": 0,
-    "other_unsupported_sites": 46
+    "other_unsupported_sites": 42
   },
   "reviewed_comparisons": [
     "src/lir/xlir.c memcmp(name,entry->symbol,length)",

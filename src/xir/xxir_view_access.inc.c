@@ -210,20 +210,6 @@ static XrXirStatus view_access_same_owned_leaf(ViewAccess *a,const ViewAccessOri
         *same = ls && rs;
     return status;
 }
-/* A view parameter is granted at call entry. The caller refuses to lend a view
- * of a module binding to code that may write that binding, so storage reached
- * through a module binding is apart from every entry view of this body.
- * What a captured view borrows from is not known here, so it gets no such answer. */
-static XrXirStatus view_access_entry_module(ViewAccess *a,const XrXirViewLoanOrigin *loan,uint32_t value,bool *apart) {
-    *apart=false;bool input=false;uint32_t slot=0;
-    const XrXirModule *module=a->resolver->check.module;
-    const XrXirDeclarations *declarations=module->declarations;
-    if (!declarations || !declarations->functions || a->function>=module->function_count ||
-        loan->value<declarations->functions[a->function].capture_count) return XR_XIR_OK;
-    XrXirStatus status=view_access_entry_origin(a,loan,&input);
-    if (status==XR_XIR_OK && input) *apart=xir_module_slot_root(module,a->body,value,&slot);
-    return status;
-}
 static bool view_access_lends_place(const XrXirFunction *body, uint32_t view) {
     return view >= body->parameter_count && body->instructions[view - body->parameter_count].op == XR_XIR_PLACE_LOAN;
 }
@@ -244,10 +230,23 @@ static XrXirStatus view_access_owner_unreachable(ViewAccess *a, uint32_t value, 
     return status;
 }
 /* What the closed effects know of the storage that a view borrows from. */
-static XrXirStatus view_access_view_origin(ViewAccess *a,uint32_t view,uint32_t field,XirViewOrigin *origin) {
+static XrXirStatus view_access_view_origin(ViewAccess *a,uint32_t view,XirSharedStorage storage,XirViewOrigin *origin) {
     *origin=(XirViewOrigin){0};
     return !a->cells || !a->cells->effects ? XR_XIR_OK : xir_effects_view_origin(a->resolver->check.context,
-        a->cells->effects,a->resolver->check.module,a->function,view,field,origin);
+        a->cells->effects,a->resolver->check.module,a->function,view,storage,origin);
+}
+/* Whether the module variable or the class field that VALUE names is apart from
+ * what VIEW borrows from. The caller lends nothing that this function gets to
+ * by another name, so what comes in is apart from both. */
+static XrXirStatus view_access_shared_apart(ViewAccess *a,uint32_t value,uint32_t view,bool *apart) {
+    const XrXirModule *module=a->resolver->check.module;
+    XirSharedStorage storage=XIR_NO_SHARED_STORAGE;
+    const bool field=xir_class_field_root(module->types,a->body,value,&storage.field);
+    *apart=false;
+    if (!field && !xir_module_slot_root(module,a->body,value,&storage.slot)) return XR_XIR_OK;
+    XirViewOrigin origin;
+    XrXirStatus status=view_access_view_origin(a,view,storage,&origin);
+    *apart=origin.known && !(field ? origin.field : origin.slot);return status;
 }
 /* The use conflicts with the loan OWNER, which is still in use. */
 static XrXirStatus view_access_refuse(ViewAccess *a, uint32_t owner) {
@@ -256,16 +255,11 @@ static XrXirStatus view_access_refuse(ViewAccess *a, uint32_t owner) {
     return XR_XIR_BAD_VALUE;
 }
 static XrXirStatus view_access_owner(ViewAccess *a,uint32_t value,uint32_t owner,bool writable,bool view) {
-    bool unreachable=false;
-    XrXirStatus reached=view?XR_XIR_OK:view_access_owner_unreachable(a,value,owner,&unreachable);
-    if (reached!=XR_XIR_OK || unreachable) return reached;
-    uint32_t field=XIR_CLASS_FIELD_NONE;
-    if (!view && xir_class_field_root(a->resolver->check.module->types,a->body,value,&field)) {
-        /* The caller lends no view of a class field to code that may touch that
-         * field, so a view that comes in is apart from the fields of objects. */
-        XirViewOrigin origin;
-        XrXirStatus known=view_access_view_origin(a,owner,field,&origin);
-        if (known!=XR_XIR_OK || (origin.known && !origin.field)) return known;
+    if (!view) {
+        bool apart=false;
+        XrXirStatus known=view_access_owner_unreachable(a,value,owner,&apart);
+        if (known==XR_XIR_OK && !apart) known=view_access_shared_apart(a,value,owner,&apart);
+        if (known!=XR_XIR_OK || apart) return known;
     }
     if (view && value==owner && view_leaves_at(a->resolver->check.module->types,a->resolver->check.flags,
         xr_xir_operand_type(a->body,value))==1) return XR_XIR_OK;
@@ -309,9 +303,6 @@ static XrXirStatus view_access_owner(ViewAccess *a,uint32_t value,uint32_t owner
     bool all_safe=true,all_blocked=true,any=false;
     for (ViewAccessOrigin *r=right;r;r=r->next) {
         if (!view) {
-            bool apart=false;status=view_access_entry_module(a,&r->event,value,&apart);
-            if (status!=XR_XIR_OK) return status;
-            if (apart) {all_blocked=false;any=true;continue;}
             ViewAccessDecision decision=VIEW_ACCESS_UNKNOWN;
             if (writable && r->event.kind==XR_XIR_VIEW_LOAN_CALL) {
                 uint32_t receiver=0,cell=0;bool known=false,present=false;
@@ -386,7 +377,7 @@ static XrXirStatus view_access_object(ViewAccess *a,const XrXirViewOwnerSet *own
     for (uint32_t p=0;p<owners->count;++p) {
         if (!view_access_live(a,owners,p)) continue;
         uint32_t view=owners->values[p];XirViewOrigin origin;
-        XrXirStatus status=view_access_view_origin(a,view,field,&origin);
+        XrXirStatus status=view_access_view_origin(a,view,(XirSharedStorage){UINT32_MAX,field},&origin);
         if (status!=XR_XIR_OK) return status;
         if (!origin.known) status=view_access_owner(a,object,view,writable,false);
         else if (origin.field && (writable || !view_access_shared(a,xr_xir_operand_type(a->body,view)))) {
@@ -446,16 +437,16 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value,uint32_t
     }
     ViewRootComparison roots={a->resolver,NULL,false};XirViewRootRequest request={a->function,value,a->instruction,NULL,0};
     XirViewOrigin origin={0};
-    status=view_access_view_origin(a,result,XIR_CLASS_FIELD_NONE,&origin);
+    status=view_access_view_origin(a,result,XIR_NO_SHARED_STORAGE,&origin);
     if (status==XR_XIR_OK)
         status=xir_compile_view_root_resolver_query(a->resolver,&request,view_root_save,&roots,NULL,a->cells?a->cells->control:NULL);
     bool unresolved=!roots.left;
     for (ViewRootSaved *p=roots.left;p && status==XR_XIR_OK;p=p->next) {
         const XrXirViewRootEvent *event=&p->event;
-        unresolved|=event->opaque_suffix || event->kind==XR_XIR_VIEW_ROOT_UNRESOLVED || event->kind==XR_XIR_VIEW_ROOT_MODULE;
+        unresolved|=event->kind==XR_XIR_VIEW_ROOT_UNRESOLVED || event->kind==XR_XIR_VIEW_ROOT_MODULE;
         /* The field that has the storage is enough, whichever object it is in. */
         if (origin.known) continue;
-        unresolved|=event->dynamic_identity;
+        unresolved|=event->opaque_suffix || event->dynamic_identity;
         for (uint32_t i=0;i<event->step_count;++i) {
 
             unresolved|=xr_xir_type_is_class(a->resolver->check.module->types,event->steps[i].container);
@@ -729,15 +720,16 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     uint32_t view=0;
     if (xr_xir_op_accesses_view(types,a->body,op,&view))
         return view_access_use(a,&event->before,view,op->op==XR_XIR_ARRAY_SET,true);
-    bool call=op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT;
+    const bool requirement=xr_xir_op_is_requirement(op->op);
+    bool call=op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || requirement;
     /* A step of an Iterator runs the body of a generator. */
     bool step=xr_xir_op_advances_iterator(op->op) || op->op==XR_XIR_ITERATOR_CLOSE;
     bool contract_call=call || step || xr_xir_op_is_call_invoke(op->op) ||
-        op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_CALL_REQUIREMENT;
+        op->op==XR_XIR_CALL_DEFAULT;
     bool live_call=false;
     if (contract_call) for (uint32_t p=0;p<event->before.count;++p)
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;
-    if (live_call && (call || step || xr_xir_op_is_requirement(op->op))) {
+    if (live_call && (call || step)) {
         XrXirStatus status=view_access_call(a,&event->before,op);if (status!=XR_XIR_OK) return status;
     }
     if (live_call && !step && a->cells && a->cells->effects) {
@@ -779,8 +771,9 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         if (status != XR_XIR_OK || !check_loans) return status;
         return view_access_call(a, &event->before, op);
     }
-    if (xr_xir_op_is_requirement(op->op)) return XR_XIR_UNRESOLVED;
-    if (((op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT) || op->op==XR_XIR_INVOKE_RESULT) && view_flags_at(types,flags,op->type)) {
+    /* Only the effects can say that nothing reaches a view through the method. */
+    if (requirement && !(a->cells && a->cells->effects)) return XR_XIR_UNRESOLVED;
+    if (((call && !xr_xir_op_is_call_invoke(op->op)) || op->op==XR_XIR_INVOKE_RESULT) && view_flags_at(types,flags,op->type)) {
         XrXirStatus status=view_access_constructor(a,result,result);if (status!=XR_XIR_OK) return status;
     }
     for (uint32_t p=0;p<view_access_operands(a,op);++p) {

@@ -299,21 +299,18 @@ static bool lir_plan_slice_boundary(XrLirOwnershipPlan *plan, const XrLirModule 
         if (!xr_lir_internal_formal_value(f, value) &&
             !lir_view_end_holds(&plan->ends, fact.block - 1, fact.instruction - 1))
             fact.view_cleanup = XR_LIR_SLICE_CLEANUP_EMPTY;
-    } else if (v->op == XR_LIR_CALL && xr_lir_internal_slice_type(m, v->type)) {
-        XrLirSliceFunctionFact callee;
-        if (xr_lir_slice_function_fact(m, v->callee, &callee) != XR_LIR_OK ||
-            !callee.available || callee.result_parameter >= v->operand_count) return false;
+    } else if ((v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INDIRECT) && xr_lir_internal_slice_type(m, v->type)) {
+        const uint32_t lender = xr_lir_internal_call_lender(m, f, v);
+        if (lender == UINT32_MAX) return false;
         fact.kind = XR_LIR_OWNERSHIP_VIEW_VALUE; value = v->result;
-        fact.view_operation = XR_LIR_SLICE_OP_CALL; fact.view_parameter = callee.result_parameter;
-        fact.target_value = v->operands[callee.result_parameter];
+        fact.view_operation = XR_LIR_SLICE_OP_CALL; fact.view_parameter = lender;
+        fact.target_value = v->operands[lender];
         fact.transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_BORROW;
         fact.hold_transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
     } else if (v->op == XR_LIR_RET && v->operand_count &&
         xr_lir_internal_slice_type(m, f->values[v->operands[0] - 1].type)) {
-        XrLirSliceFunctionFact own;
-        if (xr_lir_slice_function_fact(m, fact.function, &own) != XR_LIR_OK || !own.available) return false;
         fact.kind = XR_LIR_OWNERSHIP_RETURN_TRANSFER; value = v->operands[0];
-        fact.view_operation = XR_LIR_SLICE_OP_RETURN; fact.view_parameter = own.result_parameter;
+        fact.view_operation = XR_LIR_SLICE_OP_RETURN; fact.view_parameter = f->result_lender - 1;
         fact.transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_BORROW;
         fact.hold_transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
     } else return true;

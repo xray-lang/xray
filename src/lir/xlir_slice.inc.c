@@ -41,6 +41,20 @@ XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *m, XrLirType type) {
     return m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count &&
         m->types[type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SLICE;
 }
+XR_FUNC bool xr_lir_internal_result_lender_valid(const XrLirModule *m, XrLirType result, uint32_t lender, uint32_t count) {
+    return xr_lir_internal_slice_type(m, result) ? lender && lender <= count : !lender;
+}
+XR_FUNC uint32_t xr_lir_internal_call_lender(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *call) {
+    uint32_t lender = 0;
+    XrLirCallableType signature;
+    if (call->op == XR_LIR_CALL || call->op == XR_LIR_INVOKE) {
+        if (call->callee && call->callee <= m->function_count) lender = m->functions[call->callee - 1].result_lender;
+    } else if (xr_lir_indirect_call(call->op) && call->operand_count &&
+        xr_lir_callable_type_view(m, f->values[call->operands[0] - 1].type, &signature) == XR_LIR_OK &&
+        signature.result_lender) lender = signature.result_lender + 1; /* The function value comes first. */
+    return lender && lender <= call->operand_count ? lender - 1 : UINT32_MAX;
+}
 static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
     if (operation < LIR_SLICE_OPERATION_BASE) return false;
     uint32_t encoded = operation - LIR_SLICE_OPERATION_BASE;

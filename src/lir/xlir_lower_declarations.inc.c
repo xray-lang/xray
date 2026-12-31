@@ -97,6 +97,12 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                               .suspend_conditional = (control & LOWER_CONDITIONAL) != 0,
                               .task_name_offset = worker ? (uint32_t)prefix : 0,
                               .task_name_length = worker ? f->name_length : 0};
+    if (!lower_result_lender(c, index, result, &spec.result_lender)) {
+        xr_free(name);
+        xr_free(parameters);
+        xr_free(contracts);
+        return false;
+    }
     if (lower_function_error(c,index)) {
         spec.error = lower_function_error_type(c, index);
         if (spec.task_name_length && !xr_lir_fieldless_error(c->module, spec.error, NULL)) {

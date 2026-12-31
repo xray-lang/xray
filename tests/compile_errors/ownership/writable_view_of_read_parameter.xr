@@ -1,0 +1,2 @@
+// A function type cannot turn a view that only reads into one that writes.
+fn change(open: fn(Slice<i64>) -> MutSlice<i64>) { }

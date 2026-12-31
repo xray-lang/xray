@@ -155,8 +155,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                 (argument < f->parameter_count && !lower_invoke_value_mode(c, f, argument))) return false;
             continue;
         }
-        if (!node || !xr_lir_unsigned_window_element(lower_type(c, node->element))) return false;
-        if (node->kind == XR_XIR_TYPE_SLICE) continue;
+        if (!node) return false;
+        if (node->kind == XR_XIR_TYPE_SLICE) {
+            if (!lower_receive_type(c, type)) return false;
+            continue;
+        }
+        if (!xr_lir_unsigned_window_element(lower_type(c, node->element))) return false;
         if (indirect && node->kind == XR_XIR_TYPE_MUT_SLICE && node->element == XR_XIR_U8) {
             const XrXirInstruction *begin = lower_place_definition(f, argument);
             if (begin && lower_buffer_scoped_call(c, begin)) continue;

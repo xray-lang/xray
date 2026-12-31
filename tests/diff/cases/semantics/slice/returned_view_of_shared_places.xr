@@ -1,0 +1,29 @@
+// The `ref` argument may name a module variable, a captured variable or a field.
+var all = [1, 2, 3]
+class Box { items: Array<i64>; init() { this.items = [4, 5, 6] }
+    size() -> i64 { const v: Slice<i64> = head(ref this.items); return len(v) } }
+fn head(xs: ref Array<i64>) -> Slice<i64> { return xs[0:2] }
+fn use_() {
+    const v: Slice<i64> = head(ref all)
+    print(v[0], len(v))
+    all.push(9)
+    print(all)
+    const b = Box()
+    const w: Slice<i64> = head(ref b.items)
+    print(w[1], b.size())
+    b.items.push(7)
+    print(b.items)
+    var kept = [7, 8, 9]
+    const f = () => { kept.push(1) }
+    const k: Slice<i64> = head(ref kept)
+    print(k[1])
+    f()
+    print(kept)
+    for (i in 0..3) {
+        var fresh = [i, i + 1]
+        const s: Slice<i64> = head(ref fresh)
+        print(s[1])
+        fresh.push(i)
+    }
+}
+use_()

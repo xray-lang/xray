@@ -1,0 +1,26 @@
+--> 13:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 19:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 25:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 31:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 37:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 44:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use
+
+--> 49:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 55:5 E0382
+this use conflicts with `view`, which still borrows the same data
+
+--> 61:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use
