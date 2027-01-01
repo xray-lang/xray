@@ -21,7 +21,7 @@ struct Row {
 }
 fn renamed(row: Row) -> Row { return Row{ key: "${row.key}!", value: copy row.value } }
 fn text(v: i64 | string) -> string { return (v is string) ? "[${v}]" : "${v}" }
-fn send(tx: Sender<Array<i64 | string>>) {
+fn send(tx: move Sender<Array<i64 | string>>) {
     _ = tx.send(["a", 1])
     const rows = made(3)
     select {
@@ -34,7 +34,7 @@ print(await go told(["x${1}", 2, "y"]))
 print(told(await go made(4)))
 print(await go first([[Point{ x: 7 }, "z"], []]))
 const (tx, rx) = Channel<Array<i64 | string>>()
-const sender = go send(tx)
+const sender = go send(move tx)
 for (rows in rx) { print(told(rows)) }
 await sender
 const row = await go renamed(Row{ key: "k", value: "v${1}" })

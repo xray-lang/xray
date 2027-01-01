@@ -1,0 +1,125 @@
+// A loop over a receiver is accepted when this function gave its senders away,
+// released them, or closed one of them on every way there.
+fn put(out: move Sender<i64>, count: i64) {
+    for (i in 0..count) { _ = out.send(i) }
+}
+fn total(rx: Receiver<i64>) -> i64 {
+    var sum = 0
+    for (x in rx) { sum += x }
+    return sum
+}
+
+fn handed_over() -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    go put(move tx, 4)
+    return total(rx)
+}
+
+// Each producer has a sender of its own, and the first one goes last.
+fn several_producers() -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    for (i in 0..3) { go put(copy tx, 3) }
+    go put(move tx, 2)
+    return total(rx)
+}
+
+// Closing one end ends it for every name of it.
+fn closed_by_an_alias() -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    const spare = tx
+    _ = tx.send(3)
+    spare.close()
+    return total(rx)
+}
+
+fn either_way(give: bool) -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    if (give) {
+        go put(move tx, 4)
+    } else {
+        _ = tx.send(7)
+        tx.close()
+    }
+    var sum = 0
+    for (x in rx) { sum += x }
+    return sum
+}
+
+fn released_by_its_block() -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    {
+        const own = move tx
+        _ = own.send(5)
+    }
+    return total(rx)
+}
+
+fn released_variable() -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    var held: Sender<i64>? = move tx
+    if (held != null) { _ = held.send(2) }
+    held = null
+    return total(rx)
+}
+
+struct Box { tx: Sender<i64>; n: i64 }
+fn handed_over_inside_a_struct() -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    const box = Box{ tx: move tx, n: 6 }
+    go fn(mine: move Box) { _ = mine.tx.send(mine.n) }(move box)
+    return total(rx)
+}
+
+// Loops that end in another way may keep a sender.
+fn first(rx: Receiver<i64>) -> i64 {
+    for (x in rx) { return x }
+    return 0
+}
+fn left_early() -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    _ = tx.send(8)
+    _ = tx.send(9)
+    var seen = first(rx)
+    for (x in rx) {
+        seen = seen * 10 + x
+        if (x == 9) { break }
+    }
+    return seen + tx.capacity
+}
+fn counted() -> i64 {
+    const (tx, rx) = Channel<i64>(4)
+    var sum = 0
+    for (i in 0..3) {
+        _ = tx.send(i)
+        match (rx.recv()) {
+            Recv.Value { value } => { sum += value },
+            _ => { break },
+        }
+    }
+    return sum
+}
+
+// Another channel does not matter.
+fn two_channels() -> i64 {
+    const (ta, ra) = Channel<i64>(1)
+    const (tb, rb) = Channel<i64>(4)
+    go put(move ta, 4)
+    for (x in ra) { _ = tb.send(x + 1) }
+    tb.close()
+    return total(rb)
+}
+fn in_each_turn() -> i64 {
+    var sum = 0
+    for (i in 1..4) {
+        const (tx, rx) = Channel<i64>(1)
+        go put(move tx, i)
+        for (x in rx) { sum += x + i }
+    }
+    return sum
+}
+
+print(handed_over(), several_producers(), closed_by_an_alias())
+print(either_way(true), either_way(false))
+print(released_by_its_block(), released_variable(), handed_over_inside_a_struct())
+print(left_early(), counted())
+print(two_channels(), in_each_turn())

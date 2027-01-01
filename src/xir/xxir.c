@@ -12,6 +12,7 @@
  */
 
 #include "xxir_place_loans.h"
+#include "xxir_drain.h"
 #include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
@@ -570,6 +571,7 @@ XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *c
             xir_compile_verify_effects_input(context,(XirEffectInput){built,construction,control},effects,diagnostic);
 #endif
     }
+    if (status == XR_XIR_OK) status = xir_compile_drains_check(context, built, control, diagnostic);
     if (status == XR_XIR_BAD_TYPE && effects && diagnostic && refiner->explain)
         refiner->explain(refiner->context, built, effects, diagnostic);
     XrXirArtifact *copy = NULL;

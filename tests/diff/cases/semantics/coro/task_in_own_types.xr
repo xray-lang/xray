@@ -62,11 +62,11 @@ fn work(job: Job, pair: (Task<i64>, f64), more: Task<i64>?) -> f64 {
     if (more != null) { total += await more }
     return total as f64 + pair[1]
 }
-fn send_jobs(out: Sender<Job>) {
+fn send_jobs(out: move Sender<Job>) {
     for (n in 1..4) { _ = out.send(Job{name: "j${n}", task: go number(n)}) }
     out.close()
 }
-fn send_tasks(out: Sender<Task<i64>>) {
+fn send_tasks(out: move Sender<Task<i64>>) {
     for (n in 4..6) { _ = out.send(go number(n)) }
     out.close()
 }
@@ -84,10 +84,10 @@ fn own_types() {
 }
 fn messages() {
     const (jobs, received) = Channel<Job>(2)
-    go send_jobs(jobs)
+    go send_jobs(move jobs)
     for (job in received) { print(job.name, await job.task) }
     const (tasks, arrived) = Channel<Task<i64>>(1)
-    go send_tasks(tasks)
+    go send_tasks(move tasks)
     for (task in arrived) { print(await task) }
 }
 fn arguments() {

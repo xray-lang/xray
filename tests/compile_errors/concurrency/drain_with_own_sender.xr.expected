@@ -1,0 +1,32 @@
+--> 9:5 E0340
+this loop only ends when the channel is closed, and `spare` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 17:5 E0340
+this loop only ends when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 23:5 E0340
+this loop only ends when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 31:5 E0340
+this loop only ends when the channel is closed, and `box` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 39:5 E0340
+this loop only ends when the channel is closed, and `all` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 47:5 E0340
+this loop only ends when the channel is closed, and `send` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 55:5 E0340
+this loop only ends when the channel is closed, and `held` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 62:5 E0340
+this loop only ends when the channel is closed, and `ends` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 69:5 E0340
+this loop only ends when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 76:9 E0340
+this loop only ends when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 85:9 E0340
+this loop only ends when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first

@@ -27,7 +27,7 @@ struct Rows {
         if (k == this.items[0]) { throw Bad.Same{ k: k } }
         return this.items[0] - k
     }
-    feed(tx: Sender<i64>) {
+    feed(tx: move Sender<i64>) {
         for (item in this.items) { _ = tx.send(item) }
         tx.close()
     }
@@ -109,9 +109,9 @@ fn kept(rows: Rows) -> i64 {
 }
 print(kept(rows))
 
-const channel = Channel<i64>(1)
-const feeding = go rows.feed(channel[0])
-for (item in channel[1]) { print(item) }
+const (feed, fed) = Channel<i64>(1)
+const feeding = go rows.feed(move feed)
+for (item in fed) { print(item) }
 await feeding
 
 const thread = sys.Thread.spawn(rows.sum(5))

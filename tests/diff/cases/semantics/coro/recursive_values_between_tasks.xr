@@ -34,7 +34,7 @@ fn plans() -> Plan {
     Task.yieldNow()
     return Plan.Do{ jobs: [split(1)], next: [Plan.Do{ jobs: [split(0)], next: [Plan.Rest] }] }
 }
-fn feed(tx: Sender<Job>, count: i64) {
+fn feed(tx: move Sender<Job>, count: i64) {
     for (i in 0..count) { _ = tx.send(Job{ id: i, parts: [split(0)] }) }
     tx.close()
 }
@@ -46,7 +46,7 @@ print(sum(await go grow(split(1))))
 print(plan(await go plans()))
 
 const (tx, rx) = Channel<Job>(2)
-const feeding = go feed(tx, 3)
+const feeding = go feed(move tx, 3)
 for (job in rx) { print(job.id, sum(job)) }
 await feeding
 

@@ -98,11 +98,10 @@ fn nullable() {
 }
 fn tasks() {
     const (tx, rx) = Channel<[i64; 2]?>(2)
-    const sender = go fn(first: [i64; 2]) {
-        _ = tx.send(first)
-        _ = tx.send(null)
-        tx.close()
-    }([10, 20])
+    const sender = go fn(out: move Sender<[i64; 2]?>, first: [i64; 2]) {
+        _ = out.send(first)
+        _ = out.send(null)
+    }(move tx, [10, 20])
     for (cells in rx) { print(second(cells)) }
     await sender
 }

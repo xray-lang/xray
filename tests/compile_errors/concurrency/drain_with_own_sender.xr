@@ -1,0 +1,91 @@
+// A loop over a receiver ends when the channel is closed or its last sender is
+// gone. Each of these functions still has a sender of its own there.
+fn put(out: move Sender<i64>) { _ = out.send(1) }
+
+fn kept_alias() {
+    const (tx, rx) = Channel<i64>(1)
+    const spare = tx
+    go put(move tx)
+    for (x in rx) { print(x) }
+    print(spare.capacity)
+}
+
+fn closed_afterwards() {
+    const (tx, rx) = Channel<i64>(1)
+    defer { tx.close() }
+    _ = tx.send(1)
+    for (x in rx) { print(x) }
+}
+
+fn lent_to_the_task() {
+    const (tx, rx) = Channel<i64>(1)
+    go fn(out: Sender<i64>) { _ = out.send(1); out.close() }(tx)
+    for (x in rx) { print(x) }
+}
+
+struct Box { tx: Sender<i64>; n: i64 }
+fn in_struct() {
+    const (tx, rx) = Channel<i64>(1)
+    const box = Box{ tx: tx, n: 1 }
+    go put(move tx)
+    for (x in rx) { print(x + box.n) }
+}
+
+fn in_array() {
+    const (tx, rx) = Channel<i64>(1)
+    var all: Array<Sender<i64>> = []
+    all.push(tx)
+    go put(move tx)
+    for (x in rx) { print(x) }
+}
+
+fn in_closure() {
+    const (tx, rx) = Channel<i64>(2)
+    const send = fn(x: i64) { _ = tx.send(x) }
+    send(1)
+    go put(move tx)
+    for (x in rx) { print(x) }
+}
+
+fn in_variable() {
+    const (tx, rx) = Channel<i64>(1)
+    var held: Sender<i64>? = null
+    held = tx
+    go put(move tx)
+    for (x in rx) { print(x) }
+    held = null
+}
+
+fn in_whole_pair() {
+    const ends = Channel<i64>(1)
+    go put(copy ends[0])
+    for (x in ends[1]) { print(x) }
+}
+
+// Neither proof holds on the way without the task.
+fn on_one_path(give: bool) {
+    const (tx, rx) = Channel<i64>(1)
+    if (give) { go put(move tx) }
+    for (x in rx) { print(x) }
+}
+
+fn in_each_turn() {
+    for (i in 0..2) {
+        const (tx, rx) = Channel<i64>(1)
+        if (i == 1) { tx.close() }
+        for (x in rx) { print(x) }
+    }
+}
+
+// The same loop in other words.
+fn by_match() {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(1)
+    while (true) {
+        match (rx.recv()) {
+            Recv.Value { value } => { print(value) },
+            _ => { break },
+        }
+    }
+    tx.close()
+}

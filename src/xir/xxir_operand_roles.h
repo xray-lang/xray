@@ -312,6 +312,30 @@ static inline bool xr_xir_direct_argument_range(const XrXirInstruction *op,uint3
     if(op->args[1]<prefix || op->args[0]>UINT32_MAX-prefix) return false;
     *first=op->args[0]+prefix;*count=op->args[1]-prefix;return true;
 }
+/* Whether the call OP takes over the value of its operand ARGUMENT, because the
+ * parameter it goes to is `move`. */
+static inline bool xr_xir_call_consumes(const XrXirModule *module, const XrXirFunction *function,
+    const XrXirInstruction *op, uint32_t argument) {
+    if (xr_xir_op_passes_arguments(op->op)) {
+        const uint32_t prefix = xr_xir_op_is_scoped_spawn(op->op) ? 1u : 0u;
+        if (argument < prefix) return false;
+        argument -= prefix;
+        const XrXirFunction *callee = &module->functions[op->immediate];
+        return xr_xir_declared_parameter_mode(module->types, callee->parameters[argument],
+            callee->consume_parameters, callee->consume_parameter_count, argument) == XR_PARAM_MOVE;
+    }
+    if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
+        const XrXirTypeNode *signature = xr_xir_callable_signature(module->types,
+            xr_xir_operand_type(function, (uint32_t) op->immediate));
+        return signature && argument < signature->parameter_count && signature->parameters[argument].mode == XR_PARAM_MOVE;
+    }
+    if (xr_xir_op_is_requirement(op->op) && argument) {
+        const XrXirTypeNode *signature = xr_xir_callable_signature(module->types,
+            module->types->interfaces->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
+        return signature->parameters[argument - 1].mode == XR_PARAM_MOVE;
+    }
+    return false;
+}
 /* The declaration role is retained even when specialization removes every yield. */
 static inline bool xr_xir_function_is_generator(const XrXirModule *module,uint32_t function) {
     return module && module->declarations && module->declarations->functions && function<module->function_count &&

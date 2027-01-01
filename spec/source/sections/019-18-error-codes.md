@@ -61,6 +61,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
 | `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | 可能分配内存的函数放在了必须从不分配的位置：`@strict(alloc)` 函数本身、它的覆写，以及它会调用的回调参数。诊断列出到分配处为止的调用链（见 §5.2.11） |
+| `E0340` | `XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER` | 只有通道关闭才能结束的接收循环或调用开始时，当前函数还持有该通道的发送端（见 §10.5） |
 
 #### Analyzer
 
@@ -223,6 +224,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
 | `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | A function that may allocate stands where one must never allocate: a function with `@strict(alloc)`, an override of it, or a callback that it calls. The diagnostic lists the calls down to the allocation (see §5.2.11) |
+| `E0340` | `XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER` | A receive loop or a call that ends only when the channel is closed starts while the current function still has a sender of it (see §10.5) |
 
 #### Analyzer
 

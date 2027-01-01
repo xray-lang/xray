@@ -11,6 +11,7 @@
  */
 #include "xxir_module_interface.h"
 #include "xxir_construction.h"
+#include "xxir_drain.h"
 #include "../types/xcompile_memory.h"
 #include "xxir_effect_module_export_internal.h"
 #include "xxir_internal.h"
@@ -45,6 +46,7 @@ typedef struct ModuleInterface {
     XrCompileRequestControl *control;
     InterfaceType *types;
     uint8_t *view_flags;
+    XirDrains drains;
     uint32_t next_default;
     uint32_t progress;
 } ModuleInterface;
@@ -549,6 +551,9 @@ static XrXirStatus interface_effects(ModuleInterface *context, uint32_t function
     if (status != XR_XIR_OK) return status;
     if (slice_lender != UINT32_MAX) interface_integer(hash, slice_lender);
     interface_integer(hash, suspends);
+    for (uint32_t p = 0; p < context->checked->module.functions[function].parameter_count; ++p)
+        if (xir_drains_parameter(&context->drains, function, p)) interface_integer(hash, p);
+    interface_integer(hash, UINT32_MAX);
     interface_integer(hash, loans.count);
     if (loans.count > 1) qsort(loans.items, loans.count, sizeof(*loans.items), interface_loan_compare);
     for (uint32_t i = 0; i < loans.count; ++i) {
@@ -876,7 +881,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v20";
+    static const uint8_t domain[] = "xray-source-interface-v21";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
@@ -986,6 +991,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     }
 
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
+    if (status == XR_XIR_OK) status = xir_compile_drains_find(&checked->context, &checked->module, control, &context.drains);
     if (status == XR_XIR_OK && total)
         exports.entries = xir_compile_calloc(&checked->context, total, sizeof(*exports.entries), &status);
     if (status == XR_XIR_OK && context.exports_nominals) status = interface_nominals(&context, &exports);
@@ -1019,6 +1025,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     }
     xr_compile_resources_free(exports.entries);
     xr_compile_resources_free(context.view_flags);
+    xir_compile_drains_free(&context.drains);
     xr_compile_resources_free(context.types);
     xr_compile_resources_free(exports.rows);
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);

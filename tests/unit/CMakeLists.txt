@@ -142,7 +142,8 @@ add_executable(test_xir_checked_allocations xir/test_xir_checked_allocations.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_storage_flow.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_owner_type.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_place_loans.c
-    ${PROJECT_SOURCE_DIR}/src/xir/xxir_type_reach.c)
+    ${PROJECT_SOURCE_DIR}/src/xir/xxir_type_reach.c
+    ${PROJECT_SOURCE_DIR}/src/xir/xxir_drain.c)
 target_link_libraries(test_xir_checked_allocations PRIVATE xray_compile_resources)
 target_include_directories(test_xir_checked_allocations PRIVATE ${PROJECT_SOURCE_DIR}/src)
 

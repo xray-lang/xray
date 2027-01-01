@@ -70,6 +70,10 @@
  * for it, can allocate memory. */
 #define XR_ERR_ANALYZE_MUST_NOT_ALLOCATE 339
 
+/* ---- Programs that wait for themselves (E03xx, 340) ---- */
+/* A loop that only ends with its channel starts while the function still has a sender of it. */
+#define XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER 340
+
 /* ---- Static analysis errors (E03xx, 350-399) ---- */
 #define XR_ERR_ANALYZE 350
 #define XR_ERR_ANALYZE_UNDEFINED_VAR 351

@@ -788,6 +788,19 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 
 #include "xxir_source_wait_report.inc.c"
 #include "xxir_source_escape.inc.c"
+/* Why a loop over a receiver, or a call with one inside, would wait for this function itself. */
+static const char *source_drain_cause(SourceContext *ctx, const XrXirDiagnostic *location, char *text, size_t size) {
+    const XrXirFunction *function = &ctx->functions[location->function];
+    const char *name = source_variable_name(ctx, location->function, location->instruction,
+        function->parameter_count + location->related - 1u);
+    const char *what = function->instructions[location->instruction].op == XR_XIR_CHANNEL_RECV ? "loop only ends" : "call only returns";
+    XrDiagStatus status = name ? source_format(ctx, text, size, "E0340: this %s when the channel is closed, and `%s` still keeps it "
+        "open here; give the last sender away with `move`, or close it first", what, name) :
+        source_format(ctx, text, size, "E0340: this %s when the channel is closed, and this function still has a sender of it; "
+            "give the last one away with `move`, or close it first", what);
+    return status == XR_DIAG_OK ? text : NULL;
+}
+
 /* The source name of the variable that an instruction moves. */
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
@@ -886,7 +899,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     const char *lent = location.reason == XR_XIR_DIAGNOSTIC_LOAN_IN_USE || location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
         source_loan_cause(ctx, &location, borrowed, sizeof(borrowed)) :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_OTHER_SOURCE ?
-        source_other_source_cause(ctx, &location, borrowed, sizeof(borrowed)) : NULL;
+        source_other_source_cause(ctx, &location, borrowed, sizeof(borrowed)) :
+        location.reason == XR_XIR_DIAGNOSTIC_DRAIN_HOLDS_SENDER ?
+        source_drain_cause(ctx, &location, borrowed, sizeof(borrowed)) : NULL;
     SourceNode *site = NULL;
     if (location.function < ctx->function_count) {
         site = ctx->bodies[location.function].node;

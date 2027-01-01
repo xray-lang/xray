@@ -1,0 +1,59 @@
+// A function that empties a channel says so to its callers.
+enum Odd { Bad }
+fn total(rx: Receiver<i64>) -> i64 {
+    var sum = 0
+    for (x in rx) { sum += x }
+    return sum
+}
+fn scaled(by: i64, rx: Receiver<i64>) -> i64 { return by * total(rx) }
+fn checked(rx: Receiver<i64>) throws(Odd) -> i64 {
+    var sum = 0
+    for (x in rx) {
+        if (x < 0) { throw Odd.Bad }
+        sum += x
+    }
+    return sum
+}
+fn count<T: Sendable>(rx: Receiver<T>) -> i64 {
+    var n = 0
+    for (x in rx) { n += 1 }
+    return n
+}
+struct Sum {
+    by: i64
+    of(rx: Receiver<i64>) -> i64 { return this.by * total(rx) }
+}
+
+fn through_two_calls() {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(1)
+    print(scaled(2, rx))
+    tx.close()
+}
+
+// An error that leaves the callee is no plan to end its loop.
+fn through_an_error() {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(1)
+    try { print(checked(rx)) } catch (e) { print("odd") }
+    tx.close()
+}
+
+fn through_a_generic_function() {
+    const (tx, rx) = Channel<string>(1)
+    _ = tx.send("a")
+    print(count(rx))
+    tx.close()
+}
+
+fn through_a_method() {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(1)
+    print(Sum{ by: 2 }.of(rx))
+    tx.close()
+}
+
+const (tx, rx) = Channel<i64>(1)
+_ = tx.send(1)
+print(total(rx))
+tx.close()

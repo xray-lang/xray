@@ -1,0 +1,14 @@
+--> 30:5 E0340
+this call only returns when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 38:11 E0340
+this call only returns when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 45:5 E0340
+this call only returns when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 52:5 E0340
+this call only returns when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first
+
+--> 58:1 E0340
+this call only returns when the channel is closed, and `tx` still keeps it open here; give the last sender away with `move`, or close it first

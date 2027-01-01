@@ -6,7 +6,7 @@ fn block() -> string {
     return text
 }
 
-fn produce(tx: Sender<string>, n: i64) {
+fn produce(tx: move Sender<string>, n: i64) {
     const text = block()
     for (i in 0..n) {
         _ = tx.send(text)
@@ -24,7 +24,7 @@ fn consume(rx: Receiver<string>) -> i64 {
 
 fn run(n: i64) {
     const (tx, rx) = Channel<string>(64)
-    const producer = go produce(tx, n)
+    const producer = go produce(move tx, n)
     const total = consume(rx)
     await producer
     print(total)

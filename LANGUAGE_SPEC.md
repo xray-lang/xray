@@ -7303,7 +7303,36 @@ fn producer(tx: Sender<i64>) {
 - Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Once either end is closed, all three sends return `Closed` with the message and the sending task goes on; messages that were buffered before the receiver closed are released with the channel.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
-- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Constants of a library module, and bindings of the entry file that a function uses, retain endpoints until the program ends; the exit deadlock diagnostic calls for an explicit `close()`.
+- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). `go producer(tx)` gives the task a reference of its own, and the caller keeps its one. With a parameter `out: move Sender<T>` and the call `go producer(move tx)` the caller hands it over.
+- Some receive loops end only when the channel is closed: `for (msg in rx)`, a loop that leaves only on `Recv.Closed`, and a direct call of a function that uses its receiver parameter like this. When such a loop or call starts, the current function must not still have a sender of the same channel. On every path that leads there it must have handed over or released all of them, or have closed one; otherwise it is `E0340`. A sender in an alias, a struct, a container, a closure or a `var` counts. `defer { tx.close() }` runs after the loop, so it does not count as closed. A loop that has another way out, a `break` or a `return`, is not checked; a path that only leads to an error or a panic is no way out.
+- The check looks at the current function only. Senders kept in the fields of an object, in module-level bindings or by another function, and calls through a function value, an interface or an overriding method, are left to the deadlock diagnostic `E0701` at run time. Constants of a library module, and bindings of the entry file that a function uses, retain endpoints until the program ends and need an explicit `close()`.
+
+<!-- xr-source:example channel-drain-handed-over -->
+```xray @run
+fn producer(out: move Sender<i64>) {
+    for (i in 1..4) { _ = out.send(i) }
+}
+
+const (tx, rx) = Channel<i64>(1)
+go producer(move tx)
+var sum = 0
+for (x in rx) { sum += x }
+print(sum)
+```
+```output
+6
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example channel-drain-own-sender -->
+```xray @error=E0340
+fn producer(out: Sender<i64>) { _ = out.send(1) }
+
+const (tx, rx) = Channel<i64>(1)
+go producer(tx)
+for (x in rx) { print(x) }    // error: E0340
+```
+<!-- /xr-source -->
 
 Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A panic in a pump terminates the process at the fault, as in any other task (§8.2); it is not delivered to the consumer. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
@@ -10538,6 +10567,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
 | `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | A function that may allocate stands where one must never allocate: a function with `@strict(alloc)`, an override of it, or a callback that it calls. The diagnostic lists the calls down to the allocation (see §5.2.11) |
+| `E0340` | `XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER` | A receive loop or a call that ends only when the channel is closed starts while the current function still has a sender of it (see §10.5) |
 
 #### Analyzer
 

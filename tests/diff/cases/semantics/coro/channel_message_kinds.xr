@@ -138,7 +138,7 @@ fn fallback() {
     print("or", m.recvOr(3) ?? -1, m.recvOr(3) ?? -1)
 }
 
-fn put(tx: Sender<Shape>, count: i64) -> i64 {
+fn put(tx: move Sender<Shape>, count: i64) -> i64 {
     var sent = 0
     for (i in 0..count) {
         match (tx.send(i % 3 == 0 ? Shape.Empty : Shape.Named { name: "s${i}", at: Point{ x: i, label: "w" } })) {
@@ -152,7 +152,7 @@ fn put(tx: Sender<Shape>, count: i64) -> i64 {
 fn together() {
     // The receiver waits for each message, and the sender for its place.
     const (tx, rx) = Channel<Shape>()
-    const sender = go put(tx, 300)
+    const sender = go put(move tx, 300)
     var named = 0
     var total = 0
     for (each in rx) {

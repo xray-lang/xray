@@ -57,6 +57,15 @@
     "fence": "xray @id=channel-param-type @check",
     "code": "fn producer(tx: Sender<i64>) {\n    _ = tx.send(42)\n}"
   },
+  "channel-drain-handed-over": {
+    "fence": "xray @id=channel-drain-handed-over @run",
+    "code": "fn producer(out: move Sender<i64>) {\n    for (i in 1..4) { _ = out.send(i) }\n}\n\nconst (tx, rx) = Channel<i64>(1)\ngo producer(move tx)\nvar sum = 0\nfor (x in rx) { sum += x }\nprint(sum)",
+    "output": "6\n"
+  },
+  "channel-drain-own-sender": {
+    "fence": "xray @id=channel-drain-own-sender @error=E0340",
+    "code": "fn producer(out: Sender<i64>) { _ = out.send(1) }\n\nconst (tx, rx) = Channel<i64>(1)\ngo producer(tx)\nfor (x in rx) { print(x) }    // error: E0340"
+  },
   "channel-send-closed": {
     "fence": "xray @id=channel-send-closed @run",
     "code": "fn deliver(tx: Sender<string>, text: string) -> string {\n    return match (tx.send(text)) {\n        SendResult.Sent => \"sent\",\n        SendResult.Closed { value } => \"kept \" + value,\n    }\n}\n\nconst (tx, rx) = Channel<string>(1)\nprint(deliver(tx, \"first\"))\nrx.close()\nprint(deliver(tx, \"second\"))\n_ = tx.send(\"third\")        // 明确丢弃：不关心是否送达",

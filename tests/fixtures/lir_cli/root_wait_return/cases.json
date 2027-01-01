@@ -141,7 +141,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:45 to receive from the channel made at {source}:3:5-3:40\n"
   },
   "after_sleep_string_drain_w2": {
     "source": "after_sleep_string_drain.xr",
@@ -150,7 +150,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:45 to receive from the channel made at {source}:3:5-3:40\n"
   },
   "after_sleep_string_drain_w8": {
     "source": "after_sleep_string_drain.xr",
@@ -159,7 +159,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:45 to receive from the channel made at {source}:3:5-3:40\n"
   },
   "after_yield_receive_w1": {
     "source": "after_yield_receive.xr",

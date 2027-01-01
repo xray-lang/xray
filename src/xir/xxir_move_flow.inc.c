@@ -10,28 +10,6 @@
  *   Successful takes clear one owner. Committed child arguments stay consumed
  *   on panic edges; whole-Cell writes restore only that Cell's own generation.
  */
-static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *function,
-    const XrXirInstruction *op,uint32_t argument) {
-    if(xr_xir_op_passes_arguments(op->op)) {
-        uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
-        if(argument<prefix)return false;
-        argument-=prefix;
-        const XrXirFunction *callee=&module->functions[op->immediate];
-        return xr_xir_declared_parameter_mode(module->types,callee->parameters[argument],
-            callee->consume_parameters,callee->consume_parameter_count,argument)==XR_PARAM_MOVE;
-    }
-    if(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT) {
-        const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,
-            xr_xir_operand_type(function,(uint32_t)op->immediate));
-        return signature&&argument<signature->parameter_count&&signature->parameters[argument].mode==XR_PARAM_MOVE;
-    }
-    if(xr_xir_op_is_requirement(op->op)&&argument) {
-        const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,
-            module->types->interfaces->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
-        return signature->parameters[argument-1].mode==XR_PARAM_MOVE;
-    }
-    return false;
-}
 /* A released binding is empty until the next whole write, as after a take. */
 static bool move_releases_binding(const XrXirModule *module,const XrXirFunction *function,const XrXirInstruction *op) {
     return op->op==XR_XIR_RELEASE&&xr_xir_is_root(module->types,function,op->args[0]);
@@ -66,7 +44,7 @@ static bool move_consumes(VerifyContext *context,const XrXirFunction *function,
     return (!argument&&(op->op==XR_XIR_PLACE_TAKE||
             (op->op==XR_XIR_VALUE_TAKE&&!xr_xir_type_is_view(context->module->types,op->type))||
             move_releases_binding(context->module,function,op)))||move_binds(context,function,op,argument)||
-        move_call_parameter(context->module,function,op,argument);
+        xr_xir_call_consumes(context->module,function,op,argument);
 }
 static uint8_t move_after(const InitializationNode *node,uint32_t value,bool cell,
     const uint8_t *aliases,VerifyContext *context) {
@@ -90,7 +68,7 @@ static uint8_t move_failed(const InitializationNode *node,uint32_t value,bool ce
     if(!node->op)return node->state;
     const XrXirInstruction *op=node->op;uint8_t state=node->state;
     for(uint32_t a=0;a<operand_count(node->function,op,module);++a) {
-        if(!move_call_parameter(module,node->function,op,a))continue;
+        if(!xr_xir_call_consumes(module,node->function,op,a))continue;
         uint32_t id=node->function->operands[op->args[0]+a];
         if(cell?(aliases[id]&1)!=0:id==value)state=cell?(uint8_t)(2u|(state&4u)):0u;
     }
@@ -151,7 +129,7 @@ static bool move_takes(const InitializationNode *node,bool transfer,uint32_t val
     if(!node->op)return false;
     for(uint32_t a=0;a<operand_count(node->function,node->op,context->module);++a) {
         if(transfer?!move_consumes(context,node->function,node->op,a):
-            !move_call_parameter(context->module,node->function,node->op,a))continue;
+            !xr_xir_call_consumes(context->module,node->function,node->op,a))continue;
         uint32_t id=xr_xir_op_uses_operand_table(node->op->op)?
             node->function->operands[node->op->args[0]+a]:node->op->args[a];
         if(cell?(aliases[id]&1)!=0:id==value)return true;

@@ -30,11 +30,11 @@ tx.close()
 // === Producer-Consumer pattern ===
 const (dataSender, dataReceiver) = Channel<i64>(5)
 
-fn producer(out: Sender<i64>, count: i64) {
+fn producer(out: move Sender<i64>, count: i64) {
     for (i in 0..count) {
         _ = out.send(i * i)
     }
-    out.close()
+    // The last sender ends here, which closes the channel.
 }
 
 fn consumer(input: Receiver<i64>) {
@@ -47,7 +47,7 @@ fn consumer(input: Receiver<i64>) {
     }
 }
 
-go producer(dataSender, 6)
+go producer(move dataSender, 6)
 consumer(dataReceiver)
 
 // === Fan-out: one producer, multiple consumers ===
