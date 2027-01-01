@@ -23,7 +23,7 @@ struct XrCliToolchainUpdate {
     XrOsIoPolicy policy;
     XrCliToolchainUpdateRequest request;
     XrCliToolchainUpdateView view;
-    char *path, *lock_path, *target, *compiler, *zig;
+    char *path, *lock_path, *target, *compiler;
     uint8_t *bytes;
     size_t length, capacity;
     XrCliToolchainConfig *snapshot;
@@ -142,15 +142,14 @@ static bool update_preference(XrCliToolchainUpdate *owner, const XrCliToolchainP
     else if (!UPDATE_TEXT(owner,"\n[target.") || !update_string(owner,preference->target) ||
         !UPDATE_TEXT(owner,"]\nprovider = ")) return false;
     if (!update_string(owner,xtc_selector_name(preference->selector)) || !UPDATE_TEXT(owner,"\n")) return false;
-    if (preference->compiler && (!UPDATE_TEXT(owner,"compiler = ") ||
-        !update_string(owner,preference->compiler) || !UPDATE_TEXT(owner,"\n"))) return false;
-    return !preference->zig || (UPDATE_TEXT(owner,"zig = ") && update_string(owner,preference->zig) && UPDATE_TEXT(owner,"\n"));
+    return !preference->compiler || (UPDATE_TEXT(owner,"compiler = ") &&
+        update_string(owner,preference->compiler) && UPDATE_TEXT(owner,"\n"));
 }
 static bool update_serialize(XrCliToolchainUpdate *owner) {
     const XrCliToolchainConfigView *view = xr_cli_toolchain_config_view(owner->snapshot);
     if (!UPDATE_TEXT(owner,"schema = 1\n")) return false;
     bool replaced = false; size_t count = 0, targets = 0;
-    XrCliToolchainPreference replacement = {owner->target,owner->compiler,owner->zig,owner->request.selector};
+    XrCliToolchainPreference replacement = {owner->target,owner->compiler,owner->request.selector};
     for (size_t i = 0; i < view->count; ++i) {
         const XrCliToolchainPreference *preference = &view->preferences[i];
         bool same = false, native = false;
@@ -226,11 +225,9 @@ static bool update_publication(XrCliToolchainUpdate *owner, XtcXirPublicationSta
 XR_FUNC XrCliToolchainUpdateStatus xr_cli_toolchain_update_new(XrCompileState *state,
     const XrCliToolchainUpdateRequest *request, XrCliToolchainUpdate **output) {
     if (!state || !request || !output || *output ||
-        (!request->target && !request->reset) || request->selector > XR_TOOLCHAIN_SELECTOR_ZIG ||
+        (!request->target && !request->reset) || request->selector > XR_TOOLCHAIN_SELECTOR_MSVC ||
         request->selector < XR_TOOLCHAIN_SELECTOR_AUTO ||
-        (request->reset && (request->compiler || request->zig || request->selector != XR_TOOLCHAIN_SELECTOR_AUTO)) ||
-        (request->compiler && request->selector == XR_TOOLCHAIN_SELECTOR_ZIG) ||
-        (request->zig && request->selector != XR_TOOLCHAIN_SELECTOR_ZIG && request->selector != XR_TOOLCHAIN_SELECTOR_AUTO))
+        (request->reset && (request->compiler || request->selector != XR_TOOLCHAIN_SELECTOR_AUTO)))
         return XR_CLI_TOOLCHAIN_UPDATE_INVALID;
     XrCompileResourceStatus initial=xr_compile_state_status(state);
     if(initial!=XR_COMPILE_RESOURCE_OK)return update_resource_status(initial);
@@ -253,8 +250,7 @@ XR_FUNC XrCliToolchainUpdateStatus xr_cli_toolchain_update_new(XrCompileState *s
     if (okay) okay = update_io(owner,xr_realpath_owned(&owner->policy,locator,&owner->path));
     xr_compile_resources_free(locator);
     if (okay) okay = update_copy(owner,request->target,127,&owner->target) && update_target(owner) &&
-        update_copy(owner,request->compiler,XR_PATH_LIMIT_MAX_PATH,&owner->compiler) &&
-        update_copy(owner,request->zig,XR_PATH_LIMIT_MAX_PATH,&owner->zig);
+        update_copy(owner,request->compiler,XR_PATH_LIMIT_MAX_PATH,&owner->compiler);
     if (okay) {
         XtcXirPublicationRequest prepare = {owner->path,{XR_PATH_LIMIT_MAX_PATH,8,UPDATE_BYTES},false};
         okay = update_publication(owner,xtc_xir_publication_new(resources,&prepare,&owner->publication));
@@ -321,7 +317,7 @@ XR_FUNC XrCliToolchainUpdateStatus xr_cli_toolchain_update_close(XrCliToolchainU
 #endif
     xr_cli_toolchain_config_free(owner->snapshot);
     xr_compile_resources_free(owner->bytes); xr_compile_resources_free(owner->lock_path);
-    xr_compile_resources_free(owner->target); xr_compile_resources_free(owner->compiler); xr_compile_resources_free(owner->zig);
+    xr_compile_resources_free(owner->target); xr_compile_resources_free(owner->compiler);
     XrCompileState *state=owner->state;
     xr_compile_resources_free(owner->path); xr_compile_resources_free(owner); *handle = NULL;
     xr_compile_state_release(state);

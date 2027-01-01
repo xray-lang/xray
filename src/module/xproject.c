@@ -50,7 +50,7 @@ static XrTargetConfig *project_target(ManifestContext *ctx, const char *name, Xr
     if (!target) return NULL;
     target->name=manifest_duplicate(ctx,name);
 #define PROJECT_STRING(field) target->field=project_string(ctx,table,#field)
-    PROJECT_STRING(profile);PROJECT_STRING(toolchain);PROJECT_STRING(cc);PROJECT_STRING(zig);
+    PROJECT_STRING(profile);PROJECT_STRING(toolchain);PROJECT_STRING(cc);
     PROJECT_STRING(sysroot);PROJECT_STRING(linker_script);PROJECT_STRING(objcopy);
     PROJECT_STRING(objcopy_output);PROJECT_STRING(runtime_provider);
 #undef PROJECT_STRING
@@ -157,7 +157,6 @@ static void free_target_config(XrTargetConfig *cfg) {
     manifest_free(cfg->profile);
     manifest_free(cfg->toolchain);
     manifest_free(cfg->cc);
-    manifest_free(cfg->zig);
     manifest_free(cfg->sysroot);
     manifest_free(cfg->linker_script);
     manifest_free(cfg->objcopy);

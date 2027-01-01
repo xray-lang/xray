@@ -76,11 +76,9 @@ static int toolchain_read(const XrCliInvocation *inv,XrCompileState *state,bool 
             if(!first)putchar(',');
             fputs("{\"target\":",stdout);toolchain_string(row->target);
             fputs(",\"provider\":",stdout);toolchain_string(xtc_selector_name(row->selector));
-            fputs(",\"compiler\":",stdout);toolchain_string(row->compiler);
-            fputs(",\"zig\":",stdout);toolchain_string(row->zig);putchar('}');
-        } else printf("  %s -> %s%s%s%s%s\n",row->target,xtc_selector_name(row->selector),
-            row->compiler ? " compiler=" : "",row->compiler ? row->compiler : "",
-            row->zig ? " zig=" : "",row->zig ? row->zig : "");
+            fputs(",\"compiler\":",stdout);toolchain_string(row->compiler);putchar('}');
+        } else printf("  %s -> %s%s%s\n",row->target,xtc_selector_name(row->selector),
+            row->compiler ? " compiler=" : "",row->compiler ? row->compiler : "");
         first=false;
     }
     if(json)puts("]}");
@@ -98,7 +96,7 @@ XR_FUNC int cmd_toolchain(const XrCliInvocation *inv) {
     if(!probe && (xr_cli_opt_present(&inv->options,"provider") ||
         xr_cli_opt_present(&inv->options,"profile") || xr_cli_opt_present(&inv->options,"refresh")))return XR_CLI_EXIT_USAGE;
     if(!probe && ((!use && !reset && !list && !path_only) || inv->positional_count!=(use ? 2 : 1) ||
-        (!use && (xr_cli_opt_present(&inv->options,"cc") || xr_cli_opt_present(&inv->options,"zig"))) ||
+        (!use && xr_cli_opt_present(&inv->options,"cc")) ||
         (path_only && xr_cli_opt_present(&inv->options,"target")) ||
         (use && !xr_cli_opt_present(&inv->options,"target")))) {
         xr_cli_error("toolchain","expected list [--target TARGET], config-path, use --target TARGET PROVIDER, or reset [--target TARGET]");

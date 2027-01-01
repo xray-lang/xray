@@ -373,7 +373,7 @@ class Suite:
             same(self.xray("toolchain", "probe", "--provider", "msvc", "--json")[0], 3)
         code, output, errors = self.xray("toolchain", "probe", "--provider", "zig", "--json")
         same((code, json.loads(output)["ready"]), (3, False))
-        assert "temporarily unavailable" in errors, errors
+        assert "cannot resolve native compiler preferences" in errors, errors
         assert not list(self.home.rglob("toolchains.toml"))
 
     def check_test_overflow(self, mode: str, reported: bool, passes: bool) -> None:

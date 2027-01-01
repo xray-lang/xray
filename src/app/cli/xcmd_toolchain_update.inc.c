@@ -38,7 +38,6 @@ static int toolchain_update(const XrCliInvocation *inv,XrCompileState *state,boo
             xr_cli_error("toolchain","%s",error);return XR_CLI_EXIT_USAGE;
         }
         request.compiler=xr_cli_opt_string(&inv->options,"cc",NULL);
-        request.zig=xr_cli_opt_string(&inv->options,"zig",NULL);
     }
     XrCliToolchainUpdate *owner=NULL;
     XrCliToolchainUpdateStatus status=xr_cli_toolchain_update_new(state,&request,&owner);

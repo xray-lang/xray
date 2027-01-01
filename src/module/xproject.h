@@ -38,7 +38,6 @@ typedef struct XrTargetConfig {
     char *profile;
     char *toolchain;
     char *cc;
-    char *zig;
     char *sysroot;
     char *linker_script;
     char *objcopy;

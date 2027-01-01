@@ -13,7 +13,7 @@
 
 typedef struct XrCliToolchainConfig XrCliToolchainConfig;
 typedef struct XrCliToolchainPreference {
-    const char *target, *compiler, *zig;
+    const char *target, *compiler;
     XrToolchainSelector selector;
 } XrCliToolchainPreference;
 typedef struct XrCliToolchainConfigView {

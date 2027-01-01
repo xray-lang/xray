@@ -66,7 +66,7 @@ static XrCliToolchainConfigStatus run(const char *path,size_t fault,
             CHECK(view->preferences[0].selector==XR_TOOLCHAIN_SELECTOR_MSVC);
             CHECK(!strcmp(view->preferences[0].compiler,"C:/owned/编译器/cl.exe"));
             CHECK(!strcmp(view->preferences[1].target,"aarch64-linux-gnu"));
-            CHECK(view->preferences[1].selector==XR_TOOLCHAIN_SELECTOR_ZIG);
+            CHECK(view->preferences[1].selector==XR_TOOLCHAIN_SELECTOR_GCC);
         }
         xr_compile_state_release(state);state=NULL;
         xr_compile_resources_release(resources); resources=NULL;

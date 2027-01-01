@@ -70,7 +70,7 @@ TEST(spec_find_command_unknown) {
 TEST(spec_toolchain_preferences_registered) {
     const XrCliCommandSpec *spec=xr_cli_find_command("toolchain");
     ASSERT_NOT_NULL(spec);
-    ASSERT_EQ_INT(xr_cli_option_count(spec->options),7);
+    ASSERT_EQ_INT(xr_cli_option_count(spec->options),6);
     ASSERT_EQ_INT(spec->positional_min,1);
     ASSERT_EQ_INT(spec->positional_max,2);
     ASSERT_FALSE(spec->program_arguments);

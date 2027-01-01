@@ -15,7 +15,6 @@
 
 typedef struct XtcTargetRecord {
     const char *name;
-    const char *zig_triple;
     const char *cpu;
     const char *exe_suffix;
     XrToolchainTargetArch arch;
@@ -26,63 +25,57 @@ typedef struct XtcTargetRecord {
 } XtcTargetRecord;
 
 static const XtcTargetRecord xtc_targets[] = {
-    {"aarch64-apple-darwin", "aarch64-macos", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
+    {"aarch64-apple-darwin", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
      XR_TOOLCHAIN_TARGET_OS_DARWIN, XR_TOOLCHAIN_TARGET_ABI_DARWIN,
      XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"x86_64-apple-darwin", "x86_64-macos", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
+    {"x86_64-apple-darwin", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
      XR_TOOLCHAIN_TARGET_OS_DARWIN, XR_TOOLCHAIN_TARGET_ABI_DARWIN,
      XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"x86_64-linux-gnu", "x86_64-linux-gnu", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     64},
-    {"aarch64-linux-gnu", "aarch64-linux-gnu", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     64},
-    {"i386-linux-musl", "x86-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     32},
-    {"x86_64-linux-musl", "x86_64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     64},
-    {"arm-linux-gnueabi", "arm-linux-gnueabi", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_ARM,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     32},
-    {"aarch64-linux-musl", "aarch64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
-     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
-     64},
-    {"powerpc64-linux-musl", "powerpc64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_POWERPC64,
+    {"x86_64-linux-gnu", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
+    {"aarch64-linux-gnu", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
+    {"i386-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 32},
+    {"x86_64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
+    {"arm-linux-gnueabi", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_ARM, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 32},
+    {"aarch64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_AARCH64, XR_TOOLCHAIN_TARGET_OS_LINUX,
+     XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
+    {"powerpc64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_POWERPC64,
      XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_BIG,
      64},
-    {"powerpc64le-linux-musl", "powerpc64le-linux-musl", NULL, "",
-     XR_TOOLCHAIN_TARGET_ARCH_POWERPC64, XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL,
-     XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"loongarch64-linux-musl", "loongarch64-linux-musl", NULL, "",
-     XR_TOOLCHAIN_TARGET_ARCH_LOONGARCH64, XR_TOOLCHAIN_TARGET_OS_LINUX,
-     XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"x86_64-windows-msvc", "x86_64-windows-msvc", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
+    {"powerpc64le-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_POWERPC64,
+     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     64},
+    {"loongarch64-linux-musl", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_LOONGARCH64,
+     XR_TOOLCHAIN_TARGET_OS_LINUX, XR_TOOLCHAIN_TARGET_ABI_MUSL, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     64},
+    {"x86_64-windows-msvc", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
      XR_TOOLCHAIN_TARGET_OS_WINDOWS, XR_TOOLCHAIN_TARGET_ABI_MSVC,
      XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"aarch64-windows-msvc", "aarch64-windows-msvc", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
+    {"aarch64-windows-msvc", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
      XR_TOOLCHAIN_TARGET_OS_WINDOWS, XR_TOOLCHAIN_TARGET_ABI_MSVC,
      XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"x86_64-windows-gnu", "x86_64-windows-gnu", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
+    {"x86_64-windows-gnu", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
      XR_TOOLCHAIN_TARGET_OS_WINDOWS, XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
      64},
-    {"aarch64-windows-gnu", "aarch64-windows-gnu", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
+    {"aarch64-windows-gnu", NULL, ".exe", XR_TOOLCHAIN_TARGET_ARCH_AARCH64,
      XR_TOOLCHAIN_TARGET_OS_WINDOWS, XR_TOOLCHAIN_TARGET_ABI_GNU, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
      64},
-    {"x86_64-freestanding-none", "x86_64-freestanding-none", NULL, "",
-     XR_TOOLCHAIN_TARGET_ARCH_X86_64, XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE,
-     XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"riscv32-freestanding-none", "riscv32-freestanding-none", NULL, "",
-     XR_TOOLCHAIN_TARGET_ARCH_RISCV32, XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE,
-     XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 32},
-    {"riscv64-freestanding-none", "riscv64-freestanding-none", NULL, "",
-     XR_TOOLCHAIN_TARGET_ARCH_RISCV64, XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE,
-     XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 64},
-    {"thumb-freestanding-eabi", "thumb-freestanding-eabi", "cortex_m4", "",
-     XR_TOOLCHAIN_TARGET_ARCH_THUMB, XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_EABI,
-     XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 32},
+    {"x86_64-freestanding-none", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_X86_64,
+     XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     64},
+    {"riscv32-freestanding-none", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_RISCV32,
+     XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     32},
+    {"riscv64-freestanding-none", NULL, "", XR_TOOLCHAIN_TARGET_ARCH_RISCV64,
+     XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_NONE, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     64},
+    {"thumb-freestanding-eabi", "cortex_m4", "", XR_TOOLCHAIN_TARGET_ARCH_THUMB,
+     XR_TOOLCHAIN_TARGET_OS_NONE, XR_TOOLCHAIN_TARGET_ABI_EABI, XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE,
+     32},
 };
 
 static void xtc_error(char *err, size_t err_size, const char *format, const char *arg) {
@@ -148,7 +141,6 @@ XR_FUNC bool xtc_target_parse(const char *text, XrToolchainTarget *out, char *er
     memset(out, 0, sizeof(*out));
     out->requested_name = strcmp(requested, "native") == 0 ? "native" : record->name;
     out->name = record->name;
-    out->zig_triple = record->zig_triple;
     out->cpu = record->cpu;
     out->exe_suffix = record->exe_suffix;
     out->arch = record->arch;
@@ -177,11 +169,9 @@ XR_FUNC bool xtc_selector_parse(const char *text, XrToolchainSelector *out, char
         *out = XR_TOOLCHAIN_SELECTOR_GCC;
     else if (strcmp(selector, "msvc") == 0)
         *out = XR_TOOLCHAIN_SELECTOR_MSVC;
-    else if (strcmp(selector, "zig") == 0)
-        *out = XR_TOOLCHAIN_SELECTOR_ZIG;
     else {
         xtc_error(err, err_size,
-                  "unsupported AOT provider '%s' (expected auto, host, clang, gcc, msvc, or zig)",
+                  "unsupported AOT provider '%s' (expected auto, host, clang, gcc, or msvc)",
                   selector);
         return false;
     }
@@ -200,8 +190,6 @@ XR_FUNC const char *xtc_selector_name(XrToolchainSelector selector) {
             return "gcc";
         case XR_TOOLCHAIN_SELECTOR_MSVC:
             return "msvc";
-        case XR_TOOLCHAIN_SELECTOR_ZIG:
-            return "zig";
     }
     return "unknown";
 }

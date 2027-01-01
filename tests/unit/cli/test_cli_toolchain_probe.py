@@ -54,8 +54,8 @@ with tempfile.TemporaryDirectory(prefix="probe-中-", dir=parent) as directory:
     missing_compiler = root / "missing-cl.exe"
     probe("missing-explicit-compiler", ["--provider", "msvc", "--cc", missing_compiler],
           stage="native compilation", compiler_request=missing_compiler, diagnostic=b"host compiler discovery failed")
-    probe("unsupported-provider", ["--provider", "zig"],
-          stage="native compilation", diagnostic=b"Zig automatic native compilation is temporarily unavailable")
+    probe("unknown-provider", ["--provider", "zig"],
+          stage="native compilation", diagnostic=b"cannot resolve native compiler preferences")
     probe("unsupported-profile", ["--profile", "freestanding"], stage="target")
     command("invalid-target", exe, ["probe", "--target", "invented-target"], 2)
     assert config.read_bytes() == original

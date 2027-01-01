@@ -11,8 +11,7 @@ valid = '''schema = 1
 provider = "msvc"
 compiler = "C:/owned/编译器/cl.exe"
 [target."aarch64-linux-gnu"]
-provider = "zig"
-zig = "C:/owned/zig.exe"
+provider = "gcc"
 [policy]
 allow_fallback = false
 prefer_external_native = true
@@ -26,9 +25,9 @@ cases = [
     ("unknown", 'schema = 1\nunknown = 42\n', "1"),
     ("native-type", 'schema = 1\nnative = 42\n', "1"),
     ("policy-type", 'schema = 1\n[policy]\nauto_probe = "true"\n', "1"),
-    ("provider-nul", 'schema = 1\n[native]\nprovider = "msvc\\u0000zig"\n', "1"),
+    ("provider-nul", 'schema = 1\n[native]\nprovider = "msvc\\u0000gcc"\n', "1"),
     ("compiler-nul", 'schema = 1\n[native]\nprovider = "msvc"\ncompiler = "cl\\u0000.exe"\n', "1"),
-    ("wrong-provider-path", 'schema = 1\n[native]\nprovider = "msvc"\nzig = "zig.exe"\n', "1"),
+    ("unknown-provider", 'schema = 1\n[native]\nprovider = "zig"\n', "1"),
     ("wrong-target", 'schema = 1\n[target."not-a-real-target"]\nprovider = "auto"\n', "1"),
     ("valid-arm-msvc-target", 'schema = 1\n[target."aarch64-windows-msvc"]\nprovider = "msvc"\n', "0"),
     ("duplicate", 'schema = 1\nschema = 1\n', "1"),

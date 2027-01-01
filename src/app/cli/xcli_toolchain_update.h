@@ -19,11 +19,11 @@ typedef enum XrCliToolchainUpdateStatus {
     XR_CLI_TOOLCHAIN_UPDATE_MEMORY_LIMIT, XR_CLI_TOOLCHAIN_UPDATE_OVERFLOW
 } XrCliToolchainUpdateStatus;
 typedef struct XrCliToolchainUpdateRequest {
-    const char *path, *target, *compiler, *zig;
+    const char *path, *target, *compiler;
     XrToolchainSelector selector;
     /* NULL target resets all preferences and permits deleting corrupt input.
      * A targeted reset retains all other entries and policy. Reset forbids
-     * compiler/zig arguments and requires the neutral AUTO selector. */
+     * a compiler argument and requires the neutral AUTO selector. */
     bool reset;
 } XrCliToolchainUpdateRequest;
 typedef struct XrCliToolchainUpdateView {

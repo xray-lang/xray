@@ -534,10 +534,6 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         fputs("cannot resolve native compiler preferences\n", stderr);
         goto cleanup;
     }
-    if (choice.selector == XR_TOOLCHAIN_SELECTOR_ZIG) {
-        fputs("Zig automatic native compilation is temporarily unavailable\n", stderr);
-        goto cleanup;
-    }
     request.compiler = choice.compiler;
 #if XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN || \
     (defined(XR_BUILD_TSAN) && XR_BUILD_TSAN) || (defined(XR_BUILD_MSAN) && XR_BUILD_MSAN)

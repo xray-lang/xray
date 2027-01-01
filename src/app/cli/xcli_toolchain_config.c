@@ -92,18 +92,18 @@ static bool config_string(XrCliToolchainConfig *owner, const XrTomlValue *value,
 }
 static bool config_preference(XrCliToolchainConfig *owner, XrTomlValue *table,
     const char *target) {
-    static const char *const fields[] = {"provider", "compiler", "zig"};
-    static const char *const selectors[] = {"auto", "host", "clang", "gcc", "msvc", "zig"};
+    static const char *const fields[] = {"provider", "compiler"};
+    static const char *const selectors[] = {"auto", "host", "clang", "gcc", "msvc"};
     if (owner->view.count == CONFIG_TARGET_LIMIT ||
-        !config_known(owner, table, fields, 3)) return config_invalid(owner);
-    XrTomlValue *provider = NULL, *compiler = NULL, *zig = NULL;
+        !config_known(owner, table, fields, 2)) return config_invalid(owner);
+    XrTomlValue *provider = NULL, *compiler = NULL;
     if (!config_get(owner, table, "provider", &provider) ||
-        !config_get(owner, table, "compiler", &compiler) || !config_get(owner, table, "zig", &zig)) return false;
+        !config_get(owner, table, "compiler", &compiler)) return false;
     const char *name = NULL;
     if (!config_string(owner, provider, 5, &name)) return false;
-    XrCliToolchainPreference preference = {target, NULL, NULL, XR_TOOLCHAIN_SELECTOR_AUTO};
+    XrCliToolchainPreference preference = {target, NULL, XR_TOOLCHAIN_SELECTOR_AUTO};
     bool found = false;
-    for (size_t i = 0; i < 6; ++i) {
+    for (size_t i = 0; i < 5; ++i) {
         size_t n = strlen(selectors[i]);
 
         if (n == provider->string_length && !memcmp(name, selectors[i], n)) {
@@ -112,11 +112,6 @@ static bool config_preference(XrCliToolchainConfig *owner, XrTomlValue *table,
     }
     if (!found) return config_invalid(owner);
     if (compiler && !config_string(owner, compiler, XR_PATH_LIMIT_MAX_PATH, &preference.compiler)) return false;
-    if (zig && !config_string(owner, zig, XR_PATH_LIMIT_MAX_PATH, &preference.zig)) return false;
-    if ((preference.compiler && preference.selector == XR_TOOLCHAIN_SELECTOR_ZIG) ||
-        (preference.zig && preference.selector != XR_TOOLCHAIN_SELECTOR_AUTO &&
-            preference.selector != XR_TOOLCHAIN_SELECTOR_ZIG)) return config_invalid(owner);
-
     owner->preferences[owner->view.count++] = preference; return true;
 }
 static bool config_boolean(XrCliToolchainConfig *owner, XrTomlValue *table,

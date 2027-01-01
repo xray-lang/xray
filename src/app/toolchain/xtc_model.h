@@ -22,7 +22,6 @@ typedef enum XrToolchainSelector {
     XR_TOOLCHAIN_SELECTOR_CLANG,
     XR_TOOLCHAIN_SELECTOR_GCC,
     XR_TOOLCHAIN_SELECTOR_MSVC,
-    XR_TOOLCHAIN_SELECTOR_ZIG,
 } XrToolchainSelector;
 
 typedef enum XrToolchainTargetArch {
@@ -61,7 +60,6 @@ typedef enum XrToolchainTargetEndian {
 typedef struct XrToolchainTarget {
     const char *requested_name;
     const char *name;
-    const char *zig_triple;
     const char *cpu;
     const char *exe_suffix;
     XrToolchainTargetArch arch;

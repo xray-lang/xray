@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="public-偏好-", dir=parent) as directo
     assert listed["preferences"] == [] and listed["exists"] is False and not config.exists()
     preference("native-real-compiler", "use", "msvc", "--target", "native", "--cc", str(compiler))
     listed = preference("native-round-trip", "list", "--target", "native")
-    assert listed["preferences"] == [{"target": "native", "provider": "msvc", "compiler": str(compiler), "zig": None}]
+    assert listed["preferences"] == [{"target": "native", "provider": "msvc", "compiler": str(compiler)}]
     preference("preserve-other-target", "use", "msvc", "--target", "aarch64-windows-msvc")
     assert len(preference("list-all", "list")["preferences"]) == 2
     source = root / "main.xr"
@@ -56,10 +56,8 @@ with tempfile.TemporaryDirectory(prefix="public-偏好-", dir=parent) as directo
         ("bad-target", ["list", "--target", "invalid-target"], 2),
         ("empty-target", ["list", "--target", ""], 2),
         ("reset-forbids-path", ["reset", "--cc", str(compiler)], 2),
-        ("list-forbids-path", ["list", "--zig", "zig"], 2),
+        ("list-forbids-path", ["list", "--cc", str(compiler)], 2),
         ("path-forbids-target", ["config-path", "--target", "native"], 2),
-        ("cc-zig-mismatch", ["use", "zig", "--target", "native", "--cc", str(compiler)], 2),
-        ("zig-msvc-mismatch", ["use", "msvc", "--target", "native", "--zig", "zig"], 2),
         ("unknown-action", ["missing"], 2),
         ("extra-argument", ["list", "extra"], 2),
     ]

@@ -56,8 +56,8 @@ malformed C to a compiler. Keep `.xr` language inputs and their exact results
 when retiring an old C harness.
 
 **Generated C is portable C11 first.** The AOT backend and its runtime headers
-must compile with supported MSVC, Clang, GCC, and Zig C providers for the
-selected target.
+must compile with supported MSVC, Clang, and GCC providers for the selected
+target.
 
 - Never emit GNU statement expressions (`({ ... })`) or another
   provider-specific language extension on an unconditional generated-C path.
@@ -66,8 +66,8 @@ selected target.
   capability-gated runtime boundary with a portable implementation where the
   feature is part of the supported language surface.
 - Automatic native compilation currently supports host MSVC and Clang on
-  Windows, and host Clang and GCC on Unix. Cross-target and Zig automatic
-  compilation are temporarily unavailable. On Windows, discovery prefers a
+  Windows, and host Clang and GCC on Unix. There is no cross-target
+  compilation. On Windows, discovery prefers a
   ready MSVC, then Clang. A fallback records a failed capability probe.
 - A generated-C portability change needs a regression gate that compiles real
   generated output with MSVC and rejects newly introduced GNU statement
