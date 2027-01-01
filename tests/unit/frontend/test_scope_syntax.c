@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Scope syntax preserves its mode across owned formatting. */
+#include "ast_signature.h"
 #include "base/xresource_limits.h"
 #include "frontend/parser/xparse.h"
 #include "frontend/parser/xast_walk.h"
@@ -19,12 +20,12 @@ static void roundtrip(XrCompileResources *resources,const char *text,uint8_t mod
     AstNode *first=NULL,*second=NULL;XrFmtOutput out={0},again={0};
     CHECK(xr_compile_parse_with_trivia(session,text,"scope.xr",NULL,&first)==XR_PARSE_OK);
     const AstNode *scope=scope_node(first);CHECK(scope->as.scope_block.scope_mode==mode);
-    char before[256],after[256];CHECK(xr_ast_node_signature(scope,before,sizeof(before)));
+    char before[256],after[256];CHECK(ast_node_signature(scope,before,sizeof(before)));
     CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session),first,NULL,&out)==XR_FMT_OK);
     CHECK(out.text && !strstr(out.text,"linked"));
     CHECK(xr_compile_parse_with_trivia(session,out.text,"scope.xr",NULL,&second)==XR_PARSE_OK);
     scope=scope_node(second);CHECK(scope->as.scope_block.scope_mode==mode);
-    CHECK(xr_ast_node_signature(scope,after,sizeof(after)) && !strcmp(before,after));
+    CHECK(ast_node_signature(scope,after,sizeof(after)) && !strcmp(before,after));
     CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session),second,NULL,&again)==XR_FMT_OK);
     CHECK(out.length==again.length && !memcmp(out.text,again.text,out.length));
     xr_compile_format_output_free(&out);xr_compile_format_output_free(&again);
@@ -44,7 +45,7 @@ int main(void) {
     for(size_t i=0;i<sizeof(bad)/sizeof(*bad);++i) {
         XrCompilerSession *session=NULL;AstNode *program=NULL;
         CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
-        CHECK(xr_compile_parse(session,bad[i],&program)==XR_PARSE_SYNTAX && !program);
+        CHECK(xr_compile_parse_with_source(session,bad[i],NULL,&program)==XR_PARSE_SYNTAX && !program);
         xr_compile_session_free(session);
     }
     CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);

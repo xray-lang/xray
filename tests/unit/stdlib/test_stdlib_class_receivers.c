@@ -10,6 +10,7 @@
  *   Ordinary library classes mutate identity through READ receivers. Value
  *   declarations retain their separate explicit receiver contracts.
  */
+#include "../frontend/ast_signature.h"
 #include "frontend/parser/xparse.h"
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xast_walk.h"
@@ -35,7 +36,7 @@ static bool receiver_visit(AstNode *node,void *user) {
             }
         }
     }
-    if(scan->normalize){if(!xr_ast_node_signature(node,scan->signature,16384))return false;puts(scan->signature);}
+    if(scan->normalize){if(!ast_node_signature(node,scan->signature,16384))return false;puts(scan->signature);}
     return xr_ast_for_each_child(node,receiver_visit,user);
 }
 static int receiver_self_test(void) {
@@ -50,7 +51,7 @@ static int receiver_self_test(void) {
         CHECK(xr_compile_resources_new(&caps,&resources)==XR_COMPILE_RESOURCE_OK);
         XrCompileResourceStats initial={0},final={0};CHECK(xr_compile_resources_stats(resources,&initial)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
-        CHECK(xr_compile_parse(session,cases[i],&program)==XR_PARSE_OK && program);
+        CHECK(xr_compile_parse_with_source(session,cases[i],NULL,&program)==XR_PARSE_OK && program);
         ReceiverScan scan={"receiver contract self-test",0,0,0,true,false,NULL};
         CHECK(receiver_visit(program,&scan) && scan.invalid==expected[i]);
         xr_program_destroy(program);xr_compile_session_free(session);

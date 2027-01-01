@@ -9,12 +9,10 @@
  *
  * XrTypeRef is a lightweight, arena-allocated representation of a type
  * annotation as written in source code.  It captures the syntactic shape
- * (name, generics, nullable, union arms, etc.) without resolving to a
- * runtime XrType*.  Resolution happens in the analyzer via
- * xr_type_ref_resolve().
+ * (name, generics, nullable, union arms, etc.) without giving it a meaning.
  *
- * This decouples the parser from the runtime type system: the parser is
- * a pure syntax phase, and the analyzer owns all type resolution.
+ * This keeps types out of the parser, which is a pure syntax phase: source
+ * checking resolves every reference.
  */
 
 #ifndef XTYPE_REF_H
@@ -57,7 +55,6 @@ typedef enum {
     XR_TREF_FIXED_ARRAY, /* [T; N] — fixed_length_expr + children[0] */
     XR_TREF_TYPE_PARAM,  /* generic type parameter (T, U, ...)  */
 } XrTypeRefKind;
-
 
 /* ========== The Type Reference ========== */
 
@@ -154,18 +151,11 @@ XR_FUNC XrTypeRef *xr_tref_function_signature(struct XrCompilerSession *session,
 /* Tuple: (T1, T2, ...) */
 XR_FUNC XrTypeRef *xr_tref_tuple(struct XrCompilerSession *session, XrTypeRef **elems, int count);
 
-/* Fixed-length array: [T; N] */
-XR_FUNC XrTypeRef *xr_tref_fixed_array(struct XrCompilerSession *session, XrTypeRef *elem,
-                                       int length);
 XR_FUNC XrTypeRef *xr_tref_fixed_array_expr(struct XrCompilerSession *session, XrTypeRef *elem,
                                             struct AstNode *length_expr, int literal_length);
 
 /* Generic type parameter: T, U, V, ... */
 XR_FUNC XrTypeRef *xr_tref_type_param(struct XrCompilerSession *session, const char *name);
-
-/* Copy a temporary type-reference pointer vector into the AST arena. */
-XR_FUNC XrTypeRef **xr_tref_array_copy(struct XrCompilerSession *session, XrTypeRef **refs,
-                                       int count);
 
 /* ========== Queries ========== */
 
@@ -173,23 +163,7 @@ static inline bool xr_tref_is_nullable(const XrTypeRef *t) {
     return t && t->kind == XR_TREF_OPTIONAL;
 }
 
-/* Head name of a NAMED or GENERIC type reference.
- * Returns NULL for any other kind. Useful for the OOP `extends` /
- * `implements` clauses where the analyzer needs the bare interface or
- * class name regardless of whether type arguments were supplied. */
-static inline const char *xr_tref_head_name(const XrTypeRef *t) {
-    if (!t)
-        return NULL;
-    if (t->kind == XR_TREF_NAMED || t->kind == XR_TREF_GENERIC)
-        return t->name;
-    return NULL;
-}
-
 /* ========== Debug / Formatting ========== */
-
-/* Return a human-readable string for a type ref (e.g. "Array<i64>").
- * The string is arena-allocated and valid for the current parse. */
-XR_FUNC const char *xr_tref_to_string(struct XrCompilerSession *session, const XrTypeRef *t);
 
 /* Where the spelling of a type goes, piece by piece. `length` writes the
  * expression of a fixed array's length; without it such a type shows the
@@ -203,12 +177,5 @@ typedef struct XrTypeRefSink {
 
 /* Write the source spelling of a type. Stops early when the state fails. */
 XR_FUNC void xr_compile_tref_write(XrCompileState *state, const XrTypeRef *t, const XrTypeRefSink *sink);
-
-/* Write into a caller buffer using the mandatory shared compile state.
- * Returns the byte count excluding NUL, or -1 with the sticky failure preserved.
- * On failure the buffer may be partially written; only a nonnegative return
- * publishes a complete terminated result. A full buffer truncates as before. */
-XR_FUNC int xr_compile_tref_to_string_buf(XrCompileState *state, const XrTypeRef *t,
-                                            char *buf, int cap);
 
 #endif  // XTYPE_REF_H

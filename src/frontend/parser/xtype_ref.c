@@ -61,12 +61,6 @@ static XrTypeRef **tref_copy_children(struct XrCompilerSession *session, XrTypeR
     return arr;
 }
 
-XR_FUNC XrTypeRef **xr_tref_array_copy(struct XrCompilerSession *session, XrTypeRef **refs,
-                                       int count) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    return tref_copy_children(session, refs, count);
-}
-
 /* ========== Primitive Constructors ========== */
 
 XR_FUNC XrTypeRef *xr_tref_i64(struct XrCompilerSession *session) {
@@ -175,7 +169,6 @@ XR_FUNC XrTypeRef *xr_tref_generic(struct XrCompilerSession *session, const char
     } while (0);
     return t;
 }
-
 
 XR_FUNC XrTypeRef *xr_tref_optional(struct XrCompilerSession *session, XrTypeRef *inner) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
@@ -314,14 +307,6 @@ XR_FUNC XrTypeRef *xr_tref_tuple(struct XrCompilerSession *session, XrTypeRef **
     return t;
 }
 
-XR_FUNC XrTypeRef *xr_tref_fixed_array(struct XrCompilerSession *session, XrTypeRef *elem,
-                                       int length) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    XR_DCHECK(elem != NULL, "xr_tref_fixed_array: NULL element type");
-    XR_DCHECK(length > 0, "xr_tref_fixed_array: non-positive length");
-    return xr_tref_fixed_array_expr(session, elem, NULL, length);
-}
-
 XR_FUNC XrTypeRef *xr_tref_fixed_array_expr(struct XrCompilerSession *session, XrTypeRef *elem,
                                             struct AstNode *length_expr, int literal_length) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
@@ -361,16 +346,3 @@ XR_FUNC XrTypeRef *xr_tref_type_param(struct XrCompilerSession *session, const c
  * "(i64) -> bool", etc.  Arena-allocated — no free needed.
  * Function types use an `fn` prefix and a type-only return arrow.
  * ===================================================================== */
-
-/* Max buffer for xr_tref_to_string scratch — handles deeply nested
- * generic types without heap allocation.  If a type string exceeds
- * this, it is silently truncated. */
-#define TREF_STR_BUF 512
-
-XR_FUNC const char *xr_tref_to_string(struct XrCompilerSession *session, const XrTypeRef *t) {
-    XrCompileState *state = xr_compile_session_compile_state(session);
-    if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return NULL;
-    char buf[TREF_STR_BUF];
-    int length = xr_compile_tref_to_string_buf(state, t, buf, TREF_STR_BUF);
-    return length >= 0 ? ast_strndup(session, buf, (size_t) length) : NULL;
-}

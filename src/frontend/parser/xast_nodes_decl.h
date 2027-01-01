@@ -93,7 +93,6 @@ typedef struct FunctionDeclNode {
     AstBorrowOriginRef *borrow_origins;
     int borrow_origin_count;
     AstNode *body;
-    bool is_generator;
     bool is_extern;          // bodyless declaration: an extern "C" block member, or a native one
     const XrAttribute *native;  // @native attribute of a library function implemented in C
     const char *extern_abi;  // dedicated ABI metadata; never an attribute
@@ -169,23 +168,12 @@ typedef struct InterfaceMethodNode {
     const XrFunctionModifiers *modifiers;
 } InterfaceMethodNode;
 
-// Property signature inside an interface body, e.g. `length: int` or
-// `const fd: int`. The `is_readonly` flag is set when the declaration is
-// prefixed with `const`, mirroring object-type field syntax.
-typedef struct InterfacePropertyNode {
-    char *name;
-    XrTypeRef *prop_type;
-    bool is_readonly;
-} InterfacePropertyNode;
-
 typedef struct InterfaceDeclNode {
     char *name;
     XrTypeRef **extends;  // Parent interfaces (e.g. Pair<K, V>)
     int extends_count;
     AstNode **methods;  // AST_INTERFACE_METHOD nodes
     int method_count;
-    AstNode **properties;  // AST_INTERFACE_PROPERTY nodes
-    int property_count;
     XrGenericParam **type_params;  // Generic type parameters (e.g. `interface Iterable<T>`)
     int type_param_count;
     XrWhereClause where;
@@ -329,17 +317,6 @@ typedef struct EnumDeclNode {
     bool is_move_only; /* `move enum` */
     uint32_t symbol_id; /* Analyzer-assigned unique ID */
 } EnumDeclNode;
-
-typedef struct EnumAccessNode {
-    char *enum_name;
-    char *member_name;
-} EnumAccessNode;
-
-// Enum index node (compiler-generated for for-in desugaring)
-typedef struct EnumIndexNode {
-    AstNode *collection;  // enum type expression
-    AstNode *index_expr;  // index expression
-} EnumIndexNode;
 
 /* ========== Module System ========== */
 

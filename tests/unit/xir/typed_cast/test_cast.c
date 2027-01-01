@@ -123,7 +123,8 @@ static XrXirTypedCast retired_cast(void) {
     XrCompileResourceStats before={0},after={0};CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="var input:i64=255\r\nvar output=input as i8\r\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==2);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==2);
     AstNode *syntax=program->as.program.statements[1]->as.var_decl.initializer;CHECK(syntax && syntax->type==AST_AS_EXPR && syntax->node_id);
     XrXirTypedCastTargetInput input={.origin={syntax->node_id,7,syntax->line,syntax->column,syntax->end_line,syntax->end_column},.role=XR_XIR_TYPED_CAST_EXPLICIT,.target=XR_XIR_I8};
     XrXirTypes types={0};XrXirTypedCastTarget qualified={0};XrXirTypedCast node={0};

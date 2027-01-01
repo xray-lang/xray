@@ -34,7 +34,7 @@ static void where_same_constraints(XrCompilerSession *session) {
     };
     for (uint32_t spelling = 0; spelling < 2; ++spelling) {
         AstNode *program = NULL;
-        CHECK(xr_compile_parse(session,sources[spelling],&program) == XR_PARSE_OK);
+        CHECK(xr_compile_parse_with_source(session,sources[spelling],NULL,&program) == XR_PARSE_OK);
         CHECK(program && program->type == AST_PROGRAM && program->as.program.count == 1);
         AstNode *node = program->as.program.statements[0];
         CHECK(node->type == AST_INTERFACE_DECL);

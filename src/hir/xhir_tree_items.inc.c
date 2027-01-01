@@ -117,19 +117,6 @@ static void declare_variants(HirBuilder *b, XrHirDefId owner, const EnumDeclNode
     }
 }
 
-static void declare_properties(HirBuilder *b, XrHirDefId owner, const InterfaceDeclNode *decl) {
-    for (int i = 0; i < decl->property_count && healthy(b); ++i) {
-        const AstNode *syntax = decl->properties[i];
-        if (!syntax)
-            continue;
-        const InterfacePropertyNode *property = &syntax->as.interface_property;
-        XrHirDefId member = define(b, XR_HIR_DEF_PROPERTY, owner, property->name, syntax,
-            name_span(syntax->line, syntax->column, property->name));
-        def_at(b, member)->flags = property->is_readonly ? XR_HIR_DEF_READ_ONLY : 0;
-        declare_member(b, owner, member);
-    }
-}
-
 static const char *item_name(const AstNode *syntax) {
     switch (syntax->type) {
     case AST_FUNCTION_DECL: case AST_FUNCTION_EXPR: return syntax->as.function_decl.name;
@@ -167,7 +154,6 @@ static XrHirDefId declare_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         declare_methods(b, definition, syntax->as.enum_decl.methods, syntax->as.enum_decl.method_count);
     } else if (kind == XR_HIR_DEF_INTERFACE) {
         declare_methods(b, definition, syntax->as.interface_decl.methods, syntax->as.interface_decl.method_count);
-        declare_properties(b, definition, &syntax->as.interface_decl);
     }
     def_at(b, definition)->flags |= flags;
     return definition;
@@ -621,8 +607,6 @@ static XrHirId build_member_item(HirBuilder *b, const AstNode *syntax, XrHirDefI
     if (syntax->type == AST_FIELD_DECL) {
         type = type_syntax(b, syntax->as.field_decl.field_type);
         initial = build(b, syntax->as.field_decl.initializer);
-    } else if (syntax->type == AST_INTERFACE_PROPERTY) {
-        type = type_syntax(b, syntax->as.interface_property.prop_type);
     } else if (syntax->type == AST_ENUM_MEMBER) {
         const EnumMemberNode *variant = &syntax->as.enum_member;
         XrHirDefId field = def_at(b, definition)->first;
@@ -728,8 +712,6 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.interfaces = type_list(b, decl->extends, decl->extends_count);
         build_members(b, &at, decl->methods, decl->method_count, &signature);
-        signature.leading = b->pending_count - mark;
-        build_members(b, &at, decl->properties, decl->property_count, &signature);
     } else {
         const ClassDeclNode *decl = &syntax->as.class_decl;
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);

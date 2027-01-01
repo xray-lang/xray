@@ -63,7 +63,7 @@ static XrCompileResourceStatus pipeline(const char *input, const XrCompileResour
     } else {
         CHECK(!program && (parsed == XR_PARSE_MEMORY_LIMIT || parsed == XR_PARSE_OUT_OF_MEMORY));
         size_t calls_before_retry = attempt_count;
-        CHECK(xr_compile_parse(session, (const char *) (uintptr_t) 1, &program) == parsed);
+        CHECK(xr_compile_parse_with_source(session, (const char *) (uintptr_t) 1, NULL, &program) == parsed);
         CHECK(attempt_count == calls_before_retry && !program);
     }
 done:
@@ -245,13 +245,13 @@ static void diagnostic_io(void) {
     FILE *readonly = fopen(TEST_NULL_DEVICE, "r");
     CHECK(readonly && fflush(stderr) == 0 && test_dup2(test_fileno(readonly), test_fileno(stderr)) >= 0);
     AstNode *output = NULL;
-    XrParseStatus status = xr_compile_parse(session, "const value =", &output);
+    XrParseStatus status = xr_compile_parse_with_source(session, "const value =", NULL, &output);
     CHECK(test_dup2(original, test_fileno(stderr)) >= 0);
     clearerr(stderr);
     CHECK(test_close(original) == 0 && fclose(readonly) == 0);
     CHECK(status == XR_PARSE_IO && !output);
     OK(xr_compile_session_resource_status(session));
-    CHECK(xr_compile_parse(session, "const valid = 1", &output) == XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_source(session, "const valid = 1", NULL, &output) == XR_PARSE_OK);
     xr_program_destroy(output);
     xr_compile_session_free(session);
     xr_compile_resources_release(resources);
@@ -320,7 +320,7 @@ static void nul_literal_lifetime(void) {
     memcpy(input, nul_source, sizeof(input));
     OK(xr_compile_resources_new(&unlimited, &resources));
     CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
-    CHECK(xr_compile_parse(session, input, &program) == XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_source(session, input, NULL, &program) == XR_PARSE_OK);
     check_nul_literals(program);
     memset(input, '?', sizeof(input));
     xr_compile_session_free(session);
@@ -403,7 +403,7 @@ static void growth_and_arguments(void) {
     CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
     AstNode *output = (AstNode *) (uintptr_t) 1;
     size_t attempts = attempt_count;
-    CHECK(xr_compile_parse(session, "const value = 1", &output) == XR_PARSE_BAD_ARGUMENT);
+    CHECK(xr_compile_parse_with_source(session, "const value = 1", NULL, &output) == XR_PARSE_BAD_ARGUMENT);
     CHECK(output == (AstNode *) (uintptr_t) 1 && attempt_count == attempts);
     XrCompileResourceStats before;
     OK(xr_compile_resources_stats(resources, &before));
@@ -411,7 +411,7 @@ static void growth_and_arguments(void) {
     OK(xr_compile_resources_stats(resources, &observed));
     CHECK(!memcmp(&observed, &before, sizeof(before)));
     output = NULL;
-    CHECK(xr_compile_parse(session, "@test(timeout: 0x20)\nfn check() {}", &output) == XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_source(session, "@test(timeout: 0x20)\nfn check() {}", NULL, &output) == XR_PARSE_OK);
     CHECK(output->as.program.statements[0]->as.function_decl.attributes[0]->timeout == 32);
     xr_program_destroy(output);
     xr_compile_session_free(session);
@@ -585,13 +585,13 @@ static XrParseStatus this_position_pipeline(const XrCompileResourceLimits *limit
     default: status = XR_PARSE_BAD_ARGUMENT; break;
     }
     if(opened==XR_COMPILE_RESOURCE_OK) {
-        status=xr_compile_parse(session,input,&program);
+        status=xr_compile_parse_with_source(session,input,NULL,&program);
         if(status==XR_PARSE_OK) {
             CHECK(program && program->as.program.owns_arena);this_position_facts(program);
         } else {
             CHECK((status==XR_PARSE_MEMORY_LIMIT||status==XR_PARSE_OUT_OF_MEMORY)&&!program);
             size_t attempts=attempt_count;
-            CHECK(xr_compile_parse(session,(const char *)(uintptr_t)1,&program)==status);
+            CHECK(xr_compile_parse_with_source(session,(const char *)(uintptr_t)1,NULL,&program)==status);
             CHECK(attempt_count==attempts&&!program);
         }
     }
@@ -676,13 +676,13 @@ static XrParseStatus this_ref_pipeline(const XrCompileResourceLimits *limits,XrC
     default: status = XR_PARSE_BAD_ARGUMENT; break;
     }
     if(opened==XR_COMPILE_RESOURCE_OK) {
-        status=xr_compile_parse(session,input,&program);
+        status=xr_compile_parse_with_source(session,input,NULL,&program);
         if(status==XR_PARSE_OK) {
             CHECK(program && program->as.program.owns_arena);this_ref_facts(program);
         } else {
             CHECK((status==XR_PARSE_MEMORY_LIMIT||status==XR_PARSE_OUT_OF_MEMORY)&&!program);
             size_t attempts=attempt_count;
-            CHECK(xr_compile_parse(session,(const char *)(uintptr_t)1,&program)==status);
+            CHECK(xr_compile_parse_with_source(session,(const char *)(uintptr_t)1,NULL,&program)==status);
             CHECK(attempt_count==attempts&&!program);
         }
     }

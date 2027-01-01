@@ -195,7 +195,8 @@ static XrXirTypedConversion retired_conversion(void) {
     XrXirCompileContext owner=context_new();uint64_t before=held(owner.resources);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(owner.resources,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="const narrow:i8=42\r\nconst wide:i64=narrow\r\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==2);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==2);
     AstNode *node=program->as.program.statements[1]->as.var_decl.initializer;
     CHECK(node && node->type==AST_VARIABLE && node->node_id && node->line==2);
     XrXirTypes types={0};XrXirTypedConversionContext context={.compile=&owner,.types=&types};

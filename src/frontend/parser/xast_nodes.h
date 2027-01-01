@@ -98,7 +98,6 @@ struct AstNode {
         EnumConstructNode enum_construct;
         InterfaceDeclNode interface_decl;
         InterfaceMethodNode interface_method;
-        InterfacePropertyNode interface_property;
         FieldDeclNode field_decl;
         MethodDeclNode method_decl;
         NewExprNode new_expr;
@@ -107,8 +106,6 @@ struct AstNode {
         MemberSetNode member_set;
         EnumDeclNode enum_decl;
         EnumMemberNode enum_member;
-        EnumAccessNode enum_access;
-        EnumIndexNode enum_index;
         TryCatchNode try_catch;
         TryExprNode try_expr;
         ThrowStmtNode throw_stmt;
@@ -145,8 +142,5 @@ struct AstNode {
         ProgramNode program;
     } as;
 };
-
-// Safe AST union accessors — split into separate header
-#include "xast_accessors.h"
 
 #endif  // XAST_NODES_H

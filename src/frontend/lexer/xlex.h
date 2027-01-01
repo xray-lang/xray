@@ -301,8 +301,6 @@ XR_FUNC XrCompileResourceStatus xr_compile_scanner_open(Scanner *scanner, XrComp
 XR_FUNC XrCompileResourceStatus xr_compile_scanner_open_source(Scanner *scanner, XrCompileState *state, XrArena *arena, const char *source, bool collect_trivia, XrCompileRequestControl *request);
 XR_FUNC Token xr_scanner_scan(Scanner *scanner);
 
-XR_FUNC const char *xr_token_name(XrTokenType type);
-
 // Trivia belongs to the scanner arena and is never individually freed.
 
 #endif  // XLEX_H

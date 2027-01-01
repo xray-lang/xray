@@ -173,22 +173,12 @@ static bool parse_entry_mark(Parser *parser, ProgramNode *program) {
     return xr_parser_healthy(parser);
 }
 
-static AstNode *parse_body(Parser *parser, bool expression) {
+static AstNode *parse_body(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *program = xr_ast_program(parser->compiler_session);
     if (!program) return NULL;
     xr_parser_advance(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-    if (expression) {
-        AstNode *value = xr_parse_expression(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (!value) { parser->had_error = 1; return NULL; }
-        if (!xr_parser_check(parser,TK_EOF)) {
-            xr_parser_error_at_current(parser,"unexpected trailing input after expression");return NULL;
-        }
-        xr_ast_program_add(parser->compiler_session, program, value);
-        return xr_parser_healthy(parser) ? program : NULL;
-    }
     if (xr_parser_check_entry_mark(parser)) (void)parse_entry_mark(parser, &program->as.program);
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF)) {
         if (parser->max_errors > 0 && parser->error_count >= parser->max_errors) break;
@@ -226,9 +216,8 @@ static AstNode *parse_body(Parser *parser, bool expression) {
     return xr_parser_healthy(parser) ? program : NULL;
 }
 
-static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
-                                  const char *file, bool observed, bool keep_source,
-                                  bool expression, const XrParseDiagnostics *diagnostics, AstNode **output) {
+static XrParseStatus parse_owned(XrCompilerSession *session, const char *source, const char *file,
+    bool keep_source, const XrParseDiagnostics *diagnostics, AstNode **output) {
     if (!session || !source || !output || *output ||
         (diagnostics && diagnostics->max_errors < 0)) return XR_PARSE_BAD_ARGUMENT;
     XrCompileState *state = xr_compile_session_compile_state(session);
@@ -250,19 +239,18 @@ static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
     Parser parser = {0};
     status = parser_init(&parser, session, source, file, arena);
     if (status != XR_PARSE_OK) goto failure;
-    parser.expr_value_observed = observed;
     parser.max_errors = diagnostics ? diagnostics->max_errors : 20;
     if (diagnostics)
         xr_parser_set_error_callback(&parser, diagnostics->callback, diagnostics->user_data, diagnostics->max_errors);
-    parser.one_error_each = !expression;
-    AstNode *program = parse_body(&parser, expression);
+    parser.one_error_each = true;
+    AstNode *program = parse_body(&parser);
     if (program && keep_source && xr_parser_healthy(&parser)) {
         program->as.program.source = xr_arena_strndup(arena, source, (size_t) (parser.scanner.end - source));
         (void) xr_compiler_arena_capture_status(arena, state);
     }
     status = xr_compile_parser_status(&parser);
     if (status == XR_PARSE_OK && !program) status = XR_PARSE_SYNTAX;
-    if (status == XR_PARSE_SYNTAX && !keep_source && !expression && parser.error_count &&
+    if (status == XR_PARSE_SYNTAX && !keep_source && parser.error_count &&
         (!diagnostics || !diagnostics->callback))
         xr_parser_diagnostic_summary(&parser);
     status = xr_compile_parser_status(&parser);
@@ -280,44 +268,26 @@ failure:
     return status;
 }
 
-XrParseStatus xr_compile_parse(XrCompilerSession *session, const char *source, AstNode **output) {
-    return parse_owned(session, source, NULL, false, false, false, NULL, output);
-}
-
-XrParseStatus xr_compile_parse_repl_unit(XrCompilerSession *session, const char *source, AstNode **output) {
-    return parse_owned(session, source, "<repl>", true, false, false, NULL, output);
-}
-
-XrParseStatus xr_compile_parse_repl_with_trivia(XrCompilerSession *session, const char *source,
-    const char *source_file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, source_file?source_file:"<repl>", true, true, false, diagnostics, output);
-}
-
 XrParseStatus xr_compile_parse_with_source(XrCompilerSession *session, const char *source,
                                    const char *file, AstNode **output) {
-    return parse_owned(session, source, file, false, false, false, NULL, output);
+    return parse_owned(session, source, file, false, NULL, output);
 }
 
 XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *session, const char *source,
     const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, false, false, false, diagnostics, output);
+    return parse_owned(session, source, file, false, diagnostics, output);
 }
 
 XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,
                                    const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, false, true, false, diagnostics, output);
-}
-
-XrParseStatus xr_compile_parse_expression_string(XrCompilerSession *session, const char *source,
-                                          const char *file, AstNode **output) {
-    return parse_owned(session, source, file, false, false, true, NULL, output);
+    return parse_owned(session, source, file, true, diagnostics, output);
 }
 
 XrParseStatus xr_compile_parse_recoverable(Parser *parser, AstNode **output) {
     if (!parser || !output || *output || !parser->owner || parser->owner->closed)
         return XR_PARSE_BAD_ARGUMENT;
     parser->keeps_failed = true;
-    AstNode *program = parse_body(parser, false);
+    AstNode *program = parse_body(parser);
     xr_compile_parser_close(parser);
     XrParseStatus status = xr_compile_parser_status(parser);
     if (status != XR_PARSE_OK && status != XR_PARSE_SYNTAX) return status;

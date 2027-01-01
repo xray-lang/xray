@@ -18,10 +18,6 @@ size_t xr_public_attribute_count(void) {
     return sizeof(g_public_attributes) / sizeof(g_public_attributes[0]);
 }
 
-const XrPublicAttributeInfo *xr_public_attribute_at(size_t index) {
-    return index < xr_public_attribute_count() ? &g_public_attributes[index] : NULL;
-}
-
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_kind(AttributeKind kind) {
 
     /* Parameterized @test forms share the base registry entry. */

@@ -550,7 +550,6 @@ static SourceGoExprForm source_go_expr_form(const SourceContext *ctx, const Sour
     const uint32_t flags = node->row.flags;
     return (SourceGoExprForm){.expr = source_only(ctx, node), .name = source_tree_text(ctx, node->row.data),
         .linked = flags & XR_HIR_FLAG_LINKED,
-        .thread = flags & XR_HIR_FLAG_THREAD,
         .main_domain = flags & XR_HIR_FLAG_MAIN,
         .background = flags & XR_HIR_FLAG_BACKGROUND, .pinned = flags & XR_HIR_FLAG_PINNED};
 }
@@ -828,7 +827,8 @@ static SourceInterfaceDeclForm source_interface_decl_form(const SourceContext *c
     SourceInterfaceDeclForm form = {.name = source_definition_name(ctx, node)};
     form.extends = source_type_list(ctx, source_item_signature(ctx, node)->interfaces, &form.extends_count);
     form.type_params = source_written_parameters(ctx, node, &form.type_param_count);
-    source_member_runs(ctx, node, &form.methods, &form.method_count, &form.properties, &form.property_count);
+    form.method_count = (int)node->row.count;
+    form.methods = form.method_count ? source_children(ctx, node) : NULL;
     return form;
 }
 static SourceEnumDeclForm source_enum_decl_form(const SourceContext *ctx, const SourceNode *node) {

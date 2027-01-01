@@ -13,11 +13,10 @@
 
 #include "xparse_internal.h"
 #include "shared/xerror_codes.h"
+#include "../../shared/xr_type_names_core.h"
 #include "../../base/xchecks.h"
 #include "xast.h"
 #include "xtype_ref.h"
-#include "../types/xtype_names.h"
-#include "../types/xtype.h"
 #include "xtype_scope.h"
 #include <string.h>
 #include <stdlib.h>
@@ -1826,8 +1825,8 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
 
     // Create interface declaration AST node
     AstNode *node = xr_ast_interface_decl(parser->compiler_session, interface_name, extends,
-                                          extends_count, methods, method_count, NULL,
-                                          0, type_params, type_param_count, line);
+                                          extends_count, methods, method_count, type_params,
+                                          type_param_count, line);
     if (!xr_parser_healthy(parser)) return NULL;
     node->as.interface_decl.where = where;
     node->column = name_column;

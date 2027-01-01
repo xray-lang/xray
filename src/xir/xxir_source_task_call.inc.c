@@ -230,7 +230,7 @@ static bool source_spawn_reference(SourceContext *ctx, const SourceSpawn *spawn)
 static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     const SourceGoExprForm go = source_go_expr_form(ctx, node);
     SourceNode *call = go.expr;
-    if (go.linked || go.thread || !call || !source_is_call(ctx, call))
+    if (go.linked || !call || !source_is_call(ctx, call))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
     SourceSpawn started = {.site = node, .call = call, .callee = source_call_expr_form(ctx, call).callee};
     XrXirType error;

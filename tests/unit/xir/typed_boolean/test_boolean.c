@@ -67,7 +67,8 @@ static XrXirTypedBoolean retired_boolean(void) {
     XrCompileResourceStats before={0},after={0};CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="var a=true\r\nvar b=!a\r\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==2);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==2);
     AstNode *syntax=program->as.program.statements[1]->as.var_decl.initializer;
     CHECK(syntax && syntax->type==AST_UNARY_NOT && syntax->node_id);
     XrXirTypes types={0};XrXirTypedBooleanInput input={.origin={syntax->node_id,7,syntax->line,syntax->column,syntax->end_line,syntax->end_column},

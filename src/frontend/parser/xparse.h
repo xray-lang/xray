@@ -9,14 +9,13 @@
  *
  * KEY CONCEPT (P-02):
  *   This header exposes ONLY the contracts that downstream subsystems
- *   (LSP / DAP / formatter / CLI / tests / module loader) actually need:
+ *   (LSP / formatter / CLI / tests / module loader) actually need:
  *
- *     - 4 entry points that take a source string and return an AST_PROGRAM
+ *     - 3 entry points that take a source string and return an AST_PROGRAM
  *       node whose owning arena is released by `xr_program_destroy()`:
- *         * xr_compile_parse
  *         * xr_compile_parse_with_source
+ *         * xr_compile_parse_with_diagnostics
  *         * xr_compile_parse_with_trivia
- *         * xr_compile_parse_expression_string  (REPL / DAP eval)
  *
  *     - 1 LSP recovery entry that takes a pre-initialised Parser:
  *         * xr_compile_parse_recoverable
@@ -30,10 +29,6 @@
  *   All Pratt-table internals (Precedence, ParseRule, parse-helper fns,
  *   token-stream helpers, error helpers, AST-builder helpers) live in
  *   xparse_internal.h and are NOT part of the public surface.
- *
- *   Type pretty-printing is provided by runtime/value/xtype_format.c
- *   (xr_type_to_string); codegen calls that directly. The parser no
- *   longer re-exports it.
  */
 
 #ifndef XPARSE_H
@@ -41,7 +36,6 @@
 
 #include "../lexer/xlex.h"
 #include "xast.h"
-#include "../types/xtype.h"
 #include "../../toolchain/xcompiler_session.h"
 #include "../../base/xdefs.h"
 
@@ -248,13 +242,6 @@ XR_FUNC void xr_parser_stream_restore(Parser *parser, const XrParserStreamState 
 
 /* ========== Public Entry Points ========== */
 
-// Owning entry points require an empty output. Only OK publishes an AST;
-// syntax or resource failure preserves it. The returned program owns its arena
-// and keeps the shared state/ledger alive until xr_program_destroy().
-XR_FUNC XrParseStatus xr_compile_parse(XrCompilerSession *session, const char *source, AstNode **output);
-XR_FUNC XrParseStatus xr_compile_parse_repl_unit(XrCompilerSession *session, const char *source, AstNode **output);
-XR_FUNC XrParseStatus xr_compile_parse_repl_with_trivia(XrCompilerSession *session, const char *source,
-    const char *source_file, const XrParseDiagnostics *diagnostics, AstNode **output);
 XR_FUNC XrParseStatus xr_compile_parse_with_source(XrCompilerSession *session, const char *source,
                                            const char *source_file, AstNode **output);
 /* Same owning parse without the source text. Diagnostic messages borrow only during
@@ -265,8 +252,6 @@ XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *sessi
  * the formatter takes the comments from it. */
 XR_FUNC XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,
     const char *source_file, const XrParseDiagnostics *diagnostics, AstNode **output);
-XR_FUNC XrParseStatus xr_compile_parse_expression_string(XrCompilerSession *session, const char *source,
-                                                  const char *source_file, AstNode **output);
 
 // Initialize a zeroed parser borrowing the explicit arena. The session must
 // remain alive until destroy or parse_recoverable closes the parser scope.

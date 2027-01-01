@@ -325,8 +325,8 @@ AstNode *xr_parse_literal(Parser *parser) {
                     xr_parser_error_at_previous(parser, "invalid decimal floating literal");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
-            _Static_assert(sizeof(xr_Number) == sizeof(bits), "binary64 AST value width");
-            xr_Number value;
+            _Static_assert(sizeof(double) == sizeof(bits), "binary64 AST value width");
+            double value;
             do { if (!ast_copy(parser->compiler_session, &value, &bits, sizeof(bits))) return NULL; } while (0);
             AstNode *node = xr_ast_literal_float(parser->compiler_session, value, parser->previous.line);
             if (!xr_parser_healthy(parser)) return NULL;
@@ -987,7 +987,6 @@ AstNode *xr_parse_template_string(Parser *parser) {
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
             }
-
 
             if (!expr_node) {
 

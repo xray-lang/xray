@@ -107,12 +107,8 @@ TEST(define_then_lookup_returns_same_type) {
     ASSERT_STR_EQ(e->name, "Foo");
     ASSERT_EQ_PTR(e->type_ref, &t);
 
-    // lookup chain (no parent) and resolve match.
     XrTypeAlias *got = xr_type_scope_lookup(scope, "Foo");
     ASSERT_EQ_PTR(got, e);
-
-    XrTypeRef *resolved = xr_type_scope_resolve(scope, "Foo");
-    ASSERT_EQ_PTR(resolved, &t);
 
     xr_type_scope_free(scope);
 }
@@ -159,9 +155,10 @@ TEST(lookup_walks_to_parent_scope) {
     ASSERT_NOT_NULL(via_chain);
     ASSERT_EQ_PTR(via_chain->type_ref, &t);
 
-    // lookup_local must NOT find it -- this is the API the parser
-    // uses to detect re-declaration in the current scope only.
-    ASSERT_NULL(xr_type_scope_lookup_local(inner, "Foo"));
+    // A re-declaration is refused in the current scope only.
+    XrTypeAlias *shadow = NULL;
+    ASSERT_EQ_INT(xr_compile_type_scope_define(inner, "Foo", as_tref(&t), &shadow), XR_TYPE_SCOPE_OK);
+    ASSERT_TRUE(shadow != via_chain);
 
     // Inner scope free must NOT affect the outer scope's entries.
     xr_type_scope_free(inner);
@@ -195,20 +192,17 @@ TEST(generic_param_shadow_outer_alias) {
 
     // Inside the inner scope, T resolves to the inner type
     // (generic-parameter shadow).
-    XrTypeRef *inner_view = xr_type_scope_resolve(inner, "T");
-    ASSERT_EQ_PTR(inner_view, &inner_t);
-
-    // lookup_local on inner returns the inner entry (not the outer).
-    XrTypeAlias *local = xr_type_scope_lookup_local(inner, "T");
-    ASSERT_NOT_NULL(local);
-    ASSERT_EQ_PTR(local->type_ref, &inner_t);
+    XrTypeAlias *inner_view = xr_type_scope_lookup(inner, "T");
+    ASSERT_EQ_PTR(inner_view, defined_alias_6);
+    ASSERT_EQ_PTR(inner_view->type_ref, &inner_t);
 
     // Pop the inner scope (mirroring the parser's "fn body finished"
     // step). The outer T must still resolve to the outer type.
     xr_type_scope_free(inner);
 
-    XrTypeRef *outer_view = xr_type_scope_resolve(outer, "T");
-    ASSERT_EQ_PTR(outer_view, &outer_t);
+    XrTypeAlias *outer_view = xr_type_scope_lookup(outer, "T");
+    ASSERT_EQ_PTR(outer_view, defined_alias_5);
+    ASSERT_EQ_PTR(outer_view->type_ref, &outer_t);
 
     xr_type_scope_free(outer);
 }
@@ -217,15 +211,11 @@ TEST(lookup_unknown_is_null) {
     XrTypeScope *scope = NULL;
     ASSERT_EQ_INT(xr_compile_type_scope_open(scope_state, NULL, &scope), XR_COMPILE_RESOURCE_OK);
     ASSERT_NULL(xr_type_scope_lookup(scope, "Nope"));
-    ASSERT_NULL(xr_type_scope_lookup_local(scope, "Nope"));
-    ASSERT_NULL(xr_type_scope_resolve(scope, "Nope"));
     xr_type_scope_free(scope);
 }
 
 TEST(null_safe_read_api) {
-    // The READ-side entry points (free / lookup / lookup_local /
-    // resolve) absorb NULL without crashing -- they are exposed to
-    // analyzer / formatter call sites that may not own a scope.
+    // Freeing a scope and looking a name up absorb NULL without crashing.
     //
     // `xr_type_scope_define` is intentionally NOT NULL-safe: it
     // ASSERTs on a NULL scope (XR_DCHECK in xtype_scope.c). The
@@ -234,8 +224,6 @@ TEST(null_safe_read_api) {
     // fail loudly. We deliberately do NOT exercise that path here.
     xr_type_scope_free(NULL);
     ASSERT_NULL(xr_type_scope_lookup(NULL, "x"));
-    ASSERT_NULL(xr_type_scope_lookup_local(NULL, "x"));
-    ASSERT_NULL(xr_type_scope_resolve(NULL, "x"));
 }
 
 TEST(forward_declared_alias_can_be_patched) {
@@ -257,8 +245,9 @@ TEST(forward_declared_alias_can_be_patched) {
     e->type_ref = as_tref(&t);
 
     // Subsequent lookups see the patched value.
-    XrTypeRef *now = xr_type_scope_resolve(scope, "A");
-    ASSERT_EQ_PTR(now, &t);
+    XrTypeAlias *now = xr_type_scope_lookup(scope, "A");
+    ASSERT_EQ_PTR(now, e);
+    ASSERT_EQ_PTR(now->type_ref, &t);
 
     xr_type_scope_free(scope);
 }

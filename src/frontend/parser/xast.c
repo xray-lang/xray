@@ -13,14 +13,12 @@
 
 #include "../../base/xchecks.h"
 #include <stdlib.h>
-#include <stdio.h>
 #include <string.h>
 #include "xast.h"
 #include "xparse_internal.h"
 #include "../../base/xmalloc.h"
 #include "../../base/xarena.h"
 #include "../../base/xutf8.h"
-#include "../types/xtype.h"
 #include "xstring_pool.h"
 #include "../../toolchain/xcompiler_session.h"
 #include "../../toolchain/xcompiler_arena_backing.h"
@@ -110,10 +108,6 @@ static AstNode *alloc_node(XrCompilerSession *session, AstNodeType type, int lin
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     return node;
 }
-AstNode *xr_ast_literal_int(XrCompilerSession *session, xr_Integer value, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    return xr_ast_literal_int_bits(session, (uint64_t) value, false, line);
-}
 
 AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits, bool overflows_i64,
                                  int line) {
@@ -129,7 +123,7 @@ AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits, bool
 
 // Create float literal node
 // Store raw value directly, no Runtime encoding dependency
-AstNode *xr_ast_literal_float(XrCompilerSession *session, xr_Number value, int line) {
+AstNode *xr_ast_literal_float(XrCompilerSession *session, double value, int line) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_LITERAL_FLOAT, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
@@ -691,7 +685,6 @@ AstNode *xr_ast_function_decl(XrCompilerSession *session, const char *name, XrPa
     node->as.function_decl.required_count = param_count;  // Will be adjusted by parser
 
     node->as.function_decl.return_type = NULL;
-    node->as.function_decl.is_generator = false;
     node->as.function_decl.native = NULL;
 
     // Initialize attribute list to empty
@@ -722,7 +715,6 @@ AstNode *xr_ast_function_expr(XrCompilerSession *session, XrParamNode **params, 
     node->as.function_expr.required_count = param_count;
 
     node->as.function_expr.return_type = NULL;
-    node->as.function_expr.is_generator = false;
 
     // Initialize attribute list to empty
     node->as.function_expr.attributes = NULL;
@@ -1142,8 +1134,6 @@ AstNode *xr_ast_range(XrCompilerSession *session, AstNode *start, AstNode *end, 
     return node;
 }
 
-/* ========== AST Free ========== */
-
 /* ========== OOP Node Creation ========== */
 
 // Create class declaration node
@@ -1278,7 +1268,6 @@ AstNode *xr_ast_enum_construct(XrCompilerSession *session, AstNode *variant_path
 // Create interface declaration node
 AstNode *xr_ast_interface_decl(XrCompilerSession *session, const char *name, XrTypeRef **extends,
                                int extends_count, AstNode **methods, int method_count,
-                               AstNode **properties, int property_count,
                                XrGenericParam **type_params, int type_param_count, int line) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_INTERFACE_DECL, line);
@@ -1288,8 +1277,6 @@ AstNode *xr_ast_interface_decl(XrCompilerSession *session, const char *name, XrT
     node->as.interface_decl.extends_count = extends_count;
     node->as.interface_decl.methods = methods;
     node->as.interface_decl.method_count = method_count;
-    node->as.interface_decl.properties = properties;
-    node->as.interface_decl.property_count = property_count;
     node->as.interface_decl.type_params = type_params;
     node->as.interface_decl.type_param_count = type_param_count;
     return node;
@@ -1310,18 +1297,6 @@ AstNode *xr_ast_interface_method(XrCompilerSession *session, const char *name, X
     node->as.interface_method.type_params = NULL;
     node->as.interface_method.type_param_count = 0;
     node->as.interface_method.receiver_mode = XR_PARAM_READ;
-    return node;
-}
-
-// Create interface property signature node
-AstNode *xr_ast_interface_property(XrCompilerSession *session, const char *name,
-                                   XrTypeRef *prop_type, bool is_readonly, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_INTERFACE_PROPERTY, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    node->as.interface_property.name = (char *) name;
-    node->as.interface_property.prop_type = prop_type;
-    node->as.interface_property.is_readonly = is_readonly;
     return node;
 }
 
@@ -1602,35 +1577,6 @@ AstNode *xr_ast_enum_member(XrCompilerSession *session, const char *name, char *
     }
     node->as.enum_member.payload_count = payload_count;
 
-    return node;
-}
-
-// Create enum access node
-// Status.Success
-AstNode *xr_ast_enum_access(XrCompilerSession *session, const char *enum_name,
-                            const char *member_name, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_ENUM_ACCESS, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    do {
-        node->as.enum_access.enum_name = ast_strdup(session, enum_name);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    do {
-        node->as.enum_access.member_name = ast_strdup(session, member_name);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    return node;
-}
-
-// Create enum index node (compiler-generated for for-in desugaring)
-AstNode *xr_ast_enum_index(XrCompilerSession *session, AstNode *collection, AstNode *index_expr,
-                           int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_ENUM_INDEX, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    node->as.enum_index.collection = collection;
-    node->as.enum_index.index_expr = index_expr;
     return node;
 }
 
@@ -1958,8 +1904,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "InterfaceDecl";
         case AST_INTERFACE_METHOD:
             return "InterfaceMethod";
-        case AST_INTERFACE_PROPERTY:
-            return "InterfaceProperty";
         case AST_FIELD_DECL:
             return "FieldDecl";
         case AST_METHOD_DECL:
@@ -1976,10 +1920,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "EnumDecl";
         case AST_ENUM_MEMBER:
             return "EnumMember";
-        case AST_ENUM_ACCESS:
-            return "EnumAccess";
-        case AST_ENUM_INDEX:
-            return "EnumIndex";
         case AST_TRY_CATCH:
             return "TryCatch";
         case AST_TRY_EXPR:
@@ -2026,10 +1966,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "AwaitExpr";
         case AST_CHANNEL_NEW:
             return "ChannelNew";
-        case AST_CHAN_SEND:
-            return "ChannelSend";
-        case AST_CHAN_RECV:
-            return "ChannelRecv";
         case AST_SELECT_STMT:
             return "SelectStmt";
         case AST_SELECT_CASE:
@@ -2050,350 +1986,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "Program";
         default:
             return "Unknown";
-    }
-}
-
-// Print AST structure (for debugging)
-// indent: indentation level
-void xr_ast_print(AstNode *node, int indent) {
-    if (node == NULL) {
-        printf("%*sNULL\n", indent * 2, "");
-        return;
-    }
-
-    // Print indentation
-    printf("%*s", indent * 2, "");
-
-    // Print node type
-    printf("%s", xr_ast_typename(node->type));
-
-    // Print node details - print raw values
-    switch (node->type) {
-        case AST_LITERAL_INT:
-            if (node->as.literal.int_overflows_i64)
-                printf("(%llu)", (unsigned long long) node->as.literal.int_bits);
-            else
-                printf("(%lld)", (long long) node->as.literal.raw_value.int_val);
-            break;
-        case AST_LITERAL_FLOAT:
-            printf("(%g)", node->as.literal.raw_value.float_val);  // Print raw value
-            break;
-        case AST_LITERAL_STRING:
-            printf("(\"");
-            if (node->as.literal.raw_value.string_val)
-                fwrite(node->as.literal.raw_value.string_val, 1, node->as.literal.string_length, stdout);
-            printf("\")");
-            break;
-        case AST_FIXED_BYTES_LITERAL:
-            printf("(%zu bytes%s)", node->as.fixed_bytes_literal.payload_length,
-                   node->as.fixed_bytes_literal.append_nul ? ", C" : "");
-            break;
-        case AST_LITERAL_RUNE: {
-            char buf[5] = {0};
-            int n = xr_utf8_encode(node->as.literal.raw_value.rune_val, buf);
-            if (n > 0 && n < (int) sizeof(buf))
-                buf[n] = '\0';
-            printf("('%s')", buf);
-            break;
-        }
-        case AST_LITERAL_REGEX:
-            printf("(/%s/)", node->as.literal.raw_value.regex_pattern);
-            break;
-        case AST_LITERAL_NULL:
-            printf("(null)");
-            break;
-        case AST_LITERAL_TRUE:
-            printf("(true)");
-            break;
-        case AST_LITERAL_FALSE:
-            printf("(false)");
-            break;
-        default:
-            break;
-    }
-
-    printf("\n");
-
-    // Recursively print child nodes
-    switch (node->type) {
-        case AST_BINARY_ADD:
-        case AST_BINARY_SUB:
-        case AST_BINARY_MUL:
-        case AST_BINARY_DIV:
-        case AST_BINARY_MOD:
-        case AST_BINARY_EQ:
-        case AST_BINARY_NE:
-        case AST_BINARY_LT:
-        case AST_BINARY_LE:
-        case AST_BINARY_GT:
-        case AST_BINARY_GE:
-        case AST_BINARY_AND:
-        case AST_BINARY_OR:
-            xr_ast_print(node->as.binary.left, indent + 1);
-            xr_ast_print(node->as.binary.right, indent + 1);
-            break;
-
-        case AST_UNARY_NEG:
-        case AST_UNARY_NOT:
-            xr_ast_print(node->as.unary.operand, indent + 1);
-            break;
-
-        case AST_GROUPING:
-            xr_ast_print(node->as.grouping, indent + 1);
-            break;
-
-        case AST_EXPR_STMT:
-        case AST_DISCARD_STMT:
-            xr_ast_print(node->as.expr_stmt, indent + 1);
-            break;
-
-        case AST_BLOCK:
-            for (int i = 0; i < node->as.block.count; i++) {
-                xr_ast_print(node->as.block.statements[i], indent + 1);
-            }
-            break;
-
-        case AST_VAR_DECL:
-        case AST_CONST_DECL:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.var_decl.name);
-            if (node->as.var_decl.initializer != NULL) {
-                printf("%*s  initializer:\n", indent * 2, "");
-                xr_ast_print(node->as.var_decl.initializer, indent + 2);
-            }
-            break;
-
-        case AST_VARIABLE:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.variable.name);
-            break;
-
-        case AST_ASSIGNMENT:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.assignment.name);
-            printf("%*s  value:\n", indent * 2, "");
-            xr_ast_print(node->as.assignment.value, indent + 2);
-            break;
-
-        case AST_COMPOUND_ASSIGNMENT:
-            if (node->as.compound_assignment.name)
-                printf("%*s  name: %s\n", indent * 2, "", node->as.compound_assignment.name);
-            if (node->as.compound_assignment.index) {
-                printf("%*s  index:\n", indent * 2, "");
-                xr_ast_print(node->as.compound_assignment.index, indent + 2);
-            }
-            printf("%*s  op: %d\n", indent * 2, "", node->as.compound_assignment.op);
-            printf("%*s  value:\n", indent * 2, "");
-            xr_ast_print(node->as.compound_assignment.value, indent + 2);
-            break;
-
-        case AST_INC:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.inc.name);
-            break;
-
-        case AST_DEC:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.dec.name);
-            break;
-
-        case AST_IF_STMT:
-            printf("%*s  condition:\n", indent * 2, "");
-            xr_ast_print(node->as.if_stmt.condition, indent + 2);
-            printf("%*s  then:\n", indent * 2, "");
-            xr_ast_print(node->as.if_stmt.then_branch, indent + 2);
-            if (node->as.if_stmt.else_branch != NULL) {
-                printf("%*s  else:\n", indent * 2, "");
-                xr_ast_print(node->as.if_stmt.else_branch, indent + 2);
-            }
-            break;
-
-        case AST_WHILE_STMT:
-            printf("%*s  condition:\n", indent * 2, "");
-            xr_ast_print(node->as.while_stmt.condition, indent + 2);
-            printf("%*s  body:\n", indent * 2, "");
-            xr_ast_print(node->as.while_stmt.body, indent + 2);
-            break;
-
-        case AST_FOR_STMT:
-            if (node->as.for_stmt.initializer != NULL) {
-                printf("%*s  initializer:\n", indent * 2, "");
-                xr_ast_print(node->as.for_stmt.initializer, indent + 2);
-            }
-            if (node->as.for_stmt.condition != NULL) {
-                printf("%*s  condition:\n", indent * 2, "");
-                xr_ast_print(node->as.for_stmt.condition, indent + 2);
-            }
-            if (node->as.for_stmt.increment != NULL) {
-                printf("%*s  increment:\n", indent * 2, "");
-                xr_ast_print(node->as.for_stmt.increment, indent + 2);
-            }
-            printf("%*s  body:\n", indent * 2, "");
-            xr_ast_print(node->as.for_stmt.body, indent + 2);
-            break;
-
-        case AST_FOR_IN_STMT:
-            printf("%*s  item: %s\n", indent * 2, "", node->as.for_in_stmt.item_name);
-            if (node->as.for_in_stmt.value_name)
-                printf("%*s  value: %s\n", indent * 2, "", node->as.for_in_stmt.value_name);
-            printf("%*s  collection:\n", indent * 2, "");
-            xr_ast_print(node->as.for_in_stmt.collection, indent + 2);
-            printf("%*s  body:\n", indent * 2, "");
-            xr_ast_print(node->as.for_in_stmt.body, indent + 2);
-            break;
-
-        case AST_BREAK_STMT:
-        case AST_CONTINUE_STMT:
-            // No extra info to print
-            break;
-
-        // Function related nodes
-        case AST_FUNCTION_DECL:
-            printf(" (name: %s, params: ", node->as.function_decl.name);
-            for (int i = 0; i < node->as.function_decl.param_count; i++) {
-                XrParamNode *p = node->as.function_decl.params[i];
-                printf("%s", p ? p->name : "?");
-                if (i < node->as.function_decl.param_count - 1) {
-                    printf(", ");
-                }
-            }
-            printf(")\n");
-            if (node->as.function_decl.body != NULL) {
-                xr_ast_print(node->as.function_decl.body, indent + 1);
-            }
-            break;
-
-        case AST_FUNCTION_EXPR:
-            printf(" (params: ");
-            for (int i = 0; i < node->as.function_expr.param_count; i++) {
-                XrParamNode *p = node->as.function_expr.params[i];
-                printf("%s", p ? p->name : "?");
-                if (i < node->as.function_expr.param_count - 1) {
-                    printf(", ");
-                }
-            }
-            printf(")\n");
-            if (node->as.function_expr.body != NULL) {
-                printf("%*s  body:\n", indent * 2, "");
-                xr_ast_print(node->as.function_expr.body, indent + 2);
-            }
-            break;
-
-        case AST_FUNCTION_REF:
-            printf(" [types=%d]\n", node->as.function_ref.type_arg_count);
-            xr_ast_print(node->as.function_ref.callee, indent + 1);
-            break;
-
-        case AST_CALL_EXPR:
-            printf("\n");
-            // Print callee
-            if (node->as.call_expr.callee != NULL) {
-                xr_ast_print(node->as.call_expr.callee, indent + 1);
-            }
-            // Print arguments
-            for (int i = 0; i < node->as.call_expr.arg_count; i++) {
-                xr_ast_print(node->as.call_expr.arguments[i], indent + 1);
-            }
-            break;
-
-        case AST_COMPTIME_EXPR:
-            printf("\n");
-            xr_ast_print(node->as.comptime_expr.expr, indent + 1);
-            break;
-
-        case AST_RETURN_STMT:
-            printf(" [%d values]\n", node->as.return_stmt.value_count);
-            for (int i = 0; i < node->as.return_stmt.value_count; i++) {
-                xr_ast_print(node->as.return_stmt.values[i], indent + 1);
-            }
-            break;
-
-        // Array related nodes
-        case AST_ARRAY_LITERAL:
-            if (node->as.array_literal.is_repeat) {
-                printf(" [repeat]\n");
-                printf("%*s", (indent + 1) * 2, "");
-                printf("Value:");
-                xr_ast_print(node->as.array_literal.repeat_value, indent + 2);
-                printf("%*s", (indent + 1) * 2, "");
-                printf("Count:");
-                xr_ast_print(node->as.array_literal.repeat_count, indent + 2);
-                break;
-            }
-            printf(" [%d elements]\n", node->as.array_literal.count);
-            for (int i = 0; i < node->as.array_literal.count; i++) {
-                printf("%*s", (indent + 1) * 2, "");
-                printf("Element %d:", i);
-                xr_ast_print(node->as.array_literal.elements[i], indent + 2);
-            }
-            break;
-
-        case AST_MAP_LITERAL:
-            printf(" {%d pairs} (map)\n", node->as.map_literal.count);
-            for (int i = 0; i < node->as.map_literal.count; i++) {
-                printf("%*s", (indent + 1) * 2, "");
-                printf("Key %d:", i);
-                xr_ast_print(node->as.map_literal.keys[i], indent + 2);
-                printf("%*s", (indent + 1) * 2, "");
-                printf("Value %d:", i);
-                xr_ast_print(node->as.map_literal.values[i], indent + 2);
-            }
-            break;
-
-        case AST_INDEX_GET:
-            printf("\n");
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Array:");
-            xr_ast_print(node->as.index_get.array, indent + 2);
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Index:");
-            xr_ast_print(node->as.index_get.index, indent + 2);
-            break;
-
-        case AST_INDEX_SET:
-            printf("\n");
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Array:");
-            xr_ast_print(node->as.index_set.array, indent + 2);
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Index:");
-            xr_ast_print(node->as.index_set.index, indent + 2);
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Value:");
-            xr_ast_print(node->as.index_set.value, indent + 2);
-            break;
-
-        case AST_MEMBER_ACCESS:
-            printf(" .%s\n", node->as.member_access.name);
-            printf("%*s", (indent + 1) * 2, "");
-            printf("Object:");
-            xr_ast_print(node->as.member_access.object, indent + 2);
-            break;
-
-        case AST_PROGRAM:
-            for (int i = 0; i < node->as.program.count; i++) {
-                xr_ast_print(node->as.program.statements[i], indent + 1);
-            }
-            break;
-
-        case AST_TRY_CATCH:
-            printf("\n");
-            printf("%*sTry Block:\n", (indent + 1) * 2, "");
-            xr_ast_print(node->as.try_catch.try_body, indent + 2);
-            for (int i = 0; i < node->as.try_catch.catch_count; i++) {
-                XrCatchClause *c = node->as.try_catch.catch_clauses[i];
-                if (c) {
-                    printf("%*sCatch Block (var: %s):\n", (indent + 1) * 2, "",
-                           c->var_name ? c->var_name : "");
-                    if (c->body)
-                        xr_ast_print(c->body, indent + 2);
-                }
-            }
-            break;
-
-        case AST_THROW_STMT:
-            printf("\n");
-            printf("%*sExpression:\n", (indent + 1) * 2, "");
-            xr_ast_print(node->as.throw_stmt.expression, indent + 2);
-            break;
-
-        default:
-            break;
     }
 }
 
@@ -2442,29 +2034,6 @@ AstNode *xr_ast_throw_stmt(XrCompilerSession *session, AstNode *expression, int 
 }
 
 /* ========== Module System AST Node Creation ========== */
-
-// Create import statement node
-// import time              - standard library (bare name)
-// import "./utils"         - local module (quoted path)
-// import "alice/redis"     - third-party package (quoted path)
-AstNode *xr_ast_import_stmt(XrCompilerSession *session, const char *module_name, const char *alias,
-                            bool is_quoted, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_IMPORT_STMT, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    do {
-        node->as.import_stmt.module_name = ast_strdup(session, module_name);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    do {
-        node->as.import_stmt.alias = ast_strdup(session, alias);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    node->as.import_stmt.is_quoted = is_quoted;
-    node->as.import_stmt.members = NULL;
-    node->as.import_stmt.member_count = 0;
-    return node;
-}
 
 // Create import statement node (extended version, supports selective import)
 // import { add, multiply } from "utils"
@@ -2609,8 +2178,6 @@ AstNode *xr_ast_destructure_assign(XrCompilerSession *session, XrDestructurePatt
     return node;
 }
 
-/* ========== Match Expression AST Node Creation ========== */
-
 /* ========== Type Alias Node ========== */
 
 // Create type alias node
@@ -2671,16 +2238,6 @@ AstNode *xr_ast_go_expr(XrCompilerSession *session, AstNode *expr, const char *n
     node->as.go_expr.expr = expr;
     node->as.go_expr.name = name;
     node->as.go_expr.link_mode = link_mode;
-    node->as.go_expr.spawn_kind = XR_SPAWN_COROUTINE;
-    return node;
-}
-
-AstNode *xr_ast_thread_spawn_expr(XrCompilerSession *session, AstNode *expr, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = xr_ast_go_expr(session, expr, NULL, XR_LINK_NONE, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    if (node)
-        node->as.go_expr.spawn_kind = XR_SPAWN_THREAD;
     return node;
 }
 

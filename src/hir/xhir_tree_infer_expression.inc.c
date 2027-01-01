@@ -441,8 +441,7 @@ static XrHirTypeId infer_go(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         HIR_FREE), error = t->let_out;
     t->here.children = with_error(t, t->here.children, error);
     return result && error ? xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_TASK,
-        .element = xr_hir_type_of(result), .result = xr_hir_type_of(error),
-        .flags = node_at(t, node)->flags & XR_HIR_FLAG_THREAD ? XR_XIR_TASK_THREAD : 0u}) : 0;
+        .element = xr_hir_type_of(result), .result = xr_hir_type_of(error)}) : 0;
 }
 
 /* The place of the result guides a generic call that makes the task. */

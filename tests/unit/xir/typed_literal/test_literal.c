@@ -79,7 +79,8 @@ static XrXirTypedLiteral retired_literal(void) {
     XrXirCompileContext owner=context_new();uint64_t before=held(owner.resources);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(owner.resources,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="const answer:f64=2.5\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==1);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==1);
     AstNode *node=program->as.program.statements[0]->as.var_decl.initializer;CHECK(node && node->type==AST_LITERAL_FLOAT && node->node_id && node->line==1);
     XrXirTypedLiteralInput input={.decimal=true,.decimal_text=node->as.literal.decimal_text,.decimal_length=node->as.literal.decimal_length,
         .origin={node->node_id,0,node->line,node->column,node->end_line,node->end_column},.expected=true,.expected_type=XR_XIR_F64};

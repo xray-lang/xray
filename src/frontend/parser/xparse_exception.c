@@ -25,8 +25,6 @@ static const char *catch_pattern_enum_head_name(AstNode *pattern) {
         path = pattern->as.pattern_literal.value;
     if (!path)
         return NULL;
-    if (path->type == AST_ENUM_ACCESS)
-        return path->as.enum_access.enum_name;
     if (path->type == AST_MEMBER_ACCESS && path->as.member_access.object &&
         path->as.member_access.object->type == AST_VARIABLE)
         return path->as.member_access.object->as.variable.name;
@@ -57,7 +55,7 @@ static bool catch_pattern_names_variants(Parser *parser, AstNode *pattern) {
         AstNode *path = alternative->type == AST_PATTERN_LITERAL
                             ? alternative->as.pattern_literal.value
                             : NULL;
-        if (!path || (path->type != AST_MEMBER_ACCESS && path->type != AST_ENUM_ACCESS))
+        if (!path || path->type != AST_MEMBER_ACCESS)
             return false;
     }
     return true;

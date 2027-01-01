@@ -24,7 +24,6 @@ typedef struct XrPublicAttributeInfo {
 } XrPublicAttributeInfo;
 
 XR_FUNC size_t xr_public_attribute_count(void);
-XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_at(size_t index);
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_kind(AttributeKind kind);
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_name(const char *name, size_t length);
 

@@ -13,6 +13,8 @@
  *   classes, error recovery, etc.
  */
 
+#include "ast_signature.h"
+#include "tref_text.h"
 #include "../test_framework.h"
 #include <string.h>
 
@@ -73,7 +75,7 @@ static void setup(void) {
 
 static AstNode *parse_program(XrCompilerSession *session, const char *source) {
     AstNode *program = NULL;
-    XrParseStatus status = xr_compile_parse(session, source, &program);
+    XrParseStatus status = xr_compile_parse_with_source(session, source, NULL, &program);
     if (status != XR_PARSE_OK) {
         owner_check(!program);
         return NULL;
@@ -797,7 +799,7 @@ TEST(parser_function_type_param_modes) {
     ASSERT_EQ_INT(tref->function_param_modes[2], XR_PARAM_MOVE);
 
     char buf[128];
-    xr_compile_tref_to_string_buf(xr_compile_session_compile_state(X_session), tref, buf, sizeof(buf));
+    tref_text(xr_compile_session_compile_state(X_session), tref, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "fn(i64, ref string, move bool) -> i64");
 
     AstNode *complex_alias =
@@ -828,7 +830,7 @@ TEST(parser_function_type_param_modes) {
     ASSERT_EQ_INT(complex->children[5]->kind, XR_TREF_GENERIC);
     ASSERT_STR_EQ(complex->children[5]->name, "Array");
     char complex_buf[512];
-    xr_compile_tref_to_string_buf(xr_compile_session_compile_state(X_session), complex, complex_buf, sizeof(complex_buf));
+    tref_text(xr_compile_session_compile_state(X_session), complex, complex_buf, sizeof(complex_buf));
     ASSERT_STR_EQ(complex_buf, "fn(Array<i64>, ref Slice<u8>?, move [u8; 16], (i64, string), "
                                "fn(ref i64) -> bool) -> Array<string>");
 
@@ -880,7 +882,7 @@ TEST(parser_borrow_origin_sets_are_explicit_source_contracts) {
     ASSERT_EQ_INT(type->borrow_origin_syntax, XR_BORROW_ORIGIN_EXPLICIT_SET);
     ASSERT_EQ_INT(type->borrow_origin_count, 2);
     char text[256];
-    xr_compile_tref_to_string_buf(xr_compile_session_compile_state(X_session), type, text, sizeof(text));
+    tref_text(xr_compile_session_compile_state(X_session), type, text, sizeof(text));
     ASSERT_STR_EQ(text, "fn(left: Slice<u8>, right: Slice<u8>) -> Slice<u8> from right | "
                         "left");
 
@@ -1635,7 +1637,7 @@ TEST(parser_scalar_spelling_registry_roundtrip) {
     ASSERT_EQ_INT(tuple->kind, XR_TREF_TUPLE);
     ASSERT_EQ_INT(tuple->nchildren, 12);
     char formatted[256];
-    xr_compile_tref_to_string_buf(xr_compile_session_compile_state(X_session), tuple, formatted, sizeof(formatted));
+    tref_text(xr_compile_session_compile_state(X_session), tuple, formatted, sizeof(formatted));
     ASSERT_STR_EQ(formatted, "(i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, isize, usize)");
     ASSERT_EQ_INT(tuple->children[3]->scalar_rep, XR_NATIVE_I64);
     ASSERT_EQ_INT(tuple->children[4]->scalar_rep, XR_NATIVE_U8);
@@ -1945,13 +1947,13 @@ TEST(decimal_literal_owned_spelling) {
     ASSERT_TRUE(literal->as.literal.decimal_length == strlen(text));
     ASSERT_TRUE(text != strchr(source, '=') + 1);
     char before[512], after[512];
-    ASSERT_TRUE(xr_ast_node_signature(literal, before, sizeof(before)));
+    ASSERT_TRUE(ast_node_signature(literal, before, sizeof(before)));
     memset(source, 'x', sizeof(source) - 1);
     ASSERT_TRUE(text[0] == '1' && text[literal->as.literal.decimal_length - 1] == '1');
     AstNode changed = *literal;
     changed.as.literal.decimal_text = "1.000000059604644775390625";
     changed.as.literal.decimal_length = strlen(changed.as.literal.decimal_text);
-    ASSERT_TRUE(xr_ast_node_signature(&changed, after, sizeof(after)));
+    ASSERT_TRUE(ast_node_signature(&changed, after, sizeof(after)));
     ASSERT_TRUE(strcmp(before, after) != 0);
     destroy_program(program);
     teardown();

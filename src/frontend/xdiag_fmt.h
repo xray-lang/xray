@@ -100,12 +100,6 @@ typedef struct XrDiagPolicy {
     bool color;
 } XrDiagPolicy;
 
-typedef struct XrDiagBuffer {
-    char *data;
-    size_t capacity, used;
-    void *work_context;
-    bool (*charge)(void *, uint64_t);
-} XrDiagBuffer;
 typedef struct XrDiagOutput {
     FILE *stream;
     void *work_context;
@@ -117,19 +111,6 @@ static inline bool xr_diag_direct_read(void *context, const char *address, char 
 }
 static inline bool xr_diag_system_work(void *context, uint64_t amount) {
     (void) context; (void) amount; return true;
-}
-static inline bool xr_diag_buffer_work(void *context, uint64_t amount) {
-    XrDiagBuffer *buffer = context;
-    return buffer->charge(buffer->work_context, amount);
-}
-static inline XrDiagStatus xr_diag_buffer_write(void *context, char byte) {
-    XrDiagBuffer *buffer = context;
-    if (!buffer || !buffer->data || !buffer->capacity || !buffer->charge) return XR_DIAG_BAD_ARGUMENT;
-    if (buffer->used < buffer->capacity - 1) {
-        if (!buffer->charge(buffer->work_context, 1)) return XR_DIAG_RESOURCE;
-        buffer->data[buffer->used++] = byte;
-    }
-    return XR_DIAG_OK;
 }
 static inline bool xr_diag_output_work(void *context, uint64_t amount) {
     XrDiagOutput *output = context;
@@ -289,23 +270,6 @@ static inline XrDiagStatus xr_diag_format(XrDiagPolicy *policy, const char *form
     XrDiagStatus status = xr_diag_format_v(policy, format, arguments);
     va_end(arguments);
     return status;
-}
-static inline XrDiagStatus xr_diag_buffer_finish(XrDiagPolicy *policy, XrDiagBuffer *buffer) {
-    if (policy->status != XR_DIAG_OK) return policy->status;
-    if (!buffer || !buffer->data || !buffer->capacity) return policy->status = XR_DIAG_BAD_ARGUMENT;
-    if (!buffer->charge(buffer->work_context, 1)) return policy->status = XR_DIAG_RESOURCE;
-    buffer->data[buffer->used] = '\0';
-    return XR_DIAG_OK;
-}
-static inline XrDiagStatus xr_diag_detect_color(XrDiagPolicy *policy) {
-    if (!xr_diag_charge(policy, 1)) return policy->status;
-    const char *no_color = getenv("NO_COLOR");
-    char byte = 0;
-    if (no_color && !xr_diag_read(policy, no_color, &byte)) return policy->status;
-    if (byte) { policy->color = false; return XR_DIAG_OK; }
-    if (!xr_diag_charge(policy, 1)) return policy->status;
-    policy->color = xr_isatty(xr_stderr_fd());
-    return XR_DIAG_OK;
 }
 
 /*

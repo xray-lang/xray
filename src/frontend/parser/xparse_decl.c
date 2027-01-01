@@ -651,27 +651,6 @@ bool xr_parser_reject_duplicate_assertion_attrs(Parser *parser, XrAttribute **at
     return true;
 }
 
-/* Declaration-site validation for the final public registry. */
-bool xr_parser_reject_invalid_assertion_attrs(Parser *parser, XrAttribute **attrs, int count,
-                                              bool target_is_fn) {
-    if (!xr_parser_healthy(parser)) return false;
-    for (int i = 0; xr_parser_healthy(parser) && (i < count); i++) {
-        if (!attrs[i])
-            continue;
-        if (!target_is_fn || attrs[i]->kind == ATTR_DERIVE) {
-            char msg[96];
-            xr_parser_format(parser, msg, sizeof(msg), "@%s cannot annotate this declaration",
-                     attribute_spelling(attrs[i]->kind));
-            do {
-                xr_parser_error(parser, msg);
-                if (!xr_parser_healthy(parser)) return false;
-            } while (0);
-            return false;
-        }
-    }
-    return xr_parser_reject_duplicate_assertion_attrs(parser, attrs, count);
-}
-
 /* Member-position validation shared by class/struct methods and fields. */
 bool xr_parser_validate_member_attr(Parser *parser, XrAttribute *attr) {
     if (!xr_parser_healthy(parser)) return false;
@@ -1507,11 +1486,6 @@ AstNode *xr_parse_labeled_call_argument(Parser *parser, XrCallArgAccess *access,
         (state->labels)[index] = label;
     }
     return xr_parse_call_argument_with_access(parser, access);
-}
-
-AstNode *xr_parse_call_argument(Parser *parser) {
-    if (!xr_parser_healthy(parser)) return NULL;
-    return xr_parse_call_argument_with_access(parser, NULL);
 }
 
 // Parse function call: add(1, 2) or add(...t, 3)

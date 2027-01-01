@@ -8,9 +8,8 @@
  * xparse_type.c - Type annotation parsing (syntax-only)
  *
  * KEY CONCEPT:
- *   Parses type annotations and produces XrTypeRef (lightweight,
- *   arena-allocated AST type references).  No runtime XrType* objects
- *   are created here — resolution happens in the analyzer.
+ *   Parses type annotations and produces XrTypeRef, the arena-allocated
+ *   type references of the AST. Source checking gives them a meaning.
  */
 
 #include "xparse_internal.h"
@@ -778,7 +777,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         return xr_tref_error(parser->compiler_session);
     }
 
-
     /* Fixed-length array type: [T; N] */
     if (xr_parser_check(parser, TK_LBRACKET)) {
         do {
@@ -885,8 +883,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
         if (!elems || !param_modes || !param_names) {
 
-
-
             do {
                 xr_parser_error(parser, "out of memory while parsing function type");
                 if (!xr_parser_healthy(parser)) return NULL;
@@ -915,8 +911,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                 if (!xr_parser_healthy(parser)) return NULL;
                 if (!resized) {
 
-
-
                     do {
                         xr_parser_error(parser, "out of memory while growing function type");
                         if (!xr_parser_healthy(parser)) return NULL;
@@ -929,8 +923,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                 if (!xr_parser_healthy(parser)) return NULL;
                 if (!resized_modes) {
 
-
-
                     do {
                         xr_parser_error(parser, "out of memory while growing function type");
                         if (!xr_parser_healthy(parser)) return NULL;
@@ -941,8 +933,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                 const char **resized_names = (const char **) ast_array_grow(parser->compiler_session, param_names, sizeof(const char *), (size_t) cap, (size_t) new_cap);
                 if (!xr_parser_healthy(parser)) return NULL;
                 if (!resized_names) {
-
-
 
                     do {
                         xr_parser_error(parser, "out of memory while growing function type");
@@ -1039,8 +1029,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             result->function_rest = function_rest;
         }
         xr_tref_set_source_position(result, function_token.line, function_token.column);
-
-
 
         return result;
     }

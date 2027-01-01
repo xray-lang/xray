@@ -6,6 +6,8 @@
  *
  * test_suspend_type.c - The word in function types, methods and interfaces
  */
+#include "../ast_signature.h"
+#include "../tref_text.h"
 #include "frontend/parser/xparse.h"
 #include "frontend/parser/xtype_ref.h"
 #include "frontend/parser/xast_walk.h"
@@ -15,7 +17,8 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 static AstNode *parse(XrCompilerSession *session,const char *text) {
-    AstNode *program=NULL;CHECK(xr_compile_parse(session,text,&program)==XR_PARSE_OK && program);return program;
+    AstNode *program=NULL;CHECK(xr_compile_parse_with_source(session,text,NULL,&program)==XR_PARSE_OK && program);
+    return program;
 }
 static XrTypeRef *parameter(AstNode *program,unsigned function) {
     AstNode *node=program->as.program.statements[function];CHECK(node->type==AST_FUNCTION_DECL && node->as.function_decl.param_count==1);
@@ -89,11 +92,11 @@ static void check_declaration_syntax(XrCompilerSession *session) {
     CHECK(!items[6]->as.function_decl.modifiers);
 
     char signature[1024];
-    CHECK(xr_ast_node_signature(base->methods[0], signature, sizeof(signature)) &&
+    CHECK(ast_node_signature(base->methods[0], signature, sizeof(signature)) &&
           strstr(signature, " suspend"));
-    CHECK(xr_ast_node_signature(iface->methods[0], signature, sizeof(signature)) &&
+    CHECK(ast_node_signature(iface->methods[0], signature, sizeof(signature)) &&
           strstr(signature, " suspend"));
-    CHECK(xr_ast_node_signature(items[6], signature, sizeof(signature)) &&
+    CHECK(ast_node_signature(items[6], signature, sizeof(signature)) &&
           !strstr(signature, " suspend"));
     xr_program_destroy(program);
 
@@ -114,9 +117,9 @@ static void check_declaration_syntax(XrCompilerSession *session) {
     check_span(member->as.method_decl.modifiers->suspend.span, 0, 0);
     check_span(both->as.method_decl.modifiers->unsafe.span, 4, 5);
     check_span(both->as.method_decl.modifiers->suspend.span, 4, 12);
-    CHECK(xr_ast_node_signature(items[0], signature, sizeof(signature)) && strstr(signature, " unsafe"));
-    CHECK(xr_ast_node_signature(member, signature, sizeof(signature)) && strstr(signature, " unsafe"));
-    CHECK(xr_ast_node_signature(items[2], signature, sizeof(signature)) && !strstr(signature, " unsafe"));
+    CHECK(ast_node_signature(items[0], signature, sizeof(signature)) && strstr(signature, " unsafe"));
+    CHECK(ast_node_signature(member, signature, sizeof(signature)) && strstr(signature, " unsafe"));
+    CHECK(ast_node_signature(items[2], signature, sizeof(signature)) && !strstr(signature, " unsafe"));
     xr_program_destroy(program);
 
     const char *rejected[] = {
@@ -169,7 +172,7 @@ int main(void) {
     CHECK(function->throws_clause.type &&
         !strcmp(function->throws_clause.type->name,"Failure"));
     char printed[512]={0};
-    CHECK(xr_compile_tref_to_string_buf(xr_compile_session_compile_state(session),optional,printed,sizeof(printed))>0);
+    CHECK(tref_text(xr_compile_session_compile_state(session),optional,printed,sizeof(printed))>0);
     CHECK(strstr(printed,"suspend fn(") && strstr(printed,"throws(Failure)"));
     char text[1024];int written=snprintf(text,sizeof(text),"fn apply(cb:%s){}\n",printed);CHECK(written>0 && (size_t)written<sizeof(text));
     AstNode *formatted=parse(session,text);XrTypeRef *again=parameter(formatted,0);
@@ -179,8 +182,9 @@ int main(void) {
     AstNode *qualified=parse(session,"fn apply(cb:suspend fn(i64)->i64){}\n");
     AstNode *ordinary=parse(session,"fn apply(cb:fn(i64)->i64){}\n");
     char restricted[4096],unrestricted[4096];
-    CHECK(xr_ast_node_signature(qualified->as.program.statements[0],restricted,sizeof(restricted)) &&
-        xr_ast_node_signature(ordinary->as.program.statements[0],unrestricted,sizeof(unrestricted)) && strcmp(restricted,unrestricted));
+    CHECK(ast_node_signature(qualified->as.program.statements[0],restricted,sizeof(restricted)) &&
+        ast_node_signature(ordinary->as.program.statements[0],unrestricted,sizeof(unrestricted)) &&
+        strcmp(restricted,unrestricted));
     check_declaration_syntax(session);
     memset(input,'!',sizeof(input));memset(text,'!',sizeof(text));xr_compile_session_free(session);
     xr_program_destroy(alias);xr_program_destroy(formatted);xr_program_destroy(qualified);xr_program_destroy(ordinary);

@@ -75,7 +75,8 @@ static XrXirTypedUnary retired_unary(void) {
     XrCompileResourceStats before={0},after={0};CHECK(xr_compile_resources_stats(memory,&before)==XR_COMPILE_RESOURCE_OK);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(memory,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="var a:i8=-42\r\nvar b=-a\r\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==2);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==2);
     AstNode *syntax=program->as.program.statements[1]->as.var_decl.initializer;
     CHECK(syntax && syntax->type==AST_UNARY_NEG && syntax->node_id);
     XrXirTypes pool={0};XrXirTypedUnaryInput input={.origin={syntax->node_id,7,syntax->line,syntax->column,syntax->end_line,syntax->end_column},

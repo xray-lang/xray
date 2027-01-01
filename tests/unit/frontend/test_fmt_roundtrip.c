@@ -17,6 +17,7 @@
  *   4. No deprecated syntax emitted by the formatter.
  */
 
+#include "ast_signature.h"
 #include "../test_framework.h"
 
 #include "frontend/format/xfmt.h"
@@ -349,7 +350,7 @@ static void digest_node(AstNode *node, DigestWalk *w) {
         return;
     }
 
-    if (!xr_ast_node_signature(node, w->sig, sizeof(w->sig))) {
+    if (!ast_node_signature(node, w->sig, sizeof(w->sig))) {
         snprintf(w->line, sizeof(w->line), "%*s<node type %d not covered by xast_walk.c>\n",
                  w->depth * 2, "", (int) node->type);
         digest_add(w->digest, w->line);

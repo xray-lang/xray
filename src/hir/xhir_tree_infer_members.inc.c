@@ -178,7 +178,7 @@ static XrHirDefId named_builtin(HirTyper *t, XrHirId node);
 static XrHirTypeId member_type(HirTyper *t, XrHirDefId member, XrHirTypeId receiver) {
     const XrHirDefinition *row = def_at(t, member);
     HirBinder binder = member_binder(t, member, receiver);
-    if (row->kind == XR_HIR_DEF_FIELD || row->kind == XR_HIR_DEF_PROPERTY)
+    if (row->kind == XR_HIR_DEF_FIELD)
         return substitute_with(t, value_type(t, member), &binder);
     if (row->kind == XR_HIR_DEF_METHOD)
         return substitute_with(t, row->flags & XR_HIR_DEF_GETTER ? result_of(t, member) : function_type(t, member),

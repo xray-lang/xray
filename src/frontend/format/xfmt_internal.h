@@ -56,7 +56,6 @@ XR_FUNC void *xfmt_alloc_array(XrFmtContext *ctx, size_t count, size_t size);
 XR_FUNC size_t xfmt_length(XrFmtContext *ctx, const char *text);
 XR_FUNC void xfmt_write_bytes(XrFmtContext *ctx, const char *bytes, size_t length);
 XR_FUNC void xfmt_node(XrFmtContext *ctx, AstNode *node);
-XR_FUNC void xfmt_type(XrFmtContext *ctx, XrTypeRef *type);
 XR_FUNC void xfmt_scope(XrFmtContext *ctx, AstNode *node);
 
 // ---------------------------------------------------------------------------

@@ -42,11 +42,11 @@ static void check_sticky_retry(XrCompilerSession *session, XrArena *arena,
         XR_COMPILE_RESOURCE_OUT_OF_MEMORY : XR_COMPILE_RESOURCE_OVERFLOW) == expected);
     CHECK(ast_alloc(session, 16) == NULL);
     CHECK(ast_alloc_array(session, 0, 1) == NULL);
-    CHECK(xr_ast_literal_int(session, 42, 1) == NULL);
+    CHECK(xr_ast_literal_float(session, 42, 1) == NULL);
     CHECK(xr_ast_program(session) == NULL);
     XrParseStatus parsed = expected == XR_COMPILE_RESOURCE_OVERFLOW ? XR_PARSE_OVERFLOW : XR_PARSE_OUT_OF_MEMORY;
     AstNode *output = NULL;
-    CHECK(xr_compile_parse(session, (const char *) (uintptr_t) 1, &output) == parsed);
+    CHECK(xr_compile_parse_with_source(session, (const char *) (uintptr_t) 1, NULL, &output) == parsed);
     CHECK(!output);
     Parser parser = {0};
     CHECK(xr_compile_parser_open(&parser, session, (const char *) (uintptr_t) 1, NULL, arena) == parsed);
@@ -80,8 +80,8 @@ static void ast_failure_case(bool oom) {
     unsigned char *normal = ast_alloc(session, 16);
     CHECK(normal);
     for (unsigned i = 0; i < 16; ++i) CHECK(normal[i] == 0);
-    AstNode *literal = xr_ast_literal_int(session, 42, 1);
-    CHECK(literal && literal->type == AST_LITERAL_INT && literal->as.literal.raw_value.int_val == 42);
+    AstNode *literal = xr_ast_literal_float(session, 42, 1);
+    CHECK(literal && literal->type == AST_LITERAL_FLOAT && literal->as.literal.raw_value.float_val == 42);
     if (oom) {
         /* Consume actual remaining capacity; the original 16-byte request must
          * now grow storage and reach the shared real malloc fault injector. */

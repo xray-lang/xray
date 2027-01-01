@@ -127,7 +127,6 @@ typedef enum {
     AST_STRUCT_LITERAL,      // Point{x: 1.0, y: 2.0}
     AST_INTERFACE_DECL,      // interface Drawable {...}
     AST_INTERFACE_METHOD,    // Interface method signature: draw(): void;
-    AST_INTERFACE_PROPERTY,  // Interface property signature: length: int
     AST_FIELD_DECL,          // name: string
     AST_METHOD_DECL,         // greet() {...}
     AST_NEW_EXPR,            // new Dog("Rex")
@@ -138,9 +137,7 @@ typedef enum {
     // Enum nodes
     AST_ENUM_DECL,       // enum Status { Success }
     AST_ENUM_MEMBER,     // Success
-    AST_ENUM_ACCESS,     // Status.Success
     AST_ENUM_CONSTRUCT,  // Shape.Circle { radius: value }
-    AST_ENUM_INDEX,      // enum_type.members[idx] (compiler-generated for for-in)
 
     // Exception handling
     AST_TRY_CATCH,   // try-catch-finally
@@ -180,8 +177,6 @@ typedef enum {
     AST_GO_EXPR,         // go CallExpr
     AST_AWAIT_EXPR,      // await / await all / await any (flags distinguish)
     AST_CHANNEL_NEW,     // Channel() or Channel(10)
-    AST_CHAN_SEND,       // tx.send(value)
-    AST_CHAN_RECV,       // ch.recv()
     AST_SELECT_STMT,     // select { case ... }
     AST_SELECT_CASE,     // msg from ch -> ...
     AST_DEFER_STMT,      // defer { ... }

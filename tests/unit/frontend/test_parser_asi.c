@@ -217,7 +217,7 @@ TEST(single_role_infix_tokens_still_continue_the_line) {
     };
     for (int i = 0; continuations[i]; i++) {
         AstNode *program = NULL;
-        OWNER_CHECK(xr_compile_parse(g_session,continuations[i],&program) == XR_PARSE_OK);
+        OWNER_CHECK(xr_compile_parse_with_source(g_session,continuations[i],NULL,&program) == XR_PARSE_OK);
         if (!program)
             fprintf(stderr, "  FAIL: continuation rejected: %s\n", continuations[i]);
         ASSERT_NOT_NULL(program);
@@ -238,7 +238,7 @@ TEST(line_breaks_inside_groups_do_not_split) {
     };
     for (int i = 0; grouped[i]; i++) {
         AstNode *program = NULL;
-        OWNER_CHECK(xr_compile_parse(g_session,grouped[i],&program) == XR_PARSE_OK);
+        OWNER_CHECK(xr_compile_parse_with_source(g_session,grouped[i],NULL,&program) == XR_PARSE_OK);
         if (!program)
             fprintf(stderr, "  FAIL: grouped continuation rejected: %s\n", grouped[i]);
         ASSERT_NOT_NULL(program);

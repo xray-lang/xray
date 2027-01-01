@@ -126,7 +126,8 @@ static XrXirTypedNullable retired_node(void) {
     CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);XrCompilerSession *session=NULL;
     CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
     char text[]="var value:i64?=null\nconst output=value!\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,text,&program)==XR_PARSE_OK && program && program->as.program.count==2);
+    CHECK(xr_compile_parse_with_source(session,text,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==2);
     AstNode *syntax=program->as.program.statements[1]->as.var_decl.initializer;CHECK(syntax && syntax->type==AST_FORCE_UNWRAP);
     XrXirTypeNode type={.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64};XrXirTypes types={.nodes=&type,.count=1};XrXirTypedNullableContext context={.types=&types};
     XrXirTypedNullableInput input={.origin={syntax->node_id,3,2,14,2,20},.role=XR_XIR_TYPED_NULLABLE_FORCE,.source=(XrXirType)256};

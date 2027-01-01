@@ -213,11 +213,6 @@ typedef struct PatternTypeNode {
  *   go(name: "xxx") fn()          - coroutine with name
  *   linked go fn()                - bidirectional error propagation
  */
-typedef enum SpawnExprKind {
-    XR_SPAWN_COROUTINE = 0,
-    XR_SPAWN_THREAD = 1,
-} SpawnExprKind;
-
 /* The words of `go(...)`. */
 typedef enum XrGoOption {
     XR_GO_OPTION_MAIN = 1u,
@@ -230,7 +225,6 @@ typedef struct GoExprNode {
     AstNode *expr;       // Expression to execute (function call or closure)
     const char *name;    // Coroutine name (optional, for debugging)
     uint8_t link_mode;   // XR_LINK_NONE / XR_LINK_LINKED
-    uint8_t spawn_kind;  // SpawnExprKind; sys.Thread.spawn reuses go capture rules
     bool main_domain;   // Contextual option `go(main)`.
     bool background;    // Contextual option `go(background)`.
     bool pinned;        // Contextual option `go(pinned)`.

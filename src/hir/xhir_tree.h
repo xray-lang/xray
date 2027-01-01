@@ -167,7 +167,7 @@ enum {
     XR_HIR_FLAG_ALL = 1u << 11,          /* AWAIT */
     XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
     XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
-    XR_HIR_FLAG_THREAD = 1u << 14,       /* GO; CALL: a thread runs its argument */
+    XR_HIR_FLAG_THREAD = 1u << 14,       /* CALL: a thread runs its argument */
     XR_HIR_FLAG_TUPLE_ARGUMENTS = 1u << 15, /* TUPLE: its members are comparison arguments */
     XR_HIR_FLAG_MAIN = 1u << 16,         /* GO; MODULE: written @entry(main) */
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
@@ -241,7 +241,6 @@ typedef enum XrHirDefKind {
     XR_HIR_DEF_ALIAS,
     XR_HIR_DEF_FIELD,          /* also a payload field of a variant */
     XR_HIR_DEF_VARIANT,
-    XR_HIR_DEF_PROPERTY,
     XR_HIR_DEF_TYPE_PARAMETER, /* type: the list of its constraints */
     XR_HIR_DEF_PARAMETER,
     XR_HIR_DEF_RECEIVER,
@@ -278,7 +277,6 @@ enum {
     XR_HIR_DEF_REST = 1u << 19,       /* PARAMETER; BINDING: the rest of an array */
     XR_HIR_DEF_MOVE_ONLY = 1u << 19,  /* STRUCT, ENUM: no value of it can be copied */
     XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
-    XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
     XR_HIR_DEF_NO_ALLOC = 1u << 23,     /* FUNCTION, METHOD: `@strict(alloc)` */
@@ -388,7 +386,7 @@ typedef struct XrHirSignature {
         XrHirDefId receiver; /* method */
         uint32_t comparison_conditions; /* class, struct or enum: first conditional field operator */
     };
-    uint32_t leading;         /* members of a type before its methods, or methods before the properties */
+    uint32_t leading;         /* members of a type before its methods */
     uint32_t native;          /* one-based attribute row that names the operation behind a declaration */
     XrHirSyntaxId base;       /* class being extended */
     XrHirSyntaxId interfaces; /* list */

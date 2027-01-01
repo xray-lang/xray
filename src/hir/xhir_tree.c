@@ -247,7 +247,7 @@ XR_FUNC XrHirNodeClass xr_hir_node_kind_class(uint32_t kind) {
 XR_FUNC const char *xr_hir_def_kind_name(uint32_t kind) {
     static const char *const names[XR_HIR_DEF_KIND_COUNT] = {
         "none", "module", "import", "function", "method", "constructor", "class", "struct", "union",
-        "enum", "interface", "alias", "field", "variant", "property", "type-parameter", "parameter",
+        "enum", "interface", "alias", "field", "variant", "type-parameter", "parameter",
         "receiver", "binding", "builtin-function", "builtin-type", "builtin-namespace",
         "native"
     };

@@ -504,8 +504,7 @@ static XrHirTypeId value_type(HirTyper *t, XrHirDefId definition) {
         type = self_type(t, receiver_owner(t, definition));
     else if (row->type && row->kind == XR_HIR_DEF_PARAMETER)
         type = written_parameter(t, row);
-    else if (row->type && (row->kind == XR_HIR_DEF_BINDING || row->kind == XR_HIR_DEF_FIELD ||
-            row->kind == XR_HIR_DEF_PROPERTY))
+    else if (row->type && (row->kind == XR_HIR_DEF_BINDING || row->kind == XR_HIR_DEF_FIELD))
         type = row->flags & XR_HIR_DEF_REST ?
             xr_hir_pool_of(t->tree, XR_XIR_TYPE_ARRAY, written_type(t, row->type)) : written_type(t, row->type);
     else if (row->kind == XR_HIR_DEF_VARIANT)

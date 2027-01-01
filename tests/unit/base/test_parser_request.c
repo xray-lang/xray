@@ -39,7 +39,7 @@ static void cancelled_then_fresh(XrCompileResources *memory) {
     OK(xr_compile_session_new(memory, &session));
     OK(xr_compile_session_bind_request(session, &control));
     AstNode *program = NULL;
-    CHECK(xr_compile_parse(session, text, &program) == XR_PARSE_CANCELLED);
+    CHECK(xr_compile_parse_with_source(session, text, NULL, &program) == XR_PARSE_CANCELLED);
     CHECK(!program && cancelled.calls == 2);
     CHECK(xr_compile_session_resource_status(session) == XR_COMPILE_RESOURCE_CANCELLED);
     xr_compile_session_free(session);
@@ -52,7 +52,7 @@ static void cancelled_then_fresh(XrCompileResources *memory) {
     session = NULL;
     OK(xr_compile_session_new(memory, &session));
     OK(xr_compile_session_bind_request(session, &fresh));
-    CHECK(xr_compile_parse(session, "const answer = 42", &program) == XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_source(session, "const answer = 42", NULL, &program) == XR_PARSE_OK);
     xr_compile_session_free(session);
     CHECK(program && program->as.program.owns_arena && program->as.program.count == 1);
     CHECK(cancelled.calls == calls);
@@ -72,7 +72,7 @@ static void deadline(XrCompileResources *memory) {
     OK(xr_compile_session_new(memory, &session));
     OK(xr_compile_session_bind_request(session, &control));
     AstNode *program = NULL;
-    CHECK(xr_compile_parse(session, "const answer = 42", &program) == XR_PARSE_DEADLINE);
+    CHECK(xr_compile_parse_with_source(session, "const answer = 42", NULL, &program) == XR_PARSE_DEADLINE);
     CHECK(!program);
     xr_compile_session_free(session);
 }

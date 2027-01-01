@@ -186,7 +186,6 @@ xray_c_test(test_arena util/test_arena.c "${PROJECT_SOURCE_DIR}/src/base/xarena.
     "${PROJECT_SOURCE_DIR}/src/base/xarena_backing.c")
 
 # mem/ — RC memory model
-add_xray_unit_test(test_obj_header mem/test_obj_header.c)
 
 if(WIN32)
     set(XRAY_PROVIDER_TEST_HOST_SOURCES
@@ -232,7 +231,12 @@ xray_c_test(test_lexer_keywords ${CMAKE_CURRENT_SOURCE_DIR}/frontend/test_lexer_
     TIMEOUT 120)
 add_xray_unit_test(test_lexer_positions frontend/test_lexer_positions.c)
 add_xray_unit_test(test_lexer_trivia frontend/test_lexer_trivia.c)
-xray_c_test(test_parser frontend/test_parser.c LINK xray_compiler_parser)
+# What a syntax node says besides its children, for tests that compare trees.
+add_library(xray_ast_signature STATIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend/ast_signature.c)
+target_link_libraries(xray_ast_signature PUBLIC xray_compiler_parser)
+target_include_directories(xray_ast_signature PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+xray_strict_warnings(xray_ast_signature)
+xray_c_test(test_parser frontend/test_parser.c LINK xray_ast_signature)
 add_xray_unit_test(test_parser_type_scope frontend/test_parser_type_scope.c)
 xray_c_test(test_parser_recoverable frontend/test_parser_recoverable.c LINK xray_compiler_parser)
 xray_c_test(test_parser_where_limits frontend/test_parser_where_limits.c LINK xray_compiler_parser)
@@ -247,7 +251,7 @@ set_tests_properties(test_ast_allocation_failure PROPERTIES TIMEOUT 120)
 xray_c_test(test_parser_asi frontend/test_parser_asi.c LINK xray_compiler_parser)
 add_xray_unit_test(test_diag_fmt frontend/test_diag_fmt.c)
 include(frontend/format_owner.cmake)
-xray_c_test(test_parser_errors frontend/test_parser_errors.c LINK xray_frontend_format
+xray_c_test(test_parser_errors frontend/test_parser_errors.c LINK xray_ast_signature xray_frontend_format
     TIMEOUT 120)
 include(cli/fmt_owner/CMakeLists.txt)
 
@@ -564,7 +568,7 @@ xray_c_test(test_xir_channel_select xir/test_xir_channel_select.c LINK xray_xir 
 xray_c_test(test_xir_select_arm_types xir/test_xir_select_arm_types.c LINK xray_xir_source TIMEOUT 120)
 
 xray_c_test(test_xir_scope_syntax frontend/test_scope_syntax.c NAME xir_scope_syntax
-    LINK xray_frontend_format TIMEOUT 120)
+    LINK xray_ast_signature xray_frontend_format TIMEOUT 120)
 
 include(xir/root_effects.cmake)
 xray_c_test(test_xir_callable_bounds xir/test_xir_callable_bounds.c
@@ -628,7 +632,7 @@ add_subdirectory(hir/tree)
 xray_c_test(test_source_global_callable xir/global_callable/test_global_callable.c NAME source_global_callable
     LINK xray_xir_source TIMEOUT 120)
 xray_c_test(test_suspend_type_syntax frontend/suspend_type/test_suspend_type.c NAME suspend_type_syntax
-    LINK xray_compiler_parser TIMEOUT 120)
+    LINK xray_ast_signature TIMEOUT 120)
 
 if(WIN32)
     add_test(NAME test_xir_materialization_construction_interface COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/xir/p11_materialization/verify_construction_interface.py" --archive "$<TARGET_FILE:xray_xir_admission>" --header "${PROJECT_SOURCE_DIR}/src/xir/xxir_construction.h")
@@ -660,7 +664,7 @@ xray_c_test(test_override_calls xir/override_calls/test_override_calls.c NAME ov
 # Register independent legacy controls without replacing product-owned tests.
 # Ordinary source classes retain the language receiver contract.
 add_executable(test_stdlib_class_receivers ${CMAKE_CURRENT_SOURCE_DIR}/stdlib/test_stdlib_class_receivers.c)
-target_link_libraries(test_stdlib_class_receivers PRIVATE xray_xir_source)
+target_link_libraries(test_stdlib_class_receivers PRIVATE xray_xir_source xray_ast_signature)
 target_include_directories(test_stdlib_class_receivers PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
 set_target_properties(test_stdlib_class_receivers PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 xray_strict_warnings(test_stdlib_class_receivers)

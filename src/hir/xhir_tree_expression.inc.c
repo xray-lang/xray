@@ -249,12 +249,6 @@ static XrHirId build_member(HirBuilder *b, const AstNode *syntax) {
     return select_member(b, node, object, access->name, access->name_span);
 }
 
-static XrHirId build_enum_access(HirBuilder *b, const AstNode *syntax) {
-    XrHirId node = open_node(b, XR_HIR_NODE_FIELD, syntax);
-    XrHirId owner = name_place(b, syntax, syntax->as.enum_access.enum_name, span_of(syntax));
-    return select_member(b, node, owner, syntax->as.enum_access.member_name, (XrNameSpan){0, 0});
-}
-
 static XrHirId build_slice(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_SLICE, syntax);
     XrHirId source = build(b, syntax->as.slice_expr.source);
@@ -647,8 +641,7 @@ static XrHirId build_go(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_GO, syntax);
     XrHirTextId name = text_of(b, go->name);
     node_at(b, node)->data = name;
-    node_at(b, node)->flags |= (go->spawn_kind == XR_SPAWN_THREAD ? XR_HIR_FLAG_THREAD : 0u) |
-        (go->main_domain ? XR_HIR_FLAG_MAIN : 0u) |
+    node_at(b, node)->flags |= (go->main_domain ? XR_HIR_FLAG_MAIN : 0u) |
         (go->background ? XR_HIR_FLAG_BACKGROUND : 0u) | (go->pinned ? XR_HIR_FLAG_PINNED : 0u) |
         (go->link_mode == XR_LINK_LINKED ? XR_HIR_FLAG_LINKED : 0u);
     return close_node(b, node, build(b, go->expr), 0, 0, 1);

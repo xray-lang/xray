@@ -118,12 +118,3 @@ XR_FUNC XrTypeAlias *xr_type_scope_lookup(XrTypeScope *scope, const char *name) 
     }
     return NULL;
 }
-
-XR_FUNC XrTypeAlias *xr_type_scope_lookup_local(XrTypeScope *scope, const char *name) {
-    return find_local(scope, name);
-}
-
-XR_FUNC XrTypeRef *xr_type_scope_resolve(XrTypeScope *scope, const char *name) {
-    XrTypeAlias *alias = xr_type_scope_lookup(scope, name);
-    return alias ? alias->type_ref : NULL;
-}

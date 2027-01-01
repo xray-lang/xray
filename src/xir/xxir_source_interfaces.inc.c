@@ -13,7 +13,7 @@ static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
     if (source_text_same(ctx,node,declaration.name,"Sendable"))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Sendable is a reserved intrinsic marker, not an ordinary interface");
     if (declaration.type_param_count < 0 || declaration.type_param_count > 65536 ||
-        declaration.extends_count < 0 || declaration.method_count < 0 || declaration.property_count ||
+        declaration.extends_count < 0 || declaration.method_count < 0 ||
         (declaration.type_param_count && !declaration.type_params) ||
         (declaration.extends_count && !declaration.extends) || (declaration.method_count && !declaration.methods))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of interface declaration is not supported");

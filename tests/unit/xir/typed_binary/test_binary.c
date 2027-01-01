@@ -104,7 +104,8 @@ static XrXirTypedBinary retired_binary(void) {
     XrXirCompileContext owner=context_new();uint64_t before=held(owner.resources);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(owner.resources,&session)==XR_COMPILE_RESOURCE_OK);
     char source[]="const answer=11+31\r\n";AstNode *program=NULL;
-    CHECK(xr_compile_parse(session,source,&program)==XR_PARSE_OK && program && program->as.program.count==1);
+    CHECK(xr_compile_parse_with_source(session,source,NULL,&program)==XR_PARSE_OK && program &&
+        program->as.program.count==1);
     AstNode *syntax=program->as.program.statements[0]->as.var_decl.initializer;CHECK(syntax && syntax->type==AST_BINARY_ADD && syntax->node_id);
     XrXirTypes types={0};XrXirTypedConversionContext context={.compile=&owner,.types=&types};
     XrXirTypedBinaryInput input={.origin={syntax->node_id,7,syntax->line,syntax->column,syntax->end_line,syntax->end_column},

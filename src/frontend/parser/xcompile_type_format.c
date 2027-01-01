@@ -175,27 +175,3 @@ XR_FUNC void xr_compile_tref_write(XrCompileState *state, const XrTypeRef *t, co
     TypeWriter writer = {state, sink};
     put_type(&writer, t);
 }
-
-typedef struct TextBuffer {
-    char *bytes;
-    int length, capacity;
-} TextBuffer;
-
-static void buffer_text(void *user, const char *bytes, size_t length) {
-    TextBuffer *buffer = user;
-    for (size_t i = 0; i < length && buffer->length < buffer->capacity - 1; ++i)
-        buffer->bytes[buffer->length++] = bytes[i];
-}
-
-XR_FUNC int xr_compile_tref_to_string_buf(XrCompileState *state, const XrTypeRef *t,
-                                            char *buf, int cap) {
-    if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return -1;
-    if (!buf || cap <= 0) {
-        xr_compile_state_fail(state, XR_COMPILE_RESOURCE_BAD_ARGUMENT);
-        return -1;
-    }
-    TextBuffer buffer = {buf, 0, cap};
-    xr_compile_tref_write(state, t, &(XrTypeRefSink) {.user = &buffer, .text = buffer_text});
-    buf[buffer.length] = '\0';
-    return buffer.length;
-}

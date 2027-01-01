@@ -7,6 +7,7 @@
  *
  * test_parser_errors.c - Error syntax survives parse and format boundaries
  */
+#include "ast_signature.h"
 #include "frontend/parser/xparse.h"
 #include "frontend/parser/xtype_ref.h"
 #include "frontend/parser/xast_walk.h"
@@ -27,8 +28,8 @@ static bool child(AstNode *node, void *pointer) {
 static void same_ast(AstNode *left, AstNode *right) {
     if (!left || !right) { CHECK(left == right); return; }
     char a[2048], b[2048];
-    CHECK(xr_ast_node_signature(left, a, sizeof(a)));
-    CHECK(xr_ast_node_signature(right, b, sizeof(b)));
+    CHECK(ast_node_signature(left, a, sizeof(a)));
+    CHECK(ast_node_signature(right, b, sizeof(b)));
     if (strcmp(a,b)) { fprintf(stderr,"before: %s\nafter: %s\n",a,b); exit(1); }
     Children x = {0}, y = {0};
     CHECK(xr_ast_for_each_child(left,child,&x));
@@ -83,7 +84,7 @@ static void expression_modes(XrCompilerSession *session) {
     CHECK(program->as.program.statements[0]->as.var_decl.initializer->as.try_expr.operand->type == AST_TERNARY);
     xr_program_destroy(program);
     program = NULL;
-    CHECK(xr_compile_parse(session,"var x = try f()",&program)==XR_PARSE_SYNTAX && !program);
+    CHECK(xr_compile_parse_with_source(session,"var x = try f()",NULL,&program)==XR_PARSE_SYNTAX && !program);
 }
 
 typedef struct RegexDiagnostic { unsigned count; int line, column; const char *expected; } RegexDiagnostic;
@@ -127,7 +128,7 @@ static void explicit_methods(XrCompilerSession *session) {
     CHECK(data->field_count==1 && data->method_count==1);
     CHECK(!data->methods[0]->as.method_decl.is_getter && !data->methods[0]->as.method_decl.is_setter);
     InterfaceDeclNode *interface=&program->as.program.statements[1]->as.interface_decl;
-    CHECK(interface->method_count==1 && interface->property_count==0 && !interface->properties);
+    CHECK(interface->method_count==1);
     xr_program_destroy(program);
     const char *bad[]={
         "class C {\n value: i64 { fn() { return 1 } }\n}",
@@ -169,7 +170,7 @@ int main(void) {
     roundtrip(session,"var a=1;var b=2;(a,b)=(b,a);(a,_)=(2,3)\n");
     roundtrip(session,"for((key,value) in [(1,2)]){print(value)}\n");
     AstNode *discard_value=NULL;
-    CHECK(xr_compile_parse(session,"var bad=(1,_)",&discard_value)==XR_PARSE_SYNTAX && !discard_value);
+    CHECK(xr_compile_parse_with_source(session,"var bad=(1,_)",NULL,&discard_value)==XR_PARSE_SYNTAX && !discard_value);
     CHECK(xr_compile_session_resource_status(session)==XR_COMPILE_RESOURCE_OK);
     const char *sources[] = {
         "fn throws() {}\nvar throws = 1\nvar value: Never\n",

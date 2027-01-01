@@ -48,7 +48,4 @@ XR_FUNC const char *xr_string_pool_intern(XrCompileStringPool *pool, const char 
 XR_FUNC const char *xr_string_pool_intern_len(XrCompileStringPool *pool, const char *str,
                                               size_t len, XrCompileRequestControl *request);
 
-/* Number of unique strings currently in the pool (for diagnostics). */
-XR_FUNC size_t xr_string_pool_count(const XrCompileStringPool *pool);
-
 #endif  // XSTRING_POOL_H

@@ -17,9 +17,10 @@
 #include "xfmt_internal.h"
 #include "xfmt_literal.h"
 #include "../parser/xattribute_registry.h"
-#include "../types/xtype_names.h"
 #include "../../shared/xnative_registry.h"
 #include "../../shared/xr_derive_flags.h"
+#include "../../shared/xr_type_names_core.h"
+#include "../../base/xchecks.h"
 #include <string.h>
 
 static const char *native_word(uint32_t flag) {
@@ -505,47 +506,6 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
     ctx->indent_level++;
-
-    // Same alignment rule as class fields: pad `(const )?name` so that every
-    // `:` of a typed property lines up. Properties without a type are skipped.
-    int max_prop_prefix = 0;
-    bool align_props = ctx->config && ctx->config->align_struct_fields && iface->property_count > 1;
-    if (align_props) {
-        for (int i = 0; xfmt_healthy(ctx) && (i < iface->property_count); i++) {
-            InterfacePropertyNode *p = &iface->properties[i]->as.interface_property;
-            if (!p->prop_type)
-                continue;
-            int w = (int) xfmt_length(ctx, p->name);
-            if (p->is_readonly)
-                w += 6;  // "const "
-            if (w > max_prop_prefix)
-                max_prop_prefix = w;
-        }
-    }
-
-    // Properties first, then methods — matches the canonical order class bodies
-    // emit (fields before methods) and keeps parsed-order semantics stable.
-    for (int i = 0; xfmt_healthy(ctx) && (i < iface->property_count); i++) {
-        AstNode *prop = iface->properties[i];
-        InterfacePropertyNode *p = &prop->as.interface_property;
-        xfmt_write_indent(ctx);
-        if (p->is_readonly)
-            xfmt_write_str(ctx, "const ");
-        xfmt_write_str(ctx, p->name);
-        if (p->prop_type) {
-            if (align_props) {
-                int prefix = (int) xfmt_length(ctx, p->name);
-                if (p->is_readonly)
-                    prefix += 6;
-                int pad = max_prop_prefix - prefix;
-                for (int j = 0; xfmt_healthy(ctx) && (j < pad); j++)
-                    xfmt_write_char(ctx, ' ');
-            }
-            xfmt_write_str(ctx, ": ");
-            xfmt_emit_type(ctx, p->prop_type);
-        }
-        xfmt_write_newline(ctx);
-    }
 
     for (int i = 0; xfmt_healthy(ctx) && (i < iface->method_count); i++) {
         AstNode *method = iface->methods[i];

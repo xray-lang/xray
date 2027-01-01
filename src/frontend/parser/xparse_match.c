@@ -375,14 +375,13 @@ static AstNode *parse_pattern_single_inner(Parser *parser) {
         return xr_ast_pattern_range(parser->compiler_session, first, end, inclusive_end, line);
     }
 
-    if ((first->type == AST_MEMBER_ACCESS || first->type == AST_ENUM_ACCESS) &&
-        xr_parser_check(parser, TK_LBRACE)) {
+    if (first->type == AST_MEMBER_ACCESS && xr_parser_check(parser, TK_LBRACE)) {
         return parse_adt_record_pattern(parser, first, line);
     }
 
     if (first->type == AST_CALL_EXPR) {
         AstNode *callee = first->as.call_expr.callee;
-        if (callee && (callee->type == AST_MEMBER_ACCESS || callee->type == AST_ENUM_ACCESS)) {
+        if (callee && callee->type == AST_MEMBER_ACCESS) {
             do {
                 xr_parser_error(parser, "payload enum patterns use named record fields, not '(...)'");
                 if (!xr_parser_healthy(parser)) return NULL;

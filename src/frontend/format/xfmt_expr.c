@@ -773,14 +773,6 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
             fmt_match_expr(ctx, node);
             break;
 
-        // Enum access
-        case AST_ENUM_ACCESS:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.enum_access.enum_name);
-            xfmt_write_char(ctx, '.');
-            xfmt_write_str(ctx, node->as.enum_access.member_name);
-            break;
-
         case AST_ENUM_CONSTRUCT: {
             EnumConstructNode *construct = &node->as.enum_construct;
             xfmt_emit_expression(ctx, construct->variant_path);
@@ -800,12 +792,6 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
         case AST_GO_EXPR: {
             xfmt_write_indent(ctx);
             GoExprNode *go = &node->as.go_expr;
-            if (go->spawn_kind == XR_SPAWN_THREAD) {
-                xfmt_write_str(ctx, "sys.Thread.spawn(");
-                xfmt_emit_expression(ctx, go->expr);
-                xfmt_write_char(ctx, ')');
-                break;
-            }
             /* `linked go` is the only link mode the surface grammar spells;
              * dropping it here would silently unlink the child task. */
             if (go->link_mode == XR_LINK_LINKED)

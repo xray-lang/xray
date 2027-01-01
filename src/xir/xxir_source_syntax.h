@@ -169,8 +169,8 @@ typedef struct SourceInterfaceDeclForm {
     const char *name;
     SourceTypeRef **extends;
     int extends_count;
-    SourceNode **methods, **properties;
-    int method_count, property_count;
+    SourceNode **methods;
+    int method_count;
     SourceGenericParameter **type_params;
     int type_param_count;
 } SourceInterfaceDeclForm;
@@ -290,7 +290,7 @@ typedef struct SourceTypeAliasForm {
 typedef struct SourceGoExprForm {
     SourceNode *expr;
     const char *name;
-    bool linked, thread, main_domain, background, pinned;
+    bool linked, main_domain, background, pinned;
 } SourceGoExprForm;
 typedef struct SourceAwaitExprForm {
     SourceNode *expr, *timeout, *into;

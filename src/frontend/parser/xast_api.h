@@ -15,14 +15,12 @@
 #define XAST_API_H
 
 #include "xast_nodes.h"
-#include "../types/xvalue.h"
 #include "../../base/xforward_decl.h"
 #include "../../base/xdefs.h"
 
-XR_FUNC AstNode *xr_ast_literal_int(XrCompilerSession *session, xr_Integer value, int line);
 XR_FUNC AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits,
                                          bool overflows_i64, int line);
-XR_FUNC AstNode *xr_ast_literal_float(XrCompilerSession *session, xr_Number value, int line);
+XR_FUNC AstNode *xr_ast_literal_float(XrCompilerSession *session, double value, int line);
 XR_FUNC AstNode *xr_ast_literal_string(XrCompilerSession *session, const char *value, size_t length,
                                        XrLiteralEscapeMode escape_mode,
                                        XrLiteralSourceForm source_form, int line);
@@ -207,7 +205,7 @@ XR_FUNC AstNode *xr_ast_enum_construct(XrCompilerSession *session, AstNode *vari
 // Create interface declaration node
 XR_FUNC AstNode *xr_ast_interface_decl(XrCompilerSession *session, const char *name,
                                        XrTypeRef **extends, int extends_count, AstNode **methods,
-                                       int method_count, AstNode **properties, int property_count,
+                                       int method_count,
                                        XrGenericParam **type_params, int type_param_count,
                                        int line);
 
@@ -215,10 +213,6 @@ XR_FUNC AstNode *xr_ast_interface_decl(XrCompilerSession *session, const char *n
 XR_FUNC AstNode *xr_ast_interface_method(XrCompilerSession *session, const char *name,
                                          XrParamNode **params, int param_count,
                                          XrTypeRef *return_type, int line);
-
-// Create interface property signature node (e.g. `length: int`)
-XR_FUNC AstNode *xr_ast_interface_property(XrCompilerSession *session, const char *name,
-                                           XrTypeRef *prop_type, bool is_readonly, int line);
 
 // Create field declaration node
 XR_FUNC AstNode *xr_ast_field_decl(XrCompilerSession *session, const char *name,
@@ -260,14 +254,6 @@ XR_FUNC AstNode *xr_ast_enum_member(XrCompilerSession *session, const char *name
                                     char **payload_names, const XrNameSpan *payload_name_spans,
                                     XrTypeRef **payload_types, int payload_count, int line);
 
-// Create enum access node
-XR_FUNC AstNode *xr_ast_enum_access(XrCompilerSession *session, const char *enum_name,
-                                    const char *member_name, int line);
-
-// Create enum index node (compiler-generated for for-in desugaring)
-XR_FUNC AstNode *xr_ast_enum_index(XrCompilerSession *session, AstNode *collection,
-                                   AstNode *index_expr, int line);
-
 // Allocate a catch clause (caller fills body afterwards if needed)
 XR_FUNC XrCatchClause *xr_ast_catch_clause(XrCompilerSession *session, const char *var_name,
                                            int var_line, int var_column, XrTypeRef *type,
@@ -284,10 +270,6 @@ XR_FUNC AstNode *xr_ast_throw_stmt(XrCompilerSession *session, AstNode *expressi
 // Destroy a program AST and release its owning arena in O(1).
 // Only valid for AST_PROGRAM nodes. Non-owning programs (LSP) are no-ops.
 XR_FUNC void xr_program_destroy(AstNode *program);
-
-// Create import statement node
-XR_FUNC AstNode *xr_ast_import_stmt(XrCompilerSession *session, const char *module_name,
-                                    const char *alias, bool is_quoted, int line);
 
 // Create import statement node (extended, supports named imports)
 XR_FUNC AstNode *xr_ast_import_stmt_ex(XrCompilerSession *session, const char *module_name,
@@ -376,9 +358,6 @@ XR_FUNC AstNode *xr_ast_type_alias(XrCompilerSession *session, const char *name,
 XR_FUNC AstNode *xr_ast_go_expr(XrCompilerSession *session, AstNode *expr, const char *name,
                                 uint8_t link_mode, int line);
 
-// Create sys.Thread.spawn expression node; analyzer reuses go capture checks.
-XR_FUNC AstNode *xr_ast_thread_spawn_expr(XrCompilerSession *session, AstNode *expr, int line);
-
 // Create await expression node
 XR_FUNC AstNode *xr_ast_await_expr(XrCompilerSession *session, AstNode *expr, AstNode *timeout,
                                    AstNode *into, bool is_any, bool is_all, bool is_any_success,
@@ -413,9 +392,6 @@ XR_FUNC AstNode *xr_ast_yield_stmt(XrCompilerSession *session, AstNode *value, i
 XR_FUNC AstNode *xr_ast_move_expr(XrCompilerSession *session, AstNode *expr, int line, int column);
 XR_FUNC AstNode *xr_ast_unsafe_expr(XrCompilerSession *session, AstNode *operand, int line,
                                     int column);
-
-// Debug: print AST structure
-XR_FUNC void xr_ast_print(AstNode *node, int indent);
 
 // Get node type name
 XR_FUNC const char *xr_ast_typename(AstNodeType type);

@@ -68,12 +68,12 @@ static XrParseStatus collection_metadata_pipeline(const XrCompileResourceLimits 
     XrParseStatus status = made == XR_COMPILE_RESOURCE_OK ? XR_PARSE_OK :
         made == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_PARSE_MEMORY_LIMIT : XR_PARSE_OUT_OF_MEMORY;
     if (status == XR_PARSE_OK) {
-        status = xr_compile_parse(session, input, &program);
+        status = xr_compile_parse_with_source(session, input, NULL, &program);
         if (status == XR_PARSE_OK) collection_metadata_facts(program);
         else {
             CHECK(!program && (status == XR_PARSE_OUT_OF_MEMORY || status == XR_PARSE_MEMORY_LIMIT));
             size_t attempts = attempt_count;
-            CHECK(xr_compile_parse(session, (const char *)(uintptr_t)1, &program) == status);
+            CHECK(xr_compile_parse_with_source(session, (const char *)(uintptr_t)1, NULL, &program) == status);
             CHECK(attempt_count == attempts && !program);
         }
     }

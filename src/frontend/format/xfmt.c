@@ -189,7 +189,6 @@ XR_FUNC void xfmt_node(XrFmtContext *ctx, AstNode *node) {
     if (node->type == AST_PROGRAM) xfmt_emit_program(ctx, node);
     else xfmt_emit_statement(ctx, node);
 }
-XR_FUNC void xfmt_type(XrFmtContext *ctx, XrTypeRef *type) { xfmt_emit_type(ctx, type); }
 
 static XrFmtStatus fmt_status(const XrCompileState *state) {
     switch (xr_compile_state_status(state)) {

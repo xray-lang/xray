@@ -134,7 +134,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
             source_assignment(ctx,node);
     case XR_HIR_NODE_EVALUATE: {
         SourceValue value; SourceNode *expr=source_only(ctx, node);
-        bool spawn = source_is(expr, XR_HIR_NODE_GO) && !source_go_expr_form(ctx, expr).thread;
+        bool spawn = source_is(expr, XR_HIR_NODE_GO);
         if (spawn) {
             if (!expression(ctx,expr,&value)) return false;
             const XrXirTypeNode *task = xr_xir_type_node(&ctx->types,value.type);

@@ -137,7 +137,7 @@ static XrHirId build_pattern_atom(HirBuilder *b, const AstNode *syntax) {
         const char *name = value->as.variable.name;
         return bind_pattern(b, node, name, value, name_span(value->line, value->column, name));
     }
-    bool path = value && (value->type == AST_MEMBER_ACCESS || value->type == AST_ENUM_ACCESS);
+    bool path = value && value->type == AST_MEMBER_ACCESS;
     XrHirId node = open_node(b, path ? XR_HIR_NODE_VARIANT_SHAPE : XR_HIR_NODE_VALUE, syntax);
     node_at(b, node)->flags |= path ? XR_HIR_FLAG_PATH : 0u;
     return close_node(b, node, build(b, value), 0, 0, 1);
@@ -514,12 +514,8 @@ static XrHirId build_expression(HirBuilder *b, const AstNode *syntax) {
     case AST_VARIABLE: return build_variable(b, syntax);
     case AST_THIS_EXPR: return build_this(b, syntax);
     case AST_MEMBER_ACCESS: return build_member(b, syntax);
-    case AST_ENUM_ACCESS: return build_enum_access(b, syntax);
     case AST_INDEX_GET:
         return build_pair(b, XR_HIR_NODE_INDEX, syntax, syntax->as.index_get.array, syntax->as.index_get.index);
-    case AST_ENUM_INDEX:
-        return build_pair(b, XR_HIR_NODE_INDEX, syntax, syntax->as.enum_index.collection,
-            syntax->as.enum_index.index_expr);
     case AST_SLICE_EXPR: return build_slice(b, syntax);
     case AST_CALL_EXPR: return build_call(b, syntax);
     case AST_NEW_EXPR: return build_new(b, syntax);

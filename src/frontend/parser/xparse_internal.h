@@ -210,7 +210,6 @@ XR_FUNC AstNode *xr_parse_bare_lambda(Parser *parser, AstNode *parameter);
 XR_FUNC AstNode *xr_parse_unvalued(Parser *parser);
 XR_FUNC AstNode *xr_parse_call_expr(Parser *parser, AstNode *callee);
 XR_FUNC AstNode *xr_parse_call_with_types(Parser *, AstNode *, XrTypeRef **, int);
-XR_FUNC AstNode *xr_parse_call_argument(Parser *parser);
 XR_FUNC AstNode *xr_parse_call_argument_with_access(Parser *parser, XrCallArgAccess *out_access);
 /* Common positional calls retain spans on the stack. Only unusually long
  * lists need a temporary arena buffer before a first named argument appears. */
@@ -285,8 +284,6 @@ XR_FUNC XrAttribute *xr_parse_single_attribute(Parser *parser);
 /* Shared assertion-attribute validation (task 217 registry-driven). */
 XR_FUNC bool xr_parser_reject_duplicate_assertion_attrs(Parser *parser, XrAttribute **attrs,
                                                         int count);
-XR_FUNC bool xr_parser_reject_invalid_assertion_attrs(Parser *parser, XrAttribute **attrs,
-                                                      int count, bool target_is_fn);
 XR_FUNC bool xr_parser_validate_member_attr(Parser *parser, XrAttribute *attr);
 XR_FUNC bool xr_parser_validate_enum_method_attr(Parser *parser, XrAttribute *attr);
 XR_FUNC AstNode *xr_parse_var_declaration(Parser *parser, int is_const);

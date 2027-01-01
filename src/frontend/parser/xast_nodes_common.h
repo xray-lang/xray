@@ -31,7 +31,6 @@
 #include "../../shared/xr_source_words.h"
 
 typedef struct AstNode AstNode;
-typedef struct XrType XrType;
 typedef struct XrTypeRef XrTypeRef;
 struct XrArena;
 
