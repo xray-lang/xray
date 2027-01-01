@@ -1,0 +1,5 @@
+--> 14:1 E0382
+the ref to the module variable `data` conflicts with the call of `write`, which may end an Iterator of `numbers` whose cleanup may use it too
+
+--> 26:9 E0382
+the MutSlice of the class field `Box.items` conflicts with this, which may end an Iterator of `numbers` whose cleanup may use it too

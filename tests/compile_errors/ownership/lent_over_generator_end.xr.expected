@@ -1,0 +1,29 @@
+--> 32:1 E0382
+the ref to the module variable `data` conflicts with the call of `write`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 33:1 E0382
+the ref to the module variable `data` conflicts with the call of `through`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 34:1 E0382
+the ref to the module variable `data` conflicts with the call of `cut`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 35:1 E0382
+the ref to the module variable `data` conflicts with the call of `remove`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 36:1 E0382
+the ref to the module variable `data` conflicts with the call of `object`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 37:1 E0382
+the ref to the module variable `data` conflicts with the call of `generic`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 43:1 E0382
+the ref to the module variable `data` conflicts with the call of `forget`, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 49:5 E0382
+the MutSlice of the module variable `data` conflicts with this, which may end an Iterator of `numbers` whose cleanup uses it
+
+--> 60:1 E0382
+the ref to the module variable `all` conflicts with the call of `again`, which may end an Iterator of `walk` whose cleanup uses it
+
+--> 68:5 E0382
+the MutSlice of the variable `xs` conflicts with this, which may end an Iterator of the closure at line 65 whose cleanup uses it

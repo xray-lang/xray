@@ -205,7 +205,12 @@ typedef struct EffectModuleQuery {
     const XrXirModule *module;
     uint32_t function, instruction;
     XrXirStatus status;
+    bool ends; /* The question is about what a generator does where its Iterator ends. */
 } EffectModuleQuery;
+static bool effect_module_conflict_ended(EffectModuleQuery *q, XrXirType type, EffectModuleTarget target,
+    XirModuleBorrowConflict *conflict);
+static bool effect_module_conflict_release(EffectModuleQuery *q, uint32_t instruction, EffectModuleTarget target,
+    XirModuleBorrowConflict *conflict);
 static bool effect_callback_checkable(const EffectModuleQuery *q, uint32_t parameter);
 static void effect_callback_path_add(EffectModuleQuery *q, uint32_t parameter, uint32_t field);
 
@@ -231,6 +236,9 @@ static void effect_module_conflict_target(EffectModuleTarget target, XirModuleBo
 static bool effect_module_conflict_member(EffectModuleQuery *q, EffectModuleMember member,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     const EffectCheckedRoots *roots = q->roots;
+    if (member.kind == EFFECT_MODULE_ENDED) return effect_module_conflict_ended(q, (XrXirType) member.identity, target, conflict);
+    if (member.kind == EFFECT_MODULE_REPLACED) return effect_module_conflict_ended(q,
+        (XrXirType) effect_release_contents(roots, &roots->function[q->function], member.identity), target, conflict);
     if (member.kind == EFFECT_MODULE_CALLBACK) {
         const EffectCheckFunction row = roots->function[q->function];
         /* The caller made this function before the variable existed. */
@@ -265,7 +273,8 @@ static bool effect_module_conflict_set(EffectModuleQuery *q, uint32_t node, uint
     return false;
 }
 
-static bool effect_module_conflict_call(EffectModuleQuery *q, EffectCheckCall call,
+/* ARGUMENT is the one that lends TARGET, if the call itself does. */
+static bool effect_module_conflict_call(EffectModuleQuery *q, EffectCheckCall call, uint32_t argument,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (call.fixed_effects) return false;
     const EffectCheckedRoots *roots = q->roots;
@@ -276,6 +285,11 @@ static bool effect_module_conflict_call(EffectModuleQuery *q, EffectCheckCall ca
         EffectModuleMember member = roots->module_member[m];
         m = member.next;
         if (member.kind == EFFECT_MODULE_VARIABLE) continue; /* One of the callee. */
+        if (member.kind == EFFECT_MODULE_REPLACED) {
+            if (member.identity != argument && effect_module_conflict_ended(q,
+                (XrXirType) effect_release_contents(roots, &callee, member.identity), target, conflict)) return true;
+            continue;
+        }
         if (member.kind == EFFECT_MODULE_CALLBACK || member.kind == EFFECT_MODULE_CAPTURE) {
             if (member.identity >= call.count) continue;
             uint32_t actual = roots->argument[call.first + member.identity];
@@ -357,13 +371,17 @@ static bool effect_module_borrow_conflict(EffectModuleQuery *q, const XrXirInstr
         if (!target.reach) return false;
         if (effect_module_borrow_op(op->op) && effect_module_conflict_operands(q, op, target, conflict)) return true;
     }
+    if (effect_module_conflict_release(q, instruction, target, conflict)) return true;
     for (uint32_t c = roots->node[row.root].calls; c != UINT32_MAX; c = roots->call[c].next) {
         EffectCheckCall call = roots->call[c];
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
         if (call.instruction != instruction || call.target != callee.root || call.protocol != 2 ||
             ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && argument < callee.capture_count)) continue;
-        if (effect_module_conflict_call(q, call, target, conflict)) return true;
+        if (effect_module_conflict_call(q, call, argument, target, conflict)) return true;
     }
+    /* A generator that ends gives up what it goes through. */
+    if (q->ends && op->op == XR_XIR_ITERATOR_CLOSE)
+        return effect_module_conflict_ended(q, xr_xir_operand_type(&q->module->functions[q->function], op->args[0]), target, conflict);
     /* A step of an Iterator runs the body of the generator that made it. */
     if (xr_xir_op_advances_iterator(op->op) || op->op == XR_XIR_ITERATOR_CLOSE)
         return effect_module_conflict_set(q, row.first + op->args[0], target.property, target, conflict);
@@ -409,6 +427,8 @@ static bool effect_module_shared_origin(const EffectCheckedRoots *roots, EffectC
 #define EFFECT_MODULE_NO_CONFLICT (XirModuleBorrowConflict){.slot = UINT32_MAX, .field = XIR_CLASS_FIELD_NONE, \
     .variable = UINT32_MAX, .callee = UINT32_MAX, .loan = UINT32_MAX, \
     .access_function = UINT32_MAX, .access_instruction = UINT32_MAX}
+
+#include "xxir_effect_release_query.inc.c"
 
 XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *context,
     const XrXirEffects *effects, const XrXirModule *module, uint32_t function, uint32_t value,

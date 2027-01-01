@@ -106,13 +106,16 @@ typedef struct EffectCheckAlias {
  * xir_class_field_identity, and is only ever an origin: what a call may do to a
  * field follows from the types that the call can get to. CONSTANT names a
  * module binding that keeps its value, and OBJECT a type that a closure holds a
- * value of. Both only matter for what their type leads to.
+ * value of. Both only matter for what their type leads to. ENDED is the type of
+ * a value that the function may end, and REPLACED the ref formal whose old
+ * contents it ends, see xxir_effect_release.inc.c.
  * VARIABLE names a variable that the function shares with its closures by the
  * value that declares it. CAPTURE is the same variable inside of a closure, by
  * the ordinal of the capture. Neither means anything in another function. */
 typedef enum EffectModuleTermKind {
     EFFECT_MODULE_SLOT, EFFECT_MODULE_CALLBACK, EFFECT_MODULE_CAPTURE, EFFECT_MODULE_UNKNOWN,
-    EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER, EFFECT_MODULE_VARIABLE, EFFECT_MODULE_CONSTANT, EFFECT_MODULE_OBJECT
+    EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER, EFFECT_MODULE_VARIABLE, EFFECT_MODULE_CONSTANT, EFFECT_MODULE_OBJECT,
+    EFFECT_MODULE_ENDED, EFFECT_MODULE_REPLACED
 } EffectModuleTermKind;
 
 typedef struct EffectModuleSeed {
@@ -124,6 +127,14 @@ typedef struct EffectModuleMember {
     uint32_t node, identity, next, function, instruction;
     uint8_t kind, property;
 } EffectModuleMember;
+
+/* A generator that has something to do when it ends at a yield. RUNS marks the
+ * instructions that do it, once somebody asks. ROUND is the last question that
+ * met the generator. */
+typedef struct EffectCloser {
+    uint32_t function, round;
+    uint8_t *runs;
+} EffectCloser;
 
 typedef struct EffectCheckBinding {
     uint32_t source, next;
@@ -206,6 +217,10 @@ typedef struct EffectCheckedRoots {
     uint8_t *view_flags; /* What the types say about the views in them, for VIEW_TYPES of them. */
     uint32_t view_types;
     XirTypeReach **reach; /* The relations of types that the questions about finished effects share. */
+    XirTypeReach **ended_reach; /* The same for the types that instances have too. */
+    EffectCloser *closer;
+    uint32_t closers, closer_round;
+    bool functions_hold, parameters_hold; /* Some function value or type argument of the program holds an Iterator. */
     XirCallbackPath *callback_path;
     uint32_t callback_paths, callback_path_capacity;
     XirCallbackPathFailure callback_path_failure;
@@ -260,6 +275,13 @@ static XrXirStatus effect_check_failure_site(EffectCheckBuild *build,uint32_t fu
 
 #include "xxir_effect_restrictions.inc.c"
 
+static void effect_closers_forget(EffectCheckedRoots *roots) {
+    for (uint32_t c = 0; c < roots->closers; ++c) {
+        xr_compile_resources_free(roots->closer[c].runs);
+        roots->closer[c].runs = NULL;
+    }
+}
+
 static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     if (!roots) return;
     effect_check_restrictions_clear(&roots->restrictions);
@@ -294,6 +316,10 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->view_flags);
     if (roots->reach) xir_type_reach_free(*roots->reach);
     xr_compile_resources_free(roots->reach);
+    if (roots->ended_reach) xir_type_reach_free(*roots->ended_reach);
+    xr_compile_resources_free(roots->ended_reach);
+    effect_closers_forget(roots);
+    xr_compile_resources_free(roots->closer);
     xr_compile_resources_free(roots->callback_path);
     xr_compile_resources_free(roots->memory_steps);
     if (roots->terms) effect_terms_free(roots->terms);
@@ -502,6 +528,7 @@ static EffectCheckNode effect_check_empty_node(uint32_t function) {
 }
 
 #include "xxir_effect_module_access.inc.c"
+#include "xxir_effect_release.inc.c"
 #include "xxir_effect_default_callback.inc.c"
 
 static bool effect_check_view_module_access(EffectCheckBuild *build, bool *needed) {
@@ -599,7 +626,7 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
             roots->node[n] = empty;
         }
     }
-    return effect_check_default_callbacks(build);
+    return effect_release_closers(build) ? effect_check_default_callbacks(build) : build->status;
 }
 
 static bool effect_check_type_arguments(EffectCheckBuild *build, uint32_t function,
@@ -941,7 +968,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     EffectCheckFunction row = build->roots->function[f];
     uint32_t value = row.first + function->parameter_count + i;
     if (!effect_check_instruction_metadata(build, f, i)) return false;
-    if (!effect_module_instruction(build, f, i)) return false;
+    if (!effect_module_instruction(build, f, i) || !effect_release_instruction(build, f, i)) return false;
     /* A reference to a whole binding stands for the binding, whose node its uses name. */
     if (op->op == XR_XIR_LOCAL_UNINIT || xr_xir_borrowed_binding(function, function->parameter_count + i) !=
         function->parameter_count + i) return true;
@@ -1344,6 +1371,9 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
         }
         for (uint32_t s = original.module_seeds; s != UINT32_MAX;) {
             EffectModuleSeed seed = roots->module_seed[s];
+            XrXirType ended = (XrXirType) seed.identity;
+            if (seed.kind == EFFECT_MODULE_ENDED && !effect_check_substitute(build, function, ended, &ended)) return false;
+            if (seed.kind == EFFECT_MODULE_ENDED) seed.identity = (uint32_t) ended;
             if (!effect_module_seed(build, output, seed.property, seed.kind, seed.identity, seed.instruction)) return false;
             s = seed.next;
         }

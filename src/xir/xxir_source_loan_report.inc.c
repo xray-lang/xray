@@ -93,6 +93,16 @@ static const char *source_conflict_loan(const XirModuleBorrowConflict *conflict)
     return conflict->named || !conflict->view ? "ref to" : conflict->view == 1 ? "Slice of" : "MutSlice of";
 }
 
+/* A loan of what a generator uses when its Iterator ends. Where an operation
+ * ends it, no call has a name. */
+static XrDiagStatus source_ends_explain(SourceContext *ctx, const XirModuleBorrowConflict *conflict, const SourceLoanShown *shown,
+    const char *callee, const char *generator, char *text, size_t size) {
+    const char *loan = shown->read ? "read" : source_conflict_loan(conflict), *of = shown->read ? " of" : "";
+    const char *by = conflict->unknown ? "may use it too" : conflict->view == 1 ? "changes it" : "uses it";
+    return source_format(ctx, text, size, "E0382: the %s%s %s conflicts with %s%s, which may end an Iterator of %s whose cleanup %s",
+        loan, of, shown->subject, callee ? "the call of " : "this", callee ? callee : "", generator, by);
+}
+
 /* A call that changes what an expression around it still reads. */
 static XrDiagStatus source_read_explain(SourceContext *ctx, const XirModuleBorrowConflict *conflict, const char *call,
     const char *callee, const char *inside, const char *subject, char *text, size_t size) {
@@ -134,8 +144,11 @@ static void source_borrow_explain(SourceContext *ctx, const XrXirModule *module,
             field ? "runs code that may use that field too" : "may use it too" :
         field ? change ? "may change that field of the same object" : "may use that field of the same object" :
             change ? "changes it" : "uses it";
+    const bool named = xr_xir_op_references_function(op) || xr_xir_op_is_call_invoke(op) || op == XR_XIR_CALL_INDIRECT ||
+        xr_xir_op_is_requirement(op);
     const bool made = source_loan_shown(ctx, module, location, conflict.loan, &conflict, &shown) &&
-        (shown.read ? source_read_explain(ctx, &conflict, call, called, inside ? access.text : NULL, shown.subject,
+        (conflict.ends ? source_ends_explain(ctx, &conflict, &shown, named ? called : NULL, access.text, message, sizeof(message)) :
+        shown.read ? source_read_explain(ctx, &conflict, call, called, inside ? access.text : NULL, shown.subject,
             message, sizeof(message)) :
         source_format(ctx, message, sizeof(message), "E0382: the %s %s conflicts with %s%s, which %s%s%s",
             source_conflict_loan(&conflict), shown.subject, call, called, action, inside ? " in " : "",

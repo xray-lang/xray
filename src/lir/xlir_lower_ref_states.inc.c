@@ -16,11 +16,9 @@
  *   the end of a cleanup. A call that comes past no use moves nothing.
  *   Between the two the place is empty. The borrow check refuses every other
  *   use of a place that is lent, and a panic ends the program, so no program
- *   can tell. Only the cleanups of a generator can come past that check.
+ *   can tell. The cleanups of a generator that ends here count as a use too.
  */
 static uint8_t *lower_looped_blocks(const LowerFunction *);
-static bool lower_edits_visible(const Lower *);
-static bool lower_edit_closes(Lower *, XrXirType);
 static bool lower_block_drop(LowerFunction *, XrLirBlock, XrLirValue *);
 static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, uint32_t cell);
 
@@ -32,17 +30,6 @@ static bool lower_ref_state_formal(const LowerFunction *f, uint32_t p) {
         c->module->functions[f->function.id - 1].parameter_types[p] == XR_LIR_ARRAY_REF &&
         xr_lir_array_holdable(lower_array_element(c, xr_xir_contents(c->source->types, f->source->parameters[p]))) &&
         !lower_owned_cell(c, c->function, p) && !lower_ref_captured(c, c->function, p);
-}
-/* Whether the function can run code that the borrow check did not follow, which
- * is the cleanup of a generator that ends here or in what is called from here. */
-static bool lower_ref_states_seen(Lower *c, const XrXirFunction *f) {
-    if (!lower_edits_visible(c)) return false;
-    for (uint32_t value = 0; value < f->parameter_count + f->instruction_count; ++value) {
-        const XrXirInstruction *op = lower_place_definition(f, value);
-        if ((op && (xr_xir_instruction_may_cancel(op) || xr_xir_op_creates_task(op->op))) ||
-            lower_edit_closes(c, xr_xir_contents(c->source->types, xr_xir_operand_type(f, value)))) return true;
-    }
-    return false;
 }
 /* The element operations of block B on formals that could be kept. */
 static uint32_t lower_ref_state_uses(const LowerFunction *f, uint32_t b) {
@@ -147,7 +134,7 @@ static bool lower_ref_state_pays(LowerFunction *f, uint32_t start, const uint8_t
 static void lower_ref_states_find(LowerFunction *f) {
     bool any = false;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) any |= f->promoted_arrays[p] = lower_ref_state_formal(f, p);
-    if (any && (lower_generator_body(f->owner, f->owner->function) || lower_ref_states_seen(f->owner, f->source)))
+    if (any && lower_generator_body(f->owner, f->owner->function))
         memset(f->promoted_arrays, 0, f->source->parameter_count);
 }
 /* Finds the block that takes the Arrays out and the blocks that have them, or

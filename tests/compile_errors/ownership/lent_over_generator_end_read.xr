@@ -1,0 +1,15 @@
+// A Slice only asks that nothing changes what it shows, and a cleanup that
+// writes does.
+var data: Array<i64> = [1, 2, 3]
+var all: Array<Iterator<i64>> = []
+fn numbers() -> Iterator<i64> {
+    defer { data[0] = 9 }
+    yield 1
+}
+all.push(numbers())
+fn total(a: Slice<i64>) -> i64 {
+    var sum = a[0]
+    all.clear()
+    return sum + a[1]
+}
+print(total(data[:]))

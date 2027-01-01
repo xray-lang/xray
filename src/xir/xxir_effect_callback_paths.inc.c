@@ -20,7 +20,7 @@
 /* Whether the callers can check what they pass for PARAMETER. */
 static bool effect_callback_checkable(const EffectModuleQuery *q, uint32_t parameter) {
     const XrXirType type = q->module->functions[q->function].parameters[parameter];
-    return q->instruction != UINT32_MAX && !xr_xir_type_is_c_callable(q->module->types, type) &&
+    return !q->ends && q->instruction != UINT32_MAX && !xr_xir_type_is_c_callable(q->module->types, type) &&
         xr_xir_held_signature(q->module->types, type) != NULL;
 }
 

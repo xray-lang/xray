@@ -38,11 +38,12 @@ XR_FUNC XrXirStatus xir_effects_local_errors_verify_input(const XrXirCompileCont
  * call does not conflict with). view is 1 when the binding is lent as
  * a Slice, 2 as a MutSlice, 0 to a call by ref. A named place has the view that
  * its loan is, and says that the name was given `ref`. loan is the value that
- * is lent. */
+ * is lent. ends says that access_function is a generator, which uses the storage
+ * when its Iterator ends. */
 typedef struct XirModuleBorrowConflict {
     uint32_t slot, field, variable, callee, loan, access_function, access_instruction;
     uint8_t view;
-    bool named, unknown, unknown_owner;
+    bool named, unknown, unknown_owner, ends;
 } XirModuleBorrowConflict;
 static inline bool xir_module_borrow_conflicts(const XirModuleBorrowConflict *conflict) {
     return conflict->slot != UINT32_MAX || conflict->field != UINT32_MAX || conflict->variable != UINT32_MAX ||
@@ -62,6 +63,8 @@ XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *, const X
 /* Whether the code that one call runs conflicts with a view that stays in use. */
 XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t function, uint32_t instruction, uint32_t value, XirModuleBorrowConflict *);
+/* Whether an instruction ends or writes over a value that can matter to a loan. */
+XR_FUNC bool xir_effects_ends_iterator(const XrXirEffects *, const XrXirModule *, uint32_t function, uint32_t instruction);
 XR_FUNC XrXirStatus xir_effects_module_borrows_verify_input(const XrXirCompileContext *,
     XirEffectInput, const XrXirEffects *, XrXirDiagnostic *);
 

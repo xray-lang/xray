@@ -100,7 +100,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0379` | `XR_ERR_ANALYZE_POSSIBLY_NULL` | 可能为 null 的值被不安全使用（触发规则见 §2.13 N-12）|
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | 访问或设置类型上不存在的字段 / 成员 |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | 聚合字面量缺少必填字段 |
-| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | 借用冲突，包括 owner 失效、同次调用的 `ref` 路径重叠、只读实参所在的位置在调用返回前被改动、被调方访问借出的变量或字段、传入的函数可能访问被调方借出的字段、借用共享位置跨挂起，及引用迭代期间经其他路径访问容器；引用迭代的实现资格见 §17 |
+| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | 借用冲突，包括 owner 失效、同次调用的 `ref` 路径重叠、只读实参所在的位置在调用返回前被改动、被调方或它所结束的生成器的清理访问借出的变量或字段、传入的函数可能访问被调方借出的字段、借用共享位置跨挂起，及引用迭代期间经其他路径访问容器；引用迭代的实现资格见 §17 |
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存或交出、借来的不可复制的值被交出（新名字、返回、字段、容器、`move` 参数、逃逸闭包捕获、跨执行边界） |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | 可能挂起的函数放在了必须从不挂起的位置：普通 `fn` 类型的位置、要求同步的回调参数、没有写 `suspend fn` 的接口方法或父类方法的实现、`@strict(suspend)` 函数。诊断列出到挂起原因为止的调用链 |
@@ -262,7 +262,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0379` | `XR_ERR_ANALYZE_POSSIBLY_NULL` | unsafe use of a possibly-null value (trigger rules in §2.13 N-12) |
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | reading or setting a field / member the type does not declare |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | aggregate literal omits a required field |
-| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a change of the place of an argument that is only read before the call returns, a callee reaching a lent variable or field, a function passed to a callee that may reach a field that the callee lends, a borrow of a shared place that stays live across suspension, and container access through another path during reference iteration, with qualification of reference iteration in §17 |
+| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a change of the place of an argument that is only read before the call returns, a callee, or a cleanup of a generator that it ends, reaching a lent variable or field, a function passed to a callee that may reach a field that the callee lends, a borrow of a shared place that stays live across suspension, and container access through another path during reference iteration, with qualification of reference iteration in §17 |
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy`, or a borrowed value that cannot be copied is given away (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | A function that may suspend stands where one must never suspend: a place whose type is a plain `fn`, a callback parameter that has to be synchronous, a method for an interface or parent method without `suspend fn`, or a `@strict(suspend)` function. The diagnostic lists the calls down to the cause |

@@ -388,12 +388,13 @@ static XrXirStatus view_access_object(ViewAccess *a,const XrXirViewOwnerSet *own
     return XR_XIR_OK;
 }
 /* The code that a call runs must leave alone what the views in use borrow from.
- * The views that the call receives are checked with its arguments. */
-static XrXirStatus view_access_call(ViewAccess *a,const XrXirViewOwnerSet *owners,const XrXirInstruction *op) {
+ * The views that the call receives are checked with its arguments. An operation
+ * that ENDS a value receives none. */
+static XrXirStatus view_access_call(ViewAccess *a,const XrXirViewOwnerSet *owners,const XrXirInstruction *op,bool ends) {
     if (!a->cells || !a->cells->effects) return XR_XIR_OK;
     /* INVOKE_DEFAULT stores a declaration and ordinal in args, never operands. */
     bool defaulted = op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT;
-    uint32_t arguments = defaulted || !xr_xir_op_uses_operand_table(op->op) ? 0 : op->args[1];
+    uint32_t arguments = defaulted || ends || !xr_xir_op_uses_operand_table(op->op) ? 0 : op->args[1];
     for (uint32_t p=0;p<owners->count;++p) {
         if (!view_access_live(a,owners,p)) continue;
         uint32_t view=owners->values[p];bool received=false;
@@ -641,6 +642,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     uint32_t result=a->body->parameter_count+event->instruction;
     if (xr_xir_op_borrows_binding(a->body,op) ||
         xr_xir_op_reads_constant(a->resolver->check.module->declarations,a->body,op)) return XR_XIR_OK;
+    /* The end of an Iterator can run the cleanups of a generator. */
+    if (event->before.count && a->cells && a->cells->effects &&
+        xir_effects_ends_iterator(a->cells->effects,a->resolver->check.module,a->function,event->instruction)) {
+        XrXirStatus status=view_access_call(a,&event->before,op,true);if (status!=XR_XIR_OK) return status;
+    }
     /* Receiving a moved Class parameter stores its identity in a new binding.
      * Check outstanding loans against the incoming instance before the transfer. */
     if (op->op==XR_XIR_LOCAL_NEW && op->args[0]<a->body->parameter_count) {
@@ -679,7 +685,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     if (contract_call) for (uint32_t p=0;p<event->before.count;++p)
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;
     if (live_call && (call || step)) {
-        XrXirStatus status=view_access_call(a,&event->before,op);if (status!=XR_XIR_OK) return status;
+        XrXirStatus status=view_access_call(a,&event->before,op,false);if (status!=XR_XIR_OK) return status;
     }
     if(op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
         XrXirStatus status=view_access_indirect_captures(a,event);
@@ -709,7 +715,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
             (XirEffectInput){a->resolver->check.module, a->cells->construction, a->cells->control},
             a->function, event->instruction, view_access_scalar_storage(op->type) ? &check_loans : NULL);
         if (status != XR_XIR_OK || !check_loans) return status;
-        return view_access_call(a, &event->before, op);
+        return view_access_call(a, &event->before, op, false);
     }
     /* Only the effects can say that nothing reaches a view through the method. */
     if (requirement && !(a->cells && a->cells->effects)) return XR_XIR_UNRESOLVED;

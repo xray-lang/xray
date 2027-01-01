@@ -1,0 +1,212 @@
+// Generators end while a function works on something that it was lent. Where no
+// cleanup can use what is lent, nothing stands in the way. And what goes into a
+// lent place is there before the old contents end, so their cleanups may use the
+// place itself when the function is done with it.
+var data: Array<i64> = [1, 2, 3]
+var log: Array<string> = []
+var items: Array<Iterator<i64>> = []
+var one: Iterator<i64>? = null
+var lines: Array<Iterator<string>> = []
+
+fn show(title: string) {
+    print("-- ${title}")
+    for (line in log) {
+        print(line)
+    }
+    log = []
+}
+
+fn plain(name: string) -> Iterator<i64> {
+    defer {
+        log.push("${name} closed")
+    }
+    yield 1
+    yield 2
+}
+
+fn opened(made: move Iterator<i64>) -> Iterator<i64> {
+    made.hasNext()
+    return made
+}
+
+// The body uses the variable, and the cleanup does not.
+fn body() -> Iterator<i64> {
+    defer {
+        log.push("body closed")
+    }
+    yield data[0]
+    data = []
+}
+
+// The cleanup uses the variable, but yields something else.
+fn texts() -> Iterator<string> {
+    defer {
+        log.push("texts closed with ${len(data)}")
+    }
+    yield "a"
+}
+
+fn twice(it: move Iterator<i64>) -> Iterator<i64> {
+    for (n in it) {
+        yield n * 2
+    }
+}
+
+fn work(a: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] + 1
+        if (i == 0) {
+            items.clear()
+        }
+        if (i == 1) {
+            one = null
+        }
+    }
+}
+
+fn total(a: Slice<i64>) -> i64 {
+    var sum = 0
+    for (var i = 0; i < len(a); i++) {
+        sum += a[i]
+        if (i == 0) {
+            lines.clear()
+        }
+    }
+    return sum
+}
+
+fn unrelated() {
+    items = [opened(plain("first")), opened(plain("second"))]
+    one = opened(body())
+    work(ref data)
+    show("work ${data.toString()}")
+    one = opened(twice(plain("inner")))
+    work(ref data)
+    show("nested ${data.toString()}")
+    lines.push(texts())
+    lines[0].hasNext()
+    show("read ${total(data[:])}")
+}
+
+// What a cleanup does to the place that it came from.
+fn back(name: string) -> Iterator<i64> {
+    defer {
+        log.push("${name}: ${len(items)} ${one != null}")
+        items.push(plain("new"))
+        one = null
+    }
+    yield 1
+}
+
+fn clearLast(list: ref Array<Iterator<i64>>) {
+    log.push("had ${len(list)}")
+    list.clear()
+    log.push("goes on")
+}
+
+fn clearDeep(list: ref Array<Iterator<i64>>) {
+    clearLast(ref list)
+}
+
+fn clearNamed(list: ref Array<Iterator<i64>>) {
+    var name = ref list
+    name.clear()
+}
+
+fn clearOrCount(list: ref Array<Iterator<i64>>, empty: bool) -> i64 {
+    if (empty) {
+        list.clear()
+        return -1
+    }
+    return len(list)
+}
+
+fn wipe<T>(list: ref Array<T>, count: ref Array<i64>) {
+    count[0] += len(list)
+    list = []
+}
+
+fn drop(it: ref Iterator<i64>?) {
+    it = null
+    log.push("goes on")
+}
+
+fn refill() {
+    items = [opened(back("a")), opened(back("b"))]
+}
+
+fn itself() {
+    refill()
+    items.clear()
+    show("clear ${len(items)}")
+    refill()
+    items.pop()
+    show("pop ${len(items)}")
+    refill()
+    items.shift()
+    show("shift ${len(items)}")
+    refill()
+    clearLast(ref items)
+    show("last ${len(items)}")
+    refill()
+    clearDeep(ref items)
+    show("deep ${len(items)}")
+    refill()
+    clearNamed(ref items)
+    show("named ${len(items)}")
+    refill()
+    print(clearOrCount(ref items, true))
+    show("branch ${len(items)}")
+    refill()
+    wipe(ref items, ref data)
+    show("generic ${len(items)} ${data[0]}")
+    items = []
+    one = opened(back("c"))
+    drop(ref one)
+    show("optional ${len(items)}")
+}
+
+unrelated()
+itself()
+
+// A cleanup that uses a variable of the function around it leaves the others
+// free.
+fn captured() {
+    var mine: Array<i64> = [1, 2, 3]
+    var other: Array<string> = ["a"]
+    fn closing() -> Iterator<i64> {
+        defer {
+            other = ["closed after ${len(other)}"]
+        }
+        yield 1
+    }
+    one = opened(closing())
+    work(ref mine)
+    print("captured", mine.toString(), other.toString())
+}
+
+// What the function keeps until its own end is no use before that.
+fn kept() {
+    var mine: Array<i64> = [1, 2, 3]
+    fn holding() -> Iterator<i64> {
+        defer {
+            mine = []
+        }
+        yield 1
+    }
+    const held = opened(holding())
+    for (var i = 0; i < len(mine); i++) {
+        mine[i] = mine[i] * 2
+    }
+    double(ref mine)
+    print("kept", mine.toString(), held.hasNext())
+}
+
+fn double(a: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] * 2
+    }
+}
+
+captured()
+kept()

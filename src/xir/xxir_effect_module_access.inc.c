@@ -16,8 +16,12 @@
  */
 enum {
     EFFECT_MODULE_ACCESS, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_WRITE,
-    EFFECT_MODULE_TRANSFER_ACCESS = 1, EFFECT_MODULE_TRANSFER_ORIGIN = 2, EFFECT_MODULE_TRANSFER_EXECUTE = 4
+    EFFECT_MODULE_TRANSFER_ACCESS = 1, EFFECT_MODULE_TRANSFER_ORIGIN = 2, EFFECT_MODULE_TRANSFER_EXECUTE = 4,
+    EFFECT_MODULE_TRANSFER_END = 8
 };
+static bool effect_release_ends(EffectCheckBuild *build, uint32_t output, uint32_t source, uint32_t instruction);
+static bool effect_release_passed(EffectCheckBuild *build, uint32_t output, uint8_t property, EffectCheckCall call,
+    uint32_t formal, EffectModuleMember member);
 
 static bool effect_module_view_type(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
@@ -448,7 +452,9 @@ static bool effect_module_apply(EffectCheckBuild *build, uint32_t output, Effect
             EffectModuleMember member = roots->module_member[m];
             m = member.next;
             if (member.kind == EFFECT_MODULE_VARIABLE) continue;
-            if (member.kind == EFFECT_MODULE_CALLBACK || member.kind == EFFECT_MODULE_CAPTURE ||
+            if (member.kind == EFFECT_MODULE_REPLACED) {
+                changed |= effect_release_passed(build, output, property, call, member.identity, member);
+            } else if (member.kind == EFFECT_MODULE_CALLBACK || member.kind == EFFECT_MODULE_CAPTURE ||
                 member.kind == EFFECT_MODULE_PARAMETER) {
                 uint32_t parameter = member.identity;
                 if (parameter < call.count) {
@@ -523,6 +529,8 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
             changed |= effect_module_merge(build, id, EFFECT_MODULE_ORIGIN, alias.source, EFFECT_MODULE_ORIGIN);
         if (alias.module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE)
             changed |= effect_module_execute(build, id, alias.source, alias.instruction);
+        if (!erased && (alias.module_transfer & EFFECT_MODULE_TRANSFER_END))
+            changed |= effect_release_ends(build, id, alias.source, alias.instruction);
     }
     for (uint32_t c = node.calls; !erased && c != UINT32_MAX; c = roots->call[c].next)
         changed |= effect_module_apply(build, id, roots->call[c]);

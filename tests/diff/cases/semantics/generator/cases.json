@@ -23,6 +23,9 @@
   "calls_that_throw": {
     "stdout": "from 0\n0\n10\n1\n11\n0\n10\nleft\n0\n10\n0\n0\nkept 0\n0\nkept 0\n0\nfrom 1\n10\n20\n11\n21\n10\n20\nleft\n10\n20\n10\n10\nkept 1\n10\nkept 1\n10\nfrom 2\n20\nlate at 3\n21\nlate at 3\n20\nleft\nlate at 3\n20\nlate at 3\n20\n20\nlost\nanother error\nfrom 3\nlate at 3\nlate at 3\nleft\nlate at 3\nlate at 3\n-1\n-2\nkept 3\nlate at 3\nkept 3\nlate at 3\nfrom 4\nbroken\nbroken\nleft\nbroken\nbroken\n-1\n-2\nkept 4\nbroken\nkept 4\nbroken\nlate at 3\n"
   },
+  "cleanup_beside_loan": {
+    "stdout": "-- work [2, 3, 4]\nfirst closed\nsecond closed\nbody closed\n-- nested [3, 4, 5]\ninner closed\n-- read 12\ntexts closed with 3\n-- clear 2\na: 0 false\nb: 1 false\n-- pop 2\nb: 1 false\n-- shift 3\na: 2 false\na: 2 false\n-- last 2\nb: 2 false\nhad 3\na: 0 false\nb: 1 false\ngoes on\n-- deep 2\nhad 2\na: 0 false\nb: 1 false\ngoes on\n-- named 2\na: 0 false\nb: 1 false\n-1\n-- branch 2\na: 0 false\nb: 1 false\n-- generic 2 5\na: 0 false\nb: 1 false\n-- optional 1\nc: 0 false\ngoes on\ncaptured [2, 3, 4] [\"closed after 1\"]\nkept [4, 8, 12] true\n"
+  },
   "changes_outer_variables": {
     "stdout": "xa\nxab\nxaba\nxabab\nxababc\nxababc\n2\n1\n1\n0 0 -0 1\n10 101 -0101 2\n20 203 -0101203 3\n30 306 -0101203306 4\n406\n"
   },
@@ -34,9 +37,6 @@
   },
   "cleanup_of_replaced_value": {
     "stdout": "direct false 0 0 false 0 false 0\noptional false 0 0 false 0 false 0\ngoes on\nleft false 0 0 false 0 false 0 0\nstruct false 2 0 false 0 false 0\ngoes on\nleft false 2 0 false 0 false 0 0\npart false 3 0 false 0 false 0\ngoes on\nleft false 3 0 false 0 false 0 0\ntuple false 3 5 false 0 false 0\ngoes on\nleft false 3 5 false 0 false 0 0\nenum false 3 5 false 0 false 0\ngoes on\nleft false 3 5 false 0 false 0 0\ngoes on\nfield false 3 5 false 8 false 0\nleft false 3 5 false 8 false 0 0\ngoes on\nfield optional false 3 5 false 8 false 0\nleft false 3 5 false 8 false 0 0\nlist false 3 5 false 8 false 0\ngoes on\nleft false 3 5 false 8 false 0 0\ndirect false 3 5 false 8 false 0\noptional false 40 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\nstruct true 2 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\npart true 3 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\ntuple true 40 5 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\nenum true 40 50 false 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\ngoes on\nfield true 40 50 true 8 true 2\nleft true 40 50 true 70 true 2 11\ngoes on\nfield optional true 40 50 true 70 false 2\nleft true 40 50 true 70 true 2 11\nlist true 40 50 true 70 true 0\ngoes on\nleft true 40 50 true 70 true 2 11\nend\n"
-  },
-  "cleanup_reads_lent_variable": {
-    "stdout": "cleanup [2, 4, 3]\n[2, 4, 6]\ncleanup [3, 4, 6]\n[3, 5, 7]\n"
   },
   "early_stop": {
     "stdout": "-- drained\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\nbody-end\n-- break on first\nenter\nproduce 0\ntake 0\n-- break in the middle\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\n-- never driven\ncreated\n-- restart\nenter\nproduce 0\nproduce 1\nbody-end\nenter\nproduce 0\nproduce 1\nbody-end\nsums 1 1\n"

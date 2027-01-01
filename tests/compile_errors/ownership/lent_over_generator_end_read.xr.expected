@@ -1,0 +1,2 @@
+--> 15:1 E0382
+the Slice of the module variable `data` conflicts with the call of `total`, which may end an Iterator of `numbers` whose cleanup changes it

@@ -17,11 +17,15 @@
 #include "../types/xty_pool.h"
 
 #define XIR_REACH_EVERY_CLASS (UINT32_MAX - 1u)
-/* The objects of the class DECLARATION or of every class, or the storage that holds ELEMENT. */
+#define XIR_REACH_ITERATOR (UINT32_MAX - 2u)
+/* The objects of the class DECLARATION or of every class, or the storage that
+ * holds ELEMENT, or the Iterators of the type ELEMENT. */
 typedef struct XirReachTarget {
     uint32_t declaration; /* UINT32_MAX asks for ELEMENT. */
-    XrXirType element;
+    XrXirType element;    /* XR_XIR_NEVER asks for the Iterators of every type. */
     bool place; /* One value of the type ELEMENT counts as well, wherever it is kept. */
+    /* A function, or a value of a type parameter, may hold such an Iterator. */
+    bool functions, parameters;
 } XirReachTarget;
 
 /* What the types and the classes of one pool say about each other. */

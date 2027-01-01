@@ -1,0 +1,6 @@
+--> 33:5 E0382
+the ref to the variable `data` conflicts with the call of `release`, which may end an Iterator of `replacing` whose cleanup uses it
+--> 45:5 E0382
+the ref to the variable `data` conflicts with the call of `clear`, which may end an Iterator of `replacing` whose cleanup uses it
+--> 59:5 E0382
+the MutSlice of the variable `data` conflicts with this, which may end an Iterator of `replacing` whose cleanup uses it

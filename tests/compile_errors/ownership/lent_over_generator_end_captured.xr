@@ -1,0 +1,65 @@
+// A generator shares a variable of the function around it. Its cleanup can use
+// that variable wherever the generator ends.
+class Box {
+    it: Iterator<i64>?
+
+    init() {
+        this.it = null
+    }
+}
+
+fn release(a: ref Array<i64>, box: Box) {
+    a[0] = 10
+    box.it = null
+    a[1] = 20
+}
+
+fn clear(a: ref Array<i64>, its: ref Array<Iterator<i64>>) {
+    a[0] = 10
+    its.clear()
+    a[1] = 20
+}
+
+fn inObject() {
+    var data: Array<i64> = [1, 2, 3]
+    fn replacing() -> Iterator<i64> {
+        defer {
+            data = [7]
+        }
+        yield 1
+    }
+    const box = Box()
+    box.it = replacing()
+    release(ref data, box)
+}
+
+fn inArray() {
+    var data: Array<i64> = [1, 2, 3]
+    fn replacing() -> Iterator<i64> {
+        defer {
+            data = [7]
+        }
+        yield 1
+    }
+    var its: Array<Iterator<i64>> = [replacing()]
+    clear(ref data, ref its)
+}
+
+fn inVariable() {
+    var data: Array<i64> = [1, 2, 3]
+    fn replacing() -> Iterator<i64> {
+        defer {
+            data = [7]
+        }
+        yield 1
+    }
+    var one: Iterator<i64>? = replacing()
+    const part: MutSlice<i64> = data[:]
+    part[0] = 5
+    one = null
+    part[1] = 6
+}
+
+inObject()
+inArray()
+inVariable()

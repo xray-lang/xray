@@ -265,6 +265,7 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
         roots->module_index[at] = m + 1;
     }
     roots->callback_paths = 0; /* The checks of the new instructions find them again. */
+    effect_closers_forget(roots);
     for (uint32_t d = 0; d < roots->dependencies; ++d) {
         roots->dependency[d].source = effect_relocation_node(relocation, roots->dependency[d].source);
         roots->dependency[d].target = effect_relocation_node(relocation, roots->dependency[d].target);

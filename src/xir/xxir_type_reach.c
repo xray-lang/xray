@@ -9,7 +9,8 @@
  * KEY CONCEPT:
  *   What a function or an Iterator holds stays hidden. For storage it counts as
  *   the target. For an object it does not: to get there takes to run it, and who
- *   asks about an object knows which functions run.
+ *   asks about an object knows which functions run. Who asks about an Iterator
+ *   says whether any function of the program holds one.
  *   A question follows the parts of one type until it meets the target, and
  *   visits each type and each class at most once, because they refer to each
  *   other in cycles. A class is extended only in its own file unless it is
@@ -44,8 +45,8 @@ typedef struct ReachSearch {
     XirTypeReach *r;
     XirReachTarget target;
     ReachWay way;
-    bool storage; /* The target is storage, */
-    bool open;    /* and its element type has a type parameter. */
+    bool storage, iterator; /* The target is storage or an Iterator, */
+    bool open;              /* and its element type has a type parameter. */
     bool found;
     uint32_t waiting;
 } ReachSearch;
@@ -85,8 +86,22 @@ static void reach_push(ReachSearch *s, uint32_t row, bool ran) {
     s->r->waiting[s->waiting++] = visit;
 }
 
+/* An instance can make two Iterator types the same if one of them has a type parameter. */
+static bool reach_iterator(const ReachSearch *s, XrXirType type) {
+    const uint32_t row = (uint32_t) type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    return row < s->r->count && s->r->nodes[row].kind == XR_XIR_TYPE_ITERATOR &&
+        (s->open || s->target.element == XR_XIR_NEVER || type == s->target.element || reach_type_varies(s->r, type));
+}
+
 static void reach_type(ReachSearch *s, XrXirType type, bool ran) {
     const uint32_t id = (uint32_t) type;
+    if (s->iterator) {
+        /* An error holds no Iterator. */
+        s->found |= (s->target.parameters && xr_xir_type_is_parameter(type)) || reach_iterator(s, type);
+        if (id >= XR_XIR_CONSTRUCTED_TYPE_BASE && id - XR_XIR_CONSTRUCTED_TYPE_BASE < s->r->count)
+            reach_push(s, id - XR_XIR_CONSTRUCTED_TYPE_BASE, ran);
+        return;
+    }
     /* The storage of the last two is a container with no element type of the program. */
     if (s->storage && (xr_xir_type_is_parameter(type) || type == XR_XIR_BUFFER_STORAGE || type == XR_XIR_JSON_VALUE)) s->found = true;
     /* An error may be anything. */
@@ -115,7 +130,7 @@ static bool reach_descends(const XrXirNominalTable *table, uint32_t d, uint32_t 
 
 /* Whether an object of the class D is one that the question asks about. */
 static bool reach_is_target(const ReachSearch *s, uint32_t d, bool is_class) {
-    if (s->storage) return false;
+    if (s->storage || s->iterator) return false;
     return s->target.declaration == XIR_REACH_EVERY_CLASS ? is_class : reach_descends(s->r->table, d, s->target.declaration);
 }
 
@@ -157,7 +172,7 @@ static void reach_node(ReachSearch *s, const XrXirTypeNode *node, bool ran) {
     switch (node->kind) {
     case XR_XIR_TYPE_CALLABLE:
         /* A sendable function holds no part of the program that anything can change. */
-        s->found |= s->storage && !(node->flags & XR_XIR_CALLABLE_SENDABLE);
+        s->found |= (s->storage || s->target.functions) && !(node->flags & XR_XIR_CALLABLE_SENDABLE);
         for (uint32_t p = 0; s->way != REACH_HELD && p < node->parameter_count; ++p) reach_type(s, node->parameters[p].type, true);
         break;
     /* A pointer may be anywhere in a container, but never at a field that holds one. */
@@ -182,8 +197,9 @@ static void reach_node(ReachSearch *s, const XrXirTypeNode *node, bool ran) {
 }
 
 static bool reach_search(XirTypeReach *r, XirReachTarget target, XrXirType type, ReachWay way) {
-    ReachSearch s = {.r = r, .target = target, .way = way, .storage = target.declaration == UINT32_MAX};
-    s.open = s.storage && reach_type_varies(r, target.element);
+    ReachSearch s = {.r = r, .target = target, .way = way, .storage = target.declaration == UINT32_MAX,
+        .iterator = target.declaration == XIR_REACH_ITERATOR};
+    s.open = (s.storage || s.iterator) && reach_type_varies(r, target.element);
     if (++r->round == 0) {
         memset(r->seen, 0, ((size_t) r->count + r->declarations) * 2u * sizeof(*r->seen));
         r->round = 1;

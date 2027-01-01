@@ -1,0 +1,71 @@
+// A generator that nobody goes on with runs its cleanups where its last owner
+// goes. Such a cleanup counts like any other code that the call runs, although
+// nothing at that place names the generator.
+var data: Array<i64> = [1, 2, 3]
+fn numbers() -> Iterator<i64> {
+    defer { print("cleanup", data.toString()) }
+    yield 1
+    yield 2
+}
+var kept: Iterator<i64>? = null
+var all: Array<Iterator<i64>> = []
+var named: Map<string, Iterator<i64>> = {}
+class Holder {
+    it: Iterator<i64>
+    init(it: move Iterator<i64>) { this.it = move it }
+}
+var holder: Holder? = null
+
+fn write(a: ref Array<i64>) {
+    a[0] = 2
+    kept = null
+    a[1] = 3
+}
+fn finish() { kept = null }
+fn through(a: ref Array<i64>) { a[0] = 2; finish(); a[1] = 3 }
+fn cut(a: ref Array<i64>) { a[0] = 2; all.pop(); a[1] = 3 }
+fn remove(a: ref Array<i64>) { a[0] = 2; named.delete("x"); a[1] = 3 }
+fn object(a: ref Array<i64>) { a[0] = 2; holder = null; a[1] = 3 }
+fn empty<T>(list: ref Array<T>) { list.clear() }
+fn generic(a: ref Array<i64>, list: ref Array<Iterator<i64>>) { a[0] = 2; empty(ref list); a[1] = 3 }
+
+write(ref data)
+through(ref data)
+cut(ref data)
+remove(ref data)
+object(ref data)
+generic(ref data, ref all)
+
+// A generator that goes through another one ends it too.
+fn outer(it: move Iterator<i64>) -> Iterator<string> { for (n in it) { yield n.toString() } }
+var words: Iterator<string>? = outer(numbers())
+fn forget(a: ref Array<i64>) { words = null; a[0] = 1 }
+forget(ref data)
+
+// No call: the view is in use in the same function.
+fn view() {
+    const part: MutSlice<i64> = data[:]
+    part[0] = 5
+    kept = null
+    part[1] = 6
+}
+view()
+
+// The same variable, if the function goes on with it.
+fn walk() -> Iterator<i64> {
+    defer { all = [] }
+    yield 1
+}
+fn again(list: ref Array<Iterator<i64>>) { list.clear(); list.push(walk()) }
+again(ref all)
+
+// A variable of a function that its generator uses.
+fn local() {
+    var xs: Array<i64> = [1, 2]
+    const made = fn() -> Iterator<i64> { defer { xs = [] }; yield 1 }
+    var it: Iterator<i64>? = made()
+    const part: MutSlice<i64> = xs[:]
+    it = null
+    part[0] = 1
+}
+local()

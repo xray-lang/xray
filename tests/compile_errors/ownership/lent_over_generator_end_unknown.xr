@@ -1,0 +1,36 @@
+// A cleanup that runs a function value can do what any such function does.
+var data: Array<i64> = [1, 2, 3]
+var kept: Iterator<i64>? = null
+fn numbers(done: escaping fn()) -> Iterator<i64> {
+    defer { done() }
+    yield 1
+}
+fn write(a: ref Array<i64>) {
+    a[0] = 2
+    kept = null
+    a[1] = 3
+}
+kept = numbers(() => { data = [] })
+write(ref data)
+
+// A field of an object, which the generator reaches by its parameter.
+class Box {
+    items: Array<i64>
+    it: Iterator<i64>?
+    init() {
+        this.items = [1, 2, 3]
+        this.it = null
+    }
+    own() {
+        const part: MutSlice<i64> = this.items[:]
+        this.it = null
+        part[0] = 1
+    }
+}
+fn empty(box: Box) -> Iterator<i64> {
+    defer { box.items = [] }
+    yield 1
+}
+const box = Box()
+box.it = empty(box)
+box.own()
