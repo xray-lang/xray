@@ -8693,9 +8693,9 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 | 静态函数 | 说明 |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore`。被读取的对象里重复的成员名抛 `DuplicateField`，被忽略的值里不查重名。整份文本验证通过后才运行构造器和字段的缺省值；先读对象给出的字段，再按声明次序求缺省值 |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object`，失败时抛出 `JSON.ParseError` |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?, maxDepth?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore`。被读取的对象里重复的成员名抛 `DuplicateField`，被忽略的值里不查重名。整份文本验证通过后才运行构造器和字段的缺省值；先读对象给出的字段，再按声明次序求缺省值 |
+| `JSON.parseObject(text, maxDepth?)` / `JSON.parseValue(text, maxDepth?)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?, maxDepth?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object`，失败时抛出 `JSON.ParseError` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | 从已有 schema-less 值尝试构造 `T`，失败返回 `null` |
 | `JSON.value<T>(value)` | 显式把可编码的复合值物化为 `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | 序列化可编码值，`indent` 必须是非空 `i64`。有限浮点数的文本与 `string(value)` 相同，例如 `10.0`、`1e+16`。任意层的非有限数值抛出 `JSON.EncodeError.NonFiniteNumber` |
@@ -8706,6 +8706,8 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | `JSON.containsPath(root, path)` | 判断完整路径是否存在 |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 就地修改或删除 `root` 中的路径。`root` 是类型为 `JSON.Value` 或 `JSON.Object` 的 `var`，或它的字段、元素，实参不写 `ref`。父节点缺失、`set` 的索引越界或路径为空时抛 `JSON.PathError.NotFound`，路径上的节点不是该段所需的对象或数组时抛 `JSON.PathError.TypeMismatch`。末段对象键缺失或数组索引越界时 `remove` 返回 `false` |
 | `JSON.merge(parts)` | 将 `JSON.WithRest<T>` 的 typed 部分和顶层 rest 重新组成 `JSON.Object` |
+
+四个读取文本的函数最多允许 `maxDepth` 层数组和对象嵌套，默认 128，标量不占一层。读到第一个超出的 `[` 或 `{` 就停下，抛 `JSON.ParseError.MaxDepthExceeded`；只有它前面的语法错误先报。读 `JSON.Value` 不受栈的限制，`maxDepth` 可以取任意大。目标类型包含自己时，读取按层递归，取很大的 `maxDepth` 需要足够的栈。`JSON.isValid` 只看语法，不限层数。
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
 

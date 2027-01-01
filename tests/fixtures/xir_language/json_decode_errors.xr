@@ -11,9 +11,9 @@ struct Narrow { small: u8; ratio: f32; big: u64 }
 const loose = JSON.UnknownFields.Ignore
 const strict = JSON.UnknownFields.Reject
 
-fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields) {
+fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields, maxDepth: i64 = 128) {
     try {
-        JSON.parse<T>(text, unknown)
+        JSON.parse<T>(text, unknown, maxDepth)
         print("read")
     } catch (error) {
         print(error)
@@ -71,9 +71,9 @@ fn words() {
 fn deep() {
     var nested = "null"
     for (var i = 0; i < 192; i++) { nested = "[" + nested + "]" }
-    read<Any>("{\"x\":" + nested + "}", strict)
-    read<Id>("{\"id\":1,\"more\":" + nested + "}", loose)
-    read<Id>("{\"id\":1,\"more\":[" + nested + "}", loose)
+    read<Any>("{\"x\":" + nested + "}", strict, 256)
+    read<Id>("{\"id\":1,\"more\":" + nested + "}", loose, 256)
+    read<Id>("{\"id\":1,\"more\":[" + nested + "}", loose, 256)
 }
 
 objects()

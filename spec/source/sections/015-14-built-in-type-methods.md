@@ -333,9 +333,9 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 | 静态函数 | 说明 |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore`。被读取的对象里重复的成员名抛 `DuplicateField`，被忽略的值里不查重名。整份文本验证通过后才运行构造器和字段的缺省值；先读对象给出的字段，再按声明次序求缺省值 |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object`，失败时抛出 `JSON.ParseError` |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?, maxDepth?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore`。被读取的对象里重复的成员名抛 `DuplicateField`，被忽略的值里不查重名。整份文本验证通过后才运行构造器和字段的缺省值；先读对象给出的字段，再按声明次序求缺省值 |
+| `JSON.parseObject(text, maxDepth?)` / `JSON.parseValue(text, maxDepth?)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?, maxDepth?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object`，失败时抛出 `JSON.ParseError` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | 从已有 schema-less 值尝试构造 `T`，失败返回 `null` |
 | `JSON.value<T>(value)` | 显式把可编码的复合值物化为 `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | 序列化可编码值，`indent` 必须是非空 `i64`。有限浮点数的文本与 `string(value)` 相同，例如 `10.0`、`1e+16`。任意层的非有限数值抛出 `JSON.EncodeError.NonFiniteNumber` |
@@ -346,6 +346,8 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | `JSON.containsPath(root, path)` | 判断完整路径是否存在 |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 就地修改或删除 `root` 中的路径。`root` 是类型为 `JSON.Value` 或 `JSON.Object` 的 `var`，或它的字段、元素，实参不写 `ref`。父节点缺失、`set` 的索引越界或路径为空时抛 `JSON.PathError.NotFound`，路径上的节点不是该段所需的对象或数组时抛 `JSON.PathError.TypeMismatch`。末段对象键缺失或数组索引越界时 `remove` 返回 `false` |
 | `JSON.merge(parts)` | 将 `JSON.WithRest<T>` 的 typed 部分和顶层 rest 重新组成 `JSON.Object` |
+
+四个读取文本的函数最多允许 `maxDepth` 层数组和对象嵌套，默认 128，标量不占一层。读到第一个超出的 `[` 或 `{` 就停下，抛 `JSON.ParseError.MaxDepthExceeded`；只有它前面的语法错误先报。读 `JSON.Value` 不受栈的限制，`maxDepth` 可以取任意大。目标类型包含自己时，读取按层递归，取很大的 `maxDepth` 需要足够的栈。`JSON.isValid` 只看语法，不限层数。
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
 
@@ -823,9 +825,9 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 
 | Static function | Description |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available. A repeated member name throws `DuplicateField` in an object that is read, and is not looked for in a value that is ignored. Constructors and field defaults run only after the whole text is valid; the fields that the object has are read first, then the defaults are taken in declaration order |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T`, keeps unknown top-level fields in `rest: JSON.Object`, and throws `JSON.ParseError` on failure |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?, maxDepth?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available. A repeated member name throws `DuplicateField` in an object that is read, and is not looked for in a value that is ignored. Constructors and field defaults run only after the whole text is valid; the fields that the object has are read first, then the defaults are taken in declaration order |
+| `JSON.parseObject(text, maxDepth?)` / `JSON.parseValue(text, maxDepth?)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?, maxDepth?)` | constructs known fields as `value: T`, keeps unknown top-level fields in `rest: JSON.Object`, and throws `JSON.ParseError` on failure |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | serializes an encodable value with an optional non-null `i64` indent. A finite float has the text of `string(value)`, such as `10.0` or `1e+16`. A non-finite number at any depth throws `JSON.EncodeError.NonFiniteNumber` |
@@ -836,6 +838,8 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path of `root` in place. `root` is a `var` of type `JSON.Value` or `JSON.Object`, or a field or element of one, and the argument is written without `ref`. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
+
+The four functions that read a text let at most `maxDepth` arrays and objects nest, 128 by default; a scalar is not a level. They stop at the first `[` or `{` beyond that and throw `JSON.ParseError.MaxDepthExceeded`; only a mistake in the grammar before it is reported first. Reading a `JSON.Value` does not depend on the stack, so `maxDepth` may be any number. A target type that contains itself is read with recursion for each level, and a very large `maxDepth` then needs enough stack. `JSON.isValid` looks at the grammar only and has no limit.
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
 

@@ -48,7 +48,7 @@
 
 ### JSON 解析的业务错误
 
-`JSON.ParseError` 是 prelude 命名空间 `JSON` 中的枚举。调用方可以用普通的类型化 `catch` 和 `match` 区分六个成员。
+`JSON.ParseError` 是 prelude 命名空间 `JSON` 中的枚举。调用方可以用普通的类型化 `catch` 和 `match` 区分七个成员。
 
 | 成员 | 触发条件 |
 |---|---|
@@ -58,6 +58,7 @@
 | `MissingField` | 类型化对象缺少必填字段 |
 | `UnknownField` | 类型化对象在 Reject 策略下含目标类型未声明的字段 |
 | `DuplicateField` | 同一对象出现重复的解码成员名 |
+| `MaxDepthExceeded` | 数组和对象的嵌套超过 `maxDepth`，默认 128 |
 
 ## 4. 实施前有限政策核对
 

@@ -8744,9 +8744,9 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 
 | Static function | Description |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available. A repeated member name throws `DuplicateField` in an object that is read, and is not looked for in a value that is ignored. Constructors and field defaults run only after the whole text is valid; the fields that the object has are read first, then the defaults are taken in declaration order |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T`, keeps unknown top-level fields in `rest: JSON.Object`, and throws `JSON.ParseError` on failure |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?, maxDepth?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available. A repeated member name throws `DuplicateField` in an object that is read, and is not looked for in a value that is ignored. Constructors and field defaults run only after the whole text is valid; the fields that the object has are read first, then the defaults are taken in declaration order |
+| `JSON.parseObject(text, maxDepth?)` / `JSON.parseValue(text, maxDepth?)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?, maxDepth?)` | constructs known fields as `value: T`, keeps unknown top-level fields in `rest: JSON.Object`, and throws `JSON.ParseError` on failure |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | serializes an encodable value with an optional non-null `i64` indent. A finite float has the text of `string(value)`, such as `10.0` or `1e+16`. A non-finite number at any depth throws `JSON.EncodeError.NonFiniteNumber` |
@@ -8757,6 +8757,8 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path of `root` in place. `root` is a `var` of type `JSON.Value` or `JSON.Object`, or a field or element of one, and the argument is written without `ref`. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
+
+The four functions that read a text let at most `maxDepth` arrays and objects nest, 128 by default; a scalar is not a level. They stop at the first `[` or `{` beyond that and throw `JSON.ParseError.MaxDepthExceeded`; only a mistake in the grammar before it is reported first. Reading a `JSON.Value` does not depend on the stack, so `maxDepth` may be any number. A target type that contains itself is read with recursion for each level, and a very large `maxDepth` then needs enough stack. `JSON.isValid` looks at the grammar only and has no limit.
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
 

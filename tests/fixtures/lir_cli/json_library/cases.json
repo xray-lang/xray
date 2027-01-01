@@ -27,7 +27,7 @@
     "source_error": "{source}:1:20: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
   },
   "parse_error_classify": {
-    "stdout": "syntax\ntype\nrange\nmissing\nunknown\nduplicate\n1.25\n"
+    "stdout": "syntax\ntype\nrange\nmissing\nunknown\nduplicate\ndepth\n1.25\n"
   },
   "parse_error_shadow": {
     "stdout": "syntax\ntype\nrange\nmissing\nunknown\nduplicate\n1.25\n"

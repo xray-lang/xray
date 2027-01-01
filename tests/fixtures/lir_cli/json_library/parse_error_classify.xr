@@ -5,6 +5,7 @@ fn selectError(i: i64) throws(JSON.ParseError) -> f64 {
     if (i == 3) { throw JSON.ParseError.MissingField }
     if (i == 4) { throw JSON.ParseError.UnknownField }
     if (i == 5) { throw JSON.ParseError.DuplicateField }
+    if (i == 6) { throw JSON.ParseError.MaxDepthExceeded }
     return 1.25
 }
 fn classify(e: JSON.ParseError) -> string {
@@ -15,6 +16,7 @@ fn classify(e: JSON.ParseError) -> string {
         JSON.ParseError.MissingField => { return "missing" },
         JSON.ParseError.UnknownField => { return "unknown" },
         JSON.ParseError.DuplicateField => { return "duplicate" },
+        JSON.ParseError.MaxDepthExceeded => { return "depth" },
     }
 }
 
@@ -22,4 +24,4 @@ fn check(i: i64) -> string {
     try { return string(selectError(i)) }
     catch (e: JSON.ParseError) { return classify(e) }
 }
-for (var i=0; i<7; i++) { print(check(i)) }
+for (var i=0; i<8; i++) { print(check(i)) }

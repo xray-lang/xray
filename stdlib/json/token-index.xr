@@ -1,6 +1,8 @@
 // Where each token of a document is. Whether the text is a JSON document is
 // settled before anything is read from it, so a mistake in the grammar comes
-// first wherever it stands.
+// first wherever it stands. Only an array or object beyond the depth that the
+// caller allows ends the scan where it opens: reading a typed value takes one
+// call for each level, and a text must not decide how many.
 import { jsonFrameStep, jsonWhitespaceEnd } from "./syntax"
 import { jsonStringAt } from "./string-decoding"
 
@@ -12,7 +14,7 @@ fn put(numbers: ref Array<i64>, index: i64, value: i64) {
 // byte after the last, and the number of the entry that follows it. That of a
 // container comes before those of its content, and the entry that follows it is
 // behind all of these. A name comes before its value.
-export fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+export fn jsonTokenIndex(bytes: Array<u8>, maxDepth: i64) throws(JSON.ParseError) -> Array<i64> {
     var states: Array<i64> = [0]
     var opened: Array<i64> = [0]
     var entries: Array<i64> = []
@@ -32,6 +34,7 @@ export fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64>
             entries[first + 2] = len(entries)
             depth--
         } else if (command >= 16) {
+            if (depth >= maxDepth) { throw JSON.ParseError.MaxDepthExceeded }
             states[depth] = command >> 4
             depth++
             put(ref states, depth, command & 15)

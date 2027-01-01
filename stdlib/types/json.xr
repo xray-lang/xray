@@ -1,11 +1,13 @@
 // Prelude JSON namespace — implemented by compiler/runtime builtins. JSON is
 // never a value type; source annotations use JSON.Value or JSON.Object.
 class JSON {
-    static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError) -> T
-    static parseObject(text: string) throws(JSON.ParseError) -> JSON.Object
-    static parseValue(text: string) throws(JSON.ParseError) -> JSON.Value
+    static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields,
+                            maxDepth: i64 = 128) throws(JSON.ParseError) -> T
+    static parseObject(text: string, maxDepth: i64 = 128) throws(JSON.ParseError) -> JSON.Object
+    static parseValue(text: string, maxDepth: i64 = 128) throws(JSON.ParseError) -> JSON.Value
     static parseWithRest<T: JSON.Decodable>(text: string,
-                            nestedUnknownFields?: JSON.UnknownFields) throws(JSON.ParseError) -> JSON.WithRest<T>
+                            nestedUnknownFields?: JSON.UnknownFields,
+                            maxDepth: i64 = 128) throws(JSON.ParseError) -> JSON.WithRest<T>
     static decode<T>(value: JSON.Value, unknown?: JSON.UnknownFields) -> T?
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
     static stringify<T: JSON.Encodable>(value: T, indent?: i64) throws(JSON.EncodeError) -> string

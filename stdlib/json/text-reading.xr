@@ -212,10 +212,12 @@ fn checkMap<V: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, str
     }
 }
 
+// At most maxDepth arrays and objects may nest. A type that holds itself takes
+// a few calls for each level, so a large maxDepth also needs a large stack.
 export fn jsonParse<T: JSON.Decodable>(text: string,
-        unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
+        unknown: JSON.UnknownFields = JSON.UnknownFields.Reject, maxDepth: i64 = 128) throws(JSON.ParseError) -> T {
     const bytes = text.copyBytes()
-    const index = jsonTokenIndex(bytes)
+    const index = jsonTokenIndex(bytes, maxDepth)
     const strict = unknown == JSON.UnknownFields.Reject
     if (jsonRunsCode<T>()) { jsonCheckText<T>(bytes, index, 0, strict) }
     return jsonFromText<T>(bytes, index, 0, strict)
@@ -224,10 +226,10 @@ export fn jsonParse<T: JSON.Decodable>(text: string,
 // The names that the type does not have are set aside before the typed value
 // is read: their entries then lead behind their values.
 export fn jsonParseWithRest<T: JSON.Decodable>(text: string,
-        nestedUnknownFields: JSON.UnknownFields = JSON.UnknownFields.Reject)
+        nestedUnknownFields: JSON.UnknownFields = JSON.UnknownFields.Reject, maxDepth: i64 = 128)
         throws(JSON.ParseError) -> JSON.WithRest<T> {
     const bytes = text.copyBytes()
-    var index = jsonTokenIndex(bytes)
+    var index = jsonTokenIndex(bytes, maxDepth)
     const strict = nestedUnknownFields == JSON.UnknownFields.Reject
     const own = jsonOwnNames<T>()
     var others: Array<i64> = []

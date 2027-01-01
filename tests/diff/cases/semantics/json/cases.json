@@ -26,6 +26,9 @@
   "json_generic_partial_read": {
     "stdout": "2\n1\nb\nread\nUnknownField\nOutOfRange\nread\nTypeMismatch\nread\nMissingField\nread\nTypeMismatch\nread\nread\nTypeMismatch\nread\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\n3\n3\n2\n3\n7\n2\n4\n5\n5\n2\ntrue\nDuplicateField\nInvalidSyntax\n"
   },
+  "json_max_depth": {
+    "stdout": "default\n127 1 1 1 1\n128 1 1 1 1\n129 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n50000 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\na type that holds itself\n64 1\n65 MaxDepthExceeded\n50000 MaxDepthExceeded\n1 MaxDepthExceeded\nthe limit of the program\n0 1 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n1 1 0 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n2 1 0 3 1 0 1 MaxDepthExceeded\n-1 1 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded\n1000 1 0 3 1 0 1 1\n1 MaxDepthExceeded\nwidth\n501 1\nwhich mistake\n[[[1e999]]] MaxDepthExceeded MaxDepthExceeded\n[[[x MaxDepthExceeded MaxDepthExceeded\n[x,[[[1]]]] InvalidSyntax InvalidSyntax\n[[[ MaxDepthExceeded MaxDepthExceeded\n[1e999,[[1]]] MaxDepthExceeded MaxDepthExceeded\n[{\"a\":1,\"a\":2},[[1]]] MaxDepthExceeded MaxDepthExceeded\n[[1],x] InvalidSyntax InvalidSyntax\nvalid true false\n2 MaxDepthExceeded\n"
+  },
   "json_namespace_value_scalar_target": {
     "stdout": "1\n2.5\ntrue\n-7\n"
   },

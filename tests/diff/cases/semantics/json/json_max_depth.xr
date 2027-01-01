@@ -1,0 +1,84 @@
+// A document may nest 128 arrays and objects, or as many as the program says.
+// A type that holds itself is read with calls for each level, so without a
+// limit the text would decide how much stack a program needs.
+struct Tree {
+    kids: Array<Tree>
+}
+
+@derive(JSON)
+class Link {
+    next: Link?
+    init(next: Link?) { this.next = next }
+}
+
+struct Named {
+    name: string
+}
+
+fn errorName(e: JSON.ParseError) -> string {
+    return match (e) {
+        JSON.ParseError.InvalidSyntax => "InvalidSyntax",
+        JSON.ParseError.TypeMismatch => "TypeMismatch",
+        JSON.ParseError.OutOfRange => "OutOfRange",
+        JSON.ParseError.MissingField => "MissingField",
+        JSON.ParseError.UnknownField => "UnknownField",
+        JSON.ParseError.DuplicateField => "DuplicateField",
+        JSON.ParseError.MaxDepthExceeded => "MaxDepthExceeded",
+    }
+}
+
+fn outcome(read: fn() throws(JSON.ParseError) -> i64) -> string {
+    try { return string(read()) }
+    catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn arrays(levels: i64, inner: string = "") -> string { return "[".repeat(levels) + inner + "]".repeat(levels) }
+fn objects(levels: i64, inner: string = "1") -> string { return "{\"a\":".repeat(levels) + inner + "}".repeat(levels) }
+// Two levels for each tree: the object and its array.
+fn trees(count: i64) -> string { return "{\"kids\":[".repeat(count) + "]}".repeat(count) }
+
+print("default")
+for (levels in [127, 128, 129, 50000]) {
+    print(levels,
+        outcome(() => len(JSON.asArray(JSON.parseValue(arrays(levels)))!)),
+        outcome(() => len(JSON.parseObject(objects(levels)))),
+        outcome(() => len(JSON.parse<Array<JSON.Value>>(arrays(levels)))),
+        outcome(() => len(JSON.parseWithRest<Named>("{\"name\":\"n\",\"more\":" + arrays(levels - 1) + "}").rest)))
+}
+print("a type that holds itself")
+for (count in [64, 65, 50000]) { print(count, outcome(() => len(JSON.parse<Tree>(trees(count)).kids))) }
+print(outcome(() => JSON.parse<Link>("{\"next\":".repeat(128) + "null" + "}".repeat(128)).next == null ? 0 : 1),
+    outcome(() => JSON.parse<Link>("{\"next\":".repeat(129) + "null" + "}".repeat(129)).next == null ? 0 : 1))
+
+print("the limit of the program")
+for (limit in [0, 1, 2, -1, 1000]) {
+    print(limit,
+        outcome(() => JSON.isInt(JSON.parseValue("7", maxDepth: limit)) ? 1 : 0),
+        outcome(() => len(JSON.asArray(JSON.parseValue("[]", maxDepth: limit))!)),
+        outcome(() => len(JSON.asArray(JSON.parseValue("[1,[2],{\"a\":3}]", maxDepth: limit))!)),
+        outcome(() => len(JSON.parseObject("{\"a\":{}}", maxDepth: limit))),
+        outcome(() => len(JSON.parse<Tree>("{\"kids\":[]}", maxDepth: limit).kids)),
+        outcome(() => len(JSON.parseWithRest<Named>("{\"name\":\"n\",\"b\":[1]}", maxDepth: limit).rest)),
+        outcome(() => len(JSON.asArray(JSON.parseValue(arrays(1000), maxDepth: limit))!)))
+}
+print(outcome(() => len(JSON.parse<Tree>(trees(200), JSON.UnknownFields.Ignore, 400).kids)),
+    outcome(() => len(JSON.parse<Tree>(trees(200), JSON.UnknownFields.Ignore, 399).kids)))
+
+// Siblings do not add up, and brackets in a string do not count.
+print("width")
+print(outcome(() => len(JSON.asArray(JSON.parseValue("[" + "[[]],".repeat(500) + "[]]", maxDepth: 3))!)),
+    outcome(() => len(JSON.asArray(JSON.parseValue("[\"" + "[{".repeat(500) + "\"]", maxDepth: 1))!)))
+
+// The reading ends at the bracket that goes too deep. Only a mistake in the
+// grammar before it comes first, and nothing behind it is looked at.
+print("which mistake")
+for (text in ["[[[1e999]]]", "[[[x", "[x,[[[1]]]]", "[[[", "[1e999,[[1]]]", "[{\"a\":1,\"a\":2},[[1]]]", "[[1],x]"]) {
+    print(text, outcome(() => len(JSON.asArray(JSON.parseValue(text, maxDepth: 2))!)),
+        outcome(() => len(JSON.parse<Array<JSON.Value>>(text, maxDepth: 2))))
+}
+
+// The grammar has no limit.
+print("valid", JSON.isValid(arrays(50000)), JSON.isValid(arrays(50000, "x")))
+
+const read = JSON.parseValue
+print(outcome(() => len(JSON.asArray(read("[1,2]", 1))!)), outcome(() => len(JSON.asArray(read("[1,[2]]", 1))!)))

@@ -26,7 +26,8 @@ fn errorName(e: JSON.ParseError) -> string {
         JSON.ParseError.OutOfRange => "OutOfRange",
         JSON.ParseError.MissingField => "MissingField",
         JSON.ParseError.UnknownField => "UnknownField",
-        JSON.ParseError.DuplicateField => "DuplicateField"
+        JSON.ParseError.DuplicateField => "DuplicateField",
+        JSON.ParseError.MaxDepthExceeded => "MaxDepthExceeded"
     }
 }
 

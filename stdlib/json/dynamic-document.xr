@@ -28,13 +28,14 @@ fn scalarAt(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value? {
 }
 
 // Read the whole document before reporting a repeated name or a number out of
-// range, as a mistake in the grammar comes first wherever it stands.
+// range, as a mistake in the grammar comes first wherever it stands. Only an
+// array or object beyond maxDepth ends the reading where it opens.
 //
 // The first `held` entries of `values` are the complete children of the open
 // containers, and the first `named` of `keys` the names of the members among
 // them. A container that closes takes the children above its marks and becomes
 // one child of the container around it.
-fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> JSON.Value {
+fn parseDocument(bytes: Array<u8>, objectRoot: bool, maxDepth: i64) throws(JSON.ParseError) -> JSON.Value {
     var states: Array<i64> = [0]
     var marks: Array<i64> = [0]
     var keyMarks: Array<i64> = [0]
@@ -69,6 +70,7 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
             held = mark + 1
             depth--
         } else if (command >= 16) {
+            if (depth >= maxDepth) { throw JSON.ParseError.MaxDepthExceeded }
             states[depth] = command >> 4
             depth++
             putNumber(ref states, depth, command & 15)
@@ -126,12 +128,14 @@ fn objectOf(values: Array<JSON.Value>, first: i64, end: i64, keys: Array<string>
     return result
 }
 
-export fn jsonParseDynamicValue(text: string) throws(JSON.ParseError) -> JSON.Value {
-    return parseDocument(text.copyBytes(), false)
+// At most maxDepth arrays and objects may nest. Values do not take a call for
+// each level, so a program may allow any depth here.
+export fn jsonParseDynamicValue(text: string, maxDepth: i64 = 128) throws(JSON.ParseError) -> JSON.Value {
+    return parseDocument(text.copyBytes(), false, maxDepth)
 }
 
-export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.Object {
-    return JSON.asObject(parseDocument(text.copyBytes(), true))!
+export fn jsonParseDynamicObject(text: string, maxDepth: i64 = 128) throws(JSON.ParseError) -> JSON.Object {
+    return JSON.asObject(parseDocument(text.copyBytes(), true, maxDepth))!
 }
 
 // The value at one entry of jsonTokenIndex. It holds complete children as

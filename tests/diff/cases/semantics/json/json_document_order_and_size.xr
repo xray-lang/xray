@@ -62,4 +62,4 @@ print(len(JSON.asArray(holder.value)!), len(holder.members))
 print((try! JSON.stringify(try! JSON.parseValue(members))) == members)
 
 const deep = "[".repeat(size) + "]".repeat(size)
-print((try! JSON.stringify(try! JSON.parseValue(deep))) == deep)
+print((try! JSON.stringify(try! JSON.parseValue(deep, maxDepth: size))) == deep)
