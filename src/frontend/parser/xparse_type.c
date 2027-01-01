@@ -752,13 +752,19 @@ XR_FUNC XrParamNode *xr_parse_parameter(Parser *parser, uint32_t flags) {
 
 /* `result` is what `name` stands for. Keep the name when it is an alias, so
  * that the type can be written again as the source has it. */
-static XrTypeRef *keep_alias_name(Parser *parser, XrTypeRef *result, const char *name,
+static XrTypeRef *keep_alias_name(Parser *parser, XrTypeRef *result, const char *name, Token at,
                                   XrTypeRef **args, int arg_count) {
     if (!xr_parser_healthy(parser) || !result) return NULL;
-    if (result->name && !xr_parser_compare_string(parser, result->name, name)) return result;
+    XrTypeNameSpan span = {at.line, at.column, at.length};
+    if (result->name && !xr_parser_compare_string(parser, result->name, name)) {
+        result->name_span = span;
+        return result;
+    }
     result->written = arg_count ? xr_tref_generic(parser->compiler_session, name, args, arg_count)
                                 : xr_tref_named(parser->compiler_session, name);
-    return xr_parser_healthy(parser) ? result : NULL;
+    if (!xr_parser_healthy(parser)) return NULL;
+    result->written->name_span = span;
+    return result;
 }
 
 /* ---- Base type (no trailing ? or |) ---- */
@@ -1263,9 +1269,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             consume_gt_in_generic(parser);
             XrTypeRef *result = expand_generic_or_clone(parser, temp_name, name_token, type_args, type_arg_count);
             if (!xr_parser_healthy(parser)) return NULL;
-            if (result && result->name && xr_parser_compare_string(parser, result->name, temp_name) == 0)
-                result->name_span = (XrTypeNameSpan) {selected_token.line, selected_token.column, selected_token.length};
-            return keep_alias_name(parser, result, temp_name, type_args, type_arg_count);
+            return keep_alias_name(parser, result, temp_name, selected_token, type_args, type_arg_count);
         }
 
         /* Check parser's type scope for aliases and generic params */
@@ -1274,7 +1278,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             if (!xr_parser_healthy(parser)) return NULL;
             if (alias) {
                 XrTypeRef *result = expand_type_alias(parser, alias, name_token, NULL, 0);
-                return keep_alias_name(parser, result, temp_name, NULL, 0);
+                return keep_alias_name(parser, result, temp_name, name_token, NULL, 0);
             }
         }
 
@@ -1427,6 +1431,7 @@ XrGenericParam **xr_parse_generic_params(Parser *parser, int *out_count) {
             (XrGenericParam *) ast_alloc(parser->compiler_session, sizeof(XrGenericParam));
         if (!xr_parser_healthy(parser)) return NULL;
         gp->name = param_name;
+        gp->at = (XrNameSpan) {param_token.line, param_token.column};
         gp->constraints = constraints;
         gp->constraint_count = constraint_count;
         do {
@@ -1537,7 +1542,8 @@ XrWhereClause xr_parse_where_clause(Parser *parser, XrGenericParam **params, int
 
         XrGenericParam *item = ast_alloc(parser->compiler_session, sizeof(*item));
         if (!xr_parser_healthy(parser)) return clause;
-        *item = (XrGenericParam) {.name = target->name, .constraints = added, .constraint_count = added_count};
+        *item = (XrGenericParam) {.name = target->name, .at = {subject.line, subject.column},
+            .constraints = added, .constraint_count = added_count};
         XR_PARSE_PUSH(parser, clause.items, clause.count, capacity, item);
     } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
     return clause;
@@ -1569,6 +1575,7 @@ XrGenericParam **xr_parse_method_conditions(Parser *parser, int *out_count) {
 
         name[subject.length] = '\0';
         condition->name = name;
+        condition->at = (XrNameSpan) {subject.line, subject.column};
         do {
             xr_parser_consume(parser, TK_COLON, "expected ':' after method condition subject");
             if (!xr_parser_healthy(parser)) return NULL;

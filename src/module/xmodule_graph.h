@@ -62,6 +62,8 @@ typedef struct XrModuleSpec {
     XrModSpecStatus status;
 
     struct AstNode *ast; /* Owned; never moved within its arena. */
+    const struct XrUnreadText *unread; /* What `ast` lacks in an unfinished graph; it belongs to `ast`. */
+    int unread_count;
     /* One more than the module whose declarations the compiler wrote this one
      * for. That module is the first dependency, and the text names dependency N
      * as "module/N". */
@@ -145,6 +147,9 @@ typedef struct XrModuleGraph {
 
     /* Entry module index */
     int entry_index;
+    /* The texts are being written. What the parser or an import cannot take is
+     * left out, and the graph has the rest. Set it before the first module. */
+    bool unfinished;
     /* Failure remains observable even when allocating its diagnostic fails. */
     XrModuleStatus resolution_status;
     /* What the parser or the input check says about the one source that ended

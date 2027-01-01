@@ -283,8 +283,10 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
 
     /* Variant and method syntax are disjoint after one bounded lookahead:
      * variants end at a comma/brace, while methods continue to a body. */
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF) &&
            !enum_method_starts(parser)) {
+        xr_parser_begin_item(parser, &holder, true);
         if (parser->panic_mode) {
             do {
                 xr_parser_synchronize(parser);
@@ -378,6 +380,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
     }
 
     while (xr_parser_healthy(parser) && enum_method_starts(parser) && !xr_parser_check(parser, TK_RBRACE)) {
+        xr_parser_begin_item(parser, &holder, false);
         if (parser->panic_mode) {
             do {
                 xr_parser_synchronize(parser);
@@ -449,6 +452,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
         }
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to end enum body");
         if (!xr_parser_healthy(parser)) return NULL;

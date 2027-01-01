@@ -928,7 +928,9 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
     AstNode *group = xr_ast_program(parser->compiler_session);
     if (!xr_parser_healthy(parser)) return NULL;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         bool saved_extern_context = parser->parsing_extern_fn;
         parser->parsing_extern_fn = true;
 
@@ -1002,6 +1004,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
         } while (0);
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to close extern block");
         if (!xr_parser_healthy(parser)) return NULL;
@@ -2052,6 +2055,7 @@ static bool parse_alias_parameters(Parser *parser, XrGenericParam ***out, int *o
                 (XrGenericParam *) ast_alloc(parser->compiler_session, sizeof(XrGenericParam));
             if (!xr_parser_healthy(parser)) return false;
             gp->name = param_name;
+            gp->at = (XrNameSpan) {param_token.line, param_token.column};
             gp->constraints = constraints;
             gp->constraint_count = constraint_count;
             do {

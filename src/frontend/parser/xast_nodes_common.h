@@ -176,6 +176,9 @@ typedef struct ProgramNode {
      * again; the tree itself has no comments. NULL in an ordinary compilation. */
     const char *source;
     XrNameSpan entry_main; /* '@entry(main)'; line zero when it is not written */
+    /* What an editor's parse left out because of a mistake, in order. */
+    const XrUnreadText *unread;
+    int unread_count;
 } ProgramNode;
 
 // Block node

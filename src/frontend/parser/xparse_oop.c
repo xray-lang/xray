@@ -273,7 +273,9 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
     int method_count = 0;
     int method_capacity = 0;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         // Error recovery: skip to next valid token
         if (parser->panic_mode) {
             do {
@@ -366,6 +368,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
 
     parser->scope_depth--;
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to end class body");
         if (!xr_parser_healthy(parser)) return NULL;
@@ -489,7 +492,9 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
     int method_count = 0;
     int method_capacity = 0;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         if (parser->panic_mode) {
             do {
                 xr_parser_synchronize(parser);
@@ -591,6 +596,7 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
         }
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to end struct body");
         if (!xr_parser_healthy(parser)) return NULL;
@@ -683,7 +689,9 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
     int field_count = 0;
     int field_capacity = 0;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         if (parser->panic_mode) {
             const char *before_sync = parser->current.start;
             do {
@@ -788,6 +796,7 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
         }
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to end union body");
         if (!xr_parser_healthy(parser)) return NULL;
@@ -1767,7 +1776,9 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
     int method_count = 0;
     int method_capacity = 0;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         // Error recovery to avoid infinite loop
         if (parser->panic_mode) {
             Token before_sync = parser->current;
@@ -1807,6 +1818,7 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
         } while (0);
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to end interface body");
         if (!xr_parser_healthy(parser)) return NULL;

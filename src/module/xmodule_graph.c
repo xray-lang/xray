@@ -436,6 +436,12 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
                     "source text contains an embedded NUL");
                 module_status(work,XR_MODULE_INVALID);
             }
+            if (graph->unfinished && nul.found) { /* No part of it is a program. */
+                graph_set_aside(work,&failed);
+                xr_compile_resources_free(bytes.data);
+                spec->status = XR_MODSPEC_RESOLVED;
+                continue;
+            }
             text = bytes.data;
         }
         /* The import names the missing module; its own file has no line to show. */
@@ -448,8 +454,9 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
         if (work->status == XR_MODULE_OK) {
             GraphParseCapture capture={.work=work,.graph=graph,.module=(uint32_t)index,.text=text};
             const XrParseDiagnostics diagnostics={graph_parse_diagnostic,&capture,GRAPH_SOURCE_DIAGNOSTICS};
-            module_status(work,parse_status(xr_compile_parse_with_diagnostics(
-                graph->compiler_session,text,spec->source_path,&diagnostics,&ast)));
+            module_status(work,parse_status(graph->unfinished ?
+                xr_compile_parse_unfinished(graph->compiler_session,text,spec->source_path,&ast) :
+                xr_compile_parse_with_diagnostics(graph->compiler_session,text,spec->source_path,&diagnostics,&ast)));
         }
         if (work->status == XR_MODULE_OK) {
             if (embedded) spec->source_content_fingerprint = embedded->fingerprint;
@@ -474,9 +481,10 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             continue;
         }
         spec->ast = ast; spec->status = XR_MODSPEC_PARSED;
+        spec->unread = ast->as.program.unread; spec->unread_count = ast->as.program.unread_count;
         graph_imports(work,graph,index,ast,&failed);
     }
-    if (work->status == XR_MODULE_OK) work->status = failed;
+    if (work->status == XR_MODULE_OK && !graph->unfinished) work->status = failed;
 }
 static XrModuleKind authority_kind(const XrModuleIdentityAuthority *authority) {
     return authority->kind == XR_MODULE_IDENTITY_MEMORY ? XR_MOD_MEMORY :

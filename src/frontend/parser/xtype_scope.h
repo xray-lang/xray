@@ -65,6 +65,11 @@ XR_FUNC void xr_type_scope_free(XrTypeScope *scope);
 XR_FUNC XrTypeScopeStatus xr_compile_type_scope_define(XrTypeScope *scope, const char *name,
     XrTypeRef *type_ref, XrTypeAlias **output);
 
+// The alias that was defined last in this scope, and NULL for none. Forgetting
+// takes back the ones defined after it, which nothing may refer to any more.
+XR_FUNC XrTypeAlias *xr_type_scope_last(const XrTypeScope *scope);
+XR_FUNC void xr_type_scope_forget(XrTypeScope *scope, const XrTypeAlias *last);
+
 // Walk the scope chain to find an alias. Returns NULL if not found.
 XR_FUNC XrTypeAlias *xr_type_scope_lookup(XrTypeScope *scope, const char *name);
 

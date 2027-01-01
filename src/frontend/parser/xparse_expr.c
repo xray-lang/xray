@@ -955,6 +955,7 @@ AstNode *xr_parse_template_string(Parser *parser) {
             expr_parser.had_error = 0;
             expr_parser.panic_mode = 0;
             expr_parser.error_count = 0;
+            expr_parser.recovery = NULL; /* The statement with the string is the item. */
             expr_parser.bracket_bits = 0;
             expr_parser.bracket_depth = 0;
             expr_parser.optional_try_operand = false;

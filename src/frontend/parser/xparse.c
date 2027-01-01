@@ -494,6 +494,9 @@ const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunc
 void xr_parser_advance(Parser *parser) {
     if (!xr_parser_healthy(parser)) return;
     XR_DCHECK(parser != NULL, "parser_advance: NULL parser");
+    /* What nothing complained about is still not a token of the language. */
+    if (parser->recovery && parser->current.type == TK_ERROR && parser->current.start && !parser->failed_line)
+        xr_parser_error_at_current(parser, parser->current.error_message);
     if (xr_compile_state_copy(parser->state, &parser->previous, &parser->current,
                               sizeof(Token)) != XR_COMPILE_RESOURCE_OK) return;
     track_bracket(parser, parser->previous.type);
@@ -504,7 +507,8 @@ void xr_parser_advance(Parser *parser) {
             parser->current = xr_scanner_scan(&parser->scanner);
             if (!xr_parser_healthy(parser)) return;
         } while (0);
-        if (parser->current.type != TK_ERROR)
+        /* To read on after the error, it must belong to the item that it is in. */
+        if (parser->current.type != TK_ERROR || parser->recovery)
             break;
 
         // TK_ERROR carries diagnostic text in error_message (L-03 contract).
@@ -514,6 +518,7 @@ void xr_parser_advance(Parser *parser) {
             if (!xr_parser_healthy(parser)) return;
         } while (0);
     }
+    if (parser->recovery) xr_parser_note_open_dot(parser);
     if ((parser->previous.type == TK_LITERAL_INT || parser->previous.type == TK_LITERAL_FLOAT) &&
         xr_parser_check_name(parser, "n") &&
         parser->previous.start + parser->previous.length == parser->current.start) {
@@ -2179,7 +2184,9 @@ AstNode *xr_parse_block(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     (void)xr_parser_place_node(block, &parser->previous);
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, false);
         // Error recovery to avoid infinite loop
         if (parser->panic_mode) {
             do {
@@ -2224,6 +2231,7 @@ AstNode *xr_parse_block(Parser *parser) {
             break;
     }
 
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' to close block");
         if (!xr_parser_healthy(parser)) return NULL;

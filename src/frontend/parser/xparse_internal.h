@@ -174,6 +174,30 @@ XR_FUNC bool xr_parser_refuse_bare_suspend(Parser *parser);
 XR_FUNC const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers);
 XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 
+/* ========== Reading a Text with Mistakes (xparse_recovery.c) ==========
+ *
+ * These do nothing in an ordinary parse. A loop over statements, members or
+ * arms keeps the item that holds it:
+ *
+ *     const XrParserItem holder = parser->item;
+ *     while (...) { xr_parser_begin_item(parser, &holder, listed); ... }
+ *     xr_parser_end_items(parser, &holder);
+ *
+ * LISTED says that a comma ends such an item. */
+XR_FUNC void xr_parser_begin_item(Parser *parser, const XrParserItem *holder, bool listed);
+XR_FUNC void xr_parser_end_items(Parser *parser, const XrParserItem *holder);
+/* For the loop over the top-level statements. */
+XR_FUNC bool xr_parser_recovery_open(Parser *parser);
+XR_FUNC void xr_parser_begin_statement(Parser *parser);
+/* Mistakes of a text that is still being written, which an ordinary parse reads
+ * in another way. */
+XR_FUNC void xr_parser_note_open_dot(Parser *parser);
+XR_FUNC void xr_parser_note_taken_line(Parser *parser);
+/* Goes back to the beginning of the statement and leaves the part with the
+ * mistake out from now on. */
+XR_FUNC void xr_parser_read_again(Parser *parser, const Parser *begin);
+XR_FUNC void xr_parser_list_unread(Parser *parser, ProgramNode *program);
+
 /* ========== Error Helpers ========== */
 
 XR_FUNC void xr_parser_error(Parser *parser, const char *message);

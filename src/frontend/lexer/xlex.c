@@ -418,8 +418,14 @@ static bool skip_whitespace(Scanner *scanner) {
                     const char *comment_start = NULL;
                     const char *comment_end = NULL;
                     int comment_line = scanner->line;
+                    const Scanner opened = *scanner;
                     if (!scan_nested_block_comment(scanner, &comment_start, &comment_end,
                                                    &comment_line, NULL)) {
+                        if (scanner->gaps && scanner_healthy(scanner)) {
+                            *scanner = opened;
+                            while (peek(scanner) != '\n' && !is_at_end(scanner)) advance(scanner);
+                            break;
+                        }
                         scanner->pending_error = "unterminated block comment";
                         return skipped;
                     }
@@ -980,6 +986,30 @@ static Token rune_literal(Scanner *scanner) {
 
 // Backtick template strings are deprecated — use "" or '' with ${} instead
 
+/* Whether the scanner had to move on: over a part that is left out, or behind a
+ * `}` that it supplied, which BRACE then holds. */
+static bool scanner_pass_gap(Scanner *scanner, Token *brace) {
+    for (int i = scanner->gaps->first; i < scanner->gaps->count; ++i) {
+        const XrSourceGap *gap = &scanner->gaps->rows[i];
+        if (gap->start != scanner->start) continue;
+        if (gap->end == gap->start) {
+            if (scanner->braced_at != gap->start) scanner->braced = 0;
+            scanner->braced_at = gap->start;
+            if (scanner->braced == gap->braces) continue;
+            ++scanner->braced;
+            *brace = make_token(scanner, TK_RBRACE);
+            return true;
+        }
+        while (scanner->current < gap->end && scanner_healthy(scanner)) {
+            if (advance(scanner) != '\n') continue;
+            ++scanner->line;
+            scanner->line_start = scanner->current;
+        }
+        return true;
+    }
+    return false;
+}
+
 // Scan next token
 Token xr_scanner_scan(Scanner *scanner) {
     if (!scanner_healthy(scanner)) return (Token) {.type = TK_EOF};
@@ -989,8 +1019,14 @@ Token xr_scanner_scan(Scanner *scanner) {
         return error_token(scanner, msg);
     }
 
-    scanner->had_leading_space = skip_whitespace(scanner);
-    scanner_begin_token(scanner);
+    bool moved;
+    do {
+        scanner->had_leading_space = skip_whitespace(scanner);
+        scanner_begin_token(scanner);
+        Token brace = {.type = TK_EOF};
+        moved = scanner->gaps && scanner_healthy(scanner) && scanner_pass_gap(scanner, &brace);
+        if (brace.type == TK_RBRACE) return brace;
+    } while (moved);
 
     // Check for errors detected during whitespace/comment skipping
     if (scanner->pending_error) {

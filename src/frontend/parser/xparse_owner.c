@@ -179,7 +179,8 @@ static AstNode *parse_body(Parser *parser) {
     if (!program) return NULL;
     xr_parser_advance(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-    if (xr_parser_check_entry_mark(parser)) (void)parse_entry_mark(parser, &program->as.program);
+    if (xr_parser_check_entry_mark(parser) && !parse_entry_mark(parser, &program->as.program) && parser->recovery)
+        parser->had_error = parser->panic_mode = parser->error_count = 0;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF)) {
         if (parser->max_errors > 0 && parser->error_count >= parser->max_errors) break;
         if(xr_compile_session_poll(parser->compiler_session)!=XR_COMPILE_RESOURCE_OK)return NULL;
@@ -189,18 +190,24 @@ static AstNode *parse_body(Parser *parser) {
         }
         /* What was reported on the way to this statement is not its error. */
         parser->failed_line = 0;
+        xr_parser_begin_statement(parser);
         const Parser begin = *parser;
         int line = parser->current.line;
         const char *start = parser->current.start;
         AstNode *declaration = xr_parse_declaration(parser);
         if (!xr_parser_healthy(parser)) return NULL;
         if (xr_parser_check(parser, TK_SEMICOLON)) xr_parser_advance(parser);
+        else if (parser->recovery && parser->current.line != line) xr_parser_note_taken_line(parser);
         else if (!xr_parser_check(parser, TK_EOF) && parser->current.line == line &&
                  parser->current.type != TK_QUESTION && parser->current.type != TK_COLON) {
             if (!xr_parser_check_asi_hint(parser))
                 xr_parser_error_at_current(parser, "multiple statements on same line must be separated by semicolon");
         }
         if (!xr_parser_healthy(parser)) return NULL;
+        if (parser->recovery && parser->failed_line) {
+            xr_parser_read_again(parser, &begin);
+            continue;
+        }
         if (parser->one_error_each && parser->failed_line) {
             if (parser->keeps_failed && declaration)
                 xr_ast_program_add(parser->compiler_session, program, declaration);
@@ -213,11 +220,17 @@ static AstNode *parse_body(Parser *parser) {
         if (parser->current.start == start && !xr_parser_check(parser, TK_EOF))
             xr_parser_advance(parser);
     }
+    xr_parser_list_unread(parser, &program->as.program);
     return xr_parser_healthy(parser) ? program : NULL;
 }
 
+typedef enum {
+    PARSE_PLAIN,
+    PARSE_KEEPS_TEXT, /* the program keeps its text */
+    PARSE_LEAVES_OUT  /* what holds a mistake is left out */
+} ParseForm;
 static XrParseStatus parse_owned(XrCompilerSession *session, const char *source, const char *file,
-    bool keep_source, const XrParseDiagnostics *diagnostics, AstNode **output) {
+    ParseForm form, const XrParseDiagnostics *diagnostics, AstNode **output) {
     if (!session || !source || !output || *output ||
         (diagnostics && diagnostics->max_errors < 0)) return XR_PARSE_BAD_ARGUMENT;
     XrCompileState *state = xr_compile_session_compile_state(session);
@@ -243,14 +256,15 @@ static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
     if (diagnostics)
         xr_parser_set_error_callback(&parser, diagnostics->callback, diagnostics->user_data, diagnostics->max_errors);
     parser.one_error_each = true;
-    AstNode *program = parse_body(&parser);
-    if (program && keep_source && xr_parser_healthy(&parser)) {
+    const bool ready = form != PARSE_LEAVES_OUT || xr_parser_recovery_open(&parser);
+    AstNode *program = ready ? parse_body(&parser) : NULL;
+    if (program && form == PARSE_KEEPS_TEXT && xr_parser_healthy(&parser)) {
         program->as.program.source = xr_arena_strndup(arena, source, (size_t) (parser.scanner.end - source));
         (void) xr_compiler_arena_capture_status(arena, state);
     }
     status = xr_compile_parser_status(&parser);
     if (status == XR_PARSE_OK && !program) status = XR_PARSE_SYNTAX;
-    if (status == XR_PARSE_SYNTAX && !keep_source && parser.error_count &&
+    if (status == XR_PARSE_SYNTAX && form != PARSE_KEEPS_TEXT && parser.error_count &&
         (!diagnostics || !diagnostics->callback))
         xr_parser_diagnostic_summary(&parser);
     status = xr_compile_parser_status(&parser);
@@ -270,17 +284,27 @@ failure:
 
 XrParseStatus xr_compile_parse_with_source(XrCompilerSession *session, const char *source,
                                    const char *file, AstNode **output) {
-    return parse_owned(session, source, file, false, NULL, output);
+    return parse_owned(session, source, file, PARSE_PLAIN, NULL, output);
 }
 
 XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *session, const char *source,
     const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, false, diagnostics, output);
+    return parse_owned(session, source, file, PARSE_PLAIN, diagnostics, output);
+}
+
+/* Without a consumer the parser prints what it finds. */
+static void ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message) {
+    (void) data; (void) line; (void) column; (void) end_line; (void) end_column; (void) message;
+}
+XR_FUNC XrParseStatus xr_compile_parse_unfinished(XrCompilerSession *session, const char *source,
+    const char *file, AstNode **output) {
+    static const XrParseDiagnostics ignored = {ignore_mistake, NULL, 0};
+    return parse_owned(session, source, file, PARSE_LEAVES_OUT, &ignored, output);
 }
 
 XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,
                                    const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, true, diagnostics, output);
+    return parse_owned(session, source, file, PARSE_KEEPS_TEXT, diagnostics, output);
 }
 
 XrParseStatus xr_compile_parse_recoverable(Parser *parser, AstNode **output) {

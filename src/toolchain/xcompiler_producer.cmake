@@ -9,7 +9,8 @@ set(XR_COMPILER_PARSER_SOURCES
     frontend/parser/xparse_enum.c frontend/parser/xparse_exception.c frontend/parser/xparse_errors.c
     frontend/parser/xparse_expr.c
     frontend/parser/xparse_import.c frontend/parser/xparse_match.c frontend/parser/xparse_oop.c
-    frontend/parser/xparse_owner.c frontend/parser/xparse_resources.c frontend/parser/xparse_stmt.c
+    frontend/parser/xparse_owner.c frontend/parser/xparse_recovery.c
+    frontend/parser/xparse_resources.c frontend/parser/xparse_stmt.c
     frontend/parser/xparse_type.c frontend/parser/xstring_pool.c frontend/parser/xtype_ref.c
     frontend/parser/xtype_scope.c frontend/lexer/xlex.c frontend/lexer/xquoted_literal.c
     base/xcompile_state.c base/xarena.c base/xutf8.c base/xchar_class.c base/xunicode.c

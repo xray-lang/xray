@@ -269,6 +269,21 @@ typedef struct Token {
 
 // Scanner state
 // All tokens and trivia borrow this exact arena; copies borrow the same owner.
+// Places of a text that holds mistakes: `end` lies behind a part to pass over,
+// or is `start` where so many `}` are missing.
+typedef struct XrSourceGap {
+    const char *start, *end;
+    int braces;
+} XrSourceGap;
+typedef struct XrSourceGaps {
+    XrSourceGap *rows;
+    int first, count;  // The rows before `first` lie behind the scanner.
+} XrSourceGaps;
+// A part of a text that was passed over, as its tree tells it.
+typedef struct XrUnreadText {
+    int line, column, end_line, end_column;
+} XrUnreadText;
+
 typedef struct Scanner {
     XrCompileState *state;
     XrCompileRequestControl *request; /* Borrowed only while this scanner is live. */
@@ -289,6 +304,11 @@ typedef struct Scanner {
     XrTrivia *pending_trivia;      // collected trivia for next token
     XrTrivia *trivia_tail;         // tail pointer for O(1) append
     const char *pending_error;     // source/comment error to emit as the next TK_ERROR
+    // Only for a text that may hold mistakes; NULL in every ordinary compilation.
+    // A block comment without an end then covers one line.
+    const XrSourceGaps *gaps;
+    const char *braced_at;         // where the last missing `}` was supplied,
+    int braced;                    // and how many were there
 } Scanner;
 
 // Scanner functions

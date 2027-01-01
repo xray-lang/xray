@@ -327,8 +327,8 @@ static AstNode *parse_pattern_single_inner(Parser *parser) {
             return NULL;
         }
         const char *binding_name = NULL;
+        const Token name_tok = parser->current;
         if (xr_parser_check(parser, TK_NAME)) {
-            Token name_tok = parser->current;
             do {
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
@@ -341,7 +341,12 @@ static AstNode *parse_pattern_single_inner(Parser *parser) {
             do { buf[name_tok.length] = '\0'; } while (0);
             binding_name = buf;
         }
-        return xr_ast_pattern_type(parser->compiler_session, type, binding_name, line);
+        AstNode *pattern = xr_ast_pattern_type(parser->compiler_session, type, binding_name, line);
+        if (pattern && binding_name) {
+            pattern->as.pattern_type.binding_line = name_tok.line;
+            pattern->as.pattern_type.binding_column = name_tok.column;
+        }
+        return pattern;
     }
 
     bool saved_pattern_mode = parser->parsing_pattern;
@@ -611,7 +616,9 @@ AstNode *xr_parse_match_expr(Parser *parser) {
     int arm_count = 0;
     int capacity = 16;
 
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, true);
         // Expand capacity
         if (arm_count >= capacity) {
             int old_capacity = capacity;
@@ -661,6 +668,7 @@ AstNode *xr_parse_match_expr(Parser *parser) {
     }
 
     // Consume '}'
+    xr_parser_end_items(parser, &holder);
     do {
         xr_parser_consume(parser, TK_RBRACE, "expected '}' at end of match expression");
         if (!xr_parser_healthy(parser)) return NULL;

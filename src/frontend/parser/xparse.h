@@ -11,11 +11,12 @@
  *   This header exposes ONLY the contracts that downstream subsystems
  *   (LSP / formatter / CLI / tests / module loader) actually need:
  *
- *     - 3 entry points that take a source string and return an AST_PROGRAM
+ *     - 4 entry points that take a source string and return an AST_PROGRAM
  *       node whose owning arena is released by `xr_program_destroy()`:
  *         * xr_compile_parse_with_source
  *         * xr_compile_parse_with_diagnostics
  *         * xr_compile_parse_with_trivia
+ *         * xr_compile_parse_unfinished
  *
  *     - 1 LSP recovery entry that takes a pre-initialised Parser:
  *         * xr_compile_parse_recoverable
@@ -90,6 +91,13 @@ typedef struct XrParseCallSyntax {
 } XrParseCallSyntax;
 typedef XrCompileResourceStatus (*XrParseCallSyntaxFn)(void *, const XrParseCallSyntax *);
 
+typedef struct XrParserItem {
+    const char *start;
+    int line;
+    int indent;   // The column where the first text of that line stands
+    bool listed;  // A comma ends it
+} XrParserItem;
+
 typedef void (*XrParseArrowErrorFn)(void *, const Token *, bool value_arrow);
 
 /* ========== Parser State ==========
@@ -126,6 +134,12 @@ struct Parser {
     // error inside one is guesswork.
     bool one_error_each;
     bool keeps_failed;               // The tree holds what was read of such a statement
+    // Read the statement again without the part that holds the error, for an
+    // editor. NULL in every ordinary parse. The item is the innermost statement,
+    // member or arm that is being read, and stays at the one with the error.
+    struct XrParserRecovery *recovery;
+    XrParserItem item;
+    const char *unclosed;            // The first place where a block lacks its `}`
     int failed_line, failed_column;  // that error, while its statement is parsed
     int error_count;  // Number of errors collected
     int panic_count;  // Number of times that the parser met an error, reported or not
@@ -248,6 +262,11 @@ XR_FUNC XrParseStatus xr_compile_parse_with_source(XrCompilerSession *session, c
  * the callback; a supplied consumer receives errors without console output. */
 XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *session, const char *source,
     const char *source_file, const XrParseDiagnostics *diagnostics, AstNode **output);
+/* For questions about a text that is still being written. Each statement, member
+ * or arm with a mistake is left out, and the program says where; OK means no more
+ * than that the rest was read. */
+XR_FUNC XrParseStatus xr_compile_parse_unfinished(XrCompilerSession *session, const char *source,
+    const char *source_file, AstNode **output);
 /* For tools that write source again: the program keeps a copy of the text, and
  * the formatter takes the comments from it. */
 XR_FUNC XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,

@@ -1722,7 +1722,8 @@ AstNode *xr_ast_pattern_type(XrCompilerSession *session, XrTypeRef *type, const 
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     node->as.pattern_type.type = type;
     node->as.pattern_type.binding_name = binding_name;
-    node->as.pattern_type.symbol_id = 0;
+    node->as.pattern_type.binding_line = 0;
+    node->as.pattern_type.binding_column = 0;
     return node;
 }
 

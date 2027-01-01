@@ -24,6 +24,7 @@
 // Generic type parameter (for <T: Constraint1 & Constraint2> syntax)
 typedef struct XrGenericParam {
     char *name;               // Type parameter name: T, U, K, V
+    XrNameSpan at;            // Where this row writes it
     XrTypeRef **constraints;  // Constraint types joined by '&' (NULL if none)
     int constraint_count;     // Number of constraints (0 if unconstrained)
     int where_count;          // How many of them, at the end, a `where` clause added

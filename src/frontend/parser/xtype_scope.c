@@ -70,16 +70,23 @@ XR_FUNC XrCompileResourceStatus xr_compile_type_scope_open(XrCompileState *state
     return XR_COMPILE_RESOURCE_OK;
 }
 
+XR_FUNC XrTypeAlias *xr_type_scope_last(const XrTypeScope *scope) {
+    return scope ? scope->aliases : NULL;
+}
+
+XR_FUNC void xr_type_scope_forget(XrTypeScope *scope, const XrTypeAlias *last) {
+    while (scope && scope->aliases && scope->aliases != last) {
+        XrTypeAlias *alias = scope->aliases;
+        scope->aliases = alias->next;
+        xr_compile_state_free((void *) alias->name);
+        xr_compile_state_free(alias);
+    }
+}
+
 XR_FUNC void xr_type_scope_free(XrTypeScope *scope) {
     if (!scope) return;
     XrCompileState *state = scope->state;
-    XrTypeAlias *alias = scope->aliases;
-    while (alias) {
-        XrTypeAlias *next = alias->next;
-        xr_compile_state_free((void *) alias->name);
-        xr_compile_state_free(alias);
-        alias = next;
-    }
+    xr_type_scope_forget(scope, NULL);
     xr_compile_state_free(scope);
     xr_compile_state_release(state);
 }

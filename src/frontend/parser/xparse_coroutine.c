@@ -588,8 +588,10 @@ AstNode *xr_parse_select_statement(Parser *parser) {
     }
     AstNode **cases = NULL;
     int case_count = 0, case_capacity = 0;
+    const XrParserItem holder = parser->item;
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) &&
            !xr_parser_check(parser, TK_EOF)) {
+        xr_parser_begin_item(parser, &holder, true);
         AstNode *arm = parse_select_arm(parser);
         if (!arm) return NULL;
         XR_PARSE_PUSH(parser, cases, case_count, case_capacity, arm);
@@ -602,6 +604,7 @@ AstNode *xr_parse_select_statement(Parser *parser) {
     }
 
     // Expect '}'
+    xr_parser_end_items(parser, &holder);
     if (!xr_parser_match(parser, TK_RBRACE)) {
         do {
             xr_parser_error(parser, "expected '}' to close select block");
