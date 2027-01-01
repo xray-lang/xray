@@ -1,17 +1,19 @@
-import time
-
+// A scope releases its local variables in reverse order, so the failure of `second` is
+// reported first. That holds only for tasks that have ended, and a program cannot ask for
+// that without observing them. On one worker it can know: a task that has counted itself
+// does not wait again, so it ends before anything else runs.
 enum Failure { Unused }
 
-fn fail() throws(Failure) -> i64 {
+fn fail(ending: Atomic<i64>) throws(Failure) -> i64 {
+    ending.fetchAdd(1)
     throw Failure.Unused
 }
 
-fn zero() -> i64 { return 0 }
-
 fn example() {
-    const first = go fail()
-    const second = go fail()
-    time.sleep(100)
+    const ending = Atomic<i64>(0)
+    const first = go fail(ending)
+    const second = go fail(ending)
+    while (ending.load() < 2) { Task.yieldNow() }
     print(7)
 }
 

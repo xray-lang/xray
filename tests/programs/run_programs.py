@@ -43,8 +43,9 @@ that only another worker could end. The programs of CONCURRENCY run --rounds mor
 on each backend, or for --minutes, each time with another worker count and another
 scheduler seed. The language promises no order for the start or the end of tasks, so
 what such a program states has to hold for every schedule. A case that pins the worker
-count keeps it: it occupies one worker until another makes progress. A failure prints
-the environment that reproduces it, and --seed repeats all draws of a run.
+count keeps it: it occupies one worker until another makes progress, or relies on one
+task running at a time. A failure prints the environment that reproduces it, and --seed
+repeats all draws of a run.
 """
 
 from __future__ import annotations

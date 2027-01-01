@@ -613,8 +613,11 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "unwind_unobserved_error_business": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
     "stdout": "7\n",
-    "stderr": "[Unobserved Error] task #2 (fail), result 0 at {source}:13:11\n[Unobserved Error] task #1 (fail), result 0 at {source}:12:11\n"
+    "stderr": "[Unobserved Error] task #2 (fail), result 0 at {source}:15:11\n[Unobserved Error] task #1 (fail), result 0 at {source}:14:11\n"
   },
   "unwind_unobserved_error": {
     "exit": 1,
