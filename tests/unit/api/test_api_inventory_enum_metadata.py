@@ -43,7 +43,7 @@ class ApiInventoryEnumMetadataTest(unittest.TestCase):
         self.assertEqual("NetError.Timeout", zero_payload["signature"])
         self.assertFalse(any(entry["qualified"].startswith("http._ServerControl") for entry in items))
 
-    def test_source_enum_scanner_skips_comments_private_types_and_methods(self) -> None:
+    def test_source_enum_scanner_skips_comments_and_private_types(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             module = root / "stdlib/sample"
@@ -67,9 +67,32 @@ export enum Envelope {
                 ("Envelope", "enum Envelope"),
                 ("Envelope.Packet", "Envelope.Packet { entries: Map<string, Array<i64>>, code: i64 }"),
                 ("Envelope.Empty", "Envelope.Empty"),
+                ("size", "(): i64"),
             ],
             [(entry["name"], entry["signature"]) for entry in items],
         )
+
+    def test_methods_of_an_exported_enum_and_types_of_one_name_are_listed(self) -> None:
+        rows = {(entry["doc_module"], entry["qualified"]) for entry in api_inventory.build_inventory(ROOT)["items"]}
+        for row in (("toml", "Value.read"), ("yaml", "Value.keys"), ("xml", "Node.attr"),
+                    ("toml", "Report"), ("yaml", "Report"), ("xml", "Report"), ("xml", "Diagnostic")):
+            with self.subTest(row=row):
+                self.assertIn(row, rows)
+
+    def test_signatures_name_nothing_that_only_the_module_knows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "stdlib/sample"
+            module.mkdir(parents=True)
+            (module / "sample.xr").write_text(
+                """import { SampleError as Failure } from "std/sample/_error"
+const _LIMIT = 4096 // bytes
+export const LEVEL = 6
+export fn read(_LIMIT: bool, size: i64 = _LIMIT, level: i64 = LEVEL) throws(Failure) -> i64 { return 0 }
+""", encoding="utf-8")
+            items = api_inventory.collect_pure_stdlib(root)
+        self.assertIn("(_LIMIT: bool, size: i64 = 4096, level: i64 = LEVEL) throws(SampleError): i64",
+                      [entry["signature"] for entry in items])
 
     def test_struct_fields_and_constants_keep_their_defaults_and_types(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

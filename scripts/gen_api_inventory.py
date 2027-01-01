@@ -345,6 +345,7 @@ TOP_CONST_RE = re.compile(
     r"(?m)^(?:export\s+)?const\s+([A-Za-z_][A-Za-z0-9_]*)\s*"
     r"(?::\s*([^=\n]+))?\s*=\s*([^\n]+)"
 )
+IMPORT_NAMES_RE = re.compile(r"(?m)^import\s*\{([^}]*)\}\s*from\b")
 TYPE_ALIAS_RE = re.compile(
     r"(?m)^(?:export\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*=\s*"
 )
@@ -896,11 +897,25 @@ def parse_xray_exported_enums(root: Path, path: Path, text: str, module: str) ->
             if tokens[cursor].spelling != ",":
                 break
             cursor += 1
+        start = tokens[cursor].start
+        out.extend(parse_class_body(root, path, text, name, text[start:tokens[closing].start], start,
+                                    "stdlib-module", doc_surface, doc_module))
     return out
 
 
+def reader_signatures(text: str, exported: set[str], entries: list[dict[str, Any]]) -> None:
+    """Replace names that only the module itself knows by what they stand for."""
+    known = {alias: name for block in IMPORT_NAMES_RE.findall(text)
+             for name, alias in re.findall(r"(\w+)\s+as\s+(\w+)", block)}
+    known.update((match.group(1), " ".join(strip_line_comment(match.group(3)).split()))
+                 for match in TOP_CONST_RE.finditer(text) if match.group(1) not in exported)
+    for entry in entries:
+        entry["signature"] = re.sub(r"(?<!\.)\b[A-Za-z_]\w*\b(?!\s*:)",
+                                    lambda word: known.get(word.group(), word.group()), entry["signature"])
+
+
 def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     stdlib = root / "stdlib"
     for path in sorted(stdlib.glob("*/*.xr")):
         module = path.parent.name
@@ -911,6 +926,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
         if not exports:
             continue
         exported = set(exports)
+        out: list[dict[str, Any]] = []
         for match in TOP_CONST_RE.finditer(text):
             name = match.group(1)
             if name not in exported:
@@ -968,7 +984,9 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
                 module,
             )
         )
-    return out
+        reader_signatures(text, exported, out)
+        result.extend(out)
+    return result
 
 
 def native_type_items(root: Path, path: Path, text: str, native: gen_native_declarations.NativeType,
@@ -1206,7 +1224,7 @@ def collect_keywords(root: Path) -> list[dict[str, Any]]:
 
 
 def dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    seen: dict[tuple[str, ...], dict[str, Any]] = {}
     for entry in items:
         key = (
             entry.get("category", ""),
@@ -1214,6 +1232,7 @@ def dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             entry.get("name", ""),
             entry.get("kind", ""),
             entry.get("signature", ""),
+            entry.get("doc_module", ""),  # Several modules export a `Report`.
         )
         if key not in seen:
             seen[key] = entry
