@@ -9,6 +9,15 @@ xray_script_test(host_programs "lir;vm;native;concurrency" tests/host/run_host.p
     ARGS --binary $<TARGET_FILE:xray> --output ${PROJECT_BINARY_DIR}/host
     TIMEOUT 240 PROCESSORS 2)
 
+# The same where the system limits the threads and the processors of the program. A
+# sanitizer has threads of its own.
+if((WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN
+        AND NOT ENABLE_MSAN)
+    xray_script_test(host_limits "lir;vm;native;concurrency" tests/host/run_host.py
+        ARGS --binary $<TARGET_FILE:xray> --output ${PROJECT_BINARY_DIR}/host-limits --limits
+        TIMEOUT 240 PROCESSORS 4 SKIP_RETURN_CODE 77)
+endif()
+
 # The same on a system that refuses threads or does not answer a name lookup. A library
 # stands in for the system, which a sanitizer does already for the same functions.
 if(NOT WIN32 AND NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN AND NOT ENABLE_MSAN)

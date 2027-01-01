@@ -1,0 +1,33 @@
+// More tasks than workers compute until a line comes in, so that no worker is ever
+// without work. Each passes a checkpoint about every millisecond, and has to get the
+// same result every time.
+import { BufReader, File } from io
+
+fn spin(seed: i64) -> i64 {
+    var x = seed
+    for (i in 0..20000) { x = (x * 31 + i) % 1000003 }
+    return x
+}
+
+fn compute(seed: i64, stop: Atomic<bool>) -> i64 {
+    const first = spin(seed)
+    var wrong = 0
+    while (!stop.load()) {
+        wrong += spin(seed) == first ? 0 : 1
+        Task.checkpoint()
+    }
+    return wrong
+}
+
+fn run() {
+    const stop = Atomic<bool>(false)
+    var tasks: Array<Task<i64>> = []
+    for (i in 0..256) { tasks.push(go compute(i, stop)) }
+    _ = try! BufReader(File.stdin()).readLine()
+    stop.store(true)
+    var wrong = 0
+    for (task in tasks) { wrong += await task }
+    print("wrong: ${wrong}")
+}
+
+run()

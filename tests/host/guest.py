@@ -85,11 +85,13 @@ class Guest:
         return result.returncode, result.stdout_text(), result.stderr_text()
 
     @contextmanager
-    def start(self, *arguments, cwd: Path, limits: str = "", settings: Mapping[str, str] | None = None, **streams):
-        """Run the program beside the check, which kills it if it does not end."""
+    def start(self, *arguments, cwd: Path, limits: str = "", settings: Mapping[str, str] | None = None,
+              within: Sequence = (), **streams):
+        """Run the program beside the check, which kills it if it does not end. WITHIN is a command that
+        becomes the program once it has prepared something."""
         streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **streams}
-        with subprocess.Popen(self.line(arguments, limits), cwd=cwd, env=dict(self.environment, **(settings or {})),
-                              **streams) as process:
+        with subprocess.Popen([*within, *self.line(arguments, limits)], cwd=cwd,
+                              env=dict(self.environment, **(settings or {})), **streams) as process:
             try:
                 yield Child(process, cwd)
             finally:
