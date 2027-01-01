@@ -17,8 +17,6 @@ static bool rbc_state_payload(RbcStringAdmission *s, uint32_t slot, uint32_t kin
 static bool rbc_state_transfer(RbcStringAdmission *s, XrRbcOperands v) {
     if (v.op == XR_RBC_MODULE_BEGIN || v.op == XR_RBC_MODULE_READY || v.op == XR_RBC_STATE_RELEASE)
         return s->state[v.a] == RBC_STATE_BORROWED;
-    if (v.op == XR_RBC_STATE_PUBLISH)
-        return s->state[v.a] == RBC_STATE_REFERENCE && (s->origin[v.a] & 1u);
     if (v.op == XR_RBC_STATE_READ || v.op == XR_RBC_STATE_WRITE) {
         uint32_t reference = v.op == XR_RBC_STATE_READ ? v.b : v.a;
         if (s->state[reference] != RBC_STATE_REFERENCE || xr_rbc_state_kind(s->module, s->origin[reference]) != v.c)
@@ -42,7 +40,6 @@ static bool rbc_state_transfer(RbcStringAdmission *s, XrRbcOperands v) {
     if (v.op == XR_RBC_STATE_INITIALIZE)
         return s->state[v.a] == RBC_STATE_BORROWED && rbc_state_payload(s, access.value, kind);
     if (s->state[access.state] != RBC_STATE_BORROWED) return false;
-    if (v.op == XR_RBC_STATE_CONSTRUCT && !rbc_state_payload(s, access.value, kind)) return false;
     s->state[v.a] = RBC_STATE_REFERENCE;
     s->origin[v.a] = shape;
     return true;

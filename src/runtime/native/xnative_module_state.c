@@ -48,8 +48,7 @@ struct XrtModuleLayout {
     uint32_t *slot_counts;
 };
 enum { MODULE_EMPTY, MODULE_INITIALIZING, MODULE_READY };
-enum { SLOT_CONSTRUCTED = 1u, SLOT_PUBLISHED = 2u };
-struct XrtModuleRef { XrtModuleState *state; uint32_t slot; uint8_t required_flags; };
+struct XrtModuleRef { XrtModuleState *state; uint32_t slot; };
 typedef struct ModuleValidation {
     XrtValuePlanSpec spec;
     uint8_t *value;
@@ -62,11 +61,12 @@ struct XrtModuleState {
     XrtBillingOwner *billing;
     XrtLiteralRegistry literals;
     size_t bytes;
-    uint8_t *payload, *scratch, *flags, *modules;
-    uint32_t *construction, *publication, *remaining;
+    uint8_t *payload, *scratch, *modules;
+    bool *stored;
+    uint32_t *publication, *remaining;
     _Atomic(uint32_t) *published_at;
     _Atomic(uint32_t) committed_publications;
-    XrtModuleRef *initializers, *published;
+    XrtModuleRef *published;
     ModuleValidation *validation;
     /* Value objects of immutable members: immortal until this state drops. */
     XrtManagedHeader **immortal;
@@ -75,7 +75,7 @@ struct XrtModuleState {
      * that runs. */
     _Atomic(uint32_t) *holders;
     XrtManagedOps *keeper_ops;
-    uint32_t construction_count, publication_count;
+    uint32_t publication_count;
     /* The edits that have a part of some object or member out right now. */
     uint32_t edits;
     /* Set while an operation works on a member. */
@@ -163,9 +163,7 @@ XR_FUNCDEF void xrt_module_state_edits_abandon(XrtModuleState *state) {
 static bool module_reference_valid(const XrtModuleRef *reference) {
     if (!reference || !reference->state || !reference->state->layout ||
         reference->slot >= reference->state->layout->view.slot_count) return false;
-    XrtModuleState *state = reference->state;
-    return (reference == &state->initializers[reference->slot] && reference->required_flags == SLOT_CONSTRUCTED) ||
-        (reference == &state->published[reference->slot] && reference->required_flags == SLOT_PUBLISHED);
+    return reference == &reference->state->published[reference->slot];
 }
 static bool module_slot_mutable(const XrtModuleState *state, uint32_t slot) {
     return (state->layout->view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE) != 0;
@@ -174,8 +172,7 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
     if (!module_reference_valid(reference)) return false;
     const XrtModuleState *state = reference->state;
     uint32_t slot = reference->slot;
-    if (reference->required_flags == SLOT_CONSTRUCTED || module_slot_mutable(state, slot))
-        return (state->flags[slot] & reference->required_flags) == reference->required_flags;
+    if (module_slot_mutable(state, slot)) return state->stored[slot];
     /* Read the slot ticket before acquiring the commit that protects its
      * payload. A writer gives every member the same ticket and commits once. */
     uint32_t ticket = atomic_load_explicit(&state->published_at[slot], memory_order_relaxed);
@@ -185,7 +182,7 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
  * state drops, so readers on any thread take no exclusion: its fields form a
  * frozen domain, with neither a busy flag nor a cell guard. */
 static bool module_frozen_slot(const XrtModuleRef *reference) {
-    return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
+    return !module_slot_mutable(reference->state, reference->slot);
 }
 static void module_binding_left(void *context) {
     module_leave(((const XrtModuleRef *)context)->state);
@@ -383,13 +380,11 @@ static bool module_state_storage(XrtModuleState *state, const XrtModuleLayout *l
     size_t scratch = layout->scratch_size ? layout->scratch_size : 1;
     MODULE_PART(payload, payload, uint8_t, layout->view.payload_alignment);
     MODULE_PART(scratch, scratch, uint8_t, layout->view.payload_alignment);
-    MODULE_PART(flags, layout->view.slot_count, uint8_t, alignof(uint8_t));
+    MODULE_PART(stored, layout->view.slot_count, bool, alignof(bool));
     MODULE_PART(published_at, layout->view.slot_count, _Atomic(uint32_t), alignof(_Atomic(uint32_t)));
     MODULE_PART(modules, layout->view.module_count, uint8_t, alignof(uint8_t));
-    MODULE_PART(construction, layout->view.slot_count, uint32_t, alignof(uint32_t));
     MODULE_PART(publication, layout->view.slot_count, uint32_t, alignof(uint32_t));
     MODULE_PART(remaining, layout->view.module_count, uint32_t, alignof(uint32_t));
-    MODULE_PART(initializers, layout->view.slot_count, XrtModuleRef, alignof(XrtModuleRef));
     MODULE_PART(published, layout->view.slot_count, XrtModuleRef, alignof(XrtModuleRef));
     MODULE_PART(validation, layout->depth, ModuleValidation, alignof(ModuleValidation));
     MODULE_PART(holders, layout->view.slot_count, _Atomic(uint32_t), alignof(_Atomic(uint32_t)));
@@ -421,8 +416,7 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillin
     for (uint32_t s = 0; s < layout->view.slot_count; ++s) {
         atomic_init(&state->published_at[s], 0);
         atomic_init(&state->holders[s], 0);
-        state->initializers[s] = (XrtModuleRef){state, s, SLOT_CONSTRUCTED};
-        state->published[s] = (XrtModuleRef){state, s, SLOT_PUBLISHED};
+        state->published[s] = (XrtModuleRef){state, s};
         xrt_value_zero(module_slot_type(state, s)->plan, module_payload(state, s));
     }
     *out = state;
@@ -430,7 +424,7 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillin
 }
 /* The non-owning worker view lives in the same allocation as its execution.
  * It shares the original published references and never exposes a writable
- * slot, an initializer or the owner's mutation workspaces. */
+ * slot or the owner's mutation workspaces. */
 XRAY_API XrtModuleState *xrt_module_worker_view(const XrtModuleState *state) {
     return state ? state->owner + 1 : NULL;
 }
@@ -449,16 +443,9 @@ XRAY_API void xrt_module_state_clear(XrtModuleState *state) {
     module_keepers_abandon(state);
     state->busy = true;
     atomic_store_explicit(&state->committed_publications, 0, memory_order_release);
-    while (state->construction_count) {
-        uint32_t slot = state->construction[--state->construction_count];
-        if (state->flags[slot] == SLOT_CONSTRUCTED) {
-            state->flags[slot] = 0;
-            xrt_value_drop(module_slot_type(state, slot)->plan, module_payload(state, slot));
-        }
-    }
     while (state->publication_count) {
         uint32_t slot = state->publication[--state->publication_count];
-        state->flags[slot] = 0;
+        state->stored[slot] = false;
         atomic_store_explicit(&state->published_at[slot], 0, memory_order_relaxed);
         xrt_value_drop(module_slot_type(state, slot)->plan, module_payload(state, slot));
     }
@@ -498,9 +485,6 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_reach(XrtModuleState *state, XrtMan
     XrtManagedStatus status = XRT_MANAGED_OK;
     for (uint32_t n = 0; status == XRT_MANAGED_OK && n < state->publication_count; ++n)
         status = module_reach_slot(state, state->publication[n], walk);
-    for (uint32_t n = 0; status == XRT_MANAGED_OK && n < state->construction_count; ++n)
-        if (state->flags[state->construction[n]] == SLOT_CONSTRUCTED)
-            status = module_reach_slot(state, state->construction[n], walk);
     return status;
 }
 XR_UNUSED static bool module_dependencies_ready(const XrtModuleState *state, uint32_t module) {
@@ -535,42 +519,16 @@ static XrtManagedStatus module_initial_copy(XrtModuleState *state, uint32_t slot
     state->busy = false;
     return status;
 }
-XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t slot,
-    const void *value, XrtModuleRef **out) {
-    XRT_PROVEN(state && state->owner == state && !state->busy && out && !*out &&
-        slot < state->layout->view.slot_count, "construction names an owned State slot and empty output");
-    const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    XRT_PROVEN((spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
-        state->modules[spec->module] == MODULE_INITIALIZING, "its initializer constructs a mutable member once");
-    XrtManagedStatus status = module_initial_copy(state, slot, value);
-    if (status != XRT_MANAGED_OK) return status;
-    state->flags[slot] = SLOT_CONSTRUCTED;
-    state->construction[state->construction_count++] = slot;
-    *out = &state->initializers[slot];
-    return XRT_MANAGED_OK;
-}
 /* Owner-only bookkeeping precedes the release that a worker acquires. */
 static void module_commit_slot(XrtModuleState *state, uint32_t slot, uint32_t module) {
     XR_CHECK(state->publication_count < state->layout->view.slot_count,
         "each admitted slot publishes once between clears");
-    state->flags[slot] = SLOT_CONSTRUCTED | SLOT_PUBLISHED;
+    state->stored[slot] = true;
     state->publication[state->publication_count++] = slot;
     if (!module_slot_mutable(state, slot))
         atomic_store_explicit(&state->published_at[slot], state->publication_count, memory_order_relaxed);
     --state->remaining[module];
     atomic_store_explicit(&state->committed_publications, state->publication_count, memory_order_release);
-}
-
-XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *reference) {
-    XRT_PROVEN(xrt_module_reference_ready(reference) && !reference->state->busy &&
-        reference->required_flags == SLOT_CONSTRUCTED, "publication names a constructed member");
-    XrtModuleState *state = reference->state;
-    uint32_t slot = reference->slot;
-    const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    XRT_PROVEN(state->flags[slot] == SLOT_CONSTRUCTED && state->modules[spec->module] == MODULE_INITIALIZING,
-        "its initializer publishes a member once");
-    module_commit_slot(state, slot, spec->module);
-    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus module_immortal_reserve(XrtModuleState *state, size_t extra) {
     if (extra <= state->immortal_capacity - state->immortal_count) return XRT_MANAGED_OK;
@@ -607,8 +565,8 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
     XRT_PROVEN(state && state->owner == state && !state->busy && slot < state->layout->view.slot_count,
         "initialization names an owned State slot");
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    XRT_PROVEN(!(spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
-        state->modules[spec->module] == MODULE_INITIALIZING, "its initializer sets an immutable member once");
+    XRT_PROVEN(!state->stored[slot] && state->modules[spec->module] == MODULE_INITIALIZING,
+        "its initializer stores the first value of a member once");
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
     /* Any worker may read an immutable member. Its value objects become
@@ -616,7 +574,7 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
      * objects whose identity matters get shared counts instead, and so does
      * all of a member that ends before the state. */
     const ModuleType *type = module_slot_type(state, slot);
-    status = module_slot_released(state, slot) ?
+    if (!(spec->flags & XRT_MODULE_SLOT_MUTABLE)) status = module_slot_released(state, slot) ?
         xrt_value_publish(type->plan, module_payload(state, slot), state->billing) :
         module_immortalize(state, type->plan, module_payload(state, slot));
     if (status != XRT_MANAGED_OK) {

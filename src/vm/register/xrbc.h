@@ -149,11 +149,9 @@
     X(LEU, AB)                                                                                     \
     X(MODULE_BEGIN, ABX)                                                                           \
     X(MODULE_READY, ABX)                                                                           \
-    X(STATE_CONSTRUCT, ABX)                                                                        \
-    X(STATE_PUBLISH, A)                                                                            \
     X(STATE_INITIALIZE, ABX)                                                                       \
-    X(STATE_REFERENCE, ABX)                                                                        \
     X(STATE_RELEASE, ABX)                                                                          \
+    X(STATE_REFERENCE, ABX)                                                                        \
     X(STATE_READ, ABK8)                                                                            \
     X(STATE_WRITE, ABK8)                                                                            \
     X(AGGREGATE_ACCESS, ABX)                                                                        \
@@ -408,13 +406,9 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_NULLABLE_NONE, XR_RBC_NULLABLE_SOME, XR_RBC_NULLABLE_IS_SOME,
     XR_RBC_NULLABLE_UNWRAP,
     XR_RBC_AGGREGATE_STATE_READ, XR_RBC_AGGREGATE_STATE_WRITE,
-    XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
+    XR_RBC_AGGREGATE_STATE_INITIALIZE,
     XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_INDEX_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
     XR_RBC_FUNCTION_REFERENCE, XR_RBC_FUNCTION_CALL, XR_RBC_FUNCTION_RETURN,
-    XR_RBC_BOXED_NEW, XR_RBC_BOXED_RETAIN, XR_RBC_BOXED_DROP,
-    XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
-    XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
-    XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
     XR_RBC_AGGREGATE_UPDATE
 } XrRbcAggregateOperation;
 static inline bool xr_rbc_nullable_operation(XrRbcAggregateOperation operation) {

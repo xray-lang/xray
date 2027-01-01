@@ -123,7 +123,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_value_ref_point(c, v)) return;
     switch (v->op) {
         case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
-        case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
         case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:
         case XR_LIR_STATE_RELEASE: case XR_LIR_STATE_KEEP:
         case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:

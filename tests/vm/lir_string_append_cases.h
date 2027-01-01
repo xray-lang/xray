@@ -155,8 +155,7 @@ static XrLirModule *string_binding_fixture(uint32_t mode,XrLirFunction *root) {
     if (state) {
         XrLirValue owner={0}; OK(xr_lir_function_parameter(module,*root,0,&owner));
         managed_state_effect(module,block,XR_LIR_MODULE_BEGIN,&owner,1,0); XrLirValue args[]={owner,seed};
-        XrLirValue reference=managed_state_value(module,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,args,2,0);
-        managed_state_effect(module,block,XR_LIR_STATE_PUBLISH,&reference,1,0);
+        XrLirValue reference=managed_state_first(module,block,args,0);
         managed_state_effect(module,block,XR_LIR_MODULE_READY,&owner,1,0);
         managed_state_effect(module,block,XR_LIR_STRING_DROP,&seed,1,0);
         XrLirValue snapshot=managed_state_value(module,block,XR_LIR_STATE_READ,XR_LIR_STRING,&reference,1,0);

@@ -17,8 +17,8 @@ static XrtManagedStatus xr_rbc_state_caches(const XrtModuleLayout *layout, XrtMo
     XrtManagedStatus status = xrt_module_layout_view(layout,&view);
     if (status != XRT_MANAGED_OK || !view.slot_count) return status;
     size_t count = view.slot_count;
-    if (count > SIZE_MAX / sizeof(XrtModuleAccess) / 2) return XRT_MANAGED_OVERFLOW;
-    XrtModuleAccess *accesses = xr_calloc(count * 2,sizeof(*accesses));
+    if (count > SIZE_MAX / sizeof(XrtModuleAccess)) return XRT_MANAGED_OVERFLOW;
+    XrtModuleAccess *accesses = xr_calloc(count,sizeof(*accesses));
     if (!accesses) return XRT_MANAGED_OOM;
     *out = accesses;
     return XRT_MANAGED_OK;
@@ -28,7 +28,7 @@ static XrtManagedStatus xr_rbc_state_caches(const XrtModuleLayout *layout, XrtMo
  * of a slot that is not ready still passes through the State guard. */
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
-    XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];
+    XrtModuleAccess *access = &accesses[slot];
     if (!access->reference) xrt_module_status(xrt_module_access(state, slot, access), source);
     return access;
 }
@@ -142,11 +142,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
             xrt_module_ready(registers[a].state,word >> 16);
     } else if (op == XR_RBC_STATE_RELEASE) {
         status = xrt_module_release(registers[a].state,word >> 16);
-    } else if (op == XR_RBC_STATE_PUBLISH) {
-        status = xrt_module_publish(registers[a].state_ref->reference);
     } else {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
-        XrtModuleState *state = registers[op == XR_RBC_STATE_INITIALIZE ? a : row.state].state;
+        XrtModuleState *state = registers[a].state;
         XrtModuleAccess *published = rbc_published_slot(accesses, state, row.slot, source);
         if (!published) return rbc_failure_pending;
         union { uint64_t bits; XrtManagedHeader *borrow; } payload = {0};
@@ -155,16 +153,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
         else if (published->kind == XRT_VALUE_STRING)
             memcpy(&payload.borrow,&registers[row.value].bits,sizeof(payload.borrow));
         else if (!rbc_state_scalar_store(published->kind,registers[row.value].bits,&payload)) return XR_RBC_INVALID;
-        if (op == XR_RBC_STATE_INITIALIZE) status = xrt_module_initialize(state,row.slot,value);
-        else {
-            XrtModuleRef *reference = NULL;
-            status = xrt_module_construct(state,row.slot,value,&reference);
-            if (status == XRT_MANAGED_OK) {
-                XrtModuleAccess *initial = &accesses[(size_t)row.slot * 2];
-                status = xrt_module_reference_access(reference,initial);
-                if (status == XRT_MANAGED_OK) registers[a].state_ref = initial;
-            }
-        }
+        status = xrt_module_initialize(state,row.slot,value);
     }
     { XrtModuleStatus xrl_required = status;
     if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }

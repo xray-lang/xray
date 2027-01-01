@@ -1145,8 +1145,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_STRING_DECODE &&
         a.operation!=XR_RBC_VALUE_PRINT &&
         (a.first || a.count || (a.window && a.operation != XR_RBC_VALUE_CLASS_WRITE && a.operation != XR_RBC_VALUE_FIXED_SET))) return false;
-    if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
-        a.operation!=XR_RBC_VALUE_STATE_INITIALIZE &&
+    if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_INITIALIZE &&
         a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_SPAWN &&
         a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY && a.operation!=XR_RBC_VALUE_MAP &&
         a.operation!=XR_RBC_VALUE_DISPLAY && a.operation!=XR_RBC_VALUE_RECORD_FIELD && a.operation!=XR_RBC_VALUE_CLASS_FIELD &&
@@ -1541,15 +1540,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_STATE_WRITE:
         return !a.result && rbc_value_scalar(code,function,a.source,XR_RBC_STATE_REF) &&
             rbc_value_owner(module,code,a.other,false);
-    case XR_RBC_VALUE_STATE_CONSTRUCT: case XR_RBC_VALUE_STATE_INITIALIZE: {
+    case XR_RBC_VALUE_STATE_INITIALIZE: {
         const XrtModuleLayoutSpec *spec = module->state_spec;
         if (!spec || !spec->values || !spec->values->types || !spec->slots || a.index >= spec->slot_count ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_STATE) || !rbc_value_owner(module,code,a.other,false)) return false;
         XrtModuleSlotSpec slot = spec->slots[a.index];
-        if (!slot.type || slot.type > spec->values->type_count || slot.type != rbc_value_home(code,a.other)->type)
-            return false;
-        return a.operation == XR_RBC_VALUE_STATE_INITIALIZE ? !a.result && !(slot.flags & XRT_MODULE_SLOT_MUTABLE) :
-            (slot.flags & XRT_MODULE_SLOT_MUTABLE) && rbc_value_scalar(code,function,a.result,XR_RBC_STATE_REF);
+        return !a.result && slot.type && slot.type <= spec->values->type_count &&
+            slot.type == rbc_value_home(code,a.other)->type;
     }
     case XR_RBC_VALUE_INVOKE_INDIRECT: {
         if (!a.index || a.index>module->callable_type_count || !a.count || !code->arguments ||

@@ -40,8 +40,8 @@ static void test_raw_state_deferred_publication(void) {
     immediate(code, 0, XR_RBC_MODULE_BEGIN, 0, 0);
     immediate(code, 1, XR_RBC_STATE_REFERENCE, 2, 0);
     immediate(code, 2, XR_RBC_LOADI, 1, 37);
-    immediate(code, 3, XR_RBC_STATE_CONSTRUCT, 3, 1);
-    emit(code, 4, XR_RBC_STATE_PUBLISH, 3, 0, 0);
+    immediate(code, 3, XR_RBC_STATE_INITIALIZE, 0, 1);
+    immediate(code, 4, XR_RBC_MODULE_READY, 0, 0);
     emit(code, 5, XR_RBC_STATE_READ, 1, 2, XRT_VALUE_I64);
     emit(code, 6, XR_RBC_RET, 1, 0, 0);
     XrtSourceLocation points[] = {{.path="reference.xr", .path_length=12, .line=3, .column=1},
@@ -91,8 +91,8 @@ static void raw_state_transport(RawStateTransport *f) {
         XR_RBC_STATE_REF, XR_RBC_STATE_REF, XR_RBC_BITS, XR_RBC_BITS};
     memcpy(f->kinds, kinds, sizeof(kinds));
     const XrRbcStateAccess accesses[] = {
-        {0, 1, 2}, {1, 1, 2}, {2, 0, 2},
-        {0, 1, 0}, {1, 1, 0}, {2, 1, 0}, {3, 1, 0}, {3, 1, 6}
+        {0, 0, 2}, {1, 0, 2}, {2, 0, 2},
+        {0, 1, 0}, {1, 1, 0}, {2, 1, 0}, {3, 1, 0}, {3, 0, 6}
     };
     memcpy(f->accesses, accesses, sizeof(accesses));
     f->function = (XrRbcFunction){.code=f->code, .code_count=28, .register_count=7,
@@ -102,16 +102,16 @@ static void raw_state_transport(RawStateTransport *f) {
         .state_spec=&f->layout};
     immediate(f->code, 0, XR_RBC_MODULE_BEGIN, 1, 0);
     immediate(f->code, 1, XR_RBC_LOADI, 2, 11);
-    immediate(f->code, 2, XR_RBC_STATE_CONSTRUCT, 3, 0);
-    emit(f->code, 3, XR_RBC_STATE_PUBLISH, 3, 0, 0);
+    immediate(f->code, 2, XR_RBC_STATE_INITIALIZE, 1, 0);
+    immediate(f->code, 3, XR_RBC_STATE_REFERENCE, 3, 3);
     immediate(f->code, 4, XR_RBC_LOADI, 2, 1);
-    immediate(f->code, 5, XR_RBC_STATE_CONSTRUCT, 3, 1);
-    emit(f->code, 6, XR_RBC_STATE_PUBLISH, 3, 0, 0);
+    immediate(f->code, 5, XR_RBC_STATE_INITIALIZE, 1, 1);
+    immediate(f->code, 6, XR_RBC_STATE_REFERENCE, 3, 4);
     immediate(f->code, 7, XR_RBC_LOADI, 2, 33);
     immediate(f->code, 8, XR_RBC_STATE_INITIALIZE, 1, 2);
     immediate(f->code, 9, XR_RBC_LOADI, 6, 0);
-    immediate(f->code, 10, XR_RBC_STATE_CONSTRUCT, 3, 7);
-    emit(f->code, 11, XR_RBC_STATE_PUBLISH, 3, 0, 0);
+    immediate(f->code, 10, XR_RBC_STATE_INITIALIZE, 1, 7);
+    immediate(f->code, 11, XR_RBC_STATE_REFERENCE, 3, 6);
     immediate(f->code, 12, XR_RBC_LOADI, 6, 0);
     immediate(f->code, 13, XR_RBC_MODULE_READY, 1, 0);
     immediate(f->code, 14, XR_RBC_LOADI, 2, 0);
@@ -171,8 +171,6 @@ static void test_raw_state_spill_shapes(void) {
     immediate(f.code, 21, XR_RBC_STATE_REFERENCE, 3, 5);
     CHECK(execute(&f.module, 0, &choice, 1, &result) == XR_RBC_OK && result == 33);
     emit(f.code, 26, XR_RBC_STATE_WRITE, 4, 2, XRT_VALUE_I64);
-    reject_prepare(&f.module, 0, &choice, 1);
-    emit(f.code, 26, XR_RBC_STATE_PUBLISH, 4, 0, 0);
     reject_prepare(&f.module, 0, &choice, 1);
     emit(f.code, 26, XR_RBC_STATE_READ, 5, 4, XRT_VALUE_I64);
     immediate(f.code, 21, XR_RBC_STATE_REFERENCE, 3, 3);
@@ -330,7 +328,7 @@ static void test_raw_callable_state_requires_typed_transport(void) {
             .register_kinds=kinds,.register_kind_count=3,.state_accesses=&access,.state_access_count=1};
         XrRbcModule module={.functions=&function,.function_count=1,.state_spec=&spec};
         immediate(code,0,XR_RBC_MODULE_BEGIN,0,0);immediate(code,1,XR_RBC_LOADI,1,1);
-        immediate(code,2,mutable ? XR_RBC_STATE_CONSTRUCT : XR_RBC_STATE_INITIALIZE,mutable ? 2 : 0,0);
+        immediate(code,2,XR_RBC_STATE_INITIALIZE,0,0);
         emit(code,3,XR_RBC_RET0,0,0,0);
         reject_prepare(&module,0,NULL,0);
     }

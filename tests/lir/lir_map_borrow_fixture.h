@@ -41,17 +41,11 @@ static XrLirModule *map_binding_formal_fixture(unsigned operation,bool retained,
     XrLirValue rhs=retained ? ca_value(&c,block,XR_LIR_MAP_RETAIN,XR_LIR_MAP_STRING_I64,&map,1) : map;
     XrLirValue read={0};
     if (operation>=3) {
-        XrLirValue ref={0},arguments[]={state,rhs};
-        if (operation==4) {
-            ref=ca_value(&c,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,arguments,2);
-            mb_drop(&c,block,XR_LIR_STATE_PUBLISH,ref);
-        } else {
-            ref=ca_value(&c,block,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&state,1);
-            arguments[0]=operation==3 ? ref : state;
-            XrLirInstruction write={.op=operation==3 ? XR_LIR_STATE_WRITE : XR_LIR_STATE_INITIALIZE,
-                .type=XR_LIR_UNIT,.operands=arguments,.operand_count=2};
-            OK(xr_lir_emit_effect(c.module,block,&write));
-        }
+        XrLirValue ref=ca_value(&c,block,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&state,1);
+        XrLirValue arguments[]={operation==3 ? ref : state,rhs};
+        XrLirInstruction write={.op=operation==3 ? XR_LIR_STATE_WRITE : XR_LIR_STATE_INITIALIZE,
+            .type=XR_LIR_UNIT,.operands=arguments,.operand_count=2};
+        OK(xr_lir_emit_effect(c.module,block,&write));
         if (operation>=4) mb_drop(&c,block,XR_LIR_MODULE_READY,state);
         read=ca_value(&c,block,XR_LIR_STATE_READ,XR_LIR_MAP_STRING_I64,&ref,1);
     } else {
@@ -86,10 +80,10 @@ static XrLirModule *map_binding_formal_fixture(unsigned operation,bool retained,
     op=(XrLirInstruction){.op=XR_LIR_MAP_LITERAL_NEW,.type=XR_LIR_MAP_STRING_I64,.bits=ordinal,.operands=arguments,.operand_count=2};
     OK(xr_lir_emit_value(c.module,block,&op,&map));
     if (operation<4) {
-        XrLirValue empty=map_binding_empty(&c,block),construct[]={state,empty};
-        XrLirValue ref=ca_value(&c,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,construct,2);
-        mb_drop(&c,block,XR_LIR_MAP_DROP,empty);
-        mb_drop(&c,block,XR_LIR_STATE_PUBLISH,ref); mb_drop(&c,block,XR_LIR_MODULE_READY,state);
+        XrLirValue empty=map_binding_empty(&c,block),initial[]={state,empty};
+        OK(xr_lir_emit_effect(c.module,block,&(XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,
+            .operands=initial,.operand_count=2}));
+        mb_drop(&c,block,XR_LIR_MAP_DROP,empty); mb_drop(&c,block,XR_LIR_MODULE_READY,state);
     }
     arguments[0]=map; arguments[1]=state;
     op=(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=*helper,.operands=arguments,.operand_count=2};

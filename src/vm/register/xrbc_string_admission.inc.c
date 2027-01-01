@@ -302,7 +302,6 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_VALUE_ACCESS: return rbc_value_transfer(s, (uint32_t)v.immediate);
         case XR_RBC_AGGREGATE_ACCESS: return rbc_aggregate_transfer(s, (uint32_t)v.immediate);
         case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY:
-        case XR_RBC_STATE_CONSTRUCT: case XR_RBC_STATE_PUBLISH:
         case XR_RBC_STATE_INITIALIZE: case XR_RBC_STATE_REFERENCE: case XR_RBC_STATE_RELEASE:
         case XR_RBC_STATE_READ: case XR_RBC_STATE_WRITE:
             return rbc_state_transfer(s, v);

@@ -54,20 +54,11 @@ static SliceStateReadFixture slice_state_read_fixture_phase(XrLirType element, b
     XrLirValue array = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,
         .type=XR_LIR_ARRAY,.intrinsic=id,.operands=values,.operand_count=3});
     XrLirValue initial[] = {state,array};
-    if (phase == SLICE_STATE_UNINITIALIZED) {
-        c.reference = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,
-            .type=XR_LIR_STATE_REF,.operands=&state,.operand_count=1});
-    } else if (mutable) {
-        c.reference = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT,
-            .type=XR_LIR_STATE_REF,.operands=initial,.operand_count=2});
-        slice_state_read_effect(&c,(XrLirInstruction){.op=XR_LIR_STATE_PUBLISH,.type=XR_LIR_UNIT,
-            .operands=&c.reference,.operand_count=1});
-    } else {
+    if (phase != SLICE_STATE_UNINITIALIZED)
         slice_state_read_effect(&c,(XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,
             .operands=initial,.operand_count=2});
-        c.reference = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,
-            .type=XR_LIR_STATE_REF,.operands=&state,.operand_count=1});
-    }
+    c.reference = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,
+        .type=XR_LIR_STATE_REF,.operands=&state,.operand_count=1});
     slice_state_read_effect(&c,(XrLirInstruction){.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
         .operands=&array,.operand_count=1});
     if (phase == SLICE_STATE_READY) slice_state_read_effect(&c,(XrLirInstruction){.op=XR_LIR_MODULE_READY,.type=XR_LIR_UNIT,

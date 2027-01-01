@@ -32,7 +32,7 @@
     uint32_t aggregate_index = instruction >> 16; \
     XrRbcAggregateOperation aggregate_operation = function->aggregate_accesses[aggregate_index].operation; \
     bool aggregate_control = aggregate_operation >= XR_RBC_AGGREGATE_CALL && \
-        aggregate_operation <= XR_RBC_BOXED_STATE_INITIALIZE; \
+        aggregate_operation <= XR_RBC_FUNCTION_RETURN; \
     XrRbcStatus aggregate_status = aggregate_control ? \
         xr_rbc_aggregate_control(module, stack, function, aggregate_index, XR_RBC_SOURCE(), pc) : \
         xr_rbc_aggregate_step(module, stack, frame, function, aggregate_index, XR_RBC_SOURCE()); \

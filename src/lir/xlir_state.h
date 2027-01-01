@@ -81,13 +81,12 @@ XR_FUNC XrLirStatus xr_lir_state_entry(const XrLirModule *, XrLirFunction *);
 XR_FUNC XrLirStatus xr_lir_state_reference_view(const XrLirModule *, XrLirValue,
     XrLirStateReference *);
 
-/* MODULE_BEGIN/READY use bits as a module ordinal. STATE_CONSTRUCT,
- * INITIALIZE and REFERENCE use bits as a slot ordinal. All other state ops
- * require zero bits. STATE_RELEASE gives up a released slot at the end of its
+/* MODULE_BEGIN/READY use bits as a module ordinal. STATE_INITIALIZE and
+ * REFERENCE use bits as a slot ordinal. All other state ops require zero bits. STATE_RELEASE gives up a released slot at the end of its
  * initializer. STATE_KEEP makes the keeper that its bits name, for what can
  * outlive the initializer. READ produces the reference payload type. WRITE requires
- * an exactly matching payload and a mutable reference. PUBLISH is mutable-only.
- * CONSTRUCT/INITIALIZE/WRITE omit the value operand for the Unit payload.
+ * an exactly matching payload and a mutable reference.
+ * INITIALIZE/WRITE omit the value operand for the Unit payload.
  * STATE and STATE_REF have no constant, cast, native-result or user-return path.
  * General reference parameters/call windows remain outside this interface. */
 #endif // XLIR_STATE_H

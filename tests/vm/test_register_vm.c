@@ -1583,8 +1583,8 @@ static void test_module_capabilities(void) {
     uint32_t code[18];
     immediate(code, 0, XR_RBC_MODULE_BEGIN, 0, 0);
     immediate(code, 1, XR_RBC_LOADI, 1, 42);
-    immediate(code, 2, XR_RBC_STATE_CONSTRUCT, 2, 0);
-    emit(code, 3, XR_RBC_STATE_PUBLISH, 2, 0, 0);
+    immediate(code, 2, XR_RBC_STATE_INITIALIZE, 0, 0);
+    immediate(code, 3, XR_RBC_STATE_REFERENCE, 2, 1);
     immediate(code, 4, XR_RBC_MODULE_READY, 0, 0);
     immediate(code, 5, XR_RBC_LOADI, 3, 0);
     emit(code, 6, XR_RBC_EQ, 3, 3, 0);
@@ -1627,12 +1627,9 @@ static void test_module_capabilities(void) {
     module.state_spec = NULL;
     reject_prepare(&module, 0, NULL, 0);
     module.state_spec = &layout;
-    /* INITIALIZE cannot replace the construction/publication of a mutable slot. */
-    immediate(code, 2, XR_RBC_STATE_INITIALIZE, 0, 0);
-    emit(code, 3, XR_RBC_RET0, 0, 0, 0);
-    function.code_count = 4;
+    /* INITIALIZE takes the State from its own operand, so its row names none. */
+    accesses[0].state = 2;
     reject_prepare(&module, 0, NULL, 0);
-
 }
 
 #include "register_state_cases.h"

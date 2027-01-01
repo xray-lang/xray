@@ -489,11 +489,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_STATE_KEEP:
         return rbc_value_flow_read(state,code,access.source,&incoming) && incoming.value.state==RBC_STATE_BORROWED &&
             rbc_value_flow_taken(state,code,access.result);
-    case XR_RBC_VALUE_STATE_CONSTRUCT: case XR_RBC_VALUE_STATE_INITIALIZE:
-        if (!rbc_value_flow_read(state,code,access.source,&incoming) || incoming.value.state!=RBC_STATE_BORROWED)
-            return false;
-        return access.operation==XR_RBC_VALUE_STATE_INITIALIZE || rbc_value_flow_write(state,code,access.result,
-            (RbcValueEdgeState){.value={xr_rbc_state_shape(state->module,access.index),RBC_STATE_REFERENCE}});
+    case XR_RBC_VALUE_STATE_INITIALIZE:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && incoming.value.state==RBC_STATE_BORROWED;
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: case XR_RBC_VALUE_INVOKE_INDIRECT: {
         bool indirect=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
         const XrRbcValueCode *callee=indirect ? NULL : xr_rbc_module_value_code(state->module,access.index);

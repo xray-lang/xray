@@ -63,10 +63,10 @@ static XrLirStatus string_ref_fixture(XrLirModule **output) {
     op=(XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&text,.operand_count=1};
     STRING_TRY(xr_lir_emit_value(m,body,&op,&cell));
     args[1]=text;
-    op=(XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT,.type=XR_LIR_STATE_REF,.operands=args,.operand_count=2};
-    STRING_TRY(xr_lir_emit_value(m,body,&op,&state));
-    op=(XrLirInstruction){.op=XR_LIR_STATE_PUBLISH,.type=XR_LIR_UNIT,.operands=&state,.operand_count=1};
+    op=(XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,.operands=args,.operand_count=2};
     STRING_TRY(xr_lir_emit_effect(m,body,&op));
+    op=(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,.type=XR_LIR_STATE_REF,.operands=args,.operand_count=1};
+    STRING_TRY(xr_lir_emit_value(m,body,&op,&state));
     for (uint32_t kind=0;kind<2;++kind) {
         STRING_TRY(xr_lir_string_operation(m,kind ? XR_LIR_STRING_OP_BORROW_STATE : XR_LIR_STRING_OP_BORROW_CELL,&intrinsic));
         XrLirValue binding=kind ? state : cell;

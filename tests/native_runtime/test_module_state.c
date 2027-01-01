@@ -28,12 +28,6 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define BAD(c) CHECK((c) == XRT_MANAGED_ARGUMENT)
-/* The binding of a State's member, whether or not it is ready. */
-static XrtModuleRef *member_of(const XrtModuleState *state, uint32_t slot) {
-    XrtModuleAccess access = {0};
-    OK(xrt_module_access(state, slot, &access));
-    return access.reference;
-}
 typedef struct MaybeString { uint8_t tag; XrtManagedHeader *value; } MaybeString;
 typedef struct Pair { XrtManagedHeader *left; MaybeString right; int64_t score; } Pair;
 _Static_assert(sizeof(Pair) == 32 && offsetof(Pair, right.value) == 16, "typed C uses the shared inline layout");
@@ -389,9 +383,9 @@ static void atomic_record(void) {
     XrtModuleRef *reference = NULL;
     OK(xrt_module_begin(state,0));
     const Pair partial = {NULL,{1,borrow(frame,1)},17};
-    REJECT_PROVEN("compiled code stores admitted values", xrt_module_construct(state,0,&partial,&reference));
-    OK(xrt_module_construct(state,0,&old,&reference));
-    OK(xrt_module_publish(reference)); OK(xrt_module_ready(state,0));
+    REJECT_PROVEN("compiled code stores admitted values", xrt_module_initialize(state,0,&partial));
+    OK(xrt_module_initialize(state,0,&old));
+    reference = member_of(state, 0); OK(xrt_module_ready(state,0));
     OK(xrt_managed_slot_drop(frame,0)); OK(xrt_managed_slot_drop(frame,1));
     const void *payload = NULL; OK(xrt_module_borrow(reference,&payload));
     CHECK(atomic_load(&old.left->references) == 1 && atomic_load(&old.right.value->references) == 1);
@@ -456,7 +450,7 @@ static void family_borrows(void) {
     OK(xrt_module_begin(state,0)); XrtModuleRef *references[5] = {0};
     for (uint32_t i = 0; i < 5; ++i) {
         XrtManagedHeader *owner = borrow(frame,i + 1);
-        OK(xrt_module_construct(state,i,&owner,&references[i])); OK(xrt_module_publish(references[i]));
+        OK(xrt_module_initialize(state,i,&owner)); references[i] = member_of(state, i);
         OK(xrt_managed_slot_drop(frame,i + 1));
     }
     OK(xrt_module_ready(state,0));
@@ -508,10 +502,7 @@ static void array_state_guards(void) {
         XrtExternalOwner external; OK(xrt_module_external_owner(published.reference,0,&external));
         XrtPlace binding={.external=&external,.nulls=XRT_PLACE_NONNULL};
         XrtArrayUpdate update={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_I64,.value.i64=42}};
-        if (mutable) {
-            XrtModuleRef *initial=NULL; OK(xrt_module_construct(state,0,&array,&initial));
-            OK(xrt_module_publish(initial));
-        } else OK(xrt_module_initialize(state,0,&array));
+        OK(xrt_module_initialize(state,0,&array));
         OK(xrt_managed_slot_drop(frame,0)); OK(xrt_module_ready(state,0));
         const XrtManagedHeader *read=NULL; OK(xrt_place_borrow(binding,&read)); CHECK(read==array);
         xrt_billing_owner_fail_after(billing,0);
@@ -553,15 +544,8 @@ static void compact_array_state(bool rune, bool mutable) {
     OK(xrt_module_state_new(layout,billing,&state));
     OK(xrt_module_begin(state,0));
     XrtManagedHeader *original = borrow(frame,0), *wrong = borrow(frame,1);
-    if (mutable) {
-        XrtModuleRef *initial = NULL;
-        REJECT_PROVEN("compiled code stores admitted values", xrt_module_construct(state,0,&wrong,&initial));
-        OK(xrt_module_construct(state,0,&original,&initial));
-        OK(xrt_module_publish(initial));
-    } else {
-        REJECT_PROVEN("compiled code stores admitted values", xrt_module_initialize(state,0,&wrong));
-        OK(xrt_module_initialize(state,0,&original));
-    }
+    REJECT_PROVEN("compiled code stores admitted values", xrt_module_initialize(state,0,&wrong));
+    OK(xrt_module_initialize(state,0,&original));
     OK(xrt_module_ready(state,0));
     XrtModuleRef *reference = NULL;
     reference = member_of(state, 0);
@@ -645,8 +629,8 @@ static void inline_array_state(void) {
     XrtManagedHeader *right = borrow(frame,0);
     XrtModuleRef *reference = NULL;
     OK(xrt_module_begin(state,0));
-    OK(xrt_module_construct(state,0,&right,&reference));
-    OK(xrt_module_publish(reference));
+    OK(xrt_module_initialize(state,0,&right));
+    reference = member_of(state, 0);
     OK(xrt_module_ready(state,0));
     XrtManagedHeader *read = NULL;
     OK(xrt_module_copy(reference,&read));
@@ -716,8 +700,8 @@ static void local_byte_sender_array_state(void) {
     XrtManagedHeader *original = borrow(frame, 0), *empty = borrow(frame, 3);
     XrtModuleRef *ref = NULL;
     OK(xrt_module_begin(state, 0));
-    OK(xrt_module_construct(state, 0, &original, &ref));
-    OK(xrt_module_publish(ref));
+    OK(xrt_module_initialize(state, 0, &original));
+    ref = member_of(state, 0);
     OK(xrt_module_ready(state, 0));
     XrtExternalOwner external;
     OK(xrt_module_external_owner(ref, 0, &external));
@@ -839,7 +823,7 @@ static void deep_nullable(void) {
     XrtModuleLayout *layout = NULL; OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
     xr_free(rows); XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
     OK(xrt_module_begin(state,0)); uint8_t bytes[COUNT]; memset(bytes,1,sizeof(bytes)); bytes[COUNT - 1] = 0;
-    XrtModuleRef *reference = NULL; OK(xrt_module_construct(state,0,bytes,&reference)); OK(xrt_module_publish(reference));
+    XrtModuleRef *reference = NULL; OK(xrt_module_initialize(state,0,bytes)); reference = member_of(state, 0);
     OK(xrt_module_ready(state,0));
     xrt_billing_owner_fail_after(billing,0); bytes[0] = 0; OK(xrt_module_replace(reference,bytes));
     const void *payload = NULL; OK(xrt_module_borrow(reference,&payload));
@@ -926,8 +910,8 @@ static void nullable_class_state(void) {
     XrtManagedHeader *right = borrow(frame,0);
     XrtModuleRef *reference = NULL;
     OK(xrt_module_begin(state,0));
-    OK(xrt_module_construct(state,0,&(MaybeClass){1,right},&reference));
-    OK(xrt_module_publish(reference)); OK(xrt_module_ready(state,0));
+    OK(xrt_module_initialize(state,0,&(MaybeClass){1,right}));
+    reference = member_of(state, 0); OK(xrt_module_ready(state,0));
     MaybeClass snapshot = {0}; OK(xrt_module_copy(reference,&snapshot));
     CHECK(snapshot.tag == 1 && snapshot.value == right);
     OK(xrt_module_replace(reference,&(MaybeClass){0}));
@@ -991,8 +975,8 @@ static void immortal_constraints(void) {
         OK(SLOT_INTO(frame, 1, xrt_array_backing_i64_create(&setup, numbers + 1, 1, 1, &slot_out)));
         XrtManagedHeader *first = borrow(frame, 0), *second = borrow(frame, 1);
         XrtModuleRef *variable = NULL;
-        OK(xrt_module_begin(variables, 0)); OK(xrt_module_construct(variables, 0, &first, &variable));
-        OK(xrt_module_publish(variable)); OK(xrt_module_ready(variables, 0));
+        OK(xrt_module_begin(variables, 0)); OK(xrt_module_initialize(variables, 0, &first));
+        variable = member_of(variables, 0); OK(xrt_module_ready(variables, 0));
         CHECK(xr_signed_rc_read(&first->references) == 2);
         OK(xrt_module_replace(variable, &second));
         CHECK(xr_signed_rc_read(&first->references) == 1 && xr_signed_rc_read(&second->references) == 2);
@@ -1045,10 +1029,6 @@ static void immortal_stops_at_class(void) {
 
 static unsigned drained;
 static void drain(void) { ++drained; }
-static void set_variable(XrtModuleState *state, uint32_t slot, const void *value) {
-    XrtModuleRef *reference = NULL;
-    OK(xrt_module_construct(state,slot,value,&reference)); OK(xrt_module_publish(reference));
-}
 /* What a release leaves for later runs once, behind the last edit and outside
  * any operation on a member. */
 static void deferred_work(void) {
@@ -1070,7 +1050,7 @@ static void deferred_work(void) {
     XrtBackingTypes setup = {0}; OK(xrt_backing_types_init(billing,&setup));
     XrtManagedHeader *text = NULL; OK(xrt_string_backing_create(&setup,"text",4,0,&text));
     int64_t number = 7;
-    set_variable(state,0,&text); set_variable(state,1,&number);
+    OK(xrt_module_initialize(state,0,&text)); OK(xrt_module_initialize(state,1,&number));
     xrt_managed_drop(text); OK(xrt_module_ready(state,0));
     XrtModuleRef *binding = NULL, *scalar = NULL;
     binding = member_of(state, 0); scalar = member_of(state, 1);
@@ -1101,8 +1081,8 @@ static void deferred_work(void) {
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
     puts("deferred work waits for the last edit of a State");
 }
-/* The walk finds the objects of ready members and of those still under
- * construction, shared and immortal ones included, each of them once. */
+/* The walk finds the objects of ready members, shared and immortal ones
+ * included, each of them once. */
 static void reached_members(void) {
     Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
     XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){1,2,1,6},4,true);
@@ -1115,16 +1095,14 @@ static void reached_members(void) {
     OK(xrt_array_backing_string_create(&setup,texts,1,1,&items));
     int64_t number = 7;
     OK(xrt_module_begin(state,0));
-    /* The order is that of the publications, not of the members. */
-    XrtModuleRef *pending = NULL;
-    set_variable(state,3,&items); set_variable(state,1,&number); set_variable(state,2,&first);
-    OK(xrt_module_construct(state,0,&first,&pending));
+    /* The order is that of the first values, not of the members. */
+    OK(xrt_module_initialize(state,3,&items)); OK(xrt_module_initialize(state,1,&number)); OK(xrt_module_initialize(state,2,&first));
+    OK(xrt_module_initialize(state,0,&first));
     XrtManagedPublication walk = {.billing=billing};
     OK(xrt_module_state_reach(state,&walk));
     XrtManagedHeader **nodes = xrt_managed_reach_nodes(&walk);
     CHECK(walk.count == 3 && nodes[0] == items && nodes[1] == second && nodes[2] == first);
     xrt_managed_publication_discard(&walk);
-    OK(xrt_module_publish(pending));
     xrt_managed_drop(items); xrt_managed_drop(second); xrt_managed_drop(first);
     xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
     xrt_backing_types_drop(&setup); xrt_billing_owner_drop(billing);
@@ -1211,7 +1189,7 @@ static void function_state(void) {
     OK(xrt_module_begin(state,0)); XrtModuleRef *reference = NULL;
     /* The caller has already admitted a function that never waits. Independent plans
      * and the actual stronger Env signature do not change this value's type. */
-    OK(xrt_module_construct(state,0,&first,&reference)); OK(xrt_module_publish(reference));
+    OK(xrt_module_initialize(state,0,&first)); reference = member_of(state, 0);
     OK(xrt_module_initialize(state,1,&first)); OK(xrt_module_ready(state,0));
     const void *payload = NULL; OK(xrt_module_borrow(reference,&payload)); check_function(payload,first);
     XrtExternalOwner external = {0}; OK(xrt_module_external_owner(reference,0,&external));
@@ -1289,8 +1267,8 @@ static void payloadless_sum_state(void) {
     OK(xrt_module_begin(state,0));
     uint16_t first = 17, last = 256;
     XrtModuleRef *reference = NULL;
-    OK(xrt_module_construct(state,0,&first,&reference));
-    OK(xrt_module_publish(reference));
+    OK(xrt_module_initialize(state,0,&first));
+    reference = member_of(state, 0);
     OK(xrt_module_initialize(state,1,&last));
     OK(xrt_module_ready(state,0));
     uint16_t snapshot = 0;
@@ -1342,8 +1320,8 @@ static void wide_string_state(void) {
     incoming[WIDTH-1] = last;
     XrtModuleRef *ref = NULL;
     OK(xrt_module_begin(state,0));
-    OK(xrt_module_construct(state,0,original,&ref));
-    OK(xrt_module_publish(ref));
+    OK(xrt_module_initialize(state,0,original));
+    ref = member_of(state, 0);
     OK(xrt_module_ready(state,0));
     const void *payload = NULL;
     OK(xrt_module_borrow(ref,&payload));
@@ -1396,8 +1374,8 @@ static void tagged_string_state(void) {
     MaybeString previous = {1,borrow(frame,0)}, next = {1,borrow(frame,1)};
     XrtModuleRef *ref = NULL;
     OK(xrt_module_begin(state,0));
-    OK(xrt_module_construct(state,0,&previous,&ref));
-    OK(xrt_module_publish(ref));
+    OK(xrt_module_initialize(state,0,&previous));
+    ref = member_of(state, 0);
     OK(xrt_module_ready(state,0));
     int32_t before = atomic_exchange(&next.value->references,INT32_MAX);
     CHECK(xrt_module_replace(ref,&next) == XRT_MANAGED_REFCOUNT);
@@ -1469,8 +1447,8 @@ static void recursive_sum_state_identity(void) {
     const RecursiveValue next = {.tag=BRANCH,.payload.children=borrow(frame,2)};
     XrtModuleRef *ref = NULL;
     OK(xrt_module_begin(state,0));
-    OK(xrt_module_construct(state,0,&previous,&ref));
-    OK(xrt_module_publish(ref));
+    OK(xrt_module_initialize(state,0,&previous));
+    ref = member_of(state, 0);
     OK(xrt_module_ready(state,0));
 
     RecursiveValue snapshot = {0}, updated = {0};

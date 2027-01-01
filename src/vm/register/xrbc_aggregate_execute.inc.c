@@ -44,11 +44,10 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
     XrRbcFrame *frame, const XrRbcFunction *f, uint32_t index, uint32_t source) {
     XrRbcAggregateAccess access = f->aggregate_accesses[index];
     bool read = access.operation == XR_RBC_AGGREGATE_STATE_READ;
-    bool construct = access.operation == XR_RBC_AGGREGATE_STATE_CONSTRUCT;
     bool initialize = access.operation == XR_RBC_AGGREGATE_STATE_INITIALIZE;
     XrRbcArrayLocation operand = f->aggregate_operands[access.first];
     XrtModuleAccess *reference = NULL;
-    if (!construct && !initialize) {
+    if (!initialize) {
         reference = xr_rbc_aggregate_scalar(stack, frame, operand)->state_ref;
         if (!xrt_module_reference_ready(reference->reference)) xrt_fatal_typed(xrt_exec_current(), XR_ERR_MOD_UNINITIALIZED, source);
     }
@@ -71,21 +70,9 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
         return XR_RBC_OK;
     }
     if (packed) xr_rbc_aggregate_pack(type, bytes, lanes);
-    XrtManagedStatus status;
-    if (construct || initialize) {
-        XrtModuleState *state = xr_rbc_aggregate_scalar(stack, frame, operand)->state;
-        if (initialize) status = xrt_module_initialize(state, access.slot, payload);
-        else {
-            XrtModuleRef *created = NULL;
-            status = xrt_module_construct(state, access.slot, payload, &created);
-            if (status == XRT_MANAGED_OK) {
-                reference = &stack->module_accesses[(size_t)access.slot * 2];
-                status = xrt_module_reference_access(created, reference);
-                if (status == XRT_MANAGED_OK) xr_rbc_aggregate_scalar(stack, frame, access.result)->state_ref = reference;
-            }
-        }
-    } else status = xrt_module_replace(reference->reference, payload);
-    { XrtModuleStatus xrl_required = status;
+    { XrtModuleStatus xrl_required = initialize ?
+        xrt_module_initialize(xr_rbc_aggregate_scalar(stack, frame, operand)->state, access.slot, payload) :
+        xrt_module_replace(reference->reference, payload);
     if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }
     return XR_RBC_OK;
 }

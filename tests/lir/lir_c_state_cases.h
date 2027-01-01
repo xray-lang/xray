@@ -35,10 +35,12 @@ static void c_state_reference_cycle(uint64_t rounds) {
     c_state_effect(entry, XR_LIR_MODULE_BEGIN, state);
     for (uint32_t slot = 0; slot < 2; ++slot) {
         XrLirValue operands[] = {state, constant(entry, XR_LIR_I64, 11u * (slot + 1))};
-        XrLirInstruction instruction = {.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
+        XrLirInstruction instruction = {.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT,
             .operands=operands, .operand_count=2, .bits=slot};
+        OK(xr_lir_emit_effect(module, entry, &instruction));
+        instruction = (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF,
+            .operands=&state, .operand_count=1, .bits=slot};
         OK(xr_lir_emit_value(module, entry, &instruction, &references[slot]));
-        c_state_effect(entry, XR_LIR_STATE_PUBLISH, references[slot]);
     }
     c_state_effect(entry, XR_LIR_MODULE_READY, state);
     XrLirType types[] = {XR_LIR_STATE_REF, XR_LIR_STATE_REF, XR_LIR_I64};

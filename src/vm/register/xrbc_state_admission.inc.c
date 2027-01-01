@@ -188,7 +188,6 @@ static bool xr_rbc_state_instruction_valid(const XrRbcModule *module, const XrRb
     if (op == XR_RBC_STATE_RELEASE)
         return rbc_register_kind(function,a) == XR_RBC_STATE && index < spec->slot_count &&
             (spec->slots[index].flags & XRT_MODULE_SLOT_RELEASED);
-    if (op == XR_RBC_STATE_PUBLISH) return !b && !c && rbc_register_kind(function,a) == XR_RBC_STATE_REF;
     XrRbcRegisterKind payload = XR_RBC_BITS;
     if (op == XR_RBC_STATE_READ || op == XR_RBC_STATE_WRITE) {
         if (b >= function->register_count || !rbc_state_register_kind(c,&payload)) return false;
@@ -204,15 +203,11 @@ static bool xr_rbc_state_instruction_valid(const XrRbcModule *module, const XrRb
     XrRbcStateAccess access = function->state_accesses[index];
     const XrtModuleSlotSpec *slot = &spec->slots[access.slot];
     XrtValueKind kind = spec->values->types[slot->type - 1].kind;
-    if (op != XR_RBC_STATE_REFERENCE && !rbc_state_register_kind(kind,&payload)) return false;
-    if (op == XR_RBC_STATE_INITIALIZE)
-        return !(slot->flags & XRT_MODULE_SLOT_MUTABLE) && !access.state &&
-            rbc_register_kind(function,a) == XR_RBC_STATE &&
-            (kind == XRT_VALUE_UNIT ? !access.value : rbc_register_kind(function,access.value) == payload);
-    if (rbc_register_kind(function,a) != XR_RBC_STATE_REF ||
-        rbc_register_kind(function,access.state) != XR_RBC_STATE) return false;
-    if (op == XR_RBC_STATE_REFERENCE) return !access.value;
-    return op == XR_RBC_STATE_CONSTRUCT && (slot->flags & XRT_MODULE_SLOT_MUTABLE) &&
+    if (op == XR_RBC_STATE_REFERENCE)
+        return !access.value && rbc_register_kind(function,a) == XR_RBC_STATE_REF &&
+            rbc_register_kind(function,access.state) == XR_RBC_STATE;
+    return op == XR_RBC_STATE_INITIALIZE && rbc_state_register_kind(kind,&payload) && !access.state &&
+        rbc_register_kind(function,a) == XR_RBC_STATE &&
         (kind == XRT_VALUE_UNIT ? !access.value : rbc_register_kind(function,access.value) == payload);
 }
 static uint32_t xr_rbc_state_shape(const XrRbcModule *module, uint32_t slot) {

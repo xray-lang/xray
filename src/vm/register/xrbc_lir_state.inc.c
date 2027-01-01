@@ -21,7 +21,6 @@ static bool rbc_lir_state_instruction(RbcLirCompiler *c, const XrLirInstructionV
         return rbc_lir_emit(c, i->op == XR_LIR_MODULE_BEGIN ? XR_RBC_MODULE_BEGIN : XR_RBC_MODULE_READY,
             first, 0, 0, (int64_t)i->bits);
     if (i->op == XR_LIR_STATE_RELEASE) return rbc_lir_emit(c, XR_RBC_STATE_RELEASE, first, 0, 0, (int64_t)i->bits);
-    if (i->op == XR_LIR_STATE_PUBLISH) return rbc_lir_emit(c, XR_RBC_STATE_PUBLISH, first, 0, 0, 0);
     if (i->op == XR_LIR_STATE_READ || i->op == XR_LIR_STATE_WRITE) {
         XrLirStateReference shape = {0};
         XrtValueKind kind;
@@ -41,7 +40,6 @@ static bool rbc_lir_state_instruction(RbcLirCompiler *c, const XrLirInstructionV
     uint32_t index = (uint32_t)c->state_access_count++;
     c->state_accesses[index] = (XrRbcStateAccess){(uint32_t)i->bits,
         i->op == XR_LIR_STATE_INITIALIZE ? 0 : first, i->operand_count == 2 ? c->slots[i->operands[1]] : 0};
-    XrRbcOp op = i->op == XR_LIR_STATE_CONSTRUCT ? XR_RBC_STATE_CONSTRUCT :
-        i->op == XR_LIR_STATE_INITIALIZE ? XR_RBC_STATE_INITIALIZE : XR_RBC_STATE_REFERENCE;
-    return rbc_lir_emit(c, op, i->op == XR_LIR_STATE_INITIALIZE ? first : result, 0, 0, index);
+    return i->op == XR_LIR_STATE_INITIALIZE ? rbc_lir_emit(c, XR_RBC_STATE_INITIALIZE, first, 0, 0, index) :
+        rbc_lir_emit(c, XR_RBC_STATE_REFERENCE, result, 0, 0, index);
 }

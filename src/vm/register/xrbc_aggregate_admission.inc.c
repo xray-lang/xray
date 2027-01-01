@@ -82,22 +82,19 @@ static bool rbc_nullable_access_valid(const XrRbcModule *module, const XrRbcFunc
 static bool rbc_aggregate_state_valid(const XrRbcModule *module, const XrRbcFunction *f,
     XrRbcAggregateAccess access) {
     bool read = access.operation == XR_RBC_AGGREGATE_STATE_READ;
-    bool construct = access.operation == XR_RBC_AGGREGATE_STATE_CONSTRUCT;
     bool initialize = access.operation == XR_RBC_AGGREGATE_STATE_INITIALIZE;
     uint32_t home = read ? access.destination : access.source;
     if (access.count != 1 || home >= f->aggregate_value_count ||
         (read ? access.source != 0 : access.destination != 0)) return false;
     XrRbcArrayLocation operand = f->aggregate_operands[access.first];
-    if (!construct && (access.result.index || access.result.spill)) return false;
-    if (!construct && !initialize)
+    if (access.result.index || access.result.spill) return false;
+    if (!initialize)
         return !access.slot && rbc_aggregate_reference_location(f, operand);
     const XrtModuleLayoutSpec *spec = module->state_spec;
     if (!spec || !spec->slots || access.slot >= spec->slot_count || operand.spill ||
         rbc_register_kind(f, operand.index) != XR_RBC_STATE) return false;
     XrtModuleSlotSpec slot = spec->slots[access.slot];
-    return rbc_aggregate_state_type(module, f->aggregate_values[home].type, slot.type) &&
-        (initialize ? !(slot.flags & XRT_MODULE_SLOT_MUTABLE) :
-         (slot.flags & XRT_MODULE_SLOT_MUTABLE) && rbc_aggregate_reference_location(f, access.result));
+    return rbc_aggregate_state_type(module, f->aggregate_values[home].type, slot.type);
 }
 
 static bool rbc_aggregate_call_valid(const XrRbcModule *module, const XrRbcFunction *f,

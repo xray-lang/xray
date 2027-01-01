@@ -68,12 +68,12 @@ static XrLirStatus array_ref_fixture(XrLirType element, XrLirModule **output) {
         .operands=&array, .operand_count=1};
     ARRAY_REF_TRY(xr_lir_emit_value(m, body, &op, &cell));
     values[0] = state; values[1] = array;
-    op = (XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
+    op = (XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT,
         .operands=values, .operand_count=2};
-    ARRAY_REF_TRY(xr_lir_emit_value(m, body, &op, &reference));
-    op = (XrLirInstruction){.op=XR_LIR_STATE_PUBLISH, .type=XR_LIR_UNIT,
-        .operands=&reference, .operand_count=1};
     ARRAY_REF_TRY(xr_lir_emit_effect(m, body, &op));
+    op = (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF,
+        .operands=&state, .operand_count=1};
+    ARRAY_REF_TRY(xr_lir_emit_value(m, body, &op, &reference));
     op = (XrLirInstruction){.op=XR_LIR_MODULE_READY, .type=XR_LIR_UNIT,
         .operands=&state, .operand_count=1};
     ARRAY_REF_TRY(xr_lir_emit_effect(m, body, &op));

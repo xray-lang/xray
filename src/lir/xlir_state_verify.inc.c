@@ -80,30 +80,23 @@ static bool lir_state_instruction_types(const XrLirModule *m, const XrLirFunctio
     if (v->op == XR_LIR_STATE_RELEASE)
         return v->type == XR_LIR_UNIT && a == XR_LIR_STATE && v->bits < m->state_layout.slot_count &&
             m->state_layout.slots[v->bits].released;
-    if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_INITIALIZE ||
-        v->op == XR_LIR_STATE_REFERENCE) {
+    if (v->op == XR_LIR_STATE_INITIALIZE || v->op == XR_LIR_STATE_REFERENCE) {
         if (a != XR_LIR_STATE || v->bits >= m->state_layout.slot_count) return false;
         const XrLirStateSlot *slot = &m->state_layout.slots[v->bits];
-        if (v->op != XR_LIR_STATE_REFERENCE &&
-            v->operand_count != (slot->payload == XR_LIR_UNIT ? 1u : 2u)) return false;
-        if (v->op == XR_LIR_STATE_INITIALIZE) {
-            if (slot->mutable || v->type != XR_LIR_UNIT) return false;
-        } else {
-            if (v->type != XR_LIR_STATE_REF || (v->op == XR_LIR_STATE_CONSTRUCT && !slot->mutable)) return false;
-            if (v->result > f->value_count || (v->result && !lir_state_shape_equal(f->values[v->result - 1].state_reference,
-                (XrLirStateReference){slot->payload, slot->mutable, slot->array_element}))) return false;
-        }
-        if (v->op != XR_LIR_STATE_REFERENCE && slot->payload == XR_LIR_ARRAY &&
+        if (v->op == XR_LIR_STATE_REFERENCE)
+            return v->type == XR_LIR_STATE_REF && v->result <= f->value_count &&
+                (!v->result || lir_state_shape_equal(f->values[v->result - 1].state_reference,
+                    (XrLirStateReference){slot->payload, slot->mutable, slot->array_element}));
+        if (v->type != XR_LIR_UNIT || v->operand_count != (slot->payload == XR_LIR_UNIT ? 1u : 2u)) return false;
+        if (slot->payload == XR_LIR_ARRAY &&
             f->values[v->operands[1] - 1].array_element != slot->array_element) return false;
-        return v->op == XR_LIR_STATE_REFERENCE || slot->payload == XR_LIR_UNIT ||
-            f->values[v->operands[1] - 1].type == slot->payload;
+        return slot->payload == XR_LIR_UNIT || f->values[v->operands[1] - 1].type == slot->payload;
     }
     if (a != XR_LIR_STATE_REF || v->bits) return false;
     XrLirStateReference shape = f->values[v->operands[0] - 1].state_reference;
     if (shape.payload == XR_LIR_TYPE_INVALID) return false;
     if (shape.payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, shape.array_element) :
         shape.array_element != XR_LIR_TYPE_INVALID) return false;
-    if (v->op == XR_LIR_STATE_PUBLISH) return v->type == XR_LIR_UNIT && shape.mutable;
     if (v->op == XR_LIR_STATE_READ) return v->type == shape.payload;
     return v->op == XR_LIR_STATE_WRITE && v->type == XR_LIR_UNIT && shape.mutable &&
         v->operand_count == (shape.payload == XR_LIR_UNIT ? 1u : 2u) &&
@@ -148,8 +141,7 @@ static XrLirStatus lir_state_function(const XrLirModule *m, uint32_t index,
         if (v->type != XR_LIR_STATE && v->type != XR_LIR_STATE_REF) continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, i + 1);
         if ((v->type == XR_LIR_STATE && v->parameter && !v->block) ||
-            (v->type == XR_LIR_STATE_REF && definition &&
-             (definition->op == XR_LIR_STATE_CONSTRUCT || definition->op == XR_LIR_STATE_REFERENCE))) {
+            (v->type == XR_LIR_STATE_REF && definition && definition->op == XR_LIR_STATE_REFERENCE)) {
             grounded[i] = 1;
             queue[count++] = i;
         }

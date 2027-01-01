@@ -63,10 +63,10 @@ static StateTransportFixture state_transport_fixture(void) {
     for (uint32_t slot = 0; slot < 2; ++slot) {
         XrLirValue operands[] = {f.state,
             test_constant(f.module, f.entry, XR_LIR_I64, 11u * (slot + 1))};
-        XrLirInstruction construct = {.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
+        XrLirInstruction initialize = {.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT,
             .operands=operands, .operand_count=2, .bits=slot};
-        OK(xr_lir_emit_value(f.module, f.entry, &construct, &f.references[slot]));
-        state_transport_effect(&f, XR_LIR_STATE_PUBLISH, f.references[slot], 0);
+        OK(xr_lir_emit_effect(f.module, f.entry, &initialize));
+        f.references[slot] = state_transport_reference(&f, f.entry, slot);
     }
     state_transport_effect(&f, XR_LIR_MODULE_READY, f.state, 0);
     return f;
@@ -171,17 +171,18 @@ static void test_state_reference_edges(void) {
     OK(xr_lir_module_finish(m, NULL));
     XrRbcProgram *program = compile(m, f.function);
     const XrRbcFunction *physical = &xr_rbc_program_view(program)->functions[0];
+    /* The fixture makes two references of its own before these. */
     uint32_t destination = UINT32_MAX;
     unsigned producers = 0;
     for (size_t pc = 0; pc < physical->code_count; ++pc) {
         uint32_t word = physical->code[pc];
         if (xr_rbc_word_op(word) != XR_RBC_STATE_REFERENCE) continue;
         uint32_t current = (word >> 8) & 255u;
-        if (producers) CHECK(current == destination);
+        if (producers == 3) CHECK(current == destination);
         destination = current;
         ++producers;
     }
-    CHECK(producers == 2);
+    CHECK(producers == 4);
     xr_lir_module_destroy(m);
     uint64_t choice = 0;
     CHECK(run(program, &choice, 1) == 22);
@@ -211,10 +212,9 @@ static void test_state_reference_string_retirement(void) {
         "\0and preserves its full payload across typed reference spills: ";
     XrLirValue text = frame_text(m, entry, bytes, sizeof(bytes) - 1);
     XrLirValue operands[] = {f.state, text}, reference;
-    XrLirInstruction op = {.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
+    XrLirInstruction op = {.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT,
         .operands=operands, .operand_count=2};
-    OK(xr_lir_emit_value(m, entry, &op, &reference));
-    state_transport_effect(&f, XR_LIR_STATE_PUBLISH, reference, 0);
+    OK(xr_lir_emit_effect(m, entry, &op));
     frame_drop(m, entry, text, false);
     state_transport_effect(&f, XR_LIR_MODULE_READY, f.state, 0);
     for (uint32_t n = 0; n < 280; ++n) (void)test_constant(m, entry, XR_LIR_I64, n);

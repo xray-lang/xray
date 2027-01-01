@@ -45,8 +45,6 @@ XR_LIR_OP(FTOI, "ftoi", 1)
 /* State capabilities belong to the execution, independently of call frames. */
 XR_LIR_OP(MODULE_BEGIN, "module_begin", 1)
 XR_LIR_OP(MODULE_READY, "module_ready", 1)
-XR_LIR_OP(STATE_CONSTRUCT, "state_construct", -1)
-XR_LIR_OP(STATE_PUBLISH, "state_publish", 1)
 XR_LIR_OP(STATE_INITIALIZE, "state_initialize", -1)
 XR_LIR_OP(STATE_REFERENCE, "state_reference", 1)
 XR_LIR_OP(STATE_RELEASE, "state_release", 1)

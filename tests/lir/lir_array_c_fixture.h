@@ -30,6 +30,12 @@ static void ca_effect(CArrayFixture *c, XrLirBlock b, XrLirOp op, XrLirValue val
         .operand_count=1, .source=ca_source()};
     OK(xr_lir_emit_effect(c->module, b, &instruction));
 }
+/* Stores the first value of the only slot. The operands are the State and it. */
+static void ca_store_first(CArrayFixture *c, XrLirBlock b, const XrLirValue *operands) {
+    XrLirInstruction instruction = {.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT, .operands=operands,
+        .operand_count=2, .source=ca_source()};
+    OK(xr_lir_emit_effect(c->module, b, &instruction));
+}
 static XrLirValue ca_intrinsic(CArrayFixture *c, XrLirBlock b, XrLirArrayOperation operation,
     XrLirType type, const XrLirValue *args, uint32_t count) {
     XrLirValue output = {0};
@@ -228,8 +234,7 @@ static void ca_unsigned(CArrayFixture *c, XrLirBlock entry, const char *name, Xr
     if (!strncmp(name, "return-", 7)) { ca_return(c, entry, array); return; }
     if (stateful) {
         XrLirValue args[] = {state, array};
-        XrLirValue initial = ca_value(c, entry, XR_LIR_STATE_CONSTRUCT, XR_LIR_STATE_REF, args, 2);
-        ca_effect(c, entry, XR_LIR_STATE_PUBLISH, initial);
+        ca_store_first(c, entry, args);
         ca_effect(c, entry, XR_LIR_MODULE_READY, state);
     }
     if (!strncmp(name, "phi-", 4)) {
@@ -351,8 +356,6 @@ static void ca_unpublished_scalar_ref(XrLirModule **output, XrLirFunction *root)
     OK(xr_lir_function_parameter(c.module,*root,0,&state));
     OK(xr_lir_add_block(c.module,*root,NULL,0,&entry)); OK(xr_lir_set_entry(c.module,*root,entry));
     ca_effect(&c,entry,XR_LIR_MODULE_BEGIN,state);
-    XrLirValue initial[]={state,ca_constant(&c,entry,5)};
-    (void)ca_value(&c,entry,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,initial,2);
     XrLirValue reference=ca_value(&c,entry,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&state,1);
     OK(xr_lir_emit_value(c.module,entry,&(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_I64,
         .callee=assign,.operands=&reference,.operand_count=1},&result));
@@ -478,11 +481,7 @@ static inline void array_c_fixture(const char *name, XrLirModule **output, XrLir
                 .operands=write, .operand_count=2, .source={"array-c.xr", 10, 41, 7, 41, 14}};
             OK(xr_lir_emit_effect(c.module, entry, &op));
         }
-        XrLirInstruction op = {.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
-            .operands=values, .operand_count=2, .source=ca_source()};
-        XrLirValue initializer = {0};
-        OK(xr_lir_emit_value(c.module, entry, &op, &initializer));
-        ca_effect(&c, entry, XR_LIR_STATE_PUBLISH, initializer);
+        ca_store_first(&c, entry, values);
         ca_effect(&c, entry, XR_LIR_MODULE_READY, state_value);
     }
     XrLirValue empty = ca_intrinsic(&c, entry, XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY, NULL, 0);

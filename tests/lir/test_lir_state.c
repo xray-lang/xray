@@ -122,8 +122,11 @@ static void state_rejections(void) {
         XrLirInstruction instruction = {.op=XR_LIR_STATE_READ, .type=XR_LIR_STRING,
             .operands=&f.reference, .operand_count=1};
         XrLirValue out = {0}, operands[] = {f.reference, f.state};
-        if (scenario == 1) instruction = (XrLirInstruction){.op=XR_LIR_STATE_PUBLISH,
-            .type=XR_LIR_UNIT, .operands=&f.reference, .operand_count=1};
+        if (scenario == 1) {
+            OK(xr_lir_emit_value(f.module, f.entry, &(XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_I64}, &operands[1]));
+            instruction = (XrLirInstruction){.op=XR_LIR_STATE_WRITE, .type=XR_LIR_UNIT,
+                .operands=operands, .operand_count=2};
+        }
         if (scenario == 2) instruction = (XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_STATE};
         if (scenario == 3) instruction = (XrLirInstruction){.op=XR_LIR_STATE_WRITE, .type=XR_LIR_UNIT,
             .operands=operands, .operand_count=2};

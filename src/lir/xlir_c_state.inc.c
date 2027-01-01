@@ -214,28 +214,20 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     switch (v->op) {
     case XR_LIR_MODULE_BEGIN: operation = "xrt_module_begin"; break;
     case XR_LIR_MODULE_READY: operation = "xrt_module_ready"; break;
-    case XR_LIR_STATE_CONSTRUCT: operation = "xrt_module_construct"; break;
-    case XR_LIR_STATE_PUBLISH: operation = "xrt_module_publish"; break;
     case XR_LIR_STATE_INITIALIZE: operation = "xrt_module_initialize"; break;
     case XR_LIR_STATE_RELEASE: operation = "xrt_module_release"; break;
     default: c_error(c, XR_LIR_C_INVALID_LIR, "invalid module state operation"); return;
     }
-    if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_REFERENCE)
-        c_format(c, "    v%" PRIu32 " = NULL;\n", v->result);
     c_state_require(c); c_format(c, "%s(", operation);
     c_value(c, v->operands[0]);
-    if (v->op != XR_LIR_STATE_PUBLISH) c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
-    if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_INITIALIZE) {
+    c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
+    if (v->op == XR_LIR_STATE_INITIALIZE) {
         c_text(c, ", ");
         if (v->operand_count == 1) c_text(c, "NULL");
         else { c_text(c, "&"); c_value(c, v->operands[1]); }
     }
-    if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_REFERENCE)
-        c_format(c, ", &v%" PRIu32, v->result);
     c_text(c, ")");
     c_state_require_end(c, source);
-    if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_REFERENCE)
-        c_state_reference_cache(c, v->result, source);
 }
 
 static void c_state_root(LirC *c, XrLirType result) {

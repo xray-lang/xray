@@ -63,7 +63,7 @@ static void module_keepers_abandon(XrtModuleState *state) {
 XRAY_API XrtModuleStatus xrt_module_release(XrtModuleState *view, uint32_t slot) {
     XrtModuleState *state = view ? view->owner : NULL;
     XRT_PROVEN(state && slot < state->layout->view.slot_count && module_slot_released(state, slot) &&
-        (state->flags[slot] & SLOT_PUBLISHED), "an initializer gives up a member that it has published");
+        state->stored[slot], "an initializer gives up a member that it has stored");
     module_slot_leave(state, slot);
     return XRT_MANAGED_OK;
 }

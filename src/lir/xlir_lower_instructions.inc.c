@@ -284,18 +284,12 @@ static bool lower_slot_initialize(LowerFunction *f, uint32_t b, const XrXirInstr
     Lower *c = f->owner;
     uint32_t slot = lower_module_slot(c, c->function, op->args[0]);
     const XrXirSlot *declared = &c->source->declarations->slots[slot];
-    XrLirValue args[2] = {f->state, {0}}, reference = {0};
+    XrLirValue args[2] = {f->state, {0}};
     if (declared->type != XR_XIR_UNIT && !lower_stored_owner(f, b, op, 1, &args[1])) return false;
-    XrLirInstruction initialize = {.op=declared->mutable ? XR_LIR_STATE_CONSTRUCT : XR_LIR_STATE_INITIALIZE,
-        .type=declared->mutable ? XR_LIR_STATE_REF : XR_LIR_UNIT, .bits=c->state_slots[slot],
+    XrLirInstruction initialize = {.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT, .bits=c->state_slots[slot],
         .operands=args, .operand_count=declared->type == XR_XIR_UNIT ? 1u : 2u, .source=lower_source(c)};
-    XrLirInstruction publish = {.op=XR_LIR_STATE_PUBLISH, .type=XR_LIR_UNIT,
-        .operands=&reference, .operand_count=1, .source=initialize.source};
-    return lower_build(c, declared->mutable ?
-            xr_lir_emit_value(c->module, f->blocks[b], &initialize, &reference) :
-            xr_lir_emit_effect(c->module, f->blocks[b], &initialize)) &&
-        lower_stored_release(f, b, op, args[1]) &&
-        (!declared->mutable || lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &publish)));
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &initialize)) &&
+        lower_stored_release(f, b, op, args[1]);
 }
 static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;

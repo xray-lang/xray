@@ -99,9 +99,7 @@ XRAY_API void xrt_native_edit_end(void);
 XRAY_API void xrt_module_state_drop(XrtModuleState **);
 XRAY_API XrtModuleStatus xrt_module_begin(XrtModuleState *, uint32_t module);
 XRAY_API XrtModuleStatus xrt_module_ready(XrtModuleState *, uint32_t module);
-XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *, uint32_t slot,
-    const void *value, XrtModuleRef **);
-XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *);
+/* Stores a copy of the first value of a member, which is ready from then on. */
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, const void *value);
 /* The initializer of a released member gives it up at its end. The member then
  * ends with the last keeper that holds it, or with the State if it holds
@@ -127,7 +125,6 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *, size_t 
 /* Inputs are admitted typed values and remain borrowed through this call; they
  * may alias the binding. Copy finishes in empty scratch before the old value is
  * changed. Failure leaves scratch empty and preserves the complete binding.
- * An initializer reference requires construction; an ordinary one publication.
  * Immutable replacement is rejected. Self-aliasing source values are valid. */
 XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *, const void *value);
 typedef struct XrtModuleAccess {
@@ -144,9 +141,8 @@ typedef struct XrtModuleAccess {
  * Managed writes always use the transactional replace operation. */
 XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *, uint32_t slot, XrtModuleAccess *);
 XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtModuleAccess *);
-/* After worker borrows have drained, clear pending construction in reverse
- * order, then successful publications in reverse publication order. It
- * allocates nothing and is valid after root String draining, normal return,
+/* After worker borrows have drained, clear the members in the reverse order of
+ * their first values. It allocates nothing and is valid after root String draining, normal return,
  * failure or cancellation. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
 /* A rejected State access ends the process at the original source. */

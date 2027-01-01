@@ -36,12 +36,11 @@ static XrLirModule *state_fixture(XrLirFunction *root) {
     OK(xr_lir_function_parameter(module,*root,0,&state));
     effect(module,block,XR_LIR_MODULE_BEGIN,&state,1,0);
     XrLirValue arguments[] = {state,test_constant(module,block,XR_LIR_I64,17)}, reference;
-    XrLirInstruction construct = {.op=XR_LIR_STATE_CONSTRUCT,.type=XR_LIR_STATE_REF,
-        .operands=arguments,.operand_count=2};
-    OK(xr_lir_emit_value(module,block,&construct,&reference));
+    effect(module,block,XR_LIR_STATE_INITIALIZE,arguments,2,0);
+    XrLirInstruction refer = {.op=XR_LIR_STATE_REFERENCE,.type=XR_LIR_STATE_REF,.operands=&state,.operand_count=1};
+    OK(xr_lir_emit_value(module,block,&refer,&reference));
     arguments[0] = reference; arguments[1] = test_constant(module,block,XR_LIR_I64,42);
     effect(module,block,XR_LIR_STATE_WRITE,arguments,2,0);
-    effect(module,block,XR_LIR_STATE_PUBLISH,&reference,1,0);
     effect(module,block,XR_LIR_MODULE_READY,&state,1,0);
     XrLirValue result;
     XrLirInstruction read = {.op=XR_LIR_STATE_READ,.type=XR_LIR_I64,.operands=&reference,.operand_count=1};

@@ -95,10 +95,10 @@ static SetLirFixture set_lir_fixture(bool module_storage) {
     }
     initial=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_CALL,.type=c.set,.callee=c.make});
     if (module_storage) {
-        XrLirValue construct[]={state,initial};
-        c.reference=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT,.type=XR_LIR_STATE_REF,
-            .operands=construct,.operand_count=2});
-        set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_STATE_PUBLISH,.type=XR_LIR_UNIT,.operands=&c.reference,.operand_count=1});
+        XrLirValue first_value[]={state,initial};
+        set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,.operands=first_value,.operand_count=2});
+        c.reference=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,.type=XR_LIR_STATE_REF,
+            .operands=&state,.operand_count=1});
         set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_MODULE_READY,.type=XR_LIR_UNIT,.operands=&state,.operand_count=1});
     } else c.reference=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=c.set_ref,
         .operands=&initial,.operand_count=1});

@@ -155,18 +155,10 @@ static XrLirModule *fixed_bytecode_state_fixture(uint32_t count, unsigned mode, 
     for (uint32_t n = 0; n < count; ++n) operands[n] = byte;
     XrLirValue initial = fixed_bytecode_value(module, block, XR_LIR_FIXED_ARRAY_NEW, fixed, operands, count, 0);
     XrLirValue args[] = {state, initial};
-    if (mode == 1) {
+    if (mode != 2) {
         effect = (XrLirInstruction){.op = XR_LIR_STATE_INITIALIZE, .type = XR_LIR_UNIT,
             .operands = args, .operand_count = 2};
         OK(xr_lir_emit_effect(module, block, &effect));
-    } else {
-        XrLirValue initializer = fixed_bytecode_value(module, block, XR_LIR_STATE_CONSTRUCT, XR_LIR_STATE_REF, args, 2, 0);
-        if (mode != 2) {
-            (void)fixed_bytecode_value(module, block, XR_LIR_STATE_READ, fixed, &initializer, 1, 0);
-            effect = (XrLirInstruction){.op = XR_LIR_STATE_PUBLISH, .type = XR_LIR_UNIT,
-                .operands = &initializer, .operand_count = 1};
-            OK(xr_lir_emit_effect(module, block, &effect));
-        }
     }
     XrLirValue snapshot = {0};
     XrLirInstruction read = {.op = XR_LIR_STATE_READ, .type = fixed, .operands = &reference, .operand_count = 1,

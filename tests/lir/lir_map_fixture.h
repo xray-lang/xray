@@ -117,8 +117,7 @@ static inline XrLirModule *map_state_fixture(void) {
     XrLirValue args[] = {key, ca_constant(&c, block, 42)};
     XrLirValue map = map_fixture_call(&c, block, XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_I64, args, 2);
     XrLirValue construct[] = {state, map};
-    XrLirValue initial = ca_value(&c, block, XR_LIR_STATE_CONSTRUCT, XR_LIR_STATE_REF, construct, 2);
-    ca_effect(&c, block, XR_LIR_STATE_PUBLISH, initial);
+    ca_store_first(&c, block, construct);
     ca_effect(&c, block, XR_LIR_MODULE_READY, state);
     XrLirValue reference = ca_value(&c, block, XR_LIR_STATE_REFERENCE, XR_LIR_STATE_REF, &state, 1);
     XrLirValue write[] = {reference, map};

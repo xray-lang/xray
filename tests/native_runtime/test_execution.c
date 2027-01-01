@@ -2243,8 +2243,8 @@ static void state_string_root(void *context, XrtModuleState *state) {
     if (!managed_ok(xrt_managed_slot_borrow(frame,0,&first))) return;
     if (!managed_ok(xrt_module_begin(state,0))) return;
     XrtModuleRef *reference = NULL;
-    if (!managed_ok(xrt_module_construct(state,0,&first,&reference))) return;
-    if (!managed_ok(xrt_module_publish(reference))) return;
+    if (!managed_ok(xrt_module_initialize(state,0,&first))) return;
+    reference = member_of(state, 0);
     if (!managed_ok(xrt_module_ready(state,0))) return;
     XrtExternalOwner source; if (!managed_ok(xrt_module_external_owner(reference,0,&source))) return;
     if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},

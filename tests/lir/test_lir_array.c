@@ -663,13 +663,13 @@ static void array_state_shapes(XrLirType element) {
         .operands=&number, .operand_count=1};
     OK(xr_lir_emit_value(m, entry, &op, &array));
     XrLirValue arguments[] = {state, array};
-    op = (XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
+    op = (XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE, .type=XR_LIR_UNIT,
         .operands=arguments, .operand_count=2};
-    OK(xr_lir_emit_value(m, entry, &op, &reference));
+    OK(xr_lir_emit_effect(m, entry, &op));
     op = (XrLirInstruction){.op=XR_LIR_ARRAY_DROP, .type=XR_LIR_UNIT, .operands=&array, .operand_count=1};
     OK(xr_lir_emit_effect(m, entry, &op));
-    op = (XrLirInstruction){.op=XR_LIR_STATE_PUBLISH, .type=XR_LIR_UNIT, .operands=&reference, .operand_count=1};
-    OK(xr_lir_emit_effect(m, entry, &op));
+    op = (XrLirInstruction){.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF, .operands=&state, .operand_count=1};
+    OK(xr_lir_emit_value(m, entry, &op, &reference));
     op = (XrLirInstruction){.op=XR_LIR_MODULE_READY, .type=XR_LIR_UNIT, .operands=&state, .operand_count=1};
     OK(xr_lir_emit_effect(m, entry, &op));
     op = (XrLirInstruction){.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1, .edges={{join, &reference, 1}}};
@@ -762,8 +762,8 @@ static void cs_binding_fixture(XrLirModule **output, XrLirFunction *entry) {
     OK(xr_lir_set_entry(c.module,root,body)); OK(xr_lir_function_parameter(c.module,root,0,&state));
     ca_effect(&c,body,XR_LIR_MODULE_BEGIN,state);
     XrLirValue seed=ca_text(&c,body,"seed",4),rhs=ca_text(&c,body,"xy",2),construct[]={state,seed};
-    reference=ca_value(&c,body,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,construct,2);
-    ca_effect(&c,body,XR_LIR_STATE_PUBLISH,reference); ca_effect(&c,body,XR_LIR_MODULE_READY,state);
+    ca_store_first(&c,body,construct);
+    reference=ca_value(&c,body,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&state,1); ca_effect(&c,body,XR_LIR_MODULE_READY,state);
     XrLirValue snapshot=ca_value(&c,body,XR_LIR_STATE_READ,XR_LIR_STRING,&reference,1),arguments[]={rhs,state},result={0};
     XrLirInstruction call={.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=helper,.operands=arguments,.operand_count=2};
     OK(xr_lir_emit_value(c.module,body,&call,&result));

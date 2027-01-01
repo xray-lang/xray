@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_task.h"
 #include "xray_native_entries.h"
+#include "xray_native_state.h"
 #include "xray_native_values.h"
 #include <stdlib.h>
 
@@ -52,6 +53,12 @@ static inline void sleep_begin_wait(XrtNativeWait *empty, int64_t milliseconds) 
 static inline void sleep_end_wait(XrtNativeWait *wait, XrtTaskResult wake) {
     xrt_native_wait_resume(wait, wake);
     xrt_time_sleep(wait, 0, 1);
+}
+/* The binding of a State's member, whether or not it is ready. */
+static inline XrtModuleRef *member_of(const XrtModuleState *state, uint32_t slot) {
+    XrtModuleAccess access = {0};
+    if (xrt_module_access(state, slot, &access) != XRT_MANAGED_OK) abort();
+    return access.reference;
 }
 /* A frame of COUNT slots and no payload. */
 static inline XrtManagedStatus frame_enter(XrtManagedRoot *root, size_t count, XrtManagedFrame **empty) {

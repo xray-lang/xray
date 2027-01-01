@@ -112,7 +112,7 @@ static void *execution_calloc(size_t count, size_t size) {
         fault = NO_FAILURE;
         return NULL;
     }
-    if (fault == STATE_CACHE_FAILURE && count == 2 && size == sizeof(XrtModuleAccess)) {
+    if (fault == STATE_CACHE_FAILURE && count == 1 && size == sizeof(XrtModuleAccess)) {
         fault = NO_FAILURE;
         return NULL;
     }
@@ -455,16 +455,16 @@ static void module_state_cache_failure(void) {
     uint32_t code[7];
     immediate(code, 0, XR_RBC_MODULE_BEGIN, 0, 0);
     immediate(code, 1, XR_RBC_LOADI, 1, 42);
-    immediate(code, 2, XR_RBC_STATE_CONSTRUCT, 2, 0);
-    emit(code, 3, XR_RBC_STATE_PUBLISH, 2, 0, 0);
+    immediate(code, 2, XR_RBC_STATE_INITIALIZE, 0, 0);
+    immediate(code, 3, XR_RBC_STATE_REFERENCE, 2, 1);
     immediate(code, 4, XR_RBC_MODULE_READY, 0, 0);
     emit(code, 5, XR_RBC_STATE_READ, 1, 2, XRT_VALUE_I64);
     emit(code, 6, XR_RBC_RET, 1, 0, 0);
-    XrRbcStateAccess access = {0, 0, 1};
+    XrRbcStateAccess accesses[] = {{0, 0, 1}, {0, 0, 0}};
     XrRbcRegisterKind kinds[] = {XR_RBC_STATE, XR_RBC_BITS, XR_RBC_STATE_REF};
     XrRbcFunction function = {.code=code, .code_count=7, .register_count=3,
         .parameter_count=1, .register_kinds=kinds, .register_kind_count=3,
-        .state_accesses=&access, .state_access_count=1};
+        .state_accesses=accesses, .state_access_count=2};
     XrRbcModule module = {.functions=&function, .function_count=1, .state_spec=&layout};
     XrtLocationOwner *locations = NULL;
     XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "empty image owner");

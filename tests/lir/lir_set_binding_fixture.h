@@ -79,9 +79,9 @@ static SetLirFixture set_binding_formal_fixture(unsigned mode) {
     XrLirValue incoming=set_binding_read(&c,block,first_ref),second={0};
     if (mode==2) {
         XrLirValue empty=set_fixture_new(&c,block);
-        XrLirValue construct[]={state,empty};second=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_STATE_CONSTRUCT,
-            .type=XR_LIR_STATE_REF,.operands=construct,.operand_count=2});
-        set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_STATE_PUBLISH,.type=XR_LIR_UNIT,.operands=&second,.operand_count=1});
+        XrLirValue first_value[]={state,empty};
+        set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,.operands=first_value,.operand_count=2});
+        second=set_fixture_value(block,(XrLirInstruction){.op=XR_LIR_STATE_REFERENCE,.type=XR_LIR_STATE_REF,.operands=&state,.operand_count=1});
         set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_MODULE_READY,.type=XR_LIR_UNIT,.operands=&state,.operand_count=1});
         set_fixture_effect(block,(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&empty,.operand_count=1});
     } else second=set_binding_new_cell(&c,block);

@@ -463,7 +463,6 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (xr_rbc_aggregate_return_word(function->aggregate_accesses, function->aggregate_access_count, word)) return true;
         break;
     case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY:
-    case XR_RBC_STATE_CONSTRUCT: case XR_RBC_STATE_PUBLISH:
     case XR_RBC_STATE_INITIALIZE: case XR_RBC_STATE_REFERENCE: case XR_RBC_STATE_RELEASE:
     case XR_RBC_STATE_READ: case XR_RBC_STATE_WRITE:
         if (!xr_rbc_state_instruction_valid(module, function, word)) return false;

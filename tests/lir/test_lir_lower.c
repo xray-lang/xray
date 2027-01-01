@@ -224,8 +224,8 @@ static void rejected(const char *text, const char *message) {
     xr_lir_lower_failure_free(&failure);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
 }
-/* Each destructured binding that a function uses publishes on its own, after the
- * length check of its own declaration and before the next declaration starts. */
+/* Each destructured binding that a function uses gets its value on its own, after
+ * the length check of its own declaration and before the next declaration starts. */
 static void module_destructured_slots(void) {
     XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nfn sum()->i64{return a+b+c}\nprint(sum())\n");
     char trace[16] = {0};
@@ -244,17 +244,16 @@ static void module_destructured_slots(void) {
             for (uint32_t i = 0; i < body.instruction_count; ++i) {
                 XrLirInstructionView op;
                 OK(xr_lir_instruction_view(output.module, block, i, &op));
-                char mark = op.op == XR_LIR_ASSERT_CONDITION ? 'a' : op.op == XR_LIR_STATE_CONSTRUCT ? 'c' :
-                    op.op == XR_LIR_STATE_PUBLISH ? 'p' : op.op == XR_LIR_STATE_INITIALIZE ? 'i' : 0;
+                char mark = op.op == XR_LIR_ASSERT_CONDITION ? 'a' : op.op == XR_LIR_STATE_INITIALIZE ? 'i' : 0;
                 if (!mark) continue;
                 CHECK(length + 1 < sizeof(trace));
                 trace[length++] = mark;
-                if (mark == 'c' || mark == 'i') CHECK(op.bits == slot++);
+                if (mark == 'i') CHECK(op.bits == slot++);
             }
         }
     }
-    if (strcmp(trace, "acpcpai")) fprintf(stderr, "destructured publication order: %s\n", trace);
-    CHECK(!strcmp(trace, "acpcpai"));
+    if (strcmp(trace, "aiiai")) fprintf(stderr, "destructured publication order: %s\n", trace);
+    CHECK(!strcmp(trace, "aiiai"));
     xr_lir_lowered_free(&output);
     output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nfn sum()->i64{return a+b+c}\nprint(17)\n");
     XrLirFunctionView entry;
@@ -1265,8 +1264,8 @@ static void module_binding_source(const char *directory) {
             for (uint32_t i=0; i<body.instruction_count; ++i) {
                 XrLirInstructionView op;
                 OK(xr_lir_instruction_view(out.module,block,i,&op));
-                if (op.op == XR_LIR_STATE_CONSTRUCT) {
-                    CHECK(function.id == storage_owner && op.type == XR_LIR_STATE_REF);
+                if (op.op == XR_LIR_STATE_INITIALIZE) {
+                    CHECK(function.id == storage_owner && op.type == XR_LIR_UNIT);
                     ++cells;
                 }
                 reads += op.op == XR_LIR_STATE_READ;
@@ -1445,7 +1444,7 @@ static void frame_cells_source(const char *directory) {
                     CHECK(block.id==v.entry);++owners;
                 }
                 if(op.op==XR_LIR_STRING_CELL_DROP) {CHECK(term.op==XR_LIR_RET);++drops;}
-                if(op.op==XR_LIR_STATE_CONSTRUCT) {
+                if(op.op==XR_LIR_STATE_INITIALIZE) {
                     CHECK(op.bits < layout.slot_count);
                     module_strings += layout.slots[op.bits].payload == XR_LIR_STRING;
                 }

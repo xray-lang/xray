@@ -1255,7 +1255,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     if (access.operation==XR_RBC_VALUE_STATE_READ) {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         if (home->module_array_slot) {
-            const XrtModuleAccess *slot = &stack->module_accesses[(size_t)(home->module_array_slot - 1) * 2 + 1];
+            const XrtModuleAccess *slot = &stack->module_accesses[home->module_array_slot - 1];
             XrRbcRegister *borrow = rbc_value_register(stack, activation, access.result);
             if (!borrow || operand->state_ref != slot) return XRT_MANAGED_ARGUMENT;
             memcpy(&borrow->array, slot->payload, sizeof(borrow->array));
@@ -1285,17 +1285,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     XrtManagedHeader *borrow=(XrtManagedHeader *)header;
     const void *value=inline_value ? (const void *)inline_input.address : (const void *)&borrow;
     if (access.operation==XR_RBC_VALUE_STATE_WRITE) return xrt_module_replace(operand->state_ref->reference,value);
-    if (access.operation==XR_RBC_VALUE_STATE_INITIALIZE) return xrt_module_initialize(operand->state,access.index,value);
-    XrtModuleRef *created=NULL;
-    status=xrt_module_construct(operand->state,access.index,value,&created);
-    if (status==XRT_MANAGED_OK) {
-        XrtModuleAccess *cache=&stack->module_accesses[(size_t)access.index*2];
-        status=xrt_module_reference_access(created,cache);
-        XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
-        if (status==XRT_MANAGED_OK && !result) status=XRT_MANAGED_ARGUMENT;
-        if (status==XRT_MANAGED_OK) result->state_ref=cache;
-    }
-    return status;
+    return xrt_module_initialize(operand->state,access.index,value);
 }
 #include "xrbc_value_callable_execute.inc.c"
 static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,

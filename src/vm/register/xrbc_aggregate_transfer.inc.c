@@ -11,22 +11,10 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
     uint32_t origin = location.spill ? s->spills[location.index].origin : s->origin[location.index];
     uint8_t state = location.spill ? s->spills[location.index].state : s->state[location.index];
     bool read = access.operation == XR_RBC_AGGREGATE_STATE_READ;
-    bool construct = access.operation == XR_RBC_AGGREGATE_STATE_CONSTRUCT;
-    bool initialize = access.operation == XR_RBC_AGGREGATE_STATE_INITIALIZE;
     uint32_t home = read ? access.destination : access.source;
     XrRbcAggregateValue value = s->function->aggregate_values[home];
-    if (construct || initialize) {
-        if (state != RBC_STATE_BORROWED || !s->aggregates[home]) return false;
-        if (construct) {
-            origin = xr_rbc_state_shape(s->module, access.slot);
-            if (access.result.spill) s->spills[access.result.index] = (RbcSpillState){origin, RBC_STATE_REFERENCE};
-            else {
-                s->state[access.result.index] = RBC_STATE_REFERENCE;
-                s->origin[access.result.index] = origin;
-            }
-        }
-        return true;
-    }
+    if (access.operation == XR_RBC_AGGREGATE_STATE_INITIALIZE)
+        return state == RBC_STATE_BORROWED && s->aggregates[home];
     if (state != RBC_STATE_REFERENCE || !origin ||
         !rbc_aggregate_state_type(s->module, value.type, origin >> 1)) return false;
     if (!read) return (origin & 1u) && s->aggregates[home];

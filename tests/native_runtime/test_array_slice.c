@@ -341,8 +341,8 @@ static XrtModuleRef *slice_ready_state(XrtModuleState *state, XrtManagedRoot *ro
     if (kind == XRT_BACKING_ARRAY_I64) OK(SLOT_INTO(seed, 0, xrt_array_backing_i64_create(types, integers, 3, 3, &slot_out)));
     else OK(SLOT_INTO(seed, 0, xrt_array_backing_u8_create(types, octets, 3, 3, &slot_out)));
     XrtManagedHeader *owner = NULL; OK(xrt_managed_slot_borrow(seed, 0, &owner)); CHECK(owner);
-    XrtModuleRef *reference = NULL; OK(xrt_module_begin(state, 0));
-    OK(xrt_module_construct(state, 0, &owner, &reference)); OK(xrt_module_publish(reference));
+    OK(xrt_module_begin(state, 0)); OK(xrt_module_initialize(state, 0, &owner));
+    XrtModuleRef *reference = member_of(state, 0);
     OK(xrt_managed_slot_drop(seed, 0)); OK(xrt_module_ready(state, 0));
     return reference;
 }

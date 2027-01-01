@@ -120,8 +120,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_LANES ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
-            if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
-                rbc_lir_value_string_slot(c,instruction.bits)) return true;
+            if (instruction.op == XR_LIR_STATE_INITIALIZE && rbc_lir_value_string_slot(c,instruction.bits)) return true;
         }
     }
     return false;
@@ -1102,9 +1101,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_STATE_READ ? XR_RBC_VALUE_STATE_READ : XR_RBC_VALUE_STATE_WRITE;
         break;
     }
-    case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_INITIALIZE:
+    case XR_LIR_STATE_INITIALIZE:
         if (!rbc_lir_value_string_slot(c,i->bits)) return true;
-        access.operation = i->op == XR_LIR_STATE_CONSTRUCT ? XR_RBC_VALUE_STATE_CONSTRUCT : XR_RBC_VALUE_STATE_INITIALIZE;
+        access.operation = XR_RBC_VALUE_STATE_INITIALIZE;
         access.index = (uint32_t)i->bits; break;
     case XR_LIR_CALL:
         {

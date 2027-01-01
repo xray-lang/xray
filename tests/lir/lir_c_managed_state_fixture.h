@@ -19,6 +19,11 @@ static void managed_state_effect(XrLirModule *m, XrLirBlock block, XrLirOp op,
     CHECK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=op, .type=XR_LIR_UNIT,
         .operands=values, .operand_count=count, .bits=bits}) == XR_LIR_OK);
 }
+/* Stores the first value of a slot, which the State and the value give. */
+static XrLirValue managed_state_first(XrLirModule *m, XrLirBlock block, const XrLirValue *operands, uint32_t slot) {
+    managed_state_effect(m, block, XR_LIR_STATE_INITIALIZE, operands, 2, slot);
+    return managed_state_value(m, block, XR_LIR_STATE_REFERENCE, XR_LIR_STATE_REF, operands, 1, slot);
+}
 static XrLirModule *managed_state_fixture(XrLirFunction *root) {
     XrLirModule *m = NULL; CHECK(xr_lir_module_create(NULL, &m) == XR_LIR_OK);
     XrLirStateModule owner = {0};
@@ -43,9 +48,8 @@ static XrLirModule *managed_state_fixture(XrLirFunction *root) {
         XrLirValue value = slot < 2 ? managed_state_value(m, entry, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 11 * (slot + 1)) :
             managed_state_value(m, entry, XR_LIR_STRING_LITERAL, XR_LIR_STRING, NULL, 0, literal.id);
         XrLirValue operands[] = {state, value};
-        refs[slot] = managed_state_value(m, entry, XR_LIR_STATE_CONSTRUCT, XR_LIR_STATE_REF, operands, 2, slot);
+        refs[slot] = managed_state_first(m, entry, operands, slot);
         if (slot == 2) managed_state_effect(m, entry, XR_LIR_STRING_DROP, &value, 1, 0);
-        managed_state_effect(m, entry, XR_LIR_STATE_PUBLISH, &refs[slot], 1, 0);
     }
     managed_state_effect(m, entry, XR_LIR_MODULE_READY, &state, 1, 0);
     /* The loop swaps two String snapshots as well as the references, so its

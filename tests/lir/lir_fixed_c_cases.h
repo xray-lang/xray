@@ -130,11 +130,11 @@ static void fixed_c_state(bool unpublished, bool returns_fixed, bool window) {
     if (!unpublished) {
         XrLirValue initial = fixed_c_call(b, make, fixed, constant(b, XR_LIR_U8, 3));
         XrLirValue args[] = {state, initial};
-        reference = fixed_c_emit(b, XR_LIR_STATE_CONSTRUCT, XR_LIR_STATE_REF, args, 2);
-        instruction = (XrLirInstruction){.op = XR_LIR_STATE_PUBLISH, .type = XR_LIR_UNIT,
-            .operands = &reference, .operand_count = 1};
+        instruction = (XrLirInstruction){.op = XR_LIR_STATE_INITIALIZE, .type = XR_LIR_UNIT,
+            .operands = args, .operand_count = 2};
         OK(xr_lir_emit_effect(module, b, &instruction));
-        instruction.op = XR_LIR_MODULE_READY; instruction.operands = &state;
+        instruction = (XrLirInstruction){.op = XR_LIR_MODULE_READY, .type = XR_LIR_UNIT,
+            .operands = &state, .operand_count = 1};
         OK(xr_lir_emit_effect(module, b, &instruction));
     }
     reference = fixed_c_emit(b, XR_LIR_STATE_REFERENCE, XR_LIR_STATE_REF, &state, 1);

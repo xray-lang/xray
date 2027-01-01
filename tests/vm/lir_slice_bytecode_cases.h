@@ -52,8 +52,7 @@ static XrLirModule *slice_bytecode_fixture(XrLirType element,bool edges,bool sta
         XrLirValue state={0}; OK(xr_lir_function_parameter(c.module,*root,0,&state));
         managed_state_effect(c.module,c.block,XR_LIR_MODULE_BEGIN,&state,1,0);
         XrLirValue value=managed_state_value(c.module,c.block,XR_LIR_CONST,XR_LIR_I64,NULL,0,17),args[]={state,value};
-        state_reference=managed_state_value(c.module,c.block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,args,2,0);
-        managed_state_effect(c.module,c.block,XR_LIR_STATE_PUBLISH,&state_reference,1,0);
+        state_reference=managed_state_first(c.module,c.block,args,0);
         managed_state_effect(c.module,c.block,XR_LIR_MODULE_READY,&state,1,0);
     }
     XrLirValue items[3];

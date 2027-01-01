@@ -53,6 +53,11 @@ static void ca_effect(CArrayFixture *c,XrLirBlock block,XrLirOp op,XrLirValue va
     XrLirInstruction instruction={.op=op,.type=XR_LIR_UNIT,.operands=&value,.operand_count=1};
     OK(xr_lir_emit_effect(c->module,block,&instruction));
 }
+/* Stores the first value of the only slot. The operands are the State and it. */
+static void ca_store_first(CArrayFixture *c, XrLirBlock b, const XrLirValue *operands) {
+    XrLirInstruction instruction={.op=XR_LIR_STATE_INITIALIZE,.type=XR_LIR_UNIT,.operands=operands,.operand_count=2};
+    OK(xr_lir_emit_effect(c->module,b,&instruction));
+}
 static void ca_return(CArrayFixture *c,XrLirBlock block,XrLirValue value) {
     XrLirInstruction instruction={.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=value.id ? &value : NULL,
         .operand_count=value.id ? 1u : 0u}; OK(xr_lir_set_terminator(c->module,block,&instruction));
@@ -122,8 +127,8 @@ static XrLirModule *string_state_fixture(bool borrowed_rhs) {
     if (borrowed_rhs) OK(xr_lir_function_parameter(c.module,function,0,&incoming));
     ca_effect(&c,block,XR_LIR_MODULE_BEGIN,state);
     XrLirValue text=ca_text(&c,block,"state",5),arguments[]={state,text};
-    XrLirValue reference=ca_value(&c,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,arguments,2);
-    ca_effect(&c,block,XR_LIR_STATE_PUBLISH,reference);
+    ca_store_first(&c,block,arguments);
+    XrLirValue reference=ca_value(&c,block,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&state,1);
     XrLirValue snapshot=ca_value(&c,block,XR_LIR_STATE_READ,XR_LIR_STRING,&reference,1);
     arguments[0]=reference; arguments[1]=borrowed_rhs ? incoming : snapshot;
     XrLirInstruction instruction={.op=XR_LIR_STATE_WRITE,.type=XR_LIR_UNIT,.operands=arguments,.operand_count=2};
@@ -163,8 +168,8 @@ static XrLirModule *borrowed_map_fixture(bool writes) {
         ca_effect(&c,block,XR_LIR_MODULE_BEGIN,inputs[3]);
         snapshot=ca_value(&c,block,XR_LIR_MAP_RETAIN,XR_LIR_MAP_STRING_I64,&incoming,1);
         args[0]=inputs[3]; args[1]=snapshot;
-        XrLirValue state=ca_value(&c,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,args,2);
-        ca_effect(&c,block,XR_LIR_STATE_PUBLISH,state); ca_effect(&c,block,XR_LIR_MAP_DROP,snapshot);
+        ca_store_first(&c,block,args);
+        XrLirValue state=ca_value(&c,block,XR_LIR_STATE_REFERENCE,XR_LIR_STATE_REF,&inputs[3],1); ca_effect(&c,block,XR_LIR_MAP_DROP,snapshot);
         args[0]=state; args[1]=incoming; write.op=XR_LIR_STATE_WRITE;
         OK(xr_lir_emit_effect(c.module,block,&write));
         snapshot=ca_value(&c,block,XR_LIR_STATE_READ,XR_LIR_MAP_STRING_I64,&state,1);

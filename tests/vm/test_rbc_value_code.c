@@ -184,8 +184,7 @@ static void scalar_state(void) {
     XrLirValue state = {0}; CHECK(xr_lir_function_parameter(module,root,0,&state) == XR_LIR_OK);
     managed_state_effect(module,block,XR_LIR_MODULE_BEGIN,&state,1,0);
     XrLirValue value = managed_state_value(module,block,XR_LIR_CONST,XR_LIR_I64,NULL,0,42), operands[] = {state,value};
-    XrLirValue reference = managed_state_value(module,block,XR_LIR_STATE_CONSTRUCT,XR_LIR_STATE_REF,operands,2,0);
-    managed_state_effect(module,block,XR_LIR_STATE_PUBLISH,&reference,1,0);
+    XrLirValue reference = managed_state_first(module,block,operands,0);
     managed_state_effect(module,block,XR_LIR_MODULE_READY,&state,1,0);
     value = managed_state_value(module,block,XR_LIR_STATE_READ,XR_LIR_I64,&reference,1,0);
     CHECK(xr_lir_set_terminator(module,block,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,

@@ -45,8 +45,7 @@
   "unit_module": {
     "stdout": "1\n2\n3\n() ()\n()\n",
     "c_count": {
-      "xrt_module_construct(": 1,
-      "xrt_module_publish(": 1,
+      "xrt_module_initialize(": 1,
       "xrt_module_replace(": 2
     }
   },

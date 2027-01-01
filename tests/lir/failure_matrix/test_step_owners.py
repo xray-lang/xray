@@ -38,7 +38,7 @@ def verify(text):
         if not edge:
             raise AssertionError("a channel operation must select its cancellation edge")
         landing = landing_text(body, edge.group(2))
-        if not re.search(r"xrl_drop_\d+\(.*?goto xrl_pending;", landing, re.S):
+        if not re.search(r"xrt_managed_home_clear\(.*?goto xrl_pending;", landing, re.S):
             raise AssertionError("a cancelled operation must release the channel before the shared exit")
         if start == receiving and not re.search(r"xrt_unwind_begin\(.*?xrt_unwind_end\(", landing, re.S):
             raise AssertionError("the receive cancellation must run deferred cleanup")
