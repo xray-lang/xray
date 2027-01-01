@@ -144,21 +144,6 @@ XR_FUNC bool xtc_process_copy_ascii_line(const XrProcessByteBuffer *bytes, char 
     return true;
 }
 
-XR_FUNC bool xtc_process_copy_ascii(const XrProcessByteBuffer *bytes, char *output,
-                                    size_t output_size) {
-    if (!bytes || !bytes->data || !output || output_size == 0 ||
-        bytes->length >= output_size)
-        return false;
-    for (size_t i = 0; i < bytes->length; i++) {
-        uint8_t byte = bytes->data[i];
-        if (byte != '\r' && byte != '\n' && byte != '\t' && (byte < 0x20 || byte > 0x7e))
-            return false;
-    }
-    memcpy(output, bytes->data, bytes->length);
-    output[bytes->length] = '\0';
-    return true;
-}
-
 XR_FUNC bool xtc_process_copy_utf8_line(const XrProcessByteBuffer *bytes, char *output,
                                         size_t output_size) {
     size_t len = xtc_process_first_line_length(bytes);

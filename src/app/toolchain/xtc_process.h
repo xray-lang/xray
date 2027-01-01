@@ -114,8 +114,6 @@ XR_FUNC void xtc_process_redact_bytes(const uint8_t *input, size_t input_size, c
                                       size_t output_size);
 XR_FUNC bool xtc_process_copy_ascii_line(const XrProcessByteBuffer *bytes, char *output,
                                          size_t output_size);
-XR_FUNC bool xtc_process_copy_ascii(const XrProcessByteBuffer *bytes, char *output,
-                                    size_t output_size);
 XR_FUNC bool xtc_process_copy_utf8_line(const XrProcessByteBuffer *bytes, char *output,
                                         size_t output_size);
 XR_FUNC bool xtc_process_bytes_contains_ascii(const XrProcessByteBuffer *bytes,

@@ -36,6 +36,9 @@ typedef struct XrSelfKind {
 
 #define XR_SELF_RELEASES "https://github.com/xray-lang/xray/releases/latest"
 
+/* This only ends a question that hangs: every answer waits for the disk, which may be busy. */
+#define XR_SELF_QUERY_LIMIT_MS 60000u
+
 static const XrSelfKind self_kinds[] = {
     [XR_SELF_PROVIDER_MANAGED] = {"managed-user", "managed by xrayup", NULL, NULL, NULL, NULL},
     [XR_SELF_PROVIDER_DEB] = {"deb", "Debian package",
@@ -106,38 +109,43 @@ static bool self_find_managed(const char *executable, char *manager, size_t mana
     return false;
 }
 
-/* Ask a package manager. One that is not there owns nothing. One that gives no answer leaves
- * the question open, which the context keeps. */
+/* Whether a line of the answer is this text, or only starts with it. */
+static bool self_has_line(const XrProcessByteBuffer *answer, const char *text, bool whole) {
+    size_t length = strlen(text);
+    for (size_t at = 0; at < answer->length;) {
+        const uint8_t *line = answer->data + at;
+        const uint8_t *end = memchr(line, '\n', answer->length - at);
+        size_t size = end ? (size_t) (end - line) : answer->length - at;
+        if ((whole ? size == length : size >= length) && memcmp(line, text, length) == 0)
+            return true;
+        at += size + 1;
+    }
+    return false;
+}
+
+/* Ask a package manager, and look for a line in its answer. One that is not there owns nothing.
+ * One that gives no answer leaves the question open, which the context keeps. */
 static bool self_query(XrToolchainProcessContext *process_context, const char *program, const char *const *args,
-                       size_t count, char *output, size_t output_size) {
+                       size_t count, const char *text, bool whole) {
     char executable[XR_PATH_MAX];
     char err[256];
     XrProcessSpec spec;
     XrProcessResult result = {0};
     if (process_context->status != XTC_PROCESS_OK || !xtc_find_executable(program, executable, sizeof(executable)))
         return false;
-    xtc_process_spec_init(&spec, executable, 5000);
+    xtc_process_spec_init(&spec, executable, XR_SELF_QUERY_LIMIT_MS);
     for (size_t i = 0; i < count && i + 2 < XTC_PROCESS_MAX_ARGS; i++)
         spec.argv[i + 1] = args[i];
     spec.argv[count + 1] = NULL;
-    spec.output_limit = 16384;
+    spec.output_limit = 1024 * 1024;
     spec.environment_source = XTC_PROCESS_ENV_SNAPSHOT;
     if (xtc_process_request_run(process_context, &spec, &result, err, sizeof(err)) != XTC_PROCESS_OK) {
         xr_cli_error("self", "cannot tell how Xray was installed, since '%s' gave no answer: %s", executable, err);
         return false;
     }
-    bool ok = result.exit_code == 0 && xtc_process_copy_ascii(&result.stdout_bytes, output, output_size);
+    bool found = result.exit_code == 0 && self_has_line(&result.stdout_bytes, text, whole);
     xtc_process_result_free(&result);
-    return ok;
-}
-
-static void self_trim_line(char *text) {
-    if (!text)
-        return;
-    size_t len = strlen(text);
-    while (len > 0 && (text[len - 1] == '\n' || text[len - 1] == '\r' || text[len - 1] == ' ' ||
-                       text[len - 1] == '\t'))
-        text[--len] = '\0';
+    return found;
 }
 
 /* Homebrew keeps every file of a formula or cask in a folder of this name, and the path of
@@ -151,24 +159,20 @@ static XrSelfProvider self_detect_provider(XrToolchainProcessContext *process_co
                                            const XrInstallationInfo *installation, char *manager,
                                            size_t manager_size) {
     const char *executable = installation->executable;
-    char output[512];
-    const char *dpkg_args[] = {"-S", executable};
-    const char *rpm_args[] = {"-qf", "--qf", "%{NAME}", executable};
+    /* dpkg-query could also name the owner of a file, but reads the lists of all packages for
+     * that, more than a thousand files. */
+    const char *dpkg_args[] = {"-L", "xray-lang"};
+    const char *rpm_args[] = {"-qf", "--qf", "%{NAME}\n", executable};
     const char *pkg_args[] = {"--file-info", executable};
     if (self_find_managed(executable, manager, manager_size))
         return XR_SELF_PROVIDER_MANAGED;
     if (self_in_homebrew(executable))
         return XR_SELF_PROVIDER_HOMEBREW;
-    if (self_query(process_context, "dpkg-query", dpkg_args, 2, output, sizeof(output)) &&
-        strncmp(output, "xray-lang:", 10) == 0)
+    if (self_query(process_context, "dpkg-query", dpkg_args, 2, executable, true))
         return XR_SELF_PROVIDER_DEB;
-    if (self_query(process_context, "rpm", rpm_args, 4, output, sizeof(output))) {
-        self_trim_line(output);
-        if (strcmp(output, "xray-lang") == 0)
-            return XR_SELF_PROVIDER_RPM;
-    }
-    if (self_query(process_context, "pkgutil", pkg_args, 2, output, sizeof(output)) &&
-        strstr(output, "pkgid: org.xray-lang."))
+    if (self_query(process_context, "rpm", rpm_args, 4, "xray-lang", true))
+        return XR_SELF_PROVIDER_RPM;
+    if (self_query(process_context, "pkgutil", pkg_args, 2, "pkgid: org.xray-lang.", false))
         return XR_SELF_PROVIDER_MACOS_PKG;
     return installation->installed ? XR_SELF_PROVIDER_PORTABLE : XR_SELF_PROVIDER_SOURCE;
 }

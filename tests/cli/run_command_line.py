@@ -179,7 +179,7 @@ class CommandLine(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "these package managers are not for Windows")
     def test_self_asks_the_package_managers(self) -> None:
         for tool, answer, provider, update, uninstall in (
-                ("dpkg-query", "xray-lang: /usr/bin/xray", "deb",
+                ("dpkg-query", f"/.\n/usr\n{XRAY.resolve()}\n/usr/share/doc", "deb",
                  "sudo apt update && sudo apt install --only-upgrade xray-lang",
                  "sudo apt remove xray-lang-dev xray-lang-sdk xray-lang"),
                 ("rpm", "xray-lang", "rpm", "sudo dnf upgrade xray-lang",
@@ -204,6 +204,18 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, b""), result)
         self.assertEqual(result.stderr.decode("utf-8"), "xray self: cannot tell how Xray was installed, since "
                          f"'{(folder / tool).resolve()}' gave no answer: process local limit exceeded\n")
+
+    @unittest.skipIf(os.name == "nt", "this package manager is not for Windows")
+    def test_self_asks_dpkg_about_one_package(self) -> None:
+        # To find the owner of a file, dpkg-query reads the lists of all packages, which took more
+        # than a minute on a busy disk. The package may be there and this executable come from elsewhere.
+        binary, tool = XRAY.resolve(), self.work / "dpkg-query"
+        for name, provider in ((binary, "deb"), (f"{binary}-old", "source-or-standalone")):
+            tool.write_text(f"#!/bin/sh\n[ \"$*\" = '-L xray-lang' ] && echo '{name}'\n", encoding="utf-8")
+            tool.chmod(0o755)
+            subprocess.run([str(tool), "-L", "xray-lang"], stdout=subprocess.DEVNULL, check=True, timeout=300)
+            report = self.self_report(binary, "update", dict(self.environment, PATH=str(self.work)))
+            self.assertEqual(report["provider"], provider)
 
     def test_output_arrives_before_the_program_ends(self) -> None:
         source = self.work / "ready.xr"
