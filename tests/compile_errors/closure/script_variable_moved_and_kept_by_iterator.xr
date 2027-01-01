@@ -1,0 +1,7 @@
+// An Iterator keeps a variable that is moved.
+var a = [1, 2]
+fn each() -> Iterator<i64> { for (x in a) { yield x } }
+const it = each()
+print(it.next())
+const b = move a
+print(len(b))

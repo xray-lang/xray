@@ -901,7 +901,7 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
     if (op->op == XR_XIR_STRING_APPEND && !ordinal)
         return !(origin & XR_XIR_CELL_ORIGIN_SCOPED) || cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     if((op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_RELEASE)&&!ordinal)
-        return origin==XR_XIR_CELL_ORIGIN_OWNED||(op->op==XR_XIR_RELEASE&&origin==XR_XIR_CELL_ORIGIN_MODULE)||
+        return origin==XR_XIR_CELL_ORIGIN_OWNED||origin==XR_XIR_CELL_ORIGIN_MODULE||
             cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     /* Reading or writing the contents grants no other holder. */
     if (xr_xir_operand_role(op->op,ordinal) != XR_XIR_OPERAND_VALUE) return true;

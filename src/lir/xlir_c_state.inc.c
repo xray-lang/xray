@@ -215,12 +215,13 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     case XR_LIR_MODULE_BEGIN: operation = "xrt_module_begin"; break;
     case XR_LIR_MODULE_READY: operation = "xrt_module_ready"; break;
     case XR_LIR_STATE_INITIALIZE: operation = "xrt_module_initialize"; break;
-    case XR_LIR_STATE_RELEASE: operation = "xrt_module_release"; break;
+    case XR_LIR_STATE_RELEASE:
+        operation = v->bits & XR_LIR_STATE_GIVEN ? "xrt_module_give" : "xrt_module_release"; break;
     default: c_error(c, XR_LIR_C_INVALID_LIR, "invalid module state operation"); return;
     }
     c_state_require(c); c_format(c, "%s(", operation);
     c_value(c, v->operands[0]);
-    c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
+    c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits & ~XR_LIR_STATE_GIVEN);
     if (v->op == XR_LIR_STATE_INITIALIZE) {
         c_text(c, ", ");
         if (v->operand_count == 1) c_text(c, "NULL");

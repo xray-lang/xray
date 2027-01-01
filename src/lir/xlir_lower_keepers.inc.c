@@ -20,26 +20,17 @@
  *   has no place for a keeper.
  */
 typedef struct LowerKeepers {
-    bool *released;  /* By slot. */
-    uint32_t *needs; /* By function: the released slots that it uses, a bit each. */
-    uint32_t words;
-    uint32_t *rows;  /* By function: one plus its keeper. */
+    bool *released;       /* By slot. */
+    XrXirSlotNeeds needs; /* The released slots that each function uses. */
+    uint32_t *rows;       /* By function: one plus its keeper. */
 } LowerKeepers;
-
-/* The next place in the same list that names a function. */
-typedef struct LowerNamed {
-    uint32_t caller, next;
-} LowerNamed;
 
 static void lower_keepers_free(LowerKeepers *keepers) {
     if (!keepers) return;
     xr_free(keepers->released);
-    xr_free(keepers->needs);
+    xr_xir_slot_needs_free(&keepers->needs);
     xr_free(keepers->rows);
     xr_free(keepers);
-}
-static uint32_t *lower_needs(const LowerKeepers *keepers, uint32_t function) {
-    return &keepers->needs[(size_t)function * keepers->words];
 }
 static bool lower_slot_released(const Lower *c, uint32_t slot) {
     return c->keepers && c->keepers->released[slot];
@@ -63,70 +54,6 @@ static bool lower_released_slots(Lower *c, bool *any) {
     return true;
 }
 
-/* Hands the needs of each function on to those that name it. */
-static bool lower_needs_spread(Lower *c, const uint32_t *first, const LowerNamed *named) {
-    const LowerKeepers *keepers = c->keepers;
-    const uint32_t count = c->source->function_count;
-    uint32_t *queue = lower_alloc(c, count, sizeof(*queue)), queued = count;
-    bool *waiting = lower_alloc(c, count, sizeof(*waiting));
-    const bool good = queue && waiting;
-    for (uint32_t f = 0; good && f < count; ++f) {
-        queue[f] = f;
-        waiting[f] = true;
-    }
-    while (good && queued) {
-        const uint32_t f = queue[--queued], *from = lower_needs(keepers, f);
-        waiting[f] = false;
-        for (uint32_t n = first[f]; n != UINT32_MAX; n = named[n].next) {
-            const uint32_t caller = named[n].caller;
-            uint32_t *to = lower_needs(keepers, caller), added = 0;
-            for (uint32_t w = 0; w < keepers->words; ++w) {
-                added |= from[w] & ~to[w];
-                to[w] |= from[w];
-            }
-            if (!added || waiting[caller]) continue;
-            waiting[caller] = true;
-            queue[queued++] = caller;
-        }
-    }
-    xr_free(queue);
-    xr_free(waiting);
-    return good;
-}
-
-/* Finds what each function needs, itself or through those that it names. */
-static bool lower_needs_find(Lower *c) {
-    const XrXirModule *source = c->source;
-    const uint32_t count = source->function_count;
-    uint32_t *first = lower_alloc(c, count, sizeof(*first)), total = 0;
-    LowerNamed *named = NULL;
-    bool good = first != NULL;
-    for (uint32_t pass = 0; good && pass < 2; ++pass) {
-        if (pass) good = (named = lower_alloc(c, total, sizeof(*named))) || !total;
-        total = 0;
-        for (uint32_t f = 0; good && f < count; ++f) {
-            if (!pass) first[f] = UINT32_MAX;
-            /* No other module can name the script. */
-            if (source->declarations->functions[f].module != source->declarations->root_module) continue;
-            for (uint32_t i = 0; i < source->functions[f].instruction_count; ++i) {
-                const XrXirInstruction *op = &source->functions[f].instructions[i];
-                if (op->op == XR_XIR_SLOT_PLACE && c->keepers->released[op->immediate])
-                    lower_needs(c->keepers, f)[op->immediate / 32] |= UINT32_C(1) << (op->immediate % 32);
-                if (!xr_xir_op_references_function(op->op)) continue;
-                if (pass) {
-                    named[total] = (LowerNamed){f, first[op->immediate]};
-                    first[op->immediate] = total;
-                }
-                ++total;
-            }
-        }
-    }
-    good = good && lower_needs_spread(c, first, named);
-    xr_free(named);
-    xr_free(first);
-    return good;
-}
-
 /* What a function for C needs is not released. */
 static void lower_needs_c(Lower *c) {
     const LowerKeepers *keepers = c->keepers;
@@ -139,16 +66,16 @@ static void lower_needs_c(Lower *c) {
                 !xr_xir_type_is_c_callable(c->source->types, op->type)) continue;
             const uint32_t target = lower_named_callable(body, op);
             for (uint32_t s = 0; target != UINT32_MAX && s < slots; ++s)
-                if (lower_needs(keepers, target)[s / 32] >> (s % 32) & 1) keepers->released[s] = false;
+                if (xr_xir_slot_needed(&keepers->needs, target, s)) keepers->released[s] = false;
         }
     }
     for (uint32_t s = 0; s < slots; ++s)
         for (uint32_t f = 0; !keepers->released[s] && f < count; ++f)
-            lower_needs(keepers, f)[s / 32] &= ~(UINT32_C(1) << (s % 32));
+            xr_xir_slot_needs_of(&keepers->needs, f)[s / 32] &= ~(UINT32_C(1) << (s % 32));
 }
 
 /* Before the layout of the State: which slots the script gives up. */
-static bool lower_keepers_find(Lower *c) {
+static bool lower_keepers_find(Lower *c, const XrXirCompileContext *context) {
     const XrXirDeclarations *d = c->source->declarations;
     bool any = false;
     for (uint32_t s = 0; s < d->slot_count; ++s) any |= d->slots[s].scoped != 0;
@@ -156,13 +83,13 @@ static bool lower_keepers_find(Lower *c) {
     LowerKeepers *keepers = c->keepers = lower_alloc(c, 1, sizeof(*keepers));
     if (!keepers) return false;
     any = false;
-    keepers->words = d->slot_count / 32 + 1;
     keepers->released = lower_alloc(c, d->slot_count, sizeof(*keepers->released));
     if (!keepers->released || !lower_released_slots(c, &any)) return false;
     if (any) {
-        keepers->needs = lower_alloc(c, (size_t)c->source->function_count * keepers->words, sizeof(*keepers->needs));
         keepers->rows = lower_alloc(c, c->source->function_count, sizeof(*keepers->rows));
-        if (!keepers->needs || !keepers->rows || !lower_needs_find(c)) return false;
+        if (!keepers->rows) return false;
+        if (xr_xir_compile_slot_needs(context, c->source, keepers->released, &keepers->needs) != XR_XIR_OK)
+            return lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot find what the functions of the script use"), false;
         lower_needs_c(c);
         return true;
     }
@@ -181,12 +108,11 @@ static bool lower_keepers_layout(Lower *c) {
     uint64_t kept = 0;
     bool good = owners != NULL;
     for (uint32_t f = 0; good && f < count; ++f) {
-        const uint32_t *needs = lower_needs(keepers, f);
         uint32_t size = 0;
-        for (uint32_t s = 0; s < slots; ++s) size += needs[s / 32] >> (s % 32) & 1;
+        for (uint32_t s = 0; s < slots; ++s) size += xr_xir_slot_needed(&keepers->needs, f, s);
         if (!size) continue;
         uint32_t row = 0;
-        while (row < rows && memcmp(needs, lower_needs(keepers, owners[row]), keepers->words * sizeof(*needs))) ++row;
+        while (row < rows && !xr_xir_slot_needs_same(&keepers->needs, f, owners[row])) ++row;
         keepers->rows[f] = row + 1;
         if (row < rows) continue;
         owners[rows++] = f;
@@ -203,7 +129,7 @@ static bool lower_keepers_layout(Lower *c) {
     for (uint32_t row = 0; good && row < rows; ++row) {
         table[row].first_slot = at;
         for (uint32_t s = 0; s < slots; ++s)
-            if (lower_needs(keepers, owners[row])[s / 32] >> (s % 32) & 1) list[at++] = c->state_slots[s];
+            if (xr_xir_slot_needed(&keepers->needs, owners[row], s)) list[at++] = c->state_slots[s];
         table[row].slot_count = at - table[row].first_slot;
     }
     xr_free(owners);
@@ -230,11 +156,11 @@ static bool lower_keeper_new(LowerFunction *f, uint32_t b, uint32_t target, XrLi
         .bits=c->keepers->rows[target] - 1,.source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &make, keeper));
 }
-/* The script gives up the slot behind PLACE. */
-static bool lower_slot_release(LowerFunction *f, uint32_t b, uint32_t slot) {
+/* The script gives up the slot, or only the value that it has GIVEN away. */
+static bool lower_slot_release(LowerFunction *f, uint32_t b, uint32_t slot, bool given) {
     Lower *c = f->owner;
     if (!lower_slot_released(c, slot)) return true;
     const XrLirInstruction release = {.op=XR_LIR_STATE_RELEASE,.type=XR_LIR_UNIT,.operands=&f->state,.operand_count=1,
-        .bits=c->state_slots[slot],.source=lower_source(c)};
+        .bits=c->state_slots[slot] | (given ? XR_LIR_STATE_GIVEN : 0),.source=lower_source(c)};
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &release));
 }

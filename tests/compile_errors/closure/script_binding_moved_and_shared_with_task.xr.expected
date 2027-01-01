@@ -1,0 +1,2 @@
+--> 6:11 E0382
+a task cannot share `t`, because a `move` gives its value away and a `Ticket` cannot be copied

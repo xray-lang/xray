@@ -29,6 +29,7 @@ typedef struct XrXirEscapeObject {
 typedef struct XrXirEscapeDeclaration {
     const char *const *names;
     const uint8_t *captures; /* XrXirEscapeCapture */
+    const char *given; /* A variable of the script that the function uses and some `move` empties, or NULL. */
     const XrXirEscapeObject *objects; /* of the method values made here, in the order of the instructions */
     uint32_t object_count;
     const uint32_t *turns; /* By instruction: how many loops stand around it. NULL without a closure that ends with a turn. */

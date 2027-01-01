@@ -336,10 +336,9 @@ static void script_slot_order(const XrXirSourceResult *result, const char *path)
 static void default_constant_slots(const XrXirSourceRequest *request) {
     static const char source[] =
         "fn make()->string{return \"abc\"}\n"
-        "fn take(x:move string)->i64{return len(x)}\n"
         "const text=comptime make()\nconst label=text+\"!\"\nvar count=2\n"
         "fn read(x:string=label,y:string=text)->i64{return len(x)+len(y)+count}\n"
-        "print(take(move label),take(move text),read())\n";
+        "print(len(label),len(text),read())\n";
     XrXirSourceResult result = {0};
     CHECK(text_check(request, "root.xr", source, sizeof(source) - 1, text_limits(), &result) == XR_XIR_OK);
     CHECK(result.checked && result.snapshot);

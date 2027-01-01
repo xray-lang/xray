@@ -1,0 +1,2 @@
+--> 8:19 E0382
+cannot move 't': a function that still uses it runs at line 7

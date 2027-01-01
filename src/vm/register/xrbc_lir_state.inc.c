@@ -20,7 +20,9 @@ static bool rbc_lir_state_instruction(RbcLirCompiler *c, const XrLirInstructionV
     if (i->op == XR_LIR_MODULE_BEGIN || i->op == XR_LIR_MODULE_READY)
         return rbc_lir_emit(c, i->op == XR_LIR_MODULE_BEGIN ? XR_RBC_MODULE_BEGIN : XR_RBC_MODULE_READY,
             first, 0, 0, (int64_t)i->bits);
-    if (i->op == XR_LIR_STATE_RELEASE) return rbc_lir_emit(c, XR_RBC_STATE_RELEASE, first, 0, 0, (int64_t)i->bits);
+    if (i->op == XR_LIR_STATE_RELEASE)
+        return rbc_lir_emit(c, i->bits & XR_LIR_STATE_GIVEN ? XR_RBC_STATE_GIVE : XR_RBC_STATE_RELEASE,
+            first, 0, 0, (int64_t)(i->bits & ~XR_LIR_STATE_GIVEN));
     if (i->op == XR_LIR_STATE_READ || i->op == XR_LIR_STATE_WRITE) {
         XrLirStateReference shape = {0};
         XrtValueKind kind;

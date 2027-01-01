@@ -47,9 +47,10 @@ static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned 
     }
 }
 
-/* A binding whose value stands in the code wherever it is read. */
+/* A binding whose value stands in the code wherever it is read. A function that
+ * could still have the value after a `move` reads the binding itself. */
 static bool source_constant_known(const SourceName *symbol) {
-    return !symbol->mutable && (symbol->constant_key.kind != XR_XIR_KEY_DYNAMIC || symbol->has_static_integer);
+    return !symbol->mutable && !symbol->given && (symbol->constant_key.kind != XR_XIR_KEY_DYNAMIC || symbol->has_static_integer);
 }
 
 static bool source_constant_value(SourceContext *ctx, SourceNode *node, const SourceName *symbol, SourceValue *value) {

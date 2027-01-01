@@ -826,11 +826,39 @@ static const char *source_drain_cause(SourceContext *ctx, const XrXirDiagnostic 
     return status == XR_DIAG_OK ? text : NULL;
 }
 
+/* The binding of the script that an instruction moves out of its slot, or NULL. */
+static const SourceName *source_moved_slot(SourceContext *ctx, uint32_t function, uint32_t instruction) {
+    const XrXirFunction *body = &ctx->functions[function];
+    const XrXirInstruction *op = &body->instructions[instruction];
+    if (op->op != XR_XIR_PLACE_TAKE || xr_xir_place_kind(body, op->args[0]) != XR_XIR_PLACE_SLOT) return NULL;
+    const int64_t slot = body->instructions[op->args[0] - body->parameter_count].immediate;
+    const SourceName *name = ctx->names[ctx->graph->entry_index];
+    while (name && (name->kind != SOURCE_SLOT || name->index != slot)) name = name->next;
+    return name;
+}
+
 /* The source name of the variable that an instruction moves. */
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
-    return op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE ?
+    const SourceName *slot = source_moved_slot(ctx, function, instruction);
+    return slot ? slot->name : op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE ?
         source_variable_name(ctx, function, instruction, op->args[0]) : NULL;
+}
+
+/* The refusal of a move because something that runs behind it uses the value:
+ * a closure, or a function of the script that `call` runs. */
+static XrDiagStatus source_move_used(SourceContext *ctx, uint32_t function, uint32_t move, uint32_t call, int line,
+    const char *subject, char *buffer, size_t size) {
+    const SourceName *slot = move < ctx->functions[function].instruction_count ? source_moved_slot(ctx, function, move) : NULL;
+    const XrXirInstruction *op = slot && call ? &ctx->functions[function].instructions[call - 1] : NULL;
+    const bool defaulted = op && (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT);
+    const XrHirId used = op && xr_xir_op_references_function(op->op) ? source_capture_function(ctx, ctx->bodies[op->immediate].node) : 0;
+    char way[256] = "", at[32] = "";
+    if (used && !source_capture_way(ctx, used, slot->node->row.data, way, sizeof(way))) return XR_DIAG_RESOURCE;
+    if (line > 0) snprintf(at, sizeof(at), " at line %d", line);
+    return source_format(ctx, buffer, size, defaulted ? "E0382: cannot move %s: the default value of a parameter still uses it%s%s" :
+        used ? "E0382: cannot move %s: a function that still uses it runs%s%s" :
+        "E0382: cannot move %s: a live closure capture still uses it%s%s", subject, at, way);
 }
 
 /* A move-flow cause. The diagnostic names the variable when the moving
@@ -854,9 +882,7 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
             (line > 0 ? source_format(ctx, buffer, size,
                 "E0382: cannot move %s: a ref to it is still used at line %d", subject, line) :
              source_format(ctx, buffer, size, "E0382: cannot move %s: a ref to it is still used", subject)) :
-        (line > 0 ? source_format(ctx, buffer, size,
-            "E0382: cannot move %s: a live closure capture still uses it at line %d", subject, line) :
-         source_format(ctx, buffer, size, "E0382: cannot move %s: a live closure capture still uses it", subject));
+        source_move_used(ctx, location.function, move, other <= count ? other : 0, line, subject, buffer, size);
     return status == XR_DIAG_OK ? buffer : NULL;
 }
 

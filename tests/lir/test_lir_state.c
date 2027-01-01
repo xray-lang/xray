@@ -116,6 +116,34 @@ static void state_ownership(void) {
     }
 }
 
+/* A move reads an owned value out of the slot and leaves it empty behind it. */
+static void state_given(void) {
+    StateFixture f = state_fixture(true,false,false);
+    XrLirValue value;
+    XrLirInstruction read = {.op=XR_LIR_STATE_READ, .type=XR_LIR_I64, .operands=&f.reference, .operand_count=1,
+        .bits=XR_LIR_STATE_GIVEN};
+    OK(xr_lir_emit_value(f.module, f.entry, &read, &value));
+    XrLirInstruction give = {.op=XR_LIR_STATE_RELEASE, .type=XR_LIR_UNIT, .operands=&f.state, .operand_count=1,
+        .bits=XR_LIR_STATE_GIVEN};
+    OK(xr_lir_emit_effect(f.module, f.entry, &give));
+    state_finish(&f);
+    xr_lir_module_destroy(f.module);
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        /* A second bit beside it, no such slot, a slot that stays, and a WRITE. */
+        f = state_fixture(true,false,false);
+        XrLirValue operands[] = {f.reference, {0}};
+        OK(xr_lir_emit_value(f.module, f.entry, &(XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_I64}, &operands[1]));
+        if (scenario == 2) ((XrLirStateSlot *)f.module->state_layout.slots)->released = false;
+        XrLirInstruction wrong = scenario == 0 ? read : scenario == 3 ?
+            (XrLirInstruction){.op=XR_LIR_STATE_WRITE, .type=XR_LIR_UNIT, .operand_count=2, .bits=XR_LIR_STATE_GIVEN} : give;
+        wrong.operands = scenario == 1 || scenario == 2 ? &f.state : operands;
+        wrong.bits |= scenario < 2;
+        CHECK((scenario ? xr_lir_emit_effect(f.module, f.entry, &wrong) :
+            xr_lir_emit_value(f.module, f.entry, &wrong, &value)) == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(f.module);
+    }
+}
+
 static void state_rejections(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         StateFixture f = state_fixture(scenario != 1,false,false);
@@ -312,7 +340,7 @@ static void local_class_callable_signature(void) {
 }
 
 int main(void) {
-    state_ownership(); state_rejections();
+    state_ownership(); state_given(); state_rejections();
     state_json_map_rejections();
     state_class_ref();
     class_cell_after_branch();

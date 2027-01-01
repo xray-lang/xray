@@ -124,6 +124,7 @@ typedef struct SourceName {
     SourceConstantObject constant_object;
     int64_t static_integer;
     bool has_static_integer;
+    bool given; /* A binding of the script whose value some `move` gives away. */
     struct SourceName *initializer_locals;
     struct SourceName *const_origin; /* Original declaration of a captured const. */
 } SourceName;
@@ -428,6 +429,15 @@ typedef struct SourceComptimeSite SourceComptimeSite;
 typedef struct SourceMaterialization SourceMaterialization;
 typedef struct SourceMistakes SourceMistakes;
 #include "xxir_source_context.inc.c"
+/* Only the entry module of a program decides the lifetime of its bindings
+ * from the uses in its own text. */
+static bool source_standalone_entry(const SourceContext *ctx, uint32_t module) {
+    return ctx->linkage_kind == XR_XIR_PROGRAM && module == (uint32_t)ctx->graph->entry_index;
+}
+/* Whether the statements of the script are what is built now. */
+static bool source_script_body(const SourceContext *ctx) {
+    return source_standalone_entry(ctx, ctx->module) && ctx->modules[ctx->module].initializer == ctx->function;
+}
 #include "xxir_source_form.inc.c"
 
 static XrXirModule source_module_view(SourceContext *ctx, XrXirDeclarations *declarations) {

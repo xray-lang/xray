@@ -1082,12 +1082,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                    : equality ? v->predicate != XR_LIR_EQ && v->predicate != XR_LIR_NE
                               : v->predicate != XR_LIR_PREDICATE_NONE)
         goto invalid;
-    if (!xr_lir_atomic_op(v->op) &&
+    const bool state = v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE;
+    if (!xr_lir_atomic_op(v->op) && !state &&
         v->op != XR_LIR_CONST &&
-        v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
-        v->op != XR_LIR_MODULE_READY &&
-        v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
-        v->op != XR_LIR_STATE_RELEASE && v->op != XR_LIR_STATE_KEEP &&
+        v->op != XR_LIR_STRING_LITERAL &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_FUNCTION_REF &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_PART &&
@@ -1491,7 +1489,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             d->status = XR_LIR_UNSUPPORTED;
         return XR_LIR_UNSUPPORTED;
     }
-    if (v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE ? !lir_state_instruction_types(m, f, v) :
+    if (state ? !lir_state_instruction_types(m, f, v) :
         !lir_scalar_instruction_types(m, f, v))
         goto invalid;
     if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;

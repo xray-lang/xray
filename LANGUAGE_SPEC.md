@@ -2097,7 +2097,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 A consuming parameter transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. A method cannot take over its receiver (§5.4). The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
-Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function; a top-level binding of the entry file that no function uses is a local variable as well (§5.2.8). Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
+Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function; the top-level statements can also move the bindings of the entry file (§5.2.8). Fields, indexes, call results, bindings of library modules and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
 The compiler may move implicitly at the last owning use on every path. Implicit movement and explicit `move` have the same observable result. Binding and temporary release timing is specified in §16.8, with current qualification in §17.
 
@@ -4112,14 +4112,32 @@ hi
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands, also in a project of several files. The `main` field under `[project]` (or `[package]` for a package manifest) of `xray.toml` can name the entry file, for example `main = "src/main.xr"`; no command takes the entry file from it yet.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
-- A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. One that no function uses is an ordinary local variable: it may hold a view, it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. One that a function uses stays until the program ends.
+- A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. It follows the rules of a local variable: it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. Tasks that still run, Iterators, and stored function values each keep the bindings that they use, which are released when the last of them is gone. One that no function uses may also hold a view. An exported binding stays until the program ends and cannot be moved (`E0397`).
 - The compiler follows by name which functions use the bindings of the entry file. A use through another named function, a function value, a closure, or a default argument counts as well, and storing a function in a tuple or an Array uses it. Neither inlining nor dead-code elimination changes the result. These checks rest on it:
   - **A value before its use.** A top-level statement that uses a binding without a value yet, itself or through a function that it uses, is refused with `E0372`; the diagnostic names the functions on the way and the line that gives the value. A function may be declared before the binding, as long as the first statement that uses the function comes after it.
+  - **No use after a move.** Once `move` has handed over the value of a binding, the binding cannot be used until it has another value (`E0396`), and no function that uses it can run (`E0382`). A function value that uses it can neither be returned nor be stored in a place that lives longer (`E0382`). Tasks and Iterators have a copy of their own of a `const` that can be copied, whatever happens to the binding. A `const` that cannot be copied is not for them once it is moved anywhere, and neither is a `var` that is moved for an Iterator (`E0382`).
   - **Functions that run beside the script.** What `go`, `Thread.spawn`, `produce`, and a `sendable fn` run must not use a `var` of the entry file (`E0363`), and a `const` that they use must be Sendable (`E0358`).
   - **Members of types.** Field defaults, constructors, and methods must not use a binding of the entry file (`E0363`). Pass the value in or keep it in a field.
   - **Exported functions.** They must not use a binding of the entry file (`E0363`).
   - A `const` whose value is a scalar, a string, or a unit enum case known at compile time is not a use of a binding: members of types and exported functions can use it wherever it stands.
 - A file whose top level has only declarations and exports at least one of them is a library module. It is treated as one when it is checked or run directly, and the two items above do not apply to it.
+
+After handing over `buffer`, give it a value first:
+
+<!-- xr-source:example decl-script-move -->
+```xray @run
+var buffer = [1, 2]
+fn size() -> i64 { return len(buffer) }
+print(size())
+const sent = move buffer
+buffer = []
+print(size(), len(sent))
+```
+```output
+2
+0 2
+```
+<!-- /xr-source -->
 
 The diagnostic names the functions on the way, here `work → increment → count`:
 

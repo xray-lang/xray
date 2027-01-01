@@ -1,0 +1,6 @@
+// The second turn of the loop finds the binding without its value.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+for (i in 0..2) { eat(move t) }

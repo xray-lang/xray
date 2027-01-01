@@ -1,0 +1,6 @@
+// A task that uses the binding starts after its move.
+const a = [1, 2]
+fn work() -> i64 { return len(a) }
+const b = move a
+const h = go work()
+print(await h)

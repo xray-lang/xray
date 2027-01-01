@@ -1,0 +1,2 @@
+--> 4:7 E0382
+cannot move 'a': a function that still uses it runs at line 5

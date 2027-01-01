@@ -271,7 +271,7 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = lower_error_operand(f->owner, f->source, value);
     const uint32_t slot = lower_module_slot(f->owner, f->owner->function, value);
-    if (slot != UINT32_MAX) return lower_slot_release(f, b, slot);
+    if (slot != UINT32_MAX) return lower_slot_release(f, b, slot, false);
     if (lower_byte_length_elided_root(lower_byte_length_plan(f->owner), f->source, value)) return true;
     bool shared = lower_owned_cell(f->owner, f->owner->function, value);
     if (lower_released_place(f, value) && !shared) {

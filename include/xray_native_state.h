@@ -105,6 +105,10 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, 
  * ends with the last keeper that holds it, or with the State if it holds
  * itself. Every other member ends with the State. */
 XRAY_API XrtModuleStatus xrt_module_release(XrtModuleState *, uint32_t slot);
+/* The initializer has moved the value of a released member out. A variable can
+ * take another value later and is still released at the end. A constant is given
+ * up now, and the release at the end finds nothing to do. */
+XRAY_API XrtModuleStatus xrt_module_give(XrtModuleState *, uint32_t slot);
 /* A new object of kind KEEPER, for a task or a function that can outlive the
  * initializer. Whoever makes one is the initializer or has a keeper of these
  * members itself. Any thread may drop it. */

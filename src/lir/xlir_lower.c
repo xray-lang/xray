@@ -25,6 +25,7 @@
 #include "xlir_cell.h"
 #include "xlir_pod.h"
 #include "../xir/xxir_overflow.h"
+#include "../xir/xxir_slot_needs.h"
 #include "../xir/xxir_source_query.h"
 #include "../xir/xxir_source_builtin.h"
 #include "../shared/xr_core_intrinsic.h"
@@ -607,12 +608,11 @@ static bool lower_lent_reference(const Lower *c, const XrXirFunction *f, const X
         !lower_boxed(c, f, op->args[0]) &&
         xr_lir_value_ref_payload(c->module, lower_type(c, f->parameters[op->args[0]]));
 }
-/* A module member, a captured binding and a caller's own binding stay
- * readable elsewhere: this function cannot leave them empty. */
+/* A captured binding and a caller's own binding stay readable elsewhere: this
+ * function cannot leave them empty. */
 static bool lower_shared_binding(const LowerFunction *lower, const XrXirInstruction *op) {
     const Lower *c = lower->owner;
     uint32_t binding = op->args[0];
-    if (lower_module_slot(c, c->function, binding) != UINT32_MAX) return true;
     if (!lower_managed_storage(lower, op) && !lower_binding_storage(lower, op)) return false;
     return binding < lower->source->parameter_count || lower_owned_cell(c, c->function, binding);
 }
@@ -1667,7 +1667,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
         (!exporting && !lower_initializer_errors(&c)) ||
         !lower_error_types(&c) ||
-        (!exporting && (!lower_state_layout(&c) || !lower_state_publications(&c)))) {
+        (!exporting && (!lower_state_layout(&c, xr_xir_compile_artifact_context(request->closed)) || !lower_state_publications(&c)))) {
         lower_free_error_plans(&c);
         lower_modules_free(&c);
         xr_lir_module_destroy(c.module);

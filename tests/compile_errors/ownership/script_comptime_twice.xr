@@ -1,7 +1,7 @@
-// The script still owns one local, independent of the default value.
+// A value known at compile time moves once, like any other.
 fn consume(text: move string) -> i64 { return len(text) }
 const value = comptime "abc"
 fn read(text: string = value) -> i64 { return len(text) }
-print(consume(move value))
 print(read())
+print(consume(move value))
 print(consume(move value))

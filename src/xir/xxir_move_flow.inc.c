@@ -9,6 +9,8 @@
  * KEY CONCEPT:
  *   Successful takes clear one owner. Committed child arguments stay consumed
  *   on panic edges; whole-Cell writes restore only that Cell's own generation.
+ *   A slot of the script is one owner at all of its places, and every function
+ *   that uses it is a capture of it.
  */
 /* A released binding is empty until the next whole write, as after a take. */
 static bool move_releases_binding(const XrXirModule *module,const XrXirFunction *function,const XrXirInstruction *op) {
@@ -46,6 +48,32 @@ static bool move_consumes(VerifyContext *context,const XrXirFunction *function,
             move_releases_binding(context->module,function,op)))||move_binds(context,function,op,argument)||
         xr_xir_call_consumes(context->module,function,op,argument);
 }
+/* The slot of the script under test, or none. It has its value when the flow
+ * starts: another rule refuses a use in front of its declaration. */
+typedef struct MoveSlot {
+    uint32_t id; /* UINT32_MAX: a Cell or a value of the function. */
+    XrXirSlotNeeds needs;
+} MoveSlot;
+static bool move_slot_place(const MoveSlot *slot,const XrXirInstruction *op) {
+    return op->op==XR_XIR_SLOT_PLACE&&(uint64_t)op->immediate==slot->id;
+}
+/* Whether OP names a function that uses the slot. */
+static bool move_slot_used(const MoveSlot *slot,const XrXirInstruction *op,const XrXirModule *module) {
+    const uint32_t function=slot->id==UINT32_MAX?UINT32_MAX:xr_xir_op_function(module,op);
+    return function!=UINT32_MAX&&xr_xir_slot_needed(&slot->needs,function,slot->id);
+}
+static XrXirStatus move_slot_open(const XrXirFunction *function,uint32_t value,MoveSlot *slot,VerifyContext *context) {
+    const XrXirDeclarations *d=context->module->declarations;
+    slot->id=xr_xir_place_kind(function,value)==XR_XIR_PLACE_SLOT?
+        (uint32_t)function->instructions[value-function->parameter_count].immediate:UINT32_MAX;
+    if(slot->id==UINT32_MAX||slot->needs.bits)return XR_XIR_OK;
+    XrXirStatus status=XR_XIR_OK;
+    bool *wanted=xir_compile_calloc(&context->remaining,d->slot_count,sizeof(*wanted),&status);
+    for(uint32_t s=0;wanted&&s<d->slot_count;++s)wanted[s]=d->slots[s].scoped!=0;
+    if(status==XR_XIR_OK)status=xr_xir_compile_slot_needs(&context->remaining,context->module,wanted,&slot->needs);
+    xr_compile_resources_free(wanted);
+    return status;
+}
 static uint8_t move_after(const InitializationNode *node,uint32_t value,const uint8_t *aliases,VerifyContext *context) {
     uint8_t state=node->state;const XrXirInstruction *op=node->op;
     if(!op)return state;
@@ -81,8 +109,10 @@ static uint8_t move_failed(const InitializationNode *node,const uint8_t *aliases
  * bits describe references, never NoAlias permission. */
 enum {MOVE_ALIAS_OWNER=1,MOVE_ALIAS_CAPTURE=2,MOVE_ALIAS_OLDER=4};
 static void move_aliases(const XrXirModule *module,const XrXirFunction *function,
-    uint32_t owner,bool cell,uint8_t *aliases) {
+    uint32_t owner,bool cell,const MoveSlot *slot,uint8_t *aliases) {
     aliases[owner]=MOVE_ALIAS_OWNER;
+    for(uint32_t i=0;slot->id!=UINT32_MAX&&i<function->instruction_count;++i)
+        if(move_slot_place(slot,&function->instructions[i]))aliases[function->parameter_count+i]=MOVE_ALIAS_OWNER;
     /* Only what a function takes along leads from a value to another one. */
     bool changed=cell;
     for(uint32_t i=0;!changed&&i<function->instruction_count;++i) {
@@ -94,7 +124,8 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
         changed=false;
         for(uint32_t i=0;i<function->instruction_count;++i) {
             const XrXirInstruction *op=&function->instructions[i];
-            uint32_t destination=function->parameter_count+i;uint8_t bits=0;
+            uint32_t destination=function->parameter_count+i;
+            uint8_t bits=op->op==XR_XIR_FUNCTION_REF&&move_slot_used(slot,op,module)?MOVE_ALIAS_CAPTURE:0u;
             const uint8_t carried=cell||op->op==XR_XIR_FUNCTION_REF?UINT8_MAX:(uint8_t)~MOVE_ALIAS_OWNER;
             uint32_t count=operand_count(function,op,module);
             if(op->op==XR_XIR_PHI) {
@@ -126,7 +157,7 @@ static XrXirStatus move_source(const XrXirFunction *function,uint32_t value,bool
     if(cell) {
         if(value<function->parameter_count)return XR_XIR_BAD_VALUE;
         XrXirOp producer=function->instructions[value-function->parameter_count].op;
-        if(producer!=XR_XIR_LOCAL_NEW)return XR_XIR_BAD_VALUE;
+        if(producer!=XR_XIR_LOCAL_NEW&&producer!=XR_XIR_SLOT_PLACE)return XR_XIR_BAD_VALUE;
     } else {
         if(xr_xir_type_is_cell(context->module->types,type)||xr_xir_place_kind(function,value)!=XR_XIR_PLACE_NONE)
             return XR_XIR_BAD_VALUE;
@@ -187,9 +218,12 @@ static XrXirStatus move_needed(const InitializationGraph *graph,uint32_t move,
     return XR_XIR_BAD_VALUE;
 }
 static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,
-    const uint8_t *aliases,uint32_t move,VerifyContext *context) {
+    const MoveSlot *slot,const uint8_t *aliases,uint32_t move,VerifyContext *context) {
     const XrXirFunction *function=graph->views[0].function;
-    uint8_t entry=value<function->parameter_count;
+    const bool held=slot->id!=UINT32_MAX;
+    uint8_t entry=held||value<function->parameter_count;
+    /* No instruction makes a slot, so none of its places is a new one. */
+    if(held)value=UINT32_MAX;
     for(uint32_t n=0;n<graph->node_count;++n)graph->nodes[n].state=1;
     bool changed=true;
     while(changed) {
@@ -221,6 +255,10 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,
         context->location.related=move+1;
         bool indirect=op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT,
             executing=indirect||xr_xir_op_passes_arguments(op->op);
+        /* A call or a start of a function that uses the slot. */
+        if(op->op!=XR_XIR_FUNCTION_REF&&move_slot_used(slot,op,context->module)&&captured_unavailable)
+            return move_needed(graph,move_reaching(graph,n,value,true,aliases,move,context),node,
+                XR_XIR_DIAGNOSTIC_MOVE_CAPTURED,context);
         /* What an indirect call runs is not among its operands. */
         const uint8_t runs=indirect&&(uint32_t)op->immediate!=value?aliases[(uint32_t)op->immediate]:0u;
         if(runs&&(runs&MOVE_ALIAS_OLDER?older_unavailable:captured_unavailable))
@@ -286,6 +324,7 @@ static uint8_t *move_uses(const XrXirFunction *function,VerifyContext *context,X
 }
 static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits,VerifyContext *context) {
     InitializationGraph graph={.waits=waits};uint8_t *aliases=NULL,*uses=NULL;XrXirStatus status=XR_XIR_OK;
+    MoveSlot slot={.id=UINT32_MAX};
     uint32_t values=function->parameter_count+function->instruction_count,block=0;
     for(uint32_t i=0;i<function->instruction_count&&status==XR_XIR_OK;++i) {
         while(i-function->blocks[block].first>=function->blocks[block].count)++block;
@@ -296,6 +335,7 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             bool cell=op->op==XR_XIR_PLACE_TAKE;
             status=move_source(function,value,cell,context);
+            if(status==XR_XIR_OK)status=move_slot_open(function,value,&slot,context);
             if(status==XR_XIR_OK&&!uses)uses=move_uses(function,context,&status);
             if(status!=XR_XIR_OK)break;
             /* Each run of the block makes this value anew, and nothing else uses it. */
@@ -308,11 +348,12 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
                 if(status==XR_XIR_OK)aliases=xir_compile_calloc(&context->remaining,values,sizeof(*aliases),&status);
             }
             if(status==XR_XIR_OK) {
-                memset(aliases,0,values);move_aliases(context->module,function,value,cell,aliases);
-                status=move_availability(&graph,value,aliases,i,context);
+                memset(aliases,0,values);move_aliases(context->module,function,value,cell,&slot,aliases);
+                status=move_availability(&graph,value,&slot,aliases,i,context);
             }
         }
     }
+    xr_xir_slot_needs_free(&slot.needs);
     xr_compile_resources_free(uses);xr_compile_resources_free(aliases);initialization_free(&graph);return status;
 }
 XR_FUNC XrXirStatus xir_compile_unwind_values_check(const XrXirCompileContext *compile_context, const XrXirModule *module,

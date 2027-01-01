@@ -464,6 +464,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY:
     case XR_RBC_STATE_INITIALIZE: case XR_RBC_STATE_REFERENCE: case XR_RBC_STATE_RELEASE:
+    case XR_RBC_STATE_GIVE:
     case XR_RBC_STATE_READ: case XR_RBC_STATE_WRITE:
         if (!xr_rbc_state_instruction_valid(module, function, word)) return false;
         break;

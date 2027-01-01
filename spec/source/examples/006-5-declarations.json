@@ -442,6 +442,11 @@
     "code": "move struct Connection {\n    host: string\n    sent: i64\n}\n\nclass Pool {\n    private spare: Connection\n    init(first: move Connection) { this.spare = move first }\n    replace(next: move Connection) -> Connection {\n        return exchange(ref this.spare, move next)\n    }\n}\n\nfn send(connection: ref Connection) { connection.sent += 1 }\nfn close(connection: move Connection) -> string {\n    return \"${connection.host}: ${connection.sent}\"\n}\n\nfn main() {\n    var a = Connection{host: \"a\", sent: 0}\n    send(ref a)\n    const pool = Pool(move a)\n    const old = pool.replace(Connection{host: \"b\", sent: 0})\n    print(close(move old))\n\n    const maybe: Connection? = Connection{host: \"c\", sent: 7}\n    if (maybe != null) { print(maybe.sent) }\n}\n\nmain()",
     "output": "a: 1\n7\n"
   },
+  "decl-script-move": {
+    "fence": "xray @id=decl-script-move @run",
+    "code": "var buffer = [1, 2]\nfn size() -> i64 { return len(buffer) }\nprint(size())\nconst sent = move buffer\nbuffer = []\nprint(size(), len(sent))",
+    "output": "2\n0 2\n"
+  },
   "decl-script-capture": {
     "fence": "xray @id=decl-script-capture @error=E0363",
     "code": "var count = 0\nfn increment() { count += 1 }\nfn work() { increment() }\ngo work()                 // error: work → increment → count"

@@ -142,6 +142,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
             xrt_module_ready(registers[a].state,word >> 16);
     } else if (op == XR_RBC_STATE_RELEASE) {
         status = xrt_module_release(registers[a].state,word >> 16);
+    } else if (op == XR_RBC_STATE_GIVE) {
+        status = xrt_module_give(registers[a].state,word >> 16);
     } else {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleState *state = registers[a].state;

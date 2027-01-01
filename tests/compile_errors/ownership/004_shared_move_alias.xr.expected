@@ -1,2 +1,2 @@
---> 4:18 E0397
-only a variable of this function can be moved
+--> 4:7 E0382
+cannot move 'source': a function that still uses it runs at line 5

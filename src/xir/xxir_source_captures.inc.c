@@ -199,6 +199,16 @@ static bool source_captures_check(SourceContext *ctx) {
     return source_captures_report(ctx, status, &faults);
 }
 
+/* The next variable of the script behind AFTER that FUNCTION uses, itself or
+ * through a function that it names, and that some `move` empties. */
+static XrHirDefId source_captured_given(SourceContext *ctx, uint32_t function, XrHirDefId after) {
+    const XrHirCaptures *captures = ctx->tree ? ctx->tree->captures : NULL;
+    const XrHirId body = captures ? source_capture_function(ctx, ctx->bodies[function].node) : 0;
+    while (body && (after = xr_hir_captures_next(captures, body, after, XR_HIR_CAPTURE_BODY)) != 0)
+        if (source_captured_binding(ctx, after)->flags & XR_HIR_DEF_MOVED) return after;
+    return 0;
+}
+
 /* What runs beside the script shares its constants and none of its variables.
  * `worker` says what that is. On the thread of the script it may share any
  * constant, and elsewhere only one that is Sendable. */
@@ -218,9 +228,19 @@ static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t
             return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
         }
         const SourceName *symbol = find_name(ctx, ctx->names[ctx->graph->entry_index], name);
-        if (same_thread || !symbol || symbol->kind != SOURCE_SLOT || source_constant_known(symbol)) continue;
+        if (!symbol || symbol->kind != SOURCE_SLOT || source_constant_known(symbol)) continue;
         /* The fields of a generic type are only filled in when something asks. */
         if (!source_applied_fields(ctx)) return false;
+        /* It keeps a second value of a constant that the script gives away. */
+        if ((row->flags & XR_HIR_DEF_MOVED) && source_type_once(ctx, symbol->type)) {
+            char way[160], once[80], message[sizeof(ctx->diagnostic.message)];
+            if (!source_capture_way(ctx, body, at, way, sizeof(way)) || !source_once_name(ctx, symbol->type, once, sizeof(once)))
+                return false;
+            snprintf(message, sizeof(message), "E0382: %s cannot share `%.40s`%s, because a `move` gives its value away%s%s%s",
+                worker, name, way, *once ? " and a `" : "", once, *once ? "` cannot be copied" : "");
+            return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
+        }
+        if (same_thread) continue;
         XrXirDeclarations declarations;
         XrXirModule module = source_module_view(ctx, &declarations);
         XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};

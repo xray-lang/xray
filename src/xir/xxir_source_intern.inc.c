@@ -414,6 +414,9 @@ static bool source_reference_flags(SourceContext *ctx, uint32_t thread,
 static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker,
     bool same_thread);
 static bool source_captures_read(SourceContext *ctx);
+static bool source_type_once(SourceContext *ctx, XrXirType type);
+static XrHirDefId source_captured_given(SourceContext *ctx, uint32_t function, XrHirDefId after);
+static const XrHirDefinition *source_captured_binding(const SourceContext *ctx, XrHirDefId binding);
 static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node);
 static bool source_reference_type(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
@@ -427,6 +430,14 @@ static bool source_reference_type(SourceContext *ctx, SourceNode *node,
             !ctx->bodies[function].node || source_item(ctx, ctx->bodies[function].node) != XR_HIR_DEF_FUNCTION ||
             source_function_decl_form(ctx, ctx->bodies[function].node).is_extern)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn value is a function that a module declares, so it captures nothing");
+        /* Nobody knows when C calls it. */
+        const XrHirDefId given = source_captured_given(ctx, function, 0);
+        if (given) {
+            char message[sizeof(ctx->diagnostic.message)];
+            snprintf(message, sizeof(message), "E0382: C can call this function at any time and it uses `%.60s`, whose value is given "
+                "away with `move`; give a `copy` away", source_tree_text(ctx, source_captured_binding(ctx, given)->name));
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+        }
         if (!actual || actual->element != XR_XIR_NEVER || actual->result != context->result ||
             actual->parameter_count != context->parameter_count || (actual->flags & XR_XIR_CALLABLE_REST))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn needs a function with its signature that cannot throw");

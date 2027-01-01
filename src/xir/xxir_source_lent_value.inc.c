@@ -284,6 +284,23 @@ static bool source_started_capture(SourceContext *ctx, SourceNode *site, uint32_
 }
 
 static const char *source_physical_name(SourceContext *, uint32_t, uint32_t);
+/* The same for the variables of the script that the body uses in their slots. */
+static bool source_generator_slots(SourceContext *ctx, uint32_t producer) {
+    for (XrHirDefId at = 0; (at = source_captured_given(ctx, producer, at)) != 0;) {
+        if (!source_request_poll(ctx, ctx->bodies[producer].node)) return false;
+        const XrHirDefinition *row = source_captured_binding(ctx, at);
+        const char *name = source_tree_text(ctx, row->name);
+        const SourceName *symbol = find_name(ctx, ctx->names[ctx->graph->entry_index], name);
+        const bool once = symbol && symbol->kind == SOURCE_SLOT && source_type_once(ctx, symbol->type);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (!once && !(row->flags & XR_HIR_DEF_MUTABLE)) continue;
+        char message[sizeof(ctx->diagnostic.message)];
+        (void)xr_xir_escape_capture_text(&ctx->types, symbol ? symbol->type : XR_XIR_UNIT, XR_XIR_ESCAPE_CAPTURE_MOVED, name,
+            "the Iterator that it makes", message, sizeof(message));
+        return source_fail(ctx, ctx->bodies[producer].node, XR_XIR_BAD_TYPE, message);
+    }
+    return true;
+}
 /* The body of a generator starts with the first element and ends with its
  * Iterator, so the Iterator keeps what the body uses. It gets a value of its
  * own of everything but a variable of the function around it, which the two

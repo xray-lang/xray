@@ -1,0 +1,8 @@
+// A callback that uses the binding runs after its move.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+fn run(f: fn()) { f() }
+eat(move t)
+run(show)

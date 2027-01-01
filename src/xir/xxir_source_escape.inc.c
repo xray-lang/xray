@@ -42,7 +42,10 @@ static bool source_escape_prepare(SourceContext *ctx) {
         for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
         for (uint32_t c = 0; captures && c < body->capture_count && c < physical; ++c)
             captures[c] = source_capture_kind(ctx, f, ctx->functions[f].parameters[c], body->capture_lent[c]);
-        declarations[f] = (XrXirEscapeDeclaration){.names = names, .captures = captures};
+        const XrHirDefId given = source_captured_given(ctx, f, 0);
+        if (given && ctx->identities[f].promises & XR_XIR_FUNCTION_GENERATOR && !source_generator_slots(ctx, f)) return false;
+        declarations[f] = (XrXirEscapeDeclaration){.names = names, .captures = captures,
+            .given = given ? source_tree_text(ctx, source_captured_binding(ctx, given)->name) : NULL};
         if (!source_escape_objects(ctx, f, &declarations[f])) return false;
         if (!source_escape_turns(ctx, f)) continue;
         const uint32_t count = ctx->functions[f].instruction_count;

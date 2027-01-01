@@ -185,7 +185,7 @@ static bool xr_rbc_state_instruction_valid(const XrRbcModule *module, const XrRb
     if (!spec || !function->register_kinds || a >= function->register_count) return false;
     if (op == XR_RBC_MODULE_BEGIN || op == XR_RBC_MODULE_READY)
         return rbc_register_kind(function,a) == XR_RBC_STATE && index < spec->module_count;
-    if (op == XR_RBC_STATE_RELEASE)
+    if (op == XR_RBC_STATE_RELEASE || op == XR_RBC_STATE_GIVE)
         return rbc_register_kind(function,a) == XR_RBC_STATE && index < spec->slot_count &&
             (spec->slots[index].flags & XRT_MODULE_SLOT_RELEASED);
     XrRbcRegisterKind payload = XR_RBC_BITS;

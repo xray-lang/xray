@@ -1,0 +1,8 @@
+// The function that runs after the move calls the one that uses the binding.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+fn outer() { show() }
+eat(move t)
+outer()

@@ -1,0 +1,2 @@
+--> 6:5 E0397
+this variable keeps its value after the script, because it is exported or a test uses it, so it cannot be moved; use `copy`

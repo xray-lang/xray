@@ -254,6 +254,66 @@ static void kept_members(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
+/* The initializer moves a value out of a member. A constant is over then, also
+ * for a keeper that came before, and a variable takes another value. */
+static void given_members(void) {
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleKeeperSpec keeper = {0,1};
+    uint32_t kept = 0;
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slots[] = {
+        {0,18,XRT_MODULE_SLOT_RELEASED,0,sizeof(void *),alignof(void *)},
+        {0,18,XRT_MODULE_SLOT_RELEASED | XRT_MODULE_SLOT_MUTABLE,sizeof(void *),sizeof(void *),alignof(void *)}};
+    const XrtModuleLayoutSpec spec = {.values=&image,.modules=&module,.module_count=1,.slots=slots,.slot_count=2,
+        .payload_size=2 * sizeof(void *),.payload_alignment=alignof(void *),.keepers=&keeper,.keeper_count=1,
+        .kept_slots=&kept,.kept_slot_count=1};
+    XrtModuleLayout *layout = NULL;
+    OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
+    const XrtValuePlan *element = NULL;
+    OK(xrt_module_layout_plan(layout, 2, &element));
+    XrtChannelTypes endpoints = {0};
+    OK(xrt_channel_types_init(billing, &endpoints));
+    for (unsigned held = 0; held < 2; ++held) {
+        XrtModuleState *state = NULL;
+        XrtChannelPair pairs[3] = {{0}};
+        XrtChannelResult result;
+        int64_t output = 0;
+        OK(xrt_module_state_new(layout, billing, &state));
+        for (unsigned p = 0; p < 3; ++p) OK(xrt_channel_new(&endpoints, (XrtValuePlan *)element, 1, 0, &pairs[p]));
+        OK(xrt_module_begin(state, 0));
+        for (uint32_t s = 0; s < 2; ++s) {
+            OK(xrt_module_initialize(state, s, &pairs[s].sender));
+            xrt_managed_drop(pairs[s].sender);
+        }
+        OK(xrt_module_ready(state, 0));
+        XrtManagedHeader *taken[2] = {0}, *keeps = held ? xrt_module_keeper_new(state, 0, 0) : NULL;
+        for (uint32_t s = 0; s < 2; ++s) {
+            OK(xrt_module_copy(member_of(state, s), &taken[s]));
+            OK(xrt_module_give(state, s));
+            OK(xrt_channel_try_recv(pairs[s].receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_EMPTY);
+            xrt_managed_drop(taken[s]);
+            OK(xrt_channel_try_recv(pairs[s].receiver, element, &output, &result));
+            CHECK(result == (held && !s ? XRT_CHANNEL_EMPTY : XRT_CHANNEL_CLOSED));
+        }
+        if (held) {
+            xrt_managed_drop(keeps);
+            OK(xrt_channel_try_recv(pairs[0].receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_CLOSED);
+        }
+        OK(xrt_module_replace(member_of(state, 1), &pairs[2].sender));
+        xrt_managed_drop(pairs[2].sender);
+        OK(xrt_channel_try_recv(pairs[2].receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_EMPTY);
+        OK(xrt_module_release(state, 0));
+        OK(xrt_module_release(state, 1));
+        OK(xrt_channel_try_recv(pairs[2].receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_CLOSED);
+        for (unsigned p = 0; p < 3; ++p) xrt_managed_drop(pairs[p].receiver);
+        xrt_module_state_drop(&state); CHECK(!state);
+    }
+    xrt_channel_types_drop(&endpoints);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+}
 typedef struct ExternalBusy {
     XrtModuleRef *reference;
     bool *busy;
@@ -1490,7 +1550,7 @@ int main(int argc, char **argv) {
     CHECK(argc == 1);
     recursive_sum_state_identity(); tagged_string_state(); wide_string_state(); payloadless_sum_state();
     optional_scalar_members(); worker_reads_published_members();
-    channel_endpoint_members(); kept_members(); atomic_record(); family_borrows(); array_state_guards();
+    channel_endpoint_members(); kept_members(); given_members(); atomic_record(); family_borrows(); array_state_guards();
     compact_array_state(false,false); compact_array_state(true,false);
     compact_array_state(false,true); compact_array_state(true,true);
     inline_array_state(); local_byte_sender_array_state();

@@ -1,7 +1,0 @@
-// Only the left operand is evaluated at compile time.
-fn consume(text: move string) -> i64 { return len(text) }
-fn make() -> string { return "abc" }
-const value = (comptime "prefix") + make()
-fn read(text: string = value) -> i64 { return len(text) }
-print(read())
-print(consume(move value))

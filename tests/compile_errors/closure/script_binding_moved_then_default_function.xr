@@ -1,0 +1,5 @@
+// The default value is a function that uses the binding after its move.
+const names = ["a", "b"]
+fn count(f: fn() -> i64 = () => len(names)) -> i64 { return f() }
+const moved = move names
+print(count(), len(moved))

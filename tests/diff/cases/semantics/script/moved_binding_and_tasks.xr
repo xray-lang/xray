@@ -1,0 +1,38 @@
+// A task and an Iterator share a constant that can be copied, so they keep it
+// after the script gives its own away.
+enum Bad { No }
+const config = [1, 2, 3]
+fn work() -> i64 { var s = 0; for (x in config) { s += x }; return s }
+fn each() -> Iterator<i64> { for (x in config) { yield x } }
+const job = go work()
+const walk = each()
+print(walk.next())
+var mine = move config
+mine.push(5)
+print(await job, walk.next(), walk.next(), len(mine))
+
+const (tx, rx) = Channel<i64>(2)
+fn feed() { _ = tx.send(1); _ = tx.send(2) }
+fn finish(end: move Sender<i64>) { _ = end.send(3) }
+fn drain() { for (v in rx) { print(v) } }
+const reader = go drain()
+feed()
+finish(move tx)
+await reader
+
+class Node { v: i64;  init(v: i64) { this.v = v } }
+var node = Node(3)
+fn show() { print("node", node.v) }
+fn refuse(n: move Node) throws(Bad) { if (n.v == 3) { throw Bad.No } }
+const seen = Weak<Node>(node)
+show()
+try { refuse(move node) } catch (e) { print("refused") }
+print(seen.upgrade() == null)
+node = Node(5)
+show()
+
+const width = [1, 2]
+fn sized(n: i64 = len(width)) -> i64 { return n }
+print(sized())
+const width2 = move width
+print(sized(7), len(width2))

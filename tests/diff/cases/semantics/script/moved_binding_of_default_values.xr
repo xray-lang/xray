@@ -1,0 +1,26 @@
+// The default value of a parameter uses a binding that the script gives away
+// after the last call that needs it.
+fn consume(text: move string) -> i64 { return len(text) }
+fn make() -> string { return "abc" }
+
+const mixed = (comptime "prefix") + make()
+fn read(text: string = mixed) -> i64 { return len(text) }
+print(read())
+print(consume(move mixed))
+
+const state = make()
+fn helper(text: string = state) -> i64 { return len(text) }
+print(helper())
+print(consume(move state))
+
+const known = comptime "abcd"
+fn width(text: string = known) -> i64 { return len(text) }
+print(width())
+print(consume(move known))
+print(width("ab"))
+
+const word = make()
+fn apply(f: fn() -> string = () => word) -> string { return f() }
+print(apply(), apply(() => "own"))
+print(consume(move word))
+print(apply(() => "after"))

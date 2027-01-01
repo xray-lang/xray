@@ -63,7 +63,25 @@ static void module_keepers_abandon(XrtModuleState *state) {
 XRAY_API XrtModuleStatus xrt_module_release(XrtModuleState *view, uint32_t slot) {
     XrtModuleState *state = view ? view->owner : NULL;
     XRT_PROVEN(state && slot < state->layout->view.slot_count && module_slot_released(state, slot) &&
-        state->stored[slot], "an initializer gives up a member that it has stored");
+        (state->stored[slot] || atomic_load_explicit(&state->published_at[slot], memory_order_relaxed)),
+        "an initializer gives up a member that it has stored");
+    if (state->stored[slot]) module_slot_leave(state, slot);
+    return XRT_MANAGED_OK;
+}
+XRAY_API XrtModuleStatus xrt_module_give(XrtModuleState *view, uint32_t slot) {
+    XrtModuleState *state = view ? view->owner : NULL;
+    XRT_PROVEN(state && slot < state->layout->view.slot_count && module_slot_released(state, slot) &&
+        state->stored[slot] && !state->busy, "an initializer moves the value of a member that has one");
+    if (module_slot_mutable(state, slot)) {
+        /* Nothing else holds a variable whose value moves. */
+        XRT_PROVEN(atomic_load_explicit(&state->holders[slot], memory_order_relaxed) == 1,
+            "a variable that something else keeps stays where it is");
+        state->busy = true;
+        xrt_value_drop(module_slot_type(state, slot)->plan, module_payload(state, slot));
+        module_leave(state);
+        return XRT_MANAGED_OK;
+    }
+    state->stored[slot] = false;
     module_slot_leave(state, slot);
     return XRT_MANAGED_OK;
 }

@@ -245,6 +245,26 @@ static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
     }
 }
 
+/* Why an argument of this parameter outlives the call, or NULL. */
+static const char *escape_parameter_reason(const XirEscape *owner, const XrXirFunction *target, uint32_t ordinal) {
+    if (ordinal >= target->parameter_count) return "an unknown parameter";
+    if (xr_xir_type_is_cell(owner->module->types, target->parameters[ordinal])) return NULL;
+    if (xr_xir_function_parameter_escaping(target, ordinal)) return "an escaping parameter";
+    return xr_xir_type_holds_function(owner->module->types, target->parameters[ordinal]) ? NULL :
+        "a generic or stored value parameter";
+}
+
+/* A default value goes to its parameter, and any other result to an unknown place. */
+static const char *escape_result_reason(const XirEscape *owner, uint32_t f) {
+    const XrXirDefaultTable *defaults = owner->module->defaults;
+    if (!defaults || !xr_xir_type_holds_function(owner->module->types, owner->module->functions[f].result)) return "a return";
+    for (uint32_t d = 0; d < defaults->count; ++d) {
+        const XrXirDefaultBinding *binding = &defaults->records[d];
+        if (binding->function == f) return escape_parameter_reason(owner, &owner->module->functions[binding->owner], binding->ordinal);
+    }
+    return "a return";
+}
+
 static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
     const XrXirInstruction *op, uint32_t ordinal) {
     const XrXirFunction *body = &owner->module->functions[f];
@@ -254,13 +274,9 @@ static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
         op->op == XR_XIR_FUNCTION_REF) {
         if (op->immediate < 0 || (uint64_t)op->immediate >= owner->module->function_count) return "an unknown callee";
         const XrXirFunction *target = &owner->module->functions[op->immediate];
-        if (ordinal >= target->parameter_count) return "an unknown parameter";
         if (owner->module->declarations &&
             ordinal < owner->module->declarations->functions[op->immediate].capture_count) return NULL;
-        if (xr_xir_type_is_cell(owner->module->types, target->parameters[ordinal])) return NULL;
-        if (xr_xir_function_parameter_escaping(target, ordinal)) return "an escaping parameter";
-        return xr_xir_type_holds_function(owner->module->types, target->parameters[ordinal]) ? NULL :
-            "a generic or stored value parameter";
+        return escape_parameter_reason(owner, target, ordinal);
     }
     const XrXirTypeNode *signature = NULL;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
@@ -293,6 +309,17 @@ static const XrXirEscapeObject *escape_object(const XirEscape *owner, uint32_t f
     return row && first < row->object_count && row->objects[first].instruction == instruction ? &row->objects[first] : NULL;
 }
 
+static bool escape_record_capture(XirEscape *owner, XirEscapeCapture capture) {
+    if (owner->capture_count == owner->capture_capacity) {
+        XirEscapeCapture *grown = xir_compile_array_grow(owner->memory, owner->captures,
+            owner->capture_count, sizeof(*grown), &owner->capture_capacity, &owner->status);
+        if (!grown) return false;
+        owner->captures = grown;
+    }
+    owner->captures[owner->capture_count++] = capture;
+    return true;
+}
+
 static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     if (op->op != XR_XIR_FUNCTION_REF) return true;
     const XrXirFunction *body = &owner->module->functions[f];
@@ -306,6 +333,9 @@ static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, con
     uint32_t result = owner->offsets[f] + body->parameter_count + i;
     const XrXirEscapeDeclaration *closure = owner->declarations ? &owner->declarations[op->immediate] : NULL;
     const XrXirEscapeObject *object = escape_object(owner, f, i);
+    /* The function takes nothing along, so the value itself is what stays. */
+    if (closure && closure->given && !escape_record_capture(owner,
+        (XirEscapeCapture){result, result, XR_XIR_ESCAPE_CAPTURE_MOVED, closure->given})) return false;
     for (uint32_t a = 0; a < op->args[1] && escape_poll(owner); ++a) {
         uint32_t value = body->operands[op->args[0] + a];
         uint32_t source = escape_node(owner, f, xr_xir_borrowed_binding(body, value)), flags = 0;
@@ -316,14 +346,8 @@ static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, con
         const uint8_t kind = object ? (a ? XR_XIR_ESCAPE_CAPTURE_FREE : object->capture) :
             closure && closure->captures ? closure->captures[a] : XR_XIR_ESCAPE_CAPTURE_FREE;
         if (!flags && kind == XR_XIR_ESCAPE_CAPTURE_FREE) continue;
-        if (owner->capture_count == owner->capture_capacity) {
-            XirEscapeCapture *grown = xir_compile_array_grow(owner->memory, owner->captures,
-                owner->capture_count, sizeof(*grown), &owner->capture_capacity, &owner->status);
-            if (!grown) return false;
-            owner->captures = grown;
-        }
-        owner->captures[owner->capture_count++] = (XirEscapeCapture){source, result, kind,
-            object ? object->name : closure && closure->names ? closure->names[a] : NULL};
+        if (!escape_record_capture(owner, (XirEscapeCapture){source, result, kind,
+            object ? object->name : closure && closure->names ? closure->names[a] : NULL})) return false;
     }
     return owner->status == XR_XIR_OK;
 }
@@ -459,8 +483,9 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     switch (op->op) {
     case XR_XIR_RETURN: {
         if (body->result == XR_XIR_UNIT) return XR_XIR_OK;
-        XrXirStatus status = escape_use(owner, f, i, op->args[0], UINT32_MAX, "a return");
-        if (status == XR_XIR_OK) owner->uses[owner->use_count - 1].point = XIR_STORAGE_NORMAL;
+        const char *reason = escape_result_reason(owner, f);
+        XrXirStatus status = escape_use(owner, f, i, op->args[0], UINT32_MAX, reason);
+        if (status == XR_XIR_OK && reason) owner->uses[owner->use_count - 1].point = XIR_STORAGE_NORMAL;
         return status;
     }
     case XR_XIR_GENERATOR_YIELD:
@@ -531,6 +556,7 @@ XR_FUNC void xr_xir_escape_builder_free(XrXirEscapeBuilder *builder) {
         xr_compile_resources_free((void *)row.names);
         xr_compile_resources_free((void *)row.captures);
         xr_compile_resources_free((void *)row.turns);
+        xr_compile_resources_free((void *)row.given);
     }
     xr_compile_resources_free(builder->declarations);
     xr_compile_resources_free(builder->observed);
@@ -586,6 +612,7 @@ static bool escape_declaration_copy(XrXirEscapeBuilder *builder, const XrXirEsca
             owner->status = xir_receive_copy(owner->control, captures, input[f].captures, physical * sizeof(*captures));
             if (owner->status != XR_XIR_OK) break;
         }
+        if (input[f].given && !(builder->declarations[f].given = escape_text_copy(owner, input[f].given))) break;
         const uint32_t instructions = builder->module.functions[f].instruction_count;
         if (input[f].turns && instructions) {
             uint32_t *turns = xir_compile_calloc(owner->memory, instructions, sizeof(*turns), &owner->status);

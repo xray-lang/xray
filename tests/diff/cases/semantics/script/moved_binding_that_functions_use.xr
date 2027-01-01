@@ -1,0 +1,40 @@
+// The script gives away the value of a binding that its functions use. What a
+// constant held is over, and a variable takes another value.
+move struct Ticket { id: i64 }
+class Node { v: i64;  init(v: i64) { this.v = v } }
+
+fn eat(t: move Ticket) { print("eat", t.id) }
+fn last(n: move Node) -> i64 { return n.v }
+
+const once = Ticket{id: 7}
+fn show_once() { print("once", once.id) }
+show_once()
+if (once.id > 3) { eat(move once) } else { show_once() }
+
+var turn = Ticket{id: 0}
+fn show_turn() { print("turn", turn.id) }
+for (i in 0..3) {
+    show_turn()
+    eat(move turn)
+    turn = Ticket{id: i + 10}
+}
+show_turn()
+
+var node = Node(3)
+fn show_node() { print("node", node.v) }
+const first = Weak<Node>(node)
+show_node()
+print(last(move node), first.upgrade() == null)
+node = Node(4)
+show_node()
+
+const fixed = Node(5)
+fn read_fixed() -> i64 { return fixed.v }
+const second = Weak<Node>(fixed)
+print(read_fixed(), last(move fixed), second.upgrade() == null)
+
+const (left, right) = (Ticket{id: 1}, Ticket{id: 2})
+fn sum() -> i64 { return left.id + right.id }
+print(sum())
+eat(move right)
+eat(move left)

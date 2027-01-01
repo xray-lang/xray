@@ -207,6 +207,23 @@ static void test_raw_state_release(void) {
     }
 }
 
+/* Only a slot that the layout releases can give its value away, also by the
+ * initializer that has the State. */
+static void test_raw_state_give(void) {
+    RawStateTransport f;
+    raw_state_transport(&f);
+    uint64_t choice = 0, result = 0;
+    immediate(f.code, 14, XR_RBC_STATE_GIVE, 1, 3);
+    reject_prepare(&f.module, 0, &choice, 1);
+    f.slots[3].flags |= XRT_MODULE_SLOT_RELEASED;
+    immediate(f.code, 12, XR_RBC_LOADI, 2, 0);
+    CHECK(execute(&f.module, 0, &choice, 1, &result) == XR_RBC_OK && result == 11);
+    immediate(f.code, 14, XR_RBC_STATE_GIVE, 1, 9);
+    reject_prepare(&f.module, 0, &choice, 1);
+    immediate(f.code, 14, XR_RBC_STATE_GIVE, 2, 3);
+    reject_prepare(&f.module, 0, &choice, 1);
+}
+
 static void test_raw_state_bool_bits(void) {
     RawStateTransport f;
     raw_state_transport(&f);

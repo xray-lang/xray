@@ -1,0 +1,9 @@
+// A function returns a function value that uses a binding which is moved.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+fn pick() -> fn() { return show }
+const f = pick()
+eat(move t)
+f()

@@ -27,7 +27,6 @@
     "src/lir/xlir_c_tasks.inc.c memcmp(current,entry,width)",
     "src/lir/xlir_c_tasks.inc.c strcmp(prefix,\"xrl_mixed_start\")",
     "src/lir/xlir_error_metadata.inc.c memcmp(metadata->expected+metadata->count,data,length)",
-    "src/lir/xlir_lower_keepers.inc.c memcmp(needs,lower_needs(keepers,owners[row]),keepers->words*sizeof(*needs))",
     "src/lir/xlir_record_identity.inc.c memcmp(a,b,length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a->module,b->module,a->module_length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a->name,b->name,a->name_length)",

@@ -1,0 +1,5 @@
+// The default value of a parameter uses the binding after its move.
+const a = [1, 2]
+fn count(n: i64 = len(a)) -> i64 { return n }
+const b = move a
+print(count())

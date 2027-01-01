@@ -976,17 +976,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return !effect_check_array_result(build->module->types, op->type) ||
             effect_check_call(build, row.contents + function->parameter_count + i, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_CONTENTS);
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
-        const uint32_t *identity = xr_xir_default_identity(op);
-        const XrXirDefaultTable *defaults = build->module->defaults;
-        uint32_t target = UINT32_MAX;
-        for (uint32_t d = 0; defaults && d < defaults->count; ++d) {
-            const XrXirDefaultBinding *binding = &defaults->records[d];
-            if (binding->owner_kind == XR_XIR_DEFAULT_PARAMETER &&
-                binding->owner == identity[0] && binding->ordinal == identity[1]) {
-                target = binding->function;
-                break;
-            }
-        }
+        const uint32_t target = xr_xir_default_function(build->module, op);
         if (target == UINT32_MAX) return false;
         XrXirInstruction call = {.op = op->op, .type_arguments = {op->type_arguments[0], op->type_arguments[1]}};
         if (!effect_check_call(build, row.root, target, &call, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;

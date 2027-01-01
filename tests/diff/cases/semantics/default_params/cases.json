@@ -3,7 +3,7 @@
     "stdout": "11 12\n42\n13 14\n"
   },
   "comptime_captures": {
-    "stdout": "3 3 4\nabc! 42\nx 42\nabc\n"
+    "stdout": "abc! 42\nx 42\nabc\n3 3 4\ny 42\n"
   },
   "constant_captures": {
     "stdout": "1 2 2\n3 4\n12\n3 4 3\n"

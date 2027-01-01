@@ -41,6 +41,7 @@
 #include "xxir_owner_type.h"
 #include "xxir_initialization.h"
 #include "xxir_slot_access_internal.h"
+#include "xxir_slot_needs.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
@@ -901,7 +902,8 @@ static XrXirStatus local_operand(const XrXirFunction *function, const XrXirInstr
         op->op == XR_XIR_STRING_APPEND && !operand ? xr_xir_lent_place(function, id) : id);
     if (place == XR_XIR_PLACE_LOCAL && !operand &&
         (op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_STRING_APPEND)) return XR_XIR_OK;
-    if (place == XR_XIR_PLACE_SLOT && !operand && (op->op == XR_XIR_STRING_APPEND || op->op == XR_XIR_RELEASE)) return XR_XIR_OK;
+    if (place == XR_XIR_PLACE_SLOT && !operand &&
+        (op->op == XR_XIR_STRING_APPEND || op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE)) return XR_XIR_OK;
     return place == XR_XIR_PLACE_NONE ? XR_XIR_OK : XR_XIR_BAD_VALUE;
 }
 
@@ -936,8 +938,9 @@ static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function, u
     return XR_XIR_OK;
 }
 
-/* The body of the script ends the bindings of it that functions use. */
-static bool releases_scoped(const VerifyContext *context, const XrXirFunction *function, const XrXirInstruction *op) {
+/* The body of the script ends the bindings of it that functions use, and it
+ * alone moves their values. */
+static bool owns_scoped(const VerifyContext *context, const XrXirFunction *function, const XrXirInstruction *op) {
     const XrXirDeclarations *d = context->module->declarations;
     if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_SLOT || !d) return false;
     const int64_t slot = function->instructions[op->args[0] - function->parameter_count].immediate;
@@ -1392,8 +1395,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if (op->op == XR_XIR_LOCAL_NEW) expected = op->type;
     if (op->op == XR_XIR_PLACE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_LOCAL || expected != op->type)
-            return XR_XIR_BAD_TYPE;
+        if ((xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_LOCAL && !owns_scoped(context, function, op)) ||
+            expected != op->type) return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_LOAN_OWNER) {
         /* A value has one owner, which a move takes away. A place has a loan instead. */
@@ -1411,7 +1414,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         XrXirPlaceKind place = xr_xir_place_kind(function, op->args[0]);
         if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
                 expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
-            (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL && !releases_scoped(context, function, op)) ||
+            (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL && !owns_scoped(context, function, op)) ||
             (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_CELL)) ||
             (place == XR_XIR_PLACE_NONE && !xir_effect_evidence_is_closed(context->module) &&
                 context->module->stage != XR_XIR_LOWERED && expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&

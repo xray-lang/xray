@@ -151,6 +151,7 @@
     X(MODULE_READY, ABX)                                                                           \
     X(STATE_INITIALIZE, ABX)                                                                       \
     X(STATE_RELEASE, ABX)                                                                          \
+    X(STATE_GIVE, ABX)                                                                             \
     X(STATE_REFERENCE, ABX)                                                                        \
     X(STATE_READ, ABK8)                                                                            \
     X(STATE_WRITE, ABK8)                                                                            \

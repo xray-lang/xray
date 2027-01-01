@@ -1,3 +1,2 @@
 --> 7:1 E0396
-'value' used after move
-moved at line 5
+'value' used after move, on at least one path (moved at line 6)

@@ -40,6 +40,7 @@ typedef struct SourceOwner {
     bool captured;      /* A Cell that a closure names. */
     bool empty;         /* A field of an object under construction, which its first write fills. */
     bool taken;         /* The last use takes it over. */
+    bool given;         /* A slot of the script whose value some `move` gives away. */
     bool shared;        /* A place owned the same object when this one was read. */
     bool reader;        /* It keeps storage that another value owns, and lends nothing. */
 } SourceOwner;
@@ -381,9 +382,25 @@ static void source_release_addresses(SourceReleases *r) {
     }
 }
 
+/* The slots that the script takes a value out of, as an array by slot, or NULL
+ * in every other function. */
+static bool source_release_given(SourceReleases *r, bool **given) {
+    *given = NULL;
+    if (!r->ctx->slot_count || !source_script_body(r->ctx)) return true;
+    if (!(*given = source_scratch(r->ctx, r->ctx->slot_count, sizeof(**given), true))) return false;
+    for (uint32_t i = 0; i < r->body->count; ++i) {
+        const XrXirInstruction *op = &r->body->recipes[i].instruction;
+        if (op->op != XR_XIR_PLACE_TAKE || source_recipe_place_kind(r->ctx, op->args[0]) != XR_XIR_PLACE_SLOT) continue;
+        (*given)[r->body->recipes[op->args[0] - r->parameters].instruction.immediate] = true;
+    }
+    return true;
+}
+
 static bool source_release_inventory(SourceReleases *r) {
     SourceFunction *body = r->body;
     const XrXirFunction *function = &r->ctx->functions[r->ctx->function];
+    bool *given = NULL;
+    if (!source_release_given(r, &given)) return false;
     uint32_t root = body->typed_scope.owner ? body->typed_scope.index : SOURCE_RELEASE_NONE;
     source_release_bindings(r);
     source_release_addresses(r);
@@ -405,8 +422,8 @@ static bool source_release_inventory(SourceReleases *r) {
                 /* Any call can use it, so only the end of the script ends it. */
                 r->scope[id] = root;
                 if (r->ctx->slots[op->immediate].mutable || source_release_kind(r, op->type) != XR_XIR_OWNER_NONE)
-                    source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = true, .captured = true},
-                        XR_XIR_OWNER_IDENTITY);
+                    source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = true, .captured = true,
+                        .given = given && given[op->immediate]}, XR_XIR_OWNER_IDENTITY);
                 continue;
             }
             if (!source_release_defines(r, i)) continue;
@@ -421,6 +438,7 @@ static bool source_release_inventory(SourceReleases *r) {
                 .reader = source_release_views(r, op->type)}, kind);
         }
     }
+    xr_compile_resources_free(given);
     return r->ctx->diagnostic.status == XR_XIR_OK;
 }
 
@@ -646,7 +664,8 @@ static bool source_release_row(SourceReleases *r, uint32_t at, const SourceOwner
     if (!source_release_reserve(r)) return false;
     uint32_t *link = &r->rows_at[at];
     while (*link != SOURCE_RELEASE_NONE && r->rows[*link].value > value->id) link = &r->rows[*link].next;
-    r->rows[r->row_count] = (SourceReleaseRow) {.next = *link, .value = value->id, .size = 1, .perhaps = perhaps};
+    r->rows[r->row_count] = (SourceReleaseRow) {.next = *link, .value = value->id, .size = 1,
+        .perhaps = perhaps || value->given};
     *link = r->row_count++;
     return true;
 }

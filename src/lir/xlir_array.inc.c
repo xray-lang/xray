@@ -12,7 +12,7 @@ static const XrLirType lir_array_elements[XR_LIR_ARRAY_FAMILY_COUNT] = {
 };
 XR_FUNC uint32_t xr_lir_internal_module_array_slot(const XrLirModule *module, uint32_t function,
     const XrLirInstructionView *read) {
-    if (!read || read->op != XR_LIR_STATE_READ || read->type != XR_LIR_ARRAY) return 0;
+    if (!read || read->op != XR_LIR_STATE_READ || read->bits || read->type != XR_LIR_ARRAY) return 0;
     uint32_t source = read->operands[0];
     XrLirStateReference shape;
     if (xr_lir_state_reference_view(module, (XrLirValue){module, function, source}, &shape) != XR_LIR_OK ||

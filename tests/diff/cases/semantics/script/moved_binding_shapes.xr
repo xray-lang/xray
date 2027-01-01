@@ -1,0 +1,70 @@
+// Each kind of value moves out of a binding that a function uses.
+class Node { v: i64;  init(v: i64) { this.v = v } }
+struct Box { name: string; items: Array<i64>; node: Node }
+enum Shape { Dot, Line{ at: Array<i64> } }
+
+var items = [1, 2, 3]
+fn total() -> i64 { var s = 0; for (x in items) { s += x }; return s }
+print(total())
+var mine = move items
+mine.push(4)
+items = [9]
+print(total(), len(mine))
+
+var text = "a" + "b"
+var number = 5
+fn show_plain() { print(text, number) }
+show_plain()
+const text2 = move text
+const number2 = move number
+text = "x"
+number = 6
+show_plain()
+print(text2, number2)
+
+var box = Box{name: "k" + "l", items: [1, 2], node: Node(7)}
+const inside = Weak<Node>(box.node)
+fn show_box() { print(box.name, len(box.items), box.node.v) }
+fn use_up(b: move Box) { b.items.push(3); print(b.name, len(b.items)) }
+show_box()
+use_up(move box)
+print(inside.upgrade() == null)
+box = Box{name: "c", items: [], node: Node(8)}
+show_box()
+
+var counts = {"a": 1, "b": 2}
+var shape = Shape.Line{at: [1, 2, 3]}
+fn sizes() -> i64 {
+    return len(counts) * 10 + match (shape) { Shape.Dot => 0, Shape.Line{at} => len(at) }
+}
+print(sizes())
+var counts2 = move counts
+counts2["c"] = 3
+const shape2 = move shape
+counts = {}
+shape = Shape.Dot
+print(sizes(), len(counts2), match (shape2) { Shape.Dot => 0, Shape.Line{at} => len(at) })
+
+var either: string | i64 = "x" + "y"
+fn is_text() -> bool { return either is string }
+print(is_text())
+const either2 = move either
+either = 5
+print(is_text(), either2 is string)
+
+var perhaps: Array<i64>? = [1]
+fn has() -> bool { return perhaps != null }
+fn size(a: move Array<i64>?) -> i64 { return a == null ? 0 : 1 }
+print(has(), size(move perhaps))
+perhaps = null
+print(has())
+
+var calls = 0
+var step = fn() { calls += 1 }
+fn run() { step() }
+run()
+const step2 = move step
+step2()
+step = fn() { calls += 10 }
+run()
+print(calls)

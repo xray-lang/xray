@@ -45,6 +45,16 @@ XR_FUNC XrXirStatus xr_xir_compile_default_lookup(const XrXirCompileContext *com
     XirMetadataDomain domain=xir_metadata_domain_from_module(module);
     return xir_metadata_default_lookup(compile_context,module ? &domain : NULL,owner,ordinal,output);
 }
+XR_FUNC uint32_t xr_xir_default_function(const XrXirModule *module, const XrXirInstruction *op) {
+    const uint32_t *identity = xr_xir_default_identity(op);
+    const XrXirDefaultTable *defaults = module->defaults;
+    for (uint32_t d = 0; defaults && d < defaults->count; ++d) {
+        const XrXirDefaultBinding *binding = &defaults->records[d];
+        if (binding->owner_kind == XR_XIR_DEFAULT_PARAMETER && binding->owner == identity[0] &&
+            binding->ordinal == identity[1]) return binding->function;
+    }
+    return UINT32_MAX;
+}
 XR_FUNC XrXirStatus xr_xir_compile_default_helper(const XrXirCompileContext *compile_context, const XrXirModule *m, uint32_t function, bool *out) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;

@@ -1,0 +1,9 @@
+// An Iterator keeps a binding that is moved and cannot be copied.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+fn ids() -> Iterator<i64> { yield t.id; yield t.id }
+const it = ids()
+print(it.next())
+eat(move t)

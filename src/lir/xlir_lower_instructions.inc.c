@@ -335,6 +335,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         if (write && payload != XR_XIR_UNIT &&
             !lower_stored_owner(f, b, op, 1, &args[1])) return false;
         if (payload == XR_XIR_UNIT) instruction.operand_count = 1;
+        if (op->op == XR_XIR_PLACE_TAKE && lower_slot_released(c, slot)) instruction.bits = XR_LIR_STATE_GIVEN;
     } else if (create) {
         return lower_storage_make(f, b, op, lower_storage_type(f, op));
     } else {
@@ -345,6 +346,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     if (!lower_build(c, instruction.type == XR_LIR_UNIT
         ? xr_lir_emit_effect(c->module, f->blocks[b], &instruction)
         : xr_lir_emit_value(c->module, f->blocks[b], &instruction, &f->values[result]))) return false;
+    if (slot != UINT32_MAX && op->op == XR_XIR_PLACE_TAKE) return lower_slot_release(f, b, slot, true);
     return lower_stored_release(f, b, op, args[1]);
 }
 

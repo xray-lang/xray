@@ -1,0 +1,6 @@
+// A default value that the function may keep uses a binding that is moved.
+const names = ["a", "b"]
+fn keep(f: escaping fn() -> i64 = () => len(names)) -> fn() -> i64 { return f }
+const kept = keep()
+const moved = move names
+print(kept(), len(moved))

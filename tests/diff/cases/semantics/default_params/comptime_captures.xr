@@ -1,4 +1,5 @@
-// Reading the constant at a default site must leave the script's local movable.
+// A constant that default values read is a variable of the script like any
+// other: the script can give it away after the last call that reads it.
 fn make() -> string { return "abc" }
 fn consume(x: move string) -> i64 { return len(x) }
 const text = comptime make()
@@ -7,7 +8,8 @@ const label = alias + "!"
 const offset: i64 = comptime (40 + 2)
 fn show(value: string = label, n: i64 = offset) { print(value, n) }
 fn read(f: fn() -> string = () => text) -> string { return f() }
-print(consume(move text), consume(move alias), consume(move label))
 show()
 show("x")
 print(read())
+print(consume(move text), consume(move alias), consume(move label))
+show("y")

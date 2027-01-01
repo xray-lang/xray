@@ -77,10 +77,10 @@ static bool lower_modules(Lower *c, const XrXirCompileContext *context) {
 }
 /* The receiving LIR owner copies the layout after declaration slots have
  * been assigned their canonical payload sizes and dense physical ordinals. */
-static bool lower_state_layout(Lower *c) {
+static bool lower_state_layout(Lower *c, const XrXirCompileContext *context) {
     const XrXirDeclarations *d = c->source->declarations;
     if (!d->slot_count) return true;
-    if (!lower_keepers_find(c)) return false;
+    if (!lower_keepers_find(c, context)) return false;
     c->state_slots = lower_alloc(c, d->slot_count, sizeof(*c->state_slots));
     XrLirStateSlot *slots = lower_alloc(c, d->slot_count, sizeof(*slots));
     c->state_layout.slots = slots;

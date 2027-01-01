@@ -1,0 +1,2 @@
+--> 7:13 E0382
+this function value uses `t`, whose value is given away with `move`, so it cannot escape through a ref or stored place; let it use a `copy`, or give a `copy` away

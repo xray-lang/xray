@@ -1,0 +1,10 @@
+// A function stores a function value that uses a binding which is moved.
+move struct Ticket { id: i64 }
+const t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn eat(a: move Ticket) { print("eat", a.id) }
+var callback: (fn())? = null
+fn keep() { callback = show }
+keep()
+eat(move t)
+callback?.()

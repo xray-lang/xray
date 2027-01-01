@@ -1,0 +1,6 @@
+// The same call borrows the variable and takes its value.
+move struct Ticket { id: i64 }
+var t = Ticket{id: 7}
+fn show() { print("show", t.id) }
+fn both(r: ref Ticket, a: move Ticket) { r.id = a.id }
+both(ref t, move t)

@@ -14,6 +14,18 @@
   "many_bindings": {
     "stdout": "11175\n11475\n12075\n"
   },
+  "moved_binding_and_tasks": {
+    "stdout": "1\n6 2 3 4\n1\n2\n3\nnode 3\nrefused\ntrue\nnode 5\n2\n7 2\n"
+  },
+  "moved_binding_of_default_values": {
+    "stdout": "9\n9\n3\n3\n4\n4\n2\nabc own\n3\nafter\n"
+  },
+  "moved_binding_shapes": {
+    "stdout": "6\n9 4\nab 5\nx 6\nab 5\nkl 2 7\nkl 3\ntrue\nc 0 8\n23\n0 3 3\ntrue\nfalse true\ntrue 1\nfalse\n12\n"
+  },
+  "moved_binding_that_functions_use": {
+    "stdout": "once 7\neat 7\nturn 0\neat 0\nturn 10\neat 10\nturn 11\neat 11\nturn 12\nnode 3\n3 true\nnode 4\n5 5 true\n3\neat 2\neat 1\n"
+  },
   "moves": {
     "stdout": "13\n[5]\n4\n5\n6\n15\n"
   },

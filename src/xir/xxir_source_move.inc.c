@@ -39,6 +39,15 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     ctx->functions[index].escaping_parameters=escaping;
     return true;
 }
+/* Only a name of this body can be moved. The body of the script owns what its
+ * functions use as well, unless something can run after the script. */
+static bool source_move_owned(SourceContext *ctx,SourceNode *node,const SourceName *name) {
+    if(source_local_name(name)&&name->binding_function==ctx->function)return true;
+    if(!source_script_body(ctx)||!name||name->kind!=SOURCE_SLOT)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: only a variable of this function can be moved; this name belongs to the module or to a function around it");
+    return ctx->slots[name->index].scoped||source_fail(ctx,node,XR_XIR_BAD_TYPE,
+        "E0397: this variable keeps its value after the script, because it is exported or a test uses it, so it cannot be moved; use `copy`");
+}
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceNode *position=source_only(ctx, node);
     XrHirLent place;
@@ -52,8 +61,7 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
     if(!source_is_name(position))
         return source_fail_at(ctx,(int)start.line,(int)start.column,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
-    if(!source_local_name(binding)||binding->binding_function!=ctx->function)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: only a variable of this function can be moved; this name belongs to the module or to a function around it");
+    if(!source_move_owned(ctx,node,binding))return false;
     if(binding->captured)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,
             "E0397: a closure uses a variable of the function around it and does not own it, so it cannot move it; use `copy`");
@@ -70,7 +78,8 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
     if(!source_hir_binding_use(ctx,node,binding,XR_XIR_TYPED_BINDING_TAKE,(SourceValue){0},&action)||
         !source_observe_symbol(ctx, position, binding))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
-    return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,
-        {action.location},{0},0,{0}},output)&&source_hir_binding_emitted(ctx,&action,output,before)&&
+    SourceValue root={.id=action.location};
+    return (action.route!=XR_XIR_TYPED_BINDING_SLOT_ROOT||source_binding_storage(ctx,binding,&action,&root))&&
+        source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{root.id},{0},0,{0}},output)&&source_hir_binding_emitted(ctx,&action,output,before)&&
         source_narrow_value(ctx,node,known,output);
 }

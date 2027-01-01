@@ -2,12 +2,6 @@
  * Binding producers retain declaration order while consuming typed actions. */
 #include "xxir_source_recursive_binding.inc.c"
 #include "xxir_source_borrowed_binding.inc.c"
-/* Only the entry module of a program decides the lifetime of its bindings
- * from the uses in its own text. */
-static bool source_standalone_entry(const SourceContext *ctx, uint32_t module) {
-    return ctx->linkage_kind == XR_XIR_PROGRAM && module == (uint32_t)ctx->graph->entry_index;
-}
-
 static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     SourceVarDeclForm decl = source_var_decl_form(ctx, node);
     if (decl.attr_count || (!decl.initializer && (decl.is_const || !decl.type_annotation)))
@@ -77,6 +71,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     SourceConstantObject object = {0};
     SourceStaticInteger integer = {0};
     bool has_static_integer = false;
+    const bool given = top && source_definition(ctx, node)->flags & XR_HIR_DEF_MOVED;
     if(decl.is_const && decl.initializer) {
         if ((uint32_t)initial.type >= XR_XIR_CONSTRUCTED_TYPE_BASE)
             object = source_constant_object(ctx, decl.initializer, initial.type);
@@ -85,7 +80,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         if (!source_collection_key(ctx, decl.initializer, initial, &constant)) return false;
         if (!constant.kind && xr_xir_type_is_integer(initial.type))
             has_static_integer = source_fold_integer(ctx, decl.initializer, initial.type, &integer);
-        object.pending = pending && initial.type != XR_XIR_UNIT && xir_settled_type(initial.type);
+        object.pending = pending && !given && initial.type != XR_XIR_UNIT && xir_settled_type(initial.type);
     }
     SourceName *symbol, *constant_name = NULL;
     if (top) {
@@ -95,6 +90,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         const bool private_script = !symbol->mutable && ctx->tree->captures &&
             source_standalone_entry(ctx, ctx->module) && !source_is_exported(ctx, node);
         symbol->constant_key=constant;
+        symbol->given=given;
         symbol->constant_object=object;
         symbol->has_static_integer=has_static_integer;
         symbol->static_integer=integer.value;
