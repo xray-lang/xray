@@ -248,7 +248,16 @@ fn _isAsciiName(src: Array<u8>) -> bool {
     return len(src) > 0
 }
 
+// Whether a name has no colon, or a single one with a name behind it.
+fn _colonDivides(name: string) -> bool {
+    const at = name.indexOf(":")
+    if (at == null) { return true }
+    const local = name.slice(at! + 1, len(name))
+    return len(local) > 0 && _isNameStart(local.slice(0, 1)) && !local.contains(":")
+}
+
 fn _isName(name: string) -> bool {
+    if (!_colonDivides(name)) { return false }
     if (_isAsciiName(name.copyBytes())) { return true }
     if (!_isNameStart(name.slice(0, len(name) > 0 ? 1 : 0))) { return false }
     for (var i = 1; i < len(name); i++) {
@@ -432,6 +441,12 @@ fn _textOf(nodes: Array<Node>) -> string {
 
 // ===== Parser =====
 
+// XML reads each line end, CRLF or CR, as LF before it looks at anything else.
+fn _withLineFeeds(text: string) -> string {
+    if (!text.contains("\r")) { return text }
+    return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+}
+
 class _OpenElement {
     const rawTag: string
     const attributes: Array<Attribute>
@@ -466,7 +481,7 @@ class Parser {
     errors: Array<Diagnostic>
 
     init(data: string, options: _ParseConfig) {
-        this.data = data
+        this.data = _withLineFeeds(data)
         this.pos = 0
         this.line = 1
         this.column = 1
@@ -509,10 +524,10 @@ class Parser {
         if (this.holdsForbidden && _holdsForbidden(c)) {
             this.addError(Problem.InvalidCharacter, "XML does not allow this character")
         }
-        if (c == "\r" || (c == "\n" && this.peekAt(-1) != "\r")) {
+        if (c == "\n") {
             this.line = this.line + 1
             this.column = 1
-        } else if (c != "\n") {
+        } else {
             this.column = this.column + 1
         }
         this.pos = this.pos + 1
@@ -545,17 +560,23 @@ class Parser {
         this.column = this.column + width
     }
 
+    // The name at the position. It is empty, and the position stays, if no name
+    // stands there or its colons do not divide it into a prefix and a name.
     parseName() -> string {
         const start = this.pos
         const data = this.data
         if (start >= len(data) || !_isNameStart(data.slice(start, start + 1))) { return "" }
         var end = start + 1
         while (end < len(data) && _isNameChar(data.slice(end, end + 1))) { end++ }
+        const name = data.slice(start, end)
+        if (!_colonDivides(name)) { return "" }
         this.consumeMarkup(end - start)
-        return data.slice(start, end)
+        return name
     }
 
-    decodeEntities(value: string, startLine: i64, startColumn: i64) -> string {
+    // Replace the references in a text or an attribute value. Whitespace that
+    // an attribute holds as such becomes a space, but not that of a reference.
+    decodeEntities(value: string, startLine: i64, startColumn: i64, inAttribute: bool) -> string {
         var out = ""
         var start = 0
         var i = 0
@@ -590,10 +611,14 @@ class Parser {
                         "Entity reference must end with ';'"))
                 }
             }
-            if (c == "\r" || (c == "\n" && (i == 0 || value.slice(i - 1, i) != "\r"))) {
+            if (inAttribute && (c == "\n" || c == "\t")) {
+                out += value.slice(start, i) + " "
+                start = i + 1
+            }
+            if (c == "\n") {
                 line = line + 1
                 column = 1
-            } else if (c != "\n") {
+            } else {
                 column = column + 1
             }
             i = i + 1
@@ -708,8 +733,9 @@ class Parser {
             } else if (c == "[") {
                 bracketDepth = bracketDepth + 1
             } else if (c == "]") {
-                bracketDepth = bracketDepth - 1
-            } else if (c == ">" && bracketDepth <= 0) {
+                if (bracketDepth > 0) { bracketDepth = bracketDepth - 1 }
+                else { this.addError(Problem.InvalidTag, "']' in a DOCTYPE without its '['") }
+            } else if (c == ">" && bracketDepth == 0) {
                 this.advance()
                 return
             }
@@ -774,9 +800,10 @@ class Parser {
             this.advance()
         }
         if (this.pos == start) { return null }
-        var value = this.decodeEntities(this.data.slice(start, this.pos), startLine, startColumn)
-        if (!this.preserveWhitespace && _allWhitespace(value)) { return null }
-        return Node.Text { content: value }
+        // Whitespace that the document writes as a reference is there on purpose.
+        const raw = this.data.slice(start, this.pos)
+        if (!this.preserveWhitespace && _allWhitespace(raw)) { return null }
+        return Node.Text { content: this.decodeEntities(raw, startLine, startColumn, false) }
     }
 
     parseAttributeValue() -> string {
@@ -804,7 +831,7 @@ class Parser {
         } else {
             this.addError(Problem.UnterminatedAttribute, "Unterminated attribute value")
         }
-        return this.decodeEntities(raw, startLine, startColumn)
+        return this.decodeEntities(raw, startLine, startColumn, true)
     }
 
     parseOpeningTag() -> _OpenElement? {
@@ -1081,8 +1108,9 @@ fn _commentText(value: string) throws(XmlError) -> string {
 
 fn _cdataText(value: string) throws(XmlError) -> string {
     _checkCharacters(value, "a CDATA section")
-    // Close and reopen the section between the two brackets and the greater-than sign.
-    return "<![CDATA[" + value.replaceAll("]]>", "]]]]><![CDATA[>") + "]]>"
+    // Close and reopen the section between the two brackets and the greater-than
+    // sign, and around a CR, which a reader keeps only from a reference.
+    return "<![CDATA[" + value.replaceAll("]]>", "]]]]><![CDATA[>").replaceAll("\r", "]]>&#xD;<![CDATA[") + "]]>"
 }
 
 fn _instructionText(instructionTarget: string, data: string) throws(XmlError) -> string {

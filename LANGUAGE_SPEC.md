@@ -9095,6 +9095,8 @@ A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `
 | `validateEntities` | `true` | An unknown entity is a mistake, and else stays in the text as it is |
 | `maxDepth` | `128` | How many elements may nest; more than 256 counts as 256 |
 
+Each line end is read as LF, and a line end or a tab that an attribute value holds as such is read as a space. A character written as a reference, such as `&#xD;`, stays what it is, and a text with one is not dropped as whitespace. A name holds at most one colon, which stands between two names.
+
 Processing instructions and a DOCTYPE are only checked and leave nothing in the result. The entities that a DOCTYPE defines have no effect.
 
 A document consists of `xml.Node`, whose variants are `Document`, `Element`, `Text`, `Comment`, `CData` and `ProcessingInstruction`.

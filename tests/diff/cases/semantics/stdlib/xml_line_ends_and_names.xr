@@ -1,0 +1,65 @@
+// A reader gives each line end as LF, and a space for the whitespace that an
+// attribute holds as such; a reference keeps its character. A name holds one
+// colon at most, between two names. The values agree with expat.
+import xml
+import { Attribute, Node, XmlError } from xml
+
+fn visible(text: string) -> string {
+    return text.replaceAll("\r", "<CR>").replaceAll("\n", "<LF>").replaceAll("\t", "<TAB>")
+}
+
+const item = try! xml.parse("<a k=\"1\r\n2\t3&#13;4&#10;5&#9;6\r\r\n7\">x\r\ny\rz&#13;\n<!--c\r\nd--><![CDATA[e\r\n\rf]]></a>",
+    preserveComments: true)
+print(visible(item.attr("k")!))
+print(visible(item.text()))
+match (item.children()[1]) {
+    Node.Comment { content } => { print(visible(content)) },
+    _ => { print("no comment") },
+}
+
+// What a program puts into a node comes back, whichever whitespace it is.
+const special = " \r\n\t\r"
+const made = Node.element("a", attributes: [Attribute("k", special)], children: [
+    Node.element("t", children: [Node.Text { content: "1" + special + "2" }]),
+    Node.element("t", children: [Node.Text { content: "\r" }]),
+    Node.element("c", children: [Node.CData { content: "1" + special + "]]>\r" }]),
+])
+const written = try! xml.stringify(made, declaration: false)
+print(visible(written))
+const back = try! xml.parse(written)
+print(back.attr("k")! == special, back.text() == made.text())
+
+// Whitespace alone is dropped, but not what stands there as a reference.
+print(len((try! xml.parse("<a> \r\n\t</a>")).children()), len((try! xml.parse("<a>&#32;</a>")).children()))
+
+// Lines and columns are those of the text, whatever ends its lines.
+fn places(text: string) {
+    var out = ""
+    for (fault in xml.parseReport(text).diagnostics) { out += " ${fault.line}:${fault.column} ${fault.message};" }
+    print(out)
+}
+for (end in ["\n", "\r\n", "\r"]) { places("<a>" + end + "<b k=\"1" + end + "&x;\"/>" + end + end + " &y;</a>") }
+
+fn name(text: string) {
+    try {
+        print(text + " " + xml.stringify(xml.parse(text), declaration: false))
+    } catch (e: XmlError) {
+        print(match (e) { XmlError.At { problem, line, column, message } => "${text} ${line}:${column} ${message}" })
+    }
+}
+for (text in ["<a:b/>", "<é:ü/>", "<a:/>", "<:a/>", "<a:b:c/>", "<a::b/>", "<a:1/>", "<a b:c=\"\"/>", "<a b:=\"\"/>",
+              "<a b:c:d=\"\"/>", "<a><?p:q?></a>", "<a><?p:?></a>", "<a></a:>"]) { name(text) }
+
+fn write(node: Node) {
+    try {
+        print(xml.stringify(node, declaration: false))
+    } catch (e: XmlError) {
+        print(match (e) { XmlError.At { problem, line, column, message } => "refused: ${message}" })
+    }
+}
+for (text in ["a:b", "a:", ":a", "a:b:c", "a:1", "é:", "é:ü"]) { write(Node.element(text)) }
+write(Node.element("a", attributes: [Attribute("b:", "")]))
+write(Node.ProcessingInstruction { target: "p:", data: "" })
+
+// Brackets of a DOCTYPE stand in pairs.
+for (text in ["<!DOCTYPE a []><a/>", "<!DOCTYPE a ]><a/>", "<!DOCTYPE a ] [ ]><a/>"]) { name(text) }

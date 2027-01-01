@@ -266,6 +266,8 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `validateEntities` | `true` | 不认识的实体是错误，否则照原样留在文本里 |
 | `maxDepth` | `128` | 元素最多嵌套几层，超过 256 时按 256 |
 
+换行一律读成 LF，属性值里直接写的换行和制表符读成空格。写成 `&#xD;` 这类引用的字符保持原样，也不算只有空白的文本。名字最多含一个冒号，前后各是一个名字。
+
 处理指令和 DOCTYPE 只检查写法，不出现在结果里；DOCTYPE 里定义的实体不起作用。
 
 文档由 `xml.Node` 组成，它的变体是 `Document`、`Element`、`Text`、`Comment`、`CData` 和 `ProcessingInstruction`。
@@ -549,6 +551,8 @@ A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `
 | `preserveCData` | `true` | Reads CDATA as `Node.CData`, and else as `Node.Text` |
 | `validateEntities` | `true` | An unknown entity is a mistake, and else stays in the text as it is |
 | `maxDepth` | `128` | How many elements may nest; more than 256 counts as 256 |
+
+Each line end is read as LF, and a line end or a tab that an attribute value holds as such is read as a space. A character written as a reference, such as `&#xD;`, stays what it is, and a text with one is not dropped as whitespace. A name holds at most one colon, which stands between two names.
 
 Processing instructions and a DOCTYPE are only checked and leave nothing in the result. The entities that a DOCTYPE defines have no effect.
 

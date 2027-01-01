@@ -65,7 +65,7 @@ fn strictBoundaries() {
     var badEntities = "<r>\r\n&bare &amp; &#0; &#xD800; &#X42; &nbsp;</r>"
     var entities = xml.parseReport(badEntities)
     print(len(entities.diagnostics) == 5 && entities.value!.text() ==
-        "\r\n&bare & &#0; &#xD800; &#X42; &nbsp;")
+        "\n&bare & &#0; &#xD800; &#X42; &nbsp;")
     print(strictKind(badEntities, Problem.InvalidEntity, 2, 1))
     var lenient = xml.parseReport("<r a='&nope &amp;'>&#x1F642;</r>", validateEntities: false)
     print(len(lenient.diagnostics) == 0 && lenient.value!.attr("a") == "&nope &" &&
