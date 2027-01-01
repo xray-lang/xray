@@ -14,6 +14,15 @@
       "XRAY_WORKERS": "1"
     }
   },
+  "cancel_many_computing": {
+    "stdout": "many at once: 200\ntwo at a time: 200\nmany at once: 200\ntwo at a time: 200\nleft: 0\n"
+  },
+  "cancel_many_senders": {
+    "stdout": "cancelled: 1000 senders that agree: 1000\ncancelled: 1000 senders that agree: 1000\ncancelled: 1000 senders that agree: 1000\nleft: 0\n"
+  },
+  "cancel_many_waiting": {
+    "stdout": "cancelled: 10002 cleaned: true messages: 7 receivers: 0\ncancelled: 10002 cleaned: true messages: 7 receivers: 0\ncancelled: 10002 cleaned: true messages: 7 receivers: 0\nleft: 0\n"
+  },
   "cancel_reaches_cpu_loop": {
     "stdout": "spawn\ncancelled\ndone\n",
     "set_env": {
@@ -38,6 +47,12 @@
     "exit": 1,
     "stdout": "main exits\n",
     "stderr": "[Fatal] E0701: deadlock: 1 task is still waiting after the top-level code ended, and nothing can wake it\n  task 1 (child) started at {source}:16:1-16:1: waits at {source}:7:9-10:6 to receive from the channel made at {source}:15:1-15:33\n"
+  },
+  "pool_refilled_late": {
+    "stdout": "64\n10000\nleft: 0\n"
+  },
+  "silent_peers": {
+    "stdout": "answer\ntimeouts: 100\nhandles: 0\n"
   },
   "timer_between_long_turns_single_worker": {
     "stdout": "true\n",

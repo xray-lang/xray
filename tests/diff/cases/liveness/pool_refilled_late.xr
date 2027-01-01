@@ -1,0 +1,59 @@
+// Every connection of a pool is gone and many requests wait for one. The task
+// that refills the pool starts last, behind all of them, and still gets to run.
+// Each request then gets a connection of its own.
+import runtime
+import time
+
+fn request(pool: Receiver<i64>, started: Sender<i64>) -> i64 {
+    _ = started.trySend(1)
+    return match (pool.recv()) {
+        Recv.Value { value: connection } => connection,
+        _ => -1,
+    }
+}
+
+fn refill(pool: Sender<i64>, count: i64) {
+    for (i in 0..count) { _ = pool.send(i) }
+}
+
+// Gives how many different connections the requests got.
+fn serve(count: i64) -> i64 {
+    const (connections, pool) = Channel<i64>(8)
+    const (started, starts) = Channel<i64>(count)
+    var waiting: Array<Task<i64>> = []
+    for (_ in 0..count) { waiting.push(go request(pool, started)) }
+    for (_ in 0..count) { _ = starts.recv() }
+    const filled = go refill(connections, count)
+    var used: Array<bool> = []
+    for (_ in 0..count) { used.push(false) }
+    var different = 0
+    for (task in waiting) {
+        const connection = await task
+        if (connection >= 0 && !used[connection]) {
+            used[connection] = true
+            different += 1
+        }
+    }
+    await filled
+    return different
+}
+
+// Gives the objects that stay. Another worker may still release what the last
+// task used when its result is here already.
+fn left(before: i64) -> i64 {
+    for (_ in 0..5000) {
+        if (runtime.liveObjects() <= before) { return 0 }
+        time.sleep(1)
+    }
+    return runtime.liveObjects() - before
+}
+
+fn run() {
+    // The result of the last task may stay until the next wait, so a round comes first.
+    print(serve(64))
+    const before = runtime.liveObjects()
+    print(serve(10000))
+    print("left:", left(before))
+}
+
+run()

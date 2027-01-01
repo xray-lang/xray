@@ -1,0 +1,41 @@
+// The peer takes many connections and never answers. Every read ends at its own
+// limit, and every socket is closed. One connection among them gets its answer.
+// Hundreds of runs in a row use up the ports of a system, and listen() then fails.
+import net
+import runtime
+import time
+
+const SILENT = 100
+
+fn ask(port: i64, limitMs: i64) -> string {
+    try {
+        const connection = net.dial("127.0.0.1", port)
+        defer { net.close(connection) }
+        _ = net.setReadDeadline(connection, time.monotonic() + limitMs)
+        if (net.readBytes(connection, 1) != null) { return "answer" }
+        return net.lastError(connection) == net.NetError.Timeout ? "timeout" : "other"
+    } catch (e: net.NetError) { return "no connection" }
+}
+
+fn run() {
+    const before = runtime.liveHandles()
+    const listener = try! net.listen(0)
+    const port = net.port(listener)
+    var silent: Array<Task<string>> = []
+    for (_ in 0..SILENT) { silent.push(go ask(port, 300)) }
+    var peers: Array<net.NetConn> = []
+    for (_ in 0..SILENT) { peers.push(net.accept(listener)!) }
+    const asked = go ask(port, 50000)
+    const peer = net.accept(listener)!
+    _ = net.writeBytes(peer, [1])
+    print(await asked)
+    var timeouts = 0
+    for (task in silent) { if (await task == "timeout") { timeouts += 1 } }
+    print("timeouts:", timeouts)
+    for (one in peers) { net.close(one) }
+    net.close(peer)
+    net.close(listener)
+    print("handles:", runtime.liveHandles() - before)
+}
+
+run()

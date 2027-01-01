@@ -1,0 +1,69 @@
+// Many tasks compute without waiting for anything, and all are cancelled. The
+// first checkpoint that begins after cancel() returned ends the task: one that
+// gets past it returns instead.
+import runtime
+import time
+
+fn compute(asked: Atomic<bool>, started: Sender<i64>, cleaned: Atomic<i64>) -> i64 {
+    defer { cleaned.add(1) }
+    _ = started.trySend(1)
+    var value = 9
+    while (true) {
+        for (_ in 0..100) { value = (value * 31 + 7) % 1000003 }
+        const late = asked.load()
+        Task.checkpoint()
+        if (late) { return value }
+    }
+    return 0
+}
+
+// Gives how many of the tasks ended as cancelled, or -1 when a defer did not run.
+fn cancelled(count: i64) -> i64 {
+    const (started, starts) = Channel<i64>(count)
+    const cleaned = Atomic<i64>(0)
+    var asked: Array<Atomic<bool>> = []
+    var tasks: Array<Task<i64>> = []
+    for (i in 0..count) {
+        asked.push(Atomic<bool>(false))
+        tasks.push(go compute(asked[i], started, cleaned))
+    }
+    for (_ in 0..count) { _ = starts.recv() }
+    for (i in 0..count) {
+        tasks[i].cancel()
+        asked[i].store(true)
+    }
+    var ended = 0
+    for (i in 0..count) {
+        match (tasks[i].awaitResult()) { TaskResult.Cancelled => { ended += 1 }, _ => {} }
+    }
+    return cleaned.load() == count ? ended : -1
+}
+
+fn round() {
+    // Most of these wait for a worker when the request comes.
+    print("many at once:", cancelled(200))
+    // These run on other workers, if there are any.
+    var few = 0
+    for (_ in 0..100) { few += cancelled(2) }
+    print("two at a time:", few)
+}
+
+// Gives the objects that stay. Another worker may still release what the last
+// task used when its result is here already.
+fn left(before: i64) -> i64 {
+    for (_ in 0..5000) {
+        if (runtime.liveObjects() <= before) { return 0 }
+        time.sleep(1)
+    }
+    return runtime.liveObjects() - before
+}
+
+fn run() {
+    round()
+    // The result of the last task may stay until the next wait, so a round comes first.
+    const before = runtime.liveObjects()
+    round()
+    print("left:", left(before))
+}
+
+run()

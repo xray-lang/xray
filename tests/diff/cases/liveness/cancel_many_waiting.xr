@@ -1,0 +1,62 @@
+// Thousands of tasks wait to send, to receive and for a timer, and all are
+// cancelled. Each ends as cancelled, one that began runs its defer, and the
+// channels keep neither a message nor a receiver of a cancelled task.
+import runtime
+import time
+
+const EACH = 3334
+
+fn wait(kind: i64, full: Sender<i64>, empty: Receiver<i64>, started: Sender<i64>, cleaned: Atomic<i64>) {
+    defer { cleaned.add(1) }
+    _ = started.trySend(1)
+    if (kind == 0) { _ = full.send(kind) }
+    if (kind == 1) { _ = empty.recv() }
+    if (kind == 2) { time.sleep(3600000) }
+}
+
+// Cancels the tasks once all wait, or at once, when many did not begin yet.
+fn round(begun: bool) {
+    const count = EACH * 3
+    const (full, rest) = Channel<i64>(1)
+    const (source, empty) = Channel<i64>(0)
+    const (started, starts) = Channel<i64>(count)
+    const cleaned = Atomic<i64>(0)
+    _ = full.trySend(7)
+    var tasks: Array<Task<()>> = []
+    for (i in 0..count) { tasks.push(go wait(i % 3, full, empty, started, cleaned)) }
+    if (begun) { for (_ in 0..count) { _ = starts.recv() } }
+    for (i in 0..count) { tasks[i].cancel() }
+    var cancelled = 0
+    for (i in 0..count) {
+        match (tasks[i].awaitResult()) { TaskResult.Cancelled => { cancelled += 1 }, _ => {} }
+    }
+    started.close()
+    var ran = begun ? count : 0
+    for (one in starts) { ran += one }
+    const nobody = match (source.trySend(1)) { TrySendResult.Full { value: _ } => true, _ => false }
+    full.close()
+    var messages = 0
+    for (one in rest) { messages += one }
+    print("cancelled:", cancelled, "cleaned:", cleaned.load() == ran, "messages:", messages, "receivers:", nobody ? 0 : 1)
+}
+
+// Gives the objects that stay. Another worker may still release what the last
+// task used when its result is here already.
+fn left(before: i64) -> i64 {
+    for (_ in 0..5000) {
+        if (runtime.liveObjects() <= before) { return 0 }
+        time.sleep(1)
+    }
+    return runtime.liveObjects() - before
+}
+
+fn run() {
+    round(true)
+    // The result of the last task may stay until the next wait, so a round comes first.
+    const before = runtime.liveObjects()
+    round(true)
+    round(false)
+    print("left:", left(before))
+}
+
+run()

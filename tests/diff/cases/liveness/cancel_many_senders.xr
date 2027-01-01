@@ -1,0 +1,74 @@
+// A thousand tasks send into one channel without a pause, and all are cancelled
+// while messages move. The receiver gets every message whose send reported
+// success once and in order, and no other.
+import runtime
+import time
+
+const SENDERS = 1000
+const STEP = 1000000
+
+fn send(out: Sender<i64>, id: i64, sent: Atomic<i64>) {
+    while (true) {
+        match (out.send(id * STEP + sent.load())) {
+            SendResult.Sent => { sent.add(1) },
+            _ => { return },
+        }
+    }
+}
+
+// Gives how many messages came from each sender, or -1 after one out of order.
+fn drain(input: Receiver<i64>, moving: Sender<i64>) -> Array<i64> {
+    var got: Array<i64> = []
+    for (_ in 0..SENDERS) { got.push(0) }
+    var total = 0
+    for (message in input) {
+        const id = message / STEP
+        got[id] = got[id] == message % STEP ? got[id] + 1 : -1
+        total += 1
+        if (total == SENDERS * 2) { _ = moving.trySend(1) }
+    }
+    return got
+}
+
+fn round() {
+    const (out, input) = Channel<i64>(8)
+    const (moving, moves) = Channel<i64>(1)
+    const reader = go drain(input, moving)
+    var sent: Array<Atomic<i64>> = []
+    var senders: Array<Task<()>> = []
+    for (i in 0..SENDERS) {
+        sent.push(Atomic<i64>(0))
+        senders.push(go send(out, i, sent[i]))
+    }
+    _ = moves.recv()
+    for (i in 0..SENDERS) { senders[i].cancel() }
+    var cancelled = 0
+    for (i in 0..SENDERS) {
+        match (senders[i].awaitResult()) { TaskResult.Cancelled => { cancelled += 1 }, _ => {} }
+    }
+    out.close()
+    const got = await reader
+    var same = 0
+    for (i in 0..SENDERS) { if (got[i] == sent[i].load()) { same += 1 } }
+    print("cancelled:", cancelled, "senders that agree:", same)
+}
+
+// Gives the objects that stay. Another worker may still release what the last
+// task used when its result is here already.
+fn left(before: i64) -> i64 {
+    for (_ in 0..5000) {
+        if (runtime.liveObjects() <= before) { return 0 }
+        time.sleep(1)
+    }
+    return runtime.liveObjects() - before
+}
+
+fn run() {
+    round()
+    // The result of the last task may stay until the next wait, so a round comes first.
+    const before = runtime.liveObjects()
+    for (_ in 0..2) { round() }
+    print("left:", left(before))
+}
+
+run()
