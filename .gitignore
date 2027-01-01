@@ -8,6 +8,8 @@ build/
 build-*/
 build_*/
 cmake-build-*/
+# The tree that the release workflow installs and packs
+/dist/
 
 # Local-only helper / scratch files. These typically embed absolute
 # paths from a contributor's machine (Desktop, vcvarsall, etc.) and

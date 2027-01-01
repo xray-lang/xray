@@ -19,10 +19,11 @@ env:
 
 jobs:
   build:
+    # Each package comes from the system image on which the tests run.
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             name: linux-x64
             artifact: xray-linux-x64
           - os: ubuntu-24.04-arm
@@ -34,7 +35,7 @@ jobs:
           - os: macos-15-intel
             name: macos-x64
             artifact: xray-macos-x64
-          - os: windows-latest
+          - os: windows-2022
             name: windows-x64
             artifact: xray-windows-x64
 
@@ -52,9 +53,13 @@ jobs:
         git fetch --force --depth=1 origin \
           "refs/tags/$XRAY_RELEASE_TAG:refs/tags/$XRAY_RELEASE_TAG"
 
-    - name: Install clang (Linux)
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install clang and Ninja (Linux)
       if: runner.os == 'Linux'
-      run: sudo apt-get update -qq && sudo apt-get install -y -qq clang
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq clang ninja-build
 
     # A package contains its TLS, so every platform links a static OpenSSL of
     # the same version.
@@ -63,13 +68,8 @@ jobs:
       env:
         MACOSX_DEPLOYMENT_TARGET: '15.0'
       run: |
-        python3 scripts/build_openssl.py "$RUNNER_TEMP/openssl"
+        python scripts/build_openssl.py "$RUNNER_TEMP/openssl"
         echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
-
-    - name: Install pinned Zig
-      uses: mlugg/setup-zig@v2
-      with:
-        version: 0.16.0
 
     # Ninja is the project's one generator; Windows needs cl.exe on
     # PATH for it.
@@ -98,15 +98,16 @@ jobs:
       run: |
         extra=()
         if [ "$RUNNER_OS" = macOS ]; then
+          # A warning of the linker may mean a library for a newer macOS.
+          # Static libraries that need each other are named twice on purpose.
           extra+=(
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
-            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-fatal_warnings"
+            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-fatal_warnings,-no_warn_duplicate_libraries"
           )
         fi
         cmake -B build -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_C_COMPILER=clang \
-          -DXRAY_BUNDLE_ZIG=OFF \
           -DXRAY_SOURCE_TREE_STDLIB=OFF \
           -DOPENSSL_USE_STATIC_LIBS=ON \
           "-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" \
@@ -117,7 +118,7 @@ jobs:
       shell: pwsh
       run: |
         cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-          -DXRAY_BUNDLE_ZIG=OFF -DXRAY_SOURCE_TREE_STDLIB=OFF `
+          -DXRAY_SOURCE_TREE_STDLIB=OFF `
           -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_MSVC_STATIC_RT=ON `
           "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
 
@@ -126,83 +127,16 @@ jobs:
     - name: Build
       run: cmake --build build
 
-    - name: Build GNU AOT runtime (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        $zig = (Get-Command zig).Source
-        $ccWrapper = Join-Path $env:RUNNER_TEMP 'xray-zig-cc.cmd'
-        $cxxWrapper = Join-Path $env:RUNNER_TEMP 'xray-zig-cxx.cmd'
-        $arWrapper = Join-Path $env:RUNNER_TEMP 'xray-zig-ar.cmd'
-        $ranlibWrapper = Join-Path $env:RUNNER_TEMP 'xray-zig-ranlib.cmd'
-        [IO.File]::WriteAllText(
-          $ccWrapper,
-          "@echo off`r`n`"$zig`" cc -target x86_64-windows-gnu %*`r`n",
-          [Text.Encoding]::ASCII
-        )
-        [IO.File]::WriteAllText(
-          $cxxWrapper,
-          "@echo off`r`n`"$zig`" c++ -target x86_64-windows-gnu %*`r`n",
-          [Text.Encoding]::ASCII
-        )
-        [IO.File]::WriteAllText(
-          $arWrapper,
-          "@echo off`r`n`"$zig`" ar %*`r`n",
-          [Text.Encoding]::ASCII
-        )
-        [IO.File]::WriteAllText(
-          $ranlibWrapper,
-          "@echo off`r`n`"$zig`" ranlib %*`r`n",
-          [Text.Encoding]::ASCII
-        )
-        cmake -S . -B build-zig-sdk -G Ninja `
-          -DCMAKE_SYSTEM_NAME=Windows `
-          -DCMAKE_BUILD_TYPE=Release `
-          "-DCMAKE_C_COMPILER=$ccWrapper" `
-          "-DCMAKE_CXX_COMPILER=$cxxWrapper" `
-          "-DCMAKE_ASM_COMPILER=$ccWrapper" `
-          "-DCMAKE_AR=$arWrapper" `
-          "-DCMAKE_RANLIB=$ranlibWrapper" `
-          "-DCMAKE_C_COMPILER_AR=$arWrapper" `
-          "-DCMAKE_C_COMPILER_RANLIB=$ranlibWrapper" `
-          "-DCMAKE_CXX_COMPILER_AR=$arWrapper" `
-          "-DCMAKE_CXX_COMPILER_RANLIB=$ranlibWrapper" `
-          -DENABLE_TLS=OFF `
-          -DBUILD_TESTS=OFF `
-          -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
-        cmake --build build-zig-sdk --target xray_rt_coro xray_aot_core
-
-    - name: Install package tree (Unix)
-      if: runner.os != 'Windows'
+    - name: Install package tree
       run: cmake --install build --prefix dist
-
-    - name: Install package tree (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        cmake --install build --prefix dist
-        python scripts\stage_windows_gnu_runtime.py `
-          --root dist `
-          --target x86_64-windows-gnu `
-          --aot-core build-zig-sdk\libxray_aot_core.a `
-          --rt-coro build-zig-sdk\libxray_rt_coro.a
-        if ($LASTEXITCODE -ne 0) { throw 'Windows GNU runtime staging failed' }
-        # Ninja is single-config: exactly one location, no per-config subdirectory.
-        $buildExe = 'build\xray.exe'
-        if (-not (Test-Path $buildExe)) {
-          throw 'xray.exe was not produced by the release build'
-        }
-        Copy-Item (Join-Path (Split-Path $buildExe) '*.dll') dist\bin\ -ErrorAction SilentlyContinue
-        cmake "-DCMAKE_INSTALL_PREFIX=$((Resolve-Path dist).Path)" `
-          -P build\generated\install\GeneratePayloadManifest.cmake
 
     - name: Verify release identity and payload (Unix)
       if: runner.os != 'Windows'
       shell: bash
       run: |
         set -euo pipefail
-        python3 scripts/verify_payload_manifest.py --root dist --binary dist/bin/xray
-        python3 scripts/verify_release_identity.py \
+        python scripts/verify_payload_manifest.py --root dist --binary dist/bin/xray
+        python scripts/verify_release_identity.py \
           --source . \
           --binary dist/bin/xray \
           --payload dist/share/xray/install/payload-manifest.json \
@@ -230,95 +164,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'release identity verification failed' }
 
     - name: Check the TLS of the package
-      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/check_package_tls.py ${{ runner.os == 'Windows' && 'dist/bin/xray.exe' || 'dist/bin/xray' }}
-
-    # This is deliberately run from outside the checkout with all SDK path
-    # overrides removed. It proves the release tree, not the development tree,
-    # owns native AOT compilation. Zig remains an external/managed component
-    # and is used explicitly only for cross-target gates.
-    - name: Relocatable AOT smoke (Unix)
-      if: runner.os != 'Windows'
-      shell: bash
-      run: |
-        set -euo pipefail
-        smoke="$(mktemp -d)"
-        trap 'rm -rf "$smoke"' EXIT
-        cp tests/diff/cases/native/values/runtime_time.xr "$smoke/runtime_time.xr"
-        cp tests/diff/cases/native/values/system_time_queries.xr "$smoke/system_time_queries.xr"
-        cat > "$smoke/cross.xr" <<'XR_EOF'
-        fn answer() -> i64 {
-            return 42
-        }
-
-        answer()
-        XR_EOF
-        xray="$GITHUB_WORKSPACE/dist/bin/xray"
-        unset XRAY_INCLUDE XRAY_LIB XRAY_STDLIB_PATH XRAY_ZIG
-        "$xray" --version
-        "$xray" toolchain probe --target native --provider host --refresh
-        (cd "$smoke" && "$xray" build --native --dump-link-command runtime_time.xr -o runtime_time) \
-          | tee "$smoke/native.log"
-        test "$("$smoke/runtime_time")" = "7"
-        (cd "$smoke" && "$xray" build --native system_time_queries.xr -o system_time_queries)
-        test "$("$smoke/system_time_queries" | sort -u)" = "true"
-        if grep -Fq "$GITHUB_WORKSPACE/src" "$smoke/native.log"; then
-          echo "release AOT command leaked the checkout path" >&2
-          exit 1
-        fi
-        (cd "$smoke" && "$xray" build --native --toolchain zig --zig "$(command -v zig)" --target x86_64-linux-musl cross.xr -o cross-linux)
-        test -s "$smoke/cross-linux"
-
-    - name: Relocatable AOT smoke (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        $ErrorActionPreference = 'Stop'
-        $smoke = Join-Path $env:RUNNER_TEMP 'xray-release-smoke'
-        New-Item -ItemType Directory -Path $smoke -Force | Out-Null
-        Copy-Item tests\diff\cases\native\values\runtime_time.xr $smoke\runtime_time.xr
-        Copy-Item tests\diff\cases\native\values\system_time_queries.xr $smoke\system_time_queries.xr
-        @'
-        fn answer() -> i64 {
-            return 42
-        }
-
-        print(answer())
-        '@ | Set-Content -Encoding utf8 $smoke\cross.xr
-        $xray = Join-Path $env:GITHUB_WORKSPACE 'dist\bin\xray.exe'
-        Remove-Item Env:XRAY_INCLUDE -ErrorAction SilentlyContinue
-        Remove-Item Env:XRAY_LIB -ErrorAction SilentlyContinue
-        Remove-Item Env:XRAY_STDLIB_PATH -ErrorAction SilentlyContinue
-        Remove-Item Env:XRAY_ZIG -ErrorAction SilentlyContinue
-        & $xray --version
-        if ($LASTEXITCODE -ne 0) { throw 'installed xray --version failed' }
-        & $xray toolchain doctor
-        if ($LASTEXITCODE -ne 0) { throw 'installed toolchain doctor failed' }
-        $zig = (Get-Command zig).Source
-        & $xray toolchain doctor --target native --provider zig --zig $zig --refresh
-        if ($LASTEXITCODE -ne 0) { throw 'installed Zig GNU toolchain doctor failed' }
-        python scripts\test_windows_runtime_abi_isolation.py --root dist --zig $zig
-        if ($LASTEXITCODE -ne 0) { throw 'Windows runtime ABI isolation failed' }
-        Push-Location $smoke
-        try {
-          & $xray build --native --dump-link-command runtime_time.xr -o runtime_time.exe
-          if ($LASTEXITCODE -ne 0) { throw 'installed native AOT build failed' }
-          $value = (& .\runtime_time.exe).Trim()
-          if ($value -ne '7') { throw "installed native output was '$value'" }
-          & $xray build --native system_time_queries.xr -o system_time_queries.exe
-          if ($LASTEXITCODE -ne 0) { throw 'installed native AOT core build failed' }
-          $timeValues = @(& .\system_time_queries.exe)
-          if ($timeValues.Count -ne 5 -or $timeValues -contains 'false') {
-            throw "installed AOT core output was '$($timeValues -join ',')'"
-          }
-          & $xray build --native --toolchain zig --zig $zig --target x86_64-windows-gnu cross.xr -o cross-zig.exe
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path cross-zig.exe)) {
-            throw 'installed Zig GNU AOT build failed'
-          }
-          $zigValue = (& .\cross-zig.exe).Trim()
-          if ($zigValue -ne '42') { throw "installed Zig GNU output was '$zigValue'" }
-        } finally {
-          Pop-Location
-        }
+      run: python scripts/check_package_tls.py ${{ runner.os == 'Windows' && 'dist/bin/xray.exe' || 'dist/bin/xray' }}
 
     - name: Package (Unix)
       if: runner.os != 'Windows'
@@ -330,11 +176,14 @@ jobs:
       run: |
         Compress-Archive -Path dist\* -DestinationPath ${{ matrix.artifact }}.zip
 
+    - name: Use the package outside the checkout
+      run: python scripts/check_package.py ${{ matrix.artifact }}${{ runner.os == 'Windows' && '.zip' || '.tar.gz' }}
+
     - name: Generate SBOM, checksums, and provenance (Unix)
       if: runner.os != 'Windows'
       shell: bash
       run: |
-        python3 scripts/generate_release_evidence.py \
+        python scripts/generate_release_evidence.py \
           --root dist \
           --artifact ${{ matrix.artifact }}.tar.gz \
           --output-prefix ${{ matrix.artifact }} \
@@ -637,6 +486,10 @@ jobs:
         tar -xzf xray-linux-x64.tar.gz
         file bin/xray
         ./bin/xray --version
+        # The playground has only this file and starts it with -e. A program
+        # that cannot answer so must not replace the one on the server.
+        cp bin/xray "$RUNNER_TEMP/xray"
+        test "$("$RUNNER_TEMP/xray" -e 'print(1)')" = 1
 
     - name: Upload xray binary to server
       if: steps.gate.outputs.skip != 'true'

@@ -42,6 +42,7 @@ built. Change the source and run the generator; never edit its output.
 
 ## Release
 
-`bump-version.sh`, `package.sh`, `install.sh`, `stage_windows_gnu_runtime.py`,
-`generate_release_evidence.py`, `verify_payload_manifest.py` and
-`verify_release_identity.py` belong to the release workflow.
+`build_openssl.py`, `check_package_tls.py`, `check_package.py`, `verify_payload_manifest.py`,
+`verify_release_identity.py` and `generate_release_evidence.py` are steps of the
+release workflow. `bump-version.sh` changes the version before a release;
+`package.sh` packs a local build.
