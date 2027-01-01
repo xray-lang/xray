@@ -79,17 +79,18 @@ fn two() {
     show()
 }
 
-fn hold(row: ref Row) {
+fn hold(row: ref Row, started: Sender<bool>) {
     row.name += "h"
     row.ids.push(7)
+    _ = started.send(true)
     time.sleep(60000)
     row.name += "never"
 }
 
-fn leaves() {
+fn leaves(started: Sender<bool>) {
     var row = Row{name: "c", ids: []}
     defer { print("leaving", row.name, row.ids) }
-    hold(ref row)
+    hold(ref row, started)
     row.name += "never"
 }
 
@@ -97,7 +98,8 @@ whole()
 parts()
 functions()
 two()
-var waiting = go leaves()
-time.sleep(20)
+const (started, running) = Channel<bool>(1)
+var waiting = go leaves(started)
+_ = running.recvOr(false)
 waiting.cancel()
-time.sleep(20)
+_ = waiting.awaitResult()
