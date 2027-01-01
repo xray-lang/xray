@@ -354,6 +354,15 @@ static bool lower_direct_worker_reference(Lower *c, const XrXirBlock *block,
     }
     return true;
 }
+/* Whether the function value that instruction I of BLOCK names is never made. */
+static bool lower_reference_omitted(Lower *c, const XrXirFunction *f, const XrXirBlock *block, uint32_t i,
+    uint8_t **uses, bool *omitted) {
+    *omitted = lower_direct_worker_reference(c, block, f, &f->instructions[i]);
+    if (!*omitted) return true;
+    if (!lower_reference_uses(c, f, uses)) return false;
+    *omitted = lower_unused_scope_reference(c, f, i, *uses);
+    return true;
+}
 
 /* A Unit binding carries no data operand. Keep the checked binding in XIR and
  * omit its storage only when every use is a direct read or write. Inspect actual

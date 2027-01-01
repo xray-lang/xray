@@ -185,6 +185,9 @@
   "sendable_value_captures": {
     "stdout": "abcd10\nt12p9mo74\nu15q8namednone74\nabcd1!\nt4p9mo74!\nu8q8namednone74!\nt7p9mo74abcd5\nt8p9mo74abcd6 abcd2\nt9p9mo74abcd7\n5 42 50\n78019\n"
   },
+  "shared_map_and_number_over_waits": {
+    "stdout": "2 3\n2\n3 6\n9\n"
+  },
   "shared_mutable_capture_cell": {
     "stdout": "1\n2\n2\n101\n101\n11\n22\n22\n"
   },

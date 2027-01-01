@@ -78,7 +78,7 @@
     "source_error": "{source}:3:18: error: E0352: this value has another type than this place needs: `fn() -> i64` instead of `i64`"
   },
   "rest_parameters": {
-    "lowering_error": ":40:5: generator parameter type is not supported by LIR lowering yet"
+    "stdout": "42\n"
   },
   "stringable_box": {
     "stdout": "Box(42)\nBox(hello)\n(age, 25)\n"

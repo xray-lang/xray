@@ -983,7 +983,7 @@ static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     if (c->aggregate_parameter_count || target.capture_count || c->view.error)
         return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
             "only a plain function receives parameters beyond the register window");
-    bool mixed = xr_lir_task_mixed_parameters(c->input, xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types), c->view.parameter_types);
+    bool mixed = c->view.generator || xr_lir_task_mixed_parameters(c->input, xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types), c->view.parameter_types);
     for (uint32_t p = 0; !mixed && p < c->view.parameter_count; ++p)
         if (!rbc_lir_scalar(c->view.parameter_types[p]))
             return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,

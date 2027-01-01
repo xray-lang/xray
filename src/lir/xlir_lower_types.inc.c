@@ -72,7 +72,11 @@ static bool lower_element_boxes(const Lower *c, XrLirType type) {
 static bool lower_generator_boxes(const Lower *c, XrLirType type) {
     return !xr_lir_generator_argument(c->module, type);
 }
-static bool lower_argument_boxes(const Lower *c, const XrXirInstruction *op, XrLirType type) {
+/* Whether formal P of the body that OP starts arrives in an Array. */
+static bool lower_argument_boxes(const Lower *c, const XrXirInstruction *op, uint32_t p) {
+    const uint32_t body = (uint32_t)op->immediate;
+    if (lower_owned_cell(c, body, p)) return false;
+    const XrLirType type = lower_type(c, c->source->functions[body].parameters[p]);
     return op->op == XR_XIR_GENERATOR_NEW ? lower_generator_boxes(c, type) : lower_task_boxes(c, type);
 }
 /* The declared business error a read of TaskResult.Error rebuilds, or zero. */

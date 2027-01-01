@@ -177,7 +177,7 @@ typedef struct Lower {
     LowerByteLength **byte_lengths;
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
-    XrLirType owned_i64_cell, owned_map_cell, json_scalar, buffer_storage, buffer_pointer, readonly_pointer;
+    XrLirType json_scalar, buffer_storage, buffer_pointer, readonly_pointer;
     XrLirFunction *functions;
     XrLirFunction *bodies; /* Per Checked function: where its body is, unless its entry has it. */
     /* A separate entry can take owners of parameters the original entry borrows. */
@@ -552,6 +552,7 @@ static bool lower_consumed_formals(Lower *, uint32_t, bool, uint32_t *, uint32_t
 static bool lower_error_carried(Lower *, XrLirBlock, XrLirType bound, bool owned, XrLirValue *);
 #include "xlir_lower_class_dispatch.inc.c"
 static uint32_t lower_capture_prefix(const Lower *, uint32_t);
+static bool lower_reference_omitted(Lower *, const XrXirFunction *, const XrXirBlock *, uint32_t, uint8_t **, bool *);
 #include "xlir_lower_error_adapters.inc.c"
 #include "xlir_lower_task_result.inc.c"
 
@@ -848,6 +849,8 @@ static XrLirType lower_value_type(const LowerFunction *, XrLirValue);
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     bool *unit_cells_checked, uint8_t **reference_uses) {
     if (op->op == XR_XIR_RELEASE) return true;
+    for (uint32_t p = 0; p < lower_passed_captures(c, op); ++p)
+        if (!lower_receive_captured(c, c->source->functions[op->immediate].parameters[p])) return false;
     /* A reference to a whole binding is its storage. */
     if (xr_xir_op_borrows_binding(f, op) && lower_binding_contents(c, f, op->args[0]) != XR_XIR_NEVER) return true;
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
@@ -1129,13 +1132,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         const XrXirFunction *target = &c->source->functions[callee];
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
-            if (type == XR_LIR_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) c->scalar_bindings = true;
             if ((type == XR_LIR_STRING_CELL || type == XR_LIR_STRING) && op->args[1] == 1) {
                 if (lower_text_direct_capture(c, f, op)) return lower_mark(c, callee);
                 if (c->status != XR_LIR_OK) return false;
             }
-            if (xr_xir_type_is_cell(c->source->types, target->parameters[p]) && type != XR_LIR_I64_CELL &&
-                type != XR_LIR_MAP_STRING_I64_CELL && !lower_receive_box(c, target->parameters[p])) return false;
+            if (!lower_receive_captured(c, target->parameters[p])) return false;
         }
         return (lower_adapts_callable(c, f, op) || lower_closure_type(c, callee, lower_type(c, op->type))) &&
             lower_mark(c, callee);
@@ -1337,10 +1338,9 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
-            if (lower_direct_worker_reference(c, block, f, instruction)) {
-                if (!lower_reference_uses(c, f, &reference_uses)) { good = false; break; }
-                if (lower_unused_scope_reference(c, f, i, reference_uses)) continue;
-            }
+            bool omitted = false;
+            if (!lower_reference_omitted(c, f, block, i, &reference_uses, &omitted)) { good = false; break; }
+            if (omitted) continue;
             if (instruction->op == XR_XIR_SCOPE_BEGIN) continue;
             if (!lower_admit_instruction(c, f, instruction, &unit_cells_checked, &reference_uses)) {
                 good = false;

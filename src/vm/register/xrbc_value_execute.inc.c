@@ -238,9 +238,8 @@ static XrtManagedStatus rbc_value_environments(const XrRbcModule *module, XrRbcS
     XrRbcValueRuntime *runtime=stack->values;
     if (runtime->environments) return XRT_MANAGED_OK;
     const XrtValueImage *image=xr_rbc_module_value_image(module);
-    const XrRbcCodeOwner *code=xr_rbc_code_owner_borrow((XrtManagedLease){module->code_lease.owner,
-        module->code_lease.retain,module->code_lease.release});
-    if (!code || !image || !image->type_count) return XRT_MANAGED_ARGUMENT;
+    /* Functions that are only called directly share variables without an entry for a value. */
+    if (!xr_rbc_module_code_owner(module) || !image || !image->type_count) return XRT_MANAGED_ARGUMENT;
     size_t count=image->type_count;
     if (count>SIZE_MAX/sizeof(*runtime->environments)) return XRT_MANAGED_OVERFLOW;
     XrtManagedStatus status = rbc_value_plan_set(module,stack);

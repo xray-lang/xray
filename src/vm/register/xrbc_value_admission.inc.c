@@ -263,7 +263,9 @@ static bool rbc_worker_callback_entry(const XrRbcModule *module, const XrRbcCall
 }
 
 static bool rbc_value_owner(const XrRbcModule *,const XrRbcValueCode *,uint32_t,bool);
-static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
+/* Whether VALUE travels to a worker as one reference. The body of a generator
+ * runs in the task that made it, so LOCAL accepts every object. */
+static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value, bool local) {
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (kind == XRT_VALUE_FUNCTION) return rbc_value_function(module, code, value, false);
     if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
@@ -271,8 +273,9 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     if (kind==XRT_VALUE_CLASS) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         uint32_t type=rbc_value_home(code,value)->type;
-        return rbc_value_inline(module,code,value,false) &&
-            (xrt_value_image_shared_class(image, type) || xrt_value_image_net_storage(image, type));
+        const uint32_t net = xrt_value_image_net_storage(image, type);
+        return rbc_value_inline(module,code,value,false) && (local ? !net && !image->types[type - 1].class_storage :
+            net || xrt_value_image_shared_class(image, type));
     }
     return xrt_value_kind_is_handle(kind) && rbc_value_inline(module,code,value,false);
 }
@@ -433,7 +436,8 @@ static bool rbc_task_formals_valid(const XrRbcModule *module, const XrRbcValueCo
         }
         if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;
-        if (!rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||
+        if (!rbc_task_argument(module, callee, param, worker->generator) ||
+            !rbc_task_argument(module, caller, args[p], worker->generator) ||
             rbc_value_home(caller,args[p])->type!=home->type ||
             (rbc_value_adopted_formal(callee,p) && !rbc_value_owner(module,caller,args[p],true))) return false;
     }

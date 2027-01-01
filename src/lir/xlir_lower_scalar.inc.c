@@ -674,10 +674,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (lower_same_value(f, b, i, op->args[0], owner, result)) return true;
     }
     if (named != UINT32_MAX) {
-        if (op->op == XR_XIR_FUNCTION_REF && lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
-            if (!lower_reference_uses(c, f->source, &f->reference_uses)) return false;
-            if (lower_unused_scope_reference(c, f->source, i, f->reference_uses)) return true;
-        }
+        bool omitted = false;
+        if (!lower_reference_omitted(c, f->source, &f->source->blocks[b], i, &f->reference_uses, &omitted)) return false;
+        if (omitted) return true;
         const bool heap = lower_heap_closure(c, c->function, i);
         const uint32_t hidden = heap ? 0 : lower_hidden_state(c, named), own = op->op == XR_XIR_FUNCTION_REF ? op->args[1] : 0;
         if (own > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");

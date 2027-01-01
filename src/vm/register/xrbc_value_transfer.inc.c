@@ -194,7 +194,7 @@ static bool rbc_task_arguments_flow(RbcStringAdmission *state, const XrRbcValueC
     const uint32_t *args = rbc_value_arguments(code, access);
     RbcValueEdgeState incoming;
     for (uint32_t p = 0; p < access.count; ++p) {
-        if (rbc_task_argument(state->module, code, args[p])) {
+        if (rbc_task_argument(state->module, code, args[p], access.operation == XR_RBC_VALUE_GENERATOR_NEW)) {
             if (!rbc_value_flow_read(state, code, args[p], &incoming) ||
                 (incoming.storage && incoming.storage != RBC_CLOSURE_OWNED)) return false;
         } else if (!rbc_value_flow_bits(state, code, args[p])) return false;

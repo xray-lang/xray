@@ -64,3 +64,11 @@ static bool lower_receive_box(Lower *c, XrXirType cell) {
     return lower_build(c, xr_lir_internal_named_class_type(c->module, &identity, &value, 1, XR_LIR_TYPE_INVALID, box)) &&
         lower_build(c, xr_lir_value_ref_type(c->module, *box, box + lower_box_count(c)));
 }
+
+/* Admits TYPE, in which a function gets something that it captures. */
+static bool lower_receive_captured(Lower *c, XrXirType type) {
+    if (!xr_xir_type_is_cell(c->source->types, type)) return true;
+    if (lower_type(c, type) != XR_LIR_I64_CELL) return lower_receive_box(c, type);
+    c->scalar_bindings = true;
+    return true;
+}

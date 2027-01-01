@@ -66,7 +66,7 @@ static bool lower_task_worker_define(Lower *c, const XrXirInstruction *op, XrLir
         for (uint32_t k = 0; k < target.consumed_parameter_count; ++k) adopts |= target.consumed_parameters[k] == p;
         types[p] = target.parameter_types[p];
         elements[p] = target.values[target.parameters[p] - 1].array_element;
-        if (p < body->parameter_count && lower_argument_boxes(c, op, types[p])) {
+        if (p < body->parameter_count && lower_argument_boxes(c, op, p)) {
             boxed[p] = (LowerBoxedParameter){.type=types[p],.consumed=adopts};
             types[p] = XR_LIR_ARRAY;
             elements[p] = lower_array_row(c, body->parameters[p]);
@@ -110,7 +110,7 @@ static bool lower_task_adapts(const Lower *c, const XrXirInstruction *op) {
     if (!xr_xir_op_is_spawn(op->op) && op->op != XR_XIR_GENERATOR_NEW) return false;
     const XrXirFunction *worker = &c->source->functions[op->immediate];
     for (uint32_t p = 0; p < worker->parameter_count; ++p)
-        if (lower_argument_boxes(c, op, lower_type(c, worker->parameters[p]))) return true;
+        if (lower_argument_boxes(c, op, p)) return true;
     return op->op == XR_XIR_GENERATOR_NEW ? lower_function_error(c, (uint32_t)op->immediate) : lower_task_wraps(c, op->type);
 }
 

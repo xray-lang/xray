@@ -1,0 +1,35 @@
+// Functions inside a function share its Map and its number. Some of them wait,
+// some are only called directly, and one is kept.
+fn keep(f: escaping fn() -> i64) -> fn() -> i64 { return f }
+fn direct() {
+    var m: Map<string, i64> = {"a": 1}
+    fn put(k: string, v: i64) { m[k] = v }
+    put("b", 2)
+    put("a", 3)
+    print(len(m), m.get("a") ?? 0)
+}
+fn kept() {
+    var m: Map<string, i64> = {"a": 1}
+    fn size() -> i64 { return len(m) }
+    const g = keep(size)
+    m["b"] = 4
+    print(g())
+}
+fn waiting(rounds: i64) -> i64 {
+    var count = 0
+    var m: Map<string, i64> = {}
+    fn step(n: i64) {
+        if (n == 0) { return }
+        count += n
+        Task.yieldNow()
+        m["${n}"] = count
+        step(n - 1)
+        count += 1
+    }
+    step(rounds)
+    print(len(m), m.get("1") ?? 0)
+    return count
+}
+direct()
+kept()
+print(waiting(3))

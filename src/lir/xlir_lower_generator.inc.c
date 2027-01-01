@@ -93,6 +93,11 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
     for (uint32_t p = 0; p < body->parameter_count; ++p) {
         const XrXirType type = body->parameters[p];
         if (!lower_receive_type(c, type)) return false;
+        /* The body and its maker share the object that a captured variable lives in. */
+        if (p < c->source->declarations->functions[producer].capture_count && xr_xir_type_is_cell(c->source->types, type)) {
+            if (!lower_receive_box(c, type)) return false;
+            continue;
+        }
         if (!lower_generator_boxes(c, lower_type(c, type))) continue;
         if (!lower_receive_array_row(c, type)) return false;
         if (!lower_array_row(c, type)) return lower_unsupported(c, "generator parameter type");

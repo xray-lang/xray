@@ -26,6 +26,12 @@ static uint32_t lower_capture_prefix(const Lower *c, uint32_t function) {
     return identity->method_kind == XR_XIR_READ_METHOD ? 1 : identity->capture_count;
 }
 
+/* The captures of a generator stand in front of the arguments that its
+ * Iterator takes. */
+static uint32_t lower_passed_captures(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_GENERATOR_NEW ? c->source->declarations->functions[op->immediate].capture_count : 0;
+}
+
 static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *op, uint32_t *target) {
     if ((f->parameter_count && !f->parameters) ||

@@ -164,15 +164,19 @@ static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionDa
     return recursive;
 }
 
+/* A step that its callers enter by name alone. */
+static bool c_private_direct_step(const LirC *c, uint32_t id) {
+    return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
+        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
+        !(c->callable_used && c->callable_used[id - 1]);
+}
+
 /* Only direct callers provide a destination for a managed success value.
  * The scheduler carries the fieldless error independently of that destination. */
 static bool c_typed_class_step(const LirC *c, uint32_t function) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[function - 1];
-    return (c->seen[function - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
-        !(c->callable_used && c->callable_used[function - 1]) &&
-        !f->closure.callable && !f->initializer_module &&
+    return c_private_direct_step(c, function) && !f->initializer_module &&
         xr_lir_worker_arguments(f->parameter_count, f->parameter_types) &&
         xr_lir_fieldless_error(module, f->error, NULL) && xr_lir_class_reference_field_type(module, f->result);
 }
@@ -189,10 +193,7 @@ static bool c_step_i64_pair(const XrLirModule *module, XrLirType type) {
 static bool c_typed_pair_step(const LirC *c, uint32_t id) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[id - 1];
-    return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
-        !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable &&
-        !f->consumed_parameter_count && f->parameter_count == 2 &&
+    return c_private_direct_step(c, id) && !f->consumed_parameter_count && f->parameter_count == 2 &&
         xr_lir_net_argument_storage(module,f->parameter_types[0]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
         xr_lir_net_argument_storage(module,f->parameter_types[1]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
         xr_lir_fieldless_error(module,f->error,NULL) && c_step_i64_pair(module,f->result);
@@ -222,13 +223,6 @@ static bool c_step_inline_result(const LirC *c, XrLirType type) {
     return c_step_inline_shape(c, type) && !c_direct_class_result(m, type) && !c_step_i64_pair(m, type) &&
         !c_direct_step_tuple(m, type) && !xr_lir_internal_optional_i64_field(m, type) &&
         !xr_lir_nullable_bytes(m, type);
-}
-
-static bool c_private_direct_step(const LirC *c, uint32_t id) {
-    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
-        !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable;
 }
 
 /* A step that function values enter as well. Its callers all use the transfer
@@ -950,6 +944,8 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
+    /* An Iterator keeps the object for its body. */
+    if (f->generator && xr_lir_class_payload(c->request->module, f->values[value - 1].type, NULL)) return true;
     if ((c_private_direct_step(c, c->function.id) || (f->closure.callable && c_direct_read_step(c, c->function.id))) &&
         home->parameter <= f->parameter_count && f->parameters[home->parameter - 1] == value &&
         xr_lir_class_payload(c->request->module, f->parameter_types[home->parameter - 1], NULL)) return true;

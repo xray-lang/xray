@@ -348,7 +348,8 @@ XR_FUNC XrLirType xr_lir_iterator_array_element(const XrLirModule *, XrLirType i
  * other argument comes to the body in an Array. */
 static inline bool xr_lir_generator_argument(const XrLirModule *module, XrLirType type) {
     return xr_lir_word_scalar(type) || xr_lir_iterator_handle(module, type) ||
-        (xr_lir_task_owner_argument(module, type) && !xr_lir_net_argument_storage(module, type));
+        ((xr_lir_task_owner_argument(module, type) || xr_lir_class_payload(module, type, NULL)) &&
+            !xr_lir_class_storage(module, type) && !xr_lir_net_argument_storage(module, type));
 }
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);

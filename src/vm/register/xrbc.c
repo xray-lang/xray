@@ -1898,10 +1898,11 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
     *args = (RbcTaskArguments){.root=stack->task_owner, .billing=billing, .count=0, .worker=access.index,
         .source=source, .references=1, .bytes=bytes, .error_type=worker ? worker->error_type : 0};
     XrtFunction *bindings = (XrtFunction *)(rbc_task_args(args) + count);
+    const bool local = args->root->module->functions[access.index].generator;
     for (uint32_t p = 0; p < count; ++p) {
         RbcTaskArgument *arg = &rbc_task_args(args)[p];
         *arg = (RbcTaskArgument){0};
-        if (rbc_task_argument(args->root->module, activation->code, values[p])) {
+        if (rbc_task_argument(args->root->module, activation->code, values[p], local)) {
             XrtPlace place;
             const XrtManagedHeader *header = NULL;
             XrtValueKind kind = rbc_value_type_kind(activation, values[p]);
@@ -1929,7 +1930,7 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
             uint32_t net_storage = kind == XRT_VALUE_CLASS ? xrt_value_image_net_storage(
                 xr_rbc_module_value_image(args->root->module), rbc_value_home(activation->code, values[p])->type) : 0;
             if (status == XRT_MANAGED_OK && ((!header && !arg->callable) ||
-                (kind == XRT_VALUE_CLASS &&
+                (kind == XRT_VALUE_CLASS && !local &&
                  (net_storage ? net_storage != xrt_class_net_backing_storage(header) : !xrt_class_shared_backing(header))) ||
                 (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
             const bool moved = rbc_value_adopted_formal(worker, p);

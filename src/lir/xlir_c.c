@@ -1100,7 +1100,7 @@ static void c_signature(LirC *c, bool definition) {
                 }
                 XrLirType type = c->view.parameter_types[p];
                 bool owner = xr_lir_runtime_handle(c->request->module, type) || type == XR_LIR_STRING ||
-                    xr_lir_task_class_argument(c->request->module,type);
+                    xr_lir_class_payload(c->request->module, type, NULL);
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,
                     mixed ? (owner ? ".as.managed" : ".as.scalar") : "", owner ? "NULL" : "0", p);

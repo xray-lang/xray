@@ -1,0 +1,29 @@
+// A generator changes variables of the function around it, or of the script. Both
+// see each change, also between two pulls of the Iterator.
+var names = ["a"]
+var total = "x"
+var counts: Map<string, i64> = {"a": 1}
+fn each() -> Iterator<string> { for (n in names) { total = total + n; yield total } }
+fn tally() -> Iterator<i64> {
+    for (k in ["a", "b"]) { counts.set(k, (counts.get(k) ?? 0) + 1); yield counts.get(k) ?? 0 }
+}
+fn outer() -> i64 {
+    var seen = 0
+    var text = "-"
+    var found: Map<string, i64> = {}
+    const numbers = fn() -> Iterator<i64> {
+        for (v in 0..4) { seen += v; text += "${seen}"; found.set(text, seen); yield v * 10 }
+    }
+    for (v in numbers()) { print(v, seen, text, len(found)); seen += 100 }
+    return seen
+}
+
+names.push("b")
+const it = each()
+for (v in it) { print(v) }
+names.push("c")
+for (v in each()) { print(v) }
+print(total)
+for (v in tally()) { print(v) }
+print(counts.get("b") ?? -1)
+print(outer())
