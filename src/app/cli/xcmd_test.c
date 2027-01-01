@@ -585,10 +585,6 @@ XR_FUNC int cmd_test(const XrCliInvocation *inv) {
         xr_cli_error("test", "parallel jobs must be at least one");
         return XR_CLI_EXIT_USAGE;
     }
-    if (xr_cli_opt_present(&inv->options, "sandbox")) {
-        xr_cli_error("test", "sandbox execution is temporarily unavailable");
-        return XR_CLI_EXIT_FAIL;
-    }
     const char *overflow = NULL;
     if (!xr_cli_overflow_option(inv, "test", &overflow)) return XR_CLI_EXIT_USAGE;
     const char *report_path = xr_cli_opt_string(&inv->options, "report", NULL);

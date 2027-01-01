@@ -10,7 +10,6 @@ add_library(xray_mcp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_resources.c
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_prompts.c
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_source.c
-    ${CMAKE_CURRENT_LIST_DIR}/xmcp_tools_run.c
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_tools_lang.c
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_tools_source_query.c
     ${CMAKE_CURRENT_LIST_DIR}/xmcp_tools_kb.c

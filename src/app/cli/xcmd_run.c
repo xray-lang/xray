@@ -95,10 +95,6 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
         xr_cli_error("run", "an exact .xr source path is required");
         return XR_CLI_EXIT_FAIL;
     }
-    if (xr_cli_opt_bool(&inv->options, "sandbox")) {
-        xr_cli_error("run", "sandbox execution is temporarily unavailable");
-        return XR_CLI_EXIT_FAIL;
-    }
     const char *overflow = NULL;
     if (!xr_cli_overflow_option(inv, "run", &overflow)) return XR_CLI_EXIT_USAGE;
     XrCompileResources *resources = NULL;

@@ -25,7 +25,6 @@
 
 static int tests_passed = 0;
 static int tests_failed = 0;
-static const char test_run_module_id[] = "mcp-protocol-run";
 
 #define TEST(name) static void test_##name(void)
 #define RUN_TEST(name)                                                                             \
@@ -64,9 +63,7 @@ static XrJsonValue *parse_json(const char *json) {
 static XmcpRegistry test_registry(size_t tools, size_t resources, size_t templates,
                                   size_t prompts) {
     XmcpRegistry registry = {0};
-    const XmcpToolDef *tool_table = xmcp_tools_table();
-    for (size_t i = 0; i < tools && i < XMCP_REGISTRY_MAX_TOOLS; i++)
-        registry.tools[i] = &tool_table[i];
+    registry.tools = xmcp_tools_table();
     registry.resources = xmcp_resources_table();
     registry.resource_templates = xmcp_resource_templates_table();
     registry.prompts = xmcp_prompts_table();
@@ -77,17 +74,10 @@ static XmcpRegistry test_registry(size_t tools, size_t resources, size_t templat
     return registry;
 }
 
-static XmcpServer test_server_with_runner(bool enable_runner) {
-    XmcpServer server = {0};
-    XmcpRegistryOptions options;
-    xmcp_registry_options_default(&options);
-    options.enable_runner = enable_runner;
-    xmcp_registry_init(&server.registry, &options);
-    return server;
-}
-
 static XmcpServer test_server(void) {
-    return test_server_with_runner(false);
+    XmcpServer server = {0};
+    xmcp_registry_init(&server.registry);
+    return server;
 }
 
 static void test_server_load_knowledge(XmcpServer *server) {
@@ -444,9 +434,7 @@ TEST(initialize_capabilities_minimal) {
 
 TEST(registry_init_counts_features) {
     XmcpRegistry registry;
-    XmcpRegistryOptions options;
-    xmcp_registry_options_default(&options);
-    xmcp_registry_init(&registry, &options);
+    xmcp_registry_init(&registry);
 
     ASSERT_NOT_NULL(xmcp_registry_tool_at(&registry, 0));
     ASSERT_NOT_NULL(registry.resources);
@@ -681,19 +669,18 @@ TEST(tools_call_validates_integer_ranges) {
 }
 
 TEST(tools_call_rejects_fractional_integers) {
-    XmcpServer server = test_server_with_runner(true);
+    XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_run");
+    XJSON_SET_STRING(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
     XJSON_SET_STRING(args, "code", "print(\"ok\")\n");
-    XJSON_SET_STRING(args, "moduleId", test_run_module_id);
-    xjson_object_set(args, "timeoutMs", xjson_new_number(1.5));
+    xjson_object_set(args, "indentSize", xjson_new_number(1.5));
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
     ASSERT(result == NULL);
     ASSERT_EQ(g_test_rpc_err.code, XMCP_ERR_INVALID_PARAMS);
-    ASSERT(strstr(g_test_rpc_err.message, "invalid type for parameter 'timeoutMs'") != NULL);
+    ASSERT(strstr(g_test_rpc_err.message, "invalid type for parameter 'indentSize'") != NULL);
     ASSERT(strstr(g_test_rpc_err.message, "expected integer") != NULL);
 
     xjson_free(params);
@@ -869,84 +856,6 @@ TEST(tools_call_analyze_returns_structured_diagnostics) {
 
     xjson_free(params);
     xjson_free(result);
-}
-
-/* =========================================================================
- * Tools: xray_run
- * ========================================================================= */
-
-TEST(tools_call_run_disabled_by_default) {
-    XmcpServer server = test_server();
-    XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_run");
-    XrJsonValue *args = xjson_new_object();
-    xjson_object_set(params, "arguments", args);
-
-    /* runner toolset is disabled by default, so xray_run is an unknown tool. */
-    XrJsonValue *result = call_tools_call(&server, params);
-    ASSERT(result == NULL);
-    ASSERT_EQ(g_test_rpc_err.code, XMCP_ERR_INVALID_PARAMS);
-    ASSERT(strstr(g_test_rpc_err.message, "unknown tool") != NULL);
-
-    xjson_free(params);
-}
-
-TEST(tools_list_runner_enabled_includes_run) {
-    XmcpServer server = test_server_with_runner(true);
-    XrJsonValue *result = call_tools_list(&server, NULL);
-    XrJsonValue *tools = xjson_get_array(result, "tools");
-    ASSERT_EQ(xjson_array_len(tools), 6);
-    XrJsonValue *run_tool = xjson_array_get(tools, 2);
-    ASSERT_STR_EQ(xjson_get_string(run_tool, "name"), "xray_run");
-
-    XrJsonValue *ann = xjson_get_object(run_tool, "annotations");
-    ASSERT(xjson_get_bool(ann, "readOnlyHint") == false);
-    ASSERT(xjson_get_bool(ann, "openWorldHint") == true);
-
-    XrJsonValue *input_schema = xjson_get_object(run_tool, "inputSchema");
-    ASSERT_NOT_NULL(input_schema);
-    XrJsonValue *input_props = xjson_get_object(input_schema, "properties");
-    ASSERT_NOT_NULL(xjson_get_object(input_props, "code"));
-    ASSERT_NOT_NULL(xjson_get_object(input_props, "moduleId"));
-    XrJsonValue *required = xjson_get_array(input_schema, "required");
-    ASSERT_NOT_NULL(required);
-    ASSERT_EQ(xjson_array_len(required), 2);
-    XrJsonValue *required_code = xjson_array_get(required, 0);
-    XrJsonValue *required_module_id = xjson_array_get(required, 1);
-    ASSERT(xjson_is_string(required_code));
-    ASSERT(xjson_is_string(required_module_id));
-    ASSERT_STR_EQ(required_code->as.string, "code");
-    ASSERT_STR_EQ(required_module_id->as.string, "moduleId");
-
-    XrJsonValue *output_schema = xjson_get_object(run_tool, "outputSchema");
-    ASSERT_NOT_NULL(output_schema);
-    XrJsonValue *output_props = xjson_get_object(output_schema, "properties");
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "ok"));
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "exitCode"));
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "stdout"));
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "timedOut"));
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "truncated"));
-    ASSERT_NOT_NULL(xjson_get_object(output_props, "outputBytes"));
-
-    xjson_free(result);
-}
-
-/* Build a tools/call params object for xray_run. Ownership of `code` stays
- * with the caller; the returned JSON owns its copy. */
-TEST(tools_call_run_requires_module_identity) {
-    XmcpServer server = test_server_with_runner(true);
-    XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_run");
-    XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "print(\"hello\")\n");
-    xjson_object_set(params, "arguments", args);
-
-    XrJsonValue *result = call_tools_call(&server, params);
-    ASSERT(result == NULL);
-    ASSERT_EQ(g_test_rpc_err.code, XMCP_ERR_INVALID_PARAMS);
-    ASSERT(strstr(g_test_rpc_err.message, "missing required parameter 'moduleId'") != NULL);
-
-    xjson_free(params);
 }
 
 TEST(resources_read_stdlib_list_omits_json_module) {
@@ -1553,9 +1462,6 @@ int main(void) {
     RUN_TEST(tools_call_analyze_missing_code);
     RUN_TEST(tools_call_analyze_schema);
     RUN_TEST(tools_call_analyze_returns_structured_diagnostics);
-    RUN_TEST(tools_call_run_disabled_by_default);
-    RUN_TEST(tools_list_runner_enabled_includes_run);
-    RUN_TEST(tools_call_run_requires_module_identity);
     RUN_TEST(tools_call_syntax_lookup_returns_structured_content);
     RUN_TEST(tools_call_stdlib_search_returns_structured_content);
     RUN_TEST(tools_call_stdlib_search_json_reports_builtin_usage);

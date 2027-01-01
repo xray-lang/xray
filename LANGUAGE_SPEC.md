@@ -8063,14 +8063,13 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 > `@async`, `@override`, and camel-case spellings such as `@beforeEach` are not in the current table and trigger `unknown attribute name`. Use `go` / `await` directly in an async test body.
 
-### 12.6 `xray run` / `xray test` / `xray repl`
+### 12.6 `xray run` / `xray test`
 
 | Command | Purpose |
 |--|--|
 | `xray run main.xr` | run the main program |
 | `xray test` | run the test suite |
-| `xray repl` | start the REPL |
-| `xray build --native main.xr` | AOT native compile |
+| `xray build main.xr` | compile to a native executable |
 | `xray fmt` | format code |
 
 ---

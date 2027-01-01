@@ -45,11 +45,7 @@ XR_FUNC int cmd_mcp_server(const XrCliInvocation *inv) {
     const char *log_file_path = xr_cli_opt_string(&inv->options, "log-file", NULL);
     int log_level = parse_log_level(level_str);
 
-    XmcpServerOptions options;
-    xmcp_server_options_default(&options);
-    options.enable_runner = xr_cli_opt_bool(&inv->options, "enable-runner");
-
-    XmcpServer *s = xmcp_server_new(&options);
+    XmcpServer *s = xmcp_server_new();
     if (!s) {
         xr_cli_error("mcp-server", "failed to create MCP server");
         return XR_CLI_EXIT_INTERNAL;

@@ -985,7 +985,6 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcli_output.c
     ${XRAY_CLI_ROOT}/xcli_installation.c
     ${XRAY_CLI_ROOT}/xcli_fs.c
-    ${XRAY_CLI_ROOT}/xcmd_repl.c
     ${XRAY_CLI_ROOT}/xcmd_run.c
     ${XRAY_CLI_ROOT}/xcli_vm_package.c
     ${XRAY_CLI_ROOT}/xcmd_build.c
@@ -1113,7 +1112,6 @@ else()
     message(STATUS "MCP: disabled")
 endif()
 
-list(APPEND XRAY_CLI_SOURCES ${XRAY_CLI_ROOT}/xcmd_dap.c)
 add_executable(xray ${XRAY_CLI_SOURCES})
 target_link_libraries(xray PRIVATE xray_cli_toolchain_config)
 if(TARGET xray_cli_toolchain_update)

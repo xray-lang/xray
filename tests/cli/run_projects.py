@@ -357,11 +357,8 @@ class Suite:
             same(output.read_bytes(), kept)
         for option in ("--output", "--cc"):
             same(self.xray("build", source, option)[0], 2)
-        for command, code, text in ((["test"], 2, "requires at least one file or directory"),
-                                    (["run", "--sandbox", source], 1,
-                                     "xray run: sandbox execution is temporarily unavailable\n")):
-            result = self.xray(*command)
-            assert result[:2] == (code, "") and text in result[2], result
+        result = self.xray("test")
+        assert result[:2] == (2, "") and "requires at least one file or directory" in result[2], result
         for setting in ('"loud"', "true"):
             write(work / "xray.toml", f'overflow-checks = {setting}\n[project]\nname = "main"\n')
             result = self.xray("run", source, cwd=work)

@@ -38,20 +38,6 @@ TEST(spec_find_command_run) {
     ASSERT_TRUE(spec->program_arguments);
 }
 
-TEST(spec_source_repl_namespace_registered) {
-    const XrCliCommandSpec *spec=xr_cli_find_command("repl");
-    ASSERT_NOT_NULL(spec);
-    ASSERT_EQ_INT(spec->positional_min,0);
-    ASSERT_EQ_INT(spec->positional_max,0);
-    ASSERT_FALSE(spec->program_arguments);
-    ASSERT_EQ_INT(xr_cli_option_count(spec->options),1);
-    char *argv[]={"--module-id","genuine-session"};XrCliInvocation invocation={0};
-    XrCliContext context={.program="xray"};
-    ASSERT_EQ_INT(xr_cli_parse_command(spec,2,argv,&context,&invocation),XR_CLI_EXIT_OK);
-    ASSERT_STR_EQ(xr_cli_opt_string(&invocation.options,"module-id",NULL),"genuine-session");
-    xr_cli_invocation_free(&invocation);
-}
-
 TEST(spec_retired_eval_command_removed) {
     ASSERT_NULL(xr_cli_find_command("eval"));
 }
@@ -59,7 +45,7 @@ TEST(spec_retired_eval_command_removed) {
 TEST(spec_find_command_test_options) {
     const XrCliCommandSpec *spec = xr_cli_find_command("test");
     ASSERT_NOT_NULL(spec);
-    ASSERT_EQ_INT(xr_cli_option_count(spec->options), 8);
+    ASSERT_EQ_INT(xr_cli_option_count(spec->options), 7);
     ASSERT_EQ_INT(spec->positional_min, 0);
     ASSERT_EQ_INT(spec->positional_max, -1);
 }
@@ -106,10 +92,9 @@ TEST(spec_option_count) {
     const XrCliCommandSpec *spec = xr_cli_find_command("run");
     ASSERT_NOT_NULL(spec);
     int count = xr_cli_option_count(spec->options);
-    /* Only the sandbox and the overflow checks change ordinary run policy. */
-    ASSERT_EQ_INT(count, 2);
-    ASSERT_STR_EQ(spec->options[0].long_name, "sandbox");
-    ASSERT_STR_EQ(spec->options[1].long_name, "overflow-checks");
+    /* Only the overflow checks change ordinary run policy. */
+    ASSERT_EQ_INT(count, 1);
+    ASSERT_STR_EQ(spec->options[0].long_name, "overflow-checks");
 }
 
 TEST(spec_option_count_empty) {
@@ -386,24 +371,6 @@ TEST(parse_build_native_verbose) {
     xr_cli_invocation_free(&inv);
 }
 
-TEST(parse_execution_sandbox) {
-    const char *commands[] = {"run", "test"};
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); ++i) {
-        const XrCliCommandSpec *spec = xr_cli_find_command(commands[i]);
-        ASSERT_NOT_NULL(spec);
-        XrCliContext ctx = {.program = "xray"};
-        XrCliInvocation inv;
-        char *arguments[] = {"--sandbox", "file.xr"};
-        ASSERT_EQ_INT(xr_cli_parse_command(spec, 2, arguments, &ctx, &inv), XR_CLI_EXIT_OK);
-        ASSERT_TRUE(xr_cli_opt_bool(&inv.options, "sandbox"));
-        ASSERT_EQ_INT(inv.positional_count, 1);
-        xr_cli_invocation_free(&inv);
-        ASSERT_EQ_INT(xr_cli_parse_command(spec, 1, arguments + 1, &ctx, &inv), XR_CLI_EXIT_OK);
-        ASSERT_FALSE(xr_cli_opt_bool(&inv.options, "sandbox"));
-        xr_cli_invocation_free(&inv);
-    }
-}
-
 TEST(spec_build_surface_exact) {
     const XrCliCommandSpec *spec=xr_cli_find_command("build");
     ASSERT_NOT_NULL(spec);
@@ -613,11 +580,11 @@ TEST(parse_run_program_arguments) {
 
     XrCliContext ctx = {.program = "xray"};
     XrCliInvocation inv;
-    char *argv[] = {"--sandbox", "file.xr", "--sandbox=1", "--", "-h", "", "other.xr"};
+    char *argv[] = {"--overflow-checks=off", "file.xr", "--overflow-checks=1", "--", "-h", "", "other.xr"};
 
     XrCliExitCode rc = xr_cli_parse_command(spec, 7, argv, &ctx, &inv);
     ASSERT_EQ_INT(rc, XR_CLI_EXIT_OK);
-    ASSERT_TRUE(xr_cli_opt_bool(&inv.options, "sandbox"));
+    ASSERT_STR_EQ(xr_cli_opt_string(&inv.options, "overflow-checks", NULL), "off");
     ASSERT_FALSE(inv.help);
     ASSERT_EQ_INT(inv.positional_count, 1);
     ASSERT_STR_EQ(inv.positionals[0], "file.xr");
@@ -736,7 +703,6 @@ TEST_MAIN_BEGIN()
 RUN_TEST_SUITE("Command Registry");
 RUN_TEST(spec_get_commands_not_null);
 RUN_TEST(spec_find_command_run);
-RUN_TEST(spec_source_repl_namespace_registered);
 RUN_TEST(spec_retired_eval_command_removed);
 RUN_TEST(spec_find_command_test_options);
 RUN_TEST(spec_find_command_self_subcommands);
@@ -778,7 +744,6 @@ RUN_TEST_SUITE("Command Parser");
 RUN_TEST(parse_cmd_simple_flag);
 RUN_TEST(parse_cmd_short_flag);
 RUN_TEST(parse_build_native_verbose);
-RUN_TEST(parse_execution_sandbox);
 RUN_TEST(spec_build_surface_exact);
 RUN_TEST(parse_build_retired_options_rejected);
 RUN_TEST(parse_build_compiler_and_c_projection);

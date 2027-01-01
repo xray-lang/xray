@@ -21,20 +21,12 @@
 
 /* ========== Option Specs per Command ========== */
 
-static const XrCliOptionSpec repl_options[] = {
-    {"module-id",0,XR_CLI_VALUE_STRING,false,false,"NAMESPACE","Explicit interactive MEMORY namespace"},
-    XR_CLI_OPT_END};
-
 static const XrCliOptionSpec run_options[] = {
-    {"sandbox", 0, XR_CLI_VALUE_NONE, false, false, NULL,
-     "Temporarily unavailable"},
     {"overflow-checks", 0, XR_CLI_VALUE_STRING, false, false, "MODE",
      "Integer overflow at run time: off, report each position once, or panic"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec test_options[] = {
-    {"sandbox", 0, XR_CLI_VALUE_NONE, false, false, NULL,
-     "Temporarily unavailable"},
     {"verbose", 'v', XR_CLI_VALUE_NONE, false, false, NULL, "Verbose output"},
     {"fail-fast", 'F', XR_CLI_VALUE_NONE, false, false, NULL, "Stop on first failure"},
     {"filter", 'f', XR_CLI_VALUE_STRING, false, false, "PATTERN", "Only run matching tests"},
@@ -92,10 +84,6 @@ static const XrCliOptionSpec deps_options[] = {
     {"list", 'l', XR_CLI_VALUE_NONE, false, false, NULL, "Simple list format"},
     XR_CLI_OPT_END};
 
-static const XrCliOptionSpec dap_options[] = {
-    {"stdio",0,XR_CLI_VALUE_NONE,false,false,NULL,"Serve current DAP on stdin/stdout"},
-    {"port",0,XR_CLI_VALUE_INT,false,false,"PORT","Serve current DAP on loopback TCP (0 chooses a port)"},
-    XR_CLI_OPT_END};
 static const XrCliOptionSpec empty_options[] = {XR_CLI_OPT_END};
 static const XrCliOptionSpec toolchain_options[] = {
     {"provider", 0, XR_CLI_VALUE_STRING, false, false, "PROVIDER", "Probe provider selector"},
@@ -131,7 +119,6 @@ static const XrCliCommandSpec doctor_subcommands[] = {
 
 #ifdef XR_HAS_MCP
 static const XrCliOptionSpec mcp_options[] = {
-    {"enable-runner", 0, XR_CLI_VALUE_NONE, false, false, NULL, "Enable bounded source execution"},
     {"log-level", 0, XR_CLI_VALUE_STRING, false, false, "LEVEL", "Logging: error, warn, info, debug"},
     {"log-file", 0, XR_CLI_VALUE_STRING, false, false, "FILE", "Append diagnostics to this log file"},
     XR_CLI_OPT_END};
@@ -142,13 +129,11 @@ static const XrCliOptionSpec mcp_options[] = {
 static XrCliCommandSpec cli_commands[] = {
     /* Execution commands */
     {"run", "Run one exact .xr source entry", NULL, run_options, 1, 1, true, false, NULL, NULL, 0},
-    {"repl", "Temporarily unavailable", NULL, repl_options, 0, 0, false, false, NULL, NULL, 0},
     {"test", "Run selected tests serially in each entry module",
      "FILE|DIR... [-v] [-q] [-f PATTERN] [-F] [-j 1]",
      test_options, 0, -1, false, false, NULL, NULL, 0},
     {"check", "Syntax check", NULL, check_options, 0, -1, false, false, NULL, NULL, 0},
     {"fmt", "Format source code", NULL, fmt_options, 0, -1, false, false, NULL, NULL, 0},
-    {"dap","Temporarily unavailable",NULL,dap_options,0,0,false,false,NULL,NULL,0},
     /* Artifact commands */
     {"build", "Compile to a native binary", NULL, build_options, 1, 1, false, false, NULL, NULL, 0},
 

@@ -62,7 +62,6 @@ static int string_distance(const char *s1, const char *s2) {
 
 /* ========== Handler Forward Declarations ========== */
 
-XR_FUNC int cmd_repl(const XrCliInvocation *inv);
 XR_FUNC int cmd_run(const XrCliInvocation *inv);
 XR_FUNC int cmd_test(const XrCliInvocation *inv);
 XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *journal, const char *supervisor,
@@ -73,7 +72,6 @@ XR_FUNC int cmd_check(const XrCliInvocation *inv);
 XR_FUNC int cmd_fmt(const XrCliInvocation *inv);
 XR_FUNC int cmd_build(const XrCliInvocation *inv);
 XR_FUNC int cmd_deps(const XrCliInvocation *inv);
-XR_FUNC int cmd_dap(const XrCliInvocation *inv);
 XR_FUNC int cmd_toolchain(const XrCliInvocation *inv);
 #ifdef XR_HAS_MCP
 XR_FUNC int cmd_mcp_server(const XrCliInvocation *inv);
@@ -87,14 +85,12 @@ XR_FUNC int cmd_help(const XrCliInvocation *inv);
 /* Register all command handlers into the spec table.
  * Must be called once before xr_cli_main(). */
 void xr_cli_register_all_handlers(void) {
-    xr_cli_register_handler("repl", cmd_repl);
     xr_cli_register_handler("run", cmd_run);
     xr_cli_register_handler("test", cmd_test);
     xr_cli_register_handler("check", cmd_check);
     xr_cli_register_handler("fmt", cmd_fmt);
     xr_cli_register_handler("build", cmd_build);
     xr_cli_register_handler("deps", cmd_deps);
-    xr_cli_register_handler("dap", cmd_dap);
     xr_cli_register_handler("toolchain", cmd_toolchain);
 #ifdef XR_HAS_MCP
     xr_cli_register_handler("mcp-server", cmd_mcp_server);

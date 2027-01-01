@@ -255,27 +255,21 @@ static void request_control_cases(void) {
     CHECK(xmcp_source_check(&request,&owner)==XR_XIR_OK);xmcp_source_free(&owner);
     xr_compile_resources_release(context.resources);physical_zero();
     XmcpServer server={0};server.shutdown=1;XmcpCallContext call={0};
-    for(unsigned tool=0;tool<4;++tool) {
+    for(unsigned tool=0;tool<3;++tool) {
         XrJsonValue *args=xjson_new_object();XJSON_SET_STRING(args,"code",code);
         XJSON_SET_STRING(args,"mode","full");XJSON_SET_STRING(args,"symbol","answer");
         XJSON_SET_STRING(args,"moduleId","mcp-control-test");
         XrJsonValue *result=tool==0?xmcp_tool_xray_analyze(&server,&call,args):
             tool==1?xmcp_tool_xray_format(&server,&call,args):
-            tool==2?xmcp_tool_xray_definition(&server,&call,args):xmcp_tool_xray_run(&server,&call,args);
+            xmcp_tool_xray_definition(&server,&call,args);
         CHECK(result && xjson_get_bool(result,"isError"));
         if(tool==1) {
             XrJsonValue *content=xjson_array_get(xjson_get_array(result,"content"),0);
             CHECK(content && strstr(xjson_get_string(content,"text"),"domain=request"));
         }
-        if(tool==3) {
-            /* The run tool is a stub until execution is wired, so it reports
-             * itself unavailable instead of a compile status. */
-            XrJsonValue *message=xjson_array_get(xjson_get_array(result,"content"),0);
-            CHECK(message && strstr(xjson_get_string(message,"text"),"temporarily unavailable"));
-        }
         xjson_free(result);xjson_free(args);physical_zero();
     }
-    printf("Source request cancel at first/middle/final %zu polls, zero deadline, owner reuse, request death and four shutdown handlers PASS\n",polls);
+    printf("Source request cancel at first/middle/final %zu polls, zero deadline, owner reuse, request death and three shutdown handlers PASS\n",polls);
 }
 static void resource_cases(void) {
     tool_faults(false,false);tool_faults(true,false);tool_faults(false,true);

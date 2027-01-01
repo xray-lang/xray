@@ -30,8 +30,8 @@ Xray is designed for scripts, services, and command-line programs that benefit f
 - **Explicit concurrency** — `go`, `await`, `Channel<T>`, `select`, `scope`, and ownership-aware transfer rules are part of the language.
 - **Language-level data modeling** — `class`, `struct`, `interface`, algebraic `enum`, pattern matching, collection literals, and modules.
 - **Structured error handling** — typed enum errors use the value-return `throw` / `try` / `catch` channel; runtime faults are fatal panics that report their code and end the process; `defer` provides deterministic cleanup.
-- **Two execution paths** — scripts run on the bytecode VM, while `xray build --native` lowers Xi IR to C and invokes a host, Clang, or Zig C toolchain.
-- **Integrated tooling** — formatter, test runner, REPL, bytecode compiler, LSP server, DAP adapter, MCP server, and AOT toolchain diagnostics ship in the repository.
+- **Two execution paths** — scripts run on the register VM, and `xray build` translates the same checked program to C and compiles it with the C compiler of the host.
+- **Integrated tooling** — `xray` contains a checker, a formatter, a test runner, a dependency report, an MCP server, and a probe of the C toolchain.
 - **C embedding API** — [`include/xray_vm.h`](include/xray_vm.h) exposes the VM API for host applications.
 
 ## Install and Try Xray
@@ -73,13 +73,13 @@ The Xray CLI includes a stdio MCP server. For VS Code, create `.vscode/mcp.json`
 }
 ```
 
-Run **MCP: List Servers** from the Command Palette and start `xray`. The AI client can then query real Xray syntax and standard-library APIs and check generated code with the analyzer and formatter. Code execution is disabled by default; add `--enable-runner` only when you explicitly want to run restricted snippets. See the [MCP and AI-assisted development guide](https://xray-lang.org/docs/getting-started/mcp) for other client formats, the capability list, and troubleshooting.
+Run **MCP: List Servers** from the Command Palette and start `xray`. The AI client can then query real Xray syntax and standard-library APIs and check generated code with the analyzer and formatter. The server does not execute code. See the [MCP and AI-assisted development guide](https://xray-lang.org/docs/getting-started/mcp) for other client formats, the capability list, and troubleshooting.
 
 ### Build from Source
 
 Building needs a C11 compiler, CMake 3.21 or newer, and Python 3.11 or newer.
-Python is a build dependency, not only a test one: the Xi opcode tables, the
-embedded standard library and the VM fastpaths are generated during the build.
+Python is a build dependency, not only a test one: tables of the compiler
+and declarations of the standard library are generated during the build.
 CMake reports the interpreter it selected and stops with a clear message if
 none on the system meets the minimum.
 
@@ -96,30 +96,17 @@ cmake --build build -j8
 Use `xray` after installing a release, or `./build/xray` from a source build:
 
 ```bash
-xray app.xr                             # run source on the bytecode VM
-xray -e 'print("hello")'               # evaluate source text
+xray app.xr                             # run a program on the VM
 xray check app.xr                       # parse and type-check
 xray fmt app.xr                         # format in place
 xray fmt --check app.xr                 # check formatting without writing
-xray test                               # discover and run @test functions
-xray repl                               # start the interactive REPL
-xray compile app.xr -f c -o app-bytecode.c # emit an offline C bytecode container
-xray build app.xr -o app                # standalone VM-backed executable
-xray build --native app.xr -o app-native # native AOT executable
-xray toolchain doctor                   # validate AOT toolchains
+xray test tests/                        # run the @test functions of a file or directory
+xray build app.xr -o app                # compile to a native executable
+xray build --c-only app.xr -o app.c     # write the C source instead
+xray toolchain probe                    # check the C compiler that builds use
 ```
 
-`xray run` and the shorthand `xray file.xr` execute bytecode in the VM. The default `xray build` packages bytecode with the runtime as a standalone executable. Native compilation is selected explicitly with `xray build --native`; the native pipeline is Xi IR → optimized C → the selected C toolchain. Xray does not use a JIT.
-
-Native library projects declare their C ABI with `[[export.c]]` entries in
-`xray.toml`. `--c-export-prefix PREFIX` prefixes every public manifest export
-while leaving hidden support symbols unchanged, and
-`--c-export-exclude A,B,...` removes selected manifest exports from the AOT
-root set. Both options validate identifiers and symbol names fail-closed and
-participate in the native-plan fingerprint, so package systems can implement
-namespaced or feature-sliced libraries without source rewriting. `--c-only`
-emits one compilable amalgamated translation unit even for multi-module
-programs.
+`xray run` and the shorthand `xray file.xr` execute a program in the VM. `xray build` translates it to C and compiles that with the C compiler of the host; `--cc` chooses another one. `--c-only` writes the C source, which is one translation unit even for a program of many modules. Xray does not use a JIT.
 
 ## Language at a glance
 
@@ -192,7 +179,7 @@ Module-owned types are imported explicitly. For example, `DateTime` comes from `
 
 ## Project status
 
-Xray is a pre-1.0 language under active development. The repository contains the working parser, analyzer, bytecode compiler and VM, runtime, standard library, native AOT pipeline, regression suites, and editor/debugging services. Language and library APIs may change before 1.0.
+Xray is a pre-1.0 language under active development. The repository contains the working compiler, VM, runtime, standard library, native AOT pipeline, and test suite. The sources of a language server are in the repository, but no command starts it yet. Language and library APIs may change before 1.0.
 
 ## Documentation
 

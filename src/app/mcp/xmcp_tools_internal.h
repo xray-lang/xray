@@ -30,14 +30,6 @@ struct XmcpServer;
 #define XMCP_TOOLS_MAX_CHECK_ERRORS 20
 #define XMCP_TOOLS_CHECK_BUF_SIZE 4096
 
-/* Quotas for the xray_run sandbox.  Declared here because the schema builder
- * (xmcp_tools_schema.c) and the runner itself (xmcp_tools_run.c) must agree
- * on the advertised range for `timeoutMs` and `outputLimit`. */
-#define XMCP_TOOLS_RUN_OUTPUT_DEFAULT 8192
-#define XMCP_TOOLS_RUN_OUTPUT_HARD_MAX 65536
-#define XMCP_TOOLS_RUN_TIMEOUT_DEFAULT_MS 2000
-#define XMCP_TOOLS_RUN_TIMEOUT_HARD_MAX_MS 30000
-
 /* ---- Result helpers ---------------------------------------------------- */
 
 /* All three return a freshly-allocated XrJsonValue object the caller must
@@ -54,8 +46,6 @@ XR_FUNC XrJsonValue *xmcp_tool_xray_analyze(struct XmcpServer *s, const XmcpCall
                                             XrJsonValue *args);
 XR_FUNC XrJsonValue *xmcp_tool_xray_format(struct XmcpServer *s, const XmcpCallContext *ctx,
                                            XrJsonValue *args);
-XR_FUNC XrJsonValue *xmcp_tool_xray_run(struct XmcpServer *s, const XmcpCallContext *ctx,
-                                        XrJsonValue *args);
 XR_FUNC XrJsonValue *xmcp_tool_xray_syntax_lookup(struct XmcpServer *s, const XmcpCallContext *ctx,
                                                   XrJsonValue *args);
 XR_FUNC XrJsonValue *xmcp_tool_xray_stdlib_search(struct XmcpServer *s, const XmcpCallContext *ctx,
@@ -74,8 +64,6 @@ XR_FUNC XrJsonValue *xmcp_schema_analyze(void);
 XR_FUNC XrJsonValue *xmcp_schema_analyze_output(void);
 XR_FUNC XrJsonValue *xmcp_schema_format(void);
 XR_FUNC XrJsonValue *xmcp_schema_format_output(void);
-XR_FUNC XrJsonValue *xmcp_schema_run(void);
-XR_FUNC XrJsonValue *xmcp_schema_run_output(void);
 XR_FUNC XrJsonValue *xmcp_schema_syntax(void);
 XR_FUNC XrJsonValue *xmcp_schema_syntax_output(void);
 XR_FUNC XrJsonValue *xmcp_schema_stdlib(void);

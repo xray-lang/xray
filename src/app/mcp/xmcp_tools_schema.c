@@ -109,55 +109,6 @@ XR_FUNC XrJsonValue *xmcp_schema_format_output(void) {
     return xmcp_json_finish(s);
 }
 
-XR_FUNC XrJsonValue *xmcp_schema_run(void) {
-    XrJsonValue *s = xjson_new_object();
-    XMCP_JSON_STRING(s, "type", "object");
-    XrJsonValue *p = xjson_new_object();
-    schema_add_prop(p, "code", "string", "Xray source code to execute (top-level statements).");
-    schema_add_prop(p, "moduleId", "string",
-                    "Explicit durable identity namespace for this memory module.");
-    XrJsonValue *timeout =
-        schema_add_prop(p, "timeoutMs", "integer",
-                        "Wall-clock time budget in milliseconds (default 2000, max 30000).");
-    schema_prop_set_int_range(timeout, 1, XMCP_TOOLS_RUN_TIMEOUT_HARD_MAX_MS);
-    XrJsonValue *output_limit = schema_add_prop(
-        p, "outputLimit", "integer", "Maximum captured stdout bytes (default 8192, max 65536).");
-    schema_prop_set_int_range(output_limit, 1, XMCP_TOOLS_RUN_OUTPUT_HARD_MAX);
-    xmcp_json_set(s, "properties", p);
-    XrJsonValue *r = xjson_new_array();
-    xmcp_json_push(r, xjson_new_string("code"));
-    xmcp_json_push(r, xjson_new_string("moduleId"));
-    xmcp_json_set(s, "required", r);
-    return xmcp_json_finish(s);
-}
-
-XR_FUNC XrJsonValue *xmcp_schema_run_output(void) {
-    XrJsonValue *s = xjson_new_object();
-    XMCP_JSON_STRING(s, "type", "object");
-    XrJsonValue *p = xjson_new_object();
-    schema_add_prop(p, "ok", "boolean", "True iff exitCode==0 and timedOut==false.");
-    schema_add_prop(p, "exitCode", "integer", "Return value from source execution (0 on success).");
-    schema_add_prop(p, "stdout", "string", "Captured print() output, truncated to outputLimit.");
-    schema_add_prop(p, "stderr", "string", "Captured error output and owned terminal diagnostics.");
-    schema_add_prop(p, "stderrTruncated", "boolean", "True when captured error output was clipped.");
-    schema_add_prop(p, "sourceStatus", "integer", "SourceProduct admission status.");
-    schema_add_prop(p, "runtimeStatus", "integer", "HostCall execution or cleanup status.");
-    schema_add_prop(p, "timedOut", "boolean", "True if execution exceeded timeoutMs.");
-    schema_add_prop(p, "truncated", "boolean", "True if stdout was clipped to outputLimit.");
-    schema_add_prop(p, "outputBytes", "integer",
-                    "Number of bytes actually returned in the stdout field.");
-    xmcp_json_set(s, "properties", p);
-    XrJsonValue *r = xjson_new_array();
-    xmcp_json_push(r, xjson_new_string("ok"));
-    xmcp_json_push(r, xjson_new_string("exitCode"));
-    xmcp_json_push(r, xjson_new_string("stdout"));
-    xmcp_json_push(r, xjson_new_string("timedOut"));
-    xmcp_json_push(r, xjson_new_string("truncated"));
-    xmcp_json_push(r, xjson_new_string("outputBytes"));
-    xmcp_json_set(s, "required", r);
-    return xmcp_json_finish(s);
-}
-
 XR_FUNC XrJsonValue *xmcp_schema_syntax(void) {
     XrJsonValue *s = xjson_new_object();
     XMCP_JSON_STRING(s, "type", "object");

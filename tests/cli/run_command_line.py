@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARITH = ROOT / "tests/diff/cases/basic/arith.xr"
 REPORT = ROOT / "tests/fixtures/lir_cli/module_report"
 XRAY = Path()
-COMMANDS = ("run", "repl", "test", "check", "fmt", "dap", "build", "mcp-server", "deps", "toolchain", "info",
+COMMANDS = ("run", "test", "check", "fmt", "build", "mcp-server", "deps", "toolchain", "info",
             "doctor", "self", "help")
 
 
@@ -50,11 +50,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(tuple(re.findall(r"^  ([a-z][a-z-]*)\s", listed, re.MULTILINE)), COMMANDS)
         for command in COMMANDS:
             self.xray("help", command)
-        for command in ("eval", "compile", "verify"):
+        for command in ("eval", "compile", "verify", "repl", "dap", "lsp"):
             self.xray(command, code=2, error=f"unknown command '{command}'")
         self.xray("-e", "print(1)", code=2, error="unknown")
-        for command in ("repl", "dap"):
-            self.xray(command, code=1, error=f"xray {command}: temporarily unavailable")
+        for command in ("run", "test"):
+            self.xray(command, "--sandbox", ARITH, code=2, error="unknown option '--sandbox'")
 
     def test_run_takes_one_source_file(self) -> None:
         source = self.work / "main.xr"

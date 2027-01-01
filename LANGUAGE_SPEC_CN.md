@@ -8015,14 +8015,13 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 > `@async`、`@override`、`@beforeEach` 等不在当前表中，会触发 `unknown attribute name`。异步能力直接在测试体内使用 `go` / `await`。
 
-### 12.6 `xray run` / `xray test` / `xray repl`
+### 12.6 `xray run` / `xray test`
 
 | 命令 | 用途 |
 |--|--|
 | `xray run main.xr` | 执行主程序 |
 | `xray test` | 运行测试套件 |
-| `xray repl` | 启动 REPL |
-| `xray build --native main.xr` | AOT native 编译 |
+| `xray build main.xr` | 编译成原生可执行文件 |
 | `xray fmt` | 格式化 |
 
 ---

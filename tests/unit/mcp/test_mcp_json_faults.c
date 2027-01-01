@@ -58,16 +58,16 @@ char *mcp_fault_strdup(const char *text) {
 }
 static XrJsonValue *parameters(unsigned kind) {
     XrJsonValue *p=xjson_new_object();CHECK(p);
-    if(kind==2 || kind==3 || kind==4 || kind==5 || kind==6) {
-        const char *tool=kind==2?"xray_analyze":kind==3?"xray_format":kind==4?"xray_definition":kind==5?"xray_run":"xray_analyze";
+    if(kind>=2 && kind<=5) {
+        const char *tool=kind==2?"xray_analyze":kind==3?"xray_format":kind==4?"xray_definition":"xray_analyze";
         XJSON_SET_STRING(p,"name",tool);XrJsonValue *args=xjson_new_object();
-        XJSON_SET_STRING(args,"code",kind==6?"var x = ;\n":"export fn answer()->i64 { return 42 }\nprint(42)\n");
+        XJSON_SET_STRING(args,"code",kind==5?"var x = ;\n":"export fn answer()->i64 { return 42 }\nprint(42)\n");
         XJSON_SET_STRING(args,"moduleId","mcp-json-faults");
         if(kind==4)XJSON_SET_STRING(args,"symbol","answer");
         xjson_object_set(p,"arguments",args);
-        if(kind==6){XrJsonValue *meta=xjson_new_object();XJSON_SET_STRING(meta,"progressToken","owned-token");xjson_object_set(p,"_meta",meta);}
+        if(kind==5){XrJsonValue *meta=xjson_new_object();XJSON_SET_STRING(meta,"progressToken","owned-token");xjson_object_set(p,"_meta",meta);}
     } else if(kind==8)XJSON_SET_STRING(p,"uri","xray://spec/cheatsheet");
-    else if(kind==10){XJSON_SET_STRING(p,"name","code-review");XrJsonValue *a=xjson_new_object();XJSON_SET_STRING(a,"code","print(42)\n");xjson_object_set(p,"arguments",a);}
+    else if(kind==6){XJSON_SET_STRING(p,"name","code-review");XrJsonValue *a=xjson_new_object();XJSON_SET_STRING(a,"code","print(42)\n");xjson_object_set(p,"arguments",a);}
     if(kind>=12 && kind<=18) {
         XrJsonValue *args=xjson_new_object(); CHECK(args);
         const char *tool=kind<=13?"xray_syntax_lookup":kind<=15?"xray_stdlib_search":"xray_definition";
@@ -93,7 +93,7 @@ static XrJsonValue *invoke(unsigned kind,XmcpServer *server,XrJsonValue *p,XmcpR
     switch(kind){
     case 0:return xmcp_handle_initialize(server,p,error);
     case 1:return xmcp_handle_tools_list(server,p,error);
-    case 2:case 3:case 4:case 5:case 6:return xmcp_handle_tools_call(server,p,error);
+    case 2:case 3:case 4:case 5:return xmcp_handle_tools_call(server,p,error);
     case 7:return xmcp_handle_resources_list(server,error);
     case 8:return xmcp_handle_resources_read(server,p,error);
     case 9:return xmcp_handle_prompts_list(server,error);
@@ -106,8 +106,8 @@ static XrJsonValue *invoke(unsigned kind,XmcpServer *server,XrJsonValue *p,XmcpR
 static void complete_case(unsigned kind) {
     size_t sites=0;
     for(size_t probe=0;probe<=sites;++probe) {
-        xmcp_json_begin();XmcpServerOptions options;xmcp_server_options_default(&options);options.enable_runner=true;
-        XmcpServer *server=xmcp_server_new(&options);CHECK(server);
+        xmcp_json_begin();
+        XmcpServer *server=xmcp_server_new();CHECK(server);
         XrJsonValue *p=parameters(kind);XmcpRpcError error={0};
         attempts=0;injected=false;fail_at=probe?probe-1:SIZE_MAX;
         XrJsonValue *result=invoke(kind,server,p,&error);
@@ -125,8 +125,8 @@ static void complete_case(unsigned kind) {
 }
 #ifdef MCP_KNOWLEDGE_FAULTS
 static void syntax_fallback_one(void) {
-    xmcp_json_begin();XmcpServerOptions options;xmcp_server_options_default(&options);
-    XmcpServer *server=xmcp_server_new(&options);CHECK(server);
+    xmcp_json_begin();
+    XmcpServer *server=xmcp_server_new();CHECK(server);
     XrJsonValue *p=parameters(13);XmcpCallContext ctx={0};
     attempts=0;injected=false;fail_at=0;
     XrJsonValue *result=xmcp_tool_xray_syntax_lookup(server,&ctx,xjson_get_object(p,"arguments"));
@@ -146,7 +146,7 @@ int main(int argc,char **argv) {
 #else
 int main(void) {
     xr_test_suppress_dialogs();
-    for(unsigned kind=0;kind<11;++kind)complete_case(kind);
+    for(unsigned kind=0;kind<10;++kind)complete_case(kind);
     return 0;
 }
 #endif

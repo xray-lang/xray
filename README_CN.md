@@ -32,8 +32,8 @@ Xray 面向脚本、服务和命令行程序，适合需要静态类型、语言
 - **显式并发**：`go`、`await`、`Channel<T>`、`select`、`scope` 和所有权感知的跨边界传递规则都是语言组成部分。
 - **语言级数据建模**：支持 `class`、`struct`、`interface`、代数数据类型风格的 `enum`、模式匹配、集合字面量和模块。
 - **结构化错误处理**：类型化 enum 错误通过值返回 `throw` / `try` / `catch` 通道传播；运行时故障是致命 panic，报告错误码后结束进程；`defer` 用于确定性清理。
-- **两种执行路径**：脚本在字节码 VM 上运行；`xray build --native` 将 Xi IR 降低为 C，再调用 host、Clang 或 Zig C 工具链。
-- **集成开发工具**：仓库提供格式化器、测试运行器、REPL、字节码编译器、LSP 服务、DAP 适配器、MCP 服务和 AOT 工具链诊断。
+- **两种执行路径**：脚本在寄存器 VM 上运行；`xray build` 把同一份检查过的程序翻译成 C，再用本机的 C 编译器编译。
+- **集成开发工具**：`xray` 自带类型检查、格式化、测试运行、依赖报告、MCP 服务和 C 工具链探测。
 - **C 嵌入 API**：[`include/xray_vm.h`](include/xray_vm.h) 提供宿主应用使用的 VM 接口。
 
 ## 安装与快速体验
@@ -75,12 +75,12 @@ Xray 命令行内置 stdio MCP 服务。在 VS Code 项目中创建 `.vscode/mcp
 }
 ```
 
-在命令面板中运行 **MCP: List Servers** 并启动 `xray`。AI 客户端随后可以查询真实的 Xray 语法和标准库，并使用 analyzer 与 formatter 检查生成代码。默认不开放代码执行；需要运行受限短代码片段时才显式加入 `--enable-runner`。其它客户端格式、能力清单和排错方法见 [MCP 与 AI 编程指南](https://xray-lang.org/docs/getting-started/mcp)。
+在命令面板中运行 **MCP: List Servers** 并启动 `xray`。AI 客户端随后可以查询真实的 Xray 语法和标准库，并使用 analyzer 与 formatter 检查生成代码。该服务不执行代码。其它客户端格式、能力清单和排错方法见 [MCP 与 AI 编程指南](https://xray-lang.org/docs/getting-started/mcp)。
 
 ### 从源码构建
 
 构建需要 C11 编译器、CMake 3.21 或更高版本，以及 Python 3.11 或更高版本。
-Python 是构建期依赖而不只是测试依赖：Xi 算子表、内嵌标准库和 VM fastpath 都在
+Python 是构建期依赖而不只是测试依赖：编译器的部分表格和标准库声明都在
 构建过程中生成。CMake 会报告选中的解释器，若系统上没有满足下限的版本则直接以
 明确的信息中止。
 
@@ -97,20 +97,17 @@ cmake --build build -j8
 安装发行版后使用 `xray`；从源码构建时也可以使用 `./build/xray`：
 
 ```bash
-xray app.xr                             # 在字节码 VM 上运行源码
-xray -e 'print("hello")'               # 执行一段源码
+xray app.xr                             # 在 VM 上运行程序
 xray check app.xr                       # 解析并进行类型检查
 xray fmt app.xr                         # 原地格式化
 xray fmt --check app.xr                 # 仅检查格式，不写入文件
-xray test                               # 发现并运行 @test 函数
-xray repl                               # 启动交互式 REPL
-xray compile app.xr -f c -o app-bytecode.c # 生成离线 C 字节码容器
-xray build app.xr -o app                # 构建由 VM 执行字节码的独立程序
-xray build --native app.xr -o app-native # 构建原生 AOT 程序
-xray toolchain doctor                   # 检查 AOT 工具链
+xray test tests/                        # 运行文件或目录里的 @test 函数
+xray build app.xr -o app                # 编译成原生可执行文件
+xray build --c-only app.xr -o app.c     # 只输出 C 源码
+xray toolchain probe                    # 检查构建所用的 C 编译器
 ```
 
-`xray run` 和简写形式 `xray file.xr` 都会在 VM 中执行字节码。默认 `xray build` 将字节码与运行时打包为独立可执行文件；只有显式使用 `xray build --native` 才会选择原生编译，管线为 Xi IR → 优化后的 C → 所选 C 工具链。Xray 不使用 JIT。
+`xray run` 和简写形式 `xray file.xr` 在 VM 中执行程序。`xray build` 把程序翻译成 C，再用本机的 C 编译器编译；`--cc` 可以另选编译器。`--c-only` 只输出 C 源码，多模块程序也只生成一个编译单元。Xray 不使用 JIT。
 
 ## 语言一瞥
 
@@ -181,7 +178,7 @@ Prelude 提供以下无需显式导入的类型：
 
 ## 项目状态
 
-Xray 仍处于 1.0 之前的活跃开发阶段。仓库包含可工作的 parser、analyzer、字节码编译器和 VM、运行时、标准库、原生 AOT 管线、回归测试，以及编辑器和调试服务。语言与标准库 API 在 1.0 前仍可能调整。
+Xray 仍处于 1.0 之前的活跃开发阶段。仓库包含可工作的编译器、VM、运行时、标准库、原生 AOT 管线和测试。语言服务器的源码也在仓库里，但目前还没有命令能启动它。语言与标准库 API 在 1.0 前仍可能调整。
 
 ## 文档
 

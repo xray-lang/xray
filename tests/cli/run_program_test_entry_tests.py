@@ -790,7 +790,7 @@ fn clean_suite() { print("unexpected suite teardown") }
 '''}, 1, contains=("module initialization failed", "initialization failed first", "1 failed"),
             absent=("unexpected",)), "initialization attempt\n")
 
-    def test_unsupported_execution_options_are_immediate(self):
+    def test_a_wrong_job_count_runs_nothing(self):
         files = {"main_test.xr": '''
 print("initializer ran")
 @test
@@ -799,14 +799,9 @@ fn selected() { print("test ran") }
         with tempfile.TemporaryDirectory(prefix="xray-test-report-") as directory:
             report = Path(directory) / "test-results.json"
             report.write_bytes(b"prior report")
-            for expected, options, diagnosis in (
-                (2, ("--jobs", "0"), "parallel jobs must be at least one"),
-                (1, ("--sandbox",), "sandbox execution is temporarily unavailable"),
-            ):
-                with self.subTest(options=options):
-                    self.assertEqual(self.invoke(files, expected, *options, "--report", str(report),
-                                                 contains=(diagnosis,)), "")
-                    self.assertEqual(report.read_bytes(), b"prior report")
+            self.assertEqual(self.invoke(files, 2, "--jobs", "0", "--report", str(report),
+                                         contains=("parallel jobs must be at least one",)), "")
+            self.assertEqual(report.read_bytes(), b"prior report")
 
     def test_quiet_preserves_guest_output(self):
         self.assertEqual(self.invoke({"main_test.xr": '''

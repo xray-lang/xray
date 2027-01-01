@@ -68,8 +68,7 @@ static void reset_fault(size_t ordinal) {
 }
 static void released(void) { CHECK(!live && !physical_bytes); xmcp_json_begin(); }
 static XmcpServer *server_new(void) {
-    XmcpServerOptions options; xmcp_server_options_default(&options);
-    return xmcp_server_new(&options);
+    return xmcp_server_new();
 }
 static void factory_one(void) {
     reset_fault(2);

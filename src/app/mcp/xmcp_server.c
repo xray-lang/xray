@@ -337,14 +337,7 @@ static void mcp_dispatch(XmcpServer *s, XrJsonValue *msg) {
  * Public API
  * -------------------------------------------------------------------------- */
 
-XR_FUNC void xmcp_server_options_default(XmcpServerOptions *options) {
-    XR_DCHECK(options != NULL, "xmcp_server_options_default: NULL options");
-    options->enable_runner = false;
-}
-
-XR_FUNC XmcpServer *xmcp_server_new(const XmcpServerOptions *options) {
-    XR_DCHECK(options != NULL, "xmcp_server_new: NULL options");
-
+XR_FUNC XmcpServer *xmcp_server_new(void) {
     XmcpServer *s = xr_calloc(1, sizeof(XmcpServer));
     if (!s)
         return NULL;
@@ -367,10 +360,7 @@ XR_FUNC XmcpServer *xmcp_server_new(const XmcpServerOptions *options) {
     }
     xmcp_knowledge_load(s->knowledge);
 
-    XmcpRegistryOptions registry_options;
-    xmcp_registry_options_default(&registry_options);
-    registry_options.enable_runner = options->enable_runner;
-    xmcp_registry_init(&s->registry, &registry_options);
+    xmcp_registry_init(&s->registry);
 
     return s;
 }
