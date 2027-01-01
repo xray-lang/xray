@@ -9,11 +9,13 @@
  * parameter, hidden captures and receivers included, while environment roles
  * come from declaration identities. A parameter without a spelling has a NULL
  * name. `captures` tells what each capture is. A closure with one that is not
- * free ends with the call, like one that captures a view. */
+ * free ends with the call, like one that captures a view. With the variable of
+ * a `for` head it ends with the turn, so nothing outside of the loop keeps it. */
 typedef enum XrXirEscapeCapture {
     XR_XIR_ESCAPE_CAPTURE_FREE, /* the closure can have a copy of it */
     XR_XIR_ESCAPE_CAPTURE_LENT, /* it belongs to a caller of the function around the closure */
-    XR_XIR_ESCAPE_CAPTURE_ONCE  /* nothing says that there may be two of it */
+    XR_XIR_ESCAPE_CAPTURE_ONCE, /* nothing says that there may be two of it */
+    XR_XIR_ESCAPE_CAPTURE_TURN  /* the head of a `for` declares it and the next turn changes it */
 } XrXirEscapeCapture;
 /* The object that a method value takes along as its first capture. The same
  * method is a value in many places, so the instruction that makes the value
@@ -28,6 +30,7 @@ typedef struct XrXirEscapeDeclaration {
     const uint8_t *captures; /* XrXirEscapeCapture */
     const XrXirEscapeObject *objects; /* of the method values made here, in the order of the instructions */
     uint32_t object_count;
+    const uint32_t *turns; /* By instruction: how many loops stand around it. NULL without a closure that ends with a turn. */
 } XrXirEscapeDeclaration;
 
 typedef struct XrXirEscapeDiagnostic {

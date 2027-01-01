@@ -280,6 +280,8 @@ static XrHirId build_loop(HirBuilder *b, const AstNode *syntax) {
     if (outer) {
         node_at(b, outer)->flags |= XR_HIR_FLAG_COUNTED;
         add_child(b, build(b, initializer));
+        for (uint32_t s = scope; s < b->shadow_count; ++s)
+            def_at(b, b->shadows[s].definition)->flags |= XR_HIR_DEF_LOOP_HEAD;
     }
     XrHirId node = outer ? open_hidden(b, XR_HIR_NODE_LOOP, syntax) : open_node(b, XR_HIR_NODE_LOOP, syntax);
     XrHirTextId label = text_of(b, counted ? loop->label : syntax->as.while_stmt.label);

@@ -51,9 +51,11 @@ static bool source_for_in_body(SourceContext *ctx, SourceNode *node,
     SourceName *saved = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
     ctx->scope = saved;
+    ++ctx->bodies[ctx->function].turns;
     bool ok = source_iteration_binding(ctx,node,loop.item_name,loop.item_span,loop.is_keyvalue ? index : element) &&
         (!loop.is_keyvalue || source_iteration_binding(ctx,node,loop.value_name,loop.value_span,element)) &&
         scoped_statement(ctx,loop.body);
+    --ctx->bodies[ctx->function].turns;
     ctx->locals=saved;ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);
     return ok;
 }

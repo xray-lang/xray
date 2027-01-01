@@ -1,0 +1,7 @@
+// The callback ends with the turn, but not what it puts into the array.
+fn twice(f: fn()) { f(); f() }
+var kept: Array<fn() -> i64> = []
+for (var index = 0; index < 3; index++) {
+    twice(() => { kept.push(() => index) })
+}
+print(len(kept))

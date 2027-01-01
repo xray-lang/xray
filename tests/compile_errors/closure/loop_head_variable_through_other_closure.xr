@@ -1,0 +1,10 @@
+// `later` takes `now` along, and with it the variable of the loop.
+fn run() {
+    var later = () => 0
+    for (var i = 0; i < 3; i++) {
+        const now = () => i
+        later = () => now() + 1
+    }
+    print(later())
+}
+run()

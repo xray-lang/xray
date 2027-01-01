@@ -17,8 +17,9 @@ typedef struct XirStorageExtent {
 typedef struct XirStorageExtentEdge { uint32_t target, next; } XirStorageExtentEdge;
 typedef enum XirLifetimeClauseKind { XIR_LIFETIME_PUBLICATION, XIR_LIFETIME_SCOPE } XirLifetimeClauseKind;
 typedef struct XirLifetimeClause {
-    uint32_t function, restriction, exposure_input, storage_owner, parameter, borrowed, use;
+    uint32_t function, restriction, exposure_input, storage_owner, parameter, borrowed, turn, use;
     XirLifetimeClauseKind kind;
+    bool outlives; /* A variable from outside of the loop would keep what ends with a turn. */
 } XirLifetimeClause;
 typedef struct XirLifetimeConstraints {
     XirRestrictionSolver *solver;
@@ -142,13 +143,13 @@ static bool lifetime_extents(XirLifetimeConstraints *run) {
 
 static uint32_t lifetime_clause_hash(XirLifetimeClause clause) {
     const uint32_t fields[] = {clause.function, clause.restriction, clause.exposure_input,
-        clause.storage_owner, (uint32_t)clause.kind, clause.parameter, clause.borrowed};
+        clause.storage_owner, (uint32_t)clause.kind, clause.parameter, clause.borrowed, clause.turn, clause.outlives};
     return xr_hash_bytes(fields, sizeof(fields));
 }
 
 static bool lifetime_clause_equal(XirLifetimeClause a, XirLifetimeClause b) {
     return a.function == b.function && a.restriction == b.restriction && a.exposure_input == b.exposure_input && a.storage_owner == b.storage_owner &&
-        a.kind == b.kind && a.parameter == b.parameter && a.borrowed == b.borrowed;
+        a.kind == b.kind && a.parameter == b.parameter && a.borrowed == b.borrowed && a.turn == b.turn && a.outlives == b.outlives;
 }
 
 static bool lifetime_clause_add(XirLifetimeConstraints *run, XirLifetimeClause clause) {
@@ -185,6 +186,18 @@ static bool lifetime_clause_add(XirLifetimeConstraints *run, XirLifetimeClause c
     return true;
 }
 
+/* Whether the variable behind HANDLE is there before the turn that the value
+ * of CLAUSE ends with. The head of the loop counts as outside. */
+static bool lifetime_outlives_turn(const XirLifetimeConstraints *run, XirLifetimeClause clause, uint32_t handle) {
+    const XirEscape *graph = &run->solver->builder->graph;
+    const uint32_t depth = clause.restriction == UINT32_MAX && clause.turn ? escape_turn_depth(graph, clause.turn - 1) : 0;
+    if (!depth || clause.turn - 1 < graph->offsets[clause.function] || clause.turn - 1 >= graph->offsets[clause.function + 1]) return false;
+    const XrXirFunction *body = &graph->module->functions[clause.function];
+    const uint32_t root = handle < graph->functions[clause.function].physical_values ?
+        xr_xir_path_root(body, xr_xir_borrowed_binding(body, handle)) : handle;
+    return root >= graph->functions[clause.function].physical_values || escape_turns(graph, clause.function, root) <= depth;
+}
+
 static bool lifetime_scope(XirLifetimeConstraints *run, XirLifetimeClause clause, uint32_t handle) {
     XirRestrictionSolver *solver = run->solver;
     XirEscape *graph = &solver->builder->graph;
@@ -192,8 +205,10 @@ static bool lifetime_scope(XirLifetimeConstraints *run, XirLifetimeClause clause
     if (graph->status != XR_XIR_OK) return false;
     XirStorageExtent extent = run->extents[index];
     if (!extent.local && !extent.external && !extent.count) {graph->status = XR_XIR_UNRESOLVED; return false;}
-    if (extent.external) {
+    const bool outlives = extent.local && lifetime_outlives_turn(run, clause, handle);
+    if (extent.external || outlives) {
         XirLifetimeClause publication = clause;
+        publication.outlives = !extent.external;
         publication.kind = XIR_LIFETIME_PUBLICATION; publication.exposure_input = UINT32_MAX;
         publication.storage_owner = UINT32_MAX;
         if (!lifetime_clause_add(run, publication)) return false;
@@ -203,7 +218,7 @@ static bool lifetime_scope(XirLifetimeConstraints *run, XirLifetimeClause clause
         scoped.kind = XIR_LIFETIME_SCOPE; scoped.storage_owner = extent.owners[p];
         scoped.exposure_input = UINT32_MAX;
         if (scoped.restriction == UINT32_MAX) {
-            uint32_t origin = scoped.parameter ? scoped.parameter : scoped.borrowed;
+            uint32_t origin = scoped.parameter ? scoped.parameter : scoped.turn ? scoped.turn : scoped.borrowed;
             if (!origin || origin - 1 < graph->offsets[clause.function] ||
                 origin - 1 >= graph->offsets[clause.function + 1]) {graph->status = XR_XIR_UNRESOLVED; return false;}
             scoped.kind = XIR_LIFETIME_PUBLICATION; scoped.storage_owner = UINT32_MAX;
@@ -232,7 +247,7 @@ static bool lifetime_seed(XirLifetimeConstraints *run) {
         for (uint32_t p = 0; p < (r.constant ? 1u : r.count) && escape_poll(graph); ++p) {
             XirLifetimeClause clause = {.function=use.function, .restriction=r.constant ? UINT32_MAX : r.inputs[p],
                 .exposure_input=UINT32_MAX, .storage_owner=UINT32_MAX, .parameter=r.constant ? r.parameter : 0,
-                .borrowed=r.constant ? r.borrowed : 0, .use=check->use, .kind=XIR_LIFETIME_PUBLICATION};
+                .borrowed=r.constant ? r.borrowed : 0, .turn=r.constant ? r.turn : 0, .use=check->use, .kind=XIR_LIFETIME_PUBLICATION};
             if (use.storage != UINT32_MAX && !lifetime_scope(run, clause, use.storage - graph->offsets[use.function])) return false;
             for (uint32_t q = 0; q < (x.constant ? 1u : x.count); ++q) {
                 clause.exposure_input = x.constant ? UINT32_MAX : x.inputs[q];
@@ -265,7 +280,7 @@ static bool lifetime_substitute_pair(XirLifetimeConstraints *run, XirLifetimeCla
             XirLifetimeClause target = {.function=app.function, .restriction=r->constant ? UINT32_MAX : r->inputs[p],
                 .exposure_input=x->constant ? UINT32_MAX : x->inputs[q], .storage_owner=UINT32_MAX,
                 .parameter=r->constant ? r->parameter : 0, .borrowed=r->constant ? r->borrowed : 0,
-                .use=clause.use, .kind=XIR_LIFETIME_PUBLICATION};
+                .turn=r->constant ? r->turn : 0, .use=clause.use, .kind=XIR_LIFETIME_PUBLICATION};
             if (!lifetime_clause_add(run, target)) return false;
         }
     return graph->status == XR_XIR_OK;
@@ -310,7 +325,7 @@ static bool lifetime_apply(XirLifetimeConstraints *run, XirLifetimeClause clause
         (run->entry_inputs[solver->offsets[clause.function] + clause.restriction] & 1u)) return true;
     bool found_r = false;
     for (uint32_t p = 0; p < (clause.restriction == UINT32_MAX ? 1u : app.count) && escape_poll(graph); ++p) {
-        XirRestrictionNode r = {.constant=true,.parameter=clause.parameter,.borrowed=clause.borrowed};
+        XirRestrictionNode r = {.constant=true,.parameter=clause.parameter,.borrowed=clause.borrowed,.turn=clause.turn};
         if (clause.restriction != UINT32_MAX) {
             XirStorageBinding binding = solver->view.bindings[app.first + p];
             if (binding.formal_function != clause.function || binding.formal_value != clause.restriction) continue;
@@ -338,7 +353,7 @@ static bool lifetime_apply(XirLifetimeConstraints *run, XirLifetimeClause clause
                 for (uint32_t term = 0; term < (r.constant ? 1u : r.count) && escape_poll(graph); ++term) {
                     XirLifetimeClause scoped = {.function=app.function, .restriction=r.constant ? UINT32_MAX : r.inputs[term],
                         .exposure_input=UINT32_MAX, .storage_owner=handle, .parameter=r.constant ? r.parameter : 0,
-                        .borrowed=r.constant ? r.borrowed : 0, .use=clause.use, .kind=XIR_LIFETIME_SCOPE};
+                        .borrowed=r.constant ? r.borrowed : 0, .turn=r.constant ? r.turn : 0, .use=clause.use, .kind=XIR_LIFETIME_SCOPE};
                     if (!lifetime_scope(run, scoped, handle)) return false;
                 }
             } else if (!lifetime_substitute_pair(run, clause, app, &r, &x)) return false;
@@ -364,8 +379,11 @@ static XrXirStatus restriction_constraints(XirRestrictionSolver *solver, XrXirEs
     if (graph->status == XR_XIR_OK && run.failure != UINT32_MAX) {
         XirLifetimeClause clause = run.clauses[run.failure];
         XirEscapeUse use = graph->uses[clause.use];
-        graph->status = clause.parameter || clause.borrowed ? escape_reject_origin(graph, use.function, use.instruction,
-            (XirEscapeOrigin){clause.parameter, clause.borrowed}, use.reason, diagnostic) : XR_XIR_BAD_STRUCTURE;
+        const XirEscapeOrigin origin = {.parameter = clause.outlives ? 0 : clause.parameter,
+            .borrowed = clause.borrowed, .turn = clause.turn};
+        graph->status = origin.parameter || origin.borrowed || origin.turn ? escape_reject_origin(graph, use.function,
+            use.instruction, origin, clause.outlives ? "a variable from outside the loop" : use.reason, diagnostic) :
+            XR_XIR_BAD_STRUCTURE;
     }
     lifetime_constraints_free(&run);
     return graph->status;

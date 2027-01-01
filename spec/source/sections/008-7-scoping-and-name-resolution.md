@@ -93,6 +93,7 @@ print(c())      // 2
 - 外层作用域退出后，被捕获变量由闭包 cell / upvalue 与相应引用计数继续保活。
 - 每个被读写捕获的变量只有一个共享 cell。外层赋值与所有闭包读写都访问同一 cell；
   cell 及其中的新值按普通强引用计数转移和释放，不存在额外的隐藏保活规则。
+- C 风格 `for` 头里的 `var` 由各轮共用，可能留到本轮之后的闭包不能使用它（`E0341`，§4.4）。
 
 #### 闭包优化
 
@@ -226,6 +227,7 @@ print(c())      // 2
   every capturing closure access that same cell; the cell and each newly stored
   value follow ordinary strong-reference transfers and releases, with no hidden
   keepalive rule.
+- The `var` of a C-style `for` head is one variable for all turns, so a closure that may outlive its turn cannot use it (`E0341`, §4.4).
 
 #### Closure optimization
 

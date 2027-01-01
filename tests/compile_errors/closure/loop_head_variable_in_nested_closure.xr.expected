@@ -1,0 +1,2 @@
+--> 5:19 E0341
+this function value uses `index`, which the `for` changes after each turn, so it cannot escape through field or collection storage; write `const current = index` in the loop and let it use `current`

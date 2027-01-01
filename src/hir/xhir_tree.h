@@ -267,7 +267,8 @@ enum {
     XR_HIR_DEF_SUSPENDS = 1u << 9, /* METHOD: written `suspend fn`, so its callers expect a wait */
     XR_HIR_DEF_PACKED = 1u << 10,
     XR_HIR_DEF_OVERRIDE = 1u << 11,
-    XR_HIR_DEF_GETTER = 1u << 12,
+    XR_HIR_DEF_GETTER = 1u << 12,       /* METHOD */
+    XR_HIR_DEF_LOOP_HEAD = 1u << 12,    /* BINDING: the head of a `for` declares it, so its turns share it */
     XR_HIR_DEF_SETTER = 1u << 13,
     XR_HIR_DEF_HAS_CHILD = 1u << 14, /* CLASS: a resolved base of another class */
     XR_HIR_DEF_COMPARE_FIELDS = 1u << 14, /* FUNCTION: private reader written for a derived comparison */

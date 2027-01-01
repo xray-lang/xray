@@ -23,6 +23,15 @@
     "fence": "xray @id=stmt-for-c @check",
     "code": "for (var i = 0; i < 10; i++) {\n    print(i)\n}\nfor (var j = 100; j > 90; j--) {\n    print(j)\n}"
   },
+  "stmt-for-c-own-constant": {
+    "fence": "xray @id=stmt-for-c-own-constant @run",
+    "code": "var jobs: Array<fn() -> i64> = []\nfor (var i = 0; i < 3; i++) {\n    const index = i\n    jobs.push(() => index)\n}\nfor (job in jobs) { print(job()) }",
+    "output": "0\n1\n2\n"
+  },
+  "stmt-for-c-kept-variable": {
+    "fence": "xray @id=stmt-for-c-kept-variable @error=E0341",
+    "code": "var jobs: Array<fn() -> i64> = []\nfor (var i = 0; i < 3; i++) { jobs.push(() => i) }    // error: E0341"
+  },
   "stmt-for-in": {
     "fence": "xray @id=stmt-for-in @check",
     "code": "const n = 3\nvar count = 0\nvar someMap = {\"a\": 1, \"b\": 2}\nvar jsonObject: JSON.Object = {\"name\": \"Alice\"}\n\nfor (item in [1, 2, 3]) { print(item) }\nfor (i in 0..n) { print(i) }                  // 范围迭代（半开区间）\nfor (ch in \"hello\") { print(ch) }             // 字符串字符（按 Unicode scalar）\nfor (key in someMap) { print(key) }           // Map 单变量 → key\nfor (key in jsonObject) { print(key) }        // JSON.Object 即 Map，单变量 → key\nfor (_ in 0..n) { count++ }                   // 占位符忽略",

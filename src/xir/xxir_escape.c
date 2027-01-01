@@ -32,7 +32,7 @@ typedef struct XirEscapeNode {
     XrXirType type; /* What a BINDING holds; the type of any other value. */
     bool binding;
 } XirEscapeNode;
-typedef struct XirEscapeOrigin { uint32_t parameter, borrowed; } XirEscapeOrigin;
+typedef struct XirEscapeOrigin { uint32_t parameter, borrowed, turn; } XirEscapeOrigin;
 typedef struct XirEscapeFunction { uint32_t parameters, captures, physical_values; } XirEscapeFunction;
 
 typedef struct XirEscapeEdge { uint32_t target, next; } XirEscapeEdge;
@@ -336,6 +336,26 @@ static const char *escape_parameter_label(const char *name, char label[100]) {
     return label;
 }
 
+/* How many loops of its function stand around what makes a variable, plus one.
+ * Zero stands for a capture, which every variable of the function comes after. */
+static uint32_t escape_turns(const XirEscape *owner, uint32_t function, uint32_t value) {
+    const uint32_t parameters = owner->functions[function].parameters;
+    if (value < parameters) return 0;
+    const uint32_t *turns = owner->declarations ? owner->declarations[function].turns : NULL;
+    XR_DCHECK(turns && value < owner->functions[function].physical_values, "a function with a closure that ends with a turn has its loops counted");
+    return turns ? turns[value - parameters] + 1 : 0;
+}
+/* The same for the variable of a `for` head at NODE. */
+static uint32_t escape_turn_depth(const XirEscape *owner, uint32_t node) {
+    uint32_t function = 0, end = owner->module->function_count;
+    while (function < end) {
+        const uint32_t middle = function + (end - function) / 2;
+        if (owner->offsets[middle + 1] <= node) function = middle + 1;
+        else end = middle;
+    }
+    return escape_turns(owner, function, node - owner->offsets[function]);
+}
+
 /* What a function value takes along of a value, as strictly as any of them. */
 static const XirEscapeCapture *escape_captured(const XirEscape *owner, uint32_t origin) {
     const XirEscapeCapture *found = NULL;
@@ -351,6 +371,13 @@ XR_FUNC uint32_t xr_xir_escape_capture_text(const XrXirTypes *types, XrXirType t
     const XrXirType held = xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
     char label[100];
     const char *quote = name ? "`" : "", *used = name ? escape_parameter_label(name, label) : "a value";
+    if (capture == XR_XIR_ESCAPE_CAPTURE_TURN) {
+        const char *fixed = name && !strcmp(name, "index") ? "current" : "index";
+        snprintf(text, capacity, "E0341: this function value uses %s%s%s, which the `for` changes after each turn, so it cannot "
+            "escape through %s; write `const %s = %s` in the loop and let it use `%s`",
+            quote, used, quote, reason, fixed, name ? used : "...", fixed);
+        return XR_ERR_ANALYZE_LOOP_CAPTURE;
+    }
     if (capture == XR_XIR_ESCAPE_CAPTURE_ONCE) {
         const XrXirTypeNode *node = xr_xir_type_node(types, xr_xir_type_move_only(types, held));
         const XrXirLiteral declared = node ? types->nominals->declarations[node->nominal.declaration].name : (XrXirLiteral){"", 0};
@@ -371,11 +398,12 @@ XR_FUNC uint32_t xr_xir_escape_capture_text(const XrXirTypes *types, XrXirType t
 
 static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i,
     XirEscapeOrigin restricted, const char *reason, XrXirEscapeDiagnostic *diagnostic) {
-    if (!reason || (!restricted.parameter && !restricted.borrowed)) return XR_XIR_OK;
+    if (!reason || (!restricted.parameter && !restricted.borrowed && !restricted.turn)) return XR_XIR_OK;
     diagnostic->function = f;
     diagnostic->instruction = i;
     diagnostic->code = XR_ERR_ANALYZE_FUNCTION_ESCAPE;
-    const uint32_t origin = (restricted.parameter ? restricted.parameter : restricted.borrowed) - 1;
+    const uint32_t origin = (restricted.parameter ? restricted.parameter :
+        restricted.turn ? restricted.turn : restricted.borrowed) - 1;
     uint32_t function = 0;
     while (function + 1 < owner->module->function_count && owner->offsets[function + 1] <= origin) ++function;
     const uint32_t parameter = origin - owner->offsets[function];
@@ -495,6 +523,7 @@ XR_FUNC void xr_xir_escape_builder_free(XrXirEscapeBuilder *builder) {
             xr_compile_resources_free((void *)row.names[p]);
         xr_compile_resources_free((void *)row.names);
         xr_compile_resources_free((void *)row.captures);
+        xr_compile_resources_free((void *)row.turns);
     }
     xr_compile_resources_free(builder->declarations);
     xr_compile_resources_free(builder->observed);
@@ -548,6 +577,14 @@ static bool escape_declaration_copy(XrXirEscapeBuilder *builder, const XrXirEsca
             if (!captures) break;
             builder->declarations[f].captures = captures;
             owner->status = xir_receive_copy(owner->control, captures, input[f].captures, physical * sizeof(*captures));
+            if (owner->status != XR_XIR_OK) break;
+        }
+        const uint32_t instructions = builder->module.functions[f].instruction_count;
+        if (input[f].turns && instructions) {
+            uint32_t *turns = xir_compile_calloc(owner->memory, instructions, sizeof(*turns), &owner->status);
+            if (!turns) break;
+            builder->declarations[f].turns = turns;
+            owner->status = xir_receive_copy(owner->control, turns, input[f].turns, instructions * sizeof(*turns));
             if (owner->status != XR_XIR_OK) break;
         }
         if (!input[f].names || !physical) continue;

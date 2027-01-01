@@ -251,6 +251,7 @@ static bool source_type_once(SourceContext *ctx, XrXirType type) {
 /* Whether a function value that outlives the call can have a value that it uses.
  * The value has its type in `function`, and a variable has a Cell around it. */
 static uint8_t source_capture_kind(SourceContext *ctx, uint32_t function, XrXirType type, SourceLent lent) {
+    if (lent == SOURCE_LENT_TURN) return XR_XIR_ESCAPE_CAPTURE_TURN;
     const uint32_t current = ctx->function;
     const XrXirType held = xr_xir_type_is_cell(&ctx->types, type) ? xr_xir_cell_element(&ctx->types, type) : type;
     ctx->function = function;

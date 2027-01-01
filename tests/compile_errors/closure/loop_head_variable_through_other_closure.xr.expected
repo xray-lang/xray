@@ -1,0 +1,2 @@
+--> 6:9 E0341
+this function value uses `i`, which the `for` changes after each turn, so it cannot escape through a variable from outside the loop; write `const index = i` in the loop and let it use `index`

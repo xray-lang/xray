@@ -94,6 +94,9 @@
   "local_overwrite": {},
   "local_snapshot": {},
   "loop_capture_instance": {},
+  "loop_head_in_one_turn": {
+    "stdout": "0 0 0 10\n0\n1 2 2 11\n2\n2 4 4 12\n4\n1\n3\n5\na\nax\naxx\nturn 0\nturn 1\n24\n1\n0\n1\n11\n1\n11\n0\n1\n2\n1\n2\n2\n0\nend true\nnull\nend false\n2\nend true\n0\n1\n2\n0\n100\n200\n1\n8\n2 9\n10\n"
+  },
   "method_values": {},
   "module_stored_callbacks": {
     "stdout": "square=49, forwarded=49\n"

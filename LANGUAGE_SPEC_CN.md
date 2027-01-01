@@ -3209,6 +3209,30 @@ for (var j = 100; j > 90; j--) {
 - `ForInit` 中声明的变量作用域限于循环体。
 - 步进项里的 `i++` / `i--` 必须是整个 step；若要多个更新，写在循环体末尾。
 - 三个部分都可省略：`for (;;)` 是无限循环。
+- `ForInit` 里的 `var` 是各轮共用的一个变量，步进项在每轮之后改变它。可能在本轮之后使用的函数值不能使用这个变量，否则报 `E0341`；保存、返回、交给任务或 `escaping` 参数，以及放进循环外的变量留给下一轮，都算。在循环体里写 `const index = i`，让函数值使用 `index`，或者改用 `for-in`。在本轮之内用完的回调可以直接使用它。
+
+<!-- xr-source:example stmt-for-c-own-constant -->
+```xray @run
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) {
+    const index = i
+    jobs.push(() => index)
+}
+for (job in jobs) { print(job()) }
+```
+```output
+0
+1
+2
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-c-kept-variable -->
+```xray @error=E0341
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) { jobs.push(() => i) }    // error: E0341
+```
+<!-- /xr-source -->
 
 #### `for-in` 单变量
 
@@ -5803,6 +5827,7 @@ print(c())      // 2
 - 外层作用域退出后，被捕获变量由闭包 cell / upvalue 与相应引用计数继续保活。
 - 每个被读写捕获的变量只有一个共享 cell。外层赋值与所有闭包读写都访问同一 cell；
   cell 及其中的新值按普通强引用计数转移和释放，不存在额外的隐藏保活规则。
+- C 风格 `for` 头里的 `var` 由各轮共用，可能留到本轮之后的闭包不能使用它（`E0341`，§4.4）。
 
 #### 闭包优化
 
@@ -10388,6 +10413,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
 | `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | 可能分配内存的函数放在了必须从不分配的位置：`@strict(alloc)` 函数本身、它的覆写，以及它会调用的回调参数。诊断列出到分配处为止的调用链（见 §5.2.11） |
 | `E0340` | `XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER` | 只有通道关闭才能结束的接收循环或调用开始时，当前函数还持有该通道的发送端（见 §10.5） |
+| `E0341` | `XR_ERR_ANALYZE_LOOP_CAPTURE` | 可能在本轮之后使用的函数值使用了 C 风格 `for` 头里的变量，而这个变量每轮都会改变（见 §4.4） |
 
 #### Analyzer
 

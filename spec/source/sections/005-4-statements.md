@@ -121,6 +121,30 @@ for (var j = 100; j > 90; j--) {
 - `ForInit` 中声明的变量作用域限于循环体。
 - 步进项里的 `i++` / `i--` 必须是整个 step；若要多个更新，写在循环体末尾。
 - 三个部分都可省略：`for (;;)` 是无限循环。
+- `ForInit` 里的 `var` 是各轮共用的一个变量，步进项在每轮之后改变它。可能在本轮之后使用的函数值不能使用这个变量，否则报 `E0341`；保存、返回、交给任务或 `escaping` 参数，以及放进循环外的变量留给下一轮，都算。在循环体里写 `const index = i`，让函数值使用 `index`，或者改用 `for-in`。在本轮之内用完的回调可以直接使用它。
+
+<!-- xr-source:example stmt-for-c-own-constant -->
+```xray @id=stmt-for-c-own-constant @run
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) {
+    const index = i
+    jobs.push(() => index)
+}
+for (job in jobs) { print(job()) }
+```
+```output
+0
+1
+2
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-c-kept-variable -->
+```xray @id=stmt-for-c-kept-variable @error=E0341
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) { jobs.push(() => i) }    // error: E0341
+```
+<!-- /xr-source -->
 
 #### `for-in` 单变量
 
@@ -613,6 +637,30 @@ for (var j = 100; j > 90; j--) {
 - Variables declared in `ForInit` are scoped to the loop body.
 - `i++` / `i--` in the step position must be the entire step; put multiple updates at the end of the loop body.
 - All three sections may be omitted: `for (;;)` is an infinite loop.
+- A `var` in `ForInit` is one variable for all turns, and the step changes it after each of them. A function value that may be used after its turn cannot use this variable and reports `E0341`; storing it, returning it, handing it to a task or an `escaping` parameter, and leaving it for the next turn in a variable from outside the loop all count. Write `const index = i` in the loop body and let the function value use `index`, or use `for-in`. A callback that ends within the turn can use the variable itself.
+
+<!-- xr-source:example stmt-for-c-own-constant -->
+```xray @id=stmt-for-c-own-constant @run
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) {
+    const index = i
+    jobs.push(() => index)
+}
+for (job in jobs) { print(job()) }
+```
+```output
+0
+1
+2
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-c-kept-variable -->
+```xray @id=stmt-for-c-kept-variable @error=E0341
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) { jobs.push(() => i) }    // error: E0341
+```
+<!-- /xr-source -->
 
 #### Single-variable `for-in`
 

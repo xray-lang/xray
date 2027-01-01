@@ -1,0 +1,9 @@
+// `f` stands in the turn of the outer loop, so only `i` is fixed while it lives.
+fn run() {
+    for (var i = 0; i < 2; i++) {
+        var f = () => i
+        for (var j = 0; j < 2; j++) { f = () => i + j }
+        print(f())
+    }
+}
+run()

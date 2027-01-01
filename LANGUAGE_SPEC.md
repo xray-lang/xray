@@ -3235,6 +3235,30 @@ for (var j = 100; j > 90; j--) {
 - Variables declared in `ForInit` are scoped to the loop body.
 - `i++` / `i--` in the step position must be the entire step; put multiple updates at the end of the loop body.
 - All three sections may be omitted: `for (;;)` is an infinite loop.
+- A `var` in `ForInit` is one variable for all turns, and the step changes it after each of them. A function value that may be used after its turn cannot use this variable and reports `E0341`; storing it, returning it, handing it to a task or an `escaping` parameter, and leaving it for the next turn in a variable from outside the loop all count. Write `const index = i` in the loop body and let the function value use `index`, or use `for-in`. A callback that ends within the turn can use the variable itself.
+
+<!-- xr-source:example stmt-for-c-own-constant -->
+```xray @run
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) {
+    const index = i
+    jobs.push(() => index)
+}
+for (job in jobs) { print(job()) }
+```
+```output
+0
+1
+2
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-c-kept-variable -->
+```xray @error=E0341
+var jobs: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) { jobs.push(() => i) }    // error: E0341
+```
+<!-- /xr-source -->
 
 #### Single-variable `for-in`
 
@@ -5833,6 +5857,7 @@ print(c())      // 2
   every capturing closure access that same cell; the cell and each newly stored
   value follow ordinary strong-reference transfers and releases, with no hidden
   keepalive rule.
+- The `var` of a C-style `for` head is one variable for all turns, so a closure that may outlive its turn cannot use it (`E0341`, §4.4).
 
 #### Closure optimization
 
@@ -10607,6 +10632,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
 | `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | A function that may allocate stands where one must never allocate: a function with `@strict(alloc)`, an override of it, or a callback that it calls. The diagnostic lists the calls down to the allocation (see §5.2.11) |
 | `E0340` | `XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER` | A receive loop or a call that ends only when the channel is closed starts while the current function still has a sender of it (see §10.5) |
+| `E0341` | `XR_ERR_ANALYZE_LOOP_CAPTURE` | A function value that may be used after its turn uses a variable of a C-style `for` head, which changes with each turn (see §4.4) |
 
 #### Analyzer
 

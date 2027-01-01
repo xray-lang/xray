@@ -1,0 +1,9 @@
+// The next turn calls `last` and finds its own `i` in it.
+fn run() {
+    var last = () => -1
+    for (var i = 0; i < 3; i++) {
+        print(last())
+        last = () => i
+    }
+}
+run()

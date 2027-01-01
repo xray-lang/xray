@@ -17,6 +17,18 @@ static bool source_escape_objects(SourceContext *ctx, uint32_t f, XrXirEscapeDec
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 
+/* Whether function F makes a closure that uses the variable of a `for` head. */
+static bool source_escape_turns(const SourceContext *ctx, uint32_t f) {
+    const XrXirFunction *function = &ctx->functions[f];
+    for (uint32_t i = 0; i < function->instruction_count; ++i) {
+        const XrXirInstruction *op = &function->instructions[i];
+        const SourceFunction *closure = op->op == XR_XIR_FUNCTION_REF ? &ctx->bodies[op->immediate] : NULL;
+        for (uint32_t c = 0; closure && closure->capture_lent && c < closure->capture_count; ++c)
+            if (closure->capture_lent[c] == SOURCE_LENT_TURN) return true;
+    }
+    return false;
+}
+
 static bool source_escape_prepare(SourceContext *ctx) {
     XrXirEscapeDeclaration *declarations = source_alloc(ctx, ctx->function_count, sizeof(*declarations));
     if (ctx->function_count && !declarations) return false;
@@ -32,6 +44,13 @@ static bool source_escape_prepare(SourceContext *ctx) {
             captures[c] = source_capture_kind(ctx, f, ctx->functions[f].parameters[c], body->capture_lent[c]);
         declarations[f] = (XrXirEscapeDeclaration){.names = names, .captures = captures};
         if (!source_escape_objects(ctx, f, &declarations[f])) return false;
+        if (!source_escape_turns(ctx, f)) continue;
+        const uint32_t count = ctx->functions[f].instruction_count;
+        uint32_t *turns = source_alloc(ctx, count, sizeof(*turns));
+        if (!turns) return false;
+        XR_DCHECK(body->value_notes, "a function that makes a closure has notes about its values");
+        for (uint32_t i = 0; i < count; ++i) turns[i] = body->value_notes[i].turns;
+        declarations[f].turns = turns;
     }
     XrXirDeclarations identities;
     XrXirModule module = source_module_view(ctx, &identities);

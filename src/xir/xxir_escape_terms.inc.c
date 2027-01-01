@@ -13,6 +13,7 @@
 typedef struct XirRestrictionNode {
     uint32_t *inputs, count, capacity;
     uint32_t head, parameter, borrowed, version;
+    uint32_t turn; /* One plus the variable of the innermost `for` head that a function in it uses, or none. */
     bool constant, queued, allocated, incomplete;
 } XirRestrictionNode;
 typedef struct XirRestrictionEdge {
@@ -131,6 +132,15 @@ static bool restriction_input(XirRestrictionSolver *solver, uint32_t index, uint
     return true;
 }
 
+/* What stays within a turn of the inner loop stays within one of the outer too. */
+static bool restriction_turn(const XirRestrictionSolver *solver, XirRestrictionNode *node, uint32_t turn) {
+    const XirEscape *owner = &solver->builder->graph;
+    if (!turn || turn == node->turn || (node->turn && escape_turn_depth(owner, turn - 1) <= escape_turn_depth(owner, node->turn - 1)))
+        return false;
+    node->turn = turn;
+    return true;
+}
+
 static bool restriction_merge(XirRestrictionSolver *solver, uint32_t target,
     const XirRestrictionNode *source) {
     XirRestrictionNode *node = &solver->nodes[target];
@@ -138,12 +148,14 @@ static bool restriction_merge(XirRestrictionSolver *solver, uint32_t target,
     if (source->incomplete && !node->incomplete) {node->incomplete = true; changed = true;}
     if (source->constant && !node->constant) {
         node->constant = true; node->parameter = source->parameter; node->borrowed = source->borrowed;
+        node->turn = source->turn;
         changed = true;
     }
     if (source->parameter && node->constant && !node->parameter) {
         node->parameter = source->parameter;
         changed = true;
     }
+    if (node->constant) changed |= restriction_turn(solver, node, source->turn);
     if (!node->constant) for (uint32_t p = 0; p < source->count; ++p)
         changed |= restriction_input(solver, target, source->inputs[p]);
     if (changed) {++node->version; restriction_enqueue(solver, target);}
@@ -563,6 +575,7 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
         }
         XirRestrictionNode *node = &solver->nodes[restriction_node(solver, f, capture.result - owner->offsets[f], false)];
         node->constant = true; node->borrowed = capture.source + 1;
+        if (capture.kind == XR_XIR_ESCAPE_CAPTURE_TURN) (void)restriction_turn(solver, node, capture.source + 1);
     }
     for (uint32_t n = 0; n < solver->view.input_count && escape_poll(owner); ++n) {
         XirStorageInput input = solver->view.inputs[n];

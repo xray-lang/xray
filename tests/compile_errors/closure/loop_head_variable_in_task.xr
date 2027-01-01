@@ -1,0 +1,6 @@
+fn run() {
+    scope {
+        for (var i = 0; i < 3; i++) { _ = go fn() { print(i) }() }
+    }
+}
+run()

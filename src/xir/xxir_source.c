@@ -175,7 +175,10 @@ typedef struct SourceExpression {
     const struct SourceCallProjection *projection; /* The field that a spread supplies. */
 } SourceExpression;
 /* How much of a value belongs to somebody else. */
-typedef enum SourceLent { SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE } SourceLent;
+typedef enum SourceLent {
+    SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE,
+    SOURCE_LENT_TURN /* A capture only: the variable of a `for` head, which each turn changes. */
+} SourceLent;
 /* The object that a method value takes along. The method does not know it, so
  * the instruction that makes the value tells what it is. */
 typedef struct SourceMethodObject {
@@ -187,6 +190,7 @@ typedef struct SourceMethodObject {
 typedef struct SourceValueNote {
     XrXirType argument;               /* Declared type of the parameter that this copy of a function is for, or UNIT. */
     const SourceMethodObject *object; /* of a method value, or NULL */
+    uint32_t turns;                   /* How many loops stand around what makes the value. */
 } SourceValueNote;
 typedef struct SourceInstructionRecipe {
     XrXirInstruction instruction;
@@ -337,6 +341,7 @@ typedef struct SourceFunction {
     uint32_t block_count, block_capacity, frontier, lexical_depth;
     SourceCleanup *cleanups;
     uint32_t cleanup_depth; /* Nonzero while a cleanup body is being built. */
+    uint32_t turns;         /* How many loops stand around the statement being built. */
     SourceScopeCopy *scope_copies;
     uint32_t scope_copy_count, scope_copy_capacity;
     uint32_t statement_copies;
@@ -1311,7 +1316,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         op,
         ctx->function,
         ctx->functions[ctx->function].parameter_count + body->count,
-        {.argument = XR_XIR_UNIT},
+        {.argument = XR_XIR_UNIT, .turns = body->turns},
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
@@ -3241,8 +3246,8 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     }
     SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
         .label=source_loop_label(ctx, node)};
-    ctx->loop = &loop;
-    bool ok = scoped_statement(ctx, loop_body); ctx->loop = loop.parent;
+    ctx->loop = &loop; ++body->turns;
+    bool ok = scoped_statement(ctx, loop_body); ctx->loop = loop.parent; --body->turns;
     if (!ok) return false;
     if (!ctx->returned || loop.continues) {
         uint32_t next = step ? body->block_count : condition_block;
@@ -3798,6 +3803,12 @@ static bool capture_bind(SourceCaptureScan *scan, const char *name, SourceNode *
     binding->name = name; binding->node = node; binding->next = scan->bound; scan->bound = binding;
     return true;
 }
+/* Whether PLACE names a variable that the turns of a loop share and change. */
+static bool source_turn_variable(const SourceContext *ctx, const SourceNode *place) {
+    if (!source_is(place, XR_HIR_NODE_REFERENCE) || !place->row.data) return false;
+    const XrHirDefinition *name = &ctx->tree->view.definitions[place->row.data - 1];
+    return name->kind == XR_HIR_DEF_BINDING && (name->flags & XR_HIR_DEF_LOOP_HEAD) && (name->flags & XR_HIR_DEF_MUTABLE);
+}
 static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *node) {
     SourceContext *ctx = scan->ctx;
     SourceName *bound = find_name(ctx, scan->bound, name);
@@ -3835,6 +3846,7 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
         source_child(ctx, node, 0) : node;
     *capture = (SourceCapture) {scan->captures, source,
         source->kind == SOURCE_UNIT_LOCAL ? UINT32_MAX : scan->count++,
+        source_turn_variable(ctx, place) ? SOURCE_LENT_TURN :
         !xr_hir_tree_lent(&ctx->tree->view, source_row_ordinal(ctx, place) + 1, &lent) ? SOURCE_LENT_NOT :
             lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE}; scan->captures = capture;
     return true;

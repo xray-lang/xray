@@ -1,0 +1,85 @@
+// The head of a `for` declares one variable that all turns change. A callback
+// that ends with its turn can use it; one that is kept has a constant of its own.
+fn call(f: fn() -> i64) -> i64 { return f() }
+fn run(f: fn()) { f() }
+fn show(f: fn() -> string) { print(f()) }
+fn check(f: fn() -> bool) -> bool { return f() }
+fn sum(g: fn() -> i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < 3; i++) {
+        const both = () => g() + i
+        total += both()
+    }
+    return total
+}
+
+fn lent() {
+    for (var i = 0; i < 3; i++) {
+        const twice = () => i * 2
+        var other = () => i
+        print(other(), twice(), call(twice), call(() => i + 10))
+        other = twice
+        print(other())
+    }
+    for (var i = 0; i < 6; i++) { run(() => { i = i + 1 }); print(i) }
+    for (var s = "a"; len(s) < 4; s = s + "x") { show(() => s) }
+    for (var i = 0; check(() => i < 2); i++) { print("turn", i) }
+    print(sum(() => 7))
+}
+
+fn inner_loops() {
+    for (var i = 0; i < 2; i++) {
+        var outer = () => i
+        for (j in 0..2) { outer = () => i * 10 + j }
+        print(outer())
+        for (var j = 0; j < 2; j++) {
+            var f = () => i
+            if (j > 0) { f = () => i * 10 + j }
+            print(f())
+        }
+    }
+    next: for (var i = 0; i < 3; i++) {
+        for (var j = 0; j < 3; j++) {
+            const f = () => i + j
+            if (f() > 2) { continue next }
+            print(f())
+        }
+    }
+}
+
+fn nullable_and_cleanup() {
+    for (var i = 0; i < 3; i++) {
+        var f: (fn() -> i64)? = null
+        if (i % 2 == 0) { f = () => i }
+        defer { print("end", f != null) }
+        print(f?.())
+    }
+}
+
+fn kept() {
+    var all: Array<fn() -> i64> = []
+    for (var i = 0; i < 3; i++) {
+        const index = i
+        all.push(() => index)
+    }
+    for (i in 0..3) { all.push(() => i * 100) }
+    var n = 0
+    while (n < 2) {
+        var own = n * 7
+        all.push(() => { own++; return own })
+        n++
+    }
+    for (f in all) { print(f()) }
+    print(all[6](), all[7]())
+
+    for (var i = 0; i < 3; i++) { }
+    var i = 9
+    all.push(() => i)
+    i = 10
+    print(all[8]())
+}
+
+lent()
+inner_loops()
+nullable_and_cleanup()
+kept()

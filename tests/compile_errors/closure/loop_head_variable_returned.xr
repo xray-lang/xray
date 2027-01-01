@@ -1,0 +1,7 @@
+fn first_even(from: i64) -> fn() -> i64 {
+    for (var i = from; i < 10; i++) {
+        if (i % 2 == 0) { return () => i }
+    }
+    return () => 0
+}
+print(first_even(3)())

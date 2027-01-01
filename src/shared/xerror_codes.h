@@ -74,6 +74,11 @@
 /* A loop that only ends with its channel starts while the function still has a sender of it. */
 #define XR_ERR_ANALYZE_DRAIN_HOLDS_SENDER 340
 
+/* ---- Turns of a loop (E03xx, 341) ---- */
+/* A function value that can last longer than one turn uses a variable that the
+ * head of a `for` declares and each turn changes. */
+#define XR_ERR_ANALYZE_LOOP_CAPTURE 341
+
 /* ---- Static analysis errors (E03xx, 350-399) ---- */
 #define XR_ERR_ANALYZE 350
 #define XR_ERR_ANALYZE_UNDEFINED_VAR 351

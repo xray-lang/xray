@@ -1,0 +1,4 @@
+// All three would use the same `i`, which is 3 when they run.
+var kept: Array<fn() -> i64> = []
+for (var i = 0; i < 3; i++) { kept.push(() => i) }
+for (f in kept) { print(f()) }
