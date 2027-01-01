@@ -149,6 +149,7 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
     if (input->vacant) place.nulls=XRT_PLACE_NULLABLE;
     if (read && access.index && activation->code->homes->events[access.index-1].transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE)
         return xrt_place_move_replace(other,place,NULL);
+    if (!read && access.window==1) return xrt_place_move_replace(place,other,NULL);
     return xrt_place_copy_replace(read ? other : place,read ? place : other,NULL);
 }
 static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *module,XrRbcStack *stack,

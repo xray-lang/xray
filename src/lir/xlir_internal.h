@@ -322,10 +322,10 @@ static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirInstructionView *definition = &block->instructions[value->instruction].view;
     return definition->result == id ? definition : NULL;
 }
-/* Whether CELL_NEW or CELL_WRITE V leaves the Cell with something to release:
- * storage made ahead of its first value holds an empty owner. */
+/* Whether CELL_NEW or a write V leaves the Cell or the place with something to
+ * release: storage made ahead of its first value holds an empty owner. */
 static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const XrLirInstructionView *v) {
-    const XrLirInstructionView *held = xr_lir_internal_value_definition(f, v->operands[v->op == XR_LIR_CELL_WRITE]);
+    const XrLirInstructionView *held = xr_lir_internal_value_definition(f, v->operands[v->op != XR_LIR_CELL_NEW]);
     return !held || held->op != XR_LIR_OWNER_EMPTY;
 }
 static inline bool xr_lir_internal_cell_release(XrLirOp op) {

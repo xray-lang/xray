@@ -141,6 +141,27 @@ static bool rbc_value_binding_forwarding_event_plain(const XrLirHomeEvent *event
         !event->hold_transfer_mode && !event->cell_operation && !event->cell_type && !event->cell_payload_type &&
         !event->view_storage && event->view_parameter==UINT32_MAX;
 }
+/* SUM_NEW of a value whose owners its tag selects moves each owner operand
+ * into its payload, so the operand owns its value in this frame: in its own
+ * row, or in owner slots it can give up. */
+static bool rbc_value_moved_owner(const XrRbcValueCode *code,uint32_t value) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    const XrtManagedFrameSpec *frame=&code->homes->frame;
+    if (!home || home->parameter || home->borrow_source || home->literal_borrow) return false;
+    if (home->value_home) return !home->owner_count;
+    return home->owner_count && home->first_owner<frame->slot_count &&
+        home->owner_count<=frame->slot_count-home->first_owner;
+}
+/* Whether the instruction of EVENT makes VALUE an owner. BEHIND is the first
+ * event after it. */
+static bool rbc_value_binding_taken(const XrLirValueHomes *homes,const XrLirHomeEvent *event,size_t behind,uint32_t value) {
+    for (size_t n=behind;n<homes->event_count;++n) {
+        const XrLirHomeEvent *use=&homes->events[n];
+        if (use->block!=event->block || use->instruction!=event->instruction) break;
+        if (use->source==value && use->kind==XR_LIR_OWNERSHIP_RESULT_OWNER) return true;
+    }
+    return false;
+}
 /* An event index is only a projection. The receiving code owner, exact homes,
  * original operand/result event and adjacent logical release grant this use. */
 static const XrLirHomeEvent *rbc_value_binding_forwarding_event(const XrRbcModule *module,
@@ -185,12 +206,7 @@ static const XrLirHomeEvent *rbc_value_binding_forwarding_event(const XrRbcModul
         if (create || event->kind!=XR_LIR_OWNERSHIP_BINDING_READ || event->source!=receiver ||
             event->target!=value || !event->block || !event->instruction || event->forwarding_mode ||
             event->forwarding_drop || !rbc_value_binding_forwarding_event_plain(&plain)) return NULL;
-        for (size_t n=access.index;n<homes->event_count;++n) {
-            const XrLirHomeEvent *use=&homes->events[n];
-            if (use->block!=event->block || use->instruction!=event->instruction) break;
-            if (use->source==value && use->kind==XR_LIR_OWNERSHIP_RESULT_OWNER) return event;
-        }
-        return NULL;
+        return rbc_value_binding_taken(homes,event,access.index,value) ? event : NULL;
     }
     if (event->kind!=(uint32_t)(create ? XR_LIR_OWNERSHIP_BINDING_NEW : XR_LIR_OWNERSHIP_BINDING_READ) ||
         event->source!=receiver || event->target!=value || !event->block || !event->instruction ||
@@ -209,6 +225,29 @@ static const XrLirHomeEvent *rbc_value_binding_forwarding_event(const XrRbcModul
             !next->forwarding_mode && !next->forwarding_drop && rbc_value_binding_forwarding_event_plain(next)) release=true;
     }
     return operand && release ? event : NULL;
+}
+/* A take from a place that the caller lends. The checked module has an Array
+ * in that place again on every exit. */
+static bool rbc_value_binding_lent_take(const XrRbcModule *module,const XrRbcValueCode *code,XrRbcValueAccess access) {
+    const XrLirValueHomes *homes=code->homes;
+    const XrLirHomeBinding *binding=rbc_value_binding(code,access.source);
+    if (access.operation!=XR_RBC_VALUE_BINDING_READ || access.window || !binding ||
+        binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || !xrt_value_kind_is_array(rbc_value_kind(module,code,access.source)) ||
+        !homes || !homes->events || !access.index || access.index>homes->event_count ||
+        !rbc_value_moved_owner(code,access.result)) return false;
+    const XrLirHomeEvent *event=&homes->events[access.index-1];
+    XrLirHomeEvent plain=*event;
+    plain.transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_NONE;
+    return event->kind==XR_LIR_OWNERSHIP_BINDING_READ && event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE &&
+        event->source==access.source && event->target==access.result && event->block && event->instruction &&
+        !event->forwarding_mode && !event->forwarding_drop && rbc_value_binding_forwarding_event_plain(&plain) &&
+        rbc_value_binding_taken(homes,event,access.index,access.result);
+}
+/* Whether the write hands its one owner over: the word for the release that
+ * follows in the checked module is left out. */
+static bool rbc_value_binding_given(const XrRbcValueCode *code,XrRbcValueAccess access) {
+    return access.operation==XR_RBC_VALUE_BINDING_WRITE && access.window==1 && !access.index &&
+        rbc_value_moved_owner(code,access.other) && rbc_value_home(code,access.other)->owner_count==1;
 }
 /* Admission proves the actual next word as well as the logical release.
  * The owned activation can subsequently use the shared MOVE fact. */
@@ -256,7 +295,8 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
         const XrLirHomeEvent *event=&code->homes->events[a.index-1];
         if ((event->forwarding_mode || event->forwarding_drop) &&
             !rbc_value_binding_forwarding_event(module,code,function,a)) return false;
-    } else if (a.window || (a.index && !rbc_value_binding_forwarding_event(module,code,function,a))) return false;
+    } else if (a.window ? !rbc_value_binding_given(code,a) : a.index && !rbc_value_binding_lent_take(module,code,a) &&
+        !rbc_value_binding_forwarding_event(module,code,function,a)) return false;
     if (a.operation==XR_RBC_VALUE_BINDING_DROP)
         return !a.result && !a.other && binding->kind==XR_LIR_HOME_BINDING_LOCAL;
     if (a.operation==XR_RBC_VALUE_BINDING_NEW)

@@ -43,6 +43,11 @@ struct XrtManagedRoot {
 static inline XrtManagedSlot *xrt_managed_frame_slots(XrtManagedFrame *frame) {
     return (XrtManagedSlot *)(frame + 1);
 }
+/* Where SLOT of FRAME has its owner. */
+static inline XrtManagedHeader **xrt_managed_frame_owner(XrtManagedFrame *frame, XrtManagedSlot *slot) {
+    return slot->owner_offset == SIZE_MAX ? &slot->committed :
+        (XrtManagedHeader **)((unsigned char *)frame + frame->payload_offset + slot->owner_offset);
+}
 static inline bool xrt_managed_frame_locations_empty(const XrtManagedFrameLocations *out) {
     return out && !out->frame && !out->payload && !out->slots && !out->slot_count &&
         !out->owned_offsets;

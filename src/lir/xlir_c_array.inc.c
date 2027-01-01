@@ -40,6 +40,13 @@ static void c_array_admit_shapes(LirC *c) {
 static void c_cell_take(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_carried(c, v)) return;
     c_values_ensure_block(c, source);
+    if (c_value_type(c, v->operands[0]) == XR_LIR_ARRAY_REF) {
+        c_format(c, "    { XrtManagedStatus status=xrt_place_move_replace("
+            "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", c->homes->values[v->result].first_owner);
+        c_value(c, v->operands[0]);
+        c_text(c, ", NULL);\n"); c_binding_require(c, source); c_text(c, "    }\n");
+        return;
+    }
     c_frame_home_store(c, c->homes->values[v->result].first_owner);
     c_text(c, "xrt_managed_home_take(");
     c_frame_owner(c, c->homes->bindings[v->operands[0]].first_owner);
@@ -470,7 +477,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         const XrLirValueHome *home=&c->homes->values[read ? v->result : v->operands[v->operand_count-1]];
         if (!read && !home->owner_count) { c_error(c,XR_LIR_C_UNSUPPORTED,"Array assignment requires its final owned source home"); return; }
         bool forwarded_copy=c_binding_forward_begin(c,v);
-        c_text(c,"    { XrtManagedStatus status=xrt_place_copy_replace(");
+        c_format(c,"    { XrtManagedStatus status=xrt_place_%s_replace(",c_given(c,v) ? "move" : "copy");
         if (read) c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}",home->first_owner);
         else c_binding_target(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],v->operands[v->operand_count-1]);
         c_text(c,", ");

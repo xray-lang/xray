@@ -638,6 +638,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
         case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
+            /* A function can also take the Array out that its caller lends. */
+            if (v->op == XR_LIR_CELL_TAKE && a == XR_LIR_ARRAY_REF)
+                return v->type == XR_LIR_ARRAY && !v->bits && xr_lir_internal_formal_value(f, v->operands[0]);
             if (v->op == XR_LIR_CELL_TAKE && !lir_cfg_cell(a) && !xr_lir_value_ref_payload(m, a)) return false;
             if (v->bits > 1) return false;
             XrLirCellType cell;

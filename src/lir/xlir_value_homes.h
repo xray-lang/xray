@@ -256,13 +256,13 @@ static inline bool xr_lir_home_carries(const XrLirValueHomes *homes, const XrLir
         previous->operands[0] == v->operands[0] && homes->values[previous->result].stationary_owner;
 }
 
-/* A field write whose value the next instruction releases takes that value's
- * one Header over. The write empties the slot, and nothing is emitted for the
- * release. */
+/* A write to a field, or to the place of an Array that a caller lends, whose
+ * value the next instruction releases takes that value's one Header over. The
+ * write empties the slot, and nothing is emitted for the release. */
 static inline bool xr_lir_home_gives(const XrLirValueHomes *homes, const XrLirInstructionView *write,
     const XrLirInstructionView *release) {
-    if (!homes || !homes->values || write->op != XR_LIR_CLASS_WRITE || !xr_lir_home_release(release->op) ||
-        release->operands[0] != write->operands[1]) return false;
+    if (!homes || !homes->values || (write->op != XR_LIR_CLASS_WRITE && write->op != XR_LIR_ARRAY_REF_WRITE) ||
+        !xr_lir_home_release(release->op) || release->operands[0] != write->operands[1]) return false;
     const XrLirValueHome *home = &homes->values[write->operands[1]];
     return home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) && !home->byte_count &&
         !home->parameter && !home->borrow_source && !home->literal_borrow && !home->module_array_slot &&

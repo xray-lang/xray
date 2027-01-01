@@ -794,17 +794,18 @@ static void lent_arrays_are_held(void) {
         {"scaled", 1, 1}, {"cleared", 1, 1}, {"checked", 1, 3}, {"swapped", 1, 1}, {"passed", 0, 0}};
     for (size_t i = 0; i < sizeof(expected) / sizeof(*expected); ++i) {
         char *text = function_text(&printed, expected[i].name);
-        const size_t takes = expected[i].takes, writes = takes + expected[i].gives;
-        CHECK(occurrences(text, "array_ref_read") == takes && occurrences(text, "owner_empty array") == takes &&
-            occurrences(text, "array_ref_write") == writes && occurrences(text, "array_hold ") == takes &&
-            occurrences(text, "array_unhold") == expected[i].gives);
+        const size_t takes = expected[i].takes, gives = expected[i].gives;
+        /* Either way one move: nothing keeps a second owner meanwhile. */
+        CHECK(occurrences(text, "cell_take") == takes && !strstr(text, "array_ref_read") &&
+            !strstr(text, "owner_empty") && occurrences(text, "array_ref_write") == gives &&
+            occurrences(text, "array_hold ") == takes && occurrences(text, "array_unhold") == gives);
         free(text);
     }
     char *cleared = function_text(&printed, "cleared"), *checked = function_text(&printed, "checked"),
         *first = function_text(&printed, "first");
     /* A call that has nothing to do moves nothing. */
-    CHECK(strstr(cleared, "condbr") < strstr(cleared, "array_ref_read") && strstr(checked, "condbr") < strstr(checked, "array_ref_read"));
-    CHECK(!strstr(first, "owner_empty") && !strstr(first, "array_ref_write"));
+    CHECK(strstr(cleared, "condbr") < strstr(cleared, "cell_take") && strstr(checked, "condbr") < strstr(checked, "cell_take"));
+    CHECK(!strstr(first, "cell_take") && !strstr(first, "array_ref_write"));
     free(cleared); free(checked); free(first); free(printed.bytes);
 }
 /* A text grows in place wherever it lives, unless something that runs between

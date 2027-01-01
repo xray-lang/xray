@@ -12,6 +12,7 @@
  *   publishes before any replaced owner retires.
  */
 #include "xnative_place.h"
+#include "xnative_managed_frame.h"
 #include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
@@ -159,8 +160,22 @@ XRAY_API XrtManagedStatus xrt_place_copy_replace(XrtPlace destination, XrtPlace 
     const XrtPlacePublication *publication) {
     return place_replace(destination, source, true, publication);
 }
+/* A frame slot selects no domain and has no guard to ask, so that nothing can
+ * refuse a move between two of them. */
+static XrtManagedStatus frame_move(XrtPlace destination, XrtPlace source) {
+    XRT_PROVEN(!destination.external && !source.external && destination.slot < destination.frame->slot_count &&
+        source.slot < source.frame->slot_count, "a place is one frame slot or one external field");
+    XrtManagedHeader **to = xrt_managed_frame_owner(destination.frame,
+        &xrt_managed_frame_slots(destination.frame)[destination.slot]);
+    XrtManagedHeader **from = xrt_managed_frame_owner(source.frame, &xrt_managed_frame_slots(source.frame)[source.slot]);
+    XRT_PROVEN(*from || source.nulls == XRT_PLACE_NULLABLE, "a Nonnull place holds an owner");
+    XRT_PROVEN(*from || destination.nulls == XRT_PLACE_NULLABLE, "only a Nullable place receives an empty source");
+    if (to != from) xrt_managed_home_replace(to, xrt_managed_home_take(from));
+    return XRT_MANAGED_OK;
+}
 XRAY_API XrtManagedStatus xrt_place_move_replace(XrtPlace destination, XrtPlace source,
     const XrtPlacePublication *publication) {
+    if (destination.frame && source.frame && !publication) return frame_move(destination, source);
     return place_replace(destination, source, false, publication);
 }
 

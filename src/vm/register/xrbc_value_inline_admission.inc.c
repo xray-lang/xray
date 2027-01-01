@@ -22,17 +22,6 @@ static bool rbc_value_inline_operand(const XrRbcModule *module,const XrRbcValueC
     return xrt_value_image_type_owner_free(row) && row->size<=8 && row->kind<XRT_VALUE_STRING &&
         rbc_value_scalar(code,function,value,XR_RBC_BITS);
 }
-/* SUM_NEW of a value whose owners its tag selects moves each owner operand
- * into its payload, so the operand owns its value in this frame: in its own
- * row, or in owner slots it can give up. */
-static bool rbc_value_moved_owner(const XrRbcValueCode *code,uint32_t value) {
-    const XrLirValueHome *home=rbc_value_home(code,value);
-    const XrtManagedFrameSpec *frame=&code->homes->frame;
-    if (!home || home->parameter || home->borrow_source || home->literal_borrow) return false;
-    if (home->value_home) return !home->owner_count;
-    return home->owner_count && home->first_owner<frame->slot_count &&
-        home->owner_count<=frame->slot_count-home->first_owner;
-}
 /* SUM_GET borrows a field the homes made a borrow: the result holds the
  * field's address in a bits register, names the sum it borrows from and owns
  * nothing. A single-Header field is read through its pointer's address; a

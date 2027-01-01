@@ -1,0 +1,123 @@
+// An Array is lent from every kind of place.
+enum Stop {
+    At
+}
+
+struct Box {
+    a: Array<i64>
+    n: i64
+}
+
+class Node {
+    a: Array<i64>
+    box: Box
+
+    init() {
+        this.a = [1, 2, 3]
+        this.box = Box{a: [4, 5, 6], n: 1}
+    }
+
+    grow() {
+        bump(ref this.a)
+    }
+}
+
+var data: Array<i64> = [1, 2, 3]
+var box = Box{a: [7, 8, 9], n: 2}
+var rows: Array<Array<i64>> = [[1, 2], [3, 4]]
+var named: Map<string, Array<i64>> = { "x": [5, 6] }
+var node = Node()
+
+fn bump(a: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] + 1
+    }
+    a.push(0)
+}
+
+fn through(a: ref Array<i64>) {
+    bump(ref a)
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] * 2
+    }
+}
+
+fn fails(a: ref Array<i64>, at: i64) throws(Stop) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] + 1
+        if (i == at) {
+            throw Stop.At
+        }
+    }
+}
+
+bump(ref data)
+through(ref data)
+print(data.toString())
+bump(ref box.a)
+through(ref box.a)
+print(box.a.toString(), box.n)
+bump(ref rows[1])
+through(ref rows[0])
+print(rows.toString())
+bump(ref node.a)
+through(ref node.box.a)
+node.grow()
+print(node.a.toString(), node.box.a.toString())
+
+fn local() {
+    var mine: Array<i64> = [1, 1]
+    var boxed = Box{a: [2, 2], n: 3}
+    const work = () => {
+        bump(ref mine)
+        through(ref boxed.a)
+        print(mine.toString(), boxed.a.toString())
+    }
+    work()
+    work()
+    bump(ref mine)
+    through(ref boxed.a)
+    print(mine.toString(), boxed.a.toString())
+    try {
+        fails(ref mine, 1)
+    } catch (e) {
+        print("caught")
+    }
+    print(mine.toString())
+}
+
+local()
+try {
+    fails(ref data, 0)
+} catch (e) {
+    print("caught")
+}
+try {
+    fails(ref node.a, 2)
+} catch (e) {
+    print("caught")
+}
+print(data.toString(), node.a.toString())
+
+// The function that works on the Array uses variables around it as well.
+fn beside() {
+    var mine: Array<i64> = [1, 2, 3]
+    var words: Array<string> = ["a"]
+    var counts: Array<i64> = [0]
+    var step = 1
+    fn add(a: ref Array<i64>) {
+        for (var i = 0; i < len(a); i++) {
+            a[i] = a[i] + step + len(words)
+            counts[0] += 1
+        }
+        a.push(len(counts))
+    }
+    add(ref mine)
+    words.push("b")
+    counts.push(5)
+    step = 10
+    add(ref mine)
+    print(mine.toString(), words.toString(), counts.toString())
+}
+
+beside()

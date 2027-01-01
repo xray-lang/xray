@@ -11,7 +11,8 @@
  *   a constructor and a write fill it, a take and a release empty it, and every
  *   exit or reconstruction needs it empty. Synchronous parameters borrow the
  *   storage, and an empty Cell admits only a write, a release and a take that
- *   expects it.
+ *   expects it. A function may take out the Array that its caller lends; the
+ *   place then admits only a write, and every exit needs an Array in it.
  */
 enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
 static bool lir_cfg_cell(XrLirType type) {
@@ -32,13 +33,14 @@ typedef struct LirArrayCellFlow {
     const LirGraph *graph;
     uint32_t *owners;
     uint8_t *out, *current;
-    uint32_t count;
+    uint32_t count, cells; /* behind the Cells come the places of the caller */
 } LirArrayCellFlow;
 
 static void lir_array_cell_input(LirArrayCellFlow *flow, uint32_t block) {
     if (!flow->count) return;
     const LirGraph *g = flow->graph;
-    memset(flow->current, block == g->entry ? LIR_ARRAY_CELL_EMPTY : 0, flow->count);
+    memset(flow->current, block == g->entry ? LIR_ARRAY_CELL_EMPTY : 0, flow->cells);
+    memset(flow->current + flow->cells, block == g->entry ? LIR_ARRAY_CELL_OWNED : 0, flow->count - flow->cells);
     for (uint32_t p = g->offsets[block]; p < g->offsets[block + 1]; ++p) {
         uint32_t predecessor = g->predecessors[p];
         const uint8_t *out = &flow->out[(size_t)predecessor * flow->count];
@@ -67,7 +69,7 @@ static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
             flow->current[flow->owners[v->result - 1] - 1] = lir_cfg_cell_filled(flow, v);
         else if (xr_lir_internal_cell_release(v->op) && flow->owners[v->operands[0] - 1])
             flow->current[flow->owners[v->operands[0] - 1] - 1] = LIR_ARRAY_CELL_EMPTY;
-        else if (v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_CELL_WRITE) {
+        else if (v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_ARRAY_REF_WRITE) {
             uint32_t owner = flow->owners[v->operands[0] - 1];
             if (owner) flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_EMPTY : lir_cfg_cell_filled(flow, v);
         }
@@ -112,6 +114,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
                 xr_lir_field_access(v->op) || v->op == XR_LIR_PART || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
+            (v->op == XR_LIR_CELL_TAKE && type == XR_LIR_ARRAY_REF) ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
             (v->op == XR_LIR_PARALLEL_FILL && type == XR_LIR_ARRAY_REF) ||
             lir_cfg_call_argument(v, argument) || v->op == XR_LIR_CALL_INTRINSIC;
@@ -137,7 +140,8 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 (type != XR_LIR_STRING_REF || !owner)) continue;
             /* Only a write, a release and the take that expects it accept a
              * Cell whose owner left. */
-            uint8_t ready = xr_lir_internal_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ||
+            const bool written = (v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_ARRAY_REF_WRITE) && !a;
+            uint8_t ready = xr_lir_internal_cell_release(v->op) || written ||
                     (v->op == XR_LIR_CELL_TAKE && v->bits) ?
                 LIR_ARRAY_CELL_OWNED | LIR_ARRAY_CELL_EMPTY : LIR_ARRAY_CELL_OWNED;
             if (owner && (!flow->current[owner - 1] || (flow->current[owner - 1] & ~ready)))
@@ -151,7 +155,7 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, block + 1, i + 1, &v->source);
                 flow->current[owner - 1] = LIR_ARRAY_CELL_EMPTY;
-            } else if (v->op == XR_LIR_CELL_WRITE && !a && owner) flow->current[owner - 1] = lir_cfg_cell_filled(flow, v);
+            } else if (written && owner) flow->current[owner - 1] = lir_cfg_cell_filled(flow, v);
         }
         if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1]) {
             uint32_t owner = flow->owners[v->result - 1] - 1;
@@ -166,23 +170,29 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                     lir_cfg_reference(flow->module, f->values[v->edges[e].arguments[a] - 1].type))
                     return xr_lir_internal_error(d, "Managed Cell handle cannot transfer on an edge",
                         function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_RET)
-            for (uint32_t c = 0; c < flow->count; ++c)
-                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "Managed Cell owner requires release on each normal exit",
-                        function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_FAIL_RETURN)
-            for (uint32_t c = 0; c < flow->count; ++c)
-                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "Managed Cell owner requires release on each failure exit",
-                        function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_RETURN_ERROR)
-            for (uint32_t c = 0; c < flow->count; ++c)
-                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "Managed Cell owner requires release before returning a business error",
-                        function, block + 1, i + 1, &v->source);
+        const char *exit = v->op == XR_LIR_RET ? "Managed Cell owner requires release on each normal exit" :
+            v->op == XR_LIR_FAIL_RETURN ? "Managed Cell owner requires release on each failure exit" :
+            v->op == XR_LIR_RETURN_ERROR ? "Managed Cell owner requires release before returning a business error" : NULL;
+        for (uint32_t c = 0; exit && c < flow->count; ++c)
+            if (flow->current[c] != (c < flow->cells ? LIR_ARRAY_CELL_EMPTY : LIR_ARRAY_CELL_OWNED))
+                return xr_lir_internal_error(d, c < flow->cells ? exit : "a lent Array has to be back on each exit",
+                    function, block + 1, i + 1, &v->source);
     }
     return XR_LIR_OK;
+}
+
+/* Walks the takes from places of the caller and returns their number. Gives
+ * each of these places its flow owner behind the Cells, with OWNERS. */
+static uint32_t lir_array_places(const XrLirFunctionData *f, uint32_t *owners, uint32_t cells) {
+    uint32_t takes = 0, places = 0;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op != XR_LIR_CELL_TAKE || f->values[v->operands[0] - 1].type != XR_LIR_ARRAY_REF) continue;
+            ++takes;
+            if (owners && !owners[v->operands[0] - 1]) owners[v->operands[0] - 1] = cells + ++places;
+        }
+    return takes;
 }
 
 static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
@@ -202,12 +212,14 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
             return xr_lir_internal_error(d, "Managed Cell requires a real constructor or incoming borrow",
                 function, f->values[v].block, 0, definition ? &definition->source : NULL);
     }
+    const uint32_t cells = count;
+    count += lir_array_places(f, NULL, cells);
     size_t owner_bytes = (size_t)f->value_count * sizeof(uint32_t);
     size_t pairs = (size_t)f->block_count * count;
     if ((f->value_count && owner_bytes / sizeof(uint32_t) != f->value_count) ||
         (count && pairs / count != f->block_count))
         return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "Array Cell flow allocation size overflow");
-    LirArrayCellFlow flow = {.module = m, .function = f, .graph = g, .count = count};
+    LirArrayCellFlow flow = {.module = m, .function = f, .graph = g, .count = count, .cells = cells};
     flow.owners = f->value_count ? xr_malloc(owner_bytes) : NULL;
     flow.out = pairs ? xr_malloc(pairs) : NULL;
     flow.current = count ? xr_malloc(count) : NULL;
@@ -229,7 +241,8 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
             xr_lir_string_role(m, definition) == XR_LIR_STRING_OP_BORROW_CELL))
             flow.owners[v] = flow.owners[definition->operands[0] - 1];
     }
-    XR_DCHECK(owner == count, "each managed Cell constructor has one flow owner");
+    lir_array_places(f, flow.owners, cells);
+    XR_DCHECK(owner == cells, "each managed Cell constructor has one flow owner");
     bool changed = count != 0;
     while (changed) {
         changed = false;

@@ -84,8 +84,82 @@ static void array_cell_invoke_landing(void) {
     }
 }
 
+/* A function may take out the Array that its caller lends. The place then takes
+ * a new Array and nothing else, and every exit needs one in it. */
+static void lent_array_taken(void) {
+    enum { GIVEN_BACK, TAKEN_AGAIN, KEPT, READ_WHILE_OUT, KEPT_ON_ONE_WAY, FROM_A_LOCAL, MODES };
+    static const char *const refusals[MODES] = {NULL, NULL, "a lent Array has to be back on each exit",
+        "use follows release", "a lent Array has to be back on each exit", NULL};
+    for (unsigned mode = GIVEN_BACK; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(lir_array_module(&m));
+        XrLirFunction function = {0};
+        XrLirBlock entry = {0}, left = {0}, right = {0};
+        XrLirType parameter = mode == FROM_A_LOCAL ? XR_LIR_ARRAY_CELL : XR_LIR_ARRAY_REF;
+        XrLirValue place = {0}, taken = {0}, condition = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name = "takes", .name_length = 5,
+            .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_UNIT}, &function));
+        OK(xr_lir_function_parameter(m, function, 0, &place));
+        OK(xr_lir_set_array_shape(m, place, &(XrLirArrayShape){XR_LIR_I64}));
+        OK(xr_lir_define_function(m, function));
+        OK(xr_lir_add_block(m, function, NULL, 0, &entry));
+        const XrLirType owner = XR_LIR_ARRAY;
+        OK(xr_lir_add_block(m, function, &owner, 1, &left));
+        OK(xr_lir_add_block(m, function, &owner, 1, &right));
+        for (unsigned side = 0; side < 2; ++side) {
+            XrLirValue received = {0};
+            OK(xr_lir_block_parameter(m, side ? right : left, 0, &received));
+            OK(xr_lir_set_array_shape(m, received, &(XrLirArrayShape){XR_LIR_I64}));
+        }
+        OK(xr_lir_set_entry(m, function, entry));
+        if (mode == FROM_A_LOCAL) {
+            XrLirValue cell = place;
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op = XR_LIR_ARRAY_BORROW,
+                .type = XR_LIR_ARRAY_REF, .operands = &cell, .operand_count = 1}, &place));
+        }
+        const XrLirInstruction take = {.op = XR_LIR_CELL_TAKE, .type = XR_LIR_ARRAY,
+            .operands = &place, .operand_count = 1};
+        XrLirStatus status = xr_lir_emit_value(m, entry, &take, &taken);
+        CHECK((status == XR_LIR_OK) == (mode != FROM_A_LOCAL));
+        if (mode == FROM_A_LOCAL) {
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        if (mode == READ_WHILE_OUT) {
+            XrLirValue read = {0};
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op = XR_LIR_ARRAY_REF_READ,
+                .type = XR_LIR_ARRAY, .operands = &place, .operand_count = 1}, &read));
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op = XR_LIR_ARRAY_DROP,
+                .type = XR_LIR_UNIT, .operands = &read, .operand_count = 1}));
+        }
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op = XR_LIR_CONST, .type = XR_LIR_I1}, &condition));
+        OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT,
+            .operands = &condition, .operand_count = 1, .edge_count = 2, .edges = {{left, &taken, 1}, {right, &taken, 1}}}));
+        for (unsigned side = 0; side < 2; ++side) {
+            XrLirBlock block = side ? right : left;
+            XrLirValue given[2] = {place};
+            OK(xr_lir_block_parameter(m, block, 0, &given[1]));
+            const bool kept = mode == KEPT || (mode == KEPT_ON_ONE_WAY && side);
+            for (unsigned round = 0; round < (mode == TAKEN_AGAIN ? 2u : 1u); ++round) {
+                if (round) OK(xr_lir_emit_value(m, block, &take, &given[1]));
+                if (!kept) OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op = XR_LIR_ARRAY_REF_WRITE,
+                    .type = XR_LIR_UNIT, .operands = given, .operand_count = 2}));
+                OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op = XR_LIR_ARRAY_DROP,
+                    .type = XR_LIR_UNIT, .operands = &given[1], .operand_count = 1}));
+            }
+            OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op = XR_LIR_RET, .type = XR_LIR_UNIT}));
+        }
+        XrLirDiagnostic diagnostic = {0};
+        status = xr_lir_module_finish(m, &diagnostic);
+        CHECK(status == (refusals[mode] ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+        CHECK(!refusals[mode] || strstr(diagnostic.message, refusals[mode]));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void array_cell_cfg(void) {
     array_cell_invoke_landing();
+    lent_array_taken();
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         XrLirModule *module = NULL;
         OK(lir_array_module(&module));

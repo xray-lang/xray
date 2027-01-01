@@ -192,9 +192,8 @@ static void module_binding_left(void *context) {
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
     const XrtModuleRef *reference = context;
     if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_UNINITIALIZED;
-    XRT_PROVEN(action != XRT_PLACE_MOVE_FROM &&
-        (action != XRT_PLACE_REPLACE ||
-         (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE)),
+    XRT_PROVEN((action != XRT_PLACE_MOVE_FROM && action != XRT_PLACE_REPLACE) ||
+        (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE),
         "a lent State binding is ready and compiled actions respect its mutability");
     (void)reference; (void)action;
     return XRT_MANAGED_OK;

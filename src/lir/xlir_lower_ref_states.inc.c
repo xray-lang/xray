@@ -236,14 +236,11 @@ static bool lower_ref_states_take(LowerFunction *f, uint32_t b) {
     if (!f->kept || b != f->keeper) return true;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (!lower_ref_state(f, p)) continue;
-        const uint32_t cell = f->cell_for[p];
-        XrLirValue place = {0}, empty = {0};
-        const XrLirInstruction read = {.op=XR_LIR_ARRAY_REF_READ, .type=XR_LIR_ARRAY, .operands=&place,
+        XrLirValue place = {0};
+        const XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=XR_LIR_ARRAY, .operands=&place,
             .operand_count=1, .source=lower_source(c)};
         if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, p, &place)) ||
-            !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &f->current[cell])) ||
-            !lower_owner_empty(f, f->blocks[b], cell, &empty) ||
-            !lower_ref_state_put(f, f->blocks[b], p, &empty)) return false;
+            !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &take, &f->current[f->cell_for[p]]))) return false;
         /* The name of the formal is its state from here on. */
         f->values[p] = (XrLirValue){0};
     }
