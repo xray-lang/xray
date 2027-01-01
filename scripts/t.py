@@ -81,7 +81,7 @@ def run(folder: Path, arguments: "list[str]") -> int:
     problems = [f"did not run: {name}" for name in sorted(set(names) - set(quarantine.read_junit(report)))]
     problems += check_quarantine.check(tree.build, report, registered=set(tree.inventory))
     print("\n".join(problems) or "Every known failure and no other")
-    print(f"{len(names)} of {len(tree.inventory)} tests {'failed' if problems else 'passed'}: "
+    print(f"{len(names)} of {len(tree.inventory)} tests {f'ran, {len(problems)} problems' if problems else 'passed'}: "
           f"{built - started:.0f} s to build, {time.perf_counter() - built:.0f} s to run")
     return 1 if problems else 0
 
