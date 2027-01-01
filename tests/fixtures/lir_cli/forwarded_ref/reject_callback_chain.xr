@@ -1,0 +1,10 @@
+// The closure uses the array whose element it gets.
+fn each(xs: ref Array<i64>, f: fn(ref i64)) { for (var i = 0; i < len(xs); i++) { f(ref xs[i]) } }
+fn down(n: i64, xs: ref Array<i64>, f: fn(ref i64)) {
+    if (n > 0) { down(n - 1, ref xs, f) } else { each(ref xs, f) }
+}
+fn start() {
+    var a = [1, 2]
+    down(3, ref a, fn(x: ref i64) { a.push(1) })
+}
+start()

@@ -1,0 +1,34 @@
+// A callback with a ref parameter goes through any number of functions.
+fn each(xs: ref Array<i64>, f: fn(ref i64)) { for (var i = 0; i < len(xs); i++) { f(ref xs[i]) } }
+fn once(xs: ref Array<i64>, f: fn(ref i64)) { each(ref xs, f) }
+fn twice(xs: ref Array<i64>, f: fn(ref i64)) { once(ref xs, f); once(ref xs, f) }
+fn thrice(xs: ref Array<i64>, f: fn(ref i64)) { twice(ref xs, f); once(ref xs, f) }
+fn down(n: i64, xs: ref Array<i64>, f: fn(ref i64)) {
+    if (n > 0) { down(n - 1, ref xs, f) } else { each(ref xs, f) }
+}
+fn hundred(x: ref i64) { x += 100 }
+fn hold(f: fn(ref i64)) { var local = 1; f(ref local); print(local) }
+fn hold2(f: fn(ref i64)) { hold(f) }
+fn make(f: fn(ref fn() -> i64)) { var run = fn() -> i64 { return 1 }; f(ref run); print(run()) }
+fn make2(f: fn(ref fn() -> i64)) { make(f) }
+fn start() {
+    var a = [1, 2]
+    var n = 0
+    thrice(ref a, fn(x: ref i64) { x += 1; n += x })
+    print(a, n)
+    down(3, ref a, fn(x: ref i64) { x += 1; n += x })
+    print(a, n)
+    thrice(ref a, hundred)
+    down(2, ref a, hundred)
+    print(a)
+    for (i in 0..3) {
+        var k = i
+        twice(ref a, fn(x: ref i64) { k += 1; x = k })
+    }
+    print(a)
+    var b = [0]
+    hold2(fn(x: ref i64) { b.push(x); x = len(b) })
+    print(b)
+    make2(fn(run: ref fn() -> i64) { run = fn() -> i64 { return 7 } })
+}
+start()

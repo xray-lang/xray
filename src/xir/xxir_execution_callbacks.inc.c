@@ -118,7 +118,7 @@ static XrXirStatus execution_callback_arguments(void *context, const XirExecutio
         entry.kind = XIR_EXECUTION_CALLBACK_ENTRY;
         entry.parent_kind = parent->kind;
         entry.callback_parameter = p;
-        entry.entry_context = UINT32_MAX;
+        entry.entry_context = entry.entry_caller = UINT32_MAX;
         entry.target = entry.declaration = UINT32_MAX;
         entry.argument_count = entry.capture_count = 0;
         entry.output_function = entry.output_value = UINT32_MAX;
@@ -158,8 +158,10 @@ static XrXirStatus execution_callback_receiver(void *context, const XirExecution
     XirStorageFlowView view = {0};
     XrXirStatus status = xir_storage_flow_view(run->owner->storage, &view);
     if (status != XR_XIR_OK) return status;
-    if (resolved->entry_context >= view.application_count) return XR_XIR_BAD_STRUCTURE;
-    XirStorageApplication app = view.applications[resolved->entry_context];
+    if (resolved->entry_context >= view.application_count || resolved->entry_caller >= view.application_count)
+        return XR_XIR_BAD_STRUCTURE;
+    /* The caller that passed the function keeps what the function captured. */
+    XirStorageApplication app = view.applications[resolved->entry_caller];
     XirExecutionSite parent = execution_pending_site(run->owner, run->entry.index);
     run->entry = parent;
     run->entry.kind = XIR_EXECUTION_CALLBACK_ENTRY;
@@ -168,6 +170,7 @@ static XrXirStatus execution_callback_receiver(void *context, const XirExecution
     run->entry.environment = app.environment; run->entry.order = app.order; run->entry.port = app.port;
     run->entry.parent_kind = app.kind; run->entry.callback_parameter = UINT32_MAX;
     run->entry.entry_context = resolved->entry_context;
+    run->entry.entry_caller = resolved->entry_caller;
     run->entry.output_function = run->entry.output_value = UINT32_MAX;
     return execution_callback_capture(run, resolved);
 }

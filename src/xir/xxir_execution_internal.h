@@ -110,8 +110,10 @@ typedef struct XirExecutionSite {
     XirExecutionSiteKind parent_kind;
     uint32_t callback_parameter;
     /* A receiver invocation uses an existing application to substitute its
-     * symbolic receiver. UINT32_MAX denotes an opaque argument entry. */
-    uint32_t entry_context;
+     * symbolic receiver. UINT32_MAX denotes an opaque argument entry. The
+     * application of entry_context entered the function that runs the
+     * receiver, the one of entry_caller first passed it on. */
+    uint32_t entry_context, entry_caller;
     XirExecutionPort port;
     XrXirType signature;
     uint8_t protocol;

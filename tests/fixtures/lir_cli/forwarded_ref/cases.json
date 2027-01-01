@@ -1,4 +1,14 @@
 {
-  "callback": {"stdout": "42 42\n22342234 22342234\n"},
-  "alias": {"source_error": ":1:83: error: E0382: ref arguments of one call must not alias"}
+  "callback": {
+    "stdout": "42 42\n22342234 22342234\n"
+  },
+  "alias": {
+    "source_error": ":1:83: error: E0382: ref arguments of one call must not alias"
+  },
+  "callback_chain": {
+    "stdout": "[4, 5] 21\n[5, 6] 32\n[405, 406]\n[5, 6]\n2\n[0, 1]\n7\n"
+  },
+  "reject_callback_chain": {
+    "source_error": ":8:5: error: E0382: the ref to the variable `a` conflicts with the call of `down`, which uses it"
+  }
 }

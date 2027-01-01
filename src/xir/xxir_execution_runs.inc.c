@@ -60,14 +60,14 @@ static XrXirStatus execution_run_capture(void *context, const XirExecutionSite *
     if (!holds || binding->count != callee->capture_count)
         return XR_XIR_OK;
     XirExecutionSite site = run->call;
-    if (capture->entry_context != UINT32_MAX) {
+    if (capture->entry_caller != UINT32_MAX) {
         XirStorageFlowView view = {0};
         XrXirStatus status = xir_storage_flow_view(roots->storage, &view);
         if (status != XR_XIR_OK)
             return status;
-        if (capture->entry_context >= view.application_count)
+        if (capture->entry_caller >= view.application_count)
             return XR_XIR_BAD_STRUCTURE;
-        XirStorageApplication app = view.applications[capture->entry_context];
+        XirStorageApplication app = view.applications[capture->entry_caller];
         /* A closure inside another one runs during the same call. */
         site.index = app.site;
         site.parent_kind = app.kind == XIR_EXECUTION_PASSED_RUN ? app.parent_kind : app.kind;
@@ -88,7 +88,7 @@ static XrXirStatus execution_run_capture(void *context, const XirExecutionSite *
     site.argument_count = site.capture_count = callee->capture_count;
     site.output_function = site.output_value = UINT32_MAX;
     site.receiver_function = site.receiver_value = UINT32_MAX;
-    site.callback_parameter = site.entry_context = UINT32_MAX;
+    site.callback_parameter = site.entry_context = site.entry_caller = UINT32_MAX;
     site.native_callable = 0;
     site.remainder = 0;
     site.unresolved = site.invocation_contract = false;

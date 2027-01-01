@@ -165,7 +165,9 @@ done:
 typedef struct ExecutionOrigin {
     uint32_t function, value, environment;
     bool equation;
-    uint32_t entry_context;
+    /* The applications that a function value came through: the one nearest to
+     * the call that runs it, and the one that the walk has reached. */
+    uint32_t entry_context, entry_caller;
     bool storable;
 } ExecutionOrigin;
 
@@ -188,7 +190,7 @@ typedef struct ExecutionOriginWalk {
 
 static uint32_t execution_origin_hash(ExecutionOrigin origin) {
     return xr_hash_int(origin.function) ^ xr_hash_int(origin.value) * 3u ^ xr_hash_int(origin.environment) * 7u ^
-        (origin.equation ? UINT32_C(0x9e3779b9) : 0) ^ xr_hash_int(origin.entry_context) * 11u ^
+        (origin.equation ? UINT32_C(0x9e3779b9) : 0) ^ xr_hash_int(origin.entry_context) * 11u ^ xr_hash_int(origin.entry_caller) * 13u ^
         (origin.storable ? UINT32_C(0x85ebca6b) : 0);
 }
 
@@ -215,7 +217,8 @@ static bool execution_origin_push(ExecutionOriginWalk *walk, ExecutionOrigin ori
         ExecutionOrigin found = walk->items[walk->index[at] - 1];
         if (found.function == origin.function && found.value == origin.value &&
             found.environment == origin.environment && found.equation == origin.equation &&
-            found.entry_context == origin.entry_context && found.storable == origin.storable) return true;
+            found.entry_context == origin.entry_context && found.entry_caller == origin.entry_caller &&
+            found.storable == origin.storable) return true;
         at = (at + 1) & (walk->index_capacity - 1);
     }
     if (walk->count == walk->capacity) {
@@ -284,7 +287,8 @@ static bool execution_origin_incoming(ExecutionOriginWalk *walk, const EffectChe
     }
     bool found = false;
     for (uint32_t a = entries->incoming[origin.function]; a != UINT32_MAX; a = entries->next_application[a]) {
-        execution_origin_push(walk, (ExecutionOrigin){origin.function, origin.value, a, false, a, origin.storable});
+        execution_origin_push(walk, (ExecutionOrigin){origin.function, origin.value, a, false,
+            origin.entry_context == UINT32_MAX && !entries->passed_runs ? a : origin.entry_context, a, origin.storable});
         found = true;
     }
     return found;
@@ -320,7 +324,7 @@ static bool execution_origin_binding(ExecutionOriginWalk *walk, const EffectChec
             roots->function[app.caller_instance].declaration == function) function = app.caller_instance;
         if (environment == XIR_EXECUTION_UNKNOWN_ENVIRONMENT) *unresolved |= XIR_EXECUTION_REMAINDER_OPAQUE;
         else execution_origin_push(walk, (ExecutionOrigin){function, binding.actual_value,
-            environment, false, origin.entry_context, origin.storable});
+            environment, false, origin.entry_context, origin.entry_caller, origin.storable});
         bound = true;
     }
     return bound;
@@ -417,7 +421,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     ExecutionOriginWalk walk = {.memory = {.resources = roots->resources},.entries=request.entries,
         .visit=visit,.context=context,.observe_environment=observe_environment,.footprint=footprint};
     execution_origin_push(&walk, (ExecutionOrigin){function_id, value, environment, false,
-        observe_entries ? UINT32_MAX : 0, false});
+        observe_entries ? UINT32_MAX : 0, observe_entries ? UINT32_MAX : 0, false});
     bool found = false;
     uint32_t unresolved = 0;
     for (uint32_t cursor = 0; cursor < walk.count && walk.status == XR_XIR_OK; ++cursor) {
@@ -490,6 +494,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 capture.environment = origin.environment;
                 capture.capture_environment = origin.environment;
                 capture.entry_context = origin.entry_context;
+                capture.entry_caller = origin.entry_caller;
                 capture.storable_environment = walk.footprint && origin.storable;
                 walk.status = visit(context, &capture);
                 predecessor = found = true;
@@ -500,7 +505,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 EffectCheckFunction source_function = roots->function[roots->node[source].function];
                 uint32_t source_value = source - source_function.first;
                 execution_origin_push(&walk, (ExecutionOrigin){roots->node[source].function,
-                    source_value, origin.environment, source_value >= source_function.values, origin.entry_context, origin.storable});
+                    source_value, origin.environment, source_value >= source_function.values, origin.entry_context,
+                    origin.entry_caller, origin.storable});
                 predecessor = true;
             }
         }
@@ -573,7 +579,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 }
                 uint32_t source_function = !edge.result && edge.function == function.declaration ? origin.function : edge.function;
                 execution_origin_push(&walk, (ExecutionOrigin){source_function, edge.value,
-                    next_environment, edge.result, origin.entry_context, origin.storable || (edge.storable && observe_storable)});
+                    next_environment, edge.result, origin.entry_context, origin.entry_caller,
+                    origin.storable || (edge.storable && observe_storable)});
                 predecessor = true;
             }
         }
