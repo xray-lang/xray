@@ -13,10 +13,6 @@
 #define XXIR_LIBRARY_CATALOG_H
 #include "xxir_checked.h"
 #include "../module/xmodule_resolver.h"
-/* Compiler C interface revision 2 changes input and module-view layouts.
- * The unversioned constructor and resource-array symbols are retired.
- * This is independent of Checked wire and runtime ABI identities. */
-#define XR_XIR_LIBRARY_C_INTERFACE_VERSION 2u
 
 typedef struct XrXirLibraryCatalog XrXirLibraryCatalog;
 /* Binding order is the exact Checked declarations.modules ordinal order. */

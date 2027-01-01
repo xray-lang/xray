@@ -176,9 +176,6 @@
 
 /* ---- Runtime system errors (E04xx, 440-445) ---- */
 #define XR_ERR_MATCH_FAILURE 442
-/* A dynamically resolved cleanup call attempted to suspend or spawn. The
- * guard fires before scheduler or task state is created. */
-#define XR_ERR_DEFER_ASYNC 444
 /* Assertion panic; the XIR fault detail retains the same numeric identity. */
 #define XR_ERR_ASSERTION_FAILED 445
 /* A forced throwing expression converted its original error into a panic. */

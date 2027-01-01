@@ -28,8 +28,6 @@ static inline uint8_t xir_cell_lifetime_origin(XrXirLifetime lifetime) {
     return (uint8_t)(lifetime == XR_XIR_LIFETIME_ACTIVATION ? XR_XIR_CELL_ORIGIN_OWNED :
         lifetime == XR_XIR_LIFETIME_STATIC ? XR_XIR_CELL_ORIGIN_MODULE : XR_XIR_CELL_ORIGIN_SCOPED);
 }
-#define XR_XIR_CELL_ACCESS_ROOT 1u
-#define XR_XIR_CELL_ACCESS_UNKNOWN 2u
 typedef enum XrXirCellProofRole {
     XR_XIR_CELL_PROOF_UNKNOWN, XR_XIR_CELL_PROOF_OWNED_CAPTURE,
     XR_XIR_CELL_PROOF_SCOPED_REF,

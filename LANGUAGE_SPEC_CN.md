@@ -10564,7 +10564,6 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | 代码 | C 名称 | 含义 |
 |--|--|--|
 | `E0442` | `XR_ERR_MATCH_FAILURE` | 运行时 match 失败 |
-| `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup 尝试创建任务或抵达调度器；在任何该类侧效前失败关闭 |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | 断言失败的 panic |
 | `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | `try!` 遇到错误时的 panic |
 

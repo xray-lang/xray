@@ -89,8 +89,7 @@
 #define XR_CPU_PAUSE() __asm__ __volatile__("yield" ::: "memory")
 #else
 #define XR_CPU_PAUSE() ((void) 0)
-#endif  // Cache line size (used for padding to avoid false sharing)
-#define XR_CACHE_LINE 64
+#endif
 
 /* ========== MSVC GCC-builtin Compatibility ========== */
 

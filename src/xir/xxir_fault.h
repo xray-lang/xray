@@ -22,18 +22,7 @@ typedef struct XrXirFaultDetail {
     int64_t index, length;
 } XrXirFaultDetail;
 
-#define XR_XIR_PANIC_DIVIDE 420u
-#define XR_XIR_PANIC_REMAINDER 421u
-#define XR_XIR_PANIC_RANGE 422u
-#define XR_XIR_PANIC_NULL_UNWRAP 413u
 #define XR_XIR_PANIC_BOUNDS 430u
-#define XR_XIR_PANIC_ITERATOR_EXHAUSTED 432u
-#define XR_XIR_PANIC_STRING_SLICE_RANGE 433u
-#define XR_XIR_PANIC_KEY_NOT_FOUND 431u
-#define XR_XIR_PANIC_MATCH 442u
-#define XR_XIR_PANIC_DEFER_ASYNC 444u
-#define XR_XIR_PANIC_ASSERTION 445u
-#define XR_XIR_PANIC_TRY_ASSERT 446u
 
 static inline bool xr_xir_fault_bounds_valid(XrXirFaultDetail fault) {
     return fault.code == XR_XIR_PANIC_BOUNDS && !fault.reserved && fault.length >= 0 &&

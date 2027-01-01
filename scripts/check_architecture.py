@@ -45,9 +45,8 @@ LAYERS = {
 }
 # A checker reads the program tree and never what the parser produced.
 FORBIDDEN_HEADERS = {"xir": "src/frontend/parser/"}
-# The value layouts these files share with the compiler still live in xir.
+# These files share a value layout with the compiler.
 LAYER_EXCEPTIONS = {
-    ("src/runtime/native/xnative_execution.c", "src/xir/xxir_panic.h"),
     ("src/runtime/native/xnative_task.c", "src/types/xty_task_result.h"),
     ("src/runtime/native/xnative_value_plan.h", "src/types/xty_task_result.h"),
 }

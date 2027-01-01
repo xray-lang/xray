@@ -12,7 +12,6 @@
  */
 #include "xnative_execution.h"
 #include "xnative_string_backing.h"
-#include "xir/xxir_panic.h"
 #include "xnative_task_record.h"
 #include "xnative_host_io.h"
 #include "xnative_hash_table.h"

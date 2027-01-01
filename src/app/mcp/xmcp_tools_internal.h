@@ -28,7 +28,6 @@ struct XmcpServer;
  * parser/analyzer plumbing in xmcp_tools_lang.c and the dispatch layer that
  * sizes intermediate buffers. */
 #define XMCP_TOOLS_MAX_CHECK_ERRORS 20
-#define XMCP_TOOLS_CHECK_BUF_SIZE 4096
 
 /* ---- Result helpers ---------------------------------------------------- */
 

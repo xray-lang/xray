@@ -30,7 +30,6 @@
 #include "xxir_class.h"
 #include "xxir_enum.h"
 #include "xxir_error.h"
-#include "xxir_panic.h"
 #include "xxir_equal.h"
 #include "xxir_format.h"
 #include "xxir_nullable.h"

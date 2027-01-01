@@ -50,7 +50,6 @@
 
 // ANSI color codes
 #define XR_CLR_RESET "\033[0m"
-#define XR_CLR_BOLD "\033[1m"
 #define XR_CLR_RED "\033[1;31m"
 #define XR_CLR_YELLOW "\033[1;33m"
 #define XR_CLR_BLUE "\033[1;34m"
@@ -100,26 +99,14 @@ typedef struct XrDiagPolicy {
     bool color;
 } XrDiagPolicy;
 
-typedef struct XrDiagOutput {
-    FILE *stream;
-    void *work_context;
-    bool (*charge)(void *, uint64_t);
-} XrDiagOutput;
-
 static inline bool xr_diag_direct_read(void *context, const char *address, char *output) {
     (void) context; *output = *address; return true;
 }
 static inline bool xr_diag_system_work(void *context, uint64_t amount) {
     (void) context; (void) amount; return true;
 }
-static inline bool xr_diag_output_work(void *context, uint64_t amount) {
-    XrDiagOutput *output = context;
-    return output->charge(output->work_context, amount);
-}
-static inline XrDiagStatus xr_diag_output_write(void *context, char byte) {
-    XrDiagOutput *output = context;
-    if (!output->charge(output->work_context, 1)) return XR_DIAG_RESOURCE;
-    return fputc((unsigned char) byte, output->stream) == EOF ? XR_DIAG_IO : XR_DIAG_OK;
+static inline XrDiagStatus xr_diag_stream_write(void *context, char byte) {
+    return fputc((unsigned char) byte, context) == EOF ? XR_DIAG_IO : XR_DIAG_OK;
 }
 static inline bool xr_diag_charge(XrDiagPolicy *policy, uint64_t amount) {
     if (!policy || policy->status != XR_DIAG_OK) return false;
@@ -497,28 +484,22 @@ static inline XrDiagStatus xr_diag_print_summary_policy(XrDiagPolicy *policy, co
 
 /* Explicit system display callers share the policy algorithm above. */
 static inline const char *xr_diag_find_line_start(const char *source, const char *position) {
-    XrDiagOutput output = {stderr, NULL, xr_diag_system_work};
-    XrDiagPolicy policy = {&output, xr_diag_direct_read, xr_diag_output_write,
-                           xr_diag_output_work, XR_DIAG_OK, false};
+    XrDiagPolicy policy = {stderr, xr_diag_direct_read, xr_diag_stream_write, xr_diag_system_work, XR_DIAG_OK, false};
     return xr_diag_find_line_start_policy(&policy, source, position);
 }
 static inline const char *xr_diag_find_line_end(const char *position) {
-    XrDiagOutput output = {stderr, NULL, xr_diag_system_work};
-    XrDiagPolicy policy = {&output, xr_diag_direct_read, xr_diag_output_write,
-                           xr_diag_output_work, XR_DIAG_OK, false};
+    XrDiagPolicy policy = {stderr, xr_diag_direct_read, xr_diag_stream_write, xr_diag_system_work, XR_DIAG_OK, false};
     return xr_diag_find_line_end_policy(&policy, position);
 }
 static inline void xr_diag_print(XrDiagLevel level, int code, const char *message, const char *file,
                                  int line, int column, int token_len, const char *source, const char *token_start) {
-    XrDiagOutput output = {stderr, NULL, xr_diag_system_work};
-    XrDiagPolicy policy = {&output, xr_diag_direct_read, xr_diag_output_write,
-                           xr_diag_output_work, XR_DIAG_OK, xr_diag_use_color()};
+    XrDiagPolicy policy = {stderr, xr_diag_direct_read, xr_diag_stream_write, xr_diag_system_work, XR_DIAG_OK,
+                           xr_diag_use_color()};
     (void) xr_diag_print_policy(&policy, level, code, message, file, line, column, token_len, source, token_start);
 }
 static inline void xr_diag_print_summary(const char *file, int error_count, int warning_count, int max_errors_reached) {
-    XrDiagOutput output = {stderr, NULL, xr_diag_system_work};
-    XrDiagPolicy policy = {&output, xr_diag_direct_read, xr_diag_output_write,
-                           xr_diag_output_work, XR_DIAG_OK, xr_diag_use_color()};
+    XrDiagPolicy policy = {stderr, xr_diag_direct_read, xr_diag_stream_write, xr_diag_system_work, XR_DIAG_OK,
+                           xr_diag_use_color()};
     (void) xr_diag_print_summary_policy(&policy, file, error_count, warning_count, max_errors_reached);
 }
 

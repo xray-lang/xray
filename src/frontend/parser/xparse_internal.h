@@ -286,7 +286,6 @@ XR_FUNC bool xr_parser_reject_duplicate_assertion_attrs(Parser *parser, XrAttrib
                                                         int count);
 XR_FUNC bool xr_parser_validate_member_attr(Parser *parser, XrAttribute *attr);
 XR_FUNC bool xr_parser_validate_enum_method_attr(Parser *parser, XrAttribute *attr);
-XR_FUNC AstNode *xr_parse_var_declaration(Parser *parser, int is_const);
 XR_FUNC AstNode *xr_parse_single_var_declaration(Parser *parser, int is_const);
 XR_FUNC bool xr_parse_ref_starts(Parser *parser, bool statement);
 XR_FUNC bool xr_parse_ref_rejected(Parser *parser, const char *message);
@@ -317,7 +316,6 @@ XR_FUNC AstNode *xr_parse_static_constructor(Parser *parser, bool is_private);
 /* ========== Module System ========== */
 
 XR_FUNC AstNode *xr_parse_import_declaration(Parser *parser);
-XR_FUNC AstNode *xr_parse_import_from_declaration(Parser *parser, int line);
 XR_FUNC AstNode *xr_parse_export_declaration(Parser *parser);
 
 /* ========== Type Annotations ========== */

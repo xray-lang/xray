@@ -10783,7 +10783,6 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | Code | C name | Meaning |
 |--|--|--|
 | `E0442` | `XR_ERR_MATCH_FAILURE` | runtime match failure |
-| `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup attempted to create a task or reach the scheduler; fails closed before any such side effect |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | Assertion-failure panic |
 | `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | Panic of a `try!` that meets an error |
 

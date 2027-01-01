@@ -21,9 +21,6 @@
  * expression. The text of the literal bounds the work, not a loop of the user. */
 #define XR_XIR_CTFE_LITERAL_STEPS (UINT64_C(4)*1024*1024)
 #define XR_XIR_CTFE_MAX_FRAME_BYTES UINT64_C(65536)
-/* Persistent result keys must include this policy and all actual evaluation and memory limits.
- * A result accepted with a larger ceiling grants no smaller-budget cache hit. */
-#define XR_XIR_CTFE_OUTPUT_POLICY_VERSION UINT32_C(2)
 #define XR_XIR_CTFE_MAX_OUTPUT_BYTES (UINT64_C(8)*1024*1024)
 #define XR_XIR_CTFE_MAX_CALL_DEPTH UINT32_C(128)
 typedef enum XrXirCtfeStatus {

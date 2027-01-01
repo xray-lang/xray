@@ -65,6 +65,4 @@ static inline bool xr_xir_key_type(const XrXirTypes *types,XrXirType type) {
         !variants[v].name.length||!variants[v].name.bytes)return false;
     return true;
 }
-XR_FUNC XrXirValueStatus xr_xir_key_equal(const XrXirValue *left,
-    const XrXirValue *right, XrXirValueAdmission *admission, bool *output);
 #endif // XXIR_KEY_H
