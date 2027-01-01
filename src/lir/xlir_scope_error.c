@@ -105,3 +105,17 @@ XR_FUNC uint32_t xr_lir_scope_member_error(const XrLirModule *m, const XrLirFunc
             xr_lir_scope_thrown(m, f, group, xr_lir_scope_error(f, group)), 0, &member)) return 0;
     return member;
 }
+
+XR_FUNC XrLirType xr_lir_function_scope_thrown(const XrLirModule *m, XrLirFunction f,
+    uint32_t group, XrLirType passed) {
+    if (!xr_lir_module_is_readable(m) || f.module != m || !f.id || f.id > m->function_count)
+        return XR_LIR_TYPE_INVALID;
+    return xr_lir_scope_thrown(m, &m->functions[f.id - 1], group, passed);
+}
+
+XR_FUNC uint32_t xr_lir_function_scope_member_error(const XrLirModule *m, XrLirFunction f,
+    const XrLirInstructionView *spawn) {
+    if (!spawn || !xr_lir_module_is_readable(m) || f.module != m || !f.id || f.id > m->function_count)
+        return 0;
+    return xr_lir_scope_member_error(m, &m->functions[f.id - 1], spawn);
+}

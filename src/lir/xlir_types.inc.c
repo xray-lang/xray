@@ -1059,6 +1059,9 @@ XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirT
     XrLirType error = xr_lir_internal_constructed_data(m, type)->record.arguments[1].type;
     return error == XR_LIR_UNIT ? XR_LIR_TYPE_INVALID : error;
 }
+XR_FUNC XrLirType xr_lir_task_result_error(const XrLirModule *m, XrLirType type) {
+    return xr_lir_module_is_readable(m) ? xr_lir_internal_task_result_error(m, type) : XR_LIR_TYPE_INVALID;
+}
 XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants,
     uint32_t variant_count, XrLirType *output) {

@@ -14,6 +14,11 @@
 #define XLIR_ARRAY_H
 #include "xlir_builder.h"
 
+enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5,
+    /* These families have catalog rows only in a module that uses them. */
+    XR_LIR_ARRAY_REQUESTED_FAMILIES = 8, XR_LIR_ARRAY_FIRST_REQUESTED = XR_LIR_ARRAY_VALUE_FAMILIES,
+    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_FIRST_REQUESTED + XR_LIR_ARRAY_REQUESTED_FAMILIES };
+
 typedef struct XrLirArrayShape {
     XrLirType element;
 } XrLirArrayShape;
@@ -79,6 +84,8 @@ static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic
  * lowering or backend. */
 XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *);
 /* A nonzero index names a required exact inline element in this module. */
+XR_FUNC uint32_t xr_lir_inline_array_count(const XrLirModule *);
+XR_FUNC uint32_t xr_lir_array_layout_family(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);

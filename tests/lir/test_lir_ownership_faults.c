@@ -88,7 +88,7 @@ static void sweep(XrLirModule *input, const XrLirOwnershipTypeFact *types, uint3
     CHECK(occupied_count > input_count && occupied_bytes > input_bytes);
     XrLirOwnershipPlan *saved = output;
     attempt = 0; fail_at = 0;
-    CHECK(xr_lir_internal_ownership_collect(&request, NULL, 0, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
+    CHECK(xr_lir_ownership_plan_collect(&request, NULL, 0, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
         output == saved && !attempt && live_allocations == occupied_count && live_bytes == occupied_bytes);
     fail_at = SIZE_MAX;
     xr_lir_module_destroy(input);

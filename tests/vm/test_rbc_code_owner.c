@@ -14,6 +14,7 @@
 #include "../lir/lir_test_programs.h"
 #include "../lir/lir_text_call_fixture.h"
 #include "lir/xlir_callable.h"
+#include "lir/xlir_internal.h"
 #include "base/xmalloc.h"
 #include "vm/register/xrbc_lir.h"
 #include "xray_native_string_value.h"

@@ -58,7 +58,7 @@ static bool rbc_home_root_append(RbcLirCompiler *c, RbcHomeVector *roots, uint8_
     if (key.environment_function) {
         if (key.environment_function > xr_lir_function_count(c->input))
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"environment root has no exact target");
-        index = array_base + XR_LIR_ARRAY_FAMILY_COUNT + c->input->inline_array_count + key.environment_function - 1;
+        index = array_base + XR_LIR_ARRAY_FAMILY_COUNT + xr_lir_inline_array_count(c->input) + key.environment_function - 1;
     } else if (key.type == XR_LIR_ARRAY) {
         uint32_t family = xr_lir_array_layout_family(c->input,key.array_element);
         if (family == UINT32_MAX)
@@ -77,7 +77,7 @@ static bool rbc_home_roots(RbcLirCompiler *c, const XrLirStateLayout *state, Rbc
     const XrLirModule *input = c->input;
     size_t base = (size_t)XR_LIR_TYPE_COUNT + xr_lir_constructed_type_count(input);
     size_t functions = xr_lir_function_count(input);
-    size_t arrays = (size_t)XR_LIR_ARRAY_FAMILY_COUNT + input->inline_array_count;
+    size_t arrays = (size_t)XR_LIR_ARRAY_FAMILY_COUNT + xr_lir_inline_array_count(input);
     if (base > SIZE_MAX - arrays || functions > SIZE_MAX - base - arrays)
         return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"value root bitmap overflows");
     uint8_t *seen = xr_calloc(base + arrays + functions,1);
@@ -183,7 +183,7 @@ static XrRbcCompileStatus rbc_lir_prepare_values(const XrLirModule *input, XrLir
         XrLirDiagnostic invalid = {0};
         /* Public finish fully verified this exact immutable module. The original
          * paranoid entry check has also finished before any preparation starts. */
-        XrLirStatus collected = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){input,types,fact_count},
+        XrLirStatus collected = xr_lir_ownership_plan_collect(&(XrLirOwnershipRequest){input,types,fact_count},
             ids, count, &preparation->ownership, &invalid);
         if (collected != XR_LIR_OK) {
             status = collected == XR_LIR_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID;

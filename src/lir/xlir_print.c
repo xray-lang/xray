@@ -232,7 +232,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         if (v->op == XR_LIR_SCOPE_BEGIN && v->bits) lir_print_text(p, " isolated");
         if (v->op == XR_LIR_TASK_GATHER) lir_print_text(p, v->bits == XR_LIR_GATHER_ALL ? " all" : " first");
         if (v->op == XR_LIR_EDIT_MARK) lir_print_text(p, v->bits ? " open" : " end");
-        if (xr_lir_internal_separates(v)) lir_print_text(p, " separate");
+        if (xr_lir_retain_separates(v)) lir_print_text(p, " separate");
         lir_print_text(p, " ");
         if (v->op == XR_LIR_CALL_NATIVE) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);

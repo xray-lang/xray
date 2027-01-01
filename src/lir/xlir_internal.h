@@ -28,10 +28,6 @@
 #include "xlir_map.h"
 #include "xlir_ownership.h"
 
-enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5,
-    /* These families have catalog rows only in a module that uses them. */
-    XR_LIR_ARRAY_REQUESTED_FAMILIES = 8, XR_LIR_ARRAY_FIRST_REQUESTED = XR_LIR_ARRAY_VALUE_FAMILIES,
-    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_FIRST_REQUESTED + XR_LIR_ARRAY_REQUESTED_FAMILIES };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and REPEAT_BYTES rows and
  * one APPEND_BYTES row for each receiver. */
@@ -398,7 +394,6 @@ XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *, const XrLirF
     const XrLirBlockData *, uint32_t *owners);
 XR_FUNC void xr_lir_internal_block_multiplicity_free(uint8_t *);
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *, XrLirType);
-XR_FUNC uint32_t xr_lir_array_layout_family(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_array_element_at(uint32_t family);
 XR_FUNC XrLirStatus xr_lir_require_inline_array_element(XrLirModule *, XrLirType);
 /* The element identity of an Array of a Map's values. */
@@ -587,20 +582,6 @@ static inline bool xr_lir_internal_storage_type(const XrLirModule *m, XrLirType 
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && (row->storage || row->shape.kind == XR_LIR_TYPE_MAP || row->shape.kind == XR_LIR_TYPE_SET);
 }
-/* A retain that also gives the value containers of its own. */
-static inline bool xr_lir_internal_separates(const XrLirInstructionView *v) {
-    return (v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_VALUE_RETAIN) &&
-        v->bits == XR_LIR_RETAIN_SEPARATE;
-}
-/* Cold backend collection immediately follows successful verification of this
- * exact unchanged finished module, after all rebuilding transforms. It copies
- * events only; it grants no admission or trust flag. The plan owns every byte
- * and survives module retirement. A consumer must bind its IDs to that module.
- * The supplied constructed facts still come from the common value producer.
- * Pass the same verified function IDs used to produce those physical layouts,
- * or NULL when every function in the module has been included. */
-XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipRequest *,
-    const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **empty, XrLirDiagnostic *);
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *, uint32_t function,
                                                       const XrLirInstructionView *,
                                                       XrLirDiagnostic *);

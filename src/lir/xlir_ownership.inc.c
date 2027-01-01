@@ -525,7 +525,7 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
     *output = plan;
     return XR_LIR_OK;
 }
-XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipRequest *request,
+XR_FUNC XrLirStatus xr_lir_ownership_plan_collect(const XrLirOwnershipRequest *request,
     const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     return lir_plan_receive(request, functions, function_count, output, d);
 }

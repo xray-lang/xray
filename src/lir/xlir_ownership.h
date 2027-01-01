@@ -164,6 +164,20 @@ typedef struct XrLirOwnershipRequest {
     uint32_t type_count;
 } XrLirOwnershipRequest;
 
+/* Copies the events of a finished module that has just been verified and not
+ * changed since; it grants no admission or trust flag. Direct String, Array,
+ * Map and described Record/Nullable owners are modeled, and known POD values
+ * emit no events. The type facts come from the common value producer. Pass the
+ * function IDs that produced those layouts, or NULL for every function of the
+ * module. An operand borrow is an instruction-local use, not permission to
+ * extend a borrow or remove a copy.
+ *
+ * The plan owns every byte, survives the module and has no executor dependency;
+ * its IDs belong to that exact module. Output must be NULL. Failure publishes
+ * nothing and preserves input and output. Diagnostics borrow the source paths
+ * of the input, as in xr_lir_verify. */
+XR_FUNC XrLirStatus xr_lir_ownership_plan_collect(const XrLirOwnershipRequest *,
+    const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **empty, XrLirDiagnostic *);
 XR_FUNC void xr_lir_ownership_plan_destroy(XrLirOwnershipPlan *);
 XR_FUNC uint32_t xr_lir_ownership_function_count(const XrLirOwnershipPlan *);
 XR_FUNC XrLirStatus xr_lir_ownership_function_at(const XrLirOwnershipPlan *,

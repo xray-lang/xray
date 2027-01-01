@@ -854,7 +854,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_record_point(c, v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_record_instruction(c, v, source);
-        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
+        if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_sum_point(v)) {
@@ -874,13 +874,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_array_point(c, v) || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) {
         uint32_t source = c_array_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_array_instruction(c, v, source);
-        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
+        if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_map_point(c, v) || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
         uint32_t source = c_map_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_map_instruction(c, v, source);
-        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
+        if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_value_ref_point(c, v)) {

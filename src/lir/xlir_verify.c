@@ -61,6 +61,20 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
     return XR_LIR_TYPE_INVALID;
 }
 
+XR_FUNC XrLirType xr_lir_value_task_error(const XrLirModule *m, XrLirValue value) {
+    if (!xr_lir_module_is_readable(m) || value.module != m || !value.function ||
+        value.function > m->function_count) return XR_LIR_TYPE_INVALID;
+    const XrLirFunctionData *function = &m->functions[value.function - 1];
+    if (!value.id || value.id > function->value_count) return XR_LIR_TYPE_INVALID;
+    XrLirType type = function->values[value.id - 1].type;
+    if (type == XR_LIR_ERASED_ERROR)
+        return xr_lir_internal_task_error_projection(m, function, value.id);
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row) return XR_LIR_TYPE_INVALID;
+    if (row->shape.kind == XR_LIR_TYPE_NULLABLE) type = row->shape.element;
+    return xr_lir_internal_task_result_error(m, type);
+}
+
 /* A report names a typed error through its metadata literal. An erased Error
  * carries its own metadata, so it takes none. */
 static bool lir_error_report(const XrLirModule *m, XrLirType type, uint64_t literal) {
@@ -1103,7 +1117,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY && v->op != XR_LIR_TASK_GATHER &&
         v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !lir_nullable_bits(m, f, v) &&
-        !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) &&
+        !(xr_lir_retain_separates(v) && xr_lir_internal_storage_type(m, v->type)) &&
         !(xr_lir_indirect_call(v->op) && v->bits == XR_LIR_CALL_SYNC) && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&

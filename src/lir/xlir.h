@@ -327,6 +327,7 @@ typedef struct XrLirFunctionView {
     /* Business errors follow the declaration. Cancellation is delivered only
      * where a task may suspend. */
     bool may_error, may_suspend, suspend_conditional;
+    bool test_error_boundary, test_deadline_guarded;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming specialization. A name the
@@ -395,6 +396,11 @@ static inline bool xr_lir_indirect_wait(const XrLirInstructionView *v) {
 static inline bool xr_lir_typed_invoke(XrLirOp op) {
     return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_STRING_DECODE;
 }
+/* A retain that also gives the value containers of its own. */
+static inline bool xr_lir_retain_separates(const XrLirInstructionView *v) {
+    return (v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_MAP_RETAIN ||
+        v->op == XR_LIR_VALUE_RETAIN) && v->bits == XR_LIR_RETAIN_SEPARATE;
+}
 
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. An await's second
@@ -462,6 +468,14 @@ XR_FUNC XrLirStatus xr_lir_block_may_repeat(const XrLirModule *, XrLirBlock, boo
 XR_FUNC XrLirStatus xr_lir_instruction_view(const XrLirModule *, XrLirBlock, uint32_t ordinal,
                                             XrLirInstructionView *);
 XR_FUNC XrLirStatus xr_lir_value_type(const XrLirModule *, XrLirValue, XrLirType *);
+/* Scope error queries over a finished module handle. */
+XR_FUNC XrLirType xr_lir_function_scope_thrown(const XrLirModule *, XrLirFunction,
+    uint32_t group, XrLirType passed);
+XR_FUNC uint32_t xr_lir_function_scope_member_error(const XrLirModule *, XrLirFunction,
+    const XrLirInstructionView *spawn);
+/* Declared business error of a TaskResult type or a value carrying one. */
+XR_FUNC XrLirType xr_lir_task_result_error(const XrLirModule *, XrLirType);
+XR_FUNC XrLirType xr_lir_value_task_error(const XrLirModule *, XrLirValue);
 /* Builtin names are context-free; constructed shapes use the module type query. */
 XR_FUNC const char *xr_lir_type_name(XrLirType type);
 XR_FUNC const char *xr_lir_op_name(XrLirOp op);

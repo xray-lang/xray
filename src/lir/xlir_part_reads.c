@@ -83,7 +83,7 @@ static bool part_of(const XrLirModule *m, const XrLirFunctionData *f, const XrLi
 }
 /* A second reference to a value that never changes while the first one lives. */
 static bool part_shares(const XrLirModule *m, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_VALUE_RETAIN && !xr_lir_internal_separates(v) && xr_lir_internal_part_inline(m, v->type);
+    return v->op == XR_LIR_VALUE_RETAIN && !xr_lir_retain_separates(v) && xr_lir_internal_part_inline(m, v->type);
 }
 /* Whether anything in F could be read where it lies. Most functions have
  * nothing of the kind, and then neither the scan nor a new module is made. */

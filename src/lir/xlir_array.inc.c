@@ -29,6 +29,9 @@ XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType type) {
         if (lir_array_elements[family] == type) return family;
     return UINT32_MAX;
 }
+XR_FUNC uint32_t xr_lir_inline_array_count(const XrLirModule *m) {
+    return xr_lir_module_is_readable(m) ? m->inline_array_count : 0;
+}
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *m, XrLirType type) {
     return m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count
         ? m->types[type - XR_LIR_TYPE_COUNT].inline_array_ordinal : 0;

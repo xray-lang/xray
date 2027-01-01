@@ -45,7 +45,7 @@ static inline XrLirStatus lir_ownership_plan(const XrLirOwnershipRequest *reques
     XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     if (d) memset(d, 0, sizeof(*d));
     XrLirStatus status = xr_lir_verify(request->module, d);
-    return status == XR_LIR_OK ? xr_lir_internal_ownership_collect(request, NULL, 0, output, d) : status;
+    return status == XR_LIR_OK ? xr_lir_ownership_plan_collect(request, NULL, 0, output, d) : status;
 }
 
 static inline uint32_t lir_ownership_fact_count(const XrLirOwnershipPlan *plan) {

@@ -43,8 +43,12 @@ LAYERS = {
     "api": FOUNDATION | {"module", "toolchain", "types", "xir"},
     "app": FOUNDATION | {"api", "frontend", "lir", "module", "runtime", "toolchain", "types", "vm", "xir"},
 }
-# A checker reads the program tree and never what the parser produced.
-FORBIDDEN_HEADERS = {"xir": "src/frontend/parser/"}
+# A checker reads the program tree and never what the parser produced. The VM
+# reads LIR through its views and never through the rows behind them.
+FORBIDDEN_HEADERS = {
+    "xir": ("src/frontend/parser/",),
+    "vm": ("src/lir/xlir_internal.h", "src/lir/xlir_scope_error.h"),
+}
 OVERSIZE = {
     "src/vm/register/xrbc_lir.c",
     "src/xir/xxir_source.c",
@@ -118,7 +122,7 @@ def check(root: Path) -> list[str]:
             continue
         for match in INCLUDE.finditer(text):
             target = resolve(path, match.group(1), files, by_name)
-            if target and target.startswith(FORBIDDEN_HEADERS.get(layer, "-")):
+            if target and target.startswith(FORBIDDEN_HEADERS.get(layer, ())):
                 problems.append(f"{path}: {layer} must not include {target}")
             if target is None or layer_of(target) in (layer, *LAYERS[layer]):
                 continue

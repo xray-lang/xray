@@ -113,7 +113,7 @@ static void c_values_prepare(LirC *c) {
                 const XrLirInstructionView *made = &body->blocks[b].instructions[n].view;
                 if (made->op == XR_LIR_FUNCTION_REF && made->bits == XR_LIR_CLOSURE_OWNED)
                     environments[made->callee - 1] = 1;
-                separates |= made->op == XR_LIR_VALUE_RETAIN && xr_lir_internal_separates(made);
+                separates |= made->op == XR_LIR_VALUE_RETAIN && xr_lir_retain_separates(made);
                 array_equality |= made->op == XR_LIR_ARRAY_EQUAL;
                 if (c->views && !fixed_windows && made->op == XR_LIR_CALL_INTRINSIC) {
                     XrLirSliceIntrinsic shape = {0};
@@ -223,7 +223,7 @@ static void c_values_prepare(LirC *c) {
     const XrLirOwnershipTypeFact *facts = NULL; uint32_t fact_count = 0;
     if (!c_request_poll(c) || !c_value_layout_status(c, xr_lir_value_layouts_ownership(c->value_layouts, &facts, &fact_count))) return;
     XrLirDiagnostic invalid = {0};
-    XrLirStatus status = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){module, facts, fact_count},
+    XrLirStatus status = xr_lir_ownership_plan_collect(&(XrLirOwnershipRequest){module, facts, fact_count},
         NULL, 0, &c->ownership, &invalid);
     if (status != XR_LIR_OK) {
         c->function.id = invalid.function; c->block = invalid.block; c->instruction = invalid.instruction; c->source = invalid.source;

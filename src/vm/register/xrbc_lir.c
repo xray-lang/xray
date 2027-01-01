@@ -37,8 +37,7 @@
 #include "xrbc_code_owner.h"
 #include "lir/xlir_state_projection.h"
 #include "lir/xlir_value_image.h"
-#include "lir/xlir_internal.h"
-#include "lir/xlir_scope_error.h"
+#include "lir/xlir_ownership.h"
 #include "base/xmalloc.h"
 #include "base/xchecks.h"
 #include <string.h>
@@ -1593,7 +1592,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         --spawn.operand_count;
         return rbc_lir_instruction(c, &spawn) &&
             rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]],
-                xr_lir_scope_member_error(c->input, &c->input->functions[c->function.id - 1], i), 0, 0);
+                xr_lir_function_scope_member_error(c->input, c->function, i), 0, 0);
     }
     case XR_LIR_GO: {
         uint32_t name = 0;
@@ -2505,8 +2504,11 @@ static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunctio
     XrRbcCodeImage *image = xr_calloc(1, sizeof(*image));
     if (!image) return false;
     bool has_error_roots = startup;
-    for (uint32_t i = 0; i < action_count && !has_error_roots; ++i)
-        has_error_roots = actions[i].module->functions[actions[i].id - 1].test_error_boundary;
+    for (uint32_t i = 0; i < action_count && !has_error_roots; ++i) {
+        XrLirFunctionView view;
+        if (xr_lir_function_view(actions[i].module, actions[i], &view) == XR_LIR_OK)
+            has_error_roots = view.test_error_boundary;
+    }
     if (has_error_roots) {
         size_t count = program->module.function_count;
         image->uncaught_error_roots = xr_calloc(count, sizeof(*image->uncaught_error_roots));
@@ -2516,9 +2518,10 @@ static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunctio
         }
         image->uncaught_error_roots[0] = startup;
         for (uint32_t i = 0; i < action_count; ++i) {
+            XrLirFunctionView view;
             XR_DCHECK(action_entries[i] < count, "physical action was resolved during compilation");
-            image->uncaught_error_roots[action_entries[i]] =
-                actions[i].module->functions[actions[i].id - 1].test_error_boundary;
+            if (xr_lir_function_view(actions[i].module, actions[i], &view) == XR_LIR_OK)
+                image->uncaught_error_roots[action_entries[i]] = view.test_error_boundary;
         }
     }
     if (deadlines.count) {
@@ -2944,7 +2947,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     XrLirFunctionView root;
     if (!output || *output || entry.module != input ||
         xr_lir_function_view(input, entry, &root) != XR_LIR_OK ||
-        input->functions[entry.id - 1].test_error_boundary || input->functions[entry.id - 1].test_deadline_guarded)
+        root.test_error_boundary || root.test_deadline_guarded)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid module, root or output",
             (XrLirSource) {0});
     bool verify = selection.deadlines.count != 0;

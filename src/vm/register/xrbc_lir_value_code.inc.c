@@ -28,9 +28,11 @@ static void rbc_lir_value_codes_free(XrRbcValueCode **codes, size_t count) {
 }
 static bool rbc_lir_scalar_ref_call(const RbcLirCompiler *c, const XrLirInstructionView *instruction) {
     if (instruction->op != XR_LIR_CALL) return false;
-    const XrLirFunctionData *target = &c->input->functions[instruction->callee - 1];
-    for (uint32_t p = 0; p < target->parameter_count; ++p)
-        if (target->parameter_types[p] == XR_LIR_I64_REF) return true;
+    XrLirFunctionView target;
+    if (xr_lir_function_view(c->input, (XrLirFunction){c->input, instruction->callee}, &target) != XR_LIR_OK)
+        return false;
+    for (uint32_t p = 0; p < target.parameter_count; ++p)
+        if (target.parameter_types[p] == XR_LIR_I64_REF) return true;
     return false;
 }
 /* A body that takes a value of several words from its environment gets it as a
@@ -134,14 +136,7 @@ static bool rbc_lir_image_row(RbcLirCompiler *c, XrLirType type, uint32_t *row) 
 }
 
 static XrLirType rbc_lir_task_value_error(XrLirFunction f, uint32_t value) {
-    const XrLirFunctionData *function = &f.module->functions[f.id - 1];
-    XrLirType type = function->values[value - 1].type;
-    if (type == XR_LIR_ERASED_ERROR)
-        return xr_lir_internal_task_error_projection(f.module, function, value);
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(f.module, type);
-    if (!row) return XR_LIR_TYPE_INVALID;
-    if (row->shape.kind == XR_LIR_TYPE_NULLABLE) type = row->shape.element;
-    return xr_lir_internal_task_result_error(f.module, type);
+    return xr_lir_value_task_error(f.module, (XrLirValue){f.module, f.id, value});
 }
 
 static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
@@ -205,7 +200,7 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         code->string_binding_setup |= c->homes && c->homes->owned_frame_needed &&
             xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v});
         if (rbc_lir_common_value(c, v)) continue;
-        if (c->input->functions[c->function.id - 1].values[v - 1].type == XR_LIR_I1) {
+        if (rbc_lir_value_type(c, v) == XR_LIR_I1) {
             if (!boolean_values) {
                 boolean_values = xr_calloc((size_t)c->view.value_count / 8u + 1u, 1);
                 if (!boolean_values)
@@ -348,8 +343,8 @@ static bool rbc_lir_error_probe(RbcLirCompiler *c, const XrLirInstructionView *i
     if (literal) {
         /* An isolated group describes the error of a member, not its own. */
         const XrLirType received = rbc_lir_value_type(c, probe->result);
-        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_scope_thrown(c->input,
-            &c->input->functions[c->function.id - 1], i->operands[0], received) : received;
+        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_function_scope_thrown(c->input,
+            c->function, i->operands[0], received) : received;
     }
     return !literal || rbc_lir_error_literal(c, literal, &probe->index);
 }
@@ -392,7 +387,9 @@ static bool rbc_lir_scope_error_join(RbcLirCompiler *c, const XrLirInstructionVi
 }
 static bool rbc_lir_value_display(RbcLirCompiler *c,const XrLirInstructionView *i,XrRbcValueAccess *access) {
     XrLirType type=rbc_lir_value_type(c,i->operands[0]);
-    if (xr_lir_format_display_type(c->input, type, c->input->functions[c->function.id - 1].values[i->operands[0] - 1].array_element) ||
+    XrLirArrayShape shape={0};
+    xr_lir_array_shape_view(c->input,(XrLirValue){c->input,c->function.id,i->operands[0]},&shape);
+    if (xr_lir_format_display_type(c->input, type, shape.element) ||
         xr_lir_json_scalar_type(c->input, type)) {
         access->operation = XR_RBC_VALUE_DISPLAY;
         return true;
@@ -792,7 +789,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_MAP_RETAIN: case XR_LIR_ARRAY_RETAIN:
     case XR_LIR_STRING_RETAIN:
         access.operation = XR_RBC_VALUE_COPY;
-        access.index = xr_lir_internal_separates(i);
+        access.index = xr_lir_retain_separates(i);
         break;
     case XR_LIR_PARAMETER_ADOPT: access.operation = XR_RBC_VALUE_PARAMETER_ADOPT; break;
     case XR_LIR_CLASS_ADOPT:
@@ -1019,7 +1016,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_SUM_NEW;
         access.index = (uint32_t)i->bits;
         if (access.index == XR_XIR_TASK_RESULT_ERROR && i->operand_count == 1) {
-            XrLirType bound = xr_lir_internal_task_result_error(c->input, i->type);
+            XrLirType bound = xr_lir_task_result_error(c->input, i->type);
             if (bound) {
                 XrLirType member = rbc_lir_task_value_error(c->function, i->operands[0]);
                 if (bound != member) {
