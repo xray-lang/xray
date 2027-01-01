@@ -80,7 +80,6 @@ static void entry_text_boundaries(const char *script_path) {
     XrXirLibraryCatalog *catalog=real_catalog(&context);
     CHECK(snprintf(path,sizeof(path),"%s\\sub\\text.xr",root_path)>0);
     CHECK(xr_source_authority_open_input(&context,&input,catalog,&parse_limits,&authority,NULL)==XR_MANIFEST_OK);
-    CHECK(xr_source_authority_catalog(authority)==catalog);
     xr_source_authority_close(authority);authority=NULL;
     XrCompileResources *foreign=NULL;CHECK(xr_compile_resources_new(&entry_text_limits,&foreign)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext wrong={foreign,xr_xir_compile_default_limits()};before=attempts;

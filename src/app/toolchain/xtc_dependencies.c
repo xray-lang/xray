@@ -426,22 +426,11 @@ XR_FUNC XrXirTargetStatus xtc_dependencies_parse(XrCompileResources *resources,
     }
     *output = p.facts; return XR_XIR_TARGET_OK;
 }
-XR_FUNC XrCompileResources *xtc_dependencies_resources(const XrDependencyFacts *facts) {
-    return facts ? facts->resources : NULL;
-}
-XR_FUNC XrXirTargetStatus xtc_dependencies_status(const XrDependencyFacts *facts) {
-    return facts ? XR_XIR_TARGET_OK : XR_XIR_TARGET_INVALID;
-}
 XR_FUNC uint32_t xtc_dependencies_count(const XrDependencyFacts *facts) { return facts ? facts->count : 0; }
 XR_FUNC const XrDependencyRecord *xtc_dependencies_record(const XrDependencyFacts *facts, uint32_t index) {
     return facts && index < facts->count ? &facts->records[index] : NULL;
 }
 XR_FUNC const char *xtc_dependencies_target(const XrDependencyFacts *facts) { return facts ? facts->target : NULL; }
-XR_FUNC XrXirTargetStatus xtc_dependencies_response_facts(const XrDependencyFacts *facts,
-    XrDependencyResponseFacts *output) {
-    if (!facts || !output) return XR_XIR_TARGET_INVALID;
-    *output = XR_DEPENDENCY_NO_REFERENCE_IN_CAPTURED_ARGV; return XR_XIR_TARGET_OK;
-}
 XR_FUNC void xtc_dependencies_free(XrDependencyFacts *facts) {
     if (!facts) return;
     xr_compile_resources_free(facts->records); xr_compile_resources_free(facts->text);

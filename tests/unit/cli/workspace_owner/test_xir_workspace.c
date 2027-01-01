@@ -90,7 +90,6 @@ static void basics(const char *parent) {
     XrCompileResources *resources = sdk_ledger(&sdk_unlimited); XtcXirWorkspace *owner = NULL;
     XtcXirWorkspaceRequest request = request_for(parent);
     CHECK(xtc_xir_workspace_new(resources, &request, &owner) == XTC_XIR_WORKSPACE_OK);
-    CHECK(xtc_xir_workspace_resources(owner) == resources);
     CHECK(!xtc_xir_workspace_paths(owner)->root);
     CHECK(xtc_xir_workspace_create(owner) == XTC_XIR_WORKSPACE_OK);
     CHECK(xtc_xir_workspace_create(owner) == XTC_XIR_WORKSPACE_INVALID);
@@ -119,7 +118,7 @@ static void busy_regular_file(const char *parent) {
     CHECK(reader != INVALID_HANDLE_VALUE);
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         CHECK(xtc_xir_workspace_close(&owner, 1000) == XTC_XIR_WORKSPACE_SHARING_RETRY && owner);
-        CHECK(xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_OK);
+        CHECK(xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_OK);
         CHECK(GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES);
     }
     CHECK(CloseHandle(reader));
@@ -282,7 +281,7 @@ static void arguments_and_depth(const char *parent) {
     CHECK(xtc_xir_workspace_close(&owner, 1000) == XTC_XIR_WORKSPACE_BUDGET && owner);
     CHECK(sdk_stats(resources).allocation_count == stats.allocation_count &&
         sdk_stats(resources).allocated_bytes == stats.allocated_bytes &&
-        xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_BUDGET);
+        xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_BUDGET);
     CHECK(RemoveDirectoryA(path)); drain(&owner, 1); xr_compile_resources_release(resources); CHECK(!runtime_live);
     puts("argument/output preservation, no-I/O new, copied producer text, directory depth bound PASS");
 }
@@ -301,7 +300,7 @@ static void memory_owner_reuse(const char *parent) {
         CHECK(limits.memory_limit <= SIZE_MAX);
         CHECK(xr_compile_resources_alloc(resources, (size_t)limits.memory_limit, &rejected) ==
             XR_COMPILE_RESOURCE_MEMORY_LIMIT && !rejected);
-        CHECK(runtime_attempts == attempts && xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_OK);
+        CHECK(runtime_attempts == attempts && xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_OK);
         drain(&owner, 1);
         CHECK(runtime_attempts == attempts && sdk_stats(resources).held_bytes == baseline);
     }
@@ -354,7 +353,7 @@ static void enumerated_child_open(const char *parent, bool disappears) {
             (unsigned long)last_relative_open, error, (unsigned)status);
         CHECK(error == ERROR_FILE_NOT_FOUND);
         CHECK(status == XTC_XIR_WORKSPACE_PENDING && owner->frame_count == 2 && owner->frames[1].restart);
-        CHECK(xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_OK);
+        CHECK(xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_OK);
     } else {
         io_error = ERROR_PATH_NOT_FOUND;
         io_fail_at = before;
@@ -453,7 +452,7 @@ static void fixed_identity_retry(const char *parent) {
     CHECK(xtc_xir_workspace_close(&owner, 1) == XTC_XIR_WORKSPACE_PENDING && !corrupt_identity);
     CHECK(owner && owner->frames[1].handle && owner->frames[1].state == 10);
     CHECK(xtc_xir_workspace_close(&owner, 1) == XTC_XIR_WORKSPACE_IDENTITY_MISMATCH);
-    CHECK(xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_IDENTITY_MISMATCH);
+    CHECK(xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_IDENTITY_MISMATCH);
     drain(&owner, 1); xr_compile_resources_release(resources); CHECK(!runtime_live && !owner_handle_count);
     puts("fixed child ID rejection retains anchor/creation ID and reacquires cleanup pin on retry PASS");
 }
@@ -564,7 +563,7 @@ static void replacement(const char *parent, unsigned which) {
         CHECK(!MoveFileA(original, moved) && GetLastError() == ERROR_SHARING_VIOLATION);
         corrupt_identity = true;
         CHECK(xtc_xir_workspace_close(&owner, 1000) == XTC_XIR_WORKSPACE_IDENTITY_MISMATCH);
-        CHECK(owner && !corrupt_identity && xtc_xir_workspace_status(owner) == first);
+        CHECK(owner && !corrupt_identity && xtc_xir_workspace_diagnostic(owner)->status == first);
         drain(&owner, 1); xr_compile_resources_release(resources); CHECK(!runtime_live && !owner_handle_count); return;
     }
     DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
@@ -611,7 +610,8 @@ static void replacement(const char *parent, unsigned which) {
     FILE_ID_INFO restored_id = fixture_identity(restored);
     CHECK(workspace_identity_equal(&restored_id, &original_id));
     CHECK(CloseHandle(restored) && CloseHandle(original_pin));
-    CHECK(xtc_xir_workspace_status(owner) == (first == XTC_XIR_WORKSPACE_OK ? XTC_XIR_WORKSPACE_IDENTITY_MISMATCH : first));
+    CHECK(xtc_xir_workspace_diagnostic(owner)->status ==
+        (first == XTC_XIR_WORKSPACE_OK ? XTC_XIR_WORKSPACE_IDENTITY_MISMATCH : first));
     drain(&owner, 1); xr_compile_resources_release(resources); CHECK(!runtime_live && !owner_handle_count);
     printf("fixed directory %u replacement preserved through refusal and original identity restored PASS\n", which);
 }
@@ -658,7 +658,7 @@ static void root_reparse_refusal(const char *parent) {
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL); CHECK(handle != INVALID_HANDLE_VALUE);
     struct { DWORD tag; WORD bytes, reserved; } data = {IO_REPARSE_TAG_MOUNT_POINT, 0, 0}; DWORD returned = 0;
     CHECK(DeviceIoControl(handle, FSCTL_DELETE_REPARSE_POINT, &data, sizeof(data), NULL, 0, &returned, NULL)); CHECK(CloseHandle(handle));
-    CHECK(xtc_xir_workspace_status(owner) == XTC_XIR_WORKSPACE_IO);
+    CHECK(xtc_xir_workspace_diagnostic(owner)->status == XTC_XIR_WORKSPACE_IO);
     drain(&owner, 1); CHECK(DeleteFileA(marker) && RemoveDirectoryA(outside));
     xr_compile_resources_release(resources); CHECK(!runtime_live && !owner_handle_count);
     puts("original partial root changed to junction rejects before enumeration; outside bytes survive; retry PASS");

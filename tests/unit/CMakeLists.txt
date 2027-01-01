@@ -545,7 +545,7 @@ set_tests_properties(test_program_native_entropy_cli PROPERTIES
 
 xray_c_test(test_cli_spec cli/test_cli_spec.c ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_spec.c
     ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_parser.c ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_help.c
-    ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_output.c
+    ${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c
     INCLUDE ${PROJECT_SOURCE_DIR}/src/app/cli)
 if(WIN32)
     target_sources(test_cli_spec PRIVATE

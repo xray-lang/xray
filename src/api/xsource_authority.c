@@ -23,7 +23,6 @@ struct XrSourceAuthority {
     XrModuleIdentityAuthority script_authority;
     char *script_root;
     char *entry_path;
-    char *logical_path;
     XrModuleOverlay *overlay;
     const XrXirLibraryCatalog *libraries;
 };
@@ -194,7 +193,6 @@ XR_FUNC void xr_source_authority_close(XrSourceAuthority *authority) {
     xr_lockfile_free_owned(authority->lockfile);xr_project_free_owned(authority->project);
     xr_compile_module_overlay_free(authority->overlay);
     xr_compile_resources_free(authority->entry_path);
-    xr_compile_resources_free(authority->logical_path);
     xr_compile_resources_free(authority->script_root);xr_compile_resources_free(authority);
 }
 static XrManifestStatus authority_validate_text(XrIoContext *io,const XrSourceEntryInput *input,
@@ -283,7 +281,6 @@ XR_FUNC XrManifestStatus xr_source_authority_open_input(const XrXirCompileContex
         }
     }
     if(status==XR_MANIFEST_OK) {
-        if (input->kind != XR_SOURCE_ENTRY_TEXT) { authority->logical_path=logical; logical=NULL; }
         if((&io)->status == XR_OS_IO_OK){*output=authority;authority=NULL;}
         else status=authority_status(io.status);
     }
@@ -301,9 +298,6 @@ XR_FUNC XrManifestStatus xr_source_authority_open(const XrXirCompileContext *con
 XR_FUNC const char *xr_source_authority_source_path(const XrSourceAuthority *authority) {
     return authority?authority->entry_path:NULL;
 }
-XR_FUNC const char *xr_source_authority_logical_path(const XrSourceAuthority *authority) {
-    return authority?authority->logical_path:NULL;
-}
 XR_FUNC const XrModuleOverlayInput *xr_source_authority_overlay(const XrSourceAuthority *authority) {
     if(!authority || !authority->overlay)return NULL;
     size_t count=0;const XrModuleOverlayEntry *entries=xr_compile_module_overlay_entries(authority->overlay,&count);
@@ -314,5 +308,3 @@ XR_FUNC const XrModuleIdentityAuthority *xr_source_authority_entry(const XrSourc
 }
 XR_FUNC const XrProject *xr_source_authority_project(const XrSourceAuthority *authority) { return authority?authority->project:NULL; }
 XR_FUNC XrLockfile *xr_source_authority_lockfile(const XrSourceAuthority *authority) { return authority?authority->lockfile:NULL; }
-XR_FUNC const XrXirLibraryCatalog *xr_source_authority_catalog(const XrSourceAuthority *authority) { return authority?authority->libraries:NULL; }
-XR_FUNC const XrXirCompileContext *xr_source_authority_context(const XrSourceAuthority *authority) { return authority?&authority->context:NULL; }

@@ -88,9 +88,6 @@ XR_FUNC XrJsonValue *xmcp_handle_initialize(XmcpServer *server, XrJsonValue *par
 /* Send a JSON-RPC notification to the client (no id, no response). */
 XR_FUNC void xmcp_send_notification(XmcpServer *server, const char *method, XrJsonValue *params);
 
-/* Send a log message notification (notifications/message). */
-XR_FUNC void xmcp_send_log_notification(XmcpServer *server, const char *level, const char *message);
-
 /* Send a progress notification (notifications/progress).
  * progress_token is the cloned _meta.progressToken value (string or number);
  * NULL means no progress requested.  progress and total are 0-based. */

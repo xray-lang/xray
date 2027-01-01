@@ -41,19 +41,6 @@ XR_FUNC void xmcp_send_notification(XmcpServer *server, const char *method, XrJs
     xjson_free(msg);
 }
 
-XR_FUNC void xmcp_send_log_notification(XmcpServer *server, const char *level, const char *message) {
-    XR_DCHECK(server != NULL, "xmcp_send_log_notification: NULL server");
-    XR_DCHECK(level != NULL, "xmcp_send_log_notification: NULL level");
-    XR_DCHECK(message != NULL, "xmcp_send_log_notification: NULL message");
-    if (server->lifecycle_state != XMCP_LIFECYCLE_READY)
-        return;
-
-    XrJsonValue *params = xjson_new_object();
-    XMCP_JSON_STRING(params, "level", level);
-    xmcp_json_set(params, "data", xjson_new_string(message));
-    xmcp_send_notification(server, "notifications/message", params);
-}
-
 XR_FUNC void xmcp_send_progress_notification(XmcpServer *server, const XrJsonValue *progress_token,
                                      int64_t progress, int64_t total) {
     XR_DCHECK(server != NULL, "xmcp_send_progress_notification: NULL server");

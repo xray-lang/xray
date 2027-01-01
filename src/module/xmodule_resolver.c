@@ -60,12 +60,6 @@ XR_FUNC XrModuleStatus xr_compile_module_resolver_new(XrCompileResources *resour
     if (work.status != XR_MODULE_OK) { xr_compile_module_resolver_free(resolver); return work.status; }
     *output = resolver; return XR_MODULE_OK;
 }
-XR_FUNC XrModuleStatus xr_compile_module_resolver_set_lockfile(XrModuleResolver *resolver, XrLockfile *lockfile) {
-    if (!resolver || !resolver->resources || xr_hashmap_count(resolver->cache)) return XR_MODULE_INVALID;
-    XrOsIoPolicy policy = xr_compile_io_policy(resolver->resources);
-    if (lockfile && !xr_lockfile_uses_policy(lockfile,&policy)) return XR_MODULE_INVALID;
-    resolver->config.lockfile = lockfile; return XR_MODULE_OK;
-}
 static bool relative_specifier(ModuleWork *work, const char *specifier) {
     return module_prefix(work,specifier,"./") || module_prefix(work,specifier,"../");
 }

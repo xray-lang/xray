@@ -9,7 +9,6 @@
 #include "api/xsource_authority.h"
 #include "app/cli/xcli_fs.h"
 #include "xir/xxir_library_catalog.h"
-#include "frontend/types/xstruct_layout.h"
 #include "base/xcompile_resources.h"
 #include "base/xmalloc.h"
 #include "base/xsha256.h"
@@ -54,27 +53,12 @@ static XrManifestStatus pipeline(XrCompileResources *owner, bool validate) {
     XrOsIoPolicy policy=xr_compile_io_policy(owner);XrProject *project=NULL;XrProjectAuthority *authority=NULL;
     XrManifestDiagnostic diagnostic={0};XrManifestStatus status=xr_project_load_owned(&policy,root_path,&parse_limits,&project,&diagnostic);
     if (status!=XR_MANIFEST_OK) { if(validate)fprintf(stderr,"load: %s\n",diagnostic.message);CHECK(!project);return status; }
-    CHECK(xr_project_uses_policy(project,&policy)&&xr_native_package_plan_uses_policy(project->native_plan,&policy));
+    CHECK(xr_native_package_plan_uses_policy(project->native_plan,&policy));
     status=xr_project_authority_build_owned(project,&authority,&diagnostic);
-    const XrTargetConfig *target=NULL;
-    if (status==XR_MANIFEST_OK)status=xr_project_find_target_config_owned(project,"x86_64-windows-msvc",&target);
-    if (status==XR_MANIFEST_OK&&validate)CHECK(target&&strcmp(target->cc,"cl.exe")==0);
-    char *dependency=NULL;
-    if (status==XR_MANIFEST_OK)status=xr_resolve_local_dependency_owned(project,"local",&dependency);
-    if (status==XR_MANIFEST_OK&&validate)CHECK(dependency&&strstr(dependency,"sub"));
-    xr_project_path_free_owned(dependency);
-    if (status==XR_MANIFEST_OK)status=xr_native_package_configure_c_exports_owned(project->native_plan,"prefix_","drop",&diagnostic);
-    const XrCExportPlan *entry=NULL;
-    if (status==XR_MANIFEST_OK)status=xr_native_package_find_export_owned(project->native_plan,"answer",&entry);
-    if (status==XR_MANIFEST_OK&&validate)CHECK(entry&&strcmp(entry->symbol,"prefix_answer")==0&&project->native_plan->export_count==1);
-    if (status==XR_MANIFEST_OK)status=xr_native_package_note_layout_subject_owned(project->native_plan,"Point");
-    XrAggregateLayout layout={0};layout.field_count=1;layout.total_size=8;layout.alignment=8;
-    const char *field_names[]={"value"};layout.field_names=field_names;layout.fields[0].offset=0;bool matched=false;
-    if(status==XR_MANIFEST_OK)status=xr_native_package_resolve_layout_owned(project->native_plan,"Point",&layout,&matched);
-    if(status==XR_MANIFEST_OK&&validate)CHECK(matched&&project->native_plan->layouts[0].resolved&&project->native_plan->layouts[0].field_count==1);
-    if(status==XR_MANIFEST_OK) {
-        const XrNativeSymbol *symbol=NULL;status=xr_native_package_find_symbol_owned(project->native_plan,"answer",&symbol);
-        if(status==XR_MANIFEST_OK&&validate)CHECK(symbol&&strcmp(symbol->native_name,"owner_answer")==0);
+    if(status==XR_MANIFEST_OK&&validate) {
+        const XrNativePackagePlan *plan=project->native_plan;
+        CHECK(plan->export_count&&!strcmp(plan->exports[0].xray_name,"answer")&&plan->layout_count&&!strcmp(plan->layouts[0].xray_type,"Point"));
+        CHECK(plan->symbol_count&&!strcmp(plan->symbols[0].native_name,"owner_answer"));
     }
     if(status==XR_MANIFEST_OK) {
         XrXirCompileContext context={owner,xr_xir_compile_default_limits()};XrSourceAuthority *graph=NULL;
@@ -113,46 +97,6 @@ static void qualify(void) {
 
 }
 
-static size_t mutation_sites;
-static XrManifestStatus mutate(XrProject *project, unsigned kind, bool *matched) {
-    if(kind==0)return xr_native_package_configure_c_exports_owned(project->native_plan,"prefix_","drop",NULL);
-    if(kind==2)return xr_native_package_note_layout_subject_owned(project->native_plan,"Point");
-    XrAggregateLayout layout={0};layout.field_count=2;layout.total_size=16;layout.alignment=8;
-    const char *names[]={"left","right"};layout.field_names=names;layout.fields[0].offset=0;layout.fields[1].offset=8;
-    return xr_native_package_resolve_layout_owned(project->native_plan,"Point",&layout,matched);
-}
-static void mutation_case(unsigned kind, size_t failure, XrManifestStatus expected) {
-    reset(SIZE_MAX);XrCompileResources *owner=NULL;XrCompileResourceLimits limits=unlimited;
-    CHECK(xr_compile_resources_new(&limits,&owner)==XR_COMPILE_RESOURCE_OK);
-    XrOsIoPolicy policy=xr_compile_io_policy(owner);XrProject *project=NULL;
-    CHECK(xr_project_load_owned(&policy,root_path,&parse_limits,&project,NULL)==XR_MANIFEST_OK);
-    bool matched=false;if(kind==1)CHECK(mutate(project,kind,&matched)==XR_MANIFEST_OK&&matched);
-    XrNativePackagePlan before=*project->native_plan;
-    XrCExportPlan exports[2];memcpy(exports,before.exports,sizeof(exports));
-    XrNativeLayoutAssertion layout=before.layouts[0];
-    XrCompileResourceStats held=stats(owner);size_t start=attempts;
-    fail_at=failure==SIZE_MAX?SIZE_MAX:start+failure;matched=false;
-    XrManifestStatus status=mutate(project,kind,&matched);
-    if(status!=expected)fprintf(stderr,"mutation kind=%u fail=%zu got=%d expected=%d\n",kind,failure,status,expected);
-    CHECK(status==expected);mutation_sites=attempts-start;
-    if(expected!=XR_MANIFEST_OK) {
-        CHECK(memcmp(project->native_plan,&before,sizeof(before))==0);
-        CHECK(memcmp(before.exports,exports,sizeof(exports))==0&&memcmp(&before.layouts[0],&layout,sizeof(layout))==0);
-        CHECK(stats(owner).held_bytes==held.held_bytes&&!matched);
-        if(expected==XR_MANIFEST_OUT_OF_MEMORY) {
-            CHECK(attempts==fail_at+1);fail_at=SIZE_MAX;
-            CHECK(mutate(project,kind,&matched)==XR_MANIFEST_OK);
-        }
-    }
-    xr_project_free_owned(project);xr_compile_resources_release(owner);CHECK(!block_count&&!physical_live);
-}
-static void mutation_gates(void) {
-    for(unsigned kind=0;kind<3;++kind) {
-        mutation_case(kind,SIZE_MAX,XR_MANIFEST_OK);size_t sites=mutation_sites;
-        for(size_t i=0;i<sites;++i)mutation_case(kind,i,XR_MANIFEST_OUT_OF_MEMORY);
-        printf("mutation %u: %zu OOM preserve plan/held; OOM retry PASS\n",kind,sites);fflush(stdout);
-    }
-}
 static XrOsIoStatus forwarded_alloc(void *context, size_t bytes, void **output) {
     XrOsIoPolicy real=xr_compile_io_policy(context);return real.alloc(context,bytes,output);
 }
@@ -187,7 +131,7 @@ static void ownership_rejections(void) {
     CHECK(xr_native_package_plan_parse_owned(&first,document,root_path,&plan,NULL)==XR_MANIFEST_OK);
     CHECK(xr_native_package_plan_uses_policy(plan,&first)&&!xr_native_package_plan_uses_policy(plan,&forged));
     xtoml_owned_free(document);xr_compile_resources_release(one);xr_compile_resources_release(two);
-    const XrCExportPlan *entry=NULL;CHECK(xr_native_package_find_export_owned(plan,"answer",&entry)==XR_MANIFEST_OK&&entry&&strcmp(entry->symbol,"answer")==0);
+    CHECK(plan->export_count==1&&!strcmp(plan->exports[0].symbol,"answer"));
     xr_native_package_plan_free_owned(plan);CHECK(!physical_live&&!block_count);
 
     reset(SIZE_MAX);one=NULL;two=NULL;CHECK(xr_compile_resources_new(&unlimited,&one)==XR_COMPILE_RESOURCE_OK);
@@ -197,7 +141,6 @@ static void ownership_rejections(void) {
     XrSourceAuthority *authority=NULL;before=attempts;
     CHECK(xr_source_authority_open(&b,entry_path,catalog,&parse_limits,&authority,NULL)==XR_MANIFEST_BAD_ARGUMENT&&!authority&&before==attempts);
     CHECK(xr_source_authority_open(&a,entry_path,catalog,&parse_limits,&authority,NULL)==XR_MANIFEST_OK);
-    CHECK(xr_source_authority_catalog(authority)==catalog&&xr_source_authority_context(authority)->resources==one);
     xr_compile_resources_release(one);xr_compile_resources_release(two);
     CHECK(xr_source_authority_entry(authority)->kind==XR_MODULE_IDENTITY_PROJECT);
     xr_source_authority_close(authority);xr_xir_compile_library_catalog_free(catalog);CHECK(!physical_live&&!block_count);
@@ -291,14 +234,11 @@ static size_t contract_case(size_t failure,XrManifestStatus expected) {
     XrTomlParseStatus parsed=xtoml_parse_owned(&policy,complete_contract,sizeof(complete_contract)-1,&parse_limits,&document);
     XrManifestStatus status=parsed==XR_TOML_PARSE_OUT_OF_MEMORY?XR_MANIFEST_OUT_OF_MEMORY:parsed==XR_TOML_PARSE_MEMORY_LIMIT?XR_MANIFEST_MEMORY_LIMIT:
         parsed==XR_TOML_PARSE_OK?xr_native_package_plan_parse_owned(&policy,document,root_path,&plan,NULL):XR_MANIFEST_INVALID;
-    const XrNativeSymbol *symbol=NULL;const XrFreestandingEntryPlan *entry=NULL;const XrLinkSymbolPlan *link=NULL;const XrNativeUnit *unit=NULL;
-    if(status==XR_MANIFEST_OK)status=xr_native_package_find_symbol_owned(plan,"invoke",&symbol);
-    if(status==XR_MANIFEST_OK)status=xr_native_package_find_entry_owned(plan,"start",&entry);
-    if(status==XR_MANIFEST_OK)status=xr_native_package_find_link_symbol_owned(plan,"invoke",&link);
-    if(status==XR_MANIFEST_OK)status=xr_native_package_find_unit_owned(plan,"platform",&unit);
-    if(status==XR_MANIFEST_OK)status=xr_native_package_validate_symbol_arity_owned(plan,"invoke",1,NULL);
     CHECK(status==expected);
-    if(status==XR_MANIFEST_OK)CHECK(symbol&&symbol->contract.complete&&symbol->contract.callback_count==1&&entry&&link&&unit&&plan->capability_count==1&&!plan->capabilities[0].verified);
+    if(status==XR_MANIFEST_OK){
+        CHECK(plan->symbol_count==1&&plan->symbols[0].contract.complete&&plan->symbols[0].contract.callback_count==1);
+        CHECK(plan->entry_count==1&&plan->link_symbol_count==1&&plan->unit_count==1&&plan->capability_count==1&&!plan->capabilities[0].verified);
+    }
     xr_native_package_plan_free_owned(plan);xtoml_owned_free(document);xr_compile_resources_release(owner);CHECK(!physical_live&&!block_count);return attempts;
 }
 static void contract_overflow_rejections(void) {
@@ -352,7 +292,7 @@ static void unc_gates(const XrOsIoPolicy *policy,const XrXirCompileContext *cont
     }
     XrProject *project=NULL;XrSourceAuthority *authority=NULL;
     CHECK(xr_project_load_owned(policy,root,&parse_limits,&project,NULL)==XR_MANIFEST_OK&&project->native_plan);
-    CHECK(xr_project_uses_policy(project,policy));xr_project_free_owned(project);
+    xr_project_free_owned(project);
     CHECK(snprintf(entry,sizeof(entry),"%s\\sub\\inner.xr",root)>0);
     CHECK(xr_source_authority_open(context,entry,NULL,&parse_limits,&authority,NULL)==XR_MANIFEST_OK);
     CHECK(xr_source_authority_entry(authority)->kind==XR_MODULE_IDENTITY_PROJECT);
@@ -402,22 +342,17 @@ static void path_and_schema_gates(const char *script_path) {
     XrTomlParseLimits tiny={4,64};
     CHECK(xr_project_load_owned(&policy,root_path,&tiny,&project,NULL)==XR_MANIFEST_LIMIT&&!project);
     CHECK(xr_project_load_owned(&policy,root_path,&parse_limits,&project,NULL)==XR_MANIFEST_OK);
-    FILE *file=tmpfile();CHECK(file&&xr_native_package_explain_owned(project->native_plan,file)==XR_MANIFEST_OK);
-    rewind(file);char prefix[64]={0};CHECK(fread(prefix,1,12,file)==12&&!memcmp(prefix,"native-plan ",12));fclose(file);
-    snprintf(path,sizeof(path),"%s\\owner.c",root_path);file=fopen(path,"rb");CHECK(file);
-    CHECK(xr_native_package_explain_owned(project->native_plan,file)==XR_MANIFEST_IO);fclose(file);
-    CHECK(xr_native_package_explain_owned(project->native_plan,NULL)==XR_MANIFEST_BAD_ARGUMENT);
     XrProject *canary=project;
     CHECK(xr_project_load_owned(&policy,root_path,&parse_limits,&canary,NULL)==XR_MANIFEST_BAD_ARGUMENT&&canary==project);
     xr_project_free_owned(project);unc_gates(&policy,&context);xr_compile_resources_release(owner);CHECK(!physical_live&&!block_count);
-    puts("absolute input, script/project authority, invalid nearer manifest, exact package version, limits and FILE IO PASS");
+    puts("absolute input, script/project authority, invalid nearer manifest, exact package version, and limits PASS");
 }
 #include "entry_text_cases.h"
 int main(int argc, char **argv) {
     CHECK(argc>=3&&strlen(argv[1])<sizeof(root_path));strcpy(root_path,argv[1]);
     CHECK(snprintf(entry_path,sizeof(entry_path),"%s\\sub\\inner.xr",root_path)>0);
     DWORD handles_before=0,handles_after=0;CHECK(GetProcessHandleCount(GetCurrentProcess(),&handles_before));
-    if(argc==3){qualify();mutation_gates();}
+    if(argc==3)qualify();
     entry_text_failure_matrix();entry_text_boundaries(argv[2]);
     ownership_rejections();reject_gates();contract_overflow_rejections();contract_gates();typed_failures();path_and_schema_gates(argv[2]);
     CHECK(GetProcessHandleCount(GetCurrentProcess(),&handles_after)&&handles_before==handles_after);

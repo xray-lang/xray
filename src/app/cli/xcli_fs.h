@@ -5,16 +5,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xcli_fs.h - Unified file system operations for CLI commands
+ * xcli_fs.h - Collection of the source files that a command works on
  *
  * KEY CONCEPT:
- *   Single module for all CLI file operations: read/write/exists/traverse.
- *   Provides unified directory traversal with hardcoded ignore rules so
- *   that check/fmt/test use identical filtering.  Also houses safe
- *   parsing helpers (int, port) that were previously in xcli_utils.
- *
- *   The ignore rule set is compile-time constant.  The API reserves a
- *   parameter slot for future custom patterns (e.g. from .xrayignore).
+ *   check, fmt and test walk directories with identical ignore rules.
+ *   The caller may name further folders to skip.
  */
 
 #ifndef XCLI_FS_H
@@ -70,31 +65,8 @@ XR_FUNC XrCliWalkOpts xr_cli_walk_defaults(void);
  * Returns 0 on success, -1 on error. */
 XR_FUNC int xr_cli_collect_files(const char *path, const XrCliWalkOpts *opts, XrCliFileList *fl);
 
-/* ========== File I/O ========== */
-
-/* Read entire file (caller must xr_free). Returns NULL on failure. */
-XR_FUNC char *xr_cli_read_file(const char *path);
-
-/* Read all stdin (caller must xr_free). Returns NULL on failure. */
-XR_FUNC char *xr_cli_read_stdin(void);
-
-/* Write content to file. Returns 0 on success, -1 on failure. */
-XR_FUNC int xr_cli_write_file(const char *path, const char *content);
-
-/* Atomic write: write to tmp then rename. Returns 0 on success, -1 on failure. */
-XR_FUNC int xr_cli_write_file_atomic(const char *path, const char *content);
-
 /* ========== Path Queries ========== */
 
-XR_FUNC bool xr_cli_file_exists(const char *path);
-XR_FUNC bool xr_cli_is_directory(const char *path);
 XR_FUNC bool xr_cli_is_xr_file(const char *filename);
-/* ========== Safe Parsing Helpers ========== */
-
-/* Parse integer string. Returns false on error. */
-XR_FUNC bool xr_cli_parse_int(const char *str, int *out);
-
-/* Parse port number (0-65535). Returns false on error. */
-XR_FUNC bool xr_cli_parse_port(const char *str, int *out);
 
 #endif  // XCLI_FS_H

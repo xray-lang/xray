@@ -189,19 +189,3 @@ XR_FUNC bool xr_module_identity_authority_valid(const XrModuleIdentityAuthority 
     XrModuleIdentityScan work = {XR_MODULE_OK};
     return xr_module_identity_authority_walk(&work,authority);
 }
-XR_FUNC bool xr_module_identity_valid(const char *identity, XrModuleIdentityKind *kind_out) {
-    if (kind_out) *kind_out = 0;
-    XrModuleIdentityOriginView view;
-    if (!identity || !xr_module_identity_origin_view(identity, strlen(identity), &view)) return false;
-    if (kind_out) *kind_out = view.kind;
-    return true;
-}
-XR_FUNC bool xr_module_identity_stdlib_namespace(const char *identity, const char **namespace_out, size_t *length_out) {
-    if (namespace_out) *namespace_out = NULL;
-    if (length_out) *length_out = 0;
-    if (!namespace_out || !length_out) return false;
-    XrModuleIdentityOriginView view;
-    if (!identity || !xr_module_identity_origin_view(identity, strlen(identity), &view) ||
-        view.kind != XR_MODULE_IDENTITY_STDLIB) return false;
-    *namespace_out = view.namespace_id; *length_out = view.namespace_length; return true;
-}

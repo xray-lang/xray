@@ -85,28 +85,6 @@ static const XtcTargetRecord xtc_targets[] = {
      XR_TOOLCHAIN_TARGET_ENDIAN_LITTLE, 32},
 };
 
-static const char *const xtc_target_names[] = {
-    "native",
-    "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
-    "x86_64-linux-gnu",
-    "aarch64-linux-gnu",
-    "i386-linux-musl",
-    "x86_64-linux-musl",
-    "arm-linux-gnueabi",
-    "aarch64-linux-musl",
-    "powerpc64-linux-musl",
-    "powerpc64le-linux-musl",
-    "loongarch64-linux-musl",
-    "x86_64-windows-msvc",
-    "x86_64-windows-gnu",
-    "aarch64-windows-gnu",
-    "x86_64-freestanding-none",
-    "riscv32-freestanding-none",
-    "riscv64-freestanding-none",
-    "thumb-freestanding-eabi",
-};
-
 static void xtc_error(char *err, size_t err_size, const char *format, const char *arg) {
     if (!err || err_size == 0)
         return;
@@ -182,20 +160,6 @@ XR_FUNC bool xtc_target_parse(const char *text, XrToolchainTarget *out, char *er
     return true;
 }
 
-XR_FUNC const char *const *xtc_target_supported_names(size_t *out_count) {
-    if (out_count)
-        *out_count = sizeof(xtc_target_names) / sizeof(xtc_target_names[0]);
-    return xtc_target_names;
-}
-
-XR_FUNC const char *xtc_target_default_output(const XrToolchainTarget *target) {
-    return target && target->os == XR_TOOLCHAIN_TARGET_OS_WINDOWS ? "a.exe" : "a.out";
-}
-
-XR_FUNC bool xtc_target_is_hosted(const XrToolchainTarget *target) {
-    return target && target->os != XR_TOOLCHAIN_TARGET_OS_NONE;
-}
-
 XR_FUNC bool xtc_selector_parse(const char *text, XrToolchainSelector *out, char *err,
                                 size_t err_size) {
     const char *selector = (text && text[0]) ? text : "auto";
@@ -240,76 +204,4 @@ XR_FUNC const char *xtc_selector_name(XrToolchainSelector selector) {
             return "zig";
     }
     return "unknown";
-}
-
-XR_FUNC const char *xtc_provider_name(XrToolchainProviderId provider) {
-    switch (provider) {
-        case XR_TOOLCHAIN_PROVIDER_APPLE_CLANG:
-            return "apple-clang";
-        case XR_TOOLCHAIN_PROVIDER_GCC:
-            return "gcc";
-        case XR_TOOLCHAIN_PROVIDER_LLVM_CLANG:
-            return "llvm-clang";
-        case XR_TOOLCHAIN_PROVIDER_MSVC:
-            return "msvc";
-        case XR_TOOLCHAIN_PROVIDER_ZIG:
-            return "zig";
-        case XR_TOOLCHAIN_PROVIDER_NONE:
-            return "none";
-    }
-    return "none";
-}
-
-XR_FUNC const char *xtc_readiness_name(XrToolchainReadiness readiness) {
-    switch (readiness) {
-        case XR_TOOLCHAIN_NOT_FOUND:
-            return "not-found";
-        case XR_TOOLCHAIN_DISCOVERED:
-            return "discovered";
-        case XR_TOOLCHAIN_RUNNABLE:
-            return "runnable";
-        case XR_TOOLCHAIN_C_COMPILE_OK:
-            return "c-compile-ok";
-        case XR_TOOLCHAIN_SDK_COMPILE_OK:
-            return "sdk-compile-ok";
-        case XR_TOOLCHAIN_RUNTIME_LINK_OK:
-            return "runtime-link-ok";
-        case XR_TOOLCHAIN_NATIVE_RUN_OK:
-            return "native-run-ok";
-        case XR_TOOLCHAIN_READY:
-            return "ready";
-    }
-    return "not-found";
-}
-
-XR_FUNC const char *xtc_reason_code_name(XrToolchainReasonCode reason) {
-    static const char *const names[] = {
-        "",
-        "TOOLCHAIN_NOT_FOUND",
-        "TOOLCHAIN_VERSION_UNSUPPORTED",
-        "TOOLCHAIN_ENV_INCOMPLETE",
-        "TARGET_UNSUPPORTED",
-        "SDK_MISSING",
-        "SDK_VERSION_MISMATCH",
-        "RUNTIME_ARTIFACT_MISSING",
-        "ABI_MISMATCH",
-        "COMPILE_PROBE_FAILED",
-        "LINK_PROBE_FAILED",
-        "RUN_PROBE_FAILED",
-        "PROVIDER_EXPLICIT_NO_FALLBACK",
-        "MANAGED_ZIG_AVAILABLE",
-        "EXTERNAL_INSTALL_REQUIRED",
-        "CODEGEN_CAPABILITY_UNSUPPORTED",
-    };
-    size_t count = sizeof(names) / sizeof(names[0]);
-    return (size_t) reason < count ? names[reason] : "TOOLCHAIN_ENV_INCOMPLETE";
-}
-
-XR_FUNC const char *xtc_ownership_name(XrToolchainOwnership ownership) {
-    return ownership == XR_TOOLCHAIN_OWNERSHIP_MANAGED ? "managed" : "external";
-}
-
-XR_FUNC bool xtc_provider_uses_gnu_driver(XrToolchainProviderId provider) {
-    return provider == XR_TOOLCHAIN_PROVIDER_APPLE_CLANG || provider == XR_TOOLCHAIN_PROVIDER_GCC ||
-           provider == XR_TOOLCHAIN_PROVIDER_LLVM_CLANG || provider == XR_TOOLCHAIN_PROVIDER_ZIG;
 }

@@ -90,11 +90,6 @@ static inline size_t manifest_length(ManifestContext *ctx, const char *text) {
     }
     return 0;
 }
-static inline void *manifest_copy(ManifestContext *ctx, void *out, const void *in, size_t bytes) {
-    if (!((ctx)->status == XR_MANIFEST_OK)) return out;
-    if (bytes) memcpy(out,in,bytes);
-    return out;
-}
 static inline char *manifest_duplicate(ManifestContext *ctx, const char *text) {
     size_t length = manifest_length(ctx,text);
     char *copy = manifest_alloc(ctx,length+1);
@@ -116,24 +111,6 @@ static inline int manifest_compare_n(ManifestContext *ctx, const char *left, con
         if (a != b || !a) return (int)a-(int)b;
     }
     return 0;
-}
-static inline int manifest_compare_bytes(ManifestContext *ctx, const void *left, const void *right, size_t length) {
-    const unsigned char *a=left,*b=right;
-    for (size_t i=0;i<length;++i) {
-        if (!((ctx)->status == XR_MANIFEST_OK)) return INT_MIN;
-        unsigned char x=a[i],y=b[i]; if (x != y) return (int)x-(int)y;
-    }
-    return 0;
-}
-static inline const char *manifest_find(ManifestContext *ctx, const char *text, int ch, bool last) {
-    const char *found=NULL;
-    for (;;) {
-        if (!((ctx)->status == XR_MANIFEST_OK)) return NULL;
-        unsigned char byte=(unsigned char)*text;
-        if (byte == (unsigned char)ch) { found=text; if (!last) return found; }
-        if (!byte) return found;
-        ++text;
-    }
 }
 static inline bool manifest_toml_status(ManifestContext *ctx, XrTomlParseStatus status) {
     switch (status) {
@@ -311,10 +288,6 @@ static inline int manifest_format(ManifestContext *ctx, char *out, size_t size, 
     if(!ok)return -1;
     if(writer.length>INT_MAX) { manifest_status(ctx,XR_MANIFEST_OVERFLOW);return -1; }
     return (int)writer.length;
-}
-static inline void manifest_print(ManifestContext *ctx, FILE *out, const char *format, ...) {
-    ManifestWriter writer={ctx,NULL,0,0,out};va_list args;va_start(args,format);
-    manifest_vformat(&writer,format,args);va_end(args);
 }
 static inline void manifest_verror(ManifestContext *ctx, const char *format, va_list args) {
     if (ctx->status!=XR_MANIFEST_OK) return;

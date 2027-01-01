@@ -191,10 +191,6 @@ XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_close(XtcXirWorkspace **slot, ui
     workspace_free(owner); *slot = NULL; return XTC_XIR_WORKSPACE_OK;
 }
 XR_FUNC const XtcXirWorkspacePaths *xtc_xir_workspace_paths(const XtcXirWorkspace *owner) { return owner ? &owner->paths : NULL; }
-XR_FUNC XrCompileResources *xtc_xir_workspace_resources(const XtcXirWorkspace *owner) { return owner ? owner->resources : NULL; }
-XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_status(const XtcXirWorkspace *owner) {
-    return owner ? owner->diagnostic.status : XTC_XIR_WORKSPACE_INVALID;
-}
 XR_FUNC const XtcXirWorkspaceDiagnostic *xtc_xir_workspace_diagnostic(const XtcXirWorkspace *owner) {
     return owner ? &owner->diagnostic : NULL;
 }

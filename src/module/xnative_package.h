@@ -20,7 +20,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 typedef enum XrNativeAuditMode {
@@ -328,39 +327,12 @@ typedef struct XrManifestDiagnostic { char message[256]; } XrManifestDiagnostic;
 
 /* Missing native/export/link/freestanding tables return NOT_FOUND. No failed
  * parse publishes a partial plan. The DOM must use the same exact policy.
- * Constructors require an initially NULL output. Queries return OK with NULL
- * for missing or ambiguous short names; failures preserve their output. */
+ * The output is NULL at first, and a failure preserves it. */
 XR_FUNC XrManifestStatus xr_native_package_plan_parse_owned(const XrOsIoPolicy *policy,
     XrTomlValue *document, const char *absolute_root, XrNativePackagePlan **output,
     XrManifestDiagnostic *diagnostic);
 XR_FUNC void xr_native_package_plan_free_owned(XrNativePackagePlan *plan);
 XR_FUNC bool xr_native_package_plan_uses_policy(const XrNativePackagePlan *plan,
     const XrOsIoPolicy *policy);
-XR_FUNC XrManifestStatus xr_native_package_find_unit_owned(const XrNativePackagePlan *,
-    const char *name, const XrNativeUnit **output);
-XR_FUNC XrManifestStatus xr_native_package_find_symbol_owned(const XrNativePackagePlan *,
-    const char *name, const XrNativeSymbol **output);
-XR_FUNC XrManifestStatus xr_native_package_find_export_owned(const XrNativePackagePlan *,
-    const char *name, const XrCExportPlan **output);
-XR_FUNC XrManifestStatus xr_native_package_find_link_symbol_owned(const XrNativePackagePlan *,
-    const char *name, const XrLinkSymbolPlan **output);
-XR_FUNC XrManifestStatus xr_native_package_find_entry_owned(const XrNativePackagePlan *,
-    const char *name, const XrFreestandingEntryPlan **output);
-/* Failure preserves the entire previous plan. Cleanup never charges work. */
-XR_FUNC XrManifestStatus xr_native_package_configure_c_exports_owned(XrNativePackagePlan *,
-    const char *public_prefix, const char *exclude_csv, XrManifestDiagnostic *diagnostic);
-XR_FUNC const char *xr_native_symbol_library(const XrNativeSymbol *symbol);
-struct XrAggregateLayout;
-XR_FUNC XrManifestStatus xr_native_package_resolve_layout_owned(XrNativePackagePlan *,
-    const char *xray_type, const struct XrAggregateLayout *layout, bool *matched);
-XR_FUNC XrManifestStatus xr_native_package_note_layout_subject_owned(XrNativePackagePlan *,
-    const char *xray_type);
-XR_FUNC XrManifestStatus xr_native_package_validate_symbol_arity_owned(const XrNativePackagePlan *,
-    const char *xray_name, uint32_t arity, XrManifestDiagnostic *diagnostic);
-XR_FUNC XrManifestStatus xr_native_package_explain_owned(const XrNativePackagePlan *, FILE *out);
-
-XR_FUNC const char *xr_native_audit_mode_name(XrNativeAuditMode mode);
-XR_FUNC const char *xr_native_unit_kind_name(XrNativeUnitKind kind);
-XR_FUNC const char *xr_native_param_access_name(XrNativeParamAccess access);
 
 #endif /* XNATIVE_PACKAGE_H */

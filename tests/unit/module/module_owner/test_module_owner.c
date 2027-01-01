@@ -173,7 +173,6 @@ static void rejection_and_lifetime(void) {
     CHECK(xr_compile_module_resolver_new(second,&config,&resolver) == XR_MODULE_INVALID && resolver == (void *)&canary && attempts == before);
     config.lockfile = NULL; resolver = NULL;
     CHECK(xr_compile_module_resolver_new(second,&config,&resolver) == XR_MODULE_OK);
-    CHECK(xr_compile_module_resolver_set_lockfile(resolver,lockfile) == XR_MODULE_INVALID && !resolver->config.lockfile);
     XrCompilerSession *session = NULL; CHECK(xr_compile_session_new(first,&session) == XR_COMPILE_RESOURCE_OK);
     XrModuleGraph *graph = (void *)&canary; before = attempts;
     CHECK(xr_compile_module_graph_new(first,session,resolver,&graph) == XR_MODULE_INVALID && graph == (void *)&canary && before == attempts);
@@ -227,7 +226,6 @@ static void topology_retry(void) {
         size_t query_attempts = attempts;
         found = 123;
         CHECK(xr_compile_module_graph_find(graph,"absent",&found) == XR_MODULE_OK && found == -1);
-        CHECK(xr_compile_module_graph_find_source(graph,graph->specs[0].source_path,&found) == XR_MODULE_OK && found == 0);
         CHECK(attempts == query_attempts);
         XrModuleGraph *next = (void *)&canary;fail_at=attempts;
         CHECK(xr_compile_module_graph_new(owner,session,resolver,&next) == XR_MODULE_OUT_OF_MEMORY && next == (void *)&canary);

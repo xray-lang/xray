@@ -64,47 +64,6 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_find(const XrModuleGraph *graph, 
     if (status == XR_MODULE_OK) *output = value ? (int)(intptr_t)value-1 : -1;
     return status;
 }
-XR_FUNC XrModuleStatus xr_compile_module_graph_find_source(const XrModuleGraph *graph, const char *path, int *output) {
-    if (!graph || !graph->resources || !path || !output) return XR_MODULE_INVALID;
-    ModuleWork work = {graph->resources,XR_MODULE_OK}; int found = -1;
-    for (int i = 0; i < graph->spec_count && ((&work)->status == XR_MODULE_OK); ++i)
-        if (graph->specs[i].source_path && module_equal(&work,graph->specs[i].source_path,path)) { found = i; break; }
-    if (work.status == XR_MODULE_OK) *output = found;
-    return work.status;
-}
-XR_FUNC XrModuleStatus xr_compile_module_graph_find_named_dependency(const XrModuleGraph *graph,
-    const char *importer_path, const char *specifier, int *output) {
-    if (!graph || !graph->resources || !importer_path || !specifier || !output) return XR_MODULE_INVALID;
-    ModuleWork work = {graph->resources,XR_MODULE_OK}; int importer = -1, match = -1;
-    module_status(&work,xr_compile_module_graph_find_source(graph,importer_path,&importer));
-    if (work.status == XR_MODULE_OK && importer < 0) module_status(&work,xr_compile_module_graph_find(graph,importer_path,&importer));
-    if (work.status != XR_MODULE_OK) return work.status;
-    if (importer < 0) { *output = -1; return XR_MODULE_OK; }
-    size_t length = module_length(&work,specifier);
-    const XrModuleSpec *owner = &graph->specs[importer]; XrOsIoPolicy policy = xr_compile_io_policy(graph->resources);
-    for (int edge = 0; edge < owner->dep_count && ((&work)->status == XR_MODULE_OK); ++edge) {
-        int index = owner->dep_indices[edge];
-        if (index < 0 || index >= graph->spec_count) { module_status(&work,XR_MODULE_INVALID); break; }
-        const XrModuleSpec *candidate = &graph->specs[index]; const char *coordinate = candidate->authority.namespace_id;
-        bool matches = candidate->kind == XR_MOD_STDLIB && coordinate && module_equal(&work,coordinate,specifier);
-        if (!matches && candidate->kind == XR_MOD_PACKAGE && coordinate) {
-            size_t n = module_length(&work,coordinate);
-            if (n > length && n-length > 1 && module_prefix(&work,coordinate,specifier) &&
-                ((&work)->status == XR_MODULE_OK) && coordinate[length] == '@')
-                module_io(&work,xr_semver_is_valid_owned(&policy,coordinate+length+1,&matches));
-        }
-        if (!matches || work.status != XR_MODULE_OK) continue;
-        char *expected = NULL;
-        module_status(&work,xr_compile_module_identity_from_logical(graph->resources,&candidate->authority,candidate->logical_path,&expected));
-        if (work.status == XR_MODULE_OK && (!candidate->canonical || !module_equal(&work,expected,candidate->canonical) ||
-            (candidate->kind == XR_MOD_STDLIB && candidate->authority.kind != XR_MODULE_IDENTITY_STDLIB) ||
-            (candidate->kind == XR_MOD_PACKAGE && candidate->authority.kind != XR_MODULE_IDENTITY_PACKAGE) || match >= 0))
-            module_status(&work,XR_MODULE_INVALID);
-        xr_compile_resources_free(expected); match = index;
-    }
-    if (work.status == XR_MODULE_OK) *output = match;
-    return work.status;
-}
 static bool graph_grow_capacity(ModuleWork *work, int current, size_t element_size, int *output) {
     uint64_t capacity = current ? (uint64_t)current * 2 : 4;
     if (capacity > XR_MODULE_GRAPH_MAX_MODULES) capacity = XR_MODULE_GRAPH_MAX_MODULES;

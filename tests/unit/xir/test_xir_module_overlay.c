@@ -33,7 +33,7 @@ static XrModuleStatus overlay_make(XrCompileResourceLimits limits, XrModuleOverl
 }
 static void overlay_facts(XrModuleOverlay *overlay) {
     size_t count = 0; const XrModuleOverlayEntry *entries = xr_compile_module_overlay_entries(overlay, &count);
-    CHECK(count == 8 && entries && xr_compile_module_overlay_resources(overlay));
+    CHECK(count == 8 && entries);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_PROJECT, "workspace", "/overlay"};
     for (unsigned i = 0; i < 8; ++i) {
         char key[128], path[64], logical[16];

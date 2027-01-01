@@ -56,7 +56,6 @@ XR_FUNC XtcXirPublicationStatus xtc_xir_publication_write(XtcXirPublication *own
  * the previous file identity, aliases, or metadata, promise crash durability,
  * or provide compare-and-swap against other writers. */
 XR_FUNC XtcXirPublicationStatus xtc_xir_publication_commit(XtcXirPublication *owner);
-XR_FUNC XtcXirPublicationPhase xtc_xir_publication_phase(const XtcXirPublication *owner);
 XR_FUNC const XtcXirPublicationDiagnostic *xtc_xir_publication_diagnostic(const XtcXirPublication *owner);
 /* No allocation or memory admission. PENDING retains the owner and every cleanup
  * responsibility for retry. OK frees/nulls. Published output is never deleted.

@@ -4,14 +4,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlockfile.c - Policy-owned lock records, serialization and artifact checksums
+ * xlockfile.c - Policy-owned lock records and artifact checksums
  */
 #include "xlockfile.h"
 #include "../base/xio_policy.inc.h"
 #include "../base/xsha256.h"
 #include "../os/os_fs.h"
 #include "../os/os_proc.h"
-#include <stdatomic.h>
 #include <ctype.h>
 #include <limits.h>
 
@@ -83,13 +82,6 @@ XR_FUNC XrOsIoStatus xr_lockfile_find_owned(const XrOsIoPolicy *policy, const Xr
     if ((&io)->status == XR_OS_IO_OK) *output = &lock->packages[index];
     return io.status;
 }
-XR_FUNC XrOsIoStatus xr_lockfile_has_owned(const XrOsIoPolicy *policy, const XrLockfile *lock,
-    const char *name, bool *output) {
-    if (!xr_lockfile_uses_policy(lock, policy) || !name || !output) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; bool found = find_index(&io, lock, name) >= 0;
-    if ((&io)->status == XR_OS_IO_OK) *output = found;
-    return io.status;
-}
 static void *grow_array(XrIoContext *io, const void *old, int count, int capacity, size_t item_size, int *next) {
     if (capacity > INT_MAX / 2) { io_status(io, XR_OS_IO_OVERFLOW); return NULL; }
     int wanted = capacity < 4 ? 4 : capacity * 2;
@@ -128,27 +120,6 @@ static bool append_dependency(XrIoContext *io, XrLockedPackage *package, char *o
     if (!((io)->status == XR_OS_IO_OK)) { io_free(io, expanded); return false; }
     if (expanded) { io_free(io, package->dependencies); package->dependencies = expanded; package->dep_capacity = capacity; }
     package->dependencies[package->dep_count++] = owned; return true;
-}
-XR_FUNC XrOsIoStatus xr_lockfile_add_dependency_owned(XrLockfile *lock, const char *name, const char *dependency) {
-    if (!lock || !io_policy_valid(&lock->policy) || !name || !dependency) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {&lock->policy, XR_OS_IO_OK}; int index = find_index(&io, lock, name);
-    if (io.status != XR_OS_IO_OK) return io.status;
-    if (index < 0) return XR_OS_IO_NOT_FOUND;
-    char *owned = copy_text(&io, dependency);
-    if (!owned || !append_dependency(&io, &lock->packages[index], owned)) io_free(&io, owned);
-    return io.status;
-}
-XR_FUNC XrOsIoStatus xr_lockfile_remove_owned(XrLockfile *lock, const char *name) {
-    if (!lock || !io_policy_valid(&lock->policy) || !name) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {&lock->policy, XR_OS_IO_OK}; int index = find_index(&io, lock, name);
-    if (io.status != XR_OS_IO_OK) return io.status;
-    if (index < 0) return XR_OS_IO_NOT_FOUND;
-    size_t bytes = (size_t)(lock->package_count - index - 1) * sizeof(*lock->packages);
-    if ((&io)->status == XR_OS_IO_OK) {
-        free_package(io.policy, &lock->packages[index]);
-        memmove(&lock->packages[index], &lock->packages[index + 1], bytes); --lock->package_count;
-    }
-    return io.status;
 }
 static const char *skip_whitespace(XrIoContext *io, const char *text) {
     unsigned char c;
@@ -264,111 +235,6 @@ XR_FUNC XrOsIoStatus xr_lockfile_load_owned(const XrOsIoPolicy *policy, const ch
     if ((&io)->status == XR_OS_IO_OK) *output = lock;
     else xr_lockfile_free_owned(lock);
     return io.status;
-}
-typedef struct LockWriter { XrIoContext *io; char *bytes; size_t length, capacity; } LockWriter;
-static bool append_span(LockWriter *writer, const char *text, size_t length) {
-    if (length > SIZE_MAX - writer->length) return io_status(writer->io, XR_OS_IO_OVERFLOW);
-    size_t need = writer->length + length;
-    if (need > writer->capacity) {
-        size_t capacity = writer->capacity ? writer->capacity : 256;
-        while (capacity < need) {
-            if (!((writer->io)->status == XR_OS_IO_OK)) return false;
-            if (capacity > SIZE_MAX / 2) { capacity = need; break; }
-            capacity *= 2;
-        }
-        char *expanded = io_alloc(writer->io, capacity);
-        if (!expanded) return false;
-        if (!io_copy(writer->io, expanded, writer->bytes, writer->length)) { io_free(writer->io, expanded); return false; }
-        io_free(writer->io, writer->bytes); writer->bytes = expanded; writer->capacity = capacity;
-    }
-    if (!io_copy(writer->io, writer->bytes + writer->length, text, length)) return false;
-    writer->length += length; return true;
-}
-static bool append_text(LockWriter *writer, const char *text) {
-    size_t length = 0;
-    return io_length(writer->io, text, &length) && append_span(writer, text, length);
-}
-static bool append_integer(LockWriter *writer, int value) {
-    uint32_t number = value < 0 ? (uint32_t)(-(int64_t)value) : (uint32_t)value;
-    char reversed[10]; size_t length = 0;
-    do {
-        if (!((writer->io)->status == XR_OS_IO_OK)) return false;
-        reversed[length++] = (char)('0' + number % 10); number /= 10;
-    } while (number);
-    if (value < 0 && !append_span(writer, "-", 1)) return false;
-    while (length) if (!append_span(writer, &reversed[--length], 1)) return false;
-    return true;
-}
-static void serialize_lockfile(LockWriter *writer, const XrLockfile *lock) {
-    append_text(writer, "# xray.lock - Auto-generated, do not edit manually\n# Format version: ");
-    append_integer(writer, lock->version); append_text(writer, "\n\n");
-    for (int i = 0; i < lock->package_count && ((writer->io)->status == XR_OS_IO_OK); ++i) {
-        const XrLockedPackage *package = &lock->packages[i];
-        append_text(writer, "[package."); append_text(writer, package->name); append_text(writer, "]\nversion = \"");
-        append_text(writer, package->version ? package->version : "0.0.0"); append_text(writer, "\"\n");
-        if (package->resolved && lock_character(writer->io, package->resolved)) {
-            append_text(writer, "resolved = \""); append_text(writer, package->resolved); append_text(writer, "\"\n");
-        }
-        if (package->checksum && lock_character(writer->io, package->checksum)) {
-            append_text(writer, "checksum = \""); append_text(writer, package->checksum); append_text(writer, "\"\n");
-        }
-        append_text(writer, "dependencies = [");
-        for (int j = 0; j < package->dep_count && ((writer->io)->status == XR_OS_IO_OK); ++j) {
-            if (j) append_text(writer, ", ");
-            append_text(writer, "\""); append_text(writer, package->dependencies[j]); append_text(writer, "\"");
-        }
-        append_text(writer, "]\n\n");
-    }
-}
-static atomic_uint_fast64_t temporary_sequence;
-static char *temporary_path(XrIoContext *io, const char *path) {
-    static const char hex[] = "0123456789abcdef";
-    size_t length = 0;
-    if (!io_length(io, path, &length)) return NULL;
-    if (length > SIZE_MAX - 43) { io_status(io, XR_OS_IO_OVERFLOW); return NULL; }
-    char *temporary = io_alloc(io, length + 43);
-    if (temporary && io_copy(io, temporary, path, length) && io_copy(io, temporary + length, ".tmp-lock-", 10) && ((io)->status == XR_OS_IO_OK)) {
-        int64_t pid = xr_proc_self_pid();
-        if (pid <= 0) io_status(io, XR_OS_IO_IO);
-        uint_fast64_t sequence = 0;
-        if ((io)->status == XR_OS_IO_OK) sequence = atomic_load_explicit(&temporary_sequence, memory_order_relaxed);
-        while (io->status == XR_OS_IO_OK) {
-            if (sequence == UINT64_MAX) { io_status(io, XR_OS_IO_OVERFLOW); break; }
-            if (!((io)->status == XR_OS_IO_OK)) break;
-            if (atomic_compare_exchange_weak_explicit(&temporary_sequence, &sequence, sequence + 1,
-                    memory_order_relaxed, memory_order_relaxed)) break;
-        }
-        /* The name is not a capability or secret. CREATE_NEW alone admits
-         * ownership; PID reuse and collisions never permit overwriting. */
-        uint64_t parts[2] = {(uint64_t)pid, (uint64_t)sequence};
-        for (size_t part = 0; part < 2 && io->status == XR_OS_IO_OK; ++part)
-            for (size_t i = 0; i < 16 && ((io)->status == XR_OS_IO_OK); ++i)
-                temporary[length + 10 + part * 16 + i] = hex[(parts[part] >> (60 - i * 4)) & 15];
-        if ((io)->status == XR_OS_IO_OK) temporary[length + 42] = 0;
-    }
-    if (io->status != XR_OS_IO_OK) { io_free(io, temporary); return NULL; }
-    return temporary;
-}
-XR_FUNC XrOsIoStatus xr_lockfile_save_owned(const XrOsIoPolicy *policy, const XrLockfile *lock, const char *path) {
-    if (!xr_lockfile_uses_policy(lock, policy) || !path || !path[0]) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; LockWriter writer = {&io, NULL, 0, 0}; serialize_lockfile(&writer, lock);
-    bool published = false;
-    for (unsigned attempt = 0; attempt < 16 && ((&io)->status == XR_OS_IO_OK); ++attempt) {
-        char *temporary = temporary_path(&io, path);
-        if (!temporary) break;
-        XrOsIoStatus status = xr_os_io_write_new_file_sync(policy, temporary, (const uint8_t *)writer.bytes, writer.length);
-        if (status == XR_OS_IO_EXISTS) { io_free(&io, temporary); continue; }
-        io_status(&io, status);
-        if (io.status == XR_OS_IO_OK) {
-            io_status(&io, xr_os_io_rename(policy, temporary, path));
-            published = io.status == XR_OS_IO_OK;
-            if (!published && io.status != XR_OS_IO_OVERFLOW && io.status != XR_OS_IO_OUT_OF_MEMORY)
-                (void)xr_os_io_remove(policy, temporary);
-        }
-        io_free(&io, temporary); break;
-    }
-    if (!published && io.status == XR_OS_IO_OK) io_status(&io, XR_OS_IO_EXISTS);
-    io_free(&io, writer.bytes); return io.status;
 }
 XR_FUNC XrOsIoStatus xr_lockfile_checksum_file_owned(const XrOsIoPolicy *policy, const char *path,
     char *output, size_t capacity) {

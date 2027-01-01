@@ -172,7 +172,6 @@ static void free_target_config(XrTargetConfig *cfg) {
     manifest_free(cfg);
 }
 
-
 static void dispose_dependency(const char *key, void *value, void *context) {
     (void)key;(void)context;free_dependency(value);
 }
@@ -186,9 +185,6 @@ XR_FUNC void xr_project_free_owned(XrProject *project) {
     xr_hashmap_owned_dispose(project->dependencies,dispose_dependency,NULL);
     xr_hashmap_owned_dispose(project->targets,dispose_target,NULL);
     xr_native_package_plan_free_owned(project->native_plan);manifest_free(project);
-}
-XR_FUNC bool xr_project_uses_policy(const XrProject *project, const XrOsIoPolicy *policy) {
-    return manifest_uses_policy(project,policy);
 }
 XR_FUNC XrManifestStatus xr_project_authority_build_owned(const XrProject *project,
     XrProjectAuthority **output, XrManifestDiagnostic *diagnostic) {
@@ -226,26 +222,4 @@ XR_FUNC const XrModuleIdentityAuthority *xr_project_authority_view(const XrProje
 XR_FUNC void xr_project_authority_free_owned(XrProjectAuthority *authority) {
     if (!authority)return;
     manifest_free(authority->namespace_id);manifest_free(authority->root);manifest_free(authority);
-}
-XR_FUNC XrManifestStatus xr_resolve_local_dependency_owned(const XrProject *project,
-    const char *name, char **output) {
-    if (!project||!name||!output||*output) return XR_MANIFEST_BAD_ARGUMENT;
-    ManifestContext ctx={*manifest_policy(project),XR_MANIFEST_OK,NULL};void *found=NULL;
-    manifest_io(&ctx,xr_hashmap_owned_get(project->dependencies,name,&found));
-    if (ctx.status!=XR_MANIFEST_OK)return ctx.status;
-    XrDependency *dependency=found;char *path=NULL;
-    if (dependency&&dependency->is_local&&dependency->path) {
-        bool absolute=manifest_absolute(&ctx,dependency->path);
-        path=absolute?manifest_duplicate(&ctx,dependency->path):manifest_join(&ctx,project->root,dependency->path);
-    }
-    if (ctx.status==XR_MANIFEST_OK&&((&ctx)->status == XR_MANIFEST_OK)) { *output=path;path=NULL; }
-    manifest_free(path);return ctx.status;
-}
-XR_FUNC void xr_project_path_free_owned(char *path) { manifest_free(path); }
-XR_FUNC XrManifestStatus xr_project_find_target_config_owned(const XrProject *project,
-    const char *name, const XrTargetConfig **output) {
-    if (!project||!name||!output)return XR_MANIFEST_BAD_ARGUMENT;
-    void *found=NULL;XrOsIoStatus status=xr_hashmap_owned_get(project->targets,name,&found);
-    if (status==XR_OS_IO_OK)*output=found;
-    return manifest_io_status(status);
 }

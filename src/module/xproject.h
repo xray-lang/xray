@@ -8,8 +8,8 @@
  * xproject.h - Project configuration (xray.toml parsing)
  *
  * KEY CONCEPT:
- *   Parses xray.toml to get project metadata (name, version, main entry).
- *   Manages dependencies and resolves local package paths.
+ *   xray.toml gives the name, the version, the main entry, the dependencies
+ *   and the native target settings of a project.
  */
 
 #ifndef XPROJECT_H
@@ -85,17 +85,10 @@ XR_FUNC XrManifestStatus xr_project_load_owned(const XrOsIoPolicy *policy,
     const char *absolute_root, const XrTomlParseLimits *limits, XrProject **output,
     XrManifestDiagnostic *diagnostic);
 XR_FUNC void xr_project_free_owned(XrProject *project);
-XR_FUNC bool xr_project_uses_policy(const XrProject *, const XrOsIoPolicy *);
 typedef struct XrProjectAuthority XrProjectAuthority;
 XR_FUNC XrManifestStatus xr_project_authority_build_owned(const XrProject *,
     XrProjectAuthority **output, XrManifestDiagnostic *diagnostic);
 XR_FUNC const XrModuleIdentityAuthority *xr_project_authority_view(const XrProjectAuthority *);
 XR_FUNC void xr_project_authority_free_owned(XrProjectAuthority *);
-XR_FUNC XrManifestStatus xr_resolve_local_dependency_owned(const XrProject *,
-    const char *package_name, char **output);
-/* Dependency paths use private policy ownership and this matching release. */
-XR_FUNC void xr_project_path_free_owned(char *path);
-XR_FUNC XrManifestStatus xr_project_find_target_config_owned(const XrProject *,
-    const char *target_name, const XrTargetConfig **output);
 
 #endif /* XPROJECT_H */

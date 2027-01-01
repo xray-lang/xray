@@ -108,10 +108,8 @@ static void lifetime(void) {
     XtcXirPublicationRequest request = {path, {4096, 8, 4096}, false};
     CHECK(xtc_xir_publication_new(resources, &request, &owner) == XTC_XIR_PUBLICATION_OK);
     CHECK(xtc_xir_publication_write(owner, payload, sizeof(payload) - 1) == XTC_XIR_PUBLICATION_OK);
-    CHECK(xtc_xir_publication_phase(owner) == XTC_XIR_PUBLICATION_READY);
     xr_compile_resources_release(resources);
     CHECK(xtc_xir_publication_commit(owner) == XTC_XIR_PUBLICATION_OK);
-    CHECK(xtc_xir_publication_phase(owner) == XTC_XIR_PUBLICATION_PUBLISHED);
     CHECK(xtc_xir_publication_close(&owner) == XTC_XIR_PUBLICATION_OK && !owner);
     file_is(path, payload, sizeof(payload) - 1); directory_holds(1); CHECK(!unlink(path));
 }

@@ -120,8 +120,6 @@ XR_FUNC void xr_compile_module_resolver_free(XrModuleResolver *r);
 XR_FUNC XrModuleStatus xr_compile_module_resolver_set_overlay(XrModuleResolver *r,
     const XrModuleOverlayInput *inputs, size_t count);
 
-XR_FUNC XrModuleStatus xr_compile_module_resolver_set_lockfile(XrModuleResolver *r, struct XrLockfile *lockfile);
-
 /* ========== Resolution API ========== */
 
 /*

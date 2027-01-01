@@ -51,8 +51,6 @@ XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create(XtcXirWorkspace *owner);
 XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create_restricted(XtcXirWorkspace *owner);
 /* Description only: paths can describe a partial failed create. */
 XR_FUNC const XtcXirWorkspacePaths *xtc_xir_workspace_paths(const XtcXirWorkspace *owner);
-XR_FUNC XrCompileResources *xtc_xir_workspace_resources(const XtcXirWorkspace *owner);
-XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_status(const XtcXirWorkspace *owner);
 XR_FUNC const XtcXirWorkspaceDiagnostic *xtc_xir_workspace_diagnostic(const XtcXirWorkspace *owner);
 /* Caller must first complete all processes and release borrowed leases.
  * Deletes ordinary descendants of the original private root, never follows a

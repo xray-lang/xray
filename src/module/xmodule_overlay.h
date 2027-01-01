@@ -26,7 +26,6 @@ typedef struct XrModuleOverlay XrModuleOverlay;
 XR_FUNC XrModuleStatus xr_compile_module_overlay_new(XrCompileResources *resources,
     const XrModuleOverlayInput *inputs, size_t count, XrModuleOverlay **output);
 XR_FUNC void xr_compile_module_overlay_free(XrModuleOverlay *overlay);
-XR_FUNC XrCompileResources *xr_compile_module_overlay_resources(const XrModuleOverlay *overlay);
 /* Entries and their bytes are immutable borrows ending at overlay_free. */
 XR_FUNC const XrModuleOverlayEntry *xr_compile_module_overlay_entries(const XrModuleOverlay *overlay, size_t *count);
 /* Missing canonical identity publishes NULL on OK. A matching identity with

@@ -340,9 +340,6 @@ XR_FUNC XtcXirPublicationStatus xtc_xir_publication_commit(XtcXirPublication *ow
     return XTC_XIR_PUBLICATION_OK;
 #endif
 }
-XR_FUNC XtcXirPublicationPhase xtc_xir_publication_phase(const XtcXirPublication *owner) {
-    return owner ? owner->phase : XTC_XIR_PUBLICATION_FAILED;
-}
 XR_FUNC const XtcXirPublicationDiagnostic *xtc_xir_publication_diagnostic(const XtcXirPublication *owner) {
     return owner ? &owner->diagnostic : NULL;
 }

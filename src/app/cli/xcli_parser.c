@@ -15,7 +15,6 @@
 
 #include "xcli_parser.h"
 #include "xcli_diag.h"
-#include "xcli_output.h"
 #include "../../base/xmalloc.h"
 #include "../../base/xchecks.h"
 #include "../../os/os_fd.h"
@@ -63,11 +62,9 @@ int xr_cli_parse_global(int argc, char **argv, XrCliContext *ctx) {
             consumed++;
         } else if (strcmp(arg, "--color") == 0) {
             ctx->color = true;
-            xr_cli_set_color(XR_COLOR_ON);
             consumed++;
         } else if (strcmp(arg, "--no-color") == 0) {
             ctx->color = false;
-            xr_cli_set_color(XR_COLOR_OFF);
             consumed++;
         } else if (strcmp(arg, "--verbose") == 0) {
             ctx->verbose = true;
@@ -82,16 +79,6 @@ int xr_cli_parse_global(int argc, char **argv, XrCliContext *ctx) {
             /* Unknown flag — not a global flag, let command parse it */
             break;
         }
-    }
-
-    /* Apply to output layer (color is only forced when explicitly requested) */
-    if (ctx->verbose) {
-        xr_cli_set_output_level(XR_OUTPUT_VERBOSE);
-    } else if (ctx->quiet) {
-        xr_cli_set_output_level(XR_OUTPUT_QUIET);
-    }
-    if (ctx->json_output) {
-        xr_cli_set_json(true);
     }
 
     return action != 0 ? action : consumed;

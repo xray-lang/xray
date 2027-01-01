@@ -5,39 +5,20 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xcli_fs.c - Unified file system operations for CLI commands
+ * xcli_fs.c - Collection of the source files that a command works on
  *
  * KEY CONCEPT:
- *   Consolidates file I/O and directory traversal that was previously
- *   scattered across xcli_utils.c, xcmd_check.c, xcmd_fmt.c, xcmd_test.c.
- *   All CLI commands now use the same ignore rules and traversal logic.
+ *   Every command that takes a directory skips the same folders.
  */
 
 #include "xcli_fs.h"
-#include "../../base/xio_policy.h"
 #include "../../os/os_dir.h"
 #include "../../os/os_fs.h"
 #include "../../base/xmalloc.h"
 #include "../../base/xchecks.h"
-#include "../../base/xfileio.h"
-#include "../../os/os_dir.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include "../../os/os_fs.h"
-#include <limits.h>
-#include <errno.h>
-#ifdef XR_OS_WINDOWS
-#if defined(_MSC_VER)
-#include <corecrt_io.h>
-#else
-#include <io.h>
-#endif
-#include <direct.h>
-#else
-#include <unistd.h>
-#endif
 
 /* ========== Default Ignore Rules ========== */
 
@@ -199,140 +180,7 @@ int xr_cli_collect_files(const char *path, const XrCliWalkOpts *opts, XrCliFileL
     return -1;
 }
 
-/* ========== File I/O ========== */
-
-char *xr_cli_read_file(const char *path) {
-    XR_DCHECK(path != NULL, "path must not be NULL");
-
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return NULL;
-
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    if (size < 0) {
-        fclose(f);
-        return NULL;
-    }
-    fseek(f, 0, SEEK_SET);
-
-    char *content = (char *) xr_malloc((size_t) size + 1);
-    if (!content) {
-        fclose(f);
-        return NULL;
-    }
-
-    size_t nread = fread(content, 1, (size_t) size, f);
-    content[nread] = '\0';
-    fclose(f);
-
-    return content;
-}
-
-char *xr_cli_read_stdin(void) {
-    size_t capacity = 4096;
-    size_t length = 0;
-    char *buf = (char *) xr_malloc(capacity);
-    if (!buf)
-        return NULL;
-
-    size_t n;
-    while ((n = fread(buf + length, 1, capacity - length - 1, stdin)) > 0) {
-        length += n;
-        if (length + 1 >= capacity) {
-            capacity *= 2;
-            char *tmp = (char *) xr_realloc(buf, capacity);
-            if (!tmp) {
-                xr_free(buf);
-                return NULL;
-            }
-            buf = tmp;
-        }
-    }
-    buf[length] = '\0';
-    return buf;
-}
-
-int xr_cli_write_file(const char *path, const char *content) {
-    XR_DCHECK(path != NULL, "path must not be NULL");
-    XR_DCHECK(content != NULL, "content must not be NULL");
-
-    FILE *f = fopen(path, "wb");
-    if (!f)
-        return -1;
-
-    size_t len = strlen(content);
-    size_t written = fwrite(content, 1, len, f);
-    fclose(f);
-
-    return written == len ? 0 : -1;
-}
-
-/* Drop a temporary file whose rename never happened; the write already failed. */
-static void discard_temporary_file(const char *path) {
-    XrOsIoPolicy policy = xr_os_io_system_policy();
-    (void) xr_os_io_remove(&policy, path);
-}
-
-int xr_cli_write_file_atomic(const char *path, const char *content) {
-    XR_DCHECK(path != NULL, "path must not be NULL");
-    XR_DCHECK(content != NULL, "content must not be NULL");
-
-    /* Write to a temporary file in the same directory, then rename.
-     * This avoids partial writes corrupting the original. */
-    char tmp_path[XR_CLI_PATH_MAX];
-    int n = snprintf(tmp_path, sizeof(tmp_path), "%s.xrtmp", path);
-    if (n < 0 || (size_t) n >= sizeof(tmp_path))
-        return -1;
-
-    FILE *f = fopen(tmp_path, "wb");
-    if (!f)
-        return -1;
-
-    size_t len = strlen(content);
-    size_t written = fwrite(content, 1, len, f);
-    if (fflush(f) != 0 || written != len) {
-        fclose(f);
-        discard_temporary_file(tmp_path);
-        return -1;
-    }
-    fclose(f);
-
-    /* Preserve original permissions if file exists */
-    struct stat st;
-    if (stat(path, &st) == 0) {
-#ifdef XR_OS_WINDOWS
-        int chmod_result = _chmod(tmp_path, (int) st.st_mode);
-#else
-        int chmod_result = chmod(tmp_path, st.st_mode);
-#endif
-        if (chmod_result != 0) {
-            discard_temporary_file(tmp_path);
-            return -1;
-        }
-    }
-
-    if (rename(tmp_path, path) != 0) {
-        discard_temporary_file(tmp_path);
-        return -1;
-    }
-
-    return 0;
-}
-
 /* ========== Path Queries ========== */
-
-bool xr_cli_file_exists(const char *path) {
-    XrOsIoPolicy policy = xr_os_io_system_policy();
-    XrFsStat stat;
-    return xr_os_io_stat(&policy, path, &stat) == XR_OS_IO_OK;
-}
-
-bool xr_cli_is_directory(const char *path) {
-    XrOsIoPolicy policy = xr_os_io_system_policy();
-    XrFsStat stat;
-    return xr_os_io_stat(&policy, path, &stat) == XR_OS_IO_OK && stat.kind == XR_FS_DIR;
-}
 
 bool xr_cli_is_xr_file(const char *filename) {
     if (!filename)
@@ -341,32 +189,4 @@ bool xr_cli_is_xr_file(const char *filename) {
     if (len < 4)
         return false;
     return strcmp(filename + len - 3, ".xr") == 0;
-}
-
-/* ========== Safe Parsing Helpers ========== */
-
-bool xr_cli_parse_int(const char *str, int *out) {
-    if (!str || !*str)
-        return false;
-
-    char *endptr;
-    long val = strtol(str, &endptr, 10);
-
-    if (endptr == str || *endptr != '\0')
-        return false;
-    if (val < INT_MIN || val > INT_MAX)
-        return false;
-
-    *out = (int) val;
-    return true;
-}
-
-bool xr_cli_parse_port(const char *str, int *out) {
-    int val;
-    if (!xr_cli_parse_int(str, &val))
-        return false;
-    if (val < 0 || val > 65535)
-        return false;
-    *out = val;
-    return true;
 }

@@ -1,7 +1,7 @@
 # Included by the real repository build; no legacy core dependency.
 xray_c_test(test_fmt_comment_guard "${CMAKE_CURRENT_LIST_DIR}/test_fmt_comment_guard.c"
     "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_spec.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_parser.c"
-    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_output.c"
+    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c"
     "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_help.c"
     LINK xray_frontend_format xray_source_compile xray_xir_publication)
 if(WIN32)
@@ -17,7 +17,7 @@ if(NOT WIN32)
 endif()
 set(fmt_cli_sources "${PROJECT_SOURCE_DIR}/src/app/cli/xcmd_fmt.c"
     "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_spec.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_parser.c"
-    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_output.c"
+    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c"
     "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_help.c" "${PROJECT_SOURCE_DIR}/src/os/win/fd_win.c"
     "${PROJECT_SOURCE_DIR}/src/os/win/time_win.c")
 add_executable(fmt_owner_driver "${CMAKE_CURRENT_LIST_DIR}/fmt_owner_driver.c" ${fmt_cli_sources})

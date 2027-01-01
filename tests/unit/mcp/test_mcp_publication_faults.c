@@ -116,7 +116,9 @@ static void notification_faults(void) {
         FILE *output=tmpfile(); CHECK(output);
         server->transport.write_fd=descriptor(output); server->lifecycle_state=XMCP_LIFECYCLE_READY;
         reset_fault(probe?probe-1:SIZE_MAX);
-        xmcp_send_log_notification(server,"info",message);
+        XrJsonValue *params=xjson_new_object();
+        xmcp_json_set(params,"data",xjson_new_string(message));
+        xmcp_send_notification(server,"notifications/message",params);
         fail_at=SIZE_MAX;
         CHECK(!fseek(output,0,SEEK_END)); long size=ftell(output); CHECK(size>=0);
         if(!probe) {

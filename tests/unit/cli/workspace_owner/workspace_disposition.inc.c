@@ -50,7 +50,7 @@ static void disposition_image_case(XtcXirWorkspace **owner, WorkspaceFrame *fram
         CHECK((ULONG)last_native_disposition == 0xc0000121UL && frame->state == WORKSPACE_RECHECK_DISPOSITION);
         CHECK(disposition_close_step(owner) == XTC_XIR_WORKSPACE_DISPOSITION_RETRY);
         CHECK(frame->handle == original && frame->state == WORKSPACE_DISPOSITION);
-        CHECK(xtc_xir_workspace_status(*owner) == XTC_XIR_WORKSPACE_OK);
+        CHECK(xtc_xir_workspace_diagnostic(*owner)->status == XTC_XIR_WORKSPACE_OK);
     }
     if (persistent) {
         CHECK(disposition_close_step(owner) == XTC_XIR_WORKSPACE_IO);

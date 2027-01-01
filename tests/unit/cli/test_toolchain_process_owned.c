@@ -212,11 +212,10 @@ static bool cancel_now(void *context) { (void)context; return true; }
 static XrProcessView frozen_view(const XrToolchainProcess *process) {
     XrProcessView view, unchanged;
     memset(&view, 0xA7, sizeof(view)); unchanged = view;
-    CHECK(!xtc_process_resources(NULL));
     CHECK(xtc_process_view(NULL, &view) == XTC_PROCESS_INVALID);
     CHECK(!memcmp(&view, &unchanged, sizeof(view)));
     CHECK(xtc_process_view(process, NULL) == XTC_PROCESS_INVALID);
-    XrCompileResources *resources = xtc_process_resources(process); CHECK(resources);
+    XrCompileResources *resources = process->resources;
     XrCompileResourceStats before, after;
     CHECK(xr_compile_resources_stats(resources, &before) == XR_COMPILE_RESOURCE_OK);
     CHECK(xtc_process_view(process, &view) == XTC_PROCESS_OK);
@@ -241,7 +240,7 @@ static void basic(void) {
     CHECK(SetEnvironmentVariableA("FORBIDDEN_PARENT_VALUE", "secret"));
     CHECK(xtc_process_prepare(r, &s, &p) == XTC_PROCESS_OK);
     memset(argument, 'x', sizeof(argument)); memset(&s, 0xCD, sizeof(s));
-    CHECK(xtc_process_resources(p) == r); xr_compile_resources_release(r);
+    xr_compile_resources_release(r);
     XrProcessView view = frozen_view(p);
     CHECK(view.argc == 3 && view.env_count == 1 && !strcmp(view.argv[1], "--child"));
     CHECK(!strcmp(view.executable, executable) && !strcmp(view.cwd, directory));

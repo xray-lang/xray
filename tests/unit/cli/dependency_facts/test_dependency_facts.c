@@ -92,10 +92,8 @@ static XrXirTargetStatus trial(const XrDependencyInput *input, XrDependencyLimit
         rs==XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_TARGET_MEMORY_LIMIT : XR_XIR_TARGET_OVERFLOW;
     XrXirTargetStatus result=xtc_dependencies_parse(r,input,limits,&f);
     if (result==XR_XIR_TARGET_OK) {
-        CHECK(f && xtc_dependencies_resources(f)==r && xtc_dependencies_status(f)==XR_XIR_TARGET_OK);
+        CHECK(f);
         CHECK(!xtc_dependencies_record(f,xtc_dependencies_count(f)));
-        XrDependencyResponseFacts response=(XrDependencyResponseFacts)123;
-        CHECK(xtc_dependencies_response_facts(f,&response)==XR_XIR_TARGET_OK && response==XR_DEPENDENCY_NO_REFERENCE_IN_CAPTURED_ARGV);
     } else CHECK(!f);
     stats(r,measured); xtc_dependencies_free(f);
     xr_compile_resources_release(r);
@@ -338,7 +336,7 @@ static void rsp_memory_and_lifetime(void) {
     xr_compile_resources_release(r);
     CHECK(!strcmp(xtc_dependencies_record(owner,0)->path,"C:/\xf0\x9f\x98\x80"));
     CHECK(xtc_dependencies_record(owner,0)->offset==4&&xtc_dependencies_count(owner)==1&&!xtc_dependencies_target(owner));
-    stats(xtc_dependencies_resources(owner),&after);CHECK(!memcmp(&before,&after,sizeof(before)));
+    stats(r,&after);CHECK(!memcmp(&before,&after,sizeof(before)));
     xtc_dependencies_free(owner);reset();
     length=rsp_ascii("\"C:/a\"\r\n",bytes);
     input=(XrDependencyInput){XR_DEPENDENCY_MSVC_FULLPATH_RSP_UTF16LE,bytes,length,arguments,3};

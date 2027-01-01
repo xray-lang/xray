@@ -128,9 +128,6 @@ XR_FUNC XrModuleStatus xr_compile_module_overlay_new(XrCompileResources *resourc
     if (work.status != XR_MODULE_OK) { xr_compile_module_overlay_free(overlay); return work.status; }
     overlay->count = count; *output = overlay; return XR_MODULE_OK;
 }
-XR_FUNC XrCompileResources *xr_compile_module_overlay_resources(const XrModuleOverlay *overlay) {
-    return overlay ? overlay->resources : NULL;
-}
 XR_FUNC const XrModuleOverlayEntry *xr_compile_module_overlay_entries(const XrModuleOverlay *overlay, size_t *count) {
     if (count) *count = overlay ? overlay->count : 0;
     return overlay ? overlay->entries : NULL;

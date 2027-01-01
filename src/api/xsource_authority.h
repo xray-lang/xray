@@ -61,14 +61,10 @@ XR_FUNC XrManifestStatus xr_source_authority_open_input(
     const struct XrXirLibraryCatalog *libraries, const XrTomlParseLimits *limits,
     XrSourceAuthority **output, const XrSourceAuthorityDiagnostics *diagnostics);
 XR_FUNC const char *xr_source_authority_source_path(const XrSourceAuthority *);
-/* FILE/AST's exact authority-relative locator; TEXT uses its owned overlay. */
-XR_FUNC const char *xr_source_authority_logical_path(const XrSourceAuthority *);
 /* NULL for FILE input; an immutable owner-backed entry for TEXT input. */
 XR_FUNC const XrModuleOverlayInput *xr_source_authority_overlay(const XrSourceAuthority *);
 XR_FUNC void xr_source_authority_close(XrSourceAuthority *authority);
 XR_FUNC const XrModuleIdentityAuthority *xr_source_authority_entry(const XrSourceAuthority *);
 XR_FUNC const XrProject *xr_source_authority_project(const XrSourceAuthority *);
 XR_FUNC XrLockfile *xr_source_authority_lockfile(const XrSourceAuthority *);
-XR_FUNC const struct XrXirLibraryCatalog *xr_source_authority_catalog(const XrSourceAuthority *);
-XR_FUNC const XrXirCompileContext *xr_source_authority_context(const XrSourceAuthority *);
 #endif /* XSOURCE_AUTHORITY_H */

@@ -35,7 +35,6 @@ XR_FUNC XrXirTargetStatus xtc_xir_file_lease_open(XrCompileResources *resources,
 /* A directory lease blocks ancestor rename, not child creation or mutation. */
 XR_FUNC XrXirTargetStatus xtc_xir_file_lease_directory_open(XrCompileResources *resources,
     const char *path, XtcXirFileLease **output);
-XR_FUNC XrCompileResources *xtc_xir_file_lease_resources(const XtcXirFileLease *lease);
 XR_FUNC const XtcXirFileFacts *xtc_xir_file_lease_facts(const XtcXirFileLease *lease);
 XR_FUNC const XtcXirDirectoryFacts *xtc_xir_file_lease_directory_facts(const XtcXirFileLease *lease);
 /* Read a regular file from the same handle, resetting its position each time.

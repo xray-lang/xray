@@ -284,11 +284,5 @@ XR_FUNC const char *xr_module_spec_import_name(const XrModuleSpec *spec);
 
 /* Typed lookups publish an index (-1 when absent) only on OK. */
 XR_FUNC XrModuleStatus xr_compile_module_graph_find(const XrModuleGraph *g, const char *canonical, int *output);
-/* Physical-source lookup is local plumbing only; it is never a graph identity key. */
-XR_FUNC XrModuleStatus xr_compile_module_graph_find_source(const XrModuleGraph *g, const char *source_path, int *output);
-/* Resolve a named stdlib/package coordinate only through one exact importer
- * edge already admitted by the graph resolver. Returns a spec index or -1. */
-XR_FUNC XrModuleStatus xr_compile_module_graph_find_named_dependency(const XrModuleGraph *g, const char *importer_path,
-    const char *specifier, int *output);
 
 #endif  // XMODULE_GRAPH_H

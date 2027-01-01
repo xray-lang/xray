@@ -97,12 +97,9 @@ XR_FUNC void xtc_process_spec_init(XrProcessSpec *spec, const char *executable,
  * captures cwd when omitted. The executable must always be absolute. */
 XR_FUNC XrProcessStatus xtc_process_prepare(XrCompileResources *resources,
     const XrProcessSpec *spec, XrToolchainProcess **output);
-/* Borrow the exact frozen inputs used by run until process_free. These queries
- * do not scan text, allocate or capture ambient state. The view
+/* Borrows the exact frozen inputs that run uses, until process_free. The view
  * describes a complete environment, including captured system-reserved keys.
- * Invalid arguments preserve the entire output. No execution authority is
- * issued; recipients must copy borrowed inputs into their own resource owner. */
-XR_FUNC XrCompileResources *xtc_process_resources(const XrToolchainProcess *process);
+ * Invalid arguments preserve the entire output. */
 XR_FUNC XrProcessStatus xtc_process_view(const XrToolchainProcess *process,
     XrProcessView *output);
 XR_FUNC XrProcessStatus xtc_process_run(const XrToolchainProcess *process,
@@ -110,14 +107,6 @@ XR_FUNC XrProcessStatus xtc_process_run(const XrToolchainProcess *process,
     XrProcessDiagnostic *diagnostic);
 XR_FUNC void xtc_process_free(XrToolchainProcess *process);
 XR_FUNC const char *xtc_process_status_name(XrProcessStatus status);
-XR_FUNC void xtc_process_redact_bytes(const uint8_t *input, size_t input_size, char *output,
-                                      size_t output_size);
-XR_FUNC bool xtc_process_copy_ascii_line(const XrProcessByteBuffer *bytes, char *output,
-                                         size_t output_size);
-XR_FUNC bool xtc_process_copy_utf8_line(const XrProcessByteBuffer *bytes, char *output,
-                                        size_t output_size);
-XR_FUNC bool xtc_process_bytes_contains_ascii(const XrProcessByteBuffer *bytes,
-                                              const char *needle);
 XR_FUNC void xtc_process_result_free(XrProcessResult *result);
 
 #endif /* XTC_PROCESS_H */

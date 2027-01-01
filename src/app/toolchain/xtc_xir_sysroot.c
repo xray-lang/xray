@@ -42,9 +42,6 @@ XR_FUNC XrXirTargetStatus xtc_xir_file_lease_read(XtcXirFileLease *lease, size_t
     return file_lease_posix_read(lease, limit, owned_bytes, length);
 #endif
 }
-XR_FUNC XrCompileResources *xtc_xir_file_lease_resources(const XtcXirFileLease *lease) {
-    return lease ? lease->storage.resources : NULL;
-}
 XR_FUNC const XtcXirFileFacts *xtc_xir_file_lease_facts(const XtcXirFileLease *lease) {
     return lease && !lease->directory ? &lease->file : NULL;
 }

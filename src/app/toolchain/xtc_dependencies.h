@@ -24,9 +24,6 @@ typedef enum XrDependencyKind {
     XR_DEPENDENCY_SOURCE, XR_DEPENDENCY_HEADER, XR_DEPENDENCY_LIBRARY_SEARCH,
     XR_DEPENDENCY_LINK_INPUT
 } XrDependencyKind;
-typedef enum XrDependencyResponseFacts {
-    XR_DEPENDENCY_NO_REFERENCE_IN_CAPTURED_ARGV
-} XrDependencyResponseFacts;
 typedef struct XrDependencyInput {
     XrDependencyFormat format;
     const uint8_t *bytes;
@@ -65,13 +62,9 @@ typedef struct XrDependencyFacts XrDependencyFacts;
 XR_FUNC XrXirTargetStatus xtc_dependencies_parse(XrCompileResources *resources,
     const XrDependencyInput *input, XrDependencyLimits limits,
     XrDependencyFacts **output);
-XR_FUNC XrCompileResources *xtc_dependencies_resources(const XrDependencyFacts *);
-XR_FUNC XrXirTargetStatus xtc_dependencies_status(const XrDependencyFacts *);
 XR_FUNC uint32_t xtc_dependencies_count(const XrDependencyFacts *);
 XR_FUNC const XrDependencyRecord *xtc_dependencies_record(const XrDependencyFacts *, uint32_t);
 /* NULL when the report does not contain a Make target. */
 XR_FUNC const char *xtc_dependencies_target(const XrDependencyFacts *);
-XR_FUNC XrXirTargetStatus xtc_dependencies_response_facts(const XrDependencyFacts *,
-    XrDependencyResponseFacts *output);
 XR_FUNC void xtc_dependencies_free(XrDependencyFacts *);
 #endif // XTC_DEPENDENCIES_H
