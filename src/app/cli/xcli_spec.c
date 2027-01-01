@@ -79,9 +79,8 @@ static const XrCliOptionSpec build_options[] = {
 
 static const XrCliOptionSpec deps_options[] = {
     {"output", 'o', XR_CLI_VALUE_STRING, false, false, "FILE", "Output file path"},
-    {"shell", 's', XR_CLI_VALUE_NONE, false, false, NULL, "Shell script format (default)"},
+    {"list", 'l', XR_CLI_VALUE_NONE, false, false, NULL, "Plain list (default)"},
     {"json", 'j', XR_CLI_VALUE_NONE, false, false, NULL, "JSON format"},
-    {"list", 'l', XR_CLI_VALUE_NONE, false, false, NULL, "Simple list format"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec empty_options[] = {XR_CLI_OPT_END};

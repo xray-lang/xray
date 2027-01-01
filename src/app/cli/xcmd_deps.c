@@ -8,7 +8,7 @@
  * xcmd_deps.c - 'xray deps' command implementation
  *
  * KEY CONCEPT:
- *   Analyzes project dependencies and generates install scripts.
+ *   Lists what a program imports: library modules, packages and modules of its own.
  */
 
 #include "xcli.h"
@@ -31,13 +31,7 @@ XR_FUNC int cmd_deps(const XrCliInvocation *inv) {
     const char *input_file = inv->positionals[0];
     const char *output_file = xr_cli_opt_string(&inv->options, "output", NULL);
 
-    OutputFormat format = OUTPUT_SHELL;
-    if (xr_cli_opt_present(&inv->options, "json"))
-        format = OUTPUT_JSON;
-    else if (xr_cli_opt_present(&inv->options, "list"))
-        format = OUTPUT_LIST;
-    else if (xr_cli_opt_present(&inv->options, "shell"))
-        format = OUTPUT_SHELL;
+    OutputFormat format = xr_cli_opt_present(&inv->options, "json") ? OUTPUT_JSON : OUTPUT_LIST;
 
     XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
     XrCompileResources *resources = NULL;
@@ -93,10 +87,7 @@ XR_FUNC int cmd_deps(const XrCliInvocation *inv) {
             xr_xir_compile_source_result_free(&source);
             return XR_CLI_EXIT_FAIL;
         }
-        printf("Dependency script generated: %s\n", output_file);
-        if (format == OUTPUT_SHELL) {
-            printf("Run with: bash %s\n", output_file);
-        }
+        printf("Generated: %s\n", output_file);
     }
 
     xr_xir_compile_source_result_free(&source);

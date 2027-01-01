@@ -11,22 +11,32 @@ with tempfile.TemporaryDirectory(prefix='xray-cli-deps-') as directory:
     # The expected reports hold resolved paths, and Windows may name the
     # temporary directory by its short form.
     root=Path(directory).resolve();checksum,rows=fixture(root)
-    (root/'xray.toml').write_text('[project]\nname="fixture"\nversion="1.0.0"\nmain="root.xr"\n',encoding='utf-8')
+    (root/'none.xr').write_text('print(1)\n',encoding='utf-8')
     (root/'xray.lock').write_text('# Format version: 1\n[package.fixture/math]\nversion="1.0.0"\nresolved=""\nchecksum="'+checksum+'"\n',encoding='utf-8')
     env=dict(os.environ,HOME=str(root),USERPROFILE=str(root),XRAY_STDLIB_PATH=str(stdlib))
     def invoke(*args):
         result=subprocess.run([str(binary),'deps',*map(str,args)],env=env,capture_output=True,timeout=30)
         sys.stderr.buffer.write(result.stderr);return result
+    text=lambda data:data.decode('utf-8').replace('\r\n','\n')
+    graphs={'root.xr':rows,'left.xr':rows[:2],'io.xr':[(1,0,'io',[]),(0,1,str(root/'io.xr'),[1])],'none.xr':[(0,1,str(root/'none.xr'),[])]}
+    # The modules of a project are its own, also when the project is a package. Without a
+    # manifest there is no lock file, so the program that imports a package has to go.
+    manifests=('[project]\nname="fixture"\nversion="1.0.0"\nmain="root.xr"\n','[package]\nname="fixture/app"\nversion="1.0.0"\n',None)
     # Report generation does not execute these functions or their output calls.
-    for name,expected_rows in [('root.xr',rows),('io.xr',[(1,0,'io',[]),(0,1,str((root/'io.xr').resolve()),[1])])]:
-        entry=root/name;formats=expected_reports(str(entry.resolve()),expected_rows)
-        for option,suffix in [('--shell','.sh'),('--json','.json'),('--list','.list')]:
-            result=invoke(entry,option)
-            assert result.returncode==0 and result.stdout.replace(b'\r\n',b'\n')==formats[suffix],(name,option,result.stdout)
-            report=root/('file-'+name+suffix)
-            result=invoke(entry,option,'-o',report)
-            assert result.returncode==0 and report.read_bytes().replace(b'\r\n',b'\n')==formats[suffix]
-            assert b'Dependency script generated:' in result.stdout
+    for manifest in manifests:
+        if manifest: (root/'xray.toml').write_text(manifest,encoding='utf-8')
+        else: (root/'xray.toml').unlink()
+        for name,expected_rows in graphs.items():
+            if name=='root.xr' and not manifest: continue
+            entry=root/name;formats=expected_reports(str(entry),expected_rows)
+            for options,expected in [((),formats['--list']),(('--list',),formats['--list']),(('--json',),formats['--json'])]:
+                result=invoke(entry,*options)
+                assert (result.returncode,text(result.stdout))==(0,expected),(manifest,name,options,result.stdout,expected)
+                report=root/'report'
+                result=invoke(entry,*options,'-o',report)
+                assert (result.returncode,text(result.stdout))==(0,f'Generated: {report}\n'),result
+                assert text(report.read_bytes())==expected
+    (root/'xray.toml').write_text(manifests[0],encoding='utf-8')
     for name in ['bad.xr','missing.xr','cycle.xr','absent.xr']:
         report=root/(name+'.report')
         result=invoke(root/name,'--json','-o',report)

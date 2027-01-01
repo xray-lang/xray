@@ -100,7 +100,7 @@ class CommandLine(unittest.TestCase):
 
     def test_deps_options(self) -> None:
         help_text = self.xray("deps", "--help").stdout.decode("utf-8")
-        for short, long in (("o", "output"), ("s", "shell"), ("j", "json"), ("l", "list")):
+        for short, long in (("o", "output"), ("j", "json"), ("l", "list")):
             self.assertRegex(help_text, rf"-{short}, --{long}\b")
         self.xray("deps", code=2, error="missing required argument")
         self.xray("deps", "one.xr", "two.xr", code=2, error="too many arguments")
@@ -108,7 +108,7 @@ class CommandLine(unittest.TestCase):
         self.xray("deps", "absent.xr", "-Z", code=2, error="unknown option")
         report = self.work / "report"
         report.write_bytes(b"an earlier report")
-        for option in ("--shell", "-s", "--json", "-j", "--list", "-l"):
+        for option in ("--json", "-j", "--list", "-l"):
             self.xray("deps", "absent.xr", option, "-o", report, code=1, error="dependency analysis failed")
             self.assertEqual(report.read_bytes(), b"an earlier report")
 

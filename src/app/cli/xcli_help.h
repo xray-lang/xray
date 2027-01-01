@@ -32,7 +32,7 @@ XR_FUNC void xr_cli_print_build_identity_json(FILE *out, int indent);
 /* Print help for a specific command (xray help <cmd> / xray <cmd> --help). */
 XR_FUNC void xr_cli_print_command_help(const XrCliCommandSpec *spec);
 
-/* Print help for a subcommand parent (e.g. xray pkg --help). */
+/* Print help for a subcommand parent (e.g. xray self --help). */
 XR_FUNC void xr_cli_print_subcommand_help(const XrCliCommandSpec *parent);
 
 #endif  // XCLI_HELP_H

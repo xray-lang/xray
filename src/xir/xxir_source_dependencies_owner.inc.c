@@ -39,7 +39,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_dependencies_copy(
         const XrModuleSpec *spec = &graph->specs[index];
         XrXirSourceDependencyKind kind;
         const char *path = query_dependency_path(spec);
-        if (!path || !query_dependency_kind(spec->kind, &kind) ||
+        if (!path || !query_dependency_kind(spec, entry, &kind) ||
             spec->dep_count < 0 || (spec->dep_count && !spec->dep_indices)) {
             copy.status = XR_XIR_BAD_STRUCTURE; break;
         }
@@ -75,7 +75,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_dependencies_copy(
         size_t length = strlen(path) + 1;
         memcpy(text, path, length);
         rows[i].module = (uint32_t)index;
-        (void)query_dependency_kind(spec->kind, &rows[i].kind);
+        (void)query_dependency_kind(spec, entry, &rows[i].kind);
         rows[i].path = text;
         rows[i].imports = spec->dep_count ? edges : NULL;
         rows[i].import_count = (uint32_t)spec->dep_count;
