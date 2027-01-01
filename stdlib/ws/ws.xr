@@ -517,15 +517,11 @@ export fn isValidCloseCode(code: i64) -> bool {
         (code >= 3000 && code <= 4999)
 }
 
-fn _closeCode(payload: Array<u8>) -> i64 {
-    return ((payload[0] as i64) << 8) | (payload[1] as i64)
-}
-
 export fn parseClosePayload(payload: Array<u8>) -> ClosePayload? {
     if (len(payload) > _CONTROL_MAX_BYTES || len(payload) == 1) { return null }
     if (len(payload) == 0) { return ClosePayload(_WS_CLOSE_NO_STATUS, "") }
 
-    const code = _closeCode(payload)
+    const code = payload.readU16BE(0) as i64
     if (!isValidCloseCode(code)) { return null }
     var reason = _bytesToString(payload, 2, len(payload))
     if (reason == null) { return null }
@@ -604,15 +600,10 @@ fn _frame(payload: Array<u8>, opcode: i64, mask: bool) -> Array<u8> {
     out[0] = ((128 | (opcode & 15)) & 255) as u8
     if (ext == 8) {
         out[1] = ((mask ? 128 : 0) | 127) as u8
-        var n = len(payload)
-        for (var i = 7; i >= 0; i = i - 1) {
-            out[2 + i] = (n & 255) as u8
-            n = n >> 8
-        }
+        out.writeI64BE(2, len(payload))
     } else if (ext == 2) {
         out[1] = ((mask ? 128 : 0) | 126) as u8
-        out[2] = ((len(payload) >> 8) & 255) as u8
-        out[3] = (len(payload) & 255) as u8
+        out.writeU16BE(2, len(payload) as u16)
     } else {
         out[1] = ((mask ? 128 : 0) | len(payload)) as u8
     }
@@ -640,8 +631,7 @@ export fn closeFrame(code: i64 = 1000, reason: string = "", mask: bool = true) t
     if (!isValidCloseCode(code)) { throw WsError.InvalidCloseCode }
     var reasonBytes = reason.copyBytes()
     var payload = Array<u8>(2 + len(reasonBytes))
-    payload[0] = ((code >> 8) & 255) as u8
-    payload[1] = (code & 255) as u8
+    payload.writeU16BE(0, code as u16)
     _copyInto(ref payload, 2, reasonBytes)
     return frame(payload, _OP_CLOSE, mask)
 }
@@ -747,16 +737,13 @@ fn _frameSpan(buffer: Array<u8>, start: i64, expectMasked: bool, enforceMask: bo
     var offset = 2
     if (payloadLen == 126) {
         if (n < 4) { return 0 }
-        payloadLen = ((raw[2] as i64) << 8) | (raw[3] as i64)
+        payloadLen = raw.readU16BE(2) as i64
         if (payloadLen < 126) { return -_WS_CLOSE_PROTOCOL_ERROR }
         offset = 4
     } else if (payloadLen == 127) {
         if (n < 10) { return 0 }
-        if ((raw[2] & 128) != 0) { return -_WS_CLOSE_PROTOCOL_ERROR }
-        payloadLen = 0
-        for (var i = 0; i < 8; i++) {
-            payloadLen = (payloadLen << 8) | (raw[2 + i] as i64)
-        }
+        // The highest bit has to be zero. With it the length is negative here.
+        payloadLen = raw.readI64BE(2)
         if (payloadLen <= 65535) { return -_WS_CLOSE_PROTOCOL_ERROR }
         offset = 10
     }
@@ -867,7 +854,7 @@ export class WsConn {
     // Answer the peer's close frame with its own code, or with none when it had
     // none (RFC 6455 section 5.5.1), and report the code and reason.
     private _closedByPeer(payload: Array<u8>) -> WsMessage {
-        if (len(payload) == 1 || (len(payload) >= 2 && !isValidCloseCode(_closeCode(payload)))) {
+        if (len(payload) == 1 || (len(payload) >= 2 && !isValidCloseCode(payload.readU16BE(0) as i64))) {
             return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
         }
         const received = parseClosePayload(payload)

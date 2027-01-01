@@ -101,11 +101,6 @@ fn hexOf(bytes: Array<u8>) -> string {
     return try! string.fromUtf8(out[:])
 }
 
-// Append the message length in bits, big-endian over eight bytes.
-fn appendLengthBE(msg: ref Array<u8>, bitLen: i64) {
-    for (var i = 7; i >= 0; i--) { msg.push(((bitLen >> (i * 8)) & 255) as u8) }
-}
-
 // Materialize a borrowed byte view. The kernels below own a working copy
 // anyway, so taking the view first costs nothing and keeps the public entry
 // points from calling an allocating method directly on their parameter.
@@ -122,16 +117,14 @@ fn md5Bytes(data: Array<u8>) -> Array<u8> {
     msg.push(128)
     while (len(msg) % 64 != 56) { msg.push(0) }
     // MD5 is the one of the four that records its length little-endian.
-    for (var i = 0; i < 8; i++) { msg.push(((bitLen >> (i * 8)) & 255) as u8) }
+    msg.pushI64LE(bitLen)
 
     var h = [1732584193, 4023233417, 2562383102, 271733878]
     var m = Array<i64>(16)
     var block = 0
     while (block < len(msg)) {
         for (var t = 0; t < 16; t++) {
-            var o = block + t * 4
-            m[t] = ((msg[o] as i64) | ((msg[o + 1] as i64) << 8) |
-                    ((msg[o + 2] as i64) << 16) | ((msg[o + 3] as i64) << 24)) & MASK32
+            m[t] = msg.readU32LE(block + t * 4) as i64
         }
         var a = h[0]; var b = h[1]; var c = h[2]; var d = h[3]
         for (var i = 0; i < 64; i++) {
@@ -152,9 +145,7 @@ fn md5Bytes(data: Array<u8>) -> Array<u8> {
         block = block + 64
     }
     var out: Array<u8> = []
-    for (var i = 0; i < 4; i++) {
-        for (var b = 0; b < 4; b++) { out.push(((h[i] >> (b * 8)) & 255) as u8) }
-    }
+    for (word in h) { out.pushU32LE(word as u32) }
     return out
 }
 
@@ -164,16 +155,14 @@ fn sha1Bytes(data: Array<u8>) -> Array<u8> {
     var bitLen = len(data) * 8
     msg.push(128)
     while (len(msg) % 64 != 56) { msg.push(0) }
-    appendLengthBE(ref msg, bitLen)
+    msg.pushI64BE(bitLen)
 
     var h = [1732584193, 4023233417, 2562383102, 271733878, 3285377520]
     var w = Array<i64>(80)
     var block = 0
     while (block < len(msg)) {
         for (var t = 0; t < 16; t++) {
-            var o = block + t * 4
-            w[t] = (((msg[o] as i64) << 24) | ((msg[o + 1] as i64) << 16) |
-                    ((msg[o + 2] as i64) << 8) | (msg[o + 3] as i64)) & MASK32
+            w[t] = msg.readU32BE(block + t * 4) as i64
         }
         for (var t = 16; t < 80; t++) {
             w[t] = rotl32(w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16], 1)
@@ -198,9 +187,7 @@ fn sha1Bytes(data: Array<u8>) -> Array<u8> {
         block = block + 64
     }
     var out: Array<u8> = []
-    for (var i = 0; i < 5; i++) {
-        for (var b = 3; b >= 0; b--) { out.push(((h[i] >> (b * 8)) & 255) as u8) }
-    }
+    for (word in h) { out.pushU32BE(word as u32) }
     return out
 }
 
@@ -210,7 +197,7 @@ fn sha256Bytes(data: Array<u8>) -> Array<u8> {
     var bitLen = len(data) * 8
     msg.push(128)
     while (len(msg) % 64 != 56) { msg.push(0) }
-    appendLengthBE(ref msg, bitLen)
+    msg.pushI64BE(bitLen)
 
     var h = [1779033703, 3144134277, 1013904242, 2773480762,
              1359893119, 2600822924, 528734635, 1541459225]
@@ -218,9 +205,7 @@ fn sha256Bytes(data: Array<u8>) -> Array<u8> {
     var block = 0
     while (block < len(msg)) {
         for (var t = 0; t < 16; t++) {
-            var o = block + t * 4
-            w[t] = (((msg[o] as i64) << 24) | ((msg[o + 1] as i64) << 16) |
-                    ((msg[o + 2] as i64) << 8) | (msg[o + 3] as i64)) & MASK32
+            w[t] = msg.readU32BE(block + t * 4) as i64
         }
         for (var t = 16; t < 64; t++) {
             var x = w[t - 15]
@@ -250,9 +235,7 @@ fn sha256Bytes(data: Array<u8>) -> Array<u8> {
         block = block + 64
     }
     var out: Array<u8> = []
-    for (var i = 0; i < 8; i++) {
-        for (var b = 3; b >= 0; b--) { out.push(((h[i] >> (b * 8)) & 255) as u8) }
-    }
+    for (word in h) { out.pushU32BE(word as u32) }
     return out
 }
 
@@ -265,7 +248,7 @@ fn sha512Bytes(data: Array<u8>) -> Array<u8> {
     // The length field is 128 bits wide; the high half is always zero for any
     // message this runtime can hold.
     for (var i = 0; i < 8; i++) { msg.push(0) }
-    appendLengthBE(ref msg, bitLen)
+    msg.pushI64BE(bitLen)
 
     var h: Array<u64> = []
     for (var i = 0; i < 8; i++) { h.push(H512_INIT[i]) }
@@ -273,10 +256,7 @@ fn sha512Bytes(data: Array<u8>) -> Array<u8> {
     var block = 0
     while (block < len(msg)) {
         for (var t = 0; t < 16; t++) {
-            var o = block + t * 8
-            var v: u64 = 0
-            for (var j = 0; j < 8; j++) { v = (v << 8) | (msg[o + j] as u64) }
-            w[t] = v
+            w[t] = msg.readU64BE(block + t * 8)
         }
         for (var t = 16; t < 80; t++) {
             var x = w[t - 15]
@@ -304,9 +284,7 @@ fn sha512Bytes(data: Array<u8>) -> Array<u8> {
         block = block + 128
     }
     var out: Array<u8> = []
-    for (var i = 0; i < 8; i++) {
-        for (var b = 7; b >= 0; b--) { out.push(((h[i] >> ((b * 8) as u64)) & 255) as u8) }
-    }
+    for (word in h) { out.pushU64BE(word) }
     return out
 }
 

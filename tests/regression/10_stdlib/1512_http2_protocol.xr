@@ -180,6 +180,14 @@ fn test_frame_header_round_trip() {
 }
 
 @test
+fn test_frame_header_writes_all_three_bytes_of_a_length() {
+    var out = Array<u8>()
+    try! http2.writeFrameHeader(ref out, 0xFEDCBA, 0x1, 0x5, 0x01020304)
+    expectEqual(out, [0xFE, 0xDC, 0xBA, 1, 5, 1, 2, 3, 4])
+    expectEqual(http2.readFrameHeader(out, 0)!.length, 0xFEDCBA)
+}
+
+@test
 fn test_frame_header_clears_the_reserved_bit() {
     // The high bit of the stream identifier is reserved; a peer that sets it
     // must not shift the identifier this endpoint reads.

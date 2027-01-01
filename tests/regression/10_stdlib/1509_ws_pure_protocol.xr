@@ -134,6 +134,30 @@ fn test_mask_payload_and_unmasked_frame() {
 }
 
 @test
+fn test_each_form_of_a_frame_length_reads_back() {
+    for (size in [0, 125, 126, 300, 65535, 65536, 70000]) {
+        const whole = try! ws.frame(Array<u8>(size, 7), 2, true)
+        const header = size > 65535 ? 14 : (size > 125 ? 8 : 6)
+        expectEqual(len(whole), header + size)
+        const parsed = ws.parseFrame(whole, true, true)!
+        expectEqual(len(parsed.payload), size)
+        expect(parsed.payload.every((byte) => byte == 7))
+    }
+    const long = try! ws.frame(Array<u8>(70000), 2, false)
+    const head: Slice<u8> = long[:10]
+    expectEqual(copy head, [130, 127, 0, 0, 0, 0, 0, 1, 17, 112])
+}
+
+@test
+fn test_a_frame_length_has_its_shortest_form_and_no_sign() {
+    // Two bytes for 125, eight bytes for 65535, and the highest of 64 bits set.
+    expect(ws.parseFrame(Array<u8>([130, 126, 0, 125]).concat(Array<u8>(125))) == null)
+    expect(ws.parseFrame(Array<u8>([130, 127, 0, 0, 0, 0, 0, 0, 255, 255]).concat(Array<u8>(65535))) == null)
+    expect(ws.parseFrame(Array<u8>([130, 127, 128, 0, 0, 0, 0, 1, 17, 112]).concat(Array<u8>(70000))) == null)
+    expect(ws.parseFrame(Array<u8>([130, 126, 0, 126]).concat(Array<u8>(126))) != null)
+}
+
+@test
 fn test_close_payload_decodes_utf8_reason() {
     var close = ws.parseClosePayload(Array<u8>([3, 232, 79, 75]))!
     expectEqual(close.code, 1000)

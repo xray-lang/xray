@@ -1153,41 +1153,6 @@ fn _appendBytes(out: ref Array<u8>, src: Array<u8>) {
     for (var i = 0; i < len(src); i++) { out.push(src[i]) }
 }
 
-fn _writeU16(out: ref Array<u8>, value: i64) {
-    out.push(((value >> 8) & 255) as u8)
-    out.push((value & 255) as u8)
-}
-
-fn _writeU32(out: ref Array<u8>, value: i64) {
-    out.push(((value >> 24) & 255) as u8)
-    out.push(((value >> 16) & 255) as u8)
-    out.push(((value >> 8) & 255) as u8)
-    out.push((value & 255) as u8)
-}
-
-fn _writeU64(out: ref Array<u8>, value: u64) {
-    for (var i = 7; i >= 0; i--) {
-        out.push(((value >> ((i * 8) as u64)) & (255 as u64)) as u8)
-    }
-}
-
-fn _readU16(src: Array<u8>, pos: i64) -> i64 {
-    return ((src[pos] as i64) << 8) | (src[pos + 1] as i64)
-}
-
-fn _readU32(src: Array<u8>, pos: i64) -> i64 {
-    return ((src[pos] as i64) << 24) | ((src[pos + 1] as i64) << 16) |
-           ((src[pos + 2] as i64) << 8) | (src[pos + 3] as i64)
-}
-
-fn _readU64(src: Array<u8>, pos: i64) -> u64 {
-    var value: u64 = 0
-    for (var i = 0; i < 8; i++) {
-        value = (value << (8 as u64)) | (src[pos + i] as u64)
-    }
-    return value
-}
-
 fn _validFrameKind(kind: i64) -> bool {
     return (kind >= FRAME_HANDSHAKE_REQ && kind <= FRAME_CORO_MONITOR) ||
            kind == FRAME_CORO_EXIT
@@ -1201,7 +1166,7 @@ fn _validFlags(flags: i64) -> bool { return flags >= 0 && flags <= 4294967295 }
 export fn encodeFrame(kind: i64, payload: Array<u8>) -> Array<u8>? {
     if (!_validFrameKind(kind) || len(payload) + 1 > FRAME_MAX_PAYLOAD) { return null }
     var out: Array<u8> = []
-    _writeU32(ref out, len(payload) + 1)
+    out.pushU32BE((len(payload) + 1) as u32)
     out.push(kind as u8)
     _appendBytes(ref out, payload)
     return out
@@ -1209,7 +1174,7 @@ export fn encodeFrame(kind: i64, payload: Array<u8>) -> Array<u8>? {
 
 export fn decodeFrame(data: Array<u8>) -> ClusterFrame? {
     if (len(data) < FRAME_HEADER_SIZE + 1) { return null }
-    var total = _readU32(data, 0)
+    var total = data.readU32BE(0) as i64
     if (total < 1 || total > FRAME_MAX_PAYLOAD || total + FRAME_HEADER_SIZE != len(data)) {
         return null
     }
@@ -1230,7 +1195,7 @@ export fn encodeTransportFrame(message: ClusterTransportFrame) -> Array<u8>? {
     var payload: Array<u8> = []
     payload.push(message.hopLimit as u8)
     _appendBytes(ref payload, message.origin)
-    _writeU64(ref payload, message.sequence as u64)
+    payload.pushU64BE(message.sequence as u64)
     payload.push(len(topicBytes) as u8)
     _appendBytes(ref payload, topicBytes)
     _appendBytes(ref payload, message.envelope)
@@ -1245,7 +1210,7 @@ export fn decodeTransportFrame(data: Array<u8>) -> ClusterTransportFrame? {
     if (len(payload) < topicStart) { return null }
     const topicEnd = topicStart + (payload[topicStart - 1] as i64)
     if (topicEnd == topicStart || topicEnd + ENVELOPE_HEADER_SIZE > len(payload)) { return null }
-    const sequence = _readU64(payload, 1 + ORIGIN_SIZE)
+    const sequence = payload.readU64BE(1 + ORIGIN_SIZE)
     if (sequence == 0 || sequence > (_SEQUENCE_MAX as u64)) { return null }
     var topic = _text(payload, topicStart, topicEnd)
     if (topic == null || !validTopicName(topic!)) { return null }
@@ -1271,7 +1236,7 @@ export fn encodeHandshakeRequest(request: ClusterHandshakeRequest) -> Array<u8>?
     payload.push(len(name) as u8)
     _appendBytes(ref payload, name)
     _appendBytes(ref payload, request.nonce)
-    _writeU32(ref payload, request.flags)
+    payload.pushU32BE(request.flags as u32)
     return encodeFrame(FRAME_HANDSHAKE_REQ, payload)
 }
 
@@ -1285,7 +1250,7 @@ export fn decodeHandshakeRequest(payload: Array<u8>) -> ClusterHandshakeRequest?
     var nonce = _copyBytes(payload, 2 + nameLen, 2 + nameLen + NONCE_SIZE)
     if (name == null || !validNodeName(name!) || nonce == null) { return null }
     var result: ClusterHandshakeRequest = ClusterHandshakeRequest{
-        name: name!, nonce: nonce!, flags: _readU32(payload, len(payload) - 4),
+        name: name!, nonce: nonce!, flags: payload.readU32BE(len(payload) - 4) as i64,
     }
     return result
 }
@@ -1300,7 +1265,7 @@ export fn encodeHandshakeAck(ack: ClusterHandshakeAck) -> Array<u8>? {
     _appendBytes(ref payload, name)
     _appendBytes(ref payload, ack.nonce)
     _appendBytes(ref payload, ack.proof)
-    _writeU32(ref payload, ack.flags)
+    payload.pushU32BE(ack.flags as u32)
     return encodeFrame(FRAME_HANDSHAKE_ACK, payload)
 }
 
@@ -1315,7 +1280,7 @@ export fn decodeHandshakeAck(payload: Array<u8>) -> ClusterHandshakeAck? {
                            2 + nameLen + NONCE_SIZE + PROOF_SIZE)
     if (name == null || !validNodeName(name!) || nonce == null || proof == null) { return null }
     var result: ClusterHandshakeAck = ClusterHandshakeAck{
-        name: name!, nonce: nonce!, proof: proof!, flags: _readU32(payload, len(payload) - 4),
+        name: name!, nonce: nonce!, proof: proof!, flags: payload.readU32BE(len(payload) - 4) as i64,
     }
     return result
 }
@@ -1333,13 +1298,13 @@ export fn decodeHandshakeDone(payload: Array<u8>) -> Array<u8>? {
 export fn encodeHeartbeat(kind: i64, timestampMs: i64) -> Array<u8>? {
     if (kind != FRAME_HEARTBEAT_PING && kind != FRAME_HEARTBEAT_PONG) { return null }
     var payload: Array<u8> = []
-    _writeU64(ref payload, timestampMs as u64)
+    payload.pushI64BE(timestampMs)
     return encodeFrame(kind, payload)
 }
 
 export fn decodeHeartbeat(payload: Array<u8>) -> i64? {
     if (len(payload) != 8) { return null }
-    return _readU64(payload, 0) as i64
+    return payload.readI64BE(0)
 }
 
 export fn encodeCoroMonitor(name: string) -> Array<u8>? {
@@ -1789,7 +1754,7 @@ main fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
                   conn: NetConn) -> Array<u8>? {
     var header = _readPeerExact(runtimeToken, peerGeneration, conn, FRAME_HEADER_SIZE)
     if (header == null) { return null }
-    var bodySize = _readU32(header!, 0)
+    var bodySize = header!.readU32BE(0) as i64
     if (bodySize < 1 || bodySize > FRAME_MAX_PAYLOAD) { return null }
     var body = _readPeerExact(runtimeToken, peerGeneration, conn, bodySize)
     if (body == null) { return null }
@@ -1940,10 +1905,10 @@ export fn computeHandshakeProof(secret: string, side: HandshakeSide,
     covered.push(HANDSHAKE_VERSION as u8)
     _appendName(ref covered, request.name)
     _appendBytes(ref covered, request.nonce)
-    _writeU32(ref covered, request.flags)
+    covered.pushU32BE(request.flags as u32)
     _appendName(ref covered, acceptorName)
     _appendBytes(ref covered, acceptorNonce)
-    _writeU32(ref covered, acceptorFlags)
+    covered.pushU32BE(acceptorFlags as u32)
     return crypto.hmacBytes("sha256", _bytes(secret), covered)
 }
 
@@ -2232,10 +2197,10 @@ export fn tombstoneIsLive(markedAtMs: i64, nowMs: i64) -> bool {
 // What an announcement states, up to its tag.
 fn _announcementHead(value: ClusterDiscoveryAnnouncement) -> Array<u8> {
     var out: Array<u8> = []
-    _writeU32(ref out, DISCOVERY_MAGIC)
+    out.pushU32BE(DISCOVERY_MAGIC as u32)
     out.push(DISCOVERY_VERSION as u8)
     _appendName(ref out, value.name)
-    _writeU16(ref out, value.port)
+    out.pushU16BE(value.port as u16)
     return out
 }
 
@@ -2243,7 +2208,7 @@ fn _announcementTag(secret: string, value: ClusterDiscoveryAnnouncement) -> Arra
     var covered = _bytes("xray-cluster-announce")
     covered.push(DISCOVERY_VERSION as u8)
     _appendName(ref covered, value.name)
-    _writeU16(ref covered, value.port)
+    covered.pushU16BE(value.port as u16)
     return crypto.hmacBytes("sha256", _bytes(secret), covered)
 }
 
@@ -2258,12 +2223,12 @@ export fn encodeDiscoveryAnnouncement(secret: string, value: ClusterDiscoveryAnn
 
 // Answers null for an announcement that another cluster sent.
 export fn decodeDiscoveryAnnouncement(secret: string, data: Array<u8>) -> ClusterDiscoveryAnnouncement? {
-    if (len(data) < 8 + PROOF_SIZE || _readU32(data, 0) != DISCOVERY_MAGIC ||
+    if (len(data) < 8 + PROOF_SIZE || data.readU32BE(0) as i64 != DISCOVERY_MAGIC ||
         data[4] as i64 != DISCOVERY_VERSION) { return null }
     var nameLen = data[5] as i64
     if (6 + nameLen + 2 + PROOF_SIZE != len(data)) { return null }
     var name = _text(data, 6, 6 + nameLen)
-    var port = _readU16(data, 6 + nameLen)
+    var port = data.readU16BE(6 + nameLen) as i64
     if (name == null || !validNodeName(name!) || port <= 0) { return null }
     var result: ClusterDiscoveryAnnouncement = ClusterDiscoveryAnnouncement{ name: name!, port: port }
     const tag = _copyBytes(data, 8 + nameLen, len(data))
@@ -2389,7 +2354,7 @@ fn _readExact(conn: NetConn, count: i64) -> Array<u8>? {
 fn _readHandshakeFrame(conn: NetConn) -> ClusterFrame? {
     var header = _readExact(conn, FRAME_HEADER_SIZE)
     if (header == null) { return null }
-    var bodySize = _readU32(header!, 0)
+    var bodySize = header!.readU32BE(0) as i64
     if (bodySize < 1 || bodySize > _HANDSHAKE_FRAME_BODY_MAX) { return null }
     var body = _readExact(conn, bodySize)
     if (body == null) { return null }

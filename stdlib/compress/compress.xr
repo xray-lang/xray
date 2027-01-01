@@ -470,10 +470,8 @@ fn deflateStored(src: Slice<u8>) -> Array<u8> {
         w.writeBits(isFinal, 1)
         w.writeBits(0, 2)
         w.alignByte()
-        w.out.push((chunk & 255) as u8)
-        w.out.push(((chunk >> 8) & 255) as u8)
-        w.out.push(((~chunk) & 255) as u8)
-        w.out.push((((~chunk) >> 8) & 255) as u8)
+        w.out.pushU16LE(chunk as u16)
+        w.out.pushU16LE(~(chunk as u16))
         w.out.appendFrom(src[pos:pos + chunk])
         pos = pos + chunk
     }
@@ -736,9 +734,9 @@ class Inflater {
         this.alignByte()
         var total = len(this.src)
         if (this.pos + 4 > total) { throw CompressionError.InvalidData }
-        var blockLen = (this.src[this.pos] as i64) | ((this.src[this.pos + 1] as i64) << 8)
-        var blockNlen = (this.src[this.pos + 2] as i64) | ((this.src[this.pos + 3] as i64) << 8)
-        if (blockNlen != ((~blockLen) & 65535)) { throw CompressionError.InvalidData }
+        const stated = this.src.readU16LE(this.pos)
+        if (this.src.readU16LE(this.pos + 2) != ~stated) { throw CompressionError.InvalidData }
+        const blockLen = stated as i64
         this.pos = this.pos + 4
         if (this.pos + blockLen > total) { throw CompressionError.InvalidData }
         if (blockLen > this.limit - len(out)) { throw CompressionError.OutputLimitExceeded }
@@ -971,23 +969,6 @@ class Inflater {
 // decoder can tell a truncated stream from a complete one. Both envelopes are
 // byte arithmetic, so both are stated here.
 
-fn pushU32LE(out: ref Array<u8>, value: i64) {
-    out.push((value & 255) as u8)
-    out.push(((value >> 8) & 255) as u8)
-    out.push(((value >> 16) & 255) as u8)
-    out.push(((value >> 24) & 255) as u8)
-}
-
-fn readU32LE(src: Slice<u8>, at: i64) -> i64 {
-    return (src[at] as i64) | ((src[at + 1] as i64) << 8) | ((src[at + 2] as i64) << 16)
-        | ((src[at + 3] as i64) << 24)
-}
-
-fn readU32BE(src: Slice<u8>, at: i64) -> i64 {
-    return ((src[at] as i64) << 24) | ((src[at + 1] as i64) << 16) | ((src[at + 2] as i64) << 8)
-        | (src[at + 3] as i64)
-}
-
 // ── gzip (RFC 1952) ──
 
 // The header is the fixed ten bytes: the two magic bytes, deflate as the
@@ -1014,8 +995,8 @@ export fn gzip(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Array<u8> {
     writeGzipHeader(ref out)
     var body = deflateRaw(data, clampLevel(level))
     out.appendFrom(body[:])
-    pushU32LE(ref out, crc32Bytes(data))
-    pushU32LE(ref out, len(data) & MASK32)
+    out.pushU32LE(crc32Bytes(data) as u32)
+    out.pushU32LE((len(data) & MASK32) as u32)
     return out
 }
 
@@ -1041,7 +1022,7 @@ fn gunzipMember(decoder: ref Inflater, data: Slice<u8>, start: i64, out: ref Arr
     var pos = start + GZIP_HEADER_LEN
     if ((flags & GZIP_FEXTRA) != 0) {
         if (pos + 2 > total) { throw CompressionError.InvalidData }
-        var extraLen = (data[pos] as i64) | ((data[pos + 1] as i64) << 8)
+        var extraLen = data.readU16LE(pos) as i64
         pos = pos + 2 + extraLen
     }
     if ((flags & GZIP_FNAME) != 0) {
@@ -1054,7 +1035,7 @@ fn gunzipMember(decoder: ref Inflater, data: Slice<u8>, start: i64, out: ref Arr
     }
     if ((flags & GZIP_FHCRC) != 0) {
         if (pos + 2 > total) { throw CompressionError.InvalidData }
-        var stored = (data[pos] as i64) | ((data[pos + 1] as i64) << 8)
+        var stored = data.readU16LE(pos) as i64
         if ((crc32Bytes(data[start:pos]) & 65535) != stored) { throw CompressionError.InvalidData }
         pos = pos + 2
     }
@@ -1067,10 +1048,10 @@ fn gunzipMember(decoder: ref Inflater, data: Slice<u8>, start: i64, out: ref Arr
     // Both trailer fields are checked. The length alone would miss a corrupted
     // byte, and the checksum alone would miss a stream truncated at a block
     // boundary of exactly the right shape.
-    if (readU32LE(data, trailer) != crc32Bytes(payload[:])) {
+    if (data.readU32LE(trailer) as i64 != crc32Bytes(payload[:])) {
         throw CompressionError.InvalidData
     }
-    if (readU32LE(data, trailer + 4) != (len(payload) & MASK32)) {
+    if (data.readU32LE(trailer + 4) as i64 != (len(payload) & MASK32)) {
         throw CompressionError.InvalidData
     }
     out.appendFrom(payload[:])
@@ -1128,11 +1109,7 @@ export fn zlibCompress(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Arr
     out.push(zlibHeaderFlg(chosen) as u8)
     var body = deflateRaw(data, chosen)
     out.appendFrom(body[:])
-    var adler = adler32Bytes(data)
-    out.push(((adler >> 24) & 255) as u8)
-    out.push(((adler >> 16) & 255) as u8)
-    out.push(((adler >> 8) & 255) as u8)
-    out.push((adler & 255) as u8)
+    out.pushU32BE(adler32Bytes(data) as u32)
     return out
 }
 
@@ -1151,7 +1128,7 @@ export fn zlibDecompress(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTP
     var decoder = Inflater(copy data[ZLIB_HEADER_LEN:trailer])
     var out = decoder.run(0, maxOutputBytes)
     if (decoder.nextByte() != trailer - ZLIB_HEADER_LEN) { throw CompressionError.InvalidData }
-    if (readU32BE(data, trailer) != adler32Bytes(out[:])) { throw CompressionError.InvalidData }
+    if (data.readU32BE(trailer) as i64 != adler32Bytes(out[:])) { throw CompressionError.InvalidData }
     return out
 }
 

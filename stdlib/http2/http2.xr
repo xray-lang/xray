@@ -845,18 +845,6 @@ export class FrameHeader {
     hasFlag(flag: i64) -> bool { return (this.flags & flag) != 0 }
 }
 
-fn _writeU32(out: ref Array<u8>, v: i64) {
-    out.push(((v >> 24) & 255) as u8)
-    out.push(((v >> 16) & 255) as u8)
-    out.push(((v >> 8) & 255) as u8)
-    out.push((v & 255) as u8)
-}
-
-fn _readU32(src: Array<u8>, pos: i64) -> i64 {
-    return ((src[pos] as i64) << 24) | ((src[pos + 1] as i64) << 16) |
-           ((src[pos + 2] as i64) << 8) | (src[pos + 3] as i64)
-}
-
 // Append a nine-byte frame header. A length above the 24-bit ceiling would
 // silently truncate, so it is refused instead; the C writer truncated.
 export fn writeFrameHeader(out: ref Array<u8>, length: i64, kind: i64, flags: i64,
@@ -865,25 +853,20 @@ export fn writeFrameHeader(out: ref Array<u8>, length: i64, kind: i64, flags: i6
         throw Http2Error.FramingError { reason: "frame length out of range: " + string(length) }
     }
     out.push(((length >> 16) & 255) as u8)
-    out.push(((length >> 8) & 255) as u8)
-    out.push((length & 255) as u8)
+    out.pushU16BE((length & 65535) as u16)
     out.push((kind & 255) as u8)
     out.push((flags & 255) as u8)
-    out.push(((streamId >> 24) & 0x7F) as u8)
-    out.push(((streamId >> 16) & 255) as u8)
-    out.push(((streamId >> 8) & 255) as u8)
-    out.push((streamId & 255) as u8)
+    out.pushU32BE((streamId & MAX_WINDOW) as u32)
 }
 
 // Read the nine-byte frame header at `pos`, or null when there are no nine
 // bytes there.
 export fn readFrameHeader(src: Array<u8>, pos: i64) -> FrameHeader? {
     if (pos < 0 || pos > len(src) - FRAME_HEADER_SIZE) { return null }
-    var length = ((src[pos] as i64) << 16) | ((src[pos + 1] as i64) << 8) |
-                 (src[pos + 2] as i64)
+    var length = ((src[pos] as i64) << 16) | (src.readU16BE(pos + 1) as i64)
     var kind = src[pos + 3] as i64
     var flags = src[pos + 4] as i64
-    var streamId = _readU32(src, pos + 5) & MAX_WINDOW
+    var streamId = (src.readU32BE(pos + 5) as i64) & MAX_WINDOW
     return FrameHeader(length, kind, flags, streamId)
 }
 
@@ -975,8 +958,8 @@ fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, len
     if (start + length > len(payload)) { return FRAME_SIZE_ERROR }
     var i = 0
     while (i < length) {
-        var id = ((payload[start + i] as i64) << 8) | (payload[start + i + 1] as i64)
-        var value = _readU32(payload, start + i + 2)
+        var id = payload.readU16BE(start + i) as i64
+        var value = payload.readU32BE(start + i + 2) as i64
         var err = _validateSetting(id, value)
         if (err != NO_ERROR) { return err }
         // Check every occurrence, including an overflow followed by a
@@ -988,8 +971,8 @@ fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, len
     }
     i = 0
     while (i < length) {
-        var id = ((payload[start + i] as i64) << 8) | (payload[start + i + 1] as i64)
-        var value = _readU32(payload, start + i + 2)
+        var id = payload.readU16BE(start + i) as i64
+        var value = payload.readU32BE(start + i + 2) as i64
         if (id >= 1 && id <= 6) { settings.set(id, value) }
         i = i + 6
     }
@@ -998,9 +981,8 @@ fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, len
 
 // Append one six-byte SETTINGS entry.
 fn _writeSetting(out: ref Array<u8>, id: i64, value: i64) {
-    out.push(((id >> 8) & 255) as u8)
-    out.push((id & 255) as u8)
-    _writeU32(ref out, value)
+    out.pushU16BE(id as u16)
+    out.pushU32BE(value as u32)
 }
 
 // The SETTINGS frame a client sends immediately after the preface.
@@ -1031,14 +1013,14 @@ export fn encodeSettingsAck() -> Array<u8> {
 export fn encodeWindowUpdate(streamId: i64, increment: i64) -> Array<u8> {
     var out = Array<u8>()
     try! writeFrameHeader(ref out, 4, FRAME_WINDOW_UPDATE, 0, streamId)
-    _writeU32(ref out, increment & MAX_WINDOW)
+    out.pushU32BE((increment & MAX_WINDOW) as u32)
     return out
 }
 
 export fn encodeRstStream(streamId: i64, errorCode: i64) -> Array<u8> {
     var out = Array<u8>()
     try! writeFrameHeader(ref out, 4, FRAME_RST_STREAM, 0, streamId)
-    _writeU32(ref out, errorCode)
+    out.pushU32BE(errorCode as u32)
     return out
 }
 
@@ -1047,8 +1029,8 @@ export fn encodeRstStream(streamId: i64, errorCode: i64) -> Array<u8> {
 export fn encodeGoaway(lastStreamId: i64, errorCode: i64) -> Array<u8> {
     var out = Array<u8>()
     try! writeFrameHeader(ref out, 8, FRAME_GOAWAY, 0, 0)
-    _writeU32(ref out, lastStreamId & MAX_WINDOW)
-    _writeU32(ref out, errorCode)
+    out.pushU32BE((lastStreamId & MAX_WINDOW) as u32)
+    out.pushU32BE(errorCode as u32)
     return out
 }
 
@@ -1498,15 +1480,15 @@ class Exchange {
             return
         }
         if (h.kind == FRAME_RST_STREAM) {
-            this.resetCode = _readU32(this.buf, payloadStart)
+            this.resetCode = this.buf.readU32BE(payloadStart) as i64
             this.state = StreamState.Closed
             return
         }
         if (h.kind == FRAME_GOAWAY) {
             // RFC 7540 Section 6.8. The C receiver ignored GOAWAY entirely
             // and kept reading until the socket broke.
-            var lastStream = _readU32(this.buf, payloadStart) & MAX_WINDOW
-            this.goawayCode = _readU32(this.buf, payloadStart + 4)
+            var lastStream = (this.buf.readU32BE(payloadStart) as i64) & MAX_WINDOW
+            this.goawayCode = this.buf.readU32BE(payloadStart + 4) as i64
             if (this.streamId > lastStream || this.goawayCode != NO_ERROR) {
                 if (this.resetCode < 0) { this.resetCode = this.goawayCode }
                 this.state = StreamState.Closed
@@ -1538,7 +1520,7 @@ class Exchange {
     }
 
     applyWindowUpdate(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
-        var inc = _readU32(this.buf, payloadStart) & MAX_WINDOW
+        var inc = (this.buf.readU32BE(payloadStart) as i64) & MAX_WINDOW
         if (inc == 0) {
             if (h.streamId == 0) {
                 this.queueGoaway(PROTOCOL_ERROR)
