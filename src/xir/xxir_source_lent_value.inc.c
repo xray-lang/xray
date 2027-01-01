@@ -283,6 +283,41 @@ static bool source_started_capture(SourceContext *ctx, SourceNode *site, uint32_
     return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
 }
 
+static const char *source_physical_name(SourceContext *, uint32_t, uint32_t);
+/* The body of a generator starts with the first element and ends with its
+ * Iterator, so the Iterator keeps what the body uses. It gets a value of its
+ * own of everything but a variable of the function around it, which the two
+ * share. */
+static bool source_generator_keeps(SourceContext *ctx, uint32_t producer) {
+    const XrXirFunction *function = &ctx->functions[producer];
+    const SourceFunction *body = &ctx->bodies[producer];
+    if (!source_applied_fields_all(ctx)) return false;
+    for (uint32_t p = 0; p < function->parameter_count; ++p) {
+        if (!source_request_poll(ctx, body->node)) return false;
+        const XrXirType type = function->parameters[p];
+        const bool captured = p < body->capture_count;
+        if (!captured && xr_xir_declared_parameter_mode(&ctx->types, type, function->consume_parameters,
+            function->consume_parameter_count, p) == XR_PARAM_MOVE) continue;
+        const uint8_t kind = source_capture_kind(ctx, producer, type, captured ? body->capture_lent[p] : SOURCE_LENT_NOT);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        const bool shared = xr_xir_type_is_cell(&ctx->types, type) &&
+            (kind == XR_XIR_ESCAPE_CAPTURE_TURN || kind == XR_XIR_ESCAPE_CAPTURE_MOVED);
+        if (!shared && kind != XR_XIR_ESCAPE_CAPTURE_ONCE) continue;
+        char message[sizeof(ctx->diagnostic.message)], once[80];
+        const char *name = source_physical_name(ctx, producer, p);
+        if (captured)
+            (void)xr_xir_escape_capture_text(&ctx->types, type, kind, name, "the Iterator that it makes", message, sizeof(message));
+        else if (!source_once_name(ctx, type, once, sizeof(once)))
+            return false;
+        else
+            snprintf(message, sizeof(message), "E0383: the Iterator keeps `%.60s`, which is only borrowed here, and %s%s%s%s",
+                name ? name : "a parameter", *once ? "a `" : "nothing says that its value can be copied", once,
+                *once ? "` cannot be copied" : "", name && !strcmp(name, "this") ? "" : "; take the parameter over with `move`");
+        return source_fail(ctx, body->node, XR_XIR_BAD_TYPE, message);
+    }
+    return true;
+}
+
 /* A name for a part of a value cannot give that part away when somebody else
  * owns the value, nor when the value keeps the part and there may be only one. */
 static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type) {

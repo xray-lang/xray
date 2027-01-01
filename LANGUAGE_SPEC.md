@@ -3100,6 +3100,12 @@ fn countTo(n: i64) -> Iterator<i64> {
 
 `yield expr` is only valid inside a generator function declared to return `Iterator<T>`. Calling a generator function does not immediately execute its body; it returns a lazy `Iterator<T>` (protocol in §5.3.5). `for-in` pulls through `hasNext()` / `next()`, and each `yield expr` produces one `T` before suspending until the next pull.
 
+An `Iterator` keeps the values that the body uses until it ends itself: it has its own value of each parameter and of each `const` that the body uses, and shares each `var` that the body uses with the function around it. What the names outside do with their values later does not concern it. Three limits follow:
+
+- A value that cannot be copied, one of a `move struct` or of a type parameter without the `Copyable` constraint, goes to a generator through a `move` parameter; a borrowed parameter, `this` and a capture report `E0383`.
+- If the function around it gives a `var` away with `move`, a generator cannot use that variable and reports `E0382`.
+- The next turn changes a variable that the head of `for (init; cond; step)` declares, so a generator cannot use it and reports `E0341`.
+
 Cooperative CPU yielding uses `Task.yieldNow()` (see §10.10); bare `yield` is not an expression.
 
 #### 3.16.1 Production and scheduling suspension

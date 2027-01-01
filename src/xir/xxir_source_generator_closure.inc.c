@@ -8,6 +8,7 @@
  */
 static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node,uint32_t producer,
     uint32_t *target) {
+    if(!source_generator_keeps(ctx,producer))return false;
     if(ctx->next_closure>=ctx->closure_limit)
         return source_fail(ctx,node,XR_XIR_BUDGET,"generator closure factory capacity exhausted");
     uint32_t factory=ctx->next_closure++,outer=ctx->function;bool returned=ctx->returned;

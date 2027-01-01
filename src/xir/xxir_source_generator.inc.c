@@ -38,6 +38,7 @@ static bool source_generator_declaration(SourceContext *ctx,SourceNode *node,uin
     identity->promises|=XR_XIR_FUNCTION_GENERATOR;
     return true;
 }
+static bool source_generator_keeps(SourceContext *, uint32_t);
 static bool source_generator_yield(SourceContext *ctx,SourceNode *node,bool top) {
     if (top || !(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR) ||
         ctx->bodies[ctx->function].cleanup_depth)

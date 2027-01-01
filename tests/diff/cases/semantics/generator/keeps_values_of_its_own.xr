@@ -1,0 +1,50 @@
+// An Iterator keeps what the body of its generator uses. It has values of its own,
+// so the names outside can change or give theirs away, and it shares a variable.
+move struct Ticket { id: i64 }
+fn take(items: move Array<i64>) -> i64 { items.push(9); return len(items) }
+fn sizes(items: Array<i64>) -> Iterator<i64> { for (i in 0..2) { yield len(items) } }
+fn ids(ticket: move Ticket) -> Iterator<i64> { yield ticket.id; yield ticket.id + 1 }
+fn twice<T>(value: T) -> Iterator<T> where T: Copyable { yield copy value; yield copy value }
+
+fn parameter() {
+    const items = [1, 2, 3]
+    const it = sizes(items)
+    print("parameter", take(move items))
+    for (size in it) { print(size) }
+}
+fn constant() {
+    const items = [1, 2, 3]
+    fn own() -> Iterator<i64> { for (i in 0..2) { yield len(items) } }
+    const it = own()
+    print("constant", take(move items))
+    for (size in it) { print(size) }
+}
+fn copied() {
+    var items = [1, 2, 3]
+    const kept = copy items
+    const own = fn() -> Iterator<i64> { for (i in 0..2) { yield len(kept) } }
+    const it = own()
+    print("copied", take(move items))
+    for (size in it) { print(size) }
+}
+fn shared() {
+    var items = [1]
+    fn grow() -> Iterator<i64> { for (i in 0..3) { items.push(i); yield len(items) } }
+    for (size in grow()) { items.push(size); print("shared", size) }
+    print(items)
+}
+fn given() {
+    const ticket = Ticket{id: 7}
+    for (id in ids(move ticket)) { print("given", id) }
+}
+fn turns() {
+    var steps: Array<Iterator<i64>> = []
+    for (var i = 0; i < 3; i += 1) {
+        const index = i
+        fn one() -> Iterator<i64> { yield index }
+        steps.push(one())
+    }
+    for (it in steps) { for (value in it) { print("turn", value) } }
+}
+parameter(); constant(); copied(); shared(); given(); turns()
+for (text in twice("again")) { print(text) }

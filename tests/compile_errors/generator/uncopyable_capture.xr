@@ -1,0 +1,12 @@
+// The Iterator keeps a value of its own of a constant, and of a ticket there is one.
+move struct Ticket { id: i64 }
+fn take(ticket: move Ticket) -> i64 { return ticket.id }
+fn run() -> i64 {
+    const ticket = Ticket{id: 4}
+    const ids = fn() -> Iterator<i64> { yield ticket.id }
+    const it = ids()
+    var sum = take(move ticket)
+    for (id in it) { sum += id }
+    return sum
+}
+print(run())

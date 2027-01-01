@@ -1,0 +1,12 @@
+// The Iterator of a generator shares a variable with the function around it, and
+// its body can run until the Iterator ends, so nothing may give the value away.
+fn take(items: move Array<i64>) -> i64 { return len(items) }
+fn run() -> i64 {
+    var items = [1, 2, 3]
+    fn sizes() -> Iterator<i64> { for (i in 0..3) { yield len(items) } }
+    const it = sizes()
+    var sum = take(move items)
+    for (size in it) { sum += size }
+    return sum
+}
+print(run())

@@ -1,0 +1,2 @@
+--> 6:17 E0383
+this function value uses `ticket`, and a `Ticket` cannot be copied, so it cannot escape through the Iterator that it makes

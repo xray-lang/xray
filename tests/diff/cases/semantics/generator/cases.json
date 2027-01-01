@@ -79,6 +79,9 @@
   "iterator_param_loop_carried": {
     "stdout": "10\n0\n1\n130\n10\n"
   },
+  "keeps_values_of_its_own": {
+    "stdout": "parameter 4\n3\n3\nconstant 4\n3\n3\ncopied 4\n3\n3\nshared 2\nshared 4\nshared 6\n[1, 0, 2, 1, 4, 2, 6]\ngiven 7\ngiven 8\nturn 0\nturn 1\nturn 2\nagain\nagain\n"
+  },
   "kept_by_functions": {
     "stdout": "0 1\nclosed a\nclosure ended\ntrue 0 true\n0 0 1\nend of captured\nclosed c\nclosed d\nclosed b\n--\n0\nclosed e\nswapped 0\n1\nstill open 2 true\n0\nclosed g\nfilled 0 1\n0 0\n1\nclosed i\nswapped 0\nclosed j\nend of lent\nclosed k\nclosed h\nclosed f\n--\n0\n1 0\n1 2\n0\n1 true\nend of exchanged\nclosed n\nclosed l\nclosed m\n"
   },

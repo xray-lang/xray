@@ -177,7 +177,7 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
             E0392 ": `values` -> parameter `cb` of `run` -> the closure at line 3, which may suspend"},
         {"fn values(cb: escaping suspend fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 2, 2, E0392},
         {"fn values(cbs: Array<suspend fn()>) -> Iterator<i64> {\n defer { cbs[0]() }\n yield 1\n}\n", 2, 2, E0392},
-        {"interface Closer { suspend fn close() }\nfn values<T: Closer>(c: T) -> Iterator<i64> {\n defer { c.close() }\n yield 1\n}\n",
+        {"interface Closer { suspend fn close() }\nfn values<T: Closer>(c: move T) -> Iterator<i64> {\n defer { c.close() }\n yield 1\n}\n",
             3, 2, E0392},
         {OPEN SLOW "fn values(r: Res) -> Iterator<i64> {\n defer { print(r.size()) }\n yield 1\n}\n", 4, 2, E0392},
         {"fn work(cb: fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n cb(move data)\n"

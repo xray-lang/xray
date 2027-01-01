@@ -1,0 +1,12 @@
+// The next turn of the loop changes the variable of its head under the Iterator.
+fn run() -> i64 {
+    var steps: Array<Iterator<i64>> = []
+    for (var i = 0; i < 3; i += 1) {
+        fn one() -> Iterator<i64> { yield i }
+        steps.push(one())
+    }
+    var sum = 0
+    for (it in steps) { for (value in it) { sum = sum * 10 + value } }
+    return sum
+}
+print(run())

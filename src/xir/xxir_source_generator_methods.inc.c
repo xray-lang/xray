@@ -44,6 +44,7 @@ static bool source_generator_method_witnesses(SourceContext *ctx,uint32_t produc
 static bool source_generator_named_factory(SourceContext *ctx,SourceName *method) {
     uint32_t producer=method->index,factory=ctx->function_count;
     SourceFunction *original=&ctx->bodies[producer];
+    if(!source_generator_keeps(ctx,producer))return false;
     if(factory>=ctx->function_capacity || factory>=ctx->compile.limits.functions)
         return source_fail(ctx,original->node,XR_XIR_BUDGET,"generator method factory capacity exhausted");
     SourceFunction *body=&ctx->bodies[factory];

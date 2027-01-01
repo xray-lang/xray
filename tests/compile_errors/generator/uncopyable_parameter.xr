@@ -1,0 +1,13 @@
+// A generator owns what it goes on using after the call that made its Iterator.
+move struct Ticket {
+    id: i64
+    ids() -> Iterator<i64> { yield this.id }
+}
+fn ids(ticket: Ticket) -> Iterator<i64> { yield ticket.id }
+fn always<T>(value: T, answer: i64) -> Iterator<i64> { yield answer }
+fn run(ticket: Ticket) {
+    for (id in ids(ticket)) { print(id) }
+    for (id in ticket.ids()) { print(id) }
+    for (id in always(1, 2)) { print(id) }
+}
+run(Ticket{id: 1})
