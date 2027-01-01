@@ -838,17 +838,31 @@ fn _responseBodySent(status: i64, method: string) -> bool {
     return method != "HEAD" && _responseAllowsBody(status)
 }
 
+// The longest body that is copied behind its head. No packet is larger than
+// this, the packets of the Linux loopback being the largest.
+const _JOINED_BODY_BYTES = 65536
+
+// Writes one message. A short body goes out with its head in one write: as a
+// second write the system holds it back until the peer has acknowledged the
+// head, and a peer that waits for the body delays that by 40 ms or more. A
+// longer body fills a packet of its own, which is not held back.
+fn _writeMessage(conn: NetConn, head: string, body: Array<u8>) -> bool {
+    var wire = head.copyBytes()
+    const joined = len(body) <= _JOINED_BODY_BYTES
+    if (joined) { wire.appendFrom(body[:]) }
+    if (net.writeBytes(conn, wire) != len(wire)) { return false }
+    return joined || net.writeBytes(conn, body) == len(body)
+}
+
 fn _serverWriteHttpResponse(conn: NetConn, response: HttpResponse, method: string, keepAlive: bool) -> bool {
     // The head promises a length, so one body is taken before the first write.
     // The handler may still hold the response and replace the field meanwhile.
     const body = response.body
     const status = response.status
-    var head = _serverResponseHead(response, len(body), keepAlive)
-    if (head == null || !_serverWriteAll(conn, head!)) { return false }
-    if (len(body) > 0 && _responseBodySent(status, method) && net.writeBytes(conn, body) != len(body)) {
-        return false
-    }
-    return keepAlive
+    const head = _serverResponseHead(response, len(body), keepAlive)
+    if (head == null) { return false }
+    const sent = _responseBodySent(status, method) ? _writeMessage(conn, head!, body) : _serverWriteAll(conn, head!)
+    return sent && keepAlive
 }
 
 fn _serverWriteAll(conn: NetConn, data: string) -> bool {
@@ -2074,9 +2088,7 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
     )
     if (requestHead == null) { throw HttpError.ProtocolError { reason: "invalid request head" } }
 
-    var headBytes = requestHead!.copyBytes()
-    if (net.writeBytes(conn, headBytes) != len(headBytes)) { throw HttpError.WriteFailed }
-    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) { throw HttpError.WriteFailed }
+    if (!_writeMessage(conn, requestHead!, body)) { throw HttpError.WriteFailed }
 
     const answer = _readHttpResponse(conn, method.token)
     return HttpResponse(

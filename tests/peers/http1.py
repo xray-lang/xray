@@ -10,6 +10,8 @@ from peer import Checks, accepted, listener, partial, proc, same
 CHECKS = Checks()
 PIECES = 40000
 MANY = bytes(i % 251 for i in range(PIECES * 16))
+# A longer body is written after the head, without a copy.
+LARGEST_JOINED = 64 * 1024
 # What one request of the program may take.
 REQUEST_SECONDS = proc.scaled_timeout(proc.RUN_SECONDS)
 
@@ -75,7 +77,8 @@ def client_peer(first, second):
         with accepted(listener) as sock:
             start, fields, rest = read_message(sock)
             assert start == line + " HTTP/1.1", start
-            assert read_body(sock, fields, rest) == (body, b"")
+            # A short body comes in one write with the head.
+            assert int(fields.get("content-length", "0")) == len(body) and rest == body, (line, rest)
             assert fields["connection"] == "close", fields
             assert fields["host"] == hosts[0 if listener is first else 1], fields
             for name, value in sent.items():
@@ -140,6 +143,15 @@ def server_peer(listener):
     absent = {"content-length": None, "content-type": None}
     with accepted(listener) as sock:
         answers(sock, b"GET /hello HTTP/1.1\r\n" + host + b"\r\n", (200, b"hello", {"content-type": text}))
+        # So does a short answer. A second write would wait until this side has
+        # acknowledged the first one, which Linux delays by 40 ms.
+        for _ in range(8):
+            sock.sendall(b"GET /hello HTTP/1.1\r\n" + host + b"\r\n")
+            answer = sock.recv(65536)
+            assert answer.endswith(b"\r\n\r\nhello"), answer
+        for body in (MANY[:LARGEST_JOINED], MANY[:LARGEST_JOINED + 1], MANY):
+            answers(sock, b"POST /echo HTTP/1.1\r\n%sContent-Length: %d\r\n\r\n%s" % (host, len(body), body),
+                    (200, body, {"content-length": str(len(body))}))
         # Any body after the answers to HEAD would be read as the next head.
         answers(sock, b"".join(b"HEAD %s HTTP/1.1\r\n%s\r\n" % (path, host) for path in (b"/hello", b"/page", b"/none"))
                 + b"GET /page HTTP/1.1\r\n" + host + b"\r\n",
