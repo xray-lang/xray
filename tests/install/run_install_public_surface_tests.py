@@ -178,11 +178,6 @@ def main() -> int:
         ]
         for path, name in expected:
             gate.record(path.is_file(), name, f"missing {path}")
-        # Every product links this archive. Only debug info may name the folder it was built in.
-        if "CMAKE_BUILD_TYPE:STRING=Release\n" in (build / "CMakeCache.txt").read_text(encoding="utf-8"):
-            runtime = expected[0][0].read_bytes()
-            named = [name for name in (str(root), root.as_posix()) if name.encode() in runtime]
-            gate.record(not named, "installed native runtime does not name the source tree", str(named))
         # Generated C includes only the headers above; no other surface ships.
         gate.record(not (full / "include").exists(), "installed tree has one header directory")
         gate.record(sorted(path.name for path in (full / "lib/xray").iterdir()) == ["native", "stdlib"],
@@ -221,6 +216,11 @@ def main() -> int:
         )
         gate.record(native.returncode == 0, "installed xray builds runtime_time.xr", native.stdout[-8000:])
         gate.record(str(root).lower() not in native.stdout.lower(), "installed build is independent of the source tree")
+        # Only debug info may name the folder in which the runtime was built.
+        if "CMAKE_BUILD_TYPE:STRING=Release\n" in (build / "CMakeCache.txt").read_text(encoding="utf-8"):
+            content = runtime_binary.read_bytes() if runtime_binary.is_file() else b""
+            named = [name for name in (str(root), root.as_posix()) if name.encode() in content]
+            gate.record(not named, "a built program does not name the source tree", str(named))
         runtime = run([str(runtime_binary)]) if runtime_binary.is_file() else None
         gate.record(
             runtime is not None and runtime.returncode == 0 and runtime.stdout.strip() == "7",

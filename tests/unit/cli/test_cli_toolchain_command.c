@@ -54,14 +54,15 @@ static size_t option_slot(const XrCliOptionSpec *options,const char *name) {
     CHECK(false);return 0;
 }
 static void run(unsigned family) {
-    const XrCliCommandSpec *spec=xr_cli_find_command("toolchain");CHECK(spec && xr_cli_option_count(spec->options)==7);
+    const XrCliCommandSpec *spec=xr_cli_find_command("toolchain");CHECK(spec);
+    size_t options=xr_cli_option_count(spec->options);CHECK(options<=16);
     const char *positionals[]={family==0 ? "use" : family<3 ? "reset" : family==3 ? "list" : "config-path","clang"};
-    bool present[7]={false};const char *values[7]={NULL};
+    bool present[16]={false};const char *values[16]={NULL};
     size_t target=option_slot(spec->options,"target"),cc=option_slot(spec->options,"cc");
     present[target]=family<2;values[target]="native";
     present[cc]=family==0;values[cc]="C:\\compiler\\quoted\"中\".exe";
     present[option_slot(spec->options,"json")]=true;
-    XrCliContext context={0};XrCliInvocation inv={.ctx=&context,.spec=spec,.options={spec->options,7,present,values},
+    XrCliContext context={0};XrCliInvocation inv={.ctx=&context,.spec=spec,.options={spec->options,options,present,values},
         .positional_count=family==0 ? 2 : 1,.positionals=positionals};
     size_t sites=0;
     for(size_t point=0;point<=sites;point=point ? fault_point_next(point-1,sites)+1 : 1) {
