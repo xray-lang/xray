@@ -186,6 +186,7 @@ static void rejection_and_memory(void) {
         char text[512]; CHECK(snprintf(text,sizeof(text),"{\"Version\":\"1.2\",\"Data\":{\"Source\":\"%s\",\"ProvidedModule\":\"\",\"Includes\":[]}}",badpaths[i])>0);
         expect(XR_DEPENDENCY_MSVC_SOURCE_1_2,text,XR_XIR_TARGET_INVALID);
     }
+    expect(XR_DEPENDENCY_WINDOWS_MAKE,"C:/a.obj: C:/a.c C:/has\\ space/a.h\r\n",XR_XIR_TARGET_OK);
     expect(XR_DEPENDENCY_WINDOWS_MAKE,"C:/a.obj: C:/a.c\r\nC:/b.obj: C:/b.c\r\n",XR_XIR_TARGET_UNSUPPORTED);
     expect(XR_DEPENDENCY_WINDOWS_MAKE,"C:/a.obj: C:/a#b.c\r\n",XR_XIR_TARGET_UNSUPPORTED);
     expect(XR_DEPENDENCY_WINDOWS_MAKE,"C:/a.obj: C:/a$$b.c\r\n",XR_XIR_TARGET_UNSUPPORTED);
@@ -353,11 +354,9 @@ int main(int argc,char **argv) {
     cursor_plain_grammar();
     captured(argv[1],"msvc",XR_DEPENDENCY_MSVC_SOURCE_1_2,229);
     captured(argv[1],"clang",XR_DEPENDENCY_WINDOWS_MAKE,182);
-    captured(argv[1],"zig",XR_DEPENDENCY_WINDOWS_MAKE,182);
     captured(argv[1],"msvc-link",XR_DEPENDENCY_MSVC_LIBRARY_ZH_CN,35);
     captured(argv[1],"msvc-fullpath",XR_DEPENDENCY_MSVC_FULLPATH_RSP_UTF16LE,12);
     captured(argv[1],"clang-fullpath",XR_DEPENDENCY_MSVC_FULLPATH_RSP_UTF16LE,12);
-    captured(argv[1],"zig-fullpath",XR_DEPENDENCY_MSVC_FULLPATH_RSP_UTF16LE,12);
     captured(argv[1],"unicode-fullpath",XR_DEPENDENCY_MSVC_FULLPATH_RSP_UTF16LE,6);
     rsp_rejections(argv[1]);rsp_memory_and_lifetime();
     rejection_and_memory(); reset();

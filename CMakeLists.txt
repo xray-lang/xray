@@ -131,12 +131,6 @@ find_package(Git QUIET)
 include("${CMAKE_SOURCE_DIR}/cmake/XrayBuildIdentity.cmake")
 xray_capture_build_identity("${CMAKE_SOURCE_DIR}" "${GIT_EXECUTABLE}")
 
-# The installer requires both fields in every payload manifest. Nothing in this
-# repository uses Zig.
-set(XRAY_PREFERRED_ZIG_VERSION "0.16.0" CACHE STRING
-    "Preferred managed Zig version for the current toolchain protocol")
-set(XRAY_REQUIRED_ZIG_RANGE ">=0.16.0 <0.17.0" CACHE STRING
-    "Supported managed Zig version range")
 set(XRAY_TOOLCHAIN_PROTOCOL 1 CACHE STRING "AOT toolchain provider protocol version")
 
 if(APPLE AND CMAKE_OSX_ARCHITECTURES)

@@ -79,8 +79,6 @@ def verify(root: Path, binary: Path | None) -> None:
         "target": str,
         "buildProfile": str,
         "toolchainProtocol": int,
-        "preferredZig": str,
-        "requiredZig": str,
     }
     expected_fields = set(expected_scalars) | {"components", "files"}
     if set(manifest) != expected_fields:

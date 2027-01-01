@@ -92,8 +92,6 @@ file(WRITE "${_xray_manifest}"
 "  \"target\":\"@XRAY_RELEASE_TARGET@\",\n"
 "  \"buildProfile\":\"@XRAY_BUILD_PROFILE@\",\n"
 "  \"toolchainProtocol\":@XRAY_TOOLCHAIN_PROTOCOL@,\n"
-"  \"preferredZig\":\"@XRAY_PREFERRED_ZIG_VERSION@\",\n"
-"  \"requiredZig\":\"@XRAY_REQUIRED_ZIG_RANGE@\",\n"
 "  \"components\":[${_xray_component_json}],\n"
 "  \"files\":[\n${_xray_files}\n  ]\n"
 "}\n")

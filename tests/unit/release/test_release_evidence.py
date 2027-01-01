@@ -37,8 +37,6 @@ class ReleaseEvidenceContractTest(unittest.TestCase):
                 "target": "linux-x86_64",
                 "buildProfile": "Release",
                 "toolchainProtocol": 1,
-                "preferredZig": "0.16.0",
-                "requiredZig": ">=0.16.0 <0.17.0",
                 "components": ["core"],
                 "files": [{
                     "path": "bin/xray",
