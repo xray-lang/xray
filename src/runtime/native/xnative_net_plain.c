@@ -4,34 +4,18 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_net_plain.c - Streams of the net library in a product without TLS
+ * xnative_net_plain.c - TLS calls of the net library in a product without TLS
  *
  * KEY CONCEPT:
- *   xnative_net_tls.c implements the same functions for a product with TLS.
- *   Each product contains exactly one of the two files. The library asks
- *   whether there is TLS before it uses any of the refused functions.
+ *   xnative_net_tls.c implements the same calls for a product with TLS. The
+ *   library asks whether there is TLS before it uses any of them.
  */
-#include "xnative_net_transfer.h"
+#include "xnative_connect.h"
 #include "xray_native_entries.h"
 
 XRAY_API bool xrt_net_has_tls(uint32_t source) {
     (void)source;
     return false;
-}
-
-XRAY_API XrtManagedHeader *xrt_net_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
-    uint32_t source) {
-    return xrt_net_tcp_read(wait, connection, maximum, source);
-}
-
-XRAY_API int64_t xrt_net_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
-    uint32_t source) {
-    return xrt_net_tcp_write(wait, connection, data, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_net_tls_protocol(const XrtManagedHeader *connection, uint32_t source) {
-    (void)connection, (void)source;
-    return NULL;
 }
 
 XRAY_API XrtManagedHeader *xrt_net_tls_client_context(XrtBoundClass made, const XrtStringBacking *ca_file,

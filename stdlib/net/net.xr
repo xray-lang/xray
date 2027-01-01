@@ -352,7 +352,8 @@ export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) throws(
 }
 
 // Upgrade an established TCP connection to TLS in place (STARTTLS-style
-// flows). Throws on failure; the native handshake closes the connection on
+// flows). The system decides whether the certificate of the peer is genuine,
+// unless SSL_CERT_FILE or SSL_CERT_DIR names other authorities. Throws on failure; the native handshake closes the connection on
 // any failure path, so the caller's handle is left closed.
 export fn upgradeTLS(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
     if (timeoutMs <= 0) { throw NetError.Invalid }

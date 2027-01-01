@@ -127,7 +127,7 @@ typedef struct XrtConnectSocket {
     int last_errno;
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
-    bool established_tls;
+    const XrtSecureStream *secure_stream;
     bool read_shutdown, write_shutdown;
 } XrtConnectSocket;
 
@@ -271,7 +271,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
         connect_record(socket, XR_NETERR_NONE, 0);
         socket->transport = CONNECT_CLOSED;
         socket->deadlines = (XrtConnectDeadlines){0};
-        socket->established_tls = false;
+        socket->secure_stream = NULL;
         status = xrt_managed_commit(&pending, empty);
     }
     xrt_managed_abort(&pending);
@@ -480,13 +480,17 @@ XR_FUNC void xrt_connect_socket_record_invalid(const XrtManagedHeader *header) {
     xr_lock_release(&owner->transport_lock);
 }
 
-XRAY_API bool xrt_net_conn_is_tls(const XrtManagedHeader *header, uint32_t source_id) {
-    (void)source_id;
+XR_FUNC const XrtSecureStream *xrt_connect_secure_stream(const XrtManagedHeader *header) {
     XrtConnectSocket *owner = connect_socket(header);
     xr_lock_acquire(&owner->transport_lock);
-    const bool tls = owner->established_tls;
+    const XrtSecureStream *stream = owner->secure_stream;
     xr_lock_release(&owner->transport_lock);
-    return tls;
+    return stream;
+}
+
+XRAY_API bool xrt_net_conn_is_tls(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    return xrt_connect_secure_stream(header) != NULL;
 }
 
 XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *header, XrtConnectUpgrade *empty) {
@@ -537,9 +541,10 @@ static void connect_upgrade_retire(XrtConnectUpgrade *upgrade) {
     xrt_managed_drop(connection);
 }
 
-XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, XrtManagedHeader **secure) {
+XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, XrtManagedHeader **secure,
+    const XrtSecureStream *stream) {
     XRT_PROVEN(upgrade && upgrade->connection && !upgrade->charged && upgrade->descriptor == XR_INVALID_SOCKET &&
-        secure && *secure && (*secure)->ops->billing == upgrade->connection->ops->billing,
+        stream && secure && *secure && (*secure)->ops->billing == upgrade->connection->ops->billing,
         "an upgrade finishes with a moved socket and a secure carrier of its own execution");
     XrtConnectSocket *owner = (XrtConnectSocket *)upgrade->connection;
     /* Publish this synchronized leaf before installing it. A concurrent
@@ -552,7 +557,7 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, 
         owner->encrypted = *secure;
         *secure = NULL;
         owner->transport = CONNECT_ENCRYPTED;
-        owner->established_tls = true;
+        owner->secure_stream = stream;
         connect_record(owner, XR_NETERR_NONE, 0);
         status = XRT_MANAGED_OK;
     }

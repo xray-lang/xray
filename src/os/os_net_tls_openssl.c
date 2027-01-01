@@ -5,12 +5,16 @@
  */
 #include "os/os_net_tls.h"
 #include "os/os_net_connect.h"
+#include "os/os_net_tls_trust.h"
+#include "os/os_proc.h"
 #include "os/os_time.h"
 #include "base/xmalloc.h"
 #include "base/xio_policy.inc.h"
 #include <limits.h>
+#if !defined(XR_OS_MACOS) && !defined(XR_OS_WINDOWS)
+#include <stdatomic.h>
+#endif
 #ifdef _MSC_VER
-#pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "user32.lib")
 #endif
 #include <openssl/err.h>
@@ -133,15 +137,113 @@ static bool tls_bind_socket(XrOsTlsClient *client) {
     return true;
 }
 
-static bool tls_trust(SSL_CTX *context, const char *ca_file) {
-    if (ca_file) return SSL_CTX_load_verify_locations(context, ca_file, NULL) == 1;
-#ifdef XR_OS_WINDOWS
-    /* Importing the ROOT certificates alone omits Windows trust policies.
-     * This provider requires explicit trust until native policy is wired. */
-    return false;
+#if defined(XR_OS_MACOS) || defined(XR_OS_WINDOWS)
+static const XrOsTlsPeerRole server_peer = XR_OS_TLS_PEER_SERVER, client_peer = XR_OS_TLS_PEER_CLIENT;
+
+static bool tls_system_accepts(STACK_OF(X509) *peer, XrOsTlsPeerRole role, const char *host) {
+    const int count = sk_X509_num(peer);
+    XrOsTlsEncodedCert *chain = count > 0 ? xr_calloc((size_t)count, sizeof(*chain)) : NULL;
+    int encoded = 0;
+    for (; chain && encoded < count; ++encoded) {
+        unsigned char *der = NULL;
+        const int length = i2d_X509(sk_X509_value(peer, encoded), &der);
+        if (length <= 0) break;
+        chain[encoded] = (XrOsTlsEncodedCert){der, (size_t)length};
+    }
+    const bool accepted = chain && encoded == count && xr_os_tls_system_accepts(chain, (size_t)count, role, host);
+    for (int i = 0; i < encoded; ++i) OPENSSL_free((void *)chain[i].der);
+    xr_free(chain);
+    return accepted;
+}
+
+/* OpenSSL calls this in place of its own verification. The system decides
+ * whether the leaf is genuine. OpenSSL then trusts the leaf itself and compares
+ * its identity, as it does with a file of authorities. */
+static int tls_system_verify(X509_STORE_CTX *store, void *role) {
+    const char *host = X509_VERIFY_PARAM_get0_host(X509_STORE_CTX_get0_param(store), 0);
+    STACK_OF(X509) *peer = X509_STORE_CTX_get0_untrusted(store);
+    X509 *leaf = X509_STORE_CTX_get0_cert(store);
+    if (!leaf || sk_X509_value(peer, 0) != leaf ||
+        !tls_system_accepts(peer, *(const XrOsTlsPeerRole *)role, host)) {
+        X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_UNTRUSTED);
+        return 0;
+    }
+    STACK_OF(X509) *trusted = sk_X509_new_null();
+    int verified = 0;
+    if (trusted && sk_X509_push(trusted, leaf)) {
+        X509_STORE_CTX_set0_trusted_stack(store, trusted);
+        X509_STORE_CTX_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);
+        verified = X509_verify_cert(store) == 1;
+        X509_STORE_CTX_set0_trusted_stack(store, NULL);
+    } else X509_STORE_CTX_set_error(store, X509_V_ERR_OUT_OF_MEM);
+    sk_X509_free(trusted);
+    return verified;
+}
+
+static bool tls_system_trust(SSL_CTX *context, bool clients) {
+    SSL_CTX_set_cert_verify_callback(context, tls_system_verify, (void *)(clients ? &client_peer : &server_peer));
+    return true;
+}
 #else
-    return SSL_CTX_set_default_verify_paths(context) == 1;
+/* Reading the roots takes several milliseconds, so the process keeps those of
+ * the first success for all its connections. A failure is tried again. */
+static X509_STORE *tls_system_roots(void) {
+    static _Atomic(X509_STORE *) kept;
+    X509_STORE *known = atomic_load_explicit(&kept, memory_order_acquire);
+    if (known) return known;
+    const char *bundle = xr_os_tls_system_bundle();
+    X509_STORE *roots = bundle ? X509_STORE_new() : NULL;
+    if (!roots) return NULL;
+    if (X509_STORE_load_file(roots, bundle) == 1 &&
+        atomic_compare_exchange_strong_explicit(&kept, &known, roots, memory_order_acq_rel, memory_order_acquire))
+        return roots;
+    X509_STORE_free(roots);
+    return known;
+}
+
+static bool tls_system_trust(SSL_CTX *context, bool clients) {
+    (void)clients;
+    X509_STORE *roots = tls_system_roots();
+    if (!roots || !X509_STORE_up_ref(roots)) return false;
+    SSL_CTX_set_cert_store(context, roots);
+    return true;
+}
 #endif
+
+static XrOsIoStatus tls_setting_alloc(void *context, size_t bytes, void **output) {
+    (void)context;
+    *output = xr_malloc(bytes);
+    return *output ? XR_OS_IO_OK : XR_OS_IO_OUT_OF_MEMORY;
+}
+
+static void tls_setting_free(void *context, void *memory) {
+    (void)context;
+    xr_free(memory);
+}
+
+/* False when the setting cannot be read. An absent or empty one is NULL. */
+static bool tls_setting(const char *name, char **value) {
+    static char unused;
+    const XrOsIoPolicy memory = {&unused, tls_setting_alloc, tls_setting_free};
+    const XrOsIoStatus status = xr_os_io_environment_get(&memory, name, value);
+    if (status == XR_OS_IO_OK && !(*value)[0]) {
+        xr_free(*value);
+        *value = NULL;
+    }
+    return status == XR_OS_IO_OK || status == XR_OS_IO_NOT_FOUND;
+}
+
+/* The caller's file comes first, then what the operator of the program chose
+ * with the two settings of OpenSSL, then the system. */
+static bool tls_trust(SSL_CTX *context, const char *ca_file, bool clients) {
+    if (ca_file) return SSL_CTX_load_verify_locations(context, ca_file, NULL) == 1;
+    char *file = NULL, *folder = NULL;
+    bool trusted = tls_setting("SSL_CERT_FILE", &file) && tls_setting("SSL_CERT_DIR", &folder);
+    if (trusted) trusted = file || folder ? SSL_CTX_load_verify_locations(context, file, folder) == 1 :
+        tls_system_trust(context, clients);
+    xr_free(file);
+    xr_free(folder);
+    return trusted;
 }
 
 static bool tls_alpn_valid(const uint8_t *wire, size_t length) {
@@ -256,6 +358,14 @@ static int tls_reject_password(char *buffer, int size, int writing, void *contex
     return 0;
 }
 
+/* The provider is a part of the program, so the OpenSSL of the host does not
+ * configure it. Otherwise it would read the folder of the machine that built
+ * the archives, which on another machine anybody may create. */
+static SSL_CTX *tls_context_new(const SSL_METHOD *method) {
+    ERR_clear_error();
+    return OPENSSL_init_ssl(OPENSSL_INIT_NO_LOAD_CONFIG, NULL) == 1 ? SSL_CTX_new(method) : NULL;
+}
+
 static bool tls_configure_context(SSL_CTX *context) {
     /* Host configuration cannot turn unauthenticated EOF into a close alert. */
     SSL_CTX_clear_options(context, SSL_OP_IGNORE_UNEXPECTED_EOF);
@@ -275,12 +385,11 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_context_new(XrOsTlsClientContextOptions o
     if (!empty || *empty || (options.cert_file == NULL) != (options.key_file == NULL) ||
             !tls_alpn_valid(options.alpn, options.alpn_length)) return XR_OS_TLS_INVALID;
 
-    ERR_clear_error();
-    SSL_CTX *context = SSL_CTX_new(TLS_client_method());
+    SSL_CTX *context = tls_context_new(TLS_client_method());
     if (!context) return tls_config_failure();
     SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
     const bool configured = tls_configure_context(context) &&
-        tls_trust(context, options.ca_file) &&
+        tls_trust(context, options.ca_file, false) &&
         (!options.cert_file || tls_context_identity(context, options.cert_file, options.key_file)) &&
         (!options.alpn_length || SSL_CTX_set_alpn_protos(context, options.alpn, (unsigned int)options.alpn_length) == 0);
     if (!configured) {
@@ -311,13 +420,12 @@ XR_FUNC XrOsTlsStatus xr_os_tls_server_context_new(XrOsTlsServerContextOptions o
     if (!empty || *empty || !options.cert_file || !options.cert_file[0] ||
             !options.key_file || !options.key_file[0] || !tls_alpn_valid(options.alpn, options.alpn_length))
         return XR_OS_TLS_INVALID;
-    ERR_clear_error();
-    SSL_CTX *context = SSL_CTX_new(TLS_server_method());
+    SSL_CTX *context = tls_context_new(TLS_server_method());
     if (!context) return tls_config_failure();
     SSL_CTX_set_verify(context, options.require_client_certificate ?
         SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT : SSL_VERIFY_NONE, NULL);
     if (!tls_configure_context(context) || !tls_context_identity(context, options.cert_file, options.key_file) ||
-            ((options.ca_file || options.require_client_certificate) && !tls_trust(context, options.ca_file))) {
+            ((options.ca_file || options.require_client_certificate) && !tls_trust(context, options.ca_file, true))) {
         XrOsTlsStatus status = tls_config_failure();
         SSL_CTX_free(context);
         return status;

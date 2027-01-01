@@ -136,16 +136,17 @@ static NetTransfer *transfer_create(const XrtNetIo *io, NetTransferKind kind, Xr
     return transfer;
 }
 
+static const XrtNativeWaitOps transfer_operations = {transfer_resume, transfer_drop};
+
 /* True when the answer is there already. */
 static bool transfer_start(XrtNativeWait *wait, NetTransfer *transfer, XrtManagedStatus started) {
-    static const XrtNativeWaitOps operations = {transfer_resume, transfer_drop};
     xrt_net_check(started, transfer->source);
-    *wait = (XrtNativeWait){.request=transfer, .operations=&operations};
+    *wait = (XrtNativeWait){.request=transfer, .operations=&transfer_operations};
     wait->ready = transfer_resume(wait, (XrtTaskResult){0});
     return !wait->ready;
 }
 
-XR_FUNC XrtManagedHeader *xrt_net_tcp_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
+static XrtManagedHeader *tcp_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
     uint32_t source) {
     NetTransfer *transfer = wait->request;
     if (!transfer) {
@@ -166,7 +167,7 @@ XR_FUNC XrtManagedHeader *xrt_net_tcp_read(XrtNativeWait *wait, const XrtManaged
     return xrt_net_received(wait, &transfer->bytes, count, result.cancellation, source);
 }
 
-XR_FUNC int64_t xrt_net_tcp_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
+static int64_t tcp_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
     uint32_t source) {
     NetTransfer *transfer = wait->request;
     if (!transfer) {
@@ -181,6 +182,37 @@ XR_FUNC int64_t xrt_net_tcp_write(XrtNativeWait *wait, const XrtManagedHeader *c
     xrt_native_wait_drop(wait);
     (void)xrt_native_task_result_status(result.cancellation, source);
     return result.written || result.code == XR_NETERR_NONE ? (int64_t)result.written : -1;
+}
+
+/* A wait belongs to the stream that began it. The call that takes its answer
+ * passes the wait and no other argument. */
+static const XrtSecureStream *secure_stream(const XrtNativeWait *wait, const XrtManagedHeader *connection) {
+    if (!wait->request) return xrt_connect_secure_stream(connection);
+    return wait->operations == &transfer_operations ? NULL : ((const XrtSecureRequest *)wait->request)->stream;
+}
+
+/* The received bytes, none of them at the end of the stream. NULL when the
+ * connection refused or failed. The plain read refuses an empty buffer, and it
+ * looks at the transport again under its lock, so a connection that is secured
+ * after this look never delivers encrypted bytes. */
+XRAY_API XrtManagedHeader *xrt_net_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
+    uint32_t source) {
+    const XrtSecureStream *secure = secure_stream(wait, connection);
+    return secure && (wait->request || maximum > 0) ? secure->read(wait, connection, maximum, source) :
+        tcp_read(wait, connection, maximum, source);
+}
+
+/* The number of bytes sent, fewer than all of them when the connection failed
+ * in between and -1 when it sent nothing. */
+XRAY_API int64_t xrt_net_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
+    uint32_t source) {
+    const XrtSecureStream *secure = secure_stream(wait, connection);
+    return secure ? secure->write(wait, connection, data, source) : tcp_write(wait, connection, data, source);
+}
+
+XRAY_API XrtManagedHeader *xrt_net_tls_protocol(const XrtManagedHeader *connection, uint32_t source) {
+    const XrtSecureStream *secure = xrt_connect_secure_stream(connection);
+    return secure ? secure->protocol(connection, source) : NULL;
 }
 
 /* Takes the result of a datagram out of its transfer. */

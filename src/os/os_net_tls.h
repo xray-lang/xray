@@ -21,7 +21,7 @@ typedef struct XrOsTlsClient XrOsTlsClient;
 typedef struct XrOsTlsClientContext XrOsTlsClientContext;
 typedef struct XrOsTlsServerContext XrOsTlsServerContext;
 typedef struct XrOsTlsClientContextOptions {
-    const char *ca_file; /* NULL uses OpenSSL's default paths on POSIX. Windows requires explicit trust. */
+    const char *ca_file; /* NULL trusts SSL_CERT_FILE and SSL_CERT_DIR, without them what the system trusts. */
     const char *cert_file, *key_file;
     const uint8_t *alpn;
     size_t alpn_length;

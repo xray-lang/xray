@@ -43,6 +43,21 @@ typedef struct XrtConnectDeadlines {
 XR_FUNC void xrt_connect_socket_record_invalid(const XrtManagedHeader *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
+/* What reads and writes a secured connection. The connection receives it with
+ * the secure carrier, so a program that never secures one links no provider. */
+typedef struct XrtSecureStream {
+    XrtManagedHeader *(*read)(XrtNativeWait *, const XrtManagedHeader *connection, int64_t maximum, uint32_t source);
+    int64_t (*write)(XrtNativeWait *, const XrtManagedHeader *connection, const XrtManagedHeader *data, uint32_t source);
+    XrtManagedHeader *(*protocol)(const XrtManagedHeader *connection, uint32_t source);
+} XrtSecureStream;
+/* How the request of each wait of a secured stream begins. The call that takes
+ * the answer has no connection, so it finds the stream here. */
+typedef struct XrtSecureRequest {
+    const XrtSecureStream *stream;
+} XrtSecureRequest;
+/* NULL before the connection is secured. It stays after the connection closed. */
+XR_FUNC const XrtSecureStream *xrt_connect_secure_stream(const XrtManagedHeader *);
+
 /* During upgrade the connection itself lends no plaintext descriptor.
  * The ticket owns the original socket and its finalization charge until
  * moved into the actual TLS provider. Retain the ticket until settlement. */
@@ -57,7 +72,8 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *, XrtConnec
 XR_FUNC bool xrt_connect_upgrade_move_charge(XrtConnectUpgrade *, XrtBillingOwner *);
 /* Successful finish moves the secure carrier into the original connection. A
  * closed race leaves it with the caller, which must retire it. */
-XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *, XrtManagedHeader **secure);
+XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *, XrtManagedHeader **secure,
+    const XrtSecureStream *);
 XR_FUNC void xrt_connect_upgrade_watch(const XrtConnectUpgrade *, XrtNetReadiness *);
 XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);

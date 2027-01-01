@@ -4,11 +4,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_net_tls.c - Streams of the net library in a product with TLS
+ * xnative_net_tls.c - TLS contexts, handshakes and streams of the net library
  *
  * KEY CONCEPT:
- *   xnative_net_plain.c implements the same functions for a product without
- *   TLS. Each product contains exactly one of the two files.
+ *   Only a program that makes a context or begins a handshake links this file
+ *   and the provider. The connection receives the stream below with its
+ *   handshake. xnative_net_plain.c refuses the same calls in a product without
+ *   TLS.
  */
 #include "xnative_net_transfer.h"
 #include "xnative_array_backing.h"
@@ -22,12 +24,7 @@
 #include "base/xchecks.h"
 #include <string.h>
 
-XRAY_API bool xrt_net_has_tls(uint32_t source) {
-    (void)source;
-    return true;
-}
-
-XRAY_API XrtManagedHeader *xrt_net_tls_protocol(const XrtManagedHeader *connection, uint32_t source) {
+static XrtManagedHeader *tls_stream_protocol(const XrtManagedHeader *connection, uint32_t source) {
     XrtTlsProtocol protocol = {0};
     xrt_net_check(xrt_tls_negotiated_protocol((XrtManagedHeader *)connection, &protocol), source);
     return protocol.length ? xrt_native_string_create((const char *)protocol.bytes, protocol.length, source) : NULL;
@@ -190,6 +187,7 @@ static void tls_transfer_check(XrOsTlsStatus outcome, uint32_t source) {
 }
 
 typedef struct NetTlsRead {
+    XrtSecureRequest secure;
     XrtBillingOwner *billing;
     XrtTlsReadTask task;
     XrtManagedHeader *bytes;
@@ -210,20 +208,15 @@ static void tls_read_drop(void *context) {
 
 static const XrtNativeWaitOps tls_read_operations = {tls_read_resume, tls_read_drop};
 
-/* The received bytes, none of them at the end of the stream. NULL when the
- * connection refused or failed. */
-XRAY_API XrtManagedHeader *xrt_net_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
+static XrtManagedHeader *tls_stream_read(XrtNativeWait *wait, const XrtManagedHeader *connection, int64_t maximum,
     uint32_t source) {
-    /* The plain read looks at the transport again under its lock, so an
-     * upgrade after this look never delivers encrypted bytes. */
-    if (wait->request ? wait->operations != &tls_read_operations : maximum <= 0 || !xrt_net_conn_is_tls(connection, source))
-        return xrt_net_tcp_read(wait, connection, maximum, source);
     NetTlsRead *read = wait->request;
     if (!read) {
         XrtNetIo io;
         if (!xrt_net_io_begin(connection, source, &io)) return NULL;
         read = xrt_net_io_allocate(&io, sizeof(*read), source);
-        *read = (NetTlsRead){.billing=io.billing, .bytes=xrt_net_receive_storage(maximum, source), .source=source};
+        *read = (NetTlsRead){.secure={&xrt_tls_secure_stream}, .billing=io.billing,
+            .bytes=xrt_net_receive_storage(maximum, source), .source=source};
         xrt_net_check(xrt_tls_read_task_begin(&read->task, io.poller, (XrtManagedHeader *)connection, (size_t)maximum,
             UINT64_MAX), source);
         *wait = (XrtNativeWait){.request=read, .operations=&tls_read_operations};
@@ -240,6 +233,7 @@ XRAY_API XrtManagedHeader *xrt_net_read(XrtNativeWait *wait, const XrtManagedHea
 }
 
 typedef struct NetTlsWrite {
+    XrtSecureRequest secure;
     XrtBillingOwner *billing;
     XrtTlsWriteTask task;
     XrtManagedHeader *bytes;
@@ -261,18 +255,15 @@ static void tls_write_drop(void *context) {
 
 static const XrtNativeWaitOps tls_write_operations = {tls_write_resume, tls_write_drop};
 
-/* The number of bytes sent, fewer than all of them when the connection failed
- * in between and -1 when it sent nothing. */
-XRAY_API int64_t xrt_net_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
+static int64_t tls_stream_write(XrtNativeWait *wait, const XrtManagedHeader *connection, const XrtManagedHeader *data,
     uint32_t source) {
-    if (wait->request ? wait->operations != &tls_write_operations : !xrt_net_conn_is_tls(connection, source))
-        return xrt_net_tcp_write(wait, connection, data, source);
     NetTlsWrite *write = wait->request;
     if (!write) {
         XrtNetIo io;
         if (!xrt_net_io_begin(connection, source, &io)) return -1;
         write = xrt_net_io_allocate(&io, sizeof(*write), source);
-        *write = (NetTlsWrite){.billing=io.billing, .bytes=xrt_net_send_bytes(&io, data, source), .source=source};
+        *write = (NetTlsWrite){.secure={&xrt_tls_secure_stream}, .billing=io.billing,
+            .bytes=xrt_net_send_bytes(&io, data, source), .source=source};
         xrt_net_check(xrt_tls_write_task_begin(&write->task, io.poller, (XrtManagedHeader *)connection,
             ((const XrtArrayBacking *)data)->length, 0), source);
         *wait = (XrtNativeWait){.request=write, .operations=&tls_write_operations};
@@ -285,3 +276,5 @@ XRAY_API int64_t xrt_net_write(XrtNativeWait *wait, const XrtManagedHeader *conn
     if (!xrt_native_task_result_status(result.cancellation, source)) tls_transfer_check(result.outcome, source);
     return result.count || result.outcome == XR_OS_TLS_WRITTEN ? (int64_t)result.count : -1;
 }
+
+const XrtSecureStream xrt_tls_secure_stream = {tls_stream_read, tls_stream_write, tls_stream_protocol};

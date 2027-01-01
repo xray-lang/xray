@@ -122,7 +122,7 @@ static void read_tcp_loopback(void *context) {
     XrtBillingOwner *billing = scheduler->billing;
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (probe->mode == READ_ENTRY) {
-        check_net_read(xrt_net_tcp_read, probe->connection, answer_tcp_read, probe);
+        check_net_read(xrt_net_read, probe->connection, answer_tcp_read, probe);
         xrt_net_conn_close(probe->connection, 1);
         CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
         CHECK(xr_closesocket(probe->peer) == 0);

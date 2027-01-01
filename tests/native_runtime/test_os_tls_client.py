@@ -483,7 +483,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                 peer, _ = listener.accept()
                 with peer:
                     peer.settimeout(60)
-                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled", "abi-missing-ca"):
+                    if mode in ("abi-cancel", "abi-abandon", "abi-missing-ca"):
                         first = peer.recv(8192)
                         observations.append(bool(first))
                         while first:
@@ -498,7 +498,8 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(alert_reason(error) if mode in ("abi-reject", "abi-wrong-ca") else error)
+                refused = mode in ("abi-reject", "abi-wrong-ca", "abi-system-trust")
+                observations.append(alert_reason(error) if refused else error)
             except Exception as error:
                 observations.append(error)
 
@@ -506,8 +507,9 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
         server.start()
         try:
             env = os.environ.copy()
-            if mode == "abi-platform-disabled":
+            if mode == "abi-system-trust":
                 env.pop("SSL_CERT_FILE", None)
+                env.pop("SSL_CERT_DIR", None)
             else:
                 ca = {"abi-wrong-ca": "other.pem", "abi-missing-ca": "missing.pem"}.get(mode, "ca.pem")
                 env["SSL_CERT_FILE"] = str(workspace / ca)
@@ -524,9 +526,10 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
             "abi-reject": ["TLS_ALERT_BAD_CERTIFICATE"],
             "abi-cancel": [True, "closed"],
             "abi-abandon": [True, "closed"],
-            "abi-platform-disabled": [False, "closed"],
-        "abi-missing-ca": [False, "closed"],
-        "abi-wrong-ca": ["TLS_ALERT_UNKNOWN_CA"],
+            "abi-missing-ca": [False, "closed"],
+            "abi-wrong-ca": ["TLS_ALERT_UNKNOWN_CA"],
+            # macOS and Windows refuse the chain as a whole.
+            "abi-system-trust": ["TLS_ALERT_UNKNOWN_CA" if sys.platform == "linux" else "TLS_ALERT_BAD_CERTIFICATE"],
         }
         assert not server.is_alive() and observations == expected[mode], observations
 
@@ -550,8 +553,7 @@ def main():
         check_case(binary, workspace, "127.0.0.1.", b"invalid configuration\n")
         check_case(binary, workspace, "tls.xray.test", b"invalid configuration\n", malformed=True)
         check_case(binary, workspace, "tls.xray.test", b"trust configuration failed\n", ca="missing.pem")
-        default_failure = b"trust configuration failed\n" if os.name == "nt" else b"verification failed\n"
-        check_case(binary, workspace, "tls.xray.test", default_failure, ca="-")
+        check_case(binary, workspace, "tls.xray.test", b"verification failed\n", ca="-")
         check_records(binary, workspace, "exchange", b"close alerts exchanged")
         check_records(binary, workspace, "exchange", b"close alerts exchanged", mutual=True)
         check_records(binary, workspace, "peer-alert", b"close alerts exchanged")
@@ -578,10 +580,8 @@ def main():
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
-            abi_cases = ("abi-exchange", "abi-reject", "abi-cancel", "abi-abandon", "abi-wrong-ca")
-            if os.name == "nt":
-                abi_cases += ("abi-missing-ca", "abi-platform-disabled")
-            for mode in abi_cases:
+            for mode in ("abi-exchange", "abi-reject", "abi-cancel", "abi-abandon", "abi-wrong-ca", "abi-missing-ca",
+                         "abi-system-trust"):
                 check_handshake_abi(binary, workspace, mode, ordinary_workers=ordinary_workers)
 
 

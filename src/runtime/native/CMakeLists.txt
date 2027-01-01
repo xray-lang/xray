@@ -97,7 +97,8 @@ target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_cha
 # product does not claim TLS until its runtime dependency is staged.
 if(ENABLE_TLS)
     if(OpenSSL_FOUND)
-        add_library(xray_os_tls_client STATIC "${PROJECT_SOURCE_DIR}/src/os/os_net_tls_openssl.c")
+        add_library(xray_os_tls_client STATIC "${PROJECT_SOURCE_DIR}/src/os/os_net_tls_openssl.c"
+            "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/net_tls_trust_${native_filesystem_platform}.c")
         target_include_directories(xray_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(xray_os_tls_client PUBLIC OpenSSL::SSL OpenSSL::Crypto)
         set_target_properties(xray_os_tls_client PROPERTIES
@@ -112,7 +113,8 @@ if(ENABLE_TLS)
         else()
             target_compile_options(xray_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
         endif()
-        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_net_tls.c)
+        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_net_tls.c
+            xnative_net_tls_present.c)
         target_include_directories(xray_native_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(xray_native_tls_client PUBLIC xray_os_tls_client xray_native_runtime)
         set_target_properties(xray_native_tls_client PROPERTIES

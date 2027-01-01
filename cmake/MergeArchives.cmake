@@ -1,0 +1,27 @@
+# Joins static archives into one with the archiver of GNU or LLVM:
+#   cmake -DARCHIVER=ar -DOUTPUT=lib.a -DWORK=folder -P MergeArchives.cmake -- a.a b.a ...
+# Its script language has no quoting, so the archives get plain names first.
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}")
+set(script "CREATE joined.a\n")
+set(reading OFF)
+set(number 0)
+math(EXPR last "${CMAKE_ARGC} - 1")
+foreach(index RANGE ${last})
+    if(reading)
+        math(EXPR number "${number} + 1")
+        file(REAL_PATH "${CMAKE_ARGV${index}}" archive)
+        file(CREATE_LINK "${archive}" "${WORK}/part${number}.a" COPY_ON_ERROR SYMBOLIC)
+        string(APPEND script "ADDLIB part${number}.a\n")
+    elseif(CMAKE_ARGV${index} STREQUAL "--")
+        set(reading ON)
+    endif()
+endforeach()
+file(WRITE "${WORK}/join.mri" "${script}SAVE\nEND\n")
+execute_process(COMMAND "${ARCHIVER}" -M WORKING_DIRECTORY "${WORK}" INPUT_FILE "${WORK}/join.mri"
+    RESULT_VARIABLE result)
+if(NOT result EQUAL 0 OR NOT EXISTS "${WORK}/joined.a")
+    message(FATAL_ERROR "${ARCHIVER} could not join the archives for ${OUTPUT}")
+endif()
+file(RENAME "${WORK}/joined.a" "${OUTPUT}")
+file(REMOVE_RECURSE "${WORK}")

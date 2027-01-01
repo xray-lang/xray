@@ -41,9 +41,4 @@ XR_FUNC XrtManagedHeader *xrt_net_send_bytes(const XrtNetIo *, const XrtManagedH
 XR_FUNC XrtManagedHeader *xrt_net_received(XrtNativeWait *, XrtManagedHeader **storage, int64_t count,
     XrtTaskResult cancelled, uint32_t source);
 
-XR_FUNC XrtManagedHeader *xrt_net_tcp_read(XrtNativeWait *, const XrtManagedHeader *connection, int64_t maximum,
-    uint32_t source);
-XR_FUNC int64_t xrt_net_tcp_write(XrtNativeWait *, const XrtManagedHeader *connection, const XrtManagedHeader *data,
-    uint32_t source);
-
 #endif // XNATIVE_NET_TRANSFER_H
