@@ -1,0 +1,13 @@
+// A function that takes the only sender and does nothing with it closes the
+// channel when it returns.
+fn nothing() {}
+fn take(tx: move Sender<i64>) { nothing() }
+fn take_after(tx: move Sender<i64>, n: i64) -> i64 { return n + 1 }
+fn closed(rx: Receiver<i64>) -> bool {
+    return match (rx.recv()) { Recv.Value { value } => false, _ => true }
+}
+const (tx, rx) = Channel<i64>(1)
+take(move tx)
+print(closed(rx))
+const (tx2, rx2) = Channel<i64>(1)
+print(take_after(move tx2, 1), closed(rx2))
