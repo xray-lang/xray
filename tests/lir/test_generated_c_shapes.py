@@ -41,6 +41,14 @@ def without_places(text: str) -> str:
     return re.sub(r'^ *\{ "[^"]*", \d+, UINT32_C\(.*\},?\n', "", text, flags=re.MULTILINE)
 
 
+def source_places(text: str) -> None:
+    """Instructions of one source place share its row."""
+    table = text.partition("static const XrtSourceLocation xrl_locations[] = {\n")[2].partition("};")[0]
+    rows = table.splitlines()
+    assert len(set(rows)) == len(rows), "a source place is there twice"
+    assert not rows or f"{{ xrl_locations, UINT32_C({len(rows)}), " in text, "the program names another number of rows"
+
+
 def local_retirement(body):
     # A fatal instruction cannot jump to cleanup. Every owner must
     # still be moved or dropped along the ordinary control flow.
@@ -348,7 +356,9 @@ def main() -> int:
     def examine(name: str) -> str:
         generated = work / f"{name}.c"
         try:
-            check(name, emit(root / FIXTURES / f"{name}.xr"))
+            text = emit(root / FIXTURES / f"{name}.xr")
+            source_places(text)
+            check(name, text)
         except (AssertionError, ValueError) as error:
             line = error.__traceback__.tb_next.tb_lineno
             return f"{name}: {type(error).__name__} at line {line}: {error}; see {generated}"

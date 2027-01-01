@@ -124,7 +124,7 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]);
         c_text(c, ";\n");
     } else {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         const bool is_signed = v->type <= XR_LIR_I64;
         double below, above;
         xr_integer_f64_neighbours(8u << (v->type - (is_signed ? XR_LIR_I8 : XR_LIR_U8)), is_signed, &below, &above);
@@ -274,7 +274,7 @@ static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
 static void c_division(LirC *c, const XrLirInstructionView *v) {
     bool guarded = c_arithmetic_point(c, v);
     if (guarded) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         /* One volatile read keeps host constant propagation from diagnosing
          * guest code after a known panic as unreachable. The check and the
          * operation share the same captured value. */
@@ -509,7 +509,7 @@ static void c_channel_try_send(LirC *c, const XrLirInstructionView *v, XrLirType
     c_consumed_arguments_end(c, moved);
 }
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     if (v->op == XR_LIR_CHANNEL_NEW) { c_channel_new(c, v, source); return; }
     if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
@@ -549,7 +549,7 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
 /* The runtime starts the stream's pumps and stores its receiver in the
  * result's home; the sources stay borrowed. */
 static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
     if (!home || home->owner_count != 1 || home->first_owner == SIZE_MAX) {
         c_error(c, XR_LIR_C_INVALID_LIR, "a stream requires one managed receiver home");
@@ -628,7 +628,7 @@ static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uin
 }
 
 static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     XrLirType handle = v->op == XR_LIR_ATOMIC_NEW ? v->type : c_value_type(c, v->operands[0]);
     if (handle == XR_LIR_ATOMIC_F64) { c_atomic_f64_instruction(c,v,source); return; }
     bool flag = handle == XR_LIR_ATOMIC_BOOL;
@@ -678,7 +678,7 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
 
 /* Every lane has retired when the call returns. */
 static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
-    const uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     const bool fill = v->op == XR_LIR_PARALLEL_FILL;
     const uint32_t words = xr_lir_batch_callback(v->op), callback = v->operands[words];
     c_text(c, "    ");
@@ -752,7 +752,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     /* A step that may fail and returns an owned value reports through its
      * task result, not the out-parameter ABI, yet keeps that return's location. */
     uint32_t step_return = (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR) && c_task_step(c, c->function.id) &&
-        c_string_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        c_string_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
     /* A step reports its fieldless business error as an error result whose
      * value is the variant ordinal; its caller or observer rebuilds E. */
     if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c, c->function.id)) {
@@ -831,17 +831,17 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "}};\n"); return;
     }
     if (v->op == XR_LIR_PART) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         c_part_instruction(c, v, source);
         return;
     }
     if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
     if (c_cell_point(c,v)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         c_cell_instruction(c,v,source); return;
     }
     if (c_callable_point(c,v)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         if (v->op == XR_LIR_INVOKE_INDIRECT) c_invoke(c,v,source);
         else c_callable_instruction(c,v,source);
         return;
@@ -851,13 +851,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_record_point(c, v)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         c_record_instruction(c, v, source);
         if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_sum_point(v)) {
-        uint32_t source = c_sum_location_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_sum_location_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
         c_sum_instruction(c, v, source);
         return;
     }
@@ -866,35 +866,35 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_view_point(c, v)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         c_view_instruction(c, v, source);
         return;
     }
     if (c_array_point(c, v) || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) {
-        uint32_t source = c_array_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_array_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
         c_array_instruction(c, v, source);
         if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_map_point(c, v) || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
-        uint32_t source = c_map_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_map_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
         c_map_instruction(c, v, source);
         if (xr_lir_retain_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_value_ref_point(c, v)) {
-        c_value_ref_instruction(c, v, c_located(&v->source) ? ++c->location_cursor : 0);
+        c_value_ref_instruction(c, v, c_located(&v->source) ? c_next_location(c) : 0);
         return;
     }
     uint32_t value_source = (c_string_point(c, v) || xr_lir_buffer_pointer_op(v->op)) &&
-        c_located(&v->source) ? ++c->location_cursor : 0;
+        c_located(&v->source) ? c_next_location(c) : 0;
     if (c_string_binding_point(c, v)) {
         c_string_binding_instruction(c, v, value_source);
         return;
     }
     if (c_values_instruction(c, v, value_source)) return;
     if (c_state_point(v)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
         c_state_instruction(c, v, source);
         return;
     }
@@ -966,7 +966,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             static const char *const properties[] = {
                 [XR_LIR_RUNE_LETTER]="is_letter", [XR_LIR_RUNE_NUMBER]="is_number",
                 [XR_LIR_RUNE_ALPHANUMERIC]="is_alphanumeric", [XR_LIR_RUNE_WHITESPACE]="is_whitespace"};
-            uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
+            uint32_t location = c_located(&v->source) ? c_next_location(c) : 0;
             c_text(c, "    ");
             c_value(c, v->result);
             c_format(c, " = xrt_native_rune_%s(%s, ", v->op == XR_LIR_RUNE_IS ? properties[v->bits] : "from_i64",
@@ -1013,7 +1013,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_passed_argument(c, v, callee.parameter_types[a], a);
             }
             if (runtime) {
-                uint32_t id = c_located(&v->source) ? ++c->location_cursor : 0;
+                uint32_t id = c_located(&v->source) ? c_next_location(c) : 0;
                 c_format(c, "%sUINT32_C(%" PRIu32 ")", v->operand_count ? ", " : "", id);
             }
             c_text(c, ");\n");
@@ -1062,7 +1062,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
             if (!v->operand_count) {
                 c_format(c, "    xrt_fatal_typed(%s, UINT32_C(%u), UINT32_C(%" PRIu32 "));\n", c_exec(c),
-                    (unsigned)XR_ERR_MATCH_FAILURE, ++c->location_cursor);
+                    (unsigned)XR_ERR_MATCH_FAILURE, c_next_location(c));
                 break;
             }
             bool erased = !v->bits;
@@ -1080,7 +1080,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c,")");
             }
             if (v->op==XR_LIR_PANIC_ERROR)
-                c_format(c,", UINT32_C(%" PRIu32 ")",++c->location_cursor);
+                c_format(c,", UINT32_C(%" PRIu32 ")",c_next_location(c));
             c_text(c,");\n");
             if (v->op == XR_LIR_UNCAUGHT_ERROR) c_pending_return(c);
             break;

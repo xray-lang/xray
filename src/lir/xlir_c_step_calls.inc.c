@@ -86,7 +86,7 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
  * fieldless error for the error edge or publishes the value on the success edge. */
 static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     bool dispatch = c_status_handler(c, v->edges[1].target);
-    uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     XrLirBlockView normal;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, v->edges[0].target}, &normal);
     const char *result = c->task_live ? "dependency" : "xrl_invoked";
@@ -533,7 +533,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
      * a failure edge takes it where the call would otherwise leave. */
     if (c->task_live) c->leave_edge = c_failure_status(c);
     bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
-    uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
     /* A function value whose result is no scalar has either a synchronous
@@ -698,7 +698,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
 /* A function value has a synchronous entry or one that returns a step. */
 static void c_task_invoke_value(LirC *c, const XrLirInstructionView *v) {
     if (c->task_live) c->leave_edge = c_failure_status(c);
-    const uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    const uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     c_text(c, "    if (((const XrlFnEntry *)"); c_value(c, v->operands[0]);
     c_format(c, ".entry)->s%" PRIu32 ") {\n", c_value_type(c, v->operands[0]));
     c_invoke_direct(c, v, site);

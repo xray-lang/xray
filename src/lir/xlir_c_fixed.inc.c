@@ -95,7 +95,7 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
     XrLirType type = c_value_type(c, v->operands[0]), lent = xr_lir_inline_ref_payload(c->request->module, type);
     if (lent) type = lent;
     const LirCConstructedType *fixed = &c->constructed_types[type - XR_LIR_TYPE_COUNT];
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     c_text(c, "    {\n    int64_t xrl_index = ");
     c_value(c, v->operands[1]);
     /* A proven constant failure must not let the host discard later

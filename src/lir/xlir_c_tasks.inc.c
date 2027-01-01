@@ -1901,7 +1901,7 @@ static void c_iterator_advance(LirC *c, const XrLirInstructionView *v, const cha
 }
 static void c_native_wait_instruction(LirC *, const XrLirInstructionView *, uint32_t site);
 static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
-    uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     switch (v->op) {
     case XR_LIR_STRING_RUNES:
         c_values_ensure(c, site);
@@ -2546,7 +2546,7 @@ static void c_scope_end(LirC *c, const XrLirInstructionView *v, uint32_t site) {
 }
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
-    uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     if (v->op == XR_LIR_TASK_LOCAL_LOOKUP) {
         c_text(c, "    { XrtManagedHeader *bound = xrt_native_task_local_lookup(");
         c_value(c, v->operands[0]);

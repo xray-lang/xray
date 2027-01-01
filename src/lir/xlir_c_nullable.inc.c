@@ -18,7 +18,7 @@ static void c_nullable_check(LirC *c, uint32_t value, uint32_t source) {
 }
 static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) {
-        uint32_t source = c_nullable_managed_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_nullable_managed_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
             c_values_ensure(c, source);
@@ -63,7 +63,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ".tag != 0;\n");
         return;
     }
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t source = c_located(&v->source) ? c_next_location(c) : 0;
     c_nullable_check(c, v->operands[0], source);
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;

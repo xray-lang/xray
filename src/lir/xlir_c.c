@@ -33,6 +33,7 @@
 #include "xray_native_task.h"
 #include "xi_cgen_verify_output.h"
 #include "../base/xchecks.h"
+#include "../base/xhash.h"
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -118,7 +119,8 @@ typedef struct LirC {
     uint32_t string_clear_until; /* last release already emitted in this block */
     bool release_ladder;
     XrLirSource source;
-    uint32_t location_count, location_cursor;
+    uint32_t location_count, location_cursor; /* the sites that name a place */
+    uint32_t *location_ids, place_count;      /* the row of each site, equal places once */
     bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
     bool sum_projection;
     bool state, arrays, views, displays, format_displays, json_displays, maps, i64_refs;
@@ -186,6 +188,7 @@ static void c_values_root(LirC *);
 static void c_root_domain(LirC *, XrLirFunction);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static uint32_t c_next_location(LirC *);
 static bool c_call_may_cancel(LirC *, const XrLirInstructionView *);
 static void c_runtime_open(LirC *c);
 static void c_runtime_close(LirC *c);
@@ -945,12 +948,41 @@ static void c_ladder_label(char *copy, size_t *at, const char *format, uint32_t 
     *at += (size_t)written;
 }
 #include "xlir_c_layout.inc.c"
-static void c_locations(LirC *c) {
-    if (!c->runtime)
-        return;
+/* The row of the next site. Sites come in the order c_locations met them. */
+static uint32_t c_next_location(LirC *c) {
+    uint32_t site = ++c->location_cursor;
+    return c->location_ids && site <= c->location_count ? c->location_ids[site - 1] : site;
+}
+static uint32_t c_place_hash(const XrLirSource *s) {
+    const uint32_t at[4] = {s->line, s->column, s->end_line, s->end_column};
+    return xr_hash_bytes_update(xr_hash_bytes(s->path, s->path_length), at, sizeof(at));
+}
+static bool c_place_equal(const XrLirSource *a, const XrLirSource *b) {
+    return a->line == b->line && a->column == b->column && a->end_line == b->end_line &&
+        a->end_column == b->end_column && a->path_length == b->path_length &&
+        xr_lir_internal_name_bytes_equal(a->path, b->path, a->path_length);
+}
+/* Places already written, and an open-addressed table of their rows. */
+typedef struct LirCPlaces {
+    XrLirSource *rows;
+    uint32_t *slots;
+    size_t mask;
+} LirCPlaces;
+static uint32_t c_place_row(LirC *c, LirCPlaces *places, const XrLirSource *source) {
+    size_t slot = c_place_hash(source) & places->mask;
+    for (; places->slots[slot]; slot = (slot + 1) & places->mask)
+        if (c_place_equal(&places->rows[places->slots[slot] - 1], source)) return places->slots[slot];
+    places->rows[c->place_count++] = *source;
+    places->slots[slot] = c->place_count;
+    c_text(c, "    { ");
+    c_path(c, source);
+    c_format(c, ", %zu, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32
+        "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ") },\n",
+        source->path_length, source->line, source->column, source->end_line, source->end_column);
+    return c->place_count;
+}
+static void c_location_rows(LirC *c, LirCPlaces *places) {
     uint32_t id = 0;
-    if (c->location_count)
-        c_text(c, "static const XrtSourceLocation xrl_locations[] = {\n");
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
         c->function = (XrLirFunction) {c->request->module, c->closure[n]};
         xr_lir_function_view(c->request->module, c->function, &c->view);
@@ -974,21 +1006,37 @@ static void c_locations(LirC *c) {
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PART && v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_batch(v.op)) || !c_located(&v.source))
                     continue;
-                ++id;
-                c_text(c, "    { ");
-                c_path(c, &v.source);
-                c_format(c, ", %zu, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32
-                    "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ") },\n",
-                    v.source.path_length, v.source.line, v.source.column,
-                    v.source.end_line, v.source.end_column);
+                if (id == c->location_count) {
+                    c_error(c, XR_LIR_C_INVALID_LIR, "more sites name a place than were admitted");
+                    return;
+                }
+                c->location_ids[id++] = c_place_row(c, places, &v.source);
             }
         }
     }
-    if (c->location_count)
-        c_text(c, "};\n");
     (void) id;
     XR_DCHECK(c->status != XR_LIR_C_OK || id == c->location_count,
               "static source locations match admitted calls");
+}
+/* Many sites share a place: a call, the release of its arguments and the store
+ * of its result. The C file holds each place once. */
+static void c_locations(LirC *c) {
+    if (!c->runtime || !c->location_count) return;
+    size_t capacity = 16;
+    while (capacity / 2 < c->location_count && capacity <= SIZE_MAX / 2) capacity *= 2;
+    XrCompileResources *resources = c->request->resources;
+    void *ids = NULL, *rows = NULL, *slots = NULL;
+    if (c_resource(c, xr_compile_resources_calloc(resources, c->location_count, sizeof(uint32_t), &ids)) &&
+        c_resource(c, xr_compile_resources_calloc(resources, c->location_count, sizeof(XrLirSource), &rows)) &&
+        c_resource(c, xr_compile_resources_calloc(resources, capacity, sizeof(uint32_t), &slots))) {
+        LirCPlaces places = {.rows=rows, .slots=slots, .mask=capacity - 1};
+        c->location_ids = ids;
+        c_text(c, "static const XrtSourceLocation xrl_locations[] = {\n");
+        c_location_rows(c, &places);
+        c_text(c, "};\n");
+    } else xr_compile_resources_free(ids);
+    xr_compile_resources_free(rows);
+    xr_compile_resources_free(slots);
 }
 #include "xlir_c_source_map.inc.c"
 
@@ -1496,6 +1544,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.aliases);
     xr_compile_resources_free(c.fused);
     xr_compile_resources_free(c.owner_local);
+    xr_compile_resources_free(c.location_ids);
     c_values_destroy(&c);
     return c.status;
 }

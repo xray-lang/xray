@@ -169,5 +169,5 @@ static void c_source_map(LirC *c) {
         c_text(c, "};\n");
     c_text(c, "const XrtSourceMap xrt_standalone_source_map = { ");
     c_format(c, "%s, UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 ") };\n\n",
-        c->location_count ? "xrl_locations" : "NULL", c->location_count, named ? "xrl_functions" : "NULL", named);
+        c->place_count ? "xrl_locations" : "NULL", c->place_count, named ? "xrl_functions" : "NULL", named);
 }
