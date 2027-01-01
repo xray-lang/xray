@@ -1,0 +1,8 @@
+// A task that writes outside the Array it was given and returns reports the
+// index, as a plain call does.
+fn put(xs: move Array<i64>, at: i64) -> Array<i64> {
+    xs[at] = 7
+    return xs
+}
+print(await go put([1, 2], 1))
+print(await go put([1, 2], 5))

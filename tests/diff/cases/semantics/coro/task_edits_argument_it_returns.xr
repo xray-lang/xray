@@ -1,0 +1,49 @@
+// A task takes over the argument that its function edits and returns: an Array
+// grows, a value that the caller keeps a copy of stays as it was, and a String
+// gets longer.
+import sys
+
+fn add(xs: move Array<i64>) -> Array<i64> {
+    xs.push(9)
+    return xs
+}
+fn renamed(xs: move Array<i64>) -> Array<i64> {
+    var out = move xs
+    out.push(9)
+    return out
+}
+fn replaced(xs: move Array<i64>) -> Array<i64> {
+    xs[0] = 7
+    return xs
+}
+fn filled(xs: move Array<u8>, n: i64) -> Array<u8> {
+    for (i in 0..n) { xs.push(3) }
+    return xs
+}
+fn marked(s: move string, n: i64) -> string {
+    for (i in 0..n) { s += "!" }
+    return s
+}
+fn start(xs: move Array<i64>) -> Task<Array<i64>> {
+    return go add(move xs)
+}
+
+print(await go add([1, 2]))
+
+fn main() {
+    var kept = [1, 2]
+    print(await go add(copy kept), await go renamed(copy kept), await go replaced(copy kept), kept)
+    print(await start([4]), await go add(await go add([5])))
+    const bytes = await go filled([1], 100)
+    print(len(bytes), bytes[0], bytes[100])
+    const text = "a" + "b"
+    print(await go marked(copy text, 3), text, len(await go marked("c", 100)))
+    scope {
+        const one = go add([6])
+        const two = go add(copy kept)
+        print(await one, await two)
+    }
+    print(sys.Thread.spawn(add([8])).join())
+    print(await go add(move kept))
+}
+main()

@@ -2684,16 +2684,22 @@ static void rbc_lir_select_calls(XrRbcProgram *p) {
         }
     }
 }
-/* Records the formals whose owner the body takes over, for a spawn of it. */
+/* Records the formals whose owner the body takes over, for a spawn of it. The
+ * landing formal has no adopt word, because a call already put its owner where
+ * the chain runs; a spawn has to hand that owner over like any other. */
 static bool rbc_lir_adopted_formals(XrRbcValueCode *code) {
-    uint8_t *adopted = NULL;
-    for (size_t a = 0; a < code->access_count; ++a) {
-        const XrRbcValueAccess *access = &code->accesses[a];
-        if (access->operation != XR_RBC_VALUE_PARAMETER_ADOPT) continue;
-        if (!adopted && !(adopted = xr_calloc(code->parameter_count, sizeof(*adopted)))) return false;
-        adopted[code->homes->values[access->source].parameter - 1] = 1;
-        code->adopted_formals = adopted;
-    }
+    const uint32_t landing = code->homes ? code->homes->landing_parameter : 0;
+    bool any = landing != 0;
+    for (size_t a = 0; a < code->access_count && !any; ++a)
+        any = code->accesses[a].operation == XR_RBC_VALUE_PARAMETER_ADOPT;
+    if (!any) return true;
+    uint8_t *adopted = xr_calloc(code->parameter_count, sizeof(*adopted));
+    if (!adopted) return false;
+    if (landing) adopted[landing - 1] = 1;
+    for (size_t a = 0; a < code->access_count; ++a)
+        if (code->accesses[a].operation == XR_RBC_VALUE_PARAMETER_ADOPT)
+            adopted[code->homes->values[code->accesses[a].source].parameter - 1] = 1;
+    code->adopted_formals = adopted;
     return true;
 }
 /* Resolves each selected owner call whose scalar arguments and formals all

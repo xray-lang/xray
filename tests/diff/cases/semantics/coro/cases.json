@@ -278,6 +278,9 @@
   "task_arrays_in_rows": {
     "stdout": "2 30 30\n2 3 70\nb c 0\nx 50\ny 130\nz none\np 80\nq 100\nidle\nt1\n2 20 30\nm 1 7\nreceived 3\nreceived 4\n"
   },
+  "task_edits_argument_it_returns": {
+    "stdout": "[1, 2, 9]\n[1, 2, 9] [1, 2, 9] [7, 2] [1, 2]\n[4, 9] [5, 9, 9]\n101 1 3\nab!!! ab 101\n[6, 9] [1, 2, 9]\n[8, 9]\n[1, 2, 9]\n"
+  },
   "task_error_field_kinds": {
     "stdout": "Kind.Two 1.5 true\npart 4 4\npart 9 9\n"
   },
@@ -323,6 +326,11 @@
   },
   "task_values_that_fail_or_stop": {
     "stdout": "p1\nlow\ntoo big: 10\ntoo big: 10 low\ngood 1.5\nbad low\nfalse\ntoo big: 11\ndone\nlow\n4 [4, 5]\nt4\n12 too big: 12\ntoo big: 12\np5 low\n6\np6 low\ncancelled\ncancelled\np3\ncancelled failed\n"
+  },
+  "task_writes_outside_argument": {
+    "exit": 1,
+    "stdout": "[1, 7]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 2)\n"
   },
   "timeout_asserted": {
     "exit": 1,

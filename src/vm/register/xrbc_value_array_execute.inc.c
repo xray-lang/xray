@@ -351,7 +351,9 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
     if ((unsigned)kind>=XRT_BACKING_ARRAY_COUNT || kind==XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
     uint32_t owner=write ? access.source : access.result;
     const XrLirValueHome *home=rbc_value_home(activation->code,owner);
-    /* A landing owner lives in its caller's home. */
+    /* A landing owner lives in its caller's home. A task has no caller, so
+     * there it lives in the record of the moved argument, whose place is an
+     * external field. */
     RbcValueOrigin origin_owner=rbc_value_origin(activation,owner);
     if (!origin_owner.activation) return XRT_MANAGED_ARGUMENT;
     XrtPlace place;
@@ -379,7 +381,6 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
         XrtArrayUpdate update={.operation=set ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH,.item={.kind=kind}};
         if (set) memcpy(&update.index,&registers[(word>>16)&255u].bits,sizeof(update.index));
         xrt_array_item_set_lane(&update.item,bits);
-        if (!place.frame || place.external) return XRT_MANAGED_ARGUMENT;
         XrtPlaceUpdate receiver={0};
         status=xrt_place_update_begin(place,&receiver);
         if (status!=XRT_MANAGED_OK) return status;
