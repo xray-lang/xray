@@ -32,6 +32,9 @@
   "cleanup_during_wait": {
     "stdout": "waits\nclosed x after 1\nx is gone\ngoes on\nclosed a after 4\ncleared\nfirst has 0\npopped\nclosed c after 8\nclosed y after 9\ny is gone\nclosed b after 11\npopped again\nsecond has 0\npopped\nno wait\npopped again\nclosed e after 17\nclosed d after 18\nthird has 0\npopped\nclosed h after 21\ncancels\nfourth still has 2\nclosed f after 24\nclosed g after 25\ncancelled\n"
   },
+  "cleanup_reads_lent_variable": {
+    "stdout": "cleanup [2, 4, 3]\n[2, 4, 6]\ncleanup [3, 4, 6]\n[3, 5, 7]\n"
+  },
   "early_stop": {
     "stdout": "-- drained\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\nbody-end\n-- break on first\nenter\nproduce 0\ntake 0\n-- break in the middle\nenter\nproduce 0\ntake 0\nproduce 1\ntake 1\nproduce 2\ntake 2\n-- never driven\ncreated\n-- restart\nenter\nproduce 0\nproduce 1\nbody-end\nenter\nproduce 0\nproduce 1\nbody-end\nsums 1 1\n"
   },

@@ -1,0 +1,78 @@
+// A lent Array goes back behind its last use, on every way that leads there,
+// and what the function does afterwards finds the variable of the caller whole.
+enum Bad { Odd, Empty }
+fn clear_if(a: ref Array<i64>, wanted: bool) {
+    if (wanted) { for (var i = 0; i < len(a); i++) { a[i] = 0 } }
+}
+fn double(a: ref Array<i64>, n: i64) -> i64 {
+    if (n <= 0) { return n }
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] * 2 }
+    var rest = n
+    while (rest > 3) { rest = rest - 3 }
+    return rest
+}
+fn swap(a: ref Array<i64>, i: i64, j: i64) { const t = a[i]; a[i] = a[j]; a[j] = t }
+fn total(a: Array<i64>) throws(Bad) -> i64 {
+    var t = 0
+    for (x in a) { t += x }
+    if (t % 2 == 1) { throw Bad.Odd }
+    return t
+}
+fn emptied(a: ref Array<i64>) throws(Bad) -> i64 {
+    if (len(a) == 0) { throw Bad.Empty }
+    const n = len(a)
+    a = []
+    return n
+}
+// The last use is a call that can fail: both edges behind it give back.
+fn summed(a: ref Array<i64>) -> string {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] + 1 }
+    try { return "sum ${total(a)}" } catch (e) { return "${e}" }
+}
+fn drained(a: ref Array<i64>) -> string {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] + 1 }
+    try { return "had ${emptied(ref a)}" } catch (e) { return "${e}" }
+}
+// One branch ends the work, the other goes on.
+fn split(a: ref Array<i64>, b: ref Array<i64>) -> i64 {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] - 1 }
+    if (a[0] > 1) { return b[0] }
+    for (var i = 0; i < len(b); i++) { b[i] = b[i] + a[0]; a.push(b[i]) }
+    return len(a)
+}
+fn tail(a: ref Array<i64>) -> i64 {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] + 10 }
+    const rest: MutSlice<i64> = a[1:]
+    rest[0] = 7
+    return rest[0] + len(rest)
+}
+fn kept(a: ref Array<i64>) -> Array<i64> {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] + 1 }
+    return copy a
+}
+fn stage(a: ref Array<i64>) -> Array<i64> {
+    clear_if(ref a, len(a) > 5)
+    swap(ref a, 0, 1)
+    const before = kept(ref a)
+    a.push(double(ref a, 8))
+    return before
+}
+
+var a = [1, 2, 3]
+var b = [4, 5]
+clear_if(ref a, false)
+print(a.toString())
+print(double(ref a, 0), double(ref a, 7), a.toString())
+print(summed(ref a), a.toString())
+print(summed(ref a), a.toString())
+print(split(ref a, ref b), a.toString(), b.toString())
+print(split(ref a, ref b), a.toString(), b.toString())
+print(split(ref b, ref a), a.toString(), b.toString())
+print(tail(ref b), b.toString())
+const before = stage(ref b)
+print(before.toString(), b.toString())
+print(drained(ref b), b.toString())
+print(drained(ref b), b.toString())
+b = [3, 1]
+clear_if(ref b, true)
+print(b.toString())

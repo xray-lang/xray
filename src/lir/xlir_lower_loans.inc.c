@@ -19,7 +19,11 @@ static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const
     if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE &&
         op->op != XR_XIR_INVOKE_INDIRECT) || a >= op->args[1]) return UINT32_MAX;
     uint32_t argument = f->operands[op->args[0] + a], value = xr_xir_borrowed_binding(f, argument);
-    return value == argument && !lower_boxed(c, f, value) && lower_part(c, f, op, a) == UINT32_MAX ? UINT32_MAX : value;
+    /* A `ref` formal is passed on as it is. Its Array needs a Cell for that
+     * time all the same when this function keeps it. */
+    const bool passed = value < f->parameter_count && xr_xir_type_is_cell(c->source->types, f->parameters[value]);
+    return value == argument && !passed && !lower_boxed(c, f, value) && lower_part(c, f, op, a) == UINT32_MAX ?
+        UINT32_MAX : value;
 }
 /* The state whose owner argument A of OP needs in a Cell, or UINT32_MAX. */
 static uint32_t lower_lent_state(const LowerFunction *f, const XrXirInstruction *op, uint32_t a, uint32_t *value) {

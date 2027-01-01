@@ -1,0 +1,6 @@
+// An index past the end of a lent Array ends the program at that index.
+fn add(a: ref Array<i64>, n: i64) { for (var i = 0; i < n; i++) { a[i] = a[i] + 1 } }
+var a = [1, 2, 3]
+add(ref a, 3)
+print(a.toString())
+add(ref a, 4)

@@ -337,6 +337,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         return false;
     if (f->deadline_checks && f->deadline_checks[b] && !lower_deadline_check(f, b)) return false;
     if (term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT || term->op == XR_XIR_SCOPE_JOIN) {
+        if (!lower_ref_states_leave(f, b)) return false;
         bool joining = term->op == XR_XIR_SCOPE_JOIN;
         /* A body that ends waits for its members where a cancellation can
          * still arrive. Once they are done the join only takes the group. */
@@ -376,7 +377,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         return good;
     }
     if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT)
-        return lower_invoke_terminator(f,b,term);
+        return lower_ref_states_leave(f, b) && lower_invoke_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;
     XrLirValue value = {0};
@@ -429,7 +430,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             good = lower_edge_arguments(f, b, term->targets[e], &instruction.edges[e],
                 op == XR_LIR_CONDBR ? LOWER_EDGE_SPLIT : LOWER_EDGE_WHOLE);
     }
-    if (good) good = lower_selected_edges(f, b, &instruction);
+    if (good) good = lower_ref_states_leave(f, b) && lower_selected_edges(f, b, &instruction);
     f->pull = (LowerPull){{0}, {0}};
     if (good) good = lower_managed_release_block(f, b, &instruction);
     if (good)

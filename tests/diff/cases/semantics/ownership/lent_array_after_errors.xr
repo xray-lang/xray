@@ -1,0 +1,47 @@
+// An error that leaves a function, or that one of its handlers catches, finds
+// the lent Array with everything that was done to it. So does a cleanup.
+enum Bad { Negative, Late }
+fn check(a: ref Array<i64>, limit: i64) throws(Bad) -> i64 {
+    for (var i = 0; i < len(a); i++) {
+        if (a[i] < 0) { throw Bad.Negative }
+        a[i] = a[i] + 1
+        if (i == limit) { throw Bad.Late }
+    }
+    return len(a)
+}
+fn handled(a: ref Array<i64>) -> string {
+    var out = ""
+    for (var i = 0; i < 3; i++) {
+        a[i] = a[i] * 2
+        try { out += "${check(ref a, i + 1)} " } catch (e) { out += "${e} ${a[i]} " }
+        a.push(i)
+    }
+    return out
+}
+fn guarded(a: ref Array<i64>, limit: i64) throws(Bad) {
+    defer { a.push(1000); print("cleanup", a.toString()) }
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] - 1
+        if (i == limit) { throw Bad.Late }
+    }
+}
+fn nested(a: ref Array<i64>) throws(Bad) {
+    for (var i = 0; i < 2; i++) {
+        a[i] = 0
+        check(ref a, i)
+        a[i] = 5
+    }
+}
+fn caller() throws(Bad) {
+    var a = [1, 2]
+    defer { print("caller", a.toString()) }
+    nested(ref a)
+}
+var a = [1, 2, 3]
+print(handled(ref a), a.toString())
+a = [1, -2, 3]
+try { check(ref a, 9) } catch (e) { print("${e}", a.toString()) }
+try { guarded(ref a, 1) } catch (e) { print("${e}", a.toString()) }
+try { guarded(ref a, 10) } catch (e) { print("never") }
+print(a.toString())
+try { caller() } catch (e) { print("${e}") }

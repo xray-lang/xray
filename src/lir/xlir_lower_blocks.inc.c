@@ -20,6 +20,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->reference_uses);
     xr_free(f->string_updates);
     xr_free(f->promoted_arrays);
+    xr_free(f->kept);
     xr_free(f->array_values);
     xr_free(f->array_places);
     xr_free(f->value_blocks);
@@ -131,6 +132,7 @@ static bool lower_order(LowerFunction *f) {
 
 #include "xlir_lower_loans.inc.c"
 #include "xlir_lower_view_loans.inc.c"
+#include "xlir_lower_ref_states.inc.c"
 #include "xlir_lower_array_flow.inc.c"
 #include "xlir_lower_consumed.inc.c"
 
@@ -203,6 +205,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
     for (uint32_t v = 0; v < f->value_count; ++v)
         f->cell_for[v] = UINT32_MAX;
     if (!lower_frame_bindings(f) || !lower_array_flow_inventory(f)) return false;
+    lower_ref_state_cells(f);
     for (uint32_t b = 0; b < source->block_count; ++b)
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
@@ -264,7 +267,8 @@ static bool lower_liveness(LowerFunction *f) {
     for (uint32_t p = 0; f->array_values && p < source->parameter_count; ++p)
         if (f->array_values[p] != UINT32_MAX) f->define[f->array_values[p]] = 1;
     for (uint32_t p = 0; p < source->parameter_count; ++p)
-        if (f->cell_for[p] != UINT32_MAX) f->define[f->cell_for[p]] = 1;
+        if (f->cell_for[p] != UINT32_MAX)
+            f->define[(size_t)(lower_ref_state(f, p) ? f->keeper : 0) * f->cell_count + f->cell_for[p]] = 1;
     for (uint32_t b = 0; b < source->block_count; ++b)
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
@@ -322,6 +326,7 @@ static bool lower_liveness(LowerFunction *f) {
                 }
             }
         }
+    lower_ref_state_liveness(f);
     bool changed = true;
     while (changed) {
         changed = false;

@@ -107,10 +107,13 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error
 }
 
 static bool lower_edge_owners(LowerFunction *, XrLirBlock, XrLirInstruction *);
+static bool lower_ref_states_kept(const LowerFunction *, uint32_t b);
+static bool lower_ref_states_land(LowerFunction *, XrLirBlock, uint32_t tree, const XrLirValue *, uint32_t, uint8_t *kept);
 
 /* A wait may keep its implicit failure only where no cleanup runs after it. */
 static bool lower_fail_plain(LowerFunction *f, uint32_t b) {
-    return !lower_unwind_exit(f, b) || lower_unsupported(f->owner, "cleanup after a cancelled wait with a borrowed owner");
+    return (!lower_unwind_exit(f, b) && !lower_ref_states_kept(f, b)) ||
+        lower_unsupported(f->owner, "cleanup after a cancelled wait with a borrowed owner");
 }
 
 /* OWNERS are the values the failure edge passes, in the order of TYPES
@@ -130,6 +133,7 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
     if (good && tree)
         good = lower_unwind_enter(f, tree - 1, failure, owners, release_count, delivered, &leave, kept) &&
             lower_edge_owners(f, failure, &leave);
+    good = good && lower_ref_states_land(f, failure, tree, owners, release_count, kept);
     for (uint32_t a = release_count; good && a-- > 0;) {
         if (kept[a]) continue;
         XrLirValue retired;

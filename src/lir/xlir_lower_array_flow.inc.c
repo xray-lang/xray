@@ -93,6 +93,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[value] = promotable && !lower_boxed(c, source, value);
         }
     }
+    lower_ref_states_find(f);
     if (!lower_view_loan_inventory(f)) return false;
     /* Only identity-free uses may remove a Cell. A call or an exclusive view
      * that borrows the binding gets a Cell for that time alone. */
@@ -114,7 +115,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             }
         }
     }
-    if (!lower_loans_worth(f)) return false;
+    if (!lower_loans_worth(f) || !lower_ref_states_place(f)) return false;
     lower_view_loans_settle(f);
     return true;
 }

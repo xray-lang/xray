@@ -1,0 +1,49 @@
+// A task that stops in a function which was lent an Array finds the Array with
+// everything that was done to it, in its own cleanups and in those of callers.
+fn fill(a: ref Array<i64>, ready: Sender<i64>, more: Receiver<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] * 10
+        _ = ready.send(i)
+        more.recv()
+        a[i] = a[i] + 1
+    }
+}
+fn guarded(a: ref Array<i64>, ready: Sender<i64>, more: Receiver<i64>) {
+    defer { a.push(-1); print("inner", a.toString()) }
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] + 5
+        _ = ready.send(i)
+        more.recv()
+    }
+}
+fn twice(a: ref Array<i64>, ready: Sender<i64>, more: Receiver<i64>) {
+    for (var i = 0; i < 2; i++) {
+        a[0] = a[0] + 100
+        guarded(ref a, ready, more)
+        a[0] = a[0] + 1000
+    }
+}
+fn run(kind: i64, ready: Sender<i64>, more: Receiver<i64>) {
+    var a = [1, 2]
+    a.push(3)
+    defer { print("outer", a.toString()) }
+    if (kind == 0) { fill(ref a, ready, more) }
+    if (kind == 1) { guarded(ref a, ready, more) }
+    if (kind == 2) { twice(ref a, ready, more) }
+    a.push(4)
+}
+fn stop(kind: i64, steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go run(kind, ready, go_on)
+    seen.recv()
+    for (var i = 0; i < steps; i++) {
+        _ = more.send(i)
+        if (i < 2 || kind == 2) { seen.recv() }
+    }
+    if (steps < 3 || kind == 2) { task.cancel() }
+    print(kind, steps, match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+for (kind in 0..2) { for (steps in 0..4) { stop(kind, steps) } }
+stop(2, 0)
+stop(2, 4)

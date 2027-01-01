@@ -1,0 +1,6 @@
+// A write in front of a lent Array ends the program, and nothing is written.
+fn shift(a: ref Array<u8>, by: i64) { for (var i = 0; i < len(a); i++) { a[i - by] = a[i] } }
+var a: Array<u8> = [1, 2, 3]
+shift(ref a, 0)
+print(a.toString())
+shift(ref a, 1)

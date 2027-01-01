@@ -771,6 +771,42 @@ static void borrowed_bindings_stay_held(void) {
         strstr(lent, "cell_take") > strstr(lent, "br ^b1("));
     free(viewed); free(written); free(called); free(only); free(printed.bytes);
 }
+/* A function that works on the elements of a lent Array takes it out of the
+ * place of the caller once, behind what does not need it, and every way out
+ * puts it back. One that does little keeps going through the place. */
+static void lent_arrays_are_held(void) {
+    Text printed = held_program(
+        "enum Bad { Late }\n"
+        "fn scaled(a: ref Array<i64>) { for (var i = 0; i < len(a); i++) { a[i] = a[i] * 3 } }\n"
+        "fn cleared(a: ref Array<i64>, c: bool) { if (c) { for (var i = 0; i < len(a); i++) { a[i] = 0 } } }\n"
+        "fn checked(a: ref Array<i64>, n: i64) throws(Bad) -> i64 {\n"
+        "    if (n < 0) { return n }\n"
+        "    for (var i = 0; i < len(a); i++) { if (a[i] == n) { throw Bad.Late }; if (a[i] > n) { return i } }\n"
+        "    return len(a)\n"
+        "}\n"
+        "fn swapped(a: ref Array<i64>, i: i64, j: i64) { const t = a[i]; a[i] = a[j]; a[j] = t }\n"
+        "fn first(a: ref Array<i64>) { a[0] = a[0] + 1 }\n"
+        "fn passed(a: ref Array<i64>) { for (var i = 0; i < 3; i++) { first(ref a) } }\n"
+        "var a = [1, 2, 3]\n"
+        "scaled(ref a)\ncleared(ref a, false)\nswapped(ref a, 0, 1)\nfirst(ref a)\npassed(ref a)\n"
+        "try { print(checked(ref a, 2)) } catch (e) { print(e) }\n");
+    static const struct { const char *name; size_t takes, gives; } expected[] = {
+        {"scaled", 1, 1}, {"cleared", 1, 1}, {"checked", 1, 3}, {"swapped", 1, 1}, {"passed", 0, 0}};
+    for (size_t i = 0; i < sizeof(expected) / sizeof(*expected); ++i) {
+        char *text = function_text(&printed, expected[i].name);
+        const size_t takes = expected[i].takes, writes = takes + expected[i].gives;
+        CHECK(occurrences(text, "array_ref_read") == takes && occurrences(text, "owner_empty array") == takes &&
+            occurrences(text, "array_ref_write") == writes && occurrences(text, "array_hold ") == takes &&
+            occurrences(text, "array_unhold") == expected[i].gives);
+        free(text);
+    }
+    char *cleared = function_text(&printed, "cleared"), *checked = function_text(&printed, "checked"),
+        *first = function_text(&printed, "first");
+    /* A call that has nothing to do moves nothing. */
+    CHECK(strstr(cleared, "condbr") < strstr(cleared, "array_ref_read") && strstr(checked, "condbr") < strstr(checked, "array_ref_read"));
+    CHECK(!strstr(first, "owner_empty") && !strstr(first, "array_ref_write"));
+    free(cleared); free(checked); free(first); free(printed.bytes);
+}
 /* A text grows in place wherever it lives, unless something that runs between
  * its read and its write can change it. */
 static void text_updates_in_place(void) {
@@ -794,6 +830,7 @@ static void text_updates_in_place(void) {
 
 int main(void) {
     borrowed_bindings_stay_held();
+    lent_arrays_are_held();
     text_updates_in_place();
     module_slot_edited_in_place();
     loop_invariant_values();

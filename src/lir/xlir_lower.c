@@ -301,6 +301,8 @@ typedef struct LowerFunction {
     uint32_t key_count, key_capacity;
     LowerViewLoans view_loans;
     uint8_t *promoted_arrays, *frame_bindings;
+    uint8_t *kept;   /* by block: whether the Arrays of kept `ref` formals are out of their places */
+    uint32_t keeper; /* the block that takes them out */
     uint32_t *array_values, *array_places, *value_blocks;
     XrLirValue state;
     XrLirType *cell_types, *cell_elements;

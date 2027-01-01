@@ -1,0 +1,126 @@
+// A function that a caller lends an Array to changes that Array and no other,
+// wherever it lies and whatever the function does with it beside its loops.
+class Box {
+    items: Array<i64>
+    init() { this.items = [1, 2, 3] }
+}
+struct Row { cells: Array<f64>; tag: i64 }
+var shared: Array<i64> = [4, 5, 6]
+
+fn scale(a: ref Array<i64>) { for (var i = 0; i < len(a); i++) { a[i] = a[i] * 3 + 1 } }
+fn halve(a: ref Array<f64>) { for (var i = 0; i < len(a); i++) { a[i] = a[i] / 2.0 } }
+fn bytes(out: ref Array<u8>, text: Slice<u8>) { for (var i = 0; i < len(text); i++) { out.push(text[i]) } }
+fn sum(a: ref Array<i64>) -> i64 { var t = 0; for (var i = 0; i < len(a); i++) { t += a[i] }; return t }
+
+// Each way out gives the Array back.
+fn find(a: ref Array<i64>, wanted: i64) -> i64 {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] + 1
+        if (a[i] == wanted) { return i }
+        if (a[i] > 100) { break }
+    }
+    return -1
+}
+fn given(a: ref Array<i64>) -> Array<i64> {
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] - 1 }
+    const seen = copy a
+    a[0] = 50
+    return seen
+}
+fn replaced(a: ref Array<i64>, n: i64) -> i64 {
+    for (var i = 0; i < n; i++) { a.push(i) }
+    const before = len(a)
+    a = [7, 8]
+    for (var i = 0; i < len(a); i++) { a[i] = a[i] * 10 }
+    return before
+}
+fn viewed(a: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        const rest: MutSlice<i64> = a[i:]
+        rest[0] = rest[0] + len(rest)
+        a[i] = a[i] * 2
+    }
+}
+fn two(a: ref Array<i64>, b: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) { b.push(a[i]); a[i] = len(b) }
+}
+
+// A function lends on what it was lent.
+fn inner(a: ref Array<i64>, at: i64) { for (var i = at; i < len(a); i++) { a[i] = a[i] + 1 } }
+fn outer(a: ref Array<i64>) {
+    for (var i = 0; i < len(a); i++) {
+        a[i] = a[i] * 2
+        inner(ref a, i)
+    }
+}
+fn sort(a: ref Array<i64>, low: i64, high: i64) {
+    if (low >= high) { return }
+    const middle = a[(low + high) / 2]
+    var i = low
+    var j = high
+    while (i <= j) {
+        while (a[i] < middle) { i += 1 }
+        while (a[j] > middle) { j -= 1 }
+        if (i <= j) {
+            const t = a[i]
+            a[i] = a[j]
+            a[j] = t
+            i += 1
+            j -= 1
+        }
+    }
+    sort(ref a, low, j)
+    sort(ref a, i, high)
+}
+
+fn places() {
+    var own = [1, 2, 3]
+    const kept = own
+    scale(ref own)
+    print(own.toString(), kept.toString())
+    const box = Box()
+    scale(ref box.items)
+    scale(ref box.items)
+    print(box.items.toString())
+    var rows: Array<Array<i64>> = [[1], [2, 3]]
+    const old = rows
+    scale(ref rows[1])
+    print(rows.toString(), old.toString())
+    var row = Row{cells: [1.0, 3.0], tag: 1}
+    halve(ref row.cells)
+    print(row.cells.toString())
+    var named: Map<string, Array<i64>> = {"a": [1, 1]}
+    scale(ref named["a"]!)
+    print(named["a"]!.toString())
+}
+places()
+scale(ref shared)
+print(shared.toString(), sum(ref shared))
+
+var text: Array<u8> = []
+const word = "hey"
+bytes(ref text, word.bytes())
+const none = ""
+bytes(ref text, none.bytes())
+print(text.toString())
+var empty: Array<i64> = []
+scale(ref empty)
+print(empty.toString(), sum(ref empty))
+
+var numbers = [5, 99, 200, 7]
+print(find(ref numbers, 100), numbers.toString())
+print(find(ref numbers, -5), numbers.toString())
+print(given(ref numbers).toString(), numbers.toString())
+print(replaced(ref numbers, 3), numbers.toString())
+viewed(ref numbers)
+print(numbers.toString())
+var more: Array<i64> = []
+two(ref numbers, ref more)
+two(ref numbers, ref more)
+print(numbers.toString(), more.toString())
+outer(ref more)
+print(more.toString())
+var mixed = [9, 3, 7, 1, 8, 2, 2, 6]
+const unsorted = mixed
+sort(ref mixed, 0, len(mixed) - 1)
+print(mixed.toString(), unsorted.toString())

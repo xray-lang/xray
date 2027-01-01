@@ -26,6 +26,9 @@
   "cancel_while_binding_is_lent": {
     "stdout": "viewed [10, 2, 3]\ncancelled\nviewed [10, 20, 3, 4]\ncancelled\ncancelled\nlooped [10, 11, 12]\ndone\n"
   },
+  "cancel_while_lent_array_is_updated": {
+    "stdout": "outer [10, 2, 3]\n0 0 cancelled\nouter [11, 20, 3]\n0 1 cancelled\nouter [11, 21, 30]\n0 2 cancelled\nouter [11, 21, 31, 4]\n0 3 done\ninner [6, 2, 3, -1]\nouter [6, 2, 3, -1]\n1 0 cancelled\ninner [6, 7, 3, -1]\nouter [6, 7, 3, -1]\n1 1 cancelled\ninner [6, 7, 8, -1]\nouter [6, 7, 8, -1]\n1 2 cancelled\ninner [6, 7, 8, -1]\nouter [6, 7, 8, -1, 4]\n1 3 done\ninner [106, 2, 3, -1]\nouter [106, 2, 3, -1]\n2 0 cancelled\ninner [106, 7, 8, -1]\ninner [1211, 12, 8, -1, -1]\nouter [1211, 12, 8, -1, -1]\n2 4 cancelled\n"
+  },
   "cancel_while_part_is_lent": {
     "stdout": "field [\"a\", \"in\"] [1] 7\ncancelled\nelement [\"a\"] [1] [\"a\", \"in\"] [1] [\"a\"]\ncancelled\ncancelled\nold [\"b\"]\ncancelled\nfield [\"a\", \"in\"] [1, 2] 7\ncancelled\nelement [\"a\"] [1, 2] [\"a\", \"in\"] [1] [\"a\"]\ncancelled\ncancelled\nold [\"b\"]\ncancelled\nfield [\"a\", \"in\", \"late\"] [1, 2] 8\ndone\nelement [\"a\"] [1, 2] [\"a\", \"in\", \"late\"] [1] [\"a\"]\ndone\nunread [\"a\", \"in\", \"late\"] [1, 2]\ndone\nunread element [\"b\", \"in\", \"late\"] [1, 2]\nold [\"b\"]\ndone\n"
   },

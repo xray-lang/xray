@@ -59,7 +59,7 @@ static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal
         if (f->loans[cell].id && !(view ? lower_view_loan_take(f, block, view - 1, &owner) :
             lower_loan_take(f, block, cell, &owner))) return false;
         if (!lower_block_state_parameter(f, target, cell)) {
-            if (owner.id && !lower_path_drop(f, block, &owner)) return false;
+            if (owner.id && !lower_ref_state_end(f, block, cell, &owner)) return false;
             continue;
         }
         if (owner.id) arguments[position] = owner;
@@ -183,7 +183,10 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
         .edges = {selected}, .source = lower_source(c)};
     if (good) good = lower_edge_owners(f, block, &branch);
     for (uint32_t i = 0; i < count && good; ++i) {
-        if (!transferred[i]) {
+        const uint32_t lent = transferred[i] ? UINT32_MAX : lower_ref_state_owned(f, owners->values[i]);
+        if (lent != UINT32_MAX) {
+            good = lower_ref_state_put(f, block, lent, &parameters[i]);
+        } else if (!transferred[i]) {
             XrLirInstruction drop = {.op = lower_drop_operation(types[i + offset]),
                 .type = XR_LIR_UNIT, .operands = &parameters[i], .operand_count = 1, .source = lower_source(c)};
             good = lower_build(c, xr_lir_emit_effect(c->module, block, &drop));

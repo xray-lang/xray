@@ -48,6 +48,7 @@
         "r2_operand_order": "R2",
         "r5_helper_fill": "R5",
         "r5_extracted_update": "R5",
+        "r5_lent_update": "R5",
         "r6_parameter_array": "R6",
         "r8_compound_step": "R8"
       }

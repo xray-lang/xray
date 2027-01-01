@@ -125,7 +125,7 @@ static bool lower_view_loan_inventory(LowerFunction *f) {
             uint32_t value = source->parameter_count + i;
             if (op->op != XR_XIR_RANGE_BORROW || f->value_blocks[value] == UINT32_MAX || !lower_exclusive_view(c, op->type)) continue;
             uint32_t binding = lower_operand_at(source, op, 0);
-            if (binding < source->parameter_count || !f->promoted_arrays[binding]) continue;
+            if (!f->promoted_arrays[binding]) continue;
             if (pass) {
                 loans->rows[found] = (LowerViewLoan){.borrow=value, .binding=binding};
                 loans->origins[value] = found + 1;
@@ -183,7 +183,7 @@ static bool lower_loans_worth(LowerFunction *f) {
                 if (op->op == XR_XIR_PHI || op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_RELEASE || op->op == XR_XIR_BORROW_END) continue;
                 for (uint32_t a = 0, count = lower_operand_count(f->owner, source, op); a < count; ++a) {
                     uint32_t value = lower_operand_at(source, op, a);
-                    if (value < source->parameter_count || !f->promoted_arrays[value]) continue;
+                    if (!f->promoted_arrays[value]) continue;
                     bool lent = lower_lent_binding(f->owner, source, op, a) == value || lower_view_loan(f, op);
                     if (pass) facts[value] |= lent ? LENT : USED;
                     else if (lent && !facts && !(facts = lower_alloc(f->owner, f->value_count, 1))) return false;
