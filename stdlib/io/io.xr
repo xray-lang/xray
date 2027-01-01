@@ -300,7 +300,7 @@ fn _readAll(file: File) throws(Failure) -> Array<u8> {
         if (len(out) > MAX_IN_MEMORY_READ_BYTES - len(chunk)) {
             throw host.failure(host.TOO_LARGE, file.path().toString(), "read")
         }
-        for (var i = 0; i < len(chunk); i++) { out.push(chunk[i]) }
+        out.appendFrom(chunk[:])
     }
     return out
 }
