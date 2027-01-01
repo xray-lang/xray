@@ -7260,13 +7260,15 @@ var firstOk = Task.firstSuccess(tasks)
 | `t.poll()` | `fn() -> TaskResult<T, E>?` | 非阻塞；未完成时返回 `null` |
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | 挂起等待终态，以值报告而不重抛子任务的错误 |
 
+这三个方法作用于任务，不改变句柄本身，所以 `const`、形参、字段和 `for` 的变量都可以调用。
+
 <!-- xr-source:example coro-task-handle -->
 ```xray @check
 fn fetch(url: string) -> string { return url }
 
-var t = go fetch("https://a")
+const t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
-var outcome = t.awaitResult()
+const outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 

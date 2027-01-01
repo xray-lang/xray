@@ -7311,13 +7311,15 @@ The first three functions accept homogeneous `Array<Task<T, E>>`, without implic
 | `t.poll()` | `fn() -> TaskResult<T, E>?` | Nonblocking; `null` while unfinished |
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | Suspend until terminal; report child business errors as values |
 
+These methods act on the task and leave the handle as it is, so a `const`, a parameter, a field and the variable of a `for` can call them.
+
 <!-- xr-source:example coro-task-handle -->
 ```xray @check
 fn fetch(url: string) -> string { return url }
 
-var t = go fetch("https://a")
+const t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
-var outcome = t.awaitResult()
+const outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 

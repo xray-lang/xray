@@ -25,9 +25,6 @@
   "poll_argument": {
     "source_error": "{source}:3:6: error: this member of Task takes no arguments"
   },
-  "result_readonly": {
-    "source_error": "{source}:3:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
-  },
   "ordinary_null_type": {
     "source_error": "{source}:1:6: error: this type syntax is not yet supported by the compiler"
   },

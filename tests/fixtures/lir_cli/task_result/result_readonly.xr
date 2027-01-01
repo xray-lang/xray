@@ -1,3 +1,0 @@
-fn value()->i64{return 7}
-const task=go value()
-task.awaitResult()

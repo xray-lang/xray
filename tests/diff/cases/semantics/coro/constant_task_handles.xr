@@ -1,0 +1,37 @@
+// Cancelling a task and asking for its state change the task and not the name
+// of its handle, so a constant, a parameter, a field and the variable of a
+// `for` can do it.
+import { Semaphore } from sync
+
+fn waits(gate: Semaphore) -> i64 { gate.acquire(); return 5 }
+fn stop(task: Task<i64>) { task.cancel() }
+fn outcome(task: Task<i64>) -> string {
+    return match (task.awaitResult()) {
+        TaskResult.Success { value } => "ok ${value}",
+        TaskResult.Cancelled => "cancelled",
+        _ => "error",
+    }
+}
+
+class Job {
+    private const _task: Task<i64>
+    init(task: Task<i64>) { this._task = task }
+    stop() -> string { this._task.cancel(); return outcome(this._task) }
+}
+
+const closed = Semaphore(0)
+const one = go waits(closed)
+print(one.poll() == null)
+one.cancel()
+print(outcome(one))
+
+const several = [go waits(closed), go waits(closed)]
+for (task in several) { task.cancel() }
+print(several.map(task => outcome(task)))
+
+const given = go waits(closed)
+stop(given)
+print(outcome(given), Job(go waits(closed)).stop())
+
+const open = Semaphore(1)
+print(outcome(go waits(open)))

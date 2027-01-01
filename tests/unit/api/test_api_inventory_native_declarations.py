@@ -263,14 +263,14 @@ class TaskReceiverInventoryTest(unittest.TestCase):
                     "ref transform(" + parameters + ")" + clause + " -> string"),
                     (False, "transform", parameters, "string"))
 
-    def test_real_task_ref_methods_keep_their_signatures(self) -> None:
+    def test_task_methods_read_their_handle(self) -> None:
         rows = [row for row in inventory.collect_native_types(ROOT)
                 if row["namespace"] == "Task" and row["kind"] == "method"]
         self.assertEqual({row["name"] for row in rows}, {"cancel", "poll", "awaitResult"})
         expected = {"cancel": "(): ()", "poll": "(): TaskResult<T, E>?",
                     "awaitResult": "(): TaskResult<T, E>"}
         for row in rows:
-            self.assertEqual(row["receiver"], "ref")
+            self.assertEqual(row["receiver"], "read")
             self.assertEqual(row["source"], "stdlib/types/coroutine.xr")
             self.assertEqual(row["signature"], expected[row["name"]])
 

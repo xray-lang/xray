@@ -8,11 +8,11 @@ enum TaskResult<T, E: Error> {
 // @native-type id=5
 class Task<T: Sendable, E: Error & Sendable = Never> {
     @native("task_cancel", builtin)
-    ref cancel()
+    cancel()
     @native("task_poll", builtin)
-    ref poll() -> TaskResult<T, E>?
+    poll() -> TaskResult<T, E>?
     @native("task_await_result", builtin)
-    ref awaitResult() -> TaskResult<T, E>
+    awaitResult() -> TaskResult<T, E>
     @native("task_all_begin", builtin)
     private static __allBegin(tasks: Array<Task<T, E>>) -> Task<Array<T>, E>
     @native("task_first_begin", builtin)

@@ -59,6 +59,9 @@
   "concurrent_producer_consumer": {
     "stdout": "100\n101\n102\n200\n201\n202\ntrue\ndone\n"
   },
+  "constant_task_handles": {
+    "stdout": "true\ncancelled\n[\"cancelled\", \"cancelled\"]\ncancelled cancelled\nok 5\n"
+  },
   "context_nesting": {
     "stdout": "1 b 3 d 5 f\n1 inner 30 d 5 f\n1 inner 30 d1 20 f\n1 outer 30 d 5 f\n1 outer 30 d 5 last\n1 inner 30 d 5 f\n1 outer 3 d1 20 f\n1 outer 3 d 5 f\n1 b 3 d 5 f\n"
   },

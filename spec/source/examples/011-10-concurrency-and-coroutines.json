@@ -40,7 +40,7 @@
   },
   "coro-task-handle": {
     "fence": "xray @id=coro-task-handle @check",
-    "code": "fn fetch(url: string) -> string { return url }\n\nvar t = go fetch(\"https://a\")\nif (t.poll() == null) { print(\"running\") }\nvar outcome = t.awaitResult()"
+    "code": "fn fetch(url: string) -> string { return url }\n\nconst t = go fetch(\"https://a\")\nif (t.poll() == null) { print(\"running\") }\nconst outcome = t.awaitResult()"
   },
   "channel-decl-variants": {
     "fence": "xray @id=channel-decl-variants @check",

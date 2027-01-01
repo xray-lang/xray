@@ -409,9 +409,9 @@ static const XrNativeParameter native_task_parameters_7[] = {
     {"milliseconds", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_task_members[] = {
-    {1, "cancel", "()", 11, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_TASK_CANCEL, NULL, 0, 9, 0, NULL, NULL, NULL, NULL, 0},
-    {2, "poll", "() -> TaskResult<T, E>?", 13, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_TASK_POLL, NULL, 0, 43, 0, NULL, NULL, NULL, NULL, 0},
-    {3, "awaitResult", "() -> TaskResult<T, E>", 15, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_TASK_AWAIT_RESULT, NULL, 0, 42, 0, NULL, NULL, NULL, NULL, 0},
+    {1, "cancel", "()", 11, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_TASK_CANCEL, NULL, 0, 9, 0, NULL, NULL, NULL, NULL, 0},
+    {2, "poll", "() -> TaskResult<T, E>?", 13, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_TASK_POLL, NULL, 0, 43, 0, NULL, NULL, NULL, NULL, 0},
+    {3, "awaitResult", "() -> TaskResult<T, E>", 15, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_TASK_AWAIT_RESULT, NULL, 0, 42, 0, NULL, NULL, NULL, NULL, 0},
     {4, "__allBegin", "(tasks: Array<Task<T, E>>) -> Task<Array<T>, E>", 17, 20, XR_NATIVE_RECEIVER_READ, true, true, false, XR_NATIVE_OPERATION_TASK_ALL_BEGIN, native_task_parameters_3, 1, 44, 0, NULL, NULL, NULL, NULL, 0},
     {5, "__firstBegin", "(tasks: Array<Task<T, E>>) -> Task<T, E>", 19, 20, XR_NATIVE_RECEIVER_READ, true, true, false, XR_NATIVE_OPERATION_TASK_FIRST_BEGIN, native_task_parameters_4, 1, 40, 0, NULL, NULL, NULL, NULL, 0},
     {6, "all", "(tasks: Array<Task<T, E>>) throws(E) -> Array<T>", 21, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_TASK_ALL, native_task_parameters_5, 1, 13, 39, NULL, NULL, NULL, NULL, 0},
@@ -739,7 +739,7 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/atomic.xr", "xray-native:prelude/Atomic", {{209, 47, 136, 3, 133, 74, 154, 112, 27, 250, 196, 201, 71, 42, 36, 127, 126, 163, 15, 130, 35, 225, 75, 17, 78, 209, 18, 149, 191, 226, 186, 124}},
         3, 7, native_atomic_members, 10},
     [5] = {5, XR_NATIVE_DECLARATION_VALUE, "Task", native_task_type_parameters, 2,
-        "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{90, 193, 2, 189, 177, 231, 23, 232, 49, 239, 6, 227, 230, 30, 84, 50, 193, 207, 72, 198, 202, 47, 123, 1, 197, 250, 50, 88, 233, 10, 84, 44}},
+        "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{18, 104, 135, 212, 174, 10, 23, 252, 65, 151, 19, 195, 86, 124, 29, 97, 56, 88, 253, 254, 251, 217, 11, 175, 79, 225, 6, 114, 124, 220, 60, 32}},
         9, 7, native_task_members, 12},
     [6] = {6, XR_NATIVE_DECLARATION_VALUE, "Channel", native_channel_type_parameters, 1,
         "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{218, 221, 239, 186, 44, 51, 205, 186, 125, 249, 249, 172, 168, 44, 107, 93, 134, 34, 142, 72, 53, 157, 91, 206, 254, 4, 250, 177, 9, 61, 64, 13}},

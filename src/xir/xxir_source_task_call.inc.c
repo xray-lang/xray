@@ -318,20 +318,12 @@ static bool source_task_result_type(SourceContext *ctx,XrXirType element,XrXirTy
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={symbol->index,arguments,2,NULL,0}},type);
 }
-/* These members act on the task, so they ask for a place that may be changed.
- * They leave the place as it is and only read its handle. */
+/* A handle names its task, so these members need no place that may be changed. */
 static bool source_task_receiver(SourceContext *ctx, SourceNode *object, SourceValue *task) {
-    SourceValue place = {0};
-    XrXirTypedPlaceAction action;
-    if (!source_value_place(ctx, object, &place)) return false;
-    const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, place.type);
-    if (!shape || shape->kind != XR_XIR_TYPE_TASK)
-        return source_fail(ctx, object, XR_XIR_BAD_TYPE, "Task member requires a mutable Task binding");
-    if (!source_hir_place_check(ctx, object, (XrXirTypedPlaceInput){.kind = XR_XIR_TYPED_PLACE_READ, .parent = place.place},
-            &action)) return false;
-    uint32_t before = ctx->bodies[ctx->function].count;
-    return source_recipe_record(ctx, (XrXirInstruction){action.operation, action.type, {action.location}, {0},
-        action.immediate, {0}}, task) && source_hir_place_emitted(ctx, &action, task, before);
+    if (!source_expression(ctx, object, (SourceExpectedType){0}, task)) return false;
+    const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, task->type);
+    return (shape && shape->kind == XR_XIR_TYPE_TASK) ||
+        source_fail(ctx, object, XR_XIR_BAD_TYPE, "this member belongs to a Task");
 }
 static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
@@ -339,7 +331,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, callee).name);
     if (!member || !member->is_public || !member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_REF ||
+        member->receiver!=XR_NATIVE_RECEIVER_READ ||
         (member->operation!=XR_NATIVE_OPERATION_TASK_CANCEL && member->operation!=XR_NATIVE_OPERATION_TASK_POLL &&
          member->operation!=XR_NATIVE_OPERATION_TASK_AWAIT_RESULT) || member->parameter_count ||
         call.arg_count || call.type_arg_count)
