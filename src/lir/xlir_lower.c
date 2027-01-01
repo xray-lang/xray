@@ -936,10 +936,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             XrLirType formal = lower_type(c, worker->parameters[a]);
             if (xr_lir_word_scalar(formal) && xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             if (xr_lir_task_callable_argument(c->module, formal)) {
-                /* The type of the value says that any worker may run it. */
+                /* The type of the value says that any thread may run it, or the task never leaves the main thread. */
                 const XrXirTypeNode *shape = xr_xir_callable_signature(c->source->types, worker->parameters[a]);
-                if ((op->op != XR_XIR_GO && op->op != XR_XIR_SCOPED_GO) || !shape ||
-                    !(shape->flags & XR_XIR_CALLABLE_SENDABLE) || (shape->flags & XR_XIR_CALLABLE_C_ABI) ||
+                if (!shape || (shape->flags & XR_XIR_CALLABLE_C_ABI) ||
+                    !(shape->flags & XR_XIR_CALLABLE_SENDABLE || xr_xir_op_is_main_spawn(op->op)) ||
                     xr_xir_operand_type(f, value) != worker->parameters[a])
                     return lower_unsupported(c, "worker callable parameter");
                 continue;

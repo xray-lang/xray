@@ -1396,8 +1396,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (xr_lir_task_callable_argument(m, actual->type)) {
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
-                    !(signature.flags & XR_LIR_CALLABLE_SENDABLE) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
-                    (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_MAY_SUSPEND)) goto invalid;
+                    (!(signature.flags & XR_LIR_CALLABLE_SENDABLE) && !(v->bits & XR_LIR_GO_MAIN)) ||
+                    (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO)) goto invalid;
                 continue;
             }
             if (actual->type == XR_LIR_ARRAY &&

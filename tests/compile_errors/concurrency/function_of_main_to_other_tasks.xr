@@ -1,0 +1,5 @@
+// Only a main task stays on the thread that owns what the function uses.
+fn run(f: escaping fn(i64) -> i64) -> i64 { return f(4) }
+const factor = [2]
+print(await go run(fn(n) { return n * factor[0] }))
+print(await go(pinned) run(fn(n) { return n * factor[0] }))

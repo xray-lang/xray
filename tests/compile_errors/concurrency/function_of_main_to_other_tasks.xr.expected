@@ -1,0 +1,5 @@
+--> 4:1 E0358
+the Task argument `f` must be Sendable: `fn(i64) -> i64` is a function value, which is not Sendable
+
+--> 5:1 E0358
+the Task argument `f` must be Sendable: `fn(i64) -> i64` is a function value, which is not Sendable

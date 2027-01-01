@@ -1899,6 +1899,10 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
         .source=source, .references=1, .bytes=bytes, .error_type=worker ? worker->error_type : 0};
     XrtFunction *bindings = (XrtFunction *)(rbc_task_args(args) + count);
     const bool local = args->root->module->functions[access.index].generator;
+    /* Any worker may run a sendable function. A main task takes every function
+     * of Xray, because it runs on the thread that starts it. */
+    const bool main = access.window & XR_RBC_SPAWN_MAIN;
+    const uintptr_t constants = (uintptr_t)xrt_module_worker_view(args->root->task_state);
     for (uint32_t p = 0; p < count; ++p) {
         RbcTaskArgument *arg = &rbc_task_args(args)[p];
         *arg = (RbcTaskArgument){0};
@@ -1916,9 +1920,9 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 if (status == XRT_MANAGED_OK) status = rbc_value_function_target(args->root->module, stack,
                     bindings, rbc_value_signature(args->root->module, worker, worker->parameters[p]), &call);
                 if (status == XRT_MANAGED_OK && ((bindings->owner ? call.entry != received.entry :
-                        bindings->environment && bindings->environment !=
-                            (uintptr_t)xrt_module_worker_view(args->root->task_state)) ||
-                    !rbc_worker_callback_entry(args->root->module, call.entry))) status = XRT_MANAGED_ARGUMENT;
+                        !main && bindings->environment && bindings->environment != constants) ||
+                    !(main ? call.entry->kind == XR_RBC_CALLABLE_ENTRY_CODE :
+                        rbc_worker_callback_entry(args->root->module, call.entry)))) status = XRT_MANAGED_ARGUMENT;
                 if (status == XRT_MANAGED_OK) {
                     header = bindings->owner;
                     arg->function = bindings++;

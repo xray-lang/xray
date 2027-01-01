@@ -11,6 +11,9 @@
   "ends_its_bindings": {
     "stdout": "script done\nsum 6\n"
   },
+  "functions_given_to_main_tasks": {
+    "stdout": "2 5 2\n3\n4\ntrue\n"
+  },
   "many_bindings": {
     "stdout": "11175\n11475\n12075\n"
   },

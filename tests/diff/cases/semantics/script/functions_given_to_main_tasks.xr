@@ -1,0 +1,42 @@
+// A main task runs on the thread that starts it, so it takes every function:
+// one that changes a variable, one that holds an object, one that only the main
+// thread may call.
+@entry(main)
+class Box { n: i64 = 0;  main fn add() { this.n += 1 } }
+
+main fn twice(f: escaping main fn()) { f(); f() }
+main fn answer<T: Sendable & Copyable>(f: escaping suspend main fn() -> T) -> T { Task.yieldNow(); return f() }
+main fn count() -> i64 { return len(words) }
+fn five() -> i64 { return 5 }
+fn gone(stopped: Sender<bool>) -> fn() -> i64 {
+    return fn() { _ = stopped.trySend(true); return 1 }
+}
+
+const words = ["a", "b"]
+print(await go(main) answer<i64>(count), await go(main) answer<i64>(five), await go(main) answer<i64>(() => len(words)))
+
+main fn changesAVariable() -> i64 {
+    var n = 1
+    const task = go(main) twice(fn() { n += 1 })
+    await task
+    return n
+}
+print(changesAVariable())
+
+const box = Box()
+await go(main) twice(box.add)
+await go(main, background) twice(fn() { box.add() })
+print(box.n)
+
+// The task owns the function that it did not begin to run.
+main fn begin() -> (Task<i64>, Receiver<bool>) {
+    const (stopped, seen) = Channel<bool>(1)
+    return (go(main) answer<i64>(gone(stopped)), seen)
+}
+main fn cancelledBeforeItBegins() -> bool {
+    const (task, seen) = begin()
+    task.cancel()
+    _ = task.awaitResult()
+    return seen.isClosed()
+}
+print(cancelledBeforeItBegins())

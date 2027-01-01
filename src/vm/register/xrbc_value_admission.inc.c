@@ -431,8 +431,8 @@ static bool rbc_task_formals_valid(const XrRbcModule *module, const XrRbcValueCo
         if (kind == XRT_VALUE_ITERATOR && !worker->generator) return false;
         if (kind == XRT_VALUE_FUNCTION) {
             const XrLirValueHome *incoming = rbc_value_home(caller, args[p]);
-            if (a.window || !incoming || incoming->type != home->type ||
-                !rbc_sendable_signature(module, rbc_value_signature(module, callee, param))) return false;
+            if (!incoming || incoming->type != home->type || (!(a.window & XR_RBC_SPAWN_MAIN) &&
+                !rbc_sendable_signature(module, rbc_value_signature(module, callee, param)))) return false;
         }
         if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;

@@ -74,14 +74,15 @@ static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
 
 /* Any worker may run a function whose signature says so. Its environment then
  * holds nothing that belongs to one worker, and publication marks every owner
- * in it as shared. */
-static bool task_function_matches(const XrtFunction *binding) {
+ * in it as shared. A task that stays on the thread of its creator takes any
+ * function of Xray. */
+static bool task_function_matches(const XrtFunction *binding, bool stays) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
     if (!binding || !binding->entry) return false;
     /* Without captures a function names at most the constants of its modules,
      * through the view that every worker has of them. */
-    if (!binding->owner) return !binding->environment ||
+    if (!binding->owner) return stays || !binding->environment ||
         binding->environment == (uintptr_t)xrt_module_worker_view(xrt_native_worker_state());
     if (xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
         binding->environment != (uintptr_t)environment.payload ||
@@ -89,7 +90,7 @@ static bool task_function_matches(const XrtFunction *binding) {
         xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
         shape.kind != XRT_VALUE_ENVIRONMENT ||
         xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK) return false;
-    return (signature.signature.flags & (XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) == XRT_VALUE_SENDABLE;
+    return !(signature.signature.flags & XRT_VALUE_C_ABI) && (stays || (signature.signature.flags & XRT_VALUE_SENDABLE));
 }
 
 static void drop_task_arguments(void *context) {
@@ -132,7 +133,7 @@ static size_t task_arguments_bytes(XrtExec *exec, const XrtTaskArgument *borrowe
 }
 /* Copies the arguments behind their empty owner, with references of its own. */
 static void task_arguments_capture(XrtExec *exec, ChannelTaskArguments *owner, const XrtTaskArgument *borrowed,
-    uint32_t count, uint32_t source) {
+    uint32_t count, bool stays, uint32_t source) {
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
     XrtFunction *bindings = (XrtFunction *)(values + count);
     for (uint32_t i = 0; i < count; ++i) {
@@ -141,7 +142,7 @@ static void task_arguments_capture(XrtExec *exec, ChannelTaskArguments *owner, c
         XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
             "a Bool task argument has a canonical representation");
         if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
-            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
+            if (!task_function_matches(value.as.function, stays)) status = XRT_MANAGED_ARGUMENT;
             else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
                 status = XRT_MANAGED_REFCOUNT;
             if (status == XRT_MANAGED_OK) {
@@ -208,7 +209,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     ChannelTaskArguments *owner = memory;
     *owner = (ChannelTaskArguments){.scheduler=s,.bytes=held ? 0u : (uint32_t)bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
-    task_arguments_capture(exec, owner, borrowed, count, source);
+    task_arguments_capture(exec, owner, borrowed, count, route == ARGUMENT_MAIN, source);
     if (route == ARGUMENT_ATOMIC) {
         AtomicTaskArguments *atomic = (AtomicTaskArguments *)(values + count);
         XrtExecutionLoan loan = xrt_execution_loan_capture();
@@ -275,7 +276,7 @@ XRAY_API XrtManagedHeader *xrt_native_generator_new(XrtNativeTaskOwnedStart star
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     ChannelTaskArguments *owner = memory;
     *owner = (ChannelTaskArguments){.scheduler=s, .bytes=(uint32_t)bytes};
-    task_arguments_capture(exec, owner, arguments, count, source);
+    task_arguments_capture(exec, owner, arguments, count, false, source);
     return xrt_native_generator_owned_new(start, (XrtGeneratorArguments){.context=owner + 1,
         .drop=drop_task_arguments, .publish=publish_generator_arguments}, source);
 }
