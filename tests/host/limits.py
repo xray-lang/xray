@@ -8,6 +8,7 @@ limits its processors.
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import statistics
 import struct
@@ -64,7 +65,10 @@ class Scope:
         try:
             group = Path(f"/proc/{self.child.process.pid}/cgroup").read_text(encoding="ascii").strip().split(":", 2)[2]
             events = Path(f"/sys/fs/cgroup{group}/pids.events").read_text(encoding="ascii").split()
-        except (FileNotFoundError, ProcessLookupError):
+        except OSError as error:
+            # The last is a group that went away with its program between the opening and the reading.
+            if error.errno not in (errno.ENOENT, errno.ESRCH, errno.ENODEV):
+                raise
             return False
         # Until the program is in its scope, the group is that of this test.
         return group.endswith(self.name) and int(events[events.index("max") + 1]) > 0
