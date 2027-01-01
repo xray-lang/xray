@@ -1,0 +1,25 @@
+// Objects that all name each other, through arrays, maps and tuples.
+import runtime
+struct Edge { to: Weak<Node>; cost: i64 }
+class Node {
+    edges: Array<Edge> = []
+    byName: Map<string, Weak<Node>> = {}
+    near: (Weak<Node>, i64)? = null
+    id: i64
+    init(id: i64) { this.id = id }
+}
+fn run() {
+    const nodes = [Node(0), Node(1), Node(2)]
+    for (a in nodes) { for (b in nodes) {
+        a.edges.push(Edge{to: Weak(b), cost: a.id * b.id})
+        a.byName["n${b.id}"] = Weak(b)
+        a.near = (Weak(b), 1)
+    } }
+    var sum = 0
+    for (a in nodes) { for (e in a.edges) { sum += e.cost + e.to.upgrade()!.id }; sum += a.byName["n2"]!.upgrade()!.id }
+    print(sum)
+    print(nodes[0].near![0].upgrade()!.id)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

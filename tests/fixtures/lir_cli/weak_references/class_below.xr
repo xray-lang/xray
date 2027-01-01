@@ -1,0 +1,19 @@
+// A weak reference to a class takes an object of a class below it.
+import runtime
+class Animal { name: string
+    init(name: string) { this.name = name }
+    speak() -> string { return "..." } }
+class Dog extends Animal {
+    init(name: string) { super(name) }
+    override speak() -> string { return "${this.name} woof" } }
+fn run() {
+    var dog: Dog? = Dog("rex")
+    const a: Weak<Animal> = Weak<Animal>(dog!)
+    const d = Weak(dog!)
+    print("${a.upgrade()!.speak()} ${d.upgrade()!.speak()}")
+    dog = null
+    print("${a.upgrade() == null} ${d.upgrade() == null}")
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

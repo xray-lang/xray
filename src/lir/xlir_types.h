@@ -120,6 +120,7 @@ typedef enum XrLirTypeRole {
     XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, /* Selects one task-local binding. */
     XR_LIR_TYPE_ROLE_TEST_FAILURE,   /* The error of a failed test. */
     XR_LIR_TYPE_ROLE_SHARED,         /* A declared Sendable class: tasks may share an instance. */
+    XR_LIR_TYPE_ROLE_WEAK,           /* Names an object that it does not keep alive. */
     XR_LIR_TYPE_ROLE_COUNT
 } XrLirTypeRole;
 
@@ -274,8 +275,12 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
 /* A declared Sendable class that is no network handle wrapper. Tasks share an
  * instance by retaining it: no field changes after construction, except for a
  * guarded one, and the source rules proved each field Sendable. Such a class
- * has no subclass that could add a field. */
+ * has no subclass that could add a field. A weak reference to an instance that
+ * tasks may share is one too. */
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
+/* The class whose instances a weak reference names, or XR_LIR_TYPE_INVALID for
+ * every other type. Its field is no owner, so only an upgrade reads it. */
+XR_FUNC XrLirType xr_lir_weak_target(const XrLirModule *, XrLirType);
 /* Whether field INDEX of the class TYPE is guarded and owns heap storage, so
  * taking its value out and putting one back brackets a change of the storage. */
 XR_FUNC bool xr_lir_guarded_field(const XrLirModule *, XrLirType type, uint64_t index);

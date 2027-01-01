@@ -1,0 +1,4 @@
+// Two weak references are not compared.
+class A { n: i64 = 1 }
+const a = A()
+print(Weak(a) == Weak(a))

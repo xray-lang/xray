@@ -299,3 +299,6 @@ XR_XIR_OP(LOAN_PLACE,3,VALUE,2,0,0, NONE)
 XR_XIR_OP(LOAN_OWNER,3,UNIT,1,0,0, NONE)
 /* CALL_REQUIREMENT with a way out for the error of the method, like INVOKE. */
 XR_XIR_OP(INVOKE_REQUIREMENT,3,CALL,0,2,1, CALL)
+/* The object that a weak reference names, with an owner more, or null once it
+ * has none. Only the prelude Weak spells it. */
+XR_XIR_OP(WEAK_UPGRADE,7,VALUE,1,0,0, NONE)

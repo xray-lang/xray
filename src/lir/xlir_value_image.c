@@ -161,6 +161,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     if (spec->net_wrapper_storage) row->flags |= XRT_VALUE_NET_HANDLE;
     if (spec->task_local_key) row->flags |= XRT_VALUE_TASK_LOCAL_KEY;
     if (spec->context_snapshot) row->flags |= XRT_VALUE_CONTEXT_SNAPSHOT;
+    if (spec->weak_reference) row->flags |= XRT_VALUE_WEAK_REFERENCE;
     if (spec->record_scalar_optionals) row->flags |= XRT_VALUE_RECORD_SCALAR_OPTIONALS;
     if (spec->record_json_fields) row->flags |= XRT_VALUE_RECORD_JSON_FIELDS;
     if (spec->record_array_rows) row->flags |= XRT_VALUE_RECORD_ARRAY_ROWS;

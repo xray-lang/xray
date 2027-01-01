@@ -130,6 +130,8 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             return false;
         if ((type->flags & XRT_VALUE_CONTEXT_SNAPSHOT) && !xrt_value_image_context_shape(image, i + 1))
             return false;
+        if ((type->flags & XRT_VALUE_WEAK_REFERENCE) && !xrt_value_image_weak_shape(image, i + 1))
+            return false;
         uint32_t record_flags = type->flags &
             (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_RECORD_ARRAY_ROWS |
                 XRT_VALUE_RECORD_ENUM_FIELDS);
@@ -202,12 +204,13 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
             image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
                 XRT_VALUE_NET_HANDLE | XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS |
                 XRT_VALUE_RECORD_ARRAY_ROWS | XRT_VALUE_RECORD_ENUM_FIELDS |
-                XRT_VALUE_CONTEXT_SNAPSHOT),
+                XRT_VALUE_CONTEXT_SNAPSHOT | XRT_VALUE_WEAK_REFERENCE),
             type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
         .element=image_dependency(set, type->element), .key=image_dependency(set, type->key), .class_parent=image_dependency(set, type->class_parent),
         .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,
         .context_snapshot=(type->flags & XRT_VALUE_CONTEXT_SNAPSHOT)!=0,
+        .weak_reference=(type->flags & XRT_VALUE_WEAK_REFERENCE)!=0,
         .net_wrapper_storage=xrt_value_image_net_storage(image, index + 1),
         .record_scalar_optionals=(type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS)!=0,
         .record_json_fields=(type->flags & XRT_VALUE_RECORD_JSON_FIELDS)!=0,

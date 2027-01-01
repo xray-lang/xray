@@ -600,6 +600,12 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
         XrLirInstruction spread = {.op=XR_LIR_CONTEXT_SPREAD,.type=XR_LIR_UNIT,.operands=&input,.operand_count=1,
             .source=lower_source(c)};
         if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&spread))) return false;
+    } else if (!handled && op->op == XR_XIR_WEAK_UPGRADE) {
+        XrLirValue weak;
+        if (!lower_value(f, op->args[0], &weak)) return false;
+        XrLirInstruction upgrade = {.op=XR_LIR_WEAK_UPGRADE, .type=lower_type(c, op->type), .operands=&weak,
+            .operand_count=1, .source=lower_source(c)};
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &upgrade, &f->values[result]))) return false;
     } else if (!handled && op->op == XR_XIR_TASK_QUERY) {
         XrLirInstruction query = {.op=XR_LIR_TASK_QUERY, .type=XR_LIR_I1,
             .bits=(uint64_t)op->immediate, .source=lower_call_point(c)};

@@ -1,0 +1,2 @@
+// A type parameter can stand for something that is no class.
+fn f<T>(x: T) -> Weak<T> { return Weak(x) }

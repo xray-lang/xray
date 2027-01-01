@@ -193,13 +193,6 @@ XR_FUNC bool xr_xir_type_text(const XrXirTypeText *text, XrXirType type) {
 // ---------------------------------------------------------------------------
 
 typedef struct TypeTextMarker { uint32_t marker; const char *name; } TypeTextMarker;
-#define XR_XIR_PREDICATE_VALUE_EQUAL XR_XIR_CONSTRAINT_EQUAL
-#define XR_XIR_PREDICATE_COMPARABLE XR_XIR_CONSTRAINT_COMPARABLE
-#define XR_XIR_PREDICATE_ATOMIC_VALUE XR_XIR_CONSTRAINT_ATOMIC_VALUE
-#define XR_XIR_PREDICATE_ATOMIC_NUMBER XR_XIR_CONSTRAINT_ATOMIC_NUMBER
-#define XR_XIR_PREDICATE_ATOMIC_BOOLEAN XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN
-#define XR_XIR_PREDICATE_COPYABLE XR_XIR_CONSTRAINT_COPYABLE
-#define XR_XIR_PREDICATE_INTEGER XR_XIR_CONSTRAINT_INTEGER
 static const TypeTextMarker type_text_markers[] = {
 #define XR_BUILTIN_PREDICATE(spelling, arity, identity) {XR_XIR_PREDICATE_##identity, spelling},
 #include "../../stdlib/prelude/builtin_symbols.def"

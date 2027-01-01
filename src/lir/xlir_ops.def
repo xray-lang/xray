@@ -342,6 +342,8 @@ XR_LIR_OP(EDIT_MARK, "edit_mark", 0)
  * TASK_LOCAL_POP removes. */
 XR_LIR_OP(CONTEXT_CAPTURE, "context_capture", 0)
 XR_LIR_OP(CONTEXT_SPREAD, "context_spread", 1)
+/* The object that a weak reference names, with an owner more, or null. */
+XR_LIR_OP(WEAK_UPGRADE, "weak_upgrade", 1)
 XR_LIR_OP(VALUE_CELL_DROP, "value_cell_drop", 1)
 /* Stands for a part of operand zero where it lies, without a copy. Bits is
  * the one-based field of a record, an object, a record behind a reference or

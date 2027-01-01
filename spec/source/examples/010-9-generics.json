@@ -106,5 +106,10 @@
   "generics-type-identity-is": {
     "fence": "xray @pending",
     "code": "class Container<T: Copyable> {\n    items: Array<T> = []\n}\nvar c = Container<i64>()\nprint(c is Container<i64>)     // true"
+  },
+  "generics-class": {
+    "fence": "xray @id=generics-class @run",
+    "code": "class Observers<T: Class> {\n    items: Array<Weak<T>> = []\n    add(item: T) { this.items.push(Weak(item)) }\n    each(run: fn(T)) {\n        for (weak in this.items) {\n            const item = weak.upgrade()\n            if (item != null) { run(item!) }\n        }\n    }\n}\nclass Button {\n    label: string\n    init(label: string) { this.label = label }\n}\n\nconst all = Observers<Button>()\nconst save = Button(\"save\")\nall.add(save)\nall.add(Button(\"gone\"))\nall.each((button) => print(button.label))",
+    "output": "save\n"
   }
 }

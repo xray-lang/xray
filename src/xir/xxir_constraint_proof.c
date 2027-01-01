@@ -71,7 +71,7 @@ static uint32_t constraint_marker_closure(uint32_t markers) {
     if (markers & (XR_XIR_CONSTRAINT_COMPARABLE | XR_XIR_CONSTRAINT_HASHABLE)) markers |= XR_XIR_CONSTRAINT_EQUAL;
     if (markers & (XR_XIR_CONSTRAINT_ATOMIC_VALUE | XR_XIR_CONSTRAINT_INTEGER))
         markers |= XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE;
-    if (markers & XR_XIR_CONSTRAINT_ERROR) markers |= XR_XIR_CONSTRAINT_COPYABLE;
+    if (markers & (XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_CLASS)) markers |= XR_XIR_CONSTRAINT_COPYABLE;
     return markers;
 }
 
@@ -149,6 +149,14 @@ static XrXirStatus constraint_order(const XrXirConstraintEnvironment *environmen
     const XrXirConstraint *fact = constraint_fact(environment, (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE);
     return fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_COMPARABLE) ?
         XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+/* Whether every value of a type is an object of one class or of a class below
+ * it. A parameter needs the promise; an interface and null are no class. */
+static XrXirStatus constraint_class(const XrXirConstraintEnvironment *environment, XrXirType type) {
+    if (!xr_xir_type_is_parameter(type))
+        return xr_xir_type_is_class(environment->types, type) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    const XrXirConstraint *fact = constraint_fact(environment, (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE);
+    return fact && fact->markers & XR_XIR_CONSTRAINT_CLASS ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 static XrXirStatus constraint_atomic(const XrXirConstraintEnvironment *environment,
     XrXirType type,uint32_t required) {
@@ -486,6 +494,12 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         XrXirStatus status = constraint_copies(environment, type, work);
         if (status != XR_XIR_OK) return status;
         required &= ~XR_XIR_CONSTRAINT_COPYABLE;
+        if (!required) return XR_XIR_OK;
+    }
+    if (required & XR_XIR_CONSTRAINT_CLASS) {
+        XrXirStatus status = constraint_class(environment, type);
+        if (status != XR_XIR_OK) return status;
+        required &= ~XR_XIR_CONSTRAINT_CLASS;
         if (!required) return XR_XIR_OK;
     }
     if (required & XR_XIR_CONSTRAINT_INTEGER) return constraint_integer(environment, type); /* and so all the rest */
@@ -1383,7 +1397,9 @@ static XrXirStatus proof_nominal_declaration(const XrXirModule *module, uint32_t
         status = d->kind == XR_XIR_NOMINAL_CLASS ? xr_xir_compile_type_storage_prove(budget, &context, type) :
             xr_xir_compile_type_use_verify_scratch(budget, &context, type, scratch);
         if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,0);
-        if (d->kind==XR_XIR_NOMINAL_CLASS && (d->flags & XR_XIR_NOMINAL_SENDABLE))
+        /* Each use of a weak reference says what it names, and proves that. */
+        if (d->kind==XR_XIR_NOMINAL_CLASS && (d->flags & XR_XIR_NOMINAL_SENDABLE) &&
+            !xir_prelude_class_declared(d, &xir_weak_class))
             status=xr_xir_compile_type_markers_prove(budget,&context,type,XR_XIR_CONSTRAINT_SENDABLE);
         if (status != XR_XIR_OK)
             return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_SENDABLE);

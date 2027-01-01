@@ -1,0 +1,3 @@
+// The constraint Class holds for the type argument of a function.
+fn same<T: Class>(a: T) -> T { return a }
+print(same(4))

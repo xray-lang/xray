@@ -141,6 +141,17 @@ typedef void (*XrtManagedSharePayload)(void *);
  * file, and owns no managed object. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_handle(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtRuntimeTypePlan **);
+/* An object that names another one at TARGET_OFFSET without keeping it alive.
+ * It holds a weak reference to that one, which drop_payload gives back.
+ * Publication and thaw reach the named object while it is alive. */
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_weak(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, size_t target_offset, XrtRuntimeTypePlan **);
+/* A weak reference keeps the block of an object allocated, not the object: the
+ * last owner drops its contents, and its count stays zero from then on. The
+ * caller of RETAIN owns the object. UPGRADE adds an owner unless there is none. */
+XR_FUNC bool xrt_managed_weak_retain(XrtManagedHeader *);
+XR_FUNC void xrt_managed_weak_drop(XrtManagedHeader *);
+XR_FUNC XrtManagedStatus xrt_managed_weak_upgrade(XrtManagedHeader *, bool *alive);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtManagedSharePayload, XrtRuntimeTypePlan **);
 /* Potential pointer lanes occupy the ordinary physical slots. The predicate

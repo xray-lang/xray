@@ -38,6 +38,7 @@ static bool lower_shared_class(const XrXirTypes *types, XrXirType type) {
 static XrLirTypeRole lower_type_role(const Lower *c, XrXirType type) {
     const XrXirTypes *types = c->source->types;
     return xir_context_type(types, type) ? XR_LIR_TYPE_ROLE_CONTEXT :
+        xir_weak_type(types, type) ? XR_LIR_TYPE_ROLE_WEAK :
         xir_task_local_key_type(types, type) ? XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY :
         xir_test_failure_type(types, type) ? XR_LIR_TYPE_ROLE_TEST_FAILURE :
         lower_shared_class(types, type) ? XR_LIR_TYPE_ROLE_SHARED : XR_LIR_TYPE_ROLE_NONE;

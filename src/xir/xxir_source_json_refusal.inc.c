@@ -123,6 +123,9 @@ static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXi
     XrXirModule view = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&view, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
     char text[sizeof(ctx->diagnostic.message)];
+    if (markers & XR_XIR_CONSTRAINT_CLASS && !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_CLASS) &&
+        source_obligation_message(ctx, &proof, type, XR_XIR_CONSTRAINT_CLASS, refused, text, sizeof(text)))
+        return source_fail(ctx, node, status, text);
     /* The argument can be a type that this function may not write at all. */
     const bool copies = !(markers & XR_XIR_CONSTRAINT_COPYABLE) ||
         source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE);

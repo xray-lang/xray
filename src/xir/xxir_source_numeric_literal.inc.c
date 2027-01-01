@@ -11,13 +11,17 @@ typedef struct SourceNumericRequest {
     const SourceDecimal *decimal;
     SourceExpectedType expected;
 } SourceNumericRequest;
-/* Whether a type parameter stands for one of the integer types here. */
-static bool source_is_integer_parameter(SourceContext *ctx, XrXirType type) {
+/* Whether a type parameter has the constraint MARKER here. */
+static bool source_parameter_promises(SourceContext *ctx, XrXirType type, uint32_t marker) {
     if (!xr_xir_type_is_parameter(type)) return false;
     XrXirDeclarations declarations;
     const XrXirModule module = source_module_view(ctx, &declarations);
     const XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
-    return xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type, XR_XIR_CONSTRAINT_INTEGER) == XR_XIR_OK;
+    return xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type, marker) == XR_XIR_OK;
+}
+/* Whether a type parameter stands for one of the integer types here. */
+static bool source_is_integer_parameter(SourceContext *ctx, XrXirType type) {
+    return source_parameter_promises(ctx, type, XR_XIR_CONSTRAINT_INTEGER);
 }
 static bool source_hir_literal(SourceContext *ctx,SourceNode *site,
     const SourceNumericRequest *request,XrXirTypedLiteral *output) {

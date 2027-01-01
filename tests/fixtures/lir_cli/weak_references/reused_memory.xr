@@ -1,0 +1,17 @@
+// New objects take the memory of old ones, and no weak reference finds them there.
+import runtime
+class Item { id: i64
+    init(id: i64) { this.id = id } }
+fn run() {
+    var dead: Array<Weak<Item>> = []
+    for (i in 0..200) { const item = Item(i); dead.push(Weak(item)) }
+    var live: Array<Item> = []
+    for (i in 0..200) { live.push(Item(1000 + i)) }
+    var wrong = 0
+    for (w in dead) { if (w.upgrade() != null) { wrong += 1 } }
+    print(wrong)
+    print(len(live))
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

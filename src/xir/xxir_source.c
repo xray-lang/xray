@@ -1980,6 +1980,17 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_LOCAL_LOOKUP,.type=key.type,
                     .args={key.id,0}},value);
             }
+            if (ctx->prelude_module==ctx->module+1 && source_text_same(ctx,node,name,"__weakUpgrade")) {
+                if (call.arg_count != 1 || call.type_arg_count || !source_is(call.arguments[0], XR_HIR_NODE_THIS))
+                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a weak upgrade requires its canonical receiver");
+                SourceValue weak;
+                XrXirType object = XR_XIR_UNIT;
+                if (!expression(ctx, call.arguments[0], &weak)) return false;
+                if (!xir_weak_type(&ctx->types, weak.type))
+                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a weak upgrade requires its canonical receiver");
+                return source_nullable_type(ctx, xr_xir_type_node(&ctx->types, weak.type)->nominal.arguments[0], &object) &&
+                    source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_WEAK_UPGRADE, .type=object, .args={weak.id, 0}}, value);
+            }
             if (source_text_same(ctx,NULL,name,"Channel"))
                 return source_channel_inferred_construct(ctx,node,result_context,value);
             if (source_text_same(ctx,NULL,name,"produce"))

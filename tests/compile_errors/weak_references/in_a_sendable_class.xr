@@ -1,0 +1,4 @@
+// A Sendable class keeps no weak reference to an object that is not.
+class A { n: i64 = 1 }
+class H implements Sendable { const w: Weak<A>
+    init(w: Weak<A>) { this.w = w } }

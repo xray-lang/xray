@@ -1,0 +1,28 @@
+// A type parameter with the constraint Class can be named weakly.
+import runtime
+class Observers<T: Class> {
+    items: Array<Weak<T>> = []
+    add(item: T) { this.items.push(Weak(item)) }
+    each(run: fn(T)) -> i64 {
+        var seen = 0
+        for (w in this.items) {
+            const item = w.upgrade()
+            if (item != null) { run(item!); seen += 1 }
+        }
+        return seen
+    }
+}
+class Button { label: string
+    init(label: string) { this.label = label } }
+fn nothing<T: Class>(item: T) -> Weak<T> { return Weak(item) }
+fn run() {
+    const all = Observers<Button>()
+    const ok = Button("ok")
+    all.add(ok)
+    all.add(Button("lost"))
+    print(all.each((b) => print(b.label)))
+    print(nothing(ok).upgrade()!.label)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

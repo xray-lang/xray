@@ -155,6 +155,13 @@ static XrHirTypeId call_library(HirTyper *t, XrHirId node, XrHirDefId native) {
         const HirListed listed = {{NULL}, {HIR_FREE}, 1, 1, false};
         return gives_plain(t, read_listed(t, node, &listed, 0));
     }
+    if (!strcmp(name, "__weakUpgrade")) {
+        const HirListed listed = {{NULL}, {HIR_FREE}, 1, 1, false};
+        const XrXirTypeNode *weak = xr_hir_pool_node(t->tree, read_listed(t, node, &listed, 0));
+        const bool known = weak && weak->kind == XR_XIR_TYPE_NOMINAL && weak->nominal.argument_count == 1;
+        return gives_plain(t, known ? xr_hir_pool_of(t->tree, XR_XIR_TYPE_NULLABLE,
+            xr_hir_type_id(weak->nominal.arguments[0])) : 0);
+    }
     /* The compiler expands this one in place, so the table leaves it out. */
     if (!strcmp(name, "__contextCapture"))
         return gives_plain(t, scalar(XR_XIR_I64));

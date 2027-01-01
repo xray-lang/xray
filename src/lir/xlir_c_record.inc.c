@@ -63,7 +63,8 @@ static bool c_record_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CALL_NATIVE || v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         (v->op == XR_LIR_FIXED_ARRAY_NEW && xr_lir_fixed_record_array(c->request->module, v->type)) ||
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_CLASS_FIELD || v->op == XR_LIR_CLASS_TAKE || v->op == XR_LIR_CLASS_WRITE ||
-        v->op == XR_LIR_CLASS_ADOPT || v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
+        v->op == XR_LIR_CLASS_ADOPT || v->op == XR_LIR_WEAK_UPGRADE || v->op == XR_LIR_VALUE_RETAIN ||
+        v->op == XR_LIR_VALUE_DROP;
 }
 
 /* A replaced value home is released first; its source is a distinct value. */
@@ -258,6 +259,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_CALL_NATIVE) {
         c_native_call(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_WEAK_UPGRADE) {
+        c_values_ensure(c, source);
+        c_nullable_home_open(c);
+        c_text(c, "xrt_native_weak_upgrade(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_nullable_home_close(c, v->result);
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP && c_carried(c, v)) return;

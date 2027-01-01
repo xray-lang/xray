@@ -1,0 +1,2 @@
+--> 3:37 E0358
+a field of a Sendable class must be Sendable: in field `_target` of `Weak<A>`, class `A` does not implement Sendable

@@ -1,0 +1,4 @@
+// The name of the type says what the reference names.
+class A { }
+const a = A()
+print(typeName(Weak(a)))

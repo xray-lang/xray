@@ -169,7 +169,9 @@ enum {
     XRT_VALUE_NET_HANDLE = 512u,
     XRT_VALUE_RECORD_ARRAY_ROWS = 1024u,
     /* An inline value record stores at least one enum or optional enum. */
-    XRT_VALUE_RECORD_ENUM_FIELDS = 2048u
+    XRT_VALUE_RECORD_ENUM_FIELDS = 2048u,
+    /* A class whose only field names an object without keeping it alive. */
+    XRT_VALUE_WEAK_REFERENCE = 4096u
 };
 
 /* A value of the kind points at its contents, so its layout needs nothing of

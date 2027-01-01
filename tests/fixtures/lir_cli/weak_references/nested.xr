@@ -1,0 +1,16 @@
+// A weak reference is an object too, so another one can name it.
+import runtime
+class A { n: i64 = 3 }
+fn run() {
+    var a: A? = A()
+    var inner: Weak<A>? = Weak(a!)
+    const outer = Weak(inner!)
+    print(outer.upgrade()!.upgrade()!.n)
+    a = null
+    print(outer.upgrade()!.upgrade() == null)
+    inner = null
+    print(outer.upgrade() == null)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

@@ -102,6 +102,7 @@ typedef struct XrtValuePlanSpec {
     uint32_t net_wrapper_storage;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
     bool context_snapshot; /* Sealed Context class whose i64 field owns a task's bindings. */
+    bool weak_reference; /* Sealed Weak class whose one field names an object that it does not own. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
     bool record_array_rows; /* Inline value row with at least one Array of structs, tuples, enums or objects. */
@@ -339,6 +340,9 @@ XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedOps *, const void *row, XrtM
 XR_FUNC bool xrt_class_shared_backing(const XrtManagedHeader *);
 /* The bindings a Context owns, if the owner is one. */
 XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
+/* Adds an owner to the object that a weak reference names, or leaves OBJECT
+ * empty when that object has none left. */
+XR_FUNC XrtManagedStatus xrt_class_weak_upgrade(const XrtManagedHeader *weak, XrtManagedHeader **object);
 XR_FUNC uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);

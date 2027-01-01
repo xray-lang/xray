@@ -528,6 +528,16 @@ static bool context_class_valid(const XrtValuePlanSpec *spec) {
     return !field->flags && field->name_length==sizeof("_chain")-1 &&
         !memcmp(field->name,"_chain",field->name_length) && field->type->view.kind==XRT_VALUE_I64;
 }
+static bool weak_class_valid(const XrtValuePlanSpec *spec) {
+    if (spec->kind!=XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || spec->task_local_key ||
+        spec->context_snapshot || !spec->element) return false;
+    const XrtValuePlanSpec *row=&spec->element->view;
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1 || row->owned_count!=1 || row->dynamic_owners ||
+        row->size!=sizeof(XrtManagedHeader *)) return false;
+    const XrtValueSlotSpec *field=row->fields;
+    return !field->flags && !field->offset && field->name_length==sizeof("_target")-1 &&
+        !memcmp(field->name,"_target",field->name_length) && field->type->view.kind==XRT_VALUE_CLASS;
+}
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
     const size_t last_arm = sum->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
@@ -556,6 +566,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->net_wrapper_storage && !net_wrapper_storage_valid(spec)) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (spec->context_snapshot && !context_class_valid(spec)) ||
+        (spec->weak_reference && !weak_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -1012,6 +1023,34 @@ static XrtManagedStatus context_backing_bind(XrtBillingOwner *billing, const Xrt
     xrt_runtime_type_plan_drop(received);
     return status;
 }
+static XrtManagedHeader *weak_target_of(const XrtManagedHeader *box) {
+    XrtManagedHeader *target = NULL;
+    memcpy(&target, (const unsigned char *)box + xrt_class_payload_offset(alignof(XrtManagedHeader *)), sizeof(target));
+    return target;
+}
+static void weak_class_drop(XrtManagedHeader *box, void *unused) {
+    (void)unused;
+    xrt_managed_weak_drop(weak_target_of(box));
+}
+static XrtManagedStatus weak_backing_bind(XrtBillingOwner *billing, XrtManagedLease code, XrtManagedOps **empty) {
+    const size_t prefix = xrt_class_payload_offset(alignof(XrtManagedHeader *));
+    XrtRuntimeTypeSpec physical = {.fixed_size=prefix + sizeof(XrtManagedHeader *),
+        .alignment=alignof(XrtManagedHeader), .capacity_offset=SIZE_MAX, .drop_payload=weak_class_drop, .code=code};
+    XrtRuntimeTypePlan *received = NULL;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_weak(billing, &physical, prefix, &received);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, received, empty);
+    xrt_runtime_type_plan_drop(received);
+    return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_class_weak_upgrade(const XrtManagedHeader *weak, XrtManagedHeader **object) {
+    XRT_PROVEN(object && !*object && class_backing_plan(weak) && class_backing_plan(weak)->view.weak_reference,
+        "only a weak reference is upgraded");
+    XrtManagedHeader *named = weak_target_of(weak);
+    bool alive = false;
+    const XrtManagedStatus status = xrt_managed_weak_upgrade(named, &alive);
+    if (alive) *object = named;
+    return status;
+}
 XR_FUNCDEF bool xrt_class_context_chain(const XrtManagedHeader *owner, int64_t *chain) {
     const XrtValuePlan *actual = class_backing_plan(owner);
     if (!chain || !actual || !actual->view.context_snapshot) return false;
@@ -1025,6 +1064,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
     if (class_plan->view.context_snapshot)
         return context_backing_bind(billing, &class_plan->view.element->view, identity, empty);
+    if (class_plan->view.weak_reference) return weak_backing_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
@@ -1057,7 +1097,7 @@ typedef struct ClassConstruction {
     const XrtValuePlan *payload;
     const void *row;
     size_t pinned;
-    bool context;
+    bool context, weak;
 } ClassConstruction;
 static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *context) {
     ClassConstruction *construction = context;
@@ -1067,6 +1107,11 @@ static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *contex
         memcpy(row, construction->row, payload->size);
         construction->pinned = 0;
         return XRT_MANAGED_OK;
+    }
+    /* The caller keeps its own hold of the object that the new reference names. */
+    if (construction->weak) {
+        memcpy(row, construction->row, sizeof(XrtManagedHeader *));
+        return xrt_managed_weak_retain(weak_target_of(pending)) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
     }
     XrtManagedStatus status = xrt_value_copy_empty(construction->payload, construction->row, row);
     /* The chain was borrowed from the running task: the new Context owns it from here. */
@@ -1274,7 +1319,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedOps *ops, const void *row
     const XrtValuePlan *payload = plan->view.element;
     XRT_PROVEN(row && !((uintptr_t)row % payload->view.alignment), "a class row is aligned");
     XRT_PROVEN(class_row_valid(payload, row), "every class field holds a value of its declared type");
-    ClassConstruction context = {.payload=payload,.row=row,.context=plan->view.context_snapshot};
+    ClassConstruction context = {.payload=payload,.row=row,.context=plan->view.context_snapshot,
+        .weak=plan->view.weak_reference};
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (payload->view.dynamic_owners)
         status = xrt_value_pin_owners(payload, row, &context.pinned);

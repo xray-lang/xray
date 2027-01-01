@@ -37,6 +37,8 @@ static XrXirCtfeStatus ctfe_class_step(ScalarRun *run,VmState *vm,CtfeOwnedState
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
     bool create=op->op==XR_XIR_CLASS_NEW;XrXirValue receiver={0},result={0};
     XrXirType type=op->type;
+    /* Whether the object is still there is a question for the running program. */
+    if (create && xir_weak_type(run->module->types,type)) return XR_XIR_CTFE_NOT_SUPPORTED;
     if (!create) { receiver=ctfe_nominal_operand(run,op->args[0]);type=(XrXirType)receiver.type; }
     XrXirCtfeStatus status=ctfe_value_type_admit(run,state,type);if (status!=XR_XIR_CTFE_OK) return status;
     XrXirValueAdmission admission=ctfe_value_admission(state);XrXirValueStatus received=XR_XIR_VALUE_OK;

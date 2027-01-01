@@ -144,6 +144,14 @@ RBC_VALUE_STEP(class_adopt) {
         status = rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access->result}, &header);
     return rbc_value_step_done(stack, status, pc, source);
 }
+RBC_VALUE_STEP(weak_upgrade) {
+    const XrtManagedHeader *weak = NULL;
+    XrtManagedHeader *object = NULL;
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &weak);
+    if (status == XRT_MANAGED_OK) status = xrt_class_weak_upgrade(weak, &object);
+    status = rbc_value_store_nullable(activation, rbc_value_home(activation->code, access->result), status, object);
+    return rbc_value_step_done(stack, status, pc, source);
+}
 /* Whether the live handle's class is TARGET or descends from it. The dynamic
  * class row comes from the live Ops identity under the plan authority that
  * constructed the instance, and the walk goes UP from there: walking from the

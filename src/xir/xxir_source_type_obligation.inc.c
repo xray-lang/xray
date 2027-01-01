@@ -195,6 +195,14 @@ static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, 
     source_obligation_text(sink, parameter ? " is not declared Hashable" : node && node->kind == XR_XIR_TYPE_NOMINAL ?
         " needs both `operator ==` and a non-suspending `hash() -> i64`" : " is not Hashable");
 }
+/* Why no object of a class is known to have this type. */
+static bool source_class_culprit(SourceContext *ctx, XrValueFormatSink sink, XrXirType type) {
+    const bool parameter = xr_xir_type_is_parameter(type);
+    if (parameter) source_obligation_text(sink, "nothing says that ");
+    source_obligation_type(ctx, sink, type);
+    source_obligation_text(sink, parameter ? " is a class; add `Class` to its constraints" : " is not a class");
+    return true;
+}
 /* Why a value of this type cannot be given out twice: the parameter in it that
  * does not promise that, or the type in it that exists once. */
 static bool source_copyable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
@@ -263,6 +271,13 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
     } else if (node->kind == XR_XIR_TYPE_NOMINAL && node->nominal.declaration < ctx->nominals.count) {
         const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
         for (uint32_t a = 0; d->constraints && a < node->nominal.argument_count && a < d->parameter_count; ++a) {
+            if (d->constraints[a].markers & XR_XIR_CONSTRAINT_CLASS &&
+                !source_obligation_holds(ctx, proof, node->nominal.arguments[a], XR_XIR_CONSTRAINT_CLASS)) {
+                source_obligation_text(sink, "E0358: ");
+                source_obligation_type(ctx, sink, type);
+                source_obligation_text(sink, " needs a class as its type argument: ");
+                return source_class_culprit(ctx, sink, node->nominal.arguments[a]);
+            }
             if (d->constraints[a].markers & XR_XIR_CONSTRAINT_COPYABLE &&
                 !source_obligation_holds(ctx, proof, node->nominal.arguments[a], XR_XIR_CONSTRAINT_COPYABLE)) {
                 source_obligation_text(sink, "E0358: ");
@@ -296,6 +311,7 @@ static bool source_obligation_message(SourceContext *ctx, const XrXirProofContex
     }
     size_t prefix = text.used;
     bool explained = markers == XR_XIR_CONSTRAINT_SENDABLE ? source_sendable_culprit(ctx, proof, sink, type) :
+        markers == XR_XIR_CONSTRAINT_CLASS ? source_class_culprit(ctx, sink, type) :
         markers == XR_XIR_CONSTRAINT_COPYABLE ? source_copyable_culprit(ctx, proof, sink, type, 0) :
         markers == XR_XIR_CONSTRAINT_ERROR ? source_copyable_culprit(ctx, proof, sink, type, 0) :
         !markers && source_type_use_culprit(ctx, proof, sink, type, 0);
@@ -364,7 +380,11 @@ static bool source_move_only_field(SourceContext *ctx, uint32_t declaration, XrX
 }
 /* The first place that writes TYPE, whose arguments its declaration does not
  * take. Every type without a parameter is checked by itself and has no place. */
-static bool source_type_use_refused(SourceContext *ctx, XrXirType type) {
+static bool source_type_use_refused(SourceContext *ctx, const XrXirModule *module, XrXirType type) {
+    const XrXirProofContext proof = {module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
+    char message[sizeof(ctx->diagnostic.message)];
+    const char *refused = source_obligation_message(ctx, &proof, type, 0, NULL, message, sizeof(message)) ?
+        message : SOURCE_ARGUMENT_REFUSED;
     const XrXirNominalType *use = &xr_xir_type_node(&ctx->types, type)->nominal;
     const XrHirTreeView *view = &ctx->tree->view;
     for (uint32_t m = 0; m < view->module_count; ++m) {
@@ -381,10 +401,10 @@ static bool source_type_use_refused(SourceContext *ctx, XrXirType type) {
             }
             if (!same) continue;
             ctx->module = m;
-            return source_fail_at(ctx, (int)ref->row.line, (int)ref->row.column, XR_XIR_BAD_TYPE, SOURCE_ARGUMENT_REFUSED);
+            return source_fail_at(ctx, (int)ref->row.line, (int)ref->row.column, XR_XIR_BAD_TYPE, refused);
         }
     }
-    return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, SOURCE_ARGUMENT_REFUSED);
+    return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, refused);
 }
 /* Reports a failed declaration pass at the declaration and part it stopped at. */
 static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module, const XrXirConstraintSite *site,
@@ -396,7 +416,7 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "E0358: a field of a Sendable class must be Sendable" :
         site->markers == XR_XIR_CONSTRAINT_ERROR ? "E0358: an error must be Copyable" : NULL;
     if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
-    if (site->owner.kind == XR_XIR_CONTEXT_CLOSED) return source_type_use_refused(ctx, site->type);
+    if (site->owner.kind == XR_XIR_CONTEXT_CLOSED) return source_type_use_refused(ctx, module, site->type);
     if (!site->markers && site->part != XR_XIR_SITE_WHOLE && xr_xir_type_node(&ctx->types, site->type))
         fallback = SOURCE_ARGUMENT_REFUSED;
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {

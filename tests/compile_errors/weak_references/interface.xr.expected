@@ -1,0 +1,2 @@
+--> 4:10
+an interface cannot be the type of a value yet; use it as a constraint

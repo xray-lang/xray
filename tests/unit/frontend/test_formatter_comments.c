@@ -494,7 +494,7 @@ TEST(aligned_comments_keep_strings_apart) {
 TEST(parts_of_a_program_are_kept) {
     check_format("const N = 4\n"
                  "class Node {\n"
-                 "    parent: Node?\n"
+                 "    parent: Weak<Node>?\n"
                  "    private next: Node?\n"
                  "    private unsafe held: i64\n"
                  "}\n"
@@ -508,7 +508,7 @@ TEST(parts_of_a_program_are_kept) {
                  "const N = 4\n"
                  "\n"
                  "class Node {\n"
-                 "    parent: Node?\n"
+                 "    parent: Weak<Node>?\n"
                  "    private next: Node?\n"
                  "    private unsafe held: i64\n"
                  "}\n"

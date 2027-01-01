@@ -1,0 +1,40 @@
+// One task drops the last reference while two others ask for the object: each
+// of them gets it alive or gets nothing. Neither keeps what it got while the
+// other tasks run, or the two could keep the object alive for each other.
+import runtime
+class Box implements Sendable { const n: i64
+    init(n: i64) { this.n = n } }
+fn look(w: Weak<Box>, round: i64) -> i64 {
+    const b = w.upgrade()
+    return b == null ? -1 : b!.n == round ? 0 : 1
+}
+fn race(w: Weak<Box>, round: i64, ready: Sender<i64>) -> i64 {
+    _ = ready.send(1)
+    var wrong = 0
+    while (true) {
+        const seen = look(w, round)
+        if (seen < 0) { return wrong }
+        wrong += seen
+        Task.yieldNow()
+    }
+    return 1
+}
+fn run() -> i64 {
+    var wrong = 0
+    for (round in 0..300) {
+        const (tx, rx) = Channel<i64>(2)
+        var box: Box? = Box(round)
+        const w = Weak(box!)
+        const a = go race(w, round, tx)
+        const b = go race(w, round, tx)
+        _ = rx.recv()
+        _ = rx.recv()
+        box = null
+        wrong += (await a) + (await b)
+        if (w.upgrade() != null) { wrong += 1 }
+    }
+    return wrong
+}
+const before = runtime.liveObjects()
+print(run())
+print(runtime.liveObjects() - before)

@@ -814,6 +814,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Task<T, E>` | resolver built-in |
 | `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
+| `Weak<T>` | prelude |
 
 **Built-in enums**
 
@@ -854,6 +855,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Class` |
 | `Comparable` |
 | `Copyable` |
 | `Equal` |
@@ -5894,7 +5896,7 @@ To mutate a value parameter, first create a mutable local binding with `var own 
 
 On scope exit, bindings release the values they own under §16.8, excluding bindings whose ownership has transferred. Releasing the final strong reference starts reference-counted destruction. A loan preserves its owner's lifetime and acquires no independent ownership.
 
-Cycle handling has three layers. L0 statically excludes types that cannot form cycles, L1 uses `weak` to break references explicitly, and L2 clears owned outgoing edges of registered identity objects at task completion before ordinary reference counting releases them. Only potentially cyclic identity objects enter L2, under the boundaries in §16.3. Current implementation qualification is specified in §17.
+Objects can refer to each other in a cycle. Reference counting does not release the objects of a cycle, and nothing collects them, neither at the end of a task nor while the program runs. One of the references has to go: make it a `Weak<T>`, set the field to `null`, take the object out of its container, or offer a method that closes the group. §16.3 has the rules.
 
 A READ struct method value `receiver.method` evaluates the receiver once at binding and saves its logical value snapshot without executing the method body. The callable signature contains only explicit parameters and the result, after substituting the struct arguments. Later writes to the original binding do not change the snapshot; identity handles retain their identity semantics. Private/protected access is checked at binding; a declaring body may explicitly return an authorized callable without granting callers direct member access. The callable remains subject to its originating Instance's revocation and cleanup, with no implicit Sendable/no_suspend promise. Ref receivers must not degrade to READ binding. An escaping method value takes its receiver along, under the rules of a closure: the receiver cannot be a borrowed container (`E0383`), a large borrowed value (`E0330`) or a value that cannot be copied (`E0383`). A method value that is only used during the call is not restricted.
 
@@ -6747,7 +6749,7 @@ b
 - **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
 - **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
 - **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
-- `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
+- `Class`, `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
 
 A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
 
@@ -6782,6 +6784,36 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 ```
 ```output
 6 4 [0, 1, 2, 3]
+```
+<!-- /xr-source -->
+
+**Classes: `Class`**: `Class` is a built-in predicate, exactly the class types; users cannot implement it. Interfaces, structs, enums, nullable types and all other types do not satisfy it. It entails `Copyable`, because a copy is a copy of the reference, and it does not entail `Sendable`. Like any other object, a value of a `T: Class` needs no `copy` when it is put somewhere else. `Weak<T>` (§16.3.2) asks for it.
+
+<!-- xr-source:example generics-class -->
+```xray @run
+class Observers<T: Class> {
+    items: Array<Weak<T>> = []
+    add(item: T) { this.items.push(Weak(item)) }
+    each(run: fn(T)) {
+        for (weak in this.items) {
+            const item = weak.upgrade()
+            if (item != null) { run(item!) }
+        }
+    }
+}
+class Button {
+    label: string
+    init(label: string) { this.label = label }
+}
+
+const all = Observers<Button>()
+const save = Button("save")
+all.add(save)
+all.add(Button("gone"))
+all.each((button) => print(button.label))
+```
+```output
+save
 ```
 <!-- /xr-source -->
 
@@ -9074,9 +9106,9 @@ A cross-task boundary preserves logical copies of copyable Sendable values, whil
 
 Reference counting manages ordinary objects. Releasing the final strong reference destroys the object and releases its owned outgoing edges. A loan cannot outlive its owner.
 
-L0 determines potential cycles after specialization, and L1 permits explicit cycle breaking with `weak`. L2 registers only potentially cyclic identity objects, including classes, closure environments and cells of captured mutable bindings. Identity types with unknown function values, unresolved generics or unknown captures are conservatively potentially cyclic. The backing of `string`, `Array`, `Map` and `Set`, and struct or enum values themselves, are unregistered.
+Objects of classes, closures and captured variables can form a cycle, and the compiler does not refuse such types. The objects of a cycle hold each other, so neither they nor their fields are released. There is no tracing GC and no collection in the background, and the end of a task cleans nothing up.
 
-At task completion, task roots are released first, then owned outgoing edges of registered live objects are cleared, allowing ordinary reference counting to destroy them. Registered objects published to another task leave the source task's reclamation domain before publication. This mechanism clears edges and leaves memory release to reference counting. It provides no tracing GC. Shared cycles and cycles in a long-running main task receive no reclamation guarantee from this rule. Current implementation qualification is specified in §17.
+Once one reference is gone, ordinary reference counting releases the cycle: make that reference a `Weak<T>` (§16.3.2), set the field to `null`, take the object out of its container, or offer a method that closes the group. Resources such as files and connections do not wait for an object to be released: close them in a `defer`.
 
 #### 16.3.1 Reference-Count Bands and Execution-Lifetime Immortal Values
 
@@ -9086,7 +9118,53 @@ The count also reserves an immortal value band for publication of module constan
 
 Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1. The writing callback of a lock is an exception: only one task can reach the value in the lock while the callback runs, so a value object with count −1 may be mutated in place and stay in the shared band, and a value is promoted before it is put in.
 
-Identity objects, intern caches and weak handles obey the same publication invariant. Weak handles are promoted before crossing tasks, and shared weak operations use atomic synchronization. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
+Identity objects, intern caches and weak references obey the same publication invariant. When a weak reference is published, the object that it names is promoted with it if it still belongs to this task alone, because a task that has the reference can get the object from it. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
+
+#### 16.3.2 Weak References: `Weak<T>`
+
+`Weak<T>` is a prelude class. It names an object without keeping it alive. `T` has to be a class (the constraint `Class`, §9.2), not an interface, a struct or a nullable type.
+
+| Member | Meaning |
+|---|---|
+| `Weak(target)` | A weak reference to `target`. It does not count as a reference to it. |
+| `upgrade() -> T?` | The object, as an ordinary reference, while the object exists; `null` once it has been released. |
+
+<!-- xr-source:example runtime-weak-reference -->
+```xray @run
+class Node {
+    name: string
+    children: Array<Node> = []
+    parent: Weak<Node>? = null
+    init(name: string) { this.name = name }
+    add(child: Node) {
+        child.parent = Weak(this)
+        this.children.push(child)
+    }
+}
+
+fn parentOf(node: Node) -> string {
+    const parent = node.parent?.upgrade()
+    return parent == null ? "none" : parent!.name
+}
+
+const leaf = Node("leaf")
+fn build() {
+    const root = Node("root")
+    root.add(leaf)
+    print(parentOf(leaf))
+}
+build()
+print(parentOf(leaf))
+```
+```output
+root
+none
+```
+<!-- /xr-source -->
+
+- When the last ordinary reference goes, the object is destroyed there and then, and its fields are released. From then on `upgrade()` returns `null`; it never names an object that took the same memory later.
+- A `Weak<T>` is an ordinary value. It can stand in a variable, a field, a container and a closure, and it can be a `Weak<T>?`. Two copies name the same object.
+- A `Weak<T>` is Sendable when `T` is, and can then be passed to another task. When one task calls `upgrade()` while another releases the last reference, `upgrade()` either returns the object and keeps it alive, or returns `null`.
 
 ### 16.4 Coroutine Scheduling
 
@@ -9194,7 +9272,7 @@ The following establish **no** happens-before and must not be used to synchronis
 
 #### 16.9.4 Reference-Count Promotion Points
 
-The publisher promotes reachable local objects before another task can observe them, reusing already-shared subgraphs. Shared mutable identities preserve this invariant when installing new values later. Promotion also removes registered objects from the source task's reclamation domain. Count bands and exclusive mutation follow §16.3.1.
+The publisher promotes reachable local objects before another task can observe them, reusing already-shared subgraphs. Shared mutable identities preserve this invariant when installing new values later. Count bands and exclusive mutation follow §16.3.1.
 
 | Promotion point | Publication boundary |
 |--|--|
@@ -9749,13 +9827,13 @@ Construction obtains a logical copy of every captured value and publishes no par
 
 An indirect call publishes the same resumable CALL action with a borrowed function value. The sole frame driver copies the environment prefix and explicit arguments into the new frame while the caller still owns the environment. Suspension, throw, cancellation and return use the existing cleanup path. Host function entry likewise retains captures and arguments before releasing a previous result. Instance stop/free revokes execution admission while escaped environments remain readable, copyable and releasable.
 
-This internal contract does not turn var captures into copies or grant Sendable, noescape or no_suspend. Shared mutable cells, cycle reclamation and the source closure producer require separate implementation and qualification. Internal construction does not certify source closures. The implementation constants listed in §17.6 define the sole current revisions; predecessors are rejected.
+This internal contract does not turn var captures into copies or grant Sendable, noescape or no_suspend. Shared mutable cells and the source closure producer require separate implementation and qualification. Internal construction does not certify source closures. The implementation constants listed in §17.6 define the sole current revisions; predecessors are rejected.
 
 ### 17.19 XIR shared capture cells
 
 An internal cell type is `0x40000000 | element type`. Elements are non-unit ordinary values or in-scope type parameters, never nested cells. This implementation capability is not a source type or Sendable proof. Public callable signatures and module slots do not expose cells; private capture prefixes may carry them. Checked substitution preserves the wrapper and rechecks the element; Lowered requires closed elements. A local binding is a root of its own type, not a cell: LOCAL_NEW declares the root and takes the initial value, after a COPY when that value has another owner. PLACE_BORROW gets a cell from the root for a capture, a ref argument or a module slot. PLACE_READ produces an owned logical copy, and PLACE_WRITE copies before exchanging and dropping the old content. Failure leaves content unchanged.
 
-Ordinary var captures retain one shared storage identity; every alias observes updates while read results keep value semantics. Cell RC is atomic, but content access only has the current instance's single-host-thread admission, not a cross-worker or atomic-update promise. Function contents and captured cells belong to the same instance value domain, so cells cannot bypass callable instance isolation. Last-reference release queues contents on the existing allocation-free destruction worklist, without recursive environment destruction. Strong cycles remain possible and can be explicitly broken while an owner remains. Unreachable strong-cycle reclamation stays OPEN; this introduces no collector or universal leak-freedom claim.
+Ordinary var captures retain one shared storage identity; every alias observes updates while read results keep value semantics. Cell RC is atomic, but content access only has the current instance's single-host-thread admission, not a cross-worker or atomic-update promise. Function contents and captured cells belong to the same instance value domain, so cells cannot bypass callable instance isolation. Last-reference release queues contents on the existing allocation-free destruction worklist, without recursive environment destruction. Strong cycles are possible, and the program breaks them (§16.3); this introduces no collector.
 
 The unique current revisions follow §17.6, without old readers or ABI adapters. Source var capture must not substitute snapshots for shared cells.
 ### 17.20 Fixed-width integer runtime foundation
@@ -11236,7 +11314,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Awaiting | no direct equivalent (channels/WaitGroup) | `await t`, `Task.all([...])`, `Task.first([...])` |
 | Channels | built-in `chan T`, `<-` operator | `Sender<T>` and `Receiver<T>` endpoints with `send`/`recv`/`trySend`/`tryRecv` methods |
 | `select` arms | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
-| Memory management | concurrent tri-color tracing GC | coroutine-local reference counting, no cycle collector; cycles are handled by static proof, `weak`, and the coroutine-heap bound. Published const roots and synchronized handles use a verified shared domain |
+| Memory management | concurrent tri-color tracing GC | reference counting, no cycle collector; the program breaks a cycle with a `Weak<T>`, by emptying a field or with a method that closes the group (§16.3). Published const roots and synchronized handles use a verified shared domain |
 | Classes / inheritance | none (struct + interface only) | classes with inheritance |
 | Generics | since 1.18 | yes; monomorphized by concrete type or backend representation |
 
@@ -11291,7 +11369,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | **coroutine** | User-space, suspendable/resumable execution flow |
 | **defer** | Static deferred cleanup that runs in LIFO order on every exit edge crossing its owning lexical scope (see §4.9) |
 | **enum** | Enumeration type (see §5.6) |
-| **GC** | Generic term for garbage collection; Xray has no tracing GC or cycle collector. Object death is driven only by reference counting, which makes its point exact; a cycle is not collected but ruled out statically, broken with a `weak` field, or bounded by its execution-local reclamation domain and disposed with the residual graph when the physical coroutine ends (§16.8) |
+| **GC** | Generic term for garbage collection; Xray has no tracing GC or cycle collector. Object death is driven only by reference counting, which makes its point exact; a cycle is not collected; the program breaks one of its references, for example with a `Weak<T>` (§16.3) |
 | **safepoint** | Safe location where the scheduler can observe preemption, cancellation, or suspension state |
 | **goroutine** | Equivalent of an xray coroutine; launched by `go CallExpr`, with inline logic written as an immediately invoked lambda |
 | **hoisting** | Implicit declaration of a name before its first use |

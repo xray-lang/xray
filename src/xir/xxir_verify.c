@@ -27,7 +27,7 @@
 #include "../types/xty_data_union.h"
 #include "../types/xty_json_domain.h"
 #include "../types/xty_class_hierarchy_internal.h"
-#include "xxir_task_local_type.h"
+#include "xxir_prelude_classes.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_class_stage_internal.h"
 #include "xxir_pointer.h"
@@ -323,8 +323,9 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     return XR_XIR_OK;
 }
 
-/* A Context owns the chain its field holds, so only the canonical prelude
- * captures a chain or makes a Context. */
+/* A Context owns the chain its field holds, and a Weak does not own the object
+ * in its field. So only the canonical prelude captures a chain, makes either,
+ * or upgrades a Weak. */
 static bool function_in_prelude(const XrXirModule *module,uint32_t function) {
     const XrXirDeclarations *d=module->declarations;
     if(!d || !d->functions || !d->modules || function>=module->function_count) return false;
@@ -348,7 +349,8 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirConstruction *construction=context->construction;
     if (op->op <= XR_XIR_INVALID || op->op >= XR_XIR_OP_COUNT)
         return XR_XIR_BAD_STRUCTURE;
-    if((op->op==XR_XIR_CONTEXT_CAPTURE || (op->op==XR_XIR_CLASS_NEW && xir_context_type(module->types,op->type))) &&
+    if((op->op==XR_XIR_CONTEXT_CAPTURE || op->op==XR_XIR_WEAK_UPGRADE || (op->op==XR_XIR_CLASS_NEW &&
+            (xir_context_type(module->types,op->type) || xir_weak_type(module->types,op->type)))) &&
         !function_in_prelude(module,context->location.function)) return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
@@ -1240,7 +1242,6 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     *handled=false;return XR_XIR_OK;
 }
 
-#include "xxir_task_local_type.h"
 static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyContext *context,
     uint32_t i,XrXirType *output) {
     const XrXirInstruction *op=&function->instructions[i];
@@ -1254,6 +1255,12 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if(op->op==XR_XIR_CONTEXT_SPREAD) {
         expected=xr_xir_operand_type(function,op->args[0]);
         if(!xir_context_type(context->module->types,expected)) return XR_XIR_BAD_TYPE;
+    }
+    if (op->op == XR_XIR_WEAK_UPGRADE) {
+        const XrXirTypeNode *result = xr_xir_type_node(context->module->types, op->type);
+        expected = xr_xir_operand_type(function, op->args[0]);
+        if (!xir_weak_type(context->module->types, expected) || !result || result->kind != XR_XIR_TYPE_NULLABLE ||
+            result->element != xr_xir_type_node(context->module->types, expected)->nominal.arguments[0]) return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_JOIN)expected=xr_xir_operand_type(function,op->args[0]);
     bool task_wait = op->op == XR_XIR_TASK_AWAIT;

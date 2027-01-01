@@ -1,0 +1,4 @@
+// The object has to be there when it is named.
+class A { }
+const a: A? = A()
+const w = Weak(a)

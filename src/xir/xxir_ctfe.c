@@ -13,6 +13,7 @@
 #include "xxir_intrinsic.h"
 #include "xxir_ctfe_batch_internal.h"
 #include "xxir_internal.h"
+#include "xxir_prelude_classes.h"
 #include "../types/xcompile_memory.h"
 #include "../types/xty_pool.h"
 #include "xxir_value_internal.h"

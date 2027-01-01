@@ -1,0 +1,25 @@
+// A cache keeps an object only as long as somebody else uses it.
+class Cache<K: Hashable & Copyable, V: Class> {
+    items: Map<K, Weak<V>> = {}
+    get(key: K, make: fn() -> V) -> V {
+        const held = this.items.get(key)
+        if (held != null) { const v = held!.upgrade(); if (v != null) { return v! } }
+        const made = make()
+        this.items[key] = Weak(made)
+        return made
+    }
+}
+class Image { id: i64
+    init(id: i64) { this.id = id } }
+fn run() {
+    var made = 0
+    const cache = Cache<string, Image>()
+    const make = () => { made += 1; return Image(made) }
+    const first = cache.get("a", make)
+    const second = cache.get("a", make)
+    print("${first.id} ${second.id} ${made}")
+    cache.get("b", make)
+    cache.get("b", make)
+    print(made)
+}
+run()

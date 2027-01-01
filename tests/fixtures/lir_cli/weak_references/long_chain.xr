@@ -1,0 +1,25 @@
+// A list that is linked both ways releases its objects without a deep recursion.
+import runtime
+class Node {
+    next: Node? = null
+    back: Weak<Node>? = null
+    id: i64
+    init(id: i64) { this.id = id }
+}
+fn run() {
+    const head = Node(0)
+    var at = head
+    for (i in 1..20000) {
+        const n = Node(i)
+        n.back = Weak(at)
+        at.next = n
+        at = n
+    }
+    var steps = 0
+    var back: Node? = at
+    while (back != null) { const b = back!.back; back = b == null ? null : b!.upgrade(); steps += 1 }
+    print(steps)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

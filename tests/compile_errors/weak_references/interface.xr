@@ -1,0 +1,5 @@
+// An interface has no objects of its own, so it cannot be named weakly.
+interface Shape { area() -> f64 }
+class Square implements Shape { area() -> f64 { return 1.0 } }
+const s: Shape = Square()
+const w = Weak(s)

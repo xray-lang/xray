@@ -26,6 +26,9 @@
   "channel": {
     "stdout": "7\n"
   },
+  "class": {
+    "stdout": "1\n"
+  },
   "closeable": {
     "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Closeable`"
   },
@@ -187,5 +190,8 @@
   },
   "utf8error": {
     "stdout": "true\n"
+  },
+  "weak": {
+    "stdout": "1\n"
   }
 }

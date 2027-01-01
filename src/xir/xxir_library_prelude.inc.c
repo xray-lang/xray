@@ -13,7 +13,7 @@
 #include "../types/xty_interface.h"
 #include "xxir_implementation.h"
 #include "xxir_stringable_internal.h"
-#include "xxir_task_local_type.h"
+#include "xxir_prelude_classes.h"
 #include "xxir_task_failures.h"
 #include "xxir_test_failure.h"
 static XrXirStatus library_prelude_literal(
@@ -134,16 +134,12 @@ static XrXirStatus library_range_function(const XrXirModule *module,
     return XR_XIR_OK;
 }
 
-static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *record) {
-    if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
-        record->flags!=XR_XIR_NOMINAL_SENDABLE || record->parent ||
-        record->parameter_count!=1 || !record->constraints ||
-        record->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || record->constraints[0].interface_count ||
-        record->variant_count || record->field_count!=1 || !record->fields ||
-        record->fields[0].type!=XR_XIR_TYPE_PARAMETER_BASE || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
+static XrXirStatus library_class_record(const XrXirNominalDeclaration *record,const XirPreludeClass *expected,
+    const char *field) {
+    if(!xir_prelude_class_declared(record,expected) || record->native.native_id || record->parent || record->variant_count)
         return XR_XIR_BAD_STRUCTURE;
     bool named=false;
-    XrXirStatus status=library_prelude_literal(record->fields[0].name,"_default",&named);
+    XrXirStatus status=library_prelude_literal(record->fields[0].name,field,&named);
     return status==XR_XIR_OK && !named?XR_XIR_BAD_STRUCTURE:status;
 }
 static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t function,uint32_t declaration,uint32_t *seen) {
@@ -176,16 +172,6 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
         sizeof(library_task_local_get_ops)/sizeof(*library_task_local_get_ops),library_task_local_get_blocks,1,0,0);
     return library_prelude_body(body,body->result,library_task_local_init_ops,
         sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,6,1);
-}
-static XrXirStatus library_context_record(const XrXirNominalDeclaration *record) {
-    if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
-        record->flags!=XR_XIR_NOMINAL_SENDABLE || record->parent ||
-        record->parameter_count || record->variant_count || record->field_count!=1 || !record->fields ||
-        record->fields[0].type!=XR_XIR_I64 || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
-        return XR_XIR_BAD_STRUCTURE;
-    bool named=false;
-    XrXirStatus status=library_prelude_literal(record->fields[0].name,"_chain",&named);
-    return status==XR_XIR_OK && !named?XR_XIR_BAD_STRUCTURE:status;
 }
 static const XrXirInstruction library_context_init_ops[]={
     {XR_XIR_LOCAL_UNINIT,XR_XIR_I64,{0,0},{0,0},1,{0}},
@@ -238,6 +224,33 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
         return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
+/* The constructor takes the object, and upgrade() gives it back or null. Both
+ * are ordinary library code around one operation, which has its own rules. */
+static XrXirStatus library_weak_method(const XrXirModule *module,uint32_t function,uint32_t declaration,uint32_t *seen) {
+    const XrXirFunctionIdentity *id=&module->declarations->functions[function];
+    const XrXirFunction *body=&module->functions[function];
+    const XrXirGeneric *generic=module->generics ? &module->generics[function] : NULL;
+    const bool init=id->method_kind==XR_XIR_CONSTRUCTOR;
+    const uint32_t role=init?1u:2u;
+    bool named=false;
+    XrXirStatus status=library_prelude_literal((XrXirLiteral){body->name,body->name_length},init?"init":"upgrade",&named);
+    if(status!=XR_XIR_OK) return status;
+    if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_READ_METHOD) || !generic || generic->parameter_count!=1 ||
+        !generic->constraints || generic->constraints[0].markers!=xir_weak_class.markers ||
+        generic->constraints[0].interface_count || generic->argument_count ||
+        xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_TYPE ||
+        id->exported!=1 || id->member_access || id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) ||
+        id->test_role || id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner ||
+        id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER || body->parameter_count!=1 ||
+        body->consume_parameter_count || body->escaping_parameter_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirType weak=init?body->result:body->parameters[0],object=init?body->parameters[0]:body->result;
+    const XrXirTypeNode *found=init?NULL:xr_xir_type_node(module->types,object);
+    if(!xir_weak_type(module->types,weak) || xr_xir_type_node(module->types,weak)->nominal.declaration!=declaration ||
+        (init ? object!=XR_XIR_TYPE_PARAMETER_BASE : !found || found->kind!=XR_XIR_TYPE_NULLABLE ||
+            found->element!=XR_XIR_TYPE_PARAMETER_BASE)) return XR_XIR_BAD_STRUCTURE;
+    *seen|=role;
+    return XR_XIR_OK;
+}
 static XrXirStatus library_prelude_module(
     const XrXirModule *module,uint32_t ordinal,bool *output,XrCompileRequestControl *control) {
     XirStringableRead read=xir_stringable_read(control);if (read.status!=XR_XIR_OK) return read.status;
@@ -254,7 +267,7 @@ static XrXirStatus library_prelude_module(
         return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types->nominals; uint32_t owned=0;
     uint32_t seen[sizeof(xir_prelude_enums)/sizeof(*xir_prelude_enums)]={0},range=UINT32_MAX;
-    uint32_t task_local=UINT32_MAX,context=UINT32_MAX,failures=0;
+    uint32_t task_local=UINT32_MAX,context=UINT32_MAX,weak=UINT32_MAX,failures=0;
     if (xir_prelude_source.enum_count!=sizeof(seen)/sizeof(*seen)) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i=0;i<table->count;++i) {
 
@@ -270,20 +283,19 @@ static XrXirStatus library_prelude_module(
             status=library_range_record(record);if(status!=XR_XIR_OK) return status;
             range=i;continue;
         }
-        bool is_context=false;status=library_prelude_literal(record->name,"Context",&is_context);
-        if(status!=XR_XIR_OK) return status;
-        if(is_context) {
-            if(context!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-            status=library_context_record(record);if(status!=XR_XIR_OK) return status;
-            context=i;continue;
+        const struct { const XirPreludeClass *expected; const char *field; uint32_t *found; } classes[]={
+            {&xir_context_class,"_chain",&context},{&xir_context_key_class,"_default",&task_local},
+            {&xir_weak_class,"_target",&weak}};
+        bool is_class=false;
+        for(size_t c=0;c<sizeof(classes)/sizeof(*classes) && !is_class;++c) {
+            status=library_prelude_literal(record->name,classes[c].expected->name,&is_class);
+            if(status!=XR_XIR_OK) return status;
+            if(!is_class) continue;
+            if(*classes[c].found!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+            status=library_class_record(record,classes[c].expected,classes[c].field);if(status!=XR_XIR_OK) return status;
+            *classes[c].found=i;
         }
-        bool is_key=false;status=library_prelude_literal(record->name,"ContextKey",&is_key);
-        if(status!=XR_XIR_OK) return status;
-        if(is_key) {
-            if(task_local!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-            status=library_task_local_record(record);if(status!=XR_XIR_OK) return status;
-            task_local=i;continue;
-        }
+        if(is_class) continue;
         if(xir_task_failures_text(record->name,XIR_TASK_FAILURE_NAME)) {
             if((failures&1u) || !xir_task_failure_declaration(record)) return XR_XIR_BAD_STRUCTURE;
             failures|=1u;continue;
@@ -338,8 +350,8 @@ static XrXirStatus library_prelude_module(
             begin+=count;
         }
     }
-    if (owned!=xir_prelude_source.enum_count+5 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX ||
-        failures!=3u)
+    if (owned!=xir_prelude_source.enum_count+6 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX ||
+        weak==UINT32_MAX || failures!=3u)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) if (!seen[e]) return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementationTable *implementations=d->implementations;
@@ -371,7 +383,7 @@ static XrXirStatus library_prelude_module(
 
         if (d->slots[s].module==ordinal) return XR_XIR_BAD_STRUCTURE;
     }
-    uint32_t range_methods=0,key_methods=0,context_methods=0,context_init=UINT32_MAX;
+    uint32_t range_methods=0,key_methods=0,context_methods=0,weak_methods=0,context_init=UINT32_MAX;
     for (uint32_t f=0;f<module->function_count;++f) {
 
         if (d->functions[f].module==ordinal && f!=view->initializer) {
@@ -382,11 +394,14 @@ static XrXirStatus library_prelude_module(
                 status=library_task_local_method(module,f,task_local,&key_methods);
             else if(d->functions[f].nominal_owner==context+1)
                 status=library_context_method(module,f,context,&context_init,&context_methods);
+            else if(d->functions[f].nominal_owner==weak+1)
+                status=library_weak_method(module,f,weak,&weak_methods);
             else return XR_XIR_BAD_STRUCTURE;
             if(status!=XR_XIR_OK) return status;
         }
     }
-    if(range_methods!=LIBRARY_RANGE_ROLES || key_methods!=3 || context_methods!=3 || context_init==UINT32_MAX)
+    if(range_methods!=LIBRARY_RANGE_ROLES || key_methods!=3 || context_methods!=3 || weak_methods!=3 ||
+        context_init==UINT32_MAX)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *initializer=&module->functions[view->initializer];
     if (initializer->parameter_count || initializer->result!=XR_XIR_UNIT ||

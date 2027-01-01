@@ -1,0 +1,18 @@
+// What upgrade gives back is an ordinary nullable value.
+class A { n: i64
+    init(n: i64) { this.n = n }
+    next() -> i64 { this.n += 1; return this.n } }
+fn run() {
+    const a = A(1)
+    const w = Weak(a)
+    const x = w.upgrade()
+    if (x != null) { print(x.n) }
+    print(w.upgrade()?.n ?? -1)
+    print(w.upgrade()!.next())
+    const again = copy w
+    print(again.upgrade()!.n)
+    const grow = () => { const x = w.upgrade(); if (x != null) { x!.n += 10 } }
+    grow()
+    print(a.n)
+}
+run()

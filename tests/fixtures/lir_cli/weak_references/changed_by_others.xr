@@ -1,0 +1,16 @@
+// A function with a ref parameter and a closure put another weak reference into a variable.
+class A { n: i64
+    init(n: i64) { this.n = n } }
+fn point(w: ref Weak<A>?, a: A) { w = Weak(a) }
+fn run() {
+    var w: Weak<A>? = null
+    const a = A(4)
+    point(ref w, a)
+    print(w!.upgrade()!.n)
+    const set = (x: A) => { w = Weak(x) }
+    set(A(9))
+    print(w!.upgrade() == null)
+    set(a)
+    print(w!.upgrade()!.n)
+}
+run()

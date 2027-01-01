@@ -1,0 +1,20 @@
+// A weak reference goes to a task as an argument, through a channel and back as a result.
+import runtime
+class Box implements Sendable { const n: i64
+    init(n: i64) { this.n = n } }
+fn read(w: Weak<Box>) -> i64 { const b = w.upgrade(); return b == null ? -1 : b!.n }
+fn same(w: Weak<Box>) -> Weak<Box> { return w }
+fn run() {
+    const box = Box(8)
+    const w = Weak(box)
+    const far = go read(w)
+    print(await far)
+    const (tx, rx) = Channel<Weak<Box>>(1)
+    _ = tx.send(w)
+    match (rx.recv()) { Recv.Value { value } => print(read(value)), _ => print("closed") }
+    const back = go same(w)
+    print(read(await back))
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

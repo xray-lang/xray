@@ -1,0 +1,15 @@
+// A generator goes through weak references and yields what is left.
+import runtime
+class A { n: i64
+    init(n: i64) { this.n = n } }
+fn alive(all: Array<Weak<A>>) -> Iterator<i64> {
+    for (w in all) { const a = w.upgrade(); if (a != null) { yield a!.n } }
+}
+fn run() {
+    const a = A(1)
+    const b = A(2)
+    for (n in alive([Weak(a), Weak(A(7)), Weak(b)])) { print(n) }
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

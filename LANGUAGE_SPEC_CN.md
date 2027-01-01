@@ -815,6 +815,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Task<T, E>` | 解析器内建 |
 | `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
+| `Weak<T>` | prelude |
 
 **内置 enum**
 
@@ -855,6 +856,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Class` |
 | `Comparable` |
 | `Copyable` |
 | `Equal` |
@@ -5864,7 +5866,7 @@ XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭�
 
 绑定在离开作用域时按 §16.8 释放所拥有的值，已转移的绑定除外。对象的最后一份强引用释放后进入引用计数销毁路径。借用保持原 owner 的生命周期，不取得一份独立所有权。
 
-环的处理分三层。L0 静态排除不可能成环的类型，L1 通过 `weak` 显式断开引用，L2 在任务结束时清空已登记身份对象的拥有式出边，再由普通引用计数释放。只有可能成环的身份对象进入 L2，具体边界见 §16.3。当前实现资格见 §17。
+对象可以互相引用成环。引用计数不释放环里的对象，任务结束时和程序运行中都没有收集它们的步骤。要让它们释放，须断开一条引用：改用 `Weak<T>`，把字段设为 `null`，从容器里取出，或提供一个关闭用的方法。规则见 §16.3。
 
 READ结构体方法值 `receiver.method` 在绑定时对receiver求值一次，保存其逻辑值快照，不执行方法体。所得函数签名只包含显式参数与返回类型，结构体泛型实参先替换；原绑定后续写入不改变快照，身份句柄仍保持其身份语义。私有/protected访问在绑定处检查，声明内部可显式返回已授权的函数值，调用者不会因此取得直接成员访问权。函数值仍受所属Instance的撤销与清理约束，不隐含Sendable/no_suspend承诺。ref接收者不得退化为READ绑定。逃逸的方法值带走它的receiver，规则与闭包相同：receiver不能是借来的容器（`E0383`）、借来的大值（`E0330`）或不可复制的值（`E0383`）；只在本次调用内使用的方法值不受限制。
 
@@ -6701,7 +6703,7 @@ b
 - **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
 - **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
 - **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
-- `Error`、`Integer` 与三个 Atomic 谓词都蕴含 `Copyable`。
+- `Class`、`Error`、`Integer` 与三个 Atomic 谓词都蕴含 `Copyable`。
 
 名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
 
@@ -6736,6 +6738,36 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 ```
 ```output
 6 4 [0, 1, 2, 3]
+```
+<!-- /xr-source -->
+
+**类：`Class`**：`Class` 是内置谓词，恰为 class 类型，用户不能 implements 它；接口、struct、enum、可空类型和其他类型都不满足。它蕴含 `Copyable`，因为复制的是引用；它不蕴含 `Sendable`。`T: Class` 的值和其他对象一样，放到别处不用写 `copy`。`Weak<T>`（§16.3.2）要求它。
+
+<!-- xr-source:example generics-class -->
+```xray @run
+class Observers<T: Class> {
+    items: Array<Weak<T>> = []
+    add(item: T) { this.items.push(Weak(item)) }
+    each(run: fn(T)) {
+        for (weak in this.items) {
+            const item = weak.upgrade()
+            if (item != null) { run(item!) }
+        }
+    }
+}
+class Button {
+    label: string
+    init(label: string) { this.label = label }
+}
+
+const all = Observers<Button>()
+const save = Button("save")
+all.add(save)
+all.add(Button("gone"))
+all.each((button) => print(button.label))
+```
+```output
+save
 ```
 <!-- /xr-source -->
 
@@ -9023,9 +9055,9 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 普通对象由引用计数管理。最后一份强引用释放后销毁对象，并释放其拥有的出边。借用不会延长到 owner 之外。
 
-L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断环。L2 只登记可能成环的身份对象，包括 class、闭包环境和被捕获可变绑定的 cell。含未知函数值、未闭合泛型或未知捕获的身份类型保守视为可能成环。`string`、`Array`、`Map`、`Set` 的 backing 以及 struct、enum 值本身不登记。
+class 对象、闭包和被捕获的变量可以成环，编译器不拒绝这样的类型。环里的对象互相持有，所以不会释放，它们的字段也不会释放。没有 tracing GC，没有后台收集，任务结束时也不清理。
 
-任务结束时先释放任务根，再清空已登记存活对象的拥有式出边，由普通引用计数完成销毁。发布到其他任务的登记对象在发布前脱离源任务的回收域。该机制不直接批量释放对象内存，也不提供 tracing GC。共享环和长期运行的主任务中的环不因本条获得回收保证。当前实现资格见 §17。
+断开一条引用，环就按普通引用计数释放：把这条引用改成 `Weak<T>`（§16.3.2），把字段设为 `null`，从容器里取出，或提供一个关闭用的方法。文件、连接这类资源不依赖对象释放，用 `defer` 关闭。
 
 #### 16.3.1 引用计数带与执行内永生值
 
@@ -9035,7 +9067,53 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。锁的写回调是例外：回调期间只有一个任务能到达锁里的值，计数为 −1 的值对象可以留在共享带内原地修改，放进去的值先完成提升。
 
-身份对象、驻留缓存和 weak 句柄遵循同一发布不变量。weak 句柄在跨任务前提升，共享 weak 操作使用原子同步。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
+身份对象、驻留缓存和弱引用遵循同一发布不变量。发布一个弱引用时，它指向的对象若仍只属于本任务，也一起提升，因为拿到弱引用的任务可以由它取得对象。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
+
+#### 16.3.2 弱引用：`Weak<T>`
+
+`Weak<T>` 是 prelude 类，它指向一个对象，但不让这个对象继续存活。`T` 必须是 class（约束 `Class`，§9.2），不能是接口、struct 或可空类型。
+
+| 成员 | 含义 |
+|---|---|
+| `Weak(target)` | 指向 `target` 的弱引用。它不算对 `target` 的引用。 |
+| `upgrade() -> T?` | 对象还在时返回它，返回值是一份普通引用；对象已经释放时返回 `null`。 |
+
+<!-- xr-source:example runtime-weak-reference -->
+```xray @run
+class Node {
+    name: string
+    children: Array<Node> = []
+    parent: Weak<Node>? = null
+    init(name: string) { this.name = name }
+    add(child: Node) {
+        child.parent = Weak(this)
+        this.children.push(child)
+    }
+}
+
+fn parentOf(node: Node) -> string {
+    const parent = node.parent?.upgrade()
+    return parent == null ? "none" : parent!.name
+}
+
+const leaf = Node("leaf")
+fn build() {
+    const root = Node("root")
+    root.add(leaf)
+    print(parentOf(leaf))
+}
+build()
+print(parentOf(leaf))
+```
+```output
+root
+none
+```
+<!-- /xr-source -->
+
+- 最后一份普通引用释放时，对象当场销毁，它的字段随之释放。此后 `upgrade()` 总是返回 `null`，不会指向后来用了同一块内存的对象。
+- `Weak<T>` 是普通的值，可以放进变量、字段、容器和闭包，也可以是 `Weak<T>?`。复制后的两份指向同一个对象。
+- `T` 是 Sendable 时 `Weak<T>` 也是，可以传给其他任务。一个任务调用 `upgrade()`、另一个任务同时释放最后一份引用时，`upgrade()` 或者返回对象并使它继续存活，或者返回 `null`。
 
 ### 16.4 协程调度
 
@@ -9143,7 +9221,7 @@ child.wait()
 
 #### 16.9.4 引用计数提升点
 
-发布方在其他任务可观察之前完成可达本地对象的提升，已共享子图直接复用。共享可变身份在后续安装新值时也保持该不变量。提升同时使已登记对象脱离源任务回收域，计数带与独占修改规则见 §16.3.1。
+发布方在其他任务可观察之前完成可达本地对象的提升，已共享子图直接复用。共享可变身份在后续安装新值时也保持该不变量。计数带与独占修改规则见 §16.3.1。
 
 | 提升点 | 发布边界 |
 |--|--|
@@ -9533,13 +9611,13 @@ Checked与Program、值和调用边界使用§17.6的现行版本，不接受先
 
 间接调用仍发布同一可恢复 CALL action，携带借用的函数值；唯一帧驱动器把环境前缀和显式实参复制到新帧。在新帧完成拥有前，调用方帧继续保活环境；挂起、抛出、取消和返回沿用统一清理。宿主函数调用入口同样保留捕获和实参，再释放前次结果。实例 stop/free 撤销执行准入，但外逃环境和值仍可读取、复制和释放。
 
-该内部合同不把 var 变成按值捕获，也不授予 Sendable、noescape 或 no_suspend。普通 var 的共享 cell、循环回收及源码闭包生产入口须分别接通并验收；内部构造通过不代表源码闭包完成。唯一现行协议由§17.6列出的实现常量定义，旧版本拒绝。
+该内部合同不把 var 变成按值捕获，也不授予 Sendable、noescape 或 no_suspend。普通 var 的共享 cell 及源码闭包生产入口须分别接通并验收；内部构造通过不代表源码闭包完成。唯一现行协议由§17.6列出的实现常量定义，旧版本拒绝。
 
 ### 17.19 XIR 共享捕获 cell
 
 内部cell类型编码为`0x40000000 | 元素类型`；元素是非unit普通值类型或作用域内类型参数，不允许cell嵌套。它是实现能力，不是源码类型或Sendable证明；公开callable签名及模块槽不暴露cell，私有实现的捕获参数前缀可携带cell。Checked替换保留包装并复验元素，Lowered只接收闭合元素。局部绑定是其自身类型的根，不是cell：LOCAL_NEW声明根并接管初值，初值另有所有者时先COPY；PLACE_BORROW从根得到cell，供捕获、ref实参和模块槽使用。PLACE_READ产生拥有式逻辑副本，PLACE_WRITE先复制新值、再交换并drop旧值；失败不改变内容。
 
-普通var捕获保留同一共享存储身份，所有别名看到相同更新；读取结果自身仍具有值语义。cell RC始终原子，但内容访问只获当前Instance单宿主线程准入，不授予跨worker或原子换值承诺。cell内函数与捕获的cell必须属于同一实例值域，不能经cell绕过函数能力的实例隔离。最后引用释放使用现有无分配工作链处理内容，不递归销毁环境。强环仍可能形成，可在保留owner时显式断环；不可达强环回收保持OPEN，不引入收集器，也不据此声称所有合法图无泄漏。
+普通var捕获保留同一共享存储身份，所有别名看到相同更新；读取结果自身仍具有值语义。cell RC始终原子，但内容访问只获当前Instance单宿主线程准入，不授予跨worker或原子换值承诺。cell内函数与捕获的cell必须属于同一实例值域，不能经cell绕过函数能力的实例隔离。最后引用释放使用现有无分配工作链处理内容，不递归销毁环境。强环可以形成，由程序断开（§16.3）；不引入收集器。
 
 当前唯一协议遵循§17.6，无旧版本读取或ABI适配。源码var不得以快照冒充共享cell。
 ### 17.20 定宽整数运行时基础
@@ -11017,7 +11095,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 等待结果 | 无直接等价（通过 channel/WaitGroup） | `await t`、`Task.all([...])`、`Task.first([...])` |
 | Channel | 内置 `chan T`，`<-` 操作符 | `Sender<T>`、`Receiver<T>` 两端，方法 `send`/`recv`/`trySend`/`tryRecv` |
 | select 分支 | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
-| 内存管理 | 三色并发 tracing GC | execution-local 引用计数，无环收集器；环由静态证明/`weak`/物理协程回收域封顶三层处理。已发布 const 根与同步句柄使用 verified shared domain |
+| 内存管理 | 三色并发 tracing GC | 引用计数，无环收集器；环由程序断开：`Weak<T>`、清空字段或关闭用的方法（§16.3）。已发布 const 根与同步句柄使用 verified shared domain |
 | 类与继承 | 无（仅 struct + interface） | class 支持继承 |
 | 泛型 | 1.18+ 有 | 有；按具体类型或后端表示单态化 |
 
@@ -11072,7 +11150,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | **coroutine** | 协程：用户态可暂停/恢复的执行流 |
 | **defer** | 静态延迟清理：在跨越所属词法作用域的每条退出边上按 LIFO 执行（见 §4.9） |
 | **enum** | 枚举类型（见 §5.6） |
-| **GC** | Garbage Collection 的泛称；Xray 没有 tracing GC 或环收集器。对象死亡只由引用计数决定，因此回收点精确；引用环不被收集，而是在类型图上被静态排除、用 `weak` 字段断开，或以所属 execution-local 回收域为上界随 physical coroutine 结束批量处置残余图（§16.8） |
+| **GC** | Garbage Collection 的泛称；Xray 没有 tracing GC 或环收集器。对象死亡只由引用计数决定，因此回收点精确；引用环不被收集，由程序断开一条引用，例如改用 `Weak<T>`（§16.3） |
 | **safepoint** | 调度器可检查抢占、取消或挂起状态的安全位置 |
 | **goroutine** | xray 中称作协程 (coroutine)，由 `go CallExpr` 启动；内联逻辑写作被立即调用的 lambda |
 | **hoisting** | 提升：声明在使用前被隐式定义 |

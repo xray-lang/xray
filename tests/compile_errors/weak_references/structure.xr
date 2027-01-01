@@ -1,0 +1,3 @@
+// A struct is a value: nothing but its own place holds it.
+struct P { x: i64 }
+const w = Weak(P{x: 1})

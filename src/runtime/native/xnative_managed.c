@@ -190,6 +190,10 @@ XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManaged
 /* The literal registry caches program-owned bytes; its lazy first use is
  * not a guest heap allocation. A thawed copy has a fresh ordinary header. */
 static const uint32_t literal_backing = UINT32_C(0x40000000);
+/* The contents of this object are gone; its weak references still hold the
+ * block. The bits below count them. */
+static const uint32_t contents_gone = UINT32_C(0x20000000);
+static const uint32_t weak_references = UINT32_C(0x1fffffff);
 XR_FUNCDEF void xrt_managed_mark_literal_pending(XrtManagedHeader *value) {
     if (!value->ops->billing->tracks_live_values) return;
     XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only the unpublished literal is classified");
@@ -473,6 +477,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, X
             slot->plan.payload_owners = owners;
             slot->plan.publication.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
+            slot->plan.weak_offset = 0;
             slot->plan.synchronized = false;
             slot->plan.resident = false;
             slot->plan.value = false;
@@ -529,6 +534,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     else plan->publication.share_payload = NULL;
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
+    plan->weak_offset = 0;
     plan->synchronized = synchronized;
     plan->resident = false;
     plan->value = value;
@@ -571,6 +577,15 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_handle(XrtBillingOwner *ow
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(spec && !spec->child_count && !spec->tail_child_count, "a handle type declares no owned fields");
     return xrt_runtime_type_plan_new_dynamic(owner, spec, handle_owners, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_weak(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, size_t target_offset, XrtRuntimeTypePlan **output) {
+    XRT_PROVEN(spec && target_offset >= sizeof(XrtManagedHeader) && target_offset % alignof(XrtManagedHeader *) == 0 &&
+        target_offset <= UINT32_MAX && target_offset <= spec->fixed_size - sizeof(XrtManagedHeader *),
+        "a weak type names its object in its own row");
+    XrtManagedStatus status = xrt_runtime_type_plan_new_handle(owner, spec, output);
+    if (status == XRT_MANAGED_OK) (*output)->weak_offset = (uint32_t)target_offset;
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
@@ -992,11 +1007,43 @@ static bool retirement_next(XrtManagedHeader *value, XrtManagedHeader *parent,
     return true;
 }
 
+static void managed_block_free(XrtManagedHeader *value, size_t bytes) {
+    XrtManagedOps *ops = (XrtManagedOps *)value->ops;
+    billing_free_aligned(ops->billing, value, bytes, ops->plan->spec.alignment);
+    object_refs_drop(ops);
+}
+/* Whether weak references keep the block of an object that lost its contents.
+ * The last of them then frees it. Only an owner adds one, so an object without
+ * any here gets none. */
+static bool weak_outlives(XrtManagedHeader *value) {
+    return XR_UNLIKELY(atomic_load_explicit(&value->flags, memory_order_acquire) & weak_references) &&
+        (atomic_fetch_or_explicit(&value->flags, contents_gone, memory_order_acq_rel) & weak_references);
+}
+XR_FUNCDEF bool xrt_managed_weak_retain(XrtManagedHeader *value) {
+    XRT_PROVEN(value && xr_signed_rc_read(&value->references), "an owner makes a weak reference");
+    uint32_t flags = atomic_load_explicit(&value->flags, memory_order_relaxed);
+    do {
+        if ((flags & weak_references) == weak_references) return false;
+    } while (!atomic_compare_exchange_weak_explicit(&value->flags, &flags, flags + 1,
+        memory_order_relaxed, memory_order_relaxed));
+    return true;
+}
+XR_FUNCDEF void xrt_managed_weak_drop(XrtManagedHeader *value) {
+    const uint32_t before = atomic_fetch_sub_explicit(&value->flags, 1, memory_order_acq_rel);
+    XR_CHECK(before & weak_references, "a weak reference is given back once");
+    if ((before & weak_references) != 1 || !(before & contents_gone)) return;
+    size_t bytes;
+    XR_CHECK(allocation_extent(value->ops->plan, value, &bytes), "an object keeps its extent after its contents");
+    managed_block_free(value, bytes);
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_weak_upgrade(XrtManagedHeader *value, bool *alive) {
+    *alive = xr_signed_rc_retain(&value->references);
+    return *alive || !xr_signed_rc_read(&value->references) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
+}
+
 static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHeader *parent,
     size_t children, size_t bytes, bool committed) {
-    XrtManagedOps *ops = (XrtManagedOps *)value->ops;
-    XrtBillingOwner *owner = ops->billing;
-    const XrtRuntimeTypePlan *plan = ops->plan;
+    const XrtRuntimeTypePlan *plan = value->ops->plan;
     if (XR_UNLIKELY(plan->resident)) {
         plan->spec.drop_payload(value, plan->spec.code.context);
         return parent;
@@ -1010,8 +1057,7 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
     }
     if (plan->spec.drop_payload) plan->spec.drop_payload(value, plan->spec.code.context);
     if (committed) live_value_retire(value, bytes);
-    billing_free_aligned(owner, value, bytes, plan->spec.alignment);
-    object_refs_drop(ops);
+    if (!weak_outlives(value)) managed_block_free(value, bytes);
     return parent;
 }
 static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes, bool committed) {

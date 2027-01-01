@@ -64,6 +64,9 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage 
 /* The field row of a live instance whose class has a subclass that keeps the
  * row further from the header. */
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
+/* A new owner of the object that a weak reference names, or NULL once that
+ * object has no owner. */
+XRAY_API XrtManagedHeader *xrt_native_weak_upgrade(const XrtManagedHeader *, uint32_t source_id);
 /* The value of a guarded field leaves INSTANCE, which the caller has locked,
  * and one is there again. The code in between does not suspend. */
 XRAY_API void xrt_native_guard_enter(void);

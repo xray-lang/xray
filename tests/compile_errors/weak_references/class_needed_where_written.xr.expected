@@ -1,0 +1,2 @@
+--> 4:8 E0358
+`Box<i64>` needs a class as its type argument: `i64` is not a class

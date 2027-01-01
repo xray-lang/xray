@@ -1,0 +1,9 @@
+// A context key carries a weak reference.
+class Conf implements Sendable { const n: i64
+    init(n: i64) { this.n = n } }
+const conf = Conf(12)
+const key = ContextKey<Weak<Conf>>(Weak(conf))
+fn read() -> i64 { return key.get().upgrade()!.n }
+print(read())
+const other = Conf(13)
+provide (key: Weak(other)) { print(read()) }

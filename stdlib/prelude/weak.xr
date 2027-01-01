@@ -1,0 +1,10 @@
+// A reference to an object that does not keep the object alive. Breaking a
+// cycle takes one of them: a child names its parent with a Weak. Tasks can
+// share it when they can share the object.
+export class Weak<T: Class> implements Sendable {
+    private const _target: T
+
+    init(target: T) { this._target = target }
+    // The object, which the result keeps alive, or null when nothing else did.
+    upgrade() -> T? { return __weakUpgrade(this) }
+}

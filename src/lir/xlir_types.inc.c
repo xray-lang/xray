@@ -1282,9 +1282,17 @@ XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
     const XrLirRecordField *chain = lir_role_field(m, type, XR_LIR_TYPE_ROLE_CONTEXT, &identity);
     return chain && chain->type == XR_LIR_I64 && chain->flags == XR_LIR_RECORD_PRIVATE;
 }
+XR_FUNC XrLirType xr_lir_weak_target(const XrLirModule *m, XrLirType type) {
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *target = lir_role_field(m, type, XR_LIR_TYPE_ROLE_WEAK, &identity);
+    return target && target->flags == XR_LIR_RECORD_PRIVATE && xr_lir_class_payload(m, target->type, NULL) ?
+        target->type : XR_LIR_TYPE_INVALID;
+}
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *m, XrLirType type) {
     XrLirRecordIdentity identity;
     XrLirType payload;
+    const XrLirType target = xr_lir_weak_target(m, type);
+    if (target != XR_LIR_TYPE_INVALID) return xr_lir_task_class_argument(m, target);
     return type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(m, type, &payload) && !xr_lir_class_parent(m, type) &&
         !xr_lir_class_storage(m, type) && xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK &&
         identity.role == XR_LIR_TYPE_ROLE_SHARED && !xr_lir_net_argument_storage(m, type);

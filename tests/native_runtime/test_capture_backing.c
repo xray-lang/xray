@@ -226,6 +226,8 @@ static void cross_root_cell_guard(void) {
     OK(SLOT_INTO(f.frame, 4, xrt_string_backing_create(&f.types,"added",5,0, &slot_out)));
     XrtStringBacking *key = (XrtStringBacking *)borrow(&f,4);
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,key,42}; bool removed = true;
+    /* The guard leaves the rest of the word alone. This bit counts weak
+     * references, so it is taken back before the Cell ends. */
     atomic_store(&cell->managed.flags,UINT32_C(0x1000));
     f.audit.guard_cell=cell; f.audit.other_frame=other_frame;
     f.audit.guard_retiring=first;
@@ -281,6 +283,7 @@ static void cross_root_cell_guard(void) {
     CHECK(!cell->value && xr_signed_rc_read(&lent->references)>=1);
     OK(xrt_place_move_replace(binding,(XrtPlace){.frame=f.frame,.slot=5,.nulls=XRT_PLACE_NONNULL},NULL));
     CHECK(cell->value==lent && !borrow(&f,5) && atomic_load(&cell->managed.flags)==UINT32_C(0x1000));
+    atomic_store(&cell->managed.flags,0);
     OK(xrt_managed_root_destroy(&other)); fixture_done(&f);
     puts("one Cell guard spans Roots, callbacks, copy edges, creator retirement and precise OOM refunds");
 }

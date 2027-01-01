@@ -70,6 +70,14 @@ static XrtManagedStatus publication_enqueue_slot(void *context, XrtManagedHeader
     return publication_enqueue(context, owner);
 }
 
+/* The object that OWNER names without owning it. Its last owner may drop it at
+ * any time, unless it is still local to this task. */
+static XrtManagedHeader *weak_target(const XrtManagedHeader *owner) {
+    const size_t offset = owner->ops->plan->weak_offset;
+    XrtManagedHeader *target = NULL;
+    if (offset) memcpy(&target, (const unsigned char *)owner + offset, sizeof(target));
+    return target;
+}
 static XrtManagedStatus publication_expand(XrtManagedPublication *publication, XrtManagedHeader *owner) {
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
     if (plan->synchronized) return XRT_MANAGED_OK;
@@ -81,6 +89,8 @@ static XrtManagedStatus publication_expand(XrtManagedPublication *publication, X
         XrtManagedStatus status = publication_enqueue(publication, child_read(owner, index));
         if (status != XRT_MANAGED_OK) return status;
     }
+    XrtManagedHeader *named = weak_target(owner);
+    if (named && xr_signed_rc_read(&named->references) > 0) return publication_insert(publication, named);
     return plan->payload_owners ? plan->payload_owners(owner, plan->spec.code.context,
         publication_enqueue_slot, publication) : XRT_MANAGED_OK;
 }

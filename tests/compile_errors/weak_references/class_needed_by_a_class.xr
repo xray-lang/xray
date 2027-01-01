@@ -1,0 +1,4 @@
+// The constraint Class holds for the type argument that a call infers.
+class Box<T: Class> { v: T
+    init(v: T) { this.v = v } }
+const b = Box(1)

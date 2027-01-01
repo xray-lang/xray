@@ -24,9 +24,9 @@ order: 017
 
 普通对象由引用计数管理。最后一份强引用释放后销毁对象，并释放其拥有的出边。借用不会延长到 owner 之外。
 
-L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断环。L2 只登记可能成环的身份对象，包括 class、闭包环境和被捕获可变绑定的 cell。含未知函数值、未闭合泛型或未知捕获的身份类型保守视为可能成环。`string`、`Array`、`Map`、`Set` 的 backing 以及 struct、enum 值本身不登记。
+class 对象、闭包和被捕获的变量可以成环，编译器不拒绝这样的类型。环里的对象互相持有，所以不会释放，它们的字段也不会释放。没有 tracing GC，没有后台收集，任务结束时也不清理。
 
-任务结束时先释放任务根，再清空已登记存活对象的拥有式出边，由普通引用计数完成销毁。发布到其他任务的登记对象在发布前脱离源任务的回收域。该机制不直接批量释放对象内存，也不提供 tracing GC。共享环和长期运行的主任务中的环不因本条获得回收保证。当前实现资格见 §17。
+断开一条引用，环就按普通引用计数释放：把这条引用改成 `Weak<T>`（§16.3.2），把字段设为 `null`，从容器里取出，或提供一个关闭用的方法。文件、连接这类资源不依赖对象释放，用 `defer` 关闭。
 
 #### 16.3.1 引用计数带与执行内永生值
 
@@ -36,7 +36,53 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。锁的写回调是例外：回调期间只有一个任务能到达锁里的值，计数为 −1 的值对象可以留在共享带内原地修改，放进去的值先完成提升。
 
-身份对象、驻留缓存和 weak 句柄遵循同一发布不变量。weak 句柄在跨任务前提升，共享 weak 操作使用原子同步。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
+身份对象、驻留缓存和弱引用遵循同一发布不变量。发布一个弱引用时，它指向的对象若仍只属于本任务，也一起提升，因为拿到弱引用的任务可以由它取得对象。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
+
+#### 16.3.2 弱引用：`Weak<T>`
+
+`Weak<T>` 是 prelude 类，它指向一个对象，但不让这个对象继续存活。`T` 必须是 class（约束 `Class`，§9.2），不能是接口、struct 或可空类型。
+
+| 成员 | 含义 |
+|---|---|
+| `Weak(target)` | 指向 `target` 的弱引用。它不算对 `target` 的引用。 |
+| `upgrade() -> T?` | 对象还在时返回它，返回值是一份普通引用；对象已经释放时返回 `null`。 |
+
+<!-- xr-source:example runtime-weak-reference -->
+```xray @id=runtime-weak-reference @run
+class Node {
+    name: string
+    children: Array<Node> = []
+    parent: Weak<Node>? = null
+    init(name: string) { this.name = name }
+    add(child: Node) {
+        child.parent = Weak(this)
+        this.children.push(child)
+    }
+}
+
+fn parentOf(node: Node) -> string {
+    const parent = node.parent?.upgrade()
+    return parent == null ? "none" : parent!.name
+}
+
+const leaf = Node("leaf")
+fn build() {
+    const root = Node("root")
+    root.add(leaf)
+    print(parentOf(leaf))
+}
+build()
+print(parentOf(leaf))
+```
+```output
+root
+none
+```
+<!-- /xr-source -->
+
+- 最后一份普通引用释放时，对象当场销毁，它的字段随之释放。此后 `upgrade()` 总是返回 `null`，不会指向后来用了同一块内存的对象。
+- `Weak<T>` 是普通的值，可以放进变量、字段、容器和闭包，也可以是 `Weak<T>?`。复制后的两份指向同一个对象。
+- `T` 是 Sendable 时 `Weak<T>` 也是，可以传给其他任务。一个任务调用 `upgrade()`、另一个任务同时释放最后一份引用时，`upgrade()` 或者返回对象并使它继续存活，或者返回 `null`。
 
 ### 16.4 协程调度
 
@@ -144,7 +190,7 @@ child.wait()
 
 #### 16.9.4 引用计数提升点
 
-发布方在其他任务可观察之前完成可达本地对象的提升，已共享子图直接复用。共享可变身份在后续安装新值时也保持该不变量。提升同时使已登记对象脱离源任务回收域，计数带与独占修改规则见 §16.3.1。
+发布方在其他任务可观察之前完成可达本地对象的提升，已共享子图直接复用。共享可变身份在后续安装新值时也保持该不变量。计数带与独占修改规则见 §16.3.1。
 
 | 提升点 | 发布边界 |
 |--|--|
@@ -204,9 +250,9 @@ A cross-task boundary preserves logical copies of copyable Sendable values, whil
 
 Reference counting manages ordinary objects. Releasing the final strong reference destroys the object and releases its owned outgoing edges. A loan cannot outlive its owner.
 
-L0 determines potential cycles after specialization, and L1 permits explicit cycle breaking with `weak`. L2 registers only potentially cyclic identity objects, including classes, closure environments and cells of captured mutable bindings. Identity types with unknown function values, unresolved generics or unknown captures are conservatively potentially cyclic. The backing of `string`, `Array`, `Map` and `Set`, and struct or enum values themselves, are unregistered.
+Objects of classes, closures and captured variables can form a cycle, and the compiler does not refuse such types. The objects of a cycle hold each other, so neither they nor their fields are released. There is no tracing GC and no collection in the background, and the end of a task cleans nothing up.
 
-At task completion, task roots are released first, then owned outgoing edges of registered live objects are cleared, allowing ordinary reference counting to destroy them. Registered objects published to another task leave the source task's reclamation domain before publication. This mechanism clears edges and leaves memory release to reference counting. It provides no tracing GC. Shared cycles and cycles in a long-running main task receive no reclamation guarantee from this rule. Current implementation qualification is specified in §17.
+Once one reference is gone, ordinary reference counting releases the cycle: make that reference a `Weak<T>` (§16.3.2), set the field to `null`, take the object out of its container, or offer a method that closes the group. Resources such as files and connections do not wait for an object to be released: close them in a `defer`.
 
 #### 16.3.1 Reference-Count Bands and Execution-Lifetime Immortal Values
 
@@ -216,7 +262,53 @@ The count also reserves an immortal value band for publication of module constan
 
 Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1. The writing callback of a lock is an exception: only one task can reach the value in the lock while the callback runs, so a value object with count −1 may be mutated in place and stay in the shared band, and a value is promoted before it is put in.
 
-Identity objects, intern caches and weak handles obey the same publication invariant. Weak handles are promoted before crossing tasks, and shared weak operations use atomic synchronization. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
+Identity objects, intern caches and weak references obey the same publication invariant. When a weak reference is published, the object that it names is promoted with it if it still belongs to this task alone, because a task that has the reference can get the object from it. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
+
+#### 16.3.2 Weak References: `Weak<T>`
+
+`Weak<T>` is a prelude class. It names an object without keeping it alive. `T` has to be a class (the constraint `Class`, §9.2), not an interface, a struct or a nullable type.
+
+| Member | Meaning |
+|---|---|
+| `Weak(target)` | A weak reference to `target`. It does not count as a reference to it. |
+| `upgrade() -> T?` | The object, as an ordinary reference, while the object exists; `null` once it has been released. |
+
+<!-- xr-source:example runtime-weak-reference -->
+```xray @id=runtime-weak-reference @run
+class Node {
+    name: string
+    children: Array<Node> = []
+    parent: Weak<Node>? = null
+    init(name: string) { this.name = name }
+    add(child: Node) {
+        child.parent = Weak(this)
+        this.children.push(child)
+    }
+}
+
+fn parentOf(node: Node) -> string {
+    const parent = node.parent?.upgrade()
+    return parent == null ? "none" : parent!.name
+}
+
+const leaf = Node("leaf")
+fn build() {
+    const root = Node("root")
+    root.add(leaf)
+    print(parentOf(leaf))
+}
+build()
+print(parentOf(leaf))
+```
+```output
+root
+none
+```
+<!-- /xr-source -->
+
+- When the last ordinary reference goes, the object is destroyed there and then, and its fields are released. From then on `upgrade()` returns `null`; it never names an object that took the same memory later.
+- A `Weak<T>` is an ordinary value. It can stand in a variable, a field, a container and a closure, and it can be a `Weak<T>?`. Two copies name the same object.
+- A `Weak<T>` is Sendable when `T` is, and can then be passed to another task. When one task calls `upgrade()` while another releases the last reference, `upgrade()` either returns the object and keeps it alive, or returns `null`.
 
 ### 16.4 Coroutine Scheduling
 
@@ -324,7 +416,7 @@ The following establish **no** happens-before and must not be used to synchronis
 
 #### 16.9.4 Reference-Count Promotion Points
 
-The publisher promotes reachable local objects before another task can observe them, reusing already-shared subgraphs. Shared mutable identities preserve this invariant when installing new values later. Promotion also removes registered objects from the source task's reclamation domain. Count bands and exclusive mutation follow §16.3.1.
+The publisher promotes reachable local objects before another task can observe them, reusing already-shared subgraphs. Shared mutable identities preserve this invariant when installing new values later. Count bands and exclusive mutation follow §16.3.1.
 
 | Promotion point | Publication boundary |
 |--|--|

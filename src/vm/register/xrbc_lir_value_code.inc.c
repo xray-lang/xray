@@ -798,6 +798,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_ADOPT:
         /* Retaining retag into the union's nominal class row. */
         access.operation = XR_RBC_VALUE_CLASS_ADOPT; break;
+    case XR_LIR_WEAK_UPGRADE: access.operation = XR_RBC_VALUE_WEAK_UPGRADE; break;
     case XR_LIR_CLASS_IS: {
         /* Translate the verified target class LIR type to its one-based image id. */
         const XrtValuePlan *plan = NULL; uint32_t target = 0;

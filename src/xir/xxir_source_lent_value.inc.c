@@ -23,9 +23,11 @@ typedef enum SourceKeeper {
 } SourceKeeper;
 
 /* Whether a type parameter stands for types that this file knows nothing of.
- * An integer is an integer whichever type it has. */
+ * An integer is an integer whichever type it has, and an object is an object
+ * whichever class it is of. */
 static bool source_type_is_open(SourceContext *ctx, XrXirType type) {
-    return xr_xir_type_is_parameter(type) && !source_is_integer_parameter(ctx, type);
+    return xr_xir_type_is_parameter(type) && !source_is_integer_parameter(ctx, type) &&
+        !source_parameter_promises(ctx, type, XR_XIR_CONSTRAINT_CLASS);
 }
 
 static bool source_container_open(void *context, XrXirType type) {

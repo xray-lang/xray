@@ -58,6 +58,8 @@ XR_RBC_VALUE_OP(CLASS_WRITE, inline)
 /* Class-identity union observation: ADOPT retains a handle under another
  * nominal class row; IS tests the live handle's nominal identity. */
 XR_RBC_VALUE_OP(CLASS_ADOPT, class_adopt)
+/* The object that the weak reference in source names, or null. */
+XR_RBC_VALUE_OP(WEAK_UPGRADE, weak_upgrade)
 XR_RBC_VALUE_OP(CLASS_IS, class_is)
 /* Tagged sum over one stored tag and one active owner-free variant payload.
  * SUM_NEW names its variant in index and its fields in the argument span;

@@ -13,10 +13,18 @@
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
+/* The classes that the prelude writes out in source. */
+static const struct SourcePreludeClass { const char *name; int parameters; } source_prelude_classes[] = {
+    {"ContextKey", 1}, {"Context", 0}, {"Range", 1}, {"Weak", 1},
+};
+static const struct SourcePreludeClass *source_prelude_class(SourceContext *ctx, SourceNode *node, const char *name) {
+    for (size_t i = 0; i < sizeof(source_prelude_classes) / sizeof(*source_prelude_classes); ++i)
+        if (source_text_same(ctx, node, name, source_prelude_classes[i].name)) return &source_prelude_classes[i];
+    return NULL;
+}
 /* The types that the prelude writes out in source. */
 static bool source_prelude_written_name(SourceContext *ctx,SourceNode *node,const char *name) {
-    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||
-        source_text_same(ctx,node,name,"Context") || source_text_same(ctx,node,name,XIR_TASK_FAILURE_NAME) ||
+    return source_prelude_class(ctx,node,name) || source_text_same(ctx,node,name,XIR_TASK_FAILURE_NAME) ||
         source_text_same(ctx,node,name,XIR_TASK_FAILURES_NAME);
 }
 static bool source_json_enum_syntax(SourceContext *ctx, const SourceNode *declaration,
@@ -105,24 +113,11 @@ static SourceName *source_prelude_lookup(SourceContext *ctx,const char *name) {
 static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNominalDeclaration *record) {
     if (!ctx->prelude_module || ctx->module!=ctx->prelude_module-1) return true;
     const bool owned=source_module_declares(ctx,ctx->module,symbol->node);
-    if(source_text_same(ctx,symbol->node,symbol->name,"ContextKey")) {
-        if (!owned || source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS || record->kind != XR_XIR_NOMINAL_CLASS ||
-            record->exported != 1 || source_class_decl_form(ctx, symbol->node).type_param_count != 1)
-            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical ContextKey source owner is invalid");
-        return true;
-    }
-    if(source_text_same(ctx,symbol->node,symbol->name,"Context")) {
-        if (!owned || source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS || record->kind != XR_XIR_NOMINAL_CLASS ||
-            record->exported != 1 || source_class_decl_form(ctx, symbol->node).type_param_count)
-            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Context source owner is invalid");
-        return true;
-    }
-    if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {
-        if(!owned || source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS || record->kind!=XR_XIR_NOMINAL_CLASS ||
-            record->exported!=1 || source_class_decl_form(ctx, symbol->node).type_param_count!=1)
-            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Range source owner is invalid");
-        return true;
-    }
+    const struct SourcePreludeClass *written=source_prelude_class(ctx,symbol->node,symbol->name);
+    if (written)
+        return (owned && source_item(ctx, symbol->node) == XR_HIR_DEF_CLASS && record->kind == XR_XIR_NOMINAL_CLASS &&
+            record->exported == 1 && source_class_decl_form(ctx, symbol->node).type_param_count == written->parameters) ||
+            source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"the source owner of a prelude class is invalid");
     const bool failures=source_text_same(ctx,symbol->node,symbol->name,XIR_TASK_FAILURES_NAME);
     if (failures || source_text_same(ctx,symbol->node,symbol->name,XIR_TASK_FAILURE_NAME)) {
         const int parameters=!symbol->node ? 0 : failures ? source_enum_decl_form(ctx,symbol->node).type_param_count :

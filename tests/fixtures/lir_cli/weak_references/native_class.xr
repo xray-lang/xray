@@ -1,0 +1,13 @@
+// A class whose storage belongs to the runtime can be named weakly.
+import sys
+import runtime
+fn run() {
+    var m: sys.OsMutex? = sys.OsMutex()
+    const w = Weak(m!)
+    w.upgrade()!.withLock(() => print(5))
+    m = null
+    print(w.upgrade() == null)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

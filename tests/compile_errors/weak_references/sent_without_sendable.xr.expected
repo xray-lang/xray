@@ -1,0 +1,2 @@
+--> 5:7 E0358
+the Task argument `w` must be Sendable: in field `_target` of `Weak<A>`, class `A` does not implement Sendable

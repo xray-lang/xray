@@ -453,6 +453,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
         case XR_LIR_CONTEXT_CAPTURE: return v->type==XR_LIR_I64;
         case XR_LIR_CONTEXT_SPREAD: return v->type==XR_LIR_UNIT && xr_lir_context_class(m,a);
+        case XR_LIR_WEAK_UPGRADE: {
+            const XrLirType target = xr_lir_weak_target(m, a);
+            XrLirTypeView shape;
+            return target != XR_LIR_TYPE_INVALID && xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
+                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == target;
+        }
         case XR_LIR_CLASS_ADOPT: {
             XrLirTypeView target;
             return v->operand_count == 1 && xr_lir_type_view(m, v->type, &target) == XR_LIR_OK &&
@@ -486,7 +492,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return true;
         }
         case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD: {
-            if (v->op == XR_LIR_CLASS_FIELD) a = xr_lir_field_host(m, a);
+            if (v->op == XR_LIR_CLASS_FIELD) {
+                if (xr_lir_weak_target(m, a) != XR_LIR_TYPE_INVALID) return false;
+                a = xr_lir_field_host(m, a);
+            }
             if (!a) return false;
             const XrLirRecordField *fields;
             uint32_t count;

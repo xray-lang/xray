@@ -1404,6 +1404,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[destination->type-1].kind==XRT_VALUE_CLASS && image->types[from->type-1].kind==XRT_VALUE_CLASS &&
             rbc_value_inline(module,code,a.result,true) && rbc_value_inline(module,code,a.source,false);
     }
+    case XR_RBC_VALUE_WEAK_UPGRADE: {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *from = rbc_value_home(code, a.source);
+        if (!owned || a.other || a.index || !rbc_value_inline(module, code, a.source, false) ||
+            !rbc_value_host_nullable_element(module, code, a.result) ||
+            !xrt_value_image_weak_shape(image, from->type)) return false;
+        const XrtValueImageType *row = &image->types[image->types[from->type - 1].element - 1];
+        return image->types[rbc_value_home(code, a.result)->type - 1].nullable_element ==
+            image->slots[row->first_field].type;
+    }
     case XR_RBC_VALUE_CLASS_IS: {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         const XrLirValueHome *from=rbc_value_home(code,a.source);

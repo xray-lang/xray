@@ -1,0 +1,26 @@
+// Any number of weak references keep nothing alive, and what one of them gives back does.
+import runtime
+class Item { id: i64
+    init(id: i64) { this.id = id } }
+fn look(w: Weak<Item>) -> string {
+    const item = w.upgrade()
+    return item == null ? "gone" : "item ${item!.id}"
+}
+fn run() {
+    var item: Item? = Item(7)
+    const first = Weak(item!)
+    const second = Weak(item!)
+    const third = first
+    print("${look(first)} ${look(second)} ${look(third)}")
+    const kept = second.upgrade()
+    item = null
+    print("${look(first)} ${look(second)} ${look(third)}")
+    print(kept!.id)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)
+fn died() -> Weak<Item> { return Weak(Item(1)) }
+const w = died()
+print(look(w))
+print(runtime.liveObjects() - before)

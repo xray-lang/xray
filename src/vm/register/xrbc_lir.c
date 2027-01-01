@@ -604,6 +604,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CLASS_WRITE || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
         i->op == XR_LIR_OWNER_EMPTY ||
         i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
+        i->op == XR_LIR_WEAK_UPGRADE ||
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
         i->op == XR_LIR_SUM_WIDEN ||
         xr_lir_typed_invoke(i->op) || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||

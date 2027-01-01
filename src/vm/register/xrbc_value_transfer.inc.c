@@ -647,7 +647,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return !rbc_value_holds_function(state->module,code,access.result) ||
             (rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_write(state,code,access.result,incoming));
     case XR_RBC_VALUE_TASK_LOCAL_POP: return true;
-    case XR_RBC_VALUE_CONTEXT_SPREAD: return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_CONTEXT_SPREAD: case XR_RBC_VALUE_WEAK_UPGRADE:
+        return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_TASK_LOCAL_PUSH:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_read(state, code, access.other, &incoming);

@@ -1,0 +1,12 @@
+// A module variable names an object that the program releases.
+class Service { n: i64 = 4 }
+var current: Weak<Service>? = null
+fn use() -> i64 { const s = current?.upgrade(); return s == null ? 0 : s!.n }
+fn run() {
+    const service = Service()
+    current = Weak(service)
+    print(use())
+}
+print(use())
+run()
+print(use())

@@ -1,0 +1,21 @@
+// A task holds the last weak reference to an object that another task has released.
+import runtime
+class Box implements Sendable { const n: i64
+    init(n: i64) { this.n = n } }
+fn hold(w: Weak<Box>, gone: Receiver<i64>) -> bool {
+    _ = gone.recv()
+    return w.upgrade() == null
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(4)
+    var tasks: Array<Task<bool>> = []
+    for (i in 0..4) {
+        const box = Box(i)
+        tasks.push(go hold(Weak(box), rx))
+    }
+    for (i in 0..4) { _ = tx.send(1) }
+    for (t in tasks) { print(await t) }
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

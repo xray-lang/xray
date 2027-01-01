@@ -1,0 +1,4 @@
+// Only upgrade gives the object back.
+class A { n: i64 = 1 }
+const a = A()
+print(Weak(a)._target.n)

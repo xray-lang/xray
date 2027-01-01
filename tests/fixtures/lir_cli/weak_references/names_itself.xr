@@ -1,0 +1,19 @@
+// An object that names itself weakly is released like any other.
+import runtime
+class Node {
+    me: Weak<Node>? = null
+    id: i64
+    init(id: i64) { this.id = id }
+    bind() { this.me = Weak(this) }
+    self() -> Node { return this.me!.upgrade()! }
+}
+fn run() {
+    const n = Node(3)
+    n.bind()
+    print(n.self().id)
+    n.self().id = 5
+    print(n.id)
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

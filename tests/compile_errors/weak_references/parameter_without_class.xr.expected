@@ -1,0 +1,2 @@
+--> 2:18 E0358
+`Weak<T>` needs a class as its type argument: nothing says that `T` is a class; add `Class` to its constraints

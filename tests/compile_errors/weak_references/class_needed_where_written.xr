@@ -1,0 +1,4 @@
+// The constraint Class holds for a type argument that is written.
+class Box<T: Class> { v: T
+    init(v: T) { this.v = v } }
+var b: Box<i64>? = null

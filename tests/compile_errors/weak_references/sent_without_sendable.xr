@@ -1,0 +1,6 @@
+// A task that got a weak reference could use the object, so the class must be Sendable.
+class A { n: i64 = 1 }
+fn f(w: Weak<A>) -> i64 { return 1 }
+const a = A()
+const t = go f(Weak(a))
+print(await t)

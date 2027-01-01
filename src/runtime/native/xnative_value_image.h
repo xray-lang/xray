@@ -47,6 +47,22 @@ static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint
         !memcmp(image->names+field->name_offset,"_chain",field->name_length) &&
         image->types[field->type-1].kind==XRT_VALUE_I64;
 }
+/* The Weak class row: one immutable field named _target that holds a class
+ * instance, no parent, no storage. */
+static inline bool xrt_value_image_weak_shape(const XrtValueImage *image,uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
+    const XrtValueImageType *weak=&image->types[type-1];
+    if (weak->kind!=XRT_VALUE_CLASS || weak->flags!=XRT_VALUE_WEAK_REFERENCE || weak->class_storage ||
+        weak->class_parent || !weak->element || weak->element>image->type_count) return false;
+    const XrtValueImageType *row=&image->types[weak->element-1];
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1 || row->owned_count!=1 || row->dynamic_owners ||
+        row->size!=sizeof(XrtManagedHeader *) || row->first_field>=image->slot_count) return false;
+    const XrtValueImageSlot *field=&image->slots[row->first_field];
+    return !field->flags && field->type && field->type<=image->type_count && field->name_length==sizeof("_target")-1 &&
+        field->name_offset<=image->name_bytes && field->name_length<=image->name_bytes-field->name_offset &&
+        !memcmp(image->names+field->name_offset,"_target",field->name_length) &&
+        image->types[field->type-1].kind==XRT_VALUE_CLASS;
+}
 /* Standalone bytecode retains the exact physical class row, with an immutable
  * scalar or string field. Language-level key identity is checked before emission. */
 static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uint32_t type) {

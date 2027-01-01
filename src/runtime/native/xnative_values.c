@@ -990,6 +990,12 @@ XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *image, u
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *instance) {
     return xrt_class_payload(instance);
 }
+XRAY_API XrtManagedHeader *xrt_native_weak_upgrade(const XrtManagedHeader *weak, uint32_t source) {
+    XrtManagedHeader *object = NULL;
+    const XrtManagedStatus status = xrt_class_weak_upgrade(weak, &object);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return object;
+}
 XRAY_API void xrt_native_guard_enter(void) {
     xrt_managed_guard_enter();
 }

@@ -199,6 +199,9 @@ static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *cop
         ThawPayloadOwners thaw = {seen, copies};
         status = plan->payload_owners(value, spec->code.context, thaw_payload_slot, &thaw);
     }
+    XrtManagedHeader *named = weak_target(value);
+    if (status == XRT_MANAGED_OK && named && xr_signed_rc_read(&named->references))
+        status = publication_insert(seen, named);
     /* Values a destructor owns are known only to the type itself. */
     if (status == XRT_MANAGED_OK && spec->thaw_payload) status = spec->thaw_payload(value, spec->code.context);
     return status;

@@ -1,0 +1,4 @@
+// What upgrade gives back can be null.
+class A { n: i64 = 1 }
+const a = A()
+print(Weak(a).upgrade().n)

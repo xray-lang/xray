@@ -94,6 +94,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Task<T, E>` | 解析器内建 |
 | `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
+| `Weak<T>` | prelude |
 
 **内置 enum**
 
@@ -134,6 +135,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Class` |
 | `Comparable` |
 | `Copyable` |
 | `Equal` |
@@ -1528,6 +1530,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Task<T, E>` | resolver built-in |
 | `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
+| `Weak<T>` | prelude |
 
 **Built-in enums**
 
@@ -1568,6 +1571,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Class` |
 | `Comparable` |
 | `Copyable` |
 | `Equal` |

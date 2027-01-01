@@ -22,6 +22,8 @@ struct XrtRuntimeTypePlan {
     } publication;
     XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
+    /* Where an object names another one without owning it, or zero. */
+    uint32_t weak_offset;
     bool synchronized;
     /* Objects of a value plan change only through a unique owner, so one that
      * several holders share is never written and may become immortal. */

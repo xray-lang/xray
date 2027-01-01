@@ -56,7 +56,7 @@
 #include "../xir/xxir_view_roots_internal.h"
 #include "../xir/xxir_construction_internal.h"
 #include "../xir/xxir_target.h"
-#include "../xir/xxir_task_local_type.h"
+#include "../xir/xxir_prelude_classes.h"
 #include "../types/xty_task_result.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"

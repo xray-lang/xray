@@ -40,8 +40,10 @@ XR_FUNC bool xr_lir_fixed_field(const XrLirModule *m, XrLirType host, uint64_t f
     XrLirType row;
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
-    return xr_lir_class_payload(m, host, &row) && xr_lir_aggregate_fields(m, row, &fields, &count) == XR_LIR_OK &&
-        field < count && !(fields[field].flags & XR_LIR_RECORD_MUTABLE) && xr_lir_fixed_type(m, fields[field].type);
+    /* The object that a weak reference names can end while the reference is lent. */
+    return xr_lir_class_payload(m, host, &row) && xr_lir_weak_target(m, host) == XR_LIR_TYPE_INVALID &&
+        xr_lir_aggregate_fields(m, row, &fields, &count) == XR_LIR_OK && field < count &&
+        !(fields[field].flags & XR_LIR_RECORD_MUTABLE) && xr_lir_fixed_type(m, fields[field].type);
 }
 XR_FUNC bool xr_lir_internal_fixed_part(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     return v->op == XR_LIR_PART && v->bits && v->operand_count == 1 &&

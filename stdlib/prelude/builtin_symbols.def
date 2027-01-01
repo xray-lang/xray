@@ -140,6 +140,7 @@ XR_BUILTIN_PRELUDE_TYPE("Set",           1, XR_TSET,      GENERIC_1)
  * is owned by the Array / [T; N] / string it borrows from. */
 XR_BUILTIN_PRELUDE_TYPE("Slice",         1, 0,            GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("Thread",        1, XR_TTHREAD,   GENERIC_1)
+XR_BUILTIN_PRELUDE_TYPE("Weak",          1, XR_TINSTANCE, GENERIC_1)
 
 /* ========== Prelude types declared in the standard library ==========
  * A prelude name whose declaration lives in a standard library module: the
@@ -251,6 +252,7 @@ XR_BUILTIN_PREDICATE("AtomicNumber", 0, ATOMIC_NUMBER)
 XR_BUILTIN_PREDICATE("AtomicBoolean", 0, ATOMIC_BOOLEAN)
 XR_BUILTIN_PREDICATE("Copyable", 0, COPYABLE)
 XR_BUILTIN_PREDICATE("Integer", 0, INTEGER)
+XR_BUILTIN_PREDICATE("Class", 0, CLASS)
 /* Every enum value satisfies Error, and nothing else does: `throw` already
  * requires an enum error value (E0370), so this is the type of "the error a
  * body raised" -- what `catch (e)` binds and TaskResult.Error stores physically.

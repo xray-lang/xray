@@ -1,0 +1,2 @@
+--> 4:15 E0324
+values of this type cannot be compared with `==`. Add '@derive(Eq)' or declare 'operator =='

@@ -10,7 +10,7 @@
  *   Nominal identity is insufficient: every value field contributes, after
  *   the actual field projection has matched its owning declaration.
  */
-#include "xxir_task_local_type.h"
+#include "xxir_prelude_classes.h"
 static bool sendable_key_projection(const XrXirConstraintEnvironment *env,const XrXirTypeNode *node) {
     if(node->nominal.field_count || !env->types->nominals || !env->types->nominals->declarations) return false;
     XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+(node-env->types->nodes));

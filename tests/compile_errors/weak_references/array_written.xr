@@ -1,0 +1,2 @@
+// An Array is a value, also where only the type is written.
+const w: Weak<Array<i64>>? = null

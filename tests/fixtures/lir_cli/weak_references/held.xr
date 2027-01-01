@@ -1,0 +1,27 @@
+// A weak reference stands wherever a value can: a container, a struct, a tuple, an enum, a closure.
+import runtime
+class Item { id: i64
+    init(id: i64) { this.id = id } }
+struct Pair { left: Weak<Item>; right: Weak<Item>? }
+enum Found { Near { at: Weak<Item> }, Nothing }
+fn show(w: Weak<Item>) -> i64 { const i = w.upgrade(); return i == null ? -1 : i!.id }
+fn run() {
+    var items = [Item(1), Item(2), Item(3)]
+    var list: Array<Weak<Item>> = []
+    for (i in items) { list.push(Weak(i)) }
+    var table: Map<string, Weak<Item>> = {}
+    table["a"] = Weak(items[0])
+    table["b"] = list[1]
+    const pair = Pair{left: list[0], right: list[2]}
+    const two = (list[1], 10)
+    const found: Found = Found.Near{at: list[2]}
+    const read = () => show(list[0]) + show(pair.left)
+    print("${show(list[0])} ${show(table["b"]!)} ${show(pair.right!)} ${show(two[0])} ${read()}")
+    match (found) { Found.Near { at } => print(show(at)), Found.Nothing => print("no") }
+    while (len(items) > 1) { items.pop() }
+    print("${show(list[0])} ${show(list[1])} ${show(pair.right!)} ${show(two[0])} ${read()}")
+    match (found) { Found.Near { at } => print(show(at)), Found.Nothing => print("no") }
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

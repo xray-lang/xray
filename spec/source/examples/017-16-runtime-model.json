@@ -2,5 +2,10 @@
   "runtime-child-processes": {
     "fence": "xray @id=runtime-child-processes @check",
     "code": "import os\nimport path\n\nconst build = try! os.run(\"make\", [\"all\"], cwd: path.Path(\"build\"))\nprint(build.status().isSuccess())\n\nconst child = try! os.start(\"sleep\", [\"1\"])\nchild.kill()\nchild.wait()"
+  },
+  "runtime-weak-reference": {
+    "fence": "xray @id=runtime-weak-reference @run",
+    "code": "class Node {\n    name: string\n    children: Array<Node> = []\n    parent: Weak<Node>? = null\n    init(name: string) { this.name = name }\n    add(child: Node) {\n        child.parent = Weak(this)\n        this.children.push(child)\n    }\n}\n\nfn parentOf(node: Node) -> string {\n    const parent = node.parent?.upgrade()\n    return parent == null ? \"none\" : parent!.name\n}\n\nconst leaf = Node(\"leaf\")\nfn build() {\n    const root = Node(\"root\")\n    root.add(leaf)\n    print(parentOf(leaf))\n}\nbuild()\nprint(parentOf(leaf))",
+    "output": "root\nnone\n"
   }
 }

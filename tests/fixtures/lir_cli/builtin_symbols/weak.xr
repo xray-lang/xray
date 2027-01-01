@@ -1,0 +1,4 @@
+class Box { n: i64 = 1 }
+const box = Box()
+const seen = Weak(box)
+print(seen.upgrade()?.n)

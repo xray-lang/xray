@@ -349,7 +349,9 @@ typedef struct RetirementAudit {
     size_t bytes, blocks, callbacks, allocations, provider_allocations;
     XrtManagedHeader *shared;
 } RetirementAudit;
-static const uint32_t payload_flags = UINT32_C(0x12345678);
+/* The mark of a literal. Retirement keeps it, and the bits below count weak
+ * references, of which there are none here. */
+static const uint32_t payload_flags = UINT32_C(0x40000000);
 
 static void retirement_callback(XrtManagedHeader *value, void *context) {
     Provider *provider = context;
@@ -1075,6 +1077,159 @@ static void escaped_value_counts(void) {
     xrt_billing_owner_drop(receiver);
 }
 
+
+typedef struct WeakBox { XrtManagedHeader header; XrtManagedHeader *target; } WeakBox;
+typedef struct WeakWorld {
+    XrtBillingOwner *owner;
+    XrtRuntimeTypePlan *target_plan, *box_plan;
+    XrtManagedOps *target_ops, *box_ops;
+    XrtBillingStats empty;
+    _Atomic(unsigned) contents;
+} WeakWorld;
+static void weak_target_contents(XrtManagedHeader *value, void *context) {
+    (void)value;
+    atomic_fetch_add(&((WeakWorld *)context)->contents, 1);
+}
+static bool weak_world_retain(void *context) { return context != NULL; }
+static void weak_world_drop(void *context) { (void)context; }
+static void weak_box_contents(XrtManagedHeader *value, void *context) {
+    (void)context;
+    xrt_managed_weak_drop(((WeakBox *)value)->target);
+}
+static void weak_world_new(WeakWorld *world) {
+    memset(world, 0, sizeof(*world));
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &world->owner));
+    xrt_billing_track_live_values(world->owner);
+    world->empty = xrt_billing_owner_stats(world->owner);
+    XrtRuntimeTypeSpec target = payload_spec(NULL, NULL, 0);
+    target.drop_payload = weak_target_contents;
+    target.code = (XrtManagedLease){world, weak_world_retain, weak_world_drop};
+    OK(xrt_runtime_type_plan_new_handle(world->owner, &target, &world->target_plan));
+    OK(xrt_managed_ops_bind(world->owner, world->target_plan, &world->target_ops));
+    const XrtRuntimeTypeSpec box = {.fixed_size=sizeof(WeakBox), .alignment=alignof(WeakBox),
+        .capacity_offset=SIZE_MAX, .drop_payload=weak_box_contents};
+    OK(xrt_runtime_type_plan_new_weak(world->owner, &box, offsetof(WeakBox, target), &world->box_plan));
+    OK(xrt_managed_ops_bind(world->owner, world->box_plan, &world->box_ops));
+}
+static void weak_world_end(WeakWorld *world) {
+    check_live_values(world->owner, 0, 0);
+    xrt_managed_ops_drop(world->box_ops);
+    xrt_runtime_type_plan_drop(world->box_plan);
+    xrt_managed_ops_drop(world->target_ops);
+    xrt_runtime_type_plan_drop(world->target_plan);
+    const XrtBillingStats stats = xrt_billing_owner_stats(world->owner);
+    CHECK(stats.bytes == world->empty.bytes && stats.blocks == world->empty.blocks);
+    xrt_billing_owner_drop(world->owner);
+}
+static XrtManagedHeader *weak_target_new(WeakWorld *world) {
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *value = NULL;
+    OK(xrt_managed_prepare(world->target_ops, sizeof(Payload) + 16, &pending));
+    OK(xrt_managed_commit(&pending, &value));
+    return value;
+}
+static XrtManagedHeader *weak_box_new(WeakWorld *world, XrtManagedHeader *target) {
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *value = NULL;
+    OK(xrt_managed_prepare(world->box_ops, sizeof(WeakBox), &pending));
+    CHECK(xrt_managed_weak_retain(target));
+    ((WeakBox *)pending.value)->target = target;
+    OK(xrt_managed_commit(&pending, &value));
+    return value;
+}
+static bool weak_alive(XrtManagedHeader *target) {
+    bool alive = false;
+    OK(xrt_managed_weak_upgrade(target, &alive));
+    return alive;
+}
+
+/* The last owner drops the contents, the last weak reference the block. */
+static void weak_reference_lifetime(void) {
+    WeakWorld world;
+    weak_world_new(&world);
+    XrtManagedHeader *target = weak_target_new(&world);
+    XrtManagedHeader *first = weak_box_new(&world, target), *second = weak_box_new(&world, target);
+    CHECK(xr_signed_rc_read(&target->references) == 1);
+    CHECK(weak_alive(target) && xr_signed_rc_read(&target->references) == 2);
+    xrt_managed_drop(target);
+    CHECK(!atomic_load(&world.contents));
+    const XrtBillingStats held = xrt_billing_owner_stats(world.owner);
+    xrt_managed_drop(target);
+    CHECK(atomic_load(&world.contents) == 1 && xrt_billing_owner_stats(world.owner).bytes == held.bytes);
+    check_live_values(world.owner, 2 * sizeof(WeakBox), 2);
+    CHECK(!weak_alive(target) && !xr_signed_rc_read(&target->references));
+    xrt_managed_drop(first);
+    CHECK(!weak_alive(target));
+    xrt_managed_drop(second);
+
+    /* Without an owner left behind, the object ends as if it had no reference. */
+    target = weak_target_new(&world);
+    first = weak_box_new(&world, target);
+    xrt_managed_drop(first);
+    xrt_managed_drop(target);
+    CHECK(atomic_load(&world.contents) == 2);
+    weak_world_end(&world);
+}
+
+/* A task that receives a weak reference can become an owner of the object. */
+static void weak_reference_publication(void) {
+    WeakWorld world;
+    weak_world_new(&world);
+    XrtManagedHeader *target = weak_target_new(&world), *box = weak_box_new(&world, target);
+    OK(xrt_managed_publish(world.owner, box));
+    CHECK(xr_signed_rc_read(&target->references) == -1 && xr_signed_rc_read(&box->references) == -1);
+    xrt_managed_drop(target);
+    CHECK(atomic_load(&world.contents) == 1 && !weak_alive(target));
+    OK(xrt_managed_publish(world.owner, box));
+    xrt_managed_drop(box);
+
+    target = weak_target_new(&world);
+    box = weak_box_new(&world, target);
+    xrt_managed_drop(target);
+    OK(xrt_managed_publish(world.owner, box));
+    CHECK(!xr_signed_rc_read(&target->references) && !weak_alive(target));
+    xrt_managed_drop(box);
+    CHECK(atomic_load(&world.contents) == 2);
+    weak_world_end(&world);
+}
+
+typedef struct WeakRace { XrtManagedHeader *box; _Atomic(unsigned) *started; } WeakRace;
+static void *weak_race_worker(void *opaque) {
+    WeakRace *race = opaque;
+    XrtManagedHeader *target = ((WeakBox *)race->box)->target;
+    atomic_fetch_add(race->started, 1);
+    while (weak_alive(target)) {
+        /* An owner finds the contents, whatever the other threads drop. */
+        CHECK(((Payload *)target)->capacity == 16);
+        xrt_managed_drop(target);
+    }
+    CHECK(!weak_alive(target));
+    xrt_managed_drop(race->box);
+    return NULL;
+}
+/* The last owner leaves while other threads ask for the object, and the last
+ * weak reference leaves while it does. */
+static void concurrent_weak_references(void) {
+    enum { ROUNDS = 200, WORKERS = 3 };
+    WeakWorld world;
+    weak_world_new(&world);
+    for (unsigned round = 0; round < ROUNDS; ++round) {
+        XrtManagedHeader *target = weak_target_new(&world);
+        _Atomic(unsigned) started = 0;
+        WeakRace races[WORKERS];
+        xr_thread_t threads[WORKERS];
+        for (unsigned i = 0; i < WORKERS; ++i) {
+            races[i] = (WeakRace){weak_box_new(&world, target), &started};
+            OK(xrt_managed_publish(world.owner, races[i].box));
+        }
+        for (unsigned i = 0; i < WORKERS; ++i) CHECK(xr_thread_create(&threads[i], weak_race_worker, &races[i]));
+        while (atomic_load(&started) < round % (WORKERS + 1)) {}
+        xrt_managed_drop(target);
+        for (unsigned i = 0; i < WORKERS; ++i) CHECK(xr_thread_join(threads[i], NULL) == 0);
+        CHECK(atomic_load(&world.contents) == round + 1);
+    }
+    weak_world_end(&world);
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "deep-chain")) {
         deep_chain_retirement();
@@ -1090,6 +1245,9 @@ int main(int argc, char **argv) {
     failure_atomicity();
     reentrant_binding();
     concurrent_final_free();
+    weak_reference_lifetime();
+    weak_reference_publication();
+    concurrent_weak_references();
     deep_chain_retirement();
     sparse_dag_retirement();
     deep_branch_retirement(false);
