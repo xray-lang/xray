@@ -164,6 +164,7 @@ struct SourceContext {
     SourceTaskScope *task_scope;
     bool returned, has_generics, query_ready;
     bool call_observations;
+    XrXirSourceSnapshot **facts; /* filled from the program tree, when somebody asks */
     XrXirSourceView query;
     XrXirSourceSyntaxView syntax;
     XrXirSourceCalls calls;

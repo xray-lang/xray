@@ -77,6 +77,7 @@ typedef struct SourceModuleInterfaceCapture {
 typedef struct SourceInput {
     bool supplied;
     bool call_observations;
+    XrXirSourceSnapshot **facts;
     bool validation_only;
     const XrNativePackagePlan *native_package;
     const XrXirWaitListener *waits;
@@ -157,6 +158,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     ctx.request = xr_compile_session_request(request->session);
     if (!source_request_poll(&ctx, NULL)) goto done;
     ctx.call_observations=input.call_observations;
+    ctx.facts = input.facts && !*input.facts ? input.facts : NULL;
     ctx.remaining_blocks = ctx.compile.limits.blocks;
     ctx.remaining_instructions = ctx.compile.limits.instructions;
     XrOsIoPolicy policy = xr_compile_io_policy(ctx.compile.resources);
@@ -183,6 +185,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     if (module_status != XR_MODULE_OK) {
         source_module_fail(&ctx, NULL, module_status, "module graph allocation failed"); goto done;
     }
+    ctx.graph->unfinished = ctx.facts != NULL;
     if (supplied) {
         if (length == SIZE_MAX) {
             source_fail(&ctx, NULL, XR_XIR_BUDGET, "source text size exhausted"); goto done;
@@ -218,6 +221,10 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     if (module_status != XR_MODULE_OK) {
         source_graph_fail(&ctx,module_status,error?error:"module graph build failed");goto done;
     }
+    if (ctx.facts) {
+        (void)(source_library_present(&ctx) && source_tree_open(&ctx));
+        goto done;
+    }
     if (!source_library_open(&ctx)) goto done;
     module_status = xr_compile_module_graph_topological_sort(ctx.graph);
     if (module_status != XR_MODULE_OK) {
@@ -236,7 +243,9 @@ done:
     source_mistake_last(&ctx);
     /* A comptime receiver has already copied the complete final query from its
      * own construction. The original context publishes only its own result. */
-    if (input.validation_only) {
+    if (ctx.facts) {
+        /* The tree has answered already. */
+    } else if (input.validation_only) {
         if (ctx.diagnostic.status == XR_XIR_OK && (!ctx.query_ready || !result.checked))
             source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, "source validation has no complete checked result");
     } else if (!result.snapshot) {
@@ -404,4 +413,15 @@ XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRe
     if (request) input = (SourceInput){.call_observations=true,.overlays=request->overlays,
         .overlay_count=request->overlay_count,.native_package=request->native_package};
     return source_check_input(request ? request->entry : NULL, input, output, diagnostic, failure);
+}
+
+XR_FUNC XrXirStatus xr_xir_compile_source_query_corpus(const XrXirSourceCorpusRequest *request,
+    XrXirSourceSnapshot **facts, XrXirSourceDiagnostic *diagnostic) {
+    if (!request || !facts || *facts) return XR_XIR_BAD_STRUCTURE;
+    XrXirSourceResult unused = {0};
+    const XrXirStatus status = source_check_once(request->entry, (SourceInput){.facts = facts,
+        .overlays = request->overlays, .overlay_count = request->overlay_count,
+        .native_package = request->native_package}, NULL, &unused, diagnostic, NULL);
+    xr_xir_compile_source_result_free(&unused);
+    return status;
 }

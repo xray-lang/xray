@@ -33,6 +33,8 @@ XR_FUNC bool xr_xir_type_text(const XrXirTypeText *text, XrXirType type);
 /* What a type parameter asks for: Copyable & Hashable. Writes nothing when it
  * asks for nothing. */
 XR_FUNC bool xr_xir_constraint_text(const XrXirTypeText *text, const XrXirConstraint *constraint);
+/* The bit of a name that the language has for such a demand, or zero. */
+XR_FUNC uint32_t xr_xir_constraint_marker(const char *name);
 /* NULL for a type that is made of others. */
 XR_FUNC const char *xr_xir_type_scalar_name(XrXirType type);
 /* What stands before the name of a type that belongs to another one, or "". */

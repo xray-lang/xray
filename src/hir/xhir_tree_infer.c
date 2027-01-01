@@ -391,6 +391,7 @@ static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
 #include "xhir_tree_infer_members.inc.c"
 #include "xhir_tree_infer_expression.inc.c"
 #include "xhir_tree_infer_statement.inc.c"
+#include "xhir_tree_infer_declared.inc.c"
 
 XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control) {
     if (!xr_hir_tree_healthy(tree))
@@ -406,6 +407,8 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
             write_shown(t);
             write_coders(t);
             write_bound_comparisons(t);
+            if (m == HIR_COUNT(MODULES) && tree->input.describe)
+                keep_written_types(t);
         }
     }
     xr_compile_resources_free(t->states);

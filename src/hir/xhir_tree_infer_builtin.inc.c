@@ -36,6 +36,32 @@ static XrHirTypeId check_failure(HirTyper *t, XrHirTextId name) {
         prelude_type(t, "TestFailure", NULL, 0) : 0;
 }
 
+/* The parameters of a check. The last one is what it says when it fails, and a
+ * call may leave it out. */
+static HirListed listed_check(const XrCoreIntrinsicDesc *known, XrHirTypeId compared) {
+    HirListed listed = {.count = 0};
+    const char *const *names = xr_core_intrinsic_parameter_names(known->id, &listed.count);
+    XR_DCHECK(listed.count && listed.count <= HIR_LISTED_LIMIT, "a check has parameters");
+    for (uint32_t p = 0; p < listed.count; ++p) {
+        listed.names[p] = names[p];
+        listed.types[p] = p + 1 < listed.count ? compared : scalar(XR_XIR_STRING);
+    }
+    listed.required = listed.count - 1;
+    return listed;
+}
+/* The same once the call tells what it compares, for whoever shows the call. */
+static XrHirTypeId gives_check(HirTyper *t, XrHirId node, HirListed listed, XrHirTypeId compared,
+    XrHirTypeId failure) {
+    for (uint32_t p = 0; p + 1 < listed.count; ++p) listed.types[p] = compared;
+    if (t->tree->input.describe && open_formals(t, node_at(t, node)->data, listed.count)) {
+        XrHirTypeId *row = HIR_ROWS(CALL_TYPES, XrHirTypeId) +
+            HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].first_formal;
+        memcpy(row, listed.types, listed.count * sizeof(*row));
+        row[listed.count] = scalar(XR_XIR_UNIT);
+    }
+    return gives(t, scalar(XR_XIR_UNIT), failure);
+}
+
 /* A receiver of a stream, and what one receive of it answers. */
 static XrHirTypeId stream_of(HirTyper *t, XrHirTypeId element) {
     (void)prelude_type(t, "Recv", &element, 1);
@@ -50,13 +76,13 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     XrHirTypeId failure = asserts ? scalar(XR_XIR_NEVER) : check_failure(t, name);
     switch (known ? known->id : XR_CORE_BUILTIN_NONE) {
     case XR_CORE_BUILTIN_ASSERT: case XR_CORE_BUILTIN_EXPECT: {
-        const HirListed listed = {{"cond", "msg"}, {scalar(XR_XIR_BOOL), string}, 2, 1, false};
+        const HirListed listed = listed_check(known, scalar(XR_XIR_BOOL));
         (void)read_listed(t, node, &listed, 0);
-        return gives(t, unit, failure);
+        return gives_check(t, node, listed, scalar(XR_XIR_BOOL), failure);
     }
     case XR_CORE_BUILTIN_EXPECT_EQUAL: { /* `expectEqual<T>(a: T, b: T, msg: string)` */
         XrHirTypeId same = scalar((XrXirType)XR_XIR_TYPE_PARAMETER_BASE);
-        const HirListed listed = {{"a", "b", "msg"}, {same, same, string}, 3, 2, false};
+        const HirListed listed = listed_check(known, same);
         HirBinder binder = {{0}, 1};
         HirPieces pieces = open_listed(t, node, &listed);
         solve_pieces(t, &pieces, &binder, 0, 0);
@@ -65,16 +91,17 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         needs_comparison(t, binder.with[0], false, 0);
         if (compares_elements(t, binder.with[0])) library_function(t, XR_HIR_LIBRARY_EQUAL);
         shows_unequal(t, binder.with[0]);
-        return gives(t, unit, failure);
+        return gives_check(t, node, listed, binder.with[0], failure);
     }
     case XR_CORE_BUILTIN_EXPECT_THROWS: {
-        const HirListed listed = {{"action", "msg"}, {any, string}, 2, 1, false};
-        const XrXirTypeNode *action = xr_hir_pool_node(t->tree, read_listed(t, node, &listed, 0));
+        const HirListed listed = listed_check(known, any);
+        const XrHirTypeId given = read_listed(t, node, &listed, 0);
+        const XrXirTypeNode *action = xr_hir_pool_node(t->tree, given);
         if (action && action->kind == XR_XIR_TYPE_CALLABLE) {
             const HirBinder binder = {{xr_hir_type_id(action->result), xr_hir_type_id(action->element)}, 2};
             keep_types(t, node, &binder);
         }
-        return gives(t, unit, failure);
+        return gives_check(t, node, listed, given, failure);
     }
     case XR_CORE_BUILTIN_PRINT: {
         const HirListed listed = {{NULL}, {any}, 1, 0, true};

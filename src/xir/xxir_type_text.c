@@ -202,6 +202,11 @@ static const TypeTextMarker type_text_markers[] = {
     {XR_XIR_CONSTRAINT_JSON_ENCODABLE, "JSON.Encodable"},
     {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"},
 };
+XR_FUNC uint32_t xr_xir_constraint_marker(const char *name) {
+    for (size_t n = 0; name && n < XR_COUNTOF(type_text_markers); ++n)
+        if (!strcmp(type_text_markers[n].name, name)) return type_text_markers[n].marker;
+    return 0;
+}
 static bool type_text_interface(const XrXirTypeText *t, const XrXirInterfaceApplication *application) {
     const XrXirInterfaceTable *table = t->types ? t->types->interfaces : NULL;
     if (!table || application->declaration >= table->count ||

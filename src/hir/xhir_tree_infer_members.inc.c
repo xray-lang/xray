@@ -424,6 +424,20 @@ static void keep_types(HirTyper *t, XrHirId node, const HirBinder *binder) {
     memcpy(HIR_ROWS(CALL_TYPES, XrHirTypeId) + call.first_type, binder->with, binder->count * sizeof(*binder->with));
 }
 
+/* Rows for the types that COUNT parameters and the result have in a call, from
+ * its `first_formal` on. */
+static bool open_formals(HirTyper *t, uint32_t row, uint32_t count) {
+    XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[row - 1];
+    if (call.formal_count == count + 1)
+        return healthy(t);
+    call.first_formal = HIR_COUNT(CALL_TYPES);
+    call.formal_count = count + 1;
+    if (!xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALL_TYPES, count + 1))
+        return false;
+    HIR_ROWS(CALLS, XrHirCall)[row - 1] = call;
+    return true;
+}
+
 /* Gives the call what it runs and types its arguments. */
 static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable, HirBinder *binder,
     XrHirTypeId wanted) {

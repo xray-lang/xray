@@ -329,7 +329,7 @@ typedef struct XrHirDefinition {
     XrHirDefId target;
     uint32_t signature; /* one-based row, when there is more to say than a type */
     uint32_t nominal;   /* one-based pool declaration of a type in use */
-    XrHirTypeId value;  /* what a value holds; zero while unknown */
+    XrHirTypeId value;  /* what a value holds, or the type that a type declaration names; zero while unknown */
     XrHirId whole;      /* BINDING of a loop, a pattern or a parameter written as one: what it names a part of */
 } XrHirDefinition;
 
@@ -377,6 +377,7 @@ typedef struct XrHirComparisonCondition {
 typedef struct XrHirSignature {
     XrHirSyntaxId result;
     XrHirSyntaxId throws_type; /* zero without a clause */
+    XrHirTypeId error;         /* callable: what it lets out, when the input asks for it */
     union {
         struct { uint32_t line, column; } throws_position; /* callable */
         struct { XrHirDefId equal, less; } comparisons;    /* class, struct or enum */
@@ -419,6 +420,9 @@ typedef struct XrHirCall {
     /* What every type parameter that `callable` sees stands for in this call,
      * from the outermost in; zero where nothing tells. */
     uint32_t first_type, type_count;
+    /* When the input asks for it: among the same rows, the type that each
+     * parameter of what runs has in this call, and then that of the result. */
+    uint32_t first_formal, formal_count;
 } XrHirCall;
 
 typedef struct XrHirArgument {
@@ -487,6 +491,7 @@ typedef enum XrHirSyntaxKind {
     XR_HIR_SYNTAX_FIXED_ARRAY, /* element; length: expression */
     XR_HIR_SYNTAX_LIST,        /* types side by side, not a type */
     XR_HIR_SYNTAX_KNOWN,       /* detail: the type itself; nothing was written */
+    XR_HIR_SYNTAX_MENTION,     /* a name whose place another type took; stands alone, for who reads names */
     XR_HIR_SYNTAX_KIND_COUNT
 } XrHirSyntaxKind;
 enum {
@@ -510,6 +515,7 @@ typedef struct XrHirTypeSyntax {
     uint32_t first_parameter; /* function: one argument row for each parameter */
     XrHirSpan range;     /* of the last name */
     uint32_t line, column; /* where the type starts */
+    XrHirTypeId type;      /* what it stands for, when the input asks for it; zero while unknown */
 } XrHirTypeSyntax;
 
 /* What an import or export statement says. Its definitions are consecutive
@@ -696,6 +702,7 @@ typedef struct XrHirTreeInput {
     XrHirLibraryFn library; /* optional */
     XrHirWriteFn write;     /* optional; asked for only when `library` is given */
     void *owner;            /* of these functions */
+    bool describe; /* somebody reads the tree who wants the types of all that is written */
 } XrHirTreeInput;
 
 typedef struct XrHirTree XrHirTree;

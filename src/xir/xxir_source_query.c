@@ -20,24 +20,6 @@
 #include "../shared/xr_core_intrinsic.h"
 #include "xxir_constraint_proof.h"
 #include <string.h>
-typedef struct SourceQueryMemory { struct SourceQueryMemory *next; } SourceQueryMemory;
-struct XrXirSourceSnapshot {
-    XrXirCompileContext context;
-    XrXirSourceView view;
-    XrXirConstruction *construction;
-    XrXirSourceSyntaxView syntax;
-    bool syntax_ready;
-    XrXirSourceCalls calls;
-    bool calls_ready;
-    XrXirSourceTypeFacts type_facts;
-    bool type_facts_ready;
-    XrXirSourceDependencies dependencies;
-    bool dependencies_ready;
-    XrXirSourceDebugView debug;
-    bool debug_ready;
-    XrXirSourceBuiltinBinding builtin_bindings[4];
-    SourceQueryMemory *memory;
-};
 typedef struct SourceQueryCopy {
     XrXirSourceSnapshot *snapshot;
     XrXirStatus status;
@@ -52,16 +34,21 @@ static size_t query_length(SourceQueryCopy *copy, const char *text) {
     }
     return 0;
 }
-static void *query_allocate(SourceQueryCopy *copy, size_t count, size_t size) {
-    if (copy->status != XR_XIR_OK || !count) return NULL;
+XR_FUNC void *xr_xir_source_snapshot_allocate(XrXirSourceSnapshot *snapshot, size_t count, size_t size,
+    XrXirStatus *status) {
+    if (*status != XR_XIR_OK || !count) return NULL;
     if (!size || count > (SIZE_MAX - sizeof(SourceQueryMemory)) / size) {
-        copy->status = XR_XIR_BUDGET; return NULL;
+        *status = XR_XIR_BUDGET;
+        return NULL;
     }
-    size_t bytes = sizeof(SourceQueryMemory) + count * size;
-    SourceQueryMemory *memory = xir_compile_calloc(&copy->snapshot->context, 1, bytes, &copy->status);
+    SourceQueryMemory *memory = xir_compile_calloc(&snapshot->context, 1, sizeof(*memory) + count * size, status);
     if (!memory) return NULL;
-    memory->next = copy->snapshot->memory; copy->snapshot->memory = memory;
+    memory->next = snapshot->memory;
+    snapshot->memory = memory;
     return memory + 1;
+}
+static void *query_allocate(SourceQueryCopy *copy, size_t count, size_t size) {
+    return xr_xir_source_snapshot_allocate(copy->snapshot, count, size, &copy->status);
 }
 static void *query_copy(SourceQueryCopy *copy, const void *source, size_t count, size_t size) {
     if (copy->status != XR_XIR_OK || !count) return NULL;

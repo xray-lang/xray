@@ -381,8 +381,9 @@ static void type_parameters(HirBuilder *b, XrHirDefId owner, const AstNode *synt
     signature->first_type_parameter = count > 0 ? first : 0;
     signature->type_parameter_count = count > 0 ? (uint32_t)count : 0;
     for (int i = 0; i < count && healthy(b); ++i) {
-        const char *name = parameters && parameters[i] ? parameters[i]->name : NULL;
-        bind_local(b, define(b, XR_HIR_DEF_TYPE_PARAMETER, owner, name, syntax, (XrHirSpan){0}));
+        const XrGenericParam *parameter = parameters ? parameters[i] : NULL;
+        bind_local(b, define(b, XR_HIR_DEF_TYPE_PARAMETER, owner, parameter ? parameter->name : NULL, syntax,
+            parameter ? name_span(parameter->at.line, parameter->at.column, parameter->name) : (XrHirSpan){0}));
     }
     for (int i = 0; i < count && healthy(b); ++i) {
         const XrGenericParam *parameter = parameters ? parameters[i] : NULL;
@@ -399,7 +400,10 @@ static XrHirSyntaxId condition_list(HirBuilder *b, XrGenericParam *const *condit
     uint32_t mark = children_begin(b);
     for (int i = 0; i < count && healthy(b); ++i) {
         XrHirSyntaxId named = open_type(b, XR_HIR_SYNTAX_NAMED);
-        name_type(b, named, conditions[i]->name, (XrHirSpan){0});
+        XrHirSpan at = name_span(conditions[i]->at.line, conditions[i]->at.column, conditions[i]->name);
+        name_type(b, named, conditions[i]->name, at);
+        if (named && healthy(b))
+            type_at(b, named)->range = at;
         uint32_t inner = children_begin(b);
         for (int c = 0; c < conditions[i]->constraint_count && healthy(b); ++c)
             add_child(b, type_syntax(b, conditions[i]->constraints[c]));

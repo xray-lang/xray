@@ -98,7 +98,8 @@ static XrHirTypeId operand_type(HirTyper *t, uint32_t op, XrHirTypeId left, XrHi
         return op == XR_HIR_ADD || op >= XR_HIR_LESS ? left : 0;
     if (xr_xir_float_bits(a) && xr_xir_float_bits(b))
         return a == XR_XIR_F64 ? left : right;
-    if (left == right && is_integer_parameter(t, left))
+    if (is_integer_parameter(t, left) &&
+        (left == right || (is_shift(op) && (xr_xir_type_is_integer(b) || is_integer_parameter(t, right)))))
         return left;
     if (!xr_xir_type_is_integer(a) || !xr_xir_type_is_integer(b))
         return 0;

@@ -129,11 +129,38 @@ static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modu
 }
 static uint32_t source_tree_library(void *, uint32_t, const char *, const char *, const XrHirTreeModule **, uint32_t *);
 static uint32_t source_tree_write(void *, uint32_t, const char *, const uint32_t *, uint32_t, const XrHirTreeModule **, uint32_t *);
+static void source_tree_unread(SourceContext *ctx, uint32_t module, XrXirTreeFactsModule *row) {
+    const XrModuleSpec *spec = &ctx->graph->specs[module];
+    const int count = spec->unread_count;
+    XrXirSourceRange *parts = count ? source_alloc(ctx, (size_t)count, sizeof(*parts)) : NULL;
+    for (int u = 0; parts && u < count; ++u) {
+        const XrUnreadText *part = &spec->unread[u];
+        parts[u] = (XrXirSourceRange){module, part->line, part->column, part->end_line, part->end_column};
+    }
+    row->unread = parts;
+    row->unread_count = parts ? (uint32_t)count : 0;
+}
+/* An editor asks what the names mean. Nothing is constructed for it, so the
+ * mistakes of the program are in nobody's way. */
+static bool source_tree_facts(SourceContext *ctx) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    XrXirTreeFactsModule *modules = source_alloc(ctx, view->module_count, sizeof(*modules));
+    for (uint32_t m = 0; modules && m < view->module_count; ++m) {
+        const XrModuleSpec *spec = &ctx->graph->specs[m];
+        modules[m] = (XrXirTreeFactsModule){
+            {spec->canonical, spec->source_path, spec->source_content_fingerprint}, spec->host, NULL, 0};
+        source_tree_unread(ctx, m, &modules[m]);
+    }
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    const XrXirStatus status = xr_xir_tree_facts_build(&ctx->compile, view, modules, ctx->facts);
+    return status == XR_XIR_OK || source_fail(ctx, NULL, status, "program facts could not be collected");
+}
 /* Build the tree of the program. The graph is complete afterwards: a module
  * that only a name or a type of the program needs has come in. */
 static bool source_tree_open(SourceContext *ctx) {
     XrHirTreeInput input = {.resources = ctx->compile.resources, .control = ctx->request,
-        .import = source_tree_import, .library = source_tree_library, .write = source_tree_write, .owner = ctx};
+        .import = source_tree_import, .library = source_tree_library, .write = source_tree_write, .owner = ctx,
+        .describe = ctx->facts != NULL};
     XrHirTree *built = NULL;
     SourceTree *tree = NULL;
     if (!source_tree_modules(ctx, &input.modules, &input.module_count)) return false;
@@ -148,6 +175,7 @@ static bool source_tree_open(SourceContext *ctx) {
     tree->tree = built;
     tree->view = *xr_hir_tree_view(built);
     ctx->tree = tree;
+    if (ctx->facts) return source_tree_facts(ctx);
     if (!source_mistakes_apply(ctx)) return false;
     return source_tree_fill(ctx, tree);
 }

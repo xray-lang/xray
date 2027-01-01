@@ -37,6 +37,6 @@ static XrXirStatus source_type_facts_publish(SourceContext *ctx,XrXirSourceSnaps
     }
     for(uint32_t i=0;i<ctx->interfaces.count;++i)
         if(!source_type_fact(ctx,facts,ctx->interface_sources[i],XR_XIR_SOURCE_TYPE_INTERFACE,i))return ctx->diagnostic.status;
-    XrXirSourceTypeFacts observations={facts,count};
+    XrXirSourceTypeFacts observations={.declarations=facts,.declaration_count=count};
     return xr_xir_compile_source_snapshot_type_facts_copy(snapshot,&observations);
 }

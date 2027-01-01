@@ -51,3 +51,24 @@ const XrCoreIntrinsicDesc *xr_core_intrinsic_by_source_name(const char *name, si
     }
     return NULL;
 }
+
+const char *const *xr_core_intrinsic_parameter_names(XrCoreBuiltinId id, uint32_t *count) {
+    static const char *const checks[] = {"cond", "msg"};
+    static const char *const equal[] = {"a", "b", "msg"};
+    static const char *const throws[] = {"action", "msg"};
+    switch (id) {
+        case XR_CORE_BUILTIN_ASSERT:
+        case XR_CORE_BUILTIN_EXPECT:
+            *count = 2;
+            return checks;
+        case XR_CORE_BUILTIN_EXPECT_EQUAL:
+            *count = 3;
+            return equal;
+        case XR_CORE_BUILTIN_EXPECT_THROWS:
+            *count = 2;
+            return throws;
+        default:
+            *count = 0;
+            return NULL;
+    }
+}

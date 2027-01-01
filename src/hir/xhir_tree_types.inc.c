@@ -133,6 +133,39 @@ static XrHirSyntaxKind type_kind(const XrTypeRef *type) {
     return XR_HIR_SYNTAX_POISON;
 }
 
+static XrHirSpan type_name_span(const XrTypeRef *type) {
+    const XrTypeNameSpan *at = &type->name_span;
+    return (XrHirSpan){(uint32_t)at->line, (uint32_t)at->column, (uint32_t)at->line, (uint32_t)(at->column + at->length)};
+}
+
+/* An alias and its arguments give way to what they stand for. This keeps the
+ * names that the source has there. */
+static void mention_types(HirBuilder *b, const XrTypeRef *type) {
+    if (!type || !healthy(b))
+        return;
+    if (++b->depth > HIR_DEPTH_LIMIT)
+        fail(b, XR_COMPILE_RESOURCE_OVERFLOW);
+    if (type->written)
+        type = type->written;
+    if (type->name && type->name_span.line) {
+        XrHirDefId target = find_type(b, type->name);
+        XrHirTextId name = text_of(b, type->name);
+        XrHirSyntaxId id = open_type(b, XR_HIR_SYNTAX_MENTION);
+        if (healthy(b) && id) {
+            XrHirTypeSyntax *row = type_at(b, id);
+            row->target = target;
+            row->name = name;
+            row->range = type_name_span(type);
+            row->line = (uint32_t)type->name_span.line;
+            row->column = (uint32_t)type->name_span.column;
+        }
+    }
+    for (int i = 0; i < type->nchildren; ++i)
+        mention_types(b, type->children ? type->children[i] : NULL);
+    mention_types(b, type->throws_clause.type);
+    --b->depth;
+}
+
 static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
     if (!type || !healthy(b))
         return 0;
@@ -149,9 +182,7 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
             type->children[0] && type->children[0]->parameter_escaping) ? XR_HIR_SYNTAX_ESCAPING : 0;
         row->throws_line = type->throws_clause.line > 0 ? (uint32_t)type->throws_clause.line : 0;
         row->throws_column = type->throws_clause.column > 0 ? (uint32_t)type->throws_clause.column : 0;
-        row->range = type->name_span.line ?
-            (XrHirSpan){(uint32_t)type->name_span.line, (uint32_t)type->name_span.column,
-                (uint32_t)type->name_span.line, (uint32_t)(type->name_span.column + type->name_span.length)} :
+        row->range = type->name_span.line ? type_name_span(type) :
             (XrHirSpan){(uint32_t)type->line, (uint32_t)type->column, 0, 0};
         XrHirSpan at = row->range;
         if (type->kind == XR_TREF_NAMED || type->kind == XR_TREF_GENERIC || type->kind == XR_TREF_TYPE_PARAM)
@@ -168,6 +199,8 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
     XrHirId length = build(b, type->fixed_length_expr);
     if (healthy(b) && id)
         type_at(b, id)->length = length;
+    if (type->written && b->input->describe)
+        mention_types(b, type->written);
     --b->depth;
     return id;
 }

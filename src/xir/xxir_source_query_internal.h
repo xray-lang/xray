@@ -16,6 +16,28 @@
 #include "xxir_source_calls.h"
 #include "xxir_source_type_facts.h"
 #include "xxir_source_builtin.h"
+typedef struct SourceQueryMemory { struct SourceQueryMemory *next; } SourceQueryMemory;
+struct XrXirSourceSnapshot {
+    XrXirCompileContext context;
+    XrXirSourceView view;
+    XrXirConstruction *construction;
+    XrXirSourceSyntaxView syntax;
+    bool syntax_ready;
+    XrXirSourceCalls calls;
+    bool calls_ready;
+    XrXirSourceTypeFacts type_facts;
+    bool type_facts_ready;
+    XrXirSourceDependencies dependencies;
+    bool dependencies_ready;
+    XrXirSourceDebugView debug;
+    bool debug_ready;
+    XrXirSourceBuiltinBinding builtin_bindings[4];
+    SourceQueryMemory *memory;
+};
+/* Zeroed memory that lasts as long as the snapshot, or NULL for none and after
+ * a failure. */
+XR_FUNC void *xr_xir_source_snapshot_allocate(XrXirSourceSnapshot *snapshot, size_t count, size_t size,
+    XrXirStatus *status);
 struct XrXirSourceRequest;
 /* Only the Core Source loader publishes this executable binding. The supplied
  * Checked owner and debug function must retain the same numerical identity. */

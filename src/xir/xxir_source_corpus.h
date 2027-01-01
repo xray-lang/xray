@@ -20,4 +20,10 @@ typedef struct XrXirSourceCorpusRequest {
  * no table of calls. */
 XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRequest *,
     XrXirSourceResult *, XrXirSourceDiagnostic *, XrXirSourceFailure *failure);
+/* What the names of the program mean, for an editor that has these texts open.
+ * Mistakes of the program do not fail it: a name whose meaning is certain keeps
+ * it, and the facts say which names have none and which parts were not read.
+ * To find out what is wrong, check the program. Failure writes no facts. */
+XR_FUNC XrXirStatus xr_xir_compile_source_query_corpus(const XrXirSourceCorpusRequest *, XrXirSourceSnapshot **facts,
+    XrXirSourceDiagnostic *);
 #endif /* XXIR_SOURCE_CORPUS_H */

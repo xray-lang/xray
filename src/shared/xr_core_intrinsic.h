@@ -48,6 +48,9 @@ typedef struct XrCoreIntrinsicDesc {
 XR_FUNC const XrCoreIntrinsicDesc *xr_core_intrinsic_by_id(XrCoreBuiltinId id);
 XR_FUNC const XrCoreIntrinsicDesc *xr_core_intrinsic_by_source_name(const char *name,
                                                                     size_t length);
+/* The names of the parameters, which a call may write in front of its
+ * arguments: COUNT of them, or NULL and zero when they have none. */
+XR_FUNC const char *const *xr_core_intrinsic_parameter_names(XrCoreBuiltinId id, uint32_t *count);
 XR_FUNC size_t xr_core_intrinsic_count(void);
 XR_FUNC const XrCoreIntrinsicDesc *xr_core_intrinsic_at(size_t index);
 
