@@ -89,8 +89,8 @@ static void literal_allocation_failure(unsigned which) {
     fail_at = SIZE_MAX;allocation_index = 0;
     XrLirModule *module = NULL;REQUIRE(xr_lir_module_create(NULL, &module) == XR_LIR_OK);
     XrLirLiteral first = {0}, output = {0};
-    if (which == 2) REQUIRE(xr_lir_add_literal(module, "kept", 4, &first) == XR_LIR_OK);
-    fail_at = allocation_index + (which == 1 ? 1u : 0u);
+    if (which == 3) REQUIRE(xr_lir_add_literal(module, "kept", 4, &first) == XR_LIR_OK);
+    fail_at = allocation_index + which % 3;
     REQUIRE(xr_lir_add_literal(module, "bytes", 5, &output) == XR_LIR_OUT_OF_MEMORY);
     REQUIRE(!output.module && !output.id);
     REQUIRE(xr_lir_module_finish(module, NULL) == XR_LIR_OUT_OF_MEMORY);
@@ -476,7 +476,7 @@ int main(void) {
     creation_failure(2);
     instruction_failure();
     REQUIRE(!live_allocations && !live_bytes);
-    for (unsigned which = 0; which < 3; ++which) literal_allocation_failure(which);
+    for (unsigned which = 0; which < 4; ++which) literal_allocation_failure(which);
     puts("representative LIR construction failures preserve unpublished outputs");
     return 0;
 }

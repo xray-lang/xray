@@ -1906,6 +1906,24 @@ static XrLirModule *literal_program(uint32_t attack) {
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};OK(xr_lir_set_terminator(m, block, &ret));
     OK(xr_lir_module_finish(m, NULL));return m;
 }
+/* Equal bytes are one literal, however many lie between the two requests. A
+ * shorter literal, an embedded zero and no bytes at all are literals of their own. */
+static void literal_sharing(void) {
+    XrLirModule *m = NULL;OK(xr_lir_module_create(NULL, &m));
+    for (uint32_t round = 0; round < 2; ++round) {
+        for (uint32_t n = 0; n < 100; ++n) {
+            unsigned char bytes[] = {'a', 0, (unsigned char)n};
+            XrLirLiteral literal = {0};OK(xr_lir_add_literal(m, bytes, sizeof(bytes), &literal));
+            CHECK(literal.id == n + 1);
+        }
+        for (uint32_t length = 0; length < 3; ++length) {
+            XrLirLiteral literal = {0};OK(xr_lir_add_literal(m, length ? "a\0" : NULL, length, &literal));
+            CHECK(literal.id == 101 + length);
+        }
+    }
+    CHECK(m->literal_count == 103);
+    xr_lir_module_destroy(m);
+}
 static void literal_ownership(void) {
     XrLirModule *m = literal_program(0), *copies[3] = {0};
     OK(xr_lir_internal_copy(m, &copies[0], NULL));OK(xr_lir_inline(m, &copies[1]));OK(xr_lir_sccp(m, &copies[2]));
@@ -3361,6 +3379,7 @@ int main(void) {
     native_signatures();
     native_calls();
     queries();
+    literal_sharing();
     literal_ownership();
     builder_rejections();
     foreign_handles();

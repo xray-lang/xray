@@ -74,7 +74,7 @@ XR_FUNC XrLirStatus xr_lir_module_create(const XrLirRegistry *, XrLirModule **ou
  * functions. A module can receive only one nonempty registry. */
 XR_FUNC XrLirStatus xr_lir_set_registry(XrLirModule *, const XrLirRegistry *);
 XR_FUNC void xr_lir_module_destroy(XrLirModule *module);
-/* Literal data is copied before publication. */
+/* Literal data is copied before publication. Equal bytes are one literal. */
 XR_FUNC XrLirStatus xr_lir_add_literal(XrLirModule *, const void *, size_t, XrLirLiteral *);
 XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *, const XrLirFunctionSpec *,
                                             XrLirFunction *);

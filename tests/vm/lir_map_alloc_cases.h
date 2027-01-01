@@ -65,8 +65,14 @@ static void map_borrowed_literal_fault_and_skip(void) {
         .operands=&condition, .operand_count=1, .edges={{read,NULL,0},{skip,NULL,0}}, .edge_count=2}));
     ca_return(&c, skip, ca_constant(&c, skip, 17));
 
-    XrLirValue initial[] = {ca_text(&c, read, "answer", 6), ca_constant(&c, read, 42)};
+    /* The key of the entry is made at run time, so the lookup is the first use of the literal. */
+    XrLirValue parts[] = {ca_text(&c, read, "ans", 3), ca_text(&c, read, "wer", 3)};
+    XrLirValue initial[] = {{0}, ca_constant(&c, read, 42)};
+    OK(xr_lir_emit_value(c.module, read, &(XrLirInstruction){.op=XR_LIR_STRING_CONCAT, .type=XR_LIR_STRING,
+        .operands=parts, .operand_count=2}, &initial[0]));
     XrLirValue map = map_fixture_call(&c, read, XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_I64, initial, 2);
+    ca_effect(&c, read, XR_LIR_STRING_DROP, parts[0]);
+    ca_effect(&c, read, XR_LIR_STRING_DROP, parts[1]);
     ca_effect(&c, read, XR_LIR_STRING_DROP, initial[0]);
     XrLirLiteral bytes = {0};
     XrLirValue key = {0};

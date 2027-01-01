@@ -215,6 +215,7 @@ XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
     xr_free(m->type_index);
     xr_free(m->record_declarations.slots);
     xr_free(m->function_names.slots);
+    xr_free(m->literal_index.slots);
     xr_free(m->failure_path);
     lir_state_layout_free(&m->state_layout);
     xr_free(m);
@@ -291,6 +292,15 @@ XR_FUNC XrLirStatus xr_lir_add_literal(XrLirModule *m, const void *bytes, size_t
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
+    XrLirDeclarationIndex index = m->literal_index;
+    uint32_t slot;
+    if (!lir_declaration_prepare(m, &index, (LirDeclarationKey){.name = bytes, .length = length, .literal = true}, &slot))
+        return m->failure;
+    lir_declaration_install(&m->literal_index, index);
+    if (m->literal_index.slots[slot]) {
+        *output = (XrLirLiteral){m, m->literal_index.slots[slot]};
+        return XR_LIR_OK;
+    }
     void *table = lir_reserve(m, m->literals, m->literal_count, &m->literal_capacity, sizeof(*m->literals));
     if (!table) return m->failure;
     m->literals = table;
@@ -299,6 +309,7 @@ XR_FUNC XrLirStatus xr_lir_add_literal(XrLirModule *m, const void *bytes, size_t
     if (length) memcpy(copy, bytes, length);
     copy[length] = 0;
     m->literals[m->literal_count++] = (XrLirLiteralData){copy, length};
+    lir_declaration_publish(&m->literal_index, slot, m->literal_count);
     *output = (XrLirLiteral){m, m->literal_count};
     return XR_LIR_OK;
 }
@@ -942,6 +953,8 @@ XR_FUNC XrLirStatus xr_lir_module_finish(XrLirModule *m, XrLirDiagnostic *diagno
     // Function names only need a lookup table while declarations are writable.
     xr_free(m->function_names.slots);
     m->function_names = (XrLirDeclarationIndex){0};
+    xr_free(m->literal_index.slots);
+    m->literal_index = (XrLirDeclarationIndex){0};
     m->finished = true;
     return XR_LIR_OK;
 }

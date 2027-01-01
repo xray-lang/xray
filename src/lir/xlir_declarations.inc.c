@@ -9,12 +9,14 @@
  * KEY CONCEPT:
  *   A slot holds a one-based ordinal, never a pointer into a growing vector.
  *   Records share one declaration across all choices of type arguments.
+ *   Equal bytes share one literal.
  */
 
 typedef struct LirDeclarationKey {
     const XrLirRecordIdentity *record;
     const char *name;
     size_t length;
+    bool literal;
 } LirDeclarationKey;
 
 static uint32_t lir_declaration_hash(LirDeclarationKey key) {
@@ -23,8 +25,13 @@ static uint32_t lir_declaration_hash(LirDeclarationKey key) {
     return xr_hash_bytes_update(hash, key.record->name, key.record->name_length);
 }
 
-static LirDeclarationKey lir_declaration_key(const XrLirModule *m, uint32_t ordinal, bool record) {
-    if (record) return (LirDeclarationKey){.record = &m->types[ordinal - 1].record};
+/* The key of an ordinal in the index that `like` is looked up in. */
+static LirDeclarationKey lir_declaration_key(const XrLirModule *m, uint32_t ordinal, LirDeclarationKey like) {
+    if (like.record) return (LirDeclarationKey){.record = &m->types[ordinal - 1].record};
+    if (like.literal) {
+        const XrLirLiteralData *literal = &m->literals[ordinal - 1];
+        return (LirDeclarationKey){.name = (const char *)literal->bytes, .length = literal->length, .literal = true};
+    }
     const XrLirFunctionData *function = &m->functions[ordinal - 1];
     return (LirDeclarationKey){.name = function->name, .length = function->name_length};
 }
@@ -35,7 +42,7 @@ static uint32_t lir_declaration_slot(const XrLirModule *m, const XrLirDeclaratio
     uint32_t mask = index->capacity - 1;
     uint32_t slot = lir_declaration_hash(key) & mask;
     while (index->slots[slot]) {
-        LirDeclarationKey found = lir_declaration_key(m, index->slots[slot], key.record != NULL);
+        LirDeclarationKey found = lir_declaration_key(m, index->slots[slot], key);
         if (key.record ? lir_record_declaration_equal(found.record, key.record) :
                 found.length == key.length && xr_lir_internal_name_bytes_equal(found.name, key.name, key.length))
             break;
@@ -65,7 +72,7 @@ static bool lir_declaration_prepare(XrLirModule *m, XrLirDeclarationIndex *index
     for (uint32_t i = 0; i < index->capacity; ++i) {
         uint32_t ordinal = index->slots[i];
         if (!ordinal) continue;
-        uint32_t to = lir_declaration_hash(lir_declaration_key(m, ordinal, key.record != NULL)) & mask;
+        uint32_t to = lir_declaration_hash(lir_declaration_key(m, ordinal, key)) & mask;
         while (slots[to]) to = (to + 1) & mask;
         slots[to] = ordinal;
     }

@@ -184,6 +184,7 @@ struct XrLirModule {
     XrLirDeclarationIndex record_declarations;
     XrLirLiteralData *literals;
     uint32_t literal_count, literal_capacity;
+    XrLirDeclarationIndex literal_index;
     XrLirMapLiteral *map_literals;
     uint32_t map_literal_count,map_literal_capacity;
     XrLirFunctionData *functions;
