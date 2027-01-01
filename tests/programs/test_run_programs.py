@@ -15,13 +15,14 @@ BINARY = None
 HELLO = 'print("hello")\n'
 PANIC = "fn quotient(a: i64, b: i64) -> i64 { return a / b }\nprint(quotient(1, 0))\n"
 REFUSED = "const text: String = 1\n"
-# The task looks for its cancellation later than the runtime expects of a step.
+# The task never looks for its cancellation. It runs until the test has read the advice,
+# however late a busy machine lets the runtime write it; the minute only ends a hang.
 LATE = """import time
 
 fn compute(started: Sender<i64>) {
     const start = time.monotonic()
     _ = started.trySend(1)
-    while (time.monotonic() - start < 400) {}
+    while (time.monotonic() - start < 60000) {}
 }
 
 const (tx, rx) = Channel<i64>(1)
@@ -29,7 +30,6 @@ var task = go compute(tx)
 _ = rx.recv()
 task.cancel()
 _ = task.awaitResult()
-print("done")
 """
 
 
@@ -83,9 +83,16 @@ class Programs(unittest.TestCase):
         self.assertNotIn("group/right", stderr)
 
     def test_the_advice_about_a_late_cancellation_is_no_output(self):
-        self.write({"late": {"stdout": "done\n"}}, late=LATE)
-        said = subprocess.run([BINARY, "run", self.folder / "late.xr"], capture_output=True)
-        self.assertRegex(said.stderr, runner.CANCEL_ADVICE)
+        late = self.root / "late.xr"
+        late.write_text(LATE, encoding="utf-8")
+        with subprocess.Popen([BINARY, "run", late], stderr=subprocess.PIPE) as process:
+            advice = process.stderr.readline()
+            process.kill()
+        self.assertRegex(advice, runner.CANCEL_ADVICE)
+        text = json.dumps(advice.decode("utf-8"), ensure_ascii=False)
+        self.write({"advice": {"stdout": "done\n"}, "more": {"stdout": "done\n", "stderr": "own\n"}},
+                   advice=f'import io\nio.writeStderr({text})\nprint("done")\n',
+                   more=f'import io\nio.writeStderr({text})\nio.writeStderr("own\\n")\nprint("done")\n')
         self.assertEqual(self.run_all()[::2], (0, ""))
 
     def test_rounds_run_by_count_and_by_time(self):
