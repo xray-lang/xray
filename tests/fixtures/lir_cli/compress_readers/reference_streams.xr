@@ -1,4 +1,5 @@
 import compress
+import { CompressionError } from compress
 import encoding
 
 fn verify() {

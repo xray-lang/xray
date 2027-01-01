@@ -826,7 +826,6 @@ This table lists names available without an import. It is generated from `stdlib
 | `Timeout` | `Timeout` |
 | `NumberParseError` | `InvalidSyntax` \| `OutOfRange` |
 | `StringSliceError` | `InvalidByteRange` |
-| `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |

@@ -6,6 +6,7 @@
 // string the test started from.
 
 import compress
+import { CompressionError } from compress
 
 fn textOf(data: Array<u8>) -> string {
     return (try? string.fromUtf8(data[:]))!

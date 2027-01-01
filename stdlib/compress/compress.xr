@@ -21,6 +21,13 @@
 // allocate, because a Slice<u8> is a borrowed view and asking whether it opens
 // as gzip only reads it.
 
+// Why a stream was not decoded: its bytes are not a valid stream, or its output
+// is longer than the caller allows.
+export enum CompressionError {
+    InvalidData,
+    OutputLimitExceeded
+}
+
 const CRC32_TABLE: Array<i64> = [
     0, 1996959894, 3993919788, 2567524794, 124634137, 1886057615,
     3915621685, 2657392035, 249268274, 2044508324, 3772115230, 2547177864,
@@ -91,6 +98,7 @@ const GZIP_HEADER_LEN: i64 = 10
 const ZLIB_HEADER_LEN: i64 = 2
 const ZLIB_CHECK_MOD: i64 = 31
 const ZLIB_METHOD_DEFLATE: i64 = 8
+const ZLIB_MAX_WINDOW_INFO: i64 = 7
 
 // ── Checksums ──
 
@@ -140,11 +148,14 @@ fn isGzipBytes(view: Slice<u8>) -> bool {
 
 // zlib has no magic number. Its header is recognised by arithmetic: CMF and
 // FLG read as one big-endian sixteen-bit value are a multiple of thirty-one,
-// and the low nibble of CMF is 8 for deflate.
+// the low nibble of CMF is 8 for deflate, and the high nibble names a window of
+// 2^(n + 8) bytes, which deflate allows up to 32 KB.
 fn isZlibBytes(view: Slice<u8>) -> bool {
     if (len(view) < ZLIB_HEADER_LEN) { return false }
-    var check = ((view[0] as i64) << 8) | (view[1] as i64)
-    return check % ZLIB_CHECK_MOD == 0 && ((view[0] as i64) & 15) == ZLIB_METHOD_DEFLATE
+    var cmf = view[0] as i64
+    var check = (cmf << 8) | (view[1] as i64)
+    return check % ZLIB_CHECK_MOD == 0 && (cmf & 15) == ZLIB_METHOD_DEFLATE
+        && (cmf >> 4) <= ZLIB_MAX_WINDOW_INFO
 }
 
 // Container field values and sizes, named where they are first needed.
@@ -205,7 +216,12 @@ const CLCL_ORDER: Array<i64> = [
 
 const MAX_BITS: i64 = 15
 const END_OF_BLOCK: i64 = 256
+// The fixed codes and the five-bit counts of a dynamic block can state more
+// symbols than these, but the surplus ones never stand for anything.
+const MAX_LITERAL_CODES: i64 = 286
+const MAX_DISTANCE_CODES: i64 = 30
 const WINDOW_SIZE: i64 = 32768
+const WINDOW_MASK: i64 = 32767
 const MIN_MATCH: i64 = 3
 const MAX_MATCH: i64 = 258
 
@@ -262,51 +278,134 @@ class BitWriter {
 
 // ── Canonical Huffman decoding ──
 //
-// A canonical code is fully described by how many codes share each length and
-// by the symbols in code order, which is what buildHuffman derives from a
-// length vector. decodeSymbol then walks one bit at a time, comparing the code
-// so far against the first code of that length -- the shape puff.c uses,
-// because it needs no table beyond these two vectors.
-class Huffman {
-    counts: Array<i64>
-    symbols: Array<i64>
+// A canonical code is fully described by how many codes share each length and by
+// its symbols in code order. buildCode derives both, and beside them a table that
+// is looked up with the next bits of the input and answers the symbol they begin
+// with. Only a code longer than the table is walked one bit at a time, comparing
+// the code so far against the first code of that length, the shape puff.c uses. A
+// code is complete when every sequence of bits leads to a symbol.
+//
+// The codes of a block and the entries they are built from lie in one array, the
+// workspace, which serves every block of the input. A dynamic block may be eleven
+// bytes long and write nothing, so it must not build arrays of its own, nor do
+// work for symbols that have no code: its cost has to follow from its length.
+//
+// An entry states a symbol and the length of its code as symbol * 16 + length.
+// A code at position `at` of the workspace consists of
+//   at             the size of its table less one
+//   at + n         how many codes have length n, for n from 1 to 15
+//   at + 16        the position of its table
+//   at + 16 + n    the position after the last symbol whose code has length n
+//   at + 32        its symbols in code order, and after them its table of entries
+// No code has length 0, so a 0 in the table stands for bits it does not answer.
+const TABLE_BITS: i64 = 9
+const CODE_SYMBOLS: i64 = 32
 
-    init(counts: move Array<i64>, symbols: move Array<i64>) {
-        this.counts = counts
-        this.symbols = symbols
+// Where the three codes begin: 19 code lengths and a table of 7 bits, then 288
+// literals and lengths, then 32 distances. Last come the entries of a block, of
+// which there are at most 286 + 30, after the position where they end.
+const LENGTHS_AT: i64 = 0
+const LITERALS_AT: i64 = 192
+const DISTANCES_AT: i64 = 1024
+const ENTRIES_AT: i64 = 1600
+const WORKSPACE_SIZE: i64 = 1920
+
+// Builds the code at position at from the entries from..to, which are in the order
+// of their symbols; base is subtracted from each symbol. The codes of a dynamic
+// block have to be complete, with two exceptions unless whole is set: a code of a
+// single symbol, which still takes one bit, and a distance code of no symbol at
+// all, for a block of literals only.
+fn buildCode(storage: move Array<i64>, at: i64, from: i64, to: i64, base: i64,
+             whole: bool) throws(CompressionError) -> Array<i64> {
+    var workspace = move storage
+    for (var length = 1; length <= MAX_BITS; length++) { workspace[at + length] = 0 }
+    for (var i = from; i < to; i++) {
+        const length = workspace[i] & 15
+        workspace[at + length] = workspace[at + length] + 1
     }
-}
 
-fn buildHuffman(lengths: Array<i64>, n: i64) throws(CompressionError) -> Huffman {
-    var counts = Array<i64>(MAX_BITS + 1, 0)
-    for (var i = 0; i < n; i++) {
-        counts[lengths[i]] = counts[lengths[i]] + 1
-    }
-    // An all-zero vector is a code with no symbols, which only a distance tree
-    // for a literal-only block may be.
-    if (counts[0] == n) { return Huffman(move counts, Array<i64>(0, 0)) }
-
-    // Reject an over-subscribed code: at every length the codes available must
-    // cover the codes used.
-    var left = 1
+    // At every length the codes still free must cover the codes used.
+    var free = 1
+    var longest = 1
+    var start = at + CODE_SYMBOLS
     for (var length = 1; length <= MAX_BITS; length++) {
-        left = left << 1
-        left = left - counts[length]
-        if (left < 0) { throw CompressionError.InvalidData }
+        const count = workspace[at + length]
+        free = (free << 1) - count
+        if (free < 0) { throw CompressionError.InvalidData }
+        if (count > 0) { longest = length }
+        workspace[at + 16 + length] = start
+        start = start + count
+    }
+    if (free > 0 && (whole || workspace[at + 1] != to - from)) { throw CompressionError.InvalidData }
+
+    for (var i = from; i < to; i++) {
+        const length = workspace[i] & 15
+        const slot = workspace[at + 16 + length]
+        workspace[slot] = (workspace[i] >> 4) - base
+        workspace[at + 16 + length] = slot + 1
     }
 
-    var offsets = Array<i64>(MAX_BITS + 2, 0)
-    for (var length = 1; length <= MAX_BITS; length++) {
-        offsets[length + 1] = offsets[length] + counts[length]
+    // The table is no larger than the longest code needs. It still holds what an
+    // earlier block left there, which has to go where no code is about to write.
+    const bits = longest < TABLE_BITS ? longest : TABLE_BITS
+    const table = start
+    const end = table + (1 << bits)
+    if (free > 0 || longest > bits) {
+        for (var slot = table; slot < end; slot++) { workspace[slot] = 0 }
     }
-    var symbols = Array<i64>(n, 0)
-    for (var symbol = 0; symbol < n; symbol++) {
-        if (lengths[symbol] != 0) {
-            symbols[offsets[lengths[symbol]]] = symbol
-            offsets[lengths[symbol]] = offsets[lengths[symbol]] + 1
+    workspace[at] = (1 << bits) - 1
+    workspace[at + 16] = table
+
+    // A code is sent from its high bit and the input read from its low bit, so the
+    // code is counted up in reverse. Bits above it do not matter: it fills every
+    // slot whose low bits it is.
+    var code = 0
+    var next = at + CODE_SYMBOLS
+    for (var length = 1; length <= bits; length++) {
+        const step = 1 << length
+        for (var left = workspace[at + length]; left > 0; left--) {
+            const entry = (workspace[next] << 4) | length
+            next++
+            for (var slot = table + code; slot < end; slot = slot + step) { workspace[slot] = entry }
+            var bit = step >> 1
+            while ((code & bit) != 0) {
+                code = code ^ bit
+                bit = bit >> 1
+            }
+            code = code | bit
         }
     }
-    return Huffman(move counts, move symbols)
+    return workspace
+}
+
+// The entry of a code that its table does not answer. Bits that no code begins
+// with are malformed.
+fn findLongCode(workspace: Array<i64>, at: i64, input: i64) throws(CompressionError) -> i64 {
+    var bits = input
+    var code = 0
+    var first = 0
+    var index = at + CODE_SYMBOLS
+    for (var length = 1; length <= MAX_BITS; length++) {
+        code = code | (bits & 1)
+        bits = bits >> 1
+        const count = workspace[at + length]
+        if (code - count < first) { return (workspace[index + (code - first)] << 4) | length }
+        index = index + count
+        first = (first + count) << 1
+        code = code << 1
+    }
+    throw CompressionError.InvalidData
+}
+
+// A workspace with the two codes of a fixed block.
+fn fixedCodes() throws(CompressionError) -> Array<i64> {
+    var workspace = Array<i64>(WORKSPACE_SIZE, 0)
+    const literals = fixedLiteralLengths()
+    for (var i = 0; i < len(literals); i++) { workspace[ENTRIES_AT + i] = (i << 4) | literals[i] }
+    workspace = buildCode(move workspace, LITERALS_AT, ENTRIES_AT, ENTRIES_AT + len(literals), 0, true)
+    const distances = fixedDistanceLengths()
+    for (var i = 0; i < len(distances); i++) { workspace[ENTRIES_AT + i] = (i << 4) | distances[i] }
+    return buildCode(move workspace, DISTANCES_AT, ENTRIES_AT, ENTRIES_AT + len(distances), 0, true)
 }
 
 // The fixed literal/length and distance code lengths of RFC 1951 3.2.6.
@@ -319,11 +418,8 @@ fn fixedLiteralLengths() -> Array<i64> {
     return lengths
 }
 
-fn fixedDistanceLengths() -> Array<i64> {
-    var lengths = Array<i64>(30, 0)
-    for (var i = 0; i < 30; i++) { lengths[i] = 5 }
-    return lengths
-}
+// Symbols 30 and 31 complete the code and never occur in a valid stream.
+fn fixedDistanceLengths() -> Array<i64> { return Array<i64>(32, 5) }
 
 // ── Deflate ──
 //
@@ -416,6 +512,10 @@ fn hash3(src: Slice<u8>, pos: i64) -> i64 {
         ^ (src[pos + 2] as i64)) & HASH_MASK
 }
 
+// prev links each position to the one before it with the same hash. It is a ring
+// of one window: a slot is reused only when its position is out of reach, and
+// every candidate is checked against the window before its slot is read.
+//
 // The longest match for the bytes at pos, returned as one i64: the length in
 // the high half and the distance in the low half. A distance never reaches
 // 65536, so the two never collide, and packing keeps this loop allocation-free.
@@ -439,7 +539,7 @@ fn findMatch(src: Slice<u8>, pos: i64, total: i64, head: Array<i64>, prev: Array
         // A candidate can only win by reaching past the current best, so the
         // byte that would have to differ is checked before the run is walked.
         if (bestLength > 0 && src[candidate + bestLength] != src[pos + bestLength]) {
-            candidate = prev[candidate]
+            candidate = prev[candidate & WINDOW_MASK]
             continue
         }
         var length = 0
@@ -453,7 +553,7 @@ fn findMatch(src: Slice<u8>, pos: i64, total: i64, head: Array<i64>, prev: Array
             // past niceLength the chain is no longer worth walking.
             if (length >= maxLength || length >= niceLength) { break }
         }
-        candidate = prev[candidate]
+        candidate = prev[candidate & WINDOW_MASK]
     }
 
     if (bestLength < MIN_MATCH) { return 0 }
@@ -497,11 +597,11 @@ fn deflateFixed(src: Slice<u8>, level: i64) -> Array<u8> {
     var litLengths = fixedLiteralLengths()
     var litCodes = canonicalCodes(litLengths, 288)
     var distLengths = fixedDistanceLengths()
-    var distCodes = canonicalCodes(distLengths, 30)
+    var distCodes = canonicalCodes(distLengths, 32)
 
     var total = len(src)
     var head = Array<i64>(HASH_SIZE, -1)
-    var prev = Array<i64>(total, -1)
+    var prev = Array<i64>(total < WINDOW_SIZE ? total : WINDOW_SIZE, -1)
     var maxChain = CHAIN_LENGTHS[level]
     var niceLength = NICE_LENGTHS[level]
 
@@ -536,7 +636,7 @@ fn deflateFixed(src: Slice<u8>, level: i64) -> Array<u8> {
         while (pos < end) {
             if (pos + MIN_MATCH <= total) {
                 var bucket = hash3(src, pos)
-                prev[pos] = head[bucket]
+                prev[pos & WINDOW_MASK] = head[bucket]
                 head[bucket] = pos
             }
             pos++
@@ -575,25 +675,32 @@ fn deflateRaw(src: Slice<u8>, level: i64) -> Array<u8> {
 // receiver marks it escaping (E0383), while dropping the `ref` makes the
 // receiver read-only and the cursor unadvanceable (E0353). Owning the
 // compressed bytes costs one copy of the smaller of the two buffers and buys a
-// decoder shaped like the format it reads.
+// decoder shaped like the format it reads. An input of several streams goes to
+// one decoder, so that it is copied once and not once for each stream.
 //
 // limit caps len(out). Every write checks it first, so a stream that expands
-// without bound stops at the cap instead of allocating past it.
+// without bound stops at the cap instead of allocating past it. The cap says
+// nothing about a stream that writes little, whose cost has to follow from its
+// length: a fixed block may be ten bits long, so its codes are built only once,
+// and the dynamic blocks share one workspace.
 class Inflater {
     src: Array<u8>
-    out: Array<u8>
     limit: i64
     pos: i64
     bitBuf: i64
     bitCount: i64
+    // Both stay empty until a block needs them.
+    fixed: Array<i64>
+    workspace: Array<i64>
 
-    init(src: move Array<u8>, limit: i64) {
+    init(src: move Array<u8>) {
         this.src = src
-        this.out = Array<u8>()
-        this.limit = limit
+        this.limit = 0
         this.pos = 0
         this.bitBuf = 0
         this.bitCount = 0
+        this.fixed = Array<i64>()
+        this.workspace = Array<i64>()
     }
 
     // Reads count bits, low bit first. Running past the end is a malformed
@@ -611,50 +718,21 @@ class Inflater {
         return value
     }
 
-    // Drops the rest of the byte being read. Whole bytes still buffered were
-    // read ahead by decodeSymbol, so pos steps back over them.
+    // The position after the last byte that a decoded bit came from. Whole bytes
+    // still buffered were read ahead and do not count.
+    nextByte() -> i64 { return this.pos - this.bitCount / 8 }
+
+    // Drops the rest of the byte being read.
     alignByte() {
-        this.pos = this.pos - this.bitCount / 8
+        this.pos = this.nextByte()
         this.bitBuf = 0
         this.bitCount = 0
     }
 
-    // Walks one bit at a time, comparing the code so far against the first code
-    // of that length -- the shape puff.c uses, because it needs no table beyond
-    // the two vectors buildHuffman produces. The longest code is buffered first,
-    // so the walk needs no input checks beyond the end of the stream.
-    decodeSymbol(tree: Huffman) throws(CompressionError) -> i64 {
-        while (this.bitCount < MAX_BITS && this.pos < len(this.src)) {
-            this.bitBuf = this.bitBuf | ((this.src[this.pos] as i64) << this.bitCount)
-            this.pos = this.pos + 1
-            this.bitCount = this.bitCount + 8
-        }
-        var bits = this.bitBuf
-        var available = this.bitCount
-        var counts = tree.counts
-        var code = 0
-        var first = 0
-        var index = 0
-        for (var length = 1; length <= MAX_BITS; length++) {
-            if (length > available) { throw CompressionError.InvalidData }
-            code = code | (bits & 1)
-            bits = bits >> 1
-            var count = counts[length]
-            if (code - count < first) {
-                this.bitBuf = bits
-                this.bitCount = available - length
-                return tree.symbols[index + (code - first)]
-            }
-            index = index + count
-            first = (first + count) << 1
-            code = code << 1
-        }
-        throw CompressionError.InvalidData
-    }
-
     // A stored block restates its length twice, the second time complemented,
     // so a stream that lost its alignment is caught before any bytes are copied.
-    storedBlock() throws(CompressionError) {
+    storedBlock(output: move Array<u8>) throws(CompressionError) -> Array<u8> {
+        var out = move output
         this.alignByte()
         var total = len(this.src)
         if (this.pos + 4 > total) { throw CompressionError.InvalidData }
@@ -663,155 +741,230 @@ class Inflater {
         if (blockNlen != ((~blockLen) & 65535)) { throw CompressionError.InvalidData }
         this.pos = this.pos + 4
         if (this.pos + blockLen > total) { throw CompressionError.InvalidData }
-        if (blockLen > this.limit - len(this.out)) { throw CompressionError.OutputLimitExceeded }
+        if (blockLen > this.limit - len(out)) { throw CompressionError.OutputLimitExceeded }
         var input = this.src
-        this.out.appendFrom(input[this.pos:this.pos + blockLen])
+        out.appendFrom(input[this.pos:this.pos + blockLen])
         this.pos = this.pos + blockLen
+        return out
     }
 
     // The code lengths of a dynamic block are themselves Huffman coded, with
     // three symbols above the literal ones that repeat: 16 repeats the previous
-    // length, 17 and 18 repeat zero over two different ranges.
-    readCodeLengths(tree: Huffman, count: i64, lengths: ref Array<i64>) throws(CompressionError) {
+    // length, 17 and 18 repeat zero over two different ranges. Only the symbols
+    // with a code are written down; workspace[ENTRIES_AT] says where they end.
+    readCodeLengths(storage: move Array<i64>, count: i64) throws(CompressionError) -> Array<i64> {
+        var workspace = move storage
+        const src = this.src
+        const total = len(src)
+        const mask = workspace[LENGTHS_AT]
+        const table = workspace[LENGTHS_AT + 16]
+        var bits = this.bitBuf
+        var available = this.bitCount
+        var pos = this.pos
+        var end = ENTRIES_AT + 1
+        var previous = -1
         var i = 0
         while (i < count) {
-            var symbol = this.decodeSymbol(tree)
+            while (available <= 48 && pos < total) {
+                bits = bits | ((src[pos] as i64) << available)
+                pos++
+                available = available + 8
+            }
+            // The code is complete and has at most 7 bits: the table answers all.
+            const entry = workspace[table + (bits & mask)]
+            bits = bits >> (entry & 15)
+            available = available - (entry & 15)
+            const symbol = entry >> 4
+            var repeat = 1
             if (symbol < 16) {
-                lengths[i] = symbol
-                i++
+                previous = symbol
             } else if (symbol == 16) {
                 // Nothing precedes the first length, so it cannot be repeated.
-                if (i == 0) { throw CompressionError.InvalidData }
-                var previous = lengths[i - 1]
-                var repeat = 3 + this.readBits(2)
-                if (i + repeat > count) { throw CompressionError.InvalidData }
-                for (var k = 0; k < repeat; k++) {
-                    lengths[i] = previous
-                    i++
-                }
+                if (previous < 0) { throw CompressionError.InvalidData }
+                repeat = 3 + (bits & 3)
+                bits = bits >> 2
+                available = available - 2
             } else if (symbol == 17) {
-                var repeat = 3 + this.readBits(3)
-                if (i + repeat > count) { throw CompressionError.InvalidData }
-                for (var k = 0; k < repeat; k++) {
-                    lengths[i] = 0
-                    i++
-                }
-            } else if (symbol == 18) {
-                var repeat = 11 + this.readBits(7)
-                if (i + repeat > count) { throw CompressionError.InvalidData }
-                for (var k = 0; k < repeat; k++) {
-                    lengths[i] = 0
-                    i++
-                }
+                previous = 0
+                repeat = 3 + (bits & 7)
+                bits = bits >> 3
+                available = available - 3
             } else {
-                throw CompressionError.InvalidData
+                previous = 0
+                repeat = 11 + (bits & 127)
+                bits = bits >> 7
+                available = available - 7
+            }
+            if (available < 0 || i + repeat > count) { throw CompressionError.InvalidData }
+            if (previous == 0) {
+                i = i + repeat
+            } else {
+                for (; repeat > 0; repeat--) {
+                    workspace[end] = (i << 4) | previous
+                    end++
+                    i++
+                }
             }
         }
+        workspace[ENTRIES_AT] = end
+        this.bitBuf = bits
+        this.bitCount = available
+        this.pos = pos
+        return workspace
     }
 
-    // One coded block, whichever pair of trees describes it. A back-reference is
-    // applied with repeatFrom, whose overlapping semantics are exactly the ones
-    // deflate defines: a distance shorter than the length repeats what it just
-    // wrote, byte by byte.
-    codedBlock(litTree: Huffman, distTree: Huffman) throws(CompressionError) {
+    // One coded block with the literal and distance codes of a workspace. The
+    // cursor is kept in locals until the block ends. A back-reference is applied
+    // with repeatFrom, whose overlapping semantics are exactly the ones deflate
+    // defines: a distance shorter than the length repeats what it just wrote, byte
+    // by byte.
+    codedBlock(codes: Array<i64>, output: move Array<u8>) throws(CompressionError) -> Array<u8> {
+        var out = move output
+        const src = this.src
+        const total = len(src)
+        const limit = this.limit
+        const literalMask = codes[LITERALS_AT]
+        const literalTable = codes[LITERALS_AT + 16]
+        const distanceMask = codes[DISTANCES_AT]
+        const distanceTable = codes[DISTANCES_AT + 16]
+        var bits = this.bitBuf
+        var available = this.bitCount
+        var pos = this.pos
         while (true) {
-            var symbol = this.decodeSymbol(litTree)
-            if (symbol < 256) {
-                if (len(this.out) >= this.limit) { throw CompressionError.OutputLimitExceeded }
-                this.out.push(symbol as u8)
+            // A length and a distance take at most 15 + 5 + 15 + 13 = 48 bits. Past
+            // the end of the input the bits are zero and available goes negative.
+            while (available <= 48 && pos < total) {
+                bits = bits | ((src[pos] as i64) << available)
+                pos++
+                available = available + 8
+            }
+            var entry = codes[literalTable + (bits & literalMask)]
+            if (entry == 0) { entry = findLongCode(codes, LITERALS_AT, bits) }
+            bits = bits >> (entry & 15)
+            available = available - (entry & 15)
+            if (available < 0) { throw CompressionError.InvalidData }
+            const symbol = entry >> 4
+            if (symbol < END_OF_BLOCK) {
+                if (len(out) >= limit) { throw CompressionError.OutputLimitExceeded }
+                out.push(symbol as u8)
             } else if (symbol == END_OF_BLOCK) {
-                return
+                break
             } else {
-                var lengthIndex = symbol - 257
+                const lengthIndex = symbol - 257
                 if (lengthIndex >= 29) { throw CompressionError.InvalidData }
-                var length = LENGTH_BASE[lengthIndex]
-                var lengthExtra = LENGTH_EXTRA[lengthIndex]
-                if (lengthExtra > 0) { length = length + this.readBits(lengthExtra) }
+                const lengthExtra = LENGTH_EXTRA[lengthIndex]
+                const length = LENGTH_BASE[lengthIndex] + (bits & ((1 << lengthExtra) - 1))
+                bits = bits >> lengthExtra
 
-                var distSymbol = this.decodeSymbol(distTree)
-                if (distSymbol >= 30) { throw CompressionError.InvalidData }
-                var distance = DIST_BASE[distSymbol]
-                var distExtra = DIST_EXTRA[distSymbol]
-                if (distExtra > 0) { distance = distance + this.readBits(distExtra) }
+                entry = codes[distanceTable + (bits & distanceMask)]
+                if (entry == 0) { entry = findLongCode(codes, DISTANCES_AT, bits) }
+                bits = bits >> (entry & 15)
+                const distanceSymbol = entry >> 4
+                if (distanceSymbol >= 30) { throw CompressionError.InvalidData }
+                const distanceExtra = DIST_EXTRA[distanceSymbol]
+                const distance = DIST_BASE[distanceSymbol] + (bits & ((1 << distanceExtra) - 1))
+                bits = bits >> distanceExtra
 
+                available = available - lengthExtra - (entry & 15) - distanceExtra
                 // A distance reaching back past the start of the output names
                 // bytes that were never written.
-                if (distance > len(this.out)) { throw CompressionError.InvalidData }
-                if (length > this.limit - len(this.out)) { throw CompressionError.OutputLimitExceeded }
-                this.out.repeatFrom(distance, length)
+                if (available < 0 || distance > len(out)) { throw CompressionError.InvalidData }
+                if (length > limit - len(out)) { throw CompressionError.OutputLimitExceeded }
+                out.repeatFrom(distance, length)
             }
         }
+        this.bitBuf = bits
+        this.bitCount = available
+        this.pos = pos
+        return out
     }
 
-    dynamicBlock() throws(CompressionError) {
-        var hlit = this.readBits(5) + 257
-        var hdist = this.readBits(5) + 1
-        var hclen = this.readBits(4) + 4
+    dynamicBlock(output: move Array<u8>) throws(CompressionError) -> Array<u8> {
+        const header = this.readBits(14)
+        const hlit = (header & 31) + 257
+        const hdist = ((header >> 5) & 31) + 1
+        const hclen = (header >> 10) + 4
+        if (hlit > MAX_LITERAL_CODES || hdist > MAX_DISTANCE_CODES) { throw CompressionError.InvalidData }
 
         // The code-length lengths arrive in an order that front-loads the ones
-        // most often non-zero, so a short block can stop early.
-        var clcl = Array<i64>(19, 0)
-        for (var i = 0; i < hclen; i++) {
-            clcl[CLCL_ORDER[i]] = this.readBits(3)
+        // most often non-zero, so a short block can stop early. Nineteen times
+        // three bits, sorted by symbol, fit into one number.
+        var lengths = 0
+        var i = 0
+        while (i < hclen) {
+            const count = hclen - i < 10 ? hclen - i : 10
+            var bits = this.readBits(3 * count)
+            for (var k = 0; k < count; k++) {
+                lengths = lengths | ((bits & 7) << (3 * CLCL_ORDER[i]))
+                bits = bits >> 3
+                i++
+            }
         }
-        var clTree = buildHuffman(clcl, 19)
+        var workspace = exchange(ref this.workspace, Array<i64>())
+        if (len(workspace) == 0) { workspace = Array<i64>(WORKSPACE_SIZE, 0) }
+        var end = ENTRIES_AT
+        for (var symbol = 0; lengths != 0; symbol++) {
+            if ((lengths & 7) != 0) {
+                workspace[end] = (symbol << 4) | (lengths & 7)
+                end++
+            }
+            lengths = lengths >> 3
+        }
+        workspace = buildCode(move workspace, LENGTHS_AT, ENTRIES_AT, end, 0, true)
 
         // Literal and distance lengths are coded as one run and split
         // afterwards, because a repeat may straddle the boundary between them.
-        var all = Array<i64>(hlit + hdist, 0)
-        this.readCodeLengths(clTree, hlit + hdist, ref all)
-        var litLengths = copy all[0:hlit]
-        var distLengths = copy all[hlit:hlit + hdist]
-
-        this.codedBlock(buildHuffman(litLengths, hlit), buildHuffman(distLengths, hdist))
+        workspace = this.readCodeLengths(move workspace, hlit + hdist)
+        end = workspace[ENTRIES_AT]
+        var split = ENTRIES_AT + 1
+        var canEnd = false
+        while (split < end && (workspace[split] >> 4) < hlit) {
+            if ((workspace[split] >> 4) == END_OF_BLOCK) { canEnd = true }
+            split++
+        }
+        if (!canEnd) { throw CompressionError.InvalidData }
+        workspace = buildCode(move workspace, LITERALS_AT, ENTRIES_AT + 1, split, 0, false)
+        workspace = buildCode(move workspace, DISTANCES_AT, split, end, hlit, false)
+        const out = this.codedBlock(workspace, move output)
+        this.workspace = move workspace
+        return out
     }
 
-    run() throws(CompressionError) -> Array<u8> {
+    fixedBlock(output: move Array<u8>) throws(CompressionError) -> Array<u8> {
+        if (len(this.fixed) == 0) { this.fixed = fixedCodes() }
+        const codes = this.fixed
+        return this.codedBlock(codes, move output)
+    }
+
+    // Decodes the stream that starts at byte start and answers its output, at
+    // most limit bytes; nextByte then says where it ended. The output starts
+    // empty, so a distance never reaches into an earlier stream.
+    run(start: i64, limit: i64) throws(CompressionError) -> Array<u8> {
+        if (limit < 0) { throw CompressionError.OutputLimitExceeded }
+        var out = Array<u8>()
+        this.limit = limit
+        this.pos = start
+        this.bitBuf = 0
+        this.bitCount = 0
         while (true) {
             var isFinal = this.readBits(1)
             var blockType = this.readBits(2)
             if (blockType == 0) {
-                this.storedBlock()
+                out = this.storedBlock(move out)
             } else if (blockType == 1) {
-                this.codedBlock(buildHuffman(fixedLiteralLengths(), 288),
-                                buildHuffman(fixedDistanceLengths(), 30))
+                out = this.fixedBlock(move out)
             } else if (blockType == 2) {
-                this.dynamicBlock()
+                out = this.dynamicBlock(move out)
             } else {
                 // BTYPE 3 is reserved and names no coding.
                 throw CompressionError.InvalidData
             }
-            if (isFinal == 1) { return this.out }
+            if (isFinal == 1) { return out }
         }
-        return this.out
+        return out
     }
 }
 
-fn inflateRaw(src: Slice<u8>, limit: i64) throws(CompressionError) -> Array<u8> {
-    var owned = copy src[0:len(src)]
-    var decoder = Inflater(move owned, limit)
-    return (move decoder).run()
-}
-
-// One deflate stream at the start of src, with the number of bytes it spans.
-// A container whose stream is followed by more data (a gzip trailer and the
-// next member) needs that boundary, which inflateRaw does not report.
-class InflatedPrefix {
-    out: Array<u8>
-    consumed: i64
-
-    init(out: move Array<u8>, consumed: i64) {
-        this.out = out
-        this.consumed = consumed
-    }
-}
-
-fn inflatePrefix(src: Slice<u8>, limit: i64) throws(CompressionError) -> InflatedPrefix {
-    var decoder = Inflater(copy src[0:len(src)], limit)
-    var out = decoder.run()
-    // Whole bytes still buffered were read ahead of the final block's end.
-    return InflatedPrefix(move out, decoder.pos - decoder.bitCount / 8)
-}
 // ── Container framing ───────────────────────────────────────────────────────
 //
 // gzip and zlib are the same deflate stream under two different envelopes: a
@@ -868,12 +1021,14 @@ export fn gzip(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Array<u8> {
 }
 
 // Unwrap one gzip member at start and append its payload to out, which may
-// grow to at most limit bytes; returns where the member ends. A member shorter than a header plus an empty payload
+// grow to at most limit bytes; returns where the member ends. The decoder holds
+// the same bytes as data. A member shorter than a header plus an empty payload
 // plus a trailer cannot be one, whatever its first two bytes say, and a method
 // other than deflate is one this decoder does not implement. Reserved flag
 // bits must be clear, and a header CRC, when present, must match the low half
 // of the CRC-32 of the header bytes before it.
-fn gunzipMember(data: Slice<u8>, start: i64, out: ref Array<u8>, limit: i64) throws(CompressionError) -> i64 {
+fn gunzipMember(decoder: ref Inflater, data: Slice<u8>, start: i64, out: ref Array<u8>,
+                limit: i64) throws(CompressionError) -> i64 {
     var total = len(data)
     if (total - start < GZIP_MIN_MEMBER_LEN || !isGzipBytes(data[start:total])) {
         throw CompressionError.InvalidData
@@ -906,9 +1061,8 @@ fn gunzipMember(data: Slice<u8>, start: i64, out: ref Array<u8>, limit: i64) thr
     }
     if (pos + GZIP_TRAILER_LEN > total) { throw CompressionError.InvalidData }
 
-    var member = inflatePrefix(data[pos:total], limit - len(out))
-    var payload = member.out
-    var trailer = pos + member.consumed
+    var payload = decoder.run(pos, limit - len(out))
+    var trailer = decoder.nextByte()
     if (trailer + GZIP_TRAILER_LEN > total) { throw CompressionError.InvalidData }
 
     // Both trailer fields are checked. The length alone would miss a corrupted
@@ -931,7 +1085,8 @@ fn gunzipMember(data: Slice<u8>, start: i64, out: ref Array<u8>, limit: i64) thr
 export fn gunzip(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES) throws(CompressionError) -> Array<u8> {
     var total = len(data)
     var out = Array<u8>()
-    var pos = gunzipMember(data, 0, ref out, maxOutputBytes)
+    var decoder = Inflater(copy data[0:total])
+    var pos = gunzipMember(ref decoder, data, 0, ref out, maxOutputBytes)
     while (pos < total) {
         if ((data[pos] as i64) == 0) {
             while (pos < total) {
@@ -940,7 +1095,7 @@ export fn gunzip(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES
             }
             return out
         }
-        pos = gunzipMember(data, pos, ref out, maxOutputBytes)
+        pos = gunzipMember(ref decoder, data, pos, ref out, maxOutputBytes)
     }
     return out
 }
@@ -982,39 +1137,36 @@ export fn zlibCompress(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Arr
     return out
 }
 
-// Unwrap a zlib stream and decompress it. A preset dictionary is announced by
-// FDICT and would name a dictionary this decoder was never given, so the four
-// bytes naming it are skipped and the stream is decoded without it. The output
-// may not exceed maxOutputBytes (OutputLimitExceeded).
+// Unwrap a zlib stream and decompress it. FDICT announces a preset dictionary,
+// which this decoder is never given, so such a stream is refused. The deflate
+// data must fill the space between header and trailer: the checksum covers the
+// output only and would not show bytes in between. The output may not exceed
+// maxOutputBytes (OutputLimitExceeded).
 export fn zlibDecompress(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES) throws(CompressionError) -> Array<u8> {
     if (!isZlibBytes(data)) { throw CompressionError.InvalidData }
     var total = len(data)
     if (total < ZLIB_MIN_STREAM_LEN) { throw CompressionError.InvalidData }
+    if (((data[1] as i64) & ZLIB_FDICT) != 0) { throw CompressionError.InvalidData }
 
-    var headerLen = ZLIB_HEADER_LEN
-    if (((data[1] as i64) & ZLIB_FDICT) != 0) {
-        headerLen = headerLen + 4
-        if (total < headerLen + ZLIB_TRAILER_LEN) { throw CompressionError.InvalidData }
-    }
-
-    var out = inflateRaw(data[headerLen:total - ZLIB_TRAILER_LEN], maxOutputBytes)
-    if (readU32BE(data, total - ZLIB_TRAILER_LEN) != adler32Bytes(out[:])) {
-        throw CompressionError.InvalidData
-    }
+    var trailer = total - ZLIB_TRAILER_LEN
+    var decoder = Inflater(copy data[ZLIB_HEADER_LEN:trailer])
+    var out = decoder.run(0, maxOutputBytes)
+    if (decoder.nextByte() != trailer - ZLIB_HEADER_LEN) { throw CompressionError.InvalidData }
+    if (readU32BE(data, trailer) != adler32Bytes(out[:])) { throw CompressionError.InvalidData }
     return out
 }
 
 // ── Public surface ──
 
-// The CRC-32 of the bytes, as an unsigned 32-bit value widened to i64.
-export fn crc32(data: Slice<u8>) -> i64 {
-    return crc32Bytes(data)
+// The CRC-32 of the bytes.
+export fn crc32(data: Slice<u8>) -> u32 {
+    return crc32Bytes(data) as u32
 }
 
-// The Adler-32 of the bytes, as an unsigned 32-bit value widened to i64.
-// The empty input answers 1, which is the checksum's initial state.
-export fn adler32(data: Slice<u8>) -> i64 {
-    return adler32Bytes(data)
+// The Adler-32 of the bytes. The empty input answers 1, which is the checksum's
+// initial state.
+export fn adler32(data: Slice<u8>) -> u32 {
+    return adler32Bytes(data) as u32
 }
 
 // Whether the bytes open as a gzip member.
@@ -1034,7 +1186,12 @@ export fn deflate(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Array<u8
 
 // Raw inflate. A deflate stream carries no header to check ahead of time, so
 // every input goes to the decoder and malformed ones come back as the error.
-// The output may not exceed maxOutputBytes (OutputLimitExceeded).
+// The input is one stream and nothing else: bytes after its end are an error, as
+// they are for gunzip and zlibDecompress, and not lost in silence. The output may
+// not exceed maxOutputBytes (OutputLimitExceeded).
 export fn inflate(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES) throws(CompressionError) -> Array<u8> {
-    return inflateRaw(data, maxOutputBytes)
+    var decoder = Inflater(copy data[0:len(data)])
+    var out = decoder.run(0, maxOutputBytes)
+    if (decoder.nextByte() != len(data)) { throw CompressionError.InvalidData }
+    return out
 }

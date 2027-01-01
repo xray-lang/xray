@@ -1,0 +1,57 @@
+// Many short blocks, many gzip members, and matches at the edge of the window.
+import compress
+
+// 3000 fixed blocks of ten bits without a symbol in them, then the letter A.
+fn emptyBlocks() -> Array<u8> {
+    const blocks = 3000
+    var out = Array<u8>(blocks * 10 / 8)
+    for (var i = 0; i < blocks; i++) {
+        const bit = i * 10 + 1
+        out[bit / 8] = ((out[bit / 8] as i64) | (1 << (bit % 8))) as u8
+    }
+    const text = "A"
+    const letter = compress.deflate(text.bytes())
+    out.appendFrom(letter[:])
+    return out
+}
+
+fn manyMembers() -> Array<u8> {
+    var out = Array<u8>()
+    for (var i = 0; i < 2000; i++) {
+        const payload: Array<u8> = [(i % 251) as u8]
+        const member = compress.gzip(payload[:])
+        out.appendFrom(member[:])
+    }
+    return out
+}
+
+// 258 bytes without a pattern, then one letter up to `distance`, then the same
+// 258 bytes. They are a single match when the window still reaches them.
+fn repeatedAt(distance: i64) -> Array<u8> {
+    var out = Array<u8>(distance + 258, 97)
+    var seed = 12345
+    for (var i = 0; i < 258; i++) {
+        seed = (seed * 1103515245 + 12345) & 2147483647
+        out[i] = ((seed >> 16) & 255) as u8
+        out[distance + i] = out[i]
+    }
+    return out
+}
+
+const blocks = emptyBlocks()
+const letters = compress.inflate(blocks[:])
+print(string.fromUtf8Lossy(letters[:]))
+
+const members = manyMembers()
+const joined = compress.gunzip(members[:])
+var right = len(joined) == 2000
+for (var i = 0; i < len(joined); i++) { right = right && (joined[i] as i64) == i % 251 }
+print(len(joined), right)
+
+const distances = [300, 32767, 32768, 32769, 65536]
+for (var i = 0; i < len(distances); i++) {
+    const data = repeatedAt(distances[i])
+    const squeezed = compress.deflate(data[:])
+    const back = compress.inflate(squeezed[:])
+    print(distances[i], len(squeezed), len(back) == len(data) && compress.crc32(back[:]) == compress.crc32(data[:]))
+}

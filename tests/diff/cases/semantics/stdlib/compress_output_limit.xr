@@ -1,10 +1,11 @@
 // Decompression stops at the caller's output cap with OutputLimitExceeded,
 // a failure distinct from corrupt input, and a cap equal to the payload size
-// is enough. Each decoder path that writes output checks the cap: a stored
-// block, Huffman literals, back-references, and the running total across
-// gzip members. The streams were made with zlib so the case does not depend
-// on this module's own encoder.
+// is enough. Not even an empty payload fits a negative cap. Each decoder path
+// that writes output checks the cap: a stored block, Huffman literals,
+// back-references, and the running total across gzip members. The streams were
+// made with zlib so the case does not depend on this module's own encoder.
 import compress
+import { CompressionError } from compress
 
 fn inflateWith(data: Array<u8>, cap: i64) -> string {
     try {
@@ -58,6 +59,7 @@ print(inflateWith(backReferences, 999))
 print(inflateWith(backReferences, 1000))
 print(inflateDefault(backReferences))
 print(inflateWith(emptyStream, 0))
+print(inflateWith(emptyStream, -1))
 print(gunzipWith(twoMembers, 10))
 print(gunzipWith(twoMembers, 11))
 print(zlibWith(zlibStream, 0))

@@ -541,7 +541,6 @@ def channel_result_rows(root):
             ('Cancelled', [('Cancelled','NONE')], 18, 0),
             ('Timeout', [('Timeout','NONE')], 0, 0),
             ('TaskResult', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
-            ('CompressionError', [('InvalidData','NONE'),('OutputLimitExceeded','NONE')], 0, 0),
             ('NumberParseError', [('InvalidSyntax','NONE'),('OutOfRange','NONE')], 0, 0)]
     for name, variants, _, arity in rows:
         registrations = re.findall(r'^\s*XR_BUILTIN_ENUM\(\s*"'+name+r'"', prelude, re.M)

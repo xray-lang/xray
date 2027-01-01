@@ -19,3 +19,9 @@ print(compress.adler32(wikipedia.bytes()))
 print(compress.adler32(empty.bytes()))
 print(compress.adler32(hello.bytes()))
 print(compress.adler32(helloWorld.bytes()))
+
+// Both are u32, also when the highest bit is set.
+const ones = Array<u8>(400, 255)
+const crc: u32 = compress.crc32(ones[:])
+const adler: u32 = compress.adler32(ones[:])
+print(crc, adler)

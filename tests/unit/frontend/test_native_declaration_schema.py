@@ -309,7 +309,6 @@ class NativeDeclarations(unittest.TestCase):
                 ('Cancelled', [('Cancelled', 'NONE')], 18, 0),
                 ('Timeout', [('Timeout', 'NONE')], 0, 0),
                 ('TaskResult', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'), ('Cancelled', 'NONE')], 19, 2),
-                ('CompressionError', [('InvalidData', 'NONE'), ('OutputLimitExceeded', 'NONE')], 0, 0),
                 ('NumberParseError', [('InvalidSyntax', 'NONE'), ('OutOfRange', 'NONE')], 0, 0)])
             for before, after in [('XR_BUILTIN_ENUM_VARIANT("OutOfRange", NONE)',
                                    'XR_BUILTIN_ENUM_VARIANT("OutOfRange", TYPE_PARAM_0)'),
@@ -325,8 +324,8 @@ class NativeDeclarations(unittest.TestCase):
                                   ('"Error", ERROR', '"Error", NONE'),
                                   ('XR_BUILTIN_ENUM_VARIANT("Error", ERROR)',
                                    'XR_BUILTIN_ENUM_VARIANT("Error", ERROR) XR_BUILTIN_ENUM_VARIANT("Panic", PANIC_INFO)'),
-                                  ('"CompressionError", 0,', '"CompressionError", 1,'),
-                                  ('"InvalidData", NONE', '"InvalidData", TYPE_PARAM_0')]:
+                                  ('"NumberParseError", 0,', '"NumberParseError", 1,'),
+                                  ('"InvalidSyntax", NONE', '"InvalidSyntax", TYPE_PARAM_0')]:
                 with self.subTest(before=before):
                     mutated = self.prelude.replace(before, after)
                     self.assertNotEqual(mutated, self.prelude)

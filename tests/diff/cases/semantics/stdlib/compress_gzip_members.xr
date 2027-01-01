@@ -3,6 +3,7 @@
 // and trailing data or a reserved flag bit is invalid. The bytes were made
 // with zlib so the case does not depend on this module's own encoder.
 import compress
+import { CompressionError } from compress
 
 fn attempt(data: Array<u8>) -> string {
     try {

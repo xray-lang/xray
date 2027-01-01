@@ -35,9 +35,6 @@
   "comparable": {
     "stdout": "7\n"
   },
-  "compressionerror": {
-    "stdout": "true\n"
-  },
   "context": {
     "stdout": "42\n"
   },
