@@ -149,7 +149,6 @@ static void c_awaited_owner(LirC *c, const XrLirBlockView *target, uint32_t sele
     const XrLirInstructionView *term = &block->instructions[c->instruction - 1].view;
     /* Only the value edge receives the awaited owner; the error edge receives E. */
     if (term->op != XR_LIR_TASK_AWAIT || selected != 1 || !c_task_owner_kind(term->type)) return;
-    c->array_frame_block = 0;
     c_values_ensure(c, source);
     c_task_copy_result(c, target->parameters[0], c_task_owner_kind(term->type), source);
 }

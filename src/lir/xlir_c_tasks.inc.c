@@ -1786,6 +1786,13 @@ static void c_task_save(LirC *c, uint32_t site) {
     c_task_save_values(c, site, NULL);
 }
 
+/* Where a parked step goes on. It left its managed frame when it parked, so
+ * nothing that this block did before the wait says that there is one. */
+static void c_resume_label(LirC *c) {
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    c->array_frame_block = 0;
+}
+
 static void c_task_restore_values(LirC *c, uint32_t site) {
     if (c->task_parks_aggregates) { c_task_resume_homes(c); return; }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
@@ -1795,7 +1802,6 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
         if (!c_task_spilled(c, id, c->task_pc) || (!owners && !c_task_managed_leaf(c,id))) continue;
         if (owners || (c_task_owned_leaf(c, id) && !c_task_borrowed_parameter(c, id))) {
             if (!restored_frame) {
-                c->array_frame_block = 0;
                 c_values_ensure(c, site);
                 restored_frame = true;
             }
@@ -1821,7 +1827,7 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
 
 /* With STATUS a failed dependency is left in the execution's status. */
 static void c_task_restore_as(LirC *c, uint32_t site, const char *result, bool status) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    c_resume_label(c);
     /* A failed child can enter a caller-local cleanup block. Its drops
      * require the caller's homes even when there is no result to publish. */
     if (c->leave_edge) c_task_restore_values(c, site);
@@ -2003,7 +2009,7 @@ static void c_task_resume_homes(LirC *c) {
  * homes before inspecting the result and retire the registration before
  * a handler can reuse the continuation. */
 static void c_task_restore_wait(LirC *c, uint32_t site, bool managed, const char *cleanup) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    c_resume_label(c);
     if (managed) c_task_resume_homes(c);
     else c_task_restore_values(c, site);
     c_format(c, "    if (xrt_native_task_result_status(dependency, %u)) {\n", site);
@@ -2016,9 +2022,10 @@ static void c_task_restore_wait(LirC *c, uint32_t site, bool managed, const char
  * Root it was parked from and takes the channel result. The values copied
  * back below are plain loads, so they may follow the take. */
 static void c_channel_restore_frame(LirC *c, uint32_t site) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtManagedFrameLocations homes = {0};\n"
+    c_resume_label(c);
+    c_format(c, "    { XrtManagedFrameLocations homes = {0};\n"
         "      xrl_i64_answer = xrt_native_channel_i64_resume_status(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
-        c->task_pc, site);
+        site);
     c_format(c, "      %s{ xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;",
         c_task_keeps_home(c) ? "" : "if (homes.frame) ");
     if (c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
@@ -2028,7 +2035,6 @@ static void c_channel_restore_frame(LirC *c, uint32_t site) {
 
 static void c_task_restore_frame_values(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    c->array_frame_block = 0;
     for (uint32_t id = 1; id <= f->value_count && c_request_poll(c); ++id) {
         XrLirType type = f->values[id - 1].type;
         if (!c_task_spilled(c, id, c->task_pc)) continue;
@@ -2182,8 +2188,9 @@ static void c_native_wait_instruction(LirC *c, const XrLirInstructionView *v, ui
     c_text(c, "      if (xrl_native_pending.ready) {\n");
     c_task_park_leaf(c, site, "xrl_native_pending", "native", "xrt_native_wait_spill", C_NATIVE_WAIT_MASKED,
         C_NATIVE_WAIT_ORIGIN, false);
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n        xrt_native_wait_resume(&frame->native, dependency);\n"
-        "        if (frame->native.ready)\n", c->task_pc);
+    c_resume_label(c);
+    c_text(c, "        xrt_native_wait_resume(&frame->native, dependency);\n"
+        "        if (frame->native.ready)\n");
     c_task_park(c, "      ", C_NATIVE_WAIT_MASKED);
     c_format(c, ".wait_for=frame->native.ready,.resume=%s%u,.frame=frame,\n"
         "          .drop_frame=xrl_task_drop%u," C_NATIVE_WAIT_ORIGIN "%u};\n",
@@ -2408,7 +2415,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         return;
     }
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    c_resume_label(c);
     c_task_restore_values(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n    if (frame) frame->v%" PRIu32 " = NULL;\n    ", c->task_pc, group);
     if (cancelled) {
@@ -2617,8 +2624,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,".wait_for=frame->timeout_wait, .resume=%s%u, .frame=frame,"
             " .drop_frame=xrl_task_drop%u, .wait_source=%u};\n",
             c_step_resume_symbol(c),c->function.id,c->function.id,site);
-        c_format(c,"xrl_resume%u: ;\n"
-            "    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
+        c_resume_label(c);
+        c_text(c,"    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n");
         c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_finish(timeout_wait, dependency, %u);\n",site);
         if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c,site);
@@ -2837,7 +2844,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!landed && !dispatch && !observing) c_result_check(c, "    ", NULL, outcome, site);
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     if (landed || dispatch) {
-        c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+        c_resume_label(c);
         c_task_restore_values(c, site);
         if (observing) c_await_failure(c, v, site, "dependency");
     } else c_task_restore_as(c, site, outcome, false);

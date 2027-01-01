@@ -1,0 +1,55 @@
+// The body of a scope makes a managed value and throws while a stopped member
+// still cleans up, so the scope waits in the middle of what the body does. The
+// step that goes on after the wait takes over the error of the member that
+// failed first, and needs a managed frame of its own for the fields.
+import time
+
+enum Rejected { Row { index: i64, reason: string } }
+enum Broken { Bad { count: i64 } }
+
+fn reject(index: i64) throws(Rejected) {
+    throw Rejected.Row { index: index, reason: "row ${index}" }
+}
+// Says that it runs, and again that the scope has stopped it.
+fn slow_to_stop(says: Sender<i64>) {
+    defer {
+        _ = says.send(2)
+        time.sleep(50)
+    }
+    _ = says.send(1)
+    time.sleep(600000)
+}
+
+fn array_first(n: i64, says: Sender<i64>, heard: Receiver<i64>) throws(Rejected | Broken) {
+    scope {
+        go slow_to_stop(says)
+        heard.recv()
+        go reject(n)
+        heard.recv()
+        const made = [n, n + 1]
+        throw Broken.Bad { count: len(made) }
+    }
+}
+fn text_first(n: i64, says: Sender<i64>, heard: Receiver<i64>) throws(Rejected | Broken) {
+    scope {
+        go slow_to_stop(says)
+        heard.recv()
+        go reject(n)
+        heard.recv()
+        const made = "text ${n}"
+        throw Broken.Bad { count: len(made) }
+    }
+}
+fn show(label: string, e: Rejected) {
+    match (e) { Rejected.Row { index, reason } => print(label, index, reason) }
+}
+fn show_body(label: string, e: Broken) {
+    match (e) { Broken.Bad { count } => print(label, "made", count) }
+}
+const (says, heard) = Channel<i64>(2)
+try { array_first(1, says, heard) }
+catch (e: Rejected) { show("array", e) }
+catch (e: Broken) { show_body("array", e) }
+try { text_first(2, says, heard) }
+catch (e: Rejected) { show("text", e) }
+catch (e: Broken) { show_body("text", e) }

@@ -199,6 +199,9 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: TaskFailures.Failed([TaskFailure(name: \"bad\", position: 0, error: Broken.Now), TaskFailure(name: \"bad\", position: 2, error: Broken.Bad(7, \"x\"))])\n"
   },
   "scope_race_stress": {},
+  "scope_wait_after_managed_value": {
+    "stdout": "array made 2\ntext made 6\n"
+  },
   "scope_wait_begins_cancelled": {
     "stdout": "owner cleaned\ncancelled\nchild cleaned\n",
     "set_env": {

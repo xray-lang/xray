@@ -112,7 +112,6 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore_as(c, site, "dependency", dispatch);
         if (nullable_bytes) {
-            c->array_frame_block = 0;
             c_values_ensure(c, site);
             c_format(c, "    xrl_borrowed_invoke%" PRIu32 " = true;\n", c->task_pc);
         }
@@ -503,10 +502,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_direct_step_result_receive(c, value, staged, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore_as(c, site, "dependency", dispatch);
-    if (landing || row || (payload_error && c_step_owning_row(c, error))) {
-        c->array_frame_block = 0;
-        c_values_ensure(c, site);
-    }
+    if (landing || row || (payload_error && c_step_owning_row(c, error))) c_values_ensure(c, site);
     if (invoke) c_direct_error_edge(c, v, "dependency", "frame->step_result", site);
     c_direct_step_result_receive(c, value, staged, "frame->step_result", site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
@@ -679,7 +675,6 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
     if (owner_kind) {
-        c->array_frame_block = 0;
         c_values_ensure(c, site);
         if (nullable_bytes) {
             c_task_nullable_receive(c, "dependency", true, site);
