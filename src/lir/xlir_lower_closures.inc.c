@@ -49,7 +49,8 @@ static uint32_t lower_closure_size(const Lower *c, uint32_t function, uint32_t i
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     if (op->op == XR_XIR_CLASS_METHOD_REF) return lower_class_call(c, function, instruction) ? 1 : 0;
     if (op->op == XR_XIR_FUNCTION_REF) return lower_direct_reference(c, function, instruction) ? 0 : op->args[1];
-    return lower_adapts_callable(c, &c->source->functions[function], op) ? 1 : 0;
+    const XrXirFunction *body = &c->source->functions[function];
+    return lower_adapts_callable(c, body, op) && lower_named_callable(body, op) == UINT32_MAX ? 1 : 0;
 }
 static uint32_t lower_closure_capture(const XrXirFunction *f, const XrXirInstruction *reference, uint32_t p) {
     return reference->op == XR_XIR_FUNCTION_REF ? f->operands[reference->args[0] + p] : reference->args[0];
@@ -545,7 +546,7 @@ static bool lower_borrowed_callable(const LowerFunction *f, uint32_t value) {
     }
     if (!op) return !taken && !lower_formal_adopted(c, c->function, f->consuming, value);
     uint32_t made = value - f->source->parameter_count, size = lower_closure_size(c, c->function, made);
-    return (size || (op->op == XR_XIR_FUNCTION_REF && !taken)) && !lower_heap_closure(c, c->function, made);
+    return (size || (lower_closure_captures_operands(c, f->source, op) && !taken)) && !lower_heap_closure(c, c->function, made);
 }
 static bool lower_unowned_value(const LowerFunction *f, XrLirValue value) {
     return xr_lir_internal_unowned_value(&f->owner->module->functions[f->function.id - 1], value.id);

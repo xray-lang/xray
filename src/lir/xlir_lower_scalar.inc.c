@@ -641,7 +641,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
         op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
         return lower_fixed_instruction(f, b, i);
-    if (op->op != XR_XIR_FUNCTION_REF && lower_adapts_callable(c, f->source, op)) {
+    const bool adapts = lower_adapts_callable(c, f->source, op);
+    const uint32_t named = adapts || op->op == XR_XIR_FUNCTION_REF ? lower_named_callable(f->source, op) : UINT32_MAX;
+    if (adapts && named == UINT32_MAX) {
         XrLirValue input = {0};
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, lower_made_callable(c, f->source, op)),
             .operands=&input, .operand_count=1, .source=lower_source(c),
@@ -649,7 +651,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_value(f, op->args[0], &input) && lower_error_adapter(c, f->source, op, &reference.callee) &&
             lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
     }
-    if (op->op == XR_XIR_FUNCTION_WEAKEN) {
+    if (op->op == XR_XIR_FUNCTION_WEAKEN && !adapts) {
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
         if (lower_value_type(f, input) == lower_type(c, op->type)) {
@@ -660,34 +662,33 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .operands=&input, .operand_count=1, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &weaken, &f->values[result]));
     }
-    if (op->op == XR_XIR_COPY &&
+    if (op->op == XR_XIR_COPY && !adapts &&
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
-    if (op->op == XR_XIR_COPY && !lower_separates(c, op) && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+    if (op->op == XR_XIR_COPY && !adapts && !lower_separates(c, op) && op->type == xr_xir_operand_type(f->source, op->args[0])) {
         XrLirValue owner = {0};
         if (!lower_value(f, op->args[0], &owner)) return false;
         if (lower_same_value(f, b, i, op->args[0], owner, result)) return true;
     }
-    if (op->op == XR_XIR_FUNCTION_REF) {
-        if (lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
+    if (named != UINT32_MAX) {
+        if (op->op == XR_XIR_FUNCTION_REF && lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
             if (!lower_reference_uses(c, f->source, &f->reference_uses)) return false;
             if (lower_unused_scope_reference(c, f->source, i, f->reference_uses)) return true;
         }
-        uint32_t callee = (uint32_t)op->immediate;
         const bool heap = lower_heap_closure(c, c->function, i);
-        const uint32_t hidden = heap ? 0 : lower_hidden_state(c, callee);
-        if (op->args[1] > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
-        uint32_t count = op->args[1] + hidden;
+        const uint32_t hidden = heap ? 0 : lower_hidden_state(c, named), own = op->op == XR_XIR_FUNCTION_REF ? op->args[1] : 0;
+        if (own > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
+        uint32_t count = own + hidden;
         XrLirValue *captures = lower_alloc(c, count, sizeof(*captures));
         if (count && !captures) return false;
         bool good = true;
-        for (uint32_t p = 0; p < op->args[1] && good; ++p)
+        for (uint32_t p = 0; p < own && good; ++p)
             good = lower_value(f, f->source->operands[op->args[0] + p], &captures[p]);
-        if (hidden) captures[op->args[1]] = f->state;
+        if (hidden) captures[own] = f->state;
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, lower_made_callable(c, f->source, op)),
-            .callee=c->functions[callee], .operands=captures, .operand_count=count, .source=lower_source(c)};
+            .callee=c->functions[named], .operands=captures, .operand_count=count, .source=lower_source(c)};
         reference.bits = heap ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME;
-        if (good && lower_adapts_callable(c, f->source, op)) good = lower_error_adapter(c, f->source, op, &reference.callee);
+        if (good && adapts) good = lower_error_adapter(c, f->source, op, &reference.callee);
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;

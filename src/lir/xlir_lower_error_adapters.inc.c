@@ -12,7 +12,8 @@
  *   function that throws less, or nothing, becomes such a value, a helper with
  *   the errors of the type calls it and carries its error on as the larger one.
  *   A named function keeps its captures, and the helper takes the same ones. A
- *   function value becomes the one capture of the helper.
+ *   function without captures is a named one wherever its value is known. Any
+ *   other function value becomes the one capture of the helper.
  *   Checked XIR converts a function value with an operation, except where a call
  *   takes it as an argument. The copy that the call receives stands there for
  *   the conversion.
@@ -38,7 +39,7 @@ static XrXirType lower_made_callable(const Lower *c, const XrXirFunction *f, con
 /* A function that waits when a callback of it does has one entry, which can
  * wait. Where its type says that no callback waits, calls through the value do
  * not expect that, and a helper makes the call for them. */
-static bool lower_waits_differ(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, XrXirType made) {
+static bool lower_waits_differ(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, XrXirType made, uint32_t named) {
     const XrXirTypes *types = c->source->types;
     const XrXirTypeNode *signature = xr_xir_callable_signature(types, made);
     bool callback = false;
@@ -50,8 +51,7 @@ static bool lower_waits_differ(const Lower *c, const XrXirFunction *f, const XrX
         callback = true;
     }
     if (!callback) return false;
-    if (op->op == XR_XIR_FUNCTION_REF)
-        return (lower_control(c, (uint32_t)op->immediate) & LOWER_CONDITIONAL) != 0;
+    if (named != UINT32_MAX) return (lower_control(c, named) & LOWER_CONDITIONAL) != 0;
     return xr_xir_callable_callback_open(types, xr_xir_operand_type(f, op->args[0]));
 }
 /* References lowered entirely as calls have neither an environment nor an
@@ -60,23 +60,27 @@ static bool lower_direct_reference(const Lower *c, uint32_t function, uint32_t i
     return c->direct_refs && c->direct_refs[function] && c->direct_refs[function][instruction];
 }
 static bool lower_c_callable(const Lower *, XrLirType);
-/* Whether OP makes a function for C of one that is an ordinary value too. */
-static bool lower_c_entry_apart(const Lower *c, const XrXirInstruction *op, XrXirType made) {
-    const XrLirType shared = op->op == XR_XIR_FUNCTION_REF && c->closure_types ? c->closure_types[op->immediate] : XR_LIR_TYPE_INVALID;
+/* The function that OP names, or UINT32_MAX if it makes another value of one that is not known. */
+static uint32_t lower_named_callable(const XrXirFunction *f, const XrXirInstruction *op) {
+    return op->op == XR_XIR_FUNCTION_REF ? (uint32_t)op->immediate : xr_xir_plain_function(f, op->args[0]);
+}
+/* Whether the function NAMED becomes one for C and is an ordinary value too. */
+static bool lower_c_entry_apart(const Lower *c, uint32_t named, XrXirType made) {
+    const XrLirType shared = named != UINT32_MAX && c->closure_types ? c->closure_types[named] : XR_LIR_TYPE_INVALID;
     return shared && xr_xir_type_is_c_callable(c->source->types, made) && !lower_c_callable(c, shared);
 }
 /* Whether the function value that OP makes needs another entry than the one of
  * what it names. */
 static bool lower_adapts_callable(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    const bool named = op->op == XR_XIR_FUNCTION_REF;
-    if (named && lower_direct_reference(c, (uint32_t)(f - c->source->functions), (uint32_t)(op - f->instructions)))
-        return false;
-    if (!named && ((op->op != XR_XIR_FUNCTION_WEAKEN && op->op != XR_XIR_COPY) ||
-            !xr_xir_callable_signature(c->source->types, op->type))) return false;
+    if (op->op == XR_XIR_FUNCTION_REF) {
+        if (lower_direct_reference(c, (uint32_t)(f - c->source->functions), (uint32_t)(op - f->instructions))) return false;
+    } else if ((op->op != XR_XIR_FUNCTION_WEAKEN && op->op != XR_XIR_COPY) ||
+        !xr_xir_callable_signature(c->source->types, op->type)) return false;
     const XrXirType made = lower_made_callable(c, f, op);
-    return lower_errors_differ(c, named ? c->source->functions[op->immediate].error_type :
+    const uint32_t named = lower_named_callable(f, op);
+    return lower_errors_differ(c, named != UINT32_MAX ? c->source->functions[named].error_type :
         xr_xir_callable_error(c->source->types, xr_xir_operand_type(f, op->args[0])), made) ||
-        lower_waits_differ(c, f, op, made) || lower_c_entry_apart(c, op, made);
+        lower_waits_differ(c, f, op, made, named) || lower_c_entry_apart(c, named, made);
 }
 
 /* The types of the parameters that receive the operands of a call. */
@@ -278,15 +282,16 @@ static bool lower_adapter_define(Lower *c, const LowerErrorAdapter *wanted, XrLi
 static bool lower_made_synchronous(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     const XrXirType made = lower_made_callable(c, f, op);
     const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types, made);
-    return (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) || lower_waits_differ(c, f, op, made);
+    return (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) || lower_waits_differ(c, f, op, made, lower_named_callable(f, op));
 }
 
 /* The adapter for the function value that OP makes, one for each pair of what
  * it names and the type that it gets. */
 static bool lower_error_adapter(Lower *c, const XrXirFunction *f, const XrXirInstruction *op, XrLirFunction *output) {
-    const bool named = op->op == XR_XIR_FUNCTION_REF;
-    const LowerErrorAdapter wanted = {.from=named ? XR_LIR_TYPE_INVALID : lower_type(c, xr_xir_operand_type(f, op->args[0])),
-        .to=lower_type(c, lower_made_callable(c, f, op)),.callee=named ? (uint32_t)op->immediate : 0,
+    const uint32_t named = lower_named_callable(f, op);
+    const LowerErrorAdapter wanted = {
+        .from=named != UINT32_MAX ? XR_LIR_TYPE_INVALID : lower_type(c, xr_xir_operand_type(f, op->args[0])),
+        .to=lower_type(c, lower_made_callable(c, f, op)),.callee=named != UINT32_MAX ? named : 0,
         .synchronous=lower_made_synchronous(c, f, op)};
     for (uint32_t n = 0; n < c->error_adapter_count; ++n) {
         const LowerErrorAdapter *made = &c->error_adapters[n];
