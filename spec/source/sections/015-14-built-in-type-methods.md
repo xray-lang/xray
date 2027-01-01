@@ -8,8 +8,8 @@ order: 015
 
 ## 14. 内置类型方法 (Built-in Type Methods)
 
-> 实现参考：prelude / analyzer / runtime 中的内置类型注册与方法定义。
-> MCP knowledge 只消费生成后的 analyzer metadata，不独立维护内置类型方法签名。
+> 实现参考：`stdlib/types/*.xr`（运行时提供的方法）、`stdlib/prelude/*.xr`（用 Xray 编写的方法）。
+> MCP knowledge 取自由这些声明生成的 API inventory，不独立维护内置类型方法签名。
 
 本节按主题汇总每种内置类型的方法、签名和行为。
 
@@ -120,7 +120,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 ### 14.6 `Array<u8>`
 
-`Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。当前没有单独的 `stdlib/types/bytes.xr` 声明；工具不要把它当成另一套与 Array 同构的独立 API。
+`Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。它没有单独的类型声明；工具不要把它当成另一套与 Array 同构的独立 API。
 
 ### 14.7 `Array<T>` 方法
 
@@ -501,8 +501,8 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 
 ## 14. Built-in Type Methods
 
-> Implementation reference: prelude / analyzer / runtime built-in type registration and method definitions.
-> MCP knowledge only consumes the generated analyzer metadata; it does not maintain its own copy of built-in method signatures.
+> Implementation reference: `stdlib/types/*.xr` (methods that the runtime provides), `stdlib/prelude/*.xr` (methods written in Xray).
+> MCP knowledge uses the API inventory generated from these declarations; it does not maintain its own copy of built-in method signatures.
 
 This section summarizes the methods, signatures, and behavior of each built-in type by topic.
 
@@ -617,7 +617,7 @@ Strings do not support integer indexing or the slice operator; use `s.runes().nt
 
 ### 14.6 `Array<u8>`
 
-`Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. There is currently no separate `stdlib/types/bytes.xr` declaration; tooling should not treat it as a second, Array-isomorphic API surface.
+`Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. It has no type declaration of its own; tooling should not treat it as a second, Array-isomorphic API surface.
 
 ### 14.7 `Array<T>` Methods
 

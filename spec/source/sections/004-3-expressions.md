@@ -12,7 +12,7 @@ order: 004
 
 ### 3.0 求值顺序
 
-> 实现参考：`src/frontend/canonical/xcanon.c`、`src/ir/xi_lower_expr.c`。本节定义 §16.9 内存模型中 sequenced-before 关系的来源；优先级（§3.1）只决定表达式的**结构**，本节决定其**求值时序**，两者是独立的规则。
+> 实现参考：`src/hir/xhir_tree_expression.inc.c`、`src/xir/xxir_source_expression.inc.c`。本节定义 §16.9 内存模型中 sequenced-before 关系的来源；优先级（§3.1）只决定表达式的**结构**，本节决定其**求值时序**，两者是独立的规则。
 
 xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）或未定义（undefined）的求值顺序，VM 与 AOT 后端必须产生完全相同的副作用序列。
 
@@ -949,7 +949,7 @@ producer拥有独立frame，由原Instance执行器推进；I/O或Timer等真实
 
 ### 3.0 Evaluation Order
 
-> Implementation reference: `src/frontend/canonical/xcanon.c`, `src/ir/xi_lower_expr.c`. This section defines where the sequenced-before relation of the §16.9 memory model comes from. Precedence (§3.1) fixes only the **structure** of an expression; this section fixes **when** its parts are evaluated. They are independent rules.
+> Implementation reference: `src/hir/xhir_tree_expression.inc.c`, `src/xir/xxir_source_expression.inc.c`. This section defines where the sequenced-before relation of the §16.9 memory model comes from. Precedence (§3.1) fixes only the **structure** of an expression; this section fixes **when** its parts are evaluated. They are independent rules.
 
 xray's evaluation order is **fully determined**: the language has no unspecified and no undefined evaluation order, and the VM and AOT backends must produce exactly the same sequence of side effects.
 

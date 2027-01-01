@@ -8,7 +8,7 @@ order: 010
 
 ## 9. 泛型 (Generics)
 
-> 新 XIR 泛型真值源：`src/xir/xxir_source.c`、`xxir_generic.c` 与 `xxir_specialize.c`，已准入的具体子集见 §17.11。本节其他类型推断、类/接口与容器能力仍待迁移，不以旧 analyzer 的实现证明新链资格。
+> 实现参考：`src/hir/xhir_tree_infer_solve.inc.c`（推断类型实参）、`src/xir/xxir_generic.c` 与 `src/xir/xxir_specialize.c`（特化，见 §17.11）。
 
 ### 9.1 类型参数语法 `<T>`
 
@@ -453,7 +453,7 @@ print(c is Container<i64>)     // true
 
 ## 9. Generics
 
-> New XIR generic sources of truth: `src/xir/xxir_source.c`, `xxir_generic.c`, and `xxir_specialize.c`; the admitted subset is specified in §17.11. Other inference, class/interface and container facilities in this section still require migration; the legacy analyzer does not qualify the new pipeline.
+> Implementation reference: `src/hir/xhir_tree_infer_solve.inc.c` (inference of type arguments), `src/xir/xxir_generic.c` and `src/xir/xxir_specialize.c` (specialization, see §17.11).
 
 ### 9.1 Type Parameter Syntax `<T>`
 

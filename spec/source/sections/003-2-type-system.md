@@ -278,7 +278,9 @@ var r: () = log("hi")                        // 允许；r 是 Unit 值
 
 #### 2.3.7 FFI 标量与 C ABI 边界类型
 
-xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐式解释成 C 数据：
+xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐式解释成 C 数据。
+
+**状态：部分实现。** 编译器还会拒绝 `usize`、`isize`，以及 `T` 不是 `u8` 的 `Ptr<T>` 和 `MutPtr<T>`。外部函数目前只接受 `i64`，所以下列类型都还不能传给 C（§5.2.9）。
 
 | 类型 | C ABI 含义 | 备注 |
 |--|--|--|
@@ -310,7 +312,7 @@ unsafe {
 
 `usize` / `isize` 在 FFI 调用、指针读写、manifest 绑定的 C layout 和生成 C 中使用同一份目标 ABI 标量描述。VM、AOT 与布局 introspection 必须采用编译目标的宽度和对齐；交叉编译时不得读取构建宿主机的 `sizeof(size_t)` 作为语义。
 
-`CFn<fn(...) -> ...>` 不是普通 xray 闭包类型。当前 VM/AOT 后端支持把模块级、非捕获、签名精确匹配的 xray 函数传给 C；捕获闭包、匿名函数和 extern 函数本身不能作为 `CFn` 回调实参。
+`CFn<fn(...) -> ...>` 不是普通 xray 闭包类型。它的值只能是模块级、非捕获、签名精确匹配的 xray 函数；捕获闭包、匿名函数和 extern 函数本身不能作为 `CFn` 实参。
 
 ### 2.4 复合类型
 
@@ -983,7 +985,7 @@ Xray 默认只保留最小类型身份层：
 
 ### 2.13 流敏感类型收窄
 
-> 实现参考：`src/frontend/analyzer/xanalyzer_flow.c`（事实算子与控制流传播）、`src/frontend/analyzer/xanalyzer_visitor_expr.c`（引用点查询与 `E0379`）。
+> 实现参考：`src/hir/xhir_tree_infer_flow.inc.c`（事实与控制流传播）、`src/xir/xxir_source_flow.inc.c`（按收窄后的类型读取）。
 
 **收窄（narrowing）**指在特定控制流位置上把一个绑定的**静态类型**收紧为其声明类型的子类型。收窄结果参与成员查找、重载解析、`match` 穷尽性判定与**代码生成**，因此收窄是**语义**而非诊断优化：对同一程序，VM 与 AOT 两条后端必须得到相同的收窄结果。
 
@@ -1685,7 +1687,9 @@ var r: () = log("hi")                        // allowed; r is a Unit value
 
 #### 2.3.7 FFI Scalars and C ABI Boundary Types
 
-Xray's C FFI uses explicit boundary types so ordinary xray objects are not implicitly interpreted as C data:
+Xray's C FFI uses explicit boundary types so ordinary xray objects are not implicitly interpreted as C data.
+
+**Status: Partly implemented.** The compiler still refuses `usize`, `isize`, and `Ptr<T>` and `MutPtr<T>` for any `T` other than `u8`. Foreign functions accept only `i64` so far, so none of the types below can be passed to C yet (§5.2.9).
 
 | Type | C ABI meaning | Notes |
 |--|--|--|
@@ -1717,7 +1721,7 @@ unsafe {
 
 `usize` / `isize` use one target-ABI scalar descriptor across FFI calls, pointer reads and writes, extern-layout fields, and generated C. The VM, AOT backend, and layout introspection must use the compilation target's width and alignment; cross-compilation never derives language semantics from the build host's `sizeof(size_t)`.
 
-`CFn<fn(...) -> ...>` is not an ordinary xray closure type. The current VM/AOT backends support passing module-level, noncapturing xray functions with an exact signature match to C; capturing closures, anonymous functions, and extern functions themselves cannot be used as `CFn` callback arguments.
+`CFn<fn(...) -> ...>` is not an ordinary xray closure type. Its value can only be a module-level, noncapturing xray function with an exact signature match; capturing closures, anonymous functions, and extern functions themselves cannot be used as `CFn` arguments.
 
 ### 2.4 Composite Types
 
@@ -2406,7 +2410,7 @@ Runtime type queries use `typeOf(value)`, `typeName(value)`, and `TypeId`. Refle
 
 ### 2.13 Flow-Sensitive Type Narrowing
 
-> Implementation reference: `src/frontend/analyzer/xanalyzer_flow.c` (fact operators and control-flow propagation), `src/frontend/analyzer/xanalyzer_visitor_expr.c` (reference-site query and `E0379`).
+> Implementation reference: `src/hir/xhir_tree_infer_flow.inc.c` (facts and control-flow propagation), `src/xir/xxir_source_flow.inc.c` (reads with the narrowed type).
 
 **Narrowing** tightens the **static type** of a binding at a specific control-flow position to a subtype of its declared type. Narrowed types feed member lookup, overload resolution, `match` exhaustiveness, and **code generation**, so narrowing is **semantics**, not a diagnostic optimization: for the same program the VM and AOT backends must compute identical narrowing results.
 

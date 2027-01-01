@@ -69,8 +69,6 @@ LIR 位于 `src/lir/`，两条路径使用同一份 LIR，经过相同的优化�
 | 协议 | 唯一版本定义 |
 |---|---|
 | 值边界 | `src/xir/xxir_value.h`：`XR_XIR_VALUE_ABI_VERSION` |
-| 可恢复调用 | `src/xir/xxir_call.h`：`XR_XIR_CALL_ABI_VERSION` |
-| 不可变Program | `src/xir/xxir_program.h`：`XR_XIR_PROGRAM_ABI_VERSION` |
 | Checked wire | `src/xir/xxir_checked.h`：`XR_XIR_CHECKED_SCHEMA` |
 | Checked语义 | `src/xir/xxir_checked.h`：`XR_XIR_CHECKED_CONTRACT` |
 | Construction C接口 | `src/xir/xxir_construction.h`：`XR_XIR_CONSTRUCTION_C_INTERFACE_VERSION` |
@@ -1249,8 +1247,6 @@ Older versions reject without compatibility readers or adapters.
 | Protocol | Authoritative revision definition |
 |---|---|
 | Value boundary | `src/xir/xxir_value.h`: `XR_XIR_VALUE_ABI_VERSION` |
-| Resumable calls | `src/xir/xxir_call.h`: `XR_XIR_CALL_ABI_VERSION` |
-| Immutable Program | `src/xir/xxir_program.h`: `XR_XIR_PROGRAM_ABI_VERSION` |
 | Checked wire | `src/xir/xxir_checked.h`: `XR_XIR_CHECKED_SCHEMA` |
 | Checked semantics | `src/xir/xxir_checked.h`: `XR_XIR_CHECKED_CONTRACT` |
 | Construction C interface | `src/xir/xxir_construction.h`: `XR_XIR_CONSTRUCTION_C_INTERFACE_VERSION` |

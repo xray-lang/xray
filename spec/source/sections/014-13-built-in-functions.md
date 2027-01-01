@@ -8,7 +8,7 @@ order: 014
 
 ## 13. 内置函数 (Built-in Functions)
 
-> 实现参考：`src/ir/xi_lower_expr.c`、`src/vm/xvm_dispatch_*.inc.c`、`src/runtime/object/builtins/`、`src/frontend/analyzer/xanalyzer_builtins.c`。
+> 实现参考：`src/hir/xhir_tree_infer_builtin.inc.c`（签名）、`src/xir/xcore_declarations.xr`（断言）、`stdlib/prelude/`（用 Xray 编写的函数）、`src/runtime/native/`（运行时操作）。
 
 不需要 `import` 即可使用的全局函数和内置构造/静态函数。下列表格中的 `value` 表示“任意运行时值”，只是文档占位符，不是源码中的类型名。
 
@@ -133,7 +133,7 @@ old true
 
 ## 13. Built-in Functions
 
-> Implementation reference: `src/ir/xi_lower_expr.c`, `src/vm/xvm_dispatch_*.inc.c`, `src/runtime/object/builtins/`, `src/frontend/analyzer/xanalyzer_builtins.c`.
+> Implementation reference: `src/hir/xhir_tree_infer_builtin.inc.c` (signatures), `src/xir/xcore_declarations.xr` (assertions), `stdlib/prelude/` (functions written in Xray), `src/runtime/native/` (runtime operations).
 
 These global functions and built-in constructor/static functions are usable without any `import`. In the tables below, `value` denotes "any runtime value"; it is a documentation placeholder rather than a writable source-language type.
 

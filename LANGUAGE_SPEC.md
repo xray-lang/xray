@@ -1009,7 +1009,9 @@ var r: () = log("hi")                        // allowed; r is a Unit value
 
 #### 2.3.7 FFI Scalars and C ABI Boundary Types
 
-Xray's C FFI uses explicit boundary types so ordinary xray objects are not implicitly interpreted as C data:
+Xray's C FFI uses explicit boundary types so ordinary xray objects are not implicitly interpreted as C data.
+
+**Status: Partly implemented.** The compiler still refuses `usize`, `isize`, and `Ptr<T>` and `MutPtr<T>` for any `T` other than `u8`. Foreign functions accept only `i64` so far, so none of the types below can be passed to C yet (§5.2.9).
 
 | Type | C ABI meaning | Notes |
 |--|--|--|
@@ -1041,7 +1043,7 @@ unsafe {
 
 `usize` / `isize` use one target-ABI scalar descriptor across FFI calls, pointer reads and writes, extern-layout fields, and generated C. The VM, AOT backend, and layout introspection must use the compilation target's width and alignment; cross-compilation never derives language semantics from the build host's `sizeof(size_t)`.
 
-`CFn<fn(...) -> ...>` is not an ordinary xray closure type. The current VM/AOT backends support passing module-level, noncapturing xray functions with an exact signature match to C; capturing closures, anonymous functions, and extern functions themselves cannot be used as `CFn` callback arguments.
+`CFn<fn(...) -> ...>` is not an ordinary xray closure type. Its value can only be a module-level, noncapturing xray function with an exact signature match; capturing closures, anonymous functions, and extern functions themselves cannot be used as `CFn` arguments.
 
 ### 2.4 Composite Types
 
@@ -1730,7 +1732,7 @@ Runtime type queries use `typeOf(value)`, `typeName(value)`, and `TypeId`. Refle
 
 ### 2.13 Flow-Sensitive Type Narrowing
 
-> Implementation reference: `src/frontend/analyzer/xanalyzer_flow.c` (fact operators and control-flow propagation), `src/frontend/analyzer/xanalyzer_visitor_expr.c` (reference-site query and `E0379`).
+> Implementation reference: `src/hir/xhir_tree_infer_flow.inc.c` (facts and control-flow propagation), `src/xir/xxir_source_flow.inc.c` (reads with the narrowed type).
 
 **Narrowing** tightens the **static type** of a binding at a specific control-flow position to a subtype of its declared type. Narrowed types feed member lookup, overload resolution, `match` exhaustiveness, and **code generation**, so narrowing is **semantics**, not a diagnostic optimization: for the same program the VM and AOT backends must compute identical narrowing results.
 
@@ -2153,7 +2155,7 @@ NYC
 
 ### 3.0 Evaluation Order
 
-> Implementation reference: `src/frontend/canonical/xcanon.c`, `src/ir/xi_lower_expr.c`. This section defines where the sequenced-before relation of the §16.9 memory model comes from. Precedence (§3.1) fixes only the **structure** of an expression; this section fixes **when** its parts are evaluated. They are independent rules.
+> Implementation reference: `src/hir/xhir_tree_expression.inc.c`, `src/xir/xxir_source_expression.inc.c`. This section defines where the sequenced-before relation of the §16.9 memory model comes from. Precedence (§3.1) fixes only the **structure** of an expression; this section fixes **when** its parts are evaluated. They are independent rules.
 
 xray's evaluation order is **fully determined**: the language has no unspecified and no undefined evaluation order, and the VM and AOT backends must produce exactly the same sequence of side effects.
 
@@ -3575,7 +3577,7 @@ large
 
 ## 5. Declarations
 
-> Declaration-syntax anchors: `src/frontend/parser/xparse_decl.c` and `src/frontend/parser/xast_nodes_decl.h`. The frontend checks this chapter's language contracts uniformly. See §17 for current new XIR declaration-family qualification; old analyzer behavior does not replace these rules.
+> Declaration-syntax anchors: `src/frontend/parser/xparse_decl.c` and `src/frontend/parser/xast_nodes_decl.h`. The frontend checks this chapter's language contracts uniformly. See §17 for current new XIR declaration-family qualification.
 
 ### 5.1 `var` / `const`
 
@@ -4005,15 +4007,19 @@ fn main() { print("hi") }
 - Top-level `fn` declarations are hoisted to the top of the current scope.
 - `var f = (x: i64) -> x` (an arrow function bound to a variable) is **not** hoisted.
 
-#### 5.2.7 Tail-call optimization
+#### 5.2.7 Tail calls
 
-The Xi optimizer rewrites proven self-tail calls into loops, and the VM also has constant-stack tail-call opcodes. This is not a blanket constant-stack guarantee for every back end or every indirect/mutually-recursive call: constructors and calls that cannot be proven safe remain ordinary calls. See [§17](#17-compilation-pipeline).
+The compiler does not rewrite a tail call into a loop. A call written after `return` is an ordinary call, in self recursion and in mutual recursion alike: every call that has not returned yet takes stack, and the capacity of the stack limits the depth. When the stack runs out, the program prints a `stack overflow` diagnostic and ends with a failure status (§16.4).
+
+`xray run` and a native program reach different depths. The C compiler produces the final code of a native program. It may or may not remove a tail call, and programs must not rely on either. Where the depth grows with the data, write a loop.
+
+A statement that explicitly gives up the current call frame, `become`, is planned and not available yet.
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
 ```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
-    return factorial(n - 1, acc * n)     // tail call: optimized to a loop
+    return factorial(n - 1, acc * n)     // an ordinary call: each level takes stack
 }
 ```
 <!-- /xr-source -->
@@ -4083,13 +4089,21 @@ main()
 
 #### 5.2.9 `extern "C"` C FFI Declaration Blocks
 
+**Status: Partly implemented.** Only foreign functions of the form `fn(i64) -> i64` can be declared so far, under these conditions:
+
+- The declaration is in the entry file. The only C unit (`[[native.unit]]`) in the `xray.toml` of the same project provides the function: one C11 source file, in which the function has the name of the declaration, without include folders, macro definitions, or libraries to link.
+- `safe`, `main`, `pinned`, and `blocks` are in effect, and `reenters` is refused.
+- `xray build` compiles that source file and links it into the executable. For `xray run`, the manifest must also say `vm = "verified-dynamic"`, name a dynamic library built from the same source file, and give a complete symbol contract. It supports a single foreign function, on macOS ARM64 and Windows x64 only.
+
+Other parameter and result types, declarations in imported modules, several C source files, system libraries, symbol renames, the comparison of structure layouts, and passing a `CFn` to C are not implemented yet. The following are the rules of the complete feature.
+
 `extern "C"` functions and `CFn` callbacks must not throw business errors. A Xray function exported to C must also be non-throwing. To report failure across the boundary, catch it in a Xray wrapper and convert it to a C status code.
 
 In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
 
 A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread, or `main` to say that it works only on the main thread. The rules for calling it are those of a `pinned fn` and a `main fn` (§5.2.11).
 
-An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
+An `unsafe extern "C"` block declares only external **functions** with the C ABI; leaving out `unsafe` is a compile error. External functions have no Xray body. The author of the declaration vouches for the memory safety of a function marked `safe`; it can be called directly, and its signature must not contain `Ptr<T>`, `MutPtr<T>`, or `CFn`. Calls of all other functions must be inside `unsafe { }`:
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
 ```xray @fragment
@@ -4110,7 +4124,7 @@ unsafe {
 
 Libraries, targets, symbol renames, native sources/objects, typed flags, hashes, and licenses belong to the NativePackagePlan in `xray.toml`, not ordinary source. An `extern "C"` block does not accept `dylib`/`link` clauses, bodies, data/globals, structs, unions, packed layouts, or flexible members.
 
-C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed:
+C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed. **Unimplemented:** the compiler reads `[[native.layout]]` and checks its form, but does not compare the layouts, so a struct that differs from the C type builds as well. `mem.sizeOf`, `mem.alignOf`, and `mem.offsetOf` below do not exist yet either:
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
 ```xray @pending
@@ -4130,11 +4144,11 @@ print(mem.offsetOf<CHeader>("count"))
 Rules:
 - The ABI string is mandatory; `"C"` is currently the only supported value.
 - Functions inside an extern block declare signatures only and cannot have `{ }` bodies.
-- Every declaration must have a unique symbol mapping and a complete typed contract in the NativePackagePlan. A shipping package with missing contract, hash, target, or provenance is rejected.
-- C output pointers write raw `Buffer` storage first. A success path may materialize `T` only with `unsafe { mem.assumeInitialized<T>(move buffer) }`, after exact size/alignment, complete output validity, success-path dominance, and header-layout evidence are proven. Partial or failed writes never produce `T`.
+- The types and qualifiers of a function (`safe`, `main`, `pinned`, `reenters`, `blocks`) belong to the declaration, and the manifest holds only facts about the build. A symbol mapping is needed only where the C function has another name than the declaration. For now, the manifest of a shipping package (`audit_mode = "shipping"`) must still give a complete contract for every symbol. Compilation fails if a source file does not match its hash in the manifest.
+- C output pointers write raw `Buffer` storage first. A success path may materialize `T` only with `unsafe { mem.assumeInitialized<T>(move buffer) }`, after exact size/alignment, complete output validity, success-path dominance, and header-layout evidence are proven. Partial or failed writes never produce `T`. `mem.assumeInitialized` is not implemented yet.
 - Ordinary Xray functions have no output parameter mode. Returns always use `return value`, never `return move value`.
-- Each target has one canonical data layout shared by the analyzer, VM, AOT, Slice/layout queries, and header verifier.
-- The aligned VM/AOT boundary types are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
+- Each target has one data layout, shared by the compile-time checks, the VM, the native backend, Slice/layout queries, and the comparison with C headers.
+- The boundary types are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
 - C callbacks use `CFn<fn(A, B) -> R>`, not ordinary Xray function types. A `CFn` value must be a module-level, noncapturing Xray function with an exact signature match.
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
@@ -5443,7 +5457,7 @@ An operator on a generic type can constrain the type parameters with `where`. A 
 
 ## 6. Patterns
 
-> Implementation reference: `src/frontend/parser/xparse_match.c`, `src/frontend/analyzer/xanalyzer_visitor_pattern.c`, `src/ir/xi_lower_expr.c` / `xi_lower_stmt.c`, and the VM/AOT match lowerings.
+> Implementation reference: `src/frontend/parser/xparse_match.c`, `src/xir/xxir_source_pattern.inc.c` (type checks), `src/xir/xxir_source_pattern_coverage.inc.c` (exhaustiveness).
 
 Patterns appear in `match` expressions/statements, in `var` / `const` destructuring, and in parenthesized `catch` headers (enum variant patterns only, see §8.1.2).
 
@@ -5827,7 +5841,7 @@ A READ struct method value `receiver.method` evaluates the receiver once at bind
 
 ## 8. Error Handling
 
-> Value semantics and single-XIR implementation entry points: `src/xir/xxir_verify.c`, `src/xir/xxir_error_value.inc.c`, and `src/xir/xxir_call.c`. Task 316 tracks catch, effects, and panic/defer migration; the previous analyzer/IR/VM code is migration reference material, not a second target execution pipeline.
+> Implementation reference: `src/xir/xxir_local_errors.inc.c` (error signatures), `src/xir/xxir_source_catch.inc.c` (`catch`), `src/xir/xxir_source_cleanup.inc.c` (`defer`), `src/xir/xxir_error_value.inc.c` (error values).
 
 ### 8.0 Business errors and fatal faults
 
@@ -6535,7 +6549,7 @@ caught
 
 ## 9. Generics
 
-> New XIR generic sources of truth: `src/xir/xxir_source.c`, `xxir_generic.c`, and `xxir_specialize.c`; the admitted subset is specified in §17.11. Other inference, class/interface and container facilities in this section still require migration; the legacy analyzer does not qualify the new pipeline.
+> Implementation reference: `src/hir/xhir_tree_infer_solve.inc.c` (inference of type arguments), `src/xir/xxir_generic.c` and `src/xir/xxir_specialize.c` (specialization, see §17.11).
 
 ### 9.1 Type Parameter Syntax `<T>`
 
@@ -7713,7 +7727,7 @@ eu idle
 
 ## 11. Modules
 
-> Implementation reference: `src/module/xmodule.c`, `src/module/xmodule_resolver.c`, `src/module/xmodule_graph.c`, `src/frontend/parser/xparse_import.c`.
+> Implementation reference: `src/module/xmodule_resolver.c`, `src/module/xmodule_graph.c`, `src/frontend/parser/xparse_import.c`.
 
 ### 11.1 Module Definition
 
@@ -7905,7 +7919,7 @@ main()
 
 ## 12. Testing
 
-> Declaration sources of truth: `src/frontend/parser/xparse_decl.c`, `src/xir/xxir_source.c`, `src/types/xty_declarations.h`, `src/program/xr_xir_source_product.c`, and `src/xir/xxir_instance.c`. Public runner scheduling, timeouts, and asynchronous behavior below remain requirements of the complete test system; declaration discovery and restricted starts alone do not complete the public runner.
+> Implementation reference: `src/frontend/parser/xattribute_registry.def` (public attributes), `src/xir/xxir_source.c` (checks of test declarations), `src/app/cli/xcmd_test.c` (the runner).
 
 ### 12.1 Declaring Tests: the `@test` Attribute
 
@@ -7945,7 +7959,7 @@ fn test_with_assertions() {
 
 ### 12.2 Test Entry Points
 
-`xray test` enforces no directory or filename convention. A directory argument is scanned recursively for every `.xr` file, sorted by path. This repository's `tests/regression/XXXX_topic.xr` form is only a project convention.
+`xray test` enforces no directory or filename convention. A directory argument is scanned recursively for every `.xr` file, sorted by path. The folders and file names of this repository's own tests below `tests/` are only a project convention.
 
 Run:
 
@@ -8006,10 +8020,13 @@ The runner records the test name on entry to each item. A panic in an ordinary t
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
-The other public attributes are `@deprecated("...")`, `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+The other public attributes are `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `JSON` concerns another capability. `Inspect`, `Clone`, and `Hash`, which requires deriving `Eq`, are not implemented yet), `@deprecated("...")`, plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints.
 
+**Status of `@deprecated`, `@inline`, and `@noinline`: Unimplemented.** The compiler knows these three names but refuses declarations that carry them, so they cannot be used yet.
 
-Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
+The following are the rules of `@inline` / `@noinline`. They apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+
+Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `unsafe extern "C" { ... }` declaration block (§5.2.9).
 
 <!-- xr-source:example testing-attributes -->
 ```xray @check
@@ -8057,7 +8074,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 ## 13. Built-in Functions
 
-> Implementation reference: `src/ir/xi_lower_expr.c`, `src/vm/xvm_dispatch_*.inc.c`, `src/runtime/object/builtins/`, `src/frontend/analyzer/xanalyzer_builtins.c`.
+> Implementation reference: `src/hir/xhir_tree_infer_builtin.inc.c` (signatures), `src/xir/xcore_declarations.xr` (assertions), `stdlib/prelude/` (functions written in Xray), `src/runtime/native/` (runtime operations).
 
 These global functions and built-in constructor/static functions are usable without any `import`. In the tables below, `value` denotes "any runtime value"; it is a documentation placeholder rather than a writable source-language type.
 
@@ -8180,8 +8197,8 @@ old true
 
 ## 14. Built-in Type Methods
 
-> Implementation reference: prelude / analyzer / runtime built-in type registration and method definitions.
-> MCP knowledge only consumes the generated analyzer metadata; it does not maintain its own copy of built-in method signatures.
+> Implementation reference: `stdlib/types/*.xr` (methods that the runtime provides), `stdlib/prelude/*.xr` (methods written in Xray).
+> MCP knowledge uses the API inventory generated from these declarations; it does not maintain its own copy of built-in method signatures.
 
 This section summarizes the methods, signatures, and behavior of each built-in type by topic.
 
@@ -8296,7 +8313,7 @@ Strings do not support integer indexing or the slice operator; use `s.runes().nt
 
 ### 14.6 `Array<u8>`
 
-`Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. There is currently no separate `stdlib/types/bytes.xr` declaration; tooling should not treat it as a second, Array-isomorphic API surface.
+`Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. It has no type declaration of its own; tooling should not treat it as a second, Array-isomorphic API surface.
 
 ### 14.7 `Array<T>` Methods
 
@@ -8672,7 +8689,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 > MCP knowledge and the API inventory use the source-derived inventory.
 > See [Appendix D — stdlib module index](#d-stdlib-module-index).
 
-> **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.c` / `stdlib/<module>/*.xr`):
+> **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.xr`):
 >
 > `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `runtime`, `sync`, `sys`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
@@ -9118,9 +9135,9 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 #### 16.9.6 Obligations on the compiler
 
-A synchronisation edge is not only a runtime promise; it also constrains optimisation. The `:sync` column of `xisa/xi/ops.def` declares the edge each Xi operation establishes (`none` / `acquire` / `release` / `acq-rel` / `seq-cst`). Where the edge's strength is chosen at run time by an `Ordering` argument, the declaration is the **strongest** edge that operation can carry — a fail-closed upper bound.
+A synchronisation edge is not only a runtime promise; it also constrains optimisation. Where the edge's strength is chosen at run time by an `Ordering` argument, optimisation must assume the **strongest** edge that operation can carry, a fail-closed upper bound.
 
-From this follows one hard rule for every pass: **alias disjointness is not a licence to reorder**. Two memory operations must not be moved across an operation that carries a `:sync` edge or that may suspend, even when TBAA proves them disjoint. `xi_op_is_ordering_barrier()` is the single answer to that question.
+From this follows one hard rule for every pass: **alias disjointness is not a licence to reorder**. Two memory operations must not be moved across an operation that establishes a synchronisation edge or that may suspend, even when they are proven disjoint.
 
 ---
 
@@ -9189,8 +9206,6 @@ Older versions reject without compatibility readers or adapters.
 | Protocol | Authoritative revision definition |
 |---|---|
 | Value boundary | `src/xir/xxir_value.h`: `XR_XIR_VALUE_ABI_VERSION` |
-| Resumable calls | `src/xir/xxir_call.h`: `XR_XIR_CALL_ABI_VERSION` |
-| Immutable Program | `src/xir/xxir_program.h`: `XR_XIR_PROGRAM_ABI_VERSION` |
 | Checked wire | `src/xir/xxir_checked.h`: `XR_XIR_CHECKED_SCHEMA` |
 | Checked semantics | `src/xir/xxir_checked.h`: `XR_XIR_CHECKED_CONTRACT` |
 | Construction C interface | `src/xir/xxir_construction.h`: `XR_XIR_CONSTRUCTION_C_INTERFACE_VERSION` |
@@ -11171,7 +11186,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 
 | Term | Definition |
 |--|--|
-| **AOT** | Ahead-of-Time compilation: Xi IR generates C and the selected C toolchain produces a native binary at build time |
+| **AOT** | Ahead-of-Time compilation: LIR generates C and the selected C toolchain produces a native binary at build time |
 | **AST** | Abstract Syntax Tree: intermediate representation produced by the parser |
 | **Arena** | Bulk allocator: every allocation is freed together |
 | **Array<u8>** | Byte buffer type (see §2.4.6) |

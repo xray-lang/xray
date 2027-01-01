@@ -999,7 +999,9 @@ var r: () = log("hi")                        // 允许；r 是 Unit 值
 
 #### 2.3.7 FFI 标量与 C ABI 边界类型
 
-xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐式解释成 C 数据：
+xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐式解释成 C 数据。
+
+**状态：部分实现。** 编译器还会拒绝 `usize`、`isize`，以及 `T` 不是 `u8` 的 `Ptr<T>` 和 `MutPtr<T>`。外部函数目前只接受 `i64`，所以下列类型都还不能传给 C（§5.2.9）。
 
 | 类型 | C ABI 含义 | 备注 |
 |--|--|--|
@@ -1031,7 +1033,7 @@ unsafe {
 
 `usize` / `isize` 在 FFI 调用、指针读写、manifest 绑定的 C layout 和生成 C 中使用同一份目标 ABI 标量描述。VM、AOT 与布局 introspection 必须采用编译目标的宽度和对齐；交叉编译时不得读取构建宿主机的 `sizeof(size_t)` 作为语义。
 
-`CFn<fn(...) -> ...>` 不是普通 xray 闭包类型。当前 VM/AOT 后端支持把模块级、非捕获、签名精确匹配的 xray 函数传给 C；捕获闭包、匿名函数和 extern 函数本身不能作为 `CFn` 回调实参。
+`CFn<fn(...) -> ...>` 不是普通 xray 闭包类型。它的值只能是模块级、非捕获、签名精确匹配的 xray 函数；捕获闭包、匿名函数和 extern 函数本身不能作为 `CFn` 实参。
 
 ### 2.4 复合类型
 
@@ -1704,7 +1706,7 @@ Xray 默认只保留最小类型身份层：
 
 ### 2.13 流敏感类型收窄
 
-> 实现参考：`src/frontend/analyzer/xanalyzer_flow.c`（事实算子与控制流传播）、`src/frontend/analyzer/xanalyzer_visitor_expr.c`（引用点查询与 `E0379`）。
+> 实现参考：`src/hir/xhir_tree_infer_flow.inc.c`（事实与控制流传播）、`src/xir/xxir_source_flow.inc.c`（按收窄后的类型读取）。
 
 **收窄（narrowing）**指在特定控制流位置上把一个绑定的**静态类型**收紧为其声明类型的子类型。收窄结果参与成员查找、重载解析、`match` 穷尽性判定与**代码生成**，因此收窄是**语义**而非诊断优化：对同一程序，VM 与 AOT 两条后端必须得到相同的收窄结果。
 
@@ -2127,7 +2129,7 @@ NYC
 
 ### 3.0 求值顺序
 
-> 实现参考：`src/frontend/canonical/xcanon.c`、`src/ir/xi_lower_expr.c`。本节定义 §16.9 内存模型中 sequenced-before 关系的来源；优先级（§3.1）只决定表达式的**结构**，本节决定其**求值时序**，两者是独立的规则。
+> 实现参考：`src/hir/xhir_tree_expression.inc.c`、`src/xir/xxir_source_expression.inc.c`。本节定义 §16.9 内存模型中 sequenced-before 关系的来源；优先级（§3.1）只决定表达式的**结构**，本节决定其**求值时序**，两者是独立的规则。
 
 xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）或未定义（undefined）的求值顺序，VM 与 AOT 后端必须产生完全相同的副作用序列。
 
@@ -3548,7 +3550,7 @@ large
 
 ## 5. 声明 (Declarations)
 
-> 声明语法锚点：`src/frontend/parser/xparse_decl.c`、`src/frontend/parser/xast_nodes_decl.h`。本章语言合同由前端统一检查；当前新 XIR 声明族实现资格见 §17，不能由旧 analyzer 行为替代本章规则。
+> 声明语法锚点：`src/frontend/parser/xparse_decl.c`、`src/frontend/parser/xast_nodes_decl.h`。本章语言合同由前端统一检查；当前新 XIR 声明族实现资格见 §17。
 
 ### 5.1 `var` / `const`
 
@@ -3978,15 +3980,19 @@ fn main() { print("hi") }
 - 顶层 `fn` 声明被提升到当前作用域顶部。
 - `var f = (x: i64) -> x`（赋值给变量的箭头函数）**不**提升。
 
-#### 5.2.7 尾递归优化
+#### 5.2.7 尾调用
 
-Xi 优化器会把可证明的自尾调用改写为循环；VM 也有常量栈空间的 tail-call opcode。不要把这一点理解为所有后端、所有间接/互递归调用的通用常量栈保证：构造调用和无法证明安全的调用仍按普通调用执行。详见 [§17](#17-编译流水线-compilation-pipeline)。
+编译器不把尾调用改写成循环。写在 `return` 后面的调用也是普通调用，自递归和互递归都不例外：每层尚未返回的调用都占用栈，层数受栈容量限制。栈耗尽时，程序打印 `stack overflow` 诊断并以失败状态结束（§16.4）。
+
+`xray run` 和原生程序能到达的深度不同。原生程序由 C 编译器生成最终代码，它可能自行消除尾调用，也可能不消除，程序不得依赖这一点。递归层数随数据增长时，写成循环。
+
+明确要求不保留当前调用帧的语句 `become` 在计划中，目前不可用。
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
 ```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
-    return factorial(n - 1, acc * n)     // 尾调用：自动优化为循环
+    return factorial(n - 1, acc * n)     // 普通调用，每层占用栈
 }
 ```
 <!-- /xr-source -->
@@ -4056,13 +4062,21 @@ main()
 
 #### 5.2.9 `extern "C"` C FFI 声明块
 
+**状态：部分实现。** 目前只能声明形如 `fn(i64) -> i64` 的外部函数，条件如下：
+
+- 声明写在入口文件里。函数由同一项目 `xray.toml` 中唯一的 C 单元（`[[native.unit]]`）给出：一个 C11 源文件，函数与声明同名，不带头文件目录、宏定义和链接库。
+- `safe`、`main`、`pinned` 和 `blocks` 已生效，`reenters` 会被拒绝。
+- `xray build` 编译这个源文件并链接进可执行文件。`xray run` 还要求 manifest 写明 `vm = "verified-dynamic"`，并给出由同一源文件构建的动态库和完整的符号契约（contract）。它只支持一个外部函数，平台限于 macOS ARM64 和 Windows x64。
+
+其他参数和返回类型、被导入模块中的声明、多个 C 源文件、系统库、符号改名、结构体布局核对，以及把 `CFn` 传给 C，都尚未实现。以下是完整功能的规则。
+
 `extern "C"` 函数与 `CFn` 回调必须不抛业务错误。导出给 C 的 Xray 函数也必须不抛错；需要跨边界报告失败时，先在 Xray 包装函数中捕获错误并转换为 C 状态码。
 
 在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
 
 外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上；写 `main` 表示它只能在主线程上运行。调用规则与 `pinned fn`、`main fn` 相同（§5.2.11）。
 
-`extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
+`unsafe extern "C"` 块只声明使用 C ABI 的外部**函数**，省略 `unsafe` 是编译错误。外部函数没有 Xray 函数体。标了 `safe` 的函数由声明者担保内存安全，可以直接调用，签名中不得出现 `Ptr<T>`、`MutPtr<T>` 或 `CFn`；其他函数的调用必须写在 `unsafe { }` 内：
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
 ```xray @fragment
@@ -4083,7 +4097,7 @@ unsafe {
 
 库、目标、symbol rename、原生源码/对象、typed flags、hash 与许可证都属于 `xray.toml` 的 NativePackagePlan，不写在普通源码中。`extern "C"` 不允许 `dylib/link` 子句、函数体、data/global，也不允许在块内声明 struct/union/packed/flex。
 
-C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败：
+C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败。**未实现：** 编译器读取 `[[native.layout]]` 并检查写法，但不比较布局，所以与 C 类型不一致的结构体也能构建。下面的 `mem.sizeOf`、`mem.alignOf` 和 `mem.offsetOf` 也还没有：
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
 ```xray @pending
@@ -4103,13 +4117,13 @@ print(mem.offsetOf<CHeader>("count"))
 规则：
 - ABI 字符串必须显式写出；当前唯一支持值是 `"C"`。
 - extern 块内函数只能声明签名，不能带 `{ }` 函数体；普通函数必须带块体。
-- 每个声明必须在 NativePackagePlan 中有唯一 symbol mapping 与完整 typed contract；shipping package 缺合同、hash、目标或来源信息时 fail closed。
-- C 输出指针先写入 raw `Buffer`。成功路径仅可在 `unsafe` 中调用 `mem.assumeInitialized<T>(move buffer)`；编译器要求 exact size/alignment、完整 output validity、success-path dominance 与 header layout evidence。失败/partial write 不能物化为 `T`。
+- 函数的类型和修饰符（`safe`、`main`、`pinned`、`reenters`、`blocks`）写在声明里，manifest 只写构建事实；C 函数与声明不同名时才需要符号映射。目前发布包（`audit_mode = "shipping"`）的 manifest 仍须为每个符号写完整的 contract。源文件与 manifest 中的哈希不符时编译失败。
+- C 输出指针先写入 raw `Buffer`。成功路径仅可在 `unsafe` 中调用 `mem.assumeInitialized<T>(move buffer)`；编译器要求 exact size/alignment、完整 output validity、success-path dominance 与 header layout evidence。失败/partial write 不能物化为 `T`。`mem.assumeInitialized` 尚未实现。
 - 普通 Xray 函数没有 output parameter mode，返回值统一写 `return value`，不写 `return move value`。
-- 每个编译目标只有一份 canonical target data layout。Analyzer、VM、AOT、Slice/layout 查询与 header verifier共用 size/alignment/field-offset 结果。
-- 跨 VM/AOT 后端已收口的边界类型包括 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
+- 每个编译目标只有一份数据布局，编译时检查、VM、原生后端、Slice/layout 查询与头文件核对共用它的 size/alignment/field-offset 结果。
+- 边界类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
 - C 回调参数必须写成 `CFn<fn(A, B) -> R>`，不能使用普通 xray 函数类型 `fn(A, B) -> R`。
-- 当前 `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
+- `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
 ```xray @fragment
@@ -5415,7 +5429,7 @@ false
 
 ## 6. 模式 (Patterns)
 
-> 实现参考：`src/frontend/parser/xparse_match.c`、`src/frontend/analyzer/xanalyzer_visitor_pattern.c`、`src/ir/xi_lower_expr.c` / `xi_lower_stmt.c` 与 VM/AOT 的 match lowering。
+> 实现参考：`src/frontend/parser/xparse_match.c`、`src/xir/xxir_source_pattern.inc.c`（类型检查）、`src/xir/xxir_source_pattern_coverage.inc.c`（穷尽性）。
 
 模式出现在 `match` 表达式/语句、`var` / `const` 解构，以及括号内的 `catch` 头部（仅 enum variant pattern，见 §8.1.2）中。
 
@@ -5797,7 +5811,7 @@ READ结构体方法值 `receiver.method` 在绑定时对receiver求值一次，�
 
 ## 8. 错误处理 (Error Handling)
 
-> 值语义与单一 XIR 实现入口：`src/xir/xxir_verify.c`、`src/xir/xxir_error_value.inc.c`、`src/xir/xxir_call.c`。catch、效应与 panic/defer 的迁移状态见 Task 316；旧 analyzer/IR/VM 代码作为迁移参考，不构成第二条目标执行管线。
+> 实现参考：`src/xir/xxir_local_errors.inc.c`（错误签名）、`src/xir/xxir_source_catch.inc.c`（`catch`）、`src/xir/xxir_source_cleanup.inc.c`（`defer`）、`src/xir/xxir_error_value.inc.c`（错误值）。
 
 ### 8.0 业务错误与致命故障
 
@@ -6493,7 +6507,7 @@ caught
 
 ## 9. 泛型 (Generics)
 
-> 新 XIR 泛型真值源：`src/xir/xxir_source.c`、`xxir_generic.c` 与 `xxir_specialize.c`，已准入的具体子集见 §17.11。本节其他类型推断、类/接口与容器能力仍待迁移，不以旧 analyzer 的实现证明新链资格。
+> 实现参考：`src/hir/xhir_tree_infer_solve.inc.c`（推断类型实参）、`src/xir/xxir_generic.c` 与 `src/xir/xxir_specialize.c`（特化，见 §17.11）。
 
 ### 9.1 类型参数语法 `<T>`
 
@@ -7660,7 +7674,7 @@ eu idle
 
 ## 11. 模块系统 (Modules)
 
-> 实现参考：`src/module/xmodule.c`、`src/module/xmodule_resolver.c`、`src/module/xmodule_graph.c`、`src/frontend/parser/xparse_import.c`。
+> 实现参考：`src/module/xmodule_resolver.c`、`src/module/xmodule_graph.c`、`src/frontend/parser/xparse_import.c`。
 
 ### 11.1 模块定义
 
@@ -7851,7 +7865,7 @@ main()
 
 ## 12. 测试系统 (Testing)
 
-> 声明真值源：`src/frontend/parser/xparse_decl.c`、`src/xir/xxir_source.c`、`src/types/xty_declarations.h`、`src/program/xr_xir_source_product.c` 与 `src/xir/xxir_instance.c`。下述公共 runner 调度、超时及异步行为仍是完整测试系统的要求；仅声明目录与受限启动实现不代表公共 runner 已完成。
+> 实现参考：`src/frontend/parser/xattribute_registry.def`（公开注解）、`src/xir/xxir_source.c`（检查测试声明）、`src/app/cli/xcmd_test.c`（运行器）。
 
 ### 12.1 测试声明：`@test` 注解
 
@@ -7891,7 +7905,7 @@ fn test_with_assertions() {
 
 ### 12.2 测试入口
 
-`xray test` 不强制测试目录或文件名；目录输入会递归收集所有 `.xr` 文件，并按路径排序。仓库自己的 regression suite 使用 `tests/regression/XXXX_topic.xr` 只是项目约定。
+`xray test` 不强制测试目录或文件名；目录输入会递归收集所有 `.xr` 文件，并按路径排序。仓库自己的测试在 `tests/` 下如何分目录和命名，只是项目约定。
 
 运行：
 
@@ -7952,10 +7966,13 @@ fn test_async_fetch() {
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
-其它公开注解是 `@deprecated("...")`、`@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+其它公开注解是 `@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`JSON` 属于其他能力。`Inspect`、`Clone`，以及要求同时派生 `Eq` 的 `Hash` 尚未实现）、`@deprecated("...")`，以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。
 
+**`@deprecated`、`@inline` 和 `@noinline` 的状态：未实现。** 编译器认识这三个名字，但拒绝带有它们的声明，所以目前不能使用。
 
-effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
+以下是 `@inline` / `@noinline` 的规则。它们只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+
+effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `unsafe extern "C" { ... }` 块（§5.2.9）。
 
 <!-- xr-source:example testing-attributes -->
 ```xray @check
@@ -8003,7 +8020,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 ## 13. 内置函数 (Built-in Functions)
 
-> 实现参考：`src/ir/xi_lower_expr.c`、`src/vm/xvm_dispatch_*.inc.c`、`src/runtime/object/builtins/`、`src/frontend/analyzer/xanalyzer_builtins.c`。
+> 实现参考：`src/hir/xhir_tree_infer_builtin.inc.c`（签名）、`src/xir/xcore_declarations.xr`（断言）、`stdlib/prelude/`（用 Xray 编写的函数）、`src/runtime/native/`（运行时操作）。
 
 不需要 `import` 即可使用的全局函数和内置构造/静态函数。下列表格中的 `value` 表示“任意运行时值”，只是文档占位符，不是源码中的类型名。
 
@@ -8126,8 +8143,8 @@ old true
 
 ## 14. 内置类型方法 (Built-in Type Methods)
 
-> 实现参考：prelude / analyzer / runtime 中的内置类型注册与方法定义。
-> MCP knowledge 只消费生成后的 analyzer metadata，不独立维护内置类型方法签名。
+> 实现参考：`stdlib/types/*.xr`（运行时提供的方法）、`stdlib/prelude/*.xr`（用 Xray 编写的方法）。
+> MCP knowledge 取自由这些声明生成的 API inventory，不独立维护内置类型方法签名。
 
 本节按主题汇总每种内置类型的方法、签名和行为。
 
@@ -8238,7 +8255,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 ### 14.6 `Array<u8>`
 
-`Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。当前没有单独的 `stdlib/types/bytes.xr` 声明；工具不要把它当成另一套与 Array 同构的独立 API。
+`Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。它没有单独的类型声明；工具不要把它当成另一套与 Array 同构的独立 API。
 
 ### 14.7 `Array<T>` 方法
 
@@ -8621,7 +8638,7 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 > MCP knowledge 和 API inventory 使用 source-derived inventory。
 > 详见 [附录 D stdlib 模块索引](#d-stdlib-模块索引)。
 
-> **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.c` / `stdlib/<module>/*.xr`）：
+> **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.xr`）：
 >
 > `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`runtime`、`sync`、`sys`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
@@ -9067,9 +9084,9 @@ child.wait()
 
 #### 16.9.6 对编译器的约束
 
-同步边不只是运行时承诺，它同时约束优化。`xisa/xi/ops.def` 的 `:sync` 列为每个 Xi 操作声明它建立的边（`none` / `acquire` / `release` / `acq-rel` / `seq-cst`）；当边的强度由运行期 `Ordering` 实参决定时，声明的是该操作可能承载的**最强**边，即 fail-closed 上界。
+同步边不只是运行时承诺，它同时约束优化。当边的强度由运行期 `Ordering` 实参决定时，优化须按该操作可能承载的**最强**边处理，即 fail-closed 上界。
 
-由此得到一条对所有 pass 的硬性规则：**别名不相交不构成重排许可**。两个内存操作即使 TBAA 证明不相交，也不得跨越携带 `:sync` 边或可挂起的操作移动。该规则由 `xi_op_is_ordering_barrier()` 统一回答。
+由此得到一条对所有 pass 的硬性规则：**别名不相交不构成重排许可**。两个内存操作即使已证明不相交，也不得跨越建立同步边或可挂起的操作移动。
 
 ---
 
@@ -9136,8 +9153,6 @@ LIR 位于 `src/lir/`，两条路径使用同一份 LIR，经过相同的优化�
 | 协议 | 唯一版本定义 |
 |---|---|
 | 值边界 | `src/xir/xxir_value.h`：`XR_XIR_VALUE_ABI_VERSION` |
-| 可恢复调用 | `src/xir/xxir_call.h`：`XR_XIR_CALL_ABI_VERSION` |
-| 不可变Program | `src/xir/xxir_program.h`：`XR_XIR_PROGRAM_ABI_VERSION` |
 | Checked wire | `src/xir/xxir_checked.h`：`XR_XIR_CHECKED_SCHEMA` |
 | Checked语义 | `src/xir/xxir_checked.h`：`XR_XIR_CHECKED_CONTRACT` |
 | Construction C接口 | `src/xir/xxir_construction.h`：`XR_XIR_CONSTRUCTION_C_INTERFACE_VERSION` |
@@ -10952,7 +10967,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 
 | 术语 | 定义 |
 |--|--|
-| **AOT** | Ahead-of-Time 编译：Xi IR 生成 C，并由所选 C toolchain 在构建时产生 native binary |
+| **AOT** | Ahead-of-Time 编译：LIR 生成 C，并由所选 C toolchain 在构建时产生 native binary |
 | **AST** | Abstract Syntax Tree：源码解析后的中间表示 |
 | **Arena** | 批量分配器：所有分配同时释放 |
 | **Array<u8>** | 字节缓冲类型（见 §2.4.6） |

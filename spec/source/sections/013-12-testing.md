@@ -8,7 +8,7 @@ order: 013
 
 ## 12. 测试系统 (Testing)
 
-> 声明真值源：`src/frontend/parser/xparse_decl.c`、`src/xir/xxir_source.c`、`src/types/xty_declarations.h`、`src/program/xr_xir_source_product.c` 与 `src/xir/xxir_instance.c`。下述公共 runner 调度、超时及异步行为仍是完整测试系统的要求；仅声明目录与受限启动实现不代表公共 runner 已完成。
+> 实现参考：`src/frontend/parser/xattribute_registry.def`（公开注解）、`src/xir/xxir_source.c`（检查测试声明）、`src/app/cli/xcmd_test.c`（运行器）。
 
 ### 12.1 测试声明：`@test` 注解
 
@@ -48,7 +48,7 @@ fn test_with_assertions() {
 
 ### 12.2 测试入口
 
-`xray test` 不强制测试目录或文件名；目录输入会递归收集所有 `.xr` 文件，并按路径排序。仓库自己的 regression suite 使用 `tests/regression/XXXX_topic.xr` 只是项目约定。
+`xray test` 不强制测试目录或文件名；目录输入会递归收集所有 `.xr` 文件，并按路径排序。仓库自己的测试在 `tests/` 下如何分目录和命名，只是项目约定。
 
 运行：
 
@@ -109,10 +109,13 @@ fn test_async_fetch() {
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
-其它公开注解是 `@deprecated("...")`、`@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+其它公开注解是 `@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`JSON` 属于其他能力。`Inspect`、`Clone`，以及要求同时派生 `Eq` 的 `Hash` 尚未实现）、`@deprecated("...")`，以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。
 
+**`@deprecated`、`@inline` 和 `@noinline` 的状态：未实现。** 编译器认识这三个名字，但拒绝带有它们的声明，所以目前不能使用。
 
-effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
+以下是 `@inline` / `@noinline` 的规则。它们只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+
+effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `unsafe extern "C" { ... }` 块（§5.2.9）。
 
 <!-- xr-source:example testing-attributes -->
 ```xray @id=testing-attributes @check
@@ -162,7 +165,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 ## 12. Testing
 
-> Declaration sources of truth: `src/frontend/parser/xparse_decl.c`, `src/xir/xxir_source.c`, `src/types/xty_declarations.h`, `src/program/xr_xir_source_product.c`, and `src/xir/xxir_instance.c`. Public runner scheduling, timeouts, and asynchronous behavior below remain requirements of the complete test system; declaration discovery and restricted starts alone do not complete the public runner.
+> Implementation reference: `src/frontend/parser/xattribute_registry.def` (public attributes), `src/xir/xxir_source.c` (checks of test declarations), `src/app/cli/xcmd_test.c` (the runner).
 
 ### 12.1 Declaring Tests: the `@test` Attribute
 
@@ -202,7 +205,7 @@ fn test_with_assertions() {
 
 ### 12.2 Test Entry Points
 
-`xray test` enforces no directory or filename convention. A directory argument is scanned recursively for every `.xr` file, sorted by path. This repository's `tests/regression/XXXX_topic.xr` form is only a project convention.
+`xray test` enforces no directory or filename convention. A directory argument is scanned recursively for every `.xr` file, sorted by path. The folders and file names of this repository's own tests below `tests/` are only a project convention.
 
 Run:
 
@@ -263,10 +266,13 @@ The runner records the test name on entry to each item. A panic in an ordinary t
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
-The other public attributes are `@deprecated("...")`, `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+The other public attributes are `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `JSON` concerns another capability. `Inspect`, `Clone`, and `Hash`, which requires deriving `Eq`, are not implemented yet), `@deprecated("...")`, plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints.
 
+**Status of `@deprecated`, `@inline`, and `@noinline`: Unimplemented.** The compiler knows these three names but refuses declarations that carry them, so they cannot be used yet.
 
-Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
+The following are the rules of `@inline` / `@noinline`. They apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+
+Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `unsafe extern "C" { ... }` declaration block (§5.2.9).
 
 <!-- xr-source:example testing-attributes -->
 ```xray @id=testing-attributes @check

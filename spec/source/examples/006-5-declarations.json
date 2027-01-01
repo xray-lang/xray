@@ -124,10 +124,10 @@
   },
   "006-5-declarations-example-013": {
     "fence": "xray @check",
-    "code": "fn factorial(n: i64, acc: i64 = 1) -> i64 {\n    if (n <= 1) { return acc }\n    return factorial(n - 1, acc * n)     // 尾调用：自动优化为循环\n}",
+    "code": "fn factorial(n: i64, acc: i64 = 1) -> i64 {\n    if (n <= 1) { return acc }\n    return factorial(n - 1, acc * n)     // 普通调用，每层占用栈\n}",
     "trivia": {
       "en": {
-        "39": "     // tail call: optimized to a loop\n"
+        "39": "     // an ordinary call: each level takes stack\n"
       }
     }
   },

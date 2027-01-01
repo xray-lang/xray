@@ -8,7 +8,7 @@ order: 006
 
 ## 5. 声明 (Declarations)
 
-> 声明语法锚点：`src/frontend/parser/xparse_decl.c`、`src/frontend/parser/xast_nodes_decl.h`。本章语言合同由前端统一检查；当前新 XIR 声明族实现资格见 §17，不能由旧 analyzer 行为替代本章规则。
+> 声明语法锚点：`src/frontend/parser/xparse_decl.c`、`src/frontend/parser/xast_nodes_decl.h`。本章语言合同由前端统一检查；当前新 XIR 声明族实现资格见 §17。
 
 ### 5.1 `var` / `const`
 
@@ -438,15 +438,19 @@ fn main() { print("hi") }
 - 顶层 `fn` 声明被提升到当前作用域顶部。
 - `var f = (x: i64) -> x`（赋值给变量的箭头函数）**不**提升。
 
-#### 5.2.7 尾递归优化
+#### 5.2.7 尾调用
 
-Xi 优化器会把可证明的自尾调用改写为循环；VM 也有常量栈空间的 tail-call opcode。不要把这一点理解为所有后端、所有间接/互递归调用的通用常量栈保证：构造调用和无法证明安全的调用仍按普通调用执行。详见 [§17](#17-编译流水线-compilation-pipeline)。
+编译器不把尾调用改写成循环。写在 `return` 后面的调用也是普通调用，自递归和互递归都不例外：每层尚未返回的调用都占用栈，层数受栈容量限制。栈耗尽时，程序打印 `stack overflow` 诊断并以失败状态结束（§16.4）。
+
+`xray run` 和原生程序能到达的深度不同。原生程序由 C 编译器生成最终代码，它可能自行消除尾调用，也可能不消除，程序不得依赖这一点。递归层数随数据增长时，写成循环。
+
+明确要求不保留当前调用帧的语句 `become` 在计划中，目前不可用。
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
 ```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
-    return factorial(n - 1, acc * n)     // 尾调用：自动优化为循环
+    return factorial(n - 1, acc * n)     // 普通调用，每层占用栈
 }
 ```
 <!-- /xr-source -->
@@ -516,13 +520,21 @@ main()
 
 #### 5.2.9 `extern "C"` C FFI 声明块
 
+**状态：部分实现。** 目前只能声明形如 `fn(i64) -> i64` 的外部函数，条件如下：
+
+- 声明写在入口文件里。函数由同一项目 `xray.toml` 中唯一的 C 单元（`[[native.unit]]`）给出：一个 C11 源文件，函数与声明同名，不带头文件目录、宏定义和链接库。
+- `safe`、`main`、`pinned` 和 `blocks` 已生效，`reenters` 会被拒绝。
+- `xray build` 编译这个源文件并链接进可执行文件。`xray run` 还要求 manifest 写明 `vm = "verified-dynamic"`，并给出由同一源文件构建的动态库和完整的符号契约（contract）。它只支持一个外部函数，平台限于 macOS ARM64 和 Windows x64。
+
+其他参数和返回类型、被导入模块中的声明、多个 C 源文件、系统库、符号改名、结构体布局核对，以及把 `CFn` 传给 C，都尚未实现。以下是完整功能的规则。
+
 `extern "C"` 函数与 `CFn` 回调必须不抛业务错误。导出给 C 的 Xray 函数也必须不抛错；需要跨边界报告失败时，先在 Xray 包装函数中捕获错误并转换为 C 状态码。
 
 在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
 
 外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上；写 `main` 表示它只能在主线程上运行。调用规则与 `pinned fn`、`main fn` 相同（§5.2.11）。
 
-`extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
+`unsafe extern "C"` 块只声明使用 C ABI 的外部**函数**，省略 `unsafe` 是编译错误。外部函数没有 Xray 函数体。标了 `safe` 的函数由声明者担保内存安全，可以直接调用，签名中不得出现 `Ptr<T>`、`MutPtr<T>` 或 `CFn`；其他函数的调用必须写在 `unsafe { }` 内：
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
 ```xray @fragment
@@ -543,7 +555,7 @@ unsafe {
 
 库、目标、symbol rename、原生源码/对象、typed flags、hash 与许可证都属于 `xray.toml` 的 NativePackagePlan，不写在普通源码中。`extern "C"` 不允许 `dylib/link` 子句、函数体、data/global，也不允许在块内声明 struct/union/packed/flex。
 
-C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败：
+C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败。**未实现：** 编译器读取 `[[native.layout]]` 并检查写法，但不比较布局，所以与 C 类型不一致的结构体也能构建。下面的 `mem.sizeOf`、`mem.alignOf` 和 `mem.offsetOf` 也还没有：
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
 ```xray @pending
@@ -563,13 +575,13 @@ print(mem.offsetOf<CHeader>("count"))
 规则：
 - ABI 字符串必须显式写出；当前唯一支持值是 `"C"`。
 - extern 块内函数只能声明签名，不能带 `{ }` 函数体；普通函数必须带块体。
-- 每个声明必须在 NativePackagePlan 中有唯一 symbol mapping 与完整 typed contract；shipping package 缺合同、hash、目标或来源信息时 fail closed。
-- C 输出指针先写入 raw `Buffer`。成功路径仅可在 `unsafe` 中调用 `mem.assumeInitialized<T>(move buffer)`；编译器要求 exact size/alignment、完整 output validity、success-path dominance 与 header layout evidence。失败/partial write 不能物化为 `T`。
+- 函数的类型和修饰符（`safe`、`main`、`pinned`、`reenters`、`blocks`）写在声明里，manifest 只写构建事实；C 函数与声明不同名时才需要符号映射。目前发布包（`audit_mode = "shipping"`）的 manifest 仍须为每个符号写完整的 contract。源文件与 manifest 中的哈希不符时编译失败。
+- C 输出指针先写入 raw `Buffer`。成功路径仅可在 `unsafe` 中调用 `mem.assumeInitialized<T>(move buffer)`；编译器要求 exact size/alignment、完整 output validity、success-path dominance 与 header layout evidence。失败/partial write 不能物化为 `T`。`mem.assumeInitialized` 尚未实现。
 - 普通 Xray 函数没有 output parameter mode，返回值统一写 `return value`，不写 `return move value`。
-- 每个编译目标只有一份 canonical target data layout。Analyzer、VM、AOT、Slice/layout 查询与 header verifier共用 size/alignment/field-offset 结果。
-- 跨 VM/AOT 后端已收口的边界类型包括 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
+- 每个编译目标只有一份数据布局，编译时检查、VM、原生后端、Slice/layout 查询与头文件核对共用它的 size/alignment/field-offset 结果。
+- 边界类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
 - C 回调参数必须写成 `CFn<fn(A, B) -> R>`，不能使用普通 xray 函数类型 `fn(A, B) -> R`。
-- 当前 `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
+- `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
 ```xray @fragment
@@ -1877,7 +1889,7 @@ false
 
 ## 5. Declarations
 
-> Declaration-syntax anchors: `src/frontend/parser/xparse_decl.c` and `src/frontend/parser/xast_nodes_decl.h`. The frontend checks this chapter's language contracts uniformly. See §17 for current new XIR declaration-family qualification; old analyzer behavior does not replace these rules.
+> Declaration-syntax anchors: `src/frontend/parser/xparse_decl.c` and `src/frontend/parser/xast_nodes_decl.h`. The frontend checks this chapter's language contracts uniformly. See §17 for current new XIR declaration-family qualification.
 
 ### 5.1 `var` / `const`
 
@@ -2307,15 +2319,19 @@ fn main() { print("hi") }
 - Top-level `fn` declarations are hoisted to the top of the current scope.
 - `var f = (x: i64) -> x` (an arrow function bound to a variable) is **not** hoisted.
 
-#### 5.2.7 Tail-call optimization
+#### 5.2.7 Tail calls
 
-The Xi optimizer rewrites proven self-tail calls into loops, and the VM also has constant-stack tail-call opcodes. This is not a blanket constant-stack guarantee for every back end or every indirect/mutually-recursive call: constructors and calls that cannot be proven safe remain ordinary calls. See [§17](#17-compilation-pipeline).
+The compiler does not rewrite a tail call into a loop. A call written after `return` is an ordinary call, in self recursion and in mutual recursion alike: every call that has not returned yet takes stack, and the capacity of the stack limits the depth. When the stack runs out, the program prints a `stack overflow` diagnostic and ends with a failure status (§16.4).
+
+`xray run` and a native program reach different depths. The C compiler produces the final code of a native program. It may or may not remove a tail call, and programs must not rely on either. Where the depth grows with the data, write a loop.
+
+A statement that explicitly gives up the current call frame, `become`, is planned and not available yet.
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
 ```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
-    return factorial(n - 1, acc * n)     // tail call: optimized to a loop
+    return factorial(n - 1, acc * n)     // an ordinary call: each level takes stack
 }
 ```
 <!-- /xr-source -->
@@ -2385,13 +2401,21 @@ main()
 
 #### 5.2.9 `extern "C"` C FFI Declaration Blocks
 
+**Status: Partly implemented.** Only foreign functions of the form `fn(i64) -> i64` can be declared so far, under these conditions:
+
+- The declaration is in the entry file. The only C unit (`[[native.unit]]`) in the `xray.toml` of the same project provides the function: one C11 source file, in which the function has the name of the declaration, without include folders, macro definitions, or libraries to link.
+- `safe`, `main`, `pinned`, and `blocks` are in effect, and `reenters` is refused.
+- `xray build` compiles that source file and links it into the executable. For `xray run`, the manifest must also say `vm = "verified-dynamic"`, name a dynamic library built from the same source file, and give a complete symbol contract. It supports a single foreign function, on macOS ARM64 and Windows x64 only.
+
+Other parameter and result types, declarations in imported modules, several C source files, system libraries, symbol renames, the comparison of structure layouts, and passing a `CFn` to C are not implemented yet. The following are the rules of the complete feature.
+
 `extern "C"` functions and `CFn` callbacks must not throw business errors. A Xray function exported to C must also be non-throwing. To report failure across the boundary, catch it in a Xray wrapper and convert it to a C status code.
 
 In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
 
 A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread, or `main` to say that it works only on the main thread. The rules for calling it are those of a `pinned fn` and a `main fn` (§5.2.11).
 
-An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
+An `unsafe extern "C"` block declares only external **functions** with the C ABI; leaving out `unsafe` is a compile error. External functions have no Xray body. The author of the declaration vouches for the memory safety of a function marked `safe`; it can be called directly, and its signature must not contain `Ptr<T>`, `MutPtr<T>`, or `CFn`. Calls of all other functions must be inside `unsafe { }`:
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
 ```xray @fragment
@@ -2412,7 +2436,7 @@ unsafe {
 
 Libraries, targets, symbol renames, native sources/objects, typed flags, hashes, and licenses belong to the NativePackagePlan in `xray.toml`, not ordinary source. An `extern "C"` block does not accept `dylib`/`link` clauses, bodies, data/globals, structs, unions, packed layouts, or flexible members.
 
-C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed:
+C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed. **Unimplemented:** the compiler reads `[[native.layout]]` and checks its form, but does not compare the layouts, so a struct that differs from the C type builds as well. `mem.sizeOf`, `mem.alignOf`, and `mem.offsetOf` below do not exist yet either:
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
 ```xray @pending
@@ -2432,11 +2456,11 @@ print(mem.offsetOf<CHeader>("count"))
 Rules:
 - The ABI string is mandatory; `"C"` is currently the only supported value.
 - Functions inside an extern block declare signatures only and cannot have `{ }` bodies.
-- Every declaration must have a unique symbol mapping and a complete typed contract in the NativePackagePlan. A shipping package with missing contract, hash, target, or provenance is rejected.
-- C output pointers write raw `Buffer` storage first. A success path may materialize `T` only with `unsafe { mem.assumeInitialized<T>(move buffer) }`, after exact size/alignment, complete output validity, success-path dominance, and header-layout evidence are proven. Partial or failed writes never produce `T`.
+- The types and qualifiers of a function (`safe`, `main`, `pinned`, `reenters`, `blocks`) belong to the declaration, and the manifest holds only facts about the build. A symbol mapping is needed only where the C function has another name than the declaration. For now, the manifest of a shipping package (`audit_mode = "shipping"`) must still give a complete contract for every symbol. Compilation fails if a source file does not match its hash in the manifest.
+- C output pointers write raw `Buffer` storage first. A success path may materialize `T` only with `unsafe { mem.assumeInitialized<T>(move buffer) }`, after exact size/alignment, complete output validity, success-path dominance, and header-layout evidence are proven. Partial or failed writes never produce `T`. `mem.assumeInitialized` is not implemented yet.
 - Ordinary Xray functions have no output parameter mode. Returns always use `return value`, never `return move value`.
-- Each target has one canonical data layout shared by the analyzer, VM, AOT, Slice/layout queries, and header verifier.
-- The aligned VM/AOT boundary types are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
+- Each target has one data layout, shared by the compile-time checks, the VM, the native backend, Slice/layout queries, and the comparison with C headers.
+- The boundary types are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
 - C callbacks use `CFn<fn(A, B) -> R>`, not ordinary Xray function types. A `CFn` value must be a module-level, noncapturing Xray function with an exact signature match.
 
 <!-- xr-source:example 006-5-declarations-example-018 -->

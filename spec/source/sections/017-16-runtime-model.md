@@ -178,9 +178,9 @@ child.wait()
 
 #### 16.9.6 对编译器的约束
 
-同步边不只是运行时承诺，它同时约束优化。`xisa/xi/ops.def` 的 `:sync` 列为每个 Xi 操作声明它建立的边（`none` / `acquire` / `release` / `acq-rel` / `seq-cst`）；当边的强度由运行期 `Ordering` 实参决定时，声明的是该操作可能承载的**最强**边，即 fail-closed 上界。
+同步边不只是运行时承诺，它同时约束优化。当边的强度由运行期 `Ordering` 实参决定时，优化须按该操作可能承载的**最强**边处理，即 fail-closed 上界。
 
-由此得到一条对所有 pass 的硬性规则：**别名不相交不构成重排许可**。两个内存操作即使 TBAA 证明不相交，也不得跨越携带 `:sync` 边或可挂起的操作移动。该规则由 `xi_op_is_ordering_barrier()` 统一回答。
+由此得到一条对所有 pass 的硬性规则：**别名不相交不构成重排许可**。两个内存操作即使已证明不相交，也不得跨越建立同步边或可挂起的操作移动。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -358,7 +358,7 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 #### 16.9.6 Obligations on the compiler
 
-A synchronisation edge is not only a runtime promise; it also constrains optimisation. The `:sync` column of `xisa/xi/ops.def` declares the edge each Xi operation establishes (`none` / `acquire` / `release` / `acq-rel` / `seq-cst`). Where the edge's strength is chosen at run time by an `Ordering` argument, the declaration is the **strongest** edge that operation can carry — a fail-closed upper bound.
+A synchronisation edge is not only a runtime promise; it also constrains optimisation. Where the edge's strength is chosen at run time by an `Ordering` argument, optimisation must assume the **strongest** edge that operation can carry, a fail-closed upper bound.
 
-From this follows one hard rule for every pass: **alias disjointness is not a licence to reorder**. Two memory operations must not be moved across an operation that carries a `:sync` edge or that may suspend, even when TBAA proves them disjoint. `xi_op_is_ordering_barrier()` is the single answer to that question.
+From this follows one hard rule for every pass: **alias disjointness is not a licence to reorder**. Two memory operations must not be moved across an operation that establishes a synchronisation edge or that may suspend, even when they are proven disjoint.
 <!-- /xr-spec:en -->

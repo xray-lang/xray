@@ -8,7 +8,7 @@ order: 012
 
 ## 11. 模块系统 (Modules)
 
-> 实现参考：`src/module/xmodule.c`、`src/module/xmodule_resolver.c`、`src/module/xmodule_graph.c`、`src/frontend/parser/xparse_import.c`。
+> 实现参考：`src/module/xmodule_resolver.c`、`src/module/xmodule_graph.c`、`src/frontend/parser/xparse_import.c`。
 
 ### 11.1 模块定义
 
@@ -201,7 +201,7 @@ main()
 
 ## 11. Modules
 
-> Implementation reference: `src/module/xmodule.c`, `src/module/xmodule_resolver.c`, `src/module/xmodule_graph.c`, `src/frontend/parser/xparse_import.c`.
+> Implementation reference: `src/module/xmodule_resolver.c`, `src/module/xmodule_graph.c`, `src/frontend/parser/xparse_import.c`.
 
 ### 11.1 Module Definition
 

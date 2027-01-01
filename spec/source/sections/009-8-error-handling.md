@@ -8,7 +8,7 @@ order: 009
 
 ## 8. 错误处理 (Error Handling)
 
-> 值语义与单一 XIR 实现入口：`src/xir/xxir_verify.c`、`src/xir/xxir_error_value.inc.c`、`src/xir/xxir_call.c`。catch、效应与 panic/defer 的迁移状态见 Task 316；旧 analyzer/IR/VM 代码作为迁移参考，不构成第二条目标执行管线。
+> 实现参考：`src/xir/xxir_local_errors.inc.c`（错误签名）、`src/xir/xxir_source_catch.inc.c`（`catch`）、`src/xir/xxir_source_cleanup.inc.c`（`defer`）、`src/xir/xxir_error_value.inc.c`（错误值）。
 
 ### 8.0 业务错误与致命故障
 
@@ -709,7 +709,7 @@ caught
 
 ## 8. Error Handling
 
-> Value semantics and single-XIR implementation entry points: `src/xir/xxir_verify.c`, `src/xir/xxir_error_value.inc.c`, and `src/xir/xxir_call.c`. Task 316 tracks catch, effects, and panic/defer migration; the previous analyzer/IR/VM code is migration reference material, not a second target execution pipeline.
+> Implementation reference: `src/xir/xxir_local_errors.inc.c` (error signatures), `src/xir/xxir_source_catch.inc.c` (`catch`), `src/xir/xxir_source_cleanup.inc.c` (`defer`), `src/xir/xxir_error_value.inc.c` (error values).
 
 ### 8.0 Business errors and fatal faults
 

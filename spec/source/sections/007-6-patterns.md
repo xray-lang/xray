@@ -8,7 +8,7 @@ order: 007
 
 ## 6. 模式 (Patterns)
 
-> 实现参考：`src/frontend/parser/xparse_match.c`、`src/frontend/analyzer/xanalyzer_visitor_pattern.c`、`src/ir/xi_lower_expr.c` / `xi_lower_stmt.c` 与 VM/AOT 的 match lowering。
+> 实现参考：`src/frontend/parser/xparse_match.c`、`src/xir/xxir_source_pattern.inc.c`（类型检查）、`src/xir/xxir_source_pattern_coverage.inc.c`（穷尽性）。
 
 模式出现在 `match` 表达式/语句、`var` / `const` 解构，以及括号内的 `catch` 头部（仅 enum variant pattern，见 §8.1.2）中。
 
@@ -263,7 +263,7 @@ fn show(p: Array<i64>) {
 
 ## 6. Patterns
 
-> Implementation reference: `src/frontend/parser/xparse_match.c`, `src/frontend/analyzer/xanalyzer_visitor_pattern.c`, `src/ir/xi_lower_expr.c` / `xi_lower_stmt.c`, and the VM/AOT match lowerings.
+> Implementation reference: `src/frontend/parser/xparse_match.c`, `src/xir/xxir_source_pattern.inc.c` (type checks), `src/xir/xxir_source_pattern_coverage.inc.c` (exhaustiveness).
 
 Patterns appear in `match` expressions/statements, in `var` / `const` destructuring, and in parenthesized `catch` headers (enum variant patterns only, see §8.1.2).
 

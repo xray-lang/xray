@@ -10,7 +10,7 @@ order: 025
 
 | 术语 | 定义 |
 |--|--|
-| **AOT** | Ahead-of-Time 编译：Xi IR 生成 C，并由所选 C toolchain 在构建时产生 native binary |
+| **AOT** | Ahead-of-Time 编译：LIR 生成 C，并由所选 C toolchain 在构建时产生 native binary |
 | **AST** | Abstract Syntax Tree：源码解析后的中间表示 |
 | **Arena** | 批量分配器：所有分配同时释放 |
 | **Array<u8>** | 字节缓冲类型（见 §2.4.6） |
@@ -56,7 +56,7 @@ order: 025
 
 | Term | Definition |
 |--|--|
-| **AOT** | Ahead-of-Time compilation: Xi IR generates C and the selected C toolchain produces a native binary at build time |
+| **AOT** | Ahead-of-Time compilation: LIR generates C and the selected C toolchain produces a native binary at build time |
 | **AST** | Abstract Syntax Tree: intermediate representation produced by the parser |
 | **Arena** | Bulk allocator: every allocation is freed together |
 | **Array<u8>** | Byte buffer type (see §2.4.6) |
