@@ -118,13 +118,14 @@ print("a,b".split(","))  // fn split(by: string, limit: i64?) -> Array<string>
 print(list.contains(1))  // fn contains(value: T) -> bool
 '''
 # Each program with its mistakes: the text where one begins, what of it the mistake covers as far as the
-# checker says it, and how its message begins
+# checker says it, and how its message begins. The names become files, so none may be a device of
+# Windows, such as `nul` or `con`
 PROGRAMS = {
     "optional_chain": ("var some: Array<i64>? = [1]\nsome?.push(2)\nprint(some?.reverse() == [2, 1])\n", []),
     "task_of_a_closure": ("fn work() {\n    const task = go fn() { return 1 }()\n    print(await task)\n}\nwork()\n", []),
     "open_text": ('const text = """\n    first\n    second\n', [
         ('"""\n    first\n    second\n', '"""\n    first\n    second\n', "unterminated block quoted literal")]),
-    "nul": ("var a = 1 // \0 {\nvar b = (\n", [("\0", "\0", "source text contains an embedded NUL")]),
+    "zero_byte": ("var a = 1 // \0 {\nvar b = (\n", [("\0", "\0", "source text contains an embedded NUL")]),
     "open_quotes_in_calls": ('print("\nprint(a[r"', [
         ('"\n', '"', "a quoted string must end on the line where it starts"),
         ('r"', 'r"', "unterminated quoted literal")]),
