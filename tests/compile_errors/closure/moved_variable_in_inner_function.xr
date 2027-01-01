@@ -1,0 +1,9 @@
+// What the returned function makes uses the variable.
+fn take(names: move Array<string>) -> i64 { return len(names) }
+fn counter() -> fn() -> fn() -> i64 {
+    var names = ["a", "b"]
+    fn outer() -> fn() -> i64 { return () => len(names) }
+    print(take(move names))
+    return outer
+}
+print(counter()()())

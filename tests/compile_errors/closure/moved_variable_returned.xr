@@ -1,0 +1,9 @@
+// The function goes on to use the variable after its value was given away.
+fn take(names: move Array<string>) -> i64 { return len(names) }
+fn counter() -> fn() -> i64 {
+    var names = ["a", "b"]
+    fn count() -> i64 { return len(names) }
+    print(take(move names))
+    return count
+}
+print(counter()())

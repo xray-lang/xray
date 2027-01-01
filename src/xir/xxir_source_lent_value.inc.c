@@ -262,7 +262,7 @@ static uint8_t source_capture_kind(SourceContext *ctx, uint32_t function, XrXirT
     return once ? XR_XIR_ESCAPE_CAPTURE_ONCE :
         source_lent_type(ctx, held, lent) || (lent == SOURCE_LENT_WHOLE &&
         xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES) ? XR_XIR_ESCAPE_CAPTURE_LENT :
-        XR_XIR_ESCAPE_CAPTURE_FREE;
+        lent == SOURCE_LENT_MOVED ? XR_XIR_ESCAPE_CAPTURE_MOVED : XR_XIR_ESCAPE_CAPTURE_FREE;
 }
 
 /* A function value that is started gives what it uses to the task or the thread.

@@ -1,0 +1,9 @@
+// The function was kept elsewhere before the value was given away.
+fn take(names: move Array<string>) -> i64 { return len(names) }
+fn keep(into: ref Array<fn() -> i64>) -> i64 {
+    var names = ["a", "b"]
+    into.push(() => len(names))
+    return take(move names)
+}
+var kept: Array<fn() -> i64> = []
+print(keep(ref kept), kept[0]())

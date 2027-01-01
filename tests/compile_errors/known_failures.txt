@@ -27,7 +27,6 @@ wrong-diagnostic oop/004_const_field_reassign.xr
 wrong-diagnostic oop/e0360_this_before_super.xr
 wrong-diagnostic ownership/099_ref_class_constructor_requires_marker.xr
 wrong-diagnostic ownership/100_ref_super_constructor_requires_marker.xr
-accepted ownership/185_move_rejects_escaping_closure_capture.xr
 wrong-diagnostic type/013_var_generic_function_reassign_shape_mismatch.xr
 wrong-diagnostic type/023_for_in_unconstrained_type_param.xr
 wrong-diagnostic type/023_static_member_assignment_type.xr

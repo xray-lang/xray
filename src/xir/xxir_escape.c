@@ -380,6 +380,11 @@ XR_FUNC uint32_t xr_xir_escape_capture_text(const XrXirTypes *types, XrXirType t
             quote, used, quote, reason, fixed, name ? used : "...", fixed);
         return XR_ERR_ANALYZE_LOOP_CAPTURE;
     }
+    if (capture == XR_XIR_ESCAPE_CAPTURE_MOVED) {
+        snprintf(text, capacity, "E0382: this function value uses %s%s%s, whose value is given away with `move`, so it cannot "
+            "escape through %s; let it use a `copy`, or give a `copy` away", quote, used, quote, reason);
+        return XR_ERR_ANALYZE_BORROW_CONFLICT;
+    }
     if (capture == XR_XIR_ESCAPE_CAPTURE_ONCE) {
         const XrXirTypeNode *node = xr_xir_type_node(types, xr_xir_type_move_only(types, held));
         const XrXirLiteral declared = node ? types->nominals->declarations[node->nominal.declaration].name : (XrXirLiteral){"", 0};

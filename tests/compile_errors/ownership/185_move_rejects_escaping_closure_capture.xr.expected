@@ -1,2 +1,2 @@
---> 12:9 E0382
-cannot move 'buf': a live closure capture still uses it
+--> 11:5 E0382
+this function value uses `buf`, whose value is given away with `move`, so it cannot escape through an escaping parameter; let it use a `copy`, or give a `copy` away

@@ -172,7 +172,8 @@ typedef struct SourceExpression {
 /* How much of a value belongs to somebody else. */
 typedef enum SourceLent {
     SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE,
-    SOURCE_LENT_TURN /* A capture only: the variable of a `for` head, which each turn changes. */
+    SOURCE_LENT_TURN, /* A capture only: the variable of a `for` head, which each turn changes. */
+    SOURCE_LENT_MOVED /* A capture only: a variable that some `move` empties. */
 } SourceLent;
 /* The object that a method value takes along. The method does not know it, so
  * the instruction that makes the value tells what it is. */
@@ -3759,11 +3760,14 @@ static bool capture_bind(SourceCaptureScan *scan, const char *name, SourceNode *
     binding->name = name; binding->node = node; binding->next = scan->bound; scan->bound = binding;
     return true;
 }
-/* Whether PLACE names a variable that the turns of a loop share and change. */
-static bool source_turn_variable(const SourceContext *ctx, const SourceNode *place) {
-    if (!source_is(place, XR_HIR_NODE_REFERENCE) || !place->row.data) return false;
+/* What keeps a closure from taking the variable that PLACE names along,
+ * whatever its value is. A closure has its own value of a constant. */
+static SourceLent source_variable_lent(const SourceContext *ctx, const SourceNode *place) {
+    if (!source_is(place, XR_HIR_NODE_REFERENCE) || !place->row.data) return SOURCE_LENT_NOT;
     const XrHirDefinition *name = &ctx->tree->view.definitions[place->row.data - 1];
-    return name->kind == XR_HIR_DEF_BINDING && (name->flags & XR_HIR_DEF_LOOP_HEAD) && (name->flags & XR_HIR_DEF_MUTABLE);
+    if (name->kind != XR_HIR_DEF_BINDING || !(name->flags & XR_HIR_DEF_MUTABLE)) return SOURCE_LENT_NOT;
+    return name->flags & XR_HIR_DEF_LOOP_HEAD ? SOURCE_LENT_TURN :
+        name->flags & XR_HIR_DEF_MOVED ? SOURCE_LENT_MOVED : SOURCE_LENT_NOT;
 }
 static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *node) {
     SourceContext *ctx = scan->ctx;
@@ -3800,9 +3804,10 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
     XrHirLent lent;
     const SourceNode *place = source_is(node, XR_HIR_NODE_ASSIGN) || source_is(node, XR_HIR_NODE_UPDATE) ?
         source_child(ctx, node, 0) : node;
+    const SourceLent variable = source_variable_lent(ctx, place);
     *capture = (SourceCapture) {scan->captures, source,
         source->kind == SOURCE_UNIT_LOCAL ? UINT32_MAX : scan->count++,
-        source_turn_variable(ctx, place) ? SOURCE_LENT_TURN :
+        variable != SOURCE_LENT_NOT ? variable :
         !xr_hir_tree_lent(&ctx->tree->view, source_row_ordinal(ctx, place) + 1, &lent) ? SOURCE_LENT_NOT :
             lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE}; scan->captures = capture;
     return true;

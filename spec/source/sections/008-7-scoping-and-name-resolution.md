@@ -94,6 +94,7 @@ print(c())      // 2
 - 每个被读写捕获的变量只有一个共享 cell。外层赋值与所有闭包读写都访问同一 cell；
   cell 及其中的新值按普通强引用计数转移和释放，不存在额外的隐藏保活规则。
 - C 风格 `for` 头里的 `var` 由各轮共用，可能留到本轮之后的闭包不能使用它（`E0341`，§4.4）。
+- 用 `move` 交出变量的值之后，使用该变量的闭包不能再运行。所以函数里只要写了 `move x`，使用 `var x` 的闭包就不能离开这个函数：返回、保存或交给 `escaping` 形参都报 `E0382`。让闭包使用一份 `copy`，或把 `copy` 交出去。
 
 #### 闭包优化
 
@@ -228,6 +229,7 @@ print(c())      // 2
   value follow ordinary strong-reference transfers and releases, with no hidden
   keepalive rule.
 - The `var` of a C-style `for` head is one variable for all turns, so a closure that may outlive its turn cannot use it (`E0341`, §4.4).
+- Once `move` has given the value of a variable away, a closure that uses the variable can no longer run. So where a function has `move x`, a closure that uses the `var x` cannot leave that function: returning it, storing it, or passing it to an `escaping` parameter reports `E0382`. Let the closure use a `copy`, or give a `copy` away.
 
 #### Closure optimization
 
