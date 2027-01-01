@@ -419,6 +419,7 @@ AstNode *xr_parse_for_in_statement(Parser *parser) {
     }
 
     char *first_name = NULL;
+    XrNameSpan first_span = {0}, second_span = {0};
     if (tuple_tmp_name) {
         first_name = tuple_tmp_name;
     } else {
@@ -441,6 +442,7 @@ AstNode *xr_parse_for_in_statement(Parser *parser) {
         } while (0);
         do { if (!ast_copy(parser->compiler_session, first_name, parser->previous.start, parser->previous.length)) return NULL; } while (0);
         do { first_name[parser->previous.length] = '\0'; } while (0);
+        first_span = (XrNameSpan){parser->previous.line, parser->previous.column};
     }
 
     // Check for comma (key-value pattern)
@@ -470,6 +472,7 @@ AstNode *xr_parse_for_in_statement(Parser *parser) {
         } while (0);
         do { if (!ast_copy(parser->compiler_session, second_name, parser->previous.start, parser->previous.length)) return NULL; } while (0);
         do { second_name[parser->previous.length] = '\0'; } while (0);
+        second_span = (XrNameSpan){parser->previous.line, parser->previous.column};
     }
 
     XrTypeRef *item_type = NULL;
@@ -541,6 +544,8 @@ AstNode *xr_parse_for_in_statement(Parser *parser) {
                                          collection, body, line);
     if (!xr_parser_healthy(parser)) return NULL;
     if (stmt) { stmt->as.for_in_stmt.keyword_span = keyword;
+        stmt->as.for_in_stmt.item_span = first_span;
+        stmt->as.for_in_stmt.value_span = second_span;
         stmt->as.for_in_stmt.is_tuple_head = tuple_pattern != NULL; }
     inherit_block_end(stmt, body);
     return stmt;

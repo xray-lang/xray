@@ -96,7 +96,7 @@ static bool source_collection_hint_text(SourceContext *ctx,XrValueFormatSink sin
         SourceNode *key=source_map_literal_form(ctx, node).keys[n];
         if((n && !xr_value_format_text(sink,"; ")) ||
             !xr_value_format_write(sink,source_literal_form(ctx, key).raw_value.string_val,source_literal_form(ctx, key).string_length) ||
-            !xr_value_format_text(sink,": ") || !source_collection_type_text(ctx,sink,input->entries[n].value,0))return false;
+            !xr_value_format_text(sink,": ") || !source_type_text(ctx,sink,input->entries[n].value,false))return false;
     }
     if(!xr_value_format_text(sink," }, then write ") || !xr_value_format_text(sink,hint.name) || !xr_value_format_text(sink,"{"))return false;
     for(uint32_t n=0;n<input->count;++n) {

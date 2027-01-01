@@ -43,7 +43,7 @@ static XrXirStatus on_type_line(OnTypeWork *w) {
         if(column==w->input->position.character){w->cursor=at;break;}if(at==w->end)return XR_XIR_BAD_STRUCTURE;
         XrXirStatus polled=on_type_poll(w);if(polled!=XR_XIR_OK)return polled;
         XrUtf8Step step=xr_utf8_core_decode_step((const uint8_t *)w->text+at,w->end-at);
-        if(step.error!=XR_UTF8_OK||!step.scalar)return XR_XIR_BAD_STRUCTURE;
+        if(step.error!=XR_UTF8_OK)return XR_XIR_BAD_STRUCTURE;
         uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;if(column>INT32_MAX-width)return XR_XIR_BAD_STRUCTURE;
         column+=width;if(column>w->input->position.character)return XR_XIR_BAD_STRUCTURE;at+=step.consumed;
     }

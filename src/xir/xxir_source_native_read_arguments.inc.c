@@ -54,7 +54,7 @@ static bool source_native_read_arguments(SourceContext *ctx,SourceNode *node,con
             .check_type=true,.expected=parameters[p]};
         if(!source_hir_call_use(ctx,node,&plan,final,&values[p],NULL))return false;
     }
-    if(!source_call_display_complete(ctx,node,&plan)||!source_hir_call_native_finish(ctx,plan.signature))return false;
+    if(!source_call_display_complete(ctx,&plan)||!source_hir_call_native_finish(ctx,plan.signature))return false;
     if(input->display)*input->display=(SourceCallDisplayBinding){plan.display_argument_formals,
         plan.display_argument_count,plan.display_argument_binding_known};
     *supplied=(uint32_t)syntax.arg_count;

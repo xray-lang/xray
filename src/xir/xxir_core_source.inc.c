@@ -71,6 +71,7 @@ static bool source_core_contract(SourceContext *ctx) {
     return true;
 }
 
+#include "xxir_source_type_uses.inc.c"
 #include "xxir_source_construct.inc.c"
 
 static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {
@@ -125,6 +126,7 @@ static bool source_core_query_references(SourceContext *ctx, const SourceContext
         original.range.module=selection.module=module;
         if (original.declaration) original.declaration+=first;
         if (original.target) original.target+=first;
+        if (original.member && !(original.member=source_owned_text(ctx,original.member))) return false;
         if (!source_query_target_selected_reference(ctx,original.range,selection,
             original.target,original.access)) return false;
         XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[ctx->query.reference_count-1];
@@ -174,6 +176,7 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
             original.parameter_count-=2;
         }
         original.type=source_core_query_type(original.type,first,actions);
+        original.failure=source_core_query_type(original.failure,first,actions);
         original.name=source_core_string(ctx,original.name);
         original.signature=source_core_string(ctx,original.signature);
         original.parameters=source_library_bytes(ctx,original.parameters,

@@ -841,7 +841,7 @@ static bool source_query_reference(SourceContext *ctx, SourceNode *node, SourceN
     XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[reference];
     /* Variable leaves carry a start token but need no parser-owned end span. */
     *record = (XrXirSourceReference) {node && source_is_name(node) ? selection : source_query_range(ctx,node,NULL),
-        binding->declaration,target->declaration,access};
+        binding->declaration,target->declaration,access,NULL};
     return source_query_syntax_reference(ctx,selection);
 }
 static bool source_query_module_qualifier(SourceContext *ctx,SourceNode *node,SourceName *binding) {
@@ -849,6 +849,11 @@ static bool source_query_module_qualifier(SourceContext *ctx,SourceNode *node,So
     SourceNode *qualifier=source_member_access_form(ctx, node).object;
     return !qualifier||!source_is_name(qualifier)||
         source_query_reference(ctx,qualifier,binding,binding,XR_XIR_SOURCE_READ);
+}
+/* A type in front of a value, a variant or a static method, and its module. */
+static bool source_query_type_path(SourceContext *ctx,SourceNode *path,SourceName *binding,SourceName *owner) {
+    return source_query_module_qualifier(ctx,path,binding)&&
+        source_query_reference(ctx,path,binding,owner,XR_XIR_SOURCE_TYPE_USE);
 }
 static bool source_query_expression(SourceContext *ctx, SourceNode *node, XrXirType type) {
     XrXirSourceExpression *record = source_query_expression_slot(ctx);
@@ -868,6 +873,7 @@ static bool source_query_parameters(SourceContext *ctx, uint32_t declaration) {
     }
     XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[declaration - 1];
     record->type = source_query_type(ctx, function->result);
+    record->failure = source_query_type(ctx, function->error_type);
     record->parameters = parameters; record->parameter_count = function->parameter_count;
     record->flags=ctx->identities[ctx->function].promises&XR_XIR_FUNCTION_REST?XR_XIR_SOURCE_DECL_REST:0;
     record->generic_parameter_count = ctx->generics[ctx->function].parameter_count;
@@ -1710,6 +1716,7 @@ static bool source_unit_text(SourceContext *ctx, SourceNode *node, SourceValue *
 }
 #include "xxir_source_enum.inc.c"
 #include "xxir_source_type_text.inc.c"
+#include "xxir_type_text.h"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
 #include "xxir_source_member_forms.inc.c"
@@ -3004,7 +3011,8 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
         XrXirTypedBindingAction preparation;
         if (!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
             !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
-            !source_query_reference(ctx,node,symbol,symbol,XR_XIR_SOURCE_WRITE)) return false;
+            !source_query_target_reference(ctx,source_destructure_range(ctx,field),symbol->declaration,XR_XIR_SOURCE_WRITE))
+            return false;
     }
     return true;
 }
@@ -4054,7 +4062,8 @@ static bool source_closure_self(SourceContext *ctx, SourceNode *node, const Sour
         !source_hir_function_reference(ctx,node,target,self))return false;
     *symbol = (SourceName){.next=ctx->locals,.name=scan->self->name,.imported=NULL,.node=node,.kind=SOURCE_LOCAL,
             .index=self.id,.module=ctx->module,.type=type,.mutable=false,
-            .construction=false,.declaration=body->declaration,.inferred=false,.checked_library=false};
+            .construction=false,.declaration=node==ctx->recursive_initializer?ctx->recursive_declaration:body->declaration,
+            .inferred=false,.checked_library=false};
     ctx->locals = symbol;
     return source_hir_value_declared(ctx,node,symbol,self)&&source_hir_declared_function(ctx,node,symbol,self);
 }
@@ -4202,6 +4211,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         }
         XrXirSourceDeclaration *query_declaration = (XrXirSourceDeclaration *) &ctx->query.declarations[body->declaration - 1];
         query_declaration->type = source_query_type(ctx, ctx->functions[factory].result);
+        query_declaration->failure = source_query_type(ctx, ctx->functions[factory].error_type);
         query_declaration->parameters = query_parameters; query_declaration->parameter_count = (uint32_t) decl.param_count;
         query_declaration->flags=ctx->identities[index].promises&XR_XIR_FUNCTION_REST?XR_XIR_SOURCE_DECL_REST:0;
         query_declaration->generic_parent = body->generic_owner;

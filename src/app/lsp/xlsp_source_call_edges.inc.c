@@ -23,12 +23,12 @@ static bool call_edge(CallWork *w,CallSymbol other,XrLspRange site) {
 }
 static bool call_incoming(CallWork *w,size_t root,const XrXirSourceCall *call) {
     const XrXirSourceView *view=call_view(w,root);if(w->selected.initializer)return true;
-    if(call->reference==UINT32_MAX)return call_fail(w,XR_XIR_UNSUPPORTED);
+    if(call->reference==UINT32_MAX)return true;
     if(call->reference>=view->reference_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     uint32_t id=view->references[call->reference].target;if(!call_target(w,view,&id))return false;
     bool same=false;if(!call_declaration_same(w,root,id,w->selected.root,w->selected.declaration,&same))return false;if(!same)return true;
-    if(!call->selection_known||(!call->caller&&!call->module_initializer))return call_fail(w,XR_XIR_UNSUPPORTED);
-    CallSymbol caller;if(!(call->module_initializer?call_module_symbol(w,root,call->range.module,&caller):call_resolve_symbol(w,root,call->caller,&caller)))return false;
+    if(!call->selection_known||(!call->caller&&!call->module_initializer))return true;
+    CallSymbol caller;if(!(call->module_initializer?call_module_symbol(w,root,call->range.module,&caller):call_resolve_symbol(w,root,call->caller,&caller)))return call_skip(w);
     XrLspRange site;return call_span(w,caller.document,call->range,&site)&&call_edge(w,caller,site);
 }
 static bool call_outgoing(CallWork *w,size_t root,const XrXirSourceCall *call) {
@@ -36,20 +36,21 @@ static bool call_outgoing(CallWork *w,size_t root,const XrXirSourceCall *call) {
     if(w->selected.initializer){if(!call->module_initializer)return true;if(!call_module_same(w,root,call->range.module,w->selected,&same))return false;}
     else {if(!call->caller)return true;if(!call_declaration_same(w,root,call->caller,w->selected.root,w->selected.declaration,&same))return false;}
     if(!same)return true;
-    if(call->reference==UINT32_MAX||!call->selection_known)return call_fail(w,XR_XIR_UNSUPPORTED);
+    /* A call of a value names no function, and one of the library no file here. */
+    if(call->reference==UINT32_MAX||!call->selection_known)return true;
     const XrXirSourceView *view=call_view(w,root);if(call->reference>=view->reference_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     uint32_t id=view->references[call->reference].target;if(!call_target(w,view,&id))return false;
-    CallSymbol target;if(!call_resolve_symbol(w,root,id,&target))return false;
+    CallSymbol target;if(!call_resolve_symbol(w,root,id,&target))return call_skip(w);
     XrLspRange site;return call_span(w,w->selected.document,call->range,&site)&&call_edge(w,target,site);
 }
 static bool call_edges(CallWork *w) {
-    for(size_t root=0;root<w->request->count;++root){const XrXirSourceCalls *calls=xlsp_source_bindings_calls(w->bindings,root);
+    for(size_t root=0;root<w->corpus->program_count;++root){const XrXirSourceCalls *calls=xlsp_source_bindings_calls(w->bindings,root);
         for(uint32_t i=0;i<calls->count;++i){if(!call_poll(w))return false;
             if(!(w->request->mode==1?call_incoming(w,root,&calls->items[i]):call_outgoing(w,root,&calls->items[i])))return false;}}
     return true;
 }
 static bool call_edge_order(CallWork *w,const CallEdge *a,const CallEdge *b,int *out) {
-    const XlspSourceDocument *da=&w->request->documents[a->other.document],*db=&w->request->documents[b->other.document];
+    const XlspSourceDocument *da=&w->corpus->documents[a->other.document],*db=&w->corpus->documents[b->other.document];
     size_t count=da->uri_length<db->uri_length?da->uri_length:db->uri_length;
     for(size_t i=0;i<count;++i){if(!call_poll(w))return false;
         unsigned char x=(unsigned char)da->uri[i],y=(unsigned char)db->uri[i];if(x!=y){*out=x<y?-1:1;return true;}}

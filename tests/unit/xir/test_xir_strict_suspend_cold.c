@@ -309,7 +309,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     XrXirSourceRequest request = {.session=session, .entry_path=entry, .authority=authority,
         .context=&compile, .stdlib_path=XR_STRICT_SUSPEND_COLD_STDLIB, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     XrModuleOverlayInput input = {*authority, "observed.xr", entry, source, sizeof(source)-1};
-    XrXirSourceCorpusRequest corpus={&request, &input, 1, NULL, 0};
+    XrXirSourceCorpusRequest corpus={&request, &input, 1};
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
     XrXirStatus status = xr_xir_compile_source_check_corpus(&corpus, &result, &diagnostic, NULL);

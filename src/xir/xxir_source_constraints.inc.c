@@ -55,7 +55,7 @@ static bool source_interface_reference(SourceContext *ctx, const SourceTypeRef *
     }
     XrXirSourceReference *record = source_query_reference_slot(ctx);
     if (!record) return false;
-    *record = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE};
+    *record = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE, NULL};
     return source_query_syntax_reference(ctx, range);
 }
 static bool source_interface_application(SourceContext *ctx, SourceNode *node,

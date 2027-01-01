@@ -156,8 +156,11 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | `xray check` | 检查当前目录下的所有文件，不运行 |
 | `xray build main.xr -o main` | 编译成原生可执行文件 |
 | `xray fmt` | 格式化当前目录下的所有文件 |
+| `xray lsp` | 供编辑器启动的语言服务器 |
 
-`xray --help` 列出全部命令，`xray help build` 列出一个命令的选项。交互式命令行（REPL）和语言服务器在计划中，目前不可用。
+`xray --help` 列出全部命令，`xray help build` 列出一个命令的选项。交互式命令行（REPL）在计划中，目前不可用。
+
+`xray lsp` 按 LSP 3.17 经标准输入输出与编辑器通信，不监听网络端口，也不写日志文件；环境变量 `XRAY_LSP_LOG` 给出一个路径时，才把日志写到那里。目前提供诊断、悬停、跳转到定义、查找引用、文档内高亮、重命名、大纲、工作区符号、签名、调用与类型层次、语义着色、折叠、选区扩展、文档链接、引用计数和格式化。补全、代码操作和内嵌提示还没有。程序里有错误时，依靠程序含义的请求没有结果，直到错误改正。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -313,6 +316,9 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | `xray check` | check all files below the current folder without running them |
 | `xray build main.xr -o main` | compile to a native executable |
 | `xray fmt` | format all files below the current folder |
+| `xray lsp` | the language server that an editor starts |
 
-`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) and a language server are planned and not available yet.
+`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) is planned and not available yet.
+
+`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts and formatting. Completion, code actions and inlay hints are not available yet. While a program has a mistake, requests about its meaning have no result until the mistake is gone.
 <!-- /xr-spec:en -->

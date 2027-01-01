@@ -296,12 +296,12 @@ static XrHirId build_loop(HirBuilder *b, const AstNode *syntax) {
     return outer ? outer : node;
 }
 
-static XrHirId loop_name(HirBuilder *b, const AstNode *syntax, const char *name, XrHirSyntaxId type) {
+static XrHirId loop_name(HirBuilder *b, const AstNode *syntax, const char *name, XrNameSpan at, XrHirSyntaxId type) {
     if (!name || text_is(name, "_"))
         return 0;
     XrHirId node = open_hidden(b, XR_HIR_NODE_BIND, syntax);
     close_node(b, node, 0, 0, 0, 1);
-    bind_name(b, node, name, syntax, (XrHirSpan){0}, 0);
+    bind_name(b, node, name, syntax, name_span(at.line, at.column, name), 0);
     def_at(b, node_at(b, node)->data)->type = type;
     return node;
 }
@@ -319,8 +319,8 @@ static XrHirId build_for_in(HirBuilder *b, const AstNode *syntax) {
     uint32_t scope = scope_begin(b), mark = children_begin(b);
     XrHirSyntaxId type = type_syntax(b, loop->item_type);
     b->whole = collection;
-    XrHirId first = loop_name(b, syntax, loop->item_name, type);
-    XrHirId second = loop->is_keyvalue ? loop_name(b, syntax, loop->value_name, 0) : 0;
+    XrHirId first = loop_name(b, syntax, loop->item_name, loop->item_span, type);
+    XrHirId second = loop->is_keyvalue ? loop_name(b, syntax, loop->value_name, loop->value_span, 0) : 0;
     b->whole = 0;
     XrHirId body = build_loop_body(b, node, label, loop->body);
     scope_end(b, scope);
@@ -393,7 +393,7 @@ static XrHirId build_select(HirBuilder *b, const AstNode *syntax) {
         node_at(b, row)->data = arm->kind;
         XrHirId channel = build(b, arm->channel), value = build(b, arm->value);
         uint32_t scope = scope_begin(b), inner = children_begin(b);
-        XrHirId name = loop_name(b, syntax_arm, arm->var_name, 0);
+        XrHirId name = loop_name(b, syntax_arm, arm->var_name, arm->var_span, 0);
         XrHirId children[] = {channel, value, name, build(b, arm->body)};
         scope_end(b, scope);
         for (uint32_t c = 0; c < 4; ++c)

@@ -144,6 +144,18 @@ static bool is_spelled(const XrModuleSpec *spec, XrXirSourceRange at, const char
     return false;
 }
 
+/* The tree keeps what `module.Name` names as a type, and not the module. */
+static bool qualifies_type(const XrHirTreeView *view, uint32_t module, XrXirSourceRange at) {
+    const uint32_t first = view->modules[module].first_type - 1, count = view->modules[module].type_count;
+    for (uint32_t i = first; i < first + count; ++i) {
+        const XrHirTypeSyntax *type = &view->types[i];
+        if (type->target && type->line == (uint32_t)at.line && type->column == (uint32_t)at.column &&
+            (type->range.line != type->line || type->range.column != type->column))
+            return true;
+    }
+    return false;
+}
+
 static void compare_references(DumpProgram *program, const XrXirSourceView *source, const DumpPlace *places,
     size_t count, const uint32_t *modules, const XrXirSourceSyntaxView *syntax) {
     DumpTotals *totals = program->totals;
@@ -188,7 +200,7 @@ static void compare_references(DumpProgram *program, const XrXirSourceView *sour
         bool built_in = target && target->kind == XR_HIR_DEF_BUILTIN_FUNCTION &&
             declared->kind == XR_XIR_SOURCE_FUNCTION && declared->parent &&
             source->declarations[declared->parent - 1].kind == XR_XIR_SOURCE_TYPE;
-        if (built_in || !is_spelled(&program->graph->specs[key.module], written, declared->name)) {
+        if (built_in || (!found && qualifies_type(program->view, key.module, written)) || !is_spelled(&program->graph->specs[key.module], written, declared->name)) {
             ++totals->implied;
             continue;
         }

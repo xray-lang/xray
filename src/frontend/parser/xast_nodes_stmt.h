@@ -77,6 +77,8 @@ typedef struct ForInStmtNode {
     XrNameSpan keyword_span;
     char *item_name;
     char *value_name;
+    XrNameSpan item_span; /* absent for the hidden name of a tuple head */
+    XrNameSpan value_span;
     bool is_keyvalue;
     bool is_tuple_head; /* Preserve source syntax; not a mutable binding rewrite. */
     XrTypeRef *item_type;
@@ -250,6 +252,7 @@ typedef struct ChannelNewNode {
 
 typedef struct SelectCaseNode {
     char *var_name;
+    XrNameSpan var_span;
     AstNode *channel;
     AstNode *value;
     AstNode *body;

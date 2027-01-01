@@ -43,45 +43,6 @@ static XrJsonValue *navigation_location(const XlspSourceLocation *location) {
     }
     return object;
 }
-XrXirStatus xlsp_source_definition_json(const XlspSourceSnapshot *snapshot,
-    const char *uri,size_t length,XrLspPosition position,XrJsonValue **output) {
-    if(!output||*output)return XR_XIR_BAD_STRUCTURE;
-    XlspSourceLocation location={0};
-    XrXirStatus status=xlsp_source_definition(snapshot,uri,length,position,&location);
-    if(status!=XR_XIR_OK)return status;
-    XrJsonValue *result=navigation_location(&location);
-    if(!result)return XR_XIR_OUT_OF_MEMORY;
-    *output=result;return XR_XIR_OK;
-}
-XrXirStatus xlsp_source_references_json(const XlspSourceSnapshot *snapshot,
-    const char *uri,size_t length,XrLspPosition position,bool include_declaration,XrJsonValue **output) {
-    if(!output||*output)return XR_XIR_BAD_STRUCTURE;
-    XlspSourceLocations locations={0};XrJsonValue *result=NULL;
-    XrXirStatus status=xlsp_source_references(snapshot,uri,length,position,include_declaration,&locations);
-    if(status!=XR_XIR_OK)return status;
-    result=xjson_new_array();
-    if(!result) { status=XR_XIR_OUT_OF_MEMORY;goto done; }
-    for(size_t i=0;i<locations.count;++i) {
-        /* Prevent signed growth overflow in the generic void array builder. */
-        if(result->as.array.count==result->as.array.capacity && result->as.array.capacity>INT_MAX/2) {
-            status=XR_XIR_BUDGET;goto done;
-        }
-        XrJsonValue *item=navigation_location(&locations.items[i]);
-        if(!item) { status=XR_XIR_OUT_OF_MEMORY;goto done; }
-        int before=result->as.array.count;xjson_array_push(result,item);
-        if(result->as.array.count!=before+1) {
-            xjson_free(item);status=XR_XIR_OUT_OF_MEMORY;goto done;
-        }
-    }
-    *output=result;result=NULL;
-done:
-    xjson_free(result);xlsp_source_locations_free(&locations);return status;
-}
-
-static bool navigation_same_range(XrLspRange a,XrLspRange b) {
-    return a.start.line==b.start.line&&a.start.character==b.start.character&&
-        a.end.line==b.end.line&&a.end.character==b.end.character;
-}
 static XrXirStatus navigation_string_equal(const char *a,const char *b,bool *out) {
     for(;;++a,++b) {
         if(*a!=*b){*out=false;return XR_XIR_OK;}
@@ -107,22 +68,19 @@ XrXirStatus xlsp_source_navigation_many_json(XrCompileResources *resources,
     XrLspPosition position,unsigned mode,bool include_declaration,XrJsonValue **output) {
     if(!resources||!snapshots||!count||!uri||length==SIZE_MAX||mode>2||!output||*output)return XR_XIR_BAD_STRUCTURE;
     XrJsonValue *result=NULL;XlspSourceLocations locations={0};
-    XlspSourceLocation definition={0};bool found=false;XrXirStatus status=XR_XIR_OK;
+    XlspSourceLocation definition={0};const XlspSourceSnapshot *first=NULL;XrXirStatus status=XR_XIR_OK;
     if(mode){result=xjson_new_array();if(!result)return XR_XIR_OUT_OF_MEMORY;}
     for(size_t i=0;i<count;++i) {
         bool contains=false;status=xlsp_source_snapshot_contains(snapshots[i],uri,length,&contains);
         if(status!=XR_XIR_OK)goto done;
         if(!contains)continue;
-        XlspSourceLocation current={0};
-        status=xlsp_source_definition(snapshots[i],uri,length,position,&current);
+        /* Each program with the document has to mean the same. */
+        if(first) {
+            bool equal=false;status=xlsp_source_same_symbol(first,snapshots[i],uri,length,position,&equal);
+            if(status==XR_XIR_OK&&!equal)status=XR_XIR_BAD_STRUCTURE;
+        } else if(!mode)status=xlsp_source_definition(snapshots[i],uri,length,position,&definition);
         if(status!=XR_XIR_OK)goto done;
-        if(found) {
-            bool equal=false;status=navigation_string_equal(definition.uri,current.uri,&equal);
-            if(status!=XR_XIR_OK)goto done;
-            if(!equal||!navigation_same_range(definition.range,current.range)||definition.version!=current.version) {
-                status=XR_XIR_BAD_STRUCTURE;goto done;
-            }
-        } else {definition=current;found=true;}
+        first=snapshots[i];
         if(!mode)continue;
         status=xlsp_source_references(snapshots[i],uri,length,position,mode==2||include_declaration,&locations);
         if(status!=XR_XIR_OK)goto done;
@@ -161,7 +119,7 @@ XrXirStatus xlsp_source_navigation_many_json(XrCompileResources *resources,
         }
         xlsp_source_locations_free(&locations);
     }
-    if(!found){status=XR_XIR_UNRESOLVED;goto done;}
+    if(!first){status=XR_XIR_UNRESOLVED;goto done;}
     if(!mode){result=navigation_location(&definition);if(!result){status=XR_XIR_OUT_OF_MEMORY;goto done;}}
     *output=result;result=NULL;
 done:

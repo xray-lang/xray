@@ -75,27 +75,6 @@ XR_FUNC XrXirStatus xlsp_source_index_store_remove(XlspSourceIndexStore *store,c
     StoredIndex retired=store->files[slot];memmove(store->files+slot,store->files+slot+1,bytes);
     --store->count;store->symbol_count-=retired.symbol_count;xlsp_source_index_free(retired.owner);return XR_XIR_OK;
 }
-static bool store_prefix_match(StoredIndex file,const char *prefix,size_t length) {
-    if(file.uri_length<length)return false;
-    const char *uri=xlsp_source_index_uri(file.owner);
-    return !memcmp(uri,prefix,length)&&(file.uri_length==length||prefix[length-1]=='/'||uri[length]=='/');
-}
-XR_FUNC XrXirStatus xlsp_source_index_store_remove_prefix(XlspSourceIndexStore *store,const char *prefix) {
-    if(!store||!prefix)return XR_XIR_BAD_STRUCTURE;
-    size_t length=0;XrXirStatus status=store_length(prefix,&length);if(status!=XR_XIR_OK)return status;
-    if(!length)return XR_XIR_BAD_STRUCTURE;
-    if(!store->count)return XR_XIR_OK;
-    bool *remove=NULL;status=xir_compile_resource_status(xr_compile_resources_calloc(store->resources,store->count,sizeof(*remove),(void **)&remove));
-    if(status!=XR_XIR_OK)return status;
-    for(size_t i=0;i<store->count;++i)remove[i]=store_prefix_match(store->files[i],prefix,length);
-    size_t retained=0;
-    for(size_t i=0;i<store->count;++i) {
-        if(remove[i]){store->symbol_count-=store->files[i].symbol_count;xlsp_source_index_free(store->files[i].owner);}
-        else store->files[retained++]=store->files[i];
-    }
-    store->count=retained;
-    xr_compile_resources_free(remove);return status;
-}
 XR_FUNC XrXirStatus xlsp_source_index_store_find(XlspSourceIndexStore *store,const char *name,XlspIndexedSymbol *out) {
     if(!store||!name||!out)return XR_XIR_BAD_STRUCTURE;
     size_t length=0;XrXirStatus status=store_length(name,&length);if(status!=XR_XIR_OK)return status;

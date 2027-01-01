@@ -20,20 +20,6 @@ XR_FUNC XrXirStatus xlsp_source_snapshot_document(const XlspSourceSnapshot *s,
     return XR_XIR_UNRESOLVED;
 }
 
-static XrXirStatus signature_parameter_mode(const XrXirSourceSyntaxView *syntax,const XrXirSourceDeclaration *parameter,uint32_t *out) {
-    uint32_t mode=XR_PARAM_READ;bool found=false;
-    for(uint32_t i=0;i<syntax->marker_count;++i) {
-        const XrXirSourceMarker *marker=&syntax->markers[i];
-        if(marker->declaration!=parameter->id||
-            (marker->role!=XR_XIR_SOURCE_MARKER_REF&&marker->role!=XR_XIR_SOURCE_MARKER_MOVE))continue;
-        if(found)return XR_XIR_BAD_STRUCTURE;
-        found=true;
-        mode=marker->role==XR_XIR_SOURCE_MARKER_REF?XR_PARAM_REF:XR_PARAM_MOVE;
-    }
-    if(parameter->mutable!=(mode==XR_PARAM_REF))return XR_XIR_BAD_STRUCTURE;
-    *out=mode;return XR_XIR_OK;
-}
-
 static XrXirStatus signature_call_equal(const XrXirSourceCallSignature *a,
     const XrXirSourceCallSignature *b) {
     if(a->parameter_count!=b->parameter_count||a->receiver_count!=b->receiver_count||
@@ -67,8 +53,8 @@ static XrXirStatus signature_call_observation(const XlspSourceSnapshot *s,
     }
     if(!text)return XR_XIR_UNRESOLVED;
     XlspSourceCursor start={0},end={0};
-    XrXirStatus status=xlsp_source_cursor(s->resources,text->text,text->length,selection->call.callee.start,&start);
-    if(status==XR_XIR_OK)status=xlsp_source_cursor(s->resources,text->text,text->length,selection->call.callee.end,&end);
+    XrXirStatus status=xlsp_source_lines_cursor(text->lines,selection->call.callee.start,&start);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_cursor(text->lines,selection->call.callee.end,&end);
     if(status!=XR_XIR_OK)return status;
     const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(s->query);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
@@ -165,7 +151,7 @@ static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirS
         XrXirSourceType shown=signature_shown_type(view,declaration,call->parameters[index++],flags);
         if(receiver)continue;
         if(syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED)return XR_XIR_UNSUPPORTED;
-        uint32_t mode=0;status=signature_parameter_mode(syntax,parameter,&mode);
+        uint32_t mode=0;status=hover_parameter_mode(syntax,parameter,&mode);
         if(status!=XR_XIR_OK)return status;
         LspHoverBuilder builder={s,NULL,0,0,XR_XIR_OK};
         if(flags&XR_XIR_SOURCE_CALL_VARIADIC)hover_text(&builder,"...");
@@ -192,9 +178,10 @@ XR_FUNC XrXirStatus xlsp_source_signature(const XlspSourceSnapshot *s,
         out->target_range.end_line||out->target_range.end_column||
         memcmp(&out->target_fingerprint,&empty,sizeof(empty)))return XR_XIR_BAD_STRUCTURE;
     if(!selection->call.has_callee)return XR_XIR_UNSUPPORTED;
-    uint32_t id=0;
-    XrXirStatus status=lsp_symbol(s,selection->uri,selection->uri_length,selection->call.callee.start,&id);
+    LspSymbol symbol={0};
+    XrXirStatus status=lsp_symbol_named(s,selection->uri,selection->uri_length,selection->call.callee.start,&symbol);
     if(status!=XR_XIR_OK)return status;
+    const uint32_t id=symbol.declaration;
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
     const XrXirSourceSyntaxView *syntax=lsp_syntax(s,view);
     if(!syntax||!id||id>view->declaration_count)return XR_XIR_BAD_STRUCTURE;
@@ -231,7 +218,8 @@ XR_FUNC XrXirStatus xlsp_source_signature(const XlspSourceSnapshot *s,
     if(call->owner_type.known) {
         hover_type_named(&builder,view,call->owner_type,call->type_parameters,call->type_parameter_count,call->type_parameter_owner);
         hover_text(&builder,".");hover_text(&builder,declaration->name);
-    } else hover_qualified_name(&builder,view,declaration);
+    } else if(symbol.member)hover_text(&builder,symbol.member);
+    else hover_qualified_name(&builder,view,declaration);
     hover_text(&builder,"(");
     for(size_t i=0;i<result.parameter_count&&builder.status==XR_XIR_OK;++i) {
         if(i)hover_text(&builder,", ");

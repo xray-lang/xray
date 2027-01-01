@@ -570,7 +570,10 @@ static AstNode *parse_select_arm(Parser *parser) {
     AstNode *body = xr_parser_match(parser, TK_LBRACE) ? xr_parse_block(parser) : xr_parse_unvalued(parser);
     if (!body || !xr_parser_healthy(parser)) return NULL;
     AstNode *arm = xr_ast_select_case(parser->compiler_session, name, channel, value, body, kind, line);
-    if (arm) arm->column = column;
+    if (arm) {
+        arm->column = column;
+        if (name) arm->as.select_case.var_span = (XrNameSpan){line, column};
+    }
     return arm;
 }
 

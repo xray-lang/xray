@@ -15,6 +15,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding needs an initializer or explicit mutable type and no attributes");
     SourceValue initial;
     bool pending = false;
+    uint32_t declared = 0;
     XrXirType annotation = XR_XIR_UNIT;
     top = top && !source_binding_is_local(ctx, ctx->module, &node->row);
     SourceBorrowed borrowed = {0};
@@ -42,6 +43,13 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         bool recursive=!top && source_recursive_binding_readonly(ctx,node);
         const char *recursive_name=recursive?source_owned_text(ctx,decl.name):NULL;
         if(recursive&&!recursive_name)return false;
+        /* The function uses the name before the binding has its value. */
+        SourceName early={.node=node,.name=decl.name,.module=ctx->module,.mutable=!decl.is_const};
+        if(recursive&&!source_query_declare(ctx,&early,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
+            source_query_range(ctx,node,decl.name)))return false;
+        declared=early.declaration;
+        const uint32_t saved_declaration=ctx->recursive_declaration;
+        ctx->recursive_declaration=declared;
         ctx->recursive_initializer=recursive?decl.initializer:NULL;
         ctx->recursive_name=recursive_name;
         uint32_t saved_constant = ctx->constant_initializer_owner;
@@ -52,6 +60,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
             (SourceExpectedType){decl.type_annotation!=NULL || settled,annotation,settled},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
+        ctx->recursive_declaration=saved_declaration;
         ctx->binding_site=saved_binding;
         if(!built)return false;
     } else if (!source_default_value(ctx, node, annotation, &initial)) return false;
@@ -130,6 +139,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         symbol->declaration = constant_name->declaration;
         symbol->const_origin = constant_name;
     }
+    else if(declared)symbol->declaration=declared;
     else if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
         source_query_range(ctx,node,symbol->name)))return false;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;

@@ -4,163 +4,136 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_workspace_symbols.c - Owned syntax display queries on independent ledgers
+ * xlsp_workspace_symbols.c - Matches of the file index and of the open texts
  */
-#include "../../base/xresource_limits.h"
 #include "xlsp_workspace_symbols.h"
-#include "xlsp_source_params.h"
-#include "xlsp_source_index_store.h"
-#include "xlsp_document_store.h"
 #include "xlsp_index_json.h"
-#include "../../base/xchecks.h"
+#include "xlsp_server.h"
 #include "../../types/xcompile_memory.h"
 #include <string.h>
 
-typedef struct WorkspaceDisplay {
-    struct WorkspaceDisplay *next;
-    char *uri,*name;
-    size_t uri_length,name_length;
+/* The client asks again with a longer text, so a short list is enough. */
+enum { WORKSPACE_SYMBOL_LIMIT = 100 };
+typedef struct WorkspaceSymbol {
+    char *uri, *name;
     XrLspRange selection;
     XrLspSymbolKind kind;
-} WorkspaceDisplay;
-struct XlspWorkspaceSymbolRequest {
+} WorkspaceSymbol;
+struct XlspWorkspaceSymbols {
     XrCompileResources *resources;
-    XlspSourceParams *params;
-    const XrJsonValue *query;
-    WorkspaceDisplay *head,*tail;
-    bool started;
+    char *text;
+    size_t length;
+    size_t count;
+    WorkspaceSymbol items[WORKSPACE_SYMBOL_LIMIT];
 };
-typedef struct WorkspaceCapture {XlspWorkspaceSymbolRequest *request;const XrLspServer *server;} WorkspaceCapture;
-enum { WORKSPACE_SYMBOL_LIMIT=100 };
-XR_FUNC void xlsp_workspace_symbols_free(XlspWorkspaceSymbolRequest *request) {
-    if(!request)return;
-    XrCompileResources *resources=request->resources;WorkspaceDisplay *node=request->head;
-    while(node){WorkspaceDisplay *next=node->next;xr_compile_resources_free(node->uri);xr_compile_resources_free(node->name);
-        xr_compile_resources_free(node);node=next;}
-    xlsp_source_params_free(request->params);xr_compile_resources_free(request);xr_compile_resources_release(resources);
-}
-static XrXirStatus workspace_string(XlspWorkspaceSymbolRequest *request,const char *input,char **out,size_t *size) {
-    if(!input)return XR_XIR_BAD_STRUCTURE;
-    size_t length=0;
-    for(;;){
-        if(!input[length])break;
-        if(length==SIZE_MAX-1)return XR_XIR_OVERFLOW;
-        ++length;
-    }
-    XrXirStatus status=xir_compile_resource_status(xr_compile_resources_alloc(request->resources,length+1,(void **)out));
-    if(status==XR_XIR_OK){memcpy(*out,input,length+1);*size=length;}return status;
-}
-static XrXirStatus workspace_capture_symbol(const XlspIndexedSymbol *view,void *context) {
-    WorkspaceCapture *capture=context;XlspWorkspaceSymbolRequest *request=capture->request;
-    if(!view||!view->uri||!view->symbol||!view->symbol->name)return XR_XIR_BAD_STRUCTURE;
-    WorkspaceDisplay *node=NULL;
-    XrXirStatus status=xir_compile_resource_status(xr_compile_resources_calloc(request->resources,1,sizeof(*node),(void **)&node));
-    if(status!=XR_XIR_OK)return status;
-    if(request->tail)request->tail->next=node;else request->head=node;request->tail=node;
-    status=workspace_string(request,view->uri,&node->uri,&node->uri_length);if(status!=XR_XIR_OK)return status;
-    const XrLspDocument *open=xlsp_document_store_get(capture->server->doc_table,node->uri);
-    if(open&&open->server!=capture->server)return XR_XIR_BAD_STRUCTURE;
-    if(open&&open->version!=view->version){node->kind=0;return XR_XIR_OK;}
-    status=workspace_string(request,view->symbol->name,&node->name,&node->name_length);
-    if(status!=XR_XIR_OK)return status;
-    node->kind=view->symbol->kind;node->selection=view->symbol->selection;
+typedef struct SymbolCapture {
+    XlspWorkspaceSymbols *symbols;
+    const XrLspDocTable *open;
+} SymbolCapture;
+
+static XrXirStatus symbols_copy(XrCompileResources *resources, const char *text, size_t length, char **output) {
+    XrXirStatus status = xir_compile_resource_status(xr_compile_resources_alloc(resources, length + 1, (void **)output));
+    if (status != XR_XIR_OK) return status;
+    if (length) memcpy(*output, text, length);
+    (*output)[length] = '\0';
     return XR_XIR_OK;
 }
-static XrXirStatus workspace_query(XlspWorkspaceSymbolRequest *request,const XrJsonValue *params) {
-    XrXirStatus status=xir_compile_resource_status(xlsp_source_params_new(request->resources,params,&request->params));
-    if(status!=XR_XIR_OK)return status;
-    const XrJsonValue *owned=xlsp_source_params_view(request->params);
-    if(owned->type!=XR_JSON_OBJECT)return XR_XIR_BAD_STRUCTURE;
-    for(int i=0;i<owned->as.object.count;++i) {
-        const XrJsonMember *member=&owned->as.object.members[i];if(member->key_len!=5)continue;
-        if(!memcmp(member->key,"query",5)){if(request->query)return XR_XIR_BAD_STRUCTURE;request->query=member->value;}
+static bool symbols_match(const XlspWorkspaceSymbols *symbols, const char *name) {
+    bool found = false;
+    return index_json_contains(name, symbols->text, symbols->length, &found) == XR_XIR_OK && found;
+}
+/* The index names a file in one spelling; the client may use another one. */
+static bool symbols_open(const XrLspDocTable *table, const char *file_uri) {
+    for (int i = 0; i < table->bucket_count; ++i)
+        for (const XrLspDocBucket *bucket = table->buckets[i]; bucket; bucket = bucket->next)
+            if (!strcmp(bucket->doc->file_uri, file_uri)) return true;
+    return false;
+}
+static XrXirStatus symbols_take(const XlspIndexedSymbol *view, void *context) {
+    SymbolCapture *capture = context;
+    XlspWorkspaceSymbols *symbols = capture->symbols;
+    if (symbols->count == WORKSPACE_SYMBOL_LIMIT || !symbols_match(symbols, view->symbol->name) ||
+        symbols_open(capture->open, view->uri)) return XR_XIR_OK;
+    WorkspaceSymbol *symbol = &symbols->items[symbols->count++];
+    symbol->kind = view->symbol->kind;
+    symbol->selection = view->symbol->selection;
+    XrXirStatus status = symbols_copy(symbols->resources, view->uri, strlen(view->uri), &symbol->uri);
+    if (status == XR_XIR_OK)
+        status = symbols_copy(symbols->resources, view->symbol->name, strlen(view->symbol->name), &symbol->name);
+    return status;
+}
+XR_FUNC void xlsp_workspace_symbols_free(XlspWorkspaceSymbols *symbols) {
+    if (!symbols) return;
+    for (size_t i = 0; i < symbols->count; ++i) {
+        xr_compile_resources_free(symbols->items[i].uri);
+        xr_compile_resources_free(symbols->items[i].name);
     }
-    const XrJsonValue *query=request->query;
-    if(!query||query->type!=XR_JSON_STRING||!query->as.string)return XR_XIR_BAD_STRUCTURE;
-    XlspSourceBuffer *buffer=NULL;status=xlsp_source_buffer_new(request->resources,query->as.string,query->string_len,0,&buffer);
-    xlsp_source_buffer_free(buffer);return status;
+    xr_compile_resources_free(symbols->text);
+    xr_compile_resources_free(symbols);
 }
-XR_FUNC XrXirStatus xlsp_workspace_symbols_capture(XrLspServer *server,const XrJsonValue *params,XlspWorkspaceSymbolRequest **out) {
-    if(!server||!out||*out)return XR_XIR_BAD_STRUCTURE;
-    server->source_failure.stage=22;server->source_failure.status=XR_XIR_BAD_STRUCTURE;
-    if(!params||server->shutdown_received||server->exit_received||!server->source_index)return XR_XIR_BAD_STRUCTURE;
-    if(server->index_failure!=XR_XIR_OK){server->source_failure.status=(unsigned)server->index_failure;return server->index_failure;}
-    const XrCompileResourceLimits limits=XR_RESOURCE_TOOL_COMPILER_LIMITS;
-    XrCompileResources *resources=NULL;XlspWorkspaceSymbolRequest *request=NULL;
-    XrXirStatus status=xir_compile_resource_status(xr_compile_resources_new(&limits,&resources));if(status!=XR_XIR_OK)goto done;
-    status=xir_compile_resource_status(xr_compile_resources_calloc(resources,1,sizeof(*request),(void **)&request));
-    if(status!=XR_XIR_OK)goto done;
-    request->resources=resources;
-    resources=NULL;
-    status=workspace_query(request,params);
-    WorkspaceCapture capture={request,server};
-    if(status==XR_XIR_OK)status=xlsp_source_index_store_visit(server->source_index,workspace_capture_symbol,&capture);
-    if(status==XR_XIR_OK){*out=request;request=NULL;}
-done:
-    xlsp_workspace_symbols_free(request);xr_compile_resources_release(resources);
-    server->source_failure.status=(unsigned)status;if(status==XR_XIR_OK)server->source_failure.stage=0;return status;
+XR_FUNC XrXirStatus xlsp_workspace_symbols_capture(XrCompileResources *resources, const XlspSourceIndexStore *store,
+    const XrLspDocTable *open, const char *text, size_t length, XlspWorkspaceSymbols **output) {
+    if (!resources || !store || !open || !text || length == SIZE_MAX || !output || *output) return XR_XIR_BAD_STRUCTURE;
+    XlspWorkspaceSymbols *symbols = NULL;
+    XrXirStatus status = xir_compile_resource_status(
+        xr_compile_resources_calloc(resources, 1, sizeof(*symbols), (void **)&symbols));
+    if (status != XR_XIR_OK) return status;
+    symbols->resources = resources;
+    symbols->length = length;
+    status = symbols_copy(resources, text, length, &symbols->text);
+    SymbolCapture capture = {symbols, open};
+    if (status == XR_XIR_OK) status = xlsp_source_index_store_visit(store, symbols_take, &capture);
+    if (status == XR_XIR_OK) *output = symbols;
+    else xlsp_workspace_symbols_free(symbols);
+    return status;
 }
-static XrJsonValue *workspace_symbol_json(const WorkspaceDisplay *node) {
-    XrJsonValue *symbol=xjson_new_object(),*location=NULL;if(!symbol)return NULL;
-    if(!index_json_member(symbol,"name",xjson_new_string_n(node->name,node->name_length))||
-        !index_json_member(symbol,"kind",xjson_new_number(node->kind)))goto failed;
-    location=xjson_new_object();if(!location)goto failed;
-    if(!index_json_member(location,"uri",xjson_new_string_n(node->uri,node->uri_length))||
-        !index_json_member(location,"range",index_json_range(node->selection)))goto failed;
-    {XrJsonValue *moved=location;location=NULL;if(!index_json_member(symbol,"location",moved))goto failed;}
-    return symbol;
-failed:
-    xjson_free(location);xjson_free(symbol);return NULL;
-}
-static XrXirStatus workspace_symbols_json(XlspWorkspaceSymbolRequest *request,XrJsonValue **out,XrCompileRequestControl *control) {
-    XrJsonValue *array=xjson_new_array();if(!array)return XR_XIR_OUT_OF_MEMORY;XrXirStatus status=XR_XIR_OK;
-    for(const WorkspaceDisplay *node=request->head;node;node=node->next) {
-        if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
-        if(!node->kind||array->as.array.count>=WORKSPACE_SYMBOL_LIMIT)continue;
-        bool matches=false;status=index_json_contains(node->name,request->query->as.string,request->query->string_len,&matches);
-        if(status!=XR_XIR_OK)goto done;
-        if(!matches)continue;
-        XrJsonValue *symbol=workspace_symbol_json(node);if(!symbol){status=XR_XIR_OUT_OF_MEMORY;goto done;}
-        int count=array->as.array.count;xjson_array_push(array,symbol);
-        if(array->as.array.count!=count+1){xjson_free(symbol);status=XR_XIR_OUT_OF_MEMORY;goto done;}
+static XrXirStatus symbols_add(XrJsonValue *array, const char *uri, const char *name, XrLspSymbolKind kind,
+    XrLspRange selection) {
+    XrJsonValue *symbol = xjson_new_object(), *location = xjson_new_object();
+    bool built = symbol && location && index_json_member(location, "uri", xjson_new_string(uri)) &&
+        index_json_member(location, "range", index_json_range(selection));
+    if (!built) {
+        xjson_free(location);
+        location = NULL;
     }
-    if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
-    *out=array;array=NULL;
-done:
-    xjson_free(array);return status;
+    built = built && index_json_member(symbol, "location", location) &&
+        index_json_member(symbol, "name", xjson_new_string(name)) &&
+        index_json_member(symbol, "kind", xjson_new_number(kind));
+    int count = array->as.array.count;
+    if (built) xjson_array_push(array, symbol);
+    if (array->as.array.count == count + 1) return XR_XIR_OK;
+    xjson_free(symbol);
+    return XR_XIR_OUT_OF_MEMORY;
 }
-static bool workspace_cancel_poll(const void *context) {
-    return atomic_load_explicit((const _Atomic bool *)context,memory_order_acquire);
+/* A text with syntax mistakes still has the names that could be read. */
+static XrXirStatus symbols_add_text(const XlspWorkspaceSymbols *symbols, const XlspSourceDocument *document,
+    XrJsonValue *array) {
+    XlspSourceIndex *index = NULL;
+    XrXirStatus status = xlsp_source_index_build(symbols->resources, document, &index);
+    size_t count = 0;
+    const XlspSourceIndexSymbol *items = status == XR_XIR_OK ? xlsp_source_index_symbols(index, &count) : NULL;
+    for (size_t i = 0; i < count && status == XR_XIR_OK && array->as.array.count < WORKSPACE_SYMBOL_LIMIT; ++i)
+        if (symbols_match(symbols, items[i].name))
+            status = symbols_add(array, document->uri, items[i].name, items[i].kind, items[i].selection);
+    xlsp_source_index_free(index);
+    return status;
 }
-XR_FUNC XrXirStatus xlsp_workspace_symbols_run(XlspWorkspaceSymbolRequest *request,const _Atomic bool *cancel,XlspSourceRequestResult *out) {
-    if(!request||request->started||!out||out->json||out->token_update||out->stage||out->cancelled||out->status!=XR_XIR_OK)return XR_XIR_BAD_STRUCTURE;
-    request->started=true;XlspSourceRequestResult result={.stage=22};XrCompileRequestControl control={0};
-    if(cancel&&workspace_cancel_poll((const void *)cancel)){result.cancelled=true;goto done;}
-    if(cancel){
-        const XrCompileRequestOptions options={.cancel_poll=workspace_cancel_poll,
-            .cancel_context=cancel,.deadline_mode=XR_COMPILE_DEADLINE_NONE};
-        result.status=xir_compile_resource_status(xr_compile_request_control_init(&options,&control));
-        if(result.status!=XR_XIR_OK)goto done;
-        result.status=xir_compile_resource_status(xr_compile_request_control_poll(&control));
-        if(result.status!=XR_XIR_OK)goto done;
+XR_FUNC XrXirStatus xlsp_workspace_symbols_json(const XlspWorkspaceSymbols *symbols, const XlspOpenTexts *texts,
+    XrCompileRequestControl *control, XrJsonValue **output) {
+    if (!symbols || !output || *output) return XR_XIR_BAD_STRUCTURE;
+    XrJsonValue *array = xjson_new_array();
+    XrXirStatus status = array ? XR_XIR_OK : XR_XIR_OUT_OF_MEMORY;
+    size_t count = 0;
+    const XlspSourceDocument *documents = xlsp_open_texts_items(texts, &count);
+    for (size_t i = 0; i < count && status == XR_XIR_OK; ++i) {
+        if (control) status = xir_compile_resource_status(xr_compile_request_control_poll(control));
+        if (status == XR_XIR_OK) status = symbols_add_text(symbols, &documents[i], array);
     }
-    result.status=workspace_symbols_json(request,&result.json,cancel?&control:NULL);if(result.status==XR_XIR_OK)result.stage=0;
-done:
-    if(control.initialized&&control.status==XR_COMPILE_RESOURCE_CANCELLED)result.cancelled=true;
-    if(cancel&&workspace_cancel_poll((const void *)cancel))result.cancelled=true;
-    if(result.cancelled||result.status!=XR_XIR_OK){xjson_free(result.json);result.json=NULL;}
-    *out=result;return XR_XIR_OK;
-}
-XR_FUNC XrJsonValue *xlsp_workspace_symbols_handle(XrLspServer *server,const XrJsonValue *params) {
-    if(!server)return NULL;
-    uint64_t revision=server->source_revision,generation=server->doc_table?server->doc_table->generation:0;
-    XlspWorkspaceSymbolRequest *request=NULL;XlspSourceRequestResult result={0};
-    XrXirStatus status=xlsp_workspace_symbols_capture(server,params,&request);
-    if(status==XR_XIR_OK)status=xlsp_workspace_symbols_run(request,NULL,&result);
-    if(status==XR_XIR_OK)status=result.status;
-    xlsp_workspace_symbols_free(request);
-    if(status==XR_XIR_OK&&(server->shutdown_received||server->exit_received||server->source_revision!=revision||
-        (server->doc_table?server->doc_table->generation:0)!=generation))status=XR_XIR_UNRESOLVED;
-    if(status!=XR_XIR_OK){xjson_free(result.json);result.json=NULL;}
-    server->source_failure.status=(unsigned)status;server->source_failure.stage=status==XR_XIR_OK?0u:22u;return result.json;
+    for (size_t i = 0; i < symbols->count && status == XR_XIR_OK && array->as.array.count < WORKSPACE_SYMBOL_LIMIT; ++i) {
+        const WorkspaceSymbol *symbol = &symbols->items[i];
+        status = symbols_add(array, symbol->uri, symbol->name, symbol->kind, symbol->selection);
+    }
+    if (status == XR_XIR_OK) *output = array;
+    else xjson_free(array);
+    return status;
 }

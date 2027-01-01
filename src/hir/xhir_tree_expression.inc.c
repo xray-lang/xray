@@ -464,7 +464,7 @@ static XrHirId build_link(HirBuilder *b, const AstNode *syntax, bool outermost) 
         XrHirId object = build_chain_object(b, syntax);
         node = kind == XR_HIR_NODE_INDEX ?
             close_node(b, node, object, build(b, link->index), 0, 2) :
-            select_member(b, node, object, link->name, (XrNameSpan){0, 0});
+            select_member(b, node, object, link->name, link->name_span);
     }
     if (link->implicit_link)
         node_at(b, node)->flags |= XR_HIR_FLAG_IMPLICIT_LINK;

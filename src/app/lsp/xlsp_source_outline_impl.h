@@ -28,10 +28,10 @@ static XrXirStatus outline_append(const XlspSyntaxSnapshot *s,XlspSourceOutline 
     }
     if(!length||length>(size_t)(INT_MAX-node->column))return XR_XIR_BAD_STRUCTURE;
     XlspSourceSymbol symbol={0};symbol.kind=kind;symbol.parent=parent;
-    status=xlsp_source_position(o->resources,s->text,s->length,node->line,node->column,&symbol.range.start);
-    if(status==XR_XIR_OK)status=xlsp_source_position(o->resources,s->text,s->length,node->end_line,node->end_column,&symbol.range.end);
+    status=xlsp_source_lines_position(s->lines,node->line,node->column,&symbol.range.start);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_position(s->lines,node->end_line,node->end_column,&symbol.range.end);
     symbol.selection.start=symbol.range.start;
-    if(status==XR_XIR_OK)status=xlsp_source_position(o->resources,s->text,s->length,node->line,node->column+(int)length,&symbol.selection.end);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_position(s->lines,node->line,node->column+(int)length,&symbol.selection.end);
     if(status!=XR_XIR_OK)return status;
     if(!outline_position_le(symbol.selection.end,symbol.range.end)||
         !outline_position_le(symbol.range.start,symbol.selection.end))return XR_XIR_BAD_STRUCTURE;
@@ -76,14 +76,14 @@ XrXirStatus xlsp_source_syntax_outline(const XlspSyntaxSnapshot *s,XlspSourceOut
     while(count&&status==XR_XIR_OK) {
         OutlineFrame frame=stack[--count];const AstNode *node=frame.node;const char *name=NULL;uint32_t kind=0,index=UINT32_MAX;
         switch(node->type) {
-        case AST_FUNCTION_DECL:name=node->as.function_decl.name;kind=LSP_SYMBOL_FUNCTION;break;
-        case AST_VAR_DECL:case AST_CONST_DECL:name=node->as.var_decl.name;kind=node->type==AST_CONST_DECL?LSP_SYMBOL_CONSTANT:LSP_SYMBOL_VARIABLE;break;
-        case AST_CLASS_DECL:case AST_STRUCT_DECL:case AST_UNION_DECL:name=node->as.class_decl.name;kind=LSP_SYMBOL_CLASS;break;
-        case AST_FIELD_DECL:name=node->as.field_decl.name;kind=LSP_SYMBOL_FIELD;break;
-        case AST_METHOD_DECL:name=node->as.method_decl.name;kind=node->as.method_decl.is_constructor?LSP_SYMBOL_CONSTRUCTOR:LSP_SYMBOL_METHOD;break;
-        case AST_INTERFACE_DECL:name=node->as.interface_decl.name;kind=LSP_SYMBOL_INTERFACE;break;
-        case AST_ENUM_DECL:name=node->as.enum_decl.name;kind=LSP_SYMBOL_ENUM;break;
-        case AST_ENUM_MEMBER:name=node->as.enum_member.name;kind=LSP_SYMBOL_ENUM_MEMBER;break;
+        case AST_FUNCTION_DECL:name=node->as.function_decl.name;kind=XR_SYMBOL_FUNCTION;break;
+        case AST_VAR_DECL:case AST_CONST_DECL:name=node->as.var_decl.name;kind=node->type==AST_CONST_DECL?XR_SYMBOL_CONSTANT:XR_SYMBOL_VARIABLE;break;
+        case AST_CLASS_DECL:case AST_STRUCT_DECL:case AST_UNION_DECL:name=node->as.class_decl.name;kind=node->type==AST_CLASS_DECL?XR_SYMBOL_CLASS:XR_SYMBOL_STRUCT;break;
+        case AST_FIELD_DECL:name=node->as.field_decl.name;kind=XR_SYMBOL_FIELD;break;
+        case AST_METHOD_DECL:name=node->as.method_decl.name;kind=node->as.method_decl.is_constructor?XR_SYMBOL_CONSTRUCTOR:XR_SYMBOL_METHOD;break;
+        case AST_INTERFACE_DECL:name=node->as.interface_decl.name;kind=XR_SYMBOL_INTERFACE;break;
+        case AST_ENUM_DECL:name=node->as.enum_decl.name;kind=XR_SYMBOL_ENUM;break;
+        case AST_ENUM_MEMBER:name=node->as.enum_member.name;kind=XR_SYMBOL_ENUM_MEMBER;break;
         case AST_TYPE_ALIAS:name=node->as.type_alias.name;kind=XR_SYMBOL_TYPE_PARAMETER;break;
         default:break;
         }

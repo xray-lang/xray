@@ -25,14 +25,20 @@ typedef struct TypeSymbol {
 typedef struct TypeWork {
     XrCompileRequestControl *control;
     const XlspSourceHierarchyRequest *request;
+    const XlspSourceCorpus *corpus;
     XrCompileResources *resources;
-    XlspSourceBindings *bindings;
+    const XlspSourceBindings *bindings;
     TypeSymbol selected,*rows;
     size_t count,capacity;
     bool selected_ready;
     XrXirStatus status;
 } TypeWork;
 static bool type_fail(TypeWork *w,XrXirStatus status) {if(w->status==XR_XIR_OK)w->status=status;return false;}
+/* Goes on after something that has no place in a hierarchy. */
+static bool type_skip(TypeWork *w) {
+    if(w->status!=XR_XIR_UNRESOLVED&&w->status!=XR_XIR_UNSUPPORTED)return false;
+    w->status=XR_XIR_OK;return true;
+}
 static bool type_resource(TypeWork *w,XrCompileResourceStatus status) {
     return status==XR_COMPILE_RESOURCE_OK||type_fail(w,xir_compile_resource_status(status));
 }
@@ -91,39 +97,23 @@ static bool type_contains(XrLspRange range,XrLspPosition p) {
     return type_position_compare(p,range.start)>=0&&(type_position_compare(p,range.end)<0||
         (type_position_same(range.start,range.end)&&type_position_same(p,range.start)));
 }
-static int type_cursor_read(void *context,const uint8_t *address,uint8_t *out) {
-    if(!type_poll(context))return 0;
-    *out=*address;
-    return 1;
-}
-static bool type_cursor(TypeWork *w,XrLspPosition position) {
-    const XlspSourceDocument *d=&w->request->documents[w->request->entry];uint32_t line=0,column=0;
-    for(size_t offset=0;;){if(line==position.line&&column==position.character)return true;
-        if(offset==d->length)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-        XrUtf8Step step;
-        if(!xr_utf8_core_decode_step_read((const uint8_t *)d->text+offset,d->length-offset,type_cursor_read,w,&step))return false;
-        if(step.error!=XR_UTF8_OK||!step.scalar)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-        if(step.scalar=='\r'||step.scalar=='\n'){
-            if(line==position.line||line==UINT32_MAX)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-            if(step.scalar=='\r'&&offset+1<d->length){if(!type_poll(w))return false;if(d->text[offset+1]=='\n')++step.consumed;}
-            ++line;column=0;
-        }else{uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;
-            if(column>INT32_MAX-width)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-            column+=width;
-            if(line==position.line&&column>position.character)return type_fail(w,XR_XIR_BAD_STRUCTURE);}
-        offset+=step.consumed;
-    }
-}
 static const XrXirSourceView *type_view(TypeWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
 static bool type_span(TypeWork *w,size_t document,XrXirSourceRange source,XrLspRange *out) {
-    const XlspSourceDocument *d=&w->request->documents[document];
-    XrXirStatus s=xlsp_source_position(w->resources,d->text,d->length,source.line,source.column,&out->start);
-    if(s==XR_XIR_OK)s=xlsp_source_position(w->resources,d->text,d->length,source.end_line,source.end_column,&out->end);
+    XrXirStatus s=xlsp_source_bindings_range(w->bindings,document,source,out);
     return s==XR_XIR_OK||type_fail(w,s);
+}
+/* The place of the client, moved into the name that ends there. */
+static bool type_cursor(TypeWork *w,XrLspPosition *position) {
+    XlspSourceCursor cursor;XrLspRange range;
+    XrXirStatus s=xlsp_source_bindings_cursor(w->bindings,w->corpus->entry,*position,&cursor);
+    if(s!=XR_XIR_OK)return type_fail(w,s);
+    if(!type_span(w,w->corpus->entry,(XrXirSourceRange){0,cursor.line,cursor.column,cursor.line,cursor.column},&range))return false;
+    *position=range.start;return true;
 }
 static bool type_document(TypeWork *w,const XrXirSourceView *view,uint32_t module,size_t *out) {
     if(module>=view->module_count)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-    for(size_t i=0;i<w->request->count;++i){bool same=false;
+    if(!view->modules[module].path)return type_fail(w,XR_XIR_UNRESOLVED); /* Compiled into the library */
+    for(size_t i=0;i<w->corpus->count;++i){bool same=false;
         if(!type_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,i),true,&same))return false;
         if(same){*out=i;return true;}}
     return type_fail(w,XR_XIR_UNRESOLVED);

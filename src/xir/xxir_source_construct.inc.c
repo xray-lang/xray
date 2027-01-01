@@ -1129,7 +1129,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
      * the declarations refuses is not about the one that was read last. */
     ctx->module = ctx->function = (uint32_t)ctx->graph->entry_index;
     uint32_t first_implicit_stage,last_implicit_stage;
-    if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
+    if (declarations_ready && source_query_type_uses(ctx) && (!ctx->core_factory || source_core_contract(ctx)) &&
         source_implementations_bind(ctx) && source_derived_comparison_fields(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&

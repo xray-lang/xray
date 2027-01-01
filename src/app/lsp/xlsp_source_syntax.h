@@ -15,6 +15,9 @@ typedef struct XlspSyntaxDiagnostic {
  * The resulting owner outlives its original Session and input buffers. */
 XR_FUNC XrParseStatus xlsp_source_syntax_build(XrCompilerSession *,const XlspSourceDocument *,XlspSyntaxSnapshot **);
 XR_FUNC void xlsp_source_syntax_free(XlspSyntaxSnapshot *);
+XR_FUNC const XlspSourceLines *xlsp_source_syntax_lines(const XlspSyntaxSnapshot *);
+/* OK for a tree, which a recovered text has as well; otherwise why there is none. */
+XR_FUNC XrXirStatus xlsp_source_parse_status(XrParseStatus);
 XR_FUNC const AstNode *xlsp_source_syntax_ast(const XlspSyntaxSnapshot *);
 /* Borrow the original retained first-failure state for parser-owned syntax
  * formatting. The snapshot must stay live; callers never release or reset it. */

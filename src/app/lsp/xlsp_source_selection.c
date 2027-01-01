@@ -39,7 +39,7 @@ static XrXirStatus selection_line(const XlspSourceBuffer *buffer,
     for(size_t i=begin;i<end;) {
         if(column==cursor.character)boundary=true;
         XrUtf8Step step=xr_utf8_core_decode_step((const uint8_t *)text+i,end-i);
-        if(step.error!=XR_UTF8_OK||!step.scalar)return XR_XIR_BAD_STRUCTURE;
+        if(step.error!=XR_UTF8_OK)return XR_XIR_BAD_STRUCTURE;
         uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;
         if(column>INT32_MAX-width)return XR_XIR_BAD_STRUCTURE;
         if(XR_IS_IDENT(text[i])) {

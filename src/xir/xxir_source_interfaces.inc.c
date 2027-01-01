@@ -111,6 +111,7 @@ static bool source_interface_method_query(SourceContext *ctx, SourceName *owner,
     uint32_t id = ctx->interface_member_declarations[owner->index][member];
     XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)&ctx->query.declarations[id - 1];
     query->type = source_query_type(ctx, callable->result);
+    query->failure = source_query_type(ctx, callable->element);
     query->parameters = parameters; query->parameter_count = count;
     const XrXirInterfaceDeclaration *parent = &ctx->interfaces.declarations[owner->index];
     uint32_t total = parent->parameter_count + method->own_parameter_count;

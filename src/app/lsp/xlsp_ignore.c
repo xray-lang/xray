@@ -40,6 +40,6 @@ XR_FUNC XrXirStatus xlsp_source_ignore(XrCompileResources *r,const XlspConfig *c
     if(!r)return XR_XIR_BAD_STRUCTURE;
     return ignore_name(config,name,directory,out);
 }
-XR_FUNC bool xlsp_config_should_ignore(XlspConfig *config,const char *name,bool directory) {
+XR_FUNC bool xlsp_config_should_ignore(const XlspConfig *config,const char *name,bool directory) {
     bool ignored=false;return ignore_name(config,name,directory,&ignored)==XR_XIR_OK&&ignored;
 }

@@ -24,6 +24,8 @@ static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return (XrXirSourceRange){ctx->module,0,0,0,0};
         node=source_is_call(ctx, node)?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).type_path;
     }
+    /* A loop or a text calls a method that the program does not name there. */
+    if(node&&source_is(node, XR_HIR_NODE_FIELD)&&source_made(node))return (XrXirSourceRange){ctx->module,0,0,0,0};
     if(node&&source_is(node, XR_HIR_NODE_SUPER)&&source_member_span(ctx, node).line)
         return source_query_name_span(ctx,source_member_span(ctx, node),source_written_member(ctx, node));
     if(node&&source_is_member(ctx, node)&&source_member_access_form(ctx, node).name_span.line)
@@ -33,11 +35,15 @@ static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *
     if(node&&source_is_compound(node)&&source_compound_assignment_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_compound_assignment_form(ctx, node).name_span,source_compound_assignment_form(ctx, node).name);
     if(node&&source_span(ctx, node).line>0&&source_span(ctx, node).column>0&&
-        (source_is_name_assignment(ctx, node)||source_is_name(node)||source_is(node, XR_HIR_NODE_THIS))) {
+        (source_is_name_assignment(ctx, node)||source_is_step(node)||source_is_name(node)||source_is(node, XR_HIR_NODE_THIS))) {
         const char *name=source_is_name_assignment(ctx, node)?source_assignment_form(ctx, node).name:
+            source_is_step(node)?source_inc_form(ctx, node).name:
             source_is_name(node)?source_variable_form(ctx, node).name:"this";
         return source_query_name_span(ctx,(XrNameSpan){source_span(ctx, node).line,source_span(ctx, node).column},name);
     }
+    if(node&&source_is(node, XR_HIR_NODE_TYPE_NAME)&&!source_new_expr_form(ctx, node).module_name)
+        return source_query_name_span(ctx,(XrNameSpan){source_span(ctx, node).line,source_span(ctx, node).column},
+            source_new_expr_form(ctx, node).class_name);
     /* Other reference collection sites already carry one spelling node or an
      * explicit type/payload span. Query consumers still validate lexical bounds. */
     return source_query_range(ctx,node,NULL);

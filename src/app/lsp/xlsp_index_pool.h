@@ -15,12 +15,13 @@ typedef struct XlspIndexPoolOptions {
     XrCompileResources *resources;
     size_t maximum_file_bytes;
     unsigned workers;
+    void (*notify)(void *context); // Called by a worker after each result
+    void *notify_context;
 } XlspIndexPoolOptions;
 typedef struct XrLspIndexResult {
     char *path,*uri;
     XlspSourceIndex *index;
     XrXirStatus status;
-    uint64_t revision;
     _Atomic bool cancel_requested;
     struct XrLspIndexResult *next;
 } XrLspIndexResult;
@@ -31,9 +32,9 @@ typedef struct XrLspIndexResult {
  * Source parser work. Public operations require caller exclusion with free. */
 XR_FUNC XrXirStatus xlsp_index_pool_new(const XlspIndexPoolOptions *,XrLspIndexPool **);
 XR_FUNC void xlsp_index_pool_free(XrLspIndexPool *);
-XR_FUNC XrXirStatus xlsp_index_pool_submit(XrLspIndexPool *,const char *,const char *,uint64_t);
+XR_FUNC XrXirStatus xlsp_index_pool_submit(XrLspIndexPool *,const char *,const char *);
 /* One batch publishes every captured node or none. */
-XR_FUNC XrXirStatus xlsp_index_pool_submit_batch(XrLspIndexPool *,char *const *,size_t,uint64_t);
+XR_FUNC XrXirStatus xlsp_index_pool_submit_batch(XrLspIndexPool *,char *const *,size_t);
 XR_FUNC void xlsp_index_pool_cancel_all(XrLspIndexPool *);
 /* Exact decoded path spelling, with only Windows separator normalization.
  * Mark every queued/running/completed match without fresh resource admission. */

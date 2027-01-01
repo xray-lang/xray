@@ -212,6 +212,8 @@ static AstNode *parse_body(Parser *parser, bool expression) {
         }
         if (!xr_parser_healthy(parser)) return NULL;
         if (parser->one_error_each && parser->failed_line) {
+            if (parser->keeps_failed && declaration)
+                xr_ast_program_add(parser->compiler_session, program, declaration);
             parser_leave_failed(parser, &begin);
             continue;
         }
@@ -314,6 +316,7 @@ XrParseStatus xr_compile_parse_expression_string(XrCompilerSession *session, con
 XrParseStatus xr_compile_parse_recoverable(Parser *parser, AstNode **output) {
     if (!parser || !output || *output || !parser->owner || parser->owner->closed)
         return XR_PARSE_BAD_ARGUMENT;
+    parser->keeps_failed = true;
     AstNode *program = parse_body(parser, false);
     xr_compile_parser_close(parser);
     XrParseStatus status = xr_compile_parser_status(parser);

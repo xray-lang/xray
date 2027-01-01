@@ -30,7 +30,7 @@ static bool source_guard_close(SourceContext *ctx, SourceGuard *guard) {
     return true;
 }
 static bool source_iteration_binding(SourceContext *ctx, SourceNode *node,
-    const char *name, SourceValue value) {
+    const char *name, XrNameSpan at, SourceValue value) {
     if (source_text_same(ctx, NULL, name, "_")) return true;
     SourceName *symbol = source_alloc(ctx,1,sizeof(*symbol));
     if (!symbol) return false;
@@ -38,8 +38,9 @@ static bool source_iteration_binding(SourceContext *ctx, SourceNode *node,
             .index=value.id,.module=ctx->module,.type=value.type,.mutable=false,
             .construction=false,.declaration=0,.inferred=false,.checked_library=false};
     ctx->locals = symbol;
-    if (!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,
-        ctx->bodies[ctx->function].declaration,source_query_range(ctx,node,name))) return false;
+    /* The value of a tuple head has a name that the program did not write. */
+    if (at.line && !source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,
+        ctx->bodies[ctx->function].declaration,source_query_name_span(ctx,at,name))) return false;
     if(!source_hir_value_declared(ctx,node,symbol,value))return false;
     source_query_binding_type(ctx,symbol);
     return true;
@@ -50,8 +51,8 @@ static bool source_for_in_body(SourceContext *ctx, SourceNode *node,
     SourceName *saved = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
     ctx->scope = saved;
-    bool ok = source_iteration_binding(ctx,node,loop.item_name,loop.is_keyvalue ? index : element) &&
-        (!loop.is_keyvalue || source_iteration_binding(ctx,node,loop.value_name,element)) &&
+    bool ok = source_iteration_binding(ctx,node,loop.item_name,loop.item_span,loop.is_keyvalue ? index : element) &&
+        (!loop.is_keyvalue || source_iteration_binding(ctx,node,loop.value_name,loop.value_span,element)) &&
         scoped_statement(ctx,loop.body);
     ctx->locals=saved;ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);
     return ok;

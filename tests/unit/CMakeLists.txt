@@ -502,14 +502,7 @@ set_tests_properties(test_native_package_aot PROPERTIES
     LABELS "aot;generated-c" TIMEOUT 180)
 
 # lsp/ — Language Server Protocol
-xray_c_test(test_lsp_json lsp/test_lsp_json.c ${PROJECT_SOURCE_DIR}/src/base/xjson.c
-    ${PROJECT_SOURCE_DIR}/src/base/xutf8.c)
-
-xray_c_test(test_lsp_stdlib lsp/test_lsp_stdlib.c ${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_stdlib.c
-    INCLUDE ${PROJECT_SOURCE_DIR}/src/app/lsp)
-add_test(NAME test_lsp_stdlib_generator COMMAND ${XRAY_PYTHON} -B -X utf8
-    ${CMAKE_CURRENT_LIST_DIR}/lsp/test_gen_stdlib_types.py)
-set_tests_properties(test_lsp_stdlib_generator PROPERTIES LABELS "lsp;metadata" TIMEOUT 120)
+include(lsp/CMakeLists.txt)
 
 # mcp/ — MCP protocol, tools, resources, prompts
 if(XR_BUILD_MCP)
@@ -594,9 +587,6 @@ xray_c_test(test_xir_error_edge_snapshot xir/test_xir_error_edge_snapshot.c LINK
     LABELS "metadata" TIMEOUT 300)
 include(xir/root_parameters.cmake)
 
-xray_c_test(test_lsp_document_store xir/test_lsp_document_store.c LINK xray_lsp_document_open
-    LABELS "lsp" TIMEOUT 120)
-include(xir/lsp_source_owners.cmake)
 add_test(NAME test_cli_source_dependencies COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/xir/run_cli_dependencies.py
     $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/stdlib)
@@ -656,61 +646,6 @@ xray_c_test(test_source_global_callable xir/global_callable/test_global_callable
 xray_c_test(test_suspend_type_syntax frontend/suspend_type/test_suspend_type.c NAME suspend_type_syntax
     LINK xray_compiler_parser TIMEOUT 120)
 
-xray_c_test(test_lsp_document_position xir/lsp_document_position.c LINK xray_lsp_document_open
-    INCLUDE ${PROJECT_SOURCE_DIR}/tests/unit/xir LABELS "lsp" TIMEOUT 120)
-xray_c_test(test_lsp_import_observations xir/lsp_imports/test_imports.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_imports.c" INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir"
-    LINK xray_lsp_source_syntax LABELS "lsp;metadata" TIMEOUT 120)
-add_library(test_lsp_implementation_tu OBJECT "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_call_hierarchy.c")
-target_link_libraries(test_lsp_implementation_tu PRIVATE xray_lsp_source_workspace)
-xray_strict_warnings(test_lsp_implementation_tu)
-xray_c_test(test_lsp_source_alias_spans xir/lsp_alias_spans/test_alias_spans.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_index.c" INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir"
-    LINK xray_lsp_source_syntax LABELS "lsp;metadata" TIMEOUT 120)
-add_executable(test_lsp_json_clone xir/lsp_json_clone/test_clone.c
-    xir/lsp_json_clone/test_allocator.c xir/lsp_json_clone/json_owner.c
-    "${PROJECT_SOURCE_DIR}/src/base/xutf8.c")
-target_include_directories(test_lsp_json_clone PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/base")
-target_compile_features(test_lsp_json_clone PRIVATE c_std_11)
-xray_strict_warnings(test_lsp_json_clone)
-
-add_test(NAME test_lsp_json_clone COMMAND ${XRAY_PYTHON} -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/xir/lsp_json_clone/test_clone.py" "$<TARGET_FILE:test_lsp_json_clone>")
-set_tests_properties(test_lsp_json_clone PROPERTIES TIMEOUT 120 LABELS "lsp")
-if(NOT TARGET test_lsp_json)
-    xray_c_test(test_lsp_json "${PROJECT_SOURCE_DIR}/tests/unit/lsp/test_lsp_json.c"
-        "${PROJECT_SOURCE_DIR}/src/base/xjson.c" "${PROJECT_SOURCE_DIR}/src/base/xutf8.c"
-        INCLUDE "${PROJECT_SOURCE_DIR}/src/runtime/object" TIMEOUT 120)
-endif()
-xray_c_test(test_lsp_source_params xir/lsp_hierarchy_task/test_params.c
-    INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir" LINK xray_lsp_hierarchy_handlers LABELS "lsp" TIMEOUT 120)
-include(xir/lsp_call_syntax/CMakeLists.txt)
-xray_c_test(test_lsp_envelope xir/lsp_envelope/test_envelope.c
-    "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" INCLUDE "${PROJECT_SOURCE_DIR}/src/app/lsp"
-    LABELS "lsp" TIMEOUT 120)
-include(xir/lsp_json_decode/CMakeLists.txt)
-xray_c_test(test_lsp_selection xir/lsp_selection/test_selection.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_selection.c"
-    INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir" LINK xray_lsp_source_syntax
-    LABELS "lsp;metadata" TIMEOUT 120)
-xray_c_test(test_lsp_format_owner xir/lsp_format/test_format.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_format.c" INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir"
-    LINK xray_lsp_source_syntax xray_frontend_format LABELS "lsp;metadata" TIMEOUT 120)
-xray_c_test(test_lsp_source_on_type xir/lsp_on_type/test_on_type.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_on_type.c" "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_on_type.c"
-    INCLUDE "${PROJECT_SOURCE_DIR}/tests/unit/xir" LINK xray_lsp_hierarchy_handlers
-    LABELS "lsp;metadata" TIMEOUT 120)
-if(WIN32)
-    target_link_libraries(test_lsp_source_on_type PRIVATE bcrypt)
-endif()
-xray_c_test(test_lsp_source_index_store xir/lsp_source_index_store/test_index_store.c
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_index.c"
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_source_index_store.c" LINK xray_lsp_source_syntax
-    LABELS "lsp;metadata" TIMEOUT 120)
-include(xir/lsp_completion_resolve/CMakeLists.txt)
-include(xir/lsp_completion_resolve_errors/CMakeLists.txt)
-include(xir/lsp_enum_payload/CMakeLists.txt)
-
 if(WIN32)
     add_test(NAME test_xir_materialization_construction_interface COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/xir/p11_materialization/verify_construction_interface.py" --archive "$<TARGET_FILE:xray_xir_admission>" --header "${PROJECT_SOURCE_DIR}/src/xir/xxir_construction.h")
     set_tests_properties(test_xir_materialization_construction_interface PROPERTIES TIMEOUT 120)
@@ -733,20 +668,6 @@ xray_prepend_windows_asan_runtime_to_directory_tests()
 add_subdirectory(xir/hashable_witness)
 xray_c_test(test_xir_json_domain xir/json_domain/test_json_domain.c LINK xray_xir_source
     DEFINE JSON_LIBRARY_ROOT="${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
-xray_stage_windows_asan_runtime("${CMAKE_CURRENT_BINARY_DIR}")
-xray_prepend_windows_asan_runtime_to_directory_tests()
-add_executable(test_lsp_named_arguments xir/lsp_named_arguments/test_named_arguments.c)
-target_include_directories(test_lsp_named_arguments PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/xir")
-target_link_libraries(test_lsp_named_arguments PRIVATE xray_lsp_document_open)
-target_compile_features(test_lsp_named_arguments PRIVATE c_std_11)
-if(WIN32)
-    target_link_libraries(test_lsp_named_arguments PRIVATE bcrypt)
-endif()
-xray_strict_warnings(test_lsp_named_arguments)
-add_test(NAME test_lsp_named_arguments COMMAND "${XRAY_PYTHON}" -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/xir/lsp_named_arguments/test_named_arguments.py" "$<TARGET_FILE:test_lsp_named_arguments>"
-    "${PROJECT_SOURCE_DIR}/stdlib")
-set_tests_properties(test_lsp_named_arguments PROPERTIES TIMEOUT 120 LABELS "lsp")
 xray_stage_windows_asan_runtime("${CMAKE_CURRENT_BINARY_DIR}")
 xray_prepend_windows_asan_runtime_to_directory_tests()
 xray_c_test(test_override_calls xir/override_calls/test_override_calls.c NAME override_call_check_cost LINK xray_xir_source

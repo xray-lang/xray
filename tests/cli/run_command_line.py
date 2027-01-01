@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARITH = ROOT / "tests/diff/cases/basic/arith.xr"
 REPORT = ROOT / "tests/fixtures/lir_cli/module_report"
 XRAY = Path()
-COMMANDS = ("run", "test", "check", "fmt", "build", "mcp-server", "deps", "toolchain", "info",
+COMMANDS = ("run", "test", "check", "fmt", "build", "lsp", "mcp-server", "deps", "toolchain", "info",
             "doctor", "self", "help")
 
 
@@ -52,7 +52,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(tuple(re.findall(r"^  ([a-z][a-z-]*)\s", listed, re.MULTILINE)), COMMANDS)
         for command in COMMANDS:
             self.xray("help", command)
-        for command in ("eval", "compile", "verify", "repl", "dap", "lsp"):
+        for command in ("eval", "compile", "verify", "repl", "dap"):
             self.xray(command, code=2, error=f"unknown command '{command}'")
         self.xray("-e", "print(1)", code=2, error="unknown")
         for command in ("run", "test"):

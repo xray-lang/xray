@@ -21,7 +21,7 @@ static bool source_shape_text(SourceContext *ctx, XrValueFormatSink sink, uint32
     }
     XrXirType plain;
     return shape->kind == XR_NATIVE_SHAPE_NAMED ? xr_value_format_text(sink, shape->name) :
-        source_native_shape_type(ctx, type, &plain) && source_type_text(ctx, sink, plain, 0, true);
+        source_native_shape_type(ctx, type, &plain) && source_type_text(ctx, sink, plain, true);
 }
 
 /* Whether a form is one that the arguments before this one allow. */
@@ -65,7 +65,7 @@ static bool source_forms_refused(SourceContext *ctx, SourceNode *node, const XrN
         xr_xir_type_node(&ctx->types, value.type)->kind == XR_XIR_TYPE_DATA_UNION;
     bool written = xr_value_format_text(sink, either ? "E0352: narrow this value first, the member differs for each type: " :
             SOURCE_TYPE_MISMATCH ": ") && (closure ? xr_value_format_text(sink, "a function") :
-        xr_value_format_text(sink, "`") && source_type_text(ctx, sink, value.type, 0, true) && xr_value_format_text(sink, "`"));
+        xr_value_format_text(sink, "`") && source_type_text(ctx, sink, value.type, true) && xr_value_format_text(sink, "`"));
     uint32_t shown[4], count = 0;
     if (!either) written = written && xr_value_format_text(sink, " instead of `");
     for (uint32_t f = 0; !either && written && f <= member->form_count; ++f) {

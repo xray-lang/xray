@@ -5,498 +5,199 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_async.c - Background task system implementation
+ * xlsp_async.c - One lock over the waiting, the running and the finished work
  */
-
 #include "xlsp_async.h"
-#include "../../base/xmalloc.h"
 #include "../../base/xchecks.h"
-#include <stdlib.h>
-#include <string.h>
-#include <errno.h>
-#include <stdio.h>
+#include "../../base/xmalloc.h"
+#include "../../os/os_thread.h"
+#include "../../os/os_time.h"
 
-#ifndef XR_OS_WINDOWS
-#include <unistd.h>
-#include <fcntl.h>
-#define xr_pipe(fds) pipe(fds)
-#define xr_pipe_read(fd, buf, n) read((fd), (buf), (n))
-#define xr_pipe_write(fd, buf, n) write((fd), (buf), (n))
-#define xr_pipe_close(fd) close(fd)
-static inline void xr_pipe_set_nonblocking(int fd) {
-    int flags=fcntl(fd,F_GETFL,0);
-    fcntl(fd,F_SETFL,flags|O_NONBLOCK);
-}
-#endif
+typedef struct TaskList {
+    XrLspTask *head, *tail;
+} TaskList;
 
-// ============================================================================
-// Task queues preserve task identity until the completion callback returns.
-// ============================================================================
+struct XrLspAsync {
+    xr_thread_t worker;
+    xr_mutex_t mutex;     // Guards every field below
+    xr_cond_t submitted;  // The worker waits here
+    xr_cond_t arrived;    // The event thread waits here
+    TaskList pending, completed;
+    XrLspTask *current;   // Owned by the worker while it runs
+    uint64_t next_task_id;
+    bool running, woken;
+};
 
-static void queue_init(XrLspTaskQueue *q) {
-    q->head=NULL;q->tail=NULL;xr_mutex_init(&q->consumer_lock);
+static void list_push(TaskList *list, XrLspTask *task) {
+    task->next = NULL;
+    if (list->tail) list->tail->next = task;
+    else list->head = task;
+    list->tail = task;
 }
-static void queue_destroy(XrLspTaskQueue *q) {
-    XR_CHECK(!q->head&&!q->tail,"Task owners must be drained before queue destruction");
-    xr_mutex_destroy(&q->consumer_lock);
+static XrLspTask *list_pop(TaskList *list) {
+    XrLspTask *task = list->head;
+    if (!task) return NULL;
+    list->head = task->next;
+    if (!list->head) list->tail = NULL;
+    task->next = NULL;
+    return task;
 }
-static void queue_push(XrLspTaskQueue *q,XrLspTask *task) {
-    task->next=NULL;xr_mutex_lock(&q->consumer_lock);
-    if(q->tail)q->tail->next=task;else q->head=task;
-    q->tail=task;xr_mutex_unlock(&q->consumer_lock);
-}
-static XrLspTask *queue_pop(XrLspTaskQueue *q) {
-    xr_mutex_lock(&q->consumer_lock);XrLspTask *task=q->head;
-    if(task){q->head=task->next;if(!q->head)q->tail=NULL;task->next=NULL;}
-    xr_mutex_unlock(&q->consumer_lock);return task;
-}
-static int queue_cancel_if(XrLspTaskQueue *q,bool (*filter)(XrLspTask *,void *),void *ctx) {
-    int cancelled=0;xr_mutex_lock(&q->consumer_lock);
-    for(XrLspTask *task=q->head;task;task=task->next) {
-        int expected=XLSP_TASK_PENDING;
-        if(filter(task,ctx)&&atomic_compare_exchange_strong(&task->state,&expected,XLSP_TASK_CANCELLED)) {
-            atomic_store(&task->cancel_requested,true);++cancelled;
-        }
+static XrLspTask *list_take(TaskList *list, uint64_t task_id) {
+    XrLspTask *previous = NULL;
+    for (XrLspTask *task = list->head; task; previous = task, task = task->next) {
+        if (task->task_id != task_id) continue;
+        if (previous) previous->next = task->next;
+        else list->head = task->next;
+        if (list->tail == task) list->tail = previous;
+        task->next = NULL;
+        return task;
     }
-    xr_mutex_unlock(&q->consumer_lock);return cancelled;
+    return NULL;
 }
-static void task_completed(XrLspAsync *async,XrLspTask *task) {
-    XrLspTaskQueue *q=&async->completed;task->next=NULL;
-    xr_mutex_lock(&q->consumer_lock);
-    int previous=atomic_fetch_add(&async->completed_count,1);
-    if(q->tail)q->tail->next=task;else q->head=task;
-    q->tail=task;xr_mutex_unlock(&q->consumer_lock);
-#ifndef XR_OS_WINDOWS
-    if(!previous){
-        /* A full pipe already holds a byte that wakes the reader. */
-        char byte=1;
-        if(xr_pipe_write(async->notify_fd[1],&byte,1)<0)return;
-    }
-#else
-    (void)previous;
-#endif
+static void request_cancel(XrLspTask *task) {
+    atomic_store_explicit(&task->cancel_requested, true, memory_order_release);
+}
+/* The completion may submit, post or cancel, so no lock is held here. */
+static void task_finish(XrLspTask *task) {
+    task->complete(task->data, xlsp_task_is_cancelled(task) ? NULL : task->result);
+    xr_free(task);
 }
 
-// ============================================================================
-// Worker Thread
-// ============================================================================
-
-static void *worker_thread(void *arg) {
-    XrLspAsync *async = (XrLspAsync *) arg;
-
-    // Run the optional per-thread init (e.g. to install tls_server so
-    // lsp_log inside task execution writes to the same file as the main
-    // loop instead of silently falling through to stderr-only).
-    if (async->thread_init) {
-        async->thread_init(async->thread_init_ctx);
+static void *worker_main(void *context) {
+    XrLspAsync *async = context;
+    xr_mutex_lock(&async->mutex);
+    for (;;) {
+        while (async->running && !async->pending.head) xr_cond_wait(&async->submitted, &async->mutex);
+        if (!async->running) break;
+        XrLspTask *task = list_pop(&async->pending);
+        async->current = task;
+        xr_mutex_unlock(&async->mutex);
+        task->execute(task->data);
+        xr_mutex_lock(&async->mutex);
+        async->current = NULL;
+        list_push(&async->completed, task);
+        xr_cond_signal(&async->arrived);
     }
-
-    while (atomic_load(&async->running)) {
-        // Wait for tasks
-        xr_mutex_lock(&async->pending_mutex);
-        while (atomic_load(&async->pending_count) == 0 && atomic_load(&async->running)) {
-            xr_cond_wait(&async->pending_cond, &async->pending_mutex);
-        }
-        xr_mutex_unlock(&async->pending_mutex);
-
-        if (!atomic_load(&async->running))
-            break;
-
-        // Pop task from pending queue
-        // Cancellation holds this lock across both current and pending owners.
-        xr_mutex_lock(&async->current_task_mutex);
-        XrLspTask *task=queue_pop(&async->pending);
-        async->current_task=task;
-        xr_mutex_unlock(&async->current_task_mutex);
-        if(!task)continue;
-
-        // Check if already cancelled before starting
-        if (atomic_load(&task->cancel_requested)) {
-            atomic_store(&task->state, XLSP_TASK_CANCELLED);
-            atomic_fetch_sub(&async->pending_count, 1);
-            atomic_fetch_add(&async->cancelled_tasks, 1);
-            // Push to completed queue so complete handler can free task->data
-            xr_mutex_lock(&async->current_task_mutex);
-            async->current_task=NULL;
-            xr_mutex_unlock(&async->current_task_mutex);
-            task_completed(async,task);
-            continue;
-        }
-
-        // Try to transition to running state
-        int expected = XLSP_TASK_PENDING;
-        if (!atomic_compare_exchange_strong(&task->state, &expected, XLSP_TASK_RUNNING)) {
-            // Task was cancelled
-            atomic_fetch_sub(&async->pending_count, 1);
-            atomic_fetch_add(&async->cancelled_tasks, 1);
-            // Push to completed queue so complete handler can free task->data
-            xr_mutex_lock(&async->current_task_mutex);
-            async->current_task=NULL;
-            xr_mutex_unlock(&async->current_task_mutex);
-            task_completed(async,task);
-            continue;
-        }
-
-        atomic_fetch_sub(&async->pending_count, 1);
-
-        // Execute task
-        if (task->execute) {
-            task->execute(task->data);
-        }
-
-        // Clear current task before pushing to completed queue
-        // This ensures cancel functions won't access a task being freed
-        xr_mutex_lock(&async->current_task_mutex);
-        async->current_task = NULL;
-        xr_mutex_unlock(&async->current_task_mutex);
-
-        // Check if cancelled during execution
-        if (atomic_load(&task->cancel_requested)) {
-            atomic_store(&task->state, XLSP_TASK_CANCELLED);
-            atomic_fetch_add(&async->cancelled_tasks, 1);
-            // Still push to completed queue so cleanup can happen
-        } else {
-            // Mark completed
-            atomic_store(&task->state, XLSP_TASK_COMPLETED);
-        }
-
-        // Push to completed queue
-        task_completed(async,task);
-    }
-
+    xr_mutex_unlock(&async->mutex);
     return NULL;
 }
 
-// ============================================================================
-// Public API
-// ============================================================================
-
-XrLspAsync *xlsp_async_new(void (*thread_init)(void *), void *thread_init_ctx) {
-    XrLspAsync *async = xr_calloc(1, sizeof(XrLspAsync));
-    if (!async)
-        return NULL;
-
-    async->notify_fd[0]=-1;async->notify_fd[1]=-1;
-#ifndef XR_OS_WINDOWS
-    // Windows polls the completion queue; CRT anonymous pipe reads can block.
-    if (xr_pipe(async->notify_fd) < 0) {
-        xr_free(async);
-        return NULL;
-    }
-
-    // Set read end to non-blocking
-    xr_pipe_set_nonblocking(async->notify_fd[0]);
-    xr_pipe_set_nonblocking(async->notify_fd[1]);
-#endif
-
-    // Initialize queues
-    queue_init(&async->pending);
-    queue_init(&async->completed);
-
-    // Initialize synchronization
-    xr_mutex_init(&async->pending_mutex);
-    xr_cond_init(&async->pending_cond);
-    xr_mutex_init(&async->current_task_mutex);
-
-    // Initialize task ID generator (start from 1)
-    atomic_store(&async->next_task_id, 1);
-    async->current_task = NULL;
-
-    // Set thread-init hook before starting worker (avoids data race)
-    async->thread_init = thread_init;
-    async->thread_init_ctx = thread_init_ctx;
-
-    // Start worker thread
-    atomic_store(&async->running, true);
-    if (!xr_thread_create(&async->worker, worker_thread, async)) {
-#ifndef XR_OS_WINDOWS
-        xr_pipe_close(async->notify_fd[0]);xr_pipe_close(async->notify_fd[1]);
-#endif
-        queue_destroy(&async->pending);
-        queue_destroy(&async->completed);
-        xr_mutex_destroy(&async->pending_mutex);
-        xr_cond_destroy(&async->pending_cond);
-        xr_mutex_destroy(&async->current_task_mutex);
-        xr_free(async);
-        return NULL;
-    }
-
-    return async;
-}
-
-void xlsp_async_free(XrLspAsync *async) {
-    if (!async)
-        return;
-
-    (void)xlsp_async_cancel_all(async);
-    // Signal shutdown
-    atomic_store(&async->running, false);
-
-    // Wake worker thread
-    xr_mutex_lock(&async->pending_mutex);
-    xr_cond_signal(&async->pending_cond);
-    xr_mutex_unlock(&async->pending_mutex);
-
-    // Wait for worker to exit
-    XR_CHECK(xr_thread_join(async->worker,NULL)==0,"Worker must stop before its task owners are released");
-
-    // Cleanup
-#ifndef XR_OS_WINDOWS
-    xr_pipe_close(async->notify_fd[0]);xr_pipe_close(async->notify_fd[1]);
-#endif
-
-    // Drain remaining tasks, calling complete handlers to free task->data
-    XrLspTask *task;
-    while ((task = queue_pop(&async->pending)) != NULL) {
-        if (task->complete) {
-            task->complete(task->data, NULL);
-        }
-        xlsp_task_free(task);
-    }
-
-    while ((task = queue_pop(&async->completed)) != NULL) {
-        if (task->complete) {
-            task->complete(task->data, NULL);
-        }
-        xlsp_task_free(task);
-    }
-
-    queue_destroy(&async->pending);
-    queue_destroy(&async->completed);
-    xr_mutex_destroy(&async->pending_mutex);
-    xr_cond_destroy(&async->pending_cond);
-    xr_mutex_destroy(&async->current_task_mutex);
-
-    xr_free(async);
-}
-
-uint64_t xlsp_async_submit(XrLspAsync *async, XrLspTask *task) {
-    if (!async || !task || !atomic_load(&async->running))
-        return 0;
-
-    // Assign task ID
-    uint64_t next=atomic_load(&async->next_task_id);
-    for(;;) {
-        if(!next||next==UINT64_MAX)return 0;
-        if(atomic_compare_exchange_weak(&async->next_task_id,&next,next+1))break;
-    }
-    task->task_id=next;
-    atomic_store(&task->state, XLSP_TASK_PENDING);
-    atomic_store(&task->cancel_requested, false);
-
-    // Push to pending queue
-    xr_mutex_lock(&async->pending_mutex);
-    atomic_fetch_add(&async->pending_count,1);
-    queue_push(&async->pending,task);
-    atomic_fetch_add(&async->total_tasks, 1);
-
-    // Wake worker thread
-    xr_cond_signal(&async->pending_cond);
-    xr_mutex_unlock(&async->pending_mutex);
-
-    return next;
-}
-
-XrLspTask *xlsp_task_new(XrLspTaskFn execute, XrLspCompleteFn complete, void *data,
-                         XrLspTaskPriority priority) {
-    return xlsp_task_new_ex(execute, complete, data, priority, XLSP_TASK_TYPE_GENERIC, 0);
-}
-
-XrLspTask *xlsp_task_new_ex(XrLspTaskFn execute, XrLspCompleteFn complete, void *data,
-                            XrLspTaskPriority priority, XrLspTaskType type, int64_t request_id) {
-    XrLspTask *task = xr_calloc(1, sizeof(XrLspTask));
-    if (!task)
-        return NULL;
-
+XR_FUNC XrLspTask *xlsp_task_new(XrLspTaskFn execute, XrLspCompleteFn complete, void *data) {
+    XR_DCHECK(complete != NULL, "a task needs the owner of its data");
+    XrLspTask *task = xr_calloc(1, sizeof(*task));
+    if (!task) return NULL;
     task->execute = execute;
     task->complete = complete;
     task->data = data;
-    task->priority = priority;
-    task->type = type;
-    task->request_id = request_id;
-    task->task_id = 0;  // Will be assigned on submit
-    atomic_store(&task->state, XLSP_TASK_PENDING);
-    atomic_store(&task->cancel_requested, false);
-
+    atomic_init(&task->cancel_requested, false);
     return task;
 }
 
-void xlsp_task_free(XrLspTask *task) {
-    if (task) {
-        xr_free(task);
-    }
+XR_FUNC void xlsp_task_free(XrLspTask *task) {
+    xr_free(task);
 }
 
-int xlsp_async_poll(XrLspAsync *async) {
-    if (!async)
-        return 0;
+XR_FUNC XrLspAsync *xlsp_async_new(void) {
+    XrLspAsync *async = xr_calloc(1, sizeof(*async));
+    if (!async) return NULL;
+    xr_mutex_init(&async->mutex);
+    xr_cond_init(&async->submitted);
+    xr_cond_init(&async->arrived);
+    async->next_task_id = 1;
+    async->running = true;
+    if (xr_thread_create(&async->worker, worker_main, async)) return async;
+    xr_cond_destroy(&async->arrived);
+    xr_cond_destroy(&async->submitted);
+    xr_mutex_destroy(&async->mutex);
+    xr_free(async);
+    return NULL;
+}
 
-#ifndef XR_OS_WINDOWS
-    // Drain notification pipe
-    char buf[64];
-    while (xr_pipe_read(async->notify_fd[0], buf, sizeof(buf)) > 0) {
-        // Consume all notifications
+XR_FUNC void xlsp_async_free(XrLspAsync *async) {
+    if (!async) return;
+    xr_mutex_lock(&async->mutex);
+    async->running = false;
+    if (async->current) request_cancel(async->current);
+    xr_cond_signal(&async->submitted);
+    xr_mutex_unlock(&async->mutex);
+    XR_CHECK(xr_thread_join(async->worker, NULL) == 0, "the worker must stop before its tasks are released");
+    /* Nobody else knows the queue any more. Nothing that is left may reach the
+     * client, so every completion sees a cancelled task. */
+    for (XrLspTask *task; (task = list_pop(&async->completed)) || (task = list_pop(&async->pending));) {
+        request_cancel(task);
+        task_finish(task);
     }
+    xr_cond_destroy(&async->arrived);
+    xr_cond_destroy(&async->submitted);
+    xr_mutex_destroy(&async->mutex);
+    xr_free(async);
+}
 
-#endif
-    int processed = 0;
-    XrLspTask *task;
+XR_FUNC uint64_t xlsp_async_submit(XrLspAsync *async, XrLspTask *task) {
+    XR_DCHECK(async && task && task->execute && !task->task_id, "only new work can be submitted");
+    xr_mutex_lock(&async->mutex);
+    uint64_t id = async->next_task_id == UINT64_MAX ? 0 : async->next_task_id++;
+    if (id) {
+        task->task_id = id;
+        list_push(&async->pending, task);
+        xr_cond_signal(&async->submitted);
+    }
+    xr_mutex_unlock(&async->mutex);
+    return id;
+}
 
-    while ((task = queue_pop(&async->completed)) != NULL) {
-        atomic_fetch_sub(&async->completed_count, 1);
+XR_FUNC void xlsp_async_post(XrLspAsync *async, XrLspTask *task) {
+    XR_DCHECK(async && task && !task->task_id, "a posted completion never waits for the worker");
+    xr_mutex_lock(&async->mutex);
+    list_push(&async->completed, task);
+    xr_cond_signal(&async->arrived);
+    xr_mutex_unlock(&async->mutex);
+}
 
-        // Check task state
-        int state = atomic_load(&task->state);
+XR_FUNC void xlsp_async_wake(XrLspAsync *async) {
+    XR_DCHECK(async != NULL, "only a live queue can be woken");
+    xr_mutex_lock(&async->mutex);
+    async->woken = true;
+    xr_cond_signal(&async->arrived);
+    xr_mutex_unlock(&async->mutex);
+}
 
-        // Call completion handler in main thread
-        // For cancelled tasks, complete handler can check task state
-        if (task->complete) {
-            // Pass NULL result for cancelled tasks
-            void *result = (state == XLSP_TASK_CANCELLED) ? NULL : task->result;
-            task->complete(task->data, result);
+XR_FUNC XlspWaitResult xlsp_async_wait(XrLspAsync *async, uint64_t timeout_ns) {
+    XR_DCHECK(async != NULL, "the event thread waits on a live queue");
+    uint64_t start = timeout_ns && timeout_ns != XLSP_WAIT_FOREVER ? xr_time_monotonic_ns() : 0;
+    xr_mutex_lock(&async->mutex);
+    while (!async->completed.head && !async->woken && timeout_ns) {
+        if (timeout_ns == XLSP_WAIT_FOREVER) {
+            xr_cond_wait(&async->arrived, &async->mutex);
+            continue;
         }
-
-        xlsp_task_free(task);
-        processed++;
+        uint64_t elapsed = xr_time_monotonic_ns() - start;
+        if (elapsed >= timeout_ns) break;
+        (void)xr_cond_wait_for_ns(&async->arrived, &async->mutex, timeout_ns - elapsed);
     }
-
-    return processed;
+    XrLspTask *task = list_pop(&async->completed);
+    /* A wake may ask for what the completion is about to do, so it stays. */
+    bool woken = !task && async->woken;
+    if (woken) async->woken = false;
+    xr_mutex_unlock(&async->mutex);
+    if (!task) return woken ? XLSP_WAIT_WOKEN : XLSP_WAIT_TIMEOUT;
+    task_finish(task);
+    return XLSP_WAIT_COMPLETED;
 }
 
-int xlsp_async_get_notify_fd(XrLspAsync *async) {
-    return async ? async->notify_fd[0] : -1;
-}
-
-// Filter context for various cancel operations
-typedef struct {
-    uint64_t task_id;
-    int64_t request_id;
-    XrLspTaskType type;
-} CancelFilterCtx;
-
-// Filter: match by task ID
-static bool filter_by_task_id(XrLspTask *task, void *ctx) {
-    CancelFilterCtx *c = (CancelFilterCtx *) ctx;
-    return task->task_id == c->task_id;
-}
-
-// Filter: match by request ID
-static bool filter_by_request_id(XrLspTask *task, void *ctx) {
-    CancelFilterCtx *c = (CancelFilterCtx *) ctx;
-    return task->request_id == c->request_id;
-}
-
-// Filter: match by task type
-static bool filter_by_type(XrLspTask *task, void *ctx) {
-    CancelFilterCtx *c = (CancelFilterCtx *) ctx;
-    return task->type == c->type;
-}
-
-// Filter: match all
-static bool filter_all(XrLspTask *task, void *ctx) {
-    (void) task;
-    (void) ctx;
-    return true;
-}
-
-// Cancel by task ID
-bool xlsp_async_cancel_task(XrLspAsync *async, uint64_t task_id) {
-    if (!async || task_id == 0)
-        return false;
-
-    CancelFilterCtx ctx = {.task_id = task_id};
-
-    // First, check if this is the currently running task
-    // Use mutex to prevent TOCTOU race with worker thread
-    xr_mutex_lock(&async->current_task_mutex);
-    XrLspTask *current = async->current_task;
-    if (current && current->task_id == task_id) {
-        atomic_store(&current->cancel_requested, true);
-        xr_mutex_unlock(&async->current_task_mutex);
-        return true;
+XR_FUNC bool xlsp_async_cancel_task(XrLspAsync *async, uint64_t task_id) {
+    if (!async || !task_id) return false;
+    xr_mutex_lock(&async->mutex);
+    XrLspTask *task = async->current && async->current->task_id == task_id ? async->current : NULL;
+    bool found = task != NULL;
+    if (!task) {
+        task = list_take(&async->pending, task_id);
+        if (task) {
+            list_push(&async->completed, task);
+            found = true;
+        }
     }
-    int cancelled=queue_cancel_if(&async->pending,filter_by_task_id,&ctx);
-    xr_mutex_unlock(&async->current_task_mutex);return cancelled>0;
-}
-
-// Cancel by LSP request ID
-int xlsp_async_cancel_request(XrLspAsync *async, int64_t request_id) {
-    if (!async || request_id == 0)
-        return 0;
-
-    CancelFilterCtx ctx = {.request_id = request_id};
-    int cancelled = 0;
-
-    // Check currently running task with mutex protection
-    xr_mutex_lock(&async->current_task_mutex);
-    XrLspTask *current = async->current_task;
-    if (current && current->request_id == request_id) {
-        atomic_store(&current->cancel_requested, true);
-        cancelled++;
-    }
-    cancelled+=queue_cancel_if(&async->pending,filter_by_request_id, &ctx);
-    xr_mutex_unlock(&async->current_task_mutex);
-
-    return cancelled;
-}
-
-// Cancel by task type
-int xlsp_async_cancel_type(XrLspAsync *async, XrLspTaskType type) {
-    if (!async)
-        return 0;
-
-    CancelFilterCtx ctx = {.type = type};
-    int cancelled = 0;
-
-    // Check currently running task with mutex protection
-    xr_mutex_lock(&async->current_task_mutex);
-    XrLspTask *current = async->current_task;
-    if (current && current->type == type) {
-        atomic_store(&current->cancel_requested, true);
-        cancelled++;
-    }
-    cancelled+=queue_cancel_if(&async->pending,filter_by_type, &ctx);
-    xr_mutex_unlock(&async->current_task_mutex);
-
-    return cancelled;
-}
-
-// Cancel with custom filter
-int xlsp_async_cancel(XrLspAsync *async, bool (*filter)(XrLspTask *task, void *ctx), void *ctx) {
-    if (!async || !filter)
-        return 0;
-
-    int cancelled = 0;
-
-    // Check currently running task with mutex protection
-    xr_mutex_lock(&async->current_task_mutex);
-    XrLspTask *current = async->current_task;
-    if (current && filter(current, ctx)) {
-        atomic_store(&current->cancel_requested, true);
-        cancelled++;
-    }
-    cancelled+=queue_cancel_if(&async->pending,filter, ctx);
-    xr_mutex_unlock(&async->current_task_mutex);
-
-    return cancelled;
-}
-
-// Cancel all pending tasks
-int xlsp_async_cancel_all(XrLspAsync *async) {
-    if (!async)
-        return 0;
-
-    int cancelled = 0;
-
-    // Mark currently running task for cancellation with mutex protection
-    xr_mutex_lock(&async->current_task_mutex);
-    XrLspTask *current = async->current_task;
-    if (current) {
-        atomic_store(&current->cancel_requested, true);
-        cancelled++;
-    }
-    cancelled+=queue_cancel_if(&async->pending,filter_all, NULL);
-    xr_mutex_unlock(&async->current_task_mutex);
-
-    return cancelled;
+    if (task) request_cancel(task);
+    xr_mutex_unlock(&async->mutex);
+    return found;
 }

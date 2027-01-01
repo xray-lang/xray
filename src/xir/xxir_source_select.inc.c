@@ -179,7 +179,7 @@ static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,
                 .kind=value.type==XR_XIR_UNIT?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
                 .index=value.type==XR_XIR_UNIT?UINT32_MAX:value.id};
             ok=source_query_declare(ctx,binding,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
-                source_query_range(ctx,node,binding->name))&&source_hir_value_declared(ctx,node,binding,value);
+                source_query_name_span(ctx,arm.var_span,binding->name))&&source_hir_value_declared(ctx,node,binding,value);
             if(ok){binding->next=ctx->locals;ctx->locals=binding;source_query_binding_type(ctx,binding);}
         }
     }

@@ -76,14 +76,6 @@ XR_FUNC XrJsonValue *xlsp_request_id_to_json(const XlspRequestId *id) {
     XrJsonValue *value=xjson_new_number(0);if(value){value->is_integer=true;value->as.integer=id->as.number;}
     return value;
 }
-XR_FUNC const char *xlsp_request_id_debug(const XlspRequestId *id) {
-    static _Thread_local char buffer[64];
-    if(!id||id_empty(id))return "<notification>";
-    if(!xlsp_request_id_valid(id))return "<invalid>";
-    if(id->kind==XLSP_ID_NUMBER)snprintf(buffer,sizeof(buffer),"%ld",(long)id->as.number);
-    else snprintf(buffer,sizeof(buffer),"string(%zu bytes)",id->string_length);
-    return buffer;
-}
 /* The JSON builder can append the child before key allocation fails. Detach
  * that child so the caller retains it while the partial envelope is freed. */
 static bool message_take(XrJsonValue *object,const char *key,XrJsonValue **child) {

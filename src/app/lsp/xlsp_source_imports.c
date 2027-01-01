@@ -102,20 +102,8 @@ XR_FUNC XrXirStatus xlsp_source_imports_build(XrCompileResources *r,const XlspSo
     XrCompileResourceStatus opened=xr_compile_session_new(r,&session);
     status=xir_compile_resource_status(opened);if(status!=XR_XIR_OK)goto done;
     XrParseStatus parsed=xlsp_source_syntax_build(session,document,&syntax);
-    if(parsed!=XR_PARSE_OK){
-        switch(parsed) {
-        case XR_PARSE_BUDGET: status=XR_XIR_BUDGET;break;
-        case XR_PARSE_MEMORY_LIMIT: status=XR_XIR_MEMORY_LIMIT;break;
-        case XR_PARSE_OVERFLOW: status=XR_XIR_OVERFLOW;break;
-        case XR_PARSE_CANCELLED: status=XR_XIR_CANCELLED;break;
-        case XR_PARSE_DEADLINE: status=XR_XIR_DEADLINE;break;
-        case XR_PARSE_CLOCK_FAILURE: status=XR_XIR_CLOCK_FAILURE;break;
-        case XR_PARSE_OUT_OF_MEMORY: status=XR_XIR_OUT_OF_MEMORY;break;
-        case XR_PARSE_SYNTAX: case XR_PARSE_RECOVERED: status=XR_XIR_UNRESOLVED;break;
-        default: status=XR_XIR_BAD_STRUCTURE;break;
-        }
-        goto done;
-    }
+    status=xlsp_source_parse_status(parsed);
+    if(status!=XR_XIR_OK)goto done;
     const AstNode *root=xlsp_source_syntax_ast(syntax);
     if(!root||root->type!=AST_PROGRAM||root->as.program.count<0){status=XR_XIR_BAD_STRUCTURE;goto done;}
     size_t capacity=(size_t)root->as.program.count;if(capacity>SIZE_MAX/sizeof(XlspSourceImport)){status=XR_XIR_OVERFLOW;goto done;}
@@ -127,7 +115,10 @@ XR_FUNC XrXirStatus xlsp_source_imports_build(XrCompileResources *r,const XlspSo
         if(node->type==AST_IMPORT_STMT){name=node->as.import_stmt.module_name;quoted=node->as.import_stmt.is_quoted;}
         else if(node->type==AST_EXPORT_STMT){name=node->as.export_stmt.from_path;quoted=node->as.export_stmt.from_is_quoted;}
         if(!name)continue;
-        Token token={0};status=imports_token(session,buffer,node,&token);if(status!=XR_XIR_OK)goto done;
+        Token token={0};status=imports_token(session,buffer,node,&token);
+        /* The parser can make a statement up from an unfinished one. */
+        if(parsed==XR_PARSE_RECOVERED&&(status==XR_XIR_BAD_STRUCTURE||status==XR_XIR_UNSUPPORTED)){status=XR_XIR_OK;continue;}
+        if(status!=XR_XIR_OK)goto done;
         if((token.type==TK_LITERAL_STRING)!=quoted){status=XR_XIR_BAD_STRUCTURE;goto done;}
         size_t begin=(size_t)(token.start-xlsp_source_buffer_text(buffer));XrLspRange range={0};
         status=imports_position(buffer,begin,&range.start);if(status!=XR_XIR_OK)goto done;

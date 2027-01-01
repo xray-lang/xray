@@ -173,12 +173,12 @@ static void source_signature_text(SourceContext *ctx, XrValueFormatSink sink,
             source_obligation_text(sink, "...");
             type = xr_xir_array_element(&ctx->types, type);
         }
-        if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
+        if (!source_type_text(ctx, sink, type, true)) source_obligation_text(sink, "?");
     }
     source_obligation_text(sink, ")");
     if (result == XR_XIR_UNIT) return;
     source_obligation_text(sink, " -> ");
-    if (!source_type_text(ctx, sink, result, 0, true)) source_obligation_text(sink, "?");
+    if (!source_type_text(ctx, sink, result, true)) source_obligation_text(sink, "?");
 }
 /* Says which method of which class disagrees with the interface it
  * implements: its signature against the required one, or the errors it may
@@ -207,7 +207,7 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
     source_obligation_text(sink, head);
     if (error) {
         source_obligation_text(sink, "may throw '");
-        if (!source_type_text(ctx, sink, f->error_type, 0, true)) source_obligation_text(sink, "?");
+        if (!source_type_text(ctx, sink, f->error_type, true)) source_obligation_text(sink, "?");
         snprintf(head, sizeof(head), "', which interface '%.*s' does not allow",
             (int) interface->name.length, (const char *) interface->name.bytes);
         source_obligation_text(sink, head);

@@ -318,6 +318,12 @@ static void query_types(SourceQueryCopy *copy, const XrXirTypes *source) {
             nodes[i].nominal.field_count, sizeof(*nodes[i].nominal.fields));
     }
 }
+static void query_references(SourceQueryCopy *copy, const XrXirSourceView *view) {
+    XrXirSourceReference *references = query_copy(copy, view->references, view->reference_count, sizeof(*references));
+    for (uint32_t i = 0; references && i < view->reference_count && copy->status == XR_XIR_OK; ++i)
+        references[i].member = query_string(copy, references[i].member);
+    copy->snapshot->view.references = references;
+}
 XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_copy_v2(const XrXirCompileContext *context,
     const XrXirSourceView *view, const XrXirConstruction *construction, XrXirSourceSnapshot **output) {
     if (!view || !xir_compile_context_valid(context) || !output || *output) return XR_XIR_BAD_STRUCTURE;
@@ -335,7 +341,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_copy_v2(const XrXirCompileCon
     if ((&copy)->status == XR_XIR_OK) snapshot->view = *view;
     query_modules(&copy, view); query_declarations(&copy, view); query_types(&copy, view->types);
     query_implementations(&copy, view->implementations);
-    snapshot->view.references = query_copy(&copy, view->references, view->reference_count, sizeof(*view->references));
+    query_references(&copy, view);
     snapshot->view.expressions = query_copy(&copy, view->expressions, view->expression_count, sizeof(*view->expressions));
     if (copy.status == XR_XIR_OK) copy.status = xir_construction_clone(context,
         snapshot->view.types, construction, &snapshot->construction, NULL);

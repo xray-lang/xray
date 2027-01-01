@@ -72,6 +72,7 @@ XR_FUNC int cmd_check(const XrCliInvocation *inv);
 XR_FUNC int cmd_fmt(const XrCliInvocation *inv);
 XR_FUNC int cmd_build(const XrCliInvocation *inv);
 XR_FUNC int cmd_deps(const XrCliInvocation *inv);
+XR_FUNC int cmd_lsp(const XrCliInvocation *inv);
 XR_FUNC int cmd_toolchain(const XrCliInvocation *inv);
 #ifdef XR_HAS_MCP
 XR_FUNC int cmd_mcp_server(const XrCliInvocation *inv);
@@ -91,6 +92,7 @@ void xr_cli_register_all_handlers(void) {
     xr_cli_register_handler("fmt", cmd_fmt);
     xr_cli_register_handler("build", cmd_build);
     xr_cli_register_handler("deps", cmd_deps);
+    xr_cli_register_handler("lsp", cmd_lsp);
     xr_cli_register_handler("toolchain", cmd_toolchain);
 #ifdef XR_HAS_MCP
     xr_cli_register_handler("mcp-server", cmd_mcp_server);

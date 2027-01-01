@@ -110,8 +110,10 @@ typedef struct SourceCallPlan {
     bool named_arguments, json_path_root, caller_coordinates;
     SourceValue *ordered_values;
     XrXirTypedCallBinding binding;
-    /* Synchronous borrow of the active argument worker, never published. */
+    /* Synchronous borrow of the active argument worker, never published.
+     * A `go` plans the call below it, so the node being checked may be another. */
     const SourceCallSyntax *display_syntax;
+    SourceNode *display_node;
     const uint32_t *display_argument_formals;
     uint32_t display_argument_count;
     bool display_argument_binding_known;
@@ -183,7 +185,7 @@ static bool source_hir_default_input(SourceContext *ctx,SourceNode *node,uint32_
     input->default_value=producer.default_value;input->default_call=producer.default_call;
     input->default_conversion=producer.default_conversion;return true;
 }
-static bool source_call_display_complete(SourceContext *,SourceNode *,SourceCallPlan *);
+static bool source_call_display_complete(SourceContext *,SourceCallPlan *);
 static bool source_hir_call_commit(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,
     SourceValue *values,uint32_t count,uint32_t supplied) {
     uint32_t default_offset=0,target=0;
@@ -211,7 +213,7 @@ static bool source_hir_call_commit(SourceContext *ctx,SourceNode *node,SourceCal
         }
         if(!source_hir_call_use(ctx,node,plan,input,&values[p],NULL))return false;
     }
-    return source_call_display_complete(ctx,node,plan);
+    return source_call_display_complete(ctx,plan);
 }
 static bool source_hir_call_group(SourceContext *ctx,XrXirTypedBodySignature signature,XrXirInstruction instruction,
     const SourceValue *arguments,SourceValue *value) {

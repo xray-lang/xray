@@ -4,8 +4,9 @@ static bool source_call_display_range_equal(XrXirSourceRange a,XrXirSourceRange 
     return a.module==b.module&&a.line==b.line&&a.column==b.column&&
         a.end_line==b.end_line&&a.end_column==b.end_column;
 }
-static bool source_call_display_complete(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan) {
+static bool source_call_display_complete(SourceContext *ctx,SourceCallPlan *plan) {
     if(!ctx->call_observations||!plan->display_syntax)return true;
+    SourceNode *node=plan->display_node;
     SourceCallSyntax original={0};if(!source_call_syntax(ctx,node,&original))return false;
     uint32_t count=(uint32_t)original.arg_count;
     uint32_t *formals=count?source_alloc(ctx,count,sizeof(*formals)):NULL;

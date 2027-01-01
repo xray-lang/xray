@@ -9,7 +9,7 @@ typedef struct SourceCollectionUnionHint {
 static bool source_collection_key_spelling_available(SourceContext *ctx,SourceNode *site,XrXirType type,uint32_t depth) {
     if(!source_request_poll(ctx,site))return false;
     if(depth>=128)return source_fail(ctx,site,XR_XIR_BUDGET,"collection key spelling depth exhausted");
-    if(source_scalar_type_name(type))return true;
+    if(xr_xir_type_scalar_name(type))return true;
     uint32_t id=(uint32_t)type;
     if(id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT) {
         int count=0;source_type_parameters(ctx,&count);
@@ -95,8 +95,8 @@ static bool source_collection_union_hint(SourceContext *ctx,SourceNode *node,
 static bool source_collection_union_text(SourceContext *ctx,XrValueFormatSink sink,
     bool map,SourceCollectionUnionHint hint) {
     if(!xr_value_format_text(sink,map?"to keep both types in one Map, declare Map<":"to keep both types in one Array, declare Array<"))return false;
-    if(map && (!source_collection_type_text(ctx,sink,hint.key,0)||!xr_value_format_text(sink,", ")))return false;
+    if(map && (!source_type_text(ctx,sink,hint.key,false)||!xr_value_format_text(sink,", ")))return false;
     for(uint32_t n=0;n<hint.members.count;++n)
-        if((n&&!xr_value_format_text(sink," | "))||!source_collection_type_text(ctx,sink,hint.members.members[n],0))return false;
+        if((n&&!xr_value_format_text(sink," | "))||!source_type_text(ctx,sink,hint.members.members[n],false))return false;
     return xr_value_format_text(sink,">")!=0;
 }

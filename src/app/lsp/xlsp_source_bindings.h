@@ -18,26 +18,26 @@
 #include "../../xir/xxir_source_type_facts.h"
 #include "../../base/xcompile_request.h"
 typedef struct XlspSourceBindings XlspSourceBindings;
-/* Complete immutable Source views for consumers that must distinguish the
- * syntactic binding from its navigation/call target. The canonical Source
- * overlay checker owns every semantic decision. No alternate inference runs.
- * Views and canonical input paths outlive all parser/Catalog/authority/input
- * producers and pin the original supplied memory owner. */
-/* A manifest main remains the actual program entry while the checking graph
- * includes every captured document governed by that nearest project. A project
- * without a main, or a standalone script, keeps the explicit source entry.
- * Captured documents never become synthetic imports or initialization edges. */
-/* Within this owner, documents sharing an explicit project main borrow the same
- * immutable snapshot. Each materialized snapshot is released exactly once;
- * the owner never retains facts across separate build requests. Optional request
- * control is borrowed only until the synchronous build destroys its Session;
- * published binding snapshots retain no request callbacks. */
-XR_FUNC XrXirStatus xlsp_source_bindings_build(const XrXirCompileContext *,const XlspSourceDocument *,size_t,XlspSourceBindings **,XrCompileRequestControl *control);
+/* The checked programs of a corpus, with what an editor asks about beyond the
+ * plain navigation: direct bindings, calls and types. The first program with a
+ * mistake fails the build and is described if the caller wants that, because a rename or a count over the others alone
+ * would be wrong. Every document replaces its file. The corpus and the control
+ * are only borrowed during the call; the texts must stay as long as the lines
+ * of a document are used. */
+XR_FUNC XrXirStatus xlsp_source_bindings_build(const XrXirCompileContext *,const XlspSourceCorpus *,XlspSourceBindings **,
+    XlspSourceMistake *,XrCompileRequestControl *);
 XR_FUNC void xlsp_source_bindings_free(XlspSourceBindings *);
+/* The next four count programs, the others documents. */
 XR_FUNC size_t xlsp_source_bindings_count(const XlspSourceBindings *);
 XR_FUNC const XrXirSourceView *xlsp_source_bindings_view(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceSyntaxView *xlsp_source_bindings_syntax(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceCalls *xlsp_source_bindings_calls(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceTypeFacts *xlsp_source_bindings_types(const XlspSourceBindings *,size_t);
 XR_FUNC const char *xlsp_source_bindings_path(const XlspSourceBindings *,size_t);
+/* A range of the program in one document as the protocol counts it, and the
+ * offset of its start. The text of the documents must still exist. */
+XR_FUNC XrXirStatus xlsp_source_bindings_range(const XlspSourceBindings *,size_t,XrXirSourceRange,XrLspRange *);
+XR_FUNC XrXirStatus xlsp_source_bindings_offset(const XlspSourceBindings *,size_t,XrXirSourceRange,size_t *);
+/* The place of a client; the end of a name belongs to the name. */
+XR_FUNC XrXirStatus xlsp_source_bindings_cursor(const XlspSourceBindings *,size_t,XrLspPosition,XlspSourceCursor *);
 #endif // XLSP_SOURCE_BINDINGS_H

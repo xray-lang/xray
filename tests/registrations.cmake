@@ -190,6 +190,7 @@ xray_script_test(random_callbacks "cross" tests/diff/random_callbacks.py
 xray_script_test(install_public_surface "aot;link" tests/install/run_install_public_surface_tests.py
     ARGS --project-root ${CMAKE_SOURCE_DIR} --build-dir ${CMAKE_BINARY_DIR} --binary $<TARGET_FILE:xray> PROCESSORS 2)
 xray_script_test(command_line "toolchain" tests/cli/run_command_line.py ARGS --xray $<TARGET_FILE:xray>)
+xray_script_test(language_server "lsp" tests/cli/run_language_server.py ARGS --xray $<TARGET_FILE:xray> TIMEOUT 600)
 xray_script_test(embedded_library "stdlib;vm;native" tests/cli/run_embedded_library.py
     ARGS --xray $<TARGET_FILE:xray>)
 xray_script_test(package_lock "" tests/cli/run_package_lock.py ARGS --xray $<TARGET_FILE:xray>)

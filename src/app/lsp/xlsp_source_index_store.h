@@ -25,9 +25,6 @@ XR_FUNC XrXirStatus xlsp_source_index_store_new(XrCompileResources *,XlspSourceI
 XR_FUNC void xlsp_source_index_store_free(XlspSourceIndexStore *);
 XR_FUNC XrXirStatus xlsp_source_index_store_replace(XlspSourceIndexStore *,XlspSourceIndex **);
 XR_FUNC XrXirStatus xlsp_source_index_store_remove(XlspSourceIndexStore *,const char *);
-/* Prefixes are canonical file URIs, with a component boundary after the prefix.
- * The caller converts filesystem paths to URIs before invoking this operation. */
-XR_FUNC XrXirStatus xlsp_source_index_store_remove_prefix(XlspSourceIndexStore *,const char *);
 XR_FUNC XrXirStatus xlsp_source_index_store_find(XlspSourceIndexStore *,const char *,XlspIndexedSymbol *);
 /* The visitor owns request polling and may return a typed failure. */
 XR_FUNC XrXirStatus xlsp_source_index_store_visit(const XlspSourceIndexStore *,XlspIndexVisitor,void *);

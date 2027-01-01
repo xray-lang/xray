@@ -11,12 +11,10 @@
 #include "xlsp_source_bindings.h"
 #include "../../base/xjson.h"
 typedef struct XlspSourceHierarchyRequest {
-    const XrXirCompileContext *context;
-    const XlspSourceDocument *documents;
-    const bool *known_versions;
-    size_t count,entry;
+    XrCompileResources *resources;
+    const XlspSourceCorpus *corpus;
+    const XlspSourceBindings *bindings; // Of the corpus
     const XrJsonValue *params;
-    uint64_t revision;
     /* 0 prepare; 1 incoming calls or supertypes; 2 outgoing calls or subtypes. */
     unsigned mode;
 } XlspSourceHierarchyRequest;

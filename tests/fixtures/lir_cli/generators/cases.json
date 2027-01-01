@@ -277,10 +277,10 @@
     "source_error": ":1:1: error: Iterator for-in binds its single produced value"
   },
   "string_runes_wrong_lane": {
-    "source_error": ":4:21: error: E0352: this value has another type than this place needs: `Iterator<rune, Never>` instead of `Iterator<i64, Never>`"
+    "source_error": ":4:21: error: E0352: this value has another type than this place needs: `Iterator<rune>` instead of `Iterator<i64>`"
   },
   "string_runes_cross_task": {
-    "source_error": ":6:11: error: E0358: the Task argument `value` must be Sendable: `Iterator<rune, Never>` is an Iterator, which is not Sendable"
+    "source_error": ":6:11: error: E0358: the Task argument `value` must be Sendable: `Iterator<rune>` is an Iterator, which is not Sendable"
   },
   "task_consumer": {
     "stdout": "14\n30\n"

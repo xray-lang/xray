@@ -26,6 +26,15 @@ static char *copy_token_string(Parser *parser, Token *token) {
     return str;
 }
 
+/* A pattern reaches from its first token to the last one that was read. */
+static XrDestructurePattern *place_pattern(Parser *parser, XrDestructurePattern *pattern, const Token *first) {
+    pattern->line = first->line;
+    pattern->column = first->column;
+    pattern->end_line = parser->previous.line;
+    pattern->end_column = parser->previous.column + parser->previous.length;
+    return pattern;
+}
+
 // Parse flat array destructuring: [a, b, c] or [a, _, c]
 XrDestructurePattern *xr_parse_array_pattern(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -75,10 +84,9 @@ XrDestructurePattern *xr_parse_array_pattern(Parser *parser) {
         else if (xr_parser_match(parser, TK_NAME)) {
             char *name = copy_token_string(parser, &parser->previous);
             if (!xr_parser_healthy(parser)) return NULL;
-            do {
-                elements[count++] = xr_pattern_identifier(parser->compiler_session, name, NULL);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
+            XrDestructurePattern *element = xr_pattern_identifier(parser->compiler_session, name, NULL);
+            if (!xr_parser_healthy(parser)) return NULL;
+            elements[count++] = place_pattern(parser, element, &parser->previous);
         } else {
             do {
                 xr_parser_error_expected_name(parser,
@@ -126,10 +134,7 @@ static XrDestructurePattern *parse_destructure_binding(Parser *parser) {
         pattern=xr_pattern_identifier(parser->compiler_session,name,NULL);
     } else pattern=xr_parse_destructure_pattern(parser);
     if (!xr_parser_healthy(parser) || !pattern) return NULL;
-    pattern->line=token.line;pattern->column=token.column;
-    pattern->end_line=parser->previous.line;
-    pattern->end_column=parser->previous.column+parser->previous.length;
-    return pattern;
+    return place_pattern(parser, pattern, &token);
 }
 
 XrDestructurePattern *xr_parse_tuple_pattern(Parser *parser) {
@@ -265,10 +270,9 @@ static XrDestructurePattern *assigned_name(Parser *parser, const AstNode *elemen
     XrDestructurePattern *pattern = strcmp(name, "_") ?
         xr_pattern_identifier(parser->compiler_session, name, NULL) : xr_pattern_skip(parser->compiler_session);
     if (!xr_parser_healthy(parser)) return NULL;
-    pattern->line = element->line;
+    pattern->line = pattern->end_line = element->line;
     pattern->column = element->column;
-    pattern->end_line = element->end_line;
-    pattern->end_column = element->end_column;
+    pattern->end_column = element->column + (int) xr_parser_string_length(parser, name);
     return pattern;
 }
 

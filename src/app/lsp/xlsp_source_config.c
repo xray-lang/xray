@@ -20,14 +20,12 @@
 #include <string.h>
 
 #define CONFIG_INTS(X) \
-    X(diagnostic_debounce_ms, 0) X(completion_max_items, 0) \
-    X(format_tab_size, 1) X(format_max_line_length, 0)
+    X(diagnostic_debounce_ms, 0) X(format_tab_size, 1) X(format_max_line_length, 0)
 #define CONFIG_BOOLS(X) \
     X(diagnostics_enabled) X(format_insert_spaces) X(format_align_branch_arrows) \
     X(format_align_enum_values) X(format_align_struct_fields) \
     X(format_align_trailing_comments) X(format_wrap_long_lines) \
-    X(format_multiline_trailing_comma) X(inlay_hints_type_annotations) \
-    X(inlay_hints_parameter_names) X(log_to_stderr)
+    X(format_multiline_trailing_comma)
 
 struct XlspSourceConfig {
     XrCompileResources *resources;
@@ -66,10 +64,8 @@ static void config_clear(XlspConfig *config, bool application) {
     for (int i = 0; i < config->ignore_pattern_count; ++i)
         config_release(config->ignore_patterns[i].pattern, application);
     config_release(config->ignore_patterns, application);
-    config_release(config->log_path, application);
     config->ignore_patterns = NULL;
     config->ignore_pattern_count = config->ignore_pattern_capacity = 0;
-    config->log_path = NULL;
 }
 static XrXirStatus config_allocate(XrCompileResources *resources, size_t bytes,
     bool application, void **output) {
@@ -101,14 +97,6 @@ static XrXirStatus config_clone(XrCompileResources *resources, const XlspConfig 
     XlspConfig copy = *source;
     copy.ignore_patterns = NULL;
     copy.ignore_pattern_count = copy.ignore_pattern_capacity = 0;
-    copy.log_path = NULL;
-    size_t length = 0;
-    if (source->log_path) {
-        status = config_length(source->log_path, &length);
-        if (status == XR_XIR_OK)
-            status = config_string(resources, source->log_path, length, application, &copy.log_path);
-        if (status != XR_XIR_OK) goto done;
-    }
     if ((size_t)source->ignore_pattern_count > SIZE_MAX / sizeof(*copy.ignore_patterns)) {
         status = XR_XIR_OVERFLOW; goto done;
     }
@@ -123,6 +111,7 @@ static XrXirStatus config_clone(XrCompileResources *resources, const XlspConfig 
         const XlspIgnorePattern *pattern = &source->ignore_patterns[i];
         if (!pattern->pattern) { status = XR_XIR_BAD_STRUCTURE; goto done; }
         char *text = NULL;
+        size_t length = 0;
         status = config_length(pattern->pattern, &length);
         if (status == XR_XIR_OK)
             status = config_string(resources, pattern->pattern, length, application, &text);
@@ -189,17 +178,6 @@ static XrXirStatus config_parse(XlspSourceConfig *owner, XrTomlValue *table) {
     if (value) { if (!xtoml_is_bool(value)) return XR_XIR_BAD_STRUCTURE; owner->next.field = value->as.boolean; }
     CONFIG_BOOLS(READ_BOOL)
 #undef READ_BOOL
-    status = config_toml(xtoml_owned_get(table, "log_path", &value));
-    if (status != XR_XIR_OK) return status;
-    if (value) {
-        status = config_dom_string(value);
-        if (status != XR_XIR_OK) return status;
-        char *copy = NULL;
-        status = config_string(owner->resources, value->as.string, value->string_length, false, &copy);
-        if (status != XR_XIR_OK) return status;
-        xr_compile_resources_free(owner->next.log_path);
-        owner->next.log_path = copy;
-    }
     status = config_toml(xtoml_owned_get(table, "ignore", &value));
     return status != XR_XIR_OK || !value ? status : config_ignore(owner, value);
 }
@@ -208,9 +186,6 @@ XR_FUNC void xlsp_source_config_free(XlspSourceConfig *owner) {
     config_clear(&owner->base, false);
     config_clear(&owner->next, false);
     xr_compile_resources_free(owner);
-}
-XR_FUNC const XlspConfig *xlsp_source_config_view(const XlspSourceConfig *owner) {
-    return owner ? &owner->next : NULL;
 }
 XR_FUNC XrXirStatus xlsp_source_config_read(XrCompileResources *resources,
     const char *root_path, const XlspConfig *current,
@@ -269,13 +244,11 @@ static XrXirStatus config_matches(const XlspSourceConfig *owner, const XlspConfi
 #undef SAME_BOOL
     if (base->ignore_pattern_count != target->ignore_pattern_count) return XR_XIR_UNRESOLVED;
     bool same = false;
-    XrXirStatus status = config_same_string(base->log_path, target->log_path, &same);
-    if (status != XR_XIR_OK || !same) return status != XR_XIR_OK ? status : XR_XIR_UNRESOLVED;
     for (int i = 0; i < base->ignore_pattern_count; ++i) {
         const XlspIgnorePattern *a = &base->ignore_patterns[i], *b = &target->ignore_patterns[i];
         if (!b->pattern || a->is_glob != b->is_glob || a->is_dir_only != b->is_dir_only)
             return XR_XIR_UNRESOLVED;
-        status = config_same_string(a->pattern, b->pattern, &same);
+        XrXirStatus status = config_same_string(a->pattern, b->pattern, &same);
         if (status != XR_XIR_OK || !same) return status != XR_XIR_OK ? status : XR_XIR_UNRESOLVED;
     }
     return XR_XIR_OK;
@@ -292,4 +265,12 @@ XR_FUNC XrXirStatus xlsp_source_config_apply(const XlspSourceConfig *owner, Xlsp
     *target = candidate;
     config_clear(&old, true);
     return XR_XIR_OK;
+}
+XR_FUNC XrXirStatus xlsp_source_config_copy(XrCompileResources *resources, const XlspConfig *config,
+    XlspConfig *output) {
+    if (!resources || !config_valid(config) || !output) return XR_XIR_BAD_STRUCTURE;
+    return config_clone(resources, config, false, output);
+}
+XR_FUNC void xlsp_source_config_copy_free(XlspConfig *copy) {
+    if (copy) config_clear(copy, false);
 }

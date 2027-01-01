@@ -58,7 +58,7 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
         return true;
     }
     if (!source_instantiation(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_NOMINAL,owner->index,0}, &arguments) ||
-        !source_query_reference(ctx, path, binding, owner, XR_XIR_SOURCE_TYPE_USE)) return false;
+        !source_query_type_path(ctx, path, binding, owner)) return false;
     selected->method = method; selected->substitution = arguments.substitution;
     return true;
 }
@@ -241,7 +241,7 @@ static bool source_static_method_refused(SourceContext *ctx, SourceNode *site, X
     SourceCollectionText text = {message, 0, sizeof(message) - 1};
     const XrValueFormatSink sink = {&text, source_collection_write};
     const bool written = xr_value_format_text(sink, "a static method is called on its type, not on a value; write `") &&
-        source_type_text(ctx, sink, receiver, 0, false) && xr_value_format_text(sink, ".") &&
+        source_type_text(ctx, sink, receiver, false) && xr_value_format_text(sink, ".") &&
         xr_value_format_text(sink, method) && xr_value_format_text(sink, "(...)`");
     message[text.used] = '\0';
     return source_fail(ctx, site, XR_XIR_BAD_TYPE,

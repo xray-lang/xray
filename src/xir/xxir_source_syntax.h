@@ -81,7 +81,7 @@ typedef struct SourceForStmtForm {
 } SourceForStmtForm;
 typedef struct SourceForInStmtForm {
     const char *label, *item_name, *value_name;
-    XrNameSpan keyword_span;
+    XrNameSpan keyword_span, item_span, value_span;
     bool is_keyvalue, is_tuple_head, is_typed;
     SourceTypeRef *item_type;
     SourceNode *collection, *body;
@@ -299,6 +299,7 @@ typedef struct SourceAwaitExprForm {
 typedef struct SourceSelectStmtForm { SourceNode **cases; int case_count; } SourceSelectStmtForm;
 typedef struct SourceSelectCaseForm {
     const char *var_name;
+    XrNameSpan var_span;
     SourceNode *channel, *value, *body;
     XrSelectArmKind kind;
 } SourceSelectCaseForm;

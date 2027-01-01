@@ -488,8 +488,8 @@ static bool source_struct_field(SourceContext *ctx,SourceNode *node,XrXirType ty
         write==3?XR_XIR_SOURCE_READ_WRITE:write?XR_XIR_SOURCE_WRITE:XR_XIR_SOURCE_READ);
 }
 #include "xxir_source_struct_composition.inc.c"
-static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNode *path,
-    const char *const *names,SourceNode **values,int field_count,SourceTypeRef **type_args,int type_arg_count,SourceValue *value) {
+static bool source_struct_construct(SourceContext *ctx,SourceNode *node,const SourceStructLiteralForm *literal,SourceValue *value) {
+    SourceNode *path=literal->type_path;const int field_count=literal->field_count;
     SourceName *symbol=NULL,*binding=NULL;
     if(path&&source_is_name(path)) {
         binding=visible_name(ctx,source_variable_form(ctx, path).name);symbol=source_nominal_name(ctx,source_variable_form(ctx, path).name);
@@ -500,26 +500,27 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNo
         if(binding&&binding->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,binding,source_member_access_form(ctx, path).name);
         else if(!binding)symbol=source_json_nominal(ctx,space,source_member_access_form(ctx, path).name);
     }
-    if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||type_arg_count<0||field_count<0)
+    if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||literal->type_arg_count<0||field_count<0)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,!symbol&&!binding?"E0351: there is no type with this name here":
             "E0352: a struct literal needs the name of a struct");
     XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,symbol->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
     uint32_t explicit_count=0;
-    if(field_count && (!names || !values))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
-    for(int f=0;f<field_count;++f)explicit_count+=names[f]!=NULL;
+    if(field_count && (!literal->field_names || !literal->field_values || !literal->field_name_spans))
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
+    for(int f=0;f<field_count;++f)explicit_count+=literal->field_names[f]!=NULL;
     XrXirTypedNominalPlan plan={0};const char *reason=NULL;
     XrXirTypedNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
         .count=explicit_count,.kind=XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL,.application_pending=true};
     XrXirStatus status=xr_xir_typed_body_nominal_begin(ctx->typed_body,&input,ctx->request,&plan,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     XrXirType instance_type;
-    if(!source_nominal_apply(ctx,symbol,type_args,(uint32_t)type_arg_count,&instance_type)||
+    if(!source_nominal_apply(ctx,symbol,literal->type_args,(uint32_t)literal->type_arg_count,&instance_type)||
         !source_hir_nominal_shape(ctx,node,instance_type,&shape,&info))return false;
     status=xr_xir_typed_body_nominal_apply(ctx->typed_body,plan,shape,ctx->request,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);
-    if(!source_struct_components(ctx,node,symbol,shape,plan,names,values,(uint32_t)field_count))return false;
+    if(!source_struct_components(ctx,node,symbol,shape,plan,literal))return false;
     for(uint32_t f=0;f<info.count;++f) {
         bool missing=false;status=xr_xir_typed_body_nominal_missing(ctx->typed_body,plan,f,ctx->request,&missing,&reason);
         if (!source_hir_nominal_status(ctx, node, status, reason))
@@ -533,18 +534,17 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNo
             (XrXirSourceRange){ctx->module,0,0,0,0},ctx->nominal_members[symbol->index][f],XR_XIR_SOURCE_READ))return false;
     }
     XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
-    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_reference(ctx,path,binding,symbol,XR_XIR_SOURCE_TYPE_USE)&&
+    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_type_path(ctx,path,binding,symbol)&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }
 static bool source_struct_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     if (source_is(node, XR_HIR_NODE_AGGREGATE)) {
         SourceStructLiteralForm literal = source_struct_literal_form(ctx, node);
-        return source_struct_construct(ctx, node, literal.type_path, literal.field_names,
-            literal.field_values, literal.field_count, literal.type_args, literal.type_arg_count, value);
+        return source_struct_construct(ctx, node, &literal, value);
     }
     SourceEnumConstructForm literal = source_enum_construct_form(ctx, node);
-    return source_struct_construct(ctx, node, literal.type_path, literal.field_names,
-        literal.field_values, literal.field_count, NULL, 0, value);
+    literal.type_args = NULL; literal.type_arg_count = 0;
+    return source_struct_construct(ctx, node, &literal, value);
 }
 static bool source_struct_get_value(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
     uint32_t index; XrXirType type;

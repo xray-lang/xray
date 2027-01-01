@@ -40,7 +40,7 @@ XR_FUNC XrXirStatus xlsp_source_workspace_inlay_bindings(XlspSourceWorkspace *wo
     if(!workspace||!uri||length==SIZE_MAX||!options||!out||*out)return XR_XIR_BAD_STRUCTURE;
     XlspSyntaxSnapshot *syntax=NULL;XlspSourceCallArguments *arguments=NULL;XrJsonValue *types=NULL,*parameters=NULL;
     XrXirStatus status=XR_XIR_UNRESOLVED;
-    for(size_t i=0;i<workspace->count;++i) {
+    for(size_t i=0;i<workspace->compiled;++i) {
         bool contains=false;status=xlsp_source_snapshot_contains(workspace->snapshots[i],uri,length,&contains);
         if(status!=XR_XIR_OK)goto done;
         if(!contains)continue;
@@ -48,26 +48,14 @@ XR_FUNC XrXirStatus xlsp_source_workspace_inlay_bindings(XlspSourceWorkspace *wo
         XlspSourceDocument document={0};status=xlsp_source_snapshot_document(workspace->snapshots[i],uri,length,&document);
         if(status!=XR_XIR_OK)goto done;
         if(options->types) {
-            XlspSourceTypeHintRequest request={workspace->context.resources,workspace->snapshots,workspace->count,document,options->range};
+            XlspSourceTypeHintRequest request={workspace->context.resources,workspace->snapshots,workspace->compiled,document,options->range};
             status=xlsp_source_type_hints_many_json(&request,&types);if(status!=XR_XIR_OK)goto done;
         } else {types=xjson_new_array();if(!types){status=XR_XIR_OUT_OF_MEMORY;goto done;}}
         if(options->parameters) {
-            XrParseStatus parsed=xlsp_source_syntax_build(workspace->session,&document,&syntax);
-            if(parsed!=XR_PARSE_OK&&parsed!=XR_PARSE_RECOVERED) {
-                switch(parsed) {
-                case XR_PARSE_BUDGET: status=XR_XIR_BUDGET;break;
-                case XR_PARSE_MEMORY_LIMIT: status=XR_XIR_MEMORY_LIMIT;break;
-                case XR_PARSE_OVERFLOW: status=XR_XIR_OVERFLOW;break;
-                case XR_PARSE_CANCELLED: status=XR_XIR_CANCELLED;break;
-                case XR_PARSE_DEADLINE: status=XR_XIR_DEADLINE;break;
-                case XR_PARSE_CLOCK_FAILURE: status=XR_XIR_CLOCK_FAILURE;break;
-                case XR_PARSE_OUT_OF_MEMORY: status=XR_XIR_OUT_OF_MEMORY;break;
-                default: status=XR_XIR_BAD_STRUCTURE;break;
-                }
-                goto done;
-            }
+            status=xlsp_source_parse_status(xlsp_source_syntax_build(workspace->session,&document,&syntax));
+            if(status!=XR_XIR_OK)goto done;
             status=xlsp_source_syntax_arguments(syntax,&arguments);if(status!=XR_XIR_OK)goto done;
-            XlspSourceParameterHintRequest request={workspace->context.resources,workspace->snapshots,workspace->count,arguments,options->range};
+            XlspSourceParameterHintRequest request={workspace->context.resources,workspace->snapshots,workspace->compiled,arguments,options->range};
             status=xlsp_source_parameter_hints_many_json(&request,&parameters);if(status!=XR_XIR_OK)goto done;
             status=workspace_hint_join(workspace->context.resources,types,parameters);if(status!=XR_XIR_OK)goto done;
         } else {status=workspace_hint_sort(workspace->context.resources,types);if(status!=XR_XIR_OK)goto done;}

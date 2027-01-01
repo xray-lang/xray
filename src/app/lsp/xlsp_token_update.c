@@ -36,7 +36,7 @@ failed:
 XR_FUNC bool xlsp_token_update_matches(XrLspServer *server, const XlspTokenUpdate *update) {
     if (!server || !update || !update->tokens || !update->uri || update->previous_result_id == UINT32_MAX) return false;
     XrLspDocument *doc = xlsp_document_store_get(server->doc_table, update->uri);
-    return doc && doc->server == server && doc->version == update->version &&
+    return doc && doc->server == server && xlsp_source_buffer_version(doc->buffer) == update->version &&
         doc->sem_token_result_id == update->previous_result_id;
 }
 XR_FUNC bool xlsp_token_update_commit(XrLspServer *server, XlspTokenUpdate *update) {

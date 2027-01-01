@@ -5,930 +5,330 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_server.c - LSP server implementation
+ * xlsp_server.c - The state of a session and the loop that owns it
+ *
+ * KEY CONCEPT:
+ *   One thread owns the server. It waits on one queue, which receives the
+ *   messages of the client and the finished work of the other threads, and it
+ *   handles one entry at a time.
  */
-
-#include "../../base/xresource_limits.h"
 #include "xlsp_server.h"
-#include "xlsp_protocol_output.h"
-#include "xlsp_method_table.h"
-#include "xlsp_pending_requests.h"
-#include "xlsp_request_cancel.h"
-#include "xlsp_source_task.h"
-#include "xlsp_document_owner.h"
-#include "xlsp_source_workspace.h"
-#include "xlsp_source_request.h"
-#include "xlsp_navigation.h"
-#include "xlsp_source_syntax.h"
-#include <limits.h>
-#include "../../api/xsource_compile.h"
-#include "xlsp_cycle_report.h"
-#include "../../base/xjson_parse.h"
-#include "xlsp_analysis.h"
-#include "xlsp_ast_utils.h"
-#include "xlsp_workspace.h"
-#include "xlsp_index_pool.h"
-#include "xlsp_source_index_store.h"
-#include "../../base/xjson.h"
-#include "xlsp_cache.h"
-#include "../../frontend/analyzer/xanalyzer.h"
-#include "../../toolchain/xcompiler_session.h"
-#include "xlsp_semantic_tokens.h"
-#include "xlsp_inlay_hints.h"
-#include "xlsp_imports.h"
-#include "xlsp_folding.h"
-#include "xlsp_code_action.h"
-#include "xlsp_call_hierarchy.h"
-#include "xlsp_extra_handlers.h"
-#include "xlsp_utils.h"
-#include "../../frontend/parser/xast_nodes.h"
-#include "../../base/xhash.h"
-#include "../../base/xutf8.h"
-#include "../../os/os_poll.h"  // Cross-platform poll abstraction
-#include "xray_version.h"
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
-#include <stdarg.h>
-#include "../../base/xmalloc.h"
-#include "../../base/xchecks.h"
-#include "../../os/os_time.h"
-
-// Get monotonic time in milliseconds
-static uint64_t get_monotonic_ms(void) {
-    return xr_time_monotonic_ms();
-}
-
-// Handler implementations extracted into separate files
+#include "xlsp_async.h"
 #include "xlsp_handlers_lifecycle.h"
-#include "xlsp_handlers_workspace.h"
 #include "xlsp_handlers_textdoc.h"
+#include "xlsp_handlers_workspace.h"
+#include "xlsp_index_json.h"
+#include "xlsp_index_pool.h"
+#include "xlsp_protocol_output.h"
+#include "xlsp_requests.h"
+#include "xlsp_source_index_store.h"
+#include "xlsp_workspace.h"
+#include "../../api/xsource_compile.h"
+#include "../../base/xchecks.h"
+#include "../../base/xmalloc.h"
+#include <stdio.h>
+#include <string.h>
 
-// Thread-local server pointer for logging (set before each operation)
-static _Thread_local XrLspServer *tls_server = NULL;
-
-void xlsp_set_log_server(XrLspServer *server) {
-    tls_server = server;
-}
-
-/* void(*)(void*) wrapper — avoids UB from calling through
- * an incompatible function pointer type. */
-static void set_log_server_wrapper(void *ctx) {
-    xlsp_set_log_server((XrLspServer *) ctx);
-}
-
-// Default log path (can be overridden by XRAY_LSP_LOG env var or xray.toml)
-#define XLSP_DEFAULT_LOG_PATH "/tmp/xray_lsp.log"
-
-// Get log path from configuration or environment
-static const char *get_log_path(XrLspServer *server) {
-    // 1. Environment variable takes highest priority
-    const char *env_path = getenv("XRAY_LSP_LOG");
-    if (env_path) {
-        if (strcmp(env_path, "none") == 0 || strcmp(env_path, "0") == 0) {
-            return NULL;  // Disable file logging
-        }
-        return env_path;
-    }
-
-    // 2. Config from xray.toml
-    if (server && server->config.log_path) {
-        if (server->config.log_path[0] == '\0') {
-            return XLSP_DEFAULT_LOG_PATH;  // Empty string means default
-        }
-        if (strcmp(server->config.log_path, "none") == 0) {
-            return NULL;  // Disable file logging
-        }
-        return server->config.log_path;
-    }
-
-    // 3. Default path
-    return XLSP_DEFAULT_LOG_PATH;
-}
-
-void lsp_log(const char *fmt, ...) {
-    XrLspServer *server = tls_server;
-
-    // Open log file on first call (per-server)
-    if (server && !server->log_file && !server->log_file_checked) {
-        server->log_file_checked = true;
-        const char *log_path = get_log_path(server);
-        if (log_path) {
-            server->log_file = fopen(log_path, "a");
-            if (!server->log_file) {
-                fprintf(stderr, "[xray-lsp] Warning: Cannot open log file: %s\n", log_path);
-            }
-        }
-    }
-
-    va_list args;
-    va_start(args, fmt);
-
-    // Print to stderr (unless disabled in config)
-    bool log_to_stderr = !server || server->config.log_to_stderr;
-    if (log_to_stderr) {
-        va_list args_copy;
-        va_copy(args_copy, args);
-        fprintf(stderr, "[xray-lsp] ");
-        vfprintf(stderr, fmt, args_copy);
-        fprintf(stderr, "\n");
-        fflush(stderr);
-        va_end(args_copy);
-    }
-
-    // Also log to file with timestamp
-    FILE *log_file = server ? server->log_file : NULL;
-    if (log_file) {
-        time_t now = time(NULL);
-        struct tm *tm_info = localtime(&now);
-        char time_buf[32];
-        strftime(time_buf, sizeof(time_buf), "%H:%M:%S", tm_info);
-
-        fprintf(log_file, "[%s] ", time_buf);
-        vfprintf(log_file, fmt, args);
-        fprintf(log_file, "\n");
-        fflush(log_file);
-    }
-
-    va_end(args);
-}
+enum { SERVER_INPUT = 0, SERVER_OUTPUT = 1 };
 
 // ============================================================================
-// Document Hash Table Operations (O(1) lookup by URI)
+// Session state
 // ============================================================================
 
-XrLspServer *xlsp_server_new(void) {
-    XrLspServer *server = xr_calloc(1, sizeof(XrLspServer));
-    if (!server)
-        return NULL;
-
-    server->transport = xlsp_transport_stdio();
-    if (!server->transport) {
-        xr_free(server);
-        return NULL;
-    }
-
-    // Create isolate for parsing
-    XrVMConfig params = {0};
-    server->isolate = xray_vm_new_full(&params);
-    if (!server->isolate) {
-        lsp_log("Warning: Failed to create isolate, parser features limited");
-    }
-
-    // Enable all capabilities by default
-    server->capabilities.completion = true;
-    server->capabilities.hover = true;
-    server->capabilities.definition = true;
-    server->capabilities.references = true;
-    server->capabilities.document_symbol = true;
-    server->capabilities.formatting = true;
-    server->capabilities.rename = true;
-
-    // Create document hash table
+static void server_default_config(XlspConfig *config) {
+    *config = (XlspConfig){
+        .diagnostic_debounce_ms = 300,
+        .diagnostics_enabled = true,
+        .format_tab_size = 4,
+        .format_max_line_length = 100,
+        .format_insert_spaces = true,
+        .format_align_branch_arrows = true,
+        .format_multiline_trailing_comma = true,
+    };
+}
+XR_FUNC XrLspServer *xlsp_server_new(void) {
+    XrLspServer *server = xr_calloc(1, sizeof(*server));
+    if (!server) return NULL;
+    server_default_config(&server->config);
+    server->output = (XlspOutput){.fd = SERVER_OUTPUT, .connected = true};
     server->doc_table = xlsp_document_store_new(xlsp_document_destroy);
-    if (!server->doc_table) {
-        xlsp_transport_free(server->transport);
-        if (server->isolate)
-            xray_vm_delete(server->isolate);
-        xr_free(server);
+    server->async = xlsp_async_new();
+    XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
+    if (!server->doc_table || !server->async ||
+        xr_compile_resources_new(&limits, &server->index_resources) != XR_COMPILE_RESOURCE_OK ||
+        xlsp_source_index_store_new(server->index_resources, &server->source_index) != XR_XIR_OK) {
+        xlsp_server_free(server);
         return NULL;
     }
-
-    // Create workspace-level analyzer (unified index for all cross-file features)
-    XrCompilerSession *session = xr_compiler_session_current_for_isolate(server->isolate);
-    server->workspace_analyzer = xa_analyzer_new(session);
-    if (!server->workspace_analyzer) {
-        lsp_log("Warning: Failed to create workspace analyzer");
-    }
-
-    // Shallow workspace-wide symbol index (parallel-populated, no type memory).
-    XrCompileResourceLimits index_limits=(XrCompileResourceLimits)XR_RESOURCE_SANDBOX_COMPILER_LIMITS;
-    if(xr_compile_resources_new(&index_limits,&server->index_resources)!=XR_COMPILE_RESOURCE_OK||
-       xlsp_source_index_store_new(server->index_resources,&server->source_index)!=XR_XIR_OK) {
-        xlsp_server_free(server);return NULL;
-    }
-
-    // Create background task system.
-    // Pass the log-server init hook so the worker thread shares the same
-    // log file / stderr routing as the main loop. The hook is installed
-    // before pthread_create inside xlsp_async_new to avoid a data race.
-    server->async = xlsp_async_new(set_log_server_wrapper, server);
-    if (!server->async) {
-        lsp_log("Warning: Failed to create async worker, background tasks disabled");
-    }
-
-    // Default configuration
-    server->config.diagnostic_debounce_ms = 300;
-    server->config.diagnostics_enabled = true;
-    server->config.completion_max_items = 100;
-    server->config.format_tab_size = 4;
-    server->config.format_max_line_length = 100;
-    server->config.format_insert_spaces = true;
-    server->config.format_align_branch_arrows = true;
-    server->config.format_align_enum_values = false;
-    server->config.format_align_struct_fields = false;
-    server->config.format_align_trailing_comments = false;
-    server->config.format_wrap_long_lines = false;
-    server->config.format_multiline_trailing_comma = true;
-    server->config.inlay_hints_type_annotations = true;
-    server->config.inlay_hints_parameter_names = true;
-
-    // Logging defaults
-    server->config.log_path = NULL;       // NULL = use default path
-    server->config.log_to_stderr = true;  // Always log to stderr by default
-
-    // Load default ignore patterns
-    xlsp_config_load_defaults(&server->config);
-
     return server;
 }
-
-void xlsp_server_free(XrLspServer *server) {
-    if (!server)
-        return;
-
-    server->exit_received=true;
-    if(server->async) {
-        xlsp_async_cancel_all(server->async);xlsp_async_free(server->async);server->async=NULL;
-    }
-
-    xlsp_source_workspace_free(server->source_workspace);
-    server->source_workspace = NULL;
-
-    /* Analyzer symbols borrow document URI storage, while graph dependency
-     * scopes borrow graph AST storage. Tear the graph/analyzer relationship
-     * down before either owner is released. */
-    xlsp_analysis_release_module_graph(server);
-
-    // Free document hash table (frees all documents)
-    if (server->doc_table) {
-        xlsp_document_store_free(server->doc_table);
-    }
-
-    // Free workspace folders
-    for (int i = 0; i < server->workspace_folder_count; i++) {
+XR_FUNC void xlsp_server_free(XrLspServer *server) {
+    if (!server) return;
+    server->exit_received = true;
+    /* The threads that fill the queue end before the queue does. */
+    xlsp_reader_stop(server->reader);
+    xlsp_index_pool_free(server->index_pool);
+    xlsp_async_free(server->async);
+    xlsp_diagnostics_free(&server->diagnostics);
+    xlsp_document_store_free(server->doc_table);
+    for (int i = 0; i < server->workspace_folder_count; ++i) {
         xr_free(server->workspace_folders[i].uri);
         xr_free(server->workspace_folders[i].name);
         xr_free(server->workspace_folders[i].path);
     }
-
-    xlsp_transport_free(server->transport);
-
-    if (server->workspace_analyzer) {
-        xa_analyzer_free(server->workspace_analyzer);
-    }
-
-    if (server->async) {
-        xlsp_async_free(server->async);
-    }
-
-    // Free parallel index pool
-    if (server->index_pool) {
-        xlsp_index_pool_free(server->index_pool);
-    }
-
-    if (server->isolate) {
-        xray_vm_delete(server->isolate);
-    }
-
-    // Free method dispatch table
-    xlsp_method_table_free(server);
-
-    // Close log file
-    if (server->log_file) {
-        fclose(server->log_file);
-    }
-
-    // Free exports cache (handled by xlsp_imports)
-    xlsp_free_exports_cache(server);
-
-    // Free ignore patterns
     xlsp_config_free_ignores(&server->config);
-
-    // Free log path
-    if (server->config.log_path) {
-        xr_free(server->config.log_path);
-    }
-
-    if (server->index_progress_token) {
-        xr_free(server->index_progress_token);
-        server->index_progress_token = NULL;
-    }
-
-    // Free pending diagnostics queue
-    xr_free(server->pending_diag);
-
-    // Free the shallow workspace symbol index
-    if (server->source_index) {
-        xlsp_source_index_store_free(server->source_index);
-        server->source_index = NULL;
-    }
-    xr_compile_resources_release(server->index_resources);server->index_resources=NULL;
-
-    // Release any still-live string ids in the pending-request ring
-    // buffer. After a clean shutdown the ring is usually empty, but
-    // abrupt disconnects can leave entries behind; failing to free
-    // their owned strings would leak on exit.
-    for (int i = 0; i < MAX_PENDING_REQUESTS; i++) {
-        xlsp_request_id_free(&server->pending_requests.requests[i].id);
-    }
-
+    xr_free(server->index_progress_token);
+    xlsp_source_index_store_free(server->source_index);
+    xr_compile_resources_release(server->index_resources);
     xr_free(server);
 }
-
-// ---------------------------------------------------------------------------
-// Response / error emitters
-// ---------------------------------------------------------------------------
-
-static void send_protocol_message(XrLspServer *server, XrJsonValue *message) {
-    XrXirStatus status = xlsp_protocol_write_owned(server, message);
-    if (status != XR_XIR_OK && server) {
-        server->exit_received = true; lsp_log("Protocol publication failed: %u", (unsigned)status);
-    }
+XR_FUNC void xlsp_server_sources_changed(XrLspServer *server, XlspCheckTime when) {
+    ++server->source_revision;
+    xlsp_requests_outdate(server);
+    xlsp_diagnostics_schedule(server, when);
 }
-static void send_response(XrLspServer *server,const XlspRequestId *id,XrJsonValue *result) {
-    XrJsonValue *message=NULL;
-    XlspProtocolStatus status=xlsp_protocol_response(id,&result,&message);
-    xjson_free(result);
-    if(status!=XLSP_PROTOCOL_OK){server->exit_received=true;lsp_log("Response preparation failed: %u",(unsigned)status);return;}
-    send_protocol_message(server,message);
-}
-static void send_error(XrLspServer *server,const XlspRequestId *id,int code,const char *description) {
-    XrJsonValue *message=NULL;XlspProtocolStatus status=xlsp_protocol_error(id,code,description,&message);
-    if(status!=XLSP_PROTOCOL_OK){server->exit_received=true;lsp_log("Error preparation failed: %u",(unsigned)status);return;}
-    send_protocol_message(server,message);
+XR_FUNC void xlsp_server_fail(XrLspServer *server, const char *what, unsigned status) {
+    if (server->exit_received) return;
+    server->exit_received = true;
+    lsp_log("The session ends: %s (status %u)", what, status);
+    fprintf(stderr, "xray lsp: %s (status %u)\n", what, status);
 }
 
-// Send a notification.
+// ============================================================================
+// Messages of the server
+// ============================================================================
+
+static void server_sent(XrLspServer *server, XrXirStatus status) {
+    if (status != XR_XIR_OK) xlsp_server_fail(server, "a message cannot be sent", (unsigned)status);
+}
 XR_FUNC void xlsp_send_notification(XrLspServer *server, const char *method, XrJsonValue *params) {
-    XrXirStatus status = xlsp_protocol_send_notification(server, method, params);
-    if (status != XR_XIR_OK && server) {
-        server->exit_received = true; lsp_log("Notification publication failed: %u", (unsigned)status);
-    }
+    server_sent(server, xlsp_protocol_send_notification(server, method, params));
 }
-
-// Server-initiated requests spend an ID only after complete local publication.
 XR_FUNC void xlsp_send_request(XrLspServer *server, const char *method, XrJsonValue *params) {
-    XrXirStatus status = xlsp_protocol_send_request(server, method, params);
-    if (status != XR_XIR_OK && server) {
-        server->exit_received = true; lsp_log("Server request publication failed: %u", (unsigned)status);
-    }
+    server_sent(server, xlsp_protocol_send_request(server, method, params));
+}
+XR_FUNC void xlsp_send_reply(XrLspServer *server, const XlspRequestId *id, XrJsonValue *result) {
+    server_sent(server, xlsp_protocol_reply(server, id, result));
+}
+XR_FUNC void xlsp_send_refusal(XrLspServer *server, const XlspRequestId *id, int code, const char *reason) {
+    server_sent(server, xlsp_protocol_refuse(server, id, code, reason));
 }
 
-// ============================================================================
-// Request Cancellation Support ($/cancelRequest)
-// ============================================================================
-
-// Add a pending request to track (ring buffer: O(1) insert).
-// Takes ownership of id (moves it into the slot). `method` is a static
-// string from the dispatch table and is stored by reference.
-static bool pending_request_add(XrLspServer *server, XlspRequestId id, const char *method) {
-    return xlsp_pending_request_add(&server->pending_requests, id, method, get_monotonic_ms());
+/* Takes the value, which is NULL for the request that creates the token. */
+static void progress_send(XrLspServer *server, const char *token, XrJsonValue *value, bool built) {
+    XrJsonValue *params = xjson_new_object();
+    built = built && params && index_json_member(params, "token", xjson_new_string(token));
+    if (!built) xjson_free(value);
+    else if (value) built = index_json_member(params, "value", value);
+    if (!built) {
+        xjson_free(params);
+        xlsp_server_fail(server, "no memory for a progress message", (unsigned)XR_XIR_OUT_OF_MEMORY);
+    } else if (value) xlsp_send_notification(server, "$/progress", params);
+    else xlsp_send_request(server, "window/workDoneProgress/create", params);
 }
-
-static void pending_request_remove(XrLspServer *server, const XlspRequestId *id) {
-    xlsp_pending_request_remove(&server->pending_requests, id);
+static bool progress_value(const char *kind, const char *message, XrJsonValue **output) {
+    XrJsonValue *value = xjson_new_object();
+    *output = value;
+    return value && index_json_member(value, "kind", xjson_new_string(kind)) &&
+        (!message || index_json_member(value, "message", xjson_new_string(message)));
 }
-
-static bool pending_request_is_cancelled(XrLspServer *server, const XlspRequestId *id) {
-    XlspPendingRequest *pending = xlsp_pending_request_find(&server->pending_requests, id);
-    return pending && pending->cancelled;
-}
-
-// Handle $/cancelRequest notification
-static void handle_cancel_request(XrLspServer *server, XrJsonValue *params) {
-    if (!params)
-        return;
-
-    // params itself carries the id to cancel, same number-or-string
-    // shape as an original request's id.
-    XlspRequestId target={0};
-    XlspProtocolStatus parsed=xlsp_request_id_parse(params,&target);
-    if(parsed!=XLSP_PROTOCOL_OK||!xlsp_request_id_valid(&target)){xlsp_request_id_free(&target);return;}
-
-    bool found = xlsp_request_cancel(server, &target);
-    lsp_log("Cancellation %s for request %s", found ? "recorded" : "ignored", xlsp_request_id_debug(&target));
-    xlsp_request_id_free(&target);
-}
-
-// LSP error codes
-#define LSP_ERROR_REQUEST_CANCELLED -32800
-
-static int source_request_mode(const char *method) {
-    if(!strcmp(method,"textDocument/definition"))return 0;
-    if(!strcmp(method,"textDocument/references"))return 1;
-    if(!strcmp(method,"textDocument/documentHighlight"))return 2;
-    if(!strcmp(method,"textDocument/hover"))return 3;
-    if(!strcmp(method,"textDocument/prepareCallHierarchy"))return 4;
-    if(!strcmp(method,"callHierarchy/incomingCalls"))return 5;
-    if(!strcmp(method,"callHierarchy/outgoingCalls"))return 6;
-    if(!strcmp(method,"textDocument/prepareTypeHierarchy"))return 7;
-    if(!strcmp(method,"typeHierarchy/supertypes"))return 8;
-    if(!strcmp(method,"typeHierarchy/subtypes"))return 9;
-    if(!strcmp(method,"textDocument/codeLens"))return 10;
-    if(!strcmp(method,"textDocument/semanticTokens/full"))return 11;
-    if(!strcmp(method,"textDocument/semanticTokens/full/delta"))return 12;
-    if(!strcmp(method,"textDocument/semanticTokens/range"))return 13;
-    if(!strcmp(method,"textDocument/documentLink"))return 14;
-    if(!strcmp(method,"textDocument/signatureHelp"))return 15;
-    if(!strcmp(method,"textDocument/foldingRange"))return 17;
-    if(!strcmp(method,"textDocument/selectionRange"))return 18;
-    if(!strcmp(method,"textDocument/documentSymbol"))return 19;
-    if(!strcmp(method,"textDocument/formatting"))return 20;
-    if(!strcmp(method,"textDocument/onTypeFormatting"))return 21;
-    if(!strcmp(method,"textDocument/rename"))return 23;
-    if(!strcmp(method,"textDocument/prepareRename"))return 24;
-    if(!strcmp(method,"workspace/symbol"))return 22;
-    return -1;
-}
-static bool source_request_submit(XrLspServer *server, const XlspRequestId *id, XrJsonValue *params, unsigned mode) {
-    XrXirStatus status = xlsp_source_task_submit(server, id, params, mode);
-    if (status == XR_XIR_OK) return true;
-    send_error(server, id, -32603, "Source request admission failed"); return false;
-}
-
-// ============================================================================
-// Progress Reporting
-// ============================================================================
-
-// Begin progress reporting (with optional cancellation support).
-// The token counter lives on the server (see XrLspServer::progress_token_counter)
-// so that multiple concurrent XrLspServer instances do not collide on token names.
-static char *progress_begin_ex(XrLspServer *server, const char *title, const char *message,
-                               bool cancellable) {
-    XR_DCHECK(server != NULL, "progress_begin_ex: NULL server");
+XR_FUNC char *xlsp_progress_begin(XrLspServer *server, const char *title, const char *message, bool cancellable) {
+    if (!server->client.work_done_progress) return NULL;
     char token[32];
-    snprintf(token, sizeof(token), "xlsp-progress-%d", ++server->progress_token_counter);
-
-    // Create progress token
-    XrJsonValue *create_params = xjson_new_object();
-    xjson_object_set(create_params, "token", xjson_new_string(token));
-    xlsp_send_request(server, "window/workDoneProgress/create", create_params);
-
-    // Send begin notification
-    XrJsonValue *params = xjson_new_object();
-    xjson_object_set(params, "token", xjson_new_string(token));
-
-    XrJsonValue *value = xjson_new_object();
-    xjson_object_set(value, "kind", xjson_new_string("begin"));
-    xjson_object_set(value, "title", xjson_new_string(title));
-    if (message) {
-        xjson_object_set(value, "message", xjson_new_string(message));
-    }
-    xjson_object_set(value, "cancellable", xjson_new_bool(cancellable));
-    xjson_object_set(value, "percentage", xjson_new_number(0));
-    xjson_object_set(params, "value", value);
-
-    xlsp_send_notification(server, "$/progress", params);
-
-    return xr_strdup(token);
+    snprintf(token, sizeof(token), "xray-progress-%d", ++server->progress_token_counter);
+    char *name = xr_strdup(token);
+    if (!name) return NULL;
+    progress_send(server, token, NULL, true);
+    XrJsonValue *value = NULL;
+    bool built = progress_value("begin", message, &value) &&
+        index_json_member(value, "title", xjson_new_string(title)) &&
+        index_json_member(value, "cancellable", xjson_new_bool(cancellable)) &&
+        index_json_member(value, "percentage", xjson_new_number(0));
+    progress_send(server, token, value, built);
+    return name;
 }
-
-// Begin progress reporting (public API, with cancellation support)
-char *xlsp_progress_begin(XrLspServer *server, const char *title, const char *message,
-                          bool cancellable) {
-    return progress_begin_ex(server, title, message, cancellable);
+XR_FUNC void xlsp_progress_report(XrLspServer *server, const char *token, const char *message, int percentage) {
+    if (!token) return;
+    XrJsonValue *value = NULL;
+    bool built = progress_value("report", message, &value) &&
+        index_json_member(value, "percentage", xjson_new_number(percentage));
+    progress_send(server, token, value, built);
 }
-
-// Report progress (public API)
-void xlsp_progress_report(XrLspServer *server, const char *token, const char *message,
-                          int percentage) {
-    if (!server || !token)
-        return;
-
-    XrJsonValue *params = xjson_new_object();
-    xjson_object_set(params, "token", xjson_new_string(token));
-
-    XrJsonValue *value = xjson_new_object();
-    xjson_object_set(value, "kind", xjson_new_string("report"));
-    if (message) {
-        xjson_object_set(value, "message", xjson_new_string(message));
-    }
-    if (percentage >= 0) {
-        xjson_object_set(value, "percentage", xjson_new_number(percentage));
-    }
-    xjson_object_set(params, "value", value);
-
-    xlsp_send_notification(server, "$/progress", params);
-}
-
-// End progress reporting (public API)
-void xlsp_progress_end(XrLspServer *server, const char *token, const char *message) {
-    if (!server || !token)
-        return;
-
-    XrJsonValue *params = xjson_new_object();
-    xjson_object_set(params, "token", xjson_new_string(token));
-
-    XrJsonValue *value = xjson_new_object();
-    xjson_object_set(value, "kind", xjson_new_string("end"));
-    if (message) {
-        xjson_object_set(value, "message", xjson_new_string(message));
-    }
-    xjson_object_set(params, "value", value);
-
-    xlsp_send_notification(server, "$/progress", params);
+XR_FUNC void xlsp_progress_end(XrLspServer *server, const char *token, const char *message) {
+    if (!token) return;
+    XrJsonValue *value = NULL;
+    bool built = progress_value("end", message, &value);
+    progress_send(server, token, value, built);
 }
 
 // ============================================================================
-// Diagnostic Debounce
+// Messages of the client
 // ============================================================================
 
-// Check and publish diagnostics for documents in the pending queue.
-// O(K) where K = pending count, instead of O(N) full table scan.
-static void flush_pending_diagnostics(XrLspServer *server) {
-    if (!server->config.diagnostics_enabled)
-        return;
-    if (server->pending_diag_count == 0)
-        return;
-
-    uint64_t now = get_monotonic_ms();
-    int write = 0;
-
-    for (int i = 0; i < server->pending_diag_count; i++) {
-        XrLspDocument *doc = server->pending_diag[i];
-        if (doc && doc->diagnostic_deadline > 0 && now >= doc->diagnostic_deadline) {
-            doc->diagnostic_deadline = 0;
-            doc->diag_pending = false;
-            lsp_log("Diagnostic debounce: publishing for %s", doc->uri);
-            xlsp_publish_diagnostics(server, doc);
-        } else if (doc && doc->diagnostic_deadline > 0) {
-            // Not yet ready, keep in queue
-            server->pending_diag[write++] = doc;
-        } else {
-            // deadline == 0 means already published or cancelled, drop
-            if (doc)
-                doc->diag_pending = false;
-        }
-    }
-    server->pending_diag_count = write;
-}
-
-// ============================================================================
-// Method Dispatch Table (O(1) lookup instead of if-else chain)
-// ============================================================================
-
-static void finish_request_handler(XrLspServer *server, const XlspRequestId *id,
-    LspRequestHandler handler, XrJsonValue *result) {
-    // Check if cancelled during execution
-    if (pending_request_is_cancelled(server, id)) {
-        lsp_log("Request %s was cancelled during execution",
-                xlsp_request_id_debug(id));
-        send_error(server, id, LSP_ERROR_REQUEST_CANCELLED, "Request cancelled");
-        if (result)
-            xjson_free(result);
-    } else if (server->source_failure.stage) {
-        char message[128];
-        int code = (handler == xlsp_handle_lc_shutdown ||
-                handler == xlsp_handle_td_completion_resolve) &&
-            server->source_failure.status == XR_XIR_BAD_STRUCTURE ? -32602 : -32603;
-        snprintf(message, sizeof(message), "%s failed (stage=%u status=%u)",
-            handler == xlsp_handle_td_completion_resolve ? "Completion resolve" : "Source query",
-            server->source_failure.stage, server->source_failure.status);
-        send_error(server, id, code, message);
-        xjson_free(result);
-    } else if (handler == xlsp_handle_td_formatting &&
-               server->formatting_failure.stage) {
-        char message[128];
-        snprintf(message, sizeof(message), "Formatting failed (stage=%u status=%u)",
-            server->formatting_failure.stage, server->formatting_failure.status);
-        send_error(server, id, -32603, message);
-        xjson_free(result);
-    } else {
-        send_response(server, id, result);
-    }
-}
-
-// Method dispatch table (sorted by frequency for cache locality)
-static const LspMethodEntry lsp_methods[] = {
-    // High-frequency methods first
-    {"textDocument/completion", xlsp_handle_td_completion, NULL},
-    {"completionItem/resolve", xlsp_handle_td_completion_resolve, NULL},
-    {"textDocument/hover", xlsp_handle_td_hover, NULL},
-    {"textDocument/didChange", NULL, xlsp_handle_td_did_change},
-    {"textDocument/didOpen", NULL, xlsp_handle_td_did_open},
-    {"textDocument/didClose", NULL, xlsp_handle_td_did_close},
-    {"textDocument/definition", xlsp_handle_td_definition, NULL},
-    {"textDocument/references", xlsp_handle_td_references, NULL},
-    {"textDocument/documentSymbol", xlsp_handle_td_document_symbol, NULL},
-    {"textDocument/signatureHelp", xlsp_handle_td_signature_help, NULL},
-    {"textDocument/semanticTokens/full", xlsp_handle_td_semantic_tokens_full, NULL},
-    {"textDocument/semanticTokens/full/delta", xlsp_handle_td_semantic_tokens_delta, NULL},
-    {"textDocument/semanticTokens/range", xlsp_handle_td_semantic_tokens_range, NULL},
-    // Medium-frequency
-    {"textDocument/rename", xlsp_handle_td_rename, NULL},
-    {"textDocument/prepareRename", xlsp_handle_td_prepare_rename, NULL},
-    {"textDocument/formatting", xlsp_handle_td_formatting, NULL},
-    {"textDocument/onTypeFormatting", xlsp_handle_td_on_type_formatting, NULL},
-    {"textDocument/codeLens", xlsp_handle_td_code_lens, NULL},
-    {"textDocument/inlayHint", xlsp_handle_td_inlay_hint, NULL},
-    {"textDocument/foldingRange", xlsp_handle_folding_range, NULL},
-    {"textDocument/codeAction", xlsp_handle_code_action, NULL},
-    {"textDocument/documentHighlight", xlsp_handle_document_highlight, NULL},
-    {"textDocument/selectionRange", xlsp_handle_selection_range, NULL},
-    {"textDocument/documentLink", xlsp_handle_document_link, NULL},
-    {"workspace/symbol", xlsp_handle_workspace_symbol, NULL},
-    {"workspace/didChangeWatchedFiles", NULL, xlsp_handle_ws_did_change_watched_files},
-    {"workspace/didChangeWorkspaceFolders", NULL, xlsp_handle_ws_did_change_workspace_folders},
-    {"workspace/didChangeConfiguration", NULL, xlsp_handle_ws_did_change_configuration},
-    // Low-frequency
-    {"textDocument/prepareCallHierarchy", xlsp_handle_prepare_call_hierarchy, NULL},
-    {"callHierarchy/incomingCalls", xlsp_handle_call_hierarchy_incoming, NULL},
-    {"callHierarchy/outgoingCalls", xlsp_handle_call_hierarchy_outgoing, NULL},
-    {"textDocument/prepareTypeHierarchy", xlsp_handle_prepare_type_hierarchy, NULL},
-    {"typeHierarchy/supertypes", xlsp_handle_type_hierarchy_supertypes, NULL},
-    {"typeHierarchy/subtypes", xlsp_handle_type_hierarchy_subtypes, NULL},
-    {"textDocument/implementation", xlsp_handle_implementation, NULL},
-    // Lifecycle (rare but special)
-    {"initialize", xlsp_handle_lc_initialize, NULL},
-    {"initialized", NULL, xlsp_handle_lc_initialized},
-    {"shutdown", xlsp_handle_lc_shutdown, NULL},
-    {"exit", NULL, xlsp_handle_lc_exit},
+typedef struct QueryMethod {
+    const char *name;
+    XlspQueryKind kind;
+} QueryMethod;
+/* Each of these must be announced in the answer to `initialize`. */
+static const QueryMethod query_methods[] = {
+    {"textDocument/definition", XLSP_QUERY_DEFINITION},
+    {"textDocument/references", XLSP_QUERY_REFERENCES},
+    {"textDocument/documentHighlight", XLSP_QUERY_HIGHLIGHTS},
+    {"textDocument/hover", XLSP_QUERY_HOVER},
+    {"textDocument/signatureHelp", XLSP_QUERY_SIGNATURE},
+    {"textDocument/prepareCallHierarchy", XLSP_QUERY_CALL_PREPARE},
+    {"callHierarchy/incomingCalls", XLSP_QUERY_CALL_INCOMING},
+    {"callHierarchy/outgoingCalls", XLSP_QUERY_CALL_OUTGOING},
+    {"textDocument/prepareTypeHierarchy", XLSP_QUERY_TYPE_PREPARE},
+    {"typeHierarchy/supertypes", XLSP_QUERY_TYPE_SUPERTYPES},
+    {"typeHierarchy/subtypes", XLSP_QUERY_TYPE_SUBTYPES},
+    {"textDocument/codeLens", XLSP_QUERY_CODE_LENS},
+    {"textDocument/rename", XLSP_QUERY_RENAME},
+    {"textDocument/prepareRename", XLSP_QUERY_PREPARE_RENAME},
+    {"textDocument/semanticTokens/full", XLSP_QUERY_SEMANTIC_FULL},
+    {"textDocument/semanticTokens/full/delta", XLSP_QUERY_SEMANTIC_DELTA},
+    {"textDocument/semanticTokens/range", XLSP_QUERY_SEMANTIC_RANGE},
+    {"textDocument/documentLink", XLSP_QUERY_DOCUMENT_LINKS},
+    {"textDocument/foldingRange", XLSP_QUERY_FOLDING},
+    {"textDocument/selectionRange", XLSP_QUERY_SELECTION},
+    {"textDocument/documentSymbol", XLSP_QUERY_DOCUMENT_SYMBOLS},
+    {"textDocument/formatting", XLSP_QUERY_FORMATTING},
+    {"textDocument/onTypeFormatting", XLSP_QUERY_ON_TYPE},
+    {"workspace/symbol", XLSP_QUERY_WORKSPACE_SYMBOLS},
 };
+XR_STATIC_ASSERT(sizeof(query_methods) / sizeof(query_methods[0]) == XLSP_QUERY_COUNT, "every query has one method");
 
-#define LSP_METHOD_COUNT (sizeof(lsp_methods) / sizeof(lsp_methods[0]))
-
-static bool ensure_method_table(XrLspServer *server, const XlspRequestId *id) {
-    if (server->method_table_initialized) return true;
-    XrXirStatus status = xlsp_method_table_initialize(server, lsp_methods, LSP_METHOD_COUNT);
-    if (status == XR_XIR_OK) return true;
-    if (xlsp_request_id_valid(id)) send_error(server, id, -32603, "Method table initialization failed");
-    lsp_log("Method table initialization failed (status=%u)", (unsigned)status);
-    return false;
-}
-
-static bool progress_cancel_token_matches(const XrJsonValue *params,const char *expected) {
-    if(!params||params->type!=XR_JSON_OBJECT||!expected)return false;
-    const XrJsonValue *token=NULL;
-    for(int i=0;i<params->as.object.count;++i) {
-        const XrJsonMember *member=&params->as.object.members[i];
-        if(member->key_len!=5||memcmp(member->key,"token",5))continue;
-        if(token)return false;token=member->value;
-    }
-    size_t length=strlen(expected);
-    return token&&token->type==XR_JSON_STRING&&token->string_len==length&&!memcmp(token->as.string,expected,length);
-}
-
-// Handle incoming message.
-//
-// Request vs notification: per JSON-RPC 2.0 a request has an `id` member
-// that is a number or a string; a notification has no `id`. We honour
-// both `id` shapes, echo them back verbatim in responses, and use them
-// as the cancellation key.
-static void handle_message(XrLspServer *server, XrJsonValue *msg) {
-    XlspProtocolEnvelope envelope={0};
-    XlspProtocolStatus decoded=xlsp_protocol_envelope_decode(msg,&envelope);
-    if(decoded!=XLSP_PROTOCOL_OK) {
-        if(decoded==XLSP_PROTOCOL_INVALID_NOTIFICATION||decoded==XLSP_PROTOCOL_INVALID_RESPONSE)return;
-        send_error(server,NULL,decoded==XLSP_PROTOCOL_OUT_OF_MEMORY?-32603:-32600,"Message envelope admission failed");
-        if(decoded==XLSP_PROTOCOL_OUT_OF_MEMORY)server->exit_received=true;
-        return;
-    }
-    // Server-originated progress replies have no retained response consumer.
-    if(envelope.kind==XLSP_ENVELOPE_RESPONSE){xlsp_protocol_envelope_clear(&envelope);return;}
-    const char *method=envelope.method;XrJsonValue *params=envelope.params;
-    XlspRequestId id=envelope.id;envelope.id=(XlspRequestId){0};
-    bool is_request=envelope.kind==XLSP_ENVELOPE_REQUEST;
-
-    XlspLifecycleAdmission admission = xlsp_lifecycle_admit(server, method, is_request);
-    if (admission != XLSP_LIFECYCLE_ALLOW) {
-        if (admission != XLSP_LIFECYCLE_DROP)
-            send_error(server, &id, (int)admission, admission == XLSP_LIFECYCLE_NOT_INITIALIZED ?
-                       "Server is not initialized" : "Method is invalid in the current lifecycle");
-        xlsp_request_id_free(&id); return;
-    }
-    // Exit needs no dispatch table or pending-request allocation.
-    if (!is_request && !strcmp(method, "exit")) {
-        xlsp_handle_lc_exit(server, params); xlsp_request_id_free(&id); return;
-    }
-    if (!ensure_method_table(server, &id)) { xlsp_request_id_free(&id); return; }
-
-    // Handle $/cancelRequest specially (it's a notification)
-    if (strcmp(method, "$/cancelRequest") == 0) {
-        if(is_request)send_error(server,&id,-32600,"Cancellation must be a notification");
-        else handle_cancel_request(server, params);
-        xlsp_request_id_free(&id);
-        return;
-    }
-
-    // Handle window/workDoneProgress/cancel (cancellation from progress UI)
-    if (strcmp(method, "window/workDoneProgress/cancel") == 0) {
-        if(is_request){send_error(server,&id,-32600,"Progress cancellation must be a notification");xlsp_request_id_free(&id);return;}
-        // Mark indexing as cancelled if token matches
-        if (params) {
-            if (progress_cancel_token_matches(params,server->index_progress_token)) {
-                lsp_log("Workspace indexing cancelled by user");
-                server->index_cancelled = true;
-                xlsp_index_pool_cancel_all(server->index_pool);
-            }
-        }
-        xlsp_request_id_free(&id);
-        return;
-    }
-
-    lsp_log("Received: %s (id=%s)", method, xlsp_request_id_debug(&id));
-
-    // Track pending requests for cancellation. Ownership of the id's
-    // string (if any) moves into the ring buffer on success; we keep
-    // a cloned copy here so we can still identify the slot when the
-    // call returns.
-    XlspRequestId id_for_slot = {.kind = XLSP_ID_NONE, .as.number = 0};
-    const LspMethodEntry *entry = xlsp_method_table_find(server, method);
-    if(entry&&((entry->request_handler&&!is_request)||(entry->notification_handler&&is_request))) {
-        if(is_request)send_error(server,&id,-32600,"Method requires a notification");
-        xlsp_request_id_free(&id);return;
-    }
-    if (is_request) {
-        if(xlsp_request_id_clone(&id,&id_for_slot)!=XLSP_PROTOCOL_OK) {
-            send_error(server,&id,-32603,"Request id allocation failed");xlsp_request_id_free(&id);return;
-        }
-        if(!pending_request_add(server,id_for_slot,entry?entry->method:"unknown")) {
-            xlsp_request_id_free(&id_for_slot);send_error(server,&id,-32600,"Duplicate request ID or pending capacity exhausted");
-            xlsp_request_id_free(&id);return;
-        }
-    }
-
-    if(entry&&entry->request_handler&&is_request) {
-        int mode=source_request_mode(method);
-        if(mode>=0) {
-            server->source_failure.stage=server->source_failure.status=0;
-            if(!source_request_submit(server,&id,params,(unsigned)mode))pending_request_remove(server,&id);
-            xlsp_request_id_free(&id);return;
-        }
-    }
-    // O(1) method lookup
-    if (entry) {
-        if (entry->request_handler) {
-            server->formatting_failure.stage = server->formatting_failure.status = 0;
-            server->source_failure.stage = server->source_failure.status = 0;
-            // Check if already cancelled before executing
-            if (pending_request_is_cancelled(server, &id)) {
-                lsp_log("Request %s was cancelled before execution", xlsp_request_id_debug(&id));
-                send_error(server, &id, LSP_ERROR_REQUEST_CANCELLED, "Request cancelled");
-            } else {
-                XrJsonValue *result = entry->request_handler(server, params);
-                finish_request_handler(server, &id, entry->request_handler, result);
-            }
-            pending_request_remove(server, &id);
-        } else if (entry->notification_handler) {
-            entry->notification_handler(server, params);
-        }
-    } else {
-        if (is_request) {
-            send_error(server, &id, -32601, "Method not found");
-            pending_request_remove(server, &id);
-        }
-        lsp_log("Unhandled method: %s", method);
-    }
-
+static void handle_cancel_request(XrLspServer *server, XrJsonValue *params) {
+    XlspRequestId id = {0};
+    if (params && xlsp_request_id_parse(params, &id) == XLSP_PROTOCOL_OK && xlsp_request_id_valid(&id))
+        xlsp_request_cancel(server, &id);
     xlsp_request_id_free(&id);
 }
+static void handle_cancel_progress(XrLspServer *server, XrJsonValue *params) {
+    const char *token = params ? xjson_get_string(params, "token") : NULL;
+    if (token && server->index_progress_token && !strcmp(token, server->index_progress_token))
+        xlsp_index_pool_cancel_all(server->index_pool);
+}
+static void handle_exit(XrLspServer *server, XrJsonValue *params) {
+    (void)params;
+    server->exit_received = true;
+}
+typedef struct NotificationMethod {
+    const char *name;
+    void (*handle)(XrLspServer *server, XrJsonValue *params);
+} NotificationMethod;
+static const NotificationMethod notification_methods[] = {
+    {"textDocument/didChange", xlsp_handle_td_did_change},
+    {"$/cancelRequest", handle_cancel_request},
+    {"textDocument/didOpen", xlsp_handle_td_did_open},
+    {"textDocument/didClose", xlsp_handle_td_did_close},
+    {"workspace/didChangeWatchedFiles", xlsp_handle_ws_did_change_watched_files},
+    {"workspace/didChangeWorkspaceFolders", xlsp_handle_ws_did_change_workspace_folders},
+    {"workspace/didChangeConfiguration", xlsp_handle_ws_did_change_configuration},
+    {"window/workDoneProgress/cancel", handle_cancel_progress},
+    {"initialized", xlsp_handle_lc_initialized},
+    {"exit", handle_exit},
+};
 
-// Context identifiers for poll events
-typedef struct {
-    int type;  // 0=stdin, 1=async
-} XlspPollCtx;
-
-static XlspPollCtx g_stdin_ctx = {0};
-static XlspPollCtx g_async_ctx = {1};
-
-static void handle_json_frame(XrLspServer *server,const char *text,size_t length) {
-    if(!server||server->exit_received)return;
-    XrJsonValue *message=NULL;
-    XrJsonParseStatus status=xjson_parse_status(text,length,&message);
-    if(status==XR_JSON_PARSE_OK) {handle_message(server,message);xjson_free(message);return;}
-    if(status==XR_JSON_PARSE_INVALID_JSON) {send_error(server,NULL,-32700,"Parse error");return;}
-    server->exit_received=true;
-    lsp_log("JSON message decode failed: %u",(unsigned)status);
+/* A client may send any notification; the unknown ones have no effect. */
+static void server_notify(XrLspServer *server, const char *method, XrJsonValue *params) {
+    bool early = !server->initialized && strcmp(method, "exit");
+    if (early || (server->shutdown_received && strcmp(method, "exit"))) return;
+    for (size_t i = 0; i < sizeof(notification_methods) / sizeof(notification_methods[0]); ++i) {
+        if (strcmp(notification_methods[i].name, method)) continue;
+        notification_methods[i].handle(server, params);
+        return;
+    }
+}
+static void server_initialize(XrLspServer *server, const XlspRequestId *id, XrJsonValue *params) {
+    XrJsonValue *result = NULL;
+    XrXirStatus status = xlsp_handle_lc_initialize(server, params, &result);
+    if (status == XR_XIR_OK) {
+        xlsp_send_reply(server, id, result);
+        return;
+    }
+    bool wrong = status == XR_XIR_BAD_STRUCTURE || status == XR_XIR_BAD_VALUE;
+    xlsp_send_refusal(server, id, wrong ? XLSP_ERROR_INVALID_PARAMS : XLSP_ERROR_INTERNAL,
+        wrong ? "initialize: the parameters are not valid" : "initialize: the workspace cannot be used");
+}
+/* The first request is `initialize` and the last one `shutdown`. */
+static void server_request(XrLspServer *server, const XlspRequestId *id, const char *method, XrJsonValue *params) {
+    bool initialize = !strcmp(method, "initialize");
+    if (server->shutdown_received || (initialize && server->initialized)) {
+        xlsp_send_refusal(server, id, XLSP_ERROR_INVALID_REQUEST,
+            server->shutdown_received ? "the server was shut down" : "the server is initialized already");
+        return;
+    }
+    if (initialize) {
+        server_initialize(server, id, params);
+        return;
+    }
+    if (!server->initialized) {
+        xlsp_send_refusal(server, id, XLSP_ERROR_NOT_INITIALIZED, "the server is not initialized");
+        return;
+    }
+    if (!strcmp(method, "shutdown")) {
+        server->shutdown_received = true;
+        xlsp_send_reply(server, id, NULL);
+        return;
+    }
+    for (size_t i = 0; i < XLSP_QUERY_COUNT; ++i) {
+        if (strcmp(query_methods[i].name, method)) continue;
+        xlsp_request_start(server, id, query_methods[i].name, query_methods[i].kind, params);
+        return;
+    }
+    xlsp_send_refusal(server, id, XLSP_ERROR_METHOD_NOT_FOUND, "the server has no such method");
+}
+static void server_message(XrLspServer *server, XrJsonValue *message) {
+    XlspProtocolEnvelope envelope = {0};
+    switch (xlsp_protocol_envelope_decode(message, &envelope)) {
+    case XLSP_PROTOCOL_OK: break;
+    case XLSP_PROTOCOL_OUT_OF_MEMORY:
+        xlsp_server_fail(server, "no memory for a message", (unsigned)XR_XIR_OUT_OF_MEMORY);
+        return;
+    case XLSP_PROTOCOL_BAD_ARGUMENT:
+        xlsp_send_refusal(server, NULL, XLSP_ERROR_INVALID_REQUEST, "not a message of the protocol");
+        return;
+    default: return; // Nobody waits for an answer
+    }
+    if (envelope.kind == XLSP_ENVELOPE_REQUEST) server_request(server, &envelope.id, envelope.method, envelope.params);
+    else if (envelope.kind == XLSP_ENVELOPE_NOTIFICATION) server_notify(server, envelope.method, envelope.params);
+    xlsp_protocol_envelope_clear(&envelope);
+}
+static void server_receive(void *context, XlspReaderEvent event, XrJsonValue *message, const char *reason) {
+    XrLspServer *server = context;
+    if (server->exit_received) return;
+    switch (event) {
+    case XLSP_READER_MESSAGE: server_message(server, message); break;
+    case XLSP_READER_INVALID_JSON:
+        xlsp_send_refusal(server, NULL, XLSP_ERROR_PARSE, "the message is not JSON");
+        break;
+    case XLSP_READER_END:
+        lsp_log("The client closed the connection");
+        server->exit_received = true;
+        break;
+    case XLSP_READER_FAILED: xlsp_server_fail(server, reason, 0); break;
+    }
 }
 
-int xlsp_server_run(XrLspServer *server) {
-    // Set thread-local server for logging
-    xlsp_set_log_server(server);
+// ============================================================================
+// Loop
+// ============================================================================
 
-    lsp_log("xray Language Server starting...");
-
-    // Initialize poll subsystem. xr_poll has backends for kqueue, epoll,
-    // IOCP and select, so failure here means OOM or a kernel subsystem
-    // catastrophe — there is no useful blocking fallback (the main loop
-    // also has to wake on async task completions, index pool results
-    // and diagnostic debounce timers, all of which are poll-driven).
-    XrPoll poll;
-    if (xr_poll_init(&poll) < 0) {
-        lsp_log("FATAL: xr_poll_init failed (OOM?); server cannot start");
-        return 1;
+XR_FUNC int xlsp_server_run(XrLspServer *server) {
+    XR_DCHECK(server && !server->reader, "a session runs once");
+    if (!xlsp_transport_prepare_stdio()) xlsp_server_fail(server, "the standard streams cannot be used", 0);
+    else {
+        server->reader = xlsp_reader_start(server->async, SERVER_INPUT, server_receive, server);
+        if (!server->reader) xlsp_server_fail(server, "the reading thread cannot start", 0);
     }
-
-    // Register stdin for reading
-    int stdin_fd = xlsp_transport_get_fd(server->transport);
-    if (stdin_fd >= 0) {
-        if (xr_poll_add(&poll, stdin_fd, XR_POLL_IN, &g_stdin_ctx) < 0) {
-            lsp_log("Failed to add stdin to poll");
-        }
-    }
-
-    // Register async task notification fd
-    if (server->async) {
-        int async_fd = xlsp_async_get_notify_fd(server->async);
-        if (async_fd >= 0) {
-            if (xr_poll_add(&poll, async_fd, XR_POLL_IN, &g_async_ctx) < 0) {
-                lsp_log("Failed to add async notify fd to poll");
-            }
-        }
-    }
-
-    lsp_log("Event loop initialized with poll");
-
-    // Event-driven main loop — runs until `exit` notification arrives.
-    // Receiving `shutdown` alone does NOT stop the loop: the spec
-    // requires us to stay up and reject subsequent requests.
     while (!server->exit_received) {
-        XrPollEvent events[8];
-        int n = xr_poll_wait(&poll, events, 8, 100);  // 100ms timeout
-
-        if (n < 0) {
-            lsp_log("Poll error, continuing...");
-            continue;
+        switch (xlsp_async_wait(server->async, xlsp_diagnostics_delay(server))) {
+        case XLSP_WAIT_COMPLETED: break;
+        case XLSP_WAIT_WOKEN: xlsp_workspace_receive_index(server); break;
+        case XLSP_WAIT_TIMEOUT: xlsp_diagnostics_start_due(server); break;
         }
-
-        bool stdin_ready = false;
-
-        // Determine which sources are ready
-        for (int i = 0; i < n; i++) {
-            XlspPollCtx *ctx = (XlspPollCtx *) events[i].user_data;
-            if (!ctx)
-                continue;
-
-            switch (ctx->type) {
-                case 0:
-                    stdin_ready = true;
-                    break;
-                case 1:
-                    break;
-            }
-        }
-
-        // Process async task completions
-        if (server->async) {
-            int completed = xlsp_async_poll(server->async);
-            if (completed > 0) {
-                lsp_log("Processed %d background tasks", completed);
-            }
-        }
-
-
-        // Process every complete frame already buffered by the transport.
-        // A single pipe read can contain several LSP frames (for example
-        // initialized + didOpen + completion).  Stopping after the first
-        // frame leaves the remainder in the transport's user-space buffer;
-        // because the kernel pipe is then empty, poll will not wake us again.
-        // Drain until try_read reports that another kernel read would block.
-        bool transport_closed = false;
-        if (stdin_ready) {
-            while (true) {
-                size_t len;
-                bool would_block;
-                char *msg_str = xlsp_transport_try_read(server->transport, &len, &would_block);
-
-                if (msg_str) {
-                    handle_json_frame(server,msg_str,len);
-                    xr_free(msg_str);
-                    if(server->exit_received)break;
-                    continue;
-                }
-
-                if (!would_block) {
-                    // EOF or error
-                    lsp_log("EOF or read error, exiting");
-                    transport_closed = true;
-                }
-                break;
-            }
-        }
-        if (transport_closed)
-            break;
-
-        // Also process any pending background work even without events
-        // (timeout case: n == 0)
-        if (n == 0) {
-            // Periodic maintenance: process any accumulated results
-            if (server->async) {
-                xlsp_async_poll(server->async);
-            }
-        }
-        if (!server->shutdown_received && !server->exit_received) {
-            xlsp_workspace_poll_index_results(server);
-            flush_pending_diagnostics(server);
-        }
-
     }
-
-    xr_poll_destroy(&poll);
-    lsp_log("Server shutting down");
-    // Spec: exit with 0 iff `shutdown` arrived before `exit`, else 1.
+    lsp_log("The session ended %s", server->shutdown_received ? "in order" : "without a shutdown");
     return server->shutdown_received ? 0 : 1;
 }
-
-// Handler implementations split into separate files.
-// Dispatch table references updated in xlsp_handlers_lifecycle.h,
-// xlsp_handlers_workspace.h, xlsp_handlers_textdoc.h.

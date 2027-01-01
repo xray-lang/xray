@@ -142,7 +142,7 @@ static const char *source_lent_once_reason(SourceKeeper keeper, bool own) {
 static bool source_once_name(SourceContext *ctx, XrXirType type, char *name, size_t capacity) {
     const XrXirType once = xr_xir_type_move_only(&ctx->types, type);
     SourceCollectionText text = {name, 0, capacity - 1};
-    if (once != XR_XIR_UNIT) (void)source_type_text(ctx, (XrValueFormatSink){&text, source_collection_write}, once, 0, true);
+    if (once != XR_XIR_UNIT) (void)source_type_text(ctx, (XrValueFormatSink){&text, source_collection_write}, once, true);
     name[text.used] = '\0';
     return ctx->diagnostic.status == XR_XIR_OK;
 }
@@ -335,7 +335,7 @@ static bool source_large_refused(SourceContext *ctx, const XrHirLent *place, Sou
     const XrHirSpan at = source_value_start(ctx, place->value);
     char kind[80], named[80] = "this value", second[240] = "`copy`", ways[560], message[880];
     SourceCollectionText text = {kind, 0, sizeof(kind) - 1};
-    const bool written = source_type_text(ctx, (XrValueFormatSink){&text, source_collection_write}, type, 0, true);
+    const bool written = source_type_text(ctx, (XrValueFormatSink){&text, source_collection_write}, type, true);
     kind[text.used] = '\0';
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (holder.name) snprintf(named, sizeof(named), "`%.60s%s`", holder.text, holder.forced ? "!" : "");

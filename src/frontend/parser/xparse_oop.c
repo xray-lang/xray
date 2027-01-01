@@ -184,15 +184,15 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
     // Supports: extends Class or extends module.Class
     char *super_name = NULL;
     char *super_module = NULL;
-    XrNameSpan extends_span = {0};
+    XrNameSpan super_span = {0}, super_name_span = {0};
     if (xr_parser_match(parser, TK_EXTENDS)) {
-        extends_span = (XrNameSpan){parser->previous.line, parser->previous.column};
         do {
             xr_parser_consume(parser, TK_NAME, "expected superclass name");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         char *first_name = xr_parser_token_string(parser, &parser->previous);
         if (!xr_parser_healthy(parser)) return NULL;
+        super_span = (XrNameSpan){parser->previous.line, parser->previous.column};
 
         // Check for module.Class form
         if (xr_parser_match(parser, TK_DOT)) {
@@ -208,6 +208,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
         } else {
             super_name = first_name;
         }
+        super_name_span = (XrNameSpan){parser->previous.line, parser->previous.column};
     }
 
     // Implemented interfaces are full type references so that
@@ -392,7 +393,8 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
 
     // Set superclass module (supports extends module.Class syntax)
     class_node->as.class_decl.super_module = super_module;
-    class_node->as.class_decl.extends_span = extends_span;
+    class_node->as.class_decl.super_span = super_span;
+    class_node->as.class_decl.super_name_span = super_name_span;
     class_node->as.class_decl.interfaces = interfaces;
     class_node->as.class_decl.interface_count = interface_count;
 

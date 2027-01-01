@@ -96,7 +96,7 @@ static void comparison_reader_ranges(const XrXirCompileContext *compile, bool ne
     CHECK(xr_compile_session_new(compile->resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest entry = {session, path, &authority, compile, HASHABLE_STDLIB_ROOT, NULL,
         XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
-    XrXirSourceCorpusRequest request = {&entry, &input, 1, NULL, 0};
+    XrXirSourceCorpusRequest request = {&entry, &input, 1};
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
     XrXirStatus status = xr_xir_compile_source_check_corpus(&request, &result, &diagnostic, NULL);

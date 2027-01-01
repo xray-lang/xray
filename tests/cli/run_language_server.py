@@ -1,0 +1,527 @@
+"""Use the language server as an editor does: start `xray lsp`, open files, ask, edit, leave."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from language_client import CANCELLED, Editor, path_of, position, units
+from language_programs import NAMES, PARTS, PROGRAMS, TYPES, WORDS
+
+ROOT = Path(__file__).resolve().parents[2]
+XRAY = Path()
+REFUSED = -32803
+NATIVE = "tests/fixtures/lir_cli/stack_depth"  # A project with C code
+
+SHAPES = '''/// Something with an area.
+export interface Shape {
+    area() -> f64
+}
+export struct Square implements Shape {
+    side: f64
+    area() -> f64 { return this.side * this.side }
+}
+export fn twice(n: i64) -> i64 {
+    return n * 2
+}
+'''
+MAIN = '''import { twice, Square } from "./lib/shapes"
+import math
+// 中文 😀 comment
+fn show(label: string, n: i64) -> i64 {
+    print("${label} 😀 ${twice(n)}")
+    return n
+}
+const sq = Square{side: 2.0}
+print(sq.area(), math.abs(-3.0))
+print("中😀", show("中", twice(2)))
+'''
+OTHER = 'import { twice } from "./lib/shapes"\nprint(twice(5))\n'
+TWICE = "export fn twice(n: i64) -> i64"
+
+class LanguageServer(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory(prefix="xray-language-server-")
+        self.addCleanup(folder.cleanup)
+        self.work = Path(folder.name).resolve() / "work"
+        self.root = Path(folder.name).resolve() / "root"
+        self.scratch = Path(folder.name).resolve() / "scratch"
+        for directory in (self.work, self.root / "lib", self.scratch):
+            directory.mkdir(parents=True)
+        scratch = str(self.scratch)
+        self.environment = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(ROOT / "stdlib"),
+                                TMPDIR=scratch, TEMP=scratch, TMP=scratch)
+        self.environment.pop("XRAY_LSP_LOG", None)
+        self.shapes = self.write("lib/shapes.xr", SHAPES)
+        self.main = self.write("main.xr", MAIN)
+        self.other = self.write("other.xr", OTHER)
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.root / name
+        path.write_bytes(text.encode("utf-8"))
+        return path
+
+    def launch(self, capabilities: dict | None = None) -> Editor:
+        editor = Editor(XRAY, [self.root], self.work, self.environment, capabilities)
+        self.addCleanup(editor.discard)
+        return editor
+
+    def editor(self, *opened: Path) -> Editor:
+        editor = self.launch()
+        editor.start()
+        for path in opened:
+            editor.open(path)
+        return editor
+
+    def leave(self, editor: Editor) -> None:
+        self.assertEqual(editor.stop(), 0, editor.said())
+        self.assertEqual((self.work / "stderr.txt").read_text(encoding="utf-8"), "")
+
+    # Places are words of a text: `at` is where a word starts, `span` covers it.
+
+    def text(self, path: Path) -> str:
+        return path.read_text(encoding="utf-8")
+
+    def span(self, path: Path, context: str, word: str | None = None) -> dict:
+        text = self.text(path)
+        self.assertEqual(text.count(context), 1, context)
+        start = text.index(context) + (context.index(word) if word else 0)
+        return {"start": position(text, start), "end": position(text, start + len(word or context))}
+
+    def at(self, path: Path, context: str, word: str | None = None) -> dict:
+        return {"textDocument": {"uri": path.as_uri()}, "position": self.span(path, context, word)["start"]}
+
+    def assert_places(self, found: list[dict], *expected: tuple[Path, str, str]) -> None:
+        places = [(path_of(item["uri"]), item["range"]) for item in found]
+        wanted = [(path, self.span(path, context, word)) for path, context, word in expected]
+        key = lambda place: (str(place[0]), place[1]["start"]["line"], place[1]["start"]["character"])
+        self.assertEqual(sorted(places, key=key), sorted(wanted, key=key))
+
+    # The session
+
+    def test_announces_what_it_answers(self) -> None:
+        editor = self.launch()
+        self.assertEqual(editor.reply("textDocument/hover", **self.at(self.main, "twice(n)"))["error"]["code"], -32002)
+        result = editor.start()
+        self.assertEqual(result["serverInfo"]["name"], "xray-lsp")
+        offered = result["capabilities"]
+        self.assertEqual(offered["positionEncoding"], "utf-16")
+        self.assertEqual(offered["textDocumentSync"], {"openClose": True, "change": 2})
+        self.assertEqual({name for name in offered if name.endswith("Provider")}, {
+            "hoverProvider", "definitionProvider", "referencesProvider", "documentHighlightProvider",
+            "documentSymbolProvider", "workspaceSymbolProvider", "signatureHelpProvider", "renameProvider",
+            "semanticTokensProvider", "codeLensProvider", "documentLinkProvider", "foldingRangeProvider",
+            "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider",
+            "documentFormattingProvider", "documentOnTypeFormattingProvider"})
+        for method in ("textDocument/completion", "textDocument/codeAction", "textDocument/inlayHint"):
+            self.assertEqual(editor.reply(method, **self.at(self.main, "twice(n)"))["error"]["code"], -32601, method)
+        self.leave(editor)
+
+    def test_leaves_with_the_client(self) -> None:
+        hover = self.at(self.main, "twice(n)")
+        with self.subTest("exit without shutdown"):
+            editor = self.editor(self.main)
+            editor.tell("exit")
+            self.assertEqual(editor.ended(), 1)
+        with self.subTest("end of the input in the middle of the work"):
+            editor = self.editor(self.main, self.shapes)
+            editor.write(*(editor.request("textDocument/hover", **hover) for _ in range(20)))
+            editor.process.stdin.close()
+            self.assertEqual(editor.ended(), 1)
+        with self.subTest("end of the input inside a message"):
+            editor = self.editor(self.main)
+            editor.process.stdin.write(b"Content-Length: 50\r\n\r\n{")
+            editor.process.stdin.close()
+            self.assertEqual(editor.ended(), 1)
+        with self.subTest("no request after shutdown"):
+            editor = self.editor(self.main)
+            self.assertIsNone(editor.ask("shutdown"))
+            self.assertEqual(editor.reply("textDocument/hover", **hover)["error"]["code"], -32600)
+            editor.tell("exit")
+            self.assertEqual(editor.ended(), 0)
+
+    def test_writes_a_log_only_when_asked(self) -> None:
+        editor = self.editor(self.main)
+        editor.checked(self.main, [])
+        self.leave(editor)
+        self.assertEqual(sorted(path.name for path in self.work.iterdir()), ["stderr.txt"])
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        log = self.work / "日志.txt"
+        self.environment["XRAY_LSP_LOG"] = str(log)
+        editor = self.editor(self.main)
+        editor.checked(self.main, [])
+        self.leave(editor)
+        self.assertIn("The session ended in order", log.read_text(encoding="utf-8"))
+
+    # Diagnostics
+
+    def test_diagnostics(self) -> None:
+        self.write("lib/shapes.xr", SHAPES.replace("return n * 2", 'return "中" + n'))
+        editor = self.editor(self.main)
+        editor.checked(self.main, [])
+        editor.checked(self.shapes, ["E0"])  # Not open, but a part of the program
+        mistake = editor.diagnostics[self.shapes][0]
+        self.assertEqual((mistake["severity"], mistake["range"]["start"]["line"]), (1, 9), mistake)
+        editor.open(self.shapes, SHAPES)
+        editor.checked(self.shapes, [])
+        editor.edit(self.main, 'print("中😀", show(', 'print("中😀", shw(')
+        editor.checked(self.main, ["E"])
+        start = editor.diagnostics[self.main][0]["range"]["start"]
+        self.assertEqual(start, {"line": 9, "character": units('print("中😀", ')})
+        editor.edit(self.main, "shw(", "show(")
+        editor.checked(self.main, [])
+        editor.close(self.shapes)  # The file with the mistake counts again
+        editor.checked(self.shapes, ["E0"])
+        editor.close(self.main)    # Now no program is left
+        editor.checked(self.shapes, [])
+        self.leave(editor)
+
+    def test_files_that_import_each_other(self) -> None:
+        ping = self.write("ping.xr", "export const PING = 1\nfn show() { print(PING) }\n")
+        pong = self.write("pong.xr", 'import { PING } from "./ping"\nexport const PONG: i64 = PING\n')
+        editor = self.editor(ping, pong)
+        editor.checked(pong, [])
+        editor.edit(ping, "PING = 1", 'PING = "one"')
+        editor.checked(pong, ["E"])
+        editor.edit(ping, "fn show() { print(PING) }", 'import { PONG } from "./pong"')
+        for path in (ping, pong):
+            editor.checked(path, ["E0504: circular dependency: "])
+        editor.edit(ping, 'PING = "one"', "PING = 1")
+        editor.edit(ping, 'import { PONG } from "./pong"', "fn show() { print(PING) }")
+        for path in (ping, pong):
+            editor.checked(path, [])
+        self.leave(editor)
+
+    def test_edits_overtake_older_results(self) -> None:
+        editor = self.editor(self.main)
+        names = ["twice", *(f"unknown{i}" for i in range(40)), "twice"]
+        for old, new in zip(names, names[1:]):
+            # A question between two edits lets the server answer while the texts change.
+            editor.write(editor.replace(self.main, f"${{{old}(n)}}", f"${{{new}(n)}}"),
+                         editor.request("textDocument/hover", **self.at(self.main, "show(label", "label")))
+        last = editor.versions[self.main]
+        editor.until(lambda: editor.published and editor.published[-1].get("version") == last, "the last diagnostics")
+        self.assertEqual(editor.diagnostics[self.main], [])
+        versions = [item["version"] for item in editor.published if path_of(item["uri"]) == self.main]
+        self.assertEqual(versions, sorted(versions))
+        editor.until(lambda: len(editor.answers) == len(names) - 1, "an answer to every question")
+        for reply in editor.answers.values():
+            self.assertTrue("result" in reply or reply["error"]["code"] in (CANCELLED, -32801), reply)
+        self.leave(editor)
+
+    def test_cancelled_requests_have_an_answer(self) -> None:
+        editor = self.editor(self.main, self.shapes)
+        where = self.at(self.shapes, "fn twice", "twice")
+        expected = editor.ask("textDocument/references", **where, context={"includeDeclaration": False})
+        # Whether a question is cancelled in time is a race, which the client wins in the end.
+        cancelled = 0
+        for _ in range(200):
+            asked = [editor.request("textDocument/references", **where, context={"includeDeclaration": False})
+                     for _ in range(10)]
+            editor.write(*asked, *({"method": "$/cancelRequest", "params": {"id": item["id"]}} for item in asked))
+            for item in asked:
+                reply = editor.answer(item)
+                if "error" in reply:
+                    self.assertEqual(reply["error"]["code"], CANCELLED)
+                    cancelled += 1
+                else:
+                    self.assertEqual(reply["result"], expected)
+            if cancelled:
+                break
+        self.assertTrue(cancelled)
+        self.assertEqual(editor.ask("textDocument/references", **where, context={"includeDeclaration": False}), expected)
+        self.leave(editor)
+
+    # Questions about the meaning
+
+    def test_hover_definition_and_signature(self) -> None:
+        editor = self.editor(self.main)
+        hover = lambda *place: editor.ask("textDocument/hover", **self.at(*place))
+        self.assertEqual(hover(self.main, "twice(n)")["contents"]["value"], TWICE)
+        self.assertEqual(hover(self.main, "math.abs", "abs")["contents"]["value"], "export fn abs(x: f64) -> f64")
+        self.assertIsNone(hover(self.main, "中文"))
+        definition = lambda *place: editor.ask("textDocument/definition", **self.at(*place))
+        self.assert_places([definition(self.main, "twice(n)")], (self.shapes, "fn twice", "twice"))
+        self.assert_places([definition(self.main, 'show("中"', "show")], (self.main, "fn show", "show"))
+        self.assert_places([definition(self.main, "side: 2.0", "side")], (self.shapes, "side: f64", "side"))
+        self.assertEqual(path_of(definition(self.main, "math.abs", "abs")["uri"]), ROOT / "stdlib/math/math.xr")
+        # Behind the characters that take three bytes or two units
+        help_ = editor.ask("textDocument/signatureHelp", **self.at(self.main, ", twice(2)", "twice"))
+        self.assertEqual(help_["signatures"][0]["label"], "fn show(label: string, n: i64) -> i64")
+        self.assertEqual(help_["activeParameter"], 1)
+        help_ = editor.ask("textDocument/signatureHelp", **self.at(self.main, "twice(2)", "2"))
+        self.assertEqual((help_["signatures"][0]["label"], help_["activeParameter"]), (TWICE.removeprefix("export "), 0))
+        # A program with a mistake has no meaning, and the editor asks by itself: no error
+        editor.edit(self.main, "return n\n", "return m\n")
+        self.assertIsNone(hover(self.main, "twice(n)"))
+        self.leave(editor)
+
+    def test_hover_writes_types_as_the_language_does(self) -> None:
+        path = self.write("types.xr", TYPES)
+        editor = self.editor(path)
+        editor.checked(path, [])
+        for line in TYPES.splitlines():
+            if "  // " not in line:
+                continue
+            code, shown = line.split("  // ")
+            name = re.search(r"(?<=\.)\w+(?=\()|(?:fn|class|interface|enum|var|const) (\w+)", code)
+            start = name.start(1) if name[1] else name.start()
+            found = editor.ask("textDocument/hover", textDocument={"uri": path.as_uri()},
+                               position=position(TYPES, TYPES.index(line) + start))
+            self.assertEqual(found and found["contents"]["value"], shown, line)
+        help_ = editor.ask("textDocument/signatureHelp", **self.at(path, "list.map(fn", "fn"))
+        self.assertEqual(help_["signatures"][0]["label"], "fn map(callback: fn(i64) -> i64) -> Array<i64>")
+        self.leave(editor)
+
+    def test_diagnostics_are_those_of_the_checker(self) -> None:
+        """What a check of the file says, at the same places: nothing more for an editor."""
+        for name, (text, mistakes) in PROGRAMS.items():
+            with self.subTest(program=name):
+                path = self.write(f"{name}.xr", text)
+                checked = subprocess.run([str(XRAY), "check", str(path)], capture_output=True, encoding="utf-8", errors="strict",
+                                         env=self.environment, cwd=self.work)
+                self.assertEqual(checked.returncode, 1 if mistakes else 0, checked.stderr)
+                editor = self.editor(path)
+                editor.checked(path, [message for _, _, message in mistakes])
+                for item, (begin, covered, message) in zip(editor.diagnostics[path], mistakes):
+                    start = self.span(path, begin)["start"]
+                    self.assertIn(f":{start['line'] + 1}:", checked.stderr)
+                    self.assertIn(message, checked.stderr)
+                    self.assertTrue(begin.startswith(covered))
+                    end = position(text, text.index(begin) + len(covered))
+                    self.assertEqual(item["range"], {"start": start, "end": end})
+                self.leave(editor)
+
+    def test_project_with_a_native_package(self) -> None:
+        fixture = ROOT / NATIVE
+        editor = Editor(XRAY, [fixture], self.work, self.environment)
+        self.addCleanup(editor.discard)
+        editor.start()
+        path = (fixture / "main.xr").resolve()
+        editor.open(path)
+        editor.checked(path, [])
+        self.leave(editor)
+
+    def test_references_of_the_whole_project(self) -> None:
+        editor = self.editor(self.shapes)  # The files with the uses are not open
+        uses = [(self.main, "{ twice,", "twice"), (self.main, "${twice(n)", "twice"), (self.main, "twice(2)", "twice"),
+                (self.other, "{ twice }", "twice"), (self.other, "twice(5)", "twice")]
+        where = self.at(self.shapes, "fn twice", "twice")
+        found = editor.ask("textDocument/references", **where, context={"includeDeclaration": True})
+        self.assert_places(found, *uses, (self.shapes, "fn twice", "twice"))
+        found = editor.ask("textDocument/references", **where, context={"includeDeclaration": False})
+        self.assert_places(found, *uses)
+        marks = editor.ask("textDocument/documentHighlight", **self.at(self.shapes, "return n * 2", "n *"))
+        self.assertEqual(sorted(mark["range"]["start"]["line"] for mark in marks), [8, 9])
+        self.leave(editor)
+
+    def test_rename(self) -> None:
+        editor = self.editor(self.shapes, self.main)
+        where = self.at(self.shapes, "fn twice", "twice")
+        self.assertEqual(editor.ask("textDocument/prepareRename", **where),
+                         {"range": self.span(self.shapes, "fn twice", "twice"), "placeholder": "twice"})
+        self.assertIsNone(editor.ask("textDocument/prepareRename", **self.at(self.main, "中文")))
+        self.assertEqual(self.renamed(editor, where, "double"), {
+            self.shapes: SHAPES.replace("twice", "double"),
+            self.main: MAIN.replace("{ twice,", "{ double as twice,"),
+            self.other: OTHER.replace("{ twice }", "{ double as twice }")})
+        where = self.at(self.main, "side: 2.0", "side")
+        self.assertEqual(self.renamed(editor, where, "edge"),
+                         {self.shapes: SHAPES.replace("side", "edge"), self.main: MAIN.replace("side", "edge")})
+        where = self.at(self.main, "label: string", "label")
+        self.assertEqual(self.renamed(editor, where, "标题"), {self.main: MAIN.replace("label", "标题")})
+        for name in ("n", "if", "1x"):
+            reply = editor.reply("textDocument/rename", **where, newName=name)
+            self.assertEqual(reply["error"]["code"], REFUSED, (name, reply))
+        # A file with a mistake could hold more uses. It is not open, so the refusal says where it is.
+        self.write("broken.xr", OTHER + 'var n: i64 = "中"\n')
+        reply = editor.reply("textDocument/rename", **self.at(self.shapes, "fn twice", "twice"), newName="double")
+        self.assertEqual(reply["error"]["code"], REFUSED, reply)
+        self.assertRegex(reply["error"]["message"], r"^the program has mistakes: .*broken\.xr:3: E\d")
+        self.leave(editor)
+
+    def test_every_place_of_a_name(self) -> None:
+        """Wherever a program may write a name, the name leads to its declaration,
+        belongs to its references and changes with it."""
+        for path in (self.shapes, self.main, self.other):
+            path.unlink()
+        parts, names = self.write("lib/parts.xr", PARTS), self.write("names.xr", NAMES)
+        editor = self.editor(parts, names)
+        editor.checked(names, [])
+        places: dict[str, list[dict]] = {}
+        for path in (parts, names):
+            text = self.text(path)
+            # A text holds names only where it writes a value into itself
+            code = re.sub(r'"[^"]*"', lambda quoted: re.sub(r"(^|\})[^$]*", lambda plain: " " * len(plain[0]), quoted[0]), text)
+            for word in re.finditer(r"[^\W\d]\w*", code):
+                places.setdefault(word[0], []).append({"uri": path.as_uri(), "range": {
+                    "start": position(text, word.start()), "end": position(text, word.end())}})
+        # A call of a class runs its constructor
+        made, constructor = self.span(names, "made = Ring", "Ring"), self.span(names, "init(centre", "init")
+        for word in sorted(places.keys() - WORDS):
+            declared, context = places[word][0], {"includeDeclaration": True}
+            for place in places[word]:
+                where = {"textDocument": {"uri": place["uri"]}, "position": place["range"]["start"]}
+                with self.subTest(word=word, place=place):
+                    found = editor.ask("textDocument/definition", **where)
+                    self.assertEqual(found, declared if place["range"] != made else {**declared, "range": constructor})
+                    self.assertEqual(editor.ask("textDocument/prepareRename", **where),
+                                     {"range": place["range"], "placeholder": word})
+            with self.subTest(word=word):  # Once from the last place
+                order = lambda item: (item["uri"], item["range"]["start"]["line"], item["range"]["start"]["character"])
+                self.assertEqual(sorted(editor.ask("textDocument/references", **where, context=context), key=order),
+                                 sorted(places[word], key=order))
+                self.assertIn(word, editor.ask("textDocument/hover", **where)["contents"]["value"])
+        # Without an import, every place of a name changes
+        for word in ("parts", "content", "blank", "links", "each", "step", "reason", "count", "left", "head", "again",
+                     "got", "caught", "slots"):
+            where = {"textDocument": {"uri": names.as_uri()}, "position": places[word][0]["range"]["start"]}
+            edits = self.renamed(editor, where, "changed")
+            self.assertEqual({path: len(re.findall(r"\bchanged\b", text)) for path, text in edits.items()},
+                             {names: len(places[word])}, word)
+        self.leave(editor)
+
+    def renamed(self, editor: Editor, where: dict, name: str) -> dict[Path, str]:
+        """The files after the edits, which say the version of the open ones."""
+        texts = {}
+        for change in editor.ask("textDocument/rename", **where, newName=name)["documentChanges"]:
+            path = path_of(change["textDocument"]["uri"])
+            self.assertEqual(change["textDocument"]["version"], editor.versions.get(path))
+            self.assertNotIn(path, texts)
+            texts[path] = self.applied(self.text(path), change["edits"])
+        return texts
+
+    def applied(self, text: str, edits: list[dict]) -> str:
+        lines = text.splitlines(keepends=True) + [""]
+        offset = lambda at: sum(map(units, lines[:at["line"]])) + at["character"]
+        wide = text.encode("utf-16-le")
+        for edit in sorted(edits, key=lambda item: offset(item["range"]["start"]), reverse=True):
+            start, end = (2 * offset(edit["range"][side]) for side in ("start", "end"))
+            wide = wide[:start] + edit["newText"].encode("utf-16-le") + wide[end:]
+        return wide.decode("utf-16-le")
+
+    def test_hierarchies_and_lenses(self) -> None:
+        editor = self.editor(self.shapes, self.main)
+        lenses = editor.ask("textDocument/codeLens", textDocument={"uri": self.shapes.as_uri()})
+        titles = {lens["range"]["start"]["line"]: lens["command"]["title"] for lens in lenses}
+        self.assertEqual(titles[8], "5 references")  # As many as the request for them answers, imports included
+        [item] = editor.ask("textDocument/prepareCallHierarchy", **self.at(self.main, "fn show", "show"))
+        [out] = editor.ask("callHierarchy/outgoingCalls", item=item)
+        self.assertEqual((out["to"]["name"], path_of(out["to"]["uri"])), ("twice", self.shapes))
+        self.assertEqual(out["fromRanges"], [self.span(self.main, "${twice(n)", "twice")])
+        [into] = editor.ask("callHierarchy/incomingCalls", item=item)
+        self.assertEqual((path_of(into["from"]["uri"]), into["fromRanges"]),
+                         (self.main, [self.span(self.main, 'show("中"', "show")]))
+        callers = editor.ask("callHierarchy/incomingCalls", item=out["to"])
+        self.assertEqual({path_of(caller["from"]["uri"]) for caller in callers}, {self.main, self.other})
+        [shape] = editor.ask("textDocument/prepareTypeHierarchy", **self.at(self.shapes, "interface Shape", "Shape"))
+        [square] = editor.ask("typeHierarchy/subtypes", item=shape)
+        self.assertEqual(square["selectionRange"], self.span(self.shapes, "struct Square", "Square"))
+        self.assertEqual([item["name"] for item in editor.ask("typeHierarchy/supertypes", item=square)], ["Shape"])
+        # An item of a former text says nothing about the new one
+        editor.edit(self.shapes, "return n * 2", "return n + n")
+        reply = editor.reply("callHierarchy/incomingCalls", item=out["to"])
+        self.assertEqual(reply["error"]["code"], REFUSED, reply)
+        self.leave(editor)
+
+    def test_semantic_tokens(self) -> None:
+        editor = self.launch()
+        legend = editor.start()["capabilities"]["semanticTokensProvider"]["legend"]
+        editor.open(self.main)
+        document = {"uri": self.main.as_uri()}
+        whole = editor.ask("textDocument/semanticTokens/full", textDocument=document)
+        words = self.words(whole["data"], MAIN, legend)
+        for word in (("twice", "function"), ("Square", "struct"), ("math", "namespace"), ("abs", "function"),
+                     ("label", "parameter"), ("sq", "variable"), ("side", "property"), ("area", "method")):
+            self.assertIn(word, words)
+        lines = {"start": {"line": 3, "character": 0}, "end": {"line": 4, "character": 0}}
+        part = editor.ask("textDocument/semanticTokens/range", textDocument=document, range=lines)
+        self.assertEqual({word for word, _ in self.words(part["data"], MAIN, legend)}, {"show", "label", "n"})
+        editor.edit(self.main, "const sq", "const 方 = 1\nconst sq")
+        delta = editor.ask("textDocument/semanticTokens/full/delta", textDocument=document,
+                           previousResultId=whole["resultId"])
+        data = list(whole["data"])
+        for edit in sorted(delta["edits"], key=lambda item: item["start"], reverse=True):
+            data[edit["start"]:edit["start"] + edit["deleteCount"]] = edit.get("data", [])
+        self.assertEqual(data, editor.ask("textDocument/semanticTokens/full", textDocument=document)["data"])
+        self.assertIn(("方", "variable"), self.words(data, editor.texts[self.main], legend))
+        self.leave(editor)
+
+    def words(self, data: list[int], text: str, legend: dict) -> list[tuple[str, str]]:
+        found, line, unit = [], 0, 0
+        for lines, units_, length, kind, _ in zip(*[iter(data)] * 5):
+            line, unit = line + lines, units_ + (0 if lines else unit)
+            wide = text.split("\n")[line].encode("utf-16-le")
+            found.append((wide[2 * unit:2 * (unit + length)].decode("utf-16-le"), legend["tokenTypes"][kind]))
+        return found
+
+    # Questions about one text, which may have mistakes, and about all names
+
+    def test_outline_folding_selection_and_links(self) -> None:
+        editor = self.editor(self.shapes, self.main)
+        editor.edit(self.main, "return n\n", "return m\n")
+        document = {"uri": self.main.as_uri()}
+        symbols = editor.ask("textDocument/documentSymbol", textDocument={"uri": self.shapes.as_uri()})
+        self.assertEqual([(item["name"], item["kind"]) for item in symbols],
+                         [("Shape", 11), ("Square", 23), ("twice", 12)])
+        self.assertEqual([item["name"] for item in symbols[1]["children"]], ["side", "area"])
+        self.assertEqual(symbols[2]["selectionRange"], self.span(self.shapes, "fn twice", "twice"))
+        folds = editor.ask("textDocument/foldingRange", textDocument=document)
+        self.assertIn((3, 6), {(fold["startLine"], fold["endLine"]) for fold in folds})
+        place = self.span(self.main, "twice(n)", "twice")
+        [selection] = editor.ask("textDocument/selectionRange", textDocument=document, positions=[place["start"]])
+        self.assertEqual(selection["range"], place)
+        self.assertIsNotNone(selection["parent"])
+        [shapes, math] = editor.ask("textDocument/documentLink", textDocument=document)
+        self.assertEqual((path_of(shapes["target"]), path_of(math["target"])),
+                         (self.shapes, ROOT / "stdlib/math/math.xr"))
+        self.leave(editor)
+
+    def test_formatting(self) -> None:
+        text = "fn  f( s:string ){\nprint( s ) // 中😀\n}\nf( \"x\" )\n"
+        path = self.write("loose.xr", text)
+        editor = self.editor(path)
+        options = {"tabSize": 2, "insertSpaces": True}
+        edits = editor.ask("textDocument/formatting", textDocument={"uri": path.as_uri()}, options=options)
+        tidy = 'fn f(s: string) {\n  print(s)  // 中😀\n}\n\nf("x")\n'
+        self.assertEqual(self.applied(text, edits), tidy)
+        edits = editor.ask("textDocument/onTypeFormatting", textDocument={"uri": path.as_uri()}, ch="\n",
+                           position={"line": 1, "character": 0}, options=options)
+        self.assertEqual(self.applied(text, edits).splitlines()[1], "  print( s ) // 中😀")
+        editor.edit(path, "f( s:string ){", "f( s:string {")
+        self.assertEqual(editor.ask("textDocument/formatting", textDocument={"uri": path.as_uri()}, options=options), [])
+        self.leave(editor)
+
+    def test_workspace_symbols(self) -> None:
+        editor = self.editor()
+        editor.until(lambda: editor.indexed, "the end of the index")
+        names = lambda query: {(item["name"], path_of(item["location"]["uri"]))
+                               for item in editor.ask("workspace/symbol", query=query)}
+        self.assertEqual(names("twice"), {("twice", self.shapes)})
+        self.assertEqual(names("Squ"), {("Square", self.shapes)})
+        self.assertEqual(names("nothing of this name"), set())
+        self.assertGreaterEqual(names(""), {("twice", self.shapes), ("show", self.main)})
+        editor.open(self.other)
+        editor.edit(self.other, "print(twice(5))", "fn 新名() {}")  # The text of the editor counts
+        self.assertEqual(names("新名"), {("新名", self.other)})
+        added = self.write("lib/added.xr", "export fn addedLater() {}\n")
+        editor.tell("workspace/didChangeWatchedFiles", changes=[{"uri": added.as_uri(), "type": 1}])
+        editor.repeat(lambda: names("addedLater") == {("addedLater", added)}, "the name of a new file")
+        added.unlink()
+        editor.tell("workspace/didChangeWatchedFiles", changes=[{"uri": added.as_uri(), "type": 3}])
+        editor.repeat(lambda: not names("addedLater"), "the end of a name with its file")
+        self.leave(editor)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--xray", type=Path, required=True)
+    options, rest = parser.parse_known_args()
+    XRAY = options.xray.resolve(strict=True)
+    unittest.main(argv=[sys.argv[0], *rest])

@@ -53,35 +53,40 @@ static bool type_local_selected(TypeWork *w,size_t root,TypeSymbol *out,bool *fo
     }
     return true;
 }
+/* One row of the answer. Declarations of the library have no text here. */
+static bool type_relative(TypeWork *w,size_t root,bool interface,uint32_t index) {
+    TypeSymbol symbol;
+    return type_table_symbol(w,root,interface,index,&symbol)?type_append(w,symbol):type_skip(w);
+}
 static bool type_supertypes(TypeWork *w) {
     TypeSymbol selected=w->selected;const XrXirSourceView *view=type_view(w,selected.root);
     if(selected.kind==XR_XIR_SOURCE_TYPE_INTERFACE){const XrXirInterfaceDeclaration *row=&view->types->interfaces->declarations[selected.table];
-        for(uint32_t i=0;i<row->parent_count;++i){if(!type_poll(w))return false;TypeSymbol parent;
-            if(!type_table_symbol(w,selected.root,true,row->parents[i].declaration,&parent)||!type_append(w,parent))return false;}}
+        for(uint32_t i=0;i<row->parent_count;++i){if(!type_poll(w))return false;
+            if(!type_relative(w,selected.root,true,row->parents[i].declaration))return false;}}
     else if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
-        const XrXirImplementation *row=&view->implementations->records[i];if(row->nominal_declaration!=selected.table)continue;TypeSymbol parent;
-        if(!type_table_symbol(w,selected.root,true,row->application.declaration,&parent)||!type_append(w,parent))return false;}
+        const XrXirImplementation *row=&view->implementations->records[i];if(row->nominal_declaration!=selected.table)continue;
+        if(!type_relative(w,selected.root,true,row->application.declaration))return false;}
     return true;
 }
 static bool type_subtypes(TypeWork *w) {
     /* Verified nominal classes are roots in this table. Source rejects class
      * inheritance before publication; no AST parent inference is available. */
     if(w->selected.kind!=XR_XIR_SOURCE_TYPE_INTERFACE)return true;
-    for(size_t root=0;root<w->request->count;++root){TypeSymbol selected = {0};bool found=false;
+    for(size_t root=0;root<w->corpus->program_count;++root){TypeSymbol selected = {0};bool found=false;
         if(!type_local_selected(w,root,&selected,&found))return false;
         if(!found)continue;
         const XrXirSourceView *view=type_view(w,root);const XrXirInterfaceTable *table=view->types->interfaces;
         for(uint32_t i=0;i<table->count;++i)for(uint32_t p=0;p<table->declarations[i].parent_count;++p){
             if(!type_poll(w))return false;
             if(table->declarations[i].parents[p].declaration!=selected.table)continue;
-            TypeSymbol child;if(!type_table_symbol(w,root,true,i,&child)||!type_append(w,child))return false;}
+            if(!type_relative(w,root,true,i))return false;}
         if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
             const XrXirImplementation *row=&view->implementations->records[i];if(row->application.declaration!=selected.table)continue;
-            TypeSymbol child;if(!type_table_symbol(w,root,false,row->nominal_declaration,&child)||!type_append(w,child))return false;}}
+            if(!type_relative(w,root,false,row->nominal_declaration))return false;}}
     return true;
 }
 static bool type_before(TypeWork *w,TypeSymbol a,TypeSymbol b,bool *out) {
-    const char *x=w->request->documents[a.document].uri,*y=w->request->documents[b.document].uri;
+    const char *x=w->corpus->documents[a.document].uri,*y=w->corpus->documents[b.document].uri;
     for(;;){if(!type_poll(w))return false;unsigned char p=(unsigned char)*x++,q=(unsigned char)*y++;
         if(p!=q){*out=p<q;return true;}if(!p)break;}
     int order=type_position_compare(a.selection.start,b.selection.start);if(!order)order=type_position_compare(a.selection.end,b.selection.end);

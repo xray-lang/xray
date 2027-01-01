@@ -126,7 +126,7 @@ static void type_identity_graph(LspHoverBuilder *b,const XrXirSourceView *view,X
             stack[count++]=(TypeIdentityFrame){next,0,false};
         }
         TypeIdentityFrame *frame=&stack[count-1];uint32_t raw=(uint32_t)frame->type;
-        if(hover_builtin(frame->type)){type_identity_number(b,0);type_identity_number(b,raw);--count;continue;}
+        if(xr_xir_type_scalar_name(frame->type)||frame->type==XR_XIR_ERROR){type_identity_number(b,0);type_identity_number(b,raw);--count;continue;}
         if(raw>=XR_XIR_TYPE_PARAMETER_BASE&&raw<XR_XIR_TYPE_PARAMETER_LIMIT) {
             if(!source.generic_owner){b->status=XR_XIR_UNRESOLVED;break;}
             type_identity_number(b,1);type_identity_number(b,raw-XR_XIR_TYPE_PARAMETER_BASE);--count;continue;

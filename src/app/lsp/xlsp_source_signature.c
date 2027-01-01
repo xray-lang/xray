@@ -106,20 +106,8 @@ XR_FUNC XrXirStatus xlsp_source_signature_many_json(const XlspSourceSignatureReq
         if(status!=XR_XIR_OK)goto done;
         if(!selected) {
             document=input;
-            XrParseStatus parsed=xlsp_source_syntax_build(request->session,&document,&syntax);
-            if(parsed!=XR_PARSE_OK&&parsed!=XR_PARSE_RECOVERED) {
-                switch(parsed) {
-                case XR_PARSE_BUDGET: status=XR_XIR_BUDGET;break;
-                case XR_PARSE_MEMORY_LIMIT: status=XR_XIR_MEMORY_LIMIT;break;
-                case XR_PARSE_OVERFLOW: status=XR_XIR_OVERFLOW;break;
-                case XR_PARSE_CANCELLED: status=XR_XIR_CANCELLED;break;
-                case XR_PARSE_DEADLINE: status=XR_XIR_DEADLINE;break;
-                case XR_PARSE_CLOCK_FAILURE: status=XR_XIR_CLOCK_FAILURE;break;
-                case XR_PARSE_OUT_OF_MEMORY: status=XR_XIR_OUT_OF_MEMORY;break;
-                default: status=XR_XIR_BAD_STRUCTURE;break;
-                }
-                goto done;
-            }
+            status=xlsp_source_parse_status(xlsp_source_syntax_build(request->session,&document,&syntax));
+            if(status!=XR_XIR_OK)goto done;
             status=xlsp_source_syntax_call(syntax,request->position,&selection.call);
             if(status==XR_XIR_UNRESOLVED){*out=xjson_new_null();status=*out?XR_XIR_OK:XR_XIR_OUT_OF_MEMORY;goto done;}
             if(status!=XR_XIR_OK)goto done;

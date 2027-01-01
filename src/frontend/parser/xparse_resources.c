@@ -107,6 +107,8 @@ int xr_parser_utf8_decode(const Parser *parser,const char *text,size_t length,ui
 
 XrQuotedStatus xr_parser_decode_quoted(Parser *parser, const Token *token, bool escapes,
                                         XrParsedQuoted *output, const char **error) {
+    /* The caller met another token than the literal it needs, and has said so. */
+    if (token->quoted_kind == XR_QUOTED_NONE) return XR_QUOTED_SYNTAX;
     if (!output || output->bytes || output->length) {
         xr_compile_state_fail(parser->state, XR_COMPILE_RESOURCE_BAD_ARGUMENT);
         return XR_QUOTED_BAD_ARGUMENT;

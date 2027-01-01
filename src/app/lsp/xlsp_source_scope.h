@@ -5,35 +5,42 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_source_scope.h - Owned editor overlays and closed workspace texts
+ * xlsp_source_scope.h - The programs that contain one file
  *
  * KEY CONCEPT:
- *   Capture real authority roots and complete directory results before exposing
- *   a source corpus. Open editor bytes replace disk files at the same path.
+ *   Who uses a file follows from the imports of the files around it. Files that
+ *   do not lead to it are read but never compiled, so a folder with thousands
+ *   of scripts costs a question about one of them little.
  */
 #ifndef XLSP_SOURCE_SCOPE_H
 #define XLSP_SOURCE_SCOPE_H
-#include "xlsp_source_buffer.h"
 #include "xlsp_ignore.h"
+#include "xlsp_source_query.h"
+#include "../../base/xcompile_request.h"
+
 typedef struct XlspSourceScope XlspSourceScope;
 typedef struct XlspSourceScopeOptions {
     const XrXirCompileContext *context;
-    const XlspSourceDocument *documents;
+    const XlspSourceDocument *documents; // Open in the editor; they replace their files
     size_t count;
-    const char *const *roots;
-    size_t root_count,maximum_file_bytes;
-    const XlspConfig *configuration;
+    const char *uri;                     // The file in question, open or not
+    size_t uri_length;
+    const char *const *folders;          // Workspace folders as absolute paths
+    size_t folder_count, maximum_file_bytes;
+    const XlspConfig *configuration;     // Says which files are ignored
+    XrCompileRequestControl *control;    // Optional
 } XlspSourceScopeOptions;
-/* All inputs are synchronous borrows. Output owns validated UTF8 bytes, URIs,
- * versions and canonical paths on the original cumulative ledger. Every open
- * document contributes its nearest real authority root; explicit roots join
- * that union. Closed sources have unknown editor versions. Any discovery,
- * authority, file read or resource failure rejects the whole corpus.
- * This is capture, not semantic checking or an atomic filesystem snapshot. */
+/* A file of a project can be used by every file of that project. Any other file
+ * can only be used from its own directory and from those above it, because a
+ * script reaches no file outside of its directory; the search ends at the
+ * workspace folder. Of the files that lead to the file in question, those that
+ * nothing else imports start the programs. The file itself starts one when it
+ * has no user or when the imports form a cycle.
+ *
+ * The result owns all texts, also those that the programs import by a path.
+ * Modules of the library and of packages are not among them. A file that cannot
+ * be read or parsed counts as one without imports. */
 XR_FUNC XrXirStatus xlsp_source_scope_capture(const XlspSourceScopeOptions *,XlspSourceScope **);
 XR_FUNC void xlsp_source_scope_free(XlspSourceScope *);
-XR_FUNC size_t xlsp_source_scope_count(const XlspSourceScope *);
-XR_FUNC const XlspSourceDocument *xlsp_source_scope_documents(const XlspSourceScope *);
-XR_FUNC const bool *xlsp_source_scope_known_versions(const XlspSourceScope *);
-XR_FUNC XrXirStatus xlsp_source_scope_find(const XlspSourceScope *,const char *,size_t,size_t *);
+XR_FUNC XlspSourceCorpus xlsp_source_scope_corpus(const XlspSourceScope *);
 #endif // XLSP_SOURCE_SCOPE_H

@@ -28,7 +28,7 @@ static bool call_resolve_symbol(CallWork *w,size_t root,uint32_t id,CallSymbol *
     if(xlsp_source_bindings_calls(w->bindings,root)->functions[id-1].known)return call_symbol(w,root,id,out);
     bool found=false;
     /* Join published identities across roots; no name search or new inference. */
-    for(size_t other=0;other<w->request->count;++other){const XrXirSourceView *v=call_view(w,other);
+    for(size_t other=0;other<w->corpus->program_count;++other){const XrXirSourceView *v=call_view(w,other);
         const XrXirSourceCalls *calls=xlsp_source_bindings_calls(w->bindings,other);
         for(uint32_t i=0;i<v->declaration_count;++i){if(!call_poll(w))return false;if(!calls->functions[i].known)continue;
             bool same=false;if(!call_declaration_same(w,root,id,other,i+1,&same))return false;if(!same)continue;
@@ -39,7 +39,8 @@ static bool call_resolve_symbol(CallWork *w,size_t root,uint32_t id,CallSymbol *
 }
 static bool call_entry_module(CallWork *w,const XrXirSourceView *view,uint32_t module,bool *out) {
     if(module>=view->module_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-    return call_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,w->request->entry),true,out);
+    if(!view->modules[module].path){*out=false;return true;}
+    return call_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,w->corpus->entry),true,out);
 }
 static bool call_pick_declarations(CallWork *w,size_t root,XrLspPosition position) {
     const XrXirSourceView *view=call_view(w,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
@@ -52,10 +53,10 @@ static bool call_pick_declarations(CallWork *w,size_t root,XrLspPosition positio
         if(!entry)continue;
         XrLspRange selection={0};
         if(name->role==XR_XIR_SOURCE_SYNTAX_CLOSURE){if(!calls->functions[i].known)continue;
-            if(!call_span(w,w->request->entry,calls->functions[i].range,&selection))return false;
+            if(!call_span(w,w->corpus->entry,calls->functions[i].range,&selection))return false;
             selection.end=selection.start;
         }
-        else if(name->role==XR_XIR_SOURCE_SYNTAX_NAME||name->role==XR_XIR_SOURCE_SYNTAX_METHOD){if(!call_span(w,w->request->entry,name->name,&selection))return false;}
+        else if(name->role==XR_XIR_SOURCE_SYNTAX_NAME||name->role==XR_XIR_SOURCE_SYNTAX_METHOD){if(!call_span(w,w->corpus->entry,name->name,&selection))return false;}
         else continue;
         if(!call_contains(selection,position))continue;
         CallSymbol symbol;
@@ -68,7 +69,7 @@ static bool call_pick_references(CallWork *w,size_t root,XrLspPosition position)
     for(uint32_t i=0;i<view->reference_count;++i){if(!call_poll(w))return false;
         XrXirSourceRange raw=syntax->references[i];bool entry=false;if(!call_entry_module(w,view,raw.module,&entry))return false;
         if(!entry||raw.line<=0||raw.column<=0||raw.end_line!=raw.line||raw.end_column<=raw.column)continue;
-        XrLspRange selection;if(!call_span(w,w->request->entry,raw,&selection))return false;if(!call_contains(selection,position))continue;
+        XrLspRange selection;if(!call_span(w,w->corpus->entry,raw,&selection))return false;if(!call_contains(selection,position))continue;
         uint32_t id=view->references[i].target;if(!call_target(w,view,&id))return false;
         if(!call_callable(&view->declarations[id-1],&syntax->declarations[id-1]))continue;
         CallSymbol symbol;if(!call_resolve_symbol(w,root,id,&symbol)||!call_select(w,symbol))return false;
@@ -79,11 +80,11 @@ static bool call_pick_references(CallWork *w,size_t root,XrLspPosition position)
         bool entry=false;
         if(!call_entry_module(w,view,call->range.module,&entry))return false;
         if(!entry)continue;
-        XrLspRange span;if(!call_span(w,w->request->entry,call->range,&span))return false;if(call_contains(span,position))return call_fail(w,XR_XIR_UNSUPPORTED);}
+        XrLspRange span;if(!call_span(w,w->corpus->entry,call->range,&span))return false;if(call_contains(span,position))return call_fail(w,XR_XIR_UNSUPPORTED);}
     return true;
 }
 static bool call_pick(CallWork *w,XrLspPosition position,bool initializer) {
-    for(size_t root=0;root<w->request->count;++root){
+    for(size_t root=0;root<w->corpus->program_count;++root){
         if(!initializer){if(!call_pick_declarations(w,root,position)||!call_pick_references(w,root,position))return false;continue;}
         const XrXirSourceView *view=call_view(w,root);const XrXirSourceCalls *calls=xlsp_source_bindings_calls(w->bindings,root);
         for(uint32_t i=0;i<calls->count;++i){if(!call_poll(w))return false;

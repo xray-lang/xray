@@ -552,6 +552,7 @@ static bool parser_admits_error(Parser *parser, const Token *token) {
     // A left out error still panics: the loops over members and statements skip
     // tokens only then.
     parser->panic_mode = 1;
+    ++parser->panic_count;
     if ((parser->max_errors > 0 && parser->error_count >= parser->max_errors) ||
         (parser->one_error_each && parser->failed_line))
         return false;
@@ -734,14 +735,26 @@ XR_FUNC void xr_parser_set_call_syntax_callback(Parser *parser, XrParseCallSynta
 }
 
 
+/* Gives a mistake to the callback. A token can reach over several lines, as an
+ * unclosed block text does. */
+static void parser_call_back(Parser *parser, const Token *token, const char *message) {
+    int line = token->line, column = token->column;
+    for (int i = 0; token->type != TK_EOF && i < token->length; ++i) {
+        ++column;
+        if (token->start[i] != '\n') continue;
+        ++line;
+        column = 1;
+    }
+    parser->error_callback(parser->error_callback_data, token->line, token->column, line, column, message);
+}
+
 // Report error at a specific token (shared implementation)
 void xr_parser_error_at(Parser *parser, Token *token, const char *message) {
     if (!xr_parser_healthy(parser) || !parser_admits_error(parser, token)) return;
 
     // Call error callback if set (for LSP)
     if (parser->error_callback) {
-        parser->error_callback(parser->error_callback_data, token->line, token->column, token->line,
-                               token->column + token->length, message);
+        parser_call_back(parser, token, message);
         return;
     }
 
@@ -799,8 +812,7 @@ void xr_parser_error_coded_note(Parser *parser, Token *token, int code, const ch
         char coded[384];
         if (code) xr_parser_format(parser, coded, sizeof(coded), "E%04d: %s", code, title);
         if (!xr_parser_healthy(parser)) return;
-        parser->error_callback(parser->error_callback_data, token->line, token->column, token->line,
-                               token->column + token->length, code ? coded : title);
+        parser_call_back(parser, token, code ? coded : title);
         return;
     }
 
@@ -1853,8 +1865,10 @@ AstNode *xr_parse_variable(Parser *parser) {
             AstNode *type_namespace = xr_ast_new_expr(parser->compiler_session, NULL, name, NULL,
                                                       NULL, 0, type_args, type_arg_count, line);
             if (!xr_parser_healthy(parser)) return NULL;
-            if (type_namespace)
+            if (type_namespace) {
                 type_namespace->as.new_expr.is_type_namespace = true;
+                type_namespace->column = column;
+            }
             return type_namespace;
         }
 

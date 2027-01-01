@@ -169,6 +169,7 @@ struct SourceContext {
     /* Only the exact operand of the active builtin len can elide a temporary String byte loan. */
     const SourceNode *byte_length_operand;
     const char *recursive_name;
+    uint32_t recursive_declaration;
     uint32_t function_count, slot_count, literal_count, literal_capacity;
     uint32_t slot_capacity, function_value_capacity;
     uint32_t *slot_projection; /* Allocated only when a script constant needs no slot. */

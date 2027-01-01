@@ -6,8 +6,9 @@
  * xxir_source_struct_composition.inc.c - Written values consume HIR suppliers
  */
 static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceName *symbol,
-    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,const char *const *names,SourceNode **values,uint32_t count) {
-    if(count && (!names || !values))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
+    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,const SourceStructLiteralForm *literal) {
+    const char *const *names=literal->field_names;SourceNode **values=literal->field_values;
+    const uint32_t count=(uint32_t)literal->field_count;
     XrXirTypedNominalComponent *components=count?source_alloc(ctx,count,sizeof(*components)):NULL;
     if(count && !components)return false;
     for(uint32_t c=0;c<count;++c) {
@@ -55,8 +56,12 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
         }
         status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,f,
             (XrXirTypedNominalValue){.type=value.type,.value=value.id,.producer=producer},&reason);
-        if(!source_hir_nominal_status(ctx,site,status,reason) ||
-            !source_query_target_token_reference(ctx,site,ctx->nominal_members[symbol->index][f],XR_XIR_SOURCE_READ))return false;
+        if(!source_hir_nominal_status(ctx,site,status,reason))return false;
+        uint32_t member=ctx->nominal_members[symbol->index][f];
+        /* A spread reads a field that it does not name. */
+        if(!(supplier.kind==XR_XIR_TYPED_NOMINAL_SPREAD_VALUE?
+            source_query_target_selected_reference(ctx,source_query_range(ctx,site,NULL),(XrXirSourceRange){ctx->module,0,0,0,0},member,XR_XIR_SOURCE_READ):
+            source_query_field_reference(ctx,literal->field_name_spans[supplier.component],names[supplier.component],member)))return false;
     }
     source_retire_array(ctx,components);
     return true;

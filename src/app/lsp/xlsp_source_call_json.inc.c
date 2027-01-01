@@ -60,37 +60,26 @@ static bool call_fingerprint(CallWork *w,CallSymbol symbol,char *out) {
     for(size_t i=0;i<XR_FINGERPRINT_BYTES;++i){out[i*2]=hex[fp->bytes[i]>>4];out[i*2+1]=hex[fp->bytes[i]&15];}
     out[XR_FINGERPRINT_BYTES*2]=0;return true;
 }
-static bool call_revision(CallWork *w,char *out) {
-    if(!call_poll(w))return false;
-    return snprintf(out,17,"%016llx",(unsigned long long)w->request->revision)==16||call_fail(w,XR_XIR_BAD_STRUCTURE);
-}
-static bool call_version(CallWork *w,CallSymbol symbol,char *out) {
-    if(!call_poll(w))return false;
-    int n=snprintf(out,32,"%lld",(long long)w->request->documents[symbol.document].version);
-    return (n>0&&n<32)||call_fail(w,XR_XIR_BAD_STRUCTURE);
-}
 static const char *call_symbol_name(CallWork *w,CallSymbol symbol) {
     if(symbol.initializer)return "module initialization";
     if(xlsp_source_bindings_syntax(w->bindings,symbol.root)->declarations[symbol.declaration-1].role==XR_XIR_SOURCE_SYNTAX_CLOSURE)return "anonymous function";
     return call_view(w,symbol.root)->declarations[symbol.declaration-1].name;
 }
 static int call_symbol_kind(CallWork *w,CallSymbol symbol) {
-    return symbol.initializer?LSP_SYMBOL_MODULE:xlsp_source_bindings_syntax(w->bindings,symbol.root)->declarations[symbol.declaration-1].role==XR_XIR_SOURCE_SYNTAX_METHOD?LSP_SYMBOL_METHOD:LSP_SYMBOL_FUNCTION;
+    return symbol.initializer?XR_SYMBOL_MODULE:xlsp_source_bindings_syntax(w->bindings,symbol.root)->declarations[symbol.declaration-1].role==XR_XIR_SOURCE_SYNTAX_METHOD?XR_SYMBOL_METHOD:XR_SYMBOL_FUNCTION;
 }
 static XrJsonValue *call_json_data(CallWork *w,CallSymbol symbol) {
-    char fingerprint[XR_FINGERPRINT_BYTES*2+1],revision[17],version[32];
-    if(!call_fingerprint(w,symbol,fingerprint)||!call_revision(w,revision)||!call_version(w,symbol,version))return NULL;
+    char fingerprint[XR_FINGERPRINT_BYTES*2+1];
+    if(!call_fingerprint(w,symbol,fingerprint))return NULL;
     XrJsonValue *data=call_json_object(w,false);if(!data)return NULL;
-    if(!call_member(w,data,"schema",call_json_literal(w,"xray-source-call-1"))||
+    if(!call_member(w,data,"schema",call_json_literal(w,"xray-source-call-2"))||
         !call_member(w,data,"identity",call_json_literal(w,call_view(w,symbol.root)->modules[symbol.module].identity))||
         !call_member(w,data,"fingerprint",call_json_literal(w,fingerprint))||
-        !call_member(w,data,"revision",call_json_literal(w,revision))||
-        !call_member(w,data,"version",w->request->known_versions[symbol.document]?call_json_literal(w,version):xjson_new_null())||
         !call_member(w,data,"moduleInitializer",xjson_new_bool(symbol.initializer))) {
         xjson_free(data);return NULL;}return data;
 }
 static XrJsonValue *call_json_item(CallWork *w,CallSymbol symbol) {
-    const XlspSourceDocument *d=&w->request->documents[symbol.document];XrJsonValue *item=call_json_object(w,false);if(!item)return NULL;
+    const XlspSourceDocument *d=&w->corpus->documents[symbol.document];XrJsonValue *item=call_json_object(w,false);if(!item)return NULL;
     if(!call_member(w,item,"name",call_json_literal(w,call_symbol_name(w,symbol)))||
         !call_member(w,item,"kind",call_json_integer(w,(uint32_t)call_symbol_kind(w,symbol)))||
         !call_member(w,item,"uri",call_json_string(w,d->uri,d->uri_length))||

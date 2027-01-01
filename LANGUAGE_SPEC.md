@@ -8115,8 +8115,11 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | `xray check` | check all files below the current folder without running them |
 | `xray build main.xr -o main` | compile to a native executable |
 | `xray fmt` | format all files below the current folder |
+| `xray lsp` | the language server that an editor starts |
 
-`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) and a language server are planned and not available yet.
+`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) is planned and not available yet.
+
+`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts and formatting. Completion, code actions and inlay hints are not available yet. While a program has a mistake, requests about its meaning have no result until the mistake is gone.
 
 ---
 
@@ -10386,14 +10389,14 @@ Source failure diagnostics retain one-based byte line/column coordinates. Editor
 
 The module graph copies the first actual parser callback message, module and original location, and projects UTF-16 while that exact text is alive on the original ledger. CRLF is one editor newline; standalone CR follows the existing compiler-byte and editor-row rules. Invalid boundaries are not clamped, and half-UTF8 or half-CRLF boundaries are not positions. Parse failures in later corpus inclusions retain their actual producer too. Resource failure never becomes a language error or partial success.
 
-LSP only consumes those failure facts: open text authenticates its actual module and projection and retains its version; a closed dependency uses the canonical path encoded as a URI and a null version. It neither rereads changed disk bytes nor converts dependency bytes against entry text. The selected editor's independent syntax diagnostics keep precedence. Unknown provenance or coordinates fail rather than inventing position zero or empty success. These are display facts, with no type, call, effect or execution authority.
+The diagnostics of the language server (`xray lsp`, §12.6) come from the same compilation as `xray check` with the same resource limits; there is no second checker:
 
+- One check reads all open documents, and an open document replaces its file. The same texts yield one complete list of diagnostics for each file.
+- Positions are zero-based lines and UTF-16 units, as LSP has them. CRLF is one line break, and a CR of its own also ends a line.
+- The list of an open document carries the version that was checked. An edit during a check makes that check void, and results of the old version are not published.
+- Mistakes in a file that is imported and not open are published for the URI of that file, without a version. When the mistakes are gone or the documents are closed, an empty list takes the former one back.
+- A check that could not finish, because of a resource limit or a file that cannot be read, does not mean that there are no mistakes. The former list stays.
 
-LSP document open, edit and diagnostics use the established limits of 64 MiB cumulative allocation, 8 MiB live storage and 128000000 work, without borrowing CLI defaults. Publication checks the server revision of the Source text snapshot and the open target version. An actual closed dependency retains a null version; an absent editor bucket does not discard existing parser facts.
-
-The successful publisher owns complete empty-diagnostic params for that URI. This JSON independently owns its strings and explicitly transfers when the document Source owner is replaced, without borrowing dead source text or ledgers. A later publisher taking the same URI revokes the previous publisher's clearing right. A changed target URI clears the former recipient before publishing the new result. Both JSON envelopes and serialized bodies are ready before the first byte write. Preparation failure does not spend publication ownership. Bytes accepted by the operating system cannot be rolled back; a failed write terminates publication.
-
-Document close clears its own publication and existing publications targeting that editor. Clear-all covers closed dependencies and open documents. A new language error without an authentic position only revokes the obsolete owned publication; it does not invent an empty successful result for current text. Ownership cleanup allocates and charges no further work. Explicit clear preparation and transport failures preserve prior ownership or enter terminal state, without creating partial JSON frames.
 ### 17.50 Receiving published Source definitions
 
 A persistent Source owner supplies a candidate with only that owner's published, actual Checked Program and registered bindings. History uses an internal module representation distinct from Catalog Libraries. Receiving neither reparses nor concatenates prior Source, changes Program linkage, nor constructs function, generic or nominal identities from query names. It copies and relocates the complete Checked declaration closure through the single Built → Checked → specialization recheck → Lowered pipeline.

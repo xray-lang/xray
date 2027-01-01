@@ -28,7 +28,7 @@ static int source_obligation_write(void *opaque, const void *bytes, size_t count
 static void source_obligation_text(XrValueFormatSink sink, const char *text) { (void) xr_value_format_text(sink, text); }
 static void source_obligation_type(SourceContext *ctx, XrValueFormatSink sink, XrXirType type) {
     source_obligation_text(sink, "`");
-    if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
+    if (!source_type_text(ctx, sink, type, true)) source_obligation_text(sink, "?");
     source_obligation_text(sink, "`");
 }
 static bool source_error_bound_failure(SourceContext *ctx, SourceNode *node,

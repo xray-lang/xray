@@ -106,8 +106,6 @@ typedef struct SourceInput {
     bool interactive, type_query;
     const char *module_scope;
     const SourceHistoryUnit *history, *self;
-    const size_t *included;
-    size_t included_count;
     const SourceInstanceOperation *instances;
     const SourceComptimeInstancesOperation *comptime_instances;
     SourceModuleInterfaceCapture *module_interface;
@@ -171,27 +169,6 @@ static void source_syntax_collect(SourceContext *ctx) {
     }
     ctx->diagnostic=last;
 }
-static bool source_include_corpus(SourceContext *ctx, SourceInput input, char **error) {
-    for (size_t i = 0; i < input.included_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (input.included[i] >= input.overlay_count)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source corpus index is invalid");
-        const XrModuleOverlayInput *source = &input.overlays[input.included[i]];
-        char *canonical = NULL, *logical = NULL;
-        const XrModuleOverlayEntry *owned = NULL;
-        XrModuleStatus status = xr_compile_module_identity_from_source(ctx->compile.resources,
-            &source->authority, source->source_path, &canonical, &logical);
-        if (status == XR_MODULE_OK) status = xr_compile_module_overlay_lookup(
-            ctx->graph->resolver->overlay, canonical, &source->authority, &owned);
-        if (status == XR_MODULE_OK && !owned) status = XR_MODULE_INVALID;
-        if (status == XR_MODULE_OK) status = xr_compile_module_graph_include_logical_source(
-            ctx->graph, &source->authority, logical, source->source_path, owned->source.text, error);
-        xr_compile_resources_free(canonical); xr_compile_resources_free(logical);
-        if (status != XR_MODULE_OK)
-            return source_graph_fail(ctx,status,"source corpus inclusion failed");
-    }
-    return true;
-}
 /* One construction of the program, up to its first failure or, with `mistakes`,
  * past the ones that it can go on after. */
 static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceInput input, SourceMistakes *mistakes,
@@ -214,7 +191,6 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
             (input.capture && (!input.ast_owner || input.ast_owner->input.program!=input.ast ||
                 input.ast_owner->resources!=request->context->resources)))) ||
         (input.binding_readers && (!input.capture || request->linkage_kind!=XR_XIR_PROGRAM)) ||
-        (input.included_count && (!input.included || !overlays)) ||
         !xr_xir_compile_source_failure_empty(failure)) {
         source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, "source request is incomplete"); goto done;
     }
@@ -304,7 +280,6 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     if (module_status != XR_MODULE_OK) {
         source_graph_fail(&ctx,module_status,error?error:"module graph build failed");goto done;
     }
-    if (!source_include_corpus(&ctx, input, &error)) goto done;
     if (input.prelude_factory) ctx.prelude_module=(uint32_t)ctx.graph->entry_index+1;
     if (!source_history_input(&ctx)) goto done;
     if (!source_library_open(&ctx)) goto done;
@@ -545,8 +520,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRe
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
     SourceInput input = {.call_observations=true};
     if (request) input = (SourceInput){.call_observations=true,.overlays=request->overlays,
-        .overlay_count=request->overlay_count, .included=request->included,
-        .included_count=request->included_count};
+        .overlay_count=request->overlay_count,.native_package=request->native_package};
     return source_check_input(request ? request->entry : NULL, input, output, diagnostic, failure);
 }
 

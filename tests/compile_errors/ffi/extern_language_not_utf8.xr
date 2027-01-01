@@ -1,0 +1,4 @@
+// The name of the foreign language is a text like any other.
+extern "\xff" {
+    fn f()
+}

@@ -29,7 +29,6 @@ XR_FUNC void xlsp_request_id_free(XlspRequestId *);
 XR_FUNC bool xlsp_request_id_valid(const XlspRequestId *);
 XR_FUNC bool xlsp_request_id_equals(const XlspRequestId *,const XlspRequestId *);
 XR_FUNC XrJsonValue *xlsp_request_id_to_json(const XlspRequestId *);
-XR_FUNC const char *xlsp_request_id_debug(const XlspRequestId *);
 /* Success moves *result into the response; failure preserves both outputs.
  * A missing result becomes JSON null. NONE is allowed only for error ids. */
 XR_FUNC XlspProtocolStatus xlsp_protocol_response(const XlspRequestId *,XrJsonValue **,XrJsonValue **);

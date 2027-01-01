@@ -5,45 +5,26 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_workspace.h - Workspace background indexing and file scanning
+ * xlsp_workspace.h - The index of the names in the workspace folders
  *
  * KEY CONCEPT:
- *   Background display indexing owns immutable Source syntax facts on the
- *   caller ledger. It never creates VM/compiler semantic authority.
+ *   The index holds what a file shows without types: its declarations and
+ *   their places. Worker threads read the files; the event thread owns the
+ *   index and takes their results over.
  */
 
 #ifndef XLSP_WORKSPACE_H
 #define XLSP_WORKSPACE_H
 
 #include "xlsp_server.h"
-#include <stdbool.h>
 
-typedef struct XrLspServer XrLspServer;
-
-// Start background workspace indexing
-XR_FUNC void xlsp_workspace_start_background_index(XrLspServer *server, const char *root_path);
-
-// Start background indexing for multiple roots (all scanned into one batch)
-XR_FUNC void xlsp_workspace_start_background_index_roots(XrLspServer *server, const char **roots,
-                                                         int root_count);
-
-// Index a single file by path (for file watcher updates)
-XR_FUNC void xlsp_workspace_index_file(XrLspServer *server, const char *uri, const char *path);
-
-// ============================================================================
-// Multi-Isolate Parallel Indexing API
-// ============================================================================
-
-// Forward declaration
-typedef struct XrLspIndexResult XrLspIndexResult;
-
-// Poll index pool and process results (call from main loop)
-XR_FUNC void xlsp_workspace_poll_index_results(XrLspServer *server);
-
-// Merge index results into workspace analyzer
-XR_FUNC void xlsp_workspace_merge_index_results(XrLspServer *server, XrLspIndexResult *results);
-
-// Purge all analyzer/cache state for files under a path prefix
-XR_FUNC void xlsp_workspace_purge_prefix(XrLspServer *server, const char *path_prefix);
+// Reads every source file of the workspace folders in the background.
+XR_FUNC void xlsp_workspace_index_folders(XrLspServer *server);
+// Reads one file again. A file outside the folders is not indexed.
+XR_FUNC void xlsp_workspace_index_file(XrLspServer *server, const char *uri);
+// Forgets a file that is gone.
+XR_FUNC void xlsp_workspace_forget_file(XrLspServer *server, const char *uri);
+// Takes over what the worker threads have finished.
+XR_FUNC void xlsp_workspace_receive_index(XrLspServer *server);
 
 #endif  // XLSP_WORKSPACE_H

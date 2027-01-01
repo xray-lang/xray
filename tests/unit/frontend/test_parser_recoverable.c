@@ -124,8 +124,18 @@ static void diag_callback(void *user_data, int line, int column, int end_line, i
 
 // The parser owns its scope; the caller retains the exact State-backed arena
 // until all borrowed AST and diagnostic fields have been inspected.
-static AstNode *parse_recoverable(const char *source, Parser *out_parser, DiagSink *sink,
-                                  int max_errors, XrArena **out_arena) {
+typedef struct Reading {
+    int max_errors;
+    bool one_error_each;  // Report the first error of each statement only
+    int calls;            // Calls that the parser showed to the observer
+} Reading;
+static XrCompileResourceStatus count_call(void *context, const XrParseCallSyntax *call) {
+    OWNER_CHECK(call->node && call->boundary_count);
+    ++((Reading *) context)->calls;
+    return XR_COMPILE_RESOURCE_OK;
+}
+static AstNode *parse_reading(const char *source, Parser *out_parser, DiagSink *sink,
+                              Reading *reading, XrArena **out_arena) {
     OWNER_CHECK(source && out_parser && sink && out_arena && !*out_arena);
     sink->count = 0;
     XrCompileState *state = xr_compile_session_compile_state(g_session);
@@ -139,7 +149,9 @@ static AstNode *parse_recoverable(const char *source, Parser *out_parser, DiagSi
     OWNER_CHECK(xr_compiler_arena_matches_state(arena, state));
     *out_parser = (Parser) {0};
     OWNER_CHECK(xr_compile_parser_open(out_parser, g_session, source, "<test>", arena) == XR_PARSE_OK);
-    xr_parser_set_error_callback(out_parser, diag_callback, sink, max_errors);
+    xr_parser_set_error_callback(out_parser, diag_callback, sink, reading->max_errors);
+    xr_parser_set_call_syntax_callback(out_parser, count_call, reading);
+    out_parser->one_error_each = reading->one_error_each;
     AstNode *ast = NULL;
     XrParseStatus status = xr_compile_parse_recoverable(out_parser, &ast);
     if (status != XR_PARSE_OK && status != XR_PARSE_RECOVERED) {
@@ -157,6 +169,12 @@ static AstNode *parse_recoverable(const char *source, Parser *out_parser, DiagSi
     OWNER_CHECK(xr_compile_session_resource_status(g_session) == XR_COMPILE_RESOURCE_OK);
     *out_arena = arena;
     return ast;
+}
+
+static AstNode *parse_recoverable(const char *source, Parser *out_parser, DiagSink *sink,
+                                  int max_errors, XrArena **out_arena) {
+    Reading reading = {.max_errors = max_errors};
+    return parse_reading(source, out_parser, sink, &reading, out_arena);
 }
 
 // Release the borrowed AST only after the parser has closed its scopes.
@@ -934,6 +952,67 @@ TEST(enum_lookahead_leaves_a_lexical_error_to_the_reader) {
     teardown();
 }
 
+TEST(one_error_of_each_statement_keeps_what_was_read) {
+    setup();
+    Parser parser;
+    DiagSink sink;
+    Reading reading = {.one_error_each = true};
+    XrArena *arena = NULL;
+    AstNode *ast = parse_reading(
+        "fn one() {\n"
+        "    var a = ;\n"
+        "    var b = ;\n"
+        "}\n"
+        "fn two() -> i64 { return ) }\n"
+        "var after = 1\n", &parser, &sink, &reading, &arena);
+    ASSERT_EQ_INT(sink.count, 2);
+    ASSERT_EQ_INT(sink.records[0].line, 2);
+    ASSERT_EQ_INT(sink.records[1].line, 5);
+    ASSERT_EQ_INT(program_decl_count(ast), 3);
+    ASSERT_STR_EQ(ast->as.program.statements[0]->as.function_decl.name, "one");
+    ASSERT_STR_EQ(ast->as.program.statements[1]->as.function_decl.name, "two");
+    ASSERT_STR_EQ(ast->as.program.statements[2]->as.var_decl.name, "after");
+    release_arena(arena);
+    teardown();
+}
+
+TEST(a_missing_literal_is_only_a_mistake) {
+    // What needs a literal used to decode the token that it met instead, and
+    // that ended the reading of the whole text.
+    static const char *const sources[] = {"@native", "@native(", "@native(x)", "extern fn f()\n", "extern", "import { a } from"};
+    setup();
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); ++i) {
+        Parser parser;
+        DiagSink sink;
+        XrArena *arena = NULL;
+        (void) parse_recoverable(sources[i], &parser, &sink, 0, &arena);
+        ASSERT_TRUE(sink.count >= 1);
+        release_arena(arena);
+    }
+    teardown();
+}
+
+TEST(a_call_read_with_a_mistake_is_not_observed) {
+    // A parser that already recovers reports no second error, but the call is
+    // as wrong as one with a reported error.
+    static const struct {
+        const char *source;
+        int calls;
+    } cases[] = {{"f(1, g(2))\n", 2}, {"f(1, g(\n", 0}, {"print(\"\nprint(a[\"", 0}, {"f(\"\nt(e['", 0}, {"f(;)\ng(1)\n", 1}};
+    setup();
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        Parser parser;
+        DiagSink sink;
+        Reading reading = {0};
+        XrArena *arena = NULL;
+        (void) parse_reading(cases[i].source, &parser, &sink, &reading, &arena);
+        ASSERT_EQ_INT(reading.calls, cases[i].calls);
+        ASSERT_EQ_INT(sink.count > 0, i > 0);
+        release_arena(arena);
+    }
+    teardown();
+}
+
 TEST(null_parser_returns_null_safely) {
     // NULL-safety: xr_parse_recoverable with NULL parser must NOT
     // crash. Callers (e.g. fuzz harness) rely on this for early-
@@ -974,5 +1053,8 @@ RUN_TEST(removed_top_level_oop_modifier_drops_invalid_class);
 RUN_TEST(malformed_namespace_struct_literal_does_not_invent_field_or_hide_sibling);
 RUN_TEST(rejected_operator_ends_its_expression);
 RUN_TEST(enum_lookahead_leaves_a_lexical_error_to_the_reader);
+RUN_TEST(one_error_of_each_statement_keeps_what_was_read);
+RUN_TEST(a_missing_literal_is_only_a_mistake);
+RUN_TEST(a_call_read_with_a_mistake_is_not_observed);
 RUN_TEST(null_parser_returns_null_safely);
 TEST_MAIN_END()

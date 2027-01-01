@@ -959,6 +959,7 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcmd_toolchain.c
     ${XRAY_CLI_ROOT}/xcmd_check.c
     ${XRAY_CLI_ROOT}/xcmd_fmt.c
+    ${XRAY_CLI_ROOT}/xcmd_lsp.c
     ${XRAY_CLI_ROOT}/xcmd_test.c
     ${XRAY_CLI_ROOT}/xcmd_self.c
 )
@@ -1036,6 +1037,8 @@ else()
     message(STATUS "Spec source not found — using committed generated files")
 endif()
 
+include(src/app/lsp/lsp.cmake)
+
 # MCP consumes owned Source/Program/HostCall through one service library.
 if(XR_BUILD_MCP)
     include(src/app/mcp/mcp.cmake)
@@ -1094,7 +1097,7 @@ endif()
 
 # The executable links only the single-pipeline libraries; none of them reach
 # the retired analyzer/Xi/Program core.
-target_link_libraries(xray PRIVATE xray_source_compile xray_frontend_format
+target_link_libraries(xray PRIVATE xray_lsp xray_source_compile xray_frontend_format
     xray_lir_lower xray_lir_c xray_lir_bytecode xray_native_runtime
     xray_compile_resources xray_toolchain_process xray_xir_publication
     xray_xir_workspace xray_host_toolchain)

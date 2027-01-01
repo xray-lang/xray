@@ -666,8 +666,9 @@ static XrHirSyntaxId base_type(HirBuilder *b, const ClassDeclNode *decl, const A
     set_type_name(b, type, decl->super_module, decl->super_name);
     if (healthy(b) && type) {
         XrHirTypeSyntax *base = type_at(b, type);
-        base->line = (uint32_t)decl->extends_span.line;
-        base->column = (uint32_t)decl->extends_span.column;
+        base->line = (uint32_t)decl->super_span.line;
+        base->column = (uint32_t)decl->super_span.column;
+        base->range = name_span(decl->super_name_span.line, decl->super_name_span.column, decl->super_name);
         base->target = target;
         XrHirDefId parent = target ? subject_of(b, target) : 0;
         if (parent && def_at(b, parent)->kind == XR_HIR_DEF_CLASS)

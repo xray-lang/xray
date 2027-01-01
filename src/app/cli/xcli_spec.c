@@ -116,6 +116,10 @@ static const XrCliCommandSpec doctor_subcommands[] = {
      false, NULL, NULL, 0},
     {NULL, NULL, NULL, NULL, 0, 0, false, false, NULL, NULL, 0}};
 
+static const XrCliOptionSpec lsp_options[] = {
+    {"stdio", 0, XR_CLI_VALUE_NONE, false, false, NULL, "Use the standard streams (always the case)"},
+    XR_CLI_OPT_END};
+
 #ifdef XR_HAS_MCP
 static const XrCliOptionSpec mcp_options[] = {
     {"log-level", 0, XR_CLI_VALUE_STRING, false, false, "LEVEL", "Logging: error, warn, info, debug"},
@@ -136,6 +140,7 @@ static XrCliCommandSpec cli_commands[] = {
     /* Artifact commands */
     {"build", "Compile to a native binary", NULL, build_options, 1, 1, false, false, NULL, NULL, 0},
 
+    {"lsp", "Serve an editor over stdio", NULL, lsp_options, 0, 0, false, false, NULL, NULL, 0},
 #ifdef XR_HAS_MCP
     {"mcp-server", "Serve Xray tools over stdio", NULL, mcp_options, 0, 0, false, false, NULL, NULL, 0},
 #endif

@@ -1,2 +1,2 @@
---> 3:5 E0350
+--> 3:13 E0350
 the library does not open class 'Path' for inheritance. Store a 'Path' in a field and write your own methods

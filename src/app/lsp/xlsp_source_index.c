@@ -48,7 +48,7 @@ static const char *index_name(const AstNode *node,XrLspSymbolKind *kind) {
     switch(node->type) {
     case AST_VAR_DECL:case AST_CONST_DECL:*kind=node->type==AST_CONST_DECL?XR_SYMBOL_CONSTANT:XR_SYMBOL_VARIABLE;return node->as.var_decl.name;
     case AST_FUNCTION_DECL:*kind=XR_SYMBOL_FUNCTION;return node->as.function_decl.name;
-    case AST_CLASS_DECL:case AST_STRUCT_DECL:case AST_UNION_DECL:*kind=XR_SYMBOL_CLASS;return node->as.class_decl.name;
+    case AST_CLASS_DECL:case AST_STRUCT_DECL:case AST_UNION_DECL:*kind=node->type==AST_CLASS_DECL?XR_SYMBOL_CLASS:XR_SYMBOL_STRUCT;return node->as.class_decl.name;
     case AST_METHOD_DECL:*kind=node->as.method_decl.is_constructor?XR_SYMBOL_CONSTRUCTOR:XR_SYMBOL_METHOD;return node->as.method_decl.name;
     case AST_FIELD_DECL:*kind=XR_SYMBOL_FIELD;return node->as.field_decl.name;
     case AST_ENUM_DECL:*kind=XR_SYMBOL_ENUM;return node->as.enum_decl.name;
@@ -58,7 +58,7 @@ static const char *index_name(const AstNode *node,XrLspSymbolKind *kind) {
     default:return NULL;
     }
 }
-static XrXirStatus index_append(XlspSourceIndex *index,const XlspSourceDocument *document,IndexFrame frame) {
+static XrXirStatus index_append(XlspSourceIndex *index,const XlspSourceLines *lines,IndexFrame frame) {
     XrLspSymbolKind kind=0;const char *name=index_name(frame.node,&kind);if(!name)return XR_XIR_OK;
     size_t length=0;
     for(;;) {
@@ -68,8 +68,8 @@ static XrXirStatus index_append(XlspSourceIndex *index,const XlspSourceDocument 
     }
     if(!length||frame.node->line<=0||frame.node->column<=0||length>(size_t)(INT_MAX-frame.node->column))return XR_XIR_BAD_STRUCTURE;
     XlspSourceIndexSymbol symbol={0};symbol.kind=kind;symbol.exported=frame.allow_export&&frame.node->is_exported;
-    XrXirStatus status=xlsp_source_position(index->resources,document->text,document->length,frame.node->line,frame.node->column,&symbol.selection.start);
-    if(status==XR_XIR_OK)status=xlsp_source_position(index->resources,document->text,document->length,frame.node->line,frame.node->column+(int)length,&symbol.selection.end);
+    XrXirStatus status=xlsp_source_lines_position(lines,frame.node->line,frame.node->column,&symbol.selection.start);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_position(lines,frame.node->line,frame.node->column+(int)length,&symbol.selection.end);
     if(status!=XR_XIR_OK)return status;
     if(index->count>=INT_MAX)return XR_XIR_BUDGET;
     if(index->count==index->capacity) {
@@ -99,11 +99,11 @@ static XrXirStatus index_children(XlspSourceIndex *index,IndexFrame frame,IndexF
 #undef INDEX_PUSH
     return status;
 }
-static XrXirStatus index_project(XlspSourceIndex *index,const XlspSourceDocument *document,const AstNode *ast) {
+static XrXirStatus index_project(XlspSourceIndex *index,const XlspSourceLines *lines,const AstNode *ast) {
     IndexFrame *stack=NULL;size_t count=0,capacity=0;
     XrXirStatus status=index_push(index,&stack,&count,&capacity,ast,false);
     while(count&&status==XR_XIR_OK) {
-        IndexFrame frame=stack[--count];status=index_append(index,document,frame);
+        IndexFrame frame=stack[--count];status=index_append(index,lines,frame);
         if(status==XR_XIR_OK)status=index_children(index,frame,&stack,&count,&capacity);
     }
     xr_compile_resources_free(stack);return status;
@@ -118,21 +118,9 @@ XR_FUNC XrXirStatus xlsp_source_index_build(XrCompileResources *resources,const 
     if(opened!=XR_COMPILE_RESOURCE_OK){status=xir_compile_resource_status(opened);goto done;}
     XlspSourceDocument captured=*document;captured.text=xlsp_source_buffer_text(buffer);
     index->parse_status=xlsp_source_syntax_build(session,&captured,&syntax);
-    if(index->parse_status!=XR_PARSE_OK&&index->parse_status!=XR_PARSE_RECOVERED) {
-        switch(index->parse_status) {
-        case XR_PARSE_BUDGET: status=XR_XIR_BUDGET; break;
-        case XR_PARSE_OUT_OF_MEMORY: status=XR_XIR_OUT_OF_MEMORY; break;
-        case XR_PARSE_MEMORY_LIMIT: status=XR_XIR_MEMORY_LIMIT; break;
-        case XR_PARSE_OVERFLOW: status=XR_XIR_OVERFLOW; break;
-        case XR_PARSE_CANCELLED: status=XR_XIR_CANCELLED; break;
-        case XR_PARSE_DEADLINE: status=XR_XIR_DEADLINE; break;
-        case XR_PARSE_CLOCK_FAILURE: status=XR_XIR_CLOCK_FAILURE; break;
-        default: status=XR_XIR_BAD_STRUCTURE; break;
-        }
-        goto done;
-    }
+    status=xlsp_source_parse_status(index->parse_status);if(status!=XR_XIR_OK)goto done;
     status=index_copy(index,document->uri,document->uri_length,&index->uri);
-    if(status==XR_XIR_OK)status=index_project(index,&captured,xlsp_source_syntax_ast(syntax));
+    if(status==XR_XIR_OK)status=index_project(index,xlsp_source_syntax_lines(syntax),xlsp_source_syntax_ast(syntax));
     if(status==XR_XIR_OK){*out=index;index=NULL;}
 done:
     xlsp_source_syntax_free(syntax);xlsp_source_buffer_free(buffer);xr_compile_session_free(session);xlsp_source_index_free(index);return status;

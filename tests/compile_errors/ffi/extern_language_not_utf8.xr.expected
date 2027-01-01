@@ -1,0 +1,2 @@
+--> 2:8
+attribute string must be valid UTF-8 without NUL bytes

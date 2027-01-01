@@ -24,26 +24,9 @@ add_executable(fmt_owner_driver "${CMAKE_CURRENT_LIST_DIR}/fmt_owner_driver.c" $
 target_link_libraries(fmt_owner_driver PRIVATE xray_frontend_format xray_source_compile xray_xir_publication)
 target_include_directories(fmt_owner_driver PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/generated")
 xray_strict_warnings(fmt_owner_driver)
-add_library(format_protocol_compile_probe OBJECT EXCLUDE_FROM_ALL
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_format.c" "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_handlers_textdoc.c"
-    "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_server.c" "${PROJECT_SOURCE_DIR}/src/app/mcp/xmcp_tools_lang.c")
-target_link_libraries(format_protocol_compile_probe PRIVATE xray_frontend_format)
-target_include_directories(format_protocol_compile_probe PRIVATE ${XRAY_COMMON_INCLUDES})
-xray_strict_warnings(format_protocol_compile_probe)
-
 add_test(NAME fmt_owner_cases COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_LIST_DIR}/fmt_owner_cases.py"
     --driver "$<TARGET_FILE:fmt_owner_driver>" --output "${CMAKE_CURRENT_BINARY_DIR}/fmt-owner-cases")
 set_tests_properties(fmt_owner_cases PROPERTIES TIMEOUT 120)
-
-set(protocol_selection "${CMAKE_CURRENT_BINARY_DIR}/protocol-selected.inc")
-add_custom_command(OUTPUT "${protocol_selection}"
-    COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_LIST_DIR}/extract_protocol.py" --root "${PROJECT_SOURCE_DIR}" --output "${protocol_selection}"
-    DEPENDS "${CMAKE_CURRENT_LIST_DIR}/extract_protocol.py"
-      "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_server.c" "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_handlers_textdoc.c"
-      "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_transport.c" "${PROJECT_SOURCE_DIR}/src/app/mcp/xmcp_tools_lang.c"
-      "${PROJECT_SOURCE_DIR}/src/app/lsp/xlsp_document_owner.c"
-      "${PROJECT_SOURCE_DIR}/src/app/mcp/xmcp_source.c"
-      "${PROJECT_SOURCE_DIR}/src/app/mcp/xmcp_result.c" VERBATIM)
 
 set(fmt_fault_sources ${fmt_cli_sources})
 list(REMOVE_ITEM fmt_fault_sources "${PROJECT_SOURCE_DIR}/src/app/cli/xcmd_fmt.c")

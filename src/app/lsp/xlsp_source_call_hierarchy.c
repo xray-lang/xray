@@ -22,8 +22,9 @@ typedef struct CallEdge {CallSymbol other;XrLspRange *sites;size_t count,capacit
 typedef struct CallWork {
     XrCompileRequestControl *control;
     const XlspSourceHierarchyRequest *request;
+    const XlspSourceCorpus *corpus;
     XrCompileResources *resources;
-    XlspSourceBindings *bindings;
+    const XlspSourceBindings *bindings;
     CallSymbol selected;
     bool selected_ready;
     CallEdge *edges;
@@ -31,6 +32,11 @@ typedef struct CallWork {
     XrXirStatus status;
 } CallWork;
 static bool call_fail(CallWork *w,XrXirStatus status) {if(w->status==XR_XIR_OK)w->status=status;return false;}
+/* Goes on after something that has no place in a hierarchy. */
+static bool call_skip(CallWork *w) {
+    if(w->status!=XR_XIR_UNRESOLVED&&w->status!=XR_XIR_UNSUPPORTED)return false;
+    w->status=XR_XIR_OK;return true;
+}
 static bool call_resource(CallWork *w,XrCompileResourceStatus status) {
     return status==XR_COMPILE_RESOURCE_OK||call_fail(w,xir_compile_resource_status(status));
 }
@@ -89,39 +95,23 @@ static bool call_contains(XrLspRange range,XrLspPosition p) {
     return call_position_compare(p,range.start)>=0&&(call_position_compare(p,range.end)<0||
         (call_position_same(range.start,range.end)&&call_position_same(p,range.start)));
 }
-static int call_cursor_read(void *context,const uint8_t *address,uint8_t *out) {
-    if(!call_poll(context))return 0;
-    *out=*address;
-    return 1;
-}
-static bool call_cursor(CallWork *w,XrLspPosition position) {
-    const XlspSourceDocument *d=&w->request->documents[w->request->entry];uint32_t line=0,column=0;
-    for(size_t offset=0;;){if(line==position.line&&column==position.character)return true;
-        if(offset==d->length)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-        XrUtf8Step step;
-        if(!xr_utf8_core_decode_step_read((const uint8_t *)d->text+offset,d->length-offset,call_cursor_read,w,&step))return false;
-        if(step.error!=XR_UTF8_OK||!step.scalar)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-        if(step.scalar=='\r'||step.scalar=='\n'){
-            if(line==position.line||line==UINT32_MAX)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-            if(step.scalar=='\r'&&offset+1<d->length){if(!call_poll(w))return false;if(d->text[offset+1]=='\n')++step.consumed;}
-            ++line;column=0;
-        }else{uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;
-            if(column>INT32_MAX-width)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-            column+=width;
-            if(line==position.line&&column>position.character)return call_fail(w,XR_XIR_BAD_STRUCTURE);}
-        offset+=step.consumed;
-    }
-}
 static const XrXirSourceView *call_view(CallWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
 static bool call_span(CallWork *w,size_t document,XrXirSourceRange source,XrLspRange *out) {
-    const XlspSourceDocument *d=&w->request->documents[document];
-    XrXirStatus s=xlsp_source_position(w->resources,d->text,d->length,source.line,source.column,&out->start);
-    if(s==XR_XIR_OK)s=xlsp_source_position(w->resources,d->text,d->length,source.end_line,source.end_column,&out->end);
+    XrXirStatus s=xlsp_source_bindings_range(w->bindings,document,source,out);
     return s==XR_XIR_OK||call_fail(w,s);
+}
+/* The place of the client, moved into the name that ends there. */
+static bool call_cursor(CallWork *w,XrLspPosition *position) {
+    XlspSourceCursor cursor;XrLspRange range;
+    XrXirStatus s=xlsp_source_bindings_cursor(w->bindings,w->corpus->entry,*position,&cursor);
+    if(s!=XR_XIR_OK)return call_fail(w,s);
+    if(!call_span(w,w->corpus->entry,(XrXirSourceRange){0,cursor.line,cursor.column,cursor.line,cursor.column},&range))return false;
+    *position=range.start;return true;
 }
 static bool call_document(CallWork *w,const XrXirSourceView *view,uint32_t module,size_t *out) {
     if(module>=view->module_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
-    for(size_t i=0;i<w->request->count;++i){bool same=false;
+    if(!view->modules[module].path)return call_fail(w,XR_XIR_UNRESOLVED); /* Compiled into the library */
+    for(size_t i=0;i<w->corpus->count;++i){bool same=false;
         if(!call_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,i),true,&same))return false;
         if(same){*out=i;return true;}}
     return call_fail(w,XR_XIR_UNRESOLVED);
@@ -152,7 +142,7 @@ static bool call_symbol(CallWork *w,size_t root,uint32_t id,CallSymbol *out) {
 static bool call_module_symbol(CallWork *w,size_t root,uint32_t module,CallSymbol *out) {
     const XrXirSourceView *view=call_view(w,root);CallSymbol symbol={.root=root,.module=module,.initializer=true};
     if(!call_document(w,view,module,&symbol.document))return false;
-    const XlspSourceDocument *d=&w->request->documents[symbol.document];int line=1,column=1;
+    const XlspSourceDocument *d=&w->corpus->documents[symbol.document];int line=1,column=1;
     for(size_t i=0;i<d->length;++i){if(!call_poll(w))return false;
         if(d->text[i]=='\n'){if(line==INT_MAX)return call_fail(w,XR_XIR_BUDGET);++line;column=1;}
         else {if(column==INT_MAX)return call_fail(w,XR_XIR_BUDGET);++column;}}

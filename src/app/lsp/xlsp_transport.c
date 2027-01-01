@@ -5,249 +5,148 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_transport.c - LSP transport layer (stdio, non-blocking)
- *
- * Uses a fd-based, truly non-blocking incremental frame parser. stdin
- * is set O_NONBLOCK; each call to xlsp_transport_try_read() drains
- * whatever bytes the kernel has buffered, appends them to read_buf,
- * then checks whether a whole LSP frame (header + N body bytes) has
- * arrived yet. Partial frames stay in the buffer until the next call.
- *
- * Buffered frames are consumed before another read, including after pipe EOF.
- * Windows uses byte-mode stdio and the OS pipe probe to avoid blocking the
- * event thread while a connected client has no new input.
+ * xlsp_transport.c - Blocking reads into one buffer and complete writes
  */
-
 #include "xlsp_transport.h"
-#include "../../base/xmalloc.h"
-#include "../../base/xchecks.h"
 #include "xlsp_framing.h"
-#include <stdlib.h>
-#include <string.h>
-#include <ctype.h>
-#include <stdio.h>
-#include <errno.h>
-#include "../../os/os_time.h"
-
+#include "../../base/xchecks.h"
+#include "../../base/xmalloc.h"
 #include "../../os/os_fd.h"
-#include "../../os/os_pipe.h"
+#include <errno.h>
 #include <limits.h>
-#include "../../os/os_net.h"
+#include <string.h>
 #ifdef XR_OS_WINDOWS
-#if defined(_MSC_VER)
-#include <corecrt_io.h>
 #include <fcntl.h>
-#include <sys/stat.h>
-#else
 #include <io.h>
+#else
 #include <fcntl.h>
-#include <sys/stat.h>
-#endif
+#include <signal.h>
+#include <unistd.h>
 #endif
 
-#define INITIAL_BUF_SIZE 4096
-#define TRANSPORT_MAX_HEADER XLSP_FRAME_MAX_HEADER
-#define TRANSPORT_MAX_BUFFER ((size_t)XLSP_FRAME_MAX_BODY + TRANSPORT_MAX_HEADER + 1)
+#define INPUT_INITIAL_BYTES 4096u
+/* A body may need its whole size. The header before it is bounded too. */
+#define INPUT_MAXIMUM_BYTES ((size_t)XLSP_FRAME_MAX_BODY + XLSP_FRAME_MAX_HEADER + 1u)
 
 // ---------------------------------------------------------------------------
-// Byte-oriented stdio adapters
+// Descriptors
 // ---------------------------------------------------------------------------
 
-static int set_nonblock(int fd) {
+/* At most this many bytes, 0 at the end of the stream, negative on failure. */
+static int64_t descriptor_read(int fd, char *bytes, size_t length) {
+    for (;;) {
 #ifdef XR_OS_WINDOWS
-    // Read readiness is checked by the OS pipe boundary on each read.
-    (void)fd; return 0;
+        int count = _read(fd, bytes, length > INT_MAX ? (unsigned)INT_MAX : (unsigned)length);
 #else
-    int flags = fcntl(fd, F_GETFL, 0);
-    if (flags < 0)
-        return -1;
-    return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        ssize_t count = read(fd, bytes, length);
 #endif
-}
-
-// Returns: > 0 bytes read, 0 = would-block (no data yet),
-//          < 0 = EOF / fatal error.
-static ssize_t read_nonblock(int fd, char *buf, size_t len) {
-#ifdef XR_OS_WINDOWS
-    if (fd < 0) return -1;
-    int64_t count = 0;
-    XrPipeIoStatus status = xr_pipe_try_read((XrPipeHandle)_get_osfhandle(fd), buf, len, &count);
-    if (status == XR_PIPE_IO_WOULD_BLOCK) return 0;
-    if (status == XR_PIPE_IO_OK) return count ? (ssize_t)count : -1;
-    // Redirected regular files have finite synchronous reads; consoles fail closed.
-    struct _stat64 info;
-    if (_fstat64(fd, &info) != 0 || (info.st_mode & _S_IFMT) != _S_IFREG) return -1;
-    unsigned chunk = len > INT_MAX ? (unsigned)INT_MAX : (unsigned)len;
-    int n = _read(fd, buf, chunk);
-    return n > 0 ? n : n == 0 ? -1 : errno == EINTR ? 0 : -1;
-#else
-    ssize_t n = read(fd, buf, len);
-    if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return 0;
-        if (errno == EINTR)
-            return 0;
-        return -1;
+        if (count >= 0 || errno != EINTR) return count;
     }
-    if (n == 0)
-        return -1;  // EOF
-    return n;
-#endif
 }
-
-// Blocking retry loop; used only for outgoing frames. Returns total
-// bytes written on success, -1 on unrecoverable error.
-static ssize_t write_all(int fd, const char *buf, size_t len) {
-    size_t total = 0;
-    while (total < len) {
+static bool descriptor_write(int fd, const char *bytes, size_t length) {
+    while (length) {
 #ifdef XR_OS_WINDOWS
-        unsigned chunk = len - total > INT_MAX ? (unsigned)INT_MAX : (unsigned)(len - total);
-        int n = _write(fd, buf + total, chunk);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            if (errno == EAGAIN) { xr_time_sleep_ns(100000ULL); continue; }
-            return -1;
-        }
+        int count = _write(fd, bytes, length > INT_MAX ? (unsigned)INT_MAX : (unsigned)length);
 #else
-        ssize_t n = write(fd, buf + total, len - total);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                // Back-pressure on pipe; brief yield rather than spin.
-                xr_time_sleep_ns(100000ULL);  // 100 us
-                continue;
-            }
-            return -1;
-        }
+        ssize_t count = write(fd, bytes, length);
 #endif
-        if (n == 0) return -1;
-        total += (size_t) n;
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return false;
+        bytes += count;
+        length -= (size_t)count;
     }
-    return (ssize_t) total;
-}
-
-static bool ensure_capacity(char **buf, size_t *cap, size_t needed) {
-    if (needed > TRANSPORT_MAX_BUFFER || *cap > TRANSPORT_MAX_BUFFER) return false;
-    if (*cap >= needed) return true;
-    size_t next = *cap ? *cap : INITIAL_BUF_SIZE;
-    while (next < needed) next = next > TRANSPORT_MAX_BUFFER / 2 ? TRANSPORT_MAX_BUFFER : next * 2;
-    char *resized = xr_realloc(*buf, next); if (!resized) return false;
-    *buf = resized; *cap = next; return true;
-}
-static bool transport_byte_mode(int read_fd, int write_fd) {
-#ifdef XR_OS_WINDOWS
-    int prior = _setmode(read_fd, _O_BINARY); if (prior < 0) return false;
-    if (_setmode(write_fd, _O_BINARY) < 0) { (void)_setmode(read_fd, prior); return false; }
-#else
-    (void)read_fd; (void)write_fd;
-#endif
     return true;
 }
-static char *transport_buffered(XrLspTransport *t, size_t *out_len) {
-    if (t->pending_content_length < -1 || t->read_len > t->read_cap) { t->connected = false; return NULL; }
-    if (t->pending_content_length < 0) {
-        XlspFrameStatus status = xlsp_frame_read(t->read_buf, t->read_len, &t->header_end, &t->pending_content_length);
-        if (status == XLSP_FRAME_ERROR || (t->pending_content_length < 0 && t->read_len >= TRANSPORT_MAX_HEADER)) {
-            t->connected = false; return NULL;
-        }
-    }
-    if (t->pending_content_length < 0) return NULL;
-    if (t->header_end > TRANSPORT_MAX_HEADER || t->header_end > t->read_len ||
-        t->pending_content_length > XLSP_FRAME_MAX_BODY) { t->connected = false; return NULL; }
-    size_t length = (size_t)t->pending_content_length, total = t->header_end + length;
-    if (t->read_len < total) return NULL;
-    char *body = xr_malloc(length + 1); if (!body) { t->connected = false; return NULL; }
-    memcpy(body, t->read_buf + t->header_end, length); body[length] = 0;
-    size_t remaining = t->read_len - total;
-    memmove(t->read_buf, t->read_buf + total, remaining); t->read_len = remaining;
-    t->pending_content_length = -1; t->header_end = 0;
-    if (out_len) *out_len = length;
-    return body;
+#ifndef XR_OS_WINDOWS
+static bool descriptor_wait_for_bytes(int fd) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return false;
+    return !(flags & O_NONBLOCK) || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == 0;
+}
+#endif
+XR_FUNC bool xlsp_transport_prepare_stdio(void) {
+#ifdef XR_OS_WINDOWS
+    return _setmode(xr_stdin_fd(), _O_BINARY) >= 0 && _setmode(xr_stdout_fd(), _O_BINARY) >= 0;
+#else
+    /* A client that went away must show up as a failed write. */
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) return false;
+    return descriptor_wait_for_bytes(xr_stdin_fd()) && descriptor_wait_for_bytes(xr_stdout_fd());
+#endif
 }
 
 // ---------------------------------------------------------------------------
-// Public API
+// Input
 // ---------------------------------------------------------------------------
 
-XR_FUNC XrLspTransport *xlsp_transport_stdio(void) {
-    XrLspTransport *t = xr_calloc(1, sizeof(XrLspTransport));
-    if (!t)
-        return NULL;
-
-    t->read_fd = xr_stdin_fd();
-    t->write_fd = xr_stdout_fd();
-    t->pending_content_length = -1;
-
-    t->read_buf = xr_malloc(INITIAL_BUF_SIZE);
-    if (!t->read_buf) {
-        xr_free(t);
-        return NULL;
+XR_FUNC void xlsp_input_init(XlspInput *input, int fd) {
+    *input = (XlspInput){.fd = fd};
+}
+XR_FUNC void xlsp_input_free(XlspInput *input) {
+    xr_free(input->bytes);
+    input->bytes = NULL;
+    input->length = input->capacity = 0;
+}
+/* Room for so many bytes in all, and a terminator behind them. */
+static bool input_reserve(XlspInput *input, size_t needed) {
+    XR_DCHECK(needed < INPUT_MAXIMUM_BYTES, "a frame is bounded before its bytes are read");
+    if (needed < input->capacity) return true;
+    size_t capacity = input->capacity ? input->capacity : INPUT_INITIAL_BYTES;
+    while (capacity <= needed) capacity = capacity > INPUT_MAXIMUM_BYTES / 2 ? INPUT_MAXIMUM_BYTES : capacity * 2;
+    char *bytes = xr_realloc(input->bytes, capacity);
+    if (!bytes) return false;
+    input->bytes = bytes;
+    input->capacity = capacity;
+    return true;
+}
+/* Reads until the buffer holds so many bytes or the stream says less. A read
+ * returns what is there, which may already belong to the next message. */
+static XlspInputStatus input_fill(XlspInput *input, size_t target) {
+    if (!input_reserve(input, target)) return XLSP_INPUT_OUT_OF_MEMORY;
+    int64_t count = descriptor_read(input->fd, input->bytes + input->length, target - input->length);
+    if (count < 0) return XLSP_INPUT_BROKEN;
+    if (!count) return input->length ? XLSP_INPUT_BROKEN : XLSP_INPUT_END;
+    input->length += (size_t)count;
+    return XLSP_INPUT_MESSAGE;
+}
+XR_FUNC XlspInputStatus xlsp_input_read(XlspInput *input, char **body, size_t *length) {
+    XR_DCHECK(input && body && !*body && length, "a message needs an empty receiver");
+    size_t header = 0;
+    int content = -1;
+    while (content < 0) {
+        XlspFrameStatus frame = input->length ?
+            xlsp_frame_read(input->bytes, input->length, &header, &content) : XLSP_FRAME_PARTIAL;
+        if (frame == XLSP_FRAME_ERROR) return XLSP_INPUT_BROKEN;
+        if (content >= 0) break;
+        if (input->length >= XLSP_FRAME_MAX_HEADER) return XLSP_INPUT_BROKEN;
+        XlspInputStatus filled = input_fill(input, XLSP_FRAME_MAX_HEADER);
+        if (filled != XLSP_INPUT_MESSAGE) return filled;
     }
-    t->read_cap = INITIAL_BUF_SIZE;
-
-    if (set_nonblock(t->read_fd) != 0 || !transport_byte_mode(t->read_fd, t->write_fd)) {
-        xr_free(t->read_buf); xr_free(t); return NULL;
+    if (content > XLSP_FRAME_MAX_BODY || header > XLSP_FRAME_MAX_HEADER) return XLSP_INPUT_BROKEN;
+    size_t total = header + (size_t)content;
+    while (input->length < total) {
+        XlspInputStatus filled = input_fill(input, total);
+        if (filled != XLSP_INPUT_MESSAGE) return filled == XLSP_INPUT_END ? XLSP_INPUT_BROKEN : filled;
     }
-
-    // stdout must be unbuffered so responses hit the IDE immediately.
-    setvbuf(stdout, NULL, _IONBF, 0);
-
-    t->connected = true;
-    return t;
+    char *copy = xr_malloc((size_t)content + 1);
+    if (!copy) return XLSP_INPUT_OUT_OF_MEMORY;
+    memcpy(copy, input->bytes + header, (size_t)content);
+    copy[content] = '\0';
+    input->length -= total;
+    memmove(input->bytes, input->bytes + total, input->length);
+    *body = copy;
+    *length = (size_t)content;
+    return XLSP_INPUT_MESSAGE;
 }
 
-XR_FUNC void xlsp_transport_free(XrLspTransport *t) {
-    if (!t)
-        return;
-    // stdin/stdout intentionally not closed; they outlive the server.
-    xr_free(t->read_buf);
-    xr_free(t);
-}
+// ---------------------------------------------------------------------------
+// Output
+// ---------------------------------------------------------------------------
 
-XR_FUNC int xlsp_transport_get_fd(XrLspTransport *t) {
-    return t ? t->read_fd : -1;
-}
-
-XR_FUNC bool xlsp_transport_is_connected(XrLspTransport *t) {
-    return t && t->connected;
-}
-
-XR_FUNC char *xlsp_transport_try_read(XrLspTransport *t, size_t *out_len, bool *would_block) {
-    if (out_len) *out_len = 0;
-    if (would_block) *would_block = false;
-    if (!t || !t->connected) return NULL;
-    char *body = transport_buffered(t, out_len);
-    if (body || !t->connected) return body;
-    if (t->read_len >= TRANSPORT_MAX_BUFFER - 1) { t->connected = false; return NULL; }
-    size_t needed = t->read_len + 1025;
-    if (needed > TRANSPORT_MAX_BUFFER) needed = TRANSPORT_MAX_BUFFER;
-    if (!ensure_capacity(&t->read_buf, &t->read_cap, needed)) { t->connected = false; return NULL; }
-    size_t room = t->read_cap - t->read_len - 1;
-    size_t target = t->pending_content_length < 0 ? TRANSPORT_MAX_HEADER :
-        t->header_end + (size_t)t->pending_content_length;
-    if (target <= t->read_len) { t->connected = false; return NULL; }
-    if (room > target - t->read_len) room = target - t->read_len;
-    ssize_t count = read_nonblock(t->read_fd, t->read_buf + t->read_len, room);
-    if (count < 0) { t->connected = false; return NULL; }
-    t->read_len += (size_t)count; t->read_buf[t->read_len] = 0;
-    body = transport_buffered(t, out_len);
-    if (!body && t->connected && would_block) *would_block = true;
-    return body;
-}
-
-XR_FUNC void xlsp_transport_write(XrLspTransport *t, const char *json, size_t len) {
-    if (!t || !t->connected) return;
-    if ((!json && len) || len > XLSP_FRAME_MAX_BODY) { t->connected = false; return; }
-
+XR_FUNC void xlsp_output_write(XlspOutput *output, const char *body, size_t length) {
+    XR_DCHECK(output && (body || !length), "a frame needs its body");
+    if (!output->connected) return;
     char header[64];
-    int header_len = xlsp_frame_header(header, sizeof(header), len);
-    if (header_len <= 0) { t->connected = false; return; }
-
-    if (write_all(t->write_fd, header, (size_t) header_len) < 0 ||
-        write_all(t->write_fd, json, len) < 0) {
-        // Broken pipe; mark transport dead so try_read() eventually
-        // surfaces EOF to the main loop.
-        t->connected = false;
-    }
+    int header_length = length > XLSP_FRAME_MAX_BODY ? 0 : xlsp_frame_header(header, sizeof(header), length);
+    output->connected = header_length > 0 && descriptor_write(output->fd, header, (size_t)header_length) &&
+        descriptor_write(output->fd, body, length);
 }

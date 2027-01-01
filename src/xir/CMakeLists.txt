@@ -29,7 +29,7 @@ endif()
 add_library(xray_xir_ctfe STATIC xxir_ctfe.c xxir_ctfe_instance.c)
 target_include_directories(xray_xir_ctfe PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(xray_xir_ctfe PUBLIC xray_xir_scalar)
-add_library(xray_xir_source STATIC xxir_source.c xxir_source_query.c xxir_source_failure.c xxir_library_catalog.c
+add_library(xray_xir_source STATIC xxir_source.c xxir_source_query.c xxir_source_failure.c xxir_type_text.c xxir_library_catalog.c
     xxir_module_interface.c xxir_typed_conditional.c
     xxir_typed_body.c ../hir/xhir_items.c ../hir/xhir_diagnostics.c xxir_typed_literal.c xxir_typed_collection.c xxir_typed_conversion.c xxir_typed_binary.c xxir_typed_unary.c xxir_typed_boolean.c xxir_typed_cast.c xxir_typed_nullable.c)
 target_sources(xray_xir_source PRIVATE
@@ -56,15 +56,6 @@ add_dependencies(xray_xir_source gen-xir-core-source)
 target_include_directories(xray_xir_source PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_include_directories(xray_xir_source PRIVATE ${XRAY_COMMON_INCLUDES})
 target_link_libraries(xray_xir_source PUBLIC xray_xir xray_xir_scalar xray_xir_ctfe xray_hir_tree xray_compiler_parser)
-# The LSP query owner consumes the same Source pipeline without legacy VM/analyzer.
-add_library(xray_lsp_source_query STATIC ../app/lsp/xlsp_source_query.c ../app/lsp/xlsp_source_file_uri.c
-    ../app/lsp/xlsp_source_navigation.c ../base/xjson.c)
-target_link_libraries(xray_lsp_source_query PUBLIC xray_xir_source)
-if(MSVC)
-    target_compile_options(xray_lsp_source_query PRIVATE /W4 /WX)
-else()
-    target_compile_options(xray_lsp_source_query PRIVATE -Wall -Wextra -Werror)
-endif()
 foreach(target xray_xir xray_xir_admission xray_xir_declarations xray_xir_scalar xray_xir_ctfe xray_xir_source)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /WX)
@@ -73,63 +64,3 @@ foreach(target xray_xir xray_xir_admission xray_xir_declarations xray_xir_scalar
     endif()
 endforeach()
 
-
-# Server query owner uses the actual CLI stdlib/Catalog/authority kernel.
-add_library(xray_lsp_source_workspace STATIC ../app/lsp/xlsp_source_workspace.c ../app/lsp/xlsp_source_request.c
-    ../app/lsp/xlsp_source_code_lens.c)
-target_sources(xray_lsp_source_workspace PRIVATE ../app/lsp/xlsp_source_signature.c)
-target_sources(xray_lsp_source_workspace PRIVATE ../app/lsp/xlsp_source_workspace_declaration.c)
-target_sources(xray_lsp_source_workspace PRIVATE ../app/lsp/xlsp_source_parameter_json.c ../app/lsp/xlsp_source_type_json.c)
-target_link_libraries(xray_lsp_source_workspace PUBLIC xray_lsp_source_query xray_source_compile xray_lsp_source_syntax)
-target_compile_features(xray_lsp_source_workspace PUBLIC c_std_11)
-if(MSVC)
-    target_compile_options(xray_lsp_source_workspace PRIVATE /W4 /WX /utf-8)
-else()
-    target_compile_options(xray_lsp_source_workspace PRIVATE -Wall -Wextra -Werror -pedantic)
-endif()
-
-# Immutable syntax owner uses the same modern parser/ledger as Source.
-add_library(xray_lsp_source_syntax STATIC ../app/lsp/xlsp_source_syntax.c ../app/lsp/xlsp_source_buffer.c)
-target_link_libraries(xray_lsp_source_syntax PUBLIC xray_lsp_source_query)
-target_compile_features(xray_lsp_source_syntax PUBLIC c_std_11)
-if(MSVC)
-    target_compile_options(xray_lsp_source_syntax PRIVATE /W4 /WX)
-else()
-    target_compile_options(xray_lsp_source_syntax PRIVATE -Wall -Wextra -Werror)
-endif()
-
-add_library(xray_lsp_document_open STATIC ../app/lsp/xlsp_source_open.c ../app/lsp/xlsp_document_store.c
-    ../app/lsp/xlsp_document_position.c ../app/lsp/xlsp_token_update.c)
-target_link_libraries(xray_lsp_document_open PUBLIC xray_lsp_source_workspace xray_lsp_source_syntax)
-target_compile_features(xray_lsp_document_open PUBLIC c_std_11)
-add_library(xray_lsp_source_hierarchy STATIC ../app/lsp/xlsp_source_call_hierarchy.c ../app/lsp/xlsp_source_type_hierarchy.c ../app/lsp/xlsp_source_bindings.c)
-target_sources(xray_lsp_source_hierarchy PRIVATE ../app/lsp/xlsp_source_rename.c)
-target_link_libraries(xray_lsp_source_hierarchy PUBLIC xray_lsp_source_workspace)
-target_compile_features(xray_lsp_source_hierarchy PUBLIC c_std_11)
-add_library(xray_lsp_hierarchy_handlers STATIC ../app/lsp/xlsp_hierarchy_handlers.c ../app/lsp/xlsp_source_scope.c
-    ../app/lsp/xlsp_hierarchy_request.c ../app/lsp/xlsp_source_params.c ../app/lsp/xlsp_source_selection.c
-    ../app/lsp/xlsp_source_format.c ../app/lsp/xlsp_source_on_type.c
-    ../app/lsp/xlsp_workspace_symbols.c ../app/lsp/xlsp_source_index_store.c
-    ../app/lsp/xlsp_source_links.c ../app/lsp/xlsp_source_imports.c
-    ../app/lsp/xlsp_source_binding_lenses.c
-    ../app/lsp/xlsp_ignore.c ../app/lsp/xlsp_index_scan.c ../app/lsp/xlsp_index_pool.c ../app/lsp/xlsp_source_index.c)
-target_link_libraries(xray_lsp_hierarchy_handlers PUBLIC xray_lsp_document_open xray_lsp_source_hierarchy xray_frontend_format)
-target_compile_features(xray_lsp_hierarchy_handlers PUBLIC c_std_11)
-target_include_directories(xray_lsp_hierarchy_handlers PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../base")
-if(WIN32)
-    target_sources(xray_lsp_hierarchy_handlers PRIVATE ../os/win/thread_win.c)
-else()
-    target_sources(xray_lsp_hierarchy_handlers PRIVATE ../os/unix/thread_unix.c)
-endif()
-foreach(call_target xray_lsp_source_hierarchy xray_lsp_hierarchy_handlers)
-    if(MSVC)
-        target_compile_options(${call_target} PRIVATE /W4 /WX /utf-8)
-    else()
-        target_compile_options(${call_target} PRIVATE -Wall -Wextra -Werror -pedantic)
-    endif()
-endforeach()
-if(MSVC)
-    target_compile_options(xray_lsp_document_open PRIVATE /W4 /WX)
-else()
-    target_compile_options(xray_lsp_document_open PRIVATE -Wall -Wextra -Werror)
-endif()

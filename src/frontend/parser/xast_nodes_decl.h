@@ -116,7 +116,8 @@ typedef struct ClassDeclNode {
     char *name;
     char *super_name;
     char *super_module;      // Parent class module (extends module.Class)
-    XrNameSpan extends_span; // Clause location for a split class header
+    XrNameSpan super_span;      // Start of the written superclass
+    XrNameSpan super_name_span; // Its last name
     XrTypeRef **interfaces;  // Implemented interfaces (e.g. Iterable<int>, Comparable)
     int interface_count;
     AstNode **fields;

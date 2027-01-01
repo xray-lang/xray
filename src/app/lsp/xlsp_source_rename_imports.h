@@ -25,7 +25,7 @@ static XrXirStatus rename_import_binding(RenameWork *w,const XrXirSourceSyntaxVi
     return XR_XIR_OK;
 }
 static XrXirStatus rename_import_insertion(RenameWork *w,const XlspSourceBindings *queries,
-    const XlspSourceDocument *documents,size_t root,uint32_t id,RenameEdit *out) {
+    size_t root,uint32_t id,RenameEdit *out) {
     const XrXirSourceView *view=xlsp_source_bindings_view(queries,root);
     const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(queries,root);
     bool found=false;XrXirSourceRange point={0};
@@ -40,9 +40,8 @@ static XrXirStatus rename_import_insertion(RenameWork *w,const XlspSourceBinding
     if(!found)return XR_XIR_UNSUPPORTED;
     if(point.line<=0||point.column<=0||point.end_line!=point.line||point.end_column!=point.column)return XR_XIR_BAD_STRUCTURE;
     size_t document=0;XrXirStatus status=rename_text_document(w,queries,view,point.module,&document);if(status!=XR_XIR_OK)return status;
-    const XlspSourceDocument *d=&documents[document];XrLspPosition position={0};
-    status=xlsp_source_position(w->resources,d->text,d->length,point.line,point.column,&position);
-    if(status==XR_XIR_OK)*out=(RenameEdit){.document=document,.range={position,position},.preserved="",.separator=" as ",.prefix=true};
+    XrLspRange position={0};status=xlsp_source_bindings_range(queries,document,point,&position);
+    if(status==XR_XIR_OK)*out=(RenameEdit){.document=document,.range=position,.preserved="",.separator=" as ",.prefix=true};
     return status;
 }
 static XrXirStatus rename_import_edit(RenameWork *w,const XrXirSourceView *view,const XrXirSourceSyntaxView *syntax,

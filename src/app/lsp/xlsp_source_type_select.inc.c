@@ -37,15 +37,15 @@ static bool type_select(TypeWork *w,TypeSymbol symbol) {
 static bool type_entry_module(TypeWork *w,const XrXirSourceView *view,uint32_t module,bool *out) {
     if(module>=view->module_count)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     if(!view->modules[module].path){*out=false;return true;}
-    return type_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,w->request->entry),true,out);
+    return type_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,w->corpus->entry),true,out);
 }
 static bool type_pick(TypeWork *w,XrLspPosition at) {
-    for(size_t root=0;root<w->request->count;++root){const XrXirSourceView *view=type_view(w,root);
+    for(size_t root=0;root<w->corpus->program_count;++root){const XrXirSourceView *view=type_view(w,root);
         const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
         for(uint32_t i=0;i<view->declaration_count;++i){if(!type_poll(w))return false;
             if(view->declarations[i].kind!=XR_XIR_SOURCE_TYPE||syntax->declarations[i].role!=XR_XIR_SOURCE_SYNTAX_NAME)continue;
             bool entry=false;if(!type_entry_module(w,view,view->declarations[i].range.module,&entry))return false;if(!entry)continue;
-            XrLspRange span;if(!type_span(w,w->request->entry,syntax->declarations[i].name,&span))return false;if(!type_contains(span,at))continue;
+            XrLspRange span;if(!type_span(w,w->corpus->entry,syntax->declarations[i].name,&span))return false;if(!type_contains(span,at))continue;
             TypeSymbol symbol;if(!type_symbol(w,root,i+1,&symbol)||!type_select(w,symbol))return false;}
         for(uint32_t i=0;i<view->reference_count;++i){if(!type_poll(w))return false;
             if(view->references[i].access!=XR_XIR_SOURCE_TYPE_USE)continue;
@@ -53,7 +53,7 @@ static bool type_pick(TypeWork *w,XrLspPosition at) {
             bool entry=false;
             if(!type_entry_module(w,view,raw.module,&entry))return false;
             if(!entry||raw.line<=0||raw.column<=0||raw.end_line!=raw.line||raw.end_column<=raw.column)continue;
-            XrLspRange span;if(!type_span(w,w->request->entry,raw,&span))return false;if(!type_contains(span,at))continue;
+            XrLspRange span;if(!type_span(w,w->corpus->entry,raw,&span))return false;if(!type_contains(span,at))continue;
             uint32_t id=view->references[i].target;if(!type_target(w,view,&id))return false;
             if(view->declarations[id-1].kind!=XR_XIR_SOURCE_TYPE)continue;
             TypeSymbol symbol;

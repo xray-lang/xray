@@ -20,8 +20,4 @@ XR_FUNC void xlsp_handle_ws_did_change_watched_files(XrLspServer *server, XrJson
 XR_FUNC void xlsp_handle_ws_did_change_workspace_folders(XrLspServer *server, XrJsonValue *params);
 XR_FUNC void xlsp_handle_ws_did_change_configuration(XrLspServer *server, XrJsonValue *params);
 
-// Workspace folder helpers
-XR_FUNC void xlsp_handle_ws_add_folder(XrLspServer *server, const char *uri, const char *name);
-XR_FUNC void xlsp_handle_ws_remove_folder(XrLspServer *server, const char *uri);
-
 #endif  // XLSP_HANDLERS_WORKSPACE_H

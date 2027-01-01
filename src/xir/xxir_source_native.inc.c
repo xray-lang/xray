@@ -19,12 +19,20 @@ static bool source_query_target_selected_reference(SourceContext *ctx, XrXirSour
     uint32_t declaration, XrXirSourceAccess access) {
     XrXirSourceReference *record = source_query_reference_slot(ctx);
     if (!record) return false;
-    *record = (XrXirSourceReference) {range, declaration, declaration, access};
+    *record = (XrXirSourceReference) {range, declaration, declaration, access, NULL};
     return source_query_syntax_reference(ctx, selection);
 }
 static bool source_query_target_reference(SourceContext *ctx, XrXirSourceRange range,
     uint32_t declaration, XrXirSourceAccess access) {
     return source_query_target_selected_reference(ctx,range,range,declaration,access);
+}
+/* A field that a literal or a pattern names. */
+static bool source_query_field_reference(SourceContext *ctx, XrNameSpan at, const char *name, uint32_t declaration) {
+    size_t length = source_text_size(ctx, name);
+    XrXirSourceRange range = {ctx->module, at.line, at.column, at.line, at.column};
+    if (at.column > 0 && length <= (size_t) (INT_MAX - at.column)) range.end_column += (int) length;
+    return ctx->diagnostic.status == XR_XIR_OK &&
+        source_query_target_reference(ctx, range, declaration, XR_XIR_SOURCE_READ);
 }
 static bool source_query_target_token_reference(SourceContext *ctx, SourceNode *node,
     uint32_t declaration, XrXirSourceAccess access) {

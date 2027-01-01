@@ -43,6 +43,11 @@ static const char *source_definition_name(const SourceContext *ctx, const Source
     const SourceMade *made = source_made(node);
     return made && made->name ? made->name : source_tree_text(ctx, source_definition(ctx, node)->name);
 }
+/* Where a name was written; line zero for a name that the parser made up. */
+static XrNameSpan source_definition_span(const SourceContext *ctx, const SourceNode *node) {
+    const XrHirSpan at = source_definition(ctx, node)->range;
+    return (XrNameSpan){(int)at.line, (int)at.column};
+}
 static const XrHirSignature *source_item_signature(const SourceContext *ctx, const SourceNode *node) {
     static const XrHirSignature none = {0};
     uint32_t row = source_definition(ctx, node)->signature;
@@ -627,6 +632,8 @@ static SourceForInStmtForm source_for_in_stmt_form(const SourceContext *ctx, con
     return (SourceForInStmtForm){.label = source_tree_text(ctx, node->row.data),
         .item_name = first ? source_definition_name(ctx, first) : "_",
         .value_name = second ? source_definition_name(ctx, second) : flags & XR_HIR_FLAG_PAIR ? "_" : NULL,
+        .item_span = first ? source_definition_span(ctx, first) : (XrNameSpan){0},
+        .value_span = second ? source_definition_span(ctx, second) : (XrNameSpan){0},
         .keyword_span = source_member_span(ctx, node), .is_keyvalue = flags & XR_HIR_FLAG_PAIR,
         .is_tuple_head = flags & XR_HIR_FLAG_TUPLE_HEAD, .is_typed = flags & XR_HIR_FLAG_TYPED,
         .item_type = first ? source_written_type(ctx, source_definition(ctx, first)->type) : NULL,
@@ -658,7 +665,7 @@ static SourceSelectCaseForm source_select_case_form(const SourceContext *ctx, co
     const SourceNode *name = source_child(ctx, node, 2);
     const XrSelectArmKind kind = (XrSelectArmKind)node->row.data;
     return (SourceSelectCaseForm){name ? source_definition_name(ctx, name) : kind == XR_SELECT_RECV ? "_" : NULL,
-        source_child(ctx, node, 0), source_child(ctx, node, 1), source_child(ctx, node, 3), kind};
+        name ? source_definition_span(ctx, name) : (XrNameSpan){0}, source_child(ctx, node, 0), source_child(ctx, node, 1), source_child(ctx, node, 3), kind};
 }
 static SourceScopeBlockForm source_scope_block_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceScopeBlockForm){source_only(ctx, node), (uint8_t)node->row.data};

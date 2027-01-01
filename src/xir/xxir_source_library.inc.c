@@ -452,8 +452,7 @@ static bool source_library_display_names(SourceContext *ctx,uint32_t declaration
 static bool source_library_function_query(SourceContext *ctx,uint32_t declaration) {
     if (!source_query_parameters(ctx,declaration)) return false;
     const XrXirFunction *function=&ctx->functions[ctx->function];
-    source_library_query_type(ctx,declaration,function->result,declaration);
-    source_library_query_type(ctx,declaration,function->error_type,declaration);
+    source_library_query_results(ctx,declaration,function->result,function->error_type,declaration);
     XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     query->checked_receiver_count=ctx->identities[ctx->function].method_kind==XR_XIR_READ_METHOD ? 1u : 0u;

@@ -17,7 +17,20 @@
 XR_FUNC XrXirStatus xlsp_protocol_write_owned(XrLspServer *, XrJsonValue *message);
 XR_FUNC XrXirStatus xlsp_protocol_send_request(XrLspServer *, const char *, XrJsonValue *params);
 XR_FUNC XrXirStatus xlsp_protocol_send_notification(XrLspServer *, const char *, XrJsonValue *params);
-/* Both bodies are complete before any byte write. Always consumes both params;
- * second may be NULL. A transport failure is terminal after any accepted bytes. */
-XR_FUNC XrXirStatus xlsp_protocol_send_notification_pair(XrLspServer *,const char *,XrJsonValue *,XrJsonValue *);
+/* The two answers to a request. Without an id a refusal answers a message
+ * that could not be read. */
+XR_FUNC XrXirStatus xlsp_protocol_reply(XrLspServer *, const XlspRequestId *, XrJsonValue *result);
+XR_FUNC XrXirStatus xlsp_protocol_refuse(XrLspServer *, const XlspRequestId *, int code, const char *reason);
+enum {
+    XLSP_ERROR_PARSE = -32700,
+    XLSP_ERROR_INVALID_REQUEST = -32600,
+    XLSP_ERROR_METHOD_NOT_FOUND = -32601,
+    XLSP_ERROR_INVALID_PARAMS = -32602,
+    XLSP_ERROR_INTERNAL = -32603,
+    XLSP_ERROR_NOT_INITIALIZED = -32002,
+    XLSP_ERROR_REQUEST_FAILED = -32803,   // Correct, but there is no answer
+    XLSP_ERROR_SERVER_CANCELLED = -32802, // Only for clients that know it
+    XLSP_ERROR_CONTENT_MODIFIED = -32801, // The client can ask again
+    XLSP_ERROR_CANCELLED = -32800
+};
 #endif // XLSP_PROTOCOL_OUTPUT_H

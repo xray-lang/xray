@@ -7,35 +7,33 @@
 struct XlspSourceBuffer {XrCompileResources *resources;char *text;size_t length;int version,line_count;uint32_t *lines;};
 static XrXirStatus buffer_step(const char *text,size_t remaining,XrUtf8Step *step) {
     *step=xr_utf8_core_decode_step((const uint8_t *)text,remaining);
-    return step->error==XR_UTF8_OK&&step->scalar?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
+    return step->error==XR_UTF8_OK?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
 }
 static XrXirStatus buffer_validate(const char *text,size_t length) {
     if(!text||length==SIZE_MAX||length>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
     for(size_t i=0;i<length;) {XrUtf8Step step;XrXirStatus status=buffer_step(text+i,length-i,&step);if(status!=XR_XIR_OK)return status;i+=step.consumed;}
     return XR_XIR_OK;
 }
-/* Locate an exact UTF-16 boundary. CRLF is one line break; neither a lone
- * surrogate half nor a column beyond its line is accepted as an edit cursor. */
+/* The offset of an edit position. As the protocol says, a column behind the end
+ * of its line means that end, and a line behind the last one the end of the
+ * text. CRLF is one line break. Half of a surrogate pair is no position. */
 static XrXirStatus buffer_offset(const char *text,size_t length,XrLspPosition target,size_t *out) {
     uint32_t row=0,column=0;size_t i=0;
-    for(;;) {
-        if(row==target.line&&column==target.character){*out=i;return XR_XIR_OK;}
-        if(i==length||row>target.line||(row==target.line&&column>target.character))return XR_XIR_BAD_STRUCTURE;
+    while(i<length) {
         XrUtf8Step step;XrXirStatus status=buffer_step(text+i,length-i,&step);if(status!=XR_XIR_OK)return status;
-        if(step.scalar=='\r'||step.scalar=='\n') {
-            if(row==target.line)return XR_XIR_BAD_STRUCTURE;
-            if(step.scalar=='\r'&&i+1<length) {
-                if(text[i+1]=='\n')++step.consumed;
-            }
-            if(row==UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            ++row;column=0;
-        } else {
-            uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;
-            if(column>UINT32_MAX-width)return XR_XIR_BAD_STRUCTURE;
-            column+=width;
+        bool line_end=step.scalar=='\r'||step.scalar=='\n';
+        if(row==target.line) {
+            if(column>target.character)return XR_XIR_BAD_STRUCTURE;
+            if(column==target.character||line_end)break;
         }
+        if(line_end) {
+            if(step.scalar=='\r'&&i+1<length&&text[i+1]=='\n')++step.consumed;
+            ++row;column=0;
+        } else column+=step.scalar>UINT32_C(0xffff)?2u:1u;
         i+=step.consumed;
     }
+    if(i==length&&row==target.line&&column>target.character)return XR_XIR_BAD_STRUCTURE;
+    *out=i;return XR_XIR_OK;
 }
 static bool buffer_uinteger(const XrJsonValue *v,uint32_t *out) {
     if(!v||v->type!=XR_JSON_NUMBER||!v->is_integer||v->as.integer<0||v->as.integer>INT32_MAX)return false;
@@ -117,7 +115,7 @@ XrXirStatus xlsp_source_buffer_edit_json(XrCompileResources *r,const char *curre
         const XrJsonValue *change=changes->as.array.items[i];
         if(!change||change->type!=XR_JSON_OBJECT){status=XR_XIR_BAD_STRUCTURE;goto done;}
         BufferReader reader={XR_XIR_OK};
-        const XrJsonValue *text=buffer_field(&reader,change,"text"),*range=buffer_field(&reader,change,"range"),*range_length=buffer_field(&reader,change,"rangeLength");
+        const XrJsonValue *text=buffer_field(&reader,change,"text"),*range=buffer_field(&reader,change,"range");
         if(reader.status!=XR_XIR_OK){status=reader.status;goto done;}
         if(!text||text->type!=XR_JSON_STRING){status=XR_XIR_BAD_STRUCTURE;goto done;}
         status=buffer_validate(text->as.string,text->string_len);if(status!=XR_XIR_OK)goto done;
@@ -128,15 +126,6 @@ XrXirStatus xlsp_source_buffer_edit_json(XrCompileResources *r,const char *curre
             status=buffer_offset(b->text,b->length,span.start,&start);if(status!=XR_XIR_OK)goto done;
             status=buffer_offset(b->text,b->length,span.end,&end);if(status!=XR_XIR_OK)goto done;
             if(end<start){status=XR_XIR_BAD_STRUCTURE;goto done;}
-        } else if(range_length){status=XR_XIR_BAD_STRUCTURE;goto done;}
-        if(range_length) {
-            uint32_t declared=0;if(!buffer_uinteger(range_length,&declared)){status=XR_XIR_BAD_STRUCTURE;goto done;}
-            uint64_t units=0;
-            for(size_t at=start;at<end;) {
-                XrUtf8Step step;status=buffer_step(b->text+at,end-at,&step);if(status!=XR_XIR_OK)goto done;
-                units+=step.scalar>UINT32_C(0xffff)?2u:1u;at+=step.consumed;
-            }
-            if(units!=declared){status=XR_XIR_BAD_STRUCTURE;goto done;}
         }
         size_t kept=b->length-(end-start);
         if(text->string_len>UINT32_MAX-kept){status=XR_XIR_BAD_STRUCTURE;goto done;}

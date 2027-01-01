@@ -15,10 +15,8 @@
 #define XLSP_SOURCE_BINDING_LENSES_H
 #include "xlsp_source_bindings.h"
 #include "../../base/xjson.h"
-/* The caller supplies the complete intended corpus. Exact name spans, nominal
- * kinds and bound reference occurrences are owned Source observations. No
- * partial counts, lexical inference or guessed source positions are published.
- * Source producers die before the final independently owned JSON is built. */
-XR_FUNC XrXirStatus xlsp_source_binding_lenses_json(const XrXirCompileContext *,
-    const XlspSourceDocument *,size_t,size_t,XrJsonValue **,XrCompileRequestControl *control);
+/* One lens for each function, class and structure of the file in question, with
+ * the number of places in all programs that name it. */
+XR_FUNC XrXirStatus xlsp_source_binding_lenses_json(XrCompileResources *,const XlspSourceCorpus *,
+    const XlspSourceBindings *,XrJsonValue **,XrCompileRequestControl *control);
 #endif // XLSP_SOURCE_BINDING_LENSES_H

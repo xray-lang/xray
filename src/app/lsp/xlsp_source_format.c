@@ -1,5 +1,6 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xlsp_source_format.h"
+#include "xlsp_source_syntax.h"
 #include "../../frontend/parser/xparse.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../types/xcompile_memory.h"
@@ -11,7 +12,7 @@ static XrXirStatus format_end(const XlspSourceBuffer *buffer,XrLspPosition *out)
     const char *text=xlsp_source_buffer_text(buffer);size_t length=xlsp_source_buffer_length(buffer);
     for(size_t i=lines[count-1];i<length;) {
         XrUtf8Step step=xr_utf8_core_decode_step((const uint8_t *)text+i,length-i);
-        if(step.error!=XR_UTF8_OK||!step.scalar)return XR_XIR_BAD_STRUCTURE;
+        if(step.error!=XR_UTF8_OK)return XR_XIR_BAD_STRUCTURE;
         uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;
         if(column>INT32_MAX-width)return XR_XIR_BAD_STRUCTURE;
         column+=width;
@@ -40,6 +41,11 @@ static XrJsonValue *format_range(XrLspPosition end) {
        !format_member(value,"end",format_position(end))){xjson_free(value);return NULL;}
     return value;
 }
+/* The client learns of syntax mistakes from the diagnostics. Without a callback
+ * the parser prints them. */
+static void format_ignore_mistake(void *data,int line,int column,int end_line,int end_column,const char *message) {
+    (void)data;(void)line;(void)column;(void)end_line;(void)end_column;(void)message;
+}
 XR_FUNC XrXirStatus xlsp_source_format_json(XrCompileResources *resources,const XlspSourceDocument *document,
     const XrFmtConfig *configuration,XrJsonValue **out,XrCompileRequestControl *control) {
     if(!resources||!document||!document->uri||document->uri_length==SIZE_MAX||!configuration||!out||*out||
@@ -52,25 +58,15 @@ XR_FUNC XrXirStatus xlsp_source_format_json(XrCompileResources *resources,const 
     status=xir_compile_resource_status(xr_compile_resources_alloc(resources,document->uri_length+1,(void **)&uri));if(status!=XR_XIR_OK)goto done;
     memcpy(uri,document->uri,document->uri_length);uri[document->uri_length]=0;
     status=xlsp_source_buffer_new(resources,document->text,document->length,(int)document->version,&buffer);if(status!=XR_XIR_OK)goto done;
-    if(!document->length)goto publish;
+    /* The parser would read a text with a NUL only up to it. */
+    if(!document->length||memchr(document->text,0,document->length))goto publish;
     XrCompileResourceStatus opened=xr_compile_session_new(resources,&session);
     status=xir_compile_resource_status(opened);if(status!=XR_XIR_OK)goto done;
     if(control){status=xir_compile_resource_status(xr_compile_session_bind_request(session,control));if(status!=XR_XIR_OK)goto done;}
-    XrParseStatus parsed=xr_compile_parse_with_trivia(session,xlsp_source_buffer_text(buffer),uri,NULL,&ast);
+    const XrParseDiagnostics ignored={format_ignore_mistake,NULL,1};
+    XrParseStatus parsed=xr_compile_parse_with_trivia(session,xlsp_source_buffer_text(buffer),uri,&ignored,&ast);
     if(parsed==XR_PARSE_SYNTAX)goto publish;
-    if(parsed!=XR_PARSE_OK){
-        switch(parsed) {
-        case XR_PARSE_BUDGET: status=XR_XIR_BUDGET;break;
-        case XR_PARSE_MEMORY_LIMIT: status=XR_XIR_MEMORY_LIMIT;break;
-        case XR_PARSE_OVERFLOW: status=XR_XIR_OVERFLOW;break;
-        case XR_PARSE_CANCELLED: status=XR_XIR_CANCELLED;break;
-        case XR_PARSE_DEADLINE: status=XR_XIR_DEADLINE;break;
-        case XR_PARSE_CLOCK_FAILURE: status=XR_XIR_CLOCK_FAILURE;break;
-        case XR_PARSE_OUT_OF_MEMORY: status=XR_XIR_OUT_OF_MEMORY;break;
-        default: status=XR_XIR_BAD_STRUCTURE;break;
-        }
-        goto done;
-    }
+    status=xlsp_source_parse_status(parsed);if(status!=XR_XIR_OK)goto done;
     XrFmtStatus rendered=xr_compile_format_ast(xr_compile_session_compile_state(session),ast,configuration,&formatted);
     if(rendered!=XR_FMT_OK){
         switch(rendered) {

@@ -28,6 +28,7 @@ struct XlspSyntaxSnapshot {
     XrCompileState *state; /* Retained by the opened embedded arena. */
     XrArena arena;
     char *uri,*text;
+    XlspSourceLines *lines;
     size_t uri_length,length;
     int64_t version;
     AstNode *ast;
@@ -54,15 +55,35 @@ static XrParseStatus syntax_status(XrCompileResourceStatus status) {
     default: return XR_PARSE_BAD_ARGUMENT;
     }
 }
+XR_FUNC XrXirStatus xlsp_source_parse_status(XrParseStatus parsed) {
+    switch(parsed) {
+    case XR_PARSE_OK: case XR_PARSE_RECOVERED: return XR_XIR_OK;
+    case XR_PARSE_BUDGET: return XR_XIR_BUDGET;
+    case XR_PARSE_MEMORY_LIMIT: return XR_XIR_MEMORY_LIMIT;
+    case XR_PARSE_OVERFLOW: return XR_XIR_OVERFLOW;
+    case XR_PARSE_CANCELLED: return XR_XIR_CANCELLED;
+    case XR_PARSE_DEADLINE: return XR_XIR_DEADLINE;
+    case XR_PARSE_CLOCK_FAILURE: return XR_XIR_CLOCK_FAILURE;
+    case XR_PARSE_OUT_OF_MEMORY: return XR_XIR_OUT_OF_MEMORY;
+    case XR_PARSE_IO: return XR_XIR_IO;
+    default: return XR_XIR_BAD_STRUCTURE;
+    }
+}
+static void syntax_diagnostics_free(XlspSyntaxSnapshot *s) {
+    while(s->diagnostics) {
+        XlspSyntaxDiagnostic *next=(XlspSyntaxDiagnostic *)s->diagnostics->next;
+        xr_compile_state_free((char *)s->diagnostics->message);xr_compile_state_free(s->diagnostics);s->diagnostics=next;
+    }
+    s->last=NULL;
+}
 void xlsp_source_syntax_free(XlspSyntaxSnapshot *s) {
     if(!s)return;
     for(size_t i=0;i<s->call_count;++i) {
         xr_compile_state_free(s->calls[i].boundaries);xr_compile_state_free(s->calls[i].arguments);
     }
     xr_compile_state_free(s->calls);
-    XlspSyntaxDiagnostic *item=s->diagnostics;
-    while(item){XlspSyntaxDiagnostic *next=(XlspSyntaxDiagnostic *)item->next;xr_compile_state_free((char *)item->message);xr_compile_state_free(item);item=next;}
-    xr_arena_destroy(&s->arena);xr_compile_state_free(s->uri);xr_compile_state_free(s->text);xr_compile_state_free(s);
+    syntax_diagnostics_free(s);
+    xr_arena_destroy(&s->arena);xr_compile_state_free(s->uri);xlsp_source_lines_free(s->lines);xr_compile_state_free(s->text);xr_compile_state_free(s);
 }
 static void syntax_diagnostic(void *context,int line,int column,int end_line,int end_column,const char *message) {
     SyntaxBuild *build=context;XlspSyntaxSnapshot *s=build->snapshot;XlspSyntaxDiagnostic *item=NULL;
@@ -74,6 +95,21 @@ static void syntax_diagnostic(void *context,int line,int column,int end_line,int
     if(s->last)s->last->next=item;else s->diagnostics=item;
     s->last=item;
 }
+/* A source text holds no NUL. The parser takes one for the end of the text, so
+ * that it stands as the only mistake. */
+static bool syntax_refuse_nul(SyntaxBuild *build) {
+    XlspSyntaxSnapshot *s=build->snapshot;
+    const char *nul=memchr(s->text,0,s->length);
+    if(!nul)return false;
+    int line=1,column=1;
+    for(const char *at=s->text;at<nul;++at) {
+        ++column;
+        if(*at=='\n'){++line;column=1;}
+    }
+    syntax_diagnostics_free(s);
+    syntax_diagnostic(build,line,column,line,column+1,"source text contains an embedded NUL");
+    return true;
+}
 XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSourceDocument *document,XlspSyntaxSnapshot **out) {
     if(!session||!document||!document->uri||!document->text||!out||*out||
         document->uri_length==SIZE_MAX||document->length==SIZE_MAX)return XR_PARSE_BAD_ARGUMENT;
@@ -83,7 +119,7 @@ XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSour
     status=syntax_status(xr_compile_state_calloc(state,1,sizeof(*s),(void **)&s));
     if(status!=XR_PARSE_OK)return status;
     s->state=state;s->uri_length=document->uri_length;s->length=document->length;s->version=document->version;
-    if(memchr(document->uri,0,document->uri_length)||memchr(document->text,0,document->length)){status=XR_PARSE_BAD_ARGUMENT;goto done;}
+    if(memchr(document->uri,0,document->uri_length)){status=XR_PARSE_BAD_ARGUMENT;goto done;}
     char *path=NULL;
     XrXirStatus uri_status=xlsp_source_uri_path(xr_compile_state_resources(state),document->uri,document->uri_length,&path);
     xr_compile_resources_free(path);
@@ -104,8 +140,11 @@ XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSour
     }
     status=syntax_status(xr_compile_state_strndup(state,document->uri,document->uri_length,&s->uri));
     if(status!=XR_PARSE_OK)goto done;
-    status=syntax_status(xr_compile_state_strndup(state,document->text,document->length,&s->text));
+    status=syntax_status(xr_compile_state_calloc(state,document->length+1,1,(void **)&s->text));
     if(status!=XR_PARSE_OK)goto done;
+    memcpy(s->text,document->text,document->length);
+    XrCompileResourceStatus indexed=xlsp_source_lines_new(xr_compile_state_resources(state),s->text,s->length,&s->lines);
+    if(indexed!=XR_COMPILE_RESOURCE_OK){status=syntax_status(xr_compile_state_fail(state,indexed));goto done;}
     XrArenaBacking backing;
     if(xr_compiler_arena_state_backing(state,&backing)!=XR_ARENA_OK){status=XR_PARSE_BAD_ARGUMENT;goto done;}
     (void)xr_arena_open(&s->arena,XR_ARENA_SEGMENT_SIZE,&backing);
@@ -116,9 +155,11 @@ XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSour
     Parser parser={0};status=xr_compile_parser_open(&parser,session,s->text,s->uri,&s->arena);
     if(status!=XR_PARSE_OK)goto done;
     xr_parser_set_error_callback(&parser,syntax_diagnostic,&build,100);
+    parser.one_error_each=true; /* As every other reading of the text reports them */
     xr_parser_set_call_syntax_callback(&parser,syntax_call_observe,&build);
     status=xr_compile_parse_recoverable(&parser,&s->ast);
     xr_compile_parser_close(&parser);
+    if(syntax_refuse_nul(&build)&&status==XR_PARSE_OK)status=XR_PARSE_RECOVERED;
     if(status==XR_PARSE_OK||status==XR_PARSE_RECOVERED) {
         XrCompileResourceStatus finalized=xr_compile_session_poll(session);
         if(finalized==XR_COMPILE_RESOURCE_OK)finalized=syntax_calls_finalize(s,session);
@@ -132,6 +173,7 @@ XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSour
 done:
     xlsp_source_syntax_free(s);return status;
 }
+const XlspSourceLines *xlsp_source_syntax_lines(const XlspSyntaxSnapshot *s){return s?s->lines:NULL;}
 const AstNode *xlsp_source_syntax_ast(const XlspSyntaxSnapshot *s){return s?s->ast:NULL;}
 XrCompileState *xlsp_source_syntax_state(const XlspSyntaxSnapshot *s){return s?s->state:NULL;}
 const XlspSyntaxDiagnostic *xlsp_source_syntax_diagnostics(const XlspSyntaxSnapshot *s){return s?s->diagnostics:NULL;}
@@ -166,11 +208,10 @@ XR_FUNC XrXirStatus xlsp_source_syntax_diagnostics_json(const XlspSyntaxSnapshot
     XrJsonValue *array=xjson_new_array();if(!array)return XR_XIR_OUT_OF_MEMORY;
     XrXirStatus status=xir_compile_resource_status(xr_compile_state_status(s->state));
     if(status!=XR_XIR_OK){xjson_free(array);return status;}
-    XrCompileResources *resources=xr_compile_state_resources(s->state);
     for(const XlspSyntaxDiagnostic *d=s->diagnostics;d;d=d->next) {
         XrLspPosition start={0},end={0};
-        status=xlsp_source_position(resources,s->text,s->length,d->line,d->column,&start);
-        if(status==XR_XIR_OK)status=xlsp_source_position(resources,s->text,s->length,d->end_line,d->end_column,&end);
+        status=xlsp_source_lines_position(s->lines,d->line,d->column,&start);
+        if(status==XR_XIR_OK)status=xlsp_source_lines_position(s->lines,d->end_line,d->end_column,&end);
         if(status!=XR_XIR_OK)break;
         XrJsonValue *diag=xjson_new_object(),*range=xjson_new_object();
         if(!diag||!range){xjson_free(diag);xjson_free(range);status=XR_XIR_OUT_OF_MEMORY;break;}
@@ -221,9 +262,9 @@ XrXirStatus xlsp_source_syntax_folding_json(const XlspSyntaxSnapshot *s,XrJsonVa
         }
 #undef PUSH
         if(status!=XR_XIR_OK||!fold||node->end_line<=0)continue;
-        XrLspPosition first={0},last={0};XrCompileResources *resources=xr_compile_state_resources(s->state);
-        status=xlsp_source_position(resources,s->text,s->length,node->line,1,&first);
-        if(status==XR_XIR_OK)status=xlsp_source_position(resources,s->text,s->length,node->end_line,node->end_column,&last);
+        XrLspPosition first={0},last={0};
+        status=xlsp_source_lines_position(s->lines,node->line,1,&first);
+        if(status==XR_XIR_OK)status=xlsp_source_lines_position(s->lines,node->end_line,node->end_column,&last);
         if(status!=XR_XIR_OK||last.line<=first.line)continue;
         XrJsonValue *range=xjson_new_object();
         if(!range){status=XR_XIR_OUT_OF_MEMORY;break;}

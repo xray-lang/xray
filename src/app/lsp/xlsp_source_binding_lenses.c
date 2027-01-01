@@ -11,151 +11,181 @@
  *   Published declaration and nominal kinds decide display eligibility, while
  *   resolved reference targets decide counts independently of semantic colors.
  */
-#include "../../types/xcompile_memory.h"
 #include "xlsp_source_binding_lenses.h"
+#include "xlsp_source_snapshot_internal.h"
+#include "../../base/xchecks.h"
+#include "../../types/xcompile_memory.h"
 #include "../../types/xty_pool.h"
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
 typedef struct BindingLensRow {
-    const char *identity,*name;
+    const char *name;
     XrXirSourceDeclarationKind kind;
     XrXirSourceRange source;
     XrLspRange range;
     uint32_t references;
 } BindingLensRow;
-typedef struct BindingLensSite {const char *identity;XrXirSourceRange range;} BindingLensSite;
+/* One program sees a file once, but several programs may contain the file, and
+ * one generic function may be checked several times. */
+typedef struct BindingLensSite {
+    size_t row, document;
+    int line, column;
+} BindingLensSite;
 typedef struct BindingLenses {
     XrCompileResources *resources;
-    XlspSourceBindings *bindings;
-    const XlspSourceDocument *documents;
-    size_t count,entry,row_count,row_capacity;
+    const XlspSourceCorpus *corpus;
+    const XlspSourceBindings *bindings;
+    XrCompileRequestControl *control;
     BindingLensRow *rows;
+    size_t row_count, row_capacity;
+    BindingLensSite *sites;
+    size_t site_count, site_capacity;
 } BindingLenses;
-static XrXirStatus binding_lens_equal(const char *a,const char *b,bool path,bool *out) {
-    if(!a||!b)return XR_XIR_UNRESOLVED;
-    for(;;){char x=*a++,y=*b++;
-#ifdef XR_OS_WINDOWS
-        if(path){if(x=='\\')x='/';if(y=='\\')y='/';}
-#else
-        (void)path;
-#endif
-        if(x!=y||!x){*out=x==y;return XR_XIR_OK;}}
+/* What one program calls the documents and the declarations. */
+typedef struct BindingLensProgram {
+    const XrXirSourceView *view;
+    const XrXirSourceSyntaxView *syntax;
+    size_t *documents; // Of each module; the document count for the others
+    size_t *rows;      // Of each declaration; SIZE_MAX for the others
+} BindingLensProgram;
+
+static bool binding_lens_range_same(XrXirSourceRange a, XrXirSourceRange b) {
+    return a.line == b.line && a.column == b.column && a.end_line == b.end_line && a.end_column == b.end_column;
 }
-static bool binding_lens_range_same(XrXirSourceRange a,XrXirSourceRange b) {
-    return a.line==b.line&&a.column==b.column&&a.end_line==b.end_line&&a.end_column==b.end_column;
+static XrXirStatus binding_lens_alloc(BindingLenses *w, size_t count, size_t size, void *out) {
+    if (count > SIZE_MAX / size) return XR_XIR_BUDGET;
+    return xir_compile_resource_status(xr_compile_resources_alloc(w->resources, count ? count * size : 1, out));
 }
-static XrXirStatus binding_lens_document(BindingLenses *w,const XrXirSourceView *view,uint32_t module,size_t *out) {
-    if(module>=view->module_count)return XR_XIR_BAD_STRUCTURE;
-    for(size_t i=0;i<w->count;++i){bool same=false;XrXirStatus s=binding_lens_equal(view->modules[module].path,xlsp_source_bindings_path(w->bindings,i),true,&same);if(s!=XR_XIR_OK)return s;if(same){*out=i;return XR_XIR_OK;}}
-    return XR_XIR_UNRESOLVED;
+static XrXirStatus binding_lens_room(BindingLenses *w, void **items, size_t count, size_t *capacity, size_t size) {
+    if (count < *capacity) return XR_XIR_OK;
+    size_t next = *capacity ? *capacity * 2 : 64;
+    if (next > SIZE_MAX / size) return XR_XIR_BUDGET;
+    XrXirStatus status = xir_compile_resource_status(xr_compile_resources_resize(w->resources, items, next * size));
+    if (status == XR_XIR_OK) *capacity = next;
+    return status;
 }
-static XrXirStatus binding_lens_eligible(const XrXirSourceView *view,const XrXirSourceDeclaration *d,bool *out) {
-    *out=false;
-    if(d->kind==XR_XIR_SOURCE_FUNCTION){*out=true;return XR_XIR_OK;}
-    if(d->kind==XR_XIR_SOURCE_INTRINSIC&&d->signature&&*d->signature){*out=true;return XR_XIR_OK;}
-    if(d->kind!=XR_XIR_SOURCE_TYPE||!d->type.known)return XR_XIR_OK;
-    const XrXirTypeNode *node=xr_xir_type_node(view->types,d->type.type);if(!node||node->kind!=XR_XIR_TYPE_NOMINAL)return XR_XIR_OK;
-    if(!view->types->nominals||!view->types->nominals->declarations||node->nominal.declaration>=view->types->nominals->count)return XR_XIR_BAD_STRUCTURE;
-    uint32_t kind=view->types->nominals->declarations[node->nominal.declaration].kind;
-    if(kind>XR_XIR_NOMINAL_CLASS)return XR_XIR_BAD_STRUCTURE;
-    *out=kind==XR_XIR_NOMINAL_CLASS||kind==XR_XIR_NOMINAL_STRUCT;
+static XrXirStatus binding_lens_poll(const BindingLenses *w) {
+    return w->control ? xir_compile_resource_status(xr_compile_request_control_poll(w->control)) : XR_XIR_OK;
+}
+
+/* Functions, classes and structures have a count; so do library functions that
+ * the runtime implements. */
+static bool binding_lens_eligible(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+    if (d->kind == XR_XIR_SOURCE_FUNCTION) return true;
+    if (d->kind == XR_XIR_SOURCE_INTRINSIC) return d->signature && *d->signature;
+    if (d->kind != XR_XIR_SOURCE_TYPE || !d->type.known) return false;
+    const XrXirTypeNode *node = xr_xir_type_node(view->types, d->type.type);
+    const XrXirNominalTable *nominals = view->types->nominals;
+    if (!node || node->kind != XR_XIR_TYPE_NOMINAL || !nominals || node->nominal.declaration >= nominals->count) return false;
+    uint32_t kind = nominals->declarations[node->nominal.declaration].kind;
+    return kind == XR_XIR_NOMINAL_CLASS || kind == XR_XIR_NOMINAL_STRUCT;
+}
+static bool binding_lens_named(const XrXirSourceDeclarationSyntax *fact) {
+    return fact->role == XR_XIR_SOURCE_SYNTAX_NAME || fact->role == XR_XIR_SOURCE_SYNTAX_METHOD;
+}
+/* A name that the compiler made has other bytes at its place, or none. */
+static XrXirStatus binding_lens_written(BindingLenses *w, const XlspSourceDocument *text, BindingLensRow *row, bool *written) {
+    size_t length = strlen(row->name), offset = 0;
+    *written = false;
+    if (row->source.end_line != row->source.line || length != (size_t)(row->source.end_column - row->source.column)) return XR_XIR_OK;
+    XrXirStatus status = xlsp_source_bindings_offset(w->bindings, w->corpus->entry, row->source, &offset);
+    if (status != XR_XIR_OK || length > text->length - offset || memcmp(text->text + offset, row->name, length)) return status;
+    *written = true;
+    return xlsp_source_bindings_range(w->bindings, w->corpus->entry, row->source, &row->range);
+}
+/* The row of a declaration in the document, which another program or another
+ * instance may have brought already. */
+static XrXirStatus binding_lens_row(BindingLenses *w, const XlspSourceDocument *text, BindingLensRow row, size_t *out) {
+    for (size_t i = 0; i < w->row_count; ++i) {
+        if (w->rows[i].kind != row.kind || !binding_lens_range_same(w->rows[i].source, row.source)) continue;
+        *out = i;
+        return XR_XIR_OK;
+    }
+    bool written = false;
+    XrXirStatus status = binding_lens_written(w, text, &row, &written);
+    if (status != XR_XIR_OK || !written) return status;
+    status = binding_lens_room(w, (void **)&w->rows, w->row_count, &w->row_capacity, sizeof(row));
+    if (status != XR_XIR_OK) return status;
+    *out = w->row_count;
+    w->rows[w->row_count++] = row;
     return XR_XIR_OK;
 }
-static XrXirStatus binding_lens_target(const XrXirSourceView *view,uint32_t *id) {
-    for(uint32_t n=0;n<view->declaration_count;++n) {
-        if(!*id||*id>view->declaration_count)return XR_XIR_BAD_STRUCTURE;
-        uint32_t next=view->declarations[*id-1].target;
-        if(!next||next==*id)return XR_XIR_OK;
-        *id=next;
+static XrXirStatus binding_lens_open(BindingLenses *w, const XlspSourceDocument *text, size_t root, BindingLensProgram *p) {
+    p->view = xlsp_source_bindings_view(w->bindings, root);
+    p->syntax = xlsp_source_bindings_syntax(w->bindings, root);
+    XrXirStatus status = binding_lens_alloc(w, p->view->module_count, sizeof(*p->documents), &p->documents);
+    if (status == XR_XIR_OK) status = binding_lens_alloc(w, p->view->declaration_count, sizeof(*p->rows), &p->rows);
+    for (uint32_t i = 0; i < p->view->module_count && status == XR_XIR_OK; ++i) {
+        p->documents[i] = 0;
+        while (p->documents[i] < w->corpus->count && !xlsp_source_path_equal(p->view->modules[i].path,
+            xlsp_source_bindings_path(w->bindings, p->documents[i]))) ++p->documents[i];
     }
-    return XR_XIR_BAD_STRUCTURE;
-}
-static XrXirStatus binding_lens_key_same(BindingLensRow a,BindingLensRow b,bool *out) {
-    *out=false;if(a.kind!=b.kind||!binding_lens_range_same(a.source,b.source))return XR_XIR_OK;
-    bool same=false;XrXirStatus s=binding_lens_equal(a.identity,b.identity,false,&same);if(s!=XR_XIR_OK||!same)return s;
-    return binding_lens_equal(a.name,b.name,false,out);
-}
-static XrXirStatus binding_lens_name(BindingLenses *w,const XlspSourceDocument *text,const char *name,XrXirSourceRange source,XrLspRange *out) {
-    if(!name||source.line<=0||source.column<=0||source.end_line!=source.line||source.end_column<=source.column)return XR_XIR_UNSUPPORTED;
-    size_t length=0;for(;;++length){if(!name[length])break;if(length==SIZE_MAX-1)return XR_XIR_BUDGET;}
-    if(length!=(size_t)(source.end_column-source.column))return XR_XIR_UNSUPPORTED;
-    size_t offset=0;int line=1;while(offset<text->length&&line<source.line){if(text->text[offset++]=='\n')++line;}
-    if(line!=source.line||(size_t)(source.column-1)>text->length-offset)return XR_XIR_UNSUPPORTED;
-    offset+=(size_t)(source.column-1);
-    if(length>text->length-offset)return XR_XIR_UNSUPPORTED;
-    XrXirStatus s;
-    if(memcmp(text->text+offset,name,length))return XR_XIR_UNSUPPORTED;
-    s=xlsp_source_position(w->resources,text->text,text->length,source.line,source.column,&out->start);
-    if(s==XR_XIR_OK)s=xlsp_source_position(w->resources,text->text,text->length,source.end_line,source.end_column,&out->end);
-    return s;
-}
-static XrXirStatus binding_lens_row(const XrXirSourceView *view,const XrXirSourceSyntaxView *syntax,uint32_t index,BindingLensRow *out) {
-    const XrXirSourceDeclaration *d=&view->declarations[index];const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[index];
-    if(fact->role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED)return XR_XIR_UNSUPPORTED;
-    if(fact->name.module>=view->module_count)return XR_XIR_BAD_STRUCTURE;
-    *out=(BindingLensRow){.identity=view->modules[fact->name.module].identity,.name=d->name,
-        .kind=d->kind,.source=fact->name};return XR_XIR_OK;
-}
-static XrXirStatus binding_lens_append(BindingLenses *w,BindingLensRow row) {
-    for(size_t i=0;i<w->row_count;++i){bool same=false;XrXirStatus s=binding_lens_key_same(w->rows[i],row,&same);if(s!=XR_XIR_OK)return s;if(same)return XR_XIR_OK;
-        if(binding_lens_range_same(w->rows[i].source,row.source))return XR_XIR_UNSUPPORTED;}
-    if(w->row_count==w->row_capacity){size_t next=w->row_capacity?w->row_capacity*2:16;if(next<w->row_capacity||next>SIZE_MAX/sizeof(row)||next>INT_MAX)return XR_XIR_BUDGET;
-        XrXirStatus s=xir_compile_resource_status(xr_compile_resources_resize(w->resources,(void **)&w->rows,next*sizeof(row)));if(s!=XR_XIR_OK)return s;w->row_capacity=next;}
-    size_t at=w->row_count;
-    while(at){XrLspPosition before=w->rows[at-1].range.start;
-        if(before.line<row.range.start.line||(before.line==row.range.start.line&&before.character<=row.range.start.character))break;
-        w->rows[at]=w->rows[at-1];
-        --at;
+    for (uint32_t i = 0; i < p->view->declaration_count && status == XR_XIR_OK; ++i) {
+        const XrXirSourceDeclaration *d = &p->view->declarations[i];
+        const XrXirSourceDeclarationSyntax *fact = &p->syntax->declarations[i];
+        p->rows[i] = SIZE_MAX;
+        if (d->range.module >= p->view->module_count || p->documents[d->range.module] != w->corpus->entry || !d->name ||
+            !binding_lens_named(fact) || !binding_lens_eligible(p->view, d)) continue;
+        status = binding_lens_row(w, text, (BindingLensRow){.name = d->name, .kind = d->kind, .source = fact->name}, &p->rows[i]);
     }
-    w->rows[at]=row;++w->row_count;return XR_XIR_OK;
+    return status;
 }
-static XrXirStatus binding_lens_declarations(BindingLenses *w) {
-    for(size_t root=0;root<w->count;++root){const XrXirSourceView *view=xlsp_source_bindings_view(w->bindings,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
-        for(uint32_t i=0;i<view->declaration_count;++i){const XrXirSourceDeclaration *d=&view->declarations[i];bool eligible=false;XrXirStatus s=binding_lens_eligible(view,d,&eligible);if(s!=XR_XIR_OK)return s;if(!eligible)continue;
-            const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[i];if(fact->role==XR_XIR_SOURCE_SYNTAX_NONE||fact->role==XR_XIR_SOURCE_SYNTAX_CLOSURE||fact->role==XR_XIR_SOURCE_SYNTAX_RECEIVER)continue;
-            size_t document=0;s=binding_lens_document(w,view,d->range.module,&document);if(s==XR_XIR_UNRESOLVED)continue;if(s!=XR_XIR_OK)return s;if(document!=w->entry)continue;
-            if(fact->name.module!=d->range.module)return XR_XIR_BAD_STRUCTURE;
-            BindingLensRow row={0};s=binding_lens_row(view,syntax,i,&row);if(s==XR_XIR_OK)s=binding_lens_name(w,&w->documents[document],row.name,row.source,&row.range);
-            if(s==XR_XIR_OK)s=binding_lens_append(w,row);
-            if(s!=XR_XIR_OK)return s;
+static uint32_t binding_lens_target(const XrXirSourceView *view, uint32_t id) {
+    for (uint32_t n = 0; n < view->declaration_count && id && id <= view->declaration_count; ++n) {
+        uint32_t next = view->declarations[id - 1].target;
+        if (!next || next == id) return id;
+        id = next;
+    }
+    return 0;
+}
+static XrXirStatus binding_lens_sites(BindingLenses *w, const BindingLensProgram *p) {
+    for (uint32_t i = 0; i < p->view->reference_count; ++i) {
+        const XrXirSourceReference *reference = &p->view->references[i];
+        XrXirSourceRange range = p->syntax->references[i];
+        if (range.line <= 0 || range.module >= p->view->module_count || p->documents[range.module] == w->corpus->count) continue;
+        /* `Box(1)` runs the constructor and names the class: both have a place here. */
+        const uint32_t runs = binding_lens_target(p->view, reference->target ? reference->target : reference->declaration);
+        const uint32_t names = binding_lens_target(p->view, xlsp_source_named(p->view, reference));
+        const uint32_t meant[2] = {runs, names == runs ? 0 : names};
+        for (uint32_t m = 0; m < 2; ++m) {
+            if (!meant[m] || p->rows[meant[m] - 1] == SIZE_MAX) continue;
+            XrXirStatus status = binding_lens_room(w, (void **)&w->sites, w->site_count, &w->site_capacity, sizeof(*w->sites));
+            if (status != XR_XIR_OK) return status;
+            w->sites[w->site_count++] = (BindingLensSite){p->rows[meant[m] - 1], p->documents[range.module], range.line, range.column};
         }
     }
+    return binding_lens_poll(w);
+}
+static int binding_lens_site_order(const void *left, const void *right) {
+    const BindingLensSite *a = left, *b = right;
+    if (a->row != b->row) return a->row < b->row ? -1 : 1;
+    if (a->document != b->document) return a->document < b->document ? -1 : 1;
+    if (a->line != b->line) return a->line < b->line ? -1 : 1;
+    return (a->column > b->column) - (a->column < b->column);
+}
+static int binding_lens_row_order(const void *left, const void *right) {
+    const BindingLensRow *a = left, *b = right;
+    if (a->range.start.line != b->range.start.line) return a->range.start.line < b->range.start.line ? -1 : 1;
+    return (a->range.start.character > b->range.start.character) - (a->range.start.character < b->range.start.character);
+}
+static XrXirStatus binding_lens_collect(BindingLenses *w, const XlspSourceDocument *text) {
+    XrXirStatus status = XR_XIR_OK;
+    for (size_t root = 0; root < w->corpus->program_count && status == XR_XIR_OK; ++root) {
+        BindingLensProgram program = {0};
+        status = binding_lens_open(w, text, root, &program);
+        if (status == XR_XIR_OK) status = binding_lens_sites(w, &program);
+        xr_compile_resources_free(program.rows);
+        xr_compile_resources_free(program.documents);
+    }
+    if (status != XR_XIR_OK) return status;
+    if (w->site_count) qsort(w->sites, w->site_count, sizeof(*w->sites), binding_lens_site_order);
+    for (size_t i = 0; i < w->site_count; ++i)
+        if (!i || binding_lens_site_order(&w->sites[i - 1], &w->sites[i])) ++w->rows[w->sites[i].row].references;
+    if (w->row_count) qsort(w->rows, w->row_count, sizeof(*w->rows), binding_lens_row_order);
     return XR_XIR_OK;
-}
-static XrXirStatus binding_lens_site(BindingLenses *w,BindingLensSite site,BindingLensSite **sites,size_t *count,size_t *capacity) {
-    for(size_t i=0;i<*count;++i){XrXirStatus s;if(!binding_lens_range_same((*sites)[i].range,site.range))continue;
-        bool same=false;s=binding_lens_equal((*sites)[i].identity,site.identity,false,&same);if(s!=XR_XIR_OK)return s;if(same)return XR_XIR_OK;}
-    if(*count==INT_MAX)return XR_XIR_BUDGET;
-    if(*count==*capacity){size_t next=*capacity?*capacity*2:16;if(next<*capacity||next>SIZE_MAX/sizeof(site)||next>INT_MAX)return XR_XIR_BUDGET;
-        XrXirStatus s=xir_compile_resource_status(xr_compile_resources_resize(w->resources,(void **)sites,next*sizeof(site)));if(s!=XR_XIR_OK)return s;*capacity=next;}
-    (*sites)[(*count)++]=site;return XR_XIR_OK;
-}
-static XrXirStatus binding_lens_count(BindingLenses *w,BindingLensRow *row) {
-    BindingLensSite *sites=NULL;size_t count=0,capacity=0;XrXirStatus status=XR_XIR_OK;
-    for(size_t root=0;root<w->count&&status==XR_XIR_OK;++root){const XrXirSourceView *view=xlsp_source_bindings_view(w->bindings,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
-        for(uint32_t i=0;i<view->reference_count;++i){const XrXirSourceReference *reference=&view->references[i];uint32_t id=reference->target?reference->target:reference->declaration;
-            if(reference->access==XR_XIR_SOURCE_IMPORT_SELECTOR)continue;
-            status=binding_lens_target(view,&id);if(status!=XR_XIR_OK)break;const XrXirSourceDeclaration *decl=&view->declarations[id-1];const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[id-1];
-            if(decl->kind!=row->kind||!binding_lens_range_same(row->source,fact->name))continue;
-            if(fact->name.module>=view->module_count){status=XR_XIR_BAD_STRUCTURE;break;}
-            BindingLensRow target={.identity=view->modules[fact->name.module].identity,.name=decl->name,
-                .kind=decl->kind,.source=fact->name};
-            bool same=false;status=binding_lens_key_same(*row,target,&same);if(status!=XR_XIR_OK)break;if(!same)continue;
-            if(fact->role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED){status=XR_XIR_UNSUPPORTED;break;}
-            XrXirSourceRange range=syntax->references[i];if(range.line<=0||range.column<=0||range.end_line<range.line||range.end_column<=0){status=XR_XIR_UNSUPPORTED;break;}
-            size_t document=0;status=binding_lens_document(w,view,range.module,&document);if(status!=XR_XIR_OK)break;
-            XrLspPosition start={0},end={0};const XlspSourceDocument *text=&w->documents[document];
-            status=xlsp_source_position(w->resources,text->text,text->length,range.line,range.column,&start);
-            if(status==XR_XIR_OK)status=xlsp_source_position(w->resources,text->text,text->length,range.end_line,range.end_column,&end);
-            if(status!=XR_XIR_OK)break;
-            if(end.line<start.line||(end.line==start.line&&end.character<=start.character)){status=XR_XIR_UNSUPPORTED;
-                break;
-            }
-            status=binding_lens_site(w,(BindingLensSite){view->modules[range.module].identity,range},&sites,&count,&capacity);if(status!=XR_XIR_OK)break;}}
-    if(status==XR_XIR_OK)row->references=(uint32_t)count;
-    xr_compile_resources_free(sites);
-    return status;
 }
 static bool binding_lens_member(XrJsonValue *object,const char *key,XrJsonValue *value) {
     if(!value)return false;
@@ -178,26 +208,28 @@ static XrJsonValue *binding_lens_json(BindingLensRow row) {
 failed:
     xjson_free(range);xjson_free(command);xjson_free(lens);return NULL;
 }
-XR_FUNC XrXirStatus xlsp_source_binding_lenses_json(const XrXirCompileContext *context,const XlspSourceDocument *documents,size_t count,size_t entry,XrJsonValue **out,XrCompileRequestControl *control) {
-    if(!context||!context->resources||!documents||!count||entry>=count||!out||*out)return XR_XIR_BAD_STRUCTURE;
-    BindingLenses w={0};w.resources=context->resources;w.documents=documents;w.count=count;w.entry=entry;XrJsonValue *result=NULL;
-    XrXirStatus status=xlsp_source_bindings_build(context,documents,count,&w.bindings,control);if(status!=XR_XIR_OK)goto done;
-    status=binding_lens_declarations(&w);if(status!=XR_XIR_OK)goto done;
-    for(size_t i=0;i<w.row_count&&status==XR_XIR_OK;++i){
-        if(control)status=xir_compile_resource_status(xr_compile_request_control_poll(control));
-        if(status==XR_XIR_OK)status=binding_lens_count(&w,&w.rows[i]);
+XR_FUNC XrXirStatus xlsp_source_binding_lenses_json(XrCompileResources *resources, const XlspSourceCorpus *corpus,
+    const XlspSourceBindings *bindings, XrJsonValue **out, XrCompileRequestControl *control) {
+    if (!resources || !corpus || !bindings || !out || *out) return XR_XIR_BAD_STRUCTURE;
+    BindingLenses w = {.resources = resources, .corpus = corpus, .bindings = bindings, .control = control};
+    XrJsonValue *result = xjson_new_array();
+    XrXirStatus status = result ? binding_lens_collect(&w, &corpus->documents[corpus->entry]) : XR_XIR_OUT_OF_MEMORY;
+    for (size_t i = 0; i < w.row_count && status == XR_XIR_OK; ++i) {
+        XrJsonValue *lens = binding_lens_json(w.rows[i]);
+        int before = result->as.array.count;
+        if (lens) xjson_array_push(result, lens);
+        if (result->as.array.count == before) {
+            xjson_free(lens);
+            status = XR_XIR_OUT_OF_MEMORY;
+        }
     }
-    if(status!=XR_XIR_OK)goto done;
-    for(size_t i=0;i<w.row_count;++i){
-        BindingLensRow display={0};display.range=w.rows[i].range;display.references=w.rows[i].references;w.rows[i]=display;}
-    xlsp_source_bindings_free(w.bindings);w.bindings=NULL;
-    result=xjson_new_array();if(!result){status=XR_XIR_OUT_OF_MEMORY;goto done;}
-    for(size_t i=0;i<w.row_count;++i){
-        if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
-        XrJsonValue *lens=binding_lens_json(w.rows[i]);if(!lens){status=XR_XIR_OUT_OF_MEMORY;goto done;}int before=result->as.array.count;xjson_array_push(result,lens);
-        if(result->as.array.count==before){xjson_free(lens);status=XR_XIR_OUT_OF_MEMORY;goto done;}}
-    if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
-    *out=result;result=NULL;
-done:
-    xjson_free(result);xlsp_source_bindings_free(w.bindings);xr_compile_resources_free(w.rows);return status;
+    if (status == XR_XIR_OK) status = binding_lens_poll(&w);
+    if (status == XR_XIR_OK) {
+        *out = result;
+        result = NULL;
+    }
+    xjson_free(result);
+    xr_compile_resources_free(w.rows);
+    xr_compile_resources_free(w.sites);
+    return status;
 }

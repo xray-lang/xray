@@ -136,6 +136,8 @@ typedef struct XrXirSourceDeclaration {
     XrXirSourceType type;
     const XrXirSourceType *parameters;
     uint32_t parameter_count;
+    /* What a function throws, Never included. Unknown for anything else. */
+    XrXirSourceType failure;
     bool mutable, exported;
     uint32_t native_identity;
     const char *signature;
@@ -162,6 +164,8 @@ typedef struct XrXirSourceReference {
     XrXirSourceRange range;
     uint32_t declaration, target;
     XrXirSourceAccess access;
+    /* The member of a built-in type that the text names and the target runs; NULL elsewhere. */
+    const char *member;
 } XrXirSourceReference;
 typedef struct XrXirSourceExpression {
     uint32_t node;

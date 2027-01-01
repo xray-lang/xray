@@ -1976,12 +1976,11 @@ AstNode *xr_parse_optional_chain(Parser *parser, AstNode *object) {
         do { if (!ast_copy(parser->compiler_session, name_str, name, name_len)) return NULL; } while (0);
         do { name_str[name_len] = '\0'; } while (0);
 
-        // Check for method call
-        if (parser->current.type == TK_LPAREN) {
-            return xr_ast_optional_chain(parser->compiler_session, object, name_str, NULL, 2, line);
-        }
-
-        return xr_ast_optional_chain(parser->compiler_session, object, name_str, NULL, 0, line);
+        XrNameSpan name_span = {parser->previous.line, parser->previous.column};
+        bool method = parser->current.type == TK_LPAREN;
+        AstNode *link = xr_ast_optional_chain(parser->compiler_session, object, name_str, NULL, method ? 2 : 0, line);
+        if (link) link->as.optional_chain.name_span = name_span;
+        return link;
     } else {
         do {
             xr_parser_error(parser, "expected property name after '?.'");

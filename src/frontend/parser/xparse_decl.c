@@ -925,7 +925,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
     } while (0);
     const char *abi = xr_attr_string_arg(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-    if (xr_parser_compare_string(parser, abi, "C") != 0)
+    if (!abi || xr_parser_compare_string(parser, abi, "C") != 0)
         do {
             xr_parser_error(parser, "only extern \"C\" is supported");
             if (!xr_parser_healthy(parser)) return NULL;
@@ -1530,6 +1530,16 @@ bool xr_is_construct_only_type_name(Parser *parser, const char *name) {
     return false;
 }
 
+/* Whether the parser read everything since then without meeting an error. An
+ * error that is not reported leaves the tree just as wrong. */
+typedef struct ParseMark {
+    int panics;
+    bool clean;
+} ParseMark;
+static bool reads_cleanly(const Parser *parser, ParseMark since) {
+    return since.clean && !parser->panic_mode && parser->panic_count == since.panics;
+}
+
 static bool xr_parse_argument_token_end(Parser *parser,const Token *token,XrNameSpan *out) {
     if(!token->start||token->length<=0||token->line<=0||token->column<=0) {
         xr_compile_state_fail(parser->state,XR_COMPILE_RESOURCE_BAD_ARGUMENT);return false;
@@ -1551,7 +1561,7 @@ XR_FUNC AstNode *xr_parse_call_with_types(Parser *parser, AstNode *callee,
                                          XrTypeRef **type_args, int type_count) {
     if (!xr_parser_healthy(parser)) return NULL;
     Token opening = parser->previous;
-    int before_errors = parser->error_count;
+    const ParseMark begin = {parser->panic_count, !parser->panic_mode};
     int line = callee && callee->line > 0 ? callee->line : opening.line;
     int column = callee && callee->column > 0 ? callee->column : opening.column;
     AstNode **arguments = NULL;
@@ -1573,7 +1583,7 @@ XR_FUNC AstNode *xr_parse_call_with_types(Parser *parser, AstNode *callee,
             XrCallArgAccess access = XR_CALL_ARG_PLAIN;
             AstNode *arg = xr_parse_labeled_call_argument(parser, &access, &labels, arg_count);
             if (!xr_parser_healthy(parser)) return NULL;
-            if (parser->call_syntax_callback && arg && parser->error_count == before_errors) {
+            if (parser->call_syntax_callback && arg && reads_cleanly(parser, begin)) {
                 Token last = parser->previous;
                 XrNameSpan end={0};if(!xr_parse_argument_token_end(parser,&last,&end))return NULL;
                 XrParseArgumentSyntax fact = {arg, {first.line, first.column},end};
@@ -1615,7 +1625,7 @@ XR_FUNC AstNode *xr_parse_call_with_types(Parser *parser, AstNode *callee,
     call->end_line = closing.line;
     call->end_column = closing.column + closing.length;
     if (parser->call_syntax_callback && opening.type == TK_LPAREN && closing.type == TK_RPAREN &&
-        parser->error_count == before_errors) {
+        reads_cleanly(parser, begin)) {
         XrParseCallSyntax syntax = {.node=call,.callee=callee,.opening={opening.line, opening.column},
             .closing={closing.line, closing.column},.boundaries=boundaries,.boundary_count=(size_t)boundary_count,
             .arguments=argument_syntax,.argument_count=(size_t)syntax_count};
@@ -1896,10 +1906,9 @@ AstNode *xr_parse_member_access(Parser *parser, AstNode *object) {
         } while (0);
     }
     node->column = parser->previous.column;
-    if (node->type == AST_MEMBER_ACCESS) {
-
-        node->as.member_access.name_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-    }
+    XrNameSpan name_span = {parser->previous.line, parser->previous.column};
+    if (node->type == AST_MEMBER_ACCESS) node->as.member_access.name_span = name_span;
+    else node->as.optional_chain.name_span = name_span;
 
     if (!parser->parsing_pattern && xr_parser_match(parser, TK_LBRACE)) {
         char **field_names = NULL;

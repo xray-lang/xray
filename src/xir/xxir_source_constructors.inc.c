@@ -353,7 +353,9 @@ static bool source_constructor_parameters(SourceContext *ctx) {
             XrXirSourceRange range={ctx->module,source_parameter_form(ctx, parameter).line,source_parameter_form(ctx, parameter).column,source_parameter_form(ctx, parameter).line,0};
             if(source_parameter_form(ctx, parameter).column>0 && source_text_size(ctx,symbol->name)<=(size_t)(INT_MAX-source_parameter_form(ctx, parameter).column))
                 range.end_column=source_parameter_form(ctx, parameter).column+(int)source_text_size(ctx,symbol->name);
-            if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_PARAMETER,body->declaration,range))return false;
+            if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_PARAMETER,body->declaration,range)||
+                !source_query_mode(ctx,symbol->declaration,source_parameter_form(ctx, parameter).passing_mode,
+                    source_parameter_form(ctx, parameter).mode_span))return false;
         }
         symbol->declared_mode=source_parameter_form(ctx, parameter).passing_mode;
         if(symbol->declared_mode==XR_PARAM_MOVE)symbol->mutable=true;

@@ -5,7 +5,7 @@ a function is required here
 this value has another type than this place needs: `i64` instead of `fn(i64, i64) -> bool`
 
 --> 7:22 E0352
-this value has another type than this place needs: `i64` instead of `fn(fn(i64, i64) -> i64, i64) -> fn(i64, i64) -> i64`
+this value has another type than this place needs: `i64` instead of `fn(move fn(i64, i64) -> i64, i64) -> fn(i64, i64) -> i64`
 
 --> 8:20 E0352
 this value has another type than this place needs: `i64` instead of `fn(i64) -> bool`

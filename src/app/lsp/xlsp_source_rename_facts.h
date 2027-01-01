@@ -38,18 +38,14 @@ static XrXirStatus rename_fact_range(RenameWork *w,const XlspSourceBindings *que
     if(name) {
         size_t length=0;status=rename_fact_length(w,name,&length);if(status!=XR_XIR_OK)return status;
         if(length!=(size_t)(range.end_column-range.column))return XR_XIR_UNSUPPORTED;
-        size_t offset=0;int line=1;
-        while(offset<d->length&&line<range.line){status=rename_poll(w);if(status!=XR_XIR_OK)return status;if(d->text[offset++]=='\n')++line;}
-        if(line!=range.line||(size_t)(range.column-1)>d->length-offset)return XR_XIR_UNSUPPORTED;
-        offset+=(size_t)(range.column-1);
+        size_t offset=0;status=xlsp_source_bindings_offset(queries,document,range,&offset);if(status!=XR_XIR_OK)return status;
         if(length>d->length-offset)return XR_XIR_UNSUPPORTED;
         bool same=false;
         status=rename_equal(w,d->text+offset,length,name,length,&same);
         if(status!=XR_XIR_OK)return status;
         if(!same)return XR_XIR_UNSUPPORTED;
     }
-    XrLspRange result={0};status=xlsp_source_position(w->resources,d->text,d->length,range.line,range.column,&result.start);
-    if(status==XR_XIR_OK)status=xlsp_source_position(w->resources,d->text,d->length,range.end_line,range.end_column,&result.end);
+    XrLspRange result={0};status=xlsp_source_bindings_range(queries,document,range,&result);
     if(status==XR_XIR_OK)*out=(RenameEdit){.document=document,.range=result};
     return status;
 }
@@ -62,7 +58,7 @@ static XrXirStatus rename_symbol(RenameWork *w,const XlspSourceBindings *queries
     bool implicit=d->kind==XR_XIR_SOURCE_MODULE&&fact->role==XR_XIR_SOURCE_SYNTAX_NONE;
     if(!implicit&&(fact->role==XR_XIR_SOURCE_SYNTAX_NONE||fact->role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED||rename_absent(fact->name)))return XR_XIR_UNSUPPORTED;
     if(fact->name.module!=d->range.module)return XR_XIR_BAD_STRUCTURE;
-    RenameSymbol symbol={0};XrXirStatus status=implicit?rename_import_insertion(w,queries,documents,root,id,&symbol.declared):
+    RenameSymbol symbol={0};XrXirStatus status=implicit?rename_import_insertion(w,queries,root,id,&symbol.declared):
         rename_fact_range(w,queries,documents,view,(RenameSpelling){fact->name,d->name},&symbol.declared);if(status!=XR_XIR_OK)return status;
     symbol.kind=d->kind;symbol.name=d->name;symbol.identity=view->modules[fact->name.module].identity;
     status=rename_fact_length(w,symbol.name,&symbol.name_length);if(status==XR_XIR_OK)status=rename_fact_length(w,symbol.identity,&symbol.identity_length);
@@ -74,18 +70,11 @@ static XrXirStatus rename_symbol_same(RenameWork *w,RenameSymbol a,RenameSymbol 
     bool same=false;XrXirStatus status=rename_equal(w,a.identity,a.identity_length,b.identity,b.identity_length,&same);if(status!=XR_XIR_OK||!same)return status;
     return rename_equal(w,a.name,a.name_length,b.name,b.name_length,out);
 }
+/* The end of a name belongs to it. */
 static bool rename_contains(XrLspRange range,XrLspPosition position) {
-    return range.start.line==position.line&&range.start.character<=position.character&&position.character<range.end.character;
+    return range.start.line==position.line&&range.start.character<=position.character&&position.character<=range.end.character;
 }
-static uint32_t rename_reference_id(const XrXirSourceView *view,const XrXirSourceReference *reference) {
-    uint32_t id=reference->declaration;
-    if(!id||id>view->declaration_count)return 0;
-    /* A MODULE binding names the qualifier, while Source's member selection
-     * names its target. IMPORT aliases and callable variables keep their
-     * direct binding even when navigation follows another target. */
-    if(view->declarations[id-1].kind==XR_XIR_SOURCE_MODULE&&reference->target)id=reference->target;
-    return id<=view->declaration_count?id:0;
-}
+typedef struct RenameCursor {size_t document;int line,column;} RenameCursor;
 static XrXirStatus rename_choose(RenameWork *w,const XlspSourceBindings *queries,const XlspSourceDocument *documents,
     size_t root,uint32_t id,RenameSymbol *chosen) {
     RenameSymbol symbol={0};XrXirStatus status=rename_symbol(w,queries,documents,root,id,&symbol);if(status!=XR_XIR_OK)return status;
@@ -102,37 +91,45 @@ static XrXirStatus rename_pattern_edit(RenameWork *w,const XrXirSourceView *view
     else if(selected==pattern.field){edit->preserved=view->declarations[pattern.binding-1].name;edit->prefix=false;}
     return XR_XIR_OK;
 }
+/* Whether a name of the program stands under the cursor in the document. */
+static XrXirStatus rename_under(RenameWork *w,const XlspSourceBindings *queries,const XrXirSourceView *view,
+    XrXirSourceRange span,RenameCursor cursor,bool *out) {
+    *out=false;
+    if(span.line!=cursor.line||span.end_line!=span.line||cursor.column<span.column||cursor.column>=span.end_column)return XR_XIR_OK;
+    size_t document=0;XrXirStatus status=rename_text_document(w,queries,view,span.module,&document);
+    if(status==XR_XIR_UNRESOLVED)return XR_XIR_OK;
+    *out=status==XR_XIR_OK&&document==cursor.document;return status;
+}
+/* The one symbol whose name stands at the position. A name that stands for a
+ * field and a binding, or for an export and an import, means the former. */
+typedef struct RenamePlace {size_t document;XrLspPosition position;} RenamePlace;
 static XrXirStatus rename_symbol_at(RenameWork *w,const XlspSourceBindings *queries,const XlspSourceDocument *documents,
-    const XlspSourceRenameInput *input,RenameSymbol *out) {
-    RenameSymbol chosen={0};
+    RenamePlace at,RenameSymbol *out) {
+    RenameSymbol chosen={0};XlspSourceCursor place;
+    XrXirStatus status=xlsp_source_bindings_cursor(queries,at.document,at.position,&place);if(status!=XR_XIR_OK)return status;
+    RenameCursor cursor={at.document,place.line,place.column};
     for(size_t root=0;root<xlsp_source_bindings_count(queries);++root) {
+        status=rename_poll(w);if(status!=XR_XIR_OK)return status;
         const XrXirSourceView *view=xlsp_source_bindings_view(queries,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(queries,root);
         for(uint32_t i=0;i<view->declaration_count;++i) {
-            XrXirStatus status=rename_poll(w);if(status!=XR_XIR_OK)return status;
-            XrXirSourceRange span=syntax->declarations[i].name;if(rename_absent(span)||syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_NONE)continue;
-            size_t document=0;status=rename_text_document(w,queries,view,span.module,&document);if(status==XR_XIR_UNRESOLVED)continue;if(status!=XR_XIR_OK)return status;if(document!=input->entry)continue;
-            if(span.line<=0||span.column<=0)continue;
-            RenameEdit occurrence={0};status=rename_fact_range(w,queries,documents,view,(RenameSpelling){span,NULL},&occurrence);if(status!=XR_XIR_OK)return status;
-            if(rename_contains(occurrence.range,input->position)) {
-                XlspSourcePatternBinding pattern={0};status=xlsp_source_pattern_binding(view,syntax,span,&pattern);if(status!=XR_XIR_OK)return status;
-                if(pattern.binding==i+1)continue;
-                uint32_t imported=0;status=rename_import_binding(w,syntax,span,&imported);if(status!=XR_XIR_OK)return status;
-                if(imported==i+1&&view->declarations[i].kind==XR_XIR_SOURCE_IMPORT)continue;
-                status=rename_choose(w,queries,documents,root,i+1,&chosen);if(status!=XR_XIR_OK)return status;
-            }
+            XrXirSourceRange span=syntax->declarations[i].name;bool under=false;
+            if(syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_NONE)continue;
+            status=rename_under(w,queries,view,span,cursor,&under);if(status!=XR_XIR_OK)return status;if(!under)continue;
+            XlspSourcePatternBinding pattern={0};status=xlsp_source_pattern_binding(view,syntax,span,&pattern);if(status!=XR_XIR_OK)return status;
+            if(pattern.binding==i+1)continue;
+            uint32_t imported=0;status=rename_import_binding(w,syntax,span,&imported);if(status!=XR_XIR_OK)return status;
+            if(imported==i+1&&view->declarations[i].kind==XR_XIR_SOURCE_IMPORT)continue;
+            status=rename_choose(w,queries,documents,root,i+1,&chosen);if(status!=XR_XIR_OK)return status;
         }
         for(uint32_t i=0;i<view->reference_count;++i) {
-            XrXirStatus status=rename_poll(w);if(status!=XR_XIR_OK)return status;XrXirSourceRange span=syntax->references[i];if(rename_absent(span))continue;
-            size_t document=0;status=rename_text_document(w,queries,view,span.module,&document);if(status==XR_XIR_UNRESOLVED)continue;if(status!=XR_XIR_OK)return status;if(document!=input->entry)continue;
-            uint32_t id=rename_reference_id(view,&view->references[i]);if(!id)return XR_XIR_BAD_STRUCTURE;
-            RenameEdit occurrence={0};status=rename_fact_range(w,queries,documents,view,(RenameSpelling){span,NULL},&occurrence);if(status!=XR_XIR_OK)return status;
+            XrXirSourceRange span=syntax->references[i];bool under=false;
+            status=rename_under(w,queries,view,span,cursor,&under);if(status!=XR_XIR_OK)return status;if(!under)continue;
             /* Preserve the direct declaration. A callable's navigation target
              * is not the identity of the variable or import that names it. */
-            if(rename_contains(occurrence.range,input->position)) {
-                XlspSourcePatternBinding pattern={0};status=xlsp_source_pattern_binding(view,syntax,span,&pattern);if(status!=XR_XIR_OK)return status;
-                if(pattern.binding==id)continue;
-                status=rename_choose(w,queries,documents,root,id,&chosen);if(status!=XR_XIR_OK)return status;
-            }
+            uint32_t id=xlsp_source_named(view,&view->references[i]);
+            XlspSourcePatternBinding pattern={0};status=xlsp_source_pattern_binding(view,syntax,span,&pattern);if(status!=XR_XIR_OK)return status;
+            if(pattern.binding==id)continue;
+            status=rename_choose(w,queries,documents,root,id,&chosen);if(status!=XR_XIR_OK)return status;
         }
     }
     if(!chosen.name)return XR_XIR_UNRESOLVED;
@@ -164,8 +161,9 @@ static XrXirStatus rename_collect(RenameWork *w,const XlspSourceBindings *querie
             status=rename_pattern_edit(w,view,syntax,syntax->declarations[i].name,d->id,&symbol.declared);if(status!=XR_XIR_OK)return status;
             status=rename_edit_append(w,symbol.declared,items,count,&capacity);if(status!=XR_XIR_OK)return status;
             for(uint32_t j=0;j<view->reference_count;++j) {
-                status=rename_poll(w);if(status!=XR_XIR_OK)return status;if(rename_reference_id(view,&view->references[j])!=d->id)continue;
-                XrXirSourceRange span=syntax->references[j];if(rename_absent(span)){if(!rename_absent(view->references[j].range))return XR_XIR_UNSUPPORTED;continue;}
+                status=rename_poll(w);if(status!=XR_XIR_OK)return status;if(xlsp_source_named(view,&view->references[j])!=d->id)continue;
+                /* A default or a spread supplies a field without naming it. */
+                XrXirSourceRange span=syntax->references[j];if(rename_absent(span))continue;
                 RenameEdit occurrence={0};status=rename_fact_range(w,queries,documents,view,(RenameSpelling){span,d->name},&occurrence);if(status!=XR_XIR_OK)return status;
                 status=rename_pattern_edit(w,view,syntax,span,d->id,&occurrence);if(status!=XR_XIR_OK)return status;
                 status=rename_edit_append(w,occurrence,items,count,&capacity);if(status!=XR_XIR_OK)return status;
@@ -174,13 +172,13 @@ static XrXirStatus rename_collect(RenameWork *w,const XlspSourceBindings *querie
     }
     return *count?XR_XIR_OK:XR_XIR_UNRESOLVED;
 }
-static XrXirStatus rename_bindings(RenameWork *w,const XlspSourceRenameInput *input) {
-    XrXirStatus status=rename_symbol_at(w,w->original,w->documents,input,&w->symbol);if(status!=XR_XIR_OK)return status;
+static XrXirStatus rename_bindings(RenameWork *w,XrLspPosition position) {
+    XrXirStatus status=rename_symbol_at(w,w->original,w->corpus->documents,(RenamePlace){w->corpus->entry,position},&w->symbol);if(status!=XR_XIR_OK)return status;
     w->old_length=w->symbol.name_length;status=rename_copy(w,w->symbol.name,w->old_length,&w->old_name);if(status!=XR_XIR_OK)return status;
-    status=rename_collect(w,w->original,w->documents,&w->symbol,&w->edits,&w->edit_count);if(status!=XR_XIR_OK)return status;
+    status=rename_collect(w,w->original,w->corpus->documents,&w->symbol,&w->edits,&w->edit_count);if(status!=XR_XIR_OK)return status;
     bool selected=false,declared=false;
     for(size_t i=0;i<w->edit_count;++i){status=rename_poll(w);if(status!=XR_XIR_OK)return status;
-        if(w->edits[i].document==input->entry&&rename_contains(w->edits[i].range,input->position)){w->selected=w->edits[i].range;selected=true;}
+        if(w->edits[i].document==w->corpus->entry&&rename_contains(w->edits[i].range,position)){w->selected=w->edits[i].range;selected=true;}
         if(w->edits[i].document==w->symbol.declared.document&&rename_same(w->edits[i].range,w->symbol.declared.range)){w->definition=i;declared=true;}}
     return selected&&declared?XR_XIR_OK:XR_XIR_UNRESOLVED;
 }

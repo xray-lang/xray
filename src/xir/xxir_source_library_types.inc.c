@@ -210,10 +210,19 @@ static bool source_library_constraints(SourceContext *ctx,const SourceLibraryUni
     }
     *output=constraints;return true;
 }
+static XrXirSourceType source_library_shown_type(const SourceContext *ctx,XrXirType type,uint32_t owner) {
+    return (XrXirSourceType){type,xr_xir_type_span(&ctx->types,type) ? owner : 0,true};
+}
 static void source_library_query_type(SourceContext *ctx,uint32_t declaration,
     XrXirType type,uint32_t owner) {
     XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-    record->type=(XrXirSourceType){type,xr_xir_type_span(&ctx->types,type) ? owner : 0,true};
+    record->type=source_library_shown_type(ctx,type,owner);
+}
+static void source_library_query_results(SourceContext *ctx,uint32_t declaration,
+    XrXirType result,XrXirType error,uint32_t owner) {
+    XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
+    record->type=source_library_shown_type(ctx,result,owner);
+    record->failure=source_library_shown_type(ctx,error,owner);
 }
 static bool source_library_type_reached(const SourceLibraryUnit *unit,XrXirType type) {
     const uint32_t t=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -458,7 +467,7 @@ static bool source_library_interfaces(SourceContext *ctx, SourceLibraryUnit *uni
                 in->parameter_count ? owner->declaration : 0;
             const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,methods[m].signature);
             XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[member->declaration-1];
-            source_library_query_type(ctx,member->declaration,signature->result,generic_owner);
+            source_library_query_results(ctx,member->declaration,signature->result,signature->element,generic_owner);
             XrXirSourceType *parameters=(XrXirSourceType *)query->parameters;
             for (uint32_t p=0; p<signature->parameter_count; ++p) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

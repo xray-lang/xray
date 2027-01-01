@@ -230,6 +230,7 @@ typedef struct TernaryNode {
 typedef struct OptionalChainNode {
     AstNode *object;
     char *name;
+    XrNameSpan name_span;
     AstNode *index;
     int chain_type;
     /* True for a link the programmer wrote with a plain `.` / `[` / `(` that

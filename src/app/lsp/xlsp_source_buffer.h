@@ -5,8 +5,9 @@
 #include "../../base/xjson.h"
 typedef struct XlspSourceBuffer XlspSourceBuffer;
 /* Applies the complete notification sequentially to private storage. No output
- * on any invalid range/version/UTF8, allocation or work failure. Borrowed inputs
- * may die immediately after success. No parser or semantic result is implied. */
+ * on any invalid range/version/UTF8, allocation or work failure. Positions
+ * behind a line or behind the text mean its end. The deprecated length of a
+ * range is not read. Borrowed inputs may die immediately after success. */
 XR_FUNC XrXirStatus xlsp_source_buffer_new(XrCompileResources *,const char *,size_t,int,XlspSourceBuffer **);
 XR_FUNC XrXirStatus xlsp_source_buffer_edit_json(XrCompileResources *,const char *,size_t,int,
     const XrJsonValue *,int,XlspSourceBuffer **);

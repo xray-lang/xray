@@ -18,6 +18,8 @@ struct XrLspIndexPool {
     XrCompileResources *resources;
     size_t maximum_file_bytes,queued,active;
     uint64_t submitted,completed;
+    void (*notify)(void *);
+    void *notify_context;
     unsigned worker_count;
     bool running;
     xr_mutex_t mutex;
@@ -53,11 +55,10 @@ XR_FUNC void xlsp_index_result_free(XrLspIndexResult *n) {
     xr_compile_resources_free(n);
 }
 XR_FUNC void xlsp_index_result_free_list(XrLspIndexResult *n){while(n){XrLspIndexResult *next=n->next;xlsp_index_result_free(n);n=next;}}
-static XrXirStatus pool_capture(XrLspIndexPool *p,const char *path,const char *uri,uint64_t revision,XrLspIndexResult **out) {
+static XrXirStatus pool_capture(XrLspIndexPool *p,const char *path,const char *uri,XrLspIndexResult **out) {
     XrLspIndexResult *n=NULL;XrXirStatus s=xir_compile_resource_status(xr_compile_resources_calloc(p->resources,1,sizeof(*n),(void **)&n));
     if(s!=XR_XIR_OK)return s;
     atomic_init(&n->cancel_requested,false);
-    n->revision=revision;
     s=pool_copy(p->resources,path,&n->path);
     if(s==XR_XIR_OK)s=uri?pool_copy(p->resources,uri,&n->uri):xlsp_index_file_uri(p->resources,path,&n->uri);
     char *decoded=NULL;size_t length=0;
@@ -89,7 +90,8 @@ static void *pool_worker(void *context) {
         XrLspIndexResult *n=p->head;p->head=n->next;if(!p->head)p->tail=NULL;n->next=NULL;
         --p->queued;++p->active;w->current=n;xr_mutex_unlock(&p->mutex);pool_parse(p,n);
         xr_mutex_lock(&p->mutex);w->current=NULL;--p->active;++p->completed;
-        if(p->result_tail)p->result_tail->next=n;else p->results=n;p->result_tail=n;xr_mutex_unlock(&p->mutex);}
+        if(p->result_tail)p->result_tail->next=n;else p->results=n;p->result_tail=n;xr_mutex_unlock(&p->mutex);
+        if(p->notify)p->notify(p->notify_context);}
     return NULL;
 }
 static void pool_cancel_locked(XrLspIndexPool *p) {
@@ -127,7 +129,8 @@ XR_FUNC void xlsp_index_pool_free(XrLspIndexPool *p) {
 XR_FUNC XrXirStatus xlsp_index_pool_new(const XlspIndexPoolOptions *o,XrLspIndexPool **out) {
     if(!o||!o->resources||!o->workers||o->workers>64||!o->maximum_file_bytes||!out||*out)return XR_XIR_BAD_STRUCTURE;
     XrLspIndexPool *p=NULL;XrXirStatus s=xir_compile_resource_status(xr_compile_resources_calloc(o->resources,1,sizeof(*p),(void **)&p));if(s!=XR_XIR_OK)return s;
-    p->resources=o->resources;p->maximum_file_bytes=o->maximum_file_bytes;p->running=true;xr_mutex_init(&p->mutex);xr_cond_init(&p->condition);
+    p->resources=o->resources;p->maximum_file_bytes=o->maximum_file_bytes;p->running=true;
+    p->notify=o->notify;p->notify_context=o->notify_context;xr_mutex_init(&p->mutex);xr_cond_init(&p->condition);
     for(unsigned i=0;i<o->workers;++i){p->workers[i].pool=p;
         if(!xr_thread_create(&p->workers[i].thread,pool_worker,&p->workers[i])){s=XR_XIR_IO;break;}++p->worker_count;}
     if(s==XR_XIR_OK)*out=p;else xlsp_index_pool_free(p);return s;
@@ -138,21 +141,21 @@ static XrXirStatus pool_publish(XrLspIndexPool *p,XrLspIndexResult *head,XrLspIn
     else{if(p->tail)p->tail->next=head;else p->head=head;p->tail=tail;p->queued+=count;p->submitted+=count;xr_cond_broadcast(&p->condition);}
     xr_mutex_unlock(&p->mutex);return s;
 }
-XR_FUNC XrXirStatus xlsp_index_pool_submit(XrLspIndexPool *p,const char *path,const char *uri,uint64_t revision) {
+XR_FUNC XrXirStatus xlsp_index_pool_submit(XrLspIndexPool *p,const char *path,const char *uri) {
     if(!p||!path)return XR_XIR_BAD_STRUCTURE;
     XrLspIndexResult *n=NULL;
-    XrXirStatus s=pool_capture(p,path,uri,revision,&n);
+    XrXirStatus s=pool_capture(p,path,uri,&n);
     if(s==XR_XIR_OK)s=pool_publish(p,n,n,1);
     if(s!=XR_XIR_OK)xlsp_index_result_free(n);
     return s;
 }
-XR_FUNC XrXirStatus xlsp_index_pool_submit_batch(XrLspIndexPool *p,char *const *paths,size_t count,uint64_t revision) {
+XR_FUNC XrXirStatus xlsp_index_pool_submit_batch(XrLspIndexPool *p,char *const *paths,size_t count) {
     if(!p||(!paths&&count))return XR_XIR_BAD_STRUCTURE;
     if(!count)return XR_XIR_OK;
     if(count>SIZE_MAX/sizeof(*paths))return XR_XIR_BUDGET;
     XrLspIndexResult *head=NULL,*tail=NULL;XrXirStatus s=XR_XIR_OK;
     for(size_t i=0;i<count&&s==XR_XIR_OK;++i){
-        XrLspIndexResult *n=NULL;s=pool_capture(p,paths[i],NULL,revision,&n);if(s!=XR_XIR_OK)break;if(tail)tail->next=n;else head=n;tail=n;}
+        XrLspIndexResult *n=NULL;s=pool_capture(p,paths[i],NULL,&n);if(s!=XR_XIR_OK)break;if(tail)tail->next=n;else head=n;tail=n;}
     if(s==XR_XIR_OK)s=pool_publish(p,head,tail,count);
     if(s!=XR_XIR_OK)xlsp_index_result_free_list(head);
     return s;

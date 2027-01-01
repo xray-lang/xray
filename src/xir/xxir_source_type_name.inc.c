@@ -17,32 +17,6 @@ static void source_type_name_append(SourceTypeName *name, const char *text, size
     for (size_t i = 0; i < length; ++i) name->bytes[name->length + i] = text[i];
     name->length += length;
 }
-/* What a program writes in front of a type that belongs to another one. */
-static const char *source_type_space(SourceContext *ctx, uint32_t declaration) {
-    const SourceName *symbol = ctx->regex_module ? ctx->nominal_sources[declaration] : NULL;
-    return symbol && symbol->module + 1 == ctx->regex_module && source_text_same(ctx, NULL, symbol->name, "Match") ?
-        "Regex." : "";
-}
-static const char *source_scalar_type_name(XrXirType type) {
-    switch (type) {
-    case XR_XIR_UNIT: return TYPE_NAME_UNIT;
-    case XR_XIR_BOOL: return TYPE_NAME_BOOL;
-    case XR_XIR_RUNE: return TYPE_NAME_RUNE;
-    case XR_XIR_I8: return TYPE_NAME_I8;
-    case XR_XIR_I16: return TYPE_NAME_I16;
-    case XR_XIR_I32: return TYPE_NAME_I32;
-    case XR_XIR_I64: return TYPE_NAME_I64;
-    case XR_XIR_U8: return TYPE_NAME_U8;
-    case XR_XIR_U16: return TYPE_NAME_U16;
-    case XR_XIR_U32: return TYPE_NAME_U32;
-    case XR_XIR_U64: return TYPE_NAME_U64;
-    case XR_XIR_F32: return TYPE_NAME_F32;
-    case XR_XIR_F64: return TYPE_NAME_F64;
-    case XR_XIR_STRING: return TYPE_NAME_STRING;
-    case XR_XIR_JSON_VALUE: return "JSON.Value";
-    default: return NULL;
-    }
-}
 static bool source_type_name_collect(SourceContext *ctx,SourceNode *node,XrXirType type,bool top,
     uint32_t depth,SourceTypeName *name);
 static bool source_type_name_error(SourceContext *ctx,SourceNode *node,XrXirType error,uint32_t depth,
@@ -60,7 +34,7 @@ static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXir
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`typeName` does not take a value of the general error type");
     if ((uint32_t) type >= XR_XIR_TYPE_PARAMETER_BASE && (uint32_t) type < XR_XIR_TYPE_PARAMETER_LIMIT)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`typeName` does not take a value whose type is a type parameter");
-    const char *scalar = source_scalar_type_name(type);
+    const char *scalar = xr_xir_type_scalar_name(type);
     if (scalar) { source_type_name_append(name, scalar, strlen(scalar)); return true; }
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, type);
     if (!shape) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "typeName operand has no proved type");
@@ -164,7 +138,7 @@ static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXir
         return true;
     case XR_XIR_TYPE_NOMINAL: {
         const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[shape->nominal.declaration];
-        const char *space = source_type_space(ctx, shape->nominal.declaration);
+        const char *space = xr_xir_type_space(declaration);
         source_type_name_append(name, space, strlen(space));
         source_type_name_append(name, (const char *) declaration->name.bytes, declaration->name.length);
         if (shape->nominal.argument_count) {

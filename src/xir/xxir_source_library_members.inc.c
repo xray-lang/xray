@@ -27,6 +27,14 @@ static SourceName *source_json_function(SourceContext *ctx, SourceNode *member) 
     return target;
 }
 
+/* The function may have another name than the member that it is. */
+static bool source_library_member_written(SourceContext *ctx, SourceNode *callee, uint32_t reference) {
+    if (!ctx->call_observations || ctx->query.reference_count == reference) return true;
+    const char *name = source_owned_text(ctx, source_member_access_form(ctx, callee).name);
+    if (!name) return false;
+    ((XrXirSourceReference *) ctx->query.references)[reference].member = name;
+    return true;
+}
 static bool source_library_member_call(SourceContext *ctx, SourceNode *node, const SourceValue *receiver,
     SourceSubstitution types, SourceValue *value) {
     SourceNode *callee = source_call_expr_form(ctx, node).callee;
@@ -51,6 +59,7 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
     const uint32_t before = ctx->query.reference_count;
     return source_type_arguments(ctx, node, prepared.substitution.types, prepared.substitution.count, &call) &&
         source_query_target_token_reference(ctx, callee, declaration, XR_XIR_SOURCE_CALL) &&
+        source_library_member_written(ctx, callee, before) &&
         source_direct_call_signature(ctx, node, function, &prepared, before) &&
         source_hir_call_group(ctx, prepared.signature, call, prepared.values, value);
 }

@@ -129,10 +129,12 @@ struct Parser {
     XrParseArrowErrorFn arrow_error_callback;
     void *arrow_error_data;
     // Report the first error of each top-level statement only. What follows an
-    // error inside one is guesswork, and nobody reads the tree of such a source.
+    // error inside one is guesswork.
     bool one_error_each;
+    bool keeps_failed;               // The tree holds what was read of such a statement
     int failed_line, failed_column;  // that error, while its statement is parsed
     int error_count;  // Number of errors collected
+    int panic_count;  // Number of times that the parser met an error, reported or not
     int max_errors;   // Max errors before stopping (0 = unlimited)
 
     // True while parsing a bodyless function declaration inside an extern block.

@@ -227,9 +227,8 @@ static XrCompileResourceStatus syntax_calls_finalize(XlspSyntaxSnapshot *s,XrCom
 
 static XrXirStatus syntax_call_range(const XlspSyntaxSnapshot *s,XrNameSpan start,XrNameSpan end,
     XrLspRange *range) {
-    XrCompileResources *resources=xr_compile_state_resources(s->state);
-    XrXirStatus status=xlsp_source_position(resources,s->text,s->length,start.line,start.column,&range->start);
-    if(status==XR_XIR_OK)status=xlsp_source_position(resources,s->text,s->length,end.line,end.column,&range->end);
+    XrXirStatus status=xlsp_source_lines_position(s->lines,start.line,start.column,&range->start);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_position(s->lines,end.line,end.column,&range->end);
     return status;
 }
 
@@ -239,7 +238,7 @@ XR_FUNC XrXirStatus xlsp_source_syntax_call(const XlspSyntaxSnapshot *s,XrLspPos
     XlspSourceCursor cursor={0};
     XrXirStatus status=xir_compile_resource_status(xr_compile_state_status(s->state));
     if(status!=XR_XIR_OK)return status;
-    status=xlsp_source_cursor(xr_compile_state_resources(s->state),s->text,s->length,position,&cursor);
+    status=xlsp_source_lines_cursor(s->lines,position,&cursor);
     if(status!=XR_XIR_OK)return status;
     XrNameSpan at={cursor.line,cursor.column};const XlspSyntaxCallRecord *chosen=NULL;
     for(size_t i=0;i<s->call_count;++i) {

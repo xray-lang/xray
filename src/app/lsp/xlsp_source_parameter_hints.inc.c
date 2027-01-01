@@ -32,9 +32,9 @@ XR_FUNC void xlsp_source_parameter_hints_free(XlspSourceParameterHints *hints) {
 static XrXirStatus parameter_hint_same_variable(ParameterHintsContext *ctx,const XlspSourceArgumentSyntax *argument,
     const char *name,bool *same) {
     *same=false;if(!argument->has_variable)return XR_XIR_OK;
-    XlspSourceCursor first={0},last={0};const XlspSourceSnapshot *s=ctx->snapshot;
-    XrXirStatus status=xlsp_source_cursor(s->resources,ctx->text->text,ctx->text->length,argument->variable.start,&first);
-    if(status==XR_XIR_OK)status=xlsp_source_cursor(s->resources,ctx->text->text,ctx->text->length,argument->variable.end,&last);
+    XlspSourceCursor first={0},last={0};
+    XrXirStatus status=xlsp_source_lines_cursor(ctx->text->lines,argument->variable.start,&first);
+    if(status==XR_XIR_OK)status=xlsp_source_lines_cursor(ctx->text->lines,argument->variable.end,&last);
     if(status!=XR_XIR_OK)return status;
     if(first.offset>=last.offset)return XR_XIR_BAD_STRUCTURE;
     size_t length=0;if(!name)return XR_XIR_BAD_STRUCTURE;
@@ -103,7 +103,7 @@ static XrXirStatus parameter_hint_parameters(ParameterHintsContext *ctx,const Xr
             bool governed=fact->role==XR_XIR_SOURCE_SYNTAX_NONE&&target->kind==XR_XIR_SOURCE_MEMBER&&target->native_identity;
             if(fact->role!=XR_XIR_SOURCE_SYNTAX_NAME&&!governed){status=XR_XIR_UNSUPPORTED;goto done;}
             formals[physical].name=parameter->name;
-            status=signature_parameter_mode(ctx->syntax,parameter,&formals[physical].mode);
+            status=hover_parameter_mode(ctx->syntax,parameter,&formals[physical].mode);
             if(status!=XR_XIR_OK)goto done;
         }
         if(index!=target->parameter_count){status=XR_XIR_BAD_STRUCTURE;goto done;}

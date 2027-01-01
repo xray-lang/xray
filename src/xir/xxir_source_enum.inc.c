@@ -178,15 +178,11 @@ static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnum
         if(!source_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false},&received))return false;
         status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,at,(XrXirTypedNominalValue){.type=received.type,.value=received.id},&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-        XrXirSourceRange range=source_query_range(ctx,node,NULL);
-        if(provided->spans) {
-            XrNameSpan span=provided->spans[i];range=(XrXirSourceRange){ctx->module,span.line,span.column,span.line,span.column};
-            if(span.column>0&&length<=(size_t)(INT_MAX-span.column))range.end_column+=(int)length;
-        }
-        if(!source_query_target_reference(ctx,range,ctx->nominal_members[selected->owner->index][begin+at],XR_XIR_SOURCE_READ))return false;
+        if(!source_query_field_reference(ctx,provided->spans[i],provided->names[i],
+            ctx->nominal_members[selected->owner->index][begin+at]))return false;
     }
     XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
-    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_reference(ctx,selected->path,selected->binding,selected->owner,XR_XIR_SOURCE_TYPE_USE)&&
+    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_type_path(ctx,selected->path,selected->binding,selected->owner)&&
         source_query_target_token_reference(ctx,node,ctx->nominal_variants[selected->owner->index][selected->variant],XR_XIR_SOURCE_READ)&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }

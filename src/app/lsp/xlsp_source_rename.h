@@ -13,24 +13,21 @@
  */
 #ifndef XLSP_SOURCE_RENAME_H
 #define XLSP_SOURCE_RENAME_H
-#include "xlsp_source_workspace.h"
-#include "xlsp_source_buffer.h"
+#include "xlsp_source_bindings.h"
+#include "../../base/xjson.h"
 typedef struct XlspSourceRenameInput {
-    size_t entry;
     XrLspPosition position;
-    const char *name;
+    const char *name; // Only for a rename
     size_t name_length;
-    bool prepare;
-    const bool *known_versions; /* NULL means every input has a known editor version. */
+    bool prepare;     // Only say what would be renamed; null when nothing would
 } XlspSourceRenameInput;
-/* Exact Source bindings only. A real candidate edit is checked again on the
- * same memory owner, and its complete binding set must match the mapped
- * original set. No analyzer, guessed name positions, or partial edits.
- * The caller supplies the complete intended source scope. documentChanges
- * carries captured editor versions, or null for explicitly unversioned files.
- * JSON survives every producer. This is not workspace discovery or file I/O.
- * Missing import-selector/alias facts remain typed failures. Optional request
- * control remains live through all local parser and binding Session teardown. */
-XR_FUNC XrXirStatus xlsp_source_rename_json(const XrXirCompileContext *,const XlspSourceDocument *,size_t,
-    const XlspSourceRenameInput *,XrJsonValue **,XrCompileRequestControl *control);
+/* Every place that names the symbol in the file in question, in all files of
+ * the corpus. The edited programs are checked once more, and the edits are only
+ * given out when every name still means what it meant before. Edits carry the
+ * version of a file that the client has open and null for the others.
+ *
+ * A rename that cannot be done for a reason of the program or of the new name
+ * sets a static text; it is NULL after any other failure. */
+XR_FUNC XrXirStatus xlsp_source_rename_json(const XrXirCompileContext *,const XlspSourceCorpus *,const XlspSourceBindings *,
+    const XlspSourceRenameInput *,XrJsonValue **,const char **problem,XrCompileRequestControl *control);
 #endif // XLSP_SOURCE_RENAME_H

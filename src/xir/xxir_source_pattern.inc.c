@@ -171,7 +171,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (v==d->variant_count || (payload!=NULL)!=(d->variants[v].field_count!=0))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: this pattern names no variant, or gives another payload than its variant has");
     out->selection=(SourceEnumSelection){owner,binding,source_member_access_form(ctx, path).object,type,v};
-    if (!source_query_reference(ctx,out->selection.path,binding,owner,XR_XIR_SOURCE_TYPE_USE) ||
+    if (!source_query_type_path(ctx,out->selection.path,binding,owner) ||
         !source_query_target_token_reference(ctx,path,ctx->nominal_variants[declaration][v],XR_XIR_SOURCE_READ)) return false;
     if (!payload) return true;
     if (payload->count<0) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"invalid pattern field count");
@@ -189,10 +189,8 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         }
         if (field==variant.field_count || out->fields[field])
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field in this pattern does not exist or is named twice");
-        XrNameSpan span=payload->field_name_spans[i];
-        XrXirSourceRange range={ctx->module,span.line,span.column,span.line,span.column};
-        if (span.column>0 && source_text_size(ctx, name)<=(size_t)(INT_MAX-span.column)) range.end_column+=(int)source_text_size(ctx, name);
-        if (!source_query_target_reference(ctx,range,ctx->nominal_members[declaration][variant.field_begin+field],XR_XIR_SOURCE_READ)) return false;
+        const XrNameSpan span=payload->field_name_spans[i];
+        if (!source_query_field_reference(ctx,span,name,ctx->nominal_members[declaration][variant.field_begin+field])) return false;
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,payload->patterns[i],types[field],child,depth+1)) return false;
         /* Shorthand shares the exact parser token with its payload field. An

@@ -1,84 +1,17 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * One heterogeneous-literal error retains the first typed source occurrence. */
-#include "../module/xmodule_identity_internal.h"
-static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth,bool qualify);
-static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth) {
-    return source_type_text(ctx,sink,type,depth,false);
+static bool source_type_text_proceeds(void *context) {
+    return source_request_poll(context, NULL);
 }
-/* qualify prefixes a standard library nominal with its module, as an import
- * spells it: mem.Buffer. Types of the program and of the prelude, which needs
- * no import, keep their bare names. */
-static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth,bool qualify) {
-    if(depth>=128 || !source_request_poll(ctx,NULL))return false;
-    const char *scalar=source_scalar_type_name(type);
-    if(scalar)return xr_value_format_text(sink,scalar)!=0;
-    if(type==XR_XIR_ERROR)return xr_value_format_text(sink,"Error")!=0;
-    if(type==XR_XIR_NEVER)return xr_value_format_text(sink,"Never")!=0;
-    if(type==XR_XIR_BUFFER_STORAGE)return xr_value_format_text(sink,"__BufferStorage")!=0;
-    if((uint32_t)type>=XR_XIR_TYPE_PARAMETER_BASE && (uint32_t)type<XR_XIR_TYPE_PARAMETER_LIMIT) {
-        int count=0;SourceGenericParameter **parameters=source_type_parameters(ctx,&count);uint32_t index=(uint32_t)type-XR_XIR_TYPE_PARAMETER_BASE;
-        if(index<(uint32_t)count)return xr_value_format_text(sink,source_generic_parameter_form(ctx, parameters[index]).name)!=0;
-        char text[32];int length=snprintf(text,sizeof(text),"T%u",index);
-        return length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
-    }
-    const XrXirTypeNode *borrow=xr_xir_type_node(&ctx->types,type);if(!borrow)return false;
-    XrXirTypeNode node=*borrow;
-    if(node.kind==XR_XIR_TYPE_NOMINAL) {
-        if(node.nominal.declaration>=ctx->nominals.count)return false;
-        XrXirLiteral name=ctx->nominals.declarations[node.nominal.declaration].name;
-        XrXirLiteral module=ctx->nominals.declarations[node.nominal.declaration].module;
-        XrModuleIdentityOriginView origin;
-        if(qualify && module.length && module.bytes &&
-            xr_module_identity_origin_view((const char *)module.bytes,module.length,&origin) &&
-            origin.kind==XR_MODULE_IDENTITY_STDLIB &&
-            (origin.namespace_length!=7 || memcmp(origin.namespace_id,"prelude",7)) &&
-            (!xr_value_format_write(sink,origin.namespace_id,origin.namespace_length) ||
-            !xr_value_format_text(sink,".")))return false;
-        if(!xr_value_format_text(sink,source_type_space(ctx,node.nominal.declaration)) ||
-            !xr_value_format_write(sink,name.bytes,name.length))return false;
-        if(!node.nominal.argument_count)return true;
-        if(!xr_value_format_text(sink,"<"))return false;
-        for(uint32_t n=0;n<node.nominal.argument_count;++n)
-            if((n && !xr_value_format_text(sink,", ")) || !source_type_text(ctx,sink,node.nominal.arguments[n],depth+1,qualify))return false;
-        return xr_value_format_text(sink,">")!=0;
-    }
-    if(node.kind==XR_XIR_TYPE_FIXED_ARRAY) {
-        char text[24];int length=snprintf(text,sizeof(text),"; %u]",node.parameter_count);
-        return xr_value_format_text(sink,"[") && source_type_text(ctx,sink,node.element,depth+1,qualify) &&
-            length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
-    }
-    if(node.kind==XR_XIR_TYPE_CELL)return xr_value_format_text(sink,"ref ") && source_type_text(ctx,sink,node.element,depth+1,qualify);
-    if (node.kind == XR_XIR_TYPE_NULLABLE) {
-        /* The `?` after a function type belongs to its result. */
-        const bool callable = xr_xir_type_is_callable(&ctx->types, node.element);
-        return (!callable || xr_value_format_text(sink, "(")) &&
-            source_type_text(ctx, sink, node.element, depth + 1, qualify) &&
-            xr_value_format_text(sink, callable ? ")?" : "?");
-    }
-    if(node.kind==XR_XIR_TYPE_TUPLE || node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION || node.kind==XR_XIR_TYPE_CALLABLE) {
-        bool union_type=node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION;
-        const uint32_t says=node.kind==XR_XIR_TYPE_CALLABLE?node.flags:0u;
-        if(!xr_value_format_text(sink,says&XR_XIR_CALLABLE_SUSPENDS?"suspend ":"") ||
-            !xr_value_format_text(sink,says&XR_XIR_CALLABLE_MAIN?"main ":says&XR_XIR_CALLABLE_PINNED?"pinned ":
-                says&XR_XIR_CALLABLE_SENDABLE?"sendable ":""))return false;
-        if(!union_type && !xr_value_format_text(sink,node.kind==XR_XIR_TYPE_CALLABLE?"fn(":"("))return false;
-        for(uint32_t n=0;n<node.parameter_count;++n) {
-            if(n && !xr_value_format_text(sink,union_type?" | ":", "))return false;
-            if(!source_type_text(ctx,sink,node.parameters[n].type,depth+1,qualify))return false;
-        }
-        if(!union_type && !xr_value_format_text(sink,")"))return false;
-        return node.kind!=XR_XIR_TYPE_CALLABLE || (xr_value_format_text(sink," -> ") && source_type_text(ctx,sink,node.result,depth+1,qualify));
-    }
-    const char *name=node.kind==XR_XIR_TYPE_ARRAY?"Array":node.kind==XR_XIR_TYPE_MAP?"Map":node.kind==XR_XIR_TYPE_SET?"Set":
-        node.kind==XR_XIR_TYPE_SLICE?"Slice":node.kind==XR_XIR_TYPE_MUT_SLICE?"MutSlice":node.kind==XR_XIR_TYPE_ATOMIC?"Atomic":
-        node.kind==XR_XIR_TYPE_TASK?((node.flags&XR_XIR_TASK_THREAD)?"Thread":"Task"):node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
-        node.kind==XR_XIR_TYPE_PTR?"Ptr":node.kind==XR_XIR_TYPE_MUT_PTR?"MutPtr":NULL;
-    if(!name || !xr_value_format_text(sink,name) || !xr_value_format_text(sink,"<") ||
-        !source_type_text(ctx,sink,node.element,depth+1,qualify))return false;
-    if(node.kind==XR_XIR_TYPE_MAP || (node.kind==XR_XIR_TYPE_TASK && !(node.flags&XR_XIR_TASK_THREAD)) ||
-        node.kind==XR_XIR_TYPE_ITERATOR)
-        if(!xr_value_format_text(sink,", ") || !source_type_text(ctx,sink,node.result,depth+1,qualify))return false;
-    return xr_value_format_text(sink,">")!=0;
+static const char *source_type_text_parameter(void *context, uint32_t ordinal) {
+    SourceContext *ctx = context;
+    int count = 0;
+    SourceGenericParameter **parameters = source_type_parameters(ctx, &count);
+    return ordinal < (uint32_t)count ? source_generic_parameter_form(ctx, parameters[ordinal]).name : NULL;
+}
+static bool source_type_text(SourceContext *ctx, XrValueFormatSink sink, XrXirType type, bool qualify) {
+    return xr_xir_type_text(&(XrXirTypeText){&ctx->types, &ctx->nominals, sink, qualify, ctx, source_type_text_proceeds,
+        source_type_text_parameter}, type);
 }
 /* Types too long for a message are left out. */
 static bool source_fail_types(SourceContext *ctx, SourceNode *site, XrXirStatus status, const char *reason,
@@ -87,9 +20,9 @@ static bool source_fail_types(SourceContext *ctx, SourceNode *site, XrXirStatus 
     SourceCollectionText text = {message, 0, sizeof(message) - 1};
     XrValueFormatSink sink = {&text, source_collection_write};
     const bool written = xr_value_format_text(sink, reason) && xr_value_format_text(sink, ": `") &&
-        source_type_text(ctx, sink, found, 0, true) && (!between || (xr_value_format_text(sink, "` ") &&
+        source_type_text(ctx, sink, found, true) && (!between || (xr_value_format_text(sink, "` ") &&
         xr_value_format_text(sink, between) && xr_value_format_text(sink, " `") &&
-        source_type_text(ctx, sink, other, 0, true))) && xr_value_format_text(sink, "`");
+        source_type_text(ctx, sink, other, true))) && xr_value_format_text(sink, "`");
     message[text.used] = '\0';
     return source_fail(ctx, site, status, written ? message : reason);
 }
@@ -97,10 +30,10 @@ static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink si
     const char *part=map?(key?"keys":"values"):"elements";
     if(!note)return xr_value_format_text(sink,"E0326: ") && xr_value_format_text(sink,map?"Map":"Array") &&
         xr_value_format_text(sink," literal ") && xr_value_format_text(sink,part) && xr_value_format_text(sink," have different types: ") &&
-        source_collection_type_text(ctx,sink,error.expected,0) && xr_value_format_text(sink," and ") && source_collection_type_text(ctx,sink,error.actual,0);
+        source_type_text(ctx,sink,error.expected,false) && xr_value_format_text(sink," and ") && source_type_text(ctx,sink,error.actual,false);
     return xr_value_format_text(sink,key?"the first key is ":map?"the first value is ":"the first element is ") &&
-        source_collection_type_text(ctx,sink,error.expected,0) && xr_value_format_text(sink,map?"; without a declared Map type, every ":"; without a declared Array type, every ") &&
-        xr_value_format_text(sink,key?"key":map?"value":"element") && xr_value_format_text(sink," must be ") && source_collection_type_text(ctx,sink,error.expected,0);
+        source_type_text(ctx,sink,error.expected,false) && xr_value_format_text(sink,map?"; without a declared Map type, every ":"; without a declared Array type, every ") &&
+        xr_value_format_text(sink,key?"key":map?"value":"element") && xr_value_format_text(sink," must be ") && source_type_text(ctx,sink,error.expected,false);
 }
 #include "xxir_source_collection_hint.inc.c"
 /* A contextual literal can retarget its own elements. A stored collection

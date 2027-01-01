@@ -3,16 +3,6 @@
 #define XLSP_SOURCE_NAVIGATION_H
 #include "xlsp_source_query.h"
 #include "../../base/xjson.h"
-/* Publish a complete protocol-owned result or preserve output. Input snapshot
- * and URI are synchronous borrows. No semantic fallback, stale AST or lexer is
- * consulted. UNRESOLVED is a typed failure; callers must not hide it as empty
- * success. An actual unused declaration may have a successful empty refs array.
- * Returned JSON owns its strings independently of the query snapshot. */
-XR_FUNC XrXirStatus xlsp_source_definition_json(const XlspSourceSnapshot *snapshot,
-    const char *uri,size_t uri_length,XrLspPosition position,XrJsonValue **output);
-XR_FUNC XrXirStatus xlsp_source_references_json(const XlspSourceSnapshot *snapshot,
-    const char *uri,size_t uri_length,XrLspPosition position,bool include_declaration,
-    XrJsonValue **output);
 /* Union actual root closures, deduplicating URI/range under the same ledger.
  * Every closure containing the selected document must resolve the same target.
  * mode: 0 definition, 1 references, 2 same-document read/write highlights. */

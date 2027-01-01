@@ -22,6 +22,10 @@ static XrXirStatus links_manifest(XrManifestStatus s) {
         s==XR_MANIFEST_MEMORY_LIMIT?XR_XIR_MEMORY_LIMIT:s==XR_MANIFEST_OUT_OF_MEMORY?XR_XIR_OUT_OF_MEMORY:
         s==XR_MANIFEST_IO?XR_XIR_IO:s==XR_MANIFEST_NOT_FOUND?XR_XIR_UNRESOLVED:s==XR_MANIFEST_UNSUPPORTED?XR_XIR_UNSUPPORTED:XR_XIR_BAD_STRUCTURE;
 }
+/* Something that is not there, as opposed to a limit or a cancellation. */
+static bool links_missing(XrXirStatus s) {
+    return s==XR_XIR_UNRESOLVED||s==XR_XIR_UNSUPPORTED||s==XR_XIR_BAD_STRUCTURE||s==XR_XIR_IO;
+}
 static XrXirStatus links_length(const char *text,size_t *out) {
     if(!text)return XR_XIR_BAD_STRUCTURE;
     for(size_t i=0;;++i) {
@@ -37,7 +41,7 @@ typedef struct LinksInputs {
     XrStdlibPath stdlib;
     XrSourceAuthority **authorities;
     XrModuleOverlayInput *overlays;
-    size_t count;
+    size_t count,entry; // Of the documents whose project can be used
     XrModuleResolver *resolver;
 } LinksInputs;
 static void links_inputs_free(LinksInputs *inputs) {
@@ -47,7 +51,7 @@ static void links_inputs_free(LinksInputs *inputs) {
     xr_source_stdlib_path_free(&inputs->stdlib);
 }
 static XrXirStatus links_inputs_build(const XrXirCompileContext *context,const XlspSourceDocument *documents,size_t count,size_t entry,LinksInputs *inputs) {
-    XrCompileResources *r=context->resources;inputs->count=count;
+    XrCompileResources *r=context->resources;
     XrXirStatus status=xir_compile_resource_status(xr_compile_resources_calloc(r,count,sizeof(*inputs->authorities),(void **)&inputs->authorities));
     if(status==XR_XIR_OK)status=xir_compile_resource_status(xr_compile_resources_calloc(r,count,sizeof(*inputs->overlays),(void **)&inputs->overlays));
     if(status!=XR_XIR_OK)return status;
@@ -60,18 +64,25 @@ static XrXirStatus links_inputs_build(const XrXirCompileContext *context,const X
     XrTomlParseLimits limits=xr_source_compile_default_manifest_limits();
     for(size_t i=0;i<count;++i) {
         char *path=NULL;
-        status=xlsp_source_uri_path(r,documents[i].uri,documents[i].uri_length,&path);if(status!=XR_XIR_OK)return status;
+        status=xlsp_source_uri_path(r,documents[i].uri,documents[i].uri_length,&path);
+        if(links_missing(status)&&i!=entry)continue;
+        if(status!=XR_XIR_OK)return status;
         XrSourceEntryInput input={XR_SOURCE_ENTRY_TEXT,path,documents[i].text,documents[i].length};
-        status=links_manifest(xr_source_authority_open_input(context,&input,NULL,&limits,&inputs->authorities[i],NULL));
-        xr_compile_resources_free(path);if(status!=XR_XIR_OK)return status;
-        const XrModuleOverlayInput *overlay=xr_source_authority_overlay(inputs->authorities[i]);
+        size_t at=inputs->count;
+        status=links_manifest(xr_source_authority_open_input(context,&input,NULL,&limits,&inputs->authorities[at],NULL));
+        xr_compile_resources_free(path);
+        if(links_missing(status)&&i!=entry)continue;
+        if(status!=XR_XIR_OK)return status;
+        ++inputs->count;
+        const XrModuleOverlayInput *overlay=xr_source_authority_overlay(inputs->authorities[at]);
         if(!overlay)return XR_XIR_BAD_STRUCTURE;
-        inputs->overlays[i]=*overlay;
+        inputs->overlays[at]=*overlay;
+        if(i==entry)inputs->entry=at;
     }
     /* Only the selected importer's pins may select this request's packages. */
-    XrModuleResolverConfig config={inputs->stdlib.path,xr_source_authority_lockfile(inputs->authorities[entry]),NULL};
+    XrModuleResolverConfig config={inputs->stdlib.path,xr_source_authority_lockfile(inputs->authorities[inputs->entry]),NULL};
     status=links_module(xr_compile_module_resolver_new(r,&config,&inputs->resolver));
-    if(status==XR_XIR_OK)status=links_module(xr_compile_module_resolver_set_overlay(inputs->resolver,inputs->overlays,count));
+    if(status==XR_XIR_OK)status=links_module(xr_compile_module_resolver_set_overlay(inputs->resolver,inputs->overlays,inputs->count));
     return status;
 }
 XR_FUNC XrXirStatus xlsp_source_links_build(const XrXirCompileContext *context,const XlspSourceDocument *documents,
@@ -85,16 +96,17 @@ XR_FUNC XrXirStatus xlsp_source_links_build(const XrXirCompileContext *context,c
     if(length>SIZE_MAX/sizeof(SourceLink)){status=XR_XIR_OVERFLOW;goto done;}
     status=xir_compile_resource_status(xr_compile_resources_calloc(r,1,sizeof(*owner),(void **)&owner));if(status!=XR_XIR_OK)goto done;
     if(length){status=xir_compile_resource_status(xr_compile_resources_calloc(r,length,sizeof(*owner->items),(void **)&owner->items));if(status!=XR_XIR_OK)goto done;}
-    owner->count=length;
     for(size_t i=0;i<length;++i) {
         XrModuleId resolved={0};char *target=NULL;
         status=links_module(xr_compile_module_resolver_resolve(inputs.resolver,items[i].specifier,
-            xr_source_authority_source_path(inputs.authorities[entry]),xr_source_authority_entry(inputs.authorities[entry]),&resolved,NULL));
+            xr_source_authority_source_path(inputs.authorities[inputs.entry]),xr_source_authority_entry(inputs.authorities[inputs.entry]),&resolved,NULL));
         if(status==XR_XIR_OK)status=resolved.source_path?xlsp_index_file_uri(r,resolved.source_path,&target):XR_XIR_UNSUPPORTED;
         xr_compile_module_id_cleanup(&resolved);
+        if(links_missing(status)){xr_compile_resources_free(target);status=XR_XIR_OK;continue;}
         if(status!=XR_XIR_OK){xr_compile_resources_free(target);goto done;}
-        owner->items[i].target=target;owner->items[i].range=items[i].range;
-        status=links_length(target,&owner->items[i].length);if(status!=XR_XIR_OK)goto done;
+        SourceLink *link=&owner->items[owner->count++];
+        link->target=target;link->range=items[i].range;
+        status=links_length(target,&link->length);if(status!=XR_XIR_OK)goto done;
     }
     *out=owner;owner=NULL;
 done:

@@ -179,7 +179,7 @@ static XrXirArtifact *root_source_expect(const char *file,XrXirStatus expected,c
     XrXirSourceSnapshot *retained_calls=NULL;
     if (expected==XR_XIR_OK) {
         CHECK(xr_xir_compile_source_snapshot_calls(source.snapshot)==NULL);
-        XrXirSourceCorpusRequest corpus={&request,NULL,0,NULL,0};
+        XrXirSourceCorpusRequest corpus={&request,NULL,0};
         XrXirSourceResult observed={0};
         XrXirSourceDiagnostic observed_diagnostic={0};
         XrXirStatus observed_status=xr_xir_compile_source_check_corpus(&corpus,&observed,&observed_diagnostic,NULL);

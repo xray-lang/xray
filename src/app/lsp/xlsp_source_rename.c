@@ -12,7 +12,7 @@
  *   and reject unavailable evidence without publishing partial edits.
  */
 #include "xlsp_source_rename.h"
-#include "xlsp_source_bindings.h"
+#include "xlsp_source_buffer.h"
 #include "xlsp_source_pattern_facts.h"
 #include "../../frontend/lexer/xlex.h"
 #include "../../toolchain/xcompiler_arena_backing.h"
@@ -35,16 +35,17 @@ typedef struct RenameSymbol {RenameEdit declared;XrXirSourceDeclarationKind kind
 typedef struct RenameWork {
     XrCompileRequestControl *control;
     XrCompileResources *resources;
-    XlspSourceDocument *documents,*candidate_documents;
-    XlspSourceBuffer **buffers,**candidates;
-    bool *known_versions;
+    const XlspSourceCorpus *corpus;
+    XlspSourceDocument *candidate_documents;
+    XlspSourceBuffer **candidates;
     size_t count,edit_count,definition;
     RenameEdit *edits;
     XrLspRange selected;
     char *old_name,*new_name;
     size_t old_length,new_length;
     uint32_t new_width;
-    XlspSourceBindings *original,*candidate;
+    const XlspSourceBindings *original;
+    XlspSourceBindings *candidate;
     RenameSymbol symbol;
     XrXirStatus json_status;
 } RenameWork;
@@ -64,59 +65,12 @@ static XrXirStatus rename_equal(RenameWork *w,const char *a,size_t na,const char
     if(status==XR_XIR_OK)*out=!memcmp(a,b,na);
     return status;
 }
-static void rename_release_sources(RenameWork *w) {
-    for(size_t i=0;i<w->edit_count;++i)w->edits[i].preserved=NULL;
-    xlsp_source_bindings_free(w->original);w->original=NULL;xlsp_source_bindings_free(w->candidate);w->candidate=NULL;
-    if(w->buffers||w->candidates)for(size_t i=0;i<w->count;++i) {
-        if(w->buffers){xlsp_source_buffer_free(w->buffers[i]);w->buffers[i]=NULL;}
-        if(w->candidates){xlsp_source_buffer_free(w->candidates[i]);w->candidates[i]=NULL;}
-    }
-}
 static void rename_free(RenameWork *w) {
-    rename_release_sources(w);
-    if(w->documents)for(size_t i=0;i<w->count;++i)xr_compile_resources_free((char *)w->documents[i].uri);
-    xr_compile_resources_free(w->buffers);xr_compile_resources_free(w->candidates);
-    xr_compile_resources_free(w->documents);xr_compile_resources_free(w->candidate_documents);
-    xr_compile_resources_free(w->known_versions);
+    xlsp_source_bindings_free(w->candidate);
+    for(size_t i=0;i<w->count&&w->candidates;++i)xlsp_source_buffer_free(w->candidates[i]);
+    xr_compile_resources_free(w->candidates);xr_compile_resources_free(w->candidate_documents);
     for(size_t i=0;i<w->edit_count;++i)xr_compile_resources_free(w->edits[i].replacement);
     xr_compile_resources_free(w->edits);xr_compile_resources_free(w->old_name);xr_compile_resources_free(w->new_name);
-}
-static XrXirStatus rename_capture(RenameWork *w,const XlspSourceDocument *documents,size_t count) {
-    w->count=count;XrXirStatus status=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,count,sizeof(*w->documents),(void **)&w->documents));
-    if(status==XR_XIR_OK)status=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,count,sizeof(*w->buffers),(void **)&w->buffers));
-    if(status==XR_XIR_OK)status=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,count,sizeof(*w->candidates),(void **)&w->candidates));
-    if(status==XR_XIR_OK)status=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,count,sizeof(*w->candidate_documents),(void **)&w->candidate_documents));
-    if(status!=XR_XIR_OK)return status;
-    for(size_t i=0;i<count;++i) {
-        const XlspSourceDocument *d=&documents[i];char *path=NULL,*uri=NULL;
-        if(d->version<INT32_MIN||d->version>INT32_MAX)return XR_XIR_BAD_STRUCTURE;
-        status=xlsp_source_uri_path(w->resources,d->uri,d->uri_length,&path);xr_compile_resources_free(path);if(status!=XR_XIR_OK)return status;
-        status=rename_copy(w,d->uri,d->uri_length,&uri);
-        w->documents[i]=(XlspSourceDocument){uri,NULL,d->uri_length,0,d->version};if(status!=XR_XIR_OK)return status;
-        status=xlsp_source_buffer_new(w->resources,d->text,d->length,(int)d->version,&w->buffers[i]);if(status!=XR_XIR_OK)return status;
-        status=rename_poll(w);if(status!=XR_XIR_OK)return status;
-        w->documents[i].text=xlsp_source_buffer_text(w->buffers[i]);w->documents[i].length=d->length;
-    }
-    return XR_XIR_OK;
-}
-static XrXirStatus rename_offset(RenameWork *w,size_t document,XrLspPosition position,size_t *out) {
-    int count=0;const uint32_t *lines=xlsp_source_buffer_lines(w->buffers[document],&count);
-    if(position.line>=(uint32_t)count)return XR_XIR_BAD_STRUCTURE;
-    const char *text=w->documents[document].text;size_t begin=lines[position.line];
-    size_t end=position.line+1<(uint32_t)count?lines[position.line+1]:w->documents[document].length;
-    while(end>begin) {XrXirStatus status=rename_poll(w);if(status!=XR_XIR_OK)return status;
-        if(text[end-1]!='\r'&&text[end-1]!='\n')break;
-        --end;
-    }
-    uint32_t column=0;
-    for(size_t i=begin;;) {
-        if(column==position.character){*out=i;return XR_XIR_OK;}if(i==end)return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus polled=rename_poll(w);if(polled!=XR_XIR_OK)return polled;
-        XrUtf8Step step=xr_utf8_core_decode_step((const uint8_t *)text+i,end-i);
-        if(step.error!=XR_UTF8_OK||!step.scalar)return XR_XIR_BAD_STRUCTURE;
-        uint32_t width=step.scalar>UINT32_C(0xffff)?2u:1u;if(column>INT32_MAX-width)return XR_XIR_BAD_STRUCTURE;
-        column+=width;if(column>position.character)return XR_XIR_BAD_STRUCTURE;i+=step.consumed;
-    }
 }
 static XrXirStatus rename_identifier(RenameWork *w,const char *name,size_t length) {
     if(!name||!length||length>INT32_MAX)return XR_XIR_BAD_STRUCTURE;
@@ -211,15 +165,18 @@ failed:
     xjson_free(array);return NULL;
 }
 static XrXirStatus rename_apply(RenameWork *w) {
+    XrXirStatus made=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,w->count,sizeof(*w->candidates),(void **)&w->candidates));
+    if(made==XR_XIR_OK)made=xir_compile_resource_status(xr_compile_resources_calloc(w->resources,w->count,sizeof(*w->candidate_documents),(void **)&w->candidate_documents));
+    if(made!=XR_XIR_OK)return made;
     for(size_t i=0;i<w->count;++i) {
         XrXirStatus status=rename_poll(w);if(status!=XR_XIR_OK)return status;
-        w->candidate_documents[i]=w->documents[i];bool changed=false;
+        w->candidate_documents[i]=w->corpus->documents[i];bool changed=false;
         for(size_t j=0;j<w->edit_count;++j){status=rename_poll(w);if(status!=XR_XIR_OK)return status;if(w->edits[j].document==i){changed=true;break;}}
         if(!changed)continue;
         XrJsonValue *changes=rename_json_edits(w,i,"text");if(!changes)return w->json_status!=XR_XIR_OK?w->json_status:XR_XIR_OUT_OF_MEMORY;
         /* Draft versions are private. Published versions stay unchanged until
          * the client applies the versioned edit and sends a real notification. */
-        status=xlsp_source_buffer_edit_json(w->resources,w->documents[i].text,w->documents[i].length,0,changes,1,&w->candidates[i]);xjson_free(changes);
+        status=xlsp_source_buffer_edit_json(w->resources,w->corpus->documents[i].text,w->corpus->documents[i].length,0,changes,1,&w->candidates[i]);xjson_free(changes);
         if(status!=XR_XIR_OK)return status;
         w->candidate_documents[i].text=xlsp_source_buffer_text(w->candidates[i]);w->candidate_documents[i].length=xlsp_source_buffer_length(w->candidates[i]);
     }
@@ -241,10 +198,11 @@ static XrXirStatus rename_mapped(RenameWork *w,RenameEdit edit,XrLspRange *out) 
 static XrXirStatus rename_check(RenameWork *w,const XrXirCompileContext *context) {
     XrXirStatus status=rename_replacements(w);if(status!=XR_XIR_OK)return status;
     status=rename_apply(w);if(status!=XR_XIR_OK)return status;
-    status=xlsp_source_bindings_build(context,w->candidate_documents,w->count,&w->candidate,w->control);if(status!=XR_XIR_OK)return status;
+    XlspSourceCorpus corpus=*w->corpus;corpus.documents=w->candidate_documents;
+    status=xlsp_source_bindings_build(context,&corpus,&w->candidate,NULL,w->control);if(status!=XR_XIR_OK)return status;
     RenameEdit declared=w->edits[w->definition];XrLspRange expected={0};status=rename_mapped(w,declared,&expected);if(status!=XR_XIR_OK)return status;
-    XlspSourceRenameInput selection={declared.document,expected.start,NULL,0,true,NULL};RenameSymbol symbol={0};
-    status=rename_symbol_at(w,w->candidate,w->candidate_documents,&selection,&symbol);if(status!=XR_XIR_OK)return status;
+    RenameSymbol symbol={0};
+    status=rename_symbol_at(w,w->candidate,w->candidate_documents,(RenamePlace){declared.document,expected.start},&symbol);if(status!=XR_XIR_OK)return status;
     bool same=false;status=rename_equal(w,w->symbol.identity,w->symbol.identity_length,symbol.identity,symbol.identity_length,&same);if(status!=XR_XIR_OK)return status;
     if(!same||symbol.kind!=w->symbol.kind||symbol.declared.document!=declared.document||!rename_same(symbol.declared.range,expected))return XR_XIR_BAD_TYPE;
     status=rename_equal(w,symbol.name,symbol.name_length,w->new_name,w->new_length,&same);if(status!=XR_XIR_OK)return status;if(!same)return XR_XIR_BAD_TYPE;
@@ -269,8 +227,8 @@ static XrJsonValue *rename_workspace_edit(RenameWork *w) {
         bool changed=false;for(size_t j=0;j<w->edit_count;++j){w->json_status=rename_poll(w);if(w->json_status!=XR_XIR_OK)goto failed;if(w->edits[j].document==i){changed=true;break;}}if(!changed)continue;
         w->json_status=rename_poll(w);if(w->json_status!=XR_XIR_OK)goto failed;
         XrJsonValue *document=xjson_new_object(),*identity=xjson_new_object();if(!document||!identity){xjson_free(document);xjson_free(identity);goto failed;}
-        if(!rename_member(identity,"uri",xjson_new_string_n(w->documents[i].uri,w->documents[i].uri_length))||
-           !rename_member(identity,"version",w->known_versions&& !w->known_versions[i]?xjson_new_null():rename_integer(w->documents[i].version))){xjson_free(identity);xjson_free(document);goto failed;}
+        if(!rename_member(identity,"uri",xjson_new_string_n(w->corpus->documents[i].uri,w->corpus->documents[i].uri_length))||
+           !rename_member(identity,"version",!w->corpus->known_versions[i]?xjson_new_null():rename_integer(w->corpus->documents[i].version))){xjson_free(identity);xjson_free(document);goto failed;}
         if(!rename_member(document,"textDocument",identity)||!rename_member(document,"edits",rename_json_edits(w,i,"newText"))){xjson_free(document);goto failed;}
         if(!rename_push(documents,document))goto failed;
     }
@@ -278,33 +236,43 @@ static XrJsonValue *rename_workspace_edit(RenameWork *w) {
 failed:
     xjson_free(documents);xjson_free(result);return NULL;
 }
-XR_FUNC XrXirStatus xlsp_source_rename_json(const XrXirCompileContext *context,const XlspSourceDocument *documents,size_t count,
-    const XlspSourceRenameInput *input,XrJsonValue **out,XrCompileRequestControl *control) {
-    if(!context||!context->resources||!documents||!count||count>SIZE_MAX/sizeof(XlspSourceDocument)||
-       !input||input->entry>=count||input->position.line>INT32_MAX||input->position.character>INT32_MAX||!out||*out)return XR_XIR_BAD_STRUCTURE;
-    RenameWork w={0};w.resources=context->resources;w.control=control;XrJsonValue *result=NULL;XrXirStatus status=XR_XIR_OK;
-    if(!input->prepare){status=rename_identifier(&w,input->name,input->name_length);if(status!=XR_XIR_OK)goto done;}
-    status=rename_capture(&w,documents,count);if(status!=XR_XIR_OK)goto done;
-    if(input->known_versions) {
-        status=xir_compile_resource_status(xr_compile_resources_alloc(w.resources,count*sizeof(bool),(void **)&w.known_versions));if(status!=XR_XIR_OK)goto done;
-        status=rename_poll(&w);if(status!=XR_XIR_OK)goto done;memcpy(w.known_versions,input->known_versions,count*sizeof(bool));
-    }
-    size_t cursor=0;status=rename_offset(&w,input->entry,input->position,&cursor);if(status!=XR_XIR_OK)goto done;
-    status=xlsp_source_bindings_build(context,w.documents,count,&w.original,control);if(status!=XR_XIR_OK)goto done;
-    status=rename_bindings(&w,input);if(status!=XR_XIR_OK)goto done;
-    if(!input->prepare) {
-        bool same=false;status=rename_equal(&w,w.old_name,w.old_length,w.new_name,w.new_length,&same);if(status!=XR_XIR_OK)goto done;
-        if(same)w.edit_count=0;else {status=rename_check(&w,context);if(status!=XR_XIR_OK)goto done;}
-    }
-    /* Only owned edit metadata and names remain during final JSON publication. */
-    rename_release_sources(&w);
-    if(input->prepare) {
-        status=rename_poll(&w);if(status!=XR_XIR_OK)goto done;
-        result=xjson_new_object();if(result&&(!rename_member(result,"range",rename_json_range(w.selected))||
-            !rename_member(result,"placeholder",xjson_new_string_n(w.old_name,w.old_length)))){xjson_free(result);result=NULL;}
-    } else result=rename_workspace_edit(&w);
-    if(!result){status=w.json_status!=XR_XIR_OK?w.json_status:XR_XIR_OUT_OF_MEMORY;goto done;}
-    status=rename_poll(&w);if(status!=XR_XIR_OK)goto done;*out=result;result=NULL;
-done:
+/* A mistake that only the edited program has, or a name that has come to mean
+ * something else, is a reason that the user can act on. */
+static bool rename_language(XrXirStatus status) {
+    return status==XR_XIR_BAD_STRUCTURE||status==XR_XIR_BAD_TYPE||status==XR_XIR_BAD_VALUE||
+        status==XR_XIR_UNRESOLVED||status==XR_XIR_UNSUPPORTED;
+}
+static XrXirStatus rename_carry_out(RenameWork *w,const XrXirCompileContext *context,const XlspSourceRenameInput *input,const char **problem) {
+    XrXirStatus status=rename_identifier(w,input->name,input->name_length);
+    if(rename_language(status))*problem="the new name is not an identifier";
+    if(status!=XR_XIR_OK)return status;
+    status=rename_bindings(w,input->position);
+    if(rename_language(status))*problem="no name of this project stands here";
+    if(status!=XR_XIR_OK)return status;
+    bool same=false;status=rename_equal(w,w->old_name,w->old_length,w->new_name,w->new_length,&same);
+    if(status!=XR_XIR_OK)return status;
+    if(same){w->edit_count=0;return XR_XIR_OK;}
+    status=rename_check(w,context);
+    if(rename_language(status))*problem="the program would not mean the same with the new name";
+    return status;
+}
+static XrJsonValue *rename_prepared(RenameWork *w) {
+    XrJsonValue *result=xjson_new_object();
+    if(result&&(!rename_member(result,"range",rename_json_range(w->selected))||
+        !rename_member(result,"placeholder",xjson_new_string_n(w->old_name,w->old_length)))){xjson_free(result);result=NULL;}
+    return result;
+}
+XR_FUNC XrXirStatus xlsp_source_rename_json(const XrXirCompileContext *context,const XlspSourceCorpus *corpus,
+    const XlspSourceBindings *bindings,const XlspSourceRenameInput *input,XrJsonValue **out,const char **problem,
+    XrCompileRequestControl *control) {
+    if(!context||!context->resources||!corpus||!bindings||!input||!problem||!out||*out)return XR_XIR_BAD_STRUCTURE;
+    RenameWork w={.control=control,.resources=context->resources,.corpus=corpus,.original=bindings,.count=corpus->count};
+    XrJsonValue *result=NULL;*problem=NULL;
+    XrXirStatus status=input->prepare?rename_bindings(&w,input->position):rename_carry_out(&w,context,input,problem);
+    if(input->prepare&&rename_language(status)){status=XR_XIR_OK;result=xjson_new_null();}
+    else if(status==XR_XIR_OK)result=input->prepare?rename_prepared(&w):rename_workspace_edit(&w);
+    if(status==XR_XIR_OK&&!result)status=w.json_status!=XR_XIR_OK?w.json_status:XR_XIR_OUT_OF_MEMORY;
+    if(status==XR_XIR_OK)status=rename_poll(&w);
+    if(status==XR_XIR_OK){*out=result;result=NULL;}
     xjson_free(result);rename_free(&w);return status;
 }
