@@ -446,17 +446,28 @@ static void timeout_contract(void *context) {
     uint64_t start = clock->now;
     OK(xrt_sched_task_timeout(s,task,0,1,&observation));
     OK(xrt_sched_poll(s,observation,&ready,&result));
-    CHECK(!ready);
+    CHECK(ready);
     result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start);
 
     task = 0; observation = 0;
     OK(sched_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
-    OK(xrt_sched_task_timeout(s,task,0,1,&observation));
+    OK(xrt_sched_task_timeout(s,task,1,1,&observation));
     result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_ERROR && result.value == 0);
 
-    const int64_t delays[] = {0, 3, 5};
+    /* No time at all: a task that has not finished does not start any more. */
+    task = 0; observation = 0;
+    TimeoutInput late = {.clock=clock};
+    start = clock->now;
+    OK(sched_spawn(s,timeout_start_queued_input,&late,0,NULL,0,&task));
+    OK(xrt_sched_task_timeout(s,task,0,1,&observation));
+    result = timeout_outcome(s,task,observation,1);
+    CHECK(result.kind == XRT_TASK_CANCELLED && clock->now == start);
+
+    /* The time counts from the call. The input computes for 20 ms and then
+     * sleeps for 4, and both are a part of it. */
+    const int64_t delays[] = {3, 23, 25};
     for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
         task = 0; observation = 0;
         TimeoutInput input = {.clock=clock};
@@ -465,7 +476,7 @@ static void timeout_contract(void *context) {
         OK(xrt_sched_task_timeout(s,task,delays[i],1,&observation));
         result = timeout_outcome(s,task,observation,i != 2);
         CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
-        CHECK(clock->now == start + (uint64_t)(20 + (i == 2 ? 4 : delays[i])) * MS);
+        CHECK(clock->now == start + (uint64_t)(i == 0 ? 20 : i == 1 ? 23 : 24) * MS);
         CHECK(input.cancelled == (i != 2));
     }
 
