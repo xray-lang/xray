@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,27 @@ class CommandLine(unittest.TestCase):
         self.xray("-e", "print(1)", code=2, error="unknown")
         for command in ("run", "test"):
             self.xray(command, "--sandbox", ARITH, code=2, error="unknown option '--sandbox'")
+
+    def test_readme(self) -> None:
+        """The README names real commands, options and files."""
+        option = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
+        for name in ("README.md", "README_CN.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^)#\s]+)", text):
+                if not re.match(r"https?://|mailto:", link):
+                    self.assertTrue((ROOT / link).exists(), (name, link))
+            blocks = re.findall(r"^```(?:bash|sh)\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+            lines = [shlex.split(line, comments=True) for block in blocks for line in block.splitlines()]
+            commands = [line[1:] for line in lines if line and Path(line[0]).name == "xray"]
+            self.assertTrue(commands, name)
+            for words in commands:
+                if words[0].endswith(".xr"):
+                    continue
+                command = [] if words[0].startswith("-") else words[:1]
+                usage = self.xray(*command, "--help").stdout.decode("utf-8").partition("Options:")[2]
+                listed = {word for line in usage.splitlines() for word in option.findall(line.strip().partition("  ")[0])}
+                given = {word.partition("=")[0] for word in words[len(command):] if word.startswith("-")}
+                self.assertLessEqual(given, listed, (name, words))
 
     def test_run_takes_one_source_file(self) -> None:
         source = self.work / "main.xr"
