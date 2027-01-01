@@ -1978,6 +1978,8 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 return source_iterator_call(ctx,node,receiver,value);
             if (xr_xir_type_is_array(&ctx->types, receiver.type))
                 return source_array_call(ctx, node, &receiver, value);
+            if (source_type_is_view(ctx, receiver.type) && source_library_member(ctx, callee))
+                return source_library_member_call(ctx, node, &receiver, (SourceSubstitution){0}, value);
             if (xr_xir_type_is_channel(&ctx->types,receiver.type))
                 return source_channel_member(ctx,node,receiver,true,value);
             if (xr_xir_type_is_map(&ctx->types, receiver.type) || xr_xir_type_is_set(&ctx->types, receiver.type))

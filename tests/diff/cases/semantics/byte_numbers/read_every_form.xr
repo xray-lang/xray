@@ -1,0 +1,53 @@
+// Every byte of the numbers is different, and the numbers also start at odd places and
+// end with the last byte there is.
+fn inArray(xs: Array<u8>) {
+    print(xs.readU16LE(0), xs.readU16LE(1), xs.readU16LE(len(xs) - 2))
+    print(xs.readU16BE(0), xs.readU16BE(1), xs.readU16BE(len(xs) - 2))
+    print(xs.readI16LE(0), xs.readI16LE(1), xs.readI16LE(len(xs) - 2))
+    print(xs.readI16BE(0), xs.readI16BE(1), xs.readI16BE(len(xs) - 2))
+    print(xs.readU32LE(0), xs.readU32LE(1), xs.readU32LE(len(xs) - 4))
+    print(xs.readU32BE(0), xs.readU32BE(1), xs.readU32BE(len(xs) - 4))
+    print(xs.readI32LE(0), xs.readI32LE(1), xs.readI32LE(len(xs) - 4))
+    print(xs.readI32BE(0), xs.readI32BE(1), xs.readI32BE(len(xs) - 4))
+    print(xs.readU64LE(0), xs.readU64LE(1), xs.readU64LE(len(xs) - 8))
+    print(xs.readU64BE(0), xs.readU64BE(1), xs.readU64BE(len(xs) - 8))
+    print(xs.readI64LE(0), xs.readI64LE(1), xs.readI64LE(len(xs) - 8))
+    print(xs.readI64BE(0), xs.readI64BE(1), xs.readI64BE(len(xs) - 8))
+}
+fn inView(xs: Slice<u8>) {
+    print(xs.readU16LE(0), xs.readU16LE(1), xs.readU16LE(len(xs) - 2))
+    print(xs.readU16BE(0), xs.readU16BE(1), xs.readU16BE(len(xs) - 2))
+    print(xs.readI16LE(0), xs.readI16LE(1), xs.readI16LE(len(xs) - 2))
+    print(xs.readI16BE(0), xs.readI16BE(1), xs.readI16BE(len(xs) - 2))
+    print(xs.readU32LE(0), xs.readU32LE(1), xs.readU32LE(len(xs) - 4))
+    print(xs.readU32BE(0), xs.readU32BE(1), xs.readU32BE(len(xs) - 4))
+    print(xs.readI32LE(0), xs.readI32LE(1), xs.readI32LE(len(xs) - 4))
+    print(xs.readI32BE(0), xs.readI32BE(1), xs.readI32BE(len(xs) - 4))
+    print(xs.readU64LE(0), xs.readU64LE(1), xs.readU64LE(len(xs) - 8))
+    print(xs.readU64BE(0), xs.readU64BE(1), xs.readU64BE(len(xs) - 8))
+    print(xs.readI64LE(0), xs.readI64LE(1), xs.readI64LE(len(xs) - 8))
+    print(xs.readI64BE(0), xs.readI64BE(1), xs.readI64BE(len(xs) - 8))
+}
+fn inWritableView(xs: MutSlice<u8>) {
+    print(xs.readU16LE(0), xs.readU16LE(1), xs.readU16LE(len(xs) - 2))
+    print(xs.readU16BE(0), xs.readU16BE(1), xs.readU16BE(len(xs) - 2))
+    print(xs.readI16LE(0), xs.readI16LE(1), xs.readI16LE(len(xs) - 2))
+    print(xs.readI16BE(0), xs.readI16BE(1), xs.readI16BE(len(xs) - 2))
+    print(xs.readU32LE(0), xs.readU32LE(1), xs.readU32LE(len(xs) - 4))
+    print(xs.readU32BE(0), xs.readU32BE(1), xs.readU32BE(len(xs) - 4))
+    print(xs.readI32LE(0), xs.readI32LE(1), xs.readI32LE(len(xs) - 4))
+    print(xs.readI32BE(0), xs.readI32BE(1), xs.readI32BE(len(xs) - 4))
+    print(xs.readU64LE(0), xs.readU64LE(1), xs.readU64LE(len(xs) - 8))
+    print(xs.readU64BE(0), xs.readU64BE(1), xs.readU64BE(len(xs) - 8))
+    print(xs.readI64LE(0), xs.readI64LE(1), xs.readI64LE(len(xs) - 8))
+    print(xs.readI64BE(0), xs.readI64BE(1), xs.readI64BE(len(xs) - 8))
+}
+
+const bytes: Array<u8> = [0x81, 0x02, 0x93, 0x14, 0xA5, 0x36, 0xC7, 0x58, 0xE9, 0x7A, 0xFB]
+var padded: Array<u8> = [0x7F, 0x80]
+for (byte in bytes) { padded.push(byte) }
+padded.push(0x80)
+inArray(bytes)
+inView(padded[2:-1])
+fn lend(xs: ref Array<u8>) { inWritableView(xs[2:-1]) }
+lend(ref padded)

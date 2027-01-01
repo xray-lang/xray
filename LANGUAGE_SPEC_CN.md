@@ -1089,7 +1089,7 @@ var c: Array<string> = []         // 显式空数组
 
 切片使用显式目标视图类型。`array[start:end]` 或 `fixedArray[start:end]` 可形成共享视图；形成 `MutSlice<T>` 还要求 owner 是独占可写 place，并在视图产生前完成必要的 COW 分离。字符串字节视图 `str.bytes()` 是 `Slice<u8>`，不能用于修改字符串。
 
-`len(view)` 读取长度，`view[i]` 读取元素；只有 `MutSlice<T>` 允许 `view[i] = value`，写入对应 owner 的逻辑值。视图不提供成员方法或 `.length`。从 `const` owner 派生的视图只能只读；类型位置不接受 `const T`；只读视图使用 `Slice<T>`，可写视图使用 `MutSlice<T>`。
+`len(view)` 读取长度，`view[i]` 读取元素；只有 `MutSlice<T>` 允许 `view[i] = value`，写入对应 owner 的逻辑值。除字节视图的整数读写方法（§14.6.1）外，视图不提供成员方法，也没有 `.length`。从 `const` owner 派生的视图只能只读；类型位置不接受 `const T`；只读视图使用 `Slice<T>`，可写视图使用 `MutSlice<T>`。
 
 owner 必须是可证明存活的具名局部 place、参数或 receiver 字段路径，以及由它们经字段、下标或 `!` 到达的位置，不能借用临时值。嵌套投影保护所属根及必要路径。两个下标或键不证明两个元素不同，因此一个元素被借用时，同一数组的其他元素也不能修改。
 
@@ -8507,6 +8507,40 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 ### 14.6 `Array<u8>`
 
 `Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。它没有单独的类型声明；工具不要把它当成另一套与 Array 同构的独立 API。
+
+### 14.6.1 字节中的整数
+
+`Array<u8>`、`Slice<u8>` 和 `MutSlice<u8>` 可以直接读写多字节整数。方法名依次写明动作、符号（`U` 无符号，`I` 有符号）、位宽（16、32、64）和字节序：`LE` 从最低字节开始，`BE` 从最高字节开始。每种动作因此有 12 个方法，下表以 `U32BE` 为例。
+
+| 方法 | 接收者 | 说明 |
+|---|---|---|
+| `readU32BE(pos: i64) -> u32` | `Array<u8>`、`Slice<u8>`、`MutSlice<u8>` | 读出从 `pos` 开始的整数 |
+| `writeU32BE(pos: i64, value: u32)` | `Array<u8>`、`MutSlice<u8>` | 覆盖从 `pos` 开始的字节，长度不变 |
+| `pushU32BE(value: u32)` | `Array<u8>` | 在末尾追加整数的各个字节 |
+
+`value` 的类型就是方法名写明的类型，不从其他整数隐式转换：写 `length as u16`。`pos` 不要求对齐，负数也不从末尾计数。整数必须完整落在范围内，即 `0 <= pos` 且 `pos` 加字节数不超过 `len`，否则以 `E0430` panic；写入会在改动任何字节之前 panic。元素不是 `u8` 的数组和视图没有这些方法（`E0380`）。单个字节直接用下标读写。
+
+<!-- xr-source:example integers-in-bytes -->
+```xray @run
+fn packet(id: u16, body: Array<u8>) -> Array<u8> {
+    var out: Array<u8> = []
+    out.pushU16BE(id)
+    out.pushU32BE(0)                          // 长度稍后填入
+    for (byte in body) { out.push(byte) }
+    out.writeU32BE(2, len(body) as u32)
+    return out
+}
+
+const bytes = packet(0x0102, [7, 8, 9])
+const header: Slice<u8> = bytes[:6]
+print(bytes)                                  // [1, 2, 0, 0, 0, 3, 7, 8, 9]
+print(header.readU16BE(0), header.readU32BE(2))  // 258 3
+```
+```output
+[1, 2, 0, 0, 0, 3, 7, 8, 9]
+258 3
+```
+<!-- /xr-source -->
 
 ### 14.7 `Array<T>` 方法
 

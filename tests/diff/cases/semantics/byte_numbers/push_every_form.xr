@@ -1,0 +1,25 @@
+// Each call makes the array longer by the width of its number.
+
+var bytes16: Array<u8> = [0xEE]
+bytes16.pushU16LE(37282)
+bytes16.pushU16BE(37282)
+bytes16.pushI16LE(-28254)
+bytes16.pushI16BE(-28254)
+print(bytes16)
+
+var bytes32: Array<u8> = [0xEE]
+bytes32.pushU32LE(2443359172)
+bytes32.pushU32BE(2443359172)
+bytes32.pushI32LE(-1851608124)
+bytes32.pushI32BE(-1851608124)
+print(bytes32)
+
+var bytes64: Array<u8> = [0xEE]
+bytes64.pushU64LE(10494147739710322456)
+bytes64.pushU64BE(10494147739710322456)
+print(bytes64)
+
+var signed64: Array<u8> = [0xEE]
+signed64.pushI64LE(-7952596333999229160)
+signed64.pushI64BE(-7952596333999229160)
+print(signed64)

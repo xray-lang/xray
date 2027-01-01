@@ -1,0 +1,3 @@
+const xs: Array<i64> = [1, 2]
+const view: Slice<i64> = xs[:]
+print(view.readU16BE(0))

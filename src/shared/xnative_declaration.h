@@ -47,7 +47,8 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_BUFFER_STORAGE = 28,
     XR_NATIVE_DECLARATION_BUFFER_MUT_PTR = 29,
     XR_NATIVE_DECLARATION_BUFFER_PTR = 30,
-    XR_NATIVE_DECLARATION_TRY_SEND_RESULT = 31 } XrNativeDeclarationId;
+    XR_NATIVE_DECLARATION_TRY_SEND_RESULT = 31,
+    XR_NATIVE_DECLARATION_SLICE = 32, XR_NATIVE_DECLARATION_MUT_SLICE = 33 } XrNativeDeclarationId;
 /* The answer to a channel operation has one type parameter, the message type.
  * Each of its variants carries one message or nothing. */
 typedef struct XrNativeChannelResult {
@@ -66,8 +67,9 @@ static inline XrNativeChannelResult xr_native_channel_result(uint32_t id) {
 /* A type as a declaration writes it. */
 typedef enum XrNativeShapeKind {
     XR_NATIVE_SHAPE_NONE,
-    XR_NATIVE_SHAPE_UNIT, XR_NATIVE_SHAPE_NEVER, XR_NATIVE_SHAPE_BOOL, XR_NATIVE_SHAPE_I64, XR_NATIVE_SHAPE_U8,
-    XR_NATIVE_SHAPE_U32, XR_NATIVE_SHAPE_F64, XR_NATIVE_SHAPE_RUNE, XR_NATIVE_SHAPE_STRING,
+    XR_NATIVE_SHAPE_UNIT, XR_NATIVE_SHAPE_NEVER, XR_NATIVE_SHAPE_BOOL, XR_NATIVE_SHAPE_I64, XR_NATIVE_SHAPE_I32,
+    XR_NATIVE_SHAPE_I16, XR_NATIVE_SHAPE_U64, XR_NATIVE_SHAPE_U32, XR_NATIVE_SHAPE_U16, XR_NATIVE_SHAPE_U8,
+    XR_NATIVE_SHAPE_F64, XR_NATIVE_SHAPE_RUNE, XR_NATIVE_SHAPE_STRING,
     XR_NATIVE_SHAPE_SELF,      /* the type of the receiver */
     XR_NATIVE_SHAPE_PARAMETER, /* a type parameter of the receiver, by its position */
     XR_NATIVE_SHAPE_OWN,       /* a type parameter of the member, by its position; a callback decides it */
@@ -124,6 +126,9 @@ typedef struct XrNativeMemberDeclaration {
     const char *function, *brief, *library;
     const XrNativeForm *forms;
     uint32_t form_count;
+    /* The type of the elements that a receiver has to hold to have this member,
+     * or zero for a member that every receiver of the type has. */
+    uint32_t element;
 } XrNativeMemberDeclaration;
 /* Internal storage classes are named only by the standard module that owns
  * them. A buffer carrier names the distinguished buffer type; a nominal carrier

@@ -17,6 +17,11 @@ import gen_api_inventory as inventory  # noqa: E402
 import gen_native_declarations as declarations  # noqa: E402
 
 
+def byte_numbers(*verbs: str) -> set[str]:
+    return {f"{verb}{sign}{width}{order}" for verb in verbs for sign in "UI" for width in (16, 32, 64)
+            for order in ("LE", "BE")}
+
+
 class NativeDeclarationInventoryTest(unittest.TestCase):
     def test_source_fingerprints_ignore_checkout_line_endings(self) -> None:
         inputs = [path for relative in ('stdlib', 'tools/stdlibgen')
@@ -56,13 +61,22 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             "indexOf", "contains", "join", "reverse", "sort", "map", "filter",
             "reduce", "forEach", "find", "findIndex", "every", "some", "fill",
             "toString", "iterator", "entriesIterator", "entries", "appendFrom", "repeatFrom",
-        }
+        } | byte_numbers("read", "write", "push")
         members = [entry for entry in self.items if entry["kind"] != "type"]
         self.assertEqual(len(expected), len(members))
         self.assertEqual(expected, {entry["name"] for entry in members})
         declaration = next(entry for entry in self.items if entry["kind"] == "type")
         self.assertEqual("Array<T>", declaration["signature"])
         self.assertEqual("struct", declaration["declaration_kind"])
+
+    def test_byte_numbers_belong_to_arrays_and_views_of_bytes(self) -> None:
+        for name, verbs in (("Slice", ("read",)), ("MutSlice", ("read", "write")), ("Array", ("read", "write", "push"))):
+            members = {entry["name"]: entry for entry in inventory.collect_native_types(ROOT)
+                       if entry["namespace"] == name and entry.get("receiver_type") == f"{name}<u8>"}
+            with self.subTest(name=name):
+                self.assertEqual(set(members), byte_numbers(*verbs))
+                self.assertEqual(members["readI32BE"]["signature"], "(pos: i64): i32")
+                self.assertTrue(all(entry["xir_admitted"] for entry in members.values()))
 
     def test_binary64_conversions_are_admitted(self) -> None:
         entries = [entry for entry in inventory.collect_native_types(ROOT)
@@ -112,8 +126,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("every", "NONE", "read"),
             ("some", "NONE", "read"),
         )
-        self.assertEqual(len(expected), len(admitted))
-        self.assertEqual({row[0] for row in expected}, set(admitted))
+        numbers = byte_numbers("read", "write", "push")
+        self.assertEqual(len(expected) + len(numbers), len(admitted))
+        self.assertEqual({row[0] for row in expected} | numbers, set(admitted))
         for name, operation, receiver in expected:
             with self.subTest(name=name):
                 entry = admitted[name]

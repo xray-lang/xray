@@ -1099,7 +1099,7 @@ The old `[N]T` syntax is not part of the Xray language.
 
 Slicing uses an explicit target view type. `array[start:end]` and `fixedArray[start:end]` may form shared views. Forming a `MutSlice<T>` additionally requires an exclusively writable owner place and completion of any necessary COW detachment before publishing the view. The string byte view `str.bytes()` is a `Slice<u8>` and cannot mutate the string.
 
-`len(view)` reads the length and `view[i]` reads an element. Only `MutSlice<T>` permits `view[i] = value`, which updates the owner's logical value. Views have no member methods or `.length`. A view derived from a `const` owner is read-only; type positions reject `const T`: read-only views use `Slice<T>` and writable views use `MutSlice<T>`.
+`len(view)` reads the length and `view[i]` reads an element. Only `MutSlice<T>` permits `view[i] = value`, which updates the owner's logical value. Apart from the methods of byte views that read and write integers (§14.6.1), views have no member methods, and no `.length`. A view derived from a `const` owner is read-only; type positions reject `const T`: read-only views use `Slice<T>` and writable views use `MutSlice<T>`.
 
 An owner must be a named local place, parameter, or receiver field path with a proven lifetime, or a place reached from one through fields, indexes, or `!`; a temporary cannot be borrowed. Nested projections protect their root and the necessary access path. Two indexes or keys do not prove that two elements differ, so while one element is borrowed the other elements of the same array cannot be modified either.
 
@@ -8565,6 +8565,40 @@ Strings do not support integer indexing or the slice operator; use `s.runes().nt
 ### 14.6 `Array<u8>`
 
 `Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. It has no type declaration of its own; tooling should not treat it as a second, Array-isomorphic API surface.
+
+### 14.6.1 Integers in Bytes
+
+`Array<u8>`, `Slice<u8>` and `MutSlice<u8>` read and write integers of several bytes directly. The name of a method says what it does, the sign (`U` unsigned, `I` signed), the width (16, 32, 64) and the byte order: `LE` starts with the lowest byte, `BE` with the highest. Each action therefore has 12 methods; the table shows `U32BE`.
+
+| Method | Receiver | Description |
+|---|---|---|
+| `readU32BE(pos: i64) -> u32` | `Array<u8>`, `Slice<u8>`, `MutSlice<u8>` | reads the integer that starts at `pos` |
+| `writeU32BE(pos: i64, value: u32)` | `Array<u8>`, `MutSlice<u8>` | overwrites the bytes from `pos` on; the length stays |
+| `pushU32BE(value: u32)` | `Array<u8>` | appends the bytes of the integer |
+
+`value` has exactly the type that the name says, without an implicit conversion from another integer: write `length as u16`. `pos` needs no alignment, and a negative one does not count from the end. The whole integer has to fit, which means `0 <= pos` and `pos` plus the number of bytes at most `len`; anything else panics with `E0430`, and a write panics before it changes a byte. Arrays and views of other elements do not have these methods (`E0380`). A single byte is read and written through an index.
+
+<!-- xr-source:example integers-in-bytes -->
+```xray @run
+fn packet(id: u16, body: Array<u8>) -> Array<u8> {
+    var out: Array<u8> = []
+    out.pushU16BE(id)
+    out.pushU32BE(0)                          // the length follows below
+    for (byte in body) { out.push(byte) }
+    out.writeU32BE(2, len(body) as u32)
+    return out
+}
+
+const bytes = packet(0x0102, [7, 8, 9])
+const header: Slice<u8> = bytes[:6]
+print(bytes)                                  // [1, 2, 0, 0, 0, 3, 7, 8, 9]
+print(header.readU16BE(0), header.readU32BE(2))  // 258 3
+```
+```output
+[1, 2, 0, 0, 0, 3, 7, 8, 9]
+258 3
+```
+<!-- /xr-source -->
 
 ### 14.7 `Array<T>` Methods
 

@@ -1,0 +1,85 @@
+// Nothing beside a number changes, and the last one ends with the last byte there is.
+fn unsignedArray16(xs: ref Array<u8>, value: u16, pos: i64, high: bool) {
+    if (high) { xs.writeU16BE(pos, value) } else { xs.writeU16LE(pos, value) }
+}
+fn signedArray16(xs: ref Array<u8>, value: i16, pos: i64, high: bool) {
+    if (high) { xs.writeI16BE(pos, value) } else { xs.writeI16LE(pos, value) }
+}
+fn unsignedArray32(xs: ref Array<u8>, value: u32, pos: i64, high: bool) {
+    if (high) { xs.writeU32BE(pos, value) } else { xs.writeU32LE(pos, value) }
+}
+fn signedArray32(xs: ref Array<u8>, value: i32, pos: i64, high: bool) {
+    if (high) { xs.writeI32BE(pos, value) } else { xs.writeI32LE(pos, value) }
+}
+fn unsignedArray64(xs: ref Array<u8>, value: u64, pos: i64, high: bool) {
+    if (high) { xs.writeU64BE(pos, value) } else { xs.writeU64LE(pos, value) }
+}
+fn signedArray64(xs: ref Array<u8>, value: i64, pos: i64, high: bool) {
+    if (high) { xs.writeI64BE(pos, value) } else { xs.writeI64LE(pos, value) }
+}
+fn unsignedView16(xs: MutSlice<u8>, value: u16, pos: i64, high: bool) {
+    if (high) { xs.writeU16BE(pos, value) } else { xs.writeU16LE(pos, value) }
+}
+fn signedView16(xs: MutSlice<u8>, value: i16, pos: i64, high: bool) {
+    if (high) { xs.writeI16BE(pos, value) } else { xs.writeI16LE(pos, value) }
+}
+fn unsignedView32(xs: MutSlice<u8>, value: u32, pos: i64, high: bool) {
+    if (high) { xs.writeU32BE(pos, value) } else { xs.writeU32LE(pos, value) }
+}
+fn signedView32(xs: MutSlice<u8>, value: i32, pos: i64, high: bool) {
+    if (high) { xs.writeI32BE(pos, value) } else { xs.writeI32LE(pos, value) }
+}
+fn unsignedView64(xs: MutSlice<u8>, value: u64, pos: i64, high: bool) {
+    if (high) { xs.writeU64BE(pos, value) } else { xs.writeU64LE(pos, value) }
+}
+fn signedView64(xs: MutSlice<u8>, value: i64, pos: i64, high: bool) {
+    if (high) { xs.writeI64BE(pos, value) } else { xs.writeI64LE(pos, value) }
+}
+
+for (view in [false, true]) {
+    var xs: Array<u8> = [0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE]
+    for (high in [false, true]) {
+        for (pos in [1, 9]) {
+            if (view) { unsignedView16(xs[:], 37282, pos, high) } else { unsignedArray16(ref xs, 37282, pos, high) }
+            print(xs)
+        }
+    }
+    for (high in [false, true]) {
+        for (pos in [1, 9]) {
+            if (view) { signedView16(xs[:], -28254, pos, high) } else { signedArray16(ref xs, -28254, pos, high) }
+            print(xs)
+        }
+    }
+}
+
+for (view in [false, true]) {
+    var xs: Array<u8> = [0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE]
+    for (high in [false, true]) {
+        for (pos in [1, 7]) {
+            if (view) { unsignedView32(xs[:], 2443359172, pos, high) } else { unsignedArray32(ref xs, 2443359172, pos, high) }
+            print(xs)
+        }
+    }
+    for (high in [false, true]) {
+        for (pos in [1, 7]) {
+            if (view) { signedView32(xs[:], -1851608124, pos, high) } else { signedArray32(ref xs, -1851608124, pos, high) }
+            print(xs)
+        }
+    }
+}
+
+for (view in [false, true]) {
+    var xs: Array<u8> = [0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE]
+    for (high in [false, true]) {
+        for (pos in [1, 3]) {
+            if (view) { unsignedView64(xs[:], 10494147739710322456, pos, high) } else { unsignedArray64(ref xs, 10494147739710322456, pos, high) }
+            print(xs)
+        }
+    }
+    for (high in [false, true]) {
+        for (pos in [1, 3]) {
+            if (view) { signedView64(xs[:], -7952596333999229160, pos, high) } else { signedArray64(ref xs, -7952596333999229160, pos, high) }
+            print(xs)
+        }
+    }
+}

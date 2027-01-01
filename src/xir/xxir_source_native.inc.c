@@ -81,8 +81,12 @@ static bool source_native_shape_type(SourceContext *ctx, uint32_t shape, XrXirTy
     case XR_NATIVE_SHAPE_NEVER: *type = XR_XIR_NEVER; return true;
     case XR_NATIVE_SHAPE_BOOL: *type = XR_XIR_BOOL; return true;
     case XR_NATIVE_SHAPE_SELF: case XR_NATIVE_SHAPE_I64: *type = XR_XIR_I64; return true;
-    case XR_NATIVE_SHAPE_U8: *type = XR_XIR_U8; return true;
+    case XR_NATIVE_SHAPE_I32: *type = XR_XIR_I32; return true;
+    case XR_NATIVE_SHAPE_I16: *type = XR_XIR_I16; return true;
+    case XR_NATIVE_SHAPE_U64: *type = XR_XIR_U64; return true;
     case XR_NATIVE_SHAPE_U32: *type = XR_XIR_U32; return true;
+    case XR_NATIVE_SHAPE_U16: *type = XR_XIR_U16; return true;
+    case XR_NATIVE_SHAPE_U8: *type = XR_XIR_U8; return true;
     case XR_NATIVE_SHAPE_F64: *type = XR_XIR_F64; return true;
     case XR_NATIVE_SHAPE_RUNE: *type = XR_XIR_RUNE; return true;
     case XR_NATIVE_SHAPE_STRING: *type = XR_XIR_STRING; return true;

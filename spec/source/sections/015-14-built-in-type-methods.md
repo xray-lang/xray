@@ -122,6 +122,40 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 `Array<u8>` 是可直接使用的 `Array` 具体化，构造由 `Array<u8>(n)` / `Array<u8>(n, fill)` 等内置路径处理。它的 `toString()` 与所有 Array 一样返回容器格式；文本解码必须显式使用 `string.fromUtf8(bytes[:])` 或 `string.fromUtf8Lossy(bytes[:])`。它没有单独的类型声明；工具不要把它当成另一套与 Array 同构的独立 API。
 
+### 14.6.1 字节中的整数
+
+`Array<u8>`、`Slice<u8>` 和 `MutSlice<u8>` 可以直接读写多字节整数。方法名依次写明动作、符号（`U` 无符号，`I` 有符号）、位宽（16、32、64）和字节序：`LE` 从最低字节开始，`BE` 从最高字节开始。每种动作因此有 12 个方法，下表以 `U32BE` 为例。
+
+| 方法 | 接收者 | 说明 |
+|---|---|---|
+| `readU32BE(pos: i64) -> u32` | `Array<u8>`、`Slice<u8>`、`MutSlice<u8>` | 读出从 `pos` 开始的整数 |
+| `writeU32BE(pos: i64, value: u32)` | `Array<u8>`、`MutSlice<u8>` | 覆盖从 `pos` 开始的字节，长度不变 |
+| `pushU32BE(value: u32)` | `Array<u8>` | 在末尾追加整数的各个字节 |
+
+`value` 的类型就是方法名写明的类型，不从其他整数隐式转换：写 `length as u16`。`pos` 不要求对齐，负数也不从末尾计数。整数必须完整落在范围内，即 `0 <= pos` 且 `pos` 加字节数不超过 `len`，否则以 `E0430` panic；写入会在改动任何字节之前 panic。元素不是 `u8` 的数组和视图没有这些方法（`E0380`）。单个字节直接用下标读写。
+
+<!-- xr-source:example integers-in-bytes -->
+```xray @id=integers-in-bytes @run
+fn packet(id: u16, body: Array<u8>) -> Array<u8> {
+    var out: Array<u8> = []
+    out.pushU16BE(id)
+    out.pushU32BE(0)                          // 长度稍后填入
+    for (byte in body) { out.push(byte) }
+    out.writeU32BE(2, len(body) as u32)
+    return out
+}
+
+const bytes = packet(0x0102, [7, 8, 9])
+const header: Slice<u8> = bytes[:6]
+print(bytes)                                  // [1, 2, 0, 0, 0, 3, 7, 8, 9]
+print(header.readU16BE(0), header.readU32BE(2))  // 258 3
+```
+```output
+[1, 2, 0, 0, 0, 3, 7, 8, 9]
+258 3
+```
+<!-- /xr-source -->
+
 ### 14.7 `Array<T>` 方法
 
 `Array<T>` 是可增长值类型，T 必须可复制且可保存。普通赋值、保存参数、索引读和返回遵循逻辑副本语义；共享 backing 不授予修改其他副本的权限。容器存储本身不要求 T 可比较、可哈希或可字符串化，相关方法另按各自合同准入。
@@ -622,6 +656,40 @@ Strings do not support integer indexing or the slice operator; use `s.runes().nt
 ### 14.6 `Array<u8>`
 
 `Array<u8>` is a directly available specialization of `Array`; construction is handled via builtin paths such as `Array<u8>(n)` / `Array<u8>(n, fill)`. Its `toString()` uses the same container formatting as every Array; decode text explicitly with `string.fromUtf8(bytes[:])` or `string.fromUtf8Lossy(bytes[:])`. It has no type declaration of its own; tooling should not treat it as a second, Array-isomorphic API surface.
+
+### 14.6.1 Integers in Bytes
+
+`Array<u8>`, `Slice<u8>` and `MutSlice<u8>` read and write integers of several bytes directly. The name of a method says what it does, the sign (`U` unsigned, `I` signed), the width (16, 32, 64) and the byte order: `LE` starts with the lowest byte, `BE` with the highest. Each action therefore has 12 methods; the table shows `U32BE`.
+
+| Method | Receiver | Description |
+|---|---|---|
+| `readU32BE(pos: i64) -> u32` | `Array<u8>`, `Slice<u8>`, `MutSlice<u8>` | reads the integer that starts at `pos` |
+| `writeU32BE(pos: i64, value: u32)` | `Array<u8>`, `MutSlice<u8>` | overwrites the bytes from `pos` on; the length stays |
+| `pushU32BE(value: u32)` | `Array<u8>` | appends the bytes of the integer |
+
+`value` has exactly the type that the name says, without an implicit conversion from another integer: write `length as u16`. `pos` needs no alignment, and a negative one does not count from the end. The whole integer has to fit, which means `0 <= pos` and `pos` plus the number of bytes at most `len`; anything else panics with `E0430`, and a write panics before it changes a byte. Arrays and views of other elements do not have these methods (`E0380`). A single byte is read and written through an index.
+
+<!-- xr-source:example integers-in-bytes -->
+```xray @id=integers-in-bytes @run
+fn packet(id: u16, body: Array<u8>) -> Array<u8> {
+    var out: Array<u8> = []
+    out.pushU16BE(id)
+    out.pushU32BE(0)                          // the length follows below
+    for (byte in body) { out.push(byte) }
+    out.writeU32BE(2, len(body) as u32)
+    return out
+}
+
+const bytes = packet(0x0102, [7, 8, 9])
+const header: Slice<u8> = bytes[:6]
+print(bytes)                                  // [1, 2, 0, 0, 0, 3, 7, 8, 9]
+print(header.readU16BE(0), header.readU32BE(2))  // 258 3
+```
+```output
+[1, 2, 0, 0, 0, 3, 7, 8, 9]
+258 3
+```
+<!-- /xr-source -->
 
 ### 14.7 `Array<T>` Methods
 

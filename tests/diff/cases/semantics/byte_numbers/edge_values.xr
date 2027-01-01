@@ -1,0 +1,17 @@
+// The smallest and the largest number of each width come back as they were written.
+var xs: Array<u8> = []
+xs.pushU16LE(65535)
+xs.pushI16BE(-32768)
+xs.pushI16LE(32767)
+xs.pushU32BE(4294967295)
+xs.pushI32LE(-2147483648)
+xs.pushI32BE(2147483647)
+xs.pushU64LE(18446744073709551615)
+xs.pushI64BE(-9223372036854775808)
+xs.pushI64LE(9223372036854775807)
+print(xs.readU16LE(0), xs.readI16BE(2), xs.readI16LE(4), xs.readI16LE(0))
+print(xs.readU32BE(6), xs.readI32LE(10), xs.readI32BE(14), xs.readI32BE(6))
+print(xs.readU64LE(18), xs.readI64BE(26), xs.readI64LE(34), xs.readI64LE(18))
+xs.writeU64BE(18, 0)
+xs.writeI16LE(0, -1)
+print(xs.readU64LE(18), xs.readU16BE(0), xs.readU32BE(6), len(xs))

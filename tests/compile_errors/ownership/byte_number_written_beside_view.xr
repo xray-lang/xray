@@ -1,0 +1,7 @@
+fn edit() {
+    var xs: Array<u8> = [1, 2, 3, 4]
+    const view: Slice<u8> = xs[:]
+    xs.writeU16BE(0, 9)
+    print(view.readU16BE(0))
+}
+edit()

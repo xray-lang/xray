@@ -18,7 +18,8 @@ static const XrNativeTypeDeclaration *native_of(HirTyper *t, XrHirTypeId type) {
         {XR_XIR_TYPE_ARRAY, XR_NATIVE_DECLARATION_ARRAY}, {XR_XIR_TYPE_MAP, XR_NATIVE_DECLARATION_MAP},
         {XR_XIR_TYPE_SET, XR_NATIVE_DECLARATION_SET}, {XR_XIR_TYPE_ATOMIC, XR_NATIVE_DECLARATION_ATOMIC},
         {XR_XIR_TYPE_ITERATOR, XR_NATIVE_DECLARATION_ITERATOR}, {XR_XIR_TYPE_SENDER, XR_NATIVE_DECLARATION_SENDER},
-        {XR_XIR_TYPE_RECEIVER, XR_NATIVE_DECLARATION_RECEIVER},
+        {XR_XIR_TYPE_RECEIVER, XR_NATIVE_DECLARATION_RECEIVER}, {XR_XIR_TYPE_SLICE, XR_NATIVE_DECLARATION_SLICE},
+        {XR_XIR_TYPE_MUT_SLICE, XR_NATIVE_DECLARATION_MUT_SLICE},
     };
     const XrXirTypeNode *node = xr_hir_pool_node(t->tree, type);
     uint32_t id = 0;
@@ -39,11 +40,14 @@ static const XrNativeTypeDeclaration *native_of(HirTyper *t, XrHirTypeId type) {
 
 /* The member of a value of a built-in type, which `member` then names. Only
  * the library uses a private one. */
+static XrHirTypeId declared_type(HirTyper *t, XrHirTypeId self, XrHirTypeId own, uint32_t type);
 static const XrNativeMemberDeclaration *native_member(HirTyper *t, XrHirTypeId type, XrHirMemberName *member) {
     const XrNativeTypeDeclaration *native = native_of(t, type);
     const XrNativeMemberDeclaration *found =
         native ? xr_native_declaration_member(native, text_at(t, member->name)) : NULL;
     if (!found || found->is_static || (!found->is_public && !t->tree->input.modules[t->here.module].library))
+        return NULL;
+    if (found->element && xr_hir_pool_element(t->tree, type) != declared_type(t, 0, 0, found->element))
         return NULL;
     member->native_type = native->id;
     member->native = found->id;
@@ -59,7 +63,9 @@ static XrHirTypeId array_of(HirTyper *t, XrHirTypeId element) {
 static XrHirTypeId declared_type(HirTyper *t, XrHirTypeId self, XrHirTypeId own, uint32_t type) {
     static const uint8_t plain[] = {
         [XR_NATIVE_SHAPE_UNIT] = XR_XIR_UNIT, [XR_NATIVE_SHAPE_NEVER] = XR_XIR_NEVER, [XR_NATIVE_SHAPE_BOOL] = XR_XIR_BOOL,
-        [XR_NATIVE_SHAPE_I64] = XR_XIR_I64, [XR_NATIVE_SHAPE_U8] = XR_XIR_U8, [XR_NATIVE_SHAPE_U32] = XR_XIR_U32,
+        [XR_NATIVE_SHAPE_I64] = XR_XIR_I64, [XR_NATIVE_SHAPE_I32] = XR_XIR_I32, [XR_NATIVE_SHAPE_I16] = XR_XIR_I16,
+        [XR_NATIVE_SHAPE_U64] = XR_XIR_U64, [XR_NATIVE_SHAPE_U32] = XR_XIR_U32, [XR_NATIVE_SHAPE_U16] = XR_XIR_U16,
+        [XR_NATIVE_SHAPE_U8] = XR_XIR_U8,
         [XR_NATIVE_SHAPE_F64] = XR_XIR_F64, [XR_NATIVE_SHAPE_RUNE] = XR_XIR_RUNE, [XR_NATIVE_SHAPE_STRING] = XR_XIR_STRING,
     };
     static const uint8_t made[] = {

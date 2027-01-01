@@ -1,0 +1,151 @@
+// The members of a writable view of bytes that read whole numbers and store them in
+// place. The name says the width, the sign and the order of the bytes: LE starts
+// with the lowest one. A program that does not call them does not load them.
+
+// Takes the byte where a number starts, which asks whether there is one.
+fn checkStart(first: u8) {}
+
+// Both ends are read first, so a number that does not fit ends the program at the
+// first byte that is missing. The bytes between them then need no check of their
+// own, and the whole read becomes one load.
+export fn readU16LE(xs: MutSlice<u8>, pos: i64) -> u16 {
+    const first = xs[pos] as u16
+    const last = xs[pos + 1] as u16
+    return first | (last << 8)
+}
+
+export fn readU16BE(xs: MutSlice<u8>, pos: i64) -> u16 {
+    const first = xs[pos] as u16
+    const last = xs[pos + 1] as u16
+    return (first << 8) | last
+}
+
+export fn readU32LE(xs: MutSlice<u8>, pos: i64) -> u32 {
+    const first = xs[pos] as u32
+    const last = xs[pos + 3] as u32
+    return first | ((xs[pos + 1] as u32) << 8) | ((xs[pos + 2] as u32) << 16) | (last << 24)
+}
+
+export fn readU32BE(xs: MutSlice<u8>, pos: i64) -> u32 {
+    const first = xs[pos] as u32
+    const last = xs[pos + 3] as u32
+    return (first << 24) | ((xs[pos + 1] as u32) << 16) | ((xs[pos + 2] as u32) << 8) | last
+}
+
+export fn readU64LE(xs: MutSlice<u8>, pos: i64) -> u64 {
+    const first = xs[pos] as u64
+    const last = xs[pos + 7] as u64
+    return first | ((xs[pos + 1] as u64) << 8) | ((xs[pos + 2] as u64) << 16) | ((xs[pos + 3] as u64) << 24) |
+        ((xs[pos + 4] as u64) << 32) | ((xs[pos + 5] as u64) << 40) | ((xs[pos + 6] as u64) << 48) |
+        (last << 56)
+}
+
+export fn readU64BE(xs: MutSlice<u8>, pos: i64) -> u64 {
+    const first = xs[pos] as u64
+    const last = xs[pos + 7] as u64
+    return (first << 56) | ((xs[pos + 1] as u64) << 48) | ((xs[pos + 2] as u64) << 40) |
+        ((xs[pos + 3] as u64) << 32) | ((xs[pos + 4] as u64) << 24) | ((xs[pos + 5] as u64) << 16) |
+        ((xs[pos + 6] as u64) << 8) | last
+}
+
+export fn readI16LE(xs: MutSlice<u8>, pos: i64) -> i16 {
+    return readU16LE(xs, pos) as i16
+}
+
+export fn readI16BE(xs: MutSlice<u8>, pos: i64) -> i16 {
+    return readU16BE(xs, pos) as i16
+}
+
+export fn readI32LE(xs: MutSlice<u8>, pos: i64) -> i32 {
+    return readU32LE(xs, pos) as i32
+}
+
+export fn readI32BE(xs: MutSlice<u8>, pos: i64) -> i32 {
+    return readU32BE(xs, pos) as i32
+}
+
+export fn readI64LE(xs: MutSlice<u8>, pos: i64) -> i64 {
+    return readU64LE(xs, pos) as i64
+}
+
+export fn readI64BE(xs: MutSlice<u8>, pos: i64) -> i64 {
+    return readU64BE(xs, pos) as i64
+}
+
+// The first byte is read and the last one written before any other, so a number
+// that does not fit ends the program before a byte has changed.
+export fn writeU16LE(xs: MutSlice<u8>, pos: i64, value: u16) -> () {
+    checkStart(xs[pos])
+    xs[pos + 1] = ((value >> 8) & 255) as u8
+    xs[pos] = (value & 255) as u8
+}
+
+export fn writeU16BE(xs: MutSlice<u8>, pos: i64, value: u16) -> () {
+    checkStart(xs[pos])
+    xs[pos + 1] = (value & 255) as u8
+    xs[pos] = ((value >> 8) & 255) as u8
+}
+
+export fn writeU32LE(xs: MutSlice<u8>, pos: i64, value: u32) -> () {
+    checkStart(xs[pos])
+    xs[pos + 3] = ((value >> 24) & 255) as u8
+    xs[pos] = (value & 255) as u8
+    xs[pos + 1] = ((value >> 8) & 255) as u8
+    xs[pos + 2] = ((value >> 16) & 255) as u8
+}
+
+export fn writeU32BE(xs: MutSlice<u8>, pos: i64, value: u32) -> () {
+    checkStart(xs[pos])
+    xs[pos + 3] = (value & 255) as u8
+    xs[pos] = ((value >> 24) & 255) as u8
+    xs[pos + 1] = ((value >> 16) & 255) as u8
+    xs[pos + 2] = ((value >> 8) & 255) as u8
+}
+
+export fn writeU64LE(xs: MutSlice<u8>, pos: i64, value: u64) -> () {
+    checkStart(xs[pos])
+    xs[pos + 7] = ((value >> 56) & 255) as u8
+    xs[pos] = (value & 255) as u8
+    xs[pos + 1] = ((value >> 8) & 255) as u8
+    xs[pos + 2] = ((value >> 16) & 255) as u8
+    xs[pos + 3] = ((value >> 24) & 255) as u8
+    xs[pos + 4] = ((value >> 32) & 255) as u8
+    xs[pos + 5] = ((value >> 40) & 255) as u8
+    xs[pos + 6] = ((value >> 48) & 255) as u8
+}
+
+export fn writeU64BE(xs: MutSlice<u8>, pos: i64, value: u64) -> () {
+    checkStart(xs[pos])
+    xs[pos + 7] = (value & 255) as u8
+    xs[pos] = ((value >> 56) & 255) as u8
+    xs[pos + 1] = ((value >> 48) & 255) as u8
+    xs[pos + 2] = ((value >> 40) & 255) as u8
+    xs[pos + 3] = ((value >> 32) & 255) as u8
+    xs[pos + 4] = ((value >> 24) & 255) as u8
+    xs[pos + 5] = ((value >> 16) & 255) as u8
+    xs[pos + 6] = ((value >> 8) & 255) as u8
+}
+
+export fn writeI16LE(xs: MutSlice<u8>, pos: i64, value: i16) -> () {
+    writeU16LE(xs, pos, value as u16)
+}
+
+export fn writeI16BE(xs: MutSlice<u8>, pos: i64, value: i16) -> () {
+    writeU16BE(xs, pos, value as u16)
+}
+
+export fn writeI32LE(xs: MutSlice<u8>, pos: i64, value: i32) -> () {
+    writeU32LE(xs, pos, value as u32)
+}
+
+export fn writeI32BE(xs: MutSlice<u8>, pos: i64, value: i32) -> () {
+    writeU32BE(xs, pos, value as u32)
+}
+
+export fn writeI64LE(xs: MutSlice<u8>, pos: i64, value: i64) -> () {
+    writeU64LE(xs, pos, value as u64)
+}
+
+export fn writeI64BE(xs: MutSlice<u8>, pos: i64, value: i64) -> () {
+    writeU64BE(xs, pos, value as u64)
+}

@@ -1,0 +1,70 @@
+// The members of a view of bytes that read whole numbers. The name says the width,
+// the sign and the order of the bytes: LE starts with the lowest one. A program
+// that does not call them does not load them.
+
+// Both ends are read first, so a number that does not fit ends the program at the
+// first byte that is missing. The bytes between them then need no check of their
+// own, and the whole read becomes one load.
+export fn readU16LE(xs: Slice<u8>, pos: i64) -> u16 {
+    const first = xs[pos] as u16
+    const last = xs[pos + 1] as u16
+    return first | (last << 8)
+}
+
+export fn readU16BE(xs: Slice<u8>, pos: i64) -> u16 {
+    const first = xs[pos] as u16
+    const last = xs[pos + 1] as u16
+    return (first << 8) | last
+}
+
+export fn readU32LE(xs: Slice<u8>, pos: i64) -> u32 {
+    const first = xs[pos] as u32
+    const last = xs[pos + 3] as u32
+    return first | ((xs[pos + 1] as u32) << 8) | ((xs[pos + 2] as u32) << 16) | (last << 24)
+}
+
+export fn readU32BE(xs: Slice<u8>, pos: i64) -> u32 {
+    const first = xs[pos] as u32
+    const last = xs[pos + 3] as u32
+    return (first << 24) | ((xs[pos + 1] as u32) << 16) | ((xs[pos + 2] as u32) << 8) | last
+}
+
+export fn readU64LE(xs: Slice<u8>, pos: i64) -> u64 {
+    const first = xs[pos] as u64
+    const last = xs[pos + 7] as u64
+    return first | ((xs[pos + 1] as u64) << 8) | ((xs[pos + 2] as u64) << 16) | ((xs[pos + 3] as u64) << 24) |
+        ((xs[pos + 4] as u64) << 32) | ((xs[pos + 5] as u64) << 40) | ((xs[pos + 6] as u64) << 48) |
+        (last << 56)
+}
+
+export fn readU64BE(xs: Slice<u8>, pos: i64) -> u64 {
+    const first = xs[pos] as u64
+    const last = xs[pos + 7] as u64
+    return (first << 56) | ((xs[pos + 1] as u64) << 48) | ((xs[pos + 2] as u64) << 40) |
+        ((xs[pos + 3] as u64) << 32) | ((xs[pos + 4] as u64) << 24) | ((xs[pos + 5] as u64) << 16) |
+        ((xs[pos + 6] as u64) << 8) | last
+}
+
+export fn readI16LE(xs: Slice<u8>, pos: i64) -> i16 {
+    return readU16LE(xs, pos) as i16
+}
+
+export fn readI16BE(xs: Slice<u8>, pos: i64) -> i16 {
+    return readU16BE(xs, pos) as i16
+}
+
+export fn readI32LE(xs: Slice<u8>, pos: i64) -> i32 {
+    return readU32LE(xs, pos) as i32
+}
+
+export fn readI32BE(xs: Slice<u8>, pos: i64) -> i32 {
+    return readU32BE(xs, pos) as i32
+}
+
+export fn readI64LE(xs: Slice<u8>, pos: i64) -> i64 {
+    return readU64LE(xs, pos) as i64
+}
+
+export fn readI64BE(xs: Slice<u8>, pos: i64) -> i64 {
+    return readU64BE(xs, pos) as i64
+}

@@ -375,6 +375,13 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         } else if (evaluated) array = *evaluated;
         else if (!expression(ctx, access.object, &array)) return false;
         const XrXirType element = xr_xir_array_element(&ctx->types, xr_xir_contents(&ctx->types, array.type));
+        if (member->element) {
+            XrXirType wanted = XR_XIR_UNIT;
+            if (!source_native_shape_type(ctx, member->element, &wanted)) return false;
+            return wanted == element ? source_library_member_call(ctx, node, &array, (SourceSubstitution){0}, value) :
+                source_fail_types(ctx, node, XR_XIR_BAD_TYPE, "E0380: this member needs an Array of other elements", element,
+                    "instead of", wanted);
+        }
         return (!source_text_same(ctx, node, member->name, "join") || source_array_joins(ctx, node, element)) &&
             (!source_text_same(ctx, node, member->name, "sort") || (call.arg_count ?
                 call.arg_count != 1 || source_array_comparator(ctx, call.arguments[0]) :

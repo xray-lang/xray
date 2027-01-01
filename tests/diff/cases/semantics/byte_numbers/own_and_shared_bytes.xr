@@ -1,0 +1,13 @@
+// A number written from the same bytes that it replaces, and bytes that two names share.
+fn edit() {
+    var xs: Array<u8> = [1, 2, 3, 4]
+    var view: MutSlice<u8> = xs[:]
+    view.writeU16BE(0, view.readU16LE(2))
+    print(copy xs)
+    xs.writeU16BE(1, xs.readU16LE(0))
+    const old = xs
+    xs.writeU16BE(0, 0xFFFF)
+    xs.pushU16LE(0x0102)
+    print(old, xs)
+}
+edit()

@@ -1,0 +1,1 @@
+fn extend(view: MutSlice<u8>) { view.pushU16BE(1) }

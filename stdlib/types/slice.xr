@@ -1,0 +1,6 @@
+// @native-type id=32 library=prelude/slice_bytes.xr
+struct Slice<T> {
+}
+// @native-type id=33 library=prelude/mut_slice_bytes.xr
+struct MutSlice<T> {
+}

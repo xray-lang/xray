@@ -1,0 +1,18 @@
+// A number that does not fit ends the program, whatever part of it is missing.
+import os
+
+fn inView(xs: Slice<u8>, pos: i64) -> u32 { return xs.readU32LE(pos) }
+fn inWritableView(xs: MutSlice<u8>, pos: i64) { xs.writeU32BE(pos, 1) }
+fn readWritableView(xs: MutSlice<u8>, pos: i64) -> u64 { return xs.readU64BE(pos) }
+
+var xs: Array<u8> = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+const pos = i64.parse(os.args()[1])!
+match (os.args()[0]) {
+    "array" => print(xs.readU16BE(pos)),
+    "signed" => print(xs.readI64LE(pos)),
+    "view" => print(inView(xs[1:-1], pos)),
+    "writable" => print(readWritableView(xs[:], pos)),
+    "write" => { xs.writeI16LE(pos, -1); print(xs) },
+    "store" => { inWritableView(xs[1:], pos); print(xs) },
+    _ => print("no such case"),
+}

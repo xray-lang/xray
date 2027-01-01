@@ -13,7 +13,7 @@ import gen_native_declarations as schema
 
 
 FILES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune', 'atomic', 'coroutine', 'channel', 'iterator',
-         'thread')
+         'thread', 'slice')
 # What no back end can run yet.
 WITHOUT_OPERATION = {
     'Array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'}, 'string': {'sliceBytes'},
@@ -44,10 +44,11 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
 
     def test_every_type_declares_its_number_and_its_members(self):
-        expected = {'Array': (1, ('T',), 37), 'string': (2, (), 31), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
+        expected = {'Array': (1, ('T',), 73), 'string': (2, (), 31), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
                     'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
                     'Set': (11, ('T',), 15), 'i64': (12, (), 25), 'f64': (13, (), 4), 'bool': (14, (), 3),
-                    'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}
+                    'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2),
+                    'Slice': (32, ('T',), 12), 'MutSlice': (33, ('T',), 24)}
         operations = (ROOT / 'src/shared/xnative_operations_gen.h').read_text(encoding='utf-8')
         found = schema.declared_types(ROOT)
         self.assertEqual({native.name: (native.number, native.binder, len(native.members)) for _, _, native in found}, expected)
@@ -145,6 +146,21 @@ class NativeDeclarations(unittest.TestCase):
                 self.assertNotEqual(changed, source)
                 schema.library_members(changed, native)
 
+    def test_a_library_function_may_ask_for_one_type_of_elements(self):
+        native = schema.parse_source('// @native-type id=1 library=prelude/sample.xr\nstruct Sample<T> {\n}\n')[0]
+        source = ('export fn sum(xs: Sample<u8>, from: i64) -> u16 {\n    return 0\n}\n'
+                  'export fn wipe(xs: ref Sample<u8>) -> () {\n}\n')
+        total, wipe = schema.library_members(source, native)
+        self.assertEqual((total.name, total.receiver, total.element, total.result),
+                         ('sum', 'READ', ('name', 'u8', ()), ('name', 'u16', ())))
+        self.assertEqual((wipe.receiver, wipe.element, wipe.parameters), ('REF', ('name', 'u8', ()), []))
+        for before, after in [('Sample<u8>, from', 'Other<u8>, from'), ('Sample<u8>, from', 'Sample<Byte>, from'),
+                              ('Sample<u8>, from', 'Sample<T>, from'), ('sum(', 'sum<T>('), ('Sample<u8>, from', 'Sample, from')]:
+            changed = source.replace(before, after)
+            with self.subTest(after=after), self.assertRaises(ValueError):
+                self.assertNotEqual(changed, source)
+                schema.library_members(changed, native)
+
     def test_a_keyword_names_a_member_through_a_marker(self):
         native = schema.parse_source('// @native-type id=1 library=prelude/sample.xr\nstruct Sample<T> {\n}\n')[0]
         source = '// @member union\nexport fn unite<T>(xs: Sample<T>, other: Sample<T>) -> Sample<T> {\n}\n'
@@ -236,8 +252,10 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/types/coroutine.xr', 'stdlib/types/channel.xr', 'stdlib/types/iterator.xr',
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
-                             'stdlib/types/thread.xr',
-                             'stdlib/prelude/array.xr', 'stdlib/prelude/array_order.xr',
+                             'stdlib/types/slice.xr', 'stdlib/types/thread.xr',
+                             'stdlib/prelude/array.xr', 'stdlib/prelude/array_bytes.xr',
+                             'stdlib/prelude/mut_slice_bytes.xr', 'stdlib/prelude/slice_bytes.xr',
+                             'stdlib/prelude/array_order.xr',
                              'stdlib/prelude/array_search.xr', 'stdlib/prelude/array_text.xr',
                              'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr', 'stdlib/prelude/functions.xr',
                              'stdlib/prelude/i64.xr',

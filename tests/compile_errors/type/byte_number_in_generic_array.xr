@@ -1,0 +1,3 @@
+fn first<T>(xs: Array<T>) -> u16 { return xs.readU16BE(0) }
+const xs: Array<u8> = [1, 2]
+print(first(xs))

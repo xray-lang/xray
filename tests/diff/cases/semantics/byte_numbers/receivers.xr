@@ -1,0 +1,29 @@
+// What a program can call them on: fields, elements, results and the bytes of a text.
+class Frame {
+    data: Array<u8>
+    init(data: move Array<u8>) { this.data = data }
+    length() -> u16 { return this.data.readU16BE(1) }
+    mark(length: u16) { this.data.writeU16BE(1, length) }
+    extend(next: u32) { this.data.pushU32LE(next) }
+}
+struct Box {
+    data: Array<u8>
+}
+fn made() -> Array<u8> { return [1, 2, 3, 4] }
+
+const frame = Frame([1, 2, 3])
+frame.mark(0x0A0B)
+frame.extend(7)
+print(frame.length(), frame.data)
+var box = Box{ data: [0, 0, 0, 0] }
+box.data.writeI32BE(0, -2)
+print(box.data.readI32BE(pos: 0), box.data)
+var rows: Array<Array<u8>> = [[1, 2], [3, 4]]
+rows[1].writeU16LE(0, 0x0102)
+rows[0].pushU16BE(0xFFFF)
+print(rows, rows[1].readU16LE(0))
+const text = "abcd"
+print(made().readU32BE(0), text.bytes().readU32BE(0))
+const maybe: Array<u8>? = [1, 2]
+const none: Array<u8>? = null
+print(maybe?.readU16BE(0), none?.readU16BE(0))

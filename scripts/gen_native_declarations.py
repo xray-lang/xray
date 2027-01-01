@@ -161,6 +161,7 @@ class Member:
     brief: str = None     # the function for a callback without its last parameter
     library: str = None   # the file with the function
     forms: list = field(default_factory=list)  # the same member for other types of its arguments
+    element: tuple = None  # the one type of elements that the receiver has to hold
 
 
 @dataclass
@@ -176,8 +177,8 @@ class NativeType:
 
 class TypeRows:
     """The types that declarations write, each one once. Row 0 is no type."""
-    PLAIN = {'Never': 'NEVER', 'bool': 'BOOL', 'i64': 'I64', 'u8': 'U8', 'u32': 'U32', 'f64': 'F64', 'rune': 'RUNE',
-             'string': 'STRING', 'Self': 'SELF'}
+    PLAIN = {'Never': 'NEVER', 'bool': 'BOOL', 'i64': 'I64', 'i32': 'I32', 'i16': 'I16', 'u64': 'U64', 'u32': 'U32',
+             'u16': 'U16', 'u8': 'U8', 'f64': 'F64', 'rune': 'RUNE', 'string': 'STRING', 'Self': 'SELF'}
     MADE = {'Array': ('ARRAY', 1), 'Set': ('SET', 1), 'Slice': ('SLICE', 1), 'Ptr': ('PTR', 1),
             'MutPtr': ('MUT_PTR', 1), 'Iterator': ('ITERATOR', 2), 'Task': ('TASK', 2)}
     PARTS = 3
@@ -276,7 +277,8 @@ def member_rows(stem, members, binder, types):
             f'native_{stem}_parameters_{index}' if member.parameters else 'NULL', str(len(member.parameters)),
             str(types.number(member.result, binder, own) if member.result else 0), str(error),
             *(c_string(name) if name else 'NULL' for name in (member.function, member.brief, member.library)),
-            f'native_{stem}_forms_{index}' if member.forms else 'NULL', str(len(member.forms))]) + '},')
+            f'native_{stem}_forms_{index}' if member.forms else 'NULL', str(len(member.forms)),
+            str(types.number(member.element) if member.element else 0)]) + '},')
     return lines + ['};']
 
 
@@ -365,9 +367,22 @@ def optional_defaults(parameters):
     return re.sub(r'(\w+): (\w+\??) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
 
 
+def library_receiver(native, written, parameters):
+    """The receiver that a function of a library file writes for its first parameter, and the type of the elements that
+    it asks for: `Array<T>` has every array, `Array<u8>` the arrays of bytes."""
+    generic = native.name + (f'<{", ".join(native.binder)}>' if native.binder else '')
+    if parameters[:len(native.binder)] == list(native.binder) and re.match(re.escape(generic) + r'[,)]', written):
+        return generic, None
+    if len(native.binder) == 1 and not parameters:
+        match = re.match(native.name + r'<(\w+)>(?=[,)])', written)
+        if match and match[1] in TypeRows.PLAIN:
+            return match[0], ('name', match[1], ())
+    raise ValueError(f'the first parameter of a library function is the receiver {generic}: ' + written)
+
+
 def library_members(source, native):
     """The members of a type that the functions of a library file make: `xs.map(f)` runs `map(xs, f)`."""
-    receiver, found = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), []
+    found = []
     brief, named, form, static = None, None, None, False
     for row, raw in enumerate(source.splitlines(), 1):
         mark, name, other = (marker.fullmatch(raw) for marker in (BRIEF_MARKER, MEMBER_MARKER, FORM_MARKER))
@@ -391,10 +406,10 @@ def library_members(source, native):
             continue
         parameters = [part.split(':')[0].strip() for part in (match[2] or '').split(',') if part]
         mode, rest = 'ref ' if match[4].startswith('ref ') else '', match[4].removeprefix('ref ')
-        if parameters[:len(native.binder)] != list(native.binder) or not re.match(re.escape(receiver) + r'[,)]', rest):
-            raise ValueError(f'the first parameter of a library function is the receiver {receiver}: ' + raw)
+        receiver, element = library_receiver(native, rest, parameters)
         rest = optional_defaults(rest[len(receiver):].removeprefix(', '))
         member = member_of(row, mode + (named or match[1]) + '(' + rest)
+        member.element = element
         named = None
         member.column, member.function = match.start(1) + 1, match[1]
         if brief:

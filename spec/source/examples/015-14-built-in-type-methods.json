@@ -59,5 +59,15 @@
     "trivia": {
       "en": {}
     }
+  },
+  "integers-in-bytes": {
+    "fence": "xray @id=integers-in-bytes @run",
+    "code": "fn packet(id: u16, body: Array<u8>) -> Array<u8> {\n    var out: Array<u8> = []\n    out.pushU16BE(id)\n    out.pushU32BE(0)                          // 长度稍后填入\n    for (byte in body) { out.push(byte) }\n    out.writeU32BE(2, len(body) as u32)\n    return out\n}\n\nconst bytes = packet(0x0102, [7, 8, 9])\nconst header: Slice<u8> = bytes[:6]\nprint(bytes)                                  // [1, 2, 0, 0, 0, 3, 7, 8, 9]\nprint(header.readU16BE(0), header.readU32BE(2))  // 258 3",
+    "output": "[1, 2, 0, 0, 0, 3, 7, 8, 9]\n258 3\n",
+    "trivia": {
+      "en": {
+        "43": "                          // the length follows below\n    "
+      }
+    }
   }
 }

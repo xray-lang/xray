@@ -1,0 +1,2 @@
+const xs: Array<u8> = [1, 2]
+xs.writeU16BE(0, 1)

@@ -1051,6 +1051,8 @@ def native_type_items(root: Path, path: Path, text: str, native: gen_native_decl
                      operation=member.operation, xir_admitted=member.operation != "NONE" or bool(member.function))
         if not member.static:
             entry["receiver"] = member.receiver.lower()
+        if member.element:
+            entry["receiver_type"] = f"{native.name}<{member.element[1]}>"
         out.append(entry)
     return out
 
