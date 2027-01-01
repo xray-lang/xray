@@ -29,11 +29,6 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
-#include <unwind.h>
-#if defined(XR_OS_MACOS)
-#include <mach-o/dyld.h>
-#include <mach-o/loader.h>
-#endif
 
 #ifndef __has_feature
 #define __has_feature(x) 0
@@ -45,7 +40,7 @@
 #define STACK_SANITIZED 0
 #endif
 
-/* Room for the report: the unwinder's contexts and the report's buffers. */
+/* Room for the report: the walk's state and the report's buffers. */
 #define STACK_FAULT_BYTES ((size_t)128 * 1024)
 /* A frame larger than the guard can fault past it; faults this far below
  * the stack still count as its overflow. */
@@ -58,6 +53,15 @@ static uintptr_t stack_page = 4096;
 static XR_THREAD_LOCAL uintptr_t stack_low;
 static XR_THREAD_LOCAL void *stack_fault;
 static XR_THREAD_LOCAL stack_t stack_replaced;
+
+/* xr_os_stack_walk, and around it stack_walk_prepare, which runs once before
+ * any overflow, and stack_walk_stopped, which the signal handler runs before
+ * the report. */
+#if defined(XR_OS_MACOS)
+#include "stack_walk_macos.inc.c"
+#else
+#include "stack_walk_unwind.inc.c"
+#endif
 
 static bool stack_bounds(uintptr_t *low) {
 #if defined(XR_OS_MACOS)
@@ -114,125 +118,11 @@ static void stack_chain(int signal, siginfo_t *info, void *context) {
 static void stack_signal(int signal, siginfo_t *info, void *context) {
     XrOsStackOverflow report = atomic_load_explicit(&stack_report, memory_order_acquire);
     if (report && info && stack_overflowed((uintptr_t)info->si_addr)) {
+        stack_walk_stopped((uintptr_t)info->si_addr, context);
         report();
         _exit(1);
     }
     stack_chain(signal, info, context);
-}
-
-typedef struct StackWalk {
-    XrOsStackVisit visit;
-    void *context;
-    /* The function the last frame was found in. */
-    uintptr_t low, high;
-} StackWalk;
-
-#if defined(XR_OS_MACOS)
-/* Compact unwind information merges neighbouring functions whose unwinding
- * is alike, so the unwinder's region can start at an earlier function. The
- * main image's list of function starts names a frame's function exactly. */
-static const uint8_t *stack_starts, *stack_starts_end;
-static uintptr_t stack_text, stack_text_end;
-
-static void stack_find_starts(void) {
-    const struct mach_header *image = _dyld_get_image_header(0);
-    if (!image || image->magic != MH_MAGIC_64) return;
-    uintptr_t slide = (uintptr_t)_dyld_get_image_vmaddr_slide(0);
-    const uint8_t *at = (const uint8_t *)((const struct mach_header_64 *)(const void *)image + 1);
-    uintptr_t text = 0, text_size = 0, linkedit = 0;
-    uint64_t linkedit_offset = 0;
-    uint32_t offset = 0, size = 0;
-    for (uint32_t i = 0; i < image->ncmds; ++i) {
-        const struct load_command *command = (const struct load_command *)(const void *)at;
-        if (command->cmd == LC_SEGMENT_64) {
-            const struct segment_command_64 *segment = (const struct segment_command_64 *)(const void *)at;
-            if (strncmp(segment->segname, SEG_TEXT, sizeof(segment->segname)) == 0) {
-                text = (uintptr_t)segment->vmaddr + slide;
-                text_size = (uintptr_t)segment->vmsize;
-            } else if (strncmp(segment->segname, SEG_LINKEDIT, sizeof(segment->segname)) == 0) {
-                linkedit = (uintptr_t)segment->vmaddr + slide;
-                linkedit_offset = segment->fileoff;
-            }
-        } else if (command->cmd == LC_FUNCTION_STARTS) {
-            const struct linkedit_data_command *data = (const struct linkedit_data_command *)(const void *)at;
-            offset = data->dataoff;
-            size = data->datasize;
-        }
-        at += command->cmdsize;
-    }
-    if (!text || !linkedit || !size || offset < linkedit_offset) return;
-    stack_starts = (const uint8_t *)(linkedit + (uintptr_t)(offset - linkedit_offset));
-    stack_starts_end = stack_starts + size;
-    stack_text = text;
-    stack_text_end = text + text_size;
-}
-
-static uintptr_t stack_delta(const uint8_t **at) {
-    uintptr_t value = 0;
-    for (unsigned shift = 0; *at < stack_starts_end; shift += 7) {
-        uint8_t byte = *(*at)++;
-        if (shift < sizeof(value) * 8) value |= (uintptr_t)(byte & 0x7f) << shift;
-        if (!(byte & 0x80)) break;
-    }
-    return value;
-}
-
-/* The start of the main image function that holds address, or zero. */
-static uintptr_t stack_function(StackWalk *walk, uintptr_t address) {
-    if (address >= walk->low && address < walk->high) return walk->low;
-    if (!stack_starts || address < stack_text || address >= stack_text_end) return 0;
-    const uint8_t *at = stack_starts;
-    uintptr_t start = stack_text, found = 0;
-    while (at < stack_starts_end) {
-        uintptr_t delta = stack_delta(&at);
-        if (!delta) break;
-        start += delta;
-        if (start > address) break;
-        found = start;
-    }
-    if (!found) return 0;
-    walk->low = found;
-    walk->high = start > address ? start : stack_text_end;
-    return found;
-}
-#else
-static void stack_find_starts(void) {
-}
-
-static uintptr_t stack_function(StackWalk *walk, uintptr_t address) {
-    (void)walk;
-    (void)address;
-    return 0;
-}
-#endif
-
-/* Frames whose canonical frame address lies on the fault stack belong to
- * the report itself and the signal delivery, not to the overflow. */
-static _Unwind_Reason_Code stack_step(struct _Unwind_Context *unwind, void *pointer) {
-    StackWalk *walk = pointer;
-    uintptr_t fault = (uintptr_t)stack_fault;
-    uintptr_t frame = (uintptr_t)_Unwind_GetCFA(unwind);
-    if (fault && frame >= fault && frame - fault <= STACK_FAULT_BYTES) return _URC_NO_REASON;
-    int faulted = 0;
-    uintptr_t address = (uintptr_t)_Unwind_GetIPInfo(unwind, &faulted);
-    if (!address) return _URC_END_OF_STACK;
-    /* A return address can be the first byte after a call that ends its
-     * function; the call itself is in the function. */
-    uintptr_t start = stack_function(walk, faulted ? address : address - 1);
-    if (!start) start = (uintptr_t)_Unwind_GetRegionStart(unwind);
-    return walk->visit(walk->context, start) ? _URC_NO_REASON : _URC_END_OF_STACK;
-}
-
-XR_FUNC void xr_os_stack_walk(XrOsStackVisit visit, void *context) {
-    XR_DCHECK(visit, "a stack walk visits frames");
-    StackWalk walk = {visit, context, 0, 0};
-    (void)_Unwind_Backtrace(stack_step, &walk);
-}
-
-static bool stack_first_frame(void *context, uintptr_t function) {
-    (void)context;
-    (void)function;
-    return false;
 }
 
 /* Sanitizers own the fault signals and the stacks they run on. Asked through
@@ -251,9 +141,7 @@ XR_FUNC bool xr_os_stack_install(XrOsStackOverflow report) {
         return true;
     long page = sysconf(_SC_PAGESIZE);
     if (page > 0) stack_page = (uintptr_t)page;
-    stack_find_starts();
-    /* The first walk loads what the unwinder needs while that is still safe. */
-    xr_os_stack_walk(stack_first_frame, NULL);
+    stack_walk_prepare();
     struct sigaction action;
     memset(&action, 0, sizeof(action));
     action.sa_sigaction = stack_signal;

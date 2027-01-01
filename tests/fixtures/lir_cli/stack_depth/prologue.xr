@@ -1,0 +1,10 @@
+// The stack can end while a function is still saving registers.
+unsafe extern "C" {
+    safe fn stack_prologue(first: i64) -> i64
+}
+
+fn enter() -> i64 {
+    return stack_prologue(0)
+}
+
+print(await go enter())

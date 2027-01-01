@@ -25,7 +25,7 @@
 typedef void (*XrOsStackOverflow)(void);
 
 /* Receives the start address of each function on the overflowing thread's
- * stack, innermost first; zero when the unwinder knows no function there.
+ * stack, innermost first; zero where the walk knows no function.
  * Returning false stops the walk. */
 typedef bool (*XrOsStackVisit)(void *context, uintptr_t function);
 

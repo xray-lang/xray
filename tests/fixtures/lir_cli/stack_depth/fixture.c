@@ -1,4 +1,5 @@
 #if defined(_WIN32)
+#define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
@@ -6,6 +7,7 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 static void mark(uint8_t *page, size_t size, uint8_t value) {
     page[0] = value;
@@ -36,6 +38,31 @@ int64_t stack_forever(int64_t depth) {
     touch(page, sizeof(page), (uint8_t)depth);
     if (!forever) return depth;
     return stack_forever(depth + 1) + page[0];
+}
+
+static int64_t plain(int64_t shift);
+static int64_t saves(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
+
+/* Called through volatile pointers, so the two functions stay apart. */
+static int64_t (*volatile call_plain)(int64_t) = plain;
+static int64_t (*volatile call_saves)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t) = saves;
+
+static int64_t plain(int64_t shift) {
+    return (shift > 0 ? call_plain(shift - 1) : call_saves(shift, 1, 2, 3, 4, 5)) ^ 1;
+}
+
+/* Six values live across the call, in registers that the prologue saves. */
+static int64_t saves(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f) {
+    if (!forever) return a;
+    return (((((call_plain(0) ^ a) & b) + c) ^ d) & e) ^ f;
+}
+
+/* A function that saves no register and one that saves several call each
+ * other until the stack ends. The small frames before them, first and as
+ * many more as STACK_END says, choose the registers that the end falls on. */
+int64_t stack_prologue(int64_t first) {
+    const char *more = getenv("STACK_END");
+    return plain(more ? first + atoi(more) : first);
 }
 
 /* Blocks the calling thread for ms milliseconds. */

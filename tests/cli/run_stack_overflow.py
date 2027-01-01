@@ -6,7 +6,8 @@ programs. Recursion that never ends, in Xray code or in C code it calls, ends
 the program with status 1 and a report that names the recursing function. C
 code reaches the 8 MiB on the main thread, on workers, on pinned threads and
 on the spare worker that runs while another task blocks, and XRAY_STACK_MB
-widens the threads the runtime creates.
+widens the threads the runtime creates. That stack can end at each register
+that a prologue saves.
 
 The list of names in the generated C holds every function on the way to a
 recursion and leaves out those whose listing only costs speed.
@@ -43,6 +44,8 @@ C_PROGRAMS = (
     # 48 MiB, which only a wider stack holds.
     ("wide", {}, ("native code (", "use")),
     ("wide", {"XRAY_STACK_MB": "64"}, "49152\n"),
+    # Its two functions use 80 bytes, and each step moves the end by 16.
+    *(("prologue", {"STACK_END": str(end)}, ("native code (", "enter")) for end in range(5)),
 )
 
 
