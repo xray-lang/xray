@@ -41,7 +41,9 @@ XR_FUNC void xlsp_index_pool_cancel_all(XrLspIndexPool *);
 XR_FUNC void xlsp_index_pool_cancel_file(XrLspIndexPool *,const char *);
 XR_FUNC XrLspIndexResult *xlsp_index_pool_poll(XrLspIndexPool *);
 XR_FUNC bool xlsp_index_pool_is_idle(XrLspIndexPool *);
-XR_FUNC void xlsp_index_pool_get_progress(XrLspIndexPool *,uint64_t *,uint64_t *);
+/* The files submitted, and those whose results a poll has handed over. A result
+ * that is ready and waits for the next poll does not count yet. */
+XR_FUNC void xlsp_index_pool_get_progress(XrLspIndexPool *,uint64_t *submitted,uint64_t *taken);
 XR_FUNC void xlsp_index_result_free(XrLspIndexResult *);
 XR_FUNC void xlsp_index_result_free_list(XrLspIndexResult *);
 #endif // XLSP_INDEX_POOL_H

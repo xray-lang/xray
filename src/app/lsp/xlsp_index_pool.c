@@ -17,7 +17,7 @@ typedef struct IndexWorker {struct XrLspIndexPool *pool;xr_thread_t thread;XrLsp
 struct XrLspIndexPool {
     XrCompileResources *resources;
     size_t maximum_file_bytes,queued,active;
-    uint64_t submitted,completed;
+    uint64_t submitted,taken;
     void (*notify)(void *);
     void *notify_context;
     unsigned worker_count;
@@ -89,7 +89,7 @@ static void *pool_worker(void *context) {
         if(!p->running){xr_mutex_unlock(&p->mutex);break;}
         XrLspIndexResult *n=p->head;p->head=n->next;if(!p->head)p->tail=NULL;n->next=NULL;
         --p->queued;++p->active;w->current=n;xr_mutex_unlock(&p->mutex);pool_parse(p,n);
-        xr_mutex_lock(&p->mutex);w->current=NULL;--p->active;++p->completed;
+        xr_mutex_lock(&p->mutex);w->current=NULL;--p->active;
         if(p->result_tail)p->result_tail->next=n;else p->results=n;p->result_tail=n;xr_mutex_unlock(&p->mutex);
         if(p->notify)p->notify(p->notify_context);}
     return NULL;
@@ -165,6 +165,7 @@ XR_FUNC XrLspIndexResult *xlsp_index_pool_poll(XrLspIndexPool *p) {
     xr_mutex_lock(&p->mutex);
     XrLspIndexResult *out=p->results;
     p->results=p->result_tail=NULL;
+    for(const XrLspIndexResult *n=out;n;n=n->next)++p->taken;
     xr_mutex_unlock(&p->mutex);
     return out;
 }
@@ -175,9 +176,9 @@ XR_FUNC bool xlsp_index_pool_is_idle(XrLspIndexPool *p) {
     xr_mutex_unlock(&p->mutex);
     return idle;
 }
-XR_FUNC void xlsp_index_pool_get_progress(XrLspIndexPool *p,uint64_t *submitted,uint64_t *completed) {
-    if(!p){if(submitted)*submitted=0;if(completed)*completed=0;return;}xr_mutex_lock(&p->mutex);
+XR_FUNC void xlsp_index_pool_get_progress(XrLspIndexPool *p,uint64_t *submitted,uint64_t *taken) {
+    if(!p){if(submitted)*submitted=0;if(taken)*taken=0;return;}xr_mutex_lock(&p->mutex);
     if(submitted)*submitted=p->submitted;
-    if(completed)*completed=p->completed;
+    if(taken)*taken=p->taken;
     xr_mutex_unlock(&p->mutex);
 }

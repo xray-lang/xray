@@ -141,21 +141,21 @@ XR_FUNC void xlsp_workspace_index_folders(XrLspServer *server) {
 // ============================================================================
 
 static void workspace_progress(XrLspServer *server) {
-    uint64_t submitted = 0, completed = 0;
-    xlsp_index_pool_get_progress(server->index_pool, &submitted, &completed);
-    if (completed == submitted) {
+    uint64_t submitted = 0, taken = 0;
+    xlsp_index_pool_get_progress(server->index_pool, &submitted, &taken);
+    if (taken == submitted) {
         char message[64];
         snprintf(message, sizeof(message), "%zu names in %llu files", xlsp_source_index_store_count(server->source_index),
-            (unsigned long long)completed);
+            (unsigned long long)taken);
         lsp_log("Indexed: %s", message);
         if (server->index_progress_token) workspace_end_progress(server, message);
         return;
     }
-    int percentage = (int)(completed * 100 / submitted);
+    int percentage = (int)(taken * 100 / submitted);
     if (!server->index_progress_token || percentage <= server->index_percentage) return;
     server->index_percentage = percentage;
     char message[64];
-    snprintf(message, sizeof(message), "%llu/%llu files", (unsigned long long)completed, (unsigned long long)submitted);
+    snprintf(message, sizeof(message), "%llu/%llu files", (unsigned long long)taken, (unsigned long long)submitted);
     xlsp_progress_report(server, server->index_progress_token, message, percentage);
 }
 /* A file that cannot be read has no names; the others still have theirs. */

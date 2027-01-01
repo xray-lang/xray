@@ -85,11 +85,13 @@ static XrXirStatus trace(const char *root,XrCompileResourceLimits limits,unsigne
     for(unsigned wait=0;wait<20000;++wait){XrLspIndexResult *batch=cancel==4?NULL:xlsp_index_pool_poll(pool);
         if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;
             tail=batch;}
-        uint64_t submitted=0,completed=0;xlsp_index_pool_get_progress(pool,&submitted,&completed);CHECK(submitted==3&&completed<=3);
-        if(completed==3&&xlsp_index_pool_is_idle(pool)){
-            if(cancel==4)xlsp_index_pool_cancel_file(pool,cancel_path);
-            batch=xlsp_index_pool_poll(pool);if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;
-                tail=batch;}break;}
+        uint64_t submitted=0,taken=0;
+        /* Results that are ready and not handed over are no progress. */
+        if(cancel==4&&xlsp_index_pool_is_idle(pool)){
+            xlsp_index_pool_get_progress(pool,&submitted,&taken);CHECK(submitted==3&&!taken);
+            xlsp_index_pool_cancel_file(pool,cancel_path);results=xlsp_index_pool_poll(pool);CHECK(results);}
+        xlsp_index_pool_get_progress(pool,&submitted,&taken);CHECK(submitted==3&&taken<=3);
+        if(taken==3){CHECK(xlsp_index_pool_is_idle(pool)&&!xlsp_index_pool_poll(pool));break;}
         xr_time_sleep_ms(1);if(wait==19999)CHECK(false);}
     {size_t count=0,cancelled=0;unsigned healthy=0;for(XrLspIndexResult *n=results;n;n=n->next){++count;
         if(cancel==1)CHECK(atomic_load(&n->cancel_requested)&&!n->index);
@@ -110,7 +112,7 @@ static void atomic_admission(const char *root) {
     XrLspIndexPool *pool=NULL;XlspIndexPoolOptions options={resources,1024,2};CHECK(xlsp_index_pool_new(&options,&pool)==XR_XIR_OK);
     char *invalid[]={paths.values[0],NULL,paths.values[2]};CHECK(xlsp_index_pool_submit_batch(pool,invalid,3)==XR_XIR_BAD_STRUCTURE);
     CHECK(xlsp_index_pool_submit(pool,paths.values[0],"file:///E:/different.xr")==XR_XIR_BAD_STRUCTURE);
-    uint64_t submitted=99,completed=99;xlsp_index_pool_get_progress(pool,&submitted,&completed);CHECK(!submitted&&!completed&&xlsp_index_pool_is_idle(pool)&&!xlsp_index_pool_poll(pool));
+    uint64_t submitted=99,taken=99;xlsp_index_pool_get_progress(pool,&submitted,&taken);CHECK(!submitted&&!taken&&xlsp_index_pool_is_idle(pool)&&!xlsp_index_pool_poll(pool));
     XrLspIndexPool *occupied=pool;size_t before=atomic_load(&physical_calls);CHECK(xlsp_index_pool_new(&options,&occupied)==XR_XIR_BAD_STRUCTURE&&occupied==pool&&before==atomic_load(&physical_calls));
     atomic_store(&release_reads,true);CHECK(xlsp_index_pool_submit_batch(pool,paths.values,3)==XR_XIR_OK);
     xlsp_index_pool_free(pool);xlsp_index_paths_free(&paths);xr_compile_resources_release(resources);CHECK(!atomic_load(&physical_live)&&!atomic_load(&physical_bytes));
