@@ -20,6 +20,9 @@
   "captured_aligned_record": {
     "stdout": "1480\n3 wide 0 4 half 0 5 tagged 0 label 0 5 tagged 39 label 39\n4 half 39\n"
   },
+  "captured_cells_are_released": {
+    "stdout": "released\n"
+  },
   "captured_enum_and_nested_array": {
     "stdout": "[\"num 3\", \"text a0\", \"many 2 7\", \"run 8\", \"none\"] num 4\nempty many 1 9\nempty many 1 9 empty\n4 [4, 1] [2, 3] [0, 2] [1, 3]\n1 4\n"
   },
@@ -200,7 +203,7 @@
   "unsigned_parameter_capture": {
     "stdout": "255 65535 4294967295 18446744073709551615\n-128 -32768 -2147483648 中\n4294967283\n"
   },
-  "captured_cells_are_released": {
-    "stdout": "released\n"
+  "variable_holds_its_user": {
+    "stdout": "1\n[\"a\"] 2\n2 [\"a\", \"b\"]\n3\n[1, 2, 3] 2\n30\n[1, 2, 3] 2\n"
   }
 }

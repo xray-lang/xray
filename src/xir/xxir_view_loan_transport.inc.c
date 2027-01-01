@@ -347,7 +347,9 @@ static XrXirStatus view_loan_transport_capture(void *context, const XirExecution
     ViewLoanCaptures *walk=context;
     XirViewLoanTransport *a=walk->transport;
     if (site->kind != XIR_EXECUTION_CALL || site->protocol != 1) return XR_XIR_UNRESOLVED;
-    if (!site->argument_count) a->states[walk->dependent].grounded=true;
+    /* The function is made here, also when it captures the variable that holds
+     * it. Each of its captures needs an origin of its own. */
+    a->states[walk->dependent].grounded=true;
     for (uint32_t p=0;p<site->argument_count && view_loan_transport_step(a);++p) {
         XirExecutionArgument actual={0};
         a->status=xir_execution_argument(a->facts->execution,site,p,&actual);
@@ -376,6 +378,12 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
     if (borrowed &&
         (reference.function != demand->function || reference.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)) {
         a->status=XR_XIR_UNRESOLVED;return false;
+    }
+    /* What a captured variable of this frame holds at the call is a source of
+     * the demanded carrier on its own. */
+    if (binding && !borrowed && reference.function == demand->function &&
+        reference.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT) {
+        a->states[id].grounded=true;return true;
     }
     if (!borrowed && !callable) {a->status=XR_XIR_UNRESOLVED;return false;}
     /* There is no function in it that could have captured a view. */

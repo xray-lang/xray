@@ -1,0 +1,34 @@
+// A variable holds a function that captures the variable. The function has its
+// origin where it is made, so calls beside a loan can be checked.
+fn plain() {
+    var log: Array<string> = ["a"]
+    var hook: (fn() -> i64)? = null
+    var box = 1
+    fn read() -> i64 { box += 1; return box }
+    fn size() -> i64 { return hook == null ? 0 : len(log) }
+    hook = size
+    print(hook!())
+    print(log, read())
+    log.push("b")
+    print(hook!(), log)
+    hook = null
+}
+fn chosen(first: bool) {
+    var log = [1, 2, 3]
+    var hook: (fn() -> i64)? = null
+    var other: (fn() -> i64)? = null
+    var box = 1
+    fn read() -> i64 { box += 1; return box }
+    fn one() -> i64 { return other == null ? 0 : len(log) }
+    fn two() -> i64 { return hook == null ? 0 : 10 * len(log) }
+    hook = one
+    other = two
+    const picked = first ? hook! : other!
+    print(picked())
+    print(log, read())
+    hook = null
+    other = null
+}
+plain()
+chosen(true)
+chosen(false)
