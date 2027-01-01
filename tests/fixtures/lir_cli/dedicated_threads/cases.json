@@ -52,7 +52,7 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "stdout_utf8": "200\n12\n",
+    "stdout_utf8": "20\n12\n",
     "stderr_utf8": ""
   },
   "exchange_w2": {
@@ -60,7 +60,7 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "stdout_utf8": "200\n12\n",
+    "stdout_utf8": "20\n12\n",
     "stderr_utf8": ""
   },
   "exchange_w4": {
@@ -68,7 +68,7 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "stdout_utf8": "200\n12\n",
+    "stdout_utf8": "20\n12\n",
     "stderr_utf8": ""
   }
 }

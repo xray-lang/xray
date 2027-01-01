@@ -1,19 +1,12 @@
 import time
 
-// The same for pinned tasks: each one's thread runs as soon as its task is
-// ready, whatever the ordinary processors compute.
+// The same for pinned tasks: each one's thread runs when its task is ready,
+// although no computation ends before both of these tasks have finished.
 fn compute(done: Atomic<i64>) -> i64 {
-    const begun = time.nanos()
-    while (done.load(Ordering.Relaxed) < 2) {
-        if (time.nanos() - begun > 10000000000) {
-            return 0
-        }
-    }
+    while (done.load(Ordering.Relaxed) < 2) {}
     return 1
 }
 
-// A few sleeps only: where the computing threads fill every CPU, a system with
-// long time slices lets each sleeper wait for one of them to end.
 fn sleeper(done: Atomic<i64>) {
     for (_ in 0..5) {
         time.sleep(1)

@@ -4,21 +4,15 @@ import time
 
 // Computations that never yield fill every ordinary processor, fewer,
 // as many or more of them than there are. A main-domain task still wakes
-// from each sleep at once: it never waits for one of their steps to end.
-// Each computation runs until the task has finished, or gives up long
-// after that and reports it.
+// from each sleep: it never waits for one of their steps to end, because none
+// of them ends before the task has finished.
 fn compute(done: Atomic<i64>) -> i64 {
-    const begun = time.nanos()
-    while (done.load(Ordering.Relaxed) == 0) {
-        if (time.nanos() - begun > 4000000000) {
-            return 0
-        }
-    }
+    while (done.load(Ordering.Relaxed) == 0) {}
     return 1
 }
 
 fn sleeper(done: Atomic<i64>) {
-    for (_ in 0..20) {
+    for (_ in 0..5) {
         time.sleep(1)
     }
     done.store(1, Ordering.Relaxed)

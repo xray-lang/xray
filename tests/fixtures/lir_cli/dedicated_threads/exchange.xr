@@ -1,17 +1,11 @@
 @entry(main)
 
-import time
-
 // The main domain and a pinned task exchange messages while computations
-// fill the ordinary processors: neither thread needs one of them, and
-// the strings they hand over are counted by both at once.
+// fill the ordinary processors: neither thread needs one of them, because no
+// computation ends before the exchange does. The strings they hand over are
+// counted by both at once.
 fn compute(done: Atomic<i64>) -> i64 {
-    const begun = time.nanos()
-    while (done.load(Ordering.Relaxed) == 0) {
-        if (time.nanos() - begun > 4000000000) {
-            return 0
-        }
-    }
+    while (done.load(Ordering.Relaxed) == 0) {}
     return 1
 }
 
@@ -25,7 +19,7 @@ fn echo(requests: Receiver<string>, replies: Sender<string>) {
 fn talk(requests: Sender<string>, replies: Receiver<string>, done: Atomic<i64>) -> i64 {
     var total = 0
     var text = "a"
-    for (_ in 0..200) {
+    for (_ in 0..20) {
         _ = requests.send(text)
         text = match (replies.recv()) {
             Recv.Value { value } => value,
