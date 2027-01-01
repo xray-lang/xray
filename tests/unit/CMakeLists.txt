@@ -339,7 +339,6 @@ endif()
 
 # base/ — Hashes, SIMD, allocation
 add_xray_unit_test(test_hash_core base/test_hash_core.c)
-add_xray_unit_test(test_error_core base/test_error_core.c)
 add_xray_unit_test(test_native_type_core base/test_native_type_core.c)
 # This allocation-free header has no compiler, stdlib or runtime owner.
 xray_c_test(test_value_format_core base/test_value_format_core.c)

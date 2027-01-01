@@ -4,10 +4,8 @@
 An error code is a promise printed in front of a user. Three places have to agree
 about it: xerror_codes.h defines it, the error code chapter of the specification
 explains it, and a test states where it appears: an expected file of this folder,
-the stated result of a program in a catalogue, or `@test(panics: "Exxxx")`.
-
-UNUSED names the definitions that nothing reports. An entry is checked against the
-sources too: a code that is reported somewhere has to leave the list.
+the stated result of a program in a catalogue, or `@test(panics: "Exxxx")`. So no
+code is defined that nothing reports.
 """
 
 from __future__ import annotations
@@ -22,12 +20,6 @@ from expected_format import parse_expected  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = ROOT / "src/shared/xerror_codes.h"
 CHAPTER = ROOT / "spec/source/sections/019-18-error-codes.md"
-
-UNUSED = frozenset("""
-    E0101 E0102 E0103 E0104 E0201 E0202 E0203 E0204 E0205 E0206 E0301 E0303 E0307 E0308 E0309 E0310 E0311 E0321 E0386 E0391
-    E0400 E0401 E0402 E0403 E0404 E0405 E0406 E0410 E0411 E0412 E0440 E0441 E0443 E0450 E0451 E0452 E0460 E0461 E0462
-    E0470 E0471 E0475 E0476 E0480 E0601 E0602 E0603 E0604 E0703 E0803 E0805 E0806 E0807 E0808 E0809 E0900 E0901 E0999
-""".split())
 
 # A test cannot reach these without a fault of the host or of the compiler.
 UNREACHABLE = {
@@ -66,17 +58,16 @@ def reported(codes: dict[str, str]) -> set[str]:
 def main() -> int:
     codes, tests = definitions(), pinned()
     documented = set(re.findall(r"^\|\s*`(E\d{4})`\s*\|", CHAPTER.read_text(encoding="utf-8"), re.M))
-    used = reported(codes)
     findings = {
-        "no test pins it": set(codes) - tests - UNUSED - set(UNREACHABLE),
+        "no test pins it": set(codes) - tests - set(UNREACHABLE),
         "a test pins it, but it has no definition": tests - set(codes),
-        "listed as unused, but a source reports it or a test pins it": UNUSED & (used | tests),
-        "listed as unused or unreachable, but it has no definition": (UNUSED | set(UNREACHABLE)) - set(codes),
+        "listed as unreachable, but nothing reports it": set(UNREACHABLE) - reported(codes),
         "listed as unreachable, but a test pins it": set(UNREACHABLE) & tests,
-        "the specification does not explain it": set(codes) - documented - UNUSED,
+        "the specification explains it, but it has no definition": documented - set(codes),
+        "the specification does not explain it": set(codes) - documented,
     }
     failed = [f"{code} {codes.get(code, '')}: {reason}" for reason, found in findings.items() for code in sorted(found)]
-    print("\n".join(failed) or f"{len(codes)} codes: {len(tests & set(codes))} pinned, {len(UNUSED)} unused")
+    print("\n".join(failed) or f"{len(codes)} codes: {len(tests & set(codes))} pinned")
     return bool(failed)
 
 

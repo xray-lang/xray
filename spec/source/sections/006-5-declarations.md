@@ -37,7 +37,7 @@ var empty: string = ""            // string 必须显式初始化
 <!-- /xr-source -->
 
 - 可重新赋值。
-- 必须有初值**或**类型标注；否则编译错误 `E0303`。
+- 必须有初值**或**类型标注；否则编译错误。
 - 无初值只允许 **default-initializable** 类型：数值类型默认 `0` / `0.0`，`bool` 默认 `false`，`()` 默认 unit，`T?` 默认 `null`，struct 仅当所有字段都可默认初始化时允许。
 - 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Sender`、`Receiver`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
 
@@ -68,7 +68,7 @@ const MAX_LEN: i64 = 1024
 ```
 <!-- /xr-source -->
 
-- **必须**有初值，不能重新赋值（编译错误 `E0303`）；类型可推断或显式标注。
+- **必须**有初值，不能重新赋值（编译错误 `E0353`）；类型可推断或显式标注。
 - 与 `var` 一样，每条声明绑定一个名字或解构模式。多个独立名字使用多条声明；相关值可用 `const (a, b) = pair` 解构。
 - `const` 固定绑定及其值语义部分：不得经该绑定改写 Array 元素、追加元素或修改值类型字段。普通 `const snapshot = source` 合法并保留逻辑副本，不要求显式 `move` / `copy` 或源数组 backing 唯一。
 - 值语义在 class 和同步身份边界停止。`const xs = [Counter()]` 不冻结 Counter；普通 class 方法仍可修改所引用的对象。经一个可写副本替换数组元素，不影响 `xs` 的元素。
@@ -1924,7 +1924,7 @@ var empty: string = ""            // string requires an explicit initializer
 <!-- /xr-source -->
 
 - Reassignable.
-- Must have an initializer **or** a type annotation; otherwise compile error `E0303`.
+- Must have an initializer **or** a type annotation; otherwise a compile error.
 - Omitted initializers are allowed only for **default-initializable** types: numeric types default to `0` / `0.0`, `bool` defaults to `false`, `()` defaults to unit, `T?` defaults to `null`, and structs are allowed only when every field is default-initializable.
 - Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
@@ -1955,7 +1955,7 @@ const MAX_LEN: i64 = 1024
 ```
 <!-- /xr-source -->
 
-- An initializer is **required** and reassignment is forbidden (compile error `E0303`). The type may be inferred or annotated.
+- An initializer is **required** and reassignment is forbidden (compile error `E0353`). The type may be inferred or annotated.
 - Like `var`, each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
 - `const` fixes the binding and its value-semantic components: Array elements, appends, and value-type fields cannot be mutated through it. Ordinary `const snapshot = source` is legal and preserves a logical copy; it does not require explicit `move` / `copy` or a unique source backing store.
 - Value semantics stop at class and synchronized identity boundaries. `const xs = [Counter()]` does not freeze Counter; ordinary class methods may still mutate the referenced object. Replacing an array element through a writable copy does not change the elements of `xs`.

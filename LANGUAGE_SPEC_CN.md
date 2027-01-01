@@ -108,7 +108,7 @@ Xray 是一个**轻量级静态类型脚本语言，原生支持并发**。设�
 
 #### 0.4.4 错误码引用
 
-错误码使用 `E0xxx` 格式（如 `E0101`），完整列表见 [第 18 章](#18-错误码参考-error-code-reference)。源码定义在 `src/shared/xerror_codes.h` 与 `src/runtime/xerror.h`。
+错误码使用 `E0xxx` 格式（如 `E0352`），完整列表见 [第 18 章](#18-错误码-error-codes)。源码定义在 `src/shared/xerror_codes.h`。
 
 ---
 
@@ -1645,15 +1645,16 @@ fn cast(x: JSON.Value) {
 <!-- /xr-source -->
 
 适用于：
-- 数值之间（含 `JSON.Value → i64`，运行时检查）。
-- `JSON.Value` 到标量类型的运行期检查；复合 typed 解码使用 `JSON.decode<T>` / `JSON.decodeObject<T>`。
-- 父类 → 子类（向下转）。
+- 数值之间，以及数值、`bool`、`rune` 到 `string`：写 `expr as T`。
+- `JSON.Value` 到标量类型的运行期检查：写 `expr as T?`；复合 typed 解码使用 `JSON.decode<T>` / `JSON.decodeObject<T>`。
 
-数值 `as` 的结果与主机 C 编译器、优化级别和 VM/AOT 后端无关：整数到整数按目标位宽取模，并按目标有符号性解释同一位型；整数到浮点以及 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even，溢出产生带原符号的无穷大，NaN 的符号或载荷不保证，可观察边界按 §2.3.2 统一；浮点到整数向零截断，NaN、无穷大或超出目标范围时抛 `XR_ERR_OVERFLOW` (E0422)，消息为 `numeric conversion is out of range`。
+union 到成员不用 `as`，见 §2.10.3。父类的值不能转成子类。
+
+数值 `as` 的结果与主机 C 编译器、优化级别和 VM/AOT 后端无关：整数到整数按目标位宽取模，并按目标有符号性解释同一位型；整数到浮点以及 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even，溢出产生带原符号的无穷大，NaN 的符号或载荷不保证，可观察边界按 §2.3.2 统一；浮点到整数向零截断，NaN、无穷大或超出目标范围时 panic `E0422`，消息为 `numeric conversion is out of range`。
 
 整数as操作数独立于目标定型；直接正字面量（允许括号）超过i64最大值但不超过u64最大值时，保留u64源幅度后再按目标取模。`18446744073709551615 as i8`为-1；`200 as i8`仍按显式转换环绕，不要求字面量先满足i8范围。
 
-`expr as T?` 仅用于可能失败的动态 / 结构化转换；它不是数值 checked-cast 语法。数值转换必须写 `expr as T`，并遵循上面的确定性规则。
+`expr as T?` 只用于 `JSON.Value`；它不是数值 checked-cast 语法。数值转换必须写 `expr as T`，并遵循上面的确定性规则。
 
 #### 2.10.3 `is` 检查
 
@@ -1696,7 +1697,7 @@ Xray 默认只保留最小类型身份层：
 - `typeOf(x)` 返回稳定的 `Type` / `TypeId`，适合分支、`match` 和 analyzer narrowing。
 - `typeName(x)` 返回调试/日志用的类型名字符串，是冷路径能力。
 - 当前 XIR 已闭合值的有限准入、Unit/null 区别及泛型/Error/静态查询的未实现边界见 §13.3；调试名字不授予额外类型能力。
-- 名义类型判断使用 `x is T` / `x as T`，不要通过字符串比较类型名。
+- 名义类型判断使用 `x is T`，不要通过字符串比较类型名。
 - 字段/方法/构造器遍历不属于默认运行时能力；序列化、inspect、RPC schema 等结构化元数据由 `@derive(...)` 或编译期工具显式生成。
 
 运行时类型查询使用 `typeOf(value)`、`typeName(value)` 和 `TypeId`。反射元数据不会暴露为可遍历、可调用的对象图。
@@ -2347,7 +2348,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 - `i64 / 0` → 运行时抛 `XR_ERR_DIV_BY_ZERO` (E0420)。
 - `i64 % 0` → 运行时抛 `XR_ERR_MOD_BY_ZERO` (E0421)。
 - 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；用 `math.isNaN(x)` 检测 NaN。
-- `%` 仅接受整数操作数；静态类型包含 f64 的求模（如 `5.0 % 2.0`）在分析期编译错误。运行时 `XR_ERR_TYPE_MISMATCH` (E0404) 仅作为动态兜底。
+- `%` 仅接受整数操作数；f64 的求模（如 `5.0 % 2.0`）是编译错误 `E0324`。
 - 整数溢出：见 §2.3.1。
 - `string + string` 拼接的时间复杂度为 O(n)。循环追加和已有片段的拼接见 §14.15。
 - `rune` 是独立的 Unicode scalar 类型，不参与算术；需要码点时显式写 `i64(c)`。
@@ -2423,7 +2424,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A2（存储顺序）** Array 赋值保存逻辑副本。所有可能失败的持有工作先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
 - `x op= y` 等价于 `x = x op y`，但 `x` 的每个子表达式只求值一次（重要：`obj.f += 1` 不会调用 `f` 的 getter 两次；`mk().f += 1` 只调用 `mk()` 一次）。完整时序见 §3.0 E6。
 - **元素作复合赋值的目标**：`a[i] op= v` 与 `m[k] op= v` 的容器表达式和下标各求值一次，然后读取元素，再求值 `v`。下标越界或键不存在时，读取即 panic，不再求值 `v`；`m[k] += 1` 不会补建缺失的键。写回与 `a[i] = r` 相同：作用于该 binding 的**当前值**，并重新检查边界。结果必须恰为元素类型，不隐式收窄；元素可空时须先确认非空。`Array`、`Map`、定长数组和 `MutSlice` 的元素适用同一规则。Tuple 元素不可变（`E0373`），只读 `Slice` 的元素和字符串的字节都不能作目标。
-- 不能赋值给 `const`（编译错误 `E0303`）。
+- 不能赋值给 `const`（编译错误 `E0353`）。
 - 平坦 Tuple 解构赋值是语句，例如 `(a, b) = (b, a)`。每个非 `_` 目标必须是已初始化、可写且彼此不同的标识符；不声明新名字。右值只求值一次，必须是精确相同元数的 Tuple，每个被保存字段的类型须与目标绑定完全相同。全部字段投影先于任何目标写入，随后按目标源码顺序沿普通赋值路径保存。`_` 取得并丢弃对应字段而不建立绑定。持有和释放遵循普通值语义；不额外承诺多次存储的运行期事务回滚。
 - 本解构赋值子集不接受 Array、对象、rest、嵌套或成员/索引目标；普通单目标成员/索引赋值不受影响。singleton 左侧保留逗号，例如 `(a,) = (1,)`。
 
@@ -2573,14 +2574,14 @@ fn cast(v: JSON.Value) {
 
 | 形式 | 失败行为 | 用途 |
 |--|--|--|
-| `expr as T` | 抛 `XR_ERR_TYPE_MISMATCH` (E0404) | 必须成功的转换 |
-| `expr as T?` | 返回 `null` | 不确定能否成功的动态 / 结构化转换；不适用于数值转换 |
+| `expr as T` | 浮点到整数越界时 panic `E0422`；其余转换不会失败 | 数值之间，以及数值、`bool`、`rune` 到 `string` |
+| `expr as T?` | 返回 `null` | 把 `JSON.Value` 读成数值、`bool` 或 `string` |
 
 **支持的转换**：
-- 数值之间：整数到整数按目标位宽取模后按目标有符号性解释；整数到浮点和 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even；浮点到整数向零截断，NaN、无穷大或越界抛 `XR_ERR_OVERFLOW` (E0422)。数值转换只使用 `expr as T`，不用 nullable 形式。
-- `JSON.Value →` 标量类型（运行期类别检查）；复合解码使用 `JSON.decode<T>`。
-- 父类 → 子类（运行时 instanceof）。
-- Union 成员 → 具体成员。
+- 数值之间：整数到整数按目标位宽取模后按目标有符号性解释；整数到浮点和 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even；浮点到整数向零截断，NaN、无穷大或越界时 panic `E0422`。数值转换只使用 `expr as T`，不用 nullable 形式。
+- `JSON.Value →` 标量类型，只用 `expr as T?`（运行期类别检查）；复合解码使用 `JSON.decode<T>`。
+
+其他转换是编译错误 `E0352`。取出 union 的成员写 `is` 检查或 `match`，它们在成立的分支里收窄类型。父类的值不能转成子类。
 
 ### 3.9 范围 `..` / `..=` 与展开 `...`
 
@@ -3576,7 +3577,7 @@ var empty: string = ""            // string 必须显式初始化
 <!-- /xr-source -->
 
 - 可重新赋值。
-- 必须有初值**或**类型标注；否则编译错误 `E0303`。
+- 必须有初值**或**类型标注；否则编译错误。
 - 无初值只允许 **default-initializable** 类型：数值类型默认 `0` / `0.0`，`bool` 默认 `false`，`()` 默认 unit，`T?` 默认 `null`，struct 仅当所有字段都可默认初始化时允许。
 - 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Sender`、`Receiver`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
 
@@ -3607,7 +3608,7 @@ const MAX_LEN: i64 = 1024
 ```
 <!-- /xr-source -->
 
-- **必须**有初值，不能重新赋值（编译错误 `E0303`）；类型可推断或显式标注。
+- **必须**有初值，不能重新赋值（编译错误 `E0353`）；类型可推断或显式标注。
 - 与 `var` 一样，每条声明绑定一个名字或解构模式。多个独立名字使用多条声明；相关值可用 `const (a, b) = pair` 解构。
 - `const` 固定绑定及其值语义部分：不得经该绑定改写 Array 元素、追加元素或修改值类型字段。普通 `const snapshot = source` 合法并保留逻辑副本，不要求显式 `move` / `copy` 或源数组 backing 唯一。
 - 值语义在 class 和同步身份边界停止。`const xs = [Counter()]` 不冻结 Counter；普通 class 方法仍可修改所引用的对象。经一个可写副本替换数组元素，不影响 `xs` 的元素。
@@ -10263,29 +10264,14 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 
 ## 18. 错误码 (Error Codes)
 
-> 唯一真值源：`src/shared/xerror_codes.h`。`XrErrorCode` 在 `src/runtime/xerror.h` 中是 `i64`；用户可见格式为 `Exxxx`。编号可保留空洞，不得用文档中不存在的名称补齐。
+> 唯一真值源：`src/shared/xerror_codes.h`，它只含编译器或运行时真正会报告的编号。用户可见格式为 `Exxxx`。编号可保留空洞，不得用头文件中不存在的名称补齐。
 
-本章普通表项以头文件为准；下列错误签名编号已登记，但发射点与语义检查仍待接通。旧 defer 错误兜底已从目标运行时表移除，实际执行路径的删除仍属于 Task329 P2，必须保留 §8.2.5 的独立 panic 清理边界。
+词法和语法错误大多没有编号，消息直接说明问题，例如 `expected expression`。
 
-### 18.1 Lexer 与 parser
-
-| 代码 | C 名称 | 含义 |
-|--|--|--|
-| `E0101` | `XR_ERR_LEX_INVALID_CHAR` | 非法字符 |
-| `E0102` | `XR_ERR_LEX_UNTERMINATED_STR` | 字符串未终止 |
-| `E0103` | `XR_ERR_LEX_INVALID_NUMBER` | 非法数字字面量 |
-| `E0104` | `XR_ERR_LEX_INVALID_ESCAPE` | 非法转义 |
-
-#### Parser
+### 18.1 Parser
 
 | 代码 | C 名称 | 含义 |
 |--|--|--|
-| `E0201` | `XR_ERR_SYN_UNEXPECTED_TOKEN` | 意外 token |
-| `E0202` | `XR_ERR_SYN_EXPECTED_EXPR` | 缺少表达式 |
-| `E0203` | `XR_ERR_SYN_EXPECTED_STMT` | 缺少语句 |
-| `E0204` | `XR_ERR_SYN_UNCLOSED_PAREN` | 圆括号未闭合 |
-| `E0205` | `XR_ERR_SYN_UNCLOSED_BRACE` | 花括号未闭合 |
-| `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | 方括号未闭合 |
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式，或把赋值当作值使用 |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
@@ -10297,18 +10283,10 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 
 | 代码 | C 名称 | 含义 |
 |--|--|--|
-| `E0301` | `XR_ERR_CMP_UNDEFINED_VAR` | 编译器阶段未定义变量 |
 | `E0302` | `XR_ERR_CMP_REDEFINED_VAR` | 重复定义变量 |
-| `E0303` | `XR_ERR_CMP_CONST_ASSIGN` | 给常量赋值 |
 | `E0304` | `XR_ERR_CMP_INVALID_BREAK` | 非法 `break` |
 | `E0305` | `XR_ERR_CMP_INVALID_CONTINUE` | 非法 `continue` |
 | `E0306` | `XR_ERR_CMP_INVALID_RETURN` | 非法 `return` |
-| `E0307` | `XR_ERR_CMP_TOO_MANY_PARAMS` | 参数过多 |
-| `E0308` | `XR_ERR_CMP_TOO_MANY_LOCALS` | 局部变量过多 |
-| `E0309` | `XR_ERR_CMP_TOO_MANY_CONSTANTS` | 常量过多 |
-| `E0310` | `XR_ERR_CMP_TOO_MANY_UPVALUES` | upvalue 过多 |
-| `E0311` | `XR_ERR_CMP_JUMP_TOO_LARGE` | 跳转偏移超限 |
-| `E0321` | `XR_ERR_TYPE_NOT_CALLABLE` | 静态类型不可调用 |
 | `E0322` | `XR_ERR_TYPE_NOT_INDEXABLE` | 静态类型不可下标 |
 | `E0323` | `XR_ERR_TYPE_NOT_ITERABLE` | 静态类型不可迭代 |
 | `E0324` | `XR_ERR_TYPE_INVALID_OPERAND` | 操作数类型非法 |
@@ -10380,12 +10358,9 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存或交出、借来的不可复制的值被交出（新名字、返回、字段、容器、`move` 参数、逃逸闭包捕获、跨执行边界） |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | 可能挂起的函数放在了必须从不挂起的位置：普通 `fn` 类型的位置、要求同步的回调参数、没有写 `suspend fn` 的接口方法或父类方法的实现、`@strict(suspend)` 函数。诊断列出到挂起原因为止的调用链 |
-| `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | 旧分析器的生成器 defer 禁令；当前 Checked 生成器已由 §3.16.3 的登记清理和关闭规则替代，不使用此禁令 |
 | `E0387` | `XR_ERR_ANALYZE_DEFER_MAY_THROW` | 错误可从 `defer` cleanup 块逃逸（见 §8.3.1） |
 | `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | 程序超出单态化实例预算（广度）；每个实例克隆一份完整声明——见 §9.4 |
 | `E0389` | `XR_ERR_ANALYZE_MONO_DEPTH` | 单态化嵌套超出深度预算；多态递归（`f<T>` 请求 `f<Box<T>>`）没有有限特化，必然触发——见 §9.4 |
-| `E0390` | — | **已退役**：合成 enum 为每个成员保存 tag，同一数值族出现多个成员不再被拒绝；旧拒绝改用 `E0328`／`E0329`／`E0399`，编号不复用 |
-| `E0391` | `XR_ERR_ANALYZE_MOVE_NOT_UNIQUE` | 保留的旧分析器移动诊断编号；当前移动合同见 §2.14.5，具体入口准入见 §17|
 | `E0392` | `XR_ERR_ANALYZE_DEFER_SUSPEND` | 生成器的 defer 体可能挂起或创建任务；普通函数的 defer 体不受此限——见 §4.9 / §8.3 |
 | `E0393` | `XR_ERR_ANALYZE_CLOSURE_CYCLE` | 闭包与捕获对象形成引用环 |
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | weak 字段类型或执行域约束违规 |
@@ -10397,23 +10372,10 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 
 ### 18.3 运行时
 
-| 代码 | C 名称 | 含义 |
-|--|--|--|
-| `E0400` | `XR_ERR_RUNTIME` | 通用运行时错误 |
-| `E0401` | `XR_ERR_TYPE_NO_PROPERTY` | 类型没有该属性 |
-| `E0402` | `XR_ERR_TYPE_NO_INDEX` | 值不可下标 |
-| `E0403` | `XR_ERR_TYPE_NO_CALL` | 值不可调用 |
-| `E0404` | `XR_ERR_TYPE_MISMATCH` | 运行时类型不匹配 |
-| `E0405` | `XR_ERR_TYPE_NO_METHOD` | 类型没有该方法 |
-| `E0406` | `XR_ERR_TYPE_NO_OPERATOR` | 类型不支持该运算符 |
-
 #### Null、算术与容器
 
 | 代码 | C 名称 | 含义 |
 |--|--|--|
-| `E0410` | `XR_ERR_NULL_PROPERTY` | 对 null 取属性 |
-| `E0411` | `XR_ERR_NULL_INDEX` | 对 null 下标 |
-| `E0412` | `XR_ERR_NULL_CALL` | 调用 null |
 | `E0413` | `XR_ERR_NULL_UNWRAP` | 强制解包 null |
 | `E0420` | `XR_ERR_DIV_BY_ZERO` | 除零 |
 | `E0421` | `XR_ERR_MOD_BY_ZERO` | 模零 |
@@ -10424,29 +10386,16 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0433` | `XR_ERR_STRING_SLICE_RANGE` | `string.slice` 的 rune 半开区间非法；消息为 `string slice range is invalid` |
 | `E0434` | `XR_ERR_MAP_LITERAL_DUPLICATE_KEY_RUNTIME` | Map 字面量构造时发现两个显式键重复；消息含两处源位置 |
 
-#### 系统、调用、coroutine 与 stdlib
+#### match、defer 与断言
 
 | 代码 | C 名称 | 含义 |
 |--|--|--|
-| `E0440` | `XR_ERR_STACK_OVERFLOW` | 栈溢出 |
-| `E0441` | `XR_ERR_OUT_OF_MEMORY` | 内存不足 |
 | `E0442` | `XR_ERR_MATCH_FAILURE` | 运行时 match 失败 |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup 尝试创建任务或抵达调度器；在任何该类侧效前失败关闭 |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | 断言失败的 panic |
 | `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | `try!` 遇到错误时的 panic |
-| `E0450` | `XR_ERR_WRONG_ARG_COUNT` | 运行时实参数量错误 |
-| `E0451` | `XR_ERR_INVALID_ARG_TYPE` | 运行时实参类型错误 |
-| `E0452` | `XR_ERR_INVALID_ARG_VALUE` | 非法实参值的保留编号；当前没有发射点 |
-| `E0460` | `XR_ERR_CORO_DEAD` | 操作已结束 coroutine |
-| `E0461` | `XR_ERR_CORO_CANCELLED` | coroutine 已取消 |
-| `E0462` | `XR_ERR_TASK_ALREADY_TAKEN` | Task 的 transferable 结果已被取走，不能再次取用 |
-| `E0470` | `XR_ERR_JSON_PARSE` | JSON 解析失败 |
-| `E0471` | `XR_ERR_JSON_INVALID` | JSON 值或操作非法 |
-| `E0475` | `XR_ERR_REGEX_COMPILE` | regex 编译失败 |
-| `E0476` | `XR_ERR_REGEX_PATTERN` | regex pattern 非法 |
-| `E0480` | `XR_ERR_TLS_UNAVAILABLE` | TLS 能力不可用 |
 
-### 18.4 模块、IO 与 coroutine
+### 18.4 模块与 coroutine
 
 | 代码 | C 名称 | 含义 |
 |--|--|--|
@@ -10455,33 +10404,19 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | 名称未导出 |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | 循环模块依赖 |
 | `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：库模块中较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
-| `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | 文件不存在 |
-| `E0602` | `XR_ERR_IO_READ_FAILED` | 读取失败 |
-| `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
-| `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | IO 权限不足 |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine 死锁 |
-| `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | 发送的结果没有被使用，没有送出的消息会无声消失 |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | `select` 的发送目标缺少 `closed` 分支 |
 
-### 18.5 语法引导与内部错误
+### 18.5 语法引导
 
 | 代码 | C 名称 | 被拒形式 / 含义 |
 |--|--|--|
 | `E0801` | `XR_ERR_SYN_RETURN_MULTI_REMOVED` | `return a, b` 无效；元组返回写作 `return (a, b)` |
 | `E0802` | `XR_ERR_SYN_BINDING_CAPABILITY_REMOVED` | `owned` / `shared` 绑定语法无效；使用 `var` 或 `const`，所有权与共享由值能力和显式 copy/move 边界推断 |
-| `E0803` | `XR_ERR_SYN_FOR_FLAT_REMOVED` | 裸 key/value `for` 形式无效 |
 | `E0804` | `XR_ERR_SYN_VOID_REMOVED` | `-> void` 无效；无返回值写作 `-> ()` 或省略 |
-| `E0805` | `XR_ERR_SYN_PARAM_MODE_PREFIX_REMOVED` | 参数 mode 必须写在冒号与类型之间 |
-| `E0806` | `XR_ERR_SYN_PARAM_MOVE_MODE_REMOVED` | `move` 是实参转移表达式，不是参数 mode |
-| `E0807` | `XR_ERR_SYN_PARAM_MODE_COMBINED_REMOVED` | 非法组合参数 mode |
-| `E0808` | `XR_ERR_SYN_PARAM_MODE_POSTFIX_REMOVED` | 参数 mode 不能写在类型之后 |
-| `E0809` | `XR_ERR_SYN_CALL_IN_MARKER_REMOVED` | call-site `in` marker；普通 `in` 参数调用不写 marker |
-| `E0900` | `XR_ERR_INTERNAL` | 内部错误 |
-| `E0901` | `XR_ERR_NOT_IMPLEMENTED` | 尚未实现 |
-| `E0999` | `XR_ERR_UNKNOWN` | 未知错误 |
 
 运行时 panic 在故障点结束进程。`throw <enum>` 按签名传播业务错误。传播规则见 §8 与 §16。
 

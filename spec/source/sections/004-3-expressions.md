@@ -233,7 +233,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 - `i64 / 0` → 运行时抛 `XR_ERR_DIV_BY_ZERO` (E0420)。
 - `i64 % 0` → 运行时抛 `XR_ERR_MOD_BY_ZERO` (E0421)。
 - 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；用 `math.isNaN(x)` 检测 NaN。
-- `%` 仅接受整数操作数；静态类型包含 f64 的求模（如 `5.0 % 2.0`）在分析期编译错误。运行时 `XR_ERR_TYPE_MISMATCH` (E0404) 仅作为动态兜底。
+- `%` 仅接受整数操作数；f64 的求模（如 `5.0 % 2.0`）是编译错误 `E0324`。
 - 整数溢出：见 §2.3.1。
 - `string + string` 拼接的时间复杂度为 O(n)。循环追加和已有片段的拼接见 §14.15。
 - `rune` 是独立的 Unicode scalar 类型，不参与算术；需要码点时显式写 `i64(c)`。
@@ -309,7 +309,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A2（存储顺序）** Array 赋值保存逻辑副本。所有可能失败的持有工作先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
 - `x op= y` 等价于 `x = x op y`，但 `x` 的每个子表达式只求值一次（重要：`obj.f += 1` 不会调用 `f` 的 getter 两次；`mk().f += 1` 只调用 `mk()` 一次）。完整时序见 §3.0 E6。
 - **元素作复合赋值的目标**：`a[i] op= v` 与 `m[k] op= v` 的容器表达式和下标各求值一次，然后读取元素，再求值 `v`。下标越界或键不存在时，读取即 panic，不再求值 `v`；`m[k] += 1` 不会补建缺失的键。写回与 `a[i] = r` 相同：作用于该 binding 的**当前值**，并重新检查边界。结果必须恰为元素类型，不隐式收窄；元素可空时须先确认非空。`Array`、`Map`、定长数组和 `MutSlice` 的元素适用同一规则。Tuple 元素不可变（`E0373`），只读 `Slice` 的元素和字符串的字节都不能作目标。
-- 不能赋值给 `const`（编译错误 `E0303`）。
+- 不能赋值给 `const`（编译错误 `E0353`）。
 - 平坦 Tuple 解构赋值是语句，例如 `(a, b) = (b, a)`。每个非 `_` 目标必须是已初始化、可写且彼此不同的标识符；不声明新名字。右值只求值一次，必须是精确相同元数的 Tuple，每个被保存字段的类型须与目标绑定完全相同。全部字段投影先于任何目标写入，随后按目标源码顺序沿普通赋值路径保存。`_` 取得并丢弃对应字段而不建立绑定。持有和释放遵循普通值语义；不额外承诺多次存储的运行期事务回滚。
 - 本解构赋值子集不接受 Array、对象、rest、嵌套或成员/索引目标；普通单目标成员/索引赋值不受影响。singleton 左侧保留逗号，例如 `(a,) = (1,)`。
 
@@ -459,14 +459,14 @@ fn cast(v: JSON.Value) {
 
 | 形式 | 失败行为 | 用途 |
 |--|--|--|
-| `expr as T` | 抛 `XR_ERR_TYPE_MISMATCH` (E0404) | 必须成功的转换 |
-| `expr as T?` | 返回 `null` | 不确定能否成功的动态 / 结构化转换；不适用于数值转换 |
+| `expr as T` | 浮点到整数越界时 panic `E0422`；其余转换不会失败 | 数值之间，以及数值、`bool`、`rune` 到 `string` |
+| `expr as T?` | 返回 `null` | 把 `JSON.Value` 读成数值、`bool` 或 `string` |
 
 **支持的转换**：
-- 数值之间：整数到整数按目标位宽取模后按目标有符号性解释；整数到浮点和 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even；浮点到整数向零截断，NaN、无穷大或越界抛 `XR_ERR_OVERFLOW` (E0422)。数值转换只使用 `expr as T`，不用 nullable 形式。
-- `JSON.Value →` 标量类型（运行期类别检查）；复合解码使用 `JSON.decode<T>`。
-- 父类 → 子类（运行时 instanceof）。
-- Union 成员 → 具体成员。
+- 数值之间：整数到整数按目标位宽取模后按目标有符号性解释；整数到浮点和 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even；浮点到整数向零截断，NaN、无穷大或越界时 panic `E0422`。数值转换只使用 `expr as T`，不用 nullable 形式。
+- `JSON.Value →` 标量类型，只用 `expr as T?`（运行期类别检查）；复合解码使用 `JSON.decode<T>`。
+
+其他转换是编译错误 `E0352`。取出 union 的成员写 `is` 检查或 `match`，它们在成立的分支里收窄类型。父类的值不能转成子类。
 
 ### 3.9 范围 `..` / `..=` 与展开 `...`
 
@@ -1170,7 +1170,7 @@ An operand made of literals only has no type of its own. Such an operand is buil
 - `i64 / 0` → throws `XR_ERR_DIV_BY_ZERO` (E0420) at runtime.
 - `i64 % 0` → throws `XR_ERR_MOD_BY_ZERO` (E0421) at runtime.
 - Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `math.isNaN(x)` to test for NaN.
-- `%` accepts integer operands only; modulo with a static type that contains f64 (e.g. `5.0 % 2.0`) is a compile-time analyzer error. Runtime `XR_ERR_TYPE_MISMATCH` (E0404) remains only as a dynamic fallback.
+- `%` accepts integer operands only; modulo of an f64 (e.g. `5.0 % 2.0`) is the compile error `E0324`.
 - Integer overflow: see §2.3.1.
 - `string + string` concatenation takes O(n) time. See §14.15 for repeated appends and joining existing parts.
 - `rune` is an independent Unicode scalar type and does not participate in arithmetic; use `i64(c)` explicitly when the code point is needed.
@@ -1246,7 +1246,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A2 (order of the store)** An Array assignment saves a logical copy. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
 - `x op= y` is equivalent to `x = x op y`, but each subexpression of `x` is evaluated exactly once (important: `obj.f += 1` does not call `f`'s getter twice, and `mk().f += 1` calls `mk()` once). For the full ordering see §3.0 E6.
 - **An element as the target of a compound assignment**: `a[i] op= v` and `m[k] op= v` evaluate the container expression and the index once each, then read the element, then evaluate `v`. An index out of range or a missing key panics at the read, before `v` is evaluated; `m[k] += 1` does not create a missing key. The write is that of `a[i] = r`: it applies to the binding's **current value** and checks the bounds again. The result must have exactly the element type, without implicit narrowing; a nullable element must first be known not to be null. The same rule covers the elements of an `Array`, a `Map`, a fixed array and a `MutSlice`. Tuple elements are immutable (`E0373`), and neither an element of a read-only `Slice` nor a byte of a string can be the target.
-- Cannot assign to a `const` (compile error `E0303`).
+- Cannot assign to a `const` (compile error `E0353`).
 - Flat Tuple destructuring assignment is a statement, for example `(a, b) = (b, a)`. Every non-`_` target must be an initialized, writable, distinct identifier; no new name is declared. Evaluate the RHS once; it must have the exact Tuple arity and each stored field must have exactly its target binding type. Project all fields before any target write, then store through ordinary assignment in source target order. `_` receives and discards its field without creating a binding. Ordinary value ownership and release rules apply; no additional runtime transaction rollback is promised across the stores.
 - This assignment subset rejects Array, object, rest, nested and member/index targets. Ordinary single-target member/index assignment is unchanged. Keep the trailing comma for a singleton target, for example `(a,) = (1,)`.
 
@@ -1396,14 +1396,14 @@ fn cast(v: JSON.Value) {
 
 | Form | Failure behavior | Use case |
 |--|--|--|
-| `expr as T` | throws `XR_ERR_TYPE_MISMATCH` (E0404) | a cast that must succeed |
-| `expr as T?` | returns `null` | a fallible dynamic / structural cast; not a numeric conversion |
+| `expr as T` | a float outside the range of the integer panics with `E0422`; no other conversion fails | between number types, and from a number, a `bool` or a `rune` to `string` |
+| `expr as T?` | returns `null` | reads a `JSON.Value` as a number, a `bool` or a `string` |
 
 **Supported conversions**:
-- Between numeric types: integer-to-integer reduces modulo the target width and is interpreted with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even; f64-to-integer truncates toward zero and throws `XR_ERR_OVERFLOW` (E0422) for NaN, infinity, or an out-of-range value. Numeric conversion uses only `expr as T`, never the nullable form.
-- `JSON.Value →` scalar type (runtime category check); use `JSON.decode<T>` for composites.
-- Parent → child (runtime `instanceof`).
-- Union member → concrete member.
+- Between numeric types: integer-to-integer reduces modulo the target width and is interpreted with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even; f64-to-integer truncates toward zero and panics with `E0422` for NaN, infinity, or an out-of-range value. Numeric conversion uses only `expr as T`, never the nullable form.
+- `JSON.Value →` scalar type, only as `expr as T?` (runtime category check); use `JSON.decode<T>` for composites.
+
+Any other conversion is the compile error `E0352`. To take a member out of a union, write an `is` check or a `match`: they narrow the type in the branch where it holds. A value of a parent class does not convert to its child.
 
 ### 3.9 Range `..` / `..=` and Spread `...`
 

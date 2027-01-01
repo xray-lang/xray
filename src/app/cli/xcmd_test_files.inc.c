@@ -179,7 +179,7 @@ static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *
     char status[48];
     (void)snprintf(status, sizeof(status), code < 0 ? "abnormal termination" : "exit %d", code);
     TestReportCase *current = progress->running ? &report->cases[progress->index] : NULL;
-    const char *panic = progress->panic_code && (code == 1 || code == XR_ERROR_CORE_DEFER_THROW_EXIT)
+    const char *panic = progress->panic_code && (code == 1 || code == XR_ERROR_CORE_CLEANUP_PANIC_EXIT)
         ? report->diagnostic.data : NULL;
     size_t length = report->diagnostic.length;
     while (panic && length && panic[length - 1] == '\n') --length;

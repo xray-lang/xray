@@ -28,7 +28,7 @@
 #include "os/os_random.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
-#include "shared/xr_error_core.h"
+#include "shared/xr_error_messages.h"
 #include "shared/xr_utf8_core.h"
 #include "shared/xr_value_format_core.h"
 #include "vm/register/xrbc_lir.h"

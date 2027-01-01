@@ -10,7 +10,7 @@
 #define XXIR_PANIC_H
 #include "xxir_value.h"
 #include "xxir_fault.h"
-#include "../shared/xr_error_core.h"
+#include "../shared/xr_error_messages.h"
 #define XR_XIR_TRY_ASSERT_MESSAGE "try! failed: "
 /* Enough for the bounds text with two full-width i64 operands. */
 #define XR_XIR_PANIC_MESSAGE_CAPACITY 96u

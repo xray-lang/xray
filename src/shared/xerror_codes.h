@@ -8,31 +8,16 @@
  * xerror_codes.h - Single source of truth for all Exxxx error codes
  *
  * KEY CONCEPT:
- *   Every user-visible error code is defined here as a plain #define.
- *   XrErrorCode is typedef'd to int in xerror.h.
- *   Codes follow Exxxx format: E01xx Lexer, E02xx Syntax, E03xx Compile/Analysis,
- *   E04xx Runtime, E05xx Module, E06xx IO, E08xx Removed-syntax, E09xx Internal.
+ *   Every user-visible error code is defined here as a plain #define, and a code
+ *   that nothing reports has no definition.
+ *   Codes follow Exxxx format: E02xx Syntax, E03xx Compile/Analysis,
+ *   E04xx Runtime, E05xx Module, E07xx Coroutine, E08xx Removed-syntax.
  */
 
 #ifndef XERROR_CODES_H
 #define XERROR_CODES_H
 
-/* ---- Success ---- */
-#define XR_OK 0
-
-/* ---- Lexer errors (E01xx) ---- */
-#define XR_ERR_LEX_INVALID_CHAR 101
-#define XR_ERR_LEX_UNTERMINATED_STR 102
-#define XR_ERR_LEX_INVALID_NUMBER 103
-#define XR_ERR_LEX_INVALID_ESCAPE 104
-
 /* ---- Syntax errors (E02xx) ---- */
-#define XR_ERR_SYN_UNEXPECTED_TOKEN 201
-#define XR_ERR_SYN_EXPECTED_EXPR 202
-#define XR_ERR_SYN_EXPECTED_STMT 203
-#define XR_ERR_SYN_UNCLOSED_PAREN 204
-#define XR_ERR_SYN_UNCLOSED_BRACE 205
-#define XR_ERR_SYN_UNCLOSED_BRACKET 206
 #define XR_ERR_SYN_INVALID_ASSIGN 207
 #define XR_ERR_SYN_EFFECTLESS_STMT 208
 #define XR_ERR_SYN_TRY_FORM 209
@@ -41,20 +26,12 @@
 #define XR_ERR_SYN_OPERATOR_DECLARATION 212
 
 /* ---- Compile errors (E03xx, 301-319) ---- */
-#define XR_ERR_CMP_UNDEFINED_VAR 301
 #define XR_ERR_CMP_REDEFINED_VAR 302
-#define XR_ERR_CMP_CONST_ASSIGN 303
 #define XR_ERR_CMP_INVALID_BREAK 304
 #define XR_ERR_CMP_INVALID_CONTINUE 305
 #define XR_ERR_CMP_INVALID_RETURN 306
-#define XR_ERR_CMP_TOO_MANY_PARAMS 307
-#define XR_ERR_CMP_TOO_MANY_LOCALS 308
-#define XR_ERR_CMP_TOO_MANY_CONSTANTS 309
-#define XR_ERR_CMP_TOO_MANY_UPVALUES 310
-#define XR_ERR_CMP_JUMP_TOO_LARGE 311
 
 /* ---- Compile-time type errors (E03xx, 320-329) ---- */
-#define XR_ERR_TYPE_NOT_CALLABLE 321
 #define XR_ERR_TYPE_NOT_INDEXABLE 322
 #define XR_ERR_TYPE_NOT_ITERABLE 323
 #define XR_ERR_TYPE_INVALID_OPERAND 324
@@ -135,10 +112,6 @@
  * waiting, for a method that never does, in a thread or under
  * `@strict(suspend)`. */
 #define XR_ERR_ANALYZE_MUST_NOT_SUSPEND 385
-/* A generator body registered a deferred action.  A generator abandoned before
- * exhaustion is never resumed, so the deferred action would silently not run --
- * an unrunnable cleanup in the language's only deterministic cleanup mechanism. */
-#define XR_ERR_ANALYZE_GENERATOR_DEFER 386
 #define XR_ERR_ANALYZE_DEFER_MAY_THROW 387
 /* Monomorphization budgets.  Both are hard errors because the alternative --
  * leaving the call generic -- silently reintroduces boxing under a contract
@@ -149,13 +122,6 @@
  * usually means a generic instantiates itself at an ever-larger type, which
  * has no finite monomorphization. */
 #define XR_ERR_ANALYZE_MONO_DEPTH 389
-/* E0390 (XR_ERR_ANALYZE_UNION_INDISCRIMINABLE) is retired: a synthesized enum
- * tags every member, so two members of one numeric family are legal. Its old
- * rejections now use E0328, E0329 or E0399. */
-/* An ownership root failed the uniqueness evidence `move` requires: a live
- * local alias, a root published into a heap graph, unknown provenance, or an
- * incomplete storage plan.  The message names which axis failed. */
-#define XR_ERR_ANALYZE_MOVE_NOT_UNIQUE 391
 /* A deferred action reached, or could not be proven not to reach, the
  * scheduler.  A defer body runs on a frame that is already leaving and has no
  * suspension point left to park at, so reaching the scheduler drops the rest
@@ -192,19 +158,7 @@
  * must use a named enum instead. */
 #define XR_ERR_ANALYZE_UNION_TYPE_PARAMETER 399
 
-/* ---- Runtime type errors (E04xx, 400-406) ---- */
-#define XR_ERR_RUNTIME 400
-#define XR_ERR_TYPE_NO_PROPERTY 401
-#define XR_ERR_TYPE_NO_INDEX 402
-#define XR_ERR_TYPE_NO_CALL 403
-#define XR_ERR_TYPE_MISMATCH 404
-#define XR_ERR_TYPE_NO_METHOD 405
-#define XR_ERR_TYPE_NO_OPERATOR 406
-
 /* ---- Runtime null errors (E04xx, 410-413) ---- */
-#define XR_ERR_NULL_PROPERTY 410
-#define XR_ERR_NULL_INDEX 411
-#define XR_ERR_NULL_CALL 412
 #define XR_ERR_NULL_UNWRAP 413
 
 /* ---- Runtime arithmetic errors (E04xx, 420-422) ---- */
@@ -225,12 +179,7 @@
 #define XR_ERR_MAP_LITERAL_DUPLICATE_KEY_RUNTIME 434
 
 /* ---- Runtime system errors (E04xx, 440-445) ---- */
-#define XR_ERR_STACK_OVERFLOW 440
-#define XR_ERR_OUT_OF_MEMORY 441
 #define XR_ERR_MATCH_FAILURE 442
-/* Error escaped a defer body past the E0387 static rule (FFI boundary).
- * Uncatchable: terminates the process. See spec §8.3.1 rule D3. */
-#define XR_ERR_DEFER_THROW 443
 /* A dynamically resolved cleanup call attempted to suspend or spawn. The
  * guard fires before scheduler or task state is created. */
 #define XR_ERR_DEFER_ASYNC 444
@@ -238,23 +187,6 @@
 #define XR_ERR_ASSERTION_FAILED 445
 /* A forced throwing expression converted its original error into a panic. */
 #define XR_ERR_TRY_ASSERT_FAILED 446
-
-/* ---- Runtime argument errors (E04xx, 450-452) ---- */
-#define XR_ERR_WRONG_ARG_COUNT 450
-#define XR_ERR_INVALID_ARG_TYPE 451
-#define XR_ERR_INVALID_ARG_VALUE 452
-
-/* ---- Runtime coroutine errors (E04xx, 460-462) ---- */
-#define XR_ERR_CORO_DEAD 460
-#define XR_ERR_CORO_CANCELLED 461
-#define XR_ERR_TASK_ALREADY_TAKEN 462
-
-/* ---- Runtime stdlib errors (E04xx, 470-489) ---- */
-#define XR_ERR_JSON_PARSE 470
-#define XR_ERR_JSON_INVALID 471
-#define XR_ERR_REGEX_COMPILE 475
-#define XR_ERR_REGEX_PATTERN 476
-#define XR_ERR_TLS_UNAVAILABLE 480
 
 /* ---- Module errors (E05xx) ---- */
 #define XR_ERR_MOD_NOT_FOUND 501
@@ -265,15 +197,8 @@
  * same module, before its own initializer ran. A program defect: it panics. */
 #define XR_ERR_MOD_UNINITIALIZED 505
 
-/* ---- IO errors (E06xx) ---- */
-#define XR_ERR_IO_FILE_NOT_FOUND 601
-#define XR_ERR_IO_READ_FAILED 602
-#define XR_ERR_IO_WRITE_FAILED 603
-#define XR_ERR_IO_PERMISSION_DENIED 604
-
 /* ---- Coroutine-specific errors (E07xx) ---- */
 #define XR_ERR_CORO_DEADLOCK 701
-#define XR_ERR_CORO_LIMIT_EXCEEDED 703
 #define XR_ERR_CORO_BLOCKING_EXHAUSTED 704
 /* A `go` statement dropped the handle of a task whose error type is not
  * Never, so the error could reach no observer. Binding and awaiting it,
@@ -288,17 +213,6 @@
 /* ---- Removed-syntax errors (E08xx) ---- */
 #define XR_ERR_SYN_RETURN_MULTI_REMOVED 801
 #define XR_ERR_SYN_BINDING_CAPABILITY_REMOVED 802
-#define XR_ERR_SYN_FOR_FLAT_REMOVED 803
 #define XR_ERR_SYN_VOID_REMOVED 804
-#define XR_ERR_SYN_PARAM_MODE_PREFIX_REMOVED 805
-#define XR_ERR_SYN_PARAM_MOVE_MODE_REMOVED 806
-#define XR_ERR_SYN_PARAM_MODE_COMBINED_REMOVED 807
-#define XR_ERR_SYN_PARAM_MODE_POSTFIX_REMOVED 808
-#define XR_ERR_SYN_CALL_IN_MARKER_REMOVED 809
-
-/* ---- Internal errors (E09xx) ---- */
-#define XR_ERR_INTERNAL 900
-#define XR_ERR_NOT_IMPLEMENTED 901
-#define XR_ERR_UNKNOWN 999
 
 #endif  // XERROR_CODES_H

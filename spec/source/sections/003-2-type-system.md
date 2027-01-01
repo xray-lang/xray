@@ -924,15 +924,16 @@ fn cast(x: JSON.Value) {
 <!-- /xr-source -->
 
 适用于：
-- 数值之间（含 `JSON.Value → i64`，运行时检查）。
-- `JSON.Value` 到标量类型的运行期检查；复合 typed 解码使用 `JSON.decode<T>` / `JSON.decodeObject<T>`。
-- 父类 → 子类（向下转）。
+- 数值之间，以及数值、`bool`、`rune` 到 `string`：写 `expr as T`。
+- `JSON.Value` 到标量类型的运行期检查：写 `expr as T?`；复合 typed 解码使用 `JSON.decode<T>` / `JSON.decodeObject<T>`。
 
-数值 `as` 的结果与主机 C 编译器、优化级别和 VM/AOT 后端无关：整数到整数按目标位宽取模，并按目标有符号性解释同一位型；整数到浮点以及 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even，溢出产生带原符号的无穷大，NaN 的符号或载荷不保证，可观察边界按 §2.3.2 统一；浮点到整数向零截断，NaN、无穷大或超出目标范围时抛 `XR_ERR_OVERFLOW` (E0422)，消息为 `numeric conversion is out of range`。
+union 到成员不用 `as`，见 §2.10.3。父类的值不能转成子类。
+
+数值 `as` 的结果与主机 C 编译器、优化级别和 VM/AOT 后端无关：整数到整数按目标位宽取模，并按目标有符号性解释同一位型；整数到浮点以及 `f64 → f32` 使用 IEEE-754 round-to-nearest, ties-to-even，溢出产生带原符号的无穷大，NaN 的符号或载荷不保证，可观察边界按 §2.3.2 统一；浮点到整数向零截断，NaN、无穷大或超出目标范围时 panic `E0422`，消息为 `numeric conversion is out of range`。
 
 整数as操作数独立于目标定型；直接正字面量（允许括号）超过i64最大值但不超过u64最大值时，保留u64源幅度后再按目标取模。`18446744073709551615 as i8`为-1；`200 as i8`仍按显式转换环绕，不要求字面量先满足i8范围。
 
-`expr as T?` 仅用于可能失败的动态 / 结构化转换；它不是数值 checked-cast 语法。数值转换必须写 `expr as T`，并遵循上面的确定性规则。
+`expr as T?` 只用于 `JSON.Value`；它不是数值 checked-cast 语法。数值转换必须写 `expr as T`，并遵循上面的确定性规则。
 
 #### 2.10.3 `is` 检查
 
@@ -975,7 +976,7 @@ Xray 默认只保留最小类型身份层：
 - `typeOf(x)` 返回稳定的 `Type` / `TypeId`，适合分支、`match` 和 analyzer narrowing。
 - `typeName(x)` 返回调试/日志用的类型名字符串，是冷路径能力。
 - 当前 XIR 已闭合值的有限准入、Unit/null 区别及泛型/Error/静态查询的未实现边界见 §13.3；调试名字不授予额外类型能力。
-- 名义类型判断使用 `x is T` / `x as T`，不要通过字符串比较类型名。
+- 名义类型判断使用 `x is T`，不要通过字符串比较类型名。
 - 字段/方法/构造器遍历不属于默认运行时能力；序列化、inspect、RPC schema 等结构化元数据由 `@derive(...)` 或编译期工具显式生成。
 
 运行时类型查询使用 `typeOf(value)`、`typeName(value)` 和 `TypeId`。反射元数据不会暴露为可遍历、可调用的对象图。
@@ -2346,15 +2347,16 @@ fn cast(x: JSON.Value) {
 <!-- /xr-source -->
 
 Applies to:
-- Between numeric types (including `JSON.Value → i64`, checked at runtime).
-- Runtime checks from `JSON.Value` to scalar types; composite typed decoding uses `JSON.decode<T>` / `JSON.decodeObject<T>`.
-- Parent → child (downcast).
+- Between number types, and from a number, a `bool` or a `rune` to `string`: `expr as T`.
+- Runtime checks from `JSON.Value` to scalar types: `expr as T?`; composite typed decoding uses `JSON.decode<T>` / `JSON.decodeObject<T>`.
 
-Numeric `as` is independent of the host C compiler, optimization level, and VM/AOT backend: integer-to-integer conversion reduces modulo the target width and interprets the same bit pattern with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even, overflow produces signed infinity, and NaN sign/payload are unspecified until the observable boundaries of §2.3.2; f64-to-integer truncates toward zero and throws `XR_ERR_OVERFLOW` (E0422), with message `numeric conversion is out of range`, for NaN, infinity, or a value outside the target range.
+`as` does not take a union to a member; see §2.10.3. A value of a parent class does not convert to its child.
+
+Numeric `as` is independent of the host C compiler, optimization level, and VM/AOT backend: integer-to-integer conversion reduces modulo the target width and interprets the same bit pattern with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even, overflow produces signed infinity, and NaN sign/payload are unspecified until the observable boundaries of §2.3.2; f64-to-integer truncates toward zero and panics with `E0422`, with message `numeric conversion is out of range`, for NaN, infinity, or a value outside the target range.
 
 An integer as operand is typed independently of the target. A direct positive literal (parentheses allowed) above the i64 maximum and at most the u64 maximum retains its u64 source magnitude before reducing to the target width. `18446744073709551615 as i8` is -1; `200 as i8` still wraps explicitly rather than first range-checking the literal as i8.
 
-`expr as T?` is reserved for fallible dynamic / structural conversion; it is not a numeric checked-cast form. Numeric conversions use `expr as T` and follow the deterministic rules above.
+`expr as T?` is for a `JSON.Value` only; it is not a numeric checked-cast form. Numeric conversions use `expr as T` and follow the deterministic rules above.
 
 #### 2.10.3 `is` Check
 
@@ -2397,7 +2399,7 @@ Xray keeps only the minimal type identity layer by default:
 - `typeOf(x)` returns a stable `Type` / `TypeId` for branches, `match`, and analyzer narrowing.
 - `typeName(x)` returns a debug/logging type-name string and is a cold-path capability.
 - See §13.3 for the current XIR closed-value subset, the Unit/null distinction and unimplemented generic/Error/static-query forms; debug names grant no additional type capability.
-- Nominal type checks use `x is T` / `x as T`; do not compare type-name strings.
+- Nominal type checks use `x is T`; do not compare type-name strings.
 - Field, method, and constructor enumeration is not a default runtime capability. Structured metadata for serialization, inspect, RPC schema, and similar use cases is generated explicitly by `@derive(...)` or compile-time tooling.
 
 Runtime type queries use `typeOf(value)`, `typeName(value)`, and `TypeId`. Reflection metadata is not exposed as a traversable or callable object graph.

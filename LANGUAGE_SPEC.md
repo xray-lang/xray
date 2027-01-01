@@ -107,7 +107,7 @@ Examples: `src/frontend/lexer/xkeywords.def`, `src/frontend/parser/xast_types.h:
 
 #### 0.4.4 Error-Code References
 
-Error codes use the `E0xxx` format (e.g., `E0101`); the full list is in [Chapter 18](#18-error-code-reference). Source-level definitions are in `src/shared/xerror_codes.h` and `src/runtime/xerror.h`.
+Error codes use the `E0xxx` format (e.g., `E0352`); the full list is in [Chapter 18](#18-error-codes). Their definitions are in `src/shared/xerror_codes.h`.
 
 ---
 
@@ -1671,15 +1671,16 @@ fn cast(x: JSON.Value) {
 <!-- /xr-source -->
 
 Applies to:
-- Between numeric types (including `JSON.Value → i64`, checked at runtime).
-- Runtime checks from `JSON.Value` to scalar types; composite typed decoding uses `JSON.decode<T>` / `JSON.decodeObject<T>`.
-- Parent → child (downcast).
+- Between number types, and from a number, a `bool` or a `rune` to `string`: `expr as T`.
+- Runtime checks from `JSON.Value` to scalar types: `expr as T?`; composite typed decoding uses `JSON.decode<T>` / `JSON.decodeObject<T>`.
 
-Numeric `as` is independent of the host C compiler, optimization level, and VM/AOT backend: integer-to-integer conversion reduces modulo the target width and interprets the same bit pattern with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even, overflow produces signed infinity, and NaN sign/payload are unspecified until the observable boundaries of §2.3.2; f64-to-integer truncates toward zero and throws `XR_ERR_OVERFLOW` (E0422), with message `numeric conversion is out of range`, for NaN, infinity, or a value outside the target range.
+`as` does not take a union to a member; see §2.10.3. A value of a parent class does not convert to its child.
+
+Numeric `as` is independent of the host C compiler, optimization level, and VM/AOT backend: integer-to-integer conversion reduces modulo the target width and interprets the same bit pattern with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even, overflow produces signed infinity, and NaN sign/payload are unspecified until the observable boundaries of §2.3.2; f64-to-integer truncates toward zero and panics with `E0422`, with message `numeric conversion is out of range`, for NaN, infinity, or a value outside the target range.
 
 An integer as operand is typed independently of the target. A direct positive literal (parentheses allowed) above the i64 maximum and at most the u64 maximum retains its u64 source magnitude before reducing to the target width. `18446744073709551615 as i8` is -1; `200 as i8` still wraps explicitly rather than first range-checking the literal as i8.
 
-`expr as T?` is reserved for fallible dynamic / structural conversion; it is not a numeric checked-cast form. Numeric conversions use `expr as T` and follow the deterministic rules above.
+`expr as T?` is for a `JSON.Value` only; it is not a numeric checked-cast form. Numeric conversions use `expr as T` and follow the deterministic rules above.
 
 #### 2.10.3 `is` Check
 
@@ -1722,7 +1723,7 @@ Xray keeps only the minimal type identity layer by default:
 - `typeOf(x)` returns a stable `Type` / `TypeId` for branches, `match`, and analyzer narrowing.
 - `typeName(x)` returns a debug/logging type-name string and is a cold-path capability.
 - See §13.3 for the current XIR closed-value subset, the Unit/null distinction and unimplemented generic/Error/static-query forms; debug names grant no additional type capability.
-- Nominal type checks use `x is T` / `x as T`; do not compare type-name strings.
+- Nominal type checks use `x is T`; do not compare type-name strings.
 - Field, method, and constructor enumeration is not a default runtime capability. Structured metadata for serialization, inspect, RPC schema, and similar use cases is generated explicitly by `@derive(...)` or compile-time tooling.
 
 Runtime type queries use `typeOf(value)`, `typeName(value)`, and `TypeId`. Reflection metadata is not exposed as a traversable or callable object graph.
@@ -2373,7 +2374,7 @@ An operand made of literals only has no type of its own. Such an operand is buil
 - `i64 / 0` → throws `XR_ERR_DIV_BY_ZERO` (E0420) at runtime.
 - `i64 % 0` → throws `XR_ERR_MOD_BY_ZERO` (E0421) at runtime.
 - Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `math.isNaN(x)` to test for NaN.
-- `%` accepts integer operands only; modulo with a static type that contains f64 (e.g. `5.0 % 2.0`) is a compile-time analyzer error. Runtime `XR_ERR_TYPE_MISMATCH` (E0404) remains only as a dynamic fallback.
+- `%` accepts integer operands only; modulo of an f64 (e.g. `5.0 % 2.0`) is the compile error `E0324`.
 - Integer overflow: see §2.3.1.
 - `string + string` concatenation takes O(n) time. See §14.15 for repeated appends and joining existing parts.
 - `rune` is an independent Unicode scalar type and does not participate in arithmetic; use `i64(c)` explicitly when the code point is needed.
@@ -2449,7 +2450,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A2 (order of the store)** An Array assignment saves a logical copy. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
 - `x op= y` is equivalent to `x = x op y`, but each subexpression of `x` is evaluated exactly once (important: `obj.f += 1` does not call `f`'s getter twice, and `mk().f += 1` calls `mk()` once). For the full ordering see §3.0 E6.
 - **An element as the target of a compound assignment**: `a[i] op= v` and `m[k] op= v` evaluate the container expression and the index once each, then read the element, then evaluate `v`. An index out of range or a missing key panics at the read, before `v` is evaluated; `m[k] += 1` does not create a missing key. The write is that of `a[i] = r`: it applies to the binding's **current value** and checks the bounds again. The result must have exactly the element type, without implicit narrowing; a nullable element must first be known not to be null. The same rule covers the elements of an `Array`, a `Map`, a fixed array and a `MutSlice`. Tuple elements are immutable (`E0373`), and neither an element of a read-only `Slice` nor a byte of a string can be the target.
-- Cannot assign to a `const` (compile error `E0303`).
+- Cannot assign to a `const` (compile error `E0353`).
 - Flat Tuple destructuring assignment is a statement, for example `(a, b) = (b, a)`. Every non-`_` target must be an initialized, writable, distinct identifier; no new name is declared. Evaluate the RHS once; it must have the exact Tuple arity and each stored field must have exactly its target binding type. Project all fields before any target write, then store through ordinary assignment in source target order. `_` receives and discards its field without creating a binding. Ordinary value ownership and release rules apply; no additional runtime transaction rollback is promised across the stores.
 - This assignment subset rejects Array, object, rest, nested and member/index targets. Ordinary single-target member/index assignment is unchanged. Keep the trailing comma for a singleton target, for example `(a,) = (1,)`.
 
@@ -2599,14 +2600,14 @@ fn cast(v: JSON.Value) {
 
 | Form | Failure behavior | Use case |
 |--|--|--|
-| `expr as T` | throws `XR_ERR_TYPE_MISMATCH` (E0404) | a cast that must succeed |
-| `expr as T?` | returns `null` | a fallible dynamic / structural cast; not a numeric conversion |
+| `expr as T` | a float outside the range of the integer panics with `E0422`; no other conversion fails | between number types, and from a number, a `bool` or a `rune` to `string` |
+| `expr as T?` | returns `null` | reads a `JSON.Value` as a number, a `bool` or a `string` |
 
 **Supported conversions**:
-- Between numeric types: integer-to-integer reduces modulo the target width and is interpreted with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even; f64-to-integer truncates toward zero and throws `XR_ERR_OVERFLOW` (E0422) for NaN, infinity, or an out-of-range value. Numeric conversion uses only `expr as T`, never the nullable form.
-- `JSON.Value →` scalar type (runtime category check); use `JSON.decode<T>` for composites.
-- Parent → child (runtime `instanceof`).
-- Union member → concrete member.
+- Between numeric types: integer-to-integer reduces modulo the target width and is interpreted with the target signedness; integer-to-f64 and `f64 → f32` use IEEE-754 round-to-nearest, ties-to-even; f64-to-integer truncates toward zero and panics with `E0422` for NaN, infinity, or an out-of-range value. Numeric conversion uses only `expr as T`, never the nullable form.
+- `JSON.Value →` scalar type, only as `expr as T?` (runtime category check); use `JSON.decode<T>` for composites.
+
+Any other conversion is the compile error `E0352`. To take a member out of a union, write an `is` check or a `match`: they narrow the type in the branch where it holds. A value of a parent class does not convert to its child.
 
 ### 3.9 Range `..` / `..=` and Spread `...`
 
@@ -3603,7 +3604,7 @@ var empty: string = ""            // string requires an explicit initializer
 <!-- /xr-source -->
 
 - Reassignable.
-- Must have an initializer **or** a type annotation; otherwise compile error `E0303`.
+- Must have an initializer **or** a type annotation; otherwise a compile error.
 - Omitted initializers are allowed only for **default-initializable** types: numeric types default to `0` / `0.0`, `bool` defaults to `false`, `()` defaults to unit, `T?` defaults to `null`, and structs are allowed only when every field is default-initializable.
 - Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
@@ -3634,7 +3635,7 @@ const MAX_LEN: i64 = 1024
 ```
 <!-- /xr-source -->
 
-- An initializer is **required** and reassignment is forbidden (compile error `E0303`). The type may be inferred or annotated.
+- An initializer is **required** and reassignment is forbidden (compile error `E0353`). The type may be inferred or annotated.
 - Like `var`, each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
 - `const` fixes the binding and its value-semantic components: Array elements, appends, and value-type fields cannot be mutated through it. Ordinary `const snapshot = source` is legal and preserves a logical copy; it does not require explicit `move` / `copy` or a unique source backing store.
 - Value semantics stop at class and synchronized identity boundaries. `const xs = [Counter()]` does not freeze Counter; ordinary class methods may still mutate the referenced object. Replacing an array element through a writable copy does not change the elements of `xs`.
@@ -10476,29 +10477,14 @@ Mutable local callback captures retain actual Cell/loan, cleanup and CTFE closur
 
 ## 18. Error Codes
 
-> The single source of truth is `src/shared/xerror_codes.h`. `XrErrorCode` is an `i64` in `src/runtime/xerror.h`; user-facing rendering is `Exxxx`. Gaps are allowed and must not be filled with names absent from the header.
+> The single source of truth is `src/shared/xerror_codes.h`, which holds only the numbers that the compiler or the runtime reports. User-facing rendering is `Exxxx`. Gaps are allowed and must not be filled with names absent from the header.
 
-Ordinary entries follow the header; the error-signature numbers below are registered, while emitters and semantic checking remain pending. The old defer-error fallback is removed from the target runtime table. Removing its execution path remains Task329 P2 work and must preserve the independent cleanup-panic boundary in §8.2.5.
+Most lexical and syntax errors have no number. Their message states the problem, for example `expected expression`.
 
-### 18.1 Lexer and Parser
-
-| Code | C name | Meaning |
-|--|--|--|
-| `E0101` | `XR_ERR_LEX_INVALID_CHAR` | invalid character |
-| `E0102` | `XR_ERR_LEX_UNTERMINATED_STR` | unterminated string |
-| `E0103` | `XR_ERR_LEX_INVALID_NUMBER` | invalid numeric literal |
-| `E0104` | `XR_ERR_LEX_INVALID_ESCAPE` | invalid escape |
-
-#### Parser
+### 18.1 Parser
 
 | Code | C name | Meaning |
 |--|--|--|
-| `E0201` | `XR_ERR_SYN_UNEXPECTED_TOKEN` | unexpected token |
-| `E0202` | `XR_ERR_SYN_EXPECTED_EXPR` | expression expected |
-| `E0203` | `XR_ERR_SYN_EXPECTED_STMT` | statement expected |
-| `E0204` | `XR_ERR_SYN_UNCLOSED_PAREN` | unclosed parenthesis |
-| `E0205` | `XR_ERR_SYN_UNCLOSED_BRACE` | unclosed brace |
-| `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | unclosed bracket |
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form, or an assignment used as a value |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
@@ -10510,18 +10496,10 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 
 | Code | C name | Meaning |
 |--|--|--|
-| `E0301` | `XR_ERR_CMP_UNDEFINED_VAR` | undefined variable at compiler stage |
 | `E0302` | `XR_ERR_CMP_REDEFINED_VAR` | redefined variable |
-| `E0303` | `XR_ERR_CMP_CONST_ASSIGN` | assignment to a constant |
 | `E0304` | `XR_ERR_CMP_INVALID_BREAK` | invalid `break` |
 | `E0305` | `XR_ERR_CMP_INVALID_CONTINUE` | invalid `continue` |
 | `E0306` | `XR_ERR_CMP_INVALID_RETURN` | invalid `return` |
-| `E0307` | `XR_ERR_CMP_TOO_MANY_PARAMS` | too many parameters |
-| `E0308` | `XR_ERR_CMP_TOO_MANY_LOCALS` | too many locals |
-| `E0309` | `XR_ERR_CMP_TOO_MANY_CONSTANTS` | too many constants |
-| `E0310` | `XR_ERR_CMP_TOO_MANY_UPVALUES` | too many upvalues |
-| `E0311` | `XR_ERR_CMP_JUMP_TOO_LARGE` | jump offset too large |
-| `E0321` | `XR_ERR_TYPE_NOT_CALLABLE` | static type is not callable |
 | `E0322` | `XR_ERR_TYPE_NOT_INDEXABLE` | static type is not indexable |
 | `E0323` | `XR_ERR_TYPE_NOT_ITERABLE` | static type is not iterable |
 | `E0324` | `XR_ERR_TYPE_INVALID_OPERAND` | invalid operand type |
@@ -10593,12 +10571,9 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy`, or a borrowed value that cannot be copied is given away (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | A function that may suspend stands where one must never suspend: a place whose type is a plain `fn`, a callback parameter that has to be synchronous, a method for an interface or parent method without `suspend fn`, or a `@strict(suspend)` function. The diagnostic lists the calls down to the cause |
-| `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | Legacy analyzer prohibition on generator defer; current Checked generators use the registered-cleanup and close rules of §3.16.3 instead |
 | `E0387` | `XR_ERR_ANALYZE_DEFER_MAY_THROW` | an error can escape a `defer` cleanup block (see §8.3.1) |
 | `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | the program exceeds the monomorphization instance budget (breadth); each instance clones a whole declaration; see §9.4 |
 | `E0389` | `XR_ERR_ANALYZE_MONO_DEPTH` | monomorphization nested past the depth budget; polymorphic recursion (`f<T>` requesting `f<Box<T>>`) has no finite specialization and always reaches it; see §9.4 |
-| `E0390` | — | **Retired**: a synthesized enum stores a tag per member, so two members of one numeric family are no longer rejected; the old rejections use `E0328`/`E0329`/`E0399`, and this number is not reused |
-| `E0391` | `XR_ERR_ANALYZE_MOVE_NOT_UNIQUE` | reserved legacy analyzer move diagnostic, with the current movement contract in §2.14.5 and entry-point qualification in §17 |
 | `E0392` | `XR_ERR_ANALYZE_DEFER_SUSPEND` | a defer body of a generator may suspend or create a task; a defer body of any other function may do both; see §4.9 / §8.3 |
 | `E0393` | `XR_ERR_ANALYZE_CLOSURE_CYCLE` | Closure and captured object form a reference cycle |
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | Invalid weak field type or execution domain |
@@ -10610,23 +10585,10 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 
 ### 18.3 Runtime
 
-| Code | C name | Meaning |
-|--|--|--|
-| `E0400` | `XR_ERR_RUNTIME` | generic runtime error |
-| `E0401` | `XR_ERR_TYPE_NO_PROPERTY` | property absent on type |
-| `E0402` | `XR_ERR_TYPE_NO_INDEX` | value is not indexable |
-| `E0403` | `XR_ERR_TYPE_NO_CALL` | value is not callable |
-| `E0404` | `XR_ERR_TYPE_MISMATCH` | runtime type mismatch |
-| `E0405` | `XR_ERR_TYPE_NO_METHOD` | method absent on type |
-| `E0406` | `XR_ERR_TYPE_NO_OPERATOR` | operator unsupported by type |
-
 #### Null, Arithmetic, and Containers
 
 | Code | C name | Meaning |
 |--|--|--|
-| `E0410` | `XR_ERR_NULL_PROPERTY` | property access on null |
-| `E0411` | `XR_ERR_NULL_INDEX` | index on null |
-| `E0412` | `XR_ERR_NULL_CALL` | call on null |
 | `E0413` | `XR_ERR_NULL_UNWRAP` | force-unwrapping null |
 | `E0420` | `XR_ERR_DIV_BY_ZERO` | division by zero |
 | `E0421` | `XR_ERR_MOD_BY_ZERO` | modulo by zero |
@@ -10637,29 +10599,16 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0433` | `XR_ERR_STRING_SLICE_RANGE` | invalid half-open rune range in `string.slice`; message `string slice range is invalid` |
 | `E0434` | `XR_ERR_MAP_LITERAL_DUPLICATE_KEY_RUNTIME` | Duplicate explicit Map literal keys during construction; message includes both source locations |
 
-#### System, Calls, Coroutines, and Stdlib
+#### Match, Defer, and Assertions
 
 | Code | C name | Meaning |
 |--|--|--|
-| `E0440` | `XR_ERR_STACK_OVERFLOW` | stack overflow |
-| `E0441` | `XR_ERR_OUT_OF_MEMORY` | out of memory |
 | `E0442` | `XR_ERR_MATCH_FAILURE` | runtime match failure |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup attempted to create a task or reach the scheduler; fails closed before any such side effect |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | Assertion-failure panic |
 | `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | Panic of a `try!` that meets an error |
-| `E0450` | `XR_ERR_WRONG_ARG_COUNT` | runtime argument-count mismatch |
-| `E0451` | `XR_ERR_INVALID_ARG_TYPE` | runtime argument-type mismatch |
-| `E0452` | `XR_ERR_INVALID_ARG_VALUE` | Reserved invalid argument value code; currently no emitter |
-| `E0460` | `XR_ERR_CORO_DEAD` | operation on a dead coroutine |
-| `E0461` | `XR_ERR_CORO_CANCELLED` | coroutine cancelled |
-| `E0462` | `XR_ERR_TASK_ALREADY_TAKEN` | a Task's transferable result has already been taken and cannot be taken again |
-| `E0470` | `XR_ERR_JSON_PARSE` | JSON parse failure |
-| `E0471` | `XR_ERR_JSON_INVALID` | invalid JSON value or operation |
-| `E0475` | `XR_ERR_REGEX_COMPILE` | regex compilation failure |
-| `E0476` | `XR_ERR_REGEX_PATTERN` | invalid regex pattern |
-| `E0480` | `XR_ERR_TLS_UNAVAILABLE` | TLS capability unavailable |
 
-### 18.4 Modules, I/O, and Coroutines
+### 18.4 Modules and Coroutines
 
 | Code | C name | Meaning |
 |--|--|--|
@@ -10668,33 +10617,19 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
 | `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: in a library module, an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
-| `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
-| `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
-| `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |
-| `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | I/O permission denied |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine deadlock |
-| `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | the result of a send is not used, so a message that was not sent would vanish silently |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | a send target of `select` has no `closed` arm |
 
-### 18.5 Syntax Guidance and Internal Errors
+### 18.5 Syntax Guidance
 
 | Code | C name | Rejected form / meaning |
 |--|--|--|
 | `E0801` | `XR_ERR_SYN_RETURN_MULTI_REMOVED` | `return a, b` is invalid; return a tuple with `return (a, b)` |
 | `E0802` | `XR_ERR_SYN_BINDING_CAPABILITY_REMOVED` | `owned` / `shared` binding syntax is invalid; use `var` or `const` — ownership and sharing are inferred from value capability and explicit copy/move boundaries |
-| `E0803` | `XR_ERR_SYN_FOR_FLAT_REMOVED` | bare key/value `for` form is invalid |
 | `E0804` | `XR_ERR_SYN_VOID_REMOVED` | `-> void` is invalid; use `-> ()` or omit the return type |
-| `E0805` | `XR_ERR_SYN_PARAM_MODE_PREFIX_REMOVED` | parameter modes belong between the colon and the type |
-| `E0806` | `XR_ERR_SYN_PARAM_MOVE_MODE_REMOVED` | `move` is an argument transfer expression, not a parameter mode |
-| `E0807` | `XR_ERR_SYN_PARAM_MODE_COMBINED_REMOVED` | invalid combined parameter modes |
-| `E0808` | `XR_ERR_SYN_PARAM_MODE_POSTFIX_REMOVED` | parameter modes cannot follow the type |
-| `E0809` | `XR_ERR_SYN_CALL_IN_MARKER_REMOVED` | call-site `in` marker; ordinary `in` calls have no marker |
-| `E0900` | `XR_ERR_INTERNAL` | internal error |
-| `E0901` | `XR_ERR_NOT_IMPLEMENTED` | not implemented |
-| `E0999` | `XR_ERR_UNKNOWN` | unknown error |
 
 A runtime panic terminates the process at the fault. `throw <enum>` propagates a declared business error. See §8 and §16.
 

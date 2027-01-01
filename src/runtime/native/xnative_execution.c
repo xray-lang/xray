@@ -34,7 +34,7 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
-#include "shared/xr_error_core.h"
+#include "shared/xr_error_messages.h"
 #include "shared/xr_time_offset.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
@@ -2385,7 +2385,7 @@ static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *ex
         static const char prior[] = "[Prior Cancellation]\n";
         if (panic_write(fatal.output, prior, sizeof(prior) - 1) && code && report &&
             report->diagnostic && report->panic) report->panic(report->context, code);
-        _Exit(XR_ERROR_CORE_DEFER_THROW_EXIT);
+        _Exit(XR_ERROR_CORE_CLEANUP_PANIC_EXIT);
     }
     const XrValueFormatSink sink = {(void *)report, panic_write};
     uint32_t code = panic_format(&binding->map, binding->failure, &sink);
