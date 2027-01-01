@@ -471,6 +471,12 @@ static XrXirStatus effect_contract_instance_candidate(const XrXirCompileContext 
     if (parameter>=module->functions[target].parameter_count) return XR_XIR_BAD_STRUCTURE;
     uint32_t value=function->operands[op->args[0]+parameter];
     uint64_t values=(uint64_t)function->parameter_count+function->instruction_count;
+    if (value<values && xr_xir_op_is_requirement(before) &&
+        xr_xir_type_is_nullable(module->types,module->functions[target].parameters[parameter]))
+        /* A nullable function has no COPY that keeps its bound. The requirement
+         * says whether its callback waits, and a method may leave that open. */
+        return xr_xir_callable_parameter_takes(module->types,module->functions[target].parameters[parameter],
+            xr_xir_operand_type(function,value)) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (value<function->parameter_count || value>=values ||
         function->parameter_count!=original->parameter_count) return XR_XIR_BAD_TYPE;
     uint32_t producer=value-function->parameter_count;

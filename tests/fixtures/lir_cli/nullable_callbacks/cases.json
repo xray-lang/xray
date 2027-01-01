@@ -5,6 +5,9 @@
   "arguments_by_reference": {
     "stdout": "25\n[4, 8, 12]\n2\n5 7\n5 qr\n"
   },
+  "beside_a_loan": {
+    "stdout": "66 65 63 12 6\n"
+  },
   "borrowed_captures": {
     "stdout": "6\n2 [1, 9]\ntrue false true\n11 6\n4\n5 [1, 2]\n30\n"
   },
@@ -31,5 +34,8 @@
       "xrt_native_environment_create(": 0
     },
     "stdout": "5 3 4 2\n"
+  },
+  "through_an_interface": {
+    "stdout": "6 3\n-22 -18\n6 3\n-22 -18\n5 0\n4 4\n-22 -9 13\n298 -7 3 -7\n-1 105 4 -1\n"
   }
 }

@@ -378,6 +378,11 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
         a->status=XR_XIR_UNRESOLVED;return false;
     }
     if (!borrowed && !callable) {a->status=XR_XIR_UNRESOLVED;return false;}
+    /* There is no function in it that could have captured a view. */
+    if (reference.value >= function->parameter_count &&
+        function->instructions[reference.value-function->parameter_count].op == XR_XIR_NULLABLE_NONE) {
+        a->states[id].grounded=true;return true;
+    }
     if (callable && !xr_xir_type_is_c_callable(a->module->types,type)) {
         bool complete=false;uint32_t remainder=0;
         ViewLoanCaptures walk={a,id};

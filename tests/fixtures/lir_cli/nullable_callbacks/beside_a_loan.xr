@@ -1,0 +1,27 @@
+// A call that lends a part of an array can have no callback at all: what is null
+// has captured nothing, so it holds no other loan.
+fn each(xs: Slice<i64>, f: (fn(i64) -> i64)?) -> i64 {
+    var total = 0
+    for (i in 0..len(xs)) { const x = xs[i]; total += f == null ? x : f!(x) }
+    return total
+}
+struct Held { run: fn(Slice<i64>, (fn(i64) -> i64)?) -> i64 }
+
+fn directly(k: i64) -> i64 {
+    const a = [1, 2, 3]
+    return each(a[:], (x) => x * k) + each(a[:], null)
+}
+fn given(run: fn(Slice<i64>, (fn(i64) -> i64)?) -> i64, k: i64) -> i64 {
+    const a = [1, 2, 3]
+    return run(a[:], (x) => x * k) + run(a[1:], null)
+}
+fn held(h: Held, k: i64) -> i64 {
+    const a = [1, 2, 3]
+    return h.run(a[:], (x) => x * k) + h.run(a[:2], null)
+}
+fn either(k: i64) -> i64 {
+    const a = [1, 2, 3]
+    const f: (fn(i64) -> i64)? = k > 5 ? null : (x) => x * k
+    return each(a[:], f)
+}
+print(directly(10), given(each, 10), held(Held{run: each}, 10), either(2), either(6))

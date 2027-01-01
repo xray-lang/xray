@@ -138,12 +138,13 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
-        if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
+        const XrXirType held = xr_xir_held_callable(c->source->types, type);
+        if (held != XR_XIR_NEVER) {
             /* This call may be checked before the target's formals are received. */
             XrXirType actual = xr_xir_operand_type(f, argument);
             if (!lower_receive_type(c, type) || !lower_receive_type(c, actual)) return false;
             XrLirCallableType callback;
-            if (xr_lir_callable_type_view(c->module, lower_type(c, type), &callback) != XR_LIR_OK ||
+            if (xr_lir_callable_type_view(c->module, lower_type(c, held), &callback) != XR_LIR_OK ||
                 !lower_argument_fits(c, actual, type)) return false;
             continue;
         }

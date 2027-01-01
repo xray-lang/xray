@@ -1,0 +1,66 @@
+// An interface says whether a callback may wait. A method behind it leaves that
+// open, so it takes the callback that the interface gives it, or none.
+enum Bad { code }
+
+interface Runner {
+    suspend fn run(f: (suspend fn(i64) -> i64)?, g: (fn(i64) -> i64)?) -> i64
+}
+class Direct implements Runner {
+    run(f: (fn(i64) -> i64)?, g: (fn(i64) -> i64)?) -> i64 {
+        return (f == null ? -2 : f!(2)) + (g == null ? -20 : g!(3))
+    }
+}
+class Waits implements Runner {
+    run(f: (fn(i64) -> i64)?, g: (fn(i64) -> i64)?) -> i64 {
+        Task.yieldNow()
+        return (f == null ? -2 : f!(2)) + (g == null ? -20 : g!(3))
+    }
+}
+struct Plain implements Runner {
+    k: i64
+    run(f: (fn(i64) -> i64)?, g: (fn(i64) -> i64)?) -> i64 { return f == null ? this.k : f!(this.k) }
+}
+fn drive<R: Runner>(r: R, k: i64) {
+    var seen = 0
+    print(r.run((x) => { Task.yieldNow(); return x + k }, (x) => { seen += x; return x }), seen)
+    print(r.run(null, null), r.run((x) => x, null))
+}
+fn pass<R: Runner>(r: R, f: (fn(i64) -> i64)?) -> i64 { return r.run(f, null) }
+
+drive(Direct(), 1)
+drive(Waits(), 1)
+drive(Plain{k: 4}, 1)
+print(pass(Direct(), null), pass(Waits(), (x) => x + 9), pass(Plain{k: 4}, (x) => x + 9))
+
+// The same where the callback may throw.
+interface Tries { suspend fn run(f: (suspend fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 }
+class Once implements Tries {
+    run(f: (fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 { return f == null ? -2 : f!(2) }
+}
+interface Quick { run(f: (fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 }
+class Short implements Quick {
+    run(f: (fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 { return f == null ? -2 : f!(2) }
+}
+fn tried<T: Tries>(t: T, k: i64) -> i64 {
+    try {
+        return t.run((x) => { Task.yieldNow(); if (k > 1) { throw Bad.code }; return x + k }) * 100 + t.run(null)
+    } catch (e) { return -7 }
+}
+fn quick<Q: Quick>(q: Q, k: i64) -> i64 {
+    try { return q.run((x) => { if (k > 1) { throw Bad.code }; return x + k }) } catch (e) { return -7 }
+}
+print(tried(Once(), 1), tried(Once(), 2), quick(Short(), 1), quick(Short(), 2))
+
+// The same through the class that a method is declared in.
+class Base {
+    run(f: (fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 { return f == null ? 1 : f!(1) }
+}
+class Derived extends Base {
+    override run(f: (fn(i64) throws(Bad) -> i64)?) throws(Bad) -> i64 { return f == null ? 2 : f!(2) + 100 }
+}
+fn based(b: Base, k: i64) -> i64 {
+    try {
+        return b.run((x) => { Task.yieldNow(); if (x == k) { throw Bad.code }; return x + k }) + b.run(null)
+    } catch (e) { return -1 }
+}
+print(based(Base(), 1), based(Derived(), 1), based(Base(), 2), based(Derived(), 2))
