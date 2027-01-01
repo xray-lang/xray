@@ -10,18 +10,9 @@
 #include "xcli_help.h"
 #include "../../os/os_fs.h"
 #include "../../os/os_proc.h"
+#include "../../base/xchecks.h"
 #include <stdio.h>
 #include <string.h>
-
-typedef struct XrInstallationInfo {
-    bool executable_known;
-    bool installed;
-    bool payload_manifest_present;
-    char executable[XR_PATH_MAX];
-    char root[XR_PATH_MAX];
-    char marker[XR_PATH_MAX];
-    char payload_manifest[XR_PATH_MAX];
-} XrInstallationInfo;
 
 static bool installation_is_file(const char *path) {
     XrOsIoPolicy policy = xr_os_io_system_policy();
@@ -62,7 +53,8 @@ static bool join_path(char *out, size_t out_size, const char *root, const char *
     return written >= 0 && (size_t) written < out_size;
 }
 
-static void detect_installation(XrInstallationInfo *info) {
+XR_FUNC void xr_cli_installation_detect(XrInstallationInfo *info) {
+    XR_DCHECK(info != NULL, "info is NULL");
     memset(info, 0, sizeof(*info));
     if (xr_proc_self_exe_path(info->executable, sizeof(info->executable)) != 0)
         return;
@@ -89,7 +81,7 @@ static void detect_installation(XrInstallationInfo *info) {
     info->payload_manifest_present = installation_is_file(info->payload_manifest);
 }
 
-static void print_json_string(FILE *out, const char *value) {
+XR_FUNC void xr_cli_print_json_string(FILE *out, const char *value) {
     fputc('"', out);
     for (const unsigned char *p = (const unsigned char *) value; *p; p++) {
         switch (*p) {
@@ -120,33 +112,33 @@ static void print_json_string(FILE *out, const char *value) {
 
 int xr_cli_print_installation_info(bool json) {
     XrInstallationInfo info;
-    detect_installation(&info);
+    xr_cli_installation_detect(&info);
 
     if (json) {
         fputs("{\"schema\":1,\"build\":", stdout);
         xr_cli_print_build_identity_json(stdout, 0);
         fputs(",\"installation\":{\"kind\":", stdout);
-        print_json_string(stdout, info.installed ? "payload" : "source-or-standalone");
+        xr_cli_print_json_string(stdout, info.installed ? "payload" : "source-or-standalone");
         fputs(",\"installed\":", stdout);
         fputs(info.installed ? "true" : "false", stdout);
         fputs(",\"executable\":", stdout);
         if (info.executable_known)
-            print_json_string(stdout, info.executable);
+            xr_cli_print_json_string(stdout, info.executable);
         else
             fputs("null", stdout);
         fputs(",\"root\":", stdout);
         if (info.root[0])
-            print_json_string(stdout, info.root);
+            xr_cli_print_json_string(stdout, info.root);
         else
             fputs("null", stdout);
         fputs(",\"marker\":", stdout);
         if (info.installed)
-            print_json_string(stdout, info.marker);
+            xr_cli_print_json_string(stdout, info.marker);
         else
             fputs("null", stdout);
         fputs(",\"payloadManifest\":", stdout);
         if (info.payload_manifest_present)
-            print_json_string(stdout, info.payload_manifest);
+            xr_cli_print_json_string(stdout, info.payload_manifest);
         else
             fputs("null", stdout);
         fputs("}}\n", stdout);

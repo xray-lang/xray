@@ -1,6 +1,6 @@
 /*
  * xray - Lightweight typed scripting with native concurrency
- * xcmd_self.c - Provider-aware update and uninstall delegation
+ * xcmd_self.c - Say who updates or removes this installation, and how
  */
 
 #include "xcli_spec.h"
@@ -11,6 +11,7 @@
 #include "../../os/os_fs.h"
 #include "../../os/os_proc.h"
 #include "../../base/xchecks.h"
+#include "../../base/xresource_limits.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,7 +23,39 @@ typedef enum XrSelfProvider {
     XR_SELF_PROVIDER_MACOS_PKG,
     XR_SELF_PROVIDER_HOMEBREW,
     XR_SELF_PROVIDER_PORTABLE,
+    XR_SELF_PROVIDER_SOURCE,
 } XrSelfProvider;
+
+/* Everything there is to say about one kind of installation. An action without a command
+ * that does all of it has an advice instead. */
+typedef struct XrSelfKind {
+    const char *name, *title;
+    const char *update_command, *update_advice;
+    const char *uninstall_command, *uninstall_advice;
+} XrSelfKind;
+
+#define XR_SELF_RELEASES "https://github.com/xray-lang/xray/releases/latest"
+
+static const XrSelfKind self_kinds[] = {
+    [XR_SELF_PROVIDER_MANAGED] = {"managed-user", "managed by xrayup", NULL, NULL, NULL, NULL},
+    [XR_SELF_PROVIDER_DEB] = {"deb", "Debian package",
+                              "sudo apt update && sudo apt install --only-upgrade xray-lang", NULL,
+                              "sudo apt remove xray-lang-dev xray-lang-sdk xray-lang", NULL},
+    [XR_SELF_PROVIDER_RPM] = {"rpm", "RPM package", "sudo dnf upgrade xray-lang", NULL,
+                              "sudo dnf remove xray-lang-full xray-lang-dev xray-lang-sdk xray-lang", NULL},
+    [XR_SELF_PROVIDER_MACOS_PKG] = {"macos-pkg", "macOS package", NULL,
+                                    "install the macOS package of a newer release from " XR_SELF_RELEASES,
+                                    "/Library/Developer/Xray/bin/xray-uninstall", NULL},
+    [XR_SELF_PROVIDER_HOMEBREW] = {"homebrew", "Homebrew", "brew upgrade xray-lang", NULL,
+                                   "brew uninstall xray-lang", NULL},
+    [XR_SELF_PROVIDER_PORTABLE] = {"portable", "unpacked release or installed source build", NULL,
+                                   "replace its files with those of a newer release from " XR_SELF_RELEASES
+                                   ", or install it again from its source",
+                                   NULL, "delete the files that its manifest lists"},
+    [XR_SELF_PROVIDER_SOURCE] = {"source-or-standalone", "source build or copied executable", NULL,
+                                 "update the source and build it again, or install a release from " XR_SELF_RELEASES,
+                                 NULL, "delete the build folder or the copied file"},
+};
 
 static bool self_parent(char *path) {
     char *slash = strrchr(path, '/');
@@ -73,13 +106,15 @@ static bool self_find_managed(const char *executable, char *manager, size_t mana
     return false;
 }
 
-static bool self_query(XrToolchainProcessContext *process_context, const char *program, const char *const *args, size_t count, char *output,
-                       size_t output_size) {
+/* Ask a package manager. One that is not there owns nothing. One that gives no answer leaves
+ * the question open, which the context keeps. */
+static bool self_query(XrToolchainProcessContext *process_context, const char *program, const char *const *args,
+                       size_t count, char *output, size_t output_size) {
     char executable[XR_PATH_MAX];
     char err[256];
     XrProcessSpec spec;
     XrProcessResult result = {0};
-    if (!xtc_find_executable(program, executable, sizeof(executable)))
+    if (process_context->status != XTC_PROCESS_OK || !xtc_find_executable(program, executable, sizeof(executable)))
         return false;
     xtc_process_spec_init(&spec, executable, 5000);
     for (size_t i = 0; i < count && i + 2 < XTC_PROCESS_MAX_ARGS; i++)
@@ -87,12 +122,11 @@ static bool self_query(XrToolchainProcessContext *process_context, const char *p
     spec.argv[count + 1] = NULL;
     spec.output_limit = 16384;
     spec.environment_source = XTC_PROCESS_ENV_SNAPSHOT;
-    XrProcessStatus process_status = xtc_process_request_run(process_context, &spec, &result, err, sizeof(err));
-    if (process_status != XTC_PROCESS_OK)
+    if (xtc_process_request_run(process_context, &spec, &result, err, sizeof(err)) != XTC_PROCESS_OK) {
+        xr_cli_error("self", "cannot tell how Xray was installed, since '%s' gave no answer: %s", executable, err);
         return false;
-    bool ok = result.exit_code == 0;
-    if (ok && output && output_size)
-        ok = xtc_process_copy_ascii(&result.stdout_bytes, output, output_size);
+    }
+    bool ok = result.exit_code == 0 && xtc_process_copy_ascii(&result.stdout_bytes, output, output_size);
     xtc_process_result_free(&result);
     return ok;
 }
@@ -106,15 +140,25 @@ static void self_trim_line(char *text) {
         text[--len] = '\0';
 }
 
-static XrSelfProvider self_detect_provider(XrToolchainProcessContext *process_context, const char *executable, char *manager,
+/* Homebrew keeps every file of a formula or cask in a folder of this name, and the path of
+ * the running executable has its links resolved. Asking brew would not work: it answers with
+ * the link, and may fetch its index first. */
+static bool self_in_homebrew(const char *executable) {
+    return strstr(executable, "/Cellar/xray-lang/") || strstr(executable, "/Caskroom/xray-lang/");
+}
+
+static XrSelfProvider self_detect_provider(XrToolchainProcessContext *process_context,
+                                           const XrInstallationInfo *installation, char *manager,
                                            size_t manager_size) {
+    const char *executable = installation->executable;
     char output[512];
     const char *dpkg_args[] = {"-S", executable};
     const char *rpm_args[] = {"-qf", "--qf", "%{NAME}", executable};
     const char *pkg_args[] = {"--file-info", executable};
-    const char *brew_args[] = {"--prefix", "xray-lang"};
     if (self_find_managed(executable, manager, manager_size))
         return XR_SELF_PROVIDER_MANAGED;
+    if (self_in_homebrew(executable))
+        return XR_SELF_PROVIDER_HOMEBREW;
     if (self_query(process_context, "dpkg-query", dpkg_args, 2, output, sizeof(output)) &&
         strncmp(output, "xray-lang:", 10) == 0)
         return XR_SELF_PROVIDER_DEB;
@@ -126,14 +170,7 @@ static XrSelfProvider self_detect_provider(XrToolchainProcessContext *process_co
     if (self_query(process_context, "pkgutil", pkg_args, 2, output, sizeof(output)) &&
         strstr(output, "pkgid: org.xray-lang."))
         return XR_SELF_PROVIDER_MACOS_PKG;
-    if (self_query(process_context, "brew", brew_args, 2, output, sizeof(output))) {
-        self_trim_line(output);
-        size_t prefix_len = strlen(output);
-        if (prefix_len > 0 && strncmp(executable, output, prefix_len) == 0 &&
-            (executable[prefix_len] == '/' || executable[prefix_len] == '\\'))
-            return XR_SELF_PROVIDER_HOMEBREW;
-    }
-    return XR_SELF_PROVIDER_PORTABLE;
+    return installation->installed ? XR_SELF_PROVIDER_PORTABLE : XR_SELF_PROVIDER_SOURCE;
 }
 
 static int self_run_manager(const char *manager, const char *action, bool json_output) {
@@ -150,45 +187,37 @@ static int self_run_manager(const char *manager, const char *action, bool json_o
     return code;
 }
 
-static const char *self_provider_name(XrSelfProvider provider) {
-    switch (provider) {
-        case XR_SELF_PROVIDER_MANAGED:
-            return "managed-user";
-        case XR_SELF_PROVIDER_DEB:
-            return "deb";
-        case XR_SELF_PROVIDER_RPM:
-            return "rpm";
-        case XR_SELF_PROVIDER_MACOS_PKG:
-            return "macos-pkg";
-        case XR_SELF_PROVIDER_HOMEBREW:
-            return "homebrew";
-        case XR_SELF_PROVIDER_PORTABLE:
-            return "portable-or-source";
-    }
-    return "unknown";
+static void self_print_json_text(const char *name, const char *text) {
+    printf(",\"%s\":", name);
+    if (text)
+        xr_cli_print_json_string(stdout, text);
+    else
+        fputs("null", stdout);
 }
 
-static const char *self_delegation(XrSelfProvider provider, const char *action) {
+static void self_print(const XrSelfKind *kind, const XrInstallationInfo *installation, const char *action,
+                       bool json_output) {
     bool update = strcmp(action, "update") == 0;
-    switch (provider) {
-        case XR_SELF_PROVIDER_DEB:
-            return update ? "sudo apt update && sudo apt install --only-upgrade xray-lang"
-                          : "sudo apt remove xray-lang-dev xray-lang-sdk xray-lang";
-        case XR_SELF_PROVIDER_RPM:
-            return update ? "sudo dnf upgrade xray-lang"
-                          : "sudo dnf remove xray-lang-full xray-lang-dev xray-lang-sdk xray-lang";
-        case XR_SELF_PROVIDER_MACOS_PKG:
-            return update ? "download and run the signed Xray macOS PKG"
-                          : "/Library/Developer/Xray/bin/xray-uninstall";
-        case XR_SELF_PROVIDER_HOMEBREW:
-            return update ? "brew upgrade xray-lang" : "brew uninstall xray-lang";
-        case XR_SELF_PROVIDER_PORTABLE:
-            return update ? "replace this portable/source installation using its original provider"
-                          : "remove this portable/source installation using its original manifest";
-        case XR_SELF_PROVIDER_MANAGED:
-            break;
+    const char *command = update ? kind->update_command : kind->uninstall_command;
+    const char *advice = update ? kind->update_advice : kind->uninstall_advice;
+    const char *manifest = installation->payload_manifest_present ? installation->payload_manifest : NULL;
+    if (json_output) {
+        printf("{\"schema\":1,\"provider\":\"%s\",\"action\":\"%s\",\"delegationRequired\":true", kind->name,
+               action);
+        self_print_json_text("executable", installation->executable);
+        self_print_json_text("payloadManifest", manifest);
+        self_print_json_text("command", command);
+        self_print_json_text("advice", advice);
+        fputs("}\n", stdout);
+        return;
     }
-    return "";
+    printf("Installation: %s\nExecutable: %s\n", kind->title, installation->executable);
+    if (manifest)
+        printf("Manifest: %s\n", manifest);
+    if (command)
+        printf("To %s it, run: %s\n", action, command);
+    else
+        printf("To %s it, %s\n", action, advice);
 }
 
 XR_FUNC int cmd_self(const XrCliInvocation *inv) {
@@ -198,39 +227,29 @@ XR_FUNC int cmd_self(const XrCliInvocation *inv) {
         xr_cli_error("self", "expected 'update' or 'uninstall'");
         return XR_CLI_EXIT_USAGE;
     }
-    char executable[XR_PATH_MAX];
-    char manager[XR_PATH_MAX] = {0};
-    if (xr_proc_self_exe_path(executable, sizeof(executable)) != 0) {
+    const char *action = inv->positionals[0];
+    XrInstallationInfo installation;
+    xr_cli_installation_detect(&installation);
+    if (!installation.executable_known) {
         xr_cli_error("self", "cannot resolve the active Xray executable");
         return XR_CLI_EXIT_FAIL;
     }
-    XrCompileResourceLimits process_limits = {67108864, 16777216, 1073741824};
-    XrCompileResources *process_resources = NULL;
-    XrCompileResourceStatus allocation = xr_compile_resources_new(&process_limits, &process_resources);
-    if (allocation != XR_COMPILE_RESOURCE_OK) {
-        xr_cli_error("self", "%s", allocation == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? "process out of memory" : "process budget exhausted");
-        return XR_CLI_EXIT_UNAVAILABLE;
+    const XrCompileResourceLimits limits = XR_RESOURCE_DEFAULT_COMPILER_LIMITS;
+    XrCompileResources *resources = NULL;
+    if (xr_compile_resources_new(&limits, &resources) != XR_COMPILE_RESOURCE_OK) {
+        xr_cli_error("self", "cannot initialize process resources");
+        return XR_CLI_EXIT_INTERNAL;
     }
-    XrToolchainProcessContext process_context = {process_resources, XTC_PROCESS_OK};
-    XrSelfProvider provider = self_detect_provider(&process_context, executable, manager, sizeof(manager));
-    xr_compile_resources_release(process_resources);
-    if (process_context.status != XTC_PROCESS_OK) {
-        xr_cli_error("self", "%s", xtc_process_status_name(process_context.status));
-        return XR_CLI_EXIT_UNAVAILABLE;
-    }
+    char manager[XR_PATH_MAX] = {0};
+    XrToolchainProcessContext process_context = {resources, XTC_PROCESS_OK};
+    XrSelfProvider provider = self_detect_provider(&process_context, &installation, manager, sizeof(manager));
+    xr_compile_resources_release(resources);
+    if (process_context.status != XTC_PROCESS_OK)
+        return XR_CLI_EXIT_FAIL;
     bool json_output = inv->ctx->json_output || xr_cli_opt_bool(&inv->options, "json");
     if (provider == XR_SELF_PROVIDER_MANAGED)
-        return self_run_manager(manager, inv->positionals[0], json_output);
-
-    const char *command = self_delegation(provider, inv->positionals[0]);
-    if (json_output) {
-        printf("{\"schema\":1,\"provider\":\"%s\",\"action\":\"%s\",\"delegationRequired\":true,"
-               "\"command\":\"%s\"}\n",
-               self_provider_name(provider), inv->positionals[0], command);
-    } else {
-        printf("Active provider: %s\nDelegation required: %s\n", self_provider_name(provider),
-               command);
-    }
+        return self_run_manager(manager, action, json_output);
+    self_print(&self_kinds[provider], &installation, action, json_output);
     return XR_CLI_EXIT_DELEGATE;
 }
 

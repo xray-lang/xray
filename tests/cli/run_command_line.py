@@ -8,8 +8,10 @@ leave behind, and output that has to arrive while the program still runs.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -111,6 +113,97 @@ class CommandLine(unittest.TestCase):
         for option in ("--json", "-j", "--list", "-l"):
             self.xray("deps", "absent.xr", option, "-o", report, code=1, error="dependency analysis failed")
             self.assertEqual(report.read_bytes(), b"an earlier report")
+
+    def installed(self, folder: str) -> Path:
+        """A copy of the compiler in the place that it has below an installation."""
+        bin_folder = self.work / folder / "bin"
+        bin_folder.mkdir(parents=True)
+        for library in XRAY.parent.glob("clang_rt.*.dll"):
+            shutil.copy2(library, bin_folder)
+        return Path(shutil.copy2(XRAY, bin_folder)).resolve()
+
+    def self_report(self, binary: Path, action: str, environment: dict[str, str]) -> dict:
+        """What `self` says as JSON. The text for people says the same."""
+        outputs = []
+        for option in ("--json", None):
+            result = subprocess.run([str(binary), "self", action, *filter(None, [option])], cwd=self.work,
+                                    env=environment, capture_output=True, timeout=300)
+            self.assertEqual((result.returncode, result.stderr), (13, b""), result)
+            outputs.append(result.stdout.decode("utf-8").replace("\r\n", "\n"))
+        report, lines = json.loads(outputs[0]), outputs[1].splitlines()
+        self.assertEqual((report["action"], report["delegationRequired"], Path(report["executable"])),
+                         (action, True, binary))
+        self.assertTrue((report["command"] is None) != (report["advice"] is None), report)
+        self.assertEqual(lines[1], f"Executable: {report['executable']}")
+        self.assertEqual(lines[2:-1], [f"Manifest: {report['payloadManifest']}"] if report["payloadManifest"] else [])
+        self.assertEqual(lines[-1], f"To {action} it, " + (f"run: {report['command']}" if report["command"]
+                                                           else report["advice"]))
+        return report
+
+    def test_self_names_the_installation(self) -> None:
+        nobody = dict(self.environment, PATH="")
+        portable = self.installed("release")
+        metadata = portable.parents[1] / "share/xray/install"
+        metadata.mkdir(parents=True)
+        for name in ("install-marker.json", "payload-manifest.json"):
+            (metadata / name).write_text("{}\n", encoding="utf-8")
+        for action, source, release in (
+                ("update", "update the source and build it again", "a newer release"),
+                ("uninstall", "delete the build folder", "its manifest lists")):
+            # The package managers of this machine do not know a compiler that was just built.
+            for environment in (self.environment, nobody):
+                report = self.self_report(XRAY.resolve(), action, environment)
+                self.assertEqual((report["provider"], report["payloadManifest"]), ("source-or-standalone", None))
+                self.assertIn(source, report["advice"])
+            report = self.self_report(portable, action, nobody)
+            self.assertEqual((report["provider"], Path(report["payloadManifest"])),
+                             ("portable", metadata.resolve() / "payload-manifest.json"))
+            self.assertIn(release, report["advice"])
+        # With a manager and its state the same folder is a managed installation. The manager gets
+        # the action, and this one does not know it.
+        shutil.copy2(XRAY, portable.with_name("xrayup" + portable.suffix))
+        state = portable.parents[1] / "state"
+        state.mkdir()
+        (state / "install-state.json").write_text("{}\n", encoding="utf-8")
+        result = subprocess.run([str(portable), "self", "update"], env=nobody, capture_output=True, timeout=300)
+        self.assertEqual((result.returncode, result.stdout), (2, b""), result)
+        self.assertIn(b"unknown command 'update'", result.stderr)
+
+    @unittest.skipIf(os.name == "nt", "Homebrew is not for Windows")
+    def test_self_knows_the_folder_of_homebrew(self) -> None:
+        homebrew = self.installed("Cellar/xray-lang/1.0.0")
+        for action, command in (("update", "brew upgrade xray-lang"), ("uninstall", "brew uninstall xray-lang")):
+            report = self.self_report(homebrew, action, dict(self.environment, PATH=""))
+            self.assertEqual((report["provider"], report["command"]), ("homebrew", command))
+
+    @unittest.skipIf(os.name == "nt", "these package managers are not for Windows")
+    def test_self_asks_the_package_managers(self) -> None:
+        for tool, answer, provider, update, uninstall in (
+                ("dpkg-query", "xray-lang: /usr/bin/xray", "deb",
+                 "sudo apt update && sudo apt install --only-upgrade xray-lang",
+                 "sudo apt remove xray-lang-dev xray-lang-sdk xray-lang"),
+                ("rpm", "xray-lang", "rpm", "sudo dnf upgrade xray-lang",
+                 "sudo dnf remove xray-lang-full xray-lang-dev xray-lang-sdk xray-lang"),
+                ("pkgutil", "volume: /\npkgid: org.xray-lang.xray.core", "macos-pkg", None,
+                 "/Library/Developer/Xray/bin/xray-uninstall")):
+            folder = self.work / provider
+            folder.mkdir()
+            (folder / tool).write_text(f"#!/bin/sh\necho '{answer}'\n", encoding="utf-8")
+            (folder / tool).chmod(0o755)
+            # macOS checks a new executable before its first run, which may outlast the limit of
+            # the question.
+            subprocess.run([str(folder / tool)], stdout=subprocess.DEVNULL, check=True, timeout=300)
+            environment = dict(self.environment, PATH=str(folder))
+            for action, command in (("update", update), ("uninstall", uninstall)):
+                report = self.self_report(XRAY.resolve(), action, environment)
+                self.assertEqual((report["provider"], report["command"]), (provider, command))
+        # Without the answer of a package manager it would be a guess. More variables than a
+        # child process may have stop the question.
+        environment |= {f"XRAY_TEST_VARIABLE_{number}": "" for number in range(300)}
+        result = subprocess.run([str(XRAY), "self", "update"], env=environment, capture_output=True, timeout=300)
+        self.assertEqual((result.returncode, result.stdout), (1, b""), result)
+        self.assertEqual(result.stderr.decode("utf-8"), "xray self: cannot tell how Xray was installed, since "
+                         f"'{(folder / tool).resolve()}' gave no answer: process local limit exceeded\n")
 
     def test_output_arrives_before_the_program_ends(self) -> None:
         source = self.work / "ready.xr"
