@@ -52,7 +52,6 @@ LAYER_EXCEPTIONS = {
     ("src/runtime/native/xnative_value_plan.h", "src/types/xty_task_result.h"),
 }
 OVERSIZE = {
-    "src/shared/xr_string_core.h",
     "src/vm/register/xrbc_lir.c",
     "src/xir/xxir_source.c",
 }
@@ -64,7 +63,7 @@ RAW_MACRO = re.compile(r"\b(_WIN32|_WIN64|__APPLE__|__linux__|__FreeBSD__|__Open
 RAW_ALLOC = re.compile(r"(?<![\w.>])(malloc|calloc|realloc|free|strdup)\s*\(")
 # These define the platform macros or are used where those do not exist.
 MACRO_OWNERS = {"include/xray_export.h", "src/base/xplatform.h", "src/base/xdefs.h", "src/shared/xr_win_utf.h"}
-ALLOC_OWNERS = {"src/base/xmalloc.h", "src/base/xposix_compat.h"}
+ALLOC_OWNERS = {"src/base/xmalloc.h"}
 ALLOW_ALLOC = "xr:allow-raw-alloc"
 TOKENS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)

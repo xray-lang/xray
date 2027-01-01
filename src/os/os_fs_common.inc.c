@@ -14,14 +14,8 @@ static XrOsIoStatus fs_predicate(const XrOsIoPolicy *policy, const char *path,
     if (status == XR_OS_IO_OK) *output = kind == XR_FS_NONE || stat.kind == kind;
     return status;
 }
-XR_FUNC XrOsIoStatus xr_os_io_exists(const XrOsIoPolicy *policy, const char *path, bool *output) {
-    return fs_predicate(policy, path, XR_FS_NONE, output);
-}
 XR_FUNC XrOsIoStatus xr_os_io_is_file(const XrOsIoPolicy *policy, const char *path, bool *output) {
     return fs_predicate(policy, path, XR_FS_FILE, output);
-}
-XR_FUNC XrOsIoStatus xr_os_io_is_dir(const XrOsIoPolicy *policy, const char *path, bool *output) {
-    return fs_predicate(policy, path, XR_FS_DIR, output);
 }
 XR_FUNC XrOsIoStatus xr_os_io_realpath(const XrOsIoPolicy *policy, const char *path,
     char *output, size_t capacity) {

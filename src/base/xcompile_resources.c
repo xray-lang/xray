@@ -210,26 +210,6 @@ static CompileAllocation *compile_find_locked(XrCompileResources *resources,
     return NULL;
 }
 
-XR_FUNC XrCompileResourceStatus xr_compile_resources_allocation(XrCompileResources *resources,
-    const void *memory, size_t bytes) {
-    if (!resources || !memory || !bytes) return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
-    compile_lock(resources);
-    bool found = compile_find_locked(resources, memory, bytes, true) != NULL;
-    compile_unlock(resources);
-    return found ? XR_COMPILE_RESOURCE_OK : XR_COMPILE_RESOURCE_BAD_ARGUMENT;
-}
-
-XR_FUNC XrCompileResourceStatus xr_compile_resources_scan_delimiter(XrCompileResources *resources,
-    const char *source, size_t length, unsigned char delimiter, size_t *advanced, bool *found) {
-    if (!resources || (!source && length) || length > 64 || !advanced || !found)
-        return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
-    size_t position = 0;
-    while (position < length && (unsigned char)source[position] != delimiter) ++position;
-    *advanced = position;
-    *found = position < length;
-    return XR_COMPILE_RESOURCE_OK;
-}
-
 XR_FUNC XrCompileResourceStatus xr_compile_resources_extent(XrCompileResources *resources,
     const void *memory, size_t bytes) {
     if (!resources || !memory || !bytes) return XR_COMPILE_RESOURCE_BAD_ARGUMENT;

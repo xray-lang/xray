@@ -33,25 +33,11 @@ static inline bool xr_align_is_usable_size(size_t alignment) {
     return alignment != 0u && (alignment & (alignment - 1u)) == 0u;
 }
 
-static inline bool xr_align_is_usable_u32(uint32_t alignment) {
-    return alignment != 0u && (alignment & (alignment - 1u)) == 0u;
-}
-
 static inline bool xr_checked_align_size(size_t value, size_t alignment, size_t *out) {
     if (!out || !xr_align_is_usable_size(alignment))
         return false;
     size_t mask = alignment - 1u;
     if (value > SIZE_MAX - mask)
-        return false;
-    *out = (value + mask) & ~mask;
-    return true;
-}
-
-static inline bool xr_checked_align_u32(uint32_t value, uint32_t alignment, uint32_t *out) {
-    if (!out || !xr_align_is_usable_u32(alignment))
-        return false;
-    uint32_t mask = alignment - 1u;
-    if (value > UINT32_MAX - mask)
         return false;
     *out = (value + mask) & ~mask;
     return true;

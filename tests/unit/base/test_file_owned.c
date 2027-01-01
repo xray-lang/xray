@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_file_owned.c - Synchronous and worker bytes, anchored owners and cleanup
+ * test_file_owned.c - Synchronous bytes, anchored owners and cleanup
  */
 #include "os/os_file_owned.h"
 #include "os/xfullpath_owned.h"
@@ -65,6 +65,21 @@ typedef wchar_t FileNativePath;
 typedef char FileNativePath;
 #endif
 
+/* Without an observer. */
+static XrOsIoStatus file_open_write(const XrOsIoPolicy *memory, XrOsPathSpan path, bool append,
+    XrOsFileOwner *owner, bool *opened) {
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened, NULL);
+}
+static XrOsIoStatus file_open_read(const XrOsIoPolicy *memory, XrOsPathSpan path, XrOsFileOwner *owner, bool *opened) {
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened, NULL);
+}
+static XrOsIoStatus file_read(XrOsFileOwner *owner, uint8_t *bytes, size_t capacity, size_t *received) {
+    return xr_os_io_file_read_observed(owner, bytes, capacity, received, NULL);
+}
+static XrOsIoStatus file_write(XrOsFileOwner *owner, const uint8_t *bytes, size_t length, size_t *written) {
+    return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
+}
+
 static void file_sync_contents(const FileNativePath *path, const uint8_t *expected, size_t length) {
     uint8_t actual[32];
     CHECK(length < sizeof(actual));
@@ -106,7 +121,7 @@ static void file_sync_close(XrOsFileOwner *owner, const FileNativePath *path) {
 
 #if defined(XR_OS_WINDOWS)
 static void file_sync_close_refused(XrOsFileOwner *owner) {
-    OwnedFileState *state = owned_file_state(owner);
+    OwnedFileState *state = owned_file_sync_state(owner);
     CHECK(state);
     HANDLE handle = state->handle;
     size_t bytes = file_bytes;
@@ -140,7 +155,7 @@ static void file_sync_execute(XrOsPathSpan path, const FileNativePath *native,
     XrOsFileOwner owner = {0};
     bool opened = false;
     size_t first_attempt = file_attempts;
-    CHECK(xr_os_io_file_open_write_sync(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_write(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
     size_t allocations = file_attempts - first_attempt;
     CHECK(owner.state && !owner.busy && file_live == 1 && allocations >= 2);
 #if defined(XR_OS_WINDOWS)
@@ -152,14 +167,14 @@ static void file_sync_execute(XrOsPathSpan path, const FileNativePath *native,
     for (size_t index = 0; index < allocations; ++index) {
         opened = true;
         file_fail_at = file_attempts + index;
-        CHECK(xr_os_io_file_open_write_sync(&memory, path, false, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
+        CHECK(file_open_write(&memory, path, false, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
         file_fail_at = SIZE_MAX;
         CHECK(opened && !owner.state && !owner.busy && !file_live && !file_bytes);
         file_sync_contents(native, expected, length);
     }
 
     XrOsPathSpan embedded_nul = {path.text, path.length + 1};
-    CHECK(xr_os_io_file_open_write_sync(&memory, embedded_nul, false, &owner, &opened) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(file_open_write(&memory, embedded_nul, false, &owner, &opened) == XR_OS_IO_BAD_ARGUMENT);
     CHECK(opened && !owner.state && !owner.busy && !file_live && !file_bytes);
 #if defined(XR_OS_WINDOWS)
     const char *separator = strrchr(path.text, '\\');
@@ -168,16 +183,16 @@ static void file_sync_execute(XrOsPathSpan path, const FileNativePath *native,
 #endif
     CHECK(separator && separator > path.text);
     XrOsPathSpan directory = {path.text, (size_t)(separator - path.text)};
-    CHECK(xr_os_io_file_open_write_sync(&memory, directory, false, &owner, &opened) == XR_OS_IO_OK && !opened);
+    CHECK(file_open_write(&memory, directory, false, &owner, &opened) == XR_OS_IO_OK && !opened);
     CHECK(xr_io_refusal() == XR_IO_IS_DIRECTORY);
     CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
     opened = true;
-    CHECK(xr_os_io_file_open_read_sync(&memory, directory, &owner, &opened) == XR_OS_IO_OK && !opened);
+    CHECK(file_open_read(&memory, directory, &owner, &opened) == XR_OS_IO_OK && !opened);
     CHECK(xr_io_refusal() == XR_IO_IS_DIRECTORY);
     CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
     file_sync_contents(native, expected, length);
 
-    CHECK(xr_os_io_file_open_write_sync(&memory, path, false, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_write(&memory, path, false, &owner, &opened) == XR_OS_IO_OK && opened);
     file_sync_close(&owner, native);
     file_sync_contents(native, NULL, 0);
 }
@@ -187,30 +202,30 @@ static void file_sync_transfer(XrOsPathSpan path, const FileNativePath *native) 
     XrOsIoPolicy memory = {&file_live, file_memory, file_memory_free};
     XrOsFileOwner owner = {0};
     bool opened = false;
-    CHECK(xr_os_io_file_open_write_sync(&memory, path, false, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_write(&memory, path, false, &owner, &opened) == XR_OS_IO_OK && opened);
     size_t written = 123;
     XrOsFileOwner copy = owner;
-    CHECK(xr_os_io_file_write_sync(&copy, expected, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 123);
-    CHECK(xr_os_io_file_write_sync(&owner, NULL, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 123);
-    CHECK(xr_os_io_file_write_sync(&owner, expected, 1, NULL) == XR_OS_IO_BAD_ARGUMENT);
-    CHECK(xr_os_io_file_write_sync(&owner, NULL, 0, &written) == XR_OS_IO_OK && written == 0);
+    CHECK(file_write(&copy, expected, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 123);
+    CHECK(file_write(&owner, NULL, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 123);
+    CHECK(file_write(&owner, expected, 1, NULL) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(file_write(&owner, NULL, 0, &written) == XR_OS_IO_OK && written == 0);
 #if defined(XR_OS_MACOS)
     int descriptor = ((const OwnedFileState *)owner.state)->descriptor;
     CHECK(fcntl(descriptor, F_GETNOSIGPIPE) == 0);
 #endif
-    CHECK(xr_os_io_file_write_sync(&owner, expected, 3, &written) == XR_OS_IO_OK && written == 3);
+    CHECK(file_write(&owner, expected, 3, &written) == XR_OS_IO_OK && written == 3);
 #if defined(XR_OS_MACOS)
     CHECK(fcntl(descriptor, F_GETNOSIGPIPE) == 1);
 #endif
-    CHECK(xr_os_io_file_write_sync(&owner, expected + 3, 2, &written) == XR_OS_IO_OK && written == 2);
+    CHECK(file_write(&owner, expected + 3, 2, &written) == XR_OS_IO_OK && written == 2);
     file_sync_close(&owner, native);
     file_sync_contents(native, expected, 5);
 
-    CHECK(xr_os_io_file_open_write_sync(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
-    CHECK(xr_os_io_file_write_sync(&owner, expected + 5, 2, &written) == XR_OS_IO_OK && written == 2);
+    CHECK(file_open_write(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_write(&owner, expected + 5, 2, &written) == XR_OS_IO_OK && written == 2);
     file_sync_close(&owner, native);
-    CHECK(xr_os_io_file_write_sync(&owner, expected, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 2);
-    CHECK(xr_os_io_file_write_sync(&owner, NULL, 0, &written) == XR_OS_IO_BAD_ARGUMENT && written == 2);
+    CHECK(file_write(&owner, expected, 1, &written) == XR_OS_IO_BAD_ARGUMENT && written == 2);
+    CHECK(file_write(&owner, NULL, 0, &written) == XR_OS_IO_BAD_ARGUMENT && written == 2);
     file_sync_contents(native, expected, sizeof(expected));
 }
 
@@ -221,28 +236,23 @@ static void file_sync_read_sequence(XrOsFileOwner *owner, const uint8_t *expecte
     size_t received = 123;
     XrOsFileOwner copy = *owner;
     CHECK(!xr_os_io_file_readable_sync(&copy));
-    CHECK(xr_os_io_file_read_sync(&copy, actual, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
-    CHECK(xr_os_io_file_read_sync(owner, NULL, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
-    CHECK(xr_os_io_file_read_sync(owner, actual, 1, NULL) == XR_OS_IO_BAD_ARGUMENT);
-    OwnedFileState *state = owner->state;
-    state->action = XR_OS_FILE_FLUSH;
-    CHECK(!xr_os_io_file_readable_sync(owner));
-    CHECK(xr_os_io_file_read_sync(owner, actual, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
-    state->action = XR_OS_FILE_OPEN_READ;
+    CHECK(file_read(&copy, actual, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
+    CHECK(file_read(owner, NULL, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
+    CHECK(file_read(owner, actual, 1, NULL) == XR_OS_IO_BAD_ARGUMENT);
 
     size_t written = 123;
-    CHECK(xr_os_io_file_write_sync(owner, expected, 1, &written) == XR_OS_IO_IO && written == 123);
+    CHECK(file_write(owner, expected, 1, &written) == XR_OS_IO_IO && written == 123);
     CHECK(xr_io_refusal() == XR_IO_NOT_WRITABLE);
-    CHECK(xr_os_io_file_write_sync(owner, NULL, 0, &written) == XR_OS_IO_OK && written == 0);
+    CHECK(file_write(owner, NULL, 0, &written) == XR_OS_IO_OK && written == 0);
 
-    CHECK(xr_os_io_file_read_sync(owner, NULL, 0, &received) == XR_OS_IO_OK && received == 0);
-    CHECK(xr_os_io_file_read_sync(owner, actual, 3, &received) == XR_OS_IO_OK && received == 3);
-    CHECK(xr_os_io_file_read_sync(owner, actual + 3, sizeof(actual) - 3, &received) == XR_OS_IO_OK &&
+    CHECK(file_read(owner, NULL, 0, &received) == XR_OS_IO_OK && received == 0);
+    CHECK(file_read(owner, actual, 3, &received) == XR_OS_IO_OK && received == 3);
+    CHECK(file_read(owner, actual + 3, sizeof(actual) - 3, &received) == XR_OS_IO_OK &&
           received == length - 3);
     CHECK(!memcmp(actual, expected, length) && actual[length] == 0xa5);
-    CHECK(xr_os_io_file_read_sync(owner, actual + length, 1, &received) == XR_OS_IO_OK && received == 0 &&
+    CHECK(file_read(owner, actual + length, 1, &received) == XR_OS_IO_OK && received == 0 &&
           actual[length] == 0xa5);
-    CHECK(xr_os_io_file_read_sync(owner, actual + length, 1, &received) == XR_OS_IO_OK && received == 0 &&
+    CHECK(file_read(owner, actual + length, 1, &received) == XR_OS_IO_OK && received == 0 &&
           actual[length] == 0xa5);
 }
 
@@ -252,7 +262,7 @@ static void file_sync_read_execute(XrOsPathSpan path, const FileNativePath *nati
     XrOsFileOwner owner = {0};
     bool opened = false;
     size_t first_attempt = file_attempts;
-    CHECK(xr_os_io_file_open_read_sync(&memory, path, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_read(&memory, path, &owner, &opened) == XR_OS_IO_OK && opened);
     size_t allocations = file_attempts - first_attempt;
     CHECK(allocations >= 2 && file_live == 1 && xr_os_io_file_readable_sync(&owner));
     first_attempt = file_attempts;
@@ -262,188 +272,35 @@ static void file_sync_read_execute(XrOsPathSpan path, const FileNativePath *nati
     CHECK(!xr_os_io_file_readable_sync(&owner));
     size_t received = 123;
     uint8_t byte = 0xa5;
-    CHECK(xr_os_io_file_read_sync(&owner, &byte, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
-    CHECK(xr_os_io_file_read_sync(&owner, NULL, 0, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
+    CHECK(file_read(&owner, &byte, 1, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
+    CHECK(file_read(&owner, NULL, 0, &received) == XR_OS_IO_BAD_ARGUMENT && received == 123);
 
-    CHECK(xr_os_io_file_open_write_sync(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_write(&memory, path, true, &owner, &opened) == XR_OS_IO_OK && opened);
     CHECK(!xr_os_io_file_readable_sync(&owner));
-    CHECK(xr_os_io_file_read_sync(&owner, &byte, 1, &received) == XR_OS_IO_IO && received == 123 && byte == 0xa5);
-    CHECK(xr_os_io_file_read_sync(&owner, NULL, 0, &received) == XR_OS_IO_OK && received == 0);
+    CHECK(file_read(&owner, &byte, 1, &received) == XR_OS_IO_IO && received == 123 && byte == 0xa5);
+    CHECK(file_read(&owner, NULL, 0, &received) == XR_OS_IO_OK && received == 0);
     file_sync_close(&owner, native);
 
     for (size_t index = 0; index < allocations; ++index) {
         opened = true;
         file_fail_at = file_attempts + index;
-        CHECK(xr_os_io_file_open_read_sync(&memory, path, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
+        CHECK(file_open_read(&memory, path, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
         file_fail_at = SIZE_MAX;
         CHECK(opened && !owner.state && !owner.busy && !file_live && !file_bytes);
     }
     XrOsPathSpan embedded_nul = {path.text, path.length + 1};
-    CHECK(xr_os_io_file_open_read_sync(&memory, embedded_nul, &owner, &opened) == XR_OS_IO_BAD_ARGUMENT && opened);
+    CHECK(file_open_read(&memory, embedded_nul, &owner, &opened) == XR_OS_IO_BAD_ARGUMENT && opened);
     CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
     CHECK(path.length > 4 && !memcmp(path.text + path.length - 4, ".bin", 4));
     XrOsPathSpan missing = {path.text, path.length - 4};
-    CHECK(xr_os_io_file_open_read_sync(&memory, missing, &owner, &opened) == XR_OS_IO_OK && !opened);
+    CHECK(file_open_read(&memory, missing, &owner, &opened) == XR_OS_IO_OK && !opened);
     CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
     file_sync_contents(native, expected, length);
 }
 
 #if defined(XR_OS_WINDOWS)
-static bool file_current(void *context) {
-    return !*(bool *) context;
-}
-static XrOsFileProgress file_terminal(XrOsFileOperation *operation) {
-    ULONGLONG end = GetTickCount64() + 5000;
-    XrOsFileProgress result = {0};
-    do {
-        CHECK(xr_os_io_file_poll(operation, &result) == XR_OS_IO_OK);
-        if (result.terminal)
-            return result;
-        Sleep(0);
-    } while (GetTickCount64() < end);
-    CHECK(false);
-    return result;
-}
-static void file_operation_done(XrOsFileOperation *operation) {
-    bool closed = false;
-    CHECK(xr_os_io_file_operation_close(operation, &closed) == XR_OS_IO_OK && closed &&
-          !operation->state);
-}
-static void file_opened(const XrOsIoPolicy *memory, const XrOsFileQuery *query, const char *path,
-                        bool writing, bool append, XrOsFileOwner *owner) {
-    XrOsFileOperation operation = {0};
-    XrOsFileRequest request = {.action = writing ? XR_OS_FILE_OPEN_WRITE : XR_OS_FILE_OPEN_READ,
-                               .path = path,
-                               .path_length = strlen(path),
-                               .append = append,
-                               .standard_stream = -1};
-    CHECK(xr_os_io_file_open_begin(memory, query, &request, owner, &operation) == XR_OS_IO_OK);
-    XrOsFileOperation premature = {0};
-    XrOsFileRequest read = {.action = XR_OS_FILE_READ, .standard_stream = -1, .length = 1};
-    CHECK(xr_os_io_file_begin(memory, query, &read, owner, &premature) == XR_OS_IO_BAD_ARGUMENT &&
-          !premature.state);
-    XrOsFileProgress result = file_terminal(&operation);
-    CHECK(result.status == XR_OS_IO_OK && result.success);
-    bool closed = true;
-    CHECK(xr_os_io_file_close(owner, &closed) == XR_OS_IO_OK && !closed);
-    XrOsFileOwner copied = *owner;
-    closed = true;
-    CHECK(xr_os_io_file_close(&copied, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
-    XrOsFileOperation copied_operation = operation;
-    XrOsFileProgress unchanged = {.count = 123};
-    CHECK(xr_os_io_file_poll(&copied_operation, &unchanged) == XR_OS_IO_BAD_ARGUMENT &&
-          unchanged.count == 123);
-    file_operation_done(&operation);
-}
-static void file_written(const XrOsIoPolicy *memory, const XrOsFileQuery *query,
-                         XrOsFileOwner *owner, const uint8_t *bytes, size_t length) {
-    size_t written = 123;
-    CHECK(xr_os_io_file_write_sync(owner, bytes, length, &written) == XR_OS_IO_BAD_ARGUMENT && written == 123);
-    XrOsFileOperation operation = {0};
-    XrOsFileRequest request = {
-        .action = XR_OS_FILE_WRITE, .standard_stream = -1, .bytes = bytes, .length = length};
-    CHECK(xr_os_io_file_begin(memory, query, &request, owner, &operation) == XR_OS_IO_OK);
-    XrOsFileProgress result = file_terminal(&operation);
-    CHECK(result.status == XR_OS_IO_OK && result.success && result.count == length);
-    file_operation_done(&operation);
-}
-static void file_owner_done(XrOsFileOwner *owner) {
-    bool closed = false;
-    CHECK(xr_os_io_file_close(owner, &closed) == XR_OS_IO_OK && closed && !owner->state);
-    closed = false;
-    CHECK(xr_os_io_file_close(owner, &closed) == XR_OS_IO_OK && closed);
-}
-typedef struct FileReentry {
-    const XrOsIoPolicy *memory;
-    XrOsFileOwner *owner;
-    XrOsFileOperation *operation;
-    const char *path;
-    bool observed, current;
-} FileReentry;
-static bool file_reentrant_current(void *context) {
-    FileReentry *query = context;
-    if (query->observed)
-        return query->current;
-    query->observed = true;
-    bool closed = false;
-    CHECK(xr_os_io_file_close(query->owner, &closed) == XR_OS_IO_BAD_ARGUMENT && !closed);
-    CHECK(xr_os_io_file_operation_close(query->operation, &closed) == XR_OS_IO_BAD_ARGUMENT &&
-          !closed);
-    XrOsFileRequest open = {.action = XR_OS_FILE_OPEN_READ,
-                            .path = query->path,
-                            .path_length = strlen(query->path),
-                            .standard_stream = -1};
-    CHECK(xr_os_io_file_open_begin(query->memory, NULL, &open, query->owner, query->operation) ==
-          XR_OS_IO_BAD_ARGUMENT);
-    XrOsFileRequest read = {.action = XR_OS_FILE_READ, .standard_stream = -1, .length = 1};
-    CHECK(xr_os_io_file_begin(query->memory, NULL, &read, query->owner, query->operation) ==
-          XR_OS_IO_BAD_ARGUMENT);
-    return query->current;
-}
-static void file_query_reentry(const XrOsIoPolicy *memory, const char *path) {
-    XrOsFileOwner owner = {0};
-    XrOsFileOperation operation = {0};
-    FileReentry context = {memory, &owner, &operation, path, false, true};
-    XrOsFileQuery query = {&context, file_reentrant_current};
-    XrOsFileRequest request = {.action = XR_OS_FILE_OPEN_READ,
-                               .path = path,
-                               .path_length = strlen(path),
-                               .standard_stream = -1};
-    CHECK(xr_os_io_file_open_begin(memory, &query, &request, &owner, &operation) == XR_OS_IO_OK);
-    CHECK(context.observed && file_terminal(&operation).success);
-    file_operation_done(&operation);
-    request = (XrOsFileRequest) {.action = XR_OS_FILE_READ, .standard_stream = -1, .length = 1};
-    context.observed = false;
-    CHECK(xr_os_io_file_begin(memory, &query, &request, &owner, &operation) == XR_OS_IO_OK);
-    CHECK(context.observed && file_terminal(&operation).success);
-    file_operation_done(&operation);
-    context.observed = false;
-    context.current = false;
-    CHECK(xr_os_io_file_begin(memory, &query, &request, &owner, &operation) == XR_OS_IO_CANCELLED);
-    CHECK(context.observed && !owner.busy && !operation.busy && !operation.state);
-    file_owner_done(&owner);
-    context.observed = false;
-    request = (XrOsFileRequest) {.action = XR_OS_FILE_OPEN_READ,
-                                 .path = path,
-                                 .path_length = strlen(path),
-                                 .standard_stream = -1};
-    CHECK(xr_os_io_file_open_begin(memory, &query, &request, &owner, &operation) ==
-          XR_OS_IO_CANCELLED);
-    CHECK(context.observed && !owner.busy && !operation.busy && !owner.state && !operation.state);
-    CHECK(!file_live && !file_bytes);
-}
-static void file_open_allocation_failures(const XrOsIoPolicy *memory, const XrOsFileQuery *query,
-                                          const char *path) {
-    for (size_t index = 0; index < 16; ++index) {
-        XrOsFileOwner owner = {0};
-        XrOsFileOperation operation = {0};
-        XrOsFileRequest request = {.action = XR_OS_FILE_OPEN_READ,
-                                   .path = path,
-                                   .path_length = strlen(path),
-                                   .standard_stream = -1};
-        file_fail_at = file_attempts + index;
-        XrOsIoStatus status = xr_os_io_file_open_begin(memory, query, &request, &owner, &operation);
-        file_fail_at = SIZE_MAX;
-        CHECK(status == XR_OS_IO_OK || status == XR_OS_IO_OUT_OF_MEMORY);
-        if (status == XR_OS_IO_OK) {
-            XrOsFileProgress progress = file_terminal(&operation);
-            CHECK(progress.success && progress.status == XR_OS_IO_OK);
-        }
-        file_operation_done(&operation);
-        file_owner_done(&owner);
-        CHECK(!file_live && !file_bytes);
-        if (status == XR_OS_IO_OK) {
-            CHECK(index >= 4);
-            return;
-        }
-    }
-    CHECK(false);
-}
 static void file_kernel_execute(void) {
     size_t live = file_live, bytes = file_bytes;
-    bool cancelled = false;
-    XrOsIoPolicy memory = {&file_live, file_memory, file_memory_free};
-    XrOsFileQuery query = {&cancelled, file_current};
     wchar_t temporary[32768], directory[32768], wide[32768];
     char path[98304];
     DWORD length = GetTempPathW(32768, temporary);
@@ -456,74 +313,11 @@ static void file_kernel_execute(void) {
                                       (int) sizeof(path), NULL, NULL);
     CHECK(encoded > 0);
     static const uint8_t expected[] = {0x0d, 0x0a, 0x1a, 0x00, 0xff, 0x42, 0x00, 0xe4, 0xb8, 0xad};
-    uint8_t input[sizeof(expected)];
-    memcpy(input, expected, sizeof(input));
-    XrOsFileOwner owner = {0};
-    file_opened(&memory, &query, path, true, false, &owner);
-    file_written(&memory, &query, &owner, input, sizeof(input));
-    file_owner_done(&owner);
-    file_opened(&memory, &query, path, true, false, &owner);
-    file_written(&memory, &query, &owner, input, 7);
-    XrOsFileOperation operation = {0};
-    XrOsFileRequest flush = {.action = XR_OS_FILE_FLUSH, .standard_stream = -1};
-    CHECK(xr_os_io_file_begin(&memory, &query, &flush, &owner, &operation) == XR_OS_IO_OK);
-    XrOsFileProgress result = file_terminal(&operation);
-    CHECK(result.status == XR_OS_IO_OK && result.success);
-    file_operation_done(&operation);
-    file_owner_done(&owner);
-    file_opened(&memory, &query, path, true, true, &owner);
-    file_written(&memory, &query, &owner, input + 7, sizeof(input) - 7);
-    file_owner_done(&owner);
-    CHECK(!memcmp(input, expected, sizeof(input)));
-    HANDLE exclusive =
-        CreateFileW(wide, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    CHECK(exclusive != INVALID_HANDLE_VALUE);
-    uint8_t actual[sizeof(expected) + 1] = {0};
-    DWORD got = 0;
-    CHECK(ReadFile(exclusive, actual, sizeof(actual), &got, NULL) && got == sizeof(expected) &&
-          !memcmp(actual, expected, sizeof(expected)));
-    CHECK(CloseHandle(exclusive));
-    file_opened(&memory, &query, path, false, false, &owner);
-    size_t used = 0;
-    do {
-        XrOsFileRequest read = {.action = XR_OS_FILE_READ, .standard_stream = -1, .length = 4};
-        CHECK(xr_os_io_file_begin(&memory, &query, &read, &owner, &operation) == XR_OS_IO_OK);
-        result = file_terminal(&operation);
-        CHECK(result.status == XR_OS_IO_OK && result.success && result.count <= 4 &&
-              used + result.count <= sizeof(expected));
-        if (result.count) {
-            CHECK(result.bytes);
-            memcpy(actual + used, result.bytes, result.count);
-            used += result.count;
-        }
-        file_operation_done(&operation);
-    } while (result.count);
-    CHECK(used == sizeof(expected) && !memcmp(actual, expected, sizeof(expected)));
-    file_owner_done(&owner);
-    XrOsFileRequest request = {.action = XR_OS_FILE_OPEN_READ,
-                               .path = path,
-                               .path_length = strlen(path),
-                               .standard_stream = -1};
-    file_fail_at = file_attempts;
-    CHECK(xr_os_io_file_open_begin(&memory, &query, &request, &owner, &operation) ==
-          XR_OS_IO_OUT_OF_MEMORY);
-    file_fail_at = SIZE_MAX;
-    CHECK(!owner.state && !operation.state);
-    cancelled = true;
-    CHECK(xr_os_io_file_open_begin(&memory, &query, &request, &owner, &operation) ==
-              XR_OS_IO_CANCELLED &&
-          !owner.state && !operation.state);
-    cancelled = false;
-    char invalid[1];
-    memset(invalid, 0xff, sizeof(invalid));
-    request.path = invalid;
-    request.path_length = sizeof(invalid);
-    CHECK(xr_os_io_file_open_begin(&memory, &query, &request, &owner, &operation) ==
-          XR_OS_IO_BAD_ARGUMENT);
-    file_operation_done(&operation);
-    file_owner_done(&owner);
-    file_query_reentry(&memory, path);
-    file_open_allocation_failures(&memory, &query, path);
+    HANDLE created = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    CHECK(created != INVALID_HANDLE_VALUE);
+    CHECK(WriteFile(created, expected, sizeof(expected), &written, NULL) && written == sizeof(expected));
+    CHECK(CloseHandle(created));
     XrOsPathSpan filename = {path, (size_t)encoded - 1};
     file_sync_read_execute(filename, wide, expected, sizeof(expected));
     file_sync_execute(filename, wide, expected, sizeof(expected));
@@ -546,10 +340,10 @@ static void file_sync_short_write(XrOsPathSpan name) {
         XrOsIoPolicy memory = {&file_live, file_memory, file_memory_free};
         XrOsFileOwner owner = {0};
         bool opened = false;
-        CHECK(xr_os_io_file_open_write_sync(&memory, name, false, &owner, &opened) == XR_OS_IO_OK && opened);
+        CHECK(file_open_write(&memory, name, false, &owner, &opened) == XR_OS_IO_OK && opened);
         size_t written = 123;
-        CHECK(xr_os_io_file_write_sync(&owner, payload, 5, &written) == XR_OS_IO_OK && written == 3);
-        CHECK(xr_os_io_file_write_sync(&owner, payload + 3, 2, &written) == XR_OS_IO_IO && written == 3);
+        CHECK(file_write(&owner, payload, 5, &written) == XR_OS_IO_OK && written == 3);
+        CHECK(file_write(&owner, payload + 3, 2, &written) == XR_OS_IO_IO && written == 3);
         file_sync_close(&owner, name.text);
         _exit(0);
     }
@@ -570,7 +364,7 @@ static void file_sync_broken_pipe(const char *directory) {
     XrOsFileOwner owner = {0};
     XrOsPathSpan name = {fifo, (size_t)length};
     bool opened = false;
-    CHECK(xr_os_io_file_open_write_sync(&memory, name, true, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(file_open_write(&memory, name, true, &owner, &opened) == XR_OS_IO_OK && opened);
     CHECK(close(reader) == 0);
 
     struct sigaction original, default_action = {.sa_handler=SIG_DFL};
@@ -580,12 +374,12 @@ static void file_sync_broken_pipe(const char *directory) {
     CHECK(pthread_sigmask(SIG_UNBLOCK, &pipe, &previous) == 0);
     const uint8_t byte = 42;
     size_t written = 123;
-    CHECK(xr_os_io_file_write_sync(&owner, &byte, 1, &written) == XR_OS_IO_IO && written == 123);
+    CHECK(file_write(&owner, &byte, 1, &written) == XR_OS_IO_IO && written == 123);
     CHECK(pthread_sigmask(SIG_SETMASK, NULL, &current) == 0 && sigismember(&current, SIGPIPE) == 0);
     CHECK(sigpending(&current) == 0 && sigismember(&current, SIGPIPE) == 0);
 
     CHECK(pthread_sigmask(SIG_BLOCK, &pipe, NULL) == 0 && raise(SIGPIPE) == 0);
-    CHECK(xr_os_io_file_write_sync(&owner, &byte, 1, &written) == XR_OS_IO_IO && written == 123);
+    CHECK(file_write(&owner, &byte, 1, &written) == XR_OS_IO_IO && written == 123);
     CHECK(pthread_sigmask(SIG_SETMASK, NULL, &current) == 0 && sigismember(&current, SIGPIPE) == 1);
     CHECK(sigpending(&current) == 0 && sigismember(&current, SIGPIPE) == 1);
     int pending;
@@ -598,20 +392,6 @@ static void file_sync_broken_pipe(const char *directory) {
 
 static void file_kernel_execute(void) {
     XrOsFileOwner owner = {0};
-    XrOsFileOperation operation = {0};
-    XrOsFileProgress progress = {.count = 123};
-    bool closed = false;
-    XrOsFileRequest request = {.action = XR_OS_FILE_READ, .standard_stream = 0, .length = 1};
-    CHECK(xr_os_io_file_open_begin(NULL, NULL, &request, &owner, &operation) ==
-          XR_OS_IO_UNSUPPORTED);
-    CHECK(xr_os_io_file_begin(NULL, NULL, &request, &owner, &operation) == XR_OS_IO_UNSUPPORTED);
-    CHECK(xr_os_io_file_poll(&operation, &progress) == XR_OS_IO_UNSUPPORTED &&
-          progress.count == 123);
-    CHECK(xr_os_io_file_cancel(&operation) == XR_OS_IO_UNSUPPORTED);
-    CHECK(xr_os_io_file_operation_close(&operation, &closed) == XR_OS_IO_UNSUPPORTED && !closed);
-    CHECK(xr_os_io_file_close(&owner, &closed) == XR_OS_IO_UNSUPPORTED && !closed && !owner.state &&
-          !operation.state);
-
     char directory[] = "/tmp/xray-file-XXXXXX";
     char path[sizeof(directory) + 32];
     CHECK(mkdtemp(directory));
@@ -633,7 +413,7 @@ static void file_kernel_execute(void) {
     XrOsIoPolicy memory = {&file_live, file_memory, file_memory_free};
     bool opened = false;
     mode_t previous = umask(0);
-    XrOsIoStatus status = xr_os_io_file_open_write_sync(&memory, filename, true, &owner, &opened);
+    XrOsIoStatus status = file_open_write(&memory, filename, true, &owner, &opened);
     (void)umask(previous);
     CHECK(status == XR_OS_IO_OK && opened);
     struct stat created;

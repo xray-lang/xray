@@ -1,5 +1,5 @@
 xray_c_test(test_utf8_runtime_owner "${PROJECT_SOURCE_DIR}/tests/unit/base/test_utf8_diagnostic.c"
-    "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" "${PROJECT_SOURCE_DIR}/src/base/xsimd.c")
+    "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" "${PROJECT_SOURCE_DIR}/src/base/xchar_class.c")
 if(MSVC)
     target_compile_options(test_utf8_runtime_owner PRIVATE /W3 /WX /utf-8)
 endif()

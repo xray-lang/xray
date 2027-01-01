@@ -12,9 +12,6 @@
 
 struct XrArenaSegment {
     struct XrArenaSegment *next;
-    size_t size;
-    size_t capacity;
-    uint64_t serial;
 };
 
 _Static_assert(sizeof(XrArenaSegment) % XR_ARENA_ALIGNMENT == 0,
@@ -49,9 +46,7 @@ static bool arena_align(XrArena *arena, size_t size, size_t *aligned) {
 }
 
 static XrArenaSegment *arena_segment(XrArena *arena, size_t capacity) {
-    if (capacity > SIZE_MAX - sizeof(XrArenaSegment) ||
-        capacity > SIZE_MAX - arena->total_capacity ||
-        arena->segment_count == SIZE_MAX || arena->segment_serial == UINT64_MAX) {
+    if (capacity > SIZE_MAX - sizeof(XrArenaSegment)) {
         arena_fail(arena, XR_ARENA_OVERFLOW);
         return NULL;
     }
@@ -61,11 +56,6 @@ static XrArenaSegment *arena_segment(XrArena *arena, size_t capacity) {
     if (arena_fail(arena, status) != XR_ARENA_OK) return NULL;
     XrArenaSegment *segment = memory;
     segment->next = arena->head;
-    segment->size = 0;
-    segment->capacity = capacity;
-    segment->serial = ++arena->segment_serial;
-    ++arena->segment_count;
-    arena->total_capacity += capacity;
     arena->head = segment;
     arena->position = arena_segment_data(segment);
     arena->limit = arena->position + capacity;
@@ -98,23 +88,13 @@ static void *arena_bump(XrArena *arena, size_t size) {
         return NULL;
     }
     if (!arena_align(arena, size, &size)) return NULL;
-    if (size > SIZE_MAX - arena->total_allocated) {
-        arena_fail(arena, XR_ARENA_OVERFLOW);
-        return NULL;
-    }
     if (size > (size_t) (arena->limit - arena->position)) {
         size_t capacity = size > XR_ARENA_SEGMENT_SIZE ? size : XR_ARENA_SEGMENT_SIZE;
         if (!arena_segment(arena, capacity)) return NULL;
     }
     void *memory = arena->position;
     arena->position += size;
-    arena->head->size += size;
-    arena->total_allocated += size;
     return memory;
-}
-
-XR_FUNC void *xr_arena_alloc_raw(XrArena *arena, size_t size) {
-    return arena_bump(arena, size);
 }
 
 XR_FUNC void *xr_arena_alloc(XrArena *arena, size_t size) {
@@ -137,65 +117,18 @@ XR_FUNC void *xr_arena_alloc_array(XrArena *arena, size_t elem_size, size_t coun
     return xr_arena_alloc(arena, elem_size * count);
 }
 
-static void arena_free_head(XrArena *arena) {
-    XrArenaSegment *segment = arena->head;
-    arena->head = segment->next;
-    --arena->segment_count;
-    arena->total_capacity -= segment->capacity;
-    arena->total_allocated -= segment->size;
-    arena->backing.free(arena->backing.context, segment);
-}
-
 XR_FUNC void xr_arena_destroy(XrArena *arena) {
     if (!arena) return;
-    while (arena->head) arena_free_head(arena);
+    while (arena->head) {
+        XrArenaSegment *segment = arena->head;
+        arena->head = segment->next;
+        arena->backing.free(arena->backing.context, segment);
+    }
     XrArenaBacking backing = arena->backing;
     bool retained = arena->retained;
-    uint64_t serial = arena->segment_serial;
     *arena = (XrArena) {0};
-    arena->segment_serial = serial;
     /* The context may contain the arena itself; do not touch it after release. */
     if (retained) backing.release(backing.context);
-}
-
-XR_FUNC void xr_arena_reset(XrArena *arena) {
-    if (!arena_ready(arena)) return;
-    if (arena->segment_serial == UINT64_MAX) {
-        arena_fail(arena, XR_ARENA_OVERFLOW);
-        return;
-    }
-    XrArenaSegment *head = arena->head;
-    arena->head = head->next;
-    while (arena->head) arena_free_head(arena);
-    arena->head = head;
-    head->next = NULL;
-    head->size = 0;
-    head->serial = ++arena->segment_serial;
-    arena->position = arena_segment_data(head);
-    arena->limit = arena->position + head->capacity;
-    arena->total_allocated = 0;
-}
-
-XR_FUNC char *xr_arena_strdup(XrArena *arena, const char *str) {
-    if (!arena_ready(arena)) return NULL;
-    if (!str) {
-        arena_fail(arena, XR_ARENA_BAD_ARGUMENT);
-        return NULL;
-    }
-    size_t length = 0;
-    for (;;) {
-
-        if (!str[length]) break;
-        if (length == SIZE_MAX - 1) {
-            arena_fail(arena, XR_ARENA_OVERFLOW);
-            return NULL;
-        }
-        ++length;
-    }
-    char *copy = arena_bump(arena, length + 1);
-    if (!copy) return NULL;
-    memcpy(copy, str, length + 1);
-    return copy;
 }
 
 XR_FUNC char *xr_arena_strndup(XrArena *arena, const char *str, size_t len) {
@@ -214,53 +147,4 @@ XR_FUNC char *xr_arena_strndup(XrArena *arena, const char *str, size_t len) {
 
     copy[len] = '\0';
     return copy;
-}
-
-XR_FUNC size_t xr_arena_get_allocated_size(XrArena *arena) {
-    return arena ? arena->total_allocated : 0;
-}
-
-XR_FUNC XrArenaState xr_arena_save(XrArena *arena) {
-    if (!arena_ready(arena)) return (XrArenaState) {0};
-    return (XrArenaState) {arena, arena->head, arena->position,
-        arena->total_allocated, arena->head->serial};
-}
-
-XR_FUNC void xr_arena_restore(XrArena *arena, XrArenaState state) {
-    if (!arena_ready(arena)) return;
-    if (state.owner != arena || !state.head) {
-        arena_fail(arena, XR_ARENA_BAD_ARGUMENT);
-        return;
-    }
-    XrArenaSegment *segment = arena->head;
-    size_t newer_used = 0;
-    while (segment) {
-
-        if (segment == state.head) break;
-        newer_used += segment->size;
-        segment = segment->next;
-    }
-    if (!segment || segment->serial != state.segment_serial ||
-        (uintptr_t) state.position < (uintptr_t) arena_segment_data(segment) ||
-        (uintptr_t) state.position > (uintptr_t) (arena_segment_data(segment) + segment->size)) {
-        arena_fail(arena, XR_ARENA_BAD_ARGUMENT);
-        return;
-    }
-    size_t used = (size_t) ((uintptr_t) state.position - (uintptr_t) arena_segment_data(segment));
-    size_t total = arena->total_allocated - newer_used - segment->size + used;
-    if (used % XR_ARENA_ALIGNMENT || total != state.total_allocated) {
-        arena_fail(arena, XR_ARENA_BAD_ARGUMENT);
-        return;
-    }
-    while (arena->head != segment) arena_free_head(arena);
-    arena->position = state.position;
-    arena->limit = arena_segment_data(segment) + segment->capacity;
-    arena->total_allocated = total;
-    segment->size = used;
-}
-
-XR_FUNC void xr_arena_get_stats(XrArena *arena, XrArenaStats *stats) {
-    if (!stats) return;
-    *stats = arena ? (XrArenaStats) {arena->segment_count, arena->total_capacity, arena->total_allocated}
-                   : (XrArenaStats) {0};
 }

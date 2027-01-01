@@ -587,77 +587,6 @@ XR_FUNC void xjson_free(XrJsonValue *value) {
     xr_free(value);
 }
 
-/* ========== Clone ========== */
-
-static bool object_append_n(XrJsonValue *, const char *, size_t, XrJsonValue *);
-static XrJsonValue *clone_value(const XrJsonValue *, unsigned);
-
-static XrJsonValue *clone_array(const XrJsonValue *value, unsigned depth) {
-    if (value->as.array.count < 0 || value->as.array.capacity < value->as.array.count ||
-        (value->as.array.capacity && !value->as.array.items)) return NULL;
-    XrJsonValue *arr = xjson_new_array();
-    if (!arr) return NULL;
-    for (int i = 0; i < value->as.array.count; ++i) {
-        XrJsonValue *child = clone_value(value->as.array.items[i], depth + 1);
-        if (!child) { xjson_free(arr); return NULL; }
-        int count = arr->as.array.count;
-        xjson_array_push(arr, child);
-        if (arr->as.array.count != count + 1) {
-            xjson_free(child); xjson_free(arr); return NULL;
-        }
-    }
-    return arr;
-}
-
-static XrJsonValue *clone_object(const XrJsonValue *value, unsigned depth) {
-    if (value->as.object.count < 0 || value->as.object.capacity < value->as.object.count ||
-        (value->as.object.capacity && !value->as.object.members)) return NULL;
-    XrJsonValue *obj = xjson_new_object();
-    if (!obj) return NULL;
-    for (int i = 0; i < value->as.object.count; ++i) {
-        const XrJsonMember *member = &value->as.object.members[i];
-        XrJsonValue *child = clone_value(member->value, depth + 1);
-        if (!child) { xjson_free(obj); return NULL; }
-        if (!object_append_n(obj, member->key, member->key_len, child)) {
-            xjson_free(child); xjson_free(obj); return NULL;
-        }
-    }
-    return obj;
-}
-
-static XrJsonValue *clone_value(const XrJsonValue *value, unsigned depth) {
-    if (!value || depth >= XJSON_MAX_DEPTH) return NULL;
-    switch (value->type) {
-        case XR_JSON_NULL:
-            return xjson_new_null();
-        case XR_JSON_BOOL:
-            return xjson_new_bool(value->as.boolean);
-        case XR_JSON_NUMBER: {
-            XrJsonValue *n = alloc_value(XR_JSON_NUMBER);
-            if (!n)
-                return NULL;
-            n->is_integer = value->is_integer;
-            if (value->is_integer)
-                n->as.integer = value->as.integer;
-            else
-                n->as.number = value->as.number;
-            return n;
-        }
-        case XR_JSON_STRING:
-            if (!value->as.string || value->string_len == SIZE_MAX) return NULL;
-            return xjson_new_string_n(value->as.string, value->string_len);
-        case XR_JSON_ARRAY:
-            return clone_array(value, depth);
-        case XR_JSON_OBJECT:
-            return clone_object(value, depth);
-    }
-    return NULL;
-}
-
-XR_FUNC XrJsonValue *xjson_clone(XrJsonValue *value) {
-    return clone_value(value, 0);
-}
-
 /* ========== Object Accessors ========== */
 
 XR_FUNC XrJsonValue *xjson_get(XrJsonValue *obj, const char *key) {
@@ -821,15 +750,6 @@ XR_FUNC bool xjson_array_push(XrJsonValue *arr, XrJsonValue *value) {
     }
     arr->as.array.items[arr->as.array.count++] = value;
     return true;
-}
-
-XR_FUNC void xjson_array_truncate(XrJsonValue *arr, int max_len) {
-    if (!arr || arr->type != XR_JSON_ARRAY)
-        return;
-    while (arr->as.array.count > max_len) {
-        arr->as.array.count--;
-        xjson_free(arr->as.array.items[arr->as.array.count]);
-    }
 }
 
 static bool object_append_n(XrJsonValue *obj, const char *key, size_t length, XrJsonValue *value) {

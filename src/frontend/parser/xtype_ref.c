@@ -125,7 +125,7 @@ XR_FUNC XrTypeRef *xr_tref_error(struct XrCompilerSession *session) {
 
 XR_FUNC XrTypeRef *xr_tref_scalar(struct XrCompilerSession *session, uint8_t scalar_rep) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    XR_DCHECK(xr_exact_scalar_by_native_type(scalar_rep) != NULL,
+    XR_DCHECK(xr_scalar_rep_name(scalar_rep) != NULL,
               "xr_tref_scalar: unknown scalar representation");
     XrTypeRef *t = tref_alloc(session);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;

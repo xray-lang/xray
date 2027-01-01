@@ -66,18 +66,6 @@ typedef struct XrStringParseBoolResult {
     bool value;
 } XrStringParseBoolResult;
 
-static inline uint32_t xr_number_parse_failure_member_index(XrNumberParseFailure failure) {
-    switch (failure) {
-        case XR_NUMBER_PARSE_INVALID_SYNTAX:
-            return 0u;
-        case XR_NUMBER_PARSE_OUT_OF_RANGE:
-            return 1u;
-        case XR_NUMBER_PARSE_OK:
-        default:
-            return UINT32_MAX;
-    }
-}
-
 #include "xr_decimal_float.h"
 
 static inline bool xr_string_parse_is_space(unsigned char c) {
@@ -177,22 +165,10 @@ static inline XrStringParseBoolResult xr_string_parse_bool(const char *data, siz
     return out;
 }
 
-static inline double xr_string_parse_infinity(void) {
-    /* Built from bits so no libm/HUGE_VAL dependency and no overflow warning. */
-    union {
-        uint64_t bits;
-        double value;
-    } u;
-    u.bits = UINT64_C(0x7FF0000000000000);
-    return u.value;
-}
-
-/* Complete runtime text grammar is received by the canonical decimal owner.
- * Runtime parsing uses no compiler-work callback. */
 static inline XrStringParseFloatResult xr_string_parse_float64(const char *data, size_t len) {
     XrStringParseFloatResult out={XR_NUMBER_PARSE_INVALID_SYNTAX,0.0};
     uint64_t bits=0;
-    if(xr_decimal_float_text_work(NULL,data,len,64,&bits)!=XR_DECIMAL_OK)return out;
+    if(!xr_decimal_float_text(data,len,64,&bits))return out;
     memcpy(&out.value,&bits,sizeof(bits));out.failure=XR_NUMBER_PARSE_OK;return out;
 }
 

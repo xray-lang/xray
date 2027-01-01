@@ -60,10 +60,7 @@ static size_t sequence(const XrCompileResourceLimits *limits, size_t failure, bo
     else {
         for (unsigned i = 0; i < 80 && status == XR_OS_IO_OK; ++i)
             status = xr_hashmap_owned_set(map,keys[i],(void *)(uintptr_t)(i+2));
-        if (status == XR_OS_IO_OK) {
-            bool removed = false; status = xr_hashmap_owned_delete(map,keys[8],&removed);
-            if (status == XR_OS_IO_OK) CHECK(removed && map->count == 79);
-        }
+        if (status == XR_OS_IO_OK) CHECK(map->count == 80);
         xr_hashmap_owned_free(map);
     }
     CHECK(status == (success ? XR_OS_IO_OK : failure != SIZE_MAX ? XR_OS_IO_OUT_OF_MEMORY : XR_OS_IO_MEMORY_LIMIT));
@@ -77,24 +74,16 @@ static XrOsIoStatus fault_alloc(void *context, size_t size, void **out) {
 }
 static void fault_free(void *context, void *p) { (void)context; xr_compile_resources_free(p); }
 static void counter(const char *key, void *value, void *context) { (void)key; (void)value; ++*(size_t *)context; }
+enum { GROWING_SET, OVERWRITING_SET, FOUND_GET, MISSING_GET, OPERATIONS };
 static XrOsIoStatus operation(XrHashMap *map, unsigned op) {
-    bool b = true; void *v = &canary; size_t count = 0; XrOsIoStatus s;
+    void *v = &canary; XrOsIoStatus s;
     switch (op) {
-    case 0: return xr_hashmap_owned_set(map,keys[12],(void *)(uintptr_t)14);
-    case 1: return xr_hashmap_owned_set(map,keys[0],NULL);
-    case 2: s = xr_hashmap_owned_delete(map,keys[1],&b); if(s) CHECK(b); return s;
-    case 3: return xr_hashmap_owned_clear(map);
-    case 4: s = xr_hashmap_owned_get(map,keys[0],&v); if(s) CHECK(v == &canary); return s;
-    case 5: s = xr_hashmap_owned_has(map,keys[1],&b); if(s) CHECK(b); return s;
-    case 6: return xr_hashmap_owned_foreach(map,counter,&count);
-    default: {
-        const char *stored = (const char *)&canary;
-        s = xr_hashmap_owned_get_pair(map,op == 7 ? keys[0] : "absent",&stored,&v);
-        if (s) CHECK(stored == (const char *)&canary && v == &canary);
-        else if (op == 7) CHECK(stored == keys[0] && v == (void *)(uintptr_t)2);
-        else CHECK(!stored && !v);
+    case GROWING_SET: return xr_hashmap_owned_set(map,keys[12],(void *)(uintptr_t)14);
+    case OVERWRITING_SET: return xr_hashmap_owned_set(map,keys[0],NULL);
+    default:
+        s = xr_hashmap_owned_get(map,op == FOUND_GET ? keys[0] : "absent",&v);
+        CHECK(v == (s ? (void *)&canary : op == FOUND_GET ? (void *)(uintptr_t)2 : NULL));
         return s;
-    }
     }
 }
 static size_t one_operation(unsigned op, size_t failure, XrOsIoStatus error) {
@@ -141,63 +130,14 @@ static void collisions(void) {
     const char *a = "costarring", *b = "liquid";
     CHECK(xr_hashmap_owned_set(map,a,(void *)(uintptr_t)7) == XR_OS_IO_OK);
     CHECK(xr_hashmap_owned_set(map,b,NULL) == XR_OS_IO_OK);
-    bool present = false; CHECK(xr_hashmap_owned_has(map,b,&present) == XR_OS_IO_OK && present);
-    bool removed = false; CHECK(xr_hashmap_owned_delete(map,a,&removed) == XR_OS_IO_OK && removed);
-    CHECK(xr_hashmap_owned_has(map,b,&present) == XR_OS_IO_OK && present);
     void *value = &canary; CHECK(xr_hashmap_owned_get(map,b,&value) == XR_OS_IO_OK && !value);
-    const char *stored = NULL;
-    value = &canary;
-    CHECK(xr_hashmap_owned_get_pair(map,b,&stored,&value) == XR_OS_IO_OK && stored == b && !value);
     CHECK(xr_hashmap_owned_set(map,a,(void *)(uintptr_t)8) == XR_OS_IO_OK && map->count == 2);
     unsigned hashes = 0; for (unsigned i = 0; i < map->capacity; ++i) if (map->entries[i].key) {
         CHECK(map->entries[i].hash == UINT32_C(0x5e4daa9d)); ++hashes;
     } CHECK(hashes == 2);
-    CHECK(xr_hashmap_owned_delete(map,"missing",&removed) == XR_OS_IO_OK && !removed);
+    value = &canary; CHECK(xr_hashmap_owned_get(map,"missing",&value) == XR_OS_IO_OK && !value);
     xr_compile_resources_release(owner); CHECK(xr_hashmap_owned_get(map,a,&value) == XR_OS_IO_OK && value == (void *)(uintptr_t)8);
     xr_hashmap_owned_free(map); cleanup();
-}
-typedef struct StoppingVisit {
-    XrCompileResources *resources;
-    unsigned calls;
-    int mode;
-    uint64_t allocations_after_callback;
-    XrCompileResourceStatus child_status;
-} StoppingVisit;
-static bool stopping_visit(const char *key, void *value, void *context) {
-    StoppingVisit *visit = context;
-    CHECK(key && value); ++visit->calls;
-    if (visit->mode == 1) {
-        void *output = NULL;
-        fail_at = attempts;
-        visit->child_status = xr_compile_resources_alloc(visit->resources, 1, &output);
-        CHECK(visit->child_status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY && !output);
-    }
-    visit->allocations_after_callback = attempts;
-    return visit->mode == 2;
-}
-static void stopping_visits(void) {
-    for (int mode = 0; mode < 3; ++mode) {
-        reset(SIZE_MAX); XrCompileResources *owner = NULL;
-        CHECK(xr_compile_resources_new(&unlimited, &owner) == XR_COMPILE_RESOURCE_OK);
-        XrOsIoPolicy policy = xr_compile_io_policy(owner); XrHashMap *map = NULL;
-        CHECK(xr_hashmap_owned_new(&policy, &map) == XR_OS_IO_OK);
-        CHECK(xr_hashmap_owned_set(map, "first", (void *)(uintptr_t)2) == XR_OS_IO_OK);
-        CHECK(xr_hashmap_owned_set(map, "second", (void *)(uintptr_t)3) == XR_OS_IO_OK);
-        StoppingVisit visit = {.resources = owner, .mode = mode};
-        CHECK(xr_hashmap_owned_visit(map, stopping_visit, &visit) == XR_OS_IO_OK);
-        CHECK(visit.calls == (mode == 2 ? 2u : 1u) && map->count == 2);
-        if (mode != 2) CHECK(attempts == visit.allocations_after_callback);
-        if (mode == 1) CHECK(visit.child_status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY);
-        fail_at = SIZE_MAX; uint64_t before = attempts;
-        CHECK(xr_hashmap_owned_visit(map, NULL, &visit) == XR_OS_IO_BAD_ARGUMENT);
-        CHECK(xr_hashmap_owned_visit(NULL, stopping_visit, &visit) == XR_OS_IO_BAD_ARGUMENT);
-        CHECK(attempts == before);
-        void *value = NULL;
-        CHECK(xr_hashmap_owned_get(map, "first", &value) == XR_OS_IO_OK && value == (void *)(uintptr_t)2);
-        CHECK(xr_hashmap_owned_get(map, "second", &value) == XR_OS_IO_OK && value == (void *)(uintptr_t)3);
-        xr_hashmap_owned_free(map); xr_compile_resources_release(owner); cleanup();
-    }
-    puts("hashmap visitor: callback stop/OOM has no later allocation; full visit/content/physical0 PASS");
 }
 int main(void) {
     for (unsigned i = 0; i < 80; ++i) snprintf(keys[i],sizeof(keys[i]),"collision_candidate_%u",i);
@@ -210,14 +150,14 @@ int main(void) {
         sequence(&limits,SIZE_MAX,delta>=0);
     }
     size_t boundaries = 0;
-    for (unsigned op = 0; op < 9; ++op) {
+    for (unsigned op = 0; op < OPERATIONS; ++op) {
         size_t calls = one_operation(op,SIZE_MAX,XR_OS_IO_MEMORY_LIMIT);
         const XrOsIoStatus errors[] = {XR_OS_IO_MEMORY_LIMIT,XR_OS_IO_IO,XR_OS_IO_OUT_OF_MEMORY};
         for (size_t e = 0; e < 3; ++e) for (size_t i = 1; i <= calls; ++i) {
             one_operation(op,i,errors[e]); ++boundaries;
         }
     }
-    collisions(); growth_oom(); stopping_visits();
-    printf("hashmap: %zu real OOM sites, %zu transactional allocation failures, held-memory exact/minus1/plus1, FNV collision/tombstone, lifetime and physical zero PASS\n",sites,boundaries);
+    collisions(); growth_oom();
+    printf("hashmap: %zu real OOM sites, %zu transactional allocation failures, held-memory exact/minus1/plus1, FNV collision, lifetime and physical zero PASS\n",sites,boundaries);
     return 0;
 }

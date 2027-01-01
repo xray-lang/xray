@@ -47,9 +47,6 @@ typedef int ssize_t;
 #endif
 #endif
 
-// POSIX function shims (must follow ssize_t definition above)
-#include "xposix_compat.h"
-
 /* === Compiler Detection ===  */
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -110,7 +107,6 @@ typedef int ssize_t;
 #ifdef XR_GCC_COMPAT
 #define XR_NORET __attribute__((noreturn))
 #define XR_AINLINE inline __attribute__((always_inline))
-#define XR_FORCEINLINE __attribute__((always_inline))
 #define XR_NOINLINE __attribute__((noinline))
 #define XR_UNUSED __attribute__((unused))
 #define XR_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -120,7 +116,6 @@ typedef int ssize_t;
 #elif defined(_MSC_VER)
 #define XR_NORET __declspec(noreturn)
 #define XR_AINLINE __forceinline
-#define XR_FORCEINLINE __forceinline
 #define XR_NOINLINE __declspec(noinline)
 #define XR_UNUSED
 #define XR_LIKELY(x) (x)
@@ -130,7 +125,6 @@ typedef int ssize_t;
 #else
 #define XR_NORET
 #define XR_AINLINE inline
-#define XR_FORCEINLINE
 #define XR_NOINLINE
 #define XR_UNUSED
 #define XR_LIKELY(x) (x)
@@ -138,19 +132,6 @@ typedef int ssize_t;
 #define XR_PRINTF_FMT(fmtarg, firstvararg)
 #define XR_NO_SANITIZE(what)
 #endif  // Combined: noreturn + visibility
-
-/* Prefixes `return f(...);` where f has the caller's exact type: the call
- * reuses the caller's frame, so a fast path whose slow cases only continue
- * elsewhere needs no frame of its own. Without the attribute it is an
- * ordinary call. */
-#if defined(__has_attribute)
-#if __has_attribute(musttail)
-#define XR_MUSTTAIL __attribute__((musttail))
-#endif
-#endif
-#ifndef XR_MUSTTAIL
-#define XR_MUSTTAIL
-#endif
 
 // Thread-local storage. _Thread_local is the C11 spelling and is
 // portable to every compiler we target. The MSVC fallback covers
@@ -165,62 +146,21 @@ typedef int ssize_t;
 #error "no thread-local storage class available for this compiler"
 #endif
 
-// Force a symbol into the dynamic symbol table at definition site.
-// XRAY_API is for declarations; XR_EXPORT_SYM is the standalone form
-// used by macros that emit an exported definition.
-#if defined(XR_OS_WINDOWS) || defined(__CYGWIN__)
-#define XR_EXPORT_SYM __declspec(dllexport)
-#elif defined(XR_GCC_COMPAT)
-#define XR_EXPORT_SYM __attribute__((visibility("default")))
-#else
-#define XR_EXPORT_SYM
-#endif
-#define XR_FUNC_NORET XR_FUNC XR_NORET
-#define XRAY_API_NORET XRAY_API XR_NORET
-
 /* === Function Attributes === */
 
 /* === Alignment & Packing === */
 
 #ifdef XR_GCC_COMPAT
 #define XR_ALIGN(n) __attribute__((aligned(n)))
-#define XR_PACKED __attribute__((packed))
 #elif defined(_MSC_VER)
 #define XR_ALIGN(n) __declspec(align(n))
-#define XR_PACKED
 #else
 #define XR_ALIGN(n)
-#define XR_PACKED
 #endif
 
 /* === End Alignment & Packing === */
 
-/* === Basic Helpers === */
-
-#define XR_UNUSED_VAR(x) ((void) (x))
-
-// Array element count
+/* The number of elements of an array. */
 #define XR_COUNTOF(a) (sizeof(a) / sizeof((a)[0]))
-
-// Min/Max (safe: evaluate arguments exactly once)
-#ifdef XR_GCC_COMPAT
-#define XR_MIN(a, b)                                                                               \
-    ({                                                                                             \
-        __typeof__(a) _a = (a);                                                                    \
-        __typeof__(b) _b = (b);                                                                    \
-        _a < _b ? _a : _b;                                                                         \
-    })
-#define XR_MAX(a, b)                                                                               \
-    ({                                                                                             \
-        __typeof__(a) _a = (a);                                                                    \
-        __typeof__(b) _b = (b);                                                                    \
-        _a > _b ? _a : _b;                                                                         \
-    })
-#else
-#define XR_MIN(a, b) ((a) < (b) ? (a) : (b))
-#define XR_MAX(a, b) ((a) > (b) ? (a) : (b))
-#endif
-
-/* === End Basic Helpers === */
 
 #endif  // XDEFS_H

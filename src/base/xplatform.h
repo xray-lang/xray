@@ -112,9 +112,6 @@ static __forceinline int __builtin_ctzll(unsigned long long x) {
     _BitScanForward64(&idx, x);
     return (int) idx;
 }
-static __forceinline int __builtin_popcountll(unsigned long long x) {
-    return (int) __popcnt64(x);
-}
 
 // Overflow-checked arithmetic (C23 ckd_* style; MSVC lacks builtins).
 // All three compute through uint64_t: signed overflow is UB in C, and
@@ -153,7 +150,6 @@ static __forceinline int __builtin_mul_overflow(int64_t a, int64_t b, int64_t *r
 #include <string.h>
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
-#define strtok_r strtok_s
 #endif
 
 #endif  // XPLATFORM_H

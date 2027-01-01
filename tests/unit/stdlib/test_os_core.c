@@ -9,6 +9,7 @@
  */
 
 #include "../test_framework.h"
+#include "os/os_time.h"
 #include "os/os_pipe.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
@@ -94,23 +95,6 @@ static XrProcId spawn_sleep_child(void) {
 #endif
 }
 
-typedef struct ThreadLocalKeyCtx {
-    xr_thread_local_key_t key;
-    void *initial;
-    void *after_set;
-} ThreadLocalKeyCtx;
-
-static int g_thread_local_main_value;
-static int g_thread_local_child_value;
-
-static void *thread_local_key_worker(void *arg) {
-    ThreadLocalKeyCtx *ctx = (ThreadLocalKeyCtx *) arg;
-    ctx->initial = xr_thread_local_get(ctx->key);
-    xr_thread_local_set(ctx->key, &g_thread_local_child_value);
-    ctx->after_set = xr_thread_local_get(ctx->key);
-    return NULL;
-}
-
 TEST(os_proc_try_wait_reports_running_then_killed) {
     XrProcId pid = spawn_sleep_child();
     ASSERT_NE(pid, XR_PROC_INVALID);
@@ -134,7 +118,7 @@ TEST(os_proc_try_wait_reaps_finished_child) {
         result = xr_proc_try_wait(pid, &code);
         if (result != XR_PROC_WAIT_RUNNING)
             break;
-        xr_thread_sleep_ms(10);
+        xr_time_sleep_ms(10);
     }
 
     ASSERT_EQ_INT(result, XR_PROC_WAIT_EXITED);
@@ -177,7 +161,7 @@ static void *group_spawn_worker(void *arg) {
         XrOsProcStatus status = xr_proc_spawn("true", argv, &options, &pid);
         for (int retry = 0; retry < GROUP_SPAWN_RETRIES && group_spawn_throttled(status, os_error); ++retry) {
             ctx->throttled++;
-            xr_thread_sleep_ms(5);
+            xr_time_sleep_ms(5);
             status = xr_proc_spawn("true", argv, &options, &pid);
         }
         if (status != XR_PROC_OK) {
@@ -301,25 +285,6 @@ TEST(os_proc_new_group_spawn_survives_contention) {
 }
 #endif
 
-TEST(os_thread_local_key_is_per_thread) {
-    xr_thread_local_key_t key;
-    ASSERT_TRUE(xr_thread_local_key_create(&key));
-    ASSERT_EQ_PTR(xr_thread_local_get(key), NULL);
-    ASSERT_TRUE(xr_thread_local_set(key, &g_thread_local_main_value));
-    ASSERT_EQ_PTR(xr_thread_local_get(key), &g_thread_local_main_value);
-
-    ThreadLocalKeyCtx ctx = {key, NULL, NULL};
-    xr_thread_t thread;
-    ASSERT_TRUE(xr_thread_create(&thread, thread_local_key_worker, &ctx));
-    ASSERT_EQ_INT(xr_thread_join(thread, NULL), 0);
-
-    ASSERT_EQ_PTR(ctx.initial, NULL);
-    ASSERT_EQ_PTR(ctx.after_set, &g_thread_local_child_value);
-    ASSERT_EQ_PTR(xr_thread_local_get(key), &g_thread_local_main_value);
-
-    xr_thread_local_key_delete(key);
-}
-
 TEST(os_pipe_round_trips_bytes) {
     XrPipe pipe_pair;
     ASSERT_EQ_INT(xr_pipe_create(&pipe_pair, NULL), 0);
@@ -351,7 +316,6 @@ RUN_TEST(os_proc_new_group_spawn_survives_contention);
 #endif
 
 RUN_TEST_SUITE("OS Thread Local");
-RUN_TEST(os_thread_local_key_is_per_thread);
 
 RUN_TEST_SUITE("OS Pipe");
 RUN_TEST(os_pipe_round_trips_bytes);

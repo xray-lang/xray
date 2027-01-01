@@ -63,11 +63,6 @@ static inline void xr_time_sleep_ms(uint64_t ms) {
     xr_time_sleep_ns(ms * 1000000ULL);
 }
 
-// Convenience: sleep for at least `us` microseconds.
-static inline void xr_time_sleep_us(uint64_t us) {
-    xr_time_sleep_ns(us * 1000ULL);
-}
-
 // Convenience: monotonic clock in milliseconds.
 static inline uint64_t xr_time_monotonic_ms(void) {
     return xr_time_monotonic_ns() / 1000000ULL;

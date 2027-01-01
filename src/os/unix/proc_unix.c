@@ -302,14 +302,6 @@ static int proc_group_terminate(pid_t pid) {
     return error;
 }
 
-/* A group owner retains its unreaped leader until descendants are stopped. */
-XR_FUNC XrOsProcStatus xr_proc_release(XrProcId *owner) {
-    ProcChild child;
-    if (!owner || !proc_child(*owner, &child)) return XR_PROC_INVALID_ARGUMENT;
-    /* Forgetting an unreaped child would leak a zombie. An explicit reaper
-     * provider is required before a POSIX group may relinquish its owner. */
-    return XR_PROC_UNSUPPORTED;
-}
 XR_FUNC int xr_proc_close(XrProcId id) {
     ProcChild child;
     if (!proc_group_owned(id, &child)) { if (errno == ECHILD) errno = EINVAL; return -1; }

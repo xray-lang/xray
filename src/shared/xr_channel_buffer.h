@@ -45,15 +45,6 @@ XR_CHANNEL_CORE_FUNCTION bool xr_channel_buffer_valid(const XrChannelBufferState
     return state->write_index == write_index;
 }
 
-/* An offset is a logical occupied position, not a physical array index.
- * Subtract before adding so a valid ring near UINT32_MAX cannot wrap early. */
-XR_CHANNEL_CORE_FUNCTION uint32_t xr_channel_buffer_slot(const XrChannelBufferState *state, uint32_t offset) {
-    if (!xr_channel_buffer_valid(state) || offset >= state->count)
-        return UINT32_MAX;
-    uint32_t until_wrap = state->capacity - state->read_index;
-    return offset >= until_wrap ? offset - until_wrap : state->read_index + offset;
-}
-
 XR_CHANNEL_CORE_FUNCTION bool xr_channel_buffer_push(XrChannelBufferState *state, uint32_t *slot) {
     if (!slot || !xr_channel_buffer_valid(state) || state->count == state->capacity)
         return false;

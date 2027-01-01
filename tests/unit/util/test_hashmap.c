@@ -35,22 +35,6 @@ static void *map_get(const XrHashMap *map, const char *key) {
     return value;
 }
 
-static bool map_has(const XrHashMap *map, const char *key) {
-    bool present = false;
-    require_map_ok(xr_hashmap_owned_has(map, key, &present));
-    return present;
-}
-
-static bool map_delete(XrHashMap *map, const char *key) {
-    bool deleted = false;
-    require_map_ok(xr_hashmap_owned_delete(map, key, &deleted));
-    return deleted;
-}
-
-static void map_clear(XrHashMap *map) {
-    require_map_ok(xr_hashmap_owned_clear(map));
-}
-
 /* ========== Basic Operations ========== */
 
 TEST(hashmap_create_free) {
@@ -119,63 +103,6 @@ TEST(hashmap_get_nonexistent) {
     xr_hashmap_owned_free(map);
 }
 
-/* ========== Has/Delete Operations ========== */
-
-TEST(hashmap_has) {
-    XrHashMap *map = new_map();
-
-    int value = 1;
-    map_set(map, "exists", &value);
-
-    ASSERT_TRUE(map_has(map, "exists"));
-    ASSERT_FALSE(map_has(map, "not_exists"));
-
-    xr_hashmap_owned_free(map);
-}
-
-TEST(hashmap_delete) {
-    XrHashMap *map = new_map();
-
-    int value = 42;
-    map_set(map, "key", &value);
-    ASSERT_TRUE(map_has(map, "key"));
-    ASSERT_EQ_INT(map->count, 1);
-
-    bool deleted = map_delete(map, "key");
-    ASSERT_TRUE(deleted);
-    ASSERT_FALSE(map_has(map, "key"));
-    ASSERT_TRUE(map_get(map, "key") == NULL);
-
-    xr_hashmap_owned_free(map);
-}
-
-TEST(hashmap_delete_nonexistent) {
-    XrHashMap *map = new_map();
-
-    bool deleted = map_delete(map, "nonexistent");
-    ASSERT_FALSE(deleted);
-
-    xr_hashmap_owned_free(map);
-}
-
-TEST(hashmap_clear) {
-    XrHashMap *map = new_map();
-
-    int values[] = {1, 2, 3};
-    map_set(map, "a", &values[0]);
-    map_set(map, "b", &values[1]);
-    map_set(map, "c", &values[2]);
-    ASSERT_EQ_INT(map->count, 3);
-
-    map_clear(map);
-    ASSERT_EQ_INT(map->count, 0);
-    ASSERT_FALSE(map_has(map, "a"));
-    ASSERT_FALSE(map_has(map, "b"));
-    ASSERT_FALSE(map_has(map, "c"));
-
-    xr_hashmap_owned_free(map);
-}
-
 /* ========== Growth Tests ========== */
 
 TEST(hashmap_growth) {
@@ -212,7 +139,6 @@ TEST(hashmap_long_keys) {
     int value = 999;
 
     map_set(map, long_key, &value);
-    ASSERT_TRUE(map_has(map, long_key));
     ASSERT_EQ_INT(*(int *) map_get(map, long_key), 999);
 
     xr_hashmap_owned_free(map);
@@ -240,7 +166,6 @@ TEST(hashmap_empty_key) {
     int value = 42;
     map_set(map, "", &value);
 
-    ASSERT_TRUE(map_has(map, ""));
     ASSERT_EQ_INT(*(int *) map_get(map, ""), 42);
 
     xr_hashmap_owned_free(map);
@@ -253,7 +178,7 @@ TEST(hashmap_null_value) {
 
     map_set(map, "null_val", NULL);
 
-    ASSERT_TRUE(map_has(map, "null_val"));
+    ASSERT_EQ_INT(map->count, 1);
     ASSERT_TRUE(map_get(map, "null_val") == NULL);
 
     xr_hashmap_owned_free(map);
@@ -285,26 +210,6 @@ TEST(hashmap_struct_values) {
     xr_hashmap_owned_free(map);
 }
 
-/* ========== Delete and Reinsert ========== */
-
-TEST(hashmap_delete_reinsert) {
-    XrHashMap *map = new_map();
-
-    int v1 = 100, v2 = 200;
-
-    map_set(map, "key", &v1);
-    ASSERT_EQ_INT(*(int *) map_get(map, "key"), 100);
-
-    map_delete(map, "key");
-    ASSERT_FALSE(map_has(map, "key"));
-
-    map_set(map, "key", &v2);
-    ASSERT_TRUE(map_has(map, "key"));
-    ASSERT_EQ_INT(*(int *) map_get(map, "key"), 200);
-
-    xr_hashmap_owned_free(map);
-}
-
 /* ========== Stress Test ========== */
 
 TEST(hashmap_stress) {
@@ -322,20 +227,8 @@ TEST(hashmap_stress) {
 
     ASSERT_EQ_INT(map->count, 1000);
 
-    // Verify random samples
-    ASSERT_EQ_INT(*(int *) map_get(map, "stress_key_0"), 0);
-    ASSERT_EQ_INT(*(int *) map_get(map, "stress_key_500"), 500);
-    ASSERT_EQ_INT(*(int *) map_get(map, "stress_key_999"), 999);
-
-    // Delete half
-    for (int i = 0; i < 500; i++) {
-        map_delete(map, keys[i]);
-    }
-
-    // Verify remaining
-    for (int i = 500; i < 1000; i++) {
-        ASSERT_TRUE(map_has(map, keys[i]));
-    }
+    for (int i = 0; i < 1000; i++)
+        ASSERT_TRUE(map_get(map, keys[i]) == &values[i]);
 
     xr_hashmap_owned_free(map);
 }
@@ -350,12 +243,6 @@ static void run_all_tests(void) {
     RUN_TEST(hashmap_overwrite);
     RUN_TEST(hashmap_get_nonexistent);
 
-    RUN_TEST_SUITE("Has/Delete Operations");
-    RUN_TEST(hashmap_has);
-    RUN_TEST(hashmap_delete);
-    RUN_TEST(hashmap_delete_nonexistent);
-    RUN_TEST(hashmap_clear);
-
     RUN_TEST_SUITE("Growth");
     RUN_TEST(hashmap_growth);
 
@@ -367,9 +254,6 @@ static void run_all_tests(void) {
     RUN_TEST_SUITE("Pointer Values");
     RUN_TEST(hashmap_null_value);
     RUN_TEST(hashmap_struct_values);
-
-    RUN_TEST_SUITE("Delete and Reinsert");
-    RUN_TEST(hashmap_delete_reinsert);
 
     RUN_TEST_SUITE("Stress Test");
     RUN_TEST(hashmap_stress);

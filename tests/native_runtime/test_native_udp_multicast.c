@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "os/os_net_udp.h"
+#include "receive_within.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,9 +66,9 @@ static bool send_loopback(const char *literal) {
     CHECK(xr_os_udp_send(writer, &destination, NULL, 0, &error) == 0 && error == 0);
 
     uint8_t received[16];
-    CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(packet));
+    CHECK(receive_within(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(packet));
     CHECK(memcmp(received, packet, sizeof(packet)) == 0);
-    CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == 0);
+    CHECK(receive_within(reader, received, sizeof(received), 1500) == 0);
     xr_os_connect_close(&writer);
     xr_os_connect_close(&reader);
     return true;
@@ -179,7 +180,7 @@ int main(void) {
     if (sent != (ssize_t)sizeof(packet) || error) fprintf(stderr, "multicast send: error %d\n", error);
     CHECK(sent == (ssize_t)sizeof(packet) && error == 0);
     char received[sizeof(packet)] = {0};
-    CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(received));
+    CHECK(receive_within(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(received));
     CHECK(memcmp(received, packet, sizeof(received)) == 0);
     xr_os_connect_close(&writer);
     xr_os_connect_close(&reader);

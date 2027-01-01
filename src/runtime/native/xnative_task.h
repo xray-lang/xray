@@ -303,6 +303,8 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
  * runs the root; nothing else uses a scheduler before it. A core that
  * nothing has used yet is made again for a different count. */
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *);
+/* Each processor is one bit of a 64-bit word. */
+enum { XRT_MAX_WORKERS = 64 };
 /* The processor count when the run configuration names none: the CPUs the
  * process may keep busy (`limit`, within `available`), at least two unless
  * only one CPU is available, and at most the runtime's worker limit. */

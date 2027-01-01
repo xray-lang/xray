@@ -1582,10 +1582,6 @@ XR_FUNC XrTomlValue *xtoml_array_get(XrTomlValue *arr, int index) {
     return arr->as.array.items[index];
 }
 
-XR_FUNC int xtoml_table_count(XrTomlValue *table) {
-    return (table && table->type == XR_TOML_TABLE) ? table->as.table.count : 0;
-}
-
 /* ========== Type Checks ========== */
 
 XR_FUNC bool xtoml_is_string(XrTomlValue *v) {
@@ -1594,14 +1590,8 @@ XR_FUNC bool xtoml_is_string(XrTomlValue *v) {
 XR_FUNC bool xtoml_is_integer(XrTomlValue *v) {
     return v && v->type == XR_TOML_INTEGER;
 }
-XR_FUNC bool xtoml_is_float(XrTomlValue *v) {
-    return v && v->type == XR_TOML_FLOAT;
-}
 XR_FUNC bool xtoml_is_bool(XrTomlValue *v) {
     return v && v->type == XR_TOML_BOOL;
-}
-XR_FUNC bool xtoml_is_datetime(XrTomlValue *v) {
-    return v && v->type == XR_TOML_DATETIME;
 }
 XR_FUNC bool xtoml_is_array(XrTomlValue *v) {
     return v && v->type == XR_TOML_ARRAY;

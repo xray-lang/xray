@@ -6,7 +6,7 @@
 #include <string.h>
 #include <stdint.h>
 #define CHECK(c) do{if(!(c)){fprintf(stderr,"decode:%d:%s\n",__LINE__,#c);exit(2);}}while(0)
-static void zero(void) {CloneStats stats=clone_stats();CHECK(!stats.live&&!stats.bytes);}
+static void zero(void) {JsonTestStats stats=json_test_stats();CHECK(!stats.live&&!stats.bytes);}
 static void facts(const XrJsonValue *value,unsigned mode) {
     CHECK(value);
     if(mode==0)CHECK(value->type==XR_JSON_NULL);
@@ -25,13 +25,13 @@ static void facts(const XrJsonValue *value,unsigned mode) {
 }
 static size_t valid_case(const char *text,size_t length,unsigned mode) {
     char *producer=malloc(length);CHECK(producer);memcpy(producer,text,length);
-    clone_fault(SIZE_MAX);XrJsonValue *value=NULL;CHECK(xjson_parse_status(producer,length,&value)==XR_JSON_PARSE_OK);
-    size_t sites=clone_stats().attempts;CHECK(sites);memset(producer,'?',length);free(producer);facts(value,mode);xjson_free(value);zero();
-    clone_fault(SIZE_MAX);value=xjson_parse(text,length);facts(value,mode);xjson_free(value);zero();
+    json_test_fault(SIZE_MAX);XrJsonValue *value=NULL;CHECK(xjson_parse_status(producer,length,&value)==XR_JSON_PARSE_OK);
+    size_t sites=json_test_stats().attempts;CHECK(sites);memset(producer,'?',length);free(producer);facts(value,mode);xjson_free(value);zero();
+    json_test_fault(SIZE_MAX);value=xjson_parse(text,length);facts(value,mode);xjson_free(value);zero();
     size_t checked=sites;
-    for(size_t i=0;i<checked;++i){clone_fault(i);value=NULL;CHECK(xjson_parse_status(text,length,&value)==XR_JSON_PARSE_OUT_OF_MEMORY&&!value);
-        CloneStats stats=clone_stats();CHECK(stats.injected&&stats.attempts==i+1);zero();}
-    clone_fault(SIZE_MAX);printf("{\"case\":%u,\"sites\":%zu,\"checked\":%zu,\"producer_dead\":true,\"physical0_0\":true}\n",mode,sites,checked);return sites;
+    for(size_t i=0;i<checked;++i){json_test_fault(i);value=NULL;CHECK(xjson_parse_status(text,length,&value)==XR_JSON_PARSE_OUT_OF_MEMORY&&!value);
+        JsonTestStats stats=json_test_stats();CHECK(stats.injected&&stats.attempts==i+1);zero();}
+    json_test_fault(SIZE_MAX);printf("{\"case\":%u,\"sites\":%zu,\"checked\":%zu,\"producer_dead\":true,\"physical0_0\":true}\n",mode,sites,checked);return sites;
 }
 static size_t valid_cases(void) {
     const char *texts[]={"null","true","false","9223372036854775807","-12.5e3","\"a\\u0000b\\ud83d\\ude00\""};
@@ -45,10 +45,10 @@ static size_t valid_cases(void) {
     char depth[512];memset(depth,'[',256);memset(depth+256,']',256);total+=valid_case(depth,sizeof(depth),10);return total;
 }
 static size_t invalid_case(const char *text,size_t length) {
-    clone_fault(SIZE_MAX);XrJsonValue *out=NULL;CHECK(xjson_parse_status(text,length,&out)==XR_JSON_PARSE_INVALID_JSON&&!out);
-    size_t sites=clone_stats().attempts;zero();size_t checked=sites;
-    for(size_t i=0;i<checked;++i){clone_fault(i);CHECK(xjson_parse_status(text,length,&out)==XR_JSON_PARSE_OUT_OF_MEMORY&&!out);CHECK(clone_stats().injected);zero();}
-    clone_fault(SIZE_MAX);return sites;
+    json_test_fault(SIZE_MAX);XrJsonValue *out=NULL;CHECK(xjson_parse_status(text,length,&out)==XR_JSON_PARSE_INVALID_JSON&&!out);
+    size_t sites=json_test_stats().attempts;zero();size_t checked=sites;
+    for(size_t i=0;i<checked;++i){json_test_fault(i);CHECK(xjson_parse_status(text,length,&out)==XR_JSON_PARSE_OUT_OF_MEMORY&&!out);CHECK(json_test_stats().injected);zero();}
+    json_test_fault(SIZE_MAX);return sites;
 }
 static size_t invalid_cases(void) {
     const char *texts[]={""," ","n","nul","nullx","t","tru","fals","-","01","1.","1e","1e+","[1,]","{\"x\":}","{\"x\" 1}","{\"x\":1,}","\"\\x\"","\"\\uD800\"","\"\\uDC00\"","\"\\uD800\\u0041\"","\"\\u123","{}[]"};
@@ -61,12 +61,12 @@ static size_t invalid_cases(void) {
     puts("Decode invalid=74 grammar23 control32 UTF8_value_and_key18 depth1 physical0/0");return total;
 }
 static void arguments(void) {
-    XrJsonValue *out=NULL,*occupied=xjson_new_null();CHECK(occupied);XrJsonValue *saved=occupied;clone_fault(SIZE_MAX);
+    XrJsonValue *out=NULL,*occupied=xjson_new_null();CHECK(occupied);XrJsonValue *saved=occupied;json_test_fault(SIZE_MAX);
     CHECK(xjson_parse_status(NULL,0,&out)==XR_JSON_PARSE_BAD_ARGUMENT&&!out);
     CHECK(xjson_parse_status("null",4,NULL)==XR_JSON_PARSE_BAD_ARGUMENT);
     CHECK(xjson_parse_status("null",4,&occupied)==XR_JSON_PARSE_BAD_ARGUMENT&&occupied==saved);
     CHECK(xjson_parse_status("n",(size_t)PTRDIFF_MAX+1,&out)==XR_JSON_PARSE_BAD_ARGUMENT&&!out);
-    CHECK(!clone_stats().attempts);xjson_free(occupied);zero();puts("Decode bad_arguments=4 untouched_output=1 allocation0");
+    CHECK(!json_test_stats().attempts);xjson_free(occupied);zero();puts("Decode bad_arguments=4 untouched_output=1 allocation0");
 }
 int main(void) {
     arguments();

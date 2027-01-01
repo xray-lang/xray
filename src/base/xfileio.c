@@ -15,7 +15,6 @@
 #include "../shared/xr_path_limit.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <errno.h>
 #ifdef XR_OS_WINDOWS
 #include "xwindows_utf8.h"
@@ -162,37 +161,6 @@ XR_FUNC XrOsIoStatus xr_path_join_owned(const XrOsIoPolicy *policy, const char *
     }
     if (io.status != XR_OS_IO_OK) io_free(&io, result);
     return io.status;
-}
-
-char *xr_path_basename(const char *path) {
-    if (!path || !*path)
-        return xr_strdup(".");
-
-    size_t len = strlen(path);
-
-    /* Strip trailing slashes */
-    while (len > 1 && path[len - 1] == '/') {
-        len--;
-    }
-
-    /* Root "/" */
-    if (len == 1 && path[0] == '/')
-        return xr_strdup("/");
-
-    const char *end = path + len;
-    const char *start = end;
-    while (start > path && *(start - 1) != '/') {
-        start--;
-    }
-
-    size_t blen = (size_t) (end - start);
-    char *result = (char *) xr_malloc(blen + 1);
-    if (!result)
-        return NULL;
-
-    memcpy(result, start, blen);
-    result[blen] = '\0';
-    return result;
 }
 
 XR_FUNC XrOsIoStatus xr_realpath_owned(const XrOsIoPolicy *policy, const char *path, char **output) {

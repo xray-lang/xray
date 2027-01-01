@@ -342,7 +342,3 @@ int xr_proc_self_exe_path(char *buf, size_t size) {
     }
     return 0;
 }
-
-bool xr_proc_debugger_attached(void) {
-    return IsDebuggerPresent() ? true : false;
-}

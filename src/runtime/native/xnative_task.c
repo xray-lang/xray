@@ -9,7 +9,6 @@
 #include "xnative_status.h"
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
-#include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "base/xplatform.h"
 #include "xnative_execution.h"

@@ -5,46 +5,29 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xthread.h - Cross-platform threads, TLS keys, mutexes, condvars,
- * rwlocks, once.
+ * os_thread.h - Cross-platform threads, mutexes and condition variables
  *
  * KEY CONCEPT:
  *   Single threading API for the runtime. Implementations are split:
  *
  *     POSIX:   pthread_*  (pthread.h must be installed for the
  *              build host; macOS / Linux ship it natively)
- *     Windows: Win32 SRWLOCK / CONDITION_VARIABLE / INIT_ONCE,
+ *     Windows: Win32 SRWLOCK / CONDITION_VARIABLE,
  *              CreateThread for thread spawning
  *
- *   Type aliases below are macro-typedef'd to the platform-native
- *   handle so static initializers (XR_MUTEX_INITIALIZER etc.)
- *   compile to the underlying constant. There is no extra wrapper
- *   struct: zero-overhead vs raw pthread/Win32, identical layout.
+ *   The type aliases below name the platform's own handles, so a static
+ *   initializer is the underlying constant and there is no wrapper struct.
  *
  *   Mutex semantics: non-recursive. Same as PTHREAD_MUTEX_DEFAULT
  *   and the SRWLOCK exclusive mode. Code that needs recursion
  *   should not be using xr_mutex; recursion is almost always a
  *   sign of a layering bug.
  *
- *   RWLock unlock: Win32 SRWLOCK has separate Release{Shared,
- *   Exclusive} calls and you cannot ask "is this held shared or
- *   exclusive". The pthread API hides that detail behind a single
- *   pthread_rwlock_unlock. To keep semantics portable without
- *   tracking state, this header exposes BOTH options:
- *     - xr_rwlock_rdunlock  : symmetric to xr_rwlock_rdlock
- *     - xr_rwlock_wrunlock  : symmetric to xr_rwlock_wrlock
- *   Callers must call the matching unlock; this is enforceable in
- *   review and matches Win32 semantics natively.
- *
  *   xr_thread_t is a struct on Windows (HANDLE + ctx pointer for
  *   join-time return-value retrieval) and a bare pthread_t on
  *   POSIX. Thread function signature is unified to
  *   `void *(*)(void *)` matching pthread; the Windows impl wraps
  *   the user fn in a CreateThread-compatible trampoline.
- *
- * RELATED MODULES:
- *   - base/xdefs.h   for visibility macros
- *   - base/xtime.h   for the cond-wait timeout helpers
  */
 
 #ifndef XTHREAD_H
@@ -63,20 +46,11 @@
 #endif
 #include <windows.h>
 
-// CRITICAL_SECTION-vs-SRWLOCK choice: SRWLOCK is the modern
-// (Vista+) primitive that's strictly cheaper for the
-// non-recursive case and natively supports a reader/writer mode.
-// Same primitive backs both xr_mutex_t (used as exclusive) and
-// xr_rwlock_t (used in shared+exclusive mode).
+// SRWLOCK is strictly cheaper than CRITICAL_SECTION for the non-recursive case.
 typedef SRWLOCK xr_mutex_t;
-typedef SRWLOCK xr_rwlock_t;
 typedef CONDITION_VARIABLE xr_cond_t;
-typedef INIT_ONCE xr_once_t;
 
 #define XR_MUTEX_INITIALIZER SRWLOCK_INIT
-#define XR_RWLOCK_INITIALIZER SRWLOCK_INIT
-#define XR_COND_INITIALIZER CONDITION_VARIABLE_INIT
-#define XR_ONCE_INITIALIZER INIT_ONCE_STATIC_INIT
 
 // xr_thread_t holds the OS handle plus a heap-allocated ctx for
 // the user fn / arg / retval triple. xr_thread_join pulls the
@@ -86,7 +60,6 @@ typedef struct {
     HANDLE handle;
     xr_thread_ctx *ctx;
 } xr_thread_t;
-typedef DWORD xr_thread_local_key_t;
 
 #else  // POSIX
 
@@ -96,14 +69,8 @@ typedef DWORD xr_thread_local_key_t;
 typedef pthread_t xr_thread_t;
 typedef pthread_mutex_t xr_mutex_t;
 typedef pthread_cond_t xr_cond_t;
-typedef pthread_rwlock_t xr_rwlock_t;
-typedef pthread_once_t xr_once_t;
-typedef pthread_key_t xr_thread_local_key_t;
 
 #define XR_MUTEX_INITIALIZER PTHREAD_MUTEX_INITIALIZER
-#define XR_RWLOCK_INITIALIZER PTHREAD_RWLOCK_INITIALIZER
-#define XR_COND_INITIALIZER PTHREAD_COND_INITIALIZER
-#define XR_ONCE_INITIALIZER PTHREAD_ONCE_INIT
 
 #endif  // XR_OS_WINDOWS
 
@@ -137,9 +104,6 @@ XR_FUNC int xr_thread_join(xr_thread_t t, void **retval);
 // exits. After this call the handle must not be joined.
 XR_FUNC void xr_thread_detach(xr_thread_t t);
 
-// Return the calling thread's handle.
-XR_FUNC xr_thread_t xr_thread_self(void);
-
 static inline uint64_t xr_thread_current_id(void) {
 #ifdef XR_OS_WINDOWS
     return (uint64_t) GetCurrentThreadId();
@@ -152,37 +116,11 @@ static inline uint64_t xr_thread_current_id(void) {
 #endif
 }
 
-// Test whether a thread handle is non-zero, i.e. has been
-// populated by a successful xr_thread_create*. Lets callers
-// keep arrays of thread handles in heap-allocated zero-init
-// memory and detect "this slot was never used" without
-// platform-specific struct accesses.
-static inline bool xr_thread_is_valid(xr_thread_t t) {
-#ifdef XR_OS_WINDOWS
-    return t.handle != NULL;
-#else
-    // pthread_t is a scalar on every supported POSIX platform;
-    // a zero-initialised slot compares equal to (pthread_t)0
-    // and never matches a real, joinable thread.
-    return t != (xr_thread_t) 0;
-#endif
-}
-
-// Best-effort thread name for debuggers / profilers. Silent
-// failure on platforms that do not support naming the calling
-// thread out-of-band.
-XR_FUNC void xr_thread_set_name(xr_thread_t t, const char *name);
-
 // Hint the scheduler to run another runnable thread of equal
 // priority. Wraps POSIX sched_yield / Win32 SwitchToThread so
 // callers don't have to pull in <sched.h> directly (which is
 // not present on MSVC).
 XR_FUNC void xr_thread_yield(void);
-
-// Sleep the calling thread for at least `ms` milliseconds.
-// Wraps POSIX nanosleep / Win32 Sleep. Coarse: callers that
-// need sub-ms precision should use the runtime's timer wheel.
-XR_FUNC void xr_thread_sleep_ms(unsigned int ms);
 
 // Number of CPUs available to the process for scheduling work.
 // Returns at least 1 even on platforms where the query fails.
@@ -200,35 +138,12 @@ typedef struct XrOsCpuLimit {
 } XrOsCpuLimit;
 XR_FUNC XrOsCpuLimit xr_os_cpu_limit(void);
 
-// Best-effort: pin the calling thread to a single CPU index.
-// `cpu_index` is taken modulo the result of xr_os_cpu_count().
-// Returns 0 on success, -1 if affinity APIs are unavailable on
-// the current platform (macOS in particular has no portable
-// equivalent). Callers must treat affinity as a hint, never a
-// correctness primitive.
-XR_FUNC int xr_thread_pin_to_cpu(unsigned int cpu_index);
-
-// === Thread-local key/value storage ===
-//
-// Dynamic per-OS-thread storage used as the substrate for sys.ThreadLocal.
-// Values are raw pointers; higher layers own allocation and destruction.
-
-XR_FUNC bool xr_thread_local_key_create(xr_thread_local_key_t *key);
-XR_FUNC void xr_thread_local_key_delete(xr_thread_local_key_t key);
-XR_FUNC void *xr_thread_local_get(xr_thread_local_key_t key);
-XR_FUNC bool xr_thread_local_set(xr_thread_local_key_t key, void *value);
-
 // === Mutex ===
 
 XR_FUNC void xr_mutex_init(xr_mutex_t *m);
 XR_FUNC void xr_mutex_destroy(xr_mutex_t *m);
 XR_FUNC void xr_mutex_lock(xr_mutex_t *m);
 XR_FUNC void xr_mutex_unlock(xr_mutex_t *m);
-
-// Non-blocking acquire. Returns true if the lock was taken, false if it is
-// already held (by this or another thread). Used for "single owner at a time"
-// fast paths where a contending caller should skip rather than wait.
-XR_FUNC bool xr_mutex_trylock(xr_mutex_t *m);
 
 // === Condition variable ===
 
@@ -243,23 +158,6 @@ XR_FUNC bool xr_cond_wait_for_ns(xr_cond_t *c, xr_mutex_t *m, uint64_t timeout_n
 
 XR_FUNC void xr_cond_signal(xr_cond_t *c);
 XR_FUNC void xr_cond_broadcast(xr_cond_t *c);
-
-// === Read-write lock ===
-
-XR_FUNC void xr_rwlock_init(xr_rwlock_t *l);
-XR_FUNC void xr_rwlock_destroy(xr_rwlock_t *l);
-XR_FUNC void xr_rwlock_rdlock(xr_rwlock_t *l);
-XR_FUNC void xr_rwlock_wrlock(xr_rwlock_t *l);
-
-// Symmetric unlock pair. Call rdunlock after rdlock, wrunlock
-// after wrlock. Win32 SRWLOCK requires the distinction natively;
-// the POSIX impl maps both to pthread_rwlock_unlock.
-XR_FUNC void xr_rwlock_rdunlock(xr_rwlock_t *l);
-XR_FUNC void xr_rwlock_wrunlock(xr_rwlock_t *l);
-
-// === Once ===
-
-XR_FUNC void xr_once_call(xr_once_t *o, void (*init_fn)(void));
 
 #ifdef __cplusplus
 }

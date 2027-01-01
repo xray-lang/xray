@@ -11,8 +11,8 @@
  *   Single header that hides Winsock vs BSD-sockets differences
  *   behind a small API: xr_socket_t handles, xr_socket_recv /
  *   xr_socket_send, set_nonblocking / set_nodelay / set_reuseaddr,
- *   error-code translation (XR_EAGAIN etc.), shutdown directions,
- *   iovec + writev shim on Windows, and Winsock startup helpers.
+ *   error-code translation (XR_EAGAIN etc.), shutdown directions
+ *   and Winsock startup helpers.
  *
  *   All callers needing socket I/O include this header instead of
  *   <sys/socket.h> + <netinet/in.h> + <winsock2.h> + .... Only
@@ -66,20 +66,11 @@ typedef int ssize_t;
 #endif
 #endif
 
-// Winsock uses ADDRESS_FAMILY (unsigned short) where POSIX uses
-// sa_family_t. Provide the POSIX name so cross-platform code
-// (dns.h, net/) can use a single spelling.
-#ifndef _SA_FAMILY_T_DEFINED
-#define _SA_FAMILY_T_DEFINED
-typedef ADDRESS_FAMILY sa_family_t;
-#endif
-
 typedef SOCKET xr_socket_t;
 #define XR_INVALID_SOCKET INVALID_SOCKET
 #define XR_SOCKET_ERROR SOCKET_ERROR
 
 #define xr_closesocket closesocket
-#define xr_ioctlsocket ioctlsocket
 
 #define XR_EAGAIN WSAEWOULDBLOCK
 #define XR_EWOULDBLOCK WSAEWOULDBLOCK
@@ -100,13 +91,6 @@ static inline int xr_get_socket_error(void) {
     return WSAGetLastError();
 }
 
-static inline void xr_set_socket_error(int err) {
-    WSASetLastError(err);
-}
-
-typedef int xr_fd_t;
-#define XR_INVALID_FD (-1)
-
 // Winsock startup (POSIX has no analog; the helpers below match
 // the Windows API shape so callers do not need their own #ifdef).
 static inline int xr_winsock_init(void) {
@@ -116,24 +100,6 @@ static inline int xr_winsock_init(void) {
 
 static inline void xr_winsock_cleanup(void) {
     WSACleanup();
-}
-
-// writev emulation on top of WSASend.
-struct iovec {
-    void *iov_base;
-    size_t iov_len;
-};
-
-static inline ssize_t writev(xr_socket_t fd, const struct iovec *iov, int iovcnt) {
-    DWORD sent = 0;
-    WSABUF *bufs = (WSABUF *) _alloca(iovcnt * sizeof(WSABUF));
-    for (int i = 0; i < iovcnt; i++) {
-        bufs[i].buf = (char *) iov[i].iov_base;
-        bufs[i].len = (ULONG) iov[i].iov_len;
-    }
-    if (WSASend(fd, bufs, iovcnt, &sent, 0, NULL, NULL) == SOCKET_ERROR)
-        return -1;
-    return (ssize_t) sent;
 }
 
 #else  // XR_OS_WINDOWS
@@ -180,13 +146,6 @@ typedef int xr_socket_t;
 static inline int xr_get_socket_error(void) {
     return errno;
 }
-
-static inline void xr_set_socket_error(int err) {
-    errno = err;
-}
-
-typedef int xr_fd_t;
-#define XR_INVALID_FD (-1)
 
 static inline int xr_winsock_init(void) {
     return 0;
@@ -270,18 +229,6 @@ static inline ssize_t xr_socket_send_stream(xr_socket_t fd, const void *buf, siz
 #endif
 }
 
-static inline int xr_socket_set_blocking(xr_socket_t fd) {
-#ifdef XR_OS_WINDOWS
-    u_long mode = 0;
-    return ioctlsocket(fd, FIONBIO, &mode);
-#else
-    int flags = fcntl(fd, F_GETFL, 0);
-    if (flags < 0)
-        return -1;
-    return fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-#endif
-}
-
 static inline int xr_socket_set_nodelay(xr_socket_t fd, bool enable) {
     int flag = enable ? 1 : 0;
     return setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *) &flag, sizeof(flag));
@@ -290,11 +237,6 @@ static inline int xr_socket_set_nodelay(xr_socket_t fd, bool enable) {
 static inline int xr_socket_set_reuseaddr(xr_socket_t fd, bool enable) {
     int flag = enable ? 1 : 0;
     return setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *) &flag, sizeof(flag));
-}
-
-static inline int xr_socket_set_keepalive(xr_socket_t fd, bool enable) {
-    int flag = enable ? 1 : 0;
-    return setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, (const char *) &flag, sizeof(flag));
 }
 
 // SO_REUSEPORT is a POSIX extension; silently no-op on Windows.
@@ -307,75 +249,6 @@ static inline int xr_socket_set_reuseport(xr_socket_t fd, bool enable) {
     (void) enable;
     return 0;
 #endif
-}
-
-static inline int xr_socket_get_error(xr_socket_t fd) {
-    int error = 0;
-    socklen_t len = sizeof(error);
-    getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *) &error, &len);
-    return error;
-}
-
-// Synchronous recv with a select()-based timeout. Returns -1 and
-// sets XR_ETIMEDOUT if the deadline passes with no data. Avoid in
-// hot async paths; netpoll is the right tool there.
-static inline ssize_t xr_recv_timeout(xr_socket_t fd, void *buf, size_t len, int timeout_ms) {
-    fd_set readfds;
-    FD_ZERO(&readfds);
-    FD_SET(fd, &readfds);
-
-    struct timeval tv;
-    tv.tv_sec = timeout_ms / 1000;
-    tv.tv_usec = (timeout_ms % 1000) * 1000;
-
-    int ret = select((int) fd + 1, &readfds, NULL, NULL, &tv);
-    if (ret < 0)
-        return -1;
-    if (ret == 0) {
-        xr_set_socket_error(XR_ETIMEDOUT);
-        return -1;
-    }
-#ifdef XR_OS_WINDOWS
-    return recv(fd, (char *) buf, (int) len, 0);
-#else
-    return recv(fd, buf, len, 0);
-#endif
-}
-
-static inline ssize_t xr_send_timeout(xr_socket_t fd, const void *buf, size_t len, int timeout_ms) {
-    fd_set writefds;
-    FD_ZERO(&writefds);
-    FD_SET(fd, &writefds);
-
-    struct timeval tv;
-    tv.tv_sec = timeout_ms / 1000;
-    tv.tv_usec = (timeout_ms % 1000) * 1000;
-
-    int ret = select((int) fd + 1, NULL, &writefds, NULL, &tv);
-    if (ret < 0)
-        return -1;
-    if (ret == 0) {
-        xr_set_socket_error(XR_ETIMEDOUT);
-        return -1;
-    }
-#ifdef XR_OS_WINDOWS
-    return send(fd, (const char *) buf, (int) len, 0);
-#else
-    return send(fd, buf, len, 0);
-#endif
-}
-
-// Loop until the entire buffer is sent or one timed send fails.
-static inline int xr_send_all(xr_socket_t fd, const void *buf, size_t len, int timeout_ms) {
-    const char *ptr = (const char *) buf;
-    size_t sent = 0;
-    while (sent < len) {
-        ssize_t n = xr_send_timeout(fd, ptr + sent, len - sent, timeout_ms);
-        if (n <= 0)
-            return -1;
-        sent += n;
-    }
-    return 0;
 }
 
 #endif  // XRAY_OS_NET_H

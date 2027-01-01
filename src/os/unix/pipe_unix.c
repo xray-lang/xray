@@ -156,37 +156,6 @@ XrPipeIoStatus xr_pipe_try_read(XrPipeHandle handle, void *buf, size_t len, int6
     return XR_PIPE_IO_ERROR;
 }
 
-XrPipeIoStatus xr_pipe_try_write(XrPipeHandle handle, const void *buf, size_t len, int64_t *out_n) {
-    if (out_n) {
-        *out_n = -1;
-    }
-    if (!pipe_handle_valid(handle) || (!buf && len > 0) || !out_n) {
-        return XR_PIPE_IO_ERROR;
-    }
-    int fd = (int) handle;
-    int old_flags = -1;
-    if (set_nonblocking(fd, true, &old_flags) != 0) {
-        return XR_PIPE_IO_ERROR;
-    }
-
-    ssize_t n;
-    int saved_errno = 0;
-    do {
-        n = write(fd, buf, len);
-        saved_errno = errno;
-    } while (n < 0 && saved_errno == EINTR);
-
-    restore_flags(fd, old_flags);
-    if (n >= 0) {
-        *out_n = (int64_t) n;
-        return XR_PIPE_IO_OK;
-    }
-    if (saved_errno == EAGAIN || saved_errno == EWOULDBLOCK) {
-        return XR_PIPE_IO_WOULD_BLOCK;
-    }
-    return XR_PIPE_IO_ERROR;
-}
-
 int64_t xr_pipe_write(XrPipeHandle handle, const void *buf, size_t len) {
     if (!pipe_handle_valid(handle) || (!buf && len > 0)) {
         return -1;

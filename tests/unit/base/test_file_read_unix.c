@@ -11,6 +11,7 @@
 #include "base/xcompile_resources.h"
 #include "os/os_file_read.h"
 #include <fcntl.h>
+#include <stdio.h>
 #include <sys/resource.h>
 #include <unistd.h>
 

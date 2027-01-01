@@ -23,7 +23,6 @@ if(ENABLE_ASAN AND (MSVC OR CMAKE_C_SIMULATE_ID STREQUAL "MSVC"))
 endif()
 
 include(base/request_resources.cmake)
-include(base/compiler_arena.cmake)
 include(base/compiler_producer.cmake)
 include(base/compiler_parser.cmake)
 include(module/package_compile_resources.cmake)
@@ -38,14 +37,13 @@ if(NOT WIN32)
     endif()
 endif()
 # Decimal conversion does bounded work, and a call that passes no resources is refused.
-xray_c_test(test_xir_compile_decimal_work xir/test_xir_compile_decimal_work.c
+xray_c_test(test_xir_decimal xir/test_xir_decimal.c
     LINK xray_xir_scalar TIMEOUT 120)
 
 include(aot/cgen_compile_resources.cmake)
 
 xray_c_test(test_native_declaration_admission shared/native_admission/test_native_admission.c
     "${PROJECT_SOURCE_DIR}/src/shared/xnative_registry.c" TIMEOUT 120)
-add_subdirectory(shared/bits_wide)
 xray_c_test(test_core_intrinsic_owner shared/core_intrinsic_owner/test_core_intrinsic_owner.c
     "${PROJECT_SOURCE_DIR}/src/shared/xr_core_intrinsic_registry.c"
     "${PROJECT_SOURCE_DIR}/src/base/xcompile_resources.c"
@@ -181,9 +179,8 @@ xray_c_test(test_hashmap util/test_hashmap.c "${PROJECT_SOURCE_DIR}/src/base/xha
     "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c" "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c"
     LINK xray_compile_resources
     LABELS "metadata" TIMEOUT 120)
-# General allocator tests use the explicit system backing without the compiler runtime.
-xray_c_test(test_arena util/test_arena.c "${PROJECT_SOURCE_DIR}/src/base/xarena.c"
-    "${PROJECT_SOURCE_DIR}/src/base/xarena_backing.c")
+# The arena over a backing of the test, without the compiler runtime.
+xray_c_test(test_arena util/test_arena.c "${PROJECT_SOURCE_DIR}/src/base/xarena.c")
 
 # mem/ — RC memory model
 
@@ -311,22 +308,11 @@ set_tests_properties(test_cpu_limit PROPERTIES TIMEOUT 120)
 
 xray_c_test(test_cgen_verify_output aot/test_cgen_verify_output.c LINK xray_lir_c LABELS "aot")
 
-# Generated AOT cores are also compiled as C++ by governed compatibility
-# workflows.  Keep this target at the minimum supported C++ dialect and avoid
-# linking xray_core so the header-only ABI/atomic contract is tested directly.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
-   CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR
-   CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-    xray_c_test(test_xr_atomic_cxx aot/test_xr_atomic_cxx.cpp LABELS "aot")
-    set_target_properties(test_xr_atomic_cxx PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
-endif()
-
-# base/ — Hashes, SIMD, allocation
+# base/ — Hashes, character classes, allocation
 add_xray_unit_test(test_hash_core base/test_hash_core.c)
-add_xray_unit_test(test_native_type_core base/test_native_type_core.c)
 # This allocation-free header has no compiler, stdlib or runtime owner.
 xray_c_test(test_value_format_core base/test_value_format_core.c)
-add_xray_unit_test(test_simd base/test_simd.c)
+add_xray_unit_test(test_char_class base/test_char_class.c)
 add_xray_unit_test(test_xmalloc base/test_xmalloc.c)
 
 # coro/ — MPSC queue, work-stealing queue
@@ -351,13 +337,9 @@ target_compile_definitions(test_http2_huffman PRIVATE
 )
 
 # stdlib/ — Shared algorithms
-add_xray_unit_test(test_byte_array_repeat_core stdlib/test_byte_array_repeat_core.c)
-xray_c_test(test_byte_array_append_core stdlib/test_byte_array_append_core.c)
 add_xray_unit_test(test_math_core stdlib/test_math_core.c)
-add_xray_unit_test(test_numeric_core stdlib/test_numeric_core.c)
+xray_c_test(test_integer_division_core stdlib/test_integer_division_core.c)
 xray_strict_warnings(test_math_core)
-xray_strict_warnings(test_numeric_core)
-add_xray_unit_test(test_range_core stdlib/test_range_core.c)
 add_xray_unit_test(test_string_core stdlib/test_string_core.c)
 xray_c_test(test_decimal_string_core stdlib/test_string_core.c
     LABELS "stdlib" TIMEOUT 120)

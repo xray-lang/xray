@@ -125,9 +125,7 @@ static void extent_and_transfer(void) {
     OK(xr_compile_resources_new(&ordinary, &foreign));
     void *memory = NULL; OK(xr_compile_resources_alloc(owner, 8, &memory));
     OK(xr_compile_resources_extent(owner, (char *)memory + 7, 1));
-    OK(xr_compile_resources_allocation(owner, memory, 8));
     CHECK(xr_compile_resources_extent(owner, (char *)memory + 7, 2) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
-    CHECK(xr_compile_resources_allocation(owner, (char *)memory + 1, 1) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     CHECK(xr_compile_resources_extent(foreign, memory, 1) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     CHECK(xr_compile_resources_extent(owner, (void *)(uintptr_t)1, 1) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     CHECK(xr_compile_resources_extent(owner, (void *)UINTPTR_MAX, SIZE_MAX) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
@@ -136,18 +134,13 @@ static void extent_and_transfer(void) {
     void *unreadable = (void *)(uintptr_t)1;
     CHECK(xr_compile_resources_resize(owner, &unreadable, 9) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     CHECK(unreadable == (void *)(uintptr_t)1);
-    size_t advanced = 99; bool found = false;
-    OK(xr_compile_resources_scan_delimiter(owner, "abc:tail", 8, ':', &advanced, &found));
-    CHECK(advanced == 3 && found);
-    CHECK(xr_compile_resources_scan_delimiter(owner, "", 65, ':', &advanced, &found) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
-    CHECK(advanced == 3 && found);
     uintptr_t retired = (uintptr_t)memory;
     xr_compile_resources_free(memory);
     CHECK(xr_compile_resources_extent(owner, (void *)retired, 1) == XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     xr_compile_resources_release(foreign);
     XrCompileState *state = NULL; OK(xr_compile_state_new(owner, &state));
-    OK(xr_compile_state_session_open(state)); CHECK(xr_compile_state_has_sessions(state));
-    xr_compile_state_session_close(state); CHECK(!xr_compile_state_has_sessions(state));
+    OK(xr_compile_state_session_open(state));
+    xr_compile_state_session_close(state);
     char *text = NULL; OK(xr_compile_state_strdup(state, "alive", &text));
     char copied[6] = {0}; OK(xr_compile_state_copy(state, copied, text, 6));
     CHECK(!strcmp(copied, "alive")); OK(xr_compile_state_zero(state, copied, sizeof(copied)));
@@ -194,20 +187,19 @@ static void allocation_failure_and_profile(void) {
     xr_compile_resources_free(memory); xr_compile_resources_release(owner); CHECK(!held);
 }
 typedef struct LiveRange {void *memory;size_t bytes;unsigned char value;} LiveRange;
-static bool range_oracle(const LiveRange *live,size_t count,uintptr_t address,size_t bytes,bool exact) {
+static bool range_oracle(const LiveRange *live,size_t count,uintptr_t address,size_t bytes) {
     if(!address||!bytes)return false;
     for(size_t i=0;i<count;++i)if(live[i].memory) {
         uintptr_t begin=(uintptr_t)live[i].memory;
-        if(address>=begin&&(!exact||address==begin)&&address-begin<live[i].bytes&&
+        if(address>=begin&&address-begin<live[i].bytes&&
             bytes<=live[i].bytes-(size_t)(address-begin))return true;
     }
     return false;
 }
 static void range_compare(XrCompileResources *owner,const LiveRange *live,size_t count,
-    uintptr_t address,size_t bytes,bool exact) {
-    XrCompileResourceStatus status=exact?xr_compile_resources_allocation(owner,(const void *)address,bytes):
-        xr_compile_resources_extent(owner,(const void *)address,bytes);
-    CHECK(status==(range_oracle(live,count,address,bytes,exact)?XR_COMPILE_RESOURCE_OK:XR_COMPILE_RESOURCE_BAD_ARGUMENT));
+    uintptr_t address,size_t bytes) {
+    XrCompileResourceStatus status=xr_compile_resources_extent(owner,(const void *)address,bytes);
+    CHECK(status==(range_oracle(live,count,address,bytes)?XR_COMPILE_RESOURCE_OK:XR_COMPILE_RESOURCE_BAD_ARGUMENT));
 }
 static unsigned index_shape(XrCompileResources *owner,CompileAllocation *node,uintptr_t lower,uintptr_t upper,
     const LiveRange *live,size_t count,size_t *seen) {
@@ -265,17 +257,17 @@ static void range_set_check(XrCompileResources *owner,const LiveRange *live,size
         ++expected;uintptr_t begin=(uintptr_t)live[i].memory;size_t bytes=live[i].bytes;
         CHECK(begin%_Alignof(XrMaxAlignment)==0);
         for(size_t b=0;b<bytes;++b)CHECK(((unsigned char *)live[i].memory)[b]==live[i].value);
-        range_compare(owner,live,count,begin,1,true);range_compare(owner,live,count,begin,bytes,true);
-        range_compare(owner,live,count,begin+bytes-1,1,false);
-        range_compare(owner,live,count,begin+bytes-1,2,false);
-        range_compare(owner,live,count,begin+bytes,1,false);
-        range_compare(owner,live,count,begin-1,1,false);
-        range_compare(owner,live,count,begin,0,false);
-        range_compare(owner,live,count,begin,SIZE_MAX,false);
-        range_compare(owner,live,count,begin+1,1,true);
+        range_compare(owner,live,count,begin,1);range_compare(owner,live,count,begin,bytes);
+        range_compare(owner,live,count,begin+bytes-1,1);
+        range_compare(owner,live,count,begin+bytes-1,2);
+        range_compare(owner,live,count,begin+bytes,1);
+        range_compare(owner,live,count,begin-1,1);
+        range_compare(owner,live,count,begin,0);
+        range_compare(owner,live,count,begin,SIZE_MAX);
+        range_compare(owner,live,count,begin+1,1);
     }
-    range_compare(owner,live,count,0,1,false);range_compare(owner,live,count,1,1,true);
-    range_compare(owner,live,count,UINTPTR_MAX,SIZE_MAX,false);
+    range_compare(owner,live,count,0,1);range_compare(owner,live,count,1,1);
+    range_compare(owner,live,count,UINTPTR_MAX,SIZE_MAX);
     (void)index_shape(owner,owner->allocations,0,UINTPTR_MAX,live,count,&seen);CHECK(seen==expected);
 }
 static void indexed_ranges(void) {
@@ -288,14 +280,14 @@ static void indexed_ranges(void) {
         memset(live[slot].memory,live[slot].value,live[slot].bytes);range_set_check(owner,live,96);
     }
     void *other=NULL;OK(xr_compile_resources_alloc(foreign,8,&other));
-    range_compare(owner,live,96,(uintptr_t)other,1,false);
+    range_compare(owner,live,96,(uintptr_t)other,1);
     CHECK(xr_compile_resources_extent(foreign,live[0].memory,1)==XR_COMPILE_RESOURCE_BAD_ARGUMENT);
     /* Erase a real two-child root. Every surviving payload and owner identity
      * is checked against the independent live-set oracle after relinking. */
     CompileAllocation *root=owner->allocations;CHECK(root->info.left&&root->info.right);
     size_t removed=0;while(removed<96&&live[removed].memory!=(void *)(root+1))++removed;CHECK(removed<96);
     uintptr_t retired=(uintptr_t)live[removed].memory;xr_compile_resources_free(live[removed].memory);live[removed].memory=NULL;
-    range_compare(owner,live,96,retired,1,false);range_set_check(owner,live,96);
+    range_compare(owner,live,96,retired,1);range_set_check(owner,live,96);
     size_t chosen=removed?0:1;void *saved=live[chosen].memory;size_t old_bytes=live[chosen].bytes;
     retired=(uintptr_t)saved;
     XrCompileResourceStats before_stats={0},after_stats={0};OK(xr_compile_resources_stats(owner,&before_stats));
@@ -308,7 +300,7 @@ static void indexed_ranges(void) {
     OK(xr_compile_resources_resize(owner,&live[chosen].memory,old_bytes+17));
     for(size_t b=0;b<old_bytes;++b)CHECK(((unsigned char *)live[chosen].memory)[b]==live[chosen].value);
     live[chosen].bytes=old_bytes+17;memset(live[chosen].memory,live[chosen].value,live[chosen].bytes);
-    range_compare(owner,live,96,retired,1,false);range_set_check(owner,live,96);
+    range_compare(owner,live,96,retired,1);range_set_check(owner,live,96);
     OK(xr_compile_resources_resize(owner,&live[chosen].memory,1));live[chosen].bytes=1;range_set_check(owner,live,96);
     saved=live[chosen].memory;size_t count=attempts;
     OK(xr_compile_resources_resize(owner,&live[chosen].memory,1));CHECK(saved==live[chosen].memory&&attempts==count);
@@ -347,7 +339,7 @@ static void *range_worker(void *context) {
             memset(payloads[i],(int)(worker->id+1),sizes[i]);
         }
         for(unsigned i=12;i>0;--i) {
-            unsigned slot=i-1;OK(xr_compile_resources_allocation(worker->owner,payloads[slot],1));
+            unsigned slot=i-1;OK(xr_compile_resources_extent(worker->owner,payloads[slot],1));
             OK(xr_compile_resources_extent(worker->owner,(unsigned char *)payloads[slot]+sizes[slot]-1,1));
             CHECK(((unsigned char *)payloads[slot])[sizes[slot]-1]==worker->id+1);
         }

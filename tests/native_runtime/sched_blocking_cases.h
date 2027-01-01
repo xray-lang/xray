@@ -322,7 +322,7 @@ static void blocking_scaled_release(BlockingScaledProbe *probe) {
     xr_mutex_unlock(&probe->lock);
 
     /* The opt-in probe keeps the peak stable for an external OS thread count. */
-    xr_thread_sleep_ms(100);
+    xr_time_sleep_ms(100);
     xr_mutex_lock(&probe->lock);
     probe->release_driver = true;
     xr_cond_broadcast(&probe->change);

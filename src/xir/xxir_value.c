@@ -41,7 +41,6 @@
 #include "../base/xchecks.h"
 #include "../shared/xr_utf8_core.h"
 #include "../shared/xr_string_core.h"
-#include "../shared/xr_numeric_core.h"
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -809,7 +808,7 @@ XR_FUNC XrXirValueStatus xr_xir_string_index_of(const XrXirValue *value,
     if ((uint64_t) start == text->runes) { *result = -1; return XR_XIR_VALUE_OK; }
     size_t offset = (size_t) start;
     bool ascii = text->length == text->runes;
-    if (!ascii && !xr_string_core_utf8_rune_at(text->bytes, text->length, (size_t) start, NULL, &offset))
+    if (!ascii && !xr_string_core_utf8_rune_at(text->bytes, text->length, (size_t) start, &offset))
         return XR_XIR_VALUE_BAD_ARGUMENT;
     ptrdiff_t found = xr_string_core_index_of(text->bytes + offset, text->length - offset,
         search->bytes, search->length);

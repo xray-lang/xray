@@ -15,6 +15,7 @@
 #include "app/mcp/xmcp_server.h"
 #include "frontend/parser/xparse.h"
 #include "../test_win_compat.h"
+#include "mcp_json_arguments.h"
 #include <stdio.h>
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
@@ -27,7 +28,7 @@ static XrJsonValue *analysis(const char *text, size_t length, const char *mode) 
     XmcpServer server = {0}; XmcpCallContext context = {0};
     XrJsonValue *args = xjson_new_object();
     xjson_object_set(args, "code", xjson_new_string_n(text, length));
-    XJSON_SET_STRING(args, "mode", mode);
+    set_string(args, "mode", mode);
     XrJsonValue *result = xmcp_tool_xray_analyze(&server, &context, args);
     xjson_free(args); CHECK(result); physical_zero(); return result;
 }
@@ -91,9 +92,9 @@ static void analyze_cases(void) {
 }
 static XrJsonValue *definition(const char *code,const char *symbol,const char *module_id) {
     XmcpServer server={0};XmcpCallContext context={0};
-    XrJsonValue *args=xjson_new_object();XJSON_SET_STRING(args,"code",code);
-    XJSON_SET_STRING(args,"symbol",symbol);
-    if(module_id)XJSON_SET_STRING(args,"moduleId",module_id);
+    XrJsonValue *args=xjson_new_object();set_string(args,"code",code);
+    set_string(args,"symbol",symbol);
+    if(module_id)set_string(args,"moduleId",module_id);
     XrJsonValue *r=xmcp_tool_xray_definition(&server,&context,args);
     xjson_free(args);CHECK(r);physical_zero();return r;
 }
@@ -256,9 +257,9 @@ static void request_control_cases(void) {
     xr_compile_resources_release(context.resources);physical_zero();
     XmcpServer server={0};server.shutdown=1;XmcpCallContext call={0};
     for(unsigned tool=0;tool<3;++tool) {
-        XrJsonValue *args=xjson_new_object();XJSON_SET_STRING(args,"code",code);
-        XJSON_SET_STRING(args,"mode","full");XJSON_SET_STRING(args,"symbol","answer");
-        XJSON_SET_STRING(args,"moduleId","mcp-control-test");
+        XrJsonValue *args=xjson_new_object();set_string(args,"code",code);
+        set_string(args,"mode","full");set_string(args,"symbol","answer");
+        set_string(args,"moduleId","mcp-control-test");
         XrJsonValue *result=tool==0?xmcp_tool_xray_analyze(&server,&call,args):
             tool==1?xmcp_tool_xray_format(&server,&call,args):
             xmcp_tool_xray_definition(&server,&call,args);

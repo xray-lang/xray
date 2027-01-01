@@ -848,7 +848,7 @@ static bool sched_pristine(XrtScheduler *s) {
 XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit) {
     XR_DCHECK(limit >= 1 && limit <= available, "the CPU limit lies within the available CPUs");
     unsigned workers = available <= 1 ? 1u : limit < 2 ? 2u : limit;
-    return (uint8_t)(workers > XR_MAX_WORKERS ? XR_MAX_WORKERS : workers);
+    return (uint8_t)(workers > XRT_MAX_WORKERS ? XRT_MAX_WORKERS : workers);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {

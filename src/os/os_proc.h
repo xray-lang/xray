@@ -107,18 +107,6 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
     const XrProcSpawnOptions *options, XrProcId *output);
 /* Only an owned new_process_group request can be closed. */
 XR_FUNC int xr_proc_close(XrProcId pid);
-/* Release an owned Windows group without terminating its leader
- * or descendants. Serialize all operations on that group. Release allocates
- * nothing. Its reservation refuses competing or reentrant wait, close, kill
- * and release until the OS job-policy transaction settles.
- *
- * Failure before commit preserves *owner and the complete group. At commit the
- * kill-on-close policy is revoked and *owner becomes XR_PROC_INVALID. A later
- * handle-close error reports IO with *owner already invalid: target execution
- * has been released and must not be aborted as though the transfer had failed.
- * Success does not grant another owner or a waitable PID. POSIX release is
- * unsupported and preserves *owner. */
-XR_FUNC XrOsProcStatus xr_proc_release(XrProcId *owner);
 
 // Wait for the child identified by `pid` to exit. Blocks until the
 // child terminates. On a clean exit, writes the child's exit status
@@ -206,13 +194,6 @@ XR_FUNC XrOsIoStatus xr_os_io_program_arguments(const XrOsIoPolicy *policy,
  * and writers outside this pair require separate coordination with mutation. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     const char *name, const char *value, bool (*current)(void *context), bool *output);
-
-// Returns true if a debugger (lldb / gdb / Visual Studio) is
-// attached to the current process at the time of the call. Best
-// effort: macOS uses sysctl P_TRACED, Linux reads /proc/self/status
-// TracerPid, Windows uses IsDebuggerPresent. Returns false on
-// platforms where the query is unsupported.
-XR_FUNC bool xr_proc_debugger_attached(void);
 
 #ifdef __cplusplus
 }

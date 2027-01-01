@@ -27,7 +27,6 @@ XR_FUNC void xr_compile_state_release(XrCompileState *state);
  * parser state remains exclusive to that exact state. */
 XR_FUNC XrCompileResourceStatus xr_compile_state_session_open(XrCompileState *state);
 XR_FUNC void xr_compile_state_session_close(XrCompileState *state);
-XR_FUNC bool xr_compile_state_has_sessions(const XrCompileState *state);
 XR_FUNC XrCompileResources *xr_compile_state_resources(const XrCompileState *state);
 XR_FUNC XrCompileResourceStatus xr_compile_state_status(const XrCompileState *state);
 XR_FUNC XrCompileResourceStatus xr_compile_state_fail(XrCompileState *state, XrCompileResourceStatus status);

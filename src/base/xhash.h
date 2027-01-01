@@ -5,22 +5,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xhash.h - Pure hash functions (no XrValue dependency)
+ * xhash.h - Hash functions
  *
  * KEY CONCEPT:
  *   Low-level hash utilities for byte arrays and primitive types.
  *   Algorithm: FNV-1a (fast, good distribution, simple).
  *
- * IMPORTANT INVARIANTS:
- *   - Hash never returns 0 (0 reserved for empty/tombstone slots)
- *   - Same value always produces same hash (deterministic)
- *
- * SHORT HASH:
- *   7-bit prefix stored in bucket metadata for fast mismatch filtering.
- *   Avoids full key comparison in ~99% of negative lookups.
- *
- * RELATED MODULES:
- *   - xvalue_hash.h: XrValue-aware hash functions (depends on this)
+ *   The same value always gives the same hash.
  */
 
 #ifndef XHASH_H
@@ -35,7 +26,6 @@
 // FNV-1a constants (32-bit)
 #define XR_FNV_OFFSET_BASIS 2166136261u
 #define XR_FNV_PRIME 16777619u
-#define XR_SHORT_HASH_VALID 0x80
 
 // FNV-1a constants (64-bit)
 #define XR_FNV64_OFFSET_BASIS 14695981039346656037ULL
@@ -82,9 +72,8 @@ static inline uint64_t xr_hash_bytes64(const void *data, size_t length) {
 }
 
 // ============================================================================
-// Primitive type hash functions (no XrValue dependency)
+// Primitive type hash functions
 // Inline for performance — these are hot path functions.
-// Hash never returns 0 (0 is used for tombstone).
 // ============================================================================
 
 // Splitmix64 finalizer: 3 multiply-xorshift ops, much faster than byte-by-byte FNV
@@ -96,27 +85,6 @@ static inline uint32_t xr_hash_int(int64_t val) {
     x = x ^ (x >> 31);
     uint32_t h = (uint32_t) (x ^ (x >> 32));
     return h == 0 ? 1 : h;
-}
-
-static inline uint32_t xr_hash_float(double val) {
-    // Normalize: +0.0 == -0.0, all NaN equal
-    if (val == 0.0)
-        val = 0.0;
-    if (val != val)
-        return 0x7FC00001;  // NaN: non-zero constant
-    uint64_t bits;
-    memcpy(&bits, &val, sizeof(bits));
-    uint32_t hash = xr_hash_bytes(&bits, sizeof(bits));
-    return hash == 0 ? 1 : hash;
-}
-
-static inline uint32_t xr_hash_bool(int val) {
-    return val ? 5 : 4;
-}
-
-// Extract 7-bit prefix for fast key mismatch filtering
-static inline uint8_t xr_short_hash(uint32_t hash) {
-    return (uint8_t) ((hash >> 25) | XR_SHORT_HASH_VALID);
 }
 
 #endif  // XHASH_H

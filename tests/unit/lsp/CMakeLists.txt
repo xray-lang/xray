@@ -68,10 +68,8 @@ xray_c_test(test_lsp_protocol_message "${lsp_dir}/test_protocol_message.c" "${PR
 xray_c_test(test_lsp_semantic_provider "${lsp_dir}/test_semantic_provider.c"
     "${lsp_sources}/xlsp_semantic_tokens.c" "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
 
-foreach(part clone decode)
-    xray_c_test(test_lsp_json_${part} "${lsp_dir}/json_clone/test_${part}.c" "${lsp_dir}/json_clone/test_allocator.c"
-        "${lsp_dir}/json_clone/json_owner.c" "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
-endforeach()
+xray_c_test(test_lsp_json_decode "${lsp_dir}/json_decode/test_decode.c" "${lsp_dir}/json_decode/test_allocator.c"
+    "${lsp_dir}/json_decode/json_owner.c" "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
 xray_c_test(test_lsp_json "${lsp_dir}/test_lsp_json.c" "${PROJECT_SOURCE_DIR}/src/base/xjson.c"
     "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
 xray_c_test(test_lsp_stdlib "${lsp_dir}/test_lsp_stdlib.c" "${lsp_sources}/xlsp_stdlib.c"

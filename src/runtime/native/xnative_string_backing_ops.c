@@ -197,25 +197,6 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_slice_create(
     size_t last = scalar_offset_near(text, (size_t)end, (ScalarBoundary){(size_t)start, first});
     return string_bytes_create(types, text->bytes + first, last - first, (size_t)(end - start), empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_repeat_create(
-    const XrtBackingTypes *types, const XrtStringBacking *text, int64_t count, XrtManagedHeader **empty) {
-    XRT_PROVEN(text && types && types->string, "String repetition has bound types and a source");
-    XrStringCoreRepeatPlan plan = xr_string_core_repeat_plan(text->bytes, text->length, count);
-    if (plan.kind == XR_STRING_CORE_REPEAT_INVALID) return XRT_MANAGED_OVERFLOW;
-    if (plan.kind == XR_STRING_CORE_REPEAT_ORIGINAL) return xrt_string_backing_copy_into(text, empty);
-    size_t runes = 0;
-    if (count > 0 && text->runes) {
-        if ((uint64_t)count > SIZE_MAX / text->runes) return XRT_MANAGED_OVERFLOW;
-        runes = text->runes * (size_t)count;
-    }
-    XrtStringBacking *string = NULL;
-    XrtManagedPending pending = {0};
-    XrtManagedStatus status = string_prepare(types, plan.len, runes, &pending, &string);
-    if (status != XRT_MANAGED_OK) return status;
-    XR_CHECK(xr_string_core_repeat_write(string->bytes, text->bytes, text->length, count) == plan.len,
-        "the shared repetition plan and writer agree");
-    return xrt_string_backing_publish(&pending, empty);
-}
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_replace_create(
     const XrtBackingTypes *types, const XrtStringBacking *text, XrtStringReplacement request, XrtManagedHeader **empty) {
     XRT_PROVEN(types && types->string && request.replacement, "String replacement has bound types and a replacement");
@@ -243,42 +224,6 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_bytes_create(
     const XrtBackingTypes *types, const XrtStringBacking *text, XrtManagedHeader **empty) {
     XRT_PROVEN(text, "a byte copy has a source String");
     return xrt_array_backing_u8_create(types, (const uint8_t *)text->bytes, text->length, text->length, empty);
-}
-XR_FUNCDEF XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *types,
-    const XrtStringBacking *text, const XrtStringBacking *separator, XrtManagedHeader **empty) {
-    XrtStringSplitResult result = {XRT_MANAGED_OK, false};
-    XRT_PROVEN(types && types->string && types->arrays[XRT_BACKING_ARRAY_STRING] && text && separator &&
-        empty && !*empty, "String split has bound types, two sources and an empty destination");
-    XrtManagedHeader *borrowed = NULL;
-    if (!separator->length) return (XrtStringSplitResult){XRT_MANAGED_OK, true};
-    result.status = search_extent(text, separator);
-    if (result.status != XRT_MANAGED_OK) return result;
-    XrStringCoreSplitPlan plan = xr_string_core_split_plan(text->bytes, text->length, separator->bytes, separator->length);
-    if (plan.kind == XR_STRING_CORE_SPLIT_INVALID || plan.count > (SIZE_MAX - sizeof(XrtArrayBacking)) / sizeof(borrowed))
-        return (XrtStringSplitResult){XRT_MANAGED_OVERFLOW, false};
-    XrtManagedPending pending = {0};
-    result.status = xrt_managed_prepare(types->arrays[XRT_BACKING_ARRAY_STRING],
-        sizeof(XrtArrayBacking) + plan.count * sizeof(borrowed), &pending);
-    if (result.status != XRT_MANAGED_OK) return result;
-    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
-    size_t position = 0;
-    for (size_t i = 0; i < plan.count; ++i) {
-        ptrdiff_t found = xr_string_core_index_of(text->bytes + position, text->length - position,
-            separator->bytes, separator->length);
-        size_t length = found < 0 ? text->length - position : (size_t)found;
-        size_t runes = xr_text_scalar_count((const uint8_t *)text->bytes + position, length);
-        XrtManagedHeader *owned = NULL;
-        result.status = string_bytes_create(types, text->bytes + position, length, runes, &owned);
-        if (result.status != XRT_MANAGED_OK) {
-            xrt_managed_abort(&pending);
-            return result;
-        }
-        memcpy(array->elements + i * sizeof(owned), &owned, sizeof(owned));
-        array->length = i + 1;
-        if (found >= 0) position += length + separator->length;
-    }
-    result.status = xrt_string_backing_publish(&pending, empty);
-    return result;
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBacking *text,
     const XrtStringBacking *suffix, bool *appended) {

@@ -56,13 +56,6 @@ XR_FUNC XrOsIoStatus xr_os_io_lock_exclusive(const XrOsIoPolicy *policy, const c
     else close_file(&io, handle);
     return io.status;
 }
-XR_FUNC int xr_fs_unlock_exclusive(XrFsExclusiveLock *lock) {
-    if (!lock || !lock->handle) return -1;
-    HANDLE handle = (HANDLE)lock->handle; OVERLAPPED overlapped = {0};
-    bool unlocked = UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped) != 0;
-    bool closed = CloseHandle(handle) != 0; lock->handle = 0;
-    return unlocked && closed ? 0 : -1;
-}
 static int64_t filetime_to_unix_ns(FILETIME value) {
     uint64_t ticks = ((uint64_t)value.dwHighDateTime << 32) | value.dwLowDateTime;
     return ticks < 116444736000000000ULL ? 0 : (int64_t)((ticks - 116444736000000000ULL) * 100ULL);
@@ -116,17 +109,6 @@ XR_FUNC XrOsIoStatus xr_os_io_remove(const XrOsIoPolicy *policy, const char *pat
     if (((&io)->status == XR_OS_IO_OK) && !DeleteFileW(wide)) io_status(&io, io_windows_status(GetLastError()));
     io_free(&io, wide); return io.status;
 }
-static XrOsIoStatus move_file(const XrOsIoPolicy *policy, const char *from, const char *to, DWORD flags) {
-    if (!io_policy_valid(policy) || !from || !to) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; wchar_t *wide_from = NULL, *wide_to = NULL;
-    io_status(&io, xr_win_utf8_path_owned(policy, from, &wide_from));
-    if (io.status == XR_OS_IO_OK) io_status(&io, xr_win_utf8_path_owned(policy, to, &wide_to));
-    if (((&io)->status == XR_OS_IO_OK) && !MoveFileExW(wide_from, wide_to, flags)) io_status(&io, io_windows_status(GetLastError()));
-    io_free(&io, wide_to); io_free(&io, wide_from); return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_rename(const XrOsIoPolicy *policy, const char *from, const char *to) {
-    return move_file(policy, from, to, MOVEFILE_REPLACE_EXISTING);
-}
 XR_FUNC XrOsIoStatus xr_os_io_read_regular_file(const XrOsIoPolicy *policy, const char *path,
     size_t maximum, uint8_t **output, size_t *output_size) {
     if (!io_policy_valid(policy) || !path || !output || !output_size) return XR_OS_IO_BAD_ARGUMENT;
@@ -174,32 +156,6 @@ XR_FUNC XrOsIoStatus xr_os_io_write_new_file_sync(const XrOsIoPolicy *policy, co
     close_file(&io, handle);
     if (handle != INVALID_HANDLE_VALUE && io.status != XR_OS_IO_OK) (void)DeleteFileW(wide);
     io_free(&io, wide); return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_publish_noreplace(const XrOsIoPolicy *policy, const char *temp_path, const char *final_path) {
-    if (!io_policy_valid(policy) || !temp_path || !final_path) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK};
-    HANDLE handle = open_file(&io, temp_path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (io.status == XR_OS_IO_OK) regular_handle(&io, handle, NULL);
-    close_file(&io, handle);
-    return io.status == XR_OS_IO_OK ? move_file(policy, temp_path, final_path, MOVEFILE_WRITE_THROUGH) : io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_sync_directory(const XrOsIoPolicy *policy, const char *path) {
-    if (!io_policy_valid(policy) || !path || !*path) return XR_OS_IO_BAD_ARGUMENT;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_touch(const XrOsIoPolicy *policy, const char *path) {
-    if (!io_policy_valid(policy) || !path) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK};
-    HANDLE handle = open_file(&io, path, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    FILETIME now;
-    if (io.status == XR_OS_IO_OK && regular_handle(&io, handle, NULL) && ((&io)->status == XR_OS_IO_OK)) {
-        GetSystemTimeAsFileTime(&now);
-        if (((&io)->status == XR_OS_IO_OK) && !SetFileTime(handle, NULL, NULL, &now)) io_status(&io, io_windows_status(GetLastError()));
-    }
-    close_file(&io, handle); return io.status;
 }
 XR_FUNC XrOsIoStatus xr_os_io_getcwd(const XrOsIoPolicy *policy, char *out, size_t capacity) {
     if (!io_policy_valid(policy) || !out || !capacity) return XR_OS_IO_BAD_ARGUMENT;

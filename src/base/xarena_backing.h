@@ -32,7 +32,4 @@ typedef struct XrArenaBacking {
     void (*release)(void *context);
 } XrArenaBacking;
 
-/* Explicit process-lifetime system storage; no compiler ledger or limits. */
-XR_FUNC XrArenaBacking xr_arena_system_backing(void);
-
 #endif // XARENA_BACKING_H

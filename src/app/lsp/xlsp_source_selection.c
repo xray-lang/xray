@@ -1,7 +1,7 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xlsp_source_selection.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../base/xsimd.h"
+#include "../../base/xchar_class.h"
 #include <limits.h>
 #include <string.h>
 

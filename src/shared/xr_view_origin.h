@@ -5,17 +5,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xr_view_origin.h - Borrowed-result origin contracts
- *
- * KEY CONCEPT:
- *   Source origin names are resolved once into declaration-independent
- *   kind-and-ordinal rows. The normalized rows are function type identity.
+ * xr_view_origin.h - Syntax of the origins that a borrowed result names
  */
 
 #ifndef XR_VIEW_ORIGIN_H
 #define XR_VIEW_ORIGIN_H
-
-#include <stdint.h>
 
 typedef enum XrBorrowOriginSyntaxState {
     XR_BORROW_ORIGIN_OMITTED = 0,
@@ -34,16 +28,5 @@ typedef struct AstBorrowOriginRef {
     int line;
     int column;
 } AstBorrowOriginRef;
-
-typedef enum XrViewOriginKind {
-    XR_VIEW_ORIGIN_PARAM = 0,
-    XR_VIEW_ORIGIN_RECEIVER = 1,
-    XR_VIEW_ORIGIN_STATIC = 2,
-} XrViewOriginKind;
-
-typedef struct XrViewOrigin {
-    XrViewOriginKind kind;
-    int16_t param_ordinal;
-} XrViewOrigin;
 
 #endif  // XR_VIEW_ORIGIN_H

@@ -159,7 +159,7 @@ static ParseRule rules[] = {
     [TK_NAME] = {xr_parse_variable, NULL, PREC_NONE},
 
 // Exact scalar type namespaces. Numeric conversion is expressed with `as`.
-#define XR_EXACT_SCALAR(id, stable_id, source_name, native_type, family, range_class, flags)       \
+#define XR_EXACT_SCALAR(id, source_name, native_type)                                              \
     [TK_##id] = {xr_parse_scalar_namespace, NULL, PREC_NONE},
 #include "../../shared/xr_exact_scalar_registry.def"
 #undef XR_EXACT_SCALAR

@@ -35,8 +35,7 @@ static inline bool xr_target_os_machine_valid(uint32_t os, uint32_t architecture
 static inline bool xr_target_fact_matches(const XrXirTarget *target, XrTargetFact fact, bool *matches) {
     if (!target || !matches || !target->abi_version ||
         !xr_target_os_machine_valid(target->os, target->architecture)) return false;
-    const XrTargetQueryEnumDesc *query = xr_target_query_enum_by_query_id(fact.query_id);
-    if (!query || !xr_target_query_enum_value_valid(query->core_type_id, fact.expected_value)) return false;
+    if (!xr_target_query_value_valid(fact.query_id, fact.expected_value)) return false;
     uint32_t actual;
     switch (fact.query_id) {
     case XR_TARGET_QUERY_OPERATING_SYSTEM: actual = target->os; break;

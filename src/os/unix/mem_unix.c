@@ -51,9 +51,6 @@ void *xr_mem_map(size_t size, int prot) {
         return NULL;
     return p;
 }
-XR_FUNC size_t xr_mem_page_size(void) {
-    long size=sysconf(_SC_PAGESIZE);return size>0?(size_t)size:0;
-}
 
 bool xr_mem_unmap(void *ptr, size_t size) {
     return ptr && munmap(ptr, size) == 0;

@@ -137,13 +137,13 @@ static void send_udp_loopback(void *context) {
         XRT_MANAGED_OK);
     input = (XrOsUdpDestination){0}; /* Only the copied address survives begin. */
     check_udp_send_result(scheduler, &probe, (int64_t)sizeof(packet));
-    CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 1500) == (ssize_t)sizeof(packet));
+    CHECK(receive_within(test->receiver, received, sizeof(received), 1500) == (ssize_t)sizeof(packet));
     CHECK(!memcmp(packet, received, sizeof(packet)));
 
     probe = (UdpSendProbe){0};
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, 0, 0) == XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, 0);
-    CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 1500) == 0);
+    CHECK(receive_within(test->receiver, received, sizeof(received), 1500) == 0);
 
     /* Supply one would-block result so the real poller and scheduler own a
      * registration. Neither a cancelled send nor an abandoned one emits bytes. */
@@ -157,8 +157,7 @@ static void send_udp_loopback(void *context) {
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, 0);
-    CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 0) == -1 &&
-        xr_get_socket_error() == XR_ETIMEDOUT);
+    CHECK(receive_within(test->receiver, received, sizeof(received), 0) == RECEIVED_NOTHING);
 
     /* Two started sends hold the same descriptor. Closing the logical owner
      * must prevent both sends while allowing each to retire its own lease. */
@@ -183,10 +182,9 @@ static void send_udp_loopback(void *context) {
     const uint64_t end = xr_time_monotonic_ms() + 60000;
     while ((xrt_billing_finalizer_count(billing) != before || udp_test_socket_is_open(descriptor)) &&
         xr_time_monotonic_ms() < end)
-        xr_thread_sleep_ms(1);
+        xr_time_sleep_ms(1);
     CHECK(!abandoned && !udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before);
-    CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 0) == -1 &&
-        xr_get_socket_error() == XR_ETIMEDOUT);
+    CHECK(receive_within(test->receiver, received, sizeof(received), 0) == RECEIVED_NOTHING);
     xrt_value_image_drop(&plans);
 }
 

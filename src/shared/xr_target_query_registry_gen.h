@@ -4,8 +4,8 @@
 #define XR_TARGET_QUERY_REGISTRY_GEN_H
 
 #include "xr_target_query_values_gen.h"
+#include <stdbool.h>
 #include <stddef.h>
-#include <string.h>
 
 #define XR_TARGET_QUERY_ENUM_COUNT 4u
 
@@ -16,9 +16,6 @@ typedef struct XrTargetQueryEnumMemberDesc {
 
 typedef struct XrTargetQueryEnumDesc {
     uint16_t query_id;
-    uint16_t core_type_id;
-    const char *source_member;
-    const char *type_name;
     const XrTargetQueryEnumMemberDesc *members;
     size_t member_count;
 } XrTargetQueryEnumDesc;
@@ -57,49 +54,20 @@ static const XrTargetQueryEnumMemberDesc xr_target_query_endianness_members[] = 
 };
 
 static const XrTargetQueryEnumDesc xr_target_query_enum_rows[] = {
-    {XR_TARGET_QUERY_OPERATING_SYSTEM, 7u, "os", "TargetOs", xr_target_query_operating_system_members, sizeof(xr_target_query_operating_system_members) / sizeof(xr_target_query_operating_system_members[0])},
-    {XR_TARGET_QUERY_ARCHITECTURE, 8u, "arch", "TargetArch", xr_target_query_architecture_members, sizeof(xr_target_query_architecture_members) / sizeof(xr_target_query_architecture_members[0])},
-    {XR_TARGET_QUERY_NATIVE_ABI, 9u, "abi", "TargetAbi", xr_target_query_native_abi_members, sizeof(xr_target_query_native_abi_members) / sizeof(xr_target_query_native_abi_members[0])},
-    {XR_TARGET_QUERY_ENDIANNESS, 10u, "endian", "TargetEndian", xr_target_query_endianness_members, sizeof(xr_target_query_endianness_members) / sizeof(xr_target_query_endianness_members[0])},
+    {XR_TARGET_QUERY_OPERATING_SYSTEM, xr_target_query_operating_system_members, sizeof(xr_target_query_operating_system_members) / sizeof(xr_target_query_operating_system_members[0])},
+    {XR_TARGET_QUERY_ARCHITECTURE, xr_target_query_architecture_members, sizeof(xr_target_query_architecture_members) / sizeof(xr_target_query_architecture_members[0])},
+    {XR_TARGET_QUERY_NATIVE_ABI, xr_target_query_native_abi_members, sizeof(xr_target_query_native_abi_members) / sizeof(xr_target_query_native_abi_members[0])},
+    {XR_TARGET_QUERY_ENDIANNESS, xr_target_query_endianness_members, sizeof(xr_target_query_endianness_members) / sizeof(xr_target_query_endianness_members[0])},
 };
 
-static inline const XrTargetQueryEnumDesc *xr_target_query_enum_by_query_id(uint16_t id) {
-    for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i)
-        if (xr_target_query_enum_rows[i].query_id == id)
-            return &xr_target_query_enum_rows[i];
-    return NULL;
-}
-
-static inline const XrTargetQueryEnumDesc *xr_target_query_enum_by_type_name(const char *name) {
-    if (!name)
-        return NULL;
-    for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i)
-        if (strcmp(xr_target_query_enum_rows[i].type_name, name) == 0)
-            return &xr_target_query_enum_rows[i];
-    return NULL;
-}
-
-static inline const XrTargetQueryEnumMemberDesc *xr_target_query_enum_member(
-    const XrTargetQueryEnumDesc *owner, const char *name) {
-    if (!owner || !name)
-        return NULL;
-    for (size_t i = 0; i < owner->member_count; ++i)
-        if (strcmp(owner->members[i].source_name, name) == 0)
-            return &owner->members[i];
-    return NULL;
-}
-
-static inline int xr_target_query_enum_value_valid(uint16_t core_type_id, uint16_t value) {
+static inline bool xr_target_query_value_valid(uint16_t query_id, uint16_t value) {
     for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i) {
         const XrTargetQueryEnumDesc *row = &xr_target_query_enum_rows[i];
-        if (row->core_type_id != core_type_id)
-            continue;
-        for (size_t member = 0; member < row->member_count; ++member)
+        for (size_t member = 0; row->query_id == query_id && member < row->member_count; ++member)
             if (row->members[member].value == value)
-                return 1;
-        return 0;
+                return true;
     }
-    return 0;
+    return false;
 }
 
 #endif /* XR_TARGET_QUERY_REGISTRY_GEN_H */

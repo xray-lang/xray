@@ -22,7 +22,7 @@
 #define XR_PROC_MAX_LIVE 64
 #define XR_PROC_KILLED_EXIT_CODE ((DWORD) 0xE0000001u)
 typedef struct ProcLive {
-    DWORD pid; HANDLE process, job; bool waited, releasing;
+    DWORD pid; HANDLE process, job; bool waited;
 } ProcLive;
 static ProcLive g_live[XR_PROC_MAX_LIVE];
 static SRWLOCK g_live_lock = SRWLOCK_INIT;
@@ -124,7 +124,7 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
     if (ResumeThread(pi.hThread) == (DWORD)-1) { b.status = proc_build_last_error(&b); goto done; }
     if (slot >= 0) {
         AcquireSRWLockExclusive(&g_live_lock);
-        g_live[slot] = (ProcLive){pi.dwProcessId, pi.hProcess, job, false, false};
+        g_live[slot] = (ProcLive){pi.dwProcessId, pi.hProcess, job, false};
         ReleaseSRWLockExclusive(&g_live_lock); pi.hProcess = NULL; job = NULL;
     }
     *output = (XrProcId)pi.dwProcessId;
@@ -156,9 +156,6 @@ static ProcLive *proc_find(XrProcId pid) {
 static XrProcWaitResult proc_wait(XrProcId pid, DWORD timeout, int *exit_code) {
     HANDLE lease = NULL, original = NULL;
     AcquireSRWLockExclusive(&g_live_lock); ProcLive *p = proc_find(pid);
-    if (p && p->releasing) {
-        ReleaseSRWLockExclusive(&g_live_lock); SetLastError(ERROR_INVALID_PARAMETER); return XR_PROC_WAIT_ERROR;
-    }
     if (p && !p->waited) {
         original = p->process;
         if (!DuplicateHandle(GetCurrentProcess(), original, GetCurrentProcess(), &lease,
@@ -198,7 +195,7 @@ XR_FUNC int xr_proc_kill(XrProcId pid, int signal) {
 }
 XR_FUNC int xr_proc_kill_tree(XrProcId pid, int signal) {
     AcquireSRWLockExclusive(&g_live_lock); ProcLive *p = proc_find(pid);
-    bool ok = p && p->job && !p->releasing && signal > 0 && TerminateJobObject(p->job, XR_PROC_KILLED_EXIT_CODE);
+    bool ok = p && p->job && signal > 0 && TerminateJobObject(p->job, XR_PROC_KILLED_EXIT_CODE);
     DWORD error = ok ? ERROR_SUCCESS : GetLastError();
     ReleaseSRWLockExclusive(&g_live_lock);
     if (!ok) SetLastError(error);
@@ -216,9 +213,6 @@ static void proc_close_stop_root(HANDLE process, bool *okay, DWORD *first) {
 }
 XR_FUNC int xr_proc_close(XrProcId pid) {
     AcquireSRWLockExclusive(&g_live_lock); ProcLive *p = proc_find(pid); ProcLive owner = {0};
-    if (p && p->releasing) {
-        ReleaseSRWLockExclusive(&g_live_lock); SetLastError(ERROR_INVALID_PARAMETER); return -1;
-    }
     if (p && p->job) { owner = *p; memset(p, 0, sizeof(*p)); }
     ReleaseSRWLockExclusive(&g_live_lock);
     if (!owner.process) { SetLastError(ERROR_INVALID_HANDLE); return -1; }
@@ -244,4 +238,3 @@ XR_FUNC int xr_proc_close(XrProcId pid) {
     if (!ok) SetLastError(error);
     return ok ? 0 : -1;
 }
-#include "proc_handoff_win.inc.c"

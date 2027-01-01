@@ -23,11 +23,9 @@
 #include "xnative_status.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
-#include "shared/xr_sync_core.h"
 #include "xray_native_string_value.h"
 #include "xray_native_pod.h"
 #include "base/xchecks.h"
-#include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
 #include "os/os_process_exit.h"
@@ -1715,7 +1713,7 @@ static void configure_workers(XrtScheduler *tasks) {
     const bool valid = requested >= 1 && end && !*end;
     xrt_environment_setting_release(workers);
     if (valid) {
-        tasks->requested_workers = (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
+        tasks->requested_workers = (uint8_t)(requested > XRT_MAX_WORKERS ? XRT_MAX_WORKERS : requested);
         return;
     }
     XrOsCpuLimit cpus = xr_os_cpu_limit();

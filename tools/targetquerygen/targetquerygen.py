@@ -34,20 +34,15 @@ def load_registry(path: Path) -> dict[str, Any]:
     require(isinstance(queries, list) and len(queries) == 4, "exactly four enum queries required")
     require([row.get("query_id") for row in queries] == [2, 3, 4, 5],
             "target-query ids must be canonical 2..5")
-    expected_types = [("TargetOs", 7), ("TargetArch", 8), ("TargetAbi", 9),
-                      ("TargetEndian", 10)]
-    require([(row.get("type_name"), row.get("core_type_id")) for row in queries] == expected_types,
-            "target-query logical type ids drifted")
     require(queries[0].get("members", [None, None, None])[2] == {
         "name": "Darwin", "value": 3, "runtime_symbol": "XR_TARGET_OS_MACOS"
-    }, "TargetOs.Darwin must retain the canonical macOS runtime mapping")
+    }, "os.Darwin must retain the canonical macOS runtime mapping")
     all_runtime_symbols: set[str] = set()
     for row in queries:
-        require(set(row) == {"query_id", "query_name", "source_member", "type_name",
-                             "core_type_id", "runtime_prefix", "members"},
+        require(set(row) == {"query_id", "query_name", "members"},
                 f"query {row.get('query_id')} shape drifted")
-        for key in ("query_name", "source_member", "type_name", "runtime_prefix"):
-            require(isinstance(row[key], str) and row[key], f"query {row['query_id']} missing {key}")
+        require(isinstance(row["query_name"], str) and row["query_name"],
+                f"query {row['query_id']} has no name")
         members = row["members"]
         require(isinstance(members, list) and members, f"query {row['query_id']} has no members")
         require([member.get("value") for member in members] == list(range(1, len(members) + 1)),
@@ -81,8 +76,6 @@ def generate_values_header(registry: dict[str, Any]) -> str:
         "",
         "#include <stdint.h>",
         "",
-        "#define XR_TARGET_QUERY_ENUM_SCHEMA_VERSION 1u",
-        "",
     ]
     queries = registry["queries"]
     for row in queries:
@@ -91,9 +84,6 @@ def generate_values_header(registry: dict[str, Any]) -> str:
     for row in queries:
         for member in row["members"]:
             lines.append(f"#define {macro_name(member['runtime_symbol'])} UINT16_C({member['value']})")
-        lines.append(
-            f"#define XR_TARGET_QUERY_VALUE_{row['runtime_prefix']}_COUNT "
-            f"UINT16_C({len(row['members']) + 1})")
         lines.append("")
     lines.extend(["#endif /* XR_TARGET_QUERY_VALUES_GEN_H */", ""])
     return "\n".join(lines)
@@ -107,8 +97,8 @@ def generate_registry_header(registry: dict[str, Any]) -> str:
         "#define XR_TARGET_QUERY_REGISTRY_GEN_H",
         "",
         "#include \"xr_target_query_values_gen.h\"",
+        "#include <stdbool.h>",
         "#include <stddef.h>",
-        "#include <string.h>",
         "",
         "#define XR_TARGET_QUERY_ENUM_COUNT 4u",
         "",
@@ -122,9 +112,6 @@ def generate_registry_header(registry: dict[str, Any]) -> str:
         "",
         "typedef struct XrTargetQueryEnumDesc {",
         "    uint16_t query_id;",
-        "    uint16_t core_type_id;",
-        "    const char *source_member;",
-        "    const char *type_name;",
         "    const XrTargetQueryEnumMemberDesc *members;",
         "    size_t member_count;",
         "} XrTargetQueryEnumDesc;",
@@ -140,49 +127,19 @@ def generate_registry_header(registry: dict[str, Any]) -> str:
     for row in queries:
         lower = row["query_name"].lower()
         lines.append(
-            f"    {{XR_TARGET_QUERY_{row['query_name']}, {row['core_type_id']}u, \"{row['source_member']}\", "
-            f"\"{row['type_name']}\", xr_target_query_{lower}_members, "
+            f"    {{XR_TARGET_QUERY_{row['query_name']}, xr_target_query_{lower}_members, "
             f"sizeof(xr_target_query_{lower}_members) / sizeof(xr_target_query_{lower}_members[0])}},")
     lines.extend([
         "};",
         "",
-        "static inline const XrTargetQueryEnumDesc *xr_target_query_enum_by_query_id(uint16_t id) {",
-        "    for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i)",
-        "        if (xr_target_query_enum_rows[i].query_id == id)",
-        "            return &xr_target_query_enum_rows[i];",
-        "    return NULL;",
-        "}",
-        "",
-        "static inline const XrTargetQueryEnumDesc *xr_target_query_enum_by_type_name(const char *name) {",
-        "    if (!name)",
-        "        return NULL;",
-        "    for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i)",
-        "        if (strcmp(xr_target_query_enum_rows[i].type_name, name) == 0)",
-        "            return &xr_target_query_enum_rows[i];",
-        "    return NULL;",
-        "}",
-        "",
-        "static inline const XrTargetQueryEnumMemberDesc *xr_target_query_enum_member(",
-        "    const XrTargetQueryEnumDesc *owner, const char *name) {",
-        "    if (!owner || !name)",
-        "        return NULL;",
-        "    for (size_t i = 0; i < owner->member_count; ++i)",
-        "        if (strcmp(owner->members[i].source_name, name) == 0)",
-        "            return &owner->members[i];",
-        "    return NULL;",
-        "}",
-        "",
-        "static inline int xr_target_query_enum_value_valid(uint16_t core_type_id, uint16_t value) {",
+        "static inline bool xr_target_query_value_valid(uint16_t query_id, uint16_t value) {",
         "    for (size_t i = 0; i < XR_TARGET_QUERY_ENUM_COUNT; ++i) {",
         "        const XrTargetQueryEnumDesc *row = &xr_target_query_enum_rows[i];",
-        "        if (row->core_type_id != core_type_id)",
-        "            continue;",
-        "        for (size_t member = 0; member < row->member_count; ++member)",
+        "        for (size_t member = 0; row->query_id == query_id && member < row->member_count; ++member)",
         "            if (row->members[member].value == value)",
-        "                return 1;",
-        "        return 0;",
+        "                return true;",
         "    }",
-        "    return 0;",
+        "    return false;",
         "}",
         "",
         "#endif /* XR_TARGET_QUERY_REGISTRY_GEN_H */",

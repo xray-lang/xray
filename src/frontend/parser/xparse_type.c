@@ -830,7 +830,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         return xr_tref_null(parser->compiler_session);
 
     /* The exact scalar registry is the only public scalar spelling owner. */
-#define XR_EXACT_SCALAR(id, stable_id, source_name, native_type, family, range_class, flags)       \
+#define XR_EXACT_SCALAR(id, source_name, native_type)                                              \
     if (xr_parser_match(parser, TK_##id))                                                          \
         return xr_tref_scalar(parser->compiler_session, native_type);
 #include "../../shared/xr_exact_scalar_registry.def"

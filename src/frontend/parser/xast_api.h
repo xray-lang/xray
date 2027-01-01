@@ -15,8 +15,9 @@
 #define XAST_API_H
 
 #include "xast_nodes.h"
-#include "../../base/xforward_decl.h"
 #include "../../base/xdefs.h"
+
+typedef struct XrCompilerSession XrCompilerSession;
 
 XR_FUNC AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits,
                                          bool overflows_i64, int line);

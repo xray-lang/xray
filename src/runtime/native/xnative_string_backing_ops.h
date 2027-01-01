@@ -23,12 +23,6 @@ typedef struct XrtStringReplacement {
     const XrtStringBacking *search, *replacement;
     bool all;
 } XrtStringReplacement;
-/* Language errors are distinct from allocator/ownership failures. EmptyPattern
- * produces no Array and leaves the output empty. */
-typedef struct XrtStringSplitResult {
-    XrtManagedStatus status;
-    bool empty_pattern;
-} XrtStringSplitResult;
 
 /* Inputs are admitted live borrows, never arbitrary handles. Scalar outputs
  * stay unchanged on failure. Byte spans include embedded NULs, excluding the
@@ -48,16 +42,10 @@ XR_FUNC XrtManagedStatus xrt_string_backing_rune_next(const XrtStringBacking *, 
 XR_FUNC XrtManagedStatus xrt_string_backing_copy_into(const XrtStringBacking *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_slice_create(
     const XrtBackingTypes *, const XrtStringBacking *, int64_t start, int64_t end, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_string_backing_repeat_create(
-    const XrtBackingTypes *, const XrtStringBacking *, int64_t count, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_replace_create(
     const XrtBackingTypes *, const XrtStringBacking *, XrtStringReplacement, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_copy_bytes_create(
     const XrtBackingTypes *, const XrtStringBacking *, XrtManagedHeader **empty);
-/* Each field is published into the pending Array as soon as it is complete.
- * A rejection retires the partial Array and leaves the output empty. */
-XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *,
-    const XrtStringBacking *, const XrtStringBacking *, XrtManagedHeader **empty);
 
 /* The caller already holds exclusive binding/storage mutation authority and
  * excludes every observing borrow. This function does not grant that authority

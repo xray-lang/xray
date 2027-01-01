@@ -549,7 +549,7 @@ AstNode *xr_parse_scalar_namespace(Parser *parser) {
     XR_DCHECK(parser != NULL, "parse_scalar_namespace: NULL parser");
     const char *name = NULL;
     switch (parser->previous.type) {
-#define XR_EXACT_SCALAR(id, stable_id, source_name, native_type, family, range_class, flags)       \
+#define XR_EXACT_SCALAR(id, source_name, native_type)                                              \
     case TK_##id:                                                                                  \
         name = source_name;                                                                        \
         break;

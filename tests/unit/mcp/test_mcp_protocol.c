@@ -22,6 +22,7 @@
 #include "../../../src/base/xjson.h"
 #include "../../../src/base/xmalloc.h"
 #include "../test_win_compat.h"
+#include "mcp_json_arguments.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -564,7 +565,7 @@ TEST(tools_list_default_tools_have_output_schema) {
 TEST(tools_call_unknown_tool) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "nonexistent_tool");
+    set_string(params, "name", "nonexistent_tool");
 
     XrJsonValue *result = call_tools_call(&server, params);
     ASSERT(result == NULL);
@@ -589,8 +590,8 @@ TEST(tools_call_missing_name) {
 TEST(tools_call_rejects_non_object_arguments) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
-    XJSON_SET_STRING(params, "arguments", "not-an-object");
+    set_string(params, "name", "xray_format");
+    set_string(params, "arguments", "not-an-object");
 
     XrJsonValue *result = call_tools_call(&server, params);
     ASSERT(result == NULL);
@@ -603,7 +604,7 @@ TEST(tools_call_rejects_non_object_arguments) {
 TEST(tools_call_validates_required_arguments) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     xjson_object_set(params, "arguments", xjson_new_object());
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -617,10 +618,10 @@ TEST(tools_call_validates_required_arguments) {
 TEST(tools_call_validates_argument_types) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = 1\n");
-    XJSON_SET_STRING(args, "indentSize", "two");
+    set_string(args, "code", "var x = 1\n");
+    set_string(args, "indentSize", "two");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -635,10 +636,10 @@ TEST(tools_call_validates_argument_types) {
 TEST(tools_call_validates_string_enums) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_analyze");
+    set_string(params, "name", "xray_analyze");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = 1\n");
-    XJSON_SET_STRING(args, "mode", "invalid");
+    set_string(args, "code", "var x = 1\n");
+    set_string(args, "mode", "invalid");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -653,10 +654,10 @@ TEST(tools_call_validates_string_enums) {
 TEST(tools_call_validates_integer_ranges) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = 1\n");
-    XJSON_SET_INT(args, "indentSize", 0);
+    set_string(args, "code", "var x = 1\n");
+    set_int(args, "indentSize", 0);
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -671,9 +672,9 @@ TEST(tools_call_validates_integer_ranges) {
 TEST(tools_call_rejects_fractional_integers) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "print(\"ok\")\n");
+    set_string(args, "code", "print(\"ok\")\n");
     xjson_object_set(args, "indentSize", xjson_new_number(1.5));
     xjson_object_set(params, "arguments", args);
 
@@ -693,7 +694,7 @@ TEST(tools_call_rejects_fractional_integers) {
 TEST(tools_call_format_missing_code) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
     xjson_object_set(params, "arguments", args);
 
@@ -743,10 +744,10 @@ TEST(tools_call_format_returns_structured_content) {
     XmcpServer server = test_server();
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x=1\n");
-    XJSON_SET_INT(args, "indentSize", 2);
+    set_string(args, "code", "var x=1\n");
+    set_int(args, "indentSize", 2);
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -774,9 +775,9 @@ TEST(tools_call_format_syntax_errors_are_structured) {
     XmcpServer server = test_server();
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_format");
+    set_string(params, "name", "xray_format");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = ;\n");
+    set_string(args, "code", "var x = ;\n");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -804,7 +805,7 @@ TEST(tools_call_format_syntax_errors_are_structured) {
 TEST(tools_call_analyze_missing_code) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_analyze");
+    set_string(params, "name", "xray_analyze");
     XrJsonValue *args = xjson_new_object();
     xjson_object_set(params, "arguments", args);
 
@@ -837,10 +838,10 @@ TEST(tools_call_analyze_returns_structured_diagnostics) {
     XmcpServer server = test_server();
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_analyze");
+    set_string(params, "name", "xray_analyze");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = ;");
-    XJSON_SET_STRING(args, "mode", "syntax");
+    set_string(args, "code", "var x = ;");
+    set_string(args, "mode", "syntax");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -861,7 +862,7 @@ TEST(tools_call_analyze_returns_structured_diagnostics) {
 TEST(resources_read_stdlib_list_omits_json_module) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://stdlib/modules");
+    set_string(params, "uri", "xray://stdlib/modules");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT_NOT_NULL(result);
@@ -889,9 +890,9 @@ TEST(tools_call_syntax_lookup_returns_structured_content) {
     test_server_load_knowledge(&server);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_syntax_lookup");
+    set_string(params, "name", "xray_syntax_lookup");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "topic", "class");
+    set_string(args, "topic", "class");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -916,9 +917,9 @@ TEST(tools_call_stdlib_search_returns_structured_content) {
     test_server_load_knowledge(&server);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_stdlib_search");
+    set_string(params, "name", "xray_stdlib_search");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "query", "http");
+    set_string(args, "query", "http");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -948,9 +949,9 @@ TEST(tools_call_stdlib_search_json_reports_builtin_usage) {
     test_server_load_knowledge(&server);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_stdlib_search");
+    set_string(params, "name", "xray_stdlib_search");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "query", "json");
+    set_string(args, "query", "json");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -974,9 +975,9 @@ TEST(tools_call_definition_returns_structured_content) {
     test_server_load_knowledge(&server);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_definition");
+    set_string(params, "name", "xray_definition");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "symbol", "class");
+    set_string(args, "symbol", "class");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -998,9 +999,9 @@ TEST(tools_call_definition_not_found_is_structured) {
     test_server_load_knowledge(&server);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_definition");
+    set_string(params, "name", "xray_definition");
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "symbol", "zzz_nonexistent_symbol");
+    set_string(args, "symbol", "zzz_nonexistent_symbol");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_tools_call(&server, params);
@@ -1023,7 +1024,7 @@ TEST(tools_call_definition_not_found_is_structured) {
 TEST(tools_call_definition_missing_symbol) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "xray_definition");
+    set_string(params, "name", "xray_definition");
     XrJsonValue *args = xjson_new_object();
     xjson_object_set(params, "arguments", args);
 
@@ -1112,7 +1113,7 @@ TEST(resources_list_uris) {
 TEST(resources_read_cheatsheet) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://spec/cheatsheet");
+    set_string(params, "uri", "xray://spec/cheatsheet");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT_NOT_NULL(result);
@@ -1132,7 +1133,7 @@ TEST(resources_read_cheatsheet) {
 TEST(resources_read_unknown_uri) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://nonexistent");
+    set_string(params, "uri", "xray://nonexistent");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT(result == NULL);
@@ -1209,7 +1210,7 @@ TEST(resources_read_topic_template) {
     xmcp_knowledge_load(server.knowledge);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://spec/topic/variables");
+    set_string(params, "uri", "xray://spec/topic/variables");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT_NOT_NULL(result);
@@ -1232,7 +1233,7 @@ TEST(resources_read_json_builtin_template) {
     xmcp_knowledge_load(server.knowledge);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://stdlib/json");
+    set_string(params, "uri", "xray://stdlib/json");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT_NOT_NULL(result);
@@ -1259,7 +1260,7 @@ TEST(resources_read_stdlib_template) {
     xmcp_knowledge_load(server.knowledge);
 
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "uri", "xray://stdlib/http");
+    set_string(params, "uri", "xray://stdlib/http");
 
     XrJsonValue *result = call_resources_read(&server, params);
     ASSERT_NOT_NULL(result);
@@ -1347,10 +1348,10 @@ TEST(prompts_list_has_arguments) {
 TEST(prompts_get_code_review) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "code-review");
+    set_string(params, "name", "code-review");
 
     XrJsonValue *args = xjson_new_object();
-    XJSON_SET_STRING(args, "code", "var x = 1\nprint(x)");
+    set_string(args, "code", "var x = 1\nprint(x)");
     xjson_object_set(params, "arguments", args);
 
     XrJsonValue *result = call_prompts_get(&server, params);
@@ -1374,7 +1375,7 @@ TEST(prompts_get_code_review) {
 TEST(prompts_get_unknown_prompt) {
     XmcpServer server = test_server();
     XrJsonValue *params = xjson_new_object();
-    XJSON_SET_STRING(params, "name", "nonexistent-prompt");
+    set_string(params, "name", "nonexistent-prompt");
 
     XrJsonValue *result = call_prompts_get(&server, params);
     ASSERT(result == NULL);

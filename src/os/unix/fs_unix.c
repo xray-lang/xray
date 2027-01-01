@@ -16,7 +16,6 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <stdio.h>
 
 static bool path_ready(XrIoContext *io, const char *path) {
     size_t length = 0;
@@ -40,12 +39,6 @@ XR_FUNC XrOsIoStatus xr_os_io_lock_exclusive(const XrOsIoPolicy *policy, const c
     if (io.status == XR_OS_IO_OK) out->handle = (intptr_t)fd + 1;
     else close_file(&io, fd);
     return io.status;
-}
-XR_FUNC int xr_fs_unlock_exclusive(XrFsExclusiveLock *lock) {
-    if (!lock || !lock->handle) return -1;
-    int fd = (int)(lock->handle - 1);
-    bool unlocked = flock(fd, LOCK_UN) == 0, closed = close(fd) == 0;
-    lock->handle = 0; return unlocked && closed ? 0 : -1;
 }
 static XrFsStat stat_value(const struct stat *stat) {
     XrFsStat result = {S_ISREG(stat->st_mode) ? XR_FS_FILE : S_ISDIR(stat->st_mode) ? XR_FS_DIR : XR_FS_OTHER,
@@ -85,13 +78,6 @@ XR_FUNC XrOsIoStatus xr_os_io_remove(const XrOsIoPolicy *policy, const char *pat
     if (!io_policy_valid(policy) || !path) return XR_OS_IO_BAD_ARGUMENT;
     XrIoContext io = {policy, XR_OS_IO_OK};
     if (path_ready(&io, path) && ((&io)->status == XR_OS_IO_OK) && unlink(path)) io_status(&io, io_errno_status(errno));
-    return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_rename(const XrOsIoPolicy *policy, const char *from, const char *to) {
-    if (!io_policy_valid(policy) || !from || !to) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK};
-    if (path_ready(&io, from) && path_ready(&io, to) && ((&io)->status == XR_OS_IO_OK) && rename(from, to))
-        io_status(&io, io_errno_status(errno));
     return io.status;
 }
 static int open_regular(XrIoContext *io, const char *path, int flags, uint64_t *size) {
@@ -155,31 +141,6 @@ XR_FUNC XrOsIoStatus xr_os_io_write_new_file_sync(const XrOsIoPolicy *policy, co
     close_file(&io, fd);
     if (fd >= 0 && io.status != XR_OS_IO_OK) (void)unlink(path);
     return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_publish_noreplace(const XrOsIoPolicy *policy, const char *temp_path, const char *final_path) {
-    if (!io_policy_valid(policy) || !temp_path || !final_path) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; XrFsStat stat;
-    io_status(&io, xr_os_io_stat(policy, temp_path, &stat));
-    if (io.status == XR_OS_IO_OK && stat.kind != XR_FS_FILE) io_status(&io, XR_OS_IO_BAD_ARGUMENT);
-    if (path_ready(&io, final_path) && ((&io)->status == XR_OS_IO_OK) && link(temp_path, final_path)) io_status(&io, io_errno_status(errno));
-    if (((&io)->status == XR_OS_IO_OK) && unlink(temp_path)) io_status(&io, io_errno_status(errno));
-    return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_sync_directory(const XrOsIoPolicy *policy, const char *path) {
-    if (!io_policy_valid(policy) || !path) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; int fd = -1;
-    if (path_ready(&io, path) && ((&io)->status == XR_OS_IO_OK)) {
-        fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        if (fd < 0) io_status(&io, io_errno_status(errno));
-    }
-    if (((&io)->status == XR_OS_IO_OK) && fsync(fd)) io_status(&io, io_errno_status(errno));
-    close_file(&io, fd); return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_touch(const XrOsIoPolicy *policy, const char *path) {
-    if (!io_policy_valid(policy) || !path) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK}; int fd = open_regular(&io, path, O_RDONLY, NULL);
-    if (((&io)->status == XR_OS_IO_OK) && futimens(fd, NULL)) io_status(&io, io_errno_status(errno));
-    close_file(&io, fd); return io.status;
 }
 XR_FUNC XrOsIoStatus xr_os_io_getcwd(const XrOsIoPolicy *policy, char *out, size_t capacity) {
     if (!io_policy_valid(policy) || !out || !capacity) return XR_OS_IO_BAD_ARGUMENT;

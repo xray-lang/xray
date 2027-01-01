@@ -22,7 +22,6 @@
  *
  * RELATED MODULES:
  *   - base/xdefs.h   for visibility macros
- *   - base/xtime.h   for the parallel xtime portability layer
  */
 
 #ifndef XFD_H

@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * file_owned_unix.c - Synchronous file owners and unavailable worker provider
+ * file_owned_unix.c - Synchronous file owners
  */
 #include "../os_file_owned.h"
 #include "../file_metadata_path.inc.h"
@@ -31,8 +31,7 @@ typedef struct OwnedFileState {
 
 static OwnedFileState *owned_file_sync_state(const XrOsFileOwner *owner) {
     OwnedFileState *file = owner && !owner->busy ? owner->state : NULL;
-    return file && file->anchor == owner && file->descriptor >= 0 &&
-        (file->action == XR_OS_FILE_OPEN_READ || file->action == XR_OS_FILE_OPEN_WRITE) ? file : NULL;
+    return file && file->anchor == owner && file->descriptor >= 0 ? file : NULL;
 }
 
 /* Opening a FIFO waits for its other end. */
@@ -104,16 +103,6 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
     return io.status;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_file_open_read_sync(const XrOsIoPolicy *memory,
-    XrOsPathSpan path, XrOsFileOwner *owner, bool *opened) {
-    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened, NULL);
-}
-
-XR_FUNC XrOsIoStatus xr_os_io_file_open_write_sync(const XrOsIoPolicy *memory,
-    XrOsPathSpan path, bool append, XrOsFileOwner *owner, bool *opened) {
-    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened, NULL);
-}
-
 XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner) {
     const OwnedFileState *file = owned_file_sync_state(owner);
     return file && file->action == XR_OS_FILE_OPEN_READ;
@@ -165,11 +154,6 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     return XR_OS_IO_OK;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
-    size_t capacity, size_t *received) {
-    return xr_os_io_file_read_observed(owner, bytes, capacity, received, NULL);
-}
-
 #if defined(XR_OS_MACOS)
 static int owned_file_suppress_sigpipe(OwnedFileState *file) {
     if (file->suppresses_sigpipe) return 0;
@@ -219,11 +203,6 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
     if (error) return owned_file_transfer_error(error);
     *written = (size_t)count;
     return XR_OS_IO_OK;
-}
-
-XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
-    size_t length, size_t *written) {
-    return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
 
 /* EBADF says both that a descriptor is closed and that it is open the other way. */
@@ -293,45 +272,4 @@ XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed
     owner->busy = false;
     if (status == XR_OS_IO_OK) *closed = true;
     return status;
-}
-
-XR_FUNC XrOsIoStatus xr_os_io_file_open_begin(const XrOsIoPolicy *memory,
-                                              const XrOsFileQuery *query,
-                                              const XrOsFileRequest *request, XrOsFileOwner *owner,
-                                              XrOsFileOperation *operation) {
-    (void) memory;
-    (void) query;
-    (void) request;
-    (void) owner;
-    (void) operation;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_file_begin(const XrOsIoPolicy *memory, const XrOsFileQuery *query,
-                                         const XrOsFileRequest *request, XrOsFileOwner *owner,
-                                         XrOsFileOperation *operation) {
-    (void) memory;
-    (void) query;
-    (void) request;
-    (void) owner;
-    (void) operation;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_file_poll(XrOsFileOperation *operation, XrOsFileProgress *output) {
-    (void) operation;
-    (void) output;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_file_cancel(XrOsFileOperation *operation) {
-    (void) operation;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_file_operation_close(XrOsFileOperation *operation, bool *closed) {
-    (void) operation;
-    (void) closed;
-    return XR_OS_IO_UNSUPPORTED;
-}
-XR_FUNC XrOsIoStatus xr_os_io_file_close(XrOsFileOwner *owner, bool *closed) {
-    (void) owner;
-    (void) closed;
-    return XR_OS_IO_UNSUPPORTED;
 }

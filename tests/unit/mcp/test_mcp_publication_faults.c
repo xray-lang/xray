@@ -243,21 +243,9 @@ static void base_parser_faults(void) {
         printf("Base JSON parser%d: %zu complete faults; no partial publication; physical0 and recovery\n",index,sites);
     }
 }
-static void base_clone_faults(void) {
-    const char *text="{\"items\":[42,{\"text\":\"a\\u0000b\"},[true,null,-9]],\"tail\":7}";
-    size_t sites=0;
-    for (size_t probe=0; probe<=sites; ++probe) {
-        reset_fault(SIZE_MAX); XrJsonValue *value=xjson_parse(text,strlen(text)); check_parsed_case(value,2);
-        reset_fault(probe?probe-1:SIZE_MAX); XrJsonValue *copy=xjson_clone(value);
-        if (!probe) { check_parsed_case(copy,2); sites=attempts; }
-        else CHECK(injected && !copy);
-        fail_at=SIZE_MAX; check_parsed_case(value,2); xjson_free(copy); xjson_free(value); released();
-    }
-    printf("Base JSON clone: %zu complete faults; source preserved; physical0\n",sites);
-}
 static void base_json_faults(void) {
     CHECK(parser_array_one()==0);
-    base_builder_faults(); base_parser_faults(); base_clone_faults();
+    base_builder_faults(); base_parser_faults();
 }
 int main(int argc,char **argv) {
     xr_test_suppress_dialogs();

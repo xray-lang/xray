@@ -18,7 +18,6 @@
 #include "../base/xhashmap.h"
 #include <stdbool.h>
 
-#include "../base/xforward_decl.h"
 #include "../base/xdefs.h"
 #include "xmodule_identity.h"
 #include "../shared/xr_overflow_checks.h"

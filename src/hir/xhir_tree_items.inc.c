@@ -832,7 +832,7 @@ static const HirAmbient ambient_names[] = {
 #define XR_BUILTIN_PREDICATE(name, arity, identity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
 #define XR_BUILTIN_PRELUDE_FUNCTION(name) {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, name},
 #include "../../stdlib/prelude/builtin_symbols.def"
-#define XR_EXACT_SCALAR(symbol, id, name, native, family, signedness, role) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
+#define XR_EXACT_SCALAR(id, name, native) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
 #include "../shared/xr_exact_scalar_registry.def"
 #undef XR_EXACT_SCALAR
     {XR_HIR_DEF_BUILTIN_TYPE, NULL, "bool"}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "rune"},

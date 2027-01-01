@@ -49,10 +49,9 @@ static XrXirValueStatus nullable_decimal_parse(const XrXirValue *text, XrXirType
         return XR_XIR_VALUE_BAD_ARGUMENT;
     if (!xr_xir_string_view(text, &bytes, &length) || length > UINT32_MAX) return XR_XIR_VALUE_BAD_ARGUMENT;
     uint64_t bits = 0;
-    XrDecimalStatus status = xr_decimal_float_text_work(NULL, bytes, length, 64, &bits);
-    if (status == XR_DECIMAL_WORK_LIMIT) return XR_XIR_VALUE_LIMIT;
+    bool valid = xr_decimal_float_text(bytes, length, 64, &bits);
     XrXirValue payload = {XR_XIR_F64, 0, 0}; memcpy(&payload.payload, &bits, sizeof(bits));
-    return xr_xir_nullable_new(type, status == XR_DECIMAL_OK ? &payload : NULL, admission, output);
+    return xr_xir_nullable_new(type, valid ? &payload : NULL, admission, output);
 }
 XR_FUNC XrXirValueStatus xr_xir_f64_try_parse(const XrXirValue *text, XrXirType type,
     XrXirValueAdmission *admission, XrXirValue *output) {

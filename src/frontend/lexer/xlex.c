@@ -16,7 +16,7 @@
 #include "xlex.h"
 #include "../../base/xchecks.h"
 #include "../../base/xutf8.h"
-#include "../../base/xsimd.h"
+#include "../../base/xchar_class.h"
 #include "../../toolchain/xcompiler_arena_backing.h"
 #include <limits.h>
 #include "../../base/xmalloc.h"
@@ -463,7 +463,7 @@ static const XrKeyword keywords[] = {
  * xkeywords.def. Keeping a separate tiny table preserves the sorted binary
  * search invariant of the general keyword table. */
 static const XrKeyword scalar_keywords[] = {
-#define XR_EXACT_SCALAR(id, stable_id, source_name, native_type, family, range_class, flags)       \
+#define XR_EXACT_SCALAR(id, source_name, native_type)                                              \
     {source_name, (int) (sizeof(source_name) - 1), TK_##id},
 #include "../../shared/xr_exact_scalar_registry.def"
 #undef XR_EXACT_SCALAR
@@ -478,7 +478,7 @@ static const XrKeyword scalar_keywords[] = {
 #include "xkeywords.def"
 #undef XR_KW
 
-#define XR_EXACT_SCALAR(id, stable_id, source_name, native_type, family, range_class, flags)       \
+#define XR_EXACT_SCALAR(id, source_name, native_type)                                              \
     _Static_assert(sizeof(source_name) > 1, "empty exact scalar keyword");
 #include "../../shared/xr_exact_scalar_registry.def"
 #undef XR_EXACT_SCALAR

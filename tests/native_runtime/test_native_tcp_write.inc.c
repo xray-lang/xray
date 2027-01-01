@@ -47,8 +47,9 @@ static XrtTaskStep start_tcp_write(void *context, uint32_t role, const int64_t *
 
 static bool tcp_write_peer_read(TcpWriteProbe *probe, int wait_ms) {
     uint8_t data[8192];
-    ssize_t size = wait_ms ? xr_recv_timeout(probe->peer, data, sizeof(data), wait_ms) :
+    ssize_t size = wait_ms ? receive_within(probe->peer, data, sizeof(data), wait_ms) :
         xr_socket_recv(probe->peer, data, sizeof(data));
+    CHECK(size != RECEIVED_NOTHING);
     if (size < 0) {
         const int error = xr_get_socket_error();
         CHECK(xr_socket_err_is_again(error) || error == XR_EINTR);

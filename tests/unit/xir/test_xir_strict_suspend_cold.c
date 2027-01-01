@@ -333,7 +333,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
         const XrCoreIntrinsicDesc *intrinsic=xr_core_intrinsic_by_id((XrCoreBuiltinId)decl->native_identity);
         CHECK(intrinsic && decl->parameter_count==intrinsic->max_arity &&
             call->signature.parameter_count==intrinsic->max_arity && call->argument_binding_known &&
-            call->argument_count>=intrinsic->min_arity && call->argument_count<=intrinsic->max_arity);
+            call->argument_count && call->argument_count<=intrinsic->max_arity);
         if (intrinsic->id==XR_CORE_BUILTIN_EXPECT_EQUAL)
             CHECK(call->argument_count==2 && call->argument_formals[0]==1 && call->argument_formals[1]==0);
         ++seen;

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../fault_points.h"
+#include "os/os_time.h"
 #include <stddef.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 typedef union PoolBlock {long double alignment;void *pointer_alignment;size_t bytes;} PoolBlock;
@@ -73,7 +74,7 @@ static XrXirStatus trace(const char *root,XrCompileResourceLimits limits,unsigne
     XlspIndexPoolOptions options={resources,1024,workers};status=xlsp_index_pool_new(&options,&pool);if(status!=XR_XIR_OK)goto done;
     atomic_store(&release_reads,false);atomic_store(&read_arrivals,0);
     status=xlsp_index_pool_submit_batch(pool,paths.values,paths.count);if(status!=XR_XIR_OK)goto done;
-    if(workers==2){unsigned wait=0;while(atomic_load(&read_arrivals)<2&&wait++<5000)xr_thread_sleep_ms(1);
+    if(workers==2){unsigned wait=0;while(atomic_load(&read_arrivals)<2&&wait++<5000)xr_time_sleep_ms(1);
         CHECK(atomic_load(&read_arrivals)==2);}
     if(cancel==1)xlsp_index_pool_cancel_all(pool);
     if(cancel>=2){bool found=false;const char *target=cancel==3?"emoji-":"alpha.xr";
@@ -89,7 +90,7 @@ static XrXirStatus trace(const char *root,XrCompileResourceLimits limits,unsigne
             if(cancel==4)xlsp_index_pool_cancel_file(pool,cancel_path);
             batch=xlsp_index_pool_poll(pool);if(batch){if(tail)tail->next=batch;else results=batch;while(batch->next)batch=batch->next;
                 tail=batch;}break;}
-        xr_thread_sleep_ms(1);if(wait==19999)CHECK(false);}
+        xr_time_sleep_ms(1);if(wait==19999)CHECK(false);}
     {size_t count=0,cancelled=0;unsigned healthy=0;for(XrLspIndexResult *n=results;n;n=n->next){++count;
         if(cancel==1)CHECK(atomic_load(&n->cancel_requested)&&!n->index);
         else if(cancel>=2&&atomic_load(&n->cancel_requested)){CHECK((cancel==4?n->index!=NULL:n->index==NULL)&&strstr(n->path,cancel==3?"emoji-":"alpha.xr"));++cancelled;}

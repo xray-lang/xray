@@ -47,13 +47,6 @@ XR_FUNC XrOsIoStatus xr_path_dirname_owned(const XrOsIoPolicy *policy, const cha
  */
 XR_FUNC XrOsIoStatus xr_path_join_owned(const XrOsIoPolicy *policy, const char *dir, const char *name, char **output);
 
-/*
- * Return the basename (filename) component of a path.
- * E.g. "/a/b/c.xr" -> "c.xr", "/" -> "/", "" -> "."
- * Returns xr_malloc'd string. Caller must xr_free().
- */
-XR_FUNC char *xr_path_basename(const char *path);
-
 /* Probe a non-directory file candidate. Source resolution allows link locators
  * for its later canonicalization; archive admission requires a regular file.
  * Only NOT_FOUND permits trying another candidate. Other kinds are BAD_ARGUMENT;

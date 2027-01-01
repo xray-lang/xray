@@ -11,6 +11,11 @@
 #include "../test_framework.h"
 #include "shared/xr_channel_buffer.h"
 
+/* The row `offset` places after the oldest one, by arithmetic that cannot overflow. */
+static uint32_t slot_at(const XrChannelBufferState *state, uint32_t offset) {
+    return (uint32_t) (((uint64_t) state->read_index + offset) % state->capacity);
+}
+
 typedef struct Message {
     uint64_t sequence;
     uint8_t bytes[13];
@@ -53,11 +58,9 @@ TEST(typed_messages_match_linear_fifo) {
             ASSERT_TRUE(xr_channel_buffer_valid(&state));
             ASSERT_EQ_UINT(state.count, count);
             for (uint32_t index = 0u; index < count; ++index) {
-                slot = xr_channel_buffer_slot(&state, index);
-                ASSERT_LT(slot, capacity);
+                slot = slot_at(&state, index);
                 ASSERT_EQ_UINT(physical[slot].sequence, expected[index].sequence);
             }
-            ASSERT_EQ_UINT(xr_channel_buffer_slot(&state, count), UINT32_MAX);
         }
     }
 }
@@ -71,10 +74,6 @@ TEST(maximum_capacity_does_not_overflow_indices) {
             .capacity = capacity, .count = capacity, .read_index = head, .write_index = head,
         };
         ASSERT_TRUE(xr_channel_buffer_valid(&state));
-        const uint32_t offsets[] = {0u, capacity / 2u, capacity - 1u};
-        for (uint32_t index = 0u; index < 3u; ++index)
-            ASSERT_EQ_UINT(xr_channel_buffer_slot(&state, offsets[index]),
-                           ((uint64_t) head + offsets[index]) % capacity);
         uint32_t slot = UINT32_MAX;
         ASSERT_FALSE(xr_channel_buffer_push(&state, &slot));
         ASSERT_EQ_UINT(slot, UINT32_MAX);
@@ -102,7 +101,6 @@ TEST(invalid_state_cannot_reserve_or_consume_storage) {
         ASSERT_FALSE(xr_channel_buffer_pop(&state, &slot));
         ASSERT_EQ_UINT(slot, 99u);
         ASSERT_EQ_INT(memcmp(&state, &invalid[index], sizeof(state)), 0);
-        ASSERT_EQ_UINT(xr_channel_buffer_slot(&state, 0u), UINT32_MAX);
     }
     XrChannelBufferState state = {.capacity = 1u};
     ASSERT_FALSE(xr_channel_buffer_push(&state, NULL));

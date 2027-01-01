@@ -67,15 +67,9 @@ XR_FUNC XrCompileResourceStatus xr_compile_resources_stats(
  * allocation generation: exclude mutation, resize/free throughout later access. */
 XR_FUNC XrCompileResourceStatus xr_compile_resources_extent(XrCompileResources *resources,
     const void *memory, size_t bytes);
-XR_FUNC XrCompileResourceStatus xr_compile_resources_allocation(XrCompileResources *resources,
-    const void *memory, size_t bytes);
 /* Advisory memory admission reserves nothing and performs no allocation. */
 XR_FUNC XrCompileResourceStatus xr_compile_resources_admit(XrCompileResources *resources, size_t bytes);
 
-/* Scan at most 64 caller-owned readable bytes. Empty input permits NULL.
- * A matching delimiter is not advanced over. Failure preserves both outputs. */
-XR_FUNC XrCompileResourceStatus xr_compile_resources_scan_delimiter(XrCompileResources *resources,
-    const char *source, size_t length, unsigned char delimiter, size_t *advanced, bool *found);
 /* Sizes are nonzero and outputs empty. Failure preserves output. */
 XR_FUNC XrCompileResourceStatus xr_compile_resources_alloc(
     XrCompileResources *resources, size_t bytes, void **output);

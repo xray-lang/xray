@@ -4,10 +4,6 @@
     {
       "query_id": 2,
       "query_name": "OPERATING_SYSTEM",
-      "source_member": "os",
-      "type_name": "TargetOs",
-      "core_type_id": 7,
-      "runtime_prefix": "OS",
       "members": [
         {
           "name": "Windows",
@@ -39,10 +35,6 @@
     {
       "query_id": 3,
       "query_name": "ARCHITECTURE",
-      "source_member": "arch",
-      "type_name": "TargetArch",
-      "core_type_id": 8,
-      "runtime_prefix": "ARCH",
       "members": [
         {
           "name": "X86_64",
@@ -74,10 +66,6 @@
     {
       "query_id": 4,
       "query_name": "NATIVE_ABI",
-      "source_member": "abi",
-      "type_name": "TargetAbi",
-      "core_type_id": 9,
-      "runtime_prefix": "ABI",
       "members": [
         {
           "name": "Win64X86_64",
@@ -129,10 +117,6 @@
     {
       "query_id": 5,
       "query_name": "ENDIANNESS",
-      "source_member": "endian",
-      "type_name": "TargetEndian",
-      "core_type_id": 10,
-      "runtime_prefix": "ENDIAN",
       "members": [
         {
           "name": "Little",

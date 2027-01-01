@@ -6,9 +6,9 @@
 #undef xr_realloc
 #undef xr_free
 #undef xr_strdup
-#define xr_malloc clone_test_malloc
-#define xr_calloc clone_test_calloc
-#define xr_realloc clone_test_realloc
-#define xr_free clone_test_free
-#define xr_strdup clone_test_strdup
+#define xr_malloc json_test_malloc
+#define xr_calloc json_test_calloc
+#define xr_realloc json_test_realloc
+#define xr_free json_test_free
+#define xr_strdup json_test_strdup
 #include "base/xjson.c"

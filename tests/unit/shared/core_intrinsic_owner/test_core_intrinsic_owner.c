@@ -9,7 +9,6 @@
  */
 #include "base/xchecks.h"
 #include "shared/xr_core_intrinsic.h"
-#include "shared/xr_assertion_plan.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,41 +45,15 @@ static void bounded_name_cases(void) {
 }
 
 static void generated_registry(void) {
-    char error[256];
-    CHECK(xr_core_intrinsic_registry_validate(error, sizeof(error)));
     CHECK(xr_core_intrinsic_count() == XR_CORE_BUILTIN_COUNT);
     for (size_t i = 0; i < xr_core_intrinsic_count(); i++) {
         const XrCoreIntrinsicDesc *row = xr_core_intrinsic_at(i);
-        CHECK(row && xr_core_intrinsic_descriptor_validate(row));
+        CHECK(row && row->id == (XrCoreBuiltinId)(i + 1));
         CHECK(xr_core_intrinsic_by_source_name(row->source_name,strlen(row->source_name)) == row);
         CHECK(xr_core_intrinsic_by_id(row->id) == row);
     }
     CHECK(xr_core_intrinsic_at(xr_core_intrinsic_count()) == NULL);
     CHECK(xr_core_intrinsic_by_source_name(NULL, SIZE_MAX) == NULL);
-}
-
-static void assertion_plans(void) {
-    const XrLocation site = {"assertions.xr", 2, 3, 2, 19};
-    XrAssertionPlan plan = {0};
-    CHECK(xr_assertion_plan_build(XR_CORE_BUILTIN_ASSERT, 1, site, XR_CORE_INTRINSIC_TARGET_VM,
-                                  0, &plan) == XR_ASSERTION_PLAN_OK);
-    CHECK(plan.effect == XR_CORE_INTRINSIC_EFFECT_MAY_PANIC);
-    CHECK(xr_assertion_plan_build(XR_CORE_BUILTIN_EXPECT, 2, site, XR_CORE_INTRINSIC_TARGET_VM,
-                                  0, &plan) == XR_ASSERTION_PLAN_OK);
-    CHECK(plan.effect == XR_CORE_INTRINSIC_EFFECT_THROWS_TEST_FAILURE && plan.message_operand == 1);
-    CHECK(xr_assertion_plan_build(XR_CORE_BUILTIN_EXPECT_EQUAL, 3, site, XR_CORE_INTRINSIC_TARGET_VM,
-                                  0, &plan) == XR_ASSERTION_PLAN_OK);
-    CHECK(plan.equality_authority == XR_ASSERTION_EQUALITY_LANGUAGE_DEEP && plan.message_operand == 2);
-    CHECK(xr_assertion_plan_build(XR_CORE_BUILTIN_EXPECT_THROWS, 1, site, XR_CORE_INTRINSIC_TARGET_VM,
-                                  0, &plan) == XR_ASSERTION_PLAN_OK);
-    XrAssertionFailureKind failure = XR_ASSERTION_FAILURE_COUNT;
-    CHECK(xr_assertion_classify_action_result(&plan, (XrAssertionActionOutcome){true,false}, &failure));
-    CHECK(failure == XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR);
-    CHECK(xr_assertion_classify_action_result(&plan, (XrAssertionActionOutcome){false,true}, &failure));
-    CHECK(failure == XR_ASSERTION_FAILURE_NONE);
-    CHECK(!xr_assertion_classify_action_result(&plan, (XrAssertionActionOutcome){false,false}, &failure));
-    CHECK(!xr_assertion_classify_action_result(&plan, (XrAssertionActionOutcome){true,true}, &failure));
-    CHECK(!xr_assertion_classify_action_outcome(&plan, XR_CORE_INTRINSIC_FAILURE_CHANNEL_COUNT, &failure));
 }
 
 static void bad_arguments(void) {
@@ -112,7 +85,6 @@ static void guarded_input(void) {
 
 int main(void) {
     generated_registry();
-    assertion_plans();
     bounded_name_cases();
     bad_arguments();
 #if defined(XR_OS_WINDOWS)

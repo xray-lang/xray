@@ -126,7 +126,7 @@ static void numeric_allocations(void) {
         "same_prefix_aaaa=1\nsame_prefix_aaab=2\nsame_prefix_aaac=3\n",
         "a=[0.1,1e-308,1e309,2.2250738585072014e-308,9007199254740993.0,0x7fff_ffff_ffff_ffff]\n"
     };
-    for (unsigned i = 0; i < XR_COUNTOF(sources); ++i) {
+    for (unsigned i = 0; i < sizeof(sources) / sizeof((sources)[0]); ++i) {
         size_t sites = run(sources[i],0,true);
         for (size_t failure = 1; failure <= sites; ++failure) run(sources[i],failure,true);
     }
@@ -262,7 +262,7 @@ int main(void) {
         "a=2023-02-29\n", "a=2024-01-01T24:00:00Z\n", "a=2024-01-01T00:00:00+00:60\n",
         "a=2024-01-01T00:00:00.\n", "a=07:32:00Z\n"
     };
-    for (size_t i = 0; i < XR_COUNTOF(invalid); ++i) {
+    for (size_t i = 0; i < sizeof(invalid) / sizeof((invalid)[0]); ++i) {
         size_t count = run(invalid[i], 0, false);
         for (size_t failure = 1; failure <= count; ++failure)
             run(invalid[i], failure, false);

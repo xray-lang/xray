@@ -128,7 +128,7 @@ def reserved_keywords(root):
         ("src/frontend/lexer/xkeywords.def",
          r'XR_KW\(\s*"([^"\n]+)"\s*,\s*(\d+)\s*,\s*(TK_[A-Z_]+)\s*\)'),
         ("src/shared/xr_exact_scalar_registry.def",
-         r'XR_EXACT_SCALAR\(\s*([A-Z0-9_]+),\s*\d+,\s*"([^"\n]+)"'),
+         r'XR_EXACT_SCALAR\(\s*([A-Z0-9_]+),\s*"([^"\n]+)"'),
     )
     rows = {}
     for relative, pattern in sources:

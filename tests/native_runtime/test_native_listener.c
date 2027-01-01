@@ -775,7 +775,7 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6, 
         CHECK(xrt_sched_release(batch.scheduler, batch.tasks[i].task) == XRT_MANAGED_OK);
     xrt_net_listener_close(batch.listener, 1);
     const uint64_t limit = xr_time_monotonic_ms() + 60000;
-    while (xrt_billing_finalizer_count(billing) && xr_time_monotonic_ms() < limit) xr_thread_sleep_ms(1);
+    while (xrt_billing_finalizer_count(billing) && xr_time_monotonic_ms() < limit) xr_time_sleep_ms(1);
     CHECK(xrt_billing_finalizer_count(billing) == 0);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     xr_cond_destroy(&batch.changed);

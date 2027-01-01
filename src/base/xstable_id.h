@@ -17,12 +17,7 @@
 
 #include <stdint.h>
 
-#define XR_STABLE_ID_BYTES 16
 #define XR_FINGERPRINT_BYTES 32
-
-typedef struct XrStableId {
-    uint8_t bytes[XR_STABLE_ID_BYTES];
-} XrStableId;
 
 typedef struct XrFingerprint {
     uint8_t bytes[XR_FINGERPRINT_BYTES];

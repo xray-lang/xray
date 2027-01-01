@@ -85,9 +85,6 @@ XR_FUNC void xr_compile_state_session_close(XrCompileState *state) {
     uint64_t count=atomic_fetch_sub_explicit(&state->sessions,1,memory_order_acq_rel);
     XR_CHECK(count,"Only a registered parser session can close");
 }
-XR_FUNC bool xr_compile_state_has_sessions(const XrCompileState *state) {
-    return state && atomic_load_explicit(&state->sessions,memory_order_acquire)!=0;
-}
 
 XR_FUNC XrCompileResourceStatus xr_compile_state_alloc(XrCompileState *state, size_t bytes, void **output) {
     XrCompileResourceStatus status = xr_compile_state_status(state);

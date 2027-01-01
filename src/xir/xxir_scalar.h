@@ -15,7 +15,6 @@
 #define XXIR_SCALAR_H
 
 #include "../base/xdefs.h"
-#include "../shared/xr_range_core.h"
 #include <string.h>
 
 #include "xxir_value.h"

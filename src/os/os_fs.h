@@ -40,26 +40,16 @@ typedef struct XrFsExclusiveLock { intptr_t handle; } XrFsExclusiveLock;
  * them, and mkdir follows its final component when checking an existing dir.
  * OS/libc internal storage remains outside the caller allocation domain. */
 XR_FUNC XrOsIoStatus xr_os_io_lock_exclusive(const XrOsIoPolicy *policy, const char *path, XrFsExclusiveLock *out);
-/* Unconditional cleanup does not request a fresh budget. */
-XR_FUNC int xr_fs_unlock_exclusive(XrFsExclusiveLock *lock);
 XR_FUNC XrOsIoStatus xr_os_io_stat(const XrOsIoPolicy *policy, const char *path, XrFsStat *out);
-XR_FUNC XrOsIoStatus xr_os_io_exists(const XrOsIoPolicy *policy, const char *path, bool *out);
 XR_FUNC XrOsIoStatus xr_os_io_is_file(const XrOsIoPolicy *policy, const char *path, bool *out);
-XR_FUNC XrOsIoStatus xr_os_io_is_dir(const XrOsIoPolicy *policy, const char *path, bool *out);
 XR_FUNC XrOsIoStatus xr_os_io_mkdir(const XrOsIoPolicy *policy, const char *path, unsigned int mode);
 XR_FUNC XrOsIoStatus xr_os_io_remove(const XrOsIoPolicy *policy, const char *path);
-XR_FUNC XrOsIoStatus xr_os_io_rename(const XrOsIoPolicy *policy, const char *old_path, const char *new_path);
 /* Exact regular-file snapshot: reject oversized files, short reads or growth.
  * Empty success owns a one-byte allocation. Release through the same policy. */
 XR_FUNC XrOsIoStatus xr_os_io_read_regular_file(const XrOsIoPolicy *policy, const char *path,
     size_t max_size, uint8_t **out_bytes, size_t *out_size);
 XR_FUNC XrOsIoStatus xr_os_io_write_new_file_sync(const XrOsIoPolicy *policy, const char *path,
     const uint8_t *data, size_t size);
-/* OK consumes temp, EXISTS leaves it untouched. */
-XR_FUNC XrOsIoStatus xr_os_io_publish_noreplace(const XrOsIoPolicy *policy, const char *temp_path, const char *final_path);
-/* Windows returns UNSUPPORTED for a portable directory-flush contract. */
-XR_FUNC XrOsIoStatus xr_os_io_sync_directory(const XrOsIoPolicy *policy, const char *path);
-XR_FUNC XrOsIoStatus xr_os_io_touch(const XrOsIoPolicy *policy, const char *path);
 XR_FUNC XrOsIoStatus xr_os_io_realpath(const XrOsIoPolicy *policy, const char *path, char *out, size_t out_size);
 XR_FUNC XrOsIoStatus xr_os_io_getcwd(const XrOsIoPolicy *policy, char *out, size_t out_size);
 /* Optional current borrows policy.context synchronously at entry and directly

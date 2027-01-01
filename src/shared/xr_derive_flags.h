@@ -22,8 +22,4 @@ enum {
     XR_DERIVE_ORD = 1u << 5,
 };
 
-#define XR_DERIVE_KNOWN_MASK                                                                       \
-    ((uint32_t) (XR_DERIVE_INSPECT | XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_HASH |              \
-                 XR_DERIVE_CLONE | XR_DERIVE_ORD))
-
 #endif  // XR_DERIVE_FLAGS_H

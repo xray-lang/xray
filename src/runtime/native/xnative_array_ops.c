@@ -17,8 +17,6 @@
 #include "base/xchecks.h"
 #include "os/os_random.h"
 #include "shared/xr_byte_compare_core.h"
-#include "shared/xr_byte_array_append_core.h"
-#include "shared/xr_byte_array_repeat_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_text_kernel.h"
 #include <string.h>
@@ -92,20 +90,30 @@ static void array_store_scalar(unsigned char *destination, const XrtArrayItem *i
     default: XR_CHECK(false, "only an admitted scalar item reaches scalar storage"); break;
     }
 }
+/* The checked extent fits the capacity. Copying what this call has already written
+ * doubles the run each time, and no single copy overlaps itself. */
 static void array_repeat_bytes(XrtArrayBacking *array, size_t prefix, const XrtArrayUpdate *update) {
-    XrByteArrayRepeatView view = {array->elements, (int64_t)prefix, (int64_t)array->capacity, XR_ELEM_U8, true};
-    XrByteArrayRepeatResult result = xr_byte_array_repeat_tail_core(&view,
-        update->index, update->item.value.i64, NULL, NULL);
-    XR_CHECK(result.status == XR_BYTE_ARRAY_REPEAT_OK, "checked repeat range fits the backing");
+    const size_t distance = (size_t)update->index, count = (size_t)update->item.value.i64;
+    XR_CHECK(distance && distance <= prefix && count <= array->capacity - prefix,
+        "checked repeat range fits the backing");
+    unsigned char *run = array->elements + prefix;
+    if (distance == 1) {
+        memset(run, run[-1], count);
+        return;
+    }
+    size_t copied = distance < count ? distance : count;
+    memcpy(run, run - distance, copied);
+    while (copied < count) {
+        const size_t part = copied < count - copied ? copied : count - copied;
+        memcpy(run + copied, run, part);
+        copied += part;
+    }
 }
 /* Both byte extents fit the capacity. The source may be the Array itself. */
 static void array_append_bytes(XrtArrayBacking *array, size_t prefix, const XrtArrayUpdate *update) {
     const XrtArrayBacking *source = (const XrtArrayBacking *)update->item.value.bytes;
-    XrByteArrayAppendView view = {array->elements, (int64_t)prefix, (int64_t)array->capacity,
-        XR_ELEM_U8, true, array};
-    XrByteArrayAppendResult result = xr_byte_array_append_core(&view, source->elements,
-        (int64_t)source->length, XR_ELEM_U8, source, NULL, NULL);
-    XR_CHECK(result.status == XR_BYTE_ARRAY_APPEND_OK, "checked append bytes fit the backing");
+    XR_CHECK(source->length <= array->capacity - prefix, "checked append bytes fit the backing");
+    if (source->length) memmove(array->elements + prefix, source->elements, source->length);
 }
 static XrtManagedStatus array_finish(XrtManagedPending *pending, XrtManagedStatus status, XrtManagedHeader **empty) {
     if (status == XRT_MANAGED_OK) status = xrt_managed_commit(pending, empty);

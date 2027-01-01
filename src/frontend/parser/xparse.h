@@ -82,7 +82,7 @@ typedef struct XrParseArgumentSyntax {
 } XrParseArgumentSyntax;
 typedef struct XrParseCallSyntax {
     const AstNode *node, *callee;
-    XrNameSpan opening, closing;
+    XrNameSpan closing;
     const XrNameSpan *boundaries;
     size_t boundary_count;
     const XrParseArgumentSyntax *arguments;

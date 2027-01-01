@@ -85,7 +85,7 @@ static void assert_steps(const uint8_t *data, size_t len, const size_t *consumed
     size_t pos = 0;
     for (size_t i = 0; i < count; i++) {
         ASSERT_TRUE(pos < len);
-        XrUtf8Step step = xr_utf8_decode_step(data + pos, len - pos);
+        XrUtf8Step step = xr_utf8_core_decode_step(data + pos, len - pos);
         ASSERT_EQ_UINT(step.consumed, consumed[i]);
         if (i + 1 == count)
             ASSERT_EQ_INT(step.error, XR_UTF8_OK);

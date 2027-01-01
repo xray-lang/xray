@@ -1600,7 +1600,7 @@ XR_FUNC AstNode *xr_parse_call_with_types(Parser *parser, AstNode *callee,
     call->end_column = closing.column + closing.length;
     if (parser->call_syntax_callback && opening.type == TK_LPAREN && closing.type == TK_RPAREN &&
         reads_cleanly(parser, begin)) {
-        XrParseCallSyntax syntax = {.node=call,.callee=callee,.opening={opening.line, opening.column},
+        XrParseCallSyntax syntax = {.node=call,.callee=callee,
             .closing={closing.line, closing.column},.boundaries=boundaries,.boundary_count=(size_t)boundary_count,
             .arguments=argument_syntax,.argument_count=(size_t)syntax_count};
         XrCompileResourceStatus status = parser->call_syntax_callback(parser->call_syntax_data, &syntax);

@@ -156,28 +156,6 @@ XR_FUNC bool xr_json_cursor_string(XrJsonCursor *json, size_t limit, const char 
         write += bytes;
     }
 }
-XR_FUNC bool xr_json_cursor_u64(XrJsonCursor *json, uint64_t *output) {
-    if (json->status != XR_JSON_CURSOR_OK) return false;
-    uint8_t peek = 0;
-    if (!xr_json_cursor_space(json) || !xr_json_cursor_peek(json, &peek) ||
-        peek < '0' || peek > '9') return xr_json_cursor_fail(json, XR_JSON_CURSOR_INVALID);
-    bool zero = peek == '0';
-    uint64_t value = 0;
-    uint32_t digits = 0;
-    while (json->cursor != json->end) {
-        if (!xr_json_cursor_peek(json, &peek)) return false;
-        if (peek < '0' || peek > '9') break;
-        uint8_t byte = 0;
-        if (!xr_json_cursor_byte(json, &byte)) return false;
-        if (zero && digits) return xr_json_cursor_fail(json, XR_JSON_CURSOR_INVALID);
-        uint32_t digit = byte - '0';
-        if (value > (UINT64_MAX - digit) / 10) return xr_json_cursor_fail(json, XR_JSON_CURSOR_BUDGET);
-        value = value * 10 + digit;
-        ++digits;
-    }
-    *output = value;
-    return true;
-}
 XR_FUNC bool xr_json_cursor_key(XrJsonCursor *json, const char *const *names, uint32_t count,
     uint64_t *seen, uint32_t *ordinal) {
     if (json->status != XR_JSON_CURSOR_OK) return false;

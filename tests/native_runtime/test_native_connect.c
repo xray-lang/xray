@@ -20,6 +20,7 @@
 #include "xray_native_values.h"
 #include "slot_support.h"
 #include "proven_rejection.h"
+#include "receive_within.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +69,7 @@ static void wait_for_probe(Probe *probe) {
         xr_mutex_unlock(&probe->lock);
     } else {
         CHECK(probe->mode == DEADLINE);
-        while (xr_time_monotonic_ms() < probe->deadline) xr_thread_sleep_ms(1);
+        while (xr_time_monotonic_ms() < probe->deadline) xr_time_sleep_ms(1);
     }
 }
 

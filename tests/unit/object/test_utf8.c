@@ -134,98 +134,6 @@ TEST(utf8_roundtrip) {
     }
 }
 
-/* ========== String Length Tests ========== */
-
-TEST(utf8_strlen_ascii) {
-    const char *s = "Hello";
-    size_t len = xr_utf8_strlen(s, strlen(s));
-    ASSERT_EQ_INT(len, 5);
-}
-
-TEST(utf8_strlen_mixed) {
-    // "Hello中文" = 5 ASCII + 2 Chinese = 7 chars
-    const char *s = "Hello\xE4\xB8\xAD\xE6\x96\x87";
-    size_t len = xr_utf8_strlen(s, strlen(s));
-    ASSERT_EQ_INT(len, 7);
-}
-
-TEST(utf8_strlen_emoji) {
-    // "Hi😀" = 2 ASCII + 1 emoji = 3 chars
-    const char *s = "Hi\xF0\x9F\x98\x80";
-    size_t len = xr_utf8_strlen(s, strlen(s));
-    ASSERT_EQ_INT(len, 3);
-}
-
-TEST(utf8_strlen_empty) {
-    size_t len = xr_utf8_strlen("", 0);
-    ASSERT_EQ_INT(len, 0);
-}
-
-/* ========== Index Conversion Tests ========== */
-
-TEST(utf8_index_to_offset_ascii) {
-    const char *s = "Hello";
-    size_t len = strlen(s);
-
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 0), 0);
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 2), 2);
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 5), 5);
-}
-
-TEST(utf8_index_to_offset_multibyte) {
-    // "中文Hi" = 中(3) + 文(3) + H(1) + i(1) = 8 bytes
-    const char *s = "\xE4\xB8\xAD\xE6\x96\x87Hi";
-    size_t len = strlen(s);
-
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 0), 0);  // 中
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 1), 3);  // 文
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 2), 6);  // H
-    ASSERT_EQ_INT(xr_utf8_index_to_offset(s, len, 3), 7);  // i
-}
-
-TEST(utf8_offset_to_index_ascii) {
-    const char *s = "Hello";
-    size_t len = strlen(s);
-
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 0), 0);
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 2), 2);
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 5), 5);
-}
-
-TEST(utf8_offset_to_index_multibyte) {
-    // "中文Hi"
-    const char *s = "\xE4\xB8\xAD\xE6\x96\x87Hi";
-    size_t len = strlen(s);
-
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 0), 0);  // start of 中
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 3), 1);  // start of 文
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 6), 2);  // start of H
-    ASSERT_EQ_INT(xr_utf8_offset_to_index(s, len, 7), 3);  // start of i
-}
-
-/* ========== Char At Tests ========== */
-
-TEST(utf8_char_at) {
-    // "A中B"
-    const char *s = "A\xE4\xB8\xAD"
-                    "B";
-    size_t len = strlen(s);
-    uint32_t cp;
-    size_t pos;
-
-    ASSERT_TRUE(xr_utf8_rune_at(s, len, 0, &cp, &pos));
-    ASSERT_EQ_INT(cp, 'A');
-    ASSERT_EQ_INT(pos, 0);
-
-    ASSERT_TRUE(xr_utf8_rune_at(s, len, 1, &cp, &pos));
-    ASSERT_EQ_INT(cp, 0x4E2D);  // 中
-    ASSERT_EQ_INT(pos, 1);
-
-    ASSERT_TRUE(xr_utf8_rune_at(s, len, 2, &cp, &pos));
-    ASSERT_EQ_INT(cp, 'B');
-    ASSERT_EQ_INT(pos, 4);
-}
-
 /* ========== Validation Tests ========== */
 
 TEST(utf8_validate_valid) {
@@ -244,27 +152,7 @@ TEST(utf8_validate_invalid) {
     ASSERT_FALSE(xr_utf8_validate("\xC0\x80", 2));
 }
 
-/* ========== Char Size Tests ========== */
-
-TEST(utf8_char_size) {
-    ASSERT_EQ_INT(xr_utf8_rune_size(0x00), 1);  // ASCII
-    ASSERT_EQ_INT(xr_utf8_rune_size(0x7F), 1);  // ASCII
-    ASSERT_EQ_INT(xr_utf8_rune_size(0xC3), 2);  // 2-byte start
-    ASSERT_EQ_INT(xr_utf8_rune_size(0xE4), 3);  // 3-byte start
-    ASSERT_EQ_INT(xr_utf8_rune_size(0xF0), 4);  // 4-byte start
-}
-
-TEST(utf8_encode_size) {
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x00), 1);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x7F), 1);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x80), 2);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x7FF), 2);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x800), 3);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0xFFFF), 3);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x10000), 4);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x10FFFF), 4);
-    ASSERT_EQ_INT(xr_utf8_encode_size(0x110000), 0);  // invalid
-}
+/* ========== Byte classes ========== */
 
 TEST(utf8_is_continuation) {
     ASSERT_TRUE(xr_utf8_is_continuation(0x80));
@@ -292,28 +180,11 @@ static void run_all_tests(void) {
     RUN_TEST_SUITE("Roundtrip");
     RUN_TEST(utf8_roundtrip);
 
-    RUN_TEST_SUITE("String Length");
-    RUN_TEST(utf8_strlen_ascii);
-    RUN_TEST(utf8_strlen_mixed);
-    RUN_TEST(utf8_strlen_emoji);
-    RUN_TEST(utf8_strlen_empty);
-
-    RUN_TEST_SUITE("Index Conversion");
-    RUN_TEST(utf8_index_to_offset_ascii);
-    RUN_TEST(utf8_index_to_offset_multibyte);
-    RUN_TEST(utf8_offset_to_index_ascii);
-    RUN_TEST(utf8_offset_to_index_multibyte);
-
-    RUN_TEST_SUITE("Char At");
-    RUN_TEST(utf8_char_at);
-
     RUN_TEST_SUITE("Validation");
     RUN_TEST(utf8_validate_valid);
     RUN_TEST(utf8_validate_invalid);
 
-    RUN_TEST_SUITE("Size Functions");
-    RUN_TEST(utf8_char_size);
-    RUN_TEST(utf8_encode_size);
+    RUN_TEST_SUITE("Byte classes");
     RUN_TEST(utf8_is_continuation);
 }
 

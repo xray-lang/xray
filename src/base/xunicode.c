@@ -565,11 +565,3 @@ bool xr_unicode_is_property(uint32_t cp, XrUnicodeProperty prop) {
 
     return false;
 }
-
-const char *xr_unicode_property_name(XrUnicodeProperty prop) {
-    for (const PropertyEntry *e = property_table; e->name != NULL; e++) {
-        if (e->prop == prop)
-            return e->name;
-    }
-    return "Unknown";
-}

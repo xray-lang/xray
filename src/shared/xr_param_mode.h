@@ -30,10 +30,6 @@ static inline bool xr_param_mode_is_valid(XrParamMode mode) {
     return mode == XR_PARAM_READ || mode == XR_PARAM_REF || mode == XR_PARAM_MOVE;
 }
 
-static inline bool xr_param_mode_is_borrow(XrParamMode mode) {
-    return mode == XR_PARAM_REF;
-}
-
 static inline const char *xr_param_mode_label(XrParamMode mode) {
     switch (mode) {
         case XR_PARAM_READ:
@@ -54,19 +50,6 @@ static inline bool xr_call_arg_access_is_valid(XrCallArgAccess access) {
 /* Whether the call can write the place that the argument names. */
 static inline bool xr_call_arg_access_lends(XrCallArgAccess access) {
     return access == XR_CALL_ARG_REF || access == XR_CALL_ARG_LENT;
-}
-
-static inline const char *xr_call_arg_access_label(XrCallArgAccess access) {
-    switch (access) {
-        case XR_CALL_ARG_PLAIN:
-            return "plain";
-        case XR_CALL_ARG_REF:
-            return "ref";
-        case XR_CALL_ARG_MOVE:
-            return "move";
-        default:
-            return "invalid";
-    }
 }
 
 #endif /* XR_PARAM_MODE_H */

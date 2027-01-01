@@ -127,7 +127,7 @@ static void observe_file_enter(void *context) {
     uint64_t start = xr_time_monotonic_ns();
     while (xrt_sched_monitor_rounds(s) - rounds < 3) {
         CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
-        xr_thread_sleep_ms(1);
+        xr_time_sleep_ms(1);
     }
     CHECK(xrt_sched_threads(s) == 1);
     xrt_billing_owner_fail_after(s->billing, SIZE_MAX);

@@ -8,7 +8,6 @@
 #include "proven_rejection.h"
 #include "../vm/vm_death.h"
 #include "os/os_time.h"
-#include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
@@ -955,7 +954,7 @@ static XrtTaskStep main_probe_background(void *context, uint32_t role, const int
     const uint64_t start = xr_time_monotonic_ns();
     while (!xrt_sched_suspensions(xrt_execution_tasks())) {
         CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
-        xr_thread_sleep_ms(1);
+        xr_time_sleep_ms(1);
     }
     CHECK(atomic_load(&probe->visits) == 1);
     atomic_fetch_add(&probe->visits, 1u);
@@ -1087,9 +1086,9 @@ static void *idle_monitor_observe(void *context) {
     IdleMonitorObserver *observer = context;
     uint64_t first, last;
     while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire) ||
-            !xrt_sched_monitor_parked_rounds(observer->scheduler, &first)) xr_thread_sleep_ms(1);
+            !xrt_sched_monitor_parked_rounds(observer->scheduler, &first)) xr_time_sleep_ms(1);
     CHECK(first && xrt_sched_timer_pending(observer->scheduler));
-    xr_thread_sleep_ms(200);
+    xr_time_sleep_ms(200);
     CHECK(xrt_sched_monitor_parked_rounds(observer->scheduler, &last));
     observer->window = last - first;
     CHECK(xrt_sched_timer_pending(observer->scheduler));
@@ -1964,13 +1963,13 @@ static void blocking_peer_handoff(void *context) {
         uint64_t start = xr_time_monotonic_ns();
         while (xrt_sched_monitor_rounds(s) < 3) {
             CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
-            xr_thread_sleep_ms(1);
+            xr_time_sleep_ms(1);
         }
         CHECK(!atomic_load(&probe.ran) && xrt_sched_threads(s) == 1);
         xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
         while (!atomic_load(&probe.ran)) {
             CHECK(xr_time_monotonic_ns() - start < UINT64_C(60000000000));
-            xr_thread_sleep_ms(1);
+            xr_time_sleep_ms(1);
         }
         CHECK(xrt_sched_threads(s) == 2);
     }
@@ -2066,7 +2065,7 @@ static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int6
     if (!role) {
         XrtBlockingCall call = {.operation="probe_wait",.source_id=1};
         uint64_t thread = xr_thread_current_id();
-        while (!atomic_load(&probe->turns)) xr_thread_sleep_ms(1);
+        while (!atomic_load(&probe->turns)) xr_time_sleep_ms(1);
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,0);
         xrt_blocking_enter(&call);
         CHECK(call.core);
@@ -2083,7 +2082,7 @@ static XrtTaskStep main_pressure_turn(void *context, uint32_t role, const int64_
     (void)args;
     MainPressureProbe *probe = context;
     CHECK(!count && xrt_native_task_is_main() && role == atomic_fetch_add(&probe->turns,1));
-    while (role && !atomic_load(&probe->entered)) xr_thread_sleep_ms(1);
+    while (role && !atomic_load(&probe->entered)) xr_time_sleep_ms(1);
     if (role == 2) {
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,SIZE_MAX);
         xr_mutex_lock(&probe->waiting.lock);
@@ -2245,7 +2244,7 @@ static void default_workers(void) {
     CHECK(xrt_sched_default_workers(8u, 1u) == 2u);
     CHECK(xrt_sched_default_workers(8u, 3u) == 3u);
     CHECK(xrt_sched_default_workers(8u, 8u) == 8u);
-    CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
+    CHECK(xrt_sched_default_workers(256u, 200u) == XRT_MAX_WORKERS);
 }
 
 void test_sched_resolver(const XrtSourceLocation *);

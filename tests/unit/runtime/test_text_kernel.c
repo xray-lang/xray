@@ -12,11 +12,11 @@
  * every executor compiles, so its correctness cannot be inferred from two
  * executors agreeing with each other.  These checks use answers written down
  * independently of any executor: UTF-8 forms from RFC 3629, the exact decimal
- * rendering of i64 extremes, UTF-8 encodings computed by hand, and the
- * measured/rendered group sizes of hostile operand lists.
+ * rendering of i64 extremes, and UTF-8 encodings computed by hand.
  */
 
 #include "shared/xr_text_kernel.h"
+#include "shared/xr_utf8_core.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +29,10 @@
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+
+static int utf8_is_valid(const uint8_t *bytes, size_t size) {
+    return xr_utf8_core_scan_strict(bytes, size).error == XR_UTF8_OK;
+}
 
 typedef struct Utf8Case {
     const char *label;
@@ -74,14 +78,13 @@ static void test_utf8_admission(void) {
     };
     for (size_t index = 0u; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         const Utf8Case *entry = &cases[index];
-        int valid = xr_text_utf8_is_valid(entry->bytes, entry->size);
+        int valid = utf8_is_valid(entry->bytes, entry->size);
         if (valid != entry->valid)
             fprintf(stderr, "utf8 case %s: expected %d got %d\n", entry->label, entry->valid,
                     valid);
         REQUIRE(valid == entry->valid);
     }
-    REQUIRE(xr_text_utf8_is_valid(NULL, 0u));
-    REQUIRE(!xr_text_utf8_is_valid(NULL, 1u));
+    REQUIRE(utf8_is_valid(NULL, 0u));
 }
 
 static void test_rune_admission_and_encoding(void) {
@@ -116,9 +119,9 @@ static void test_rune_admission_and_encoding(void) {
         REQUIRE(xr_text_encode_rune(cases[index].rune, NULL) == cases[index].size);
         REQUIRE(xr_text_encode_rune(cases[index].rune, out) == cases[index].size);
         REQUIRE(memcmp(out, cases[index].encoded, cases[index].size) == 0);
-        /* Every encoding the kernel produces is admitted by its own validator. */
+        /* Every encoding the kernel produces is admitted by the strict validator. */
         if (cases[index].scalar)
-            REQUIRE(xr_text_utf8_is_valid(out, cases[index].size));
+            REQUIRE(utf8_is_valid(out, cases[index].size));
     }
 }
 
@@ -146,12 +149,6 @@ static void test_i64_display(void) {
         REQUIRE(memcmp(out, cases[index].text, expected) == 0);
         REQUIRE(out[expected] == 0xAA);
     }
-    uint8_t out[XR_TEXT_BOOL_DISPLAY_MAX];
-    REQUIRE(xr_text_display_bool(1, NULL) == 4u);
-    REQUIRE(xr_text_display_bool(0, NULL) == 5u);
-    REQUIRE(xr_text_display_bool(1, out) == 4u && memcmp(out, "true", 4u) == 0);
-    REQUIRE(xr_text_display_bool(0, out) == 5u && memcmp(out, "false", 5u) == 0);
-    REQUIRE(xr_text_display_bool(42, out) == 4u && memcmp(out, "true", 4u) == 0);
 }
 
 static void test_cached_scalar_count(void) {
@@ -163,7 +160,7 @@ static void test_cached_scalar_count(void) {
     REQUIRE(xr_text_scalar_count(NULL, 0u) == 0u);
     for (size_t index = 0u; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         const uint8_t *bytes = (const uint8_t *)cases[index].bytes;
-        REQUIRE(xr_text_utf8_is_valid(bytes, cases[index].size));
+        REQUIRE(utf8_is_valid(bytes, cases[index].size));
         REQUIRE(xr_text_scalar_count(bytes, cases[index].size) == cases[index].count);
     }
 }
@@ -183,19 +180,9 @@ static void test_u64_display(void) {
         REQUIRE(memcmp(out + 1u, cases[index].text, expected) == 0);
         REQUIRE(out[0] == 0xAA && out[expected + 1u] == 0xAA);
     }
-    XrTextDisplayOperand operands[2] = {
-        {.kind = XR_TEXT_DISPLAY_I64, .i64 = INT64_MIN},
-        {.kind = XR_TEXT_DISPLAY_U64, .u64 = UINT64_MAX},
-    };
-    static const char expected[] = "-9223372036854775808 18446744073709551615\n";
-    uint8_t line[sizeof(expected)] = {0};
-    int ok = 0;
-    REQUIRE(xr_text_group_size(operands, 2u, &ok) == sizeof(expected) - 1u && ok);
-    REQUIRE(xr_text_group_render(operands, 2u, line) == sizeof(expected) - 1u);
-    REQUIRE(memcmp(line, expected, sizeof(expected)) == 0);
 }
 
-static void test_compare_and_predicates(void) {
+static void test_compare(void) {
     static const uint8_t a[] = {'a'};
     static const uint8_t ab[] = {'a', 'b'};
     static const uint8_t abc[] = {'a', 'b', 'c'};
@@ -215,132 +202,6 @@ static void test_compare_and_predicates(void) {
     /* An embedded NUL is an ordinary byte, not a terminator. */
     REQUIRE(xr_text_compare(nul_a, 2u, a, 1u) == -1);
     REQUIRE(xr_text_compare(nul_a, 2u, nul_a, 2u) == 0);
-    static const int orders[] = {-1, 0, 1};
-    static const int expected[3][6] = {
-        /* eq ne lt le gt ge */
-        {0, 1, 1, 1, 0, 0},
-        {1, 0, 0, 1, 0, 1},
-        {0, 1, 0, 0, 1, 1},
-    };
-    for (size_t order = 0u; order < 3u; ++order)
-        for (uint32_t predicate = 0u; predicate < 6u; ++predicate)
-            REQUIRE(xr_text_predicate(orders[order], predicate) == expected[order][predicate]);
-    REQUIRE(xr_text_predicate(0, 6u) == 0);
-    REQUIRE(xr_text_predicate(0, UINT32_MAX) == 0);
-}
-
-static void test_concat(void) {
-    static const uint8_t left[] = {'a', 'b'};
-    static const uint8_t right[] = {0xE4, 0xB8, 0x96};
-    uint8_t out[5];
-    int ok = 0;
-    REQUIRE(xr_text_concat_size(2u, 3u, &ok) == 5u && ok == 1);
-    REQUIRE(xr_text_concat_size(0u, 0u, &ok) == 0u && ok == 1);
-    REQUIRE(xr_text_concat_size(SIZE_MAX, 1u, &ok) == 0u && ok == 0);
-    REQUIRE(xr_text_concat_size(SIZE_MAX - 1u, 1u, &ok) == SIZE_MAX && ok == 1);
-    xr_text_concat(left, 2u, right, 3u, out);
-    REQUIRE(memcmp(out, "ab\xE4\xB8\x96", 5u) == 0);
-    xr_text_concat(NULL, 0u, right, 3u, out);
-    REQUIRE(memcmp(out, right, 3u) == 0);
-    xr_text_concat(left, 2u, NULL, 0u, out);
-    REQUIRE(memcmp(out, left, 2u) == 0);
-}
-
-static void test_output_group(void) {
-    static const uint8_t text[] = {'x', ' ', 'y'};
-    static const char expected[] = "-5 true x y \xF0\x9F\x98\x80 \n";
-    XrTextDisplayOperand operands[5];
-    XrTextDisplayOperand hostile;
-    XrTextDisplayOperand huge[2];
-    uint8_t line[64];
-    size_t size;
-    int ok = 0;
-    memset(operands, 0, sizeof(operands));
-    operands[0].kind = XR_TEXT_DISPLAY_I64;
-    operands[0].i64 = -5;
-    operands[1].kind = XR_TEXT_DISPLAY_BOOL;
-    operands[1].boolean = 1;
-    operands[2].kind = XR_TEXT_DISPLAY_STRING;
-    operands[2].bytes = text;
-    operands[2].size = sizeof(text);
-    operands[3].kind = XR_TEXT_DISPLAY_RUNE;
-    operands[3].rune = 0x1F600u;
-    operands[4].kind = XR_TEXT_DISPLAY_STRING;
-    operands[4].bytes = NULL;
-    operands[4].size = 0u;
-    size = xr_text_group_size(operands, 5u, &ok);
-    REQUIRE(ok == 1 && size == sizeof(expected) - 1u);
-    REQUIRE(xr_text_group_render(operands, 5u, line) == size);
-    REQUIRE(memcmp(line, expected, size) == 0);
-
-    /* An empty group is exactly one line feed. */
-    REQUIRE(xr_text_group_size(NULL, 0u, &ok) == 1u && ok == 1);
-    REQUIRE(xr_text_group_render(NULL, 0u, line) == 1u && line[0] == '\n');
-
-    /* A single empty string renders as an empty line, not as nothing. */
-    REQUIRE(xr_text_group_size(&operands[4], 1u, &ok) == 1u && ok == 1);
-
-    /* Undisplayable kinds and non-scalar runes are refused, not rendered. */
-    memset(&hostile, 0, sizeof(hostile));
-    hostile.kind = 99u;
-    REQUIRE(xr_text_group_size(&hostile, 1u, &ok) == 0u && ok == 0);
-    hostile.kind = XR_TEXT_DISPLAY_RUNE;
-    hostile.rune = 0xD800u;
-    REQUIRE(xr_text_group_size(&hostile, 1u, &ok) == 0u && ok == 0);
-    hostile.rune = 0x110000u;
-    REQUIRE(xr_text_group_size(&hostile, 1u, &ok) == 0u && ok == 0);
-
-    /* Size accounting refuses overflow instead of wrapping: the measured
-     * total may reach SIZE_MAX exactly, and one byte more is refused.  Only
-     * sizes are inspected here; measuring never touches operand bytes. */
-    memset(huge, 0, sizeof(huge));
-    huge[0].kind = XR_TEXT_DISPLAY_STRING;
-    huge[0].bytes = text;
-    huge[0].size = SIZE_MAX - 3u;
-    huge[1].kind = XR_TEXT_DISPLAY_STRING;
-    huge[1].bytes = text;
-    huge[1].size = 1u;
-    REQUIRE(xr_text_group_size(huge, 2u, &ok) == SIZE_MAX && ok == 1);
-    huge[1].size = 2u;
-    REQUIRE(xr_text_group_size(huge, 2u, &ok) == 0u && ok == 0);
-    huge[0].size = SIZE_MAX;
-    REQUIRE(xr_text_group_size(huge, 1u, &ok) == 0u && ok == 0);
-}
-
-static void test_f64_display(void) {
-    static const struct { double value; const char *expected; } cases[] = {
-        {0.0, "0.0"}, {-0.0, "-0.0"}, {1.0, "1.0"}, {1.5, "1.5"},
-        {1e-7, "1e-07"}, {1e20, "1e+20"},
-        {1.2345678901234567, "1.23456789012346"},
-    };
-    for (size_t index = 0u; index < sizeof(cases) / sizeof(cases[0]); ++index) {
-        XrTextDisplayOperand operand = {0};
-        operand.kind = XR_TEXT_DISPLAY_F64;
-        operand.f64 = cases[index].value;
-        uint8_t output[34];
-        memset(output, 0xa5, sizeof(output));
-        size_t expected = strlen(cases[index].expected);
-        REQUIRE(xr_format_float(NULL, 0u, cases[index].value) == (int)expected);
-        for (size_t capacity = 0u; capacity <= expected + 2u; ++capacity) {
-            unsigned char bounded[34];
-            memset(bounded, 0xa5, sizeof(bounded));
-            REQUIRE(xr_format_float((char *)bounded + 1u, capacity, cases[index].value) == (int)expected);
-            REQUIRE(bounded[0] == 0xa5 && bounded[capacity + 1u] == 0xa5);
-            if (capacity) {
-                size_t copied = expected < capacity - 1u ? expected : capacity - 1u;
-                REQUIRE(memcmp(bounded + 1u, cases[index].expected, copied) == 0);
-                REQUIRE(bounded[copied + 1u] == 0);
-            } else REQUIRE(bounded[1] == 0xa5);
-        }
-        REQUIRE(xr_text_display_operand(&operand, NULL) == expected);
-        REQUIRE(xr_text_display_operand(&operand, output + 1u) == expected);
-        REQUIRE(memcmp(output + 1u, cases[index].expected, expected) == 0);
-        REQUIRE(output[0] == 0xa5 && output[expected + 1u] == 0xa5);
-        int ok = 0;
-        REQUIRE(xr_text_group_size(&operand, 1u, &ok) == expected + 1u && ok);
-        REQUIRE(xr_text_group_render(&operand, 1u, output) == expected + 1u);
-        REQUIRE(output[expected] == '\n');
-    }
 }
 
 /* Every pair of boundaries is reached from the other in both directions, over
@@ -373,7 +234,7 @@ static void test_scalar_ranges(void) {
         0x00, 0x65, 0xcc, 0x81,
     };
     static const size_t boundaries[] = {0u, 1u, 3u, 6u, 10u, 11u, 12u, 14u};
-    REQUIRE(xr_text_utf8_is_valid(bytes, sizeof(bytes)));
+    REQUIRE(utf8_is_valid(bytes, sizeof(bytes)));
     for (int64_t start = 0; start <= 7; ++start) {
         for (int64_t end = start; end <= 7; ++end) {
             size_t offset = SIZE_MAX, length = SIZE_MAX;
@@ -409,10 +270,7 @@ int main(void) {
     test_i64_display();
     test_u64_display();
     test_cached_scalar_count();
-    test_compare_and_predicates();
-    test_concat();
-    test_output_group();
-    test_f64_display();
+    test_compare();
     puts("text kernel: PASS");
     return 0;
 }

@@ -91,18 +91,8 @@ XR_FUNC bool xr_unicode_property_ranges(XrUnicodeProperty prop, const XrUnicodeR
 // Check if codepoint has property (uses binary search)
 XR_FUNC bool xr_unicode_is_property(uint32_t cp, XrUnicodeProperty prop);
 
-// Get property name (for debug)
-XR_FUNC const char *xr_unicode_property_name(XrUnicodeProperty prop);
-
 /* ========== Fast Path Classification ========== */
 // ASCII fast path O(1), non-ASCII falls back to range table O(log n)
-
-static inline bool xr_unicode_is_letter(uint32_t cp) {
-    if (cp < 0x80) {
-        return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
-    }
-    return xr_unicode_is_property(cp, XR_UP_L);
-}
 
 static inline bool xr_unicode_is_upper(uint32_t cp) {
     if (cp < 0x80) {
@@ -111,58 +101,12 @@ static inline bool xr_unicode_is_upper(uint32_t cp) {
     return xr_unicode_is_property(cp, XR_UP_Lu);
 }
 
-static inline bool xr_unicode_is_lower(uint32_t cp) {
-    if (cp < 0x80) {
-        return cp >= 'a' && cp <= 'z';
-    }
-    return xr_unicode_is_property(cp, XR_UP_Ll);
-}
-
-static inline bool xr_unicode_is_number(uint32_t cp) {
-    if (cp < 0x80) {
-        return cp >= '0' && cp <= '9';
-    }
-    return xr_unicode_is_property(cp, XR_UP_Nd);
-}
-
-static inline bool xr_unicode_is_alnum(uint32_t cp) {
-    if (cp < 0x80) {
-        return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || (cp >= '0' && cp <= '9');
-    }
-    return xr_unicode_is_property(cp, XR_UP_L) || xr_unicode_is_property(cp, XR_UP_Nd);
-}
-
 static inline bool xr_unicode_is_whitespace(uint32_t cp) {
     if (cp < 0x80) {
         return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v';
     }
     // White_Space also contains NEXT LINE, the non-ASCII control U+0085.
     return cp == 0x85 || xr_unicode_is_property(cp, XR_UP_Z);
-}
-
-static inline bool xr_unicode_is_punct(uint32_t cp) {
-    if (cp < 0x80) {
-        return (cp >= 0x21 && cp <= 0x2F) ||  // !"#$%&'()*+,-./
-               (cp >= 0x3A && cp <= 0x40) ||  // :;<=>?@
-               (cp >= 0x5B && cp <= 0x60) ||  // [\]^_`
-               (cp >= 0x7B && cp <= 0x7E);    // {|}~
-    }
-    return xr_unicode_is_property(cp, XR_UP_P);
-}
-
-/* ========== Case Conversion ========== */
-// ASCII only for now, full Unicode would need case mapping tables
-
-static inline uint32_t xr_unicode_toupper(uint32_t cp) {
-    if (cp >= 'a' && cp <= 'z')
-        return cp - 32;
-    return cp;
-}
-
-static inline uint32_t xr_unicode_tolower(uint32_t cp) {
-    if (cp >= 'A' && cp <= 'Z')
-        return cp + 32;
-    return cp;
 }
 
 #endif  // XUNICODE_H

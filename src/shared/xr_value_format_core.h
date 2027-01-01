@@ -99,7 +99,6 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_more_suffix(char *buf, size_t cap, 
     return snprintf(buf, cap, ", ...(%" PRId64 " more)", remaining);
 }
 
-
 /* Formatting borrows values through backend layout adapters. It never owns a
  * value or builds a second execution representation. */
 typedef struct XrValueFormatNode {
@@ -151,10 +150,6 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_write(XrValueFormatSink sink, const
 
 XR_VALUE_FORMAT_FUNCTION int xr_value_format_text(XrValueFormatSink sink, const char *text) {
     return text && xr_value_format_write(sink, text, strlen(text));
-}
-
-XR_VALUE_FORMAT_FUNCTION int xr_value_format_file_write(void *context, const void *bytes, size_t size) {
-    return context && (size == 0u || fwrite(bytes, 1u, size, (FILE *)context) == size);
 }
 
 XR_VALUE_FORMAT_FUNCTION int xr_value_format_label(XrValueFormatSink sink, const char *label, int color) {

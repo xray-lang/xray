@@ -541,7 +541,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
 static bool source_length(SourceContext *ctx, SourceNode *node,
     const XrCoreIntrinsicDesc *descriptor, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (!descriptor || descriptor->id != XR_CORE_BUILTIN_LEN || !xr_core_intrinsic_descriptor_validate(descriptor) ||
+    if (!descriptor || descriptor->id != XR_CORE_BUILTIN_LEN ||
         call.arg_count != 1 || call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "len takes one value");

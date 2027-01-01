@@ -16,6 +16,7 @@
 #include "app/mcp/xmcp_prompts.h"
 #include "base/xmalloc.h"
 #include "../test_win_compat.h"
+#include "mcp_json_arguments.h"
 #include <stdio.h>
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
@@ -60,31 +61,31 @@ static XrJsonValue *parameters(unsigned kind) {
     XrJsonValue *p=xjson_new_object();CHECK(p);
     if(kind>=2 && kind<=5) {
         const char *tool=kind==2?"xray_analyze":kind==3?"xray_format":kind==4?"xray_definition":"xray_analyze";
-        XJSON_SET_STRING(p,"name",tool);XrJsonValue *args=xjson_new_object();
-        XJSON_SET_STRING(args,"code",kind==5?"var x = ;\n":"export fn answer()->i64 { return 42 }\nprint(42)\n");
-        XJSON_SET_STRING(args,"moduleId","mcp-json-faults");
-        if(kind==4)XJSON_SET_STRING(args,"symbol","answer");
+        set_string(p,"name",tool);XrJsonValue *args=xjson_new_object();
+        set_string(args,"code",kind==5?"var x = ;\n":"export fn answer()->i64 { return 42 }\nprint(42)\n");
+        set_string(args,"moduleId","mcp-json-faults");
+        if(kind==4)set_string(args,"symbol","answer");
         xjson_object_set(p,"arguments",args);
-        if(kind==5){XrJsonValue *meta=xjson_new_object();XJSON_SET_STRING(meta,"progressToken","owned-token");xjson_object_set(p,"_meta",meta);}
-    } else if(kind==8)XJSON_SET_STRING(p,"uri","xray://spec/cheatsheet");
-    else if(kind==6){XJSON_SET_STRING(p,"name","code-review");XrJsonValue *a=xjson_new_object();XJSON_SET_STRING(a,"code","print(42)\n");xjson_object_set(p,"arguments",a);}
+        if(kind==5){XrJsonValue *meta=xjson_new_object();set_string(meta,"progressToken","owned-token");xjson_object_set(p,"_meta",meta);}
+    } else if(kind==8)set_string(p,"uri","xray://spec/cheatsheet");
+    else if(kind==6){set_string(p,"name","code-review");XrJsonValue *a=xjson_new_object();set_string(a,"code","print(42)\n");xjson_object_set(p,"arguments",a);}
     if(kind>=12 && kind<=18) {
         XrJsonValue *args=xjson_new_object(); CHECK(args);
         const char *tool=kind<=13?"xray_syntax_lookup":kind<=15?"xray_stdlib_search":"xray_definition";
-        XJSON_SET_STRING(p,"name",tool);
-        if(kind<=13)XJSON_SET_STRING(args,"topic",kind==12?"class":"__missing_syntax_topic__");
+        set_string(p,"name",tool);
+        if(kind<=13)set_string(args,"topic",kind==12?"class":"__missing_syntax_topic__");
         else if(kind<=15) {
-            XJSON_SET_STRING(args,"query",kind==14?"sleep":"__missing_stdlib_symbol__");
-            XJSON_SET_STRING(args,"module","time");
-        } else XJSON_SET_STRING(args,"symbol",kind==16?"enum":kind==17?"time.sleep":"__missing_module__.__missing_symbol__");
+            set_string(args,"query",kind==14?"sleep":"__missing_stdlib_symbol__");
+            set_string(args,"module","time");
+        } else set_string(args,"symbol",kind==16?"enum":kind==17?"time.sleep":"__missing_module__.__missing_symbol__");
         xjson_object_set(p,"arguments",args);
-    } else if(kind==19 || kind==20)XJSON_SET_STRING(p,"uri",kind==19?"xray://spec/topic/class":"xray://stdlib/time");
+    } else if(kind==19 || kind==20)set_string(p,"uri",kind==19?"xray://spec/topic/class":"xray://stdlib/time");
     else if(kind>=21 && kind<=24) {
         const char *name=kind==21?"explain-error":kind==22?"convert-to-xray":kind==23?"concurrency-pattern":"write-test";
         const char *key=kind==21?"error":kind==23?"description":"code";
-        XJSON_SET_STRING(p,"name",name);XrJsonValue *args=xjson_new_object(); CHECK(args);
-        XJSON_SET_STRING(args,key,"print(42)\n");
-        if(kind==22)XJSON_SET_STRING(args,"sourceLanguage","Python");
+        set_string(p,"name",name);XrJsonValue *args=xjson_new_object(); CHECK(args);
+        set_string(args,key,"print(42)\n");
+        if(kind==22)set_string(args,"sourceLanguage","Python");
         xjson_object_set(p,"arguments",args);
     }
     return p;

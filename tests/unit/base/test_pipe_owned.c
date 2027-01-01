@@ -669,15 +669,15 @@ static void pipe_posix_cancel_full_write(void) {
     intptr_t descriptor = -1;
     CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &descriptor) == XR_OS_IO_OK);
     const uint8_t page[4096] = {0};
-    int64_t written;
-    XrPipeIoStatus status = XR_PIPE_IO_OK;
-    for (unsigned writes = 0; writes < 1024 && status == XR_PIPE_IO_OK; ++writes)
-        status = xr_pipe_try_write(descriptor, page, sizeof(page), &written);
-    CHECK(status == XR_PIPE_IO_WOULD_BLOCK);
-    status = XR_PIPE_IO_OK;
-    for (unsigned writes = 0; writes < sizeof(page) && status == XR_PIPE_IO_OK; ++writes)
-        status = xr_pipe_try_write(descriptor, page, 1, &written);
-    CHECK(status == XR_PIPE_IO_WOULD_BLOCK);
+    const int flags = fcntl((int)descriptor, F_GETFL);
+    CHECK(flags >= 0 && fcntl((int)descriptor, F_SETFL, flags | O_NONBLOCK) == 0);
+    for (size_t part = sizeof(page); part; part = part > 1 ? 1 : 0) {
+        ssize_t written = 1;
+        for (unsigned writes = 0; writes < sizeof(page) && written > 0; ++writes)
+            written = write((int)descriptor, page, part);
+        CHECK(written < 0 && errno == EAGAIN);
+    }
+    CHECK(fcntl((int)descriptor, F_SETFL, flags) == 0);
 
     XrOsPipeOperation operation = {0};
     const XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .bytes=page, .length=1};

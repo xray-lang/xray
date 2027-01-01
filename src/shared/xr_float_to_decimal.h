@@ -50,19 +50,19 @@ static inline bool float_decimal_digits(const XrIeeeFormat *format, XrIeeeParts 
     XrDecimalInteger lower = float_decimal_integer(asymmetric ? 1 : 2);
     XrDecimalInteger upper = float_decimal_integer(2);
     if (parts.exponent < 0) {
-        if (!xr_decimal_shift(NULL, &denominator, (unsigned) -parts.exponent)) return false;
-    } else if (!xr_decimal_shift(NULL, &numerator, (unsigned) parts.exponent) ||
-        !xr_decimal_shift(NULL, &lower, (unsigned) parts.exponent) ||
-        !xr_decimal_shift(NULL, &upper, (unsigned) parts.exponent)) return false;
+        if (!xr_decimal_shift(&denominator, (unsigned) -parts.exponent)) return false;
+    } else if (!xr_decimal_shift(&numerator, (unsigned) parts.exponent) ||
+        !xr_decimal_shift(&lower, (unsigned) parts.exponent) ||
+        !xr_decimal_shift(&upper, (unsigned) parts.exponent)) return false;
     *exponent = 0; *count = 0;
-    while (xr_decimal_compare(NULL, &numerator, &denominator) < 0) {
-        if (--*exponent < -324 || !xr_decimal_multiply(NULL, &numerator, 10, 0) ||
-            !xr_decimal_multiply(NULL, &lower, 10, 0) || !xr_decimal_multiply(NULL, &upper, 10, 0)) return false;
+    while (xr_decimal_compare(&numerator, &denominator) < 0) {
+        if (--*exponent < -324 || !xr_decimal_multiply(&numerator, 10, 0) ||
+            !xr_decimal_multiply(&lower, 10, 0) || !xr_decimal_multiply(&upper, 10, 0)) return false;
     }
     for (;;) {
         XrDecimalInteger trial = denominator;
-        if (!xr_decimal_multiply(NULL, &trial, 10, 0)) return false;
-        if (xr_decimal_compare(NULL, &numerator, &trial) < 0) break;
+        if (!xr_decimal_multiply(&trial, 10, 0)) return false;
+        if (xr_decimal_compare(&numerator, &trial) < 0) break;
         if (++*exponent > 308) return false;
         denominator = trial;
     }
@@ -71,28 +71,28 @@ static inline bool float_decimal_digits(const XrIeeeFormat *format, XrIeeeParts 
     unsigned limit = format->fraction == 23 ? 9 : 17;
     while (*count < limit) {
         unsigned digit = 0;
-        while (xr_decimal_compare(NULL, &numerator, &denominator) >= 0) {
-            xr_decimal_subtract(NULL, &numerator, &denominator);
+        while (xr_decimal_compare(&numerator, &denominator) >= 0) {
+            xr_decimal_subtract(&numerator, &denominator);
             if (++digit > 9) return false;
         }
         digits[(*count)++] = (char) ('0' + digit);
-        int below = xr_decimal_compare(NULL, &numerator, &lower);
+        int below = xr_decimal_compare(&numerator, &lower);
         XrDecimalInteger above = numerator;
         if (!float_decimal_add(&above, &upper)) return false;
-        int beyond = xr_decimal_compare(NULL, &above, &denominator);
+        int beyond = xr_decimal_compare(&above, &denominator);
         bool down = below < 0 || (inclusive && !below);
         bool up = beyond > 0 || (inclusive && !beyond);
         if (down || up) {
             XrDecimalInteger twice = numerator;
-            if (!xr_decimal_shift(NULL, &twice, 1)) return false;
-            int distance_order = xr_decimal_compare(NULL, &twice, &denominator);
+            if (!xr_decimal_shift(&twice, 1)) return false;
+            int distance_order = xr_decimal_compare(&twice, &denominator);
             if (up && (!down || distance_order > 0 || (!distance_order && (digit & 1))))
                 float_decimal_carry(digits, count, exponent);
             while (*count > 1 && digits[*count - 1] == '0') --*count;
             return true;
         }
-        if (!xr_decimal_multiply(NULL, &numerator, 10, 0) || !xr_decimal_multiply(NULL, &lower, 10, 0) ||
-            !xr_decimal_multiply(NULL, &upper, 10, 0)) return false;
+        if (!xr_decimal_multiply(&numerator, 10, 0) || !xr_decimal_multiply(&lower, 10, 0) ||
+            !xr_decimal_multiply(&upper, 10, 0)) return false;
     }
     return false;
 }

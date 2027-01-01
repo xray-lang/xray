@@ -41,7 +41,6 @@ XR_FUNC bool xr_json_cursor_space(XrJsonCursor *);
 XR_FUNC bool xr_json_cursor_take(XrJsonCursor *, char);
 XR_FUNC bool xr_json_cursor_equal(XrJsonCursor *, const char *, const char *);
 XR_FUNC bool xr_json_cursor_string(XrJsonCursor *, size_t limit, const char **);
-XR_FUNC bool xr_json_cursor_u64(XrJsonCursor *, uint64_t *);
 XR_FUNC bool xr_json_cursor_key(XrJsonCursor *, const char *const *, uint32_t,
     uint64_t *seen, uint32_t *ordinal);
 XR_FUNC bool xr_json_cursor_member_end(XrJsonCursor *, bool *more);

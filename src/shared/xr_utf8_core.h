@@ -222,12 +222,6 @@ static inline XrUtf8Step xr_utf8_core_decode_step(const uint8_t *data, size_t le
     return result;
 }
 
-static inline size_t xr_utf8_core_diagnostic_length(const uint8_t *data, size_t len, XrUtf8Step step) {
-    size_t result;
-    (void) xr_utf8_core_diagnostic_length_read(data, len, step, xr_utf8_core_direct_read, NULL, &result);
-    return result;
-}
-
 static inline XrUtf8ScanResult xr_utf8_core_scan_strict(const uint8_t *data, size_t len) {
     XrUtf8ScanResult result;
     (void) xr_utf8_core_scan_strict_read(data, len, xr_utf8_core_direct_read, NULL, &result);

@@ -7,7 +7,7 @@
  */
 #ifndef XR_ATOMIC_ORDER_H
 #define XR_ATOMIC_ORDER_H
-#include "xr_atomic_compat.h"
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 

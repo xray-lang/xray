@@ -142,7 +142,7 @@ static XrtTaskStep main_host_probe_resume(void *context, XrtTaskResult result) {
     MainHostProbe *probe = context;
     CHECK(xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 41);
-    if (++probe->resumed == 1) xr_thread_sleep_ms(3);
+    if (++probe->resumed == 1) xr_time_sleep_ms(3);
     return (XrtTaskStep){.result.value=42};
 }
 
@@ -233,7 +233,7 @@ static void *main_host_release_post(void *context) {
     xr_mutex_lock(&probe->lock);
     while (!probe->start_uninstall) host_probe_wait(probe,start);
     xr_mutex_unlock(&probe->lock);
-    xr_thread_sleep_ms(25);
+    xr_time_sleep_ms(25);
     xr_mutex_lock(&probe->lock);
     CHECK(!probe->uninstalled);
     probe->release_post = true;

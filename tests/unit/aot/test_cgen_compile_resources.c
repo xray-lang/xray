@@ -10,6 +10,7 @@
 #include "lir/xi_cgen_verify_output.h"
 #include <stdatomic.h>
 #include <limits.h>
+#include <stdio.h>
 #ifdef XR_OS_WINDOWS
 #include <windows.h>
 #endif

@@ -14,7 +14,6 @@
 #include <errno.h>
 #include <pthread.h>
 #include <pwd.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -322,43 +321,5 @@ int xr_proc_self_exe_path(char *buf, size_t size) {
      * caller targets them yet, so report unsupported rather than
      * guess a wrong path. */
     return -1;
-#endif
-}
-
-bool xr_proc_debugger_attached(void) {
-#if defined(XR_OS_MACOS)
-    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
-    struct kinfo_proc info;
-    memset(&info, 0, sizeof(info));
-    size_t size = sizeof(info);
-    if (sysctl(mib, 4, &info, &size, NULL, 0) != 0) {
-        return false;
-    }
-    return (info.kp_proc.p_flag & P_TRACED) != 0;
-#elif defined(XR_OS_LINUX)
-    // /proc/self/status has a "TracerPid:\t<n>\n" line; non-zero
-    // means a debugger is attached.
-    FILE *f = fopen("/proc/self/status", "r");
-    if (!f) {
-        return false;
-    }
-    char line[256];
-    bool attached = false;
-    while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "TracerPid:", 10) == 0) {
-            const char *p = line + 10;
-            while (*p == ' ' || *p == '\t') {
-                p++;
-            }
-            if (*p && *p != '0') {
-                attached = true;
-            }
-            break;
-        }
-    }
-    fclose(f);
-    return attached;
-#else
-    return false;
 #endif
 }
