@@ -8,46 +8,59 @@ order: 018
 
 ## 17. 编译流水线 (Compilation Pipeline)
 
-> 实现参考：`src/frontend/`、`src/ir/`、`src/vm/`、`src/aot/`、`src/toolchain/`、`src/app/cli/xcmd_build.c`、`src/app/cli/xcmd_compile.c`。
+> 实现参考：`src/frontend/`、`src/hir/`、`src/xir/`、`src/lir/`、`src/vm/register/`、`src/runtime/native/`、`src/app/toolchain/`、`src/app/cli/xcmd_run.c`、`src/app/cli/xcmd_build.c`。
 
 ### 17.1 两条执行路径
 
 ```
-源码 (.xr) -> lexer -> AST -> analyzer / canonical evidence
-   -> xi_lower -> Xi IR -> optimization
-        |-> tagged 表示                        -> xi_emit -> XrProto -> VM
-        `-> native 表示 + backend lowering     -> C source
-                 -> host/cross C toolchain -> native binary
+源码 (.xr) -> lexer -> parser -> AST
+   -> HIR：名字与类型
+   -> XIR：检查与泛型特化
+   -> LIR：执行用的值与控制流
+        |-> 内存中的寄存器字节码 -> VM          （xray run、xray test）
+        `-> C11 源码 -> C 编译器 -> 可执行文件  （xray build）
 ```
 
-Xray 当前没有 JIT。默认 `xray run` 和默认 `xray build` 使用字节码/VM 路径；`xray build --native` 才选择 AOT 路径。
+Xray 当前没有 JIT。`xray run` 和 `xray test` 在 VM 中执行程序；`xray build` 总是生成原生可执行文件。
 
-两条路径共享 parser、analyzer、模块图、**Xi IR** 与运行时语义。分叉发生在 Xi 流水线内部的表示选择与后端下降阶段（`xi_pipeline_default_config` 与 `xi_pipeline_aot_config`）：VM 路径使用 tagged 表示政策，不运行 select-rep 与 backend lowering，由 `xi_emit` 发射 `XrProto`；AOT 路径运行 select-rep（native 表示政策）与 backend lowering，再由 `src/aot/` 生成 C。因此两者的输出表示和后端优化并不相同。
+两条路径在 LIR 之后才分开，LIR 之前的每一步都相同。
 
 ### 17.2 前端
 
 - lexer：`src/frontend/lexer/xlex.c` / `xlex.h`，关键字表为 `xkeywords.def`；输入必须是合法 UTF-8。
 - parser：`src/frontend/parser/xparse*.c`，手写递归下降与优先级表达式解析，输出 `AstNode` 模块树。
-- analyzer：`src/frontend/analyzer/`，执行名称解析、类型/泛型/可见性/所有权/捕获/错误集检查。
-- canonical evidence：`src/frontend/canonical/` 与 module/toolchain 层把跨模块事实收敛成供后端消费的稳定证据。
+- 名字与类型：`src/hir/`，解析名字，推断表达式的类型。
+- 检查与特化：`src/xir/`，检查类型、所有权、借用、挂起、线程和错误签名，再特化泛型。本章从 §17.6 起描述这一层。
 
 ### 17.3 字节码与 VM
 
-`src/frontend/codegen/xcompiler.c` 运行分析流水线（类型推断、单态化、逃逸分析）后委托 Xi IR 流水线 `xi_pipeline_compile_program` 完成 lowering、验证、优化与字节码发射，产物是 `XrProto`；它没有独立于 Xi IR 的字节码生成路径。opcode 的唯一清单是 `src/runtime/value/xinstruction_table.h`，VM 实现在 `src/vm/`。VM 使用寄存器式指令布局，并包含属性/调用快路径以及 coroutine、错误通道、tail-call 等专用 opcode。
+`src/vm/register/` 把 LIR 翻译成带类型的寄存器字节码，执行前校验一次，再由 VM 执行。opcode 的唯一清单是 `src/vm/register/xrbc.h` 的 `XR_RBC_OPS`。
 
-独立 `.xrc` 产品已移除；`xray compile file.xr` 必须使用 `--format c|header --output FILE.c|FILE.h` 显式生成供编译器开发使用的离线 C 源/头文件字节码容器。`bytecode`/`bc` 格式和 `.xrc` 输出会在创建 isolate 前拒绝，运行时也不会执行 XRC。这里的 `--format c` 是**字节码容器的 C 表示**，不是 native AOT C 后端。
+字节码只存在于进程的内存中。它没有文件格式，也没有命令写出或执行字节码文件。
 
-字节码必须以确定性顺序序列化 extern 聚合布局及目标 ABI 指纹。加载器必须在执行前校验布局深度、递归环、字段范围、总大小、尾随数据和 ABI 一致性；任何损坏或目标不匹配都必须拒绝加载，不能回退到宿主机布局。
+### 17.4 LIR 与优化
 
-### 17.4 Xi IR 与优化
+LIR 位于 `src/lir/`，两条路径使用同一份 LIR，经过相同的优化：合并基本块，去掉不需要的引用计数，在连续的读写之间保持数组的存储，内联小函数，块内重复的表达式只算一次。具体做哪些由程序和合法性检查决定，不能把某项优化的存在理解为每个程序都保证发生。原生路径另有 C 编译器自己的优化。
 
-两条路径都将程序 lowering 为 `src/ir/` 中的 Xi IR，区别在优化等级与表示政策：VM 路径为 light 等级、tagged 表示政策，AOT 路径为 full 等级、native 表示政策。优化流水线由 `xi_pipeline.c` / `xi_pass.h` 组织，当前实现包括 SCCP、DCE/CFG 简化、内联、devirtualization、tail-call、escape/ownership、循环优化、GVN/PRE、边界检查消除和向量化等 passes；具体启用集合由优化等级、目标和合法性检查决定，不能把某个 pass 的存在理解为每个程序都保证发生该优化。
+### 17.5 原生可执行文件
 
-### 17.5 Native AOT
+`xray build file.xr` 由 `src/lir/xlir_c.c` 生成 C11，调用本机的 C 编译器（GCC、Clang 或 MSVC）并开启优化，再链接 Xray runtime。选项如下，`xray build --help` 给出同一份清单：
 
-`xray build --native file.xr` 经 `src/aot/` 的 prepare/verify/representation/container/link plan，把 Xi IR 生成 C，再调用 host、Clang 或 Zig C toolchain 编译链接。hosted native 仍链接 Xray runtime；`--profile freestanding` 使用受限的 freestanding capability 集。`--target`、`--toolchain`、`--cpu`、`--lto` 等选项以 `xray build --help` 为准。
+| 选项 | 作用 |
+|---|---|
+| `-o`、`--output FILE` | 输出文件的路径 |
+| `-c`、`--c-only` | 只写出生成的 C 源码，不编译 |
+| `-C`、`--cc CC` | 这一次构建使用的 C 编译器 |
+| `-N`、`--native` | 生成原生产物，这是默认行为 |
+| `-v`、`--verbose` | 列出哪些函数可能挂起及其原因，以及所用的 C 编译器 |
+| `--overflow-checks MODE` | 整数溢出检查（§2.3.1） |
 
-native AOT 不是直接从 SSA 发射机器码，也不是 JIT；最终机器码由所选 C toolchain 产生。
+`xray build` 只为当前的系统和处理器生成可执行文件，没有选择其他目标、处理器型号或优化级别的选项。`xray toolchain` 探测可用的 C 编译器，并保存默认选择。
+
+以下能力已在计划中，目前不可用：没有操作系统的 freestanding 目标；共享库和 C 头文件（§5.2.10）；按写明的要求检查生成代码形状（例如某个函数不分配内存、不动态分派）的命令。
+
+原生路径不直接从 SSA 发射机器码，也不是 JIT；最终机器码由 C 编译器产生。
+
 ### 17.6 分阶段 XIR 合同
 
 内部协议的现行版本只由下列实现常量定义；语言章节引用其责任，不复制递增编号。
@@ -1060,7 +1073,7 @@ Cell读取与写入使用实际出生存储；跨池写入的身份查找在原�
 
 公共拥有者通过原有REPL解析规则接入共同Source检查器。真实类型推导后的非Unit尾表达式生成普通不可变声明、实际slot及typed reader，来源仍是调用者未经改写的AST节点。Program默认入口继续返回i64；协调者通过普通specialization与lowering对应启动该真实reader，初始化只求值一次。共享格式器从实际拥有的返回值准备完整显示，在同一累计输出额度内成功写出后才成对发布；宿主显示失败中止候选并停止拥有者，旧普通副作用保留。后续输入的it选择准确的已发布声明及出生代，Unit与失败候选不替换它；None不显示但发布实际可选值。顶层it声明保留，局部可遮蔽；历史函数继续绑定定义时的旧结果。函数显示采用既有规范文本 `<fn>`。普通与交互历史不能混用。完整CLI资格、原38项、额外代际用例、既有profile/TLS/scheduler行为、完整FI/安全及SDK/provider退出门仍须独立完成。
 
-公共REPL的rooted文本要求真实绝对路径及空namespace，由原Compiler的Catalog、manifest限制和累计ledger发现最近project或SCRIPT authority、lockfile及普通相对导入；无效近层配置不退回SCRIPT。调用者路径和字节只借至begin返回，原AST拥有者的描述不改写；authority的逻辑路径另传共同Source内核，模块图拥有已准入authority和路径副本。交互代的新模块声明身份以真实会话namespace、输入序号和原canonical身份作长度分界；resolver身份与物理I/O根保持原值，历史Checked名字保持出生值。相同文件再次输入及同名同形类型仍有不同声明出生身份；名称和范围观察不能授权历史存储。真实FILE入口在原Compiler累计ledger上解析相对路径、准入最近authority并读取普通文件快照，同一次AST事务拥有字节；begin返回后路径和文件可改变，缺失或非普通文件不退回MEMORY。输入完整性观察在相同ledger上运行真实lexer，开放分隔符和未终止字面量需要续行，其他语法错误留给原parser；pending、重入及资源失败保持观察输出不变。CLI的repl --module-id接入该拥有者，保留十个交互命令，.load调用FILE入口，.vars读取真实绑定，.type使用普通非发布查询。历史Program的时钟/时区/计时器指令保原host语义与效果，不扩大普通库导入范围；yield与计时器只以真实epoch/wake恢复，Task subject观察不授予执行权限。原38项及其余完整退出门仍须迁移和验证。
+公共REPL的rooted文本要求真实绝对路径及空namespace，由原Compiler的Catalog、manifest限制和累计ledger发现最近project或SCRIPT authority、lockfile及普通相对导入；无效近层配置不退回SCRIPT。调用者路径和字节只借至begin返回，原AST拥有者的描述不改写；authority的逻辑路径另传共同Source内核，模块图拥有已准入authority和路径副本。交互代的新模块声明身份以真实会话namespace、输入序号和原canonical身份作长度分界；resolver身份与物理I/O根保持原值，历史Checked名字保持出生值。相同文件再次输入及同名同形类型仍有不同声明出生身份；名称和范围观察不能授权历史存储。真实FILE入口在原Compiler累计ledger上解析相对路径、准入最近authority并读取普通文件快照，同一次AST事务拥有字节；begin返回后路径和文件可改变，缺失或非普通文件不退回MEMORY。输入完整性观察在相同ledger上运行真实lexer，开放分隔符和未终止字面量需要续行，其他语法错误留给原parser；pending、重入及资源失败保持观察输出不变。命令行目前没有接入该拥有者（§12.6）。历史Program的时钟/时区/计时器指令保原host语义与效果，不扩大普通库导入范围；yield与计时器只以真实epoch/wake恢复，Task subject观察不授予执行权限。原38项及其余完整退出门仍须迁移和验证。
 
 结构体字段读取先由出生arena与序号经原精确接收表取得当前arena的本地类型，再执行原值准入。跨池查找计入当前work额度；不按形状授权、不重标记carrier、不把出生序号直接当接收池序号。无关的同形arena、缺失work及越界字段仍拒绝并保空输出。
 
@@ -1096,7 +1109,7 @@ Pending 只返回 BAD_STATE，不分配结果外壳、不推进、等待、取�
 
 显式输入长度中的 NUL 和实际源文件中的 NUL 在解析前被拒绝，合法宿主请求返回 INVALID。诊断使用真实验证位置的一基行号和字节列、固定消息 `source text contains an embedded NUL` 以及拥有型失败文件路径；MEMORY 根路径为 NULL。导入错误指向该被导入文件。诊断可在源字节、路径、AST、Compiler 和 REPL 销毁后继续使用，同 owner 后续合法输入仍可成功。
 
-NUL 验证具有独立的 SOURCE_INPUT 来源，不伪称 parser 回调。根文本、rooted overlay、真实文件和 AST/REPL 扫描继续使用各自原累计账本；诊断或路径接收失败保真实 OOM/BUDGET。不可表示的行列返回 BUDGET。失败不发布 Program、新声明或 authority，不回退 SCRIPT，不在清理时分配。run、check、check --syntax-only 和 REPL .load 报告实际失败位置；语法检查仍只检查被指定文件。
+NUL 验证具有独立的 SOURCE_INPUT 来源，不伪称 parser 回调。根文本、rooted overlay、真实文件和 AST/REPL 扫描继续使用各自原累计账本；诊断或路径接收失败保真实 OOM/BUDGET。不可表示的行列返回 BUDGET。失败不发布 Program、新声明或 authority，不回退 SCRIPT，不在清理时分配。run、check 和 check --syntax-only 报告实际失败位置；语法检查仍只检查被指定文件。
 
 ### 17.54 公共 Source 的拥有型 Program 接收
 
@@ -1173,46 +1186,59 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 
 ## 17. Compilation Pipeline
 
-> Sources of truth: `src/frontend/`, `src/ir/`, `src/vm/`, `src/aot/`, `src/toolchain/`, `src/app/cli/xcmd_build.c`, and `src/app/cli/xcmd_compile.c`.
+> Implementation reference: `src/frontend/`, `src/hir/`, `src/xir/`, `src/lir/`, `src/vm/register/`, `src/runtime/native/`, `src/app/toolchain/`, `src/app/cli/xcmd_run.c`, and `src/app/cli/xcmd_build.c`.
 
 ### 17.1 Two Execution Paths
 
 ```
-source (.xr) -> lexer -> AST -> analyzer / canonical evidence
-   -> xi_lower -> Xi IR -> optimization
-        |-> tagged representations                  -> xi_emit -> XrProto -> VM
-        `-> native representations + backend lower  -> C source
-                 -> host/cross C toolchain -> native binary
+source (.xr) -> lexer -> parser -> AST
+   -> HIR: names and types
+   -> XIR: checks and specialization of generics
+   -> LIR: values and control flow for execution
+        |-> register bytecode in memory -> VM          (xray run, xray test)
+        `-> C11 source -> C compiler    -> executable  (xray build)
 ```
 
-Xray currently has no JIT. `xray run` and default `xray build` use the bytecode/VM path; `xray build --native` selects AOT.
+Xray currently has no JIT. `xray run` and `xray test` execute a program in the VM; `xray build` always makes a native executable.
 
-Both paths share the parser, analyzer, module graph, **Xi IR**, and runtime semantics. They diverge inside the Xi pipeline at representation selection and backend lowering (`xi_pipeline_default_config` versus `xi_pipeline_aot_config`): the VM path uses the tagged representation policy, runs neither select-rep nor backend lowering, and emits an `XrProto` through `xi_emit`; the AOT path runs select-rep under the native representation policy plus backend lowering, and then generates C from `src/aot/`. Their output representations and backend optimizations therefore differ.
+The two paths part only after LIR; every step before it is the same.
 
 ### 17.2 Frontend
 
 - Lexer: `src/frontend/lexer/xlex.c` / `xlex.h`, with `xkeywords.def` as the keyword table; input must be valid UTF-8.
 - Parser: handwritten recursive-descent and precedence expression parsing in `src/frontend/parser/xparse*.c`, producing an `AstNode` module tree.
-- Analyzer: `src/frontend/analyzer/` performs name, type, generic, visibility, ownership, capture, and error-set checks.
-- Canonical evidence: `src/frontend/canonical/` plus the module/toolchain layer stabilize cross-module facts for backend consumers.
+- Names and types: `src/hir/` resolves names and infers the types of expressions.
+- Checks and specialization: `src/xir/` checks types, ownership, borrowing, suspension, threads, and error signatures, and then specializes generics. This chapter describes that layer from §17.6 on.
 
 ### 17.3 Bytecode and VM
 
-`src/frontend/codegen/xcompiler.c` runs the analysis pipeline (type inference, monomorphization, escape analysis) and then delegates to the Xi IR pipeline `xi_pipeline_compile_program` for lowering, verification, optimization, and bytecode emission, producing an `XrProto`; there is no bytecode path independent of Xi IR. The single opcode list is `src/runtime/value/xinstruction_table.h`; the VM lives in `src/vm/`. Its register-oriented instruction set includes property/call fast paths and dedicated coroutine, error-channel, and tail-call operations.
+`src/vm/register/` translates LIR into typed register bytecode, validates it once before execution, and runs it in the VM. The single opcode list is `XR_RBC_OPS` in `src/vm/register/xrbc.h`.
 
-The standalone `.xrc` product is removed. `xray compile file.xr` requires explicit `--format c|header --output FILE.c|FILE.h` to emit an offline C source/header bytecode container for compiler development. The `bytecode`/`bc` formats and `.xrc` outputs are rejected before isolate creation, and the runtime does not execute XRC. `--format c` here is **not** the native AOT C backend.
+Bytecode exists only in the memory of the process. It has no file format, and no command writes or runs a bytecode file.
 
-Bytecode must serialize extern aggregate layouts and the target ABI fingerprint in deterministic order. Before execution, the loader must validate layout depth, recursion cycles, field bounds, total size, trailing data, and ABI compatibility; corrupt or target-mismatched input is rejected rather than falling back to host layout.
+### 17.4 LIR and Optimization
 
-### 17.4 Xi IR and Optimization
+LIR lives in `src/lir/`. Both paths use the same LIR after the same optimizations: joining basic blocks, removing reference counts that nothing needs, holding the storage of an array across successive reads and writes, inlining small functions, and computing a repeated expression in a block once. What applies depends on the program and on legality checks; the existence of an optimization does not guarantee that every program is transformed by it. On the native path the C compiler adds its own optimizations.
 
-Both paths lower the program to Xi IR in `src/ir/`; they differ in optimization level and representation policy — light and tagged for the VM path, full and native for the AOT path. `xi_pipeline.c` / `xi_pass.h` organize passes including SCCP, DCE/CFG simplification, inlining, devirtualization, tail-call rewriting, escape/ownership processing, loop transforms, GVN/PRE, bounds-check elimination, and vectorization. The enabled set depends on optimization level, target, and legality; the existence of a pass does not guarantee that every program is transformed by it.
+### 17.5 Native Executables
 
-### 17.5 Native AOT
+`xray build file.xr` generates C11 in `src/lir/xlir_c.c`, invokes a C compiler of this computer (GCC, Clang, or MSVC) with optimization on, and links the Xray runtime. These are the options; `xray build --help` prints the same list:
 
-`xray build --native file.xr` uses the prepare/verify/representation/container/link plans in `src/aot/`, generates C from Xi IR, and invokes a host, Clang, or Zig C toolchain. Hosted native binaries still link the Xray runtime; `--profile freestanding` uses a restricted freestanding capability set. Consult `xray build --help` for current `--target`, `--toolchain`, `--cpu`, `--lto`, and related options.
+| Option | Effect |
+|---|---|
+| `-o`, `--output FILE` | path of the output file |
+| `-c`, `--c-only` | only write the generated C source, without compiling it |
+| `-C`, `--cc CC` | C compiler for this build |
+| `-N`, `--native` | make the native product, which is the default |
+| `-v`, `--verbose` | list the functions that can suspend and why, and the C compiler in use |
+| `--overflow-checks MODE` | integer overflow checks (§2.3.1) |
 
-Native AOT does not emit machine code directly from SSA and is not a JIT; the selected C toolchain produces the final machine code.
+`xray build` makes an executable for the current system and processor only; no option selects another target, a processor model, or an optimization level. `xray toolchain` probes the available C compilers and stores the default choice.
+
+The following are planned and not available yet: a freestanding target without an operating system; shared libraries and C headers (§5.2.10); a command that checks the shape of the generated code against written requirements, for example that a function does not allocate or dispatch dynamically.
+
+The native path does not emit machine code directly from SSA and is not a JIT; the C compiler produces the final machine code.
+
 ### 17.6 Staged XIR Contract
 
 Current internal protocol revisions are defined only by the implementation constants below.
@@ -2393,7 +2419,7 @@ A public Source REPL owner owns the real Compiler, its Catalog and one cumulativ
 
 The public owner applies the existing REPL parser rules before the common Source checker. A real inferred non-Unit tail creates an ordinary immutable declaration, actual slot and typed reader, whose origin remains the caller's unchanged AST node. The default Program entry still returns i64; the coordinator starts the authentic reader through ordinary specialization and lowering correspondence, and initialization evaluates the tail once. The shared formatter prepares complete display from the actual owned return value within the same cumulative output allowance before paired publication. Host display failure aborts the candidate and stops the owner while preserving ordinary old-state effects. In later inputs, it selects the exact published declaration and birth generation. Unit and failed candidates do not replace it; None suppresses display while publishing its actual optional value. Top-level it declarations are reserved, locals may shadow it, and historical functions retain their definition-time result binding. Functions use the existing canonical `<fn>` display. Ordinary and interactive histories cannot be mixed. File byte loading, CLI interaction, the original38 cases, extra generation cases, existing profile/TLS/scheduler behavior, complete fault/safety and SDK/provider gates remain separate completion requirements.
 
-Rooted public REPL text requires a real absolute path and a NULL namespace. The original Compiler's Catalog, manifest limits and cumulative ledger discover the nearest project or SCRIPT authority, lockfile and ordinary relative imports; invalid nearer configuration never falls back to SCRIPT. Caller paths and bytes are borrowed only until begin returns. The original AST owner's descriptor stays exact; the authority-relative locator enters the common Source kernel separately, and the graph owns admitted authority and path copies. Fresh interactive module declarations use a length-delimited identity containing the authentic session namespace, input serial and original canonical identity. Resolver identities and physical I/O roots retain their actual values, while historical Checked names retain their birth values. Repeated input at one file and same-spelling, same-shape types still have distinct declaration births. Names and display ranges grant no historical storage permission. The real FILE entry resolves relative paths, admits the nearest authority and reads a regular-file snapshot on the original Compiler ledger. The same AST transaction owns its bytes after begin returns, even when the path or file changes; missing and nonregular files never fall back to MEMORY. Input completeness runs the real lexer on that same ledger. Open delimiters and unterminated literals require continuation, while other syntax errors remain for the parser; pending input, reentry and resource failure preserve the observation output. CLI repl --module-id uses this owner and retains all ten interactive commands. .load uses FILE intake, .vars reads real bindings and .type uses the ordinary nonpublishing query. Clock, UTC-offset and timer instructions in checked history Programs retain their actual host semantics and effects without widening ordinary library imports. Yield and timer readiness resume only the real epoch/wake; a Task subject observation grants no execution authority. The original 38 cases and every other complete exit gate still require migration and verification.
+Rooted public REPL text requires a real absolute path and a NULL namespace. The original Compiler's Catalog, manifest limits and cumulative ledger discover the nearest project or SCRIPT authority, lockfile and ordinary relative imports; invalid nearer configuration never falls back to SCRIPT. Caller paths and bytes are borrowed only until begin returns. The original AST owner's descriptor stays exact; the authority-relative locator enters the common Source kernel separately, and the graph owns admitted authority and path copies. Fresh interactive module declarations use a length-delimited identity containing the authentic session namespace, input serial and original canonical identity. Resolver identities and physical I/O roots retain their actual values, while historical Checked names retain their birth values. Repeated input at one file and same-spelling, same-shape types still have distinct declaration births. Names and display ranges grant no historical storage permission. The real FILE entry resolves relative paths, admits the nearest authority and reads a regular-file snapshot on the original Compiler ledger. The same AST transaction owns its bytes after begin returns, even when the path or file changes; missing and nonregular files never fall back to MEMORY. Input completeness runs the real lexer on that same ledger. Open delimiters and unterminated literals require continuation, while other syntax errors remain for the parser; pending input, reentry and resource failure preserve the observation output. No command uses this owner at present (§12.6). Clock, UTC-offset and timer instructions in checked history Programs retain their actual host semantics and effects without widening ordinary library imports. Yield and timer readiness resume only the real epoch/wake; a Task subject observation grants no execution authority. The original 38 cases and every other complete exit gate still require migration and verification.
 
 Struct field reads first resolve the birth arena and ordinal through the existing exact receiving table to obtain the current arena's local type, then apply ordinary value admission. Cross-arena lookup spends the current work allowance. It does not authorize by shape, relabel carriers or interpret a birth ordinal directly in a receiving pool. An unrelated lookalike arena, exhausted work and out-of-range field still reject while preserving empty output.
 
@@ -2429,7 +2455,7 @@ Invalid host requests still return BAD_ARGUMENT. Actual OOM/BUDGET/IO during par
 
 A NUL within an explicit input span or an actual source file is rejected before parsing; a valid host request returns INVALID. Diagnostics report the actual validator's one-based line and byte column, the fixed message `source text contains an embedded NUL`, and the owned failing file path. A MEMORY root has a NULL path. Import failure identifies the imported file. Diagnostic data survives caller bytes, paths, AST, Compiler and REPL destruction, and the same owner can accept subsequent valid input.
 
-NUL validation carries a distinct SOURCE_INPUT origin. Root text, rooted overlays, actual files and AST/REPL scans retain their original cumulative ledgers. Diagnostic or path receiving retains actual OOM/BUDGET failures; an unrepresentable location returns BUDGET. Failure publishes no Program, declaration or authority, performs no SCRIPT fallback, and allocates nothing during cleanup. Run, check, check --syntax-only and REPL .load report the actual failing location; syntax-only checking still examines only the selected file.
+NUL validation carries a distinct SOURCE_INPUT origin. Root text, rooted overlays, actual files and AST/REPL scans retain their original cumulative ledgers. Diagnostic or path receiving retains actual OOM/BUDGET failures; an unrepresentable location returns BUDGET. Failure publishes no Program, declaration or authority, performs no SCRIPT fallback, and allocates nothing during cleanup. Run, check and check --syntax-only report the actual failing location; syntax-only checking still examines only the selected file.
 
 ### 17.54 Owned Program receiving for public Source
 

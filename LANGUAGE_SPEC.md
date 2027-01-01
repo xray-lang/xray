@@ -60,10 +60,10 @@ Xray is a **lightweight statically typed scripting language with native concurre
 |--|--|
 | **Types** | Static typing + type inference; declarations rarely require explicit type annotations, but the type system is fully visible at compile time |
 | **Concurrency** | Built-in uncoloured coroutines (go / await / Channel / scope / select) that need no async annotation on ordinary functions and may run in parallel on several threads; concurrency safety is enforced at compile time by the "explicit sharing" rules |
-| **Execution** | Bytecode VM and the `xray build --native` AOT path; there is currently no JIT, and differential tests guard cross-backend semantics |
+| **Execution** | `xray run` executes in a bytecode VM and `xray build` makes a native executable; there is currently no JIT, and differential tests guard that both paths mean the same |
 | **Error handling** | Value-return error channel (throw / try / catch + enum errors) + fatal panic + nullable types (T?) + `defer`-based resource management |
 | **Metaprogramming** | Attributes (`@test` / `@deprecated` / `@derive`) + compile-time metadata + monomorphized generics |
-| **Interop** | C ABI is built-in; stdlib modules can be authored in C and exposed via `XR_DEFINE_BUILTIN` |
+| **Interop** | The C ABI is built in: an `extern "C"` block declares and calls C functions (§5.2.9) |
 
 Design influences: TypeScript (type inference + nullable), Go (structured concurrency + Channel), Rust (a lightweight take on ownership/`move`), Swift (protocols + optional chaining). **Xray is not a clone of any of them.**
 
@@ -178,7 +178,7 @@ var d = (total
 ```
 <!-- /xr-source -->
 
-> The value of an expression statement is discarded, so **an expression statement with no effect is an error** (`E0208`). This pairs with the boundary rule above: a continuation line that was correctly split off does not become a silent no-op — it is reported immediately, with the rewrite suggested. The REPL is exempt, since it prints the value of a trailing bare expression and that value is therefore observed.
+> The value of an expression statement is discarded, so **an expression statement with no effect is an error** (`E0208`). This pairs with the boundary rule above: a continuation line that was correctly split off does not become a silent no-op — it is reported immediately, with the rewrite suggested. The planned interactive prompt (REPL, §12.6) is exempt, since it prints the value of a trailing bare expression and that value is therefore observed.
 
 ### 1.3 Comments
 
@@ -4035,7 +4035,7 @@ hi
 ```
 <!-- /xr-source -->
 
-- The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
+- The entry file is the file given directly to `xray run`, `xray build`, and similar commands, also in a project of several files. The `main` field under `[project]` (or `[package]` for a package manifest) of `xray.toml` can name the entry file, for example `main = "src/main.xr"`; no command takes the entry file from it yet.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
 - A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. One that no function uses is an ordinary local variable: it may hold a view, it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. One that a function uses stays until the program ends.
@@ -4159,7 +4159,9 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 
 #### 5.2.10 Manifest C ABI Exports
 
-A module-level Xray function remains an ordinary `fn` in source. Its C ABI export name and visibility are selected by the typed export plan in `xray.toml`:
+**Status: Unimplemented.** The compiler reads the export plan below and refuses a malformed one, but it exports no function: `xray build` makes executables only and has no option for a shared library or a C header. The following are the rules of the planned feature.
+
+A module-level Xray function remains an ordinary `fn` in source. Its C ABI export, symbol, and visibility are selected by the typed export plan in `xray.toml`:
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
 ```xray @check
@@ -4179,31 +4181,17 @@ visibility = "default"
 header = true
 ```
 
-The Xray target must resolve uniquely to a module-level function with a body; methods, closures, nested functions, and extern declarations are rejected. Xray targets and C symbols must be unique. The plan selects exports but never bypasses the ABI verifier or changes VM/ordinary-call semantics. `xray build --native --c-header FILE` emits prototypes for entries with `header = true`; current shared exports are restricted to scalar/raw-pointer boundaries that need no runtime initialization.
+Rules:
+- `xray` must resolve uniquely to a module-level function with a body; methods, function literals, nested functions, and extern declarations cannot be exported.
+- `symbol` must be a nonempty C identifier; within one AOT bundle neither an Xray target nor a C symbol may occur twice.
+- The types of an export boundary are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
+- Xray managed values and by-value aggregates are not exported directly; to share the memory of a structure with C, pass its address as `Ptr<T>` / `MutPtr<T>`.
+- An export with `header = true` has a prototype in the generated C header. A shared library can export only functions that need no runtime initialization.
+- The plan selects exports only; it never bypasses the ABI verifier or changes VM semantics or ordinary Xray calls.
 
-#### 5.2.11 Error Signatures and Target Artifact Verification
+#### 5.2.11 Suspension, Caller Obligations, and Threads
 
-Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
-
-`xray verify` checks only target artifact shape requirements. It neither replaces language checking of function bodies nor grants optimization permission. For example:
-
-```toml
-version = 1
-
-[[function]]
-symbol = "codec.hotAdd"
-scope = "backend"
-backend = "aot"
-target = "aarch64-apple-darwin"
-profile = "release"
-requires = ["no_runtime_heap"]
-
-[function.shape]
-forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
-allow = []
-```
-
-Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and error signatures are independent.
+The types of the parameters and of the result leave three things open: whether a call can suspend, what the caller has to guarantee, and which thread the function needs. The following declarations state them.
 
 #### `suspend fn` and `@strict(suspend)`: declaring whether a call can suspend
 
@@ -6209,7 +6197,7 @@ For example, division by zero prints `[Uncaught Panic] E0420: division by zero`,
 and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
-**Backend contract**: the VM and AOT (`xray build --native`) produce
+**Backend contract**: the VM (`xray run`) and AOT (`xray build`) produce
 **byte-identical** observable results for the same fault — exit code, stdout (including
 which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
 line (the code, message and error value come from shared formatters). The contract
@@ -6880,20 +6868,20 @@ var result = identity<f64>(0)            // the type argument supplies a unique 
 - Name mangling: `identity<i64>` → `identity$i64`, `Pair<string, i64>` → `Pair$str_i64`. The mangled name *is* the instance identity, so it must never drop a type argument.
 - Strict compile-time type checking ensures safety; cold-path type-name metadata may retain concrete type-parameter display information when the names/debug profile enables it.
 
-> Ordinary specialization operates on Checked XIR and is reverified; see §17.11. The legacy depth/instance budgets and advanced-interface table below remain migration obligations, not implemented XIR coverage.
+> Ordinary specialization operates on Checked XIR and is reverified; see §17.11.
 
 #### Monomorphization budgets
 
-Two budgets guard two different risks, and they are not interchangeable:
+A specialized body may instantiate further generics (`Router<i64>` building `RouteMatch<i64>` building `Map<string, i64>`), so expansion repeats until no new instance appears. Two limits guard two different risks, and they are not interchangeable:
 
-| Budget | Value | Guards | On breach |
+| Limit | Value | Guards against | On breach |
 |---|:---:|---|---|
-| `XR_MONO_MAX_DEPTH` | 128 | **Nesting**. A specialized body may instantiate further generics (`Router<i64>` building `RouteMatch<i64>` building `Map<string, i64>`), so expansion is a fixpoint. Polymorphic recursion (`fn f<T>() { f<Box<T>>() }`) makes that fixpoint diverge, and depth is the only quantity that can detect it: every round produces a genuinely new type tuple, so neither dedup nor a counter can tell divergence from legitimate breadth | `E0389` |
-| `XR_MONO_MAX_INSTANCES` | 16384 | **Breadth**. Each instance clones a whole declaration, so this is a compile-time memory backstop rather than a language rule. It sits far above any realistic program | `E0387` |
+| Nesting depth | 128 | **Expansion without end**. Every turn of a polymorphic recursion (`fn f<T>() { f<Box<T>>() }`) needs a larger type, and so does a `class N<T>` with a field of type `N<Array<T>>` | `E0389` |
+| Number of instances | 16384 | **Compile-time memory**. Each instance clones a whole declaration. The value sits far above any realistic program | `E0388` |
 
-**Exceeding a budget is always a hard error, never a silent downgrade.** Leaving a call generic would reintroduce boxing underneath an `xray verify` `forbid=["box"]` contract that just "proved" it absent — exactly the kind of invisible de-optimization versioned effect contracts exist to rule out.
+**Exceeding a limit is always a compile error, never a silent downgrade.** Leaving a call generic would reintroduce boxing, a de-optimization that the source does not show.
 
-The `E0389` diagnostic prints the full instantiation chain (`a$i64 -> b$Box_i64 -> ...`); without it the reported type is one the user never wrote and cannot search for.
+**Status**: expansion without end is reported as `E0389`. The compiler finds the cycle itself instead of counting to 128, and the diagnostic names the functions or types that form it, for example `first` -> `second` -> `first`. The two values are **unimplemented**: a finite nesting that is deeper and a larger number of instances are accepted at present, until the program has more types than the compiler can keep apart, which is an error as well.
 
 **Performance impact**:
 - Monomorphization lets AOT generate unboxed fast paths for I64 / F64 / BOOL value representations.
@@ -6901,7 +6889,7 @@ The `E0389` diagnostic prints the full instantiation chain (`a$i64 -> b$Box_i64 
 - Built-in specialized containers (`Array<i64>`, `Array<u8>`) further avoid boxing overhead.
 - Cross-module generics are expanded during build-time whole-program / LTO analysis. Libraries that expose generic definitions must ship analyzable IR/AST form rather than only opaque precompiled artifacts.
 
-**Error-effect specialization for higher-order functions**: callback parameters are effect-polymorphic by default. Monomorphization selects a `NO_THROW` or `MAY_THROW` version from the argument callback's throw-effect summary, so a callback proven no-throw does not generate unnecessary error checks; an unknown dynamic target conservatively selects the may-throw version. Strong guarantees at higher-order call boundaries use `xray verify` contracts and reject incomplete proof.
+**Errors of callbacks in higher-order functions**: a generic higher-order function takes the error type of its callback as a type parameter `E: Error` and passes it on with `throws(E)` (§8.1). For a callback that does not throw, `E` is `Never`, so the call does not throw either. A function whose callback must not throw gives the parameter a function type without `throws`, and the compiler refuses a throwing argument at the call.
 
 **Feature status** (using the §0.4.3 status markers):
 
@@ -6944,7 +6932,7 @@ Declaration-site variance remains an independent unimplemented capability. Remov
 
 **Status: explicitly not provided** — a non-goal, not a deferral. Xray has no type-constructor parameters (the functor abstraction other languages spell `F<_>`).
 
-**Why this is permanent**: HKT is fundamentally at odds with whole-program monomorphization. Abstracting over a type constructor means the instance set is no longer finitely enumerable at compile time, leaving only dictionary passing or type erasure — and both reintroduce exactly the indirection that Xray's AOT line (unboxed representations, exact layout, `xray verify` shape contracts) exists to remove. It is also inconsistent with the lightweight-scripting-language positioning.
+**Why this is permanent**: HKT is fundamentally at odds with whole-program monomorphization. Abstracting over a type constructor means the instance set is no longer finitely enumerable at compile time, leaving only dictionary passing or type erasure — and both reintroduce exactly the indirection that Xray's AOT line (unboxed representations, exact layout) exists to remove. It is also inconsistent with the lightweight-scripting-language positioning.
 
 Where similar abstraction is wanted, use an interface with concrete type parameters (signatures like `interface Mappable { map(f: fn(T) -> U) -> Self<U> }` are likewise not provided), or instantiate concretely at the call site.
 
@@ -7737,7 +7725,7 @@ eu idle
 
 ```
 my_project/
-├── xray.toml              # package manifest (name, dependencies, main)
+├── xray.toml              # project manifest (name, version, main)
 ├── src/
 │   ├── main.xr            # entry
 │   ├── utils.xr
@@ -7755,12 +7743,11 @@ my_project/
 name = "acme/my_project"
 version = "0.1.0"
 main = "src/main.xr"
-
-[dependencies]
-local_utils = { path = "../local_utils" }
 ```
 
 The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"report"` or `"panic"` and selects the project's [overflow checks](#231-integer-types).
+
+**Dependencies on other packages: unimplemented.** The compiler reads `[dependencies]` but uses neither the versions nor a `path` in it, and no command downloads, adds, or publishes a package. At present only a package that `xray.lock` states can be imported (§11.3). To use the code of another project, keep a copy of it below the root of this project and import it by its path.
 
 ### 11.3 `import` Syntax
 
@@ -7803,10 +7790,10 @@ import { publicFn } from "./modules/mod_a"
 - Dynamic import (`import("module")`). All imports must be static declarations.
 
 **Resolution algorithm**: the specifier's **shape** decides, and the four shapes do not overlap. Quoting plays no part in it.
-1. **Named module**: a name with no separator, `import time` → the built-in stdlib module table; `.xrd`-declared native modules share this namespace.
+1. **Named module**: a name with no separator, such as `import time` → a module of the standard library.
 2. **Path**: `"./xxx"` and `"../xxx"` are resolved relative to the current file (auto-appends `.xr` extension or `index.xr` directory entry).
 3. **Standard-library source submodule**: `"std/io/output"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
-4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through the `[dependencies]` section in `xray.toml`.
+4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through `xray.lock` next to `xray.toml`. Its `[package.owner/name]` entry states the exact version and the SHA-256 checksum of the package's archive; the package itself lies below `.xray` in the home folder. A missing entry or a different checksum is a compile error. No command writes this file yet.
 
 Quoting is only how text that is not an identifier gets written, which is why a path and a package need it and a module name does not. An import that resolves to nothing is a compile error.
 
@@ -7879,19 +7866,9 @@ Xray does not use partial module initialization or cache-based cycle breaking. A
 
 ### 11.7 Native Modules
 
-Modules exposed from the C layer (`time`, `http`, `os`, etc.) are registered through the native ABI:
+There are no modules written in C, and no interface for registering a module from C. All modules of the standard library, including `time`, `http`, and `os`, are written in Xray. Where they need the operating system or the runtime, they declare a function without a body, and `@native` names its implementation in the runtime. Only the standard library may write `@native`; a program calls C functions through an `extern "C"` block (§5.2.9).
 
-```c
-// C side
-XRAY_API void register_time_module(xray_vm_t* vm) {
-    xray_module_t* m = xray_module_create(vm, "time");
-    xray_module_add_fn(m, "now", time_now);
-    xray_module_add_fn(m, "sleep", time_sleep);
-    xray_module_register(vm, m);
-}
-```
-
-Usage from Xray code is identical:
+These modules are imported and used like any other:
 
 <!-- xr-source:example modules-use -->
 ```xray @check
@@ -8011,7 +7988,7 @@ fn test_async_fetch() {
 
 ### 12.5 Attribute Overview
 
-Public Xray attributes come from one registry, exposed by `xray language attributes`. The test runner recognizes:
+This section names all public attributes; any other name is a compile error. The test runner recognizes:
 
 | Attribute | Description |
 |---|---|
@@ -8029,7 +8006,7 @@ The runner records the test name on entry to each item. A panic in an ordinary t
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
-Other public attributes include `@deprecated("...")`, `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+The other public attributes are `@deprecated("...")`, `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
 
 
 Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
@@ -8068,10 +8045,13 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 | Command | Purpose |
 |--|--|
-| `xray run main.xr` | run the main program |
-| `xray test` | run the test suite |
-| `xray build main.xr` | compile to a native executable |
-| `xray fmt` | format code |
+| `xray run main.xr` | run a program in the VM |
+| `xray test tests/` | run the tests in files or folders |
+| `xray check` | check all files below the current folder without running them |
+| `xray build main.xr -o main` | compile to a native executable |
+| `xray fmt` | format all files below the current folder |
+
+`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) and a language server are planned and not available yet.
 
 ---
 
@@ -8689,7 +8669,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 ## 15. Standard Library Overview
 
 > Implementation reference: `stdlib/defs/*.def`, pure-Xray `stdlib/<module>/<module>.xr` exports, `stdlib/types/*.xr` native type declarations, and `scripts/gen_api_inventory.py`, which merges those sources.
-> MCP knowledge and the API inventory use the source-derived inventory; `xray builtin-dump` is only one runtime builtin-view input.
+> MCP knowledge and the API inventory use the source-derived inventory.
 > See [Appendix D — stdlib module index](#d-stdlib-module-index).
 
 > **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.c` / `stdlib/<module>/*.xr`):
@@ -9099,7 +9079,7 @@ The following establish **no** happens-before and must not be used to synchronis
 - `Task.yieldNow()`: a scheduling yield point, not a synchronisation point.
 - Atomic operations with `Ordering.Relaxed`: they keep that location's accesses from tearing; they order nothing with respect to other locations.
 - Object reclamation or an RC reaching zero establishes no synchronization edge. The release timing in §16.8 therefore cannot carry a cross-agent ordering relation.
-- The sysmon heartbeat and the `XRAY_SYSMON_CANCEL_MS` cancellation flag.
+- The sysmon heartbeat and the cancellation flag of a task.
 - Time: neither `time.sleep` nor any timeout expiry establishes ordering.
 
 #### 16.9.4 Reference-Count Promotion Points
@@ -9146,46 +9126,59 @@ From this follows one hard rule for every pass: **alias disjointness is not a li
 
 ## 17. Compilation Pipeline
 
-> Sources of truth: `src/frontend/`, `src/ir/`, `src/vm/`, `src/aot/`, `src/toolchain/`, `src/app/cli/xcmd_build.c`, and `src/app/cli/xcmd_compile.c`.
+> Implementation reference: `src/frontend/`, `src/hir/`, `src/xir/`, `src/lir/`, `src/vm/register/`, `src/runtime/native/`, `src/app/toolchain/`, `src/app/cli/xcmd_run.c`, and `src/app/cli/xcmd_build.c`.
 
 ### 17.1 Two Execution Paths
 
 ```
-source (.xr) -> lexer -> AST -> analyzer / canonical evidence
-   -> xi_lower -> Xi IR -> optimization
-        |-> tagged representations                  -> xi_emit -> XrProto -> VM
-        `-> native representations + backend lower  -> C source
-                 -> host/cross C toolchain -> native binary
+source (.xr) -> lexer -> parser -> AST
+   -> HIR: names and types
+   -> XIR: checks and specialization of generics
+   -> LIR: values and control flow for execution
+        |-> register bytecode in memory -> VM          (xray run, xray test)
+        `-> C11 source -> C compiler    -> executable  (xray build)
 ```
 
-Xray currently has no JIT. `xray run` and default `xray build` use the bytecode/VM path; `xray build --native` selects AOT.
+Xray currently has no JIT. `xray run` and `xray test` execute a program in the VM; `xray build` always makes a native executable.
 
-Both paths share the parser, analyzer, module graph, **Xi IR**, and runtime semantics. They diverge inside the Xi pipeline at representation selection and backend lowering (`xi_pipeline_default_config` versus `xi_pipeline_aot_config`): the VM path uses the tagged representation policy, runs neither select-rep nor backend lowering, and emits an `XrProto` through `xi_emit`; the AOT path runs select-rep under the native representation policy plus backend lowering, and then generates C from `src/aot/`. Their output representations and backend optimizations therefore differ.
+The two paths part only after LIR; every step before it is the same.
 
 ### 17.2 Frontend
 
 - Lexer: `src/frontend/lexer/xlex.c` / `xlex.h`, with `xkeywords.def` as the keyword table; input must be valid UTF-8.
 - Parser: handwritten recursive-descent and precedence expression parsing in `src/frontend/parser/xparse*.c`, producing an `AstNode` module tree.
-- Analyzer: `src/frontend/analyzer/` performs name, type, generic, visibility, ownership, capture, and error-set checks.
-- Canonical evidence: `src/frontend/canonical/` plus the module/toolchain layer stabilize cross-module facts for backend consumers.
+- Names and types: `src/hir/` resolves names and infers the types of expressions.
+- Checks and specialization: `src/xir/` checks types, ownership, borrowing, suspension, threads, and error signatures, and then specializes generics. This chapter describes that layer from §17.6 on.
 
 ### 17.3 Bytecode and VM
 
-`src/frontend/codegen/xcompiler.c` runs the analysis pipeline (type inference, monomorphization, escape analysis) and then delegates to the Xi IR pipeline `xi_pipeline_compile_program` for lowering, verification, optimization, and bytecode emission, producing an `XrProto`; there is no bytecode path independent of Xi IR. The single opcode list is `src/runtime/value/xinstruction_table.h`; the VM lives in `src/vm/`. Its register-oriented instruction set includes property/call fast paths and dedicated coroutine, error-channel, and tail-call operations.
+`src/vm/register/` translates LIR into typed register bytecode, validates it once before execution, and runs it in the VM. The single opcode list is `XR_RBC_OPS` in `src/vm/register/xrbc.h`.
 
-The standalone `.xrc` product is removed. `xray compile file.xr` requires explicit `--format c|header --output FILE.c|FILE.h` to emit an offline C source/header bytecode container for compiler development. The `bytecode`/`bc` formats and `.xrc` outputs are rejected before isolate creation, and the runtime does not execute XRC. `--format c` here is **not** the native AOT C backend.
+Bytecode exists only in the memory of the process. It has no file format, and no command writes or runs a bytecode file.
 
-Bytecode must serialize extern aggregate layouts and the target ABI fingerprint in deterministic order. Before execution, the loader must validate layout depth, recursion cycles, field bounds, total size, trailing data, and ABI compatibility; corrupt or target-mismatched input is rejected rather than falling back to host layout.
+### 17.4 LIR and Optimization
 
-### 17.4 Xi IR and Optimization
+LIR lives in `src/lir/`. Both paths use the same LIR after the same optimizations: joining basic blocks, removing reference counts that nothing needs, holding the storage of an array across successive reads and writes, inlining small functions, and computing a repeated expression in a block once. What applies depends on the program and on legality checks; the existence of an optimization does not guarantee that every program is transformed by it. On the native path the C compiler adds its own optimizations.
 
-Both paths lower the program to Xi IR in `src/ir/`; they differ in optimization level and representation policy — light and tagged for the VM path, full and native for the AOT path. `xi_pipeline.c` / `xi_pass.h` organize passes including SCCP, DCE/CFG simplification, inlining, devirtualization, tail-call rewriting, escape/ownership processing, loop transforms, GVN/PRE, bounds-check elimination, and vectorization. The enabled set depends on optimization level, target, and legality; the existence of a pass does not guarantee that every program is transformed by it.
+### 17.5 Native Executables
 
-### 17.5 Native AOT
+`xray build file.xr` generates C11 in `src/lir/xlir_c.c`, invokes a C compiler of this computer (GCC, Clang, or MSVC) with optimization on, and links the Xray runtime. These are the options; `xray build --help` prints the same list:
 
-`xray build --native file.xr` uses the prepare/verify/representation/container/link plans in `src/aot/`, generates C from Xi IR, and invokes a host, Clang, or Zig C toolchain. Hosted native binaries still link the Xray runtime; `--profile freestanding` uses a restricted freestanding capability set. Consult `xray build --help` for current `--target`, `--toolchain`, `--cpu`, `--lto`, and related options.
+| Option | Effect |
+|---|---|
+| `-o`, `--output FILE` | path of the output file |
+| `-c`, `--c-only` | only write the generated C source, without compiling it |
+| `-C`, `--cc CC` | C compiler for this build |
+| `-N`, `--native` | make the native product, which is the default |
+| `-v`, `--verbose` | list the functions that can suspend and why, and the C compiler in use |
+| `--overflow-checks MODE` | integer overflow checks (§2.3.1) |
 
-Native AOT does not emit machine code directly from SSA and is not a JIT; the selected C toolchain produces the final machine code.
+`xray build` makes an executable for the current system and processor only; no option selects another target, a processor model, or an optimization level. `xray toolchain` probes the available C compilers and stores the default choice.
+
+The following are planned and not available yet: a freestanding target without an operating system; shared libraries and C headers (§5.2.10); a command that checks the shape of the generated code against written requirements, for example that a function does not allocate or dispatch dynamically.
+
+The native path does not emit machine code directly from SSA and is not a JIT; the C compiler produces the final machine code.
+
 ### 17.6 Staged XIR Contract
 
 Current internal protocol revisions are defined only by the implementation constants below.
@@ -10366,7 +10359,7 @@ A public Source REPL owner owns the real Compiler, its Catalog and one cumulativ
 
 The public owner applies the existing REPL parser rules before the common Source checker. A real inferred non-Unit tail creates an ordinary immutable declaration, actual slot and typed reader, whose origin remains the caller's unchanged AST node. The default Program entry still returns i64; the coordinator starts the authentic reader through ordinary specialization and lowering correspondence, and initialization evaluates the tail once. The shared formatter prepares complete display from the actual owned return value within the same cumulative output allowance before paired publication. Host display failure aborts the candidate and stops the owner while preserving ordinary old-state effects. In later inputs, it selects the exact published declaration and birth generation. Unit and failed candidates do not replace it; None suppresses display while publishing its actual optional value. Top-level it declarations are reserved, locals may shadow it, and historical functions retain their definition-time result binding. Functions use the existing canonical `<fn>` display. Ordinary and interactive histories cannot be mixed. File byte loading, CLI interaction, the original38 cases, extra generation cases, existing profile/TLS/scheduler behavior, complete fault/safety and SDK/provider gates remain separate completion requirements.
 
-Rooted public REPL text requires a real absolute path and a NULL namespace. The original Compiler's Catalog, manifest limits and cumulative ledger discover the nearest project or SCRIPT authority, lockfile and ordinary relative imports; invalid nearer configuration never falls back to SCRIPT. Caller paths and bytes are borrowed only until begin returns. The original AST owner's descriptor stays exact; the authority-relative locator enters the common Source kernel separately, and the graph owns admitted authority and path copies. Fresh interactive module declarations use a length-delimited identity containing the authentic session namespace, input serial and original canonical identity. Resolver identities and physical I/O roots retain their actual values, while historical Checked names retain their birth values. Repeated input at one file and same-spelling, same-shape types still have distinct declaration births. Names and display ranges grant no historical storage permission. The real FILE entry resolves relative paths, admits the nearest authority and reads a regular-file snapshot on the original Compiler ledger. The same AST transaction owns its bytes after begin returns, even when the path or file changes; missing and nonregular files never fall back to MEMORY. Input completeness runs the real lexer on that same ledger. Open delimiters and unterminated literals require continuation, while other syntax errors remain for the parser; pending input, reentry and resource failure preserve the observation output. CLI repl --module-id uses this owner and retains all ten interactive commands. .load uses FILE intake, .vars reads real bindings and .type uses the ordinary nonpublishing query. Clock, UTC-offset and timer instructions in checked history Programs retain their actual host semantics and effects without widening ordinary library imports. Yield and timer readiness resume only the real epoch/wake; a Task subject observation grants no execution authority. The original 38 cases and every other complete exit gate still require migration and verification.
+Rooted public REPL text requires a real absolute path and a NULL namespace. The original Compiler's Catalog, manifest limits and cumulative ledger discover the nearest project or SCRIPT authority, lockfile and ordinary relative imports; invalid nearer configuration never falls back to SCRIPT. Caller paths and bytes are borrowed only until begin returns. The original AST owner's descriptor stays exact; the authority-relative locator enters the common Source kernel separately, and the graph owns admitted authority and path copies. Fresh interactive module declarations use a length-delimited identity containing the authentic session namespace, input serial and original canonical identity. Resolver identities and physical I/O roots retain their actual values, while historical Checked names retain their birth values. Repeated input at one file and same-spelling, same-shape types still have distinct declaration births. Names and display ranges grant no historical storage permission. The real FILE entry resolves relative paths, admits the nearest authority and reads a regular-file snapshot on the original Compiler ledger. The same AST transaction owns its bytes after begin returns, even when the path or file changes; missing and nonregular files never fall back to MEMORY. Input completeness runs the real lexer on that same ledger. Open delimiters and unterminated literals require continuation, while other syntax errors remain for the parser; pending input, reentry and resource failure preserve the observation output. No command uses this owner at present (§12.6). Clock, UTC-offset and timer instructions in checked history Programs retain their actual host semantics and effects without widening ordinary library imports. Yield and timer readiness resume only the real epoch/wake; a Task subject observation grants no execution authority. The original 38 cases and every other complete exit gate still require migration and verification.
 
 Struct field reads first resolve the birth arena and ordinal through the existing exact receiving table to obtain the current arena's local type, then apply ordinary value admission. Cross-arena lookup spends the current work allowance. It does not authorize by shape, relabel carriers or interpret a birth ordinal directly in a receiving pool. An unrelated lookalike arena, exhausted work and out-of-range field still reject while preserving empty output.
 
@@ -10402,7 +10395,7 @@ Invalid host requests still return BAD_ARGUMENT. Actual OOM/BUDGET/IO during par
 
 A NUL within an explicit input span or an actual source file is rejected before parsing; a valid host request returns INVALID. Diagnostics report the actual validator's one-based line and byte column, the fixed message `source text contains an embedded NUL`, and the owned failing file path. A MEMORY root has a NULL path. Import failure identifies the imported file. Diagnostic data survives caller bytes, paths, AST, Compiler and REPL destruction, and the same owner can accept subsequent valid input.
 
-NUL validation carries a distinct SOURCE_INPUT origin. Root text, rooted overlays, actual files and AST/REPL scans retain their original cumulative ledgers. Diagnostic or path receiving retains actual OOM/BUDGET failures; an unrepresentable location returns BUDGET. Failure publishes no Program, declaration or authority, performs no SCRIPT fallback, and allocates nothing during cleanup. Run, check, check --syntax-only and REPL .load report the actual failing location; syntax-only checking still examines only the selected file.
+NUL validation carries a distinct SOURCE_INPUT origin. Root text, rooted overlays, actual files and AST/REPL scans retain their original cumulative ledgers. Diagnostic or path receiving retains actual OOM/BUDGET failures; an unrepresentable location returns BUDGET. Failure publishes no Program, declaration or authority, performs no SCRIPT fallback, and allocates nothing during cleanup. Run, check and check --syntax-only report the actual failing location; syntax-only checking still examines only the selected file.
 
 ### 17.54 Owned Program receiving for public Source
 
@@ -10572,7 +10565,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | A function that may suspend stands where one must never suspend: a place whose type is a plain `fn`, a callback parameter that has to be synchronous, a method for an interface or parent method without `suspend fn`, or a `@strict(suspend)` function. The diagnostic lists the calls down to the cause |
 | `E0387` | `XR_ERR_ANALYZE_DEFER_MAY_THROW` | an error can escape a `defer` cleanup block (see §8.3.1) |
-| `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | the program exceeds the monomorphization instance budget (breadth); each instance clones a whole declaration; see §9.4 |
+| `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | the program exceeds the monomorphization instance budget (breadth); each instance clones a whole declaration. Unimplemented; see §9.4 |
 | `E0389` | `XR_ERR_ANALYZE_MONO_DEPTH` | monomorphization nested past the depth budget; polymorphic recursion (`f<T>` requesting `f<Box<T>>`) has no finite specialization and always reaches it; see §9.4 |
 | `E0392` | `XR_ERR_ANALYZE_DEFER_SUSPEND` | a defer body of a generator may suspend or create a task; a defer body of any other function may do both; see §4.9 / §8.3 |
 | `E0393` | `XR_ERR_ANALYZE_CLOSURE_CYCLE` | Closure and captured object form a reference cycle |
@@ -11159,7 +11152,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Strings | unicode str | utf-8 string |
 | Indentation | mandatory | free-form (`{}`) |
 | Classes | dynamic attributes | static fields |
-| Performance | CPython slow | bytecode VM; performance-sensitive programs may use `xray build --native` |
+| Performance | CPython slow | bytecode VM; performance-sensitive programs may be compiled to native executables with `xray build` |
 
 ### E.5 vs Swift
 

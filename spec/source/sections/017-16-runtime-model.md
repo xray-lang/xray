@@ -139,7 +139,7 @@ child.wait()
 - `Task.yieldNow()`：它是调度让出点，不是同步点。
 - `Ordering.Relaxed` 的原子操作：保证该位置的访问不撕裂，不建立与其他位置的顺序关系。
 - 对象回收 / RC 归零：回收点虽然精确（§16.8），但不建立跨执行体的顺序关系，因此不能用来承载同步语义。
-- sysmon 心跳与 `XRAY_SYSMON_CANCEL_MS` 取消标记。
+- sysmon 心跳与任务的取消标记。
 - 时间：`time.sleep` 与任何超时到期都不建立顺序关系。
 
 #### 16.9.4 引用计数提升点
@@ -319,7 +319,7 @@ The following establish **no** happens-before and must not be used to synchronis
 - `Task.yieldNow()`: a scheduling yield point, not a synchronisation point.
 - Atomic operations with `Ordering.Relaxed`: they keep that location's accesses from tearing; they order nothing with respect to other locations.
 - Object reclamation or an RC reaching zero establishes no synchronization edge. The release timing in §16.8 therefore cannot carry a cross-agent ordering relation.
-- The sysmon heartbeat and the `XRAY_SYSMON_CANCEL_MS` cancellation flag.
+- The sysmon heartbeat and the cancellation flag of a task.
 - Time: neither `time.sleep` nor any timeout expiry establishes ordering.
 
 #### 16.9.4 Reference-Count Promotion Points

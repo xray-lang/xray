@@ -468,7 +468,7 @@ hi
 ```
 <!-- /xr-source -->
 
-- 入口文件是 `xray run`、`xray build` 等命令直接给出的文件。多文件项目的入口文件由 `xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）中的 `main` 字段指定，例如 `main = "src/main.xr"`。
+- 入口文件是 `xray run`、`xray build` 等命令直接给出的文件，多文件项目也要给出。`xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）可以用 `main` 字段写明入口文件，例如 `main = "src/main.xr"`；目前没有命令按这个字段选择入口。
 - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明（`import`、`export`、函数、类型与接口声明、`extern "C"` 块）以及模块状态的声明与初始化（`const`、`var` 及其初始化表达式）。被导入的模块中出现独立的表达式语句或控制流语句时，编译报错。模块状态按 §11.6 的拓扑序初始化。
 - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点仍须标记；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束（§8）。
 - 入口文件的顶层绑定属于执行顶层语句的那个任务，在自己的语句执行后才有值。没有函数使用的顶层绑定就是普通局部变量：可以持有视图，可以用 `move` 交出，仍持有的值在顶层语句结束时按声明的逆序释放。有函数使用的绑定保留到程序结束。
@@ -593,6 +593,8 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 
 #### 5.2.10 Manifest C ABI 导出
 
+**状态：未实现。** 编译器会读取下面的导出计划，并拒绝格式错误的计划，但不导出任何函数：`xray build` 只生成可执行文件，没有生成共享库或 C 头文件的选项。以下是这项计划中功能的规则。
+
 模块级 Xray 函数在源码中保持普通 `fn`；是否导出 C ABI、导出符号与可见性都由 `xray.toml` 的 typed export plan 指定：
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
@@ -616,34 +618,14 @@ header = true
 规则：
 - `xray` 必须唯一解析到模块级、有函数体的普通函数；方法、匿名函数、嵌套函数与 extern 声明不能成为导出目标。
 - `symbol` 必须是非空 C identifier；同一 AOT bundle 的 Xray target 与 C symbol 均不得重复。
-- 当前支持的导出边界类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
-- 当前不直接导出 Xray managed value 或 by-value aggregate；与 C 共享结构体内存时通过 `Ptr<T>` / `MutPtr<T>` 传递地址。
-- `xray build --native --c-header FILE` 为 `header = true` 的 export 生成 C 原型；`--shared` 只接受无需 runtime 初始化的 scalar/raw-pointer 边界。
+- 导出边界的类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
+- 不直接导出 Xray managed value 或 by-value aggregate；与 C 共享结构体内存时通过 `Ptr<T>` / `MutPtr<T>` 传递地址。
+- `header = true` 的 export 在生成的 C 头文件中有一个原型。共享库只能导出无需 runtime 初始化的函数。
 - export plan 只选择导出目标，不绕过 ABI verifier，也不改变 VM 语义或普通 Xray 调用。
 
-#### 5.2.11 错误签名与目标产物验证
+#### 5.2.11 挂起、调用前提与线程
 
-不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
-
-`xray verify` 只检查目标产物的形状要求，不代替函数体的语言检查，也不授予优化许可。例如：
-
-```toml
-version = 1
-
-[[function]]
-symbol = "codec.hotAdd"
-scope = "backend"
-backend = "aot"
-target = "aarch64-apple-darwin"
-profile = "release"
-requires = ["no_runtime_heap"]
-
-[function.shape]
-forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
-allow = []
-```
-
-运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与错误签名相互独立。
+参数和返回值的类型说不清三件事：调用能否挂起，调用者要保证什么，函数要在哪个线程上运行。下面的声明写明它们。
 
 #### `suspend fn` 与 `@strict(suspend)`：声明调用能否挂起
 
@@ -2355,7 +2337,7 @@ hi
 ```
 <!-- /xr-source -->
 
-- The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
+- The entry file is the file given directly to `xray run`, `xray build`, and similar commands, also in a project of several files. The `main` field under `[project]` (or `[package]` for a package manifest) of `xray.toml` can name the entry file, for example `main = "src/main.xr"`; no command takes the entry file from it yet.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
 - A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. One that no function uses is an ordinary local variable: it may hold a view, it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. One that a function uses stays until the program ends.
@@ -2479,7 +2461,9 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 
 #### 5.2.10 Manifest C ABI Exports
 
-A module-level Xray function remains an ordinary `fn` in source. Its C ABI export name and visibility are selected by the typed export plan in `xray.toml`:
+**Status: Unimplemented.** The compiler reads the export plan below and refuses a malformed one, but it exports no function: `xray build` makes executables only and has no option for a shared library or a C header. The following are the rules of the planned feature.
+
+A module-level Xray function remains an ordinary `fn` in source. Its C ABI export, symbol, and visibility are selected by the typed export plan in `xray.toml`:
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
 ```xray @check
@@ -2499,31 +2483,17 @@ visibility = "default"
 header = true
 ```
 
-The Xray target must resolve uniquely to a module-level function with a body; methods, closures, nested functions, and extern declarations are rejected. Xray targets and C symbols must be unique. The plan selects exports but never bypasses the ABI verifier or changes VM/ordinary-call semantics. `xray build --native --c-header FILE` emits prototypes for entries with `header = true`; current shared exports are restricted to scalar/raw-pointer boundaries that need no runtime initialization.
+Rules:
+- `xray` must resolve uniquely to a module-level function with a body; methods, function literals, nested functions, and extern declarations cannot be exported.
+- `symbol` must be a nonempty C identifier; within one AOT bundle neither an Xray target nor a C symbol may occur twice.
+- The types of an export boundary are `bool`, sized integers, `f32` / `f64`, `usize` / `isize`, `Ptr<T>`, `MutPtr<T>`, and `()` returns.
+- Xray managed values and by-value aggregates are not exported directly; to share the memory of a structure with C, pass its address as `Ptr<T>` / `MutPtr<T>`.
+- An export with `header = true` has a prototype in the generated C header. A shared library can export only functions that need no runtime initialization.
+- The plan selects exports only; it never bypasses the ABI verifier or changes VM semantics or ordinary Xray calls.
 
-#### 5.2.11 Error Signatures and Target Artifact Verification
+#### 5.2.11 Suspension, Caller Obligations, and Threads
 
-Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
-
-`xray verify` checks only target artifact shape requirements. It neither replaces language checking of function bodies nor grants optimization permission. For example:
-
-```toml
-version = 1
-
-[[function]]
-symbol = "codec.hotAdd"
-scope = "backend"
-backend = "aot"
-target = "aarch64-apple-darwin"
-profile = "release"
-requires = ["no_runtime_heap"]
-
-[function.shape]
-forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
-allow = []
-```
-
-Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and error signatures are independent.
+The types of the parameters and of the result leave three things open: whether a call can suspend, what the caller has to guarantee, and which thread the function needs. The following declarations state them.
 
 #### `suspend fn` and `@strict(suspend)`: declaring whether a call can suspend
 

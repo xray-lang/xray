@@ -57,7 +57,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 字符串 | unicode str | utf-8 string |
 | 缩进 | 强制 | 自由（用 `{}`） |
 | 类 | 动态属性 | 静态字段 |
-| 性能 | CPython 慢 | 字节码 VM；性能关键程序可用 `xray build --native` |
+| 性能 | CPython 慢 | 字节码 VM；性能关键程序可用 `xray build` 编译成原生可执行文件 |
 
 ### E.5 vs Swift
 
@@ -125,7 +125,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Strings | unicode str | utf-8 string |
 | Indentation | mandatory | free-form (`{}`) |
 | Classes | dynamic attributes | static fields |
-| Performance | CPython slow | bytecode VM; performance-sensitive programs may use `xray build --native` |
+| Performance | CPython slow | bytecode VM; performance-sensitive programs may be compiled to native executables with `xray build` |
 
 ### E.5 vs Swift
 

@@ -61,10 +61,10 @@ Xray 是一个**轻量级静态类型脚本语言，原生支持并发**。设�
 |--|--|
 | **类型** | 静态类型 + 类型推断；变量声明几乎不需要写类型标注，但类型系统在编译期完全可见 |
 | **并发** | 内置无着色协程（go / await / Channel / scope / select），普通函数不需要 async 标注，可在多个线程上并行；并发安全在编译期由"显式共享"规则保证 |
-| **运行模式** | 字节码 VM 与 `xray build --native` AOT 两条路径；当前没有 JIT，跨后端语义由差分测试守门 |
+| **运行模式** | `xray run` 在字节码 VM 中运行，`xray build` 编译成原生可执行文件；当前没有 JIT，两条路径的语义一致由差分测试守门 |
 | **错误处理** | 值返回错误通道（throw / try / catch + enum 错误）+ 致命 panic+ 可空类型（T?）+ defer 资源管理 |
 | **元编程** | 注解（`@test` / `@deprecated` / `@derive`）+ 编译期元数据 + 泛型单态化 |
-| **互操作** | C ABI 内置；stdlib 模块可由 C 编写并通过 `XR_DEFINE_BUILTIN` 暴露 |
+| **互操作** | 内置 C ABI：`extern "C"` 块声明并调用 C 函数（§5.2.9） |
 
 设计参考来源：TypeScript（类型推断 + nullable）、Go（结构化并发 + Channel）、Rust（所有权语义的轻量版 move）、Swift（协议 + 可空链）。**Xray 不是其中任何一者的克隆**。
 
@@ -179,7 +179,7 @@ var d = (total
 ```
 <!-- /xr-source -->
 
-> 表达式语句的值会被丢弃，因此**没有任何效果的表达式语句是错误**（`E0208`）。这条规则与上面的语句边界规则配套：被正确断开的续行不会变成静默的空操作，而是立刻报错并提示改写方式。REPL 例外——它会打印末尾裸表达式的值，该值属于被观察的结果。
+> 表达式语句的值会被丢弃，因此**没有任何效果的表达式语句是错误**（`E0208`）。这条规则与上面的语句边界规则配套：被正确断开的续行不会变成静默的空操作，而是立刻报错并提示改写方式。计划中的交互式命令行（REPL，§12.6）例外：它会打印末尾裸表达式的值，该值属于被观察的结果。
 
 ### 1.3 注释
 
@@ -4008,7 +4008,7 @@ hi
 ```
 <!-- /xr-source -->
 
-- 入口文件是 `xray run`、`xray build` 等命令直接给出的文件。多文件项目的入口文件由 `xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）中的 `main` 字段指定，例如 `main = "src/main.xr"`。
+- 入口文件是 `xray run`、`xray build` 等命令直接给出的文件，多文件项目也要给出。`xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）可以用 `main` 字段写明入口文件，例如 `main = "src/main.xr"`；目前没有命令按这个字段选择入口。
 - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明（`import`、`export`、函数、类型与接口声明、`extern "C"` 块）以及模块状态的声明与初始化（`const`、`var` 及其初始化表达式）。被导入的模块中出现独立的表达式语句或控制流语句时，编译报错。模块状态按 §11.6 的拓扑序初始化。
 - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点仍须标记；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束（§8）。
 - 入口文件的顶层绑定属于执行顶层语句的那个任务，在自己的语句执行后才有值。没有函数使用的顶层绑定就是普通局部变量：可以持有视图，可以用 `move` 交出，仍持有的值在顶层语句结束时按声明的逆序释放。有函数使用的绑定保留到程序结束。
@@ -4133,6 +4133,8 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 
 #### 5.2.10 Manifest C ABI 导出
 
+**状态：未实现。** 编译器会读取下面的导出计划，并拒绝格式错误的计划，但不导出任何函数：`xray build` 只生成可执行文件，没有生成共享库或 C 头文件的选项。以下是这项计划中功能的规则。
+
 模块级 Xray 函数在源码中保持普通 `fn`；是否导出 C ABI、导出符号与可见性都由 `xray.toml` 的 typed export plan 指定：
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
@@ -4156,34 +4158,14 @@ header = true
 规则：
 - `xray` 必须唯一解析到模块级、有函数体的普通函数；方法、匿名函数、嵌套函数与 extern 声明不能成为导出目标。
 - `symbol` 必须是非空 C identifier；同一 AOT bundle 的 Xray target 与 C symbol 均不得重复。
-- 当前支持的导出边界类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
-- 当前不直接导出 Xray managed value 或 by-value aggregate；与 C 共享结构体内存时通过 `Ptr<T>` / `MutPtr<T>` 传递地址。
-- `xray build --native --c-header FILE` 为 `header = true` 的 export 生成 C 原型；`--shared` 只接受无需 runtime 初始化的 scalar/raw-pointer 边界。
+- 导出边界的类型是 `bool`、精确整数、`f32` / `f64`、`usize` / `isize`、`Ptr<T>`、`MutPtr<T>`，以及 `()` 返回。
+- 不直接导出 Xray managed value 或 by-value aggregate；与 C 共享结构体内存时通过 `Ptr<T>` / `MutPtr<T>` 传递地址。
+- `header = true` 的 export 在生成的 C 头文件中有一个原型。共享库只能导出无需 runtime 初始化的函数。
 - export plan 只选择导出目标，不绕过 ABI verifier，也不改变 VM 语义或普通 Xray 调用。
 
-#### 5.2.11 错误签名与目标产物验证
+#### 5.2.11 挂起、调用前提与线程
 
-不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
-
-`xray verify` 只检查目标产物的形状要求，不代替函数体的语言检查，也不授予优化许可。例如：
-
-```toml
-version = 1
-
-[[function]]
-symbol = "codec.hotAdd"
-scope = "backend"
-backend = "aot"
-target = "aarch64-apple-darwin"
-profile = "release"
-requires = ["no_runtime_heap"]
-
-[function.shape]
-forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
-allow = []
-```
-
-运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与错误签名相互独立。
+参数和返回值的类型说不清三件事：调用能否挂起，调用者要保证什么，函数要在哪个线程上运行。下面的声明写明它们。
 
 #### `suspend fn` 与 `@strict(suspend)`：声明调用能否挂起
 
@@ -6184,7 +6166,7 @@ panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），�
 例如除零打印 `[Uncaught Panic] E0420: division by zero`，越界打印
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`。
 
-**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
+**后端契约**：VM（`xray run`）与 AOT（`xray build`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
 
 **不属于契约的呈现细节**：
 
@@ -6840,20 +6822,20 @@ var result = identity<f64>(0)            // 泛型实参提供唯一上下文，
 - 名字修饰（name mangling）：`identity<i64>` → `identity$i64`，`Pair<string, i64>` → `Pair$str_i64`。修饰名承载实例身份，因此不得丢失任何类型实参。
 - 编译期严格类型检查保证安全；冷路径类型名元数据可在启用 names/debug profile 时保留具体类型参数显示信息。
 
-> 普通特化在 Checked XIR 上执行并复验，见 §17.11。下面旧链深度/实例预算与高级接口表保留为待迁移分母，不是新 XIR 已实现范围。
+> 普通特化在 Checked XIR 上执行并复验，见 §17.11。
 
 #### 单态化预算
 
-两个预算防的是两类不同的风险，互不可替代：
+特化体可以再实例化别的泛型（`Router<i64>` 构造 `RouteMatch<i64>`，后者构造 `Map<string, i64>`），所以展开要反复进行，直到不再出现新的实例。两个上限防的是两类不同的风险，互不可替代：
 
-| 预算 | 值 | 防什么 | 超限 |
+| 上限 | 值 | 防什么 | 超限 |
 |---|:---:|---|---|
-| `XR_MONO_MAX_DEPTH` | 128 | **嵌套深度**。特化体可以再实例化别的泛型（`Router<i64>` 构造 `RouteMatch<i64>` 构造 `Map<string, i64>`），因此展开是一个不动点迭代。多态递归（`fn f<T>() { f<Box<T>>() }`）让该迭代发散，而深度是唯一能识别它的量——每一轮都产生真正全新的类型元组，去重与计数都无法把发散和合法的广度区分开 | `E0389` |
-| `XR_MONO_MAX_INSTANCES` | 16384 | **广度**。每个实例克隆一份完整声明，因此这是编译期内存兜底，不是语言规则。取值远高于任何现实程序 | `E0387` |
+| 嵌套深度 | 128 | **没有尽头的展开**。多态递归（`fn f<T>() { f<Box<T>>() }`）的每一轮都需要一个更大的类型；字段类型是 `N<Array<T>>` 的 `class N<T>` 也一样 | `E0389` |
+| 实例数量 | 16384 | **编译期内存**。每个实例克隆一份完整声明。取值远高于任何现实程序 | `E0388` |
 
-**超限一律是硬错误，绝不静默降级。** 把调用留在泛型状态会在 `xray verify` 的 `forbid=["box"]` 合同下面重新引入装箱，而合同刚刚"证明"了它不存在——这类不可见的去优化正是版本化 effect 合同要排除的东西。
+**超限一律是编译错误，绝不静默降级。** 把调用留在泛型状态会重新引入装箱，而源码里看不出这种去优化。
 
-`E0389` 的诊断会打印完整实例化链（`a$i64 -> b$Box_i64 -> ...`），否则报出的类型是用户从未写过、也无法检索的。
+**状态**：没有尽头的展开已经报 `E0389`。编译器直接找出循环，不需要数到 128，诊断写出形成循环的函数或类型，例如 `first` -> `second` -> `first`。两个数值**未实现**：有限但更深的嵌套和更多的实例目前都被接受，直到程序中的类型多到编译器无法区分，这时也报错。
 
 **性能影响**：
 - 单态化让 AOT 在 I64 / F64 / BOOL 等值表示上生成无装箱 fast path。
@@ -6861,7 +6843,7 @@ var result = identity<f64>(0)            // 泛型实参提供唯一上下文，
 - 内置特化容器（`Array<i64>`、`Array<u8>`）进一步避免装箱开销。
 - 跨模块泛型在构建期 whole-program / LTO 阶段展开；提供泛型定义的库必须保留可分析的 IR/AST 形态，不能只发布不透明预编译产物。
 
-**高阶函数的错误效应特化**：回调参数默认是 effect-polymorphic。单态化会按实参回调的 throw-effect summary 选择 `NO_THROW` 或 `MAY_THROW` 版本，使已证明 no-throw 的回调路径不生成无用 error-check；未知动态目标保守进入 may-throw 版本。需要强保证的高阶调用边界使用 `xray verify` 合同，证明不足即拒绝。
+**高阶函数与回调的错误**：泛型高阶函数用类型参数 `E: Error` 表示回调的错误类型，并用 `throws(E)` 传出它（§8.1）。传入不抛错的回调时 `E` 是 `Never`，这次调用也就不抛错。不允许回调抛错的函数，把参数写成不带 `throws` 的函数类型，编译器在调用处拒绝会抛错的实参。
 
 **特性状态**（使用 §0.4.3 的状态标记）：
 
@@ -6904,7 +6886,7 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 
 **状态：明确不提供**（不是"暂缓"）。Xray 不支持类型构造器参数（其它语言里写作 `F<_>` 的那种 functor 抽象）。
 
-**为什么是永久决定**：HKT 与全程序单态化在根本上冲突。对类型构造器抽象意味着实例集合在编译期不再有限可枚举，实现只能退回字典传递或类型擦除——两者都会重新引入 Xray 的整条 AOT 路线（无装箱表示、精确布局、`xray verify` 的 shape 合同）明确要消除的间接层。这与"轻量脚本语言"的定位也不一致。
+**为什么是永久决定**：HKT 与全程序单态化在根本上冲突。对类型构造器抽象意味着实例集合在编译期不再有限可枚举，实现只能退回字典传递或类型擦除——两者都会重新引入 Xray 的整条 AOT 路线（无装箱表示、精确布局）明确要消除的间接层。这与"轻量脚本语言"的定位也不一致。
 
 需要类似抽象能力时，使用 interface + 具体类型参数（`interface Mappable { map(f: fn(T) -> U) -> Self<U> }` 这类签名同样不提供），或在调用点用具体实例化。
 
@@ -7690,7 +7672,7 @@ eu idle
 
 ```
 my_project/
-├── xray.toml              # 包清单（包名、依赖、main）
+├── xray.toml              # 项目清单（名字、版本、main）
 ├── src/
 │   ├── main.xr            # 入口
 │   ├── utils.xr
@@ -7708,12 +7690,11 @@ my_project/
 name = "acme/my_project"
 version = "0.1.0"
 main = "src/main.xr"
-
-[dependencies]
-local_utils = { path = "../local_utils" }
 ```
 
 `[package]` 之前的顶层键 `overflow-checks` 可取 `"off"`、`"report"` 或 `"panic"`，决定这个项目的[溢出检查](#231-整数类型)。
+
+**依赖其他包：未实现。** 编译器会读取 `[dependencies]`，但不使用其中的版本和 `path`；也没有命令下载、添加或发布包。目前只有 `xray.lock` 中写明的包可以导入（§11.3）。要使用另一个项目的代码，把它的一份副本放在本项目的根目录之下，按路径导入。
 
 ### 11.3 `import` 语法
 
@@ -7756,10 +7737,10 @@ import { publicFn } from "./modules/mod_a"
 - 动态导入 `import("module")`。所有导入必须是静态声明。
 
 **解析算法**：由 specifier 的**形状**决定，四种形状互不重叠，与是否带引号无关。
-1. **具名模块**：不含分隔符的名字 `import time` → 内置 stdlib 模块表与 `.xrd` 声明的原生模块共用这一命名空间。
+1. **具名模块**：不含分隔符的名字，如 `import time` → 标准库模块。
 2. **路径**：`"./xxx"` 与 `"../xxx"` 相对当前文件解析（自动补 `.xr` 扩展名或 `index.xr` 目录入口）。
 3. **标准库源码子模块**：`"std/io/output"`由显式标准库源码根解析；路径各段为ASCII标识符，必须精确命中文件，不补index、不允许父路径或顶层模块别名。身份包含标准库namespace与逻辑路径；普通项目或包同名文件没有标准库权限。该入口不代表Checked包或native缓存发布已完成。
-4. **第三方包**：`"owner/name"`（`std/`为标准库保留前缀） 由 `xray.toml` 的 `[dependencies]` 解析。
+4. **第三方包**：`"owner/name"`（`std/` 为标准库保留前缀）由 `xray.toml` 旁边的 `xray.lock` 解析。其中的 `[package.owner/name]` 写明准确的版本和包归档的 SHA-256 校验和；包本身位于用户主目录的 `.xray` 之下。没有对应的条目，或校验和不符，是编译错误。目前没有命令生成这个文件。
 
 引号只是书写非标识符文本的手段，本身不表示任何含义——路径和包需要它，模块名不需要。
 解析不到的 import 是编译错误。
@@ -7831,19 +7812,9 @@ xray 在编译期构建完整的**模块依赖图**（DAG）：
 
 ### 11.7 native 模块
 
-C 层暴露的模块（如 `time`、`http`、`os`）通过 native ABI 注册：
+没有用 C 编写的模块，也没有从 C 注册模块的接口。标准库的全部模块，包括 `time`、`http` 和 `os`，都用 Xray 编写。需要操作系统或运行时的地方，它们声明没有函数体的函数，用 `@native` 写明运行时中对应的实现。只有标准库可以写 `@native`；程序通过 `extern "C"` 块调用 C 函数（§5.2.9）。
 
-```c
-// C 端
-XRAY_API void register_time_module(xray_vm_t* vm) {
-    xray_module_t* m = xray_module_create(vm, "time");
-    xray_module_add_fn(m, "now", time_now);
-    xray_module_add_fn(m, "sleep", time_sleep);
-    xray_module_register(vm, m);
-}
-```
-
-xray 端用法相同：
+这些模块和其他模块一样导入和使用：
 
 <!-- xr-source:example modules-use -->
 ```xray @check
@@ -7963,7 +7934,7 @@ fn test_async_fetch() {
 
 ### 12.5 注解（Attributes）总览
 
-xray 的公开注解来自唯一 attribute registry；可用 `xray language attributes` 查看。测试 runner 识别以下测试注解：
+本节列出全部公开注解，写其他名字是编译错误。测试 runner 识别以下测试注解：
 
 | 注解 | 说明 |
 |---|---|
@@ -7981,7 +7952,7 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
-其它公开注解包括 `@deprecated("...")`、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 7 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+其它公开注解是 `@deprecated("...")`、`@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
 
 
 effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
@@ -8020,10 +7991,13 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 | 命令 | 用途 |
 |--|--|
-| `xray run main.xr` | 执行主程序 |
-| `xray test` | 运行测试套件 |
-| `xray build main.xr` | 编译成原生可执行文件 |
-| `xray fmt` | 格式化 |
+| `xray run main.xr` | 在 VM 中执行程序 |
+| `xray test tests/` | 运行文件或目录中的测试 |
+| `xray check` | 检查当前目录下的所有文件，不运行 |
+| `xray build main.xr -o main` | 编译成原生可执行文件 |
+| `xray fmt` | 格式化当前目录下的所有文件 |
+
+`xray --help` 列出全部命令，`xray help build` 列出一个命令的选项。交互式命令行（REPL）和语言服务器在计划中，目前不可用。
 
 ---
 
@@ -8644,7 +8618,7 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 ## 15. 标准库概览 (Standard Library)
 
 > 实现参考：`stdlib/defs/*.def`、纯 Xray `stdlib/<module>/<module>.xr` export、`stdlib/types/*.xr` native type 声明，以及合并这些来源的 `scripts/gen_api_inventory.py`。
-> MCP knowledge 和 API inventory 使用 source-derived inventory；`xray builtin-dump` 只作为运行时 builtin 视图输入之一。
+> MCP knowledge 和 API inventory 使用 source-derived inventory。
 > 详见 [附录 D stdlib 模块索引](#d-stdlib-模块索引)。
 
 > **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.c` / `stdlib/<module>/*.xr`）：
@@ -9054,7 +9028,7 @@ child.wait()
 - `Task.yieldNow()`：它是调度让出点，不是同步点。
 - `Ordering.Relaxed` 的原子操作：保证该位置的访问不撕裂，不建立与其他位置的顺序关系。
 - 对象回收 / RC 归零：回收点虽然精确（§16.8），但不建立跨执行体的顺序关系，因此不能用来承载同步语义。
-- sysmon 心跳与 `XRAY_SYSMON_CANCEL_MS` 取消标记。
+- sysmon 心跳与任务的取消标记。
 - 时间：`time.sleep` 与任何超时到期都不建立顺序关系。
 
 #### 16.9.4 引用计数提升点
@@ -9101,46 +9075,59 @@ child.wait()
 
 ## 17. 编译流水线 (Compilation Pipeline)
 
-> 实现参考：`src/frontend/`、`src/ir/`、`src/vm/`、`src/aot/`、`src/toolchain/`、`src/app/cli/xcmd_build.c`、`src/app/cli/xcmd_compile.c`。
+> 实现参考：`src/frontend/`、`src/hir/`、`src/xir/`、`src/lir/`、`src/vm/register/`、`src/runtime/native/`、`src/app/toolchain/`、`src/app/cli/xcmd_run.c`、`src/app/cli/xcmd_build.c`。
 
 ### 17.1 两条执行路径
 
 ```
-源码 (.xr) -> lexer -> AST -> analyzer / canonical evidence
-   -> xi_lower -> Xi IR -> optimization
-        |-> tagged 表示                        -> xi_emit -> XrProto -> VM
-        `-> native 表示 + backend lowering     -> C source
-                 -> host/cross C toolchain -> native binary
+源码 (.xr) -> lexer -> parser -> AST
+   -> HIR：名字与类型
+   -> XIR：检查与泛型特化
+   -> LIR：执行用的值与控制流
+        |-> 内存中的寄存器字节码 -> VM          （xray run、xray test）
+        `-> C11 源码 -> C 编译器 -> 可执行文件  （xray build）
 ```
 
-Xray 当前没有 JIT。默认 `xray run` 和默认 `xray build` 使用字节码/VM 路径；`xray build --native` 才选择 AOT 路径。
+Xray 当前没有 JIT。`xray run` 和 `xray test` 在 VM 中执行程序；`xray build` 总是生成原生可执行文件。
 
-两条路径共享 parser、analyzer、模块图、**Xi IR** 与运行时语义。分叉发生在 Xi 流水线内部的表示选择与后端下降阶段（`xi_pipeline_default_config` 与 `xi_pipeline_aot_config`）：VM 路径使用 tagged 表示政策，不运行 select-rep 与 backend lowering，由 `xi_emit` 发射 `XrProto`；AOT 路径运行 select-rep（native 表示政策）与 backend lowering，再由 `src/aot/` 生成 C。因此两者的输出表示和后端优化并不相同。
+两条路径在 LIR 之后才分开，LIR 之前的每一步都相同。
 
 ### 17.2 前端
 
 - lexer：`src/frontend/lexer/xlex.c` / `xlex.h`，关键字表为 `xkeywords.def`；输入必须是合法 UTF-8。
 - parser：`src/frontend/parser/xparse*.c`，手写递归下降与优先级表达式解析，输出 `AstNode` 模块树。
-- analyzer：`src/frontend/analyzer/`，执行名称解析、类型/泛型/可见性/所有权/捕获/错误集检查。
-- canonical evidence：`src/frontend/canonical/` 与 module/toolchain 层把跨模块事实收敛成供后端消费的稳定证据。
+- 名字与类型：`src/hir/`，解析名字，推断表达式的类型。
+- 检查与特化：`src/xir/`，检查类型、所有权、借用、挂起、线程和错误签名，再特化泛型。本章从 §17.6 起描述这一层。
 
 ### 17.3 字节码与 VM
 
-`src/frontend/codegen/xcompiler.c` 运行分析流水线（类型推断、单态化、逃逸分析）后委托 Xi IR 流水线 `xi_pipeline_compile_program` 完成 lowering、验证、优化与字节码发射，产物是 `XrProto`；它没有独立于 Xi IR 的字节码生成路径。opcode 的唯一清单是 `src/runtime/value/xinstruction_table.h`，VM 实现在 `src/vm/`。VM 使用寄存器式指令布局，并包含属性/调用快路径以及 coroutine、错误通道、tail-call 等专用 opcode。
+`src/vm/register/` 把 LIR 翻译成带类型的寄存器字节码，执行前校验一次，再由 VM 执行。opcode 的唯一清单是 `src/vm/register/xrbc.h` 的 `XR_RBC_OPS`。
 
-独立 `.xrc` 产品已移除；`xray compile file.xr` 必须使用 `--format c|header --output FILE.c|FILE.h` 显式生成供编译器开发使用的离线 C 源/头文件字节码容器。`bytecode`/`bc` 格式和 `.xrc` 输出会在创建 isolate 前拒绝，运行时也不会执行 XRC。这里的 `--format c` 是**字节码容器的 C 表示**，不是 native AOT C 后端。
+字节码只存在于进程的内存中。它没有文件格式，也没有命令写出或执行字节码文件。
 
-字节码必须以确定性顺序序列化 extern 聚合布局及目标 ABI 指纹。加载器必须在执行前校验布局深度、递归环、字段范围、总大小、尾随数据和 ABI 一致性；任何损坏或目标不匹配都必须拒绝加载，不能回退到宿主机布局。
+### 17.4 LIR 与优化
 
-### 17.4 Xi IR 与优化
+LIR 位于 `src/lir/`，两条路径使用同一份 LIR，经过相同的优化：合并基本块，去掉不需要的引用计数，在连续的读写之间保持数组的存储，内联小函数，块内重复的表达式只算一次。具体做哪些由程序和合法性检查决定，不能把某项优化的存在理解为每个程序都保证发生。原生路径另有 C 编译器自己的优化。
 
-两条路径都将程序 lowering 为 `src/ir/` 中的 Xi IR，区别在优化等级与表示政策：VM 路径为 light 等级、tagged 表示政策，AOT 路径为 full 等级、native 表示政策。优化流水线由 `xi_pipeline.c` / `xi_pass.h` 组织，当前实现包括 SCCP、DCE/CFG 简化、内联、devirtualization、tail-call、escape/ownership、循环优化、GVN/PRE、边界检查消除和向量化等 passes；具体启用集合由优化等级、目标和合法性检查决定，不能把某个 pass 的存在理解为每个程序都保证发生该优化。
+### 17.5 原生可执行文件
 
-### 17.5 Native AOT
+`xray build file.xr` 由 `src/lir/xlir_c.c` 生成 C11，调用本机的 C 编译器（GCC、Clang 或 MSVC）并开启优化，再链接 Xray runtime。选项如下，`xray build --help` 给出同一份清单：
 
-`xray build --native file.xr` 经 `src/aot/` 的 prepare/verify/representation/container/link plan，把 Xi IR 生成 C，再调用 host、Clang 或 Zig C toolchain 编译链接。hosted native 仍链接 Xray runtime；`--profile freestanding` 使用受限的 freestanding capability 集。`--target`、`--toolchain`、`--cpu`、`--lto` 等选项以 `xray build --help` 为准。
+| 选项 | 作用 |
+|---|---|
+| `-o`、`--output FILE` | 输出文件的路径 |
+| `-c`、`--c-only` | 只写出生成的 C 源码，不编译 |
+| `-C`、`--cc CC` | 这一次构建使用的 C 编译器 |
+| `-N`、`--native` | 生成原生产物，这是默认行为 |
+| `-v`、`--verbose` | 列出哪些函数可能挂起及其原因，以及所用的 C 编译器 |
+| `--overflow-checks MODE` | 整数溢出检查（§2.3.1） |
 
-native AOT 不是直接从 SSA 发射机器码，也不是 JIT；最终机器码由所选 C toolchain 产生。
+`xray build` 只为当前的系统和处理器生成可执行文件，没有选择其他目标、处理器型号或优化级别的选项。`xray toolchain` 探测可用的 C 编译器，并保存默认选择。
+
+以下能力已在计划中，目前不可用：没有操作系统的 freestanding 目标；共享库和 C 头文件（§5.2.10）；按写明的要求检查生成代码形状（例如某个函数不分配内存、不动态分派）的命令。
+
+原生路径不直接从 SSA 发射机器码，也不是 JIT；最终机器码由 C 编译器产生。
+
 ### 17.6 分阶段 XIR 合同
 
 内部协议的现行版本只由下列实现常量定义；语言章节引用其责任，不复制递增编号。
@@ -10153,7 +10140,7 @@ Cell读取与写入使用实际出生存储；跨池写入的身份查找在原�
 
 公共拥有者通过原有REPL解析规则接入共同Source检查器。真实类型推导后的非Unit尾表达式生成普通不可变声明、实际slot及typed reader，来源仍是调用者未经改写的AST节点。Program默认入口继续返回i64；协调者通过普通specialization与lowering对应启动该真实reader，初始化只求值一次。共享格式器从实际拥有的返回值准备完整显示，在同一累计输出额度内成功写出后才成对发布；宿主显示失败中止候选并停止拥有者，旧普通副作用保留。后续输入的it选择准确的已发布声明及出生代，Unit与失败候选不替换它；None不显示但发布实际可选值。顶层it声明保留，局部可遮蔽；历史函数继续绑定定义时的旧结果。函数显示采用既有规范文本 `<fn>`。普通与交互历史不能混用。完整CLI资格、原38项、额外代际用例、既有profile/TLS/scheduler行为、完整FI/安全及SDK/provider退出门仍须独立完成。
 
-公共REPL的rooted文本要求真实绝对路径及空namespace，由原Compiler的Catalog、manifest限制和累计ledger发现最近project或SCRIPT authority、lockfile及普通相对导入；无效近层配置不退回SCRIPT。调用者路径和字节只借至begin返回，原AST拥有者的描述不改写；authority的逻辑路径另传共同Source内核，模块图拥有已准入authority和路径副本。交互代的新模块声明身份以真实会话namespace、输入序号和原canonical身份作长度分界；resolver身份与物理I/O根保持原值，历史Checked名字保持出生值。相同文件再次输入及同名同形类型仍有不同声明出生身份；名称和范围观察不能授权历史存储。真实FILE入口在原Compiler累计ledger上解析相对路径、准入最近authority并读取普通文件快照，同一次AST事务拥有字节；begin返回后路径和文件可改变，缺失或非普通文件不退回MEMORY。输入完整性观察在相同ledger上运行真实lexer，开放分隔符和未终止字面量需要续行，其他语法错误留给原parser；pending、重入及资源失败保持观察输出不变。CLI的repl --module-id接入该拥有者，保留十个交互命令，.load调用FILE入口，.vars读取真实绑定，.type使用普通非发布查询。历史Program的时钟/时区/计时器指令保原host语义与效果，不扩大普通库导入范围；yield与计时器只以真实epoch/wake恢复，Task subject观察不授予执行权限。原38项及其余完整退出门仍须迁移和验证。
+公共REPL的rooted文本要求真实绝对路径及空namespace，由原Compiler的Catalog、manifest限制和累计ledger发现最近project或SCRIPT authority、lockfile及普通相对导入；无效近层配置不退回SCRIPT。调用者路径和字节只借至begin返回，原AST拥有者的描述不改写；authority的逻辑路径另传共同Source内核，模块图拥有已准入authority和路径副本。交互代的新模块声明身份以真实会话namespace、输入序号和原canonical身份作长度分界；resolver身份与物理I/O根保持原值，历史Checked名字保持出生值。相同文件再次输入及同名同形类型仍有不同声明出生身份；名称和范围观察不能授权历史存储。真实FILE入口在原Compiler累计ledger上解析相对路径、准入最近authority并读取普通文件快照，同一次AST事务拥有字节；begin返回后路径和文件可改变，缺失或非普通文件不退回MEMORY。输入完整性观察在相同ledger上运行真实lexer，开放分隔符和未终止字面量需要续行，其他语法错误留给原parser；pending、重入及资源失败保持观察输出不变。命令行目前没有接入该拥有者（§12.6）。历史Program的时钟/时区/计时器指令保原host语义与效果，不扩大普通库导入范围；yield与计时器只以真实epoch/wake恢复，Task subject观察不授予执行权限。原38项及其余完整退出门仍须迁移和验证。
 
 结构体字段读取先由出生arena与序号经原精确接收表取得当前arena的本地类型，再执行原值准入。跨池查找计入当前work额度；不按形状授权、不重标记carrier、不把出生序号直接当接收池序号。无关的同形arena、缺失work及越界字段仍拒绝并保空输出。
 
@@ -10189,7 +10176,7 @@ Pending 只返回 BAD_STATE，不分配结果外壳、不推进、等待、取�
 
 显式输入长度中的 NUL 和实际源文件中的 NUL 在解析前被拒绝，合法宿主请求返回 INVALID。诊断使用真实验证位置的一基行号和字节列、固定消息 `source text contains an embedded NUL` 以及拥有型失败文件路径；MEMORY 根路径为 NULL。导入错误指向该被导入文件。诊断可在源字节、路径、AST、Compiler 和 REPL 销毁后继续使用，同 owner 后续合法输入仍可成功。
 
-NUL 验证具有独立的 SOURCE_INPUT 来源，不伪称 parser 回调。根文本、rooted overlay、真实文件和 AST/REPL 扫描继续使用各自原累计账本；诊断或路径接收失败保真实 OOM/BUDGET。不可表示的行列返回 BUDGET。失败不发布 Program、新声明或 authority，不回退 SCRIPT，不在清理时分配。run、check、check --syntax-only 和 REPL .load 报告实际失败位置；语法检查仍只检查被指定文件。
+NUL 验证具有独立的 SOURCE_INPUT 来源，不伪称 parser 回调。根文本、rooted overlay、真实文件和 AST/REPL 扫描继续使用各自原累计账本；诊断或路径接收失败保真实 OOM/BUDGET。不可表示的行列返回 BUDGET。失败不发布 Program、新声明或 authority，不回退 SCRIPT，不在清理时分配。run、check 和 check --syntax-only 报告实际失败位置；语法检查仍只检查被指定文件。
 
 ### 17.54 公共 Source 的拥有型 Program 接收
 
@@ -10359,7 +10346,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | 可能挂起的函数放在了必须从不挂起的位置：普通 `fn` 类型的位置、要求同步的回调参数、没有写 `suspend fn` 的接口方法或父类方法的实现、`@strict(suspend)` 函数。诊断列出到挂起原因为止的调用链 |
 | `E0387` | `XR_ERR_ANALYZE_DEFER_MAY_THROW` | 错误可从 `defer` cleanup 块逃逸（见 §8.3.1） |
-| `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | 程序超出单态化实例预算（广度）；每个实例克隆一份完整声明——见 §9.4 |
+| `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | 程序超出单态化实例预算（广度）；每个实例克隆一份完整声明。未实现——见 §9.4 |
 | `E0389` | `XR_ERR_ANALYZE_MONO_DEPTH` | 单态化嵌套超出深度预算；多态递归（`f<T>` 请求 `f<Box<T>>`）没有有限特化，必然触发——见 §9.4 |
 | `E0392` | `XR_ERR_ANALYZE_DEFER_SUSPEND` | 生成器的 defer 体可能挂起或创建任务；普通函数的 defer 体不受此限——见 §4.9 / §8.3 |
 | `E0393` | `XR_ERR_ANALYZE_CLOSURE_CYCLE` | 闭包与捕获对象形成引用环 |
@@ -10946,7 +10933,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 字符串 | unicode str | utf-8 string |
 | 缩进 | 强制 | 自由（用 `{}`） |
 | 类 | 动态属性 | 静态字段 |
-| 性能 | CPython 慢 | 字节码 VM；性能关键程序可用 `xray build --native` |
+| 性能 | CPython 慢 | 字节码 VM；性能关键程序可用 `xray build` 编译成原生可执行文件 |
 
 ### E.5 vs Swift
 

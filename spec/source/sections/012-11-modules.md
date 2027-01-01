@@ -20,7 +20,7 @@ order: 012
 
 ```
 my_project/
-├── xray.toml              # 包清单（包名、依赖、main）
+├── xray.toml              # 项目清单（名字、版本、main）
 ├── src/
 │   ├── main.xr            # 入口
 │   ├── utils.xr
@@ -38,12 +38,11 @@ my_project/
 name = "acme/my_project"
 version = "0.1.0"
 main = "src/main.xr"
-
-[dependencies]
-local_utils = { path = "../local_utils" }
 ```
 
 `[package]` 之前的顶层键 `overflow-checks` 可取 `"off"`、`"report"` 或 `"panic"`，决定这个项目的[溢出检查](#231-整数类型)。
+
+**依赖其他包：未实现。** 编译器会读取 `[dependencies]`，但不使用其中的版本和 `path`；也没有命令下载、添加或发布包。目前只有 `xray.lock` 中写明的包可以导入（§11.3）。要使用另一个项目的代码，把它的一份副本放在本项目的根目录之下，按路径导入。
 
 ### 11.3 `import` 语法
 
@@ -86,10 +85,10 @@ import { publicFn } from "./modules/mod_a"
 - 动态导入 `import("module")`。所有导入必须是静态声明。
 
 **解析算法**：由 specifier 的**形状**决定，四种形状互不重叠，与是否带引号无关。
-1. **具名模块**：不含分隔符的名字 `import time` → 内置 stdlib 模块表与 `.xrd` 声明的原生模块共用这一命名空间。
+1. **具名模块**：不含分隔符的名字，如 `import time` → 标准库模块。
 2. **路径**：`"./xxx"` 与 `"../xxx"` 相对当前文件解析（自动补 `.xr` 扩展名或 `index.xr` 目录入口）。
 3. **标准库源码子模块**：`"std/io/output"`由显式标准库源码根解析；路径各段为ASCII标识符，必须精确命中文件，不补index、不允许父路径或顶层模块别名。身份包含标准库namespace与逻辑路径；普通项目或包同名文件没有标准库权限。该入口不代表Checked包或native缓存发布已完成。
-4. **第三方包**：`"owner/name"`（`std/`为标准库保留前缀） 由 `xray.toml` 的 `[dependencies]` 解析。
+4. **第三方包**：`"owner/name"`（`std/` 为标准库保留前缀）由 `xray.toml` 旁边的 `xray.lock` 解析。其中的 `[package.owner/name]` 写明准确的版本和包归档的 SHA-256 校验和；包本身位于用户主目录的 `.xray` 之下。没有对应的条目，或校验和不符，是编译错误。目前没有命令生成这个文件。
 
 引号只是书写非标识符文本的手段，本身不表示任何含义——路径和包需要它，模块名不需要。
 解析不到的 import 是编译错误。
@@ -161,19 +160,9 @@ xray 在编译期构建完整的**模块依赖图**（DAG）：
 
 ### 11.7 native 模块
 
-C 层暴露的模块（如 `time`、`http`、`os`）通过 native ABI 注册：
+没有用 C 编写的模块，也没有从 C 注册模块的接口。标准库的全部模块，包括 `time`、`http` 和 `os`，都用 Xray 编写。需要操作系统或运行时的地方，它们声明没有函数体的函数，用 `@native` 写明运行时中对应的实现。只有标准库可以写 `@native`；程序通过 `extern "C"` 块调用 C 函数（§5.2.9）。
 
-```c
-// C 端
-XRAY_API void register_time_module(xray_vm_t* vm) {
-    xray_module_t* m = xray_module_create(vm, "time");
-    xray_module_add_fn(m, "now", time_now);
-    xray_module_add_fn(m, "sleep", time_sleep);
-    xray_module_register(vm, m);
-}
-```
-
-xray 端用法相同：
+这些模块和其他模块一样导入和使用：
 
 <!-- xr-source:example modules-use -->
 ```xray @id=modules-use @check
@@ -224,7 +213,7 @@ main()
 
 ```
 my_project/
-├── xray.toml              # package manifest (name, dependencies, main)
+├── xray.toml              # project manifest (name, version, main)
 ├── src/
 │   ├── main.xr            # entry
 │   ├── utils.xr
@@ -242,12 +231,11 @@ my_project/
 name = "acme/my_project"
 version = "0.1.0"
 main = "src/main.xr"
-
-[dependencies]
-local_utils = { path = "../local_utils" }
 ```
 
 The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"report"` or `"panic"` and selects the project's [overflow checks](#231-integer-types).
+
+**Dependencies on other packages: unimplemented.** The compiler reads `[dependencies]` but uses neither the versions nor a `path` in it, and no command downloads, adds, or publishes a package. At present only a package that `xray.lock` states can be imported (§11.3). To use the code of another project, keep a copy of it below the root of this project and import it by its path.
 
 ### 11.3 `import` Syntax
 
@@ -290,10 +278,10 @@ import { publicFn } from "./modules/mod_a"
 - Dynamic import (`import("module")`). All imports must be static declarations.
 
 **Resolution algorithm**: the specifier's **shape** decides, and the four shapes do not overlap. Quoting plays no part in it.
-1. **Named module**: a name with no separator, `import time` → the built-in stdlib module table; `.xrd`-declared native modules share this namespace.
+1. **Named module**: a name with no separator, such as `import time` → a module of the standard library.
 2. **Path**: `"./xxx"` and `"../xxx"` are resolved relative to the current file (auto-appends `.xr` extension or `index.xr` directory entry).
 3. **Standard-library source submodule**: `"std/io/output"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
-4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through the `[dependencies]` section in `xray.toml`.
+4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through `xray.lock` next to `xray.toml`. Its `[package.owner/name]` entry states the exact version and the SHA-256 checksum of the package's archive; the package itself lies below `.xray` in the home folder. A missing entry or a different checksum is a compile error. No command writes this file yet.
 
 Quoting is only how text that is not an identifier gets written, which is why a path and a package need it and a module name does not. An import that resolves to nothing is a compile error.
 
@@ -366,19 +354,9 @@ Xray does not use partial module initialization or cache-based cycle breaking. A
 
 ### 11.7 Native Modules
 
-Modules exposed from the C layer (`time`, `http`, `os`, etc.) are registered through the native ABI:
+There are no modules written in C, and no interface for registering a module from C. All modules of the standard library, including `time`, `http`, and `os`, are written in Xray. Where they need the operating system or the runtime, they declare a function without a body, and `@native` names its implementation in the runtime. Only the standard library may write `@native`; a program calls C functions through an `extern "C"` block (§5.2.9).
 
-```c
-// C side
-XRAY_API void register_time_module(xray_vm_t* vm) {
-    xray_module_t* m = xray_module_create(vm, "time");
-    xray_module_add_fn(m, "now", time_now);
-    xray_module_add_fn(m, "sleep", time_sleep);
-    xray_module_register(vm, m);
-}
-```
-
-Usage from Xray code is identical:
+These modules are imported and used like any other:
 
 <!-- xr-source:example modules-use -->
 ```xray @id=modules-use @check

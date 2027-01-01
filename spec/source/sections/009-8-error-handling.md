@@ -377,7 +377,7 @@ panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），�
 例如除零打印 `[Uncaught Panic] E0420: division by zero`，越界打印
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`。
 
-**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
+**后端契约**：VM（`xray run`）与 AOT（`xray build`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
 
 **不属于契约的呈现细节**：
 
@@ -1079,7 +1079,7 @@ For example, division by zero prints `[Uncaught Panic] E0420: division by zero`,
 and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
-**Backend contract**: the VM and AOT (`xray build --native`) produce
+**Backend contract**: the VM (`xray run`) and AOT (`xray build`) produce
 **byte-identical** observable results for the same fault — exit code, stdout (including
 which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
 line (the code, message and error value come from shared formatters). The contract

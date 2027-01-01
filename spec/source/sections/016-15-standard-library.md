@@ -9,7 +9,7 @@ order: 016
 ## 15. 标准库概览 (Standard Library)
 
 > 实现参考：`stdlib/defs/*.def`、纯 Xray `stdlib/<module>/<module>.xr` export、`stdlib/types/*.xr` native type 声明，以及合并这些来源的 `scripts/gen_api_inventory.py`。
-> MCP knowledge 和 API inventory 使用 source-derived inventory；`xray builtin-dump` 只作为运行时 builtin 视图输入之一。
+> MCP knowledge 和 API inventory 使用 source-derived inventory。
 > 详见 [附录 D stdlib 模块索引](#d-stdlib-模块索引)。
 
 > **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.c` / `stdlib/<module>/*.xr`）：
@@ -291,7 +291,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 ## 15. Standard Library Overview
 
 > Implementation reference: `stdlib/defs/*.def`, pure-Xray `stdlib/<module>/<module>.xr` exports, `stdlib/types/*.xr` native type declarations, and `scripts/gen_api_inventory.py`, which merges those sources.
-> MCP knowledge and the API inventory use the source-derived inventory; `xray builtin-dump` is only one runtime builtin-view input.
+> MCP knowledge and the API inventory use the source-derived inventory.
 > See [Appendix D — stdlib module index](#d-stdlib-module-index).
 
 > **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.c` / `stdlib/<module>/*.xr`):

@@ -91,7 +91,7 @@ fn test_async_fetch() {
 
 ### 12.5 注解（Attributes）总览
 
-xray 的公开注解来自唯一 attribute registry；可用 `xray language attributes` 查看。测试 runner 识别以下测试注解：
+本节列出全部公开注解，写其他名字是编译错误。测试 runner 识别以下测试注解：
 
 | 注解 | 说明 |
 |---|---|
@@ -109,7 +109,7 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
-其它公开注解包括 `@deprecated("...")`、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 7 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+其它公开注解是 `@deprecated("...")`、`@strict(suspend)`（§5.2.11）、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 8 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
 
 
 effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
@@ -148,10 +148,13 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 | 命令 | 用途 |
 |--|--|
-| `xray run main.xr` | 执行主程序 |
-| `xray test` | 运行测试套件 |
-| `xray build main.xr` | 编译成原生可执行文件 |
-| `xray fmt` | 格式化 |
+| `xray run main.xr` | 在 VM 中执行程序 |
+| `xray test tests/` | 运行文件或目录中的测试 |
+| `xray check` | 检查当前目录下的所有文件，不运行 |
+| `xray build main.xr -o main` | 编译成原生可执行文件 |
+| `xray fmt` | 格式化当前目录下的所有文件 |
+
+`xray --help` 列出全部命令，`xray help build` 列出一个命令的选项。交互式命令行（REPL）和语言服务器在计划中，目前不可用。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -242,7 +245,7 @@ fn test_async_fetch() {
 
 ### 12.5 Attribute Overview
 
-Public Xray attributes come from one registry, exposed by `xray language attributes`. The test runner recognizes:
+This section names all public attributes; any other name is a compile error. The test runner recognizes:
 
 | Attribute | Description |
 |---|---|
@@ -260,7 +263,7 @@ The runner records the test name on entry to each item. A panic in an ordinary t
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
-Other public attributes include `@deprecated("...")`, `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+The other public attributes are `@deprecated("...")`, `@strict(suspend)` (§5.2.11), `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is eight ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
 
 
 Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
@@ -299,8 +302,11 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 | Command | Purpose |
 |--|--|
-| `xray run main.xr` | run the main program |
-| `xray test` | run the test suite |
-| `xray build main.xr` | compile to a native executable |
-| `xray fmt` | format code |
+| `xray run main.xr` | run a program in the VM |
+| `xray test tests/` | run the tests in files or folders |
+| `xray check` | check all files below the current folder without running them |
+| `xray build main.xr -o main` | compile to a native executable |
+| `xray fmt` | format all files below the current folder |
+
+`xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) and a language server are planned and not available yet.
 <!-- /xr-spec:en -->

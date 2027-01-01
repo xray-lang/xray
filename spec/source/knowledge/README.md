@@ -129,7 +129,7 @@ source-derived API inventory，并在生成时自动注入 `## API` 表格，避
 
 库存记录源码声明，`scope` 为 `source-declarations`，`execution_authority` 为 `false`。
 声明存在不表示 VM、AOT 或工具入口已经支持执行；执行能力须由对应的真实消费者测试证明。
-生成器无需构建或调用 `xray builtin-dump`，也不接受 `--builtin-dump` 参数。
+生成器只读源码，不需要先构建编译器。
 
 ## 生成与校验
 

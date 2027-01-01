@@ -337,20 +337,20 @@ var result = identity<f64>(0)            // 泛型实参提供唯一上下文，
 - 名字修饰（name mangling）：`identity<i64>` → `identity$i64`，`Pair<string, i64>` → `Pair$str_i64`。修饰名承载实例身份，因此不得丢失任何类型实参。
 - 编译期严格类型检查保证安全；冷路径类型名元数据可在启用 names/debug profile 时保留具体类型参数显示信息。
 
-> 普通特化在 Checked XIR 上执行并复验，见 §17.11。下面旧链深度/实例预算与高级接口表保留为待迁移分母，不是新 XIR 已实现范围。
+> 普通特化在 Checked XIR 上执行并复验，见 §17.11。
 
 #### 单态化预算
 
-两个预算防的是两类不同的风险，互不可替代：
+特化体可以再实例化别的泛型（`Router<i64>` 构造 `RouteMatch<i64>`，后者构造 `Map<string, i64>`），所以展开要反复进行，直到不再出现新的实例。两个上限防的是两类不同的风险，互不可替代：
 
-| 预算 | 值 | 防什么 | 超限 |
+| 上限 | 值 | 防什么 | 超限 |
 |---|:---:|---|---|
-| `XR_MONO_MAX_DEPTH` | 128 | **嵌套深度**。特化体可以再实例化别的泛型（`Router<i64>` 构造 `RouteMatch<i64>` 构造 `Map<string, i64>`），因此展开是一个不动点迭代。多态递归（`fn f<T>() { f<Box<T>>() }`）让该迭代发散，而深度是唯一能识别它的量——每一轮都产生真正全新的类型元组，去重与计数都无法把发散和合法的广度区分开 | `E0389` |
-| `XR_MONO_MAX_INSTANCES` | 16384 | **广度**。每个实例克隆一份完整声明，因此这是编译期内存兜底，不是语言规则。取值远高于任何现实程序 | `E0387` |
+| 嵌套深度 | 128 | **没有尽头的展开**。多态递归（`fn f<T>() { f<Box<T>>() }`）的每一轮都需要一个更大的类型；字段类型是 `N<Array<T>>` 的 `class N<T>` 也一样 | `E0389` |
+| 实例数量 | 16384 | **编译期内存**。每个实例克隆一份完整声明。取值远高于任何现实程序 | `E0388` |
 
-**超限一律是硬错误，绝不静默降级。** 把调用留在泛型状态会在 `xray verify` 的 `forbid=["box"]` 合同下面重新引入装箱，而合同刚刚"证明"了它不存在——这类不可见的去优化正是版本化 effect 合同要排除的东西。
+**超限一律是编译错误，绝不静默降级。** 把调用留在泛型状态会重新引入装箱，而源码里看不出这种去优化。
 
-`E0389` 的诊断会打印完整实例化链（`a$i64 -> b$Box_i64 -> ...`），否则报出的类型是用户从未写过、也无法检索的。
+**状态**：没有尽头的展开已经报 `E0389`。编译器直接找出循环，不需要数到 128，诊断写出形成循环的函数或类型，例如 `first` -> `second` -> `first`。两个数值**未实现**：有限但更深的嵌套和更多的实例目前都被接受，直到程序中的类型多到编译器无法区分，这时也报错。
 
 **性能影响**：
 - 单态化让 AOT 在 I64 / F64 / BOOL 等值表示上生成无装箱 fast path。
@@ -358,7 +358,7 @@ var result = identity<f64>(0)            // 泛型实参提供唯一上下文，
 - 内置特化容器（`Array<i64>`、`Array<u8>`）进一步避免装箱开销。
 - 跨模块泛型在构建期 whole-program / LTO 阶段展开；提供泛型定义的库必须保留可分析的 IR/AST 形态，不能只发布不透明预编译产物。
 
-**高阶函数的错误效应特化**：回调参数默认是 effect-polymorphic。单态化会按实参回调的 throw-effect summary 选择 `NO_THROW` 或 `MAY_THROW` 版本，使已证明 no-throw 的回调路径不生成无用 error-check；未知动态目标保守进入 may-throw 版本。需要强保证的高阶调用边界使用 `xray verify` 合同，证明不足即拒绝。
+**高阶函数与回调的错误**：泛型高阶函数用类型参数 `E: Error` 表示回调的错误类型，并用 `throws(E)` 传出它（§8.1）。传入不抛错的回调时 `E` 是 `Never`，这次调用也就不抛错。不允许回调抛错的函数，把参数写成不带 `throws` 的函数类型，编译器在调用处拒绝会抛错的实参。
 
 **特性状态**（使用 §0.4.3 的状态标记）：
 
@@ -401,7 +401,7 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 
 **状态：明确不提供**（不是"暂缓"）。Xray 不支持类型构造器参数（其它语言里写作 `F<_>` 的那种 functor 抽象）。
 
-**为什么是永久决定**：HKT 与全程序单态化在根本上冲突。对类型构造器抽象意味着实例集合在编译期不再有限可枚举，实现只能退回字典传递或类型擦除——两者都会重新引入 Xray 的整条 AOT 路线（无装箱表示、精确布局、`xray verify` 的 shape 合同）明确要消除的间接层。这与"轻量脚本语言"的定位也不一致。
+**为什么是永久决定**：HKT 与全程序单态化在根本上冲突。对类型构造器抽象意味着实例集合在编译期不再有限可枚举，实现只能退回字典传递或类型擦除——两者都会重新引入 Xray 的整条 AOT 路线（无装箱表示、精确布局）明确要消除的间接层。这与"轻量脚本语言"的定位也不一致。
 
 需要类似抽象能力时，使用 interface + 具体类型参数（`interface Mappable { map(f: fn(T) -> U) -> Self<U> }` 这类签名同样不提供），或在调用点用具体实例化。
 
@@ -786,20 +786,20 @@ var result = identity<f64>(0)            // the type argument supplies a unique 
 - Name mangling: `identity<i64>` → `identity$i64`, `Pair<string, i64>` → `Pair$str_i64`. The mangled name *is* the instance identity, so it must never drop a type argument.
 - Strict compile-time type checking ensures safety; cold-path type-name metadata may retain concrete type-parameter display information when the names/debug profile enables it.
 
-> Ordinary specialization operates on Checked XIR and is reverified; see §17.11. The legacy depth/instance budgets and advanced-interface table below remain migration obligations, not implemented XIR coverage.
+> Ordinary specialization operates on Checked XIR and is reverified; see §17.11.
 
 #### Monomorphization budgets
 
-Two budgets guard two different risks, and they are not interchangeable:
+A specialized body may instantiate further generics (`Router<i64>` building `RouteMatch<i64>` building `Map<string, i64>`), so expansion repeats until no new instance appears. Two limits guard two different risks, and they are not interchangeable:
 
-| Budget | Value | Guards | On breach |
+| Limit | Value | Guards against | On breach |
 |---|:---:|---|---|
-| `XR_MONO_MAX_DEPTH` | 128 | **Nesting**. A specialized body may instantiate further generics (`Router<i64>` building `RouteMatch<i64>` building `Map<string, i64>`), so expansion is a fixpoint. Polymorphic recursion (`fn f<T>() { f<Box<T>>() }`) makes that fixpoint diverge, and depth is the only quantity that can detect it: every round produces a genuinely new type tuple, so neither dedup nor a counter can tell divergence from legitimate breadth | `E0389` |
-| `XR_MONO_MAX_INSTANCES` | 16384 | **Breadth**. Each instance clones a whole declaration, so this is a compile-time memory backstop rather than a language rule. It sits far above any realistic program | `E0387` |
+| Nesting depth | 128 | **Expansion without end**. Every turn of a polymorphic recursion (`fn f<T>() { f<Box<T>>() }`) needs a larger type, and so does a `class N<T>` with a field of type `N<Array<T>>` | `E0389` |
+| Number of instances | 16384 | **Compile-time memory**. Each instance clones a whole declaration. The value sits far above any realistic program | `E0388` |
 
-**Exceeding a budget is always a hard error, never a silent downgrade.** Leaving a call generic would reintroduce boxing underneath an `xray verify` `forbid=["box"]` contract that just "proved" it absent — exactly the kind of invisible de-optimization versioned effect contracts exist to rule out.
+**Exceeding a limit is always a compile error, never a silent downgrade.** Leaving a call generic would reintroduce boxing, a de-optimization that the source does not show.
 
-The `E0389` diagnostic prints the full instantiation chain (`a$i64 -> b$Box_i64 -> ...`); without it the reported type is one the user never wrote and cannot search for.
+**Status**: expansion without end is reported as `E0389`. The compiler finds the cycle itself instead of counting to 128, and the diagnostic names the functions or types that form it, for example `first` -> `second` -> `first`. The two values are **unimplemented**: a finite nesting that is deeper and a larger number of instances are accepted at present, until the program has more types than the compiler can keep apart, which is an error as well.
 
 **Performance impact**:
 - Monomorphization lets AOT generate unboxed fast paths for I64 / F64 / BOOL value representations.
@@ -807,7 +807,7 @@ The `E0389` diagnostic prints the full instantiation chain (`a$i64 -> b$Box_i64 
 - Built-in specialized containers (`Array<i64>`, `Array<u8>`) further avoid boxing overhead.
 - Cross-module generics are expanded during build-time whole-program / LTO analysis. Libraries that expose generic definitions must ship analyzable IR/AST form rather than only opaque precompiled artifacts.
 
-**Error-effect specialization for higher-order functions**: callback parameters are effect-polymorphic by default. Monomorphization selects a `NO_THROW` or `MAY_THROW` version from the argument callback's throw-effect summary, so a callback proven no-throw does not generate unnecessary error checks; an unknown dynamic target conservatively selects the may-throw version. Strong guarantees at higher-order call boundaries use `xray verify` contracts and reject incomplete proof.
+**Errors of callbacks in higher-order functions**: a generic higher-order function takes the error type of its callback as a type parameter `E: Error` and passes it on with `throws(E)` (§8.1). For a callback that does not throw, `E` is `Never`, so the call does not throw either. A function whose callback must not throw gives the parameter a function type without `throws`, and the compiler refuses a throwing argument at the call.
 
 **Feature status** (using the §0.4.3 status markers):
 
@@ -850,7 +850,7 @@ Declaration-site variance remains an independent unimplemented capability. Remov
 
 **Status: explicitly not provided** — a non-goal, not a deferral. Xray has no type-constructor parameters (the functor abstraction other languages spell `F<_>`).
 
-**Why this is permanent**: HKT is fundamentally at odds with whole-program monomorphization. Abstracting over a type constructor means the instance set is no longer finitely enumerable at compile time, leaving only dictionary passing or type erasure — and both reintroduce exactly the indirection that Xray's AOT line (unboxed representations, exact layout, `xray verify` shape contracts) exists to remove. It is also inconsistent with the lightweight-scripting-language positioning.
+**Why this is permanent**: HKT is fundamentally at odds with whole-program monomorphization. Abstracting over a type constructor means the instance set is no longer finitely enumerable at compile time, leaving only dictionary passing or type erasure — and both reintroduce exactly the indirection that Xray's AOT line (unboxed representations, exact layout) exists to remove. It is also inconsistent with the lightweight-scripting-language positioning.
 
 Where similar abstraction is wanted, use an interface with concrete type parameters (signatures like `interface Mappable { map(f: fn(T) -> U) -> Self<U> }` are likewise not provided), or instantiate concretely at the call site.
 

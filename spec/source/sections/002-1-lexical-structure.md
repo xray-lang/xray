@@ -73,7 +73,7 @@ var d = (total
 ```
 <!-- /xr-source -->
 
-> 表达式语句的值会被丢弃，因此**没有任何效果的表达式语句是错误**（`E0208`）。这条规则与上面的语句边界规则配套：被正确断开的续行不会变成静默的空操作，而是立刻报错并提示改写方式。REPL 例外——它会打印末尾裸表达式的值，该值属于被观察的结果。
+> 表达式语句的值会被丢弃，因此**没有任何效果的表达式语句是错误**（`E0208`）。这条规则与上面的语句边界规则配套：被正确断开的续行不会变成静默的空操作，而是立刻报错并提示改写方式。计划中的交互式命令行（REPL，§12.6）例外：它会打印末尾裸表达式的值，该值属于被观察的结果。
 
 ### 1.3 注释
 
@@ -691,7 +691,7 @@ var d = (total
 ```
 <!-- /xr-source -->
 
-> The value of an expression statement is discarded, so **an expression statement with no effect is an error** (`E0208`). This pairs with the boundary rule above: a continuation line that was correctly split off does not become a silent no-op — it is reported immediately, with the rewrite suggested. The REPL is exempt, since it prints the value of a trailing bare expression and that value is therefore observed.
+> The value of an expression statement is discarded, so **an expression statement with no effect is an error** (`E0208`). This pairs with the boundary rule above: a continuation line that was correctly split off does not become a silent no-op — it is reported immediately, with the rewrite suggested. The planned interactive prompt (REPL, §12.6) is exempt, since it prints the value of a trailing bare expression and that value is therefore observed.
 
 ### 1.3 Comments
 

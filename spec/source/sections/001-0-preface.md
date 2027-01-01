@@ -32,10 +32,10 @@ Xray 是一个**轻量级静态类型脚本语言，原生支持并发**。设�
 |--|--|
 | **类型** | 静态类型 + 类型推断；变量声明几乎不需要写类型标注，但类型系统在编译期完全可见 |
 | **并发** | 内置无着色协程（go / await / Channel / scope / select），普通函数不需要 async 标注，可在多个线程上并行；并发安全在编译期由"显式共享"规则保证 |
-| **运行模式** | 字节码 VM 与 `xray build --native` AOT 两条路径；当前没有 JIT，跨后端语义由差分测试守门 |
+| **运行模式** | `xray run` 在字节码 VM 中运行，`xray build` 编译成原生可执行文件；当前没有 JIT，两条路径的语义一致由差分测试守门 |
 | **错误处理** | 值返回错误通道（throw / try / catch + enum 错误）+ 致命 panic+ 可空类型（T?）+ defer 资源管理 |
 | **元编程** | 注解（`@test` / `@deprecated` / `@derive`）+ 编译期元数据 + 泛型单态化 |
-| **互操作** | C ABI 内置；stdlib 模块可由 C 编写并通过 `XR_DEFINE_BUILTIN` 暴露 |
+| **互操作** | 内置 C ABI：`extern "C"` 块声明并调用 C 函数（§5.2.9） |
 
 设计参考来源：TypeScript（类型推断 + nullable）、Go（结构化并发 + Channel）、Rust（所有权语义的轻量版 move）、Swift（协议 + 可空链）。**Xray 不是其中任何一者的克隆**。
 
@@ -111,10 +111,10 @@ Xray is a **lightweight statically typed scripting language with native concurre
 |--|--|
 | **Types** | Static typing + type inference; declarations rarely require explicit type annotations, but the type system is fully visible at compile time |
 | **Concurrency** | Built-in uncoloured coroutines (go / await / Channel / scope / select) that need no async annotation on ordinary functions and may run in parallel on several threads; concurrency safety is enforced at compile time by the "explicit sharing" rules |
-| **Execution** | Bytecode VM and the `xray build --native` AOT path; there is currently no JIT, and differential tests guard cross-backend semantics |
+| **Execution** | `xray run` executes in a bytecode VM and `xray build` makes a native executable; there is currently no JIT, and differential tests guard that both paths mean the same |
 | **Error handling** | Value-return error channel (throw / try / catch + enum errors) + fatal panic + nullable types (T?) + `defer`-based resource management |
 | **Metaprogramming** | Attributes (`@test` / `@deprecated` / `@derive`) + compile-time metadata + monomorphized generics |
-| **Interop** | C ABI is built-in; stdlib modules can be authored in C and exposed via `XR_DEFINE_BUILTIN` |
+| **Interop** | The C ABI is built in: an `extern "C"` block declares and calls C functions (§5.2.9) |
 
 Design influences: TypeScript (type inference + nullable), Go (structured concurrency + Channel), Rust (a lightweight take on ownership/`move`), Swift (protocols + optional chaining). **Xray is not a clone of any of them.**
 
