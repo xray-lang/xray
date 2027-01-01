@@ -7386,7 +7386,7 @@ fn producer(tx: Sender<i64>) {
 - **MPMC**（多生产者多消费者）。
 - 有缓冲 ch：满则发送方挂起，空则接收方挂起。
 - 无缓冲 ch：发送/接收必须同时握手（rendezvous）。
-- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。任一端关闭后，三种发送都返回 `Closed` 并带回消息，发送任务继续执行；接收端关闭前已进入缓冲的消息随通道释放。
+- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。任一端关闭后，三种发送都返回 `Closed` 并带回消息，发送任务继续执行；接收端关闭时，还在缓冲里的消息随即释放。
 - 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
 - 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。`go producer(tx)` 让任务另外持有一份引用，调用者仍持有自己的一份；形参写成 `out: move Sender<T>`、调用写成 `go producer(move tx)`，才把它交出去。

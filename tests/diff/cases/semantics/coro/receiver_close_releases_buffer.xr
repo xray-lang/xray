@@ -1,0 +1,8 @@
+// Closing the receiver releases the messages that are still in the buffer. The
+// message here is the only receiver of another channel, so that one closes too.
+const (out, messages) = Channel<Receiver<i64>>(2)
+const (probe, held) = Channel<i64>(1)
+_ = out.send(move held)
+print(probe.isClosed())
+messages.close()
+print(probe.isClosed(), out.isClosed())

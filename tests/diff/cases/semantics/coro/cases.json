@@ -153,6 +153,9 @@
   "preempt_test": {
     "stdout": "启动 4 个协程...\n协程 0 完成\n协程 1 完成\n协程 2 完成\n协程 3 完成\n调度测试通过：4/4 协程完成\n"
   },
+  "receiver_close_releases_buffer": {
+    "stdout": "false\ntrue true\n"
+  },
   "recursive_values_between_tasks": {
     "stdout": "42 19\n103\n1003\n0 1\n1 2\n2 3\n306\n2\n1 0\n"
   },
