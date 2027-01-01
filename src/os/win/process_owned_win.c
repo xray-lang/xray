@@ -97,6 +97,7 @@ static char *owned_process_text(OwnedProcessBuild *build,XrOsProcessText text,Xr
     return output;
 }
 #include "process_shell_win.inc.c"
+#include "process_lookup_win.inc.c"
 static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
     const XrOsProcessText *shell,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
@@ -141,16 +142,6 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     if(refused)goto done;
     if(request->cwd&&text.status==XR_PROC_OK)cwd=proc_wide(&text,texts[request->argument_count+2]);
     if(text.status!=XR_PROC_OK){status=owned_process_text_status(text.status);goto done;}
-    if(!proc_exact_program(program)) {
-        DWORD needed=SearchPathW(NULL,program,L".exe",0,NULL,NULL);
-        if(!needed){DWORD error=GetLastError();refused=owned_process_refusal(error);status=refused?XR_OS_IO_OK:owned_process_error(error);goto done;}
-        wchar_t *resolved=proc_alloc(&text,(size_t)needed*sizeof(wchar_t));
-        if(!resolved){status=owned_process_text_status(text.status);goto done;}
-        DWORD length=SearchPathW(NULL,program,L".exe",needed,resolved,NULL);
-        if(!length||length>=needed){DWORD error=GetLastError();proc_free(&text,resolved);refused=length?XR_OS_PROCESS_ACCEPTED:owned_process_refusal(error);status=refused?XR_OS_IO_OK:owned_process_error(error);goto done;}
-        proc_free(&text,program);program=resolved;
-    }
-    if(!shell&&xr_win_batch_file((const uint16_t *)program,wcslen(program))){refused=XR_OS_PROCESS_NOT_EXECUTABLE;goto done;}
     state->inherited=GetEnvironmentStringsW();if(!state->inherited){status=owned_process_error(GetLastError());goto done;}
     text.inherited=state->inherited;
     const char **keys=NULL,**values=NULL;
@@ -165,6 +156,10 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     if(text.status!=XR_PROC_OK){status=owned_process_text_status(text.status);goto done;}
     if(!FreeEnvironmentStringsW(state->inherited)){status=owned_process_error(GetLastError());goto done;}
     state->inherited=NULL;
+    owned_process_lookup(&text,environment,&program,&refused);
+    if(text.status!=XR_PROC_OK){status=owned_process_text_status(text.status);goto done;}
+    if(refused)goto done;
+    if(!shell&&xr_win_batch_file((const uint16_t *)program,wcslen(program))){refused=XR_OS_PROCESS_NOT_EXECUTABLE;goto done;}
     for(uint32_t i=0;i<3;++i) {
         if(!owned_process_current(&build))goto done;
         HANDLE source=request->redirected[i]?(HANDLE)request->streams[i]:GetStdHandle(i==0?STD_INPUT_HANDLE:i==1?STD_OUTPUT_HANDLE:STD_ERROR_HANDLE);

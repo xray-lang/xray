@@ -50,9 +50,11 @@ typedef enum XrOsProcessRefusal {
  * embedding host must reserve reaping those children for this API. Prepare and
  * start report an ordinary refusal as OK with a reason; typed failures
  * preserve output. Every failure may retain an owner and must be followed by
- * close. A program name without a separator is looked up on the caller's PATH,
- * where POSIX skips entries that are not absolute. A relative program path is
- * resolved against the caller's directory, never against the request's cwd.
+ * close. A program name without a separator is looked up in the PATH of the
+ * child, which is the caller's unless the request sets another. Entries that
+ * are not absolute are skipped and no other directory is searched. A relative
+ * program path is resolved against the caller's directory, never against the
+ * request's cwd. Windows adds .exe to a name without an extension.
  * Redirection handles are borrowed while prepare takes its own copies.
  * Neither this API nor a borrowed handle grants script or Root authority. */
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -179,6 +180,61 @@ def children_after_the_program(guest: Guest) -> None:
     finally:
         for connection in connections.values():
             connection.close()
+
+
+def place_tools(top: Path, *names: str) -> None:
+    """Puts programs without output below this directory. They end with 0 in the folder first and else with 2."""
+    script = top / "script"
+    script.write_text('#!/bin/sh\ncase "$0" in */first/*) exit 0 ;; esac\nexit 2\n', encoding="utf-8")
+    script.chmod(0o755)
+    for name in names:
+        path = top / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if WINDOWS:
+            # Without an argument, where.exe ends with 2.
+            source = "hostname.exe" if path.parent.name == "first" else "where.exe"
+            shutil.copyfile(Path(os.environ["SystemRoot"], "System32", source), path.with_name(path.name + ".exe"))
+        else:
+            # macOS takes long to check each new program file when it first runs, and a link is none.
+            path.hardlink_to(script)
+
+
+@CHECKS.of("program_path")
+def program_by_name(guest: Guest) -> None:
+    """A name is looked up in the absolute directories of the PATH that the child gets, and nowhere else."""
+    top = guest.directory()
+    first, second, here = top / "first", top / "second", top / "here"
+    place_tools(top, "first/xray-both", "first/xray-first", "second/xray-both", "second/xray-second",
+                "here/xray-here", "here/part/xray-part", *(["semi;colon/xray-quoted"] if WINDOWS else []))
+    launches = [
+        ("xray-both", "", "", "", "exit 0"),
+        ("xray-both", "XRAY_OTHER", "value", "", "exit 0"),
+        ("xray-both", "PATH", second, "", "exit 2"),
+        ("xray-second", "PATH", second, "", "exit 2"),
+        ("xray-second", "PATH", os.pathsep.join((str(first), str(second))), "", "exit 2"),
+        ("xray-first", "PATH", second, "", "not found"),
+        ("xray-first", "PATH", "", "", "not found"),
+        # The current directory supplies no program, neither unasked nor through a relative entry.
+        ("xray-here", "", "", "", "not found"),
+        ("xray-here", "", "", here, "not found"),
+        ("xray-part", "PATH", os.pathsep.join(("", ".", "part")), "", "not found"),
+        # A name with a separator is a path from the directory of the caller.
+        ("./xray-here", "", "", "", "exit 2"),
+        ("part/xray-part", "", "", "", "exit 2"),
+        ("part/xray-part", "PATH", second, second, "exit 2"),
+        ("first/xray-first", "", "", top, "not found"),
+        (first / "xray-first", "PATH", second, "", "exit 0"),
+    ]
+    if WINDOWS:
+        launches += [
+            ("xray-both", "Path", second, "", "exit 2"),
+            ("xray-both.exe", "PATH", second, "", "exit 2"),
+            ("xray-quoted", "PATH", f'"{top / "semi;colon"}";{second}', "", "exit 2"),
+            ("part\\xray-part", "", "", "", "exit 2"),
+        ]
+    path = os.pathsep.join((str(first), os.environ["PATH"]))
+    same(guest.run(*(text for launch in launches for text in launch[:4]), cwd=here, settings={"PATH": path}),
+         (0, lines(*(launch[4] for launch in launches)), ""))
 
 
 @CHECKS.of("abandoned")

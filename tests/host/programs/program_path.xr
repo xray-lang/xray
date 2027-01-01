@@ -1,0 +1,27 @@
+import os
+import { Path } from path
+
+// Each group of four arguments is one launch: the program, the name and the
+// value of a variable, and the directory of the child. Empty text leaves the
+// variable or the directory out.
+const given = try! os.args()
+
+for (var i = 0; i < len(given); i += 4) {
+    const program = given[i]
+    const env: Map<string, string>? = given[i + 1] == "" ? null : {given[i + 1]: given[i + 2]}
+    const cwd: Path? = given[i + 3] == "" ? null : Path(given[i + 3])
+    try {
+        match (os.run(program, [], cwd: cwd, env: env).status()) {
+            os.ExitStatus.Exited { code } => print("exit ${code}"),
+            os.ExitStatus.Signaled { signal } => print("signal ${signal}"),
+        }
+    } catch (error) {
+        match (error) {
+            os.ProcessError.NotFound { program } => print("not found"),
+            os.ProcessError.PermissionDenied { program } => print("not permitted"),
+            os.ProcessError.NotExecutable { program } => print("not executable"),
+            os.ProcessError.BadDirectory { path } => print("bad directory"),
+            os.ProcessError.Failed { action, reason } => print("failed: ${reason}"),
+        }
+    }
+}

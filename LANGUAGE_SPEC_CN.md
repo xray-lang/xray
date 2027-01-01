@@ -9243,6 +9243,7 @@ none
 
 - **主机文本**：参数和环境变量的值来自主机，不保证是 UTF-8。`os.args()`、`os.env(name)` 和 `os.environment()` 遇到无效文本时抛出 `Utf8Error`；`os.argsBytes()` 和 `os.envBytes(name)` 返回原始字节。`os.args()` 不包含程序名。
 - **启动程序**：`os.run(program, args)` 等待程序结束并返回 `Output`；`os.start(program, args)` 立即返回 `Process`；`os.startDetached` 启动的程序在本程序结束后继续运行。参数按原样传给程序，不经过 shell。需要 shell 语法时使用 `os.runShell(command)`，外部输入不应拼进命令。
+- **查找程序**：不含分隔符的程序名只在子进程得到的 `PATH` 里查找，并跳过不是绝对路径的项。`env` 给出 `PATH` 时就用它，否则用本程序的。当前目录里的程序要写成 `./name`。其他相对路径从本程序的当前目录算起，不受 `cwd` 影响。Windows 在没有扩展名的名字后面加 `.exe`。
 - **失败**：程序无法启动时抛出 `ProcessError`。程序启动后以非零码结束不是错误，由 `ExitStatus` 表示。
 - **输出**：`Output` 的 `stdout` 和 `stderr` 是字节，各自最多保留 `maxOutputBytes` 字节，并用 `stdoutTruncated` / `stderrTruncated` 报告是否截断；`text()` / `errorText()` 校验 UTF-8。
 - **生命周期**：`os.start` 启动的子进程在本程序结束时一并停止。等待子进程和读写管道是挂起点，不占用 worker。

@@ -459,9 +459,13 @@ fn _startWith(program: string, args: Array<string>, cwd: Path?, env: Map<string,
 }
 
 // Starts a program and returns while it runs. The arguments reach it as they
-// are, because no shell reads them. A program name without a separator is
-// looked up on PATH. The variables in env are added to the ones this process
-// has.
+// are, because no shell reads them. The variables in env are added to the ones
+// this process has.
+//
+// A program name without a separator is looked up in the absolute directories
+// of the PATH that the child gets, so a PATH in env decides, and nowhere else.
+// Any other relative path starts from the directory of this process, whatever
+// cwd says.
 //
 // A pipe end given here belongs to the child from now on: this side of it is
 // closed, also when the start fails. A stream without a pipe is the one of
@@ -603,11 +607,9 @@ fn _runWith(program: string, args: Array<string>, cwd: Path?, env: Map<string, s
     return finished!
 }
 
-// Runs a program to its end and collects what it writes. The arguments reach
-// it as they are, because no shell reads them. A program name without a
-// separator is looked up on PATH. The variables in env are added to the ones
-// this process has. Each stream keeps up to maxOutputBytes and the result says
-// whether there was more.
+// Runs a program to its end and collects what it writes. It finds the program
+// as start does and passes the arguments and env in the same way. Each stream
+// keeps up to maxOutputBytes and the result says whether there was more.
 export fn run(program: string, args: Array<string> = [], cwd: Path? = null,
               env: Map<string, string>? = null, maxOutputBytes: i64 = 16777216)
     throws(ProcessError) -> Output {

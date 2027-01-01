@@ -190,10 +190,16 @@ static XrOsIoStatus process_caller_path(ProcessBuild *build, const char *name, X
     return status;
 }
 
+/* The PATH that the child reads, which is the first one if the host holds the
+ * name twice. */
+static const char *process_child_path(const OwnedProcess *state) {
+    for (size_t i = 0; i < state->environment_count; ++i)
+        if (!strncmp(state->environment[i], "PATH=", 5)) return state->environment[i] + 5;
+    return "/usr/bin:/bin";
+}
+
 static XrOsIoStatus process_search(ProcessBuild *build, const char *name, XrOsProcessRefusal *refusal) {
-    const char *search = "/usr/bin:/bin";
-    for (size_t i = 0; i < build->state->environment_count; ++i)
-        if (!strncmp(build->state->environment[i], "PATH=", 5)) search = build->state->environment[i] + 5;
+    const char *search = process_child_path(build->state);
     *refusal = XR_OS_PROCESS_NOT_FOUND;
     for (const char *entry = search, *end; entry; entry = *end ? end + 1 : NULL) {
         end = entry + strcspn(entry, ":");
@@ -274,8 +280,8 @@ static XrOsIoStatus process_prepare_text(ProcessBuild *build, const XrOsProcessR
     }
 
     status = process_inherit_environment(build);
-    if (status == XR_OS_IO_OK) status = process_resolve(build, refusal);
-    return status != XR_OS_IO_OK || *refusal ? status : process_environment(build, request, refusal);
+    if (status == XR_OS_IO_OK) status = process_environment(build, request, refusal);
+    return status != XR_OS_IO_OK || *refusal ? status : process_resolve(build, refusal);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,

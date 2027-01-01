@@ -103,6 +103,7 @@ none
 
 - **主机文本**：参数和环境变量的值来自主机，不保证是 UTF-8。`os.args()`、`os.env(name)` 和 `os.environment()` 遇到无效文本时抛出 `Utf8Error`；`os.argsBytes()` 和 `os.envBytes(name)` 返回原始字节。`os.args()` 不包含程序名。
 - **启动程序**：`os.run(program, args)` 等待程序结束并返回 `Output`；`os.start(program, args)` 立即返回 `Process`；`os.startDetached` 启动的程序在本程序结束后继续运行。参数按原样传给程序，不经过 shell。需要 shell 语法时使用 `os.runShell(command)`，外部输入不应拼进命令。
+- **查找程序**：不含分隔符的程序名只在子进程得到的 `PATH` 里查找，并跳过不是绝对路径的项。`env` 给出 `PATH` 时就用它，否则用本程序的。当前目录里的程序要写成 `./name`。其他相对路径从本程序的当前目录算起，不受 `cwd` 影响。Windows 在没有扩展名的名字后面加 `.exe`。
 - **失败**：程序无法启动时抛出 `ProcessError`。程序启动后以非零码结束不是错误，由 `ExitStatus` 表示。
 - **输出**：`Output` 的 `stdout` 和 `stderr` 是字节，各自最多保留 `maxOutputBytes` 字节，并用 `stdoutTruncated` / `stderrTruncated` 报告是否截断；`text()` / `errorText()` 校验 UTF-8。
 - **生命周期**：`os.start` 启动的子进程在本程序结束时一并停止。等待子进程和读写管道是挂起点，不占用 worker。
@@ -330,6 +331,7 @@ Information about the process itself, environment variables and child processes 
 
 - **Host text**: arguments and environment values come from the host and need not be UTF-8. `os.args()`, `os.env(name)` and `os.environment()` throw `Utf8Error` for invalid text; `os.argsBytes()` and `os.envBytes(name)` return the original bytes. `os.args()` does not include the program name.
 - **Starting programs**: `os.run(program, args)` waits for the end and returns an `Output`; `os.start(program, args)` returns a `Process` at once; a program started by `os.startDetached` goes on after this program ends. Arguments reach the program unchanged, without a shell. Use `os.runShell(command)` for shell syntax, and do not build the command from outside input.
+- **Finding the program**: a program name without a separator is looked up only in the `PATH` that the child gets, and entries that are not absolute are skipped. A `PATH` in `env` decides; without one it is the `PATH` of this program. A program in the current directory is written `./name`. Any other relative path starts from the current directory of this program, whatever `cwd` says. Windows adds `.exe` to a name without an extension.
 - **Failures**: a program that cannot be started throws a `ProcessError`. A program that started and ended with a nonzero code is not an error; its `ExitStatus` reports it.
 - **Output**: `stdout` and `stderr` of an `Output` are bytes. Each keeps at most `maxOutputBytes` bytes, and `stdoutTruncated` / `stderrTruncated` report a cut; `text()` / `errorText()` validate UTF-8.
 - **Lifetime**: a child started by `os.start` is stopped when this program ends. Waiting for a child and reading or writing a pipe are suspension points and do not hold a worker.

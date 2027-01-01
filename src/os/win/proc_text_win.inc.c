@@ -122,19 +122,22 @@ static bool proc_wlength(ProcBuild *b, const wchar_t *s, size_t *n) {
         ++*n;
     }
 }
-static bool proc_exact_program(const wchar_t *path) {
+static bool proc_absolute(const wchar_t *path) {
     bool drive = ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) &&
         path[1] == L':' && (path[2] == L'\\' || path[2] == L'/');
     bool unc = (path[0] == L'\\' || path[0] == L'/') && (path[1] == L'\\' || path[1] == L'/');
-    if (!drive && !unc) return false;
-    /* A complete filename needs neither PATH lookup nor extension expansion. */
-    bool exact = false;
-    for (size_t i = 0; path[i]; ++i) {
-        if (path[i] == L'\\' || path[i] == L'/') exact = false;
-        else if (path[i] == L'.') exact = true;
-    }
-    return exact;
+    return drive || unc;
 }
+static bool proc_has_extension(const wchar_t *path) {
+    bool extension = false;
+    for (size_t i = 0; path[i]; ++i) {
+        if (path[i] == L'\\' || path[i] == L'/') extension = false;
+        else if (path[i] == L'.') extension = true;
+    }
+    return extension;
+}
+/* A complete filename needs neither PATH lookup nor extension expansion. */
+static bool proc_exact_program(const wchar_t *path) { return proc_absolute(path) && proc_has_extension(path); }
 /* The name of a NAME=value entry. A per-drive entry such as =C:=C:\dir has a
  * name that starts with the separator. */
 static size_t proc_name_length(const wchar_t *entry, size_t length) {

@@ -11,6 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 
+extern char **environ;
+
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"%d: %s\n",__LINE__,#test); exit(1); } } while (0)
 #define TEXT(value) {(value), sizeof(value) - 1}
 
@@ -143,6 +145,27 @@ static void test_refusal(void) {
     CHECK(setenv("PATH", search, 1) == 0);
     REFUSES(XR_OS_PROCESS_ACCEPTED, .program = TEXT("xray-owned-tool"));
     REFUSES(XR_OS_PROCESS_NOT_PERMITTED, .program = TEXT("plain"));
+    /* The PATH of the request replaces the caller's, also when it is empty. */
+    const XrOsProcessText path_name = TEXT("PATH"), only_shadow = {shadow, strlen(shadow)}, nothing = TEXT("");
+    const XrOsProcessText whole = {search, strlen(search)};
+    REFUSES(XR_OS_PROCESS_NOT_FOUND, .program = TEXT("xray-owned-tool"), .env_keys = &path_name,
+        .env_values = &only_shadow, .environment_count = 1);
+    REFUSES(XR_OS_PROCESS_NOT_FOUND, .program = TEXT("xray-owned-tool"), .env_keys = &path_name,
+        .env_values = &nothing, .environment_count = 1);
+    CHECK(setenv("PATH", shadow, 1) == 0);
+    REFUSES(XR_OS_PROCESS_NOT_FOUND, .program = TEXT("xray-owned-tool"));
+    REFUSES(XR_OS_PROCESS_ACCEPTED, .program = TEXT("xray-owned-tool"), .env_keys = &path_name,
+        .env_values = &whole, .environment_count = 1);
+    /* A host can hold PATH twice. The child reads the first one. */
+    char with_tool[160], without_tool[160];
+    snprintf(with_tool, sizeof(with_tool), "PATH=%s", root);
+    snprintf(without_tool, sizeof(without_tool), "PATH=%s", shadow);
+    char **const inherited = environ;
+    environ = (char *[]){with_tool, without_tool, NULL};
+    REFUSES(XR_OS_PROCESS_ACCEPTED, .program = TEXT("xray-owned-tool"));
+    environ = (char *[]){without_tool, with_tool, NULL};
+    REFUSES(XR_OS_PROCESS_NOT_FOUND, .program = TEXT("xray-owned-tool"));
+    environ = inherited;
     /* The child's directory does not change which relative program is meant. */
     const XrOsProcessText elsewhere = TEXT("/");
     REFUSES(XR_OS_PROCESS_ACCEPTED, .program = TEXT("./xray-owned-tool"), .cwd = &elsewhere);
