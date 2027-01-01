@@ -1,0 +1,25 @@
+import io
+import os
+import { Path } from path
+import time
+
+const given = try! os.args()
+
+// Ends when its caller is cancelled, which takes the child and both readers along.
+fn collect(mode: string, name: string) {
+    try { os.run(given[0], [given[1], mode, name]) }
+    catch (e: os.ProcessError) { assert(false, "the child did not start") }
+}
+
+fn cancelled(mode: string, name: string) {
+    var task = go collect(mode, name)
+    while (!io.exists(Path(name))) { time.sleep(2) }
+    task.cancel()
+}
+
+// More calls than the process may hold files, so each one gives back what it opened.
+for (var i = 0; i < 48; i++) { cancelled("idle", "idle${i}") }
+print("children ended")
+// This child leaves a program behind that keeps the error stream open.
+cancelled("leave", "left")
+print("program ends")

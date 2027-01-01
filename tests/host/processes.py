@@ -181,6 +181,34 @@ def children_after_the_program(guest: Guest) -> None:
             connection.close()
 
 
+@CHECKS.of("abandoned")
+def cancelled_runs(guest: Guest) -> None:
+    """The program ends although a descendant of a cancelled run still holds a stream of it."""
+    with socket.create_server(("127.0.0.1", 0)) as server, ThreadPoolExecutor(1) as pool:
+        server.settimeout(proc.scaled_timeout(WAIT_SECONDS))
+
+        def accept() -> socket.socket:
+            connection = server.accept()[0]
+            connection.settimeout(server.gettimeout())
+            same(connection.makefile("rb").readline(), b"left\n")
+            connection.sendall(b"1")
+            return connection
+
+        accepting = pool.submit(accept)
+        port = {"XRAY_TEST_PORT": str(server.getsockname()[1])}
+        result = guest.run(sys.executable, CHILD, cwd=guest.directory(), settings=port,
+                           limits="" if WINDOWS else "NOFILE=48")
+        same(result, (0, "children ended\nprogram ends\n", ""))
+        with accepting.result() as left:
+            # Windows ends every descendant together with the child.
+            if not WINDOWS:
+                left.setblocking(False)
+                try:
+                    same(left.recv(1), "nothing, because the descendant still runs")
+                except BlockingIOError:
+                    pass
+
+
 @CHECKS.of("capture")
 def output_up_to_a_limit(guest: Guest) -> None:
     cwd, limit = guest.directory(), 1000003

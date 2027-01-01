@@ -4,6 +4,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -30,6 +31,13 @@ elif mode == "wait":
     connection = connect(argument)
     Path(argument).touch()
     connection.recv(1)
+elif mode == "idle":
+    Path(argument).touch()
+    time.sleep(600)
+elif mode == "leave":
+    subprocess.Popen([sys.executable, __file__, "wait", argument], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(600)
 elif mode == "signal":
     Path(argument).touch()
     sys.stdin.buffer.read(1)

@@ -516,8 +516,10 @@ fn _text(bytes: Array<u8>) throws(Utf8Error) -> string { return string.fromUtf8(
 const _MAX_OUTPUT_BYTES: i64 = 1099511627776
 
 // Reads to the end of the stream, whatever the limit is, so that the child
-// never waits for a full pipe. Null means that the stream broke off.
+// never waits for a full pipe. Null means that the stream broke off. The
+// reader closes its end: nobody else can while a read is in progress.
 fn _drain(handle: i64, limit: i64) -> Array<u8>? {
+    defer { __pipeClose(handle) }
     var out = Array<u8>()
     while (true) {
         const chunk = __pipeRead(handle, _CHUNK_BYTES)
@@ -541,9 +543,15 @@ fn _abandon(id: i64, output: i64, errors: i64) {
 // through the same defer, so no child outlives the call that made it.
 fn _collect(id: i64, output: i64, errors: i64, limit: i64) -> Output? {
     var live = id
-    defer { _abandon(live, output, errors) }
     // One byte past the limit tells a full stream from a longer one.
-    const errorTask = go _drain(errors, limit + 1)
+    var errorTask = go _drain(errors, limit + 1)
+    defer {
+        // A process that the child left behind can hold the stream open, so
+        // the end of the child does not always end the reader. One that had
+        // not started yet never closes its end; _abandon does.
+        errorTask.cancel()
+        _abandon(live, output, errors)
+    }
     const read = _drain(output, limit + 1)
     const readErrors = await errorTask
     var outcome = __processPoll(id)
