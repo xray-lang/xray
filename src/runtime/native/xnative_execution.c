@@ -28,6 +28,7 @@
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
 #include "os/os_process_exit.h"
+#include "os/os_random.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -1716,6 +1717,7 @@ static void configure_workers(XrtScheduler *tasks) {
 
 static XrtManagedStatus execution_start_tasks(XrtScheduler *tasks) {
     tasks->scheduler_seed = environment_unsigned("XRAY_SCHEDULER_SEED");
+    if (!tasks->scheduler_seed) xr_random_bytes((unsigned char *)&tasks->scheduler_seed, sizeof(tasks->scheduler_seed));
     tasks->alive_report_ms = environment_unsigned("XRAY_ALIVE_REPORT_MS");
     tasks->blocking_limits.initial = environment_unsigned("XRAY_BLOCKING_THREADS");
     tasks->blocking_limits.maximum = environment_unsigned("XRAY_BLOCKING_THREADS_MAX");

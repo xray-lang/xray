@@ -201,9 +201,10 @@ struct XrtScheduler {
      * guest code, and never rebuilt. A program that spawns nothing never
      * pays for them. */
     bool values_shared;
-    /* Mixed into each runner's victim order, so that stress runs can vary
-     * the steal pattern. Zero keeps the default order. */
-    uint32_t scheduler_seed;
+    /* All random decisions follow from it: whom a runner steals from and which
+     * ready arm a select takes. A run that gives the same seed repeats the
+     * sequence of decisions, but not the order in which tasks run. */
+    uint64_t scheduler_seed;
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;

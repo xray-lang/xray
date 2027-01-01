@@ -20,8 +20,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
     XrtChannelWinner winner = {0};
     XrtManagedStatus status;
     for (;;) {
-        uint64_t entropy;
-        xr_random_bytes((unsigned char *)&entropy, sizeof(entropy));
+        uint64_t entropy = xrt_sched_random(xrt_execution_tasks());
         status = token->deadline ? xrt_channel_select_poll_until(token->selection, token->deadline, entropy, &winner) :
             xrt_channel_select_poll(token->selection, entropy, false, &winner);
         if (status != XRT_MANAGED_OK) break;

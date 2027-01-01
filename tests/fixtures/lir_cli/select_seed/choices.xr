@@ -1,0 +1,22 @@
+// Which of several ready arms a select takes follows from the scheduler seed of
+// the run. Every arm is ready each time, and the choices are printed.
+const (aTx, a) = Channel<i64>(1)
+const (bTx, b) = Channel<i64>(1)
+const (cTx, c) = Channel<i64>(1)
+
+fn choose() -> i64 {
+    _ = aTx.trySend(0)
+    _ = bTx.trySend(1)
+    _ = cTx.trySend(2)
+    var taken = -1
+    select {
+        x from a => { taken = x }
+        x from b => { taken = x }
+        x from c => { taken = x }
+    }
+    return taken
+}
+
+var line = ""
+for (_ in 0..60) { line = "${line}${choose()}" }
+print(line)

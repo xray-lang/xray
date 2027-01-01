@@ -271,6 +271,8 @@ XR_FUNC void xrt_sched_put(XrtScheduler *, XrtTask *, bool next);
 XR_FUNC void xrt_sched_wake_root(XrtScheduler *);
 /* True when the current step ran for a whole turn since its first checkpoint. */
 XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *);
+/* The next number of the random stream of this thread's runner. */
+XR_FUNC uint64_t xrt_sched_random(XrtScheduler *);
 /* Whether the wake ended the wait by a cancellation. Then the wait is dropped
  * and the status of the task says so. */
 XR_FUNC bool xrt_native_wait_cancelled(XrtNativeWait *, XrtTaskResult wake, uint32_t source);

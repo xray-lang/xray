@@ -1,0 +1,38 @@
+{
+  "seed_1_w1": {
+    "source": "choices.xr",
+    "set_env": {
+      "XRAY_SCHEDULER_SEED": "1",
+      "XRAY_WORKERS": "1"
+    },
+    "stdout_utf8": "001020001001011221121201111002111011211102001100200021021112\n",
+    "stderr_utf8": ""
+  },
+  "seed_1_w4": {
+    "source": "choices.xr",
+    "set_env": {
+      "XRAY_SCHEDULER_SEED": "1",
+      "XRAY_WORKERS": "4"
+    },
+    "stdout_utf8": "001020001001011221121201111002111011211102001100200021021112\n",
+    "stderr_utf8": ""
+  },
+  "seed_2_w1": {
+    "source": "choices.xr",
+    "set_env": {
+      "XRAY_SCHEDULER_SEED": "2",
+      "XRAY_WORKERS": "1"
+    },
+    "stdout_utf8": "010200111202220011002002011022221212010020222002020222011120\n",
+    "stderr_utf8": ""
+  },
+  "seed_2_w4": {
+    "source": "choices.xr",
+    "set_env": {
+      "XRAY_SCHEDULER_SEED": "2",
+      "XRAY_WORKERS": "4"
+    },
+    "stdout_utf8": "010200111202220011002002011022221212010020222002020222011120\n",
+    "stderr_utf8": ""
+  }
+}

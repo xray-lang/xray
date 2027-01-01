@@ -29,6 +29,7 @@
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xr_hash_core.h"
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>

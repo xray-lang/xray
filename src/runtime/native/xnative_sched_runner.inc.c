@@ -62,6 +62,22 @@ static XrtRunner *sched_runner(XrtScheduler *s) {
     return &m->entry;
 }
 
+/* SplitMix64. Every random decision of the scheduler draws from the stream of
+ * its runner, and the streams all follow from the execution's seed. */
+#define SCHED_RANDOM_STEP UINT64_C(0x9e3779b97f4a7c15)
+static uint64_t sched_random(XrtRunner *self) {
+    self->random += SCHED_RANDOM_STEP;
+    return xr_hash_core_mix_u64(self->random);
+}
+static uint64_t sched_random_stream(const XrtScheduler *s, unsigned index) {
+    return xr_hash_core_mix_u64(s->scheduler_seed + index * SCHED_RANDOM_STEP);
+}
+XR_FUNC uint64_t xrt_sched_random(XrtScheduler *s) {
+    XrtRunner *self = sched_runner(s);
+    XR_CHECK(self, "only a runner makes random decisions");
+    return sched_random(self);
+}
+
 /* Only the runner's own thread calls these. Inside a foreign call the
  * thread bills exactly: the monitor may give its processor to another. */
 static XR_AINLINE void runner_ledger_sync(XrtRunner *self) {
@@ -318,7 +334,7 @@ static bool sched_start_proc(XrtScheduler *s) {
     if (xrt_managed_metadata_allocate(s->billing, sizeof(XrtRunner), &memory) != XRT_MANAGED_OK) return false;
     XrtRunner *worker = memory;
     *worker = (XrtRunner){.scheduler=s, .proc=sched_acquire_proc(m),
-        .seed=((m->started + 1u) * 2654435761u ^ s->scheduler_seed * 40503u) | 1u};
+        .random=sched_random_stream(s, ++m->streams)};
     worker->ledger = &worker->proc->ledger;
     atomic_init(&worker->calls, 0);
     atomic_init(&worker->call_operation, NULL);
@@ -809,7 +825,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     atomic_init(&m->entry_quiet, false);
     atomic_init(&m->monitor_sleep, 0u);
     m->entry = (XrtRunner){.scheduler=s, .proc=&procs[0], .ledger=&procs[0].ledger, .entry=true,
-        .seed=(2654435761u ^ s->scheduler_seed * 40503u) | 1u};
+        .random=sched_random_stream(s, 0)};
     atomic_init(&m->entry.calls, 0);
     atomic_init(&m->entry.call_operation, NULL);
     atomic_init(&m->entry.call_source, 0);
@@ -973,15 +989,6 @@ static void sched_cancel_watch(XrtScheduler *s, const XrtTask *t) {
         .name_length=t->name_length, .step=step, .name=t->name, .runner=runner, .since=now};
 }
 
-static uint32_t sched_random(XrtRunner *self) {
-    uint32_t x = self->seed;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    self->seed = x;
-    return x;
-}
-
 /* Steals into the runner's empty ring from the other processors in random
  * order. Slots are fair game only in the last round. */
 static XrtTask *sched_steal(XrtScheduler *s, XrtRunner *self) {
@@ -990,7 +997,7 @@ static XrtTask *sched_steal(XrtScheduler *s, XrtRunner *self) {
     unsigned count = m->proc_total;
     for (unsigned round = 0; round < SCHED_STEAL_ROUNDS; ++round) {
         bool slots = round == SCHED_STEAL_ROUNDS - 1;
-        unsigned start = sched_random(self) % count;
+        unsigned start = (unsigned)(sched_random(self) % count);
         for (unsigned i = 0; i < count; ++i) {
             XrtRunQueue *victim = &m->procs[(start + i) % count].queue;
             if (victim == own) continue;
@@ -1406,7 +1413,8 @@ static XrtManagedStatus sched_pinned_open(XrtScheduler *s, XrtRunner **out) {
     XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing, sizeof(XrtRunner), &memory);
     if (status != XRT_MANAGED_OK) return status;
     XrtRunner *w = memory;
-    *w = (XrtRunner){.scheduler=s, .own=sched_dedicated_make(s), .pinned=true};
+    *w = (XrtRunner){.scheduler=s, .own=sched_dedicated_make(s), .pinned=true,
+        .random=sched_random_stream(s, ++s->core->streams)};
     if (!w->own) {
         xrt_managed_metadata_free(s->billing, w, sizeof(*w));
         return XRT_MANAGED_OOM;

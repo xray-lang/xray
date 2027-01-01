@@ -204,7 +204,9 @@ typedef struct XrtRunner {
     /* Under the lock: a worker that gave its processor back from its own
      * loop and has yet to wait as a spare. */
     bool parking;
-    uint32_t turn, seed, stole;
+    uint32_t turn, stole;
+    /* The position in its random stream; only its own thread draws. */
+    uint64_t random;
     /* A worker's own frame chain and host query slot; the entry thread
      * uses the root's. */
     XrtManagedRoot *frames;
@@ -338,7 +340,7 @@ struct XrtSchedCore {
      * processor, and spare_wakes of them were woken to take one. Parking
      * workers gave their processor back and are on their way to the pool,
      * where they look for a free one before they wait. */
-    unsigned started, calls_out, spares, spare_wakes, parking, limit;
+    unsigned started, streams, calls_out, spares, spare_wakes, parking, limit;
     bool loaned, failed, monitor_started;
     /* Pinned runners, under the lock: their threads, which the thread limit
      * does not count; how many have a ready task; those whose thread the
