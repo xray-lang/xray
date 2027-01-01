@@ -207,8 +207,7 @@ XR_FUNC XrJsonValue *xmcp_tool_xray_analyze(XmcpServer *server, const XmcpCallCo
         XrXirStatus status = created == XR_COMPILE_RESOURCE_OK ? xmcp_source_check(&request, &owner) :
             xmcp_source_resource_status(created);
         source_checked=true;source_status=status;
-        const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(owner.result.snapshot);
-        ok = status == XR_XIR_OK && view && view->complete;
+        ok = status == XR_XIR_OK;
         if(!ok) {
             XrFrontendReportInfo report={0};
             if(xr_frontend_report_info(owner.failure.report,&report)&&report.roots) {

@@ -9,9 +9,9 @@ XR_FUNC void xlsp_source_type_hints_free(XlspSourceTypeHints *hints) {
 static bool type_hint_position_before(XrLspPosition a,XrLspPosition b) {
     return a.line<b.line||(a.line==b.line&&a.character<b.character);
 }
-static XrXirStatus type_hint_append(const XlspSourceSnapshot *s,const XrXirSourceDeclaration *declaration,
+static XrXirStatus type_hint_append(const XlspSourceSnapshot *s,const XrXirTreeFactsDeclaration *declaration,
     XrLspPosition position,SourceTypeHintsBuilder *builder) {
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view=xr_xir_tree_facts_view(s->query);
     LspHoverBuilder identity={s,NULL,0,0,XR_XIR_OK};type_hint_identity(&identity,view,declaration);
     LspHoverBuilder label={s,NULL,0,0,identity.status};hover_text(&label,": ");hover_type(&label,view,declaration->type);
     XrXirStatus status=label.status;if(status!=XR_XIR_OK)goto done;
@@ -38,7 +38,7 @@ XR_FUNC XrXirStatus xlsp_source_type_hints(const XlspSourceSnapshot *s,const cha
         if(same){text=&s->texts[i];break;}
     }
     if(!text)return XR_XIR_UNRESOLVED;
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view=xr_xir_tree_facts_view(s->query);
     const XrXirSourceSyntaxView *syntax=view?lsp_syntax(s,view):NULL;
     if(!syntax)return XR_XIR_UNRESOLVED;
     SourceTypeHintsBuilder builder={0};
@@ -48,7 +48,7 @@ XR_FUNC XrXirStatus xlsp_source_type_hints(const XlspSourceSnapshot *s,const cha
         bool matches=false;status=lsp_text_has_module(text,fact->name.module,&matches);
         if(status!=XR_XIR_OK)goto done;
         if(!matches)continue;
-        const XrXirSourceDeclaration *declaration=&view->declarations[i];
+        const XrXirTreeFactsDeclaration *declaration=&view->declarations[i];
         if(declaration->kind!=XR_XIR_SOURCE_BINDING||fact->role!=XR_XIR_SOURCE_SYNTAX_NAME){status=XR_XIR_BAD_STRUCTURE;goto done;}
         status=lsp_name_selection(text,fact->name,declaration->name);if(status!=XR_XIR_OK)goto done;
         XrLspPosition position={0};int line=fact->name.end_line,column=fact->name.end_column;

@@ -8,7 +8,6 @@
  */
 #include "xir/xxir_ctfe.h"
 #include "xir/xxir_constraint_proof.h"
-#include "xir/xxir_source_calls.h"
 #include "xir/xxir_source_corpus.h"
 #include "../xir_lower_fixture.h"
 
@@ -17,67 +16,62 @@
 static void reader_coordinates(const XrXirSourceSnapshot *snapshot, const char *name,
     const char *field, bool nested) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot);
-    const XrXirSourceSyntaxView *syntax = xr_xir_compile_source_snapshot_syntax(snapshot);
-    const XrXirSourceCalls *calls = xr_xir_compile_source_snapshot_calls(snapshot);
-    CHECK(view && view->complete && syntax && calls);
-    CHECK(view->declaration_count == syntax->declaration_count && view->declaration_count == calls->declaration_count);
-    CHECK(view->reference_count == syntax->reference_count);
-    const XrXirSourceDeclaration *reader = NULL, *member = NULL;
+    const XrXirSourceObserved *known = xr_xir_compile_source_snapshot_observed(snapshot);
+    CHECK(view && known);
+    uint32_t reader = 0, member = 0, parameters = 0;
     for (uint32_t i = 0; i < view->declaration_count; ++i) {
         const XrXirSourceDeclaration *d = &view->declarations[i];
         if (d->kind == XR_XIR_SOURCE_FUNCTION && !strcmp(d->name, name)) {
             CHECK(!reader);
-            reader = d;
+            reader = i + 1;
         }
         if (d->kind == XR_XIR_SOURCE_MEMBER && !strcmp(d->name, field)) {
             CHECK(!member);
-            member = d;
+            member = i + 1;
         }
     }
-    CHECK(reader && member && reader->parameter_count == 2);
-    const uint32_t module = reader->range.module;
+    CHECK(reader && member);
+    const uint32_t module = view->declarations[reader - 1].range.module, script = view->declarations[member - 1].range.module;
     CHECK(module < view->module_count && !view->modules[module].path);
-    CHECK(member->range.module < view->module_count && view->modules[member->range.module].path);
-    CHECK(module != member->range.module && syntax->declarations[reader->id - 1].name.module == module);
-    CHECK(calls->functions[reader->id - 1].known && calls->functions[reader->id - 1].range.module == module);
-
-    uint32_t parameters = 0, operands = 0, fields = 0, readers = 0, operators = 0;
+    CHECK(script < view->module_count && view->modules[script].path && module != script);
     for (uint32_t i = 0; i < view->declaration_count; ++i) {
         const XrXirSourceDeclaration *d = &view->declarations[i];
-        if (d->kind != XR_XIR_SOURCE_PARAMETER || d->parent != reader->id) continue;
-        CHECK(d->range.module == module && syntax->declarations[i].name.module == module);
+        if (d->kind != XR_XIR_SOURCE_PARAMETER || d->parent != reader) continue;
+        CHECK(d->range.module == module);
         ++parameters;
     }
-    for (uint32_t i = 0; i < view->reference_count; ++i) {
-        const XrXirSourceReference *ref = &view->references[i];
-        if (ref->access != XR_XIR_SOURCE_READ || !ref->target) continue;
-        const XrXirSourceDeclaration *target = &view->declarations[ref->target - 1];
-        if (target == member) ++fields;
-        else if (target->kind == XR_XIR_SOURCE_PARAMETER && target->parent == reader->id) ++operands;
-        else continue;
-        CHECK(ref->range.module == module && syntax->references[i].module == module);
-        bool found = false;
-        for (uint32_t j = 0; j < view->expression_count; ++j) {
-            XrXirSourceRange range = view->expressions[j].range;
-            if (range.module == module && range.line == ref->range.line && range.column == ref->range.column)
-                found = true;
+
+    uint32_t operands = 0, fields = 0, readers = 0, operators = 0;
+    for (uint32_t i = 0; i < known->name_count; ++i) {
+        const XrXirObservedName *use = &known->names[i];
+        const XrXirSourceDeclaration *target = &view->declarations[use->target - 1];
+        if (use->target == member) {
+            if (use->at.module != module) continue;
+            ++fields;
+        } else if (target->kind == XR_XIR_SOURCE_PARAMETER && target->parent == reader) {
+            ++operands;
+        } else {
+            continue;
         }
-        CHECK(found);
+        CHECK(use->at.module == module);
+        bool valued = false;
+        for (uint32_t j = 0; j < known->value_count; ++j) {
+            const XrXirSourceRange range = known->values[j].range;
+            valued |= range.module == module && range.line == use->at.line && range.column <= use->at.column;
+        }
+        CHECK(valued);
     }
     CHECK(parameters == 2 && operands == 2 && fields == 2);
-    for (uint32_t i = 0; i < calls->count; ++i) {
-        const XrXirSourceCall *call = &calls->items[i];
-        if (call->reference == UINT32_MAX) continue;
-        const XrXirSourceReference *ref = &view->references[call->reference];
-        if (ref->target == reader->id) ++readers;
-        else if (call->body == reader->id) {
-            CHECK(ref->target && !strcmp(view->declarations[ref->target - 1].name, "=="));
-            CHECK(view->declarations[ref->target - 1].range.module == member->range.module);
+    for (uint32_t i = 0; i < known->call_count; ++i) {
+        const XrXirObservedCall *call = &known->calls[i];
+        if (call->target == reader) ++readers;
+        else if (call->at.module == module && call->target && !strcmp(view->declarations[call->target - 1].name, "==")) {
+            CHECK(view->declarations[call->target - 1].range.module == script);
             ++operators;
         } else continue;
-        CHECK(call->selection_known && call->range.module == module && ref->range.module == module);
-        CHECK(syntax->references[call->reference].module == module);
+        CHECK(call->at.module == module && call->argument_count == 2);
     }
+    fprintf(stderr, "%s: readers %u operators %u\n", name, readers, operators);
     CHECK(readers == 1 && operators == (nested ? 1u : 0u));
 }
 
@@ -97,7 +91,7 @@ static void comparison_reader_ranges(const XrXirCompileContext *compile, bool ne
     CHECK(xr_compile_session_new(compile->resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest entry = {session, path, &authority, compile, HASHABLE_STDLIB_ROOT, NULL,
         XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
-    XrXirSourceCorpusRequest request = {&entry, &input, 1};
+    XrXirSourceCorpusRequest request = {.entry = &entry, .overlays = &input, .overlay_count = 1, .observe = true};
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
     XrXirStatus status = xr_xir_compile_source_check_corpus(&request, &result, &diagnostic, NULL);

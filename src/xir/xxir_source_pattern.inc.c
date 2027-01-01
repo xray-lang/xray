@@ -16,7 +16,7 @@ typedef struct SourceMatchPattern {
     struct SourcePatternProduct *product;
     struct SourceMatchPattern **fields;
     XrXirType type;
-    uint32_t count, field_declaration;
+    uint32_t count;
     bool any, boolean, truth;
     bool interval, empty, array;
     uint32_t array_prefix;
@@ -70,7 +70,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (!xr_xir_type_is_integer(type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: range pattern requires integer fields");
         if (!source_pattern_integer_key(ctx,range.start,type,&out->low) ||
             !source_pattern_integer_key(ctx,range.end,type,&out->high) ||
-            !source_query_expression(ctx,range.start,type) || !source_query_expression(ctx,range.end,type)) return false;
+            !source_observe_value(ctx, range.start, type) || !source_observe_value(ctx, range.end, type)) return false;
         out->interval=true;
         out->empty=range.inclusive_end?out->low>out->high:out->low>=out->high;
         if (!range.inclusive_end && !out->empty) --out->high;
@@ -116,7 +116,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (path && (source_is(path, XR_HIR_NODE_BOOL))) {
         if (type!=XR_XIR_BOOL) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`true` and `false` only match a bool");
         out->boolean=true; out->truth=path->row.data;
-        return source_query_expression(ctx,path,type);
+        return source_observe_value(ctx, path, type);
     }
     SourceNode *atom=path;
     if (atom && source_operator(atom) == XR_HIR_NEGATE) atom=source_only(ctx, atom);
@@ -148,7 +148,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
             bits = checked.bits;
         }
         if (!source_copy_bytes(ctx, path, &out->literal_payload, &bits, sizeof(bits))) return false;
-        return source_query_expression(ctx,path,type);
+        return source_observe_value(ctx, path, type);
     }
     if (!xr_xir_type_is_enum(&ctx->types,type) || !path || !source_is_member(ctx, path))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of pattern is not supported");
@@ -170,8 +170,8 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (v==d->variant_count || (payload!=NULL)!=(d->variants[v].field_count!=0))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: this pattern names no variant, or gives another payload than its variant has");
     out->selection=(SourceEnumSelection){owner,binding,source_member_access_form(ctx, path).object,type,v};
-    if (!source_query_type_path(ctx,out->selection.path,binding,owner) ||
-        !source_query_target_token_reference(ctx,path,ctx->nominal_variants[declaration][v],XR_XIR_SOURCE_READ)) return false;
+    if (!source_observe_type_path(ctx, out->selection.path, binding, owner) ||
+        !source_observe_token(ctx, path, ctx->nominal_variants[declaration][v])) return false;
     if (!payload) return true;
     if (payload->count<0) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"invalid pattern field count");
     XrXirType *types=NULL;
@@ -189,13 +189,9 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (field==variant.field_count || out->fields[field])
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field in this pattern does not exist or is named twice");
         const XrNameSpan span=payload->field_name_spans[i];
-        if (!source_query_field_reference(ctx,span,name,ctx->nominal_members[declaration][variant.field_begin+field])) return false;
+        if (!source_observe_field(ctx, span, name, ctx->nominal_members[declaration][variant.field_begin+field])) return false;
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,payload->patterns[i],types[field],child,depth+1)) return false;
-        /* Shorthand shares the exact parser token with its payload field. An
-         * explicit alias has its own token even when its spelling is equal. */
-        if (child->binding && source_span(ctx, child->binding).line==span.line && source_span(ctx, child->binding).column==span.column)
-            child->field_declaration=ctx->nominal_members[declaration][variant.field_begin+field];
         out->fields[field]=child;
     }
     return true;

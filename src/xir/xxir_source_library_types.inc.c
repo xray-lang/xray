@@ -209,20 +209,6 @@ static bool source_library_constraints(SourceContext *ctx,const SourceLibraryUni
     }
     *output=constraints;return true;
 }
-static XrXirSourceType source_library_shown_type(const SourceContext *ctx,XrXirType type,uint32_t owner) {
-    return (XrXirSourceType){type,xr_xir_type_span(&ctx->types,type) ? owner : 0,true};
-}
-static void source_library_query_type(SourceContext *ctx,uint32_t declaration,
-    XrXirType type,uint32_t owner) {
-    XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-    record->type=source_library_shown_type(ctx,type,owner);
-}
-static void source_library_query_results(SourceContext *ctx,uint32_t declaration,
-    XrXirType result,XrXirType error,uint32_t owner) {
-    XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-    record->type=source_library_shown_type(ctx,result,owner);
-    record->failure=source_library_shown_type(ctx,error,owner);
-}
 static bool source_library_type_reached(const SourceLibraryUnit *unit,XrXirType type) {
     const uint32_t t=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
     return t>=unit->type_count || (uint32_t)unit->types[t]!=UINT32_MAX;
@@ -294,8 +280,6 @@ static bool source_library_declaration_constraints(SourceContext *ctx,SourceLibr
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library parent is outside its selected closure");
         to->parent=from->parent?unit->nominals[from->parent-1]+1:0;
         if (!source_library_constraints(ctx,unit,from->constraints,from->parameter_count,&to->constraints)) return false;
-        XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[ctx->nominal_sources[target]->declaration-1];
-        query->generic_parameter_count=to->parameter_count;query->generic_constraints=to->constraints;
     }
     for (uint32_t i=0; interfaces && i<interfaces->count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -305,8 +289,6 @@ static bool source_library_declaration_constraints(SourceContext *ctx,SourceLibr
         const XrXirInterfaceDeclaration *from=&interfaces->declarations[i];
         if (!source_library_constraints(ctx,unit,from->constraints,from->parameter_count,&to->constraints) ||
             !source_library_applications(ctx,unit,from->parents,from->parent_count,&to->parents)) return false;
-        XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[ctx->interface_sources[target]->declaration-1];
-        query->generic_parameter_count=to->parameter_count;query->generic_constraints=to->constraints;
     }
     return true;
 }
@@ -315,10 +297,8 @@ static bool source_library_declaration_constraints(SourceContext *ctx,SourceLibr
 static bool source_library_variants(SourceContext *ctx,SourceName *owner,
     const XrXirNominalDeclaration *input,XrXirNominalDeclaration *output) {
     if (input->kind!=XR_XIR_NOMINAL_ENUM) return true;
-    if (input->variant_count>UINT32_MAX-3)
-        return source_fail(ctx,NULL,XR_XIR_BUDGET,"library enum query inventory exhausted");
     XrXirNominalVariant *variants=source_alloc(ctx,input->variant_count,sizeof(*variants));
-    uint32_t *ids=source_alloc(ctx,(uint64_t)input->variant_count+3,sizeof(*ids));
+    uint32_t *ids=source_alloc(ctx,input->variant_count,sizeof(*ids));
     if (!variants || !ids) return false;
     for (uint32_t v=0; v<input->variant_count; ++v) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -333,26 +313,6 @@ static bool source_library_variants(SourceContext *ctx,SourceName *owner,
     }
     ctx->nominal_variants[owner->index]=ids;
     output->variants=variants;output->variant_count=input->variant_count;
-    return true;
-}
-static bool source_library_enum_query(SourceContext *ctx,SourceName *owner) {
-    const XrXirNominalDeclaration *record=&ctx->nominals.declarations[owner->index];
-    if (record->kind!=XR_XIR_NOMINAL_ENUM) return true;
-    uint32_t *ids=ctx->nominal_variants[owner->index];
-    for (uint32_t v=0; v<record->variant_count; ++v) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        source_library_query_type(ctx,ids[v],owner->type,owner->declaration);
-    }
-    const char *names[]={"ordinal","name","toString"};
-    for (uint32_t i=0; i<3; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        SourceName symbol={0};symbol.name=source_owned_text(ctx,names[i]);
-        symbol.type=i ? XR_XIR_STRING : XR_XIR_I64;
-        if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_INTRINSIC,owner->declaration,
-            (XrXirSourceRange){owner->module,0,0,0,0})) return false;
-        source_library_query_type(ctx,symbol.declaration,symbol.type,0);
-        ids[record->variant_count+i]=symbol.declaration;
-    }
     return true;
 }
 static bool source_library_fields(SourceContext *ctx, SourceLibraryUnit *unit) {
@@ -394,7 +354,6 @@ static bool source_library_fields(SourceContext *ctx, SourceLibraryUnit *unit) {
             if (!source_query_declare(ctx,&member,XR_XIR_SOURCE_MEMBER,parent,
                 (XrXirSourceRange){symbol->module,0,0,0,0})) return false;
             source_query_binding_type(ctx,&member);members[f]=member.declaration;
-            source_library_query_type(ctx,member.declaration,types[f],symbol->declaration);
         }
         out->fields=fields;out->field_count=count;
         ctx->nominal_members[target]=members;
@@ -412,9 +371,7 @@ static bool source_library_fields(SourceContext *ctx, SourceLibraryUnit *unit) {
         XrXirTypeNode *owned=(XrXirTypeNode *)&ctx->types.nodes[(uint32_t)symbol->type-XR_XIR_CONSTRUCTED_TYPE_BASE];
         owned->nominal.fields=types;owned->nominal.field_count=count;
         source_query_binding_type(ctx,symbol);
-        source_library_query_type(ctx,symbol->declaration,symbol->type,symbol->declaration);
         symbol->checked_library=true;
-        if (!source_library_enum_query(ctx,symbol)) return false;
     }
     return true;
 }
@@ -450,28 +407,6 @@ static bool source_library_interfaces(SourceContext *ctx, SourceLibraryUnit *uni
                 (XrXirSourceRange){owner->module,0,0,0,0})) return false;
             ids[m]=member->declaration;
             if (!source_parameter_names_import_requirement(ctx,unit->library,i,target,m)) return false;
-            if (!source_interface_method_query(ctx,owner,m,&methods[m])) return false;
-            if(target<ctx->imported_parameter_owner_count&&ctx->imported_parameter_names[target]&&
-                ctx->imported_parameter_names[target][m].present) {
-                const XrXirParameterNames *names=&ctx->imported_parameter_names[target][m].row;
-                const XrXirTypeNode *callable=xr_xir_callable_signature(&ctx->types,methods[m].signature);
-                if(!callable||callable->parameter_count!=names->count)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"interface display namespace arity diverged");
-                uint32_t *modes=names->count?source_alloc(ctx,names->count,sizeof(*modes)):NULL;
-                if(names->count&&!modes)return false;
-                for(uint32_t p=0;p<names->count;++p)modes[p]=callable->parameters[p].mode;
-                if(!source_library_display_names(ctx,member->declaration,names->names,modes,names->count))return false;
-            }
-            /* Query binders come from installed metadata, without synthesizing AST names. */
-            uint32_t generic_owner=methods[m].own_parameter_count ? member->declaration :
-                in->parameter_count ? owner->declaration : 0;
-            const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,methods[m].signature);
-            XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[member->declaration-1];
-            source_library_query_results(ctx,member->declaration,signature->result,signature->element,generic_owner);
-            XrXirSourceType *parameters=(XrXirSourceType *)query->parameters;
-            for (uint32_t p=0; p<signature->parameter_count; ++p) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                parameters[p].generic_owner=xr_xir_type_span(&ctx->types,signature->parameters[p].type) ? generic_owner : 0;
-            }
         }
         owner->checked_library=true;
     }

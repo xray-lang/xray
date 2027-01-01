@@ -61,6 +61,5 @@ static bool source_from_utf8_call(SourceContext *ctx,SourceNode *node,SourceValu
             .promises=XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=(uint32_t)native->operation};
         ctx->bodies[target].module=ctx->module;
     }
-    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_STRING,{0},{0},target,{0}},&argument,1,output) &&
-        source_string_static_reference(ctx,call.callee,native,&slice,1);
+    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_STRING,{0},{0},target,{0}},&argument,1,output);
 }

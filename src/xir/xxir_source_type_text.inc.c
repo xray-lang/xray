@@ -32,14 +32,11 @@ static bool source_enum_description(SourceContext *ctx, SourceNode *node, XrXirT
         "enum identity budget exhausted" : "enum identity requires a declared enum type");
 }
 
-/* `value.name` and `value.toString()`; `member` is the node that names it. */
-static bool source_enum_member_call(SourceContext *ctx, SourceNode *node, SourceNode *member, SourceValue receiver,
+/* `value.name` and `value.toString()`. */
+static bool source_enum_member_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
     XrHirLibrary library, SourceValue *value) {
     XrXirTypeDescription description = {0};
-    if (!source_enum_description(ctx, node, receiver.type, &description)) return false;
-    const bool shown = library == XR_HIR_LIBRARY_TEXT;
-    const uint32_t named = ctx->nominal_variants[description.declaration][description.variant_count + (shown ? 2 : 1)];
-    return source_query_target_token_reference(ctx, member, named, shown ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ) &&
+    return source_enum_description(ctx, node, receiver.type, &description) &&
         source_library_value_call(ctx, node, library, receiver, value);
 }
 

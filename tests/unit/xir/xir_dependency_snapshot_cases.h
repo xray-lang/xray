@@ -28,7 +28,7 @@ static void dependency_snapshot_cases(const XrXirSourceRequest *request) {
     }
     view.modules=modules;view.module_count=count;
     XrXirSourceSnapshot *copy=NULL;
-    CHECK(xr_xir_compile_source_snapshot_copy_v2(context,&view,result.checked->construction,&copy)==XR_XIR_OK);
+    CHECK(xr_xir_compile_source_snapshot_copy(context,&view,NULL,&copy)==XR_XIR_OK);
     XrModuleGraph facts={.specs=specs,.spec_count=count,.entry_index=0,.topo_count=count,.topo_order=topo};
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     edges[1][0]=0;

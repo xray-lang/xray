@@ -96,22 +96,17 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
     return reason && !strcmp(reason, "E0324: this operator does not take values of these types") ?
         source_fail_types(ctx, site, status, reason, left, "and", right) : source_fail(ctx, site, status, reason);
 }
-/* The source argument order and formal order differ for two comparisons.
- * Record the source order for tools even though the call takes formal order. */
-static bool source_comparison_reference(SourceContext *ctx, SourceNode *node, const SourceName *method,
-    SourceSubstitution substitution, const XrHirArgument *arguments) {
+/* The two operands in their written order, which the call may turn around. */
+static bool source_observe_comparison(SourceContext *ctx, SourceNode *node, const SourceName *method,
+    const XrHirArgument *arguments) {
     static const char *const spelling[] = {"==", "!=", "<", "<=", ">", ">="};
-    XrXirSourceRange token = source_query_range(ctx, node, spelling[source_operator(node) - XR_HIR_EQUAL]);
-    uint32_t before = ctx->query.reference_count;
-    if (!source_query_target_reference(ctx, token, method->declaration, XR_XIR_SOURCE_CALL)) return false;
-    if (!ctx->call_observations) return true;
+    if (!ctx->observe) return true;
+    const XrXirSourceRange token = source_query_range(ctx, node, spelling[source_operator(node) - XR_HIR_EQUAL]);
     uint32_t *formals = source_alloc(ctx, 2, sizeof(*formals));
     if (!formals) return false;
-    formals[0] = arguments[0].parameter - 1;
-    formals[1] = arguments[1].parameter - 1;
-    SourceDirectArguments prepared = {.substitution = substitution, .count = 2, .result = XR_XIR_BOOL,
-        .display_argument_formals = formals, .display_argument_count = 2, .display_argument_binding_known = true};
-    return source_direct_call_signature(ctx, node, method->index, &prepared, before);
+    for (uint32_t side = 0; side < 2; ++side) formals[side] = arguments[side].parameter - 1;
+    return source_observe_name(ctx, token, method->declaration) && source_observe_call(ctx,
+        (XrXirObservedCall){.at = token, .target = method->declaration, .argument_count = 2, .formals = formals});
 }
 
 static bool source_comparison_invoke(SourceContext *ctx, SourceNode *node, const SourceName *method,
@@ -131,7 +126,7 @@ static bool source_comparison_invoke(SourceContext *ctx, SourceNode *node, const
     XrXirInstruction instruction = {.op = XR_XIR_CALL, .type = XR_XIR_BOOL, .immediate = index};
     if (!source_hir_call_commit(ctx, node, &plan, arguments, count, count) ||
         !source_type_arguments(ctx, node, substitution.types, substitution.count, &instruction) ||
-        (parameters && !source_comparison_reference(ctx, node, method, substitution, parameters)) ||
+        (parameters && !source_observe_comparison(ctx, node, method, parameters)) ||
         !source_hir_call_group(ctx, plan.signature, instruction, arguments, value)) return false;
     return true;
 }

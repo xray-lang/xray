@@ -58,7 +58,7 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
         return true;
     }
     if (!source_instantiation(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_NOMINAL,owner->index,0}, &arguments) ||
-        !source_query_type_path(ctx, path, binding, owner)) return false;
+        !source_observe_type_path(ctx, path, binding, owner)) return false;
     selected->method = method; selected->substitution = arguments.substitution;
     return true;
 }
@@ -90,8 +90,7 @@ static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStat
         (!(ctx->identities[selected->method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
         source_reference_type(ctx, node, selected->method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, selected->substitution.types, selected->substitution.count, &op) &&
-        source_query_target_token_reference(ctx,node,
-            selected->method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) && source_recipe_record(ctx, op, value);
+        source_observe_token(ctx, node, selected->method->declaration) && source_recipe_record(ctx, op, value);
 }
 /* Whether this method can participate in class dispatch if its owner has children. */
 static bool source_class_dispatch_candidate(const SourceContext *ctx, const SourceName *method) {
@@ -170,7 +169,7 @@ static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,So
         XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_SUSPENDS;
         if(!source_intern_type(ctx,declared,&signature))return false;
     }
-    return source_query_target_token_reference(ctx,node,method->declaration,XR_XIR_SOURCE_FUNCTION_VALUE) &&
+    return source_observe_token(ctx, node, method->declaration) &&
         source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CLASS_METHOD_REF,.type=signature,
             .args={receiver.id},.immediate=method->index},value);
 }
@@ -283,9 +282,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
             !source_class_method_reference(ctx,source_call_expr_form(ctx, node).callee,receiver,method,true,&bound))return false;
         XrXirStatus status=xr_xir_typed_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"method dispatch lost its declared argument owner");
-        uint32_t reference_before=ctx->query.reference_count;
-        return source_query_target_token_reference(ctx,source_call_expr_form(ctx, node).callee,method->declaration,XR_XIR_SOURCE_CALL)&&
-            source_direct_call_signature(ctx,node,method->index,&prepared,reference_before)&&
+        return source_observe_token(ctx, source_call_expr_form(ctx, node).callee, method->declaration)&&
             source_hir_call_group(ctx,prepared.signature,(XrXirInstruction){.op=XR_XIR_CALL_INDIRECT,
                 .type=prepared.result,.immediate=bound.id},prepared.values+1,value);
     }
@@ -313,11 +310,8 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(identity->promises & XR_XIR_FUNCTION_GENERATOR) ? XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
     XrXirInstruction op = {kind,prepared.result,{0},{0},method->index,{0}};
-    uint32_t reference_before=ctx->query.reference_count;
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&op) &&
-        source_query_target_token_reference(ctx,call.callee,
-            method->declaration,XR_XIR_SOURCE_CALL) &&
-        source_direct_call_signature(ctx,node,method->index,&prepared,reference_before) &&
+        source_observe_token(ctx, call.callee, method->declaration) &&
         source_hir_call_group(ctx,prepared.signature,op,prepared.values,value);
 }
 /* `super.m()` runs the method that the base class has under the name, whatever
@@ -339,9 +333,7 @@ static bool source_super_method(SourceContext *ctx, SourceNode *node, SourceValu
     const SourceDirectRequest direct = {.function = method->index, .receiver = &receiver};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx, node, &direct, &prepared)) return false;
-    const uint32_t before = ctx->query.reference_count;
-    return source_query_target_token_reference(ctx, source_only(ctx, node), method->declaration, XR_XIR_SOURCE_CALL) &&
-        source_direct_call_signature(ctx, node, method->index, &prepared, before) &&
+    return source_observe_token(ctx, source_only(ctx, node), method->declaration) &&
         source_hir_call_group(ctx, prepared.signature, (XrXirInstruction){.op = XR_XIR_CALL, .type = prepared.result,
             .immediate = method->index}, prepared.values, value);
 }
@@ -433,7 +425,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
         if (!member || member->is_method || member->is_static || member->operation != XR_NATIVE_OPERATION_ARRAY_CAPACITY)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: an Array has no such property");
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_CAPACITY, XR_XIR_I64,
-            {receiver.id, 0}, {0}, 0, {0}}, value) && source_array_member_reference(ctx, node, member);
+            {receiver.id, 0}, {0}, 0, {0}}, value);
     }
     if (xr_xir_typed_tuple_kind(&ctx->types, receiver.type) == XR_XIR_TYPED_TUPLE_ORDERED)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0368: Tuple fields require a compile-time integer subscript");
@@ -444,19 +436,16 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     }
     if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "name")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum name is not generic");
-        return source_enum_member_call(ctx, node, node, receiver, XR_HIR_LIBRARY_NAME, value);
+        return source_enum_member_call(ctx, node, receiver, XR_HIR_LIBRARY_NAME, value);
     }
     if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "ordinal")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum ordinal is not generic");
-        uint32_t declaration = xr_xir_type_node(&ctx->types, receiver.type)->nominal.declaration;
-        uint32_t member = ctx->nominal_variants[declaration][ctx->nominals.declarations[declaration].variant_count];
-        return source_query_target_token_reference(ctx,node, member, XR_XIR_SOURCE_READ) &&
-            source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, value);
+        return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, value);
     }
     if (xir_task_failures_error(&ctx->types, receiver.type) != XR_XIR_UNIT &&
         source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "errors")) {
         uint32_t declaration = xr_xir_type_node(&ctx->types, receiver.type)->nominal.declaration;
-        return source_query_target_token_reference(ctx, node, ctx->nominal_members[declaration][0], XR_XIR_SOURCE_READ) &&
+        return source_observe_token(ctx, node, ctx->nominal_members[declaration][0]) &&
             source_hir_nominal_get(ctx, node, receiver, 0, 0, value);
     }
     SourceName *method = source_method_find(ctx, receiver.type, source_member_access_form(ctx, node).name);
@@ -501,8 +490,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
         (!(ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
         source_reference_type(ctx, node, method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, substitution.types, substitution.count, &op) &&
-        source_query_target_token_reference(ctx,node,
-            method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) &&
+        source_observe_token(ctx, node, method->declaration) &&
         source_method_value_record(ctx, source_member_access_form(ctx, node).object, op, receiver, value);
 }
 /* Builtin collisions are specific to the enum access domain. */
@@ -604,11 +592,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, owner->declaration,
                 source_query_range(ctx, node, method.name))) return false;
             body->declaration = symbol->declaration;
-            if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD,
-                (method.is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) |
-                (method.is_unsafe ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
-                !source_query_mode(ctx, symbol->declaration, method.receiver_mode, method.receiver_mode_span)) return false;
-            if (!source_method_scope(ctx, owner, index)) return false;
+            if (!source_method_scope(ctx, index)) return false;
             uint32_t offset = method.is_static ? 0 : 1;
             uint32_t count = (uint32_t)method.param_count + offset;
             body->parameters = count ? source_alloc(ctx, count, sizeof(*body->parameters)) : NULL;
@@ -643,8 +627,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 }
             }
             if (!source_move_parameters(ctx,index,method.params,(uint32_t)method.param_count,offset) ||
-                !source_generator_declaration(ctx,node,index,&ctx->identities[index],0) ||
-                !source_query_parameters(ctx, symbol->declaration)) return false;
+                !source_generator_declaration(ctx,node,index,&ctx->identities[index],0)) return false;
         }
     }
     return true;
@@ -672,12 +655,6 @@ static bool source_method_body(SourceContext *ctx) {
                 range.end_column = source_parameter_form(ctx, parameter).column + (int)source_text_size(ctx, name);
         }
         if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range)) return false;
-        if (i < offset) {
-            if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_RECEIVER, 0)) return false;
-        } else {
-            const SourceParameter *parameter = method.params[i-offset];
-            if (!source_query_mode(ctx, symbol->declaration, source_parameter_form(ctx, parameter).passing_mode, source_parameter_form(ctx, parameter).mode_span)) return false;
-        }
         symbol->declared_mode=i<offset?method.receiver_mode:source_parameter_form(ctx, method.params[i-offset]).passing_mode;
         if(symbol->declared_mode==XR_PARAM_MOVE)symbol->mutable=true;
         if(!source_hir_parameter_declared(ctx,symbol))return false;

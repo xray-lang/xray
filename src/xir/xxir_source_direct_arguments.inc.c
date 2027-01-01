@@ -28,9 +28,6 @@ typedef struct SourceDirectArguments {
     XrXirType result;
     uint32_t receiver_count;
     XrXirTypedBodySignature signature;
-    const uint32_t *display_argument_formals;
-    uint32_t display_argument_count;
-    bool display_argument_binding_known;
 } SourceDirectArguments;
 static bool source_expectation_owner(const SourceContext *ctx,uint32_t index) {
     return (ctx->expect && index==ctx->expect->index) ||
@@ -159,87 +156,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     if (!source_substitute(ctx,&substitution,function.result,0,&result) ||
         !source_result_dependency(ctx,result)) goto done;
     if(!source_hir_call_commit(ctx,node,&plan,values,function.parameter_count,supplied))goto done;
-    *output=(SourceDirectArguments){substitution,values,function.parameter_count,result,offset,plan.signature,
-        plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known}; ok=true;
+    *output=(SourceDirectArguments){substitution,values,function.parameter_count,result,offset,plan.signature}; ok=true;
 done:
     return ok;
-}
-
-static bool source_direct_signature_names(SourceContext *ctx,SourceNode *node,XrXirSourceCallSignature *signature) {
-    uint32_t owner=signature->owner_type.generic_owner;
-    if(owner&&signature->result.generic_owner&&owner!=signature->result.generic_owner)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature result owner diverged");
-    if(signature->result.generic_owner)owner=signature->result.generic_owner;
-    for(uint32_t p=0;p<signature->parameter_count;++p) {
-        if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
-        uint32_t candidate=signature->parameters[p].generic_owner;
-        if(owner&&candidate&&owner!=candidate)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic owners diverged");
-        if(candidate)owner=candidate;
-    }
-    if(!owner)return true;
-    SourceFunction body=ctx->bodies[ctx->function];
-    uint32_t count=ctx->type_scope.active?ctx->type_scope.count:body.type_parameter_count;
-    uint32_t actual=ctx->type_scope.active?ctx->type_scope.generic_owner:body.generic_owner;
-    SourceGenericParameter **parameters=ctx->type_scope.active?ctx->type_scope.parameters:body.type_parameters;
-    if(owner!=actual||owner>ctx->query.declaration_count||!parameters||!count||
-        count!=ctx->query.declarations[owner-1].generic_parameter_count)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic names have no owner");
-    const char **names=source_alloc(ctx,count,sizeof(*names));if(!names)return false;
-    for(uint32_t p=0;p<count;++p) {
-        size_t length=0;
-        if(!parameters[p])return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic parameter is missing");
-        if(!source_text_length(ctx,node,source_generic_parameter_form(ctx, parameters[p]).name,&length))return false;
-        if(!length)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic name is empty");
-        char *name=source_alloc(ctx,length+1,1);
-        if(!name||!source_copy_bytes(ctx,node,name,source_generic_parameter_form(ctx, parameters[p]).name,length+1))return false;
-        names[p]=name;
-    }
-    signature->type_parameters=names;signature->type_parameter_count=count;signature->type_parameter_owner=owner;
-    return true;
-}
-
-/* The CALL reference is appended only after nested arguments have finished.
- * Retain its ordinal, never an array element pointer across metadata growth. */
-static bool source_direct_call_signature(SourceContext *ctx,SourceNode *node,uint32_t function,
-    const SourceDirectArguments *prepared,uint32_t reference_before) {
-    if (!ctx->call_observations) return true;
-    if(ctx->query.reference_count==reference_before)return true;
-    if(reference_before==UINT32_MAX||ctx->query.reference_count!=reference_before+1||!ctx->calls.count||
-        ctx->calls.items[ctx->calls.count-1].reference!=reference_before||function>=ctx->function_count)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call observation identity diverged");
-    XrXirFunction declaration=ctx->functions[function];
-    if(prepared->count!=declaration.parameter_count||prepared->receiver_count>prepared->count)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call signature arity diverged");
-    XrXirSourceType *parameters=prepared->count?source_alloc(ctx,prepared->count,sizeof(*parameters)):NULL;
-    if(prepared->count&&!parameters)return false;
-    for(uint32_t p=0;p<prepared->count;++p) {
-        if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
-        XrXirType shown;
-        if(!source_substitute(ctx,&prepared->substitution,declaration.parameters[p],0,&shown))return false;
-        if(xr_xir_type_is_cell(&ctx->types,shown))shown=xr_xir_cell_element(&ctx->types,shown);
-        parameters[p]=source_query_type(ctx,shown);
-    }
-    uint32_t visible=prepared->count-(source_expectation_owner(ctx,function)?2:0);
-    XrXirSourceCallSignature signature={.parameters=parameters,.parameter_count=visible,
-        .receiver_count=prepared->receiver_count,.result=source_query_type(ctx,prepared->result),.known=true};
-    if(ctx->identities[function].promises&XR_XIR_FUNCTION_REST) {
-        uint32_t *flags=source_alloc(ctx,prepared->count,sizeof(*flags));if(!flags)return false;
-        flags[prepared->count-1]=XR_XIR_SOURCE_CALL_VARIADIC;signature.parameter_flags=flags;
-    }
-    uint32_t declaration_id=ctx->bodies[function].declaration;
-    uint32_t owner=declaration_id?ctx->query.declarations[declaration_id-1].parent:0;
-    if(owner&&ctx->query.declarations[owner-1].kind==XR_XIR_SOURCE_TYPE) {
-        XrXirType actual;
-        if(!ctx->query.declarations[owner-1].type.known)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method signature owner type is unknown");
-        if(!source_substitute(ctx,&prepared->substitution,ctx->query.declarations[owner-1].type.type,0,&actual))return false;
-        signature.owner_type=source_query_type(ctx,actual);
-    }
-    if(!source_direct_signature_names(ctx,node,&signature))return false;
-    XrXirSourceCall *call=(XrXirSourceCall *)&ctx->calls.items[ctx->calls.count-1];
-    call->argument_formals=prepared->display_argument_formals;
-    call->argument_count=prepared->display_argument_count;
-    call->argument_binding_known=prepared->display_argument_binding_known;
-    return source_copy_bytes(ctx,node,&call->signature,&signature,sizeof(signature));
 }

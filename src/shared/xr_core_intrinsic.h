@@ -25,7 +25,6 @@ typedef enum XrCoreBuiltinId {
 #define XR_CORE_INTRINSIC(id, stable_id, source_name, category, max_arity) XR_CORE_BUILTIN_##id = stable_id,
 #include "xr_core_intrinsic.def"
 #undef XR_CORE_INTRINSIC
-    XR_CORE_BUILTIN_ID_LIMIT = 7,
     XR_CORE_BUILTIN_COUNT = 6,
 } XrCoreBuiltinId;
 

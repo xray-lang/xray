@@ -163,9 +163,6 @@ static bool source_hash_iteration(SourceContext *ctx, SourceNode *node, SourceVa
     const bool pair = source_for_in_stmt_form(ctx, node).is_keyvalue;
     if (pair && type->kind != XR_XIR_TYPE_MAP)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Set for-in binds one name");
-    const XrNativeTypeDeclaration *native = source_hash_native(ctx, receiver.type);
-    uint32_t declaration = 0;
-    if (!native || !source_native_hash_declaration(ctx, native, &declaration)) return false;
     SourceValue length, zero, key, element;
     if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_HASH_LEN, XR_XIR_I64, {receiver.id}, {0}, 0, {0}}, &length) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
@@ -262,8 +259,7 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
                 source_iterator_loop(ctx,node,iterator,array.type==XR_XIR_STRING);
         }
         element_type = xr_xir_array_element(&ctx->types,array.type);
-        if (!source_native_array_declaration(ctx) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}},&bound) ||
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}},&bound) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&first)) return false;
     }
     SourceCounter counter;

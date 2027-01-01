@@ -3,17 +3,17 @@ static const XrXirSourceTypeFact *type_fact(TypeWork *w,size_t root,uint32_t id)
     const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w->bindings,root);
     return facts&&id&&id<=facts->declaration_count?&facts->declarations[id-1]:NULL;
 }
-static bool type_target(TypeWork *w,const XrXirSourceView *view,uint32_t *id) {
+static bool type_target(TypeWork *w,const XrXirTreeFactsView *view,uint32_t *id) {
     for(uint32_t i=0;i<view->declaration_count;++i){if(!type_poll(w))return false;
         if(!*id||*id>view->declaration_count)return type_fail(w,XR_XIR_UNRESOLVED);
         uint32_t next=view->declarations[*id-1].target;if(!next||next==*id)return true;*id=next;}
     return type_fail(w,XR_XIR_BAD_STRUCTURE);
 }
 static bool type_symbol(TypeWork *w,size_t root,uint32_t id,TypeSymbol *out) {
-    const XrXirSourceView *view=type_view(w,root);const XrXirSourceTypeFact *fact=type_fact(w,root,id);
+    const XrXirTreeFactsView *view=type_view(w,root);const XrXirSourceTypeFact *fact=type_fact(w,root,id);
     if(!fact||id>view->declaration_count)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     if(fact->kind==XR_XIR_SOURCE_TYPE_NONE||!fact->range_known)return type_fail(w,XR_XIR_UNSUPPORTED);
-    const XrXirSourceDeclaration *d=&view->declarations[id-1];const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
+    const XrXirTreeFactsDeclaration *d=&view->declarations[id-1];const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
     if(d->kind!=XR_XIR_SOURCE_TYPE||syntax->declarations[id-1].role!=XR_XIR_SOURCE_SYNTAX_NAME)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     TypeSymbol symbol={.root=root,.declaration=id,.module=d->range.module,
         .kind=fact->kind};
@@ -22,7 +22,7 @@ static bool type_symbol(TypeWork *w,size_t root,uint32_t id,TypeSymbol *out) {
     *out=symbol;return true;
 }
 static bool type_symbol_same(TypeWork *w,TypeSymbol a,TypeSymbol b,bool *out) {
-    *out=false;if(a.kind!=b.kind)return true;const XrXirSourceView *va=type_view(w,a.root),*vb=type_view(w,b.root);bool same=false;
+    *out=false;if(a.kind!=b.kind)return true;const XrXirTreeFactsView *va=type_view(w,a.root),*vb=type_view(w,b.root);bool same=false;
     if(!type_equal(w,va->modules[a.module].identity,vb->modules[b.module].identity,false,&same)||!same)return w->status==XR_XIR_OK;
     if(!type_equal(w,va->modules[a.module].path,vb->modules[b.module].path,true,&same)||!same)return w->status==XR_XIR_OK;
     if(!type_poll(w))return false;
@@ -34,13 +34,13 @@ static bool type_select(TypeWork *w,TypeSymbol symbol) {
     if(w->selected_ready){bool same=false;if(!type_symbol_same(w,w->selected,symbol,&same))return false;if(!same)return type_fail(w,XR_XIR_UNRESOLVED);}
     else{w->selected=symbol;w->selected_ready=true;}return true;
 }
-static bool type_entry_module(TypeWork *w,const XrXirSourceView *view,uint32_t module,bool *out) {
+static bool type_entry_module(TypeWork *w,const XrXirTreeFactsView *view,uint32_t module,bool *out) {
     if(module>=view->module_count)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     if(!view->modules[module].path){*out=false;return true;}
     return type_equal(w,view->modules[module].path,xlsp_source_bindings_path(w->bindings,w->corpus->entry),true,out);
 }
 static bool type_pick(TypeWork *w,XrLspPosition at) {
-    for(size_t root=0;root<w->corpus->program_count;++root){const XrXirSourceView *view=type_view(w,root);
+    for(size_t root=0;root<w->corpus->program_count;++root){const XrXirTreeFactsView *view=type_view(w,root);
         const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
         for(uint32_t i=0;i<view->declaration_count;++i){if(!type_poll(w))return false;
             if(view->declarations[i].kind!=XR_XIR_SOURCE_TYPE||syntax->declarations[i].role!=XR_XIR_SOURCE_SYNTAX_NAME)continue;
@@ -49,7 +49,7 @@ static bool type_pick(TypeWork *w,XrLspPosition at) {
             TypeSymbol symbol;if(!type_symbol(w,root,i+1,&symbol)||!type_select(w,symbol))return false;}
         for(uint32_t i=0;i<view->reference_count;++i){if(!type_poll(w))return false;
             if(view->references[i].access!=XR_XIR_SOURCE_TYPE_USE)continue;
-            XrXirSourceRange raw=syntax->references[i];
+            XrXirSourceRange raw=view->references[i].range;
             bool entry=false;
             if(!type_entry_module(w,view,raw.module,&entry))return false;
             if(!entry||raw.line<=0||raw.column<=0||raw.end_line!=raw.line||raw.end_column<=raw.column)continue;

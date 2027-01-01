@@ -22,8 +22,6 @@ static void atomic_ordering_dependencies(void) {
     xr_compile_session_free(session);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source.snapshot);
     const XrXirModule *module=xr_xir_compile_artifact_module(source.checked);CHECK(view&&module&&module->declarations);
-    /* The query snapshot also owns declarations for native prelude methods.
-     * Only the two scripts and governed Ordering source participate in the Checked dependency graph. */
     const char *const checked[] = {
         "module-id-v1:kind=6:script:namespace=0::path=7:main.xr",
         "module-id-v1:kind=6:script:namespace=0::path=10:foreign.xr",
@@ -41,22 +39,14 @@ static void atomic_ordering_dependencies(void) {
     }
     CHECK(id[0] == module->declarations->root_module && id[1] != UINT32_MAX && id[2] != UINT32_MAX);
     unsigned seen = 0;
-    const char prefix[] = "xray-native:prelude/";
     for (uint32_t n = 0; n < view->module_count; ++n) {
         const XrXirSourceQueryModule *row = &view->modules[n];
         CHECK(row->identity);
         for (uint32_t p = 0; p < n; ++p) CHECK(strcmp(row->identity, view->modules[p].identity));
         uint32_t k = 0;
         while (k < 3 && strcmp(row->identity, checked[k])) ++k;
-        if (k < 3) {
-            seen |= 1u << k;
-            continue;
-        }
-        CHECK(!strncmp(row->identity, prefix, sizeof(prefix) - 1));
-        const XrNativeTypeDeclaration *native = xr_native_declaration_by_name(row->identity + sizeof(prefix) - 1);
-        CHECK(native && !strcmp(row->identity, native->identity));
-        CHECK(row->path && !strcmp(row->path, native->source_path));
-        CHECK(!memcmp(&row->fingerprint, &native->source_fingerprint, sizeof(row->fingerprint)));
+        CHECK(k < 3);
+        seen |= 1u << k;
     }
     CHECK(seen == 7u);
     const XrXirSourceModule *root = &module->declarations->modules[id[0]];
@@ -65,7 +55,7 @@ static void atomic_ordering_dependencies(void) {
           (root->dependencies[0] == id[2] && root->dependencies[1] == id[1]));
     CHECK(module->declarations->modules[id[1]].dependency_count == 0);
     CHECK(module->declarations->modules[id[2]].dependency_count == 0);
-    atomic_source_query(view,AS_ORDERING);
+    atomic_source_query(&source,AS_ORDERING);
     xr_xir_compile_source_result_free(&source);library_compile_owner_drop(&owner);CHECK(remove(foreign)==0);
 }
 static void atomic_ordering_discovery_controls(void) {

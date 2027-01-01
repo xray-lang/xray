@@ -33,6 +33,7 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
         SourceName *binding=visible_name(ctx,source_variable_form(ctx, callee_node).name);
         if(binding&&xr_xir_typed_body_binding_function_info(ctx->typed_body,binding->typed_binding,&declaration_target,&declaration_captures))
             plan.declaration.declaration_binding=binding->typed_binding;
+        plan.bound_function=declaration_target;
     }
     if (!source_call_syntax(ctx,node,&syntax) || !source_call_expand(ctx,node,&syntax,&plan,count)) return false;
     uint32_t supplied=plan.rest_count?source_call_rest_prefix(&plan,&syntax):(uint32_t)syntax.arg_count;
@@ -65,34 +66,8 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
             .argument=source_call_final_argument(&plan,p),.failure="indirect argument type mismatch"},&arguments[p],NULL))return false;
     }
     if(!source_hir_call_commit(ctx,node,&plan,arguments,count,supplied))return false;
-    if(plan.declaration.declaration_binding.owner) {
-        const SourceFunction *target_body=&ctx->bodies[declaration_target];
-        uint32_t declaration=target_body->call_declaration?target_body->call_declaration:target_body->declaration;
-        if(!declaration||declaration>ctx->query.declaration_count)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"declared closure call has no source declaration owner");
-        if(!source_query_target_token_reference(ctx,callee_node,declaration,XR_XIR_SOURCE_CALL))return false;
-    } else if (!source_query_call(ctx,UINT32_MAX,source_query_token_range(ctx,callee_node))) return false;
-    if(ctx->call_observations&&ctx->calls.count) {
-        XrXirSourceCall *observed_call=(XrXirSourceCall *)&ctx->calls.items[ctx->calls.count-1];
-        observed_call->argument_formals=plan.display_argument_formals;
-        observed_call->argument_count=plan.display_argument_count;
-        observed_call->argument_binding_known=plan.display_argument_binding_known;
-        XrXirSourceType *shown=count?source_alloc(ctx,count,sizeof(*shown)):NULL;
-        uint32_t *flags=plan.rest_count?source_alloc(ctx,count,sizeof(*flags)):NULL;
-        if((count&&!shown)||(plan.rest_count&&!flags))return false;
-        for(uint32_t p=0;p<count;++p) {
-            if(!(p%64u)&&!source_request_poll(ctx,node))return false;
-            XrXirType type=parameters[p];
-            if(xr_xir_type_is_cell(&ctx->types,type))type=xr_xir_cell_element(&ctx->types,type);
-            shown[p]=source_query_type(ctx,type);
-        }
-        if(flags)flags[count-1]=XR_XIR_SOURCE_CALL_VARIADIC;
-        XrXirSourceCallSignature observed={.parameters=shown,.parameter_count=count,
-            .result=source_query_type(ctx,signature.result),.known=true,.parameter_flags=flags,
-            .callable=plan.declaration.declaration_binding.owner?(XrXirSourceType){0}:source_query_type(ctx,callee.type)};
-        if(!source_direct_signature_names(ctx,node,&observed))return false;
-        ((XrXirSourceCall *)ctx->calls.items)[ctx->calls.count-1].signature=observed;
-    }
+    if(plan.declaration.declaration_binding.owner&&
+        !source_observe_token(ctx, callee_node, source_called_declaration(ctx, declaration_target)))return false;
     return source_hir_call_group(ctx,plan.signature,(XrXirInstruction){XR_XIR_CALL_INDIRECT,signature.result,
         {0},{0},callee.id,{0}},arguments,value);
 }

@@ -37,7 +37,7 @@ typedef struct RenameWork {
     bool declared; // One of the edits is where the name is declared
 } RenameWork;
 
-static const XrXirSourceDeclaration *rename_declaration(const XlspSourceRename *request) {
+static const XrXirTreeFactsDeclaration *rename_declaration(const XlspSourceRename *request) {
     return &xlsp_source_bindings_view(request->bindings, request->named.program)->declarations[request->named.declaration - 1];
 }
 static const char unsafe_name[] = "this name cannot be changed safely";
@@ -151,7 +151,7 @@ static int rename_order(const void *left, const void *right) {
 }
 /* The word `init` is what makes a method the constructor. */
 static bool rename_fixed(const XlspSourceRename *request) {
-    const XrXirSourceDeclaration *d = rename_declaration(request);
+    const XrXirTreeFactsDeclaration *d = rename_declaration(request);
     const XrXirSourceSyntaxView *syntax = xlsp_source_bindings_syntax(request->bindings, request->named.program);
     return !d->name ||
         (syntax->declarations[request->named.declaration - 1].role == XR_XIR_SOURCE_SYNTAX_METHOD && !strcmp(d->name, "init"));
@@ -318,10 +318,10 @@ static bool rename_leaves_outside(const XlspSourceRename *request, XlspSourceDet
     const size_t name = xlsp_source_names_of(request->names, request->named);
     const XlspSourceNamed outside = xlsp_source_names_outside(request->names, name);
     if (!outside.declaration) return false;
-    const XrXirSourceView *view = xlsp_source_bindings_view(request->bindings, outside.program);
-    const XrXirSourceDeclaration *method = &view->declarations[outside.declaration - 1];
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(request->bindings, outside.program);
+    const XrXirTreeFactsDeclaration *method = &view->declarations[outside.declaration - 1];
     const char *owner = method->parent ? view->declarations[method->parent - 1].name : NULL;
-    const XrXirSourceView *home = xlsp_source_bindings_view(request->bindings, request->named.program);
+    const XrXirTreeFactsView *home = xlsp_source_bindings_view(request->bindings, request->named.program);
     const XrXirSourceRange at = rename_declaration(request)->range;
     char words[256];
     snprintf(words, sizeof(words), "`%.80s` is a method that `%.80s` asks for, which does not belong to this project",

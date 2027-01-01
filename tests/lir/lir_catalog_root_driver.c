@@ -101,7 +101,7 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 static const char assertion_module[] = "time/cold_assertion.xr";
 static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot);
-    CHECK(view && view->complete);
+    CHECK(view);
     unsigned matched = 0;
     for (uint32_t i = 0; i < view->declaration_count; ++i) {
         const XrXirSourceDeclaration *declaration = &view->declarations[i];

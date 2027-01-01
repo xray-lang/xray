@@ -56,8 +56,8 @@ static XrXirStatus signature_call_observation(const XlspSourceSnapshot *s,
     XrXirStatus status=xlsp_source_lines_cursor(text->lines,selection->call.callee.start,&start);
     if(status==XR_XIR_OK)status=xlsp_source_lines_cursor(text->lines,selection->call.callee.end,&end);
     if(status!=XR_XIR_OK)return status;
-    const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(s->query);
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirSourceCalls *calls=xr_xir_tree_facts_calls(s->query);
+    const XrXirTreeFactsView *view=xr_xir_tree_facts_view(s->query);
     if(!calls)return XR_XIR_UNSUPPORTED;
     const XrXirSourceCall *accepted=NULL;
     for(uint32_t i=0;i<calls->count;++i) {
@@ -84,8 +84,8 @@ static XrXirStatus signature_call_observation(const XlspSourceSnapshot *s,
     *out=accepted;
     return XR_XIR_OK;
 }
-static XrXirStatus signature_target(const XlspSourceSnapshot *s,const XrXirSourceView *view,
-    const XrXirSourceDeclaration *declaration,const XrXirSourceSyntaxView *syntax,XlspSourceSignature *result) {
+static XrXirStatus signature_target(const XlspSourceSnapshot *s,const XrXirTreeFactsView *view,
+    const XrXirTreeFactsDeclaration *declaration,const XrXirSourceSyntaxView *syntax,XlspSourceSignature *result) {
     if(declaration->range.module>=view->module_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceQueryModule *module=&view->modules[declaration->range.module];
     XrXirSourceRange range=syntax->declarations[declaration->id-1].name;
@@ -103,14 +103,14 @@ static XrXirStatus signature_target(const XlspSourceSnapshot *s,const XrXirSourc
 }
 /* The body of a function sees its rest parameter as an Array. A call passes
  * the elements, so that is the type to show. */
-static XrXirSourceType signature_shown_type(const XrXirSourceView *view,
-    const XrXirSourceDeclaration *declaration,XrXirSourceType type,uint32_t flags) {
+static XrXirSourceType signature_shown_type(const XrXirTreeFactsView *view,
+    const XrXirTreeFactsDeclaration *declaration,XrXirSourceType type,uint32_t flags) {
     if((flags&XR_XIR_SOURCE_CALL_VARIADIC)&&(declaration->flags&XR_XIR_SOURCE_DECL_REST))
         type.type=xr_xir_array_element(view->types,type.type);
     return type;
 }
-static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirSourceView *view,
-    const XrXirSourceDeclaration *declaration,const XrXirSourceSyntaxView *syntax,
+static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirTreeFactsView *view,
+    const XrXirTreeFactsDeclaration *declaration,const XrXirSourceSyntaxView *syntax,
     const XrXirSourceCallSignature *call,XlspSourceSignature *result) {
     if(declaration->parameter_names) {
         if(!declaration->parameter_modes)return XR_XIR_BAD_STRUCTURE;
@@ -138,7 +138,7 @@ static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirS
     uint32_t index=0;
     for(uint32_t i=0;i<view->declaration_count;++i) {
         XrXirStatus status;
-        const XrXirSourceDeclaration *parameter=&view->declarations[i];
+        const XrXirTreeFactsDeclaration *parameter=&view->declarations[i];
         if(parameter->kind!=XR_XIR_SOURCE_PARAMETER||parameter->parent!=declaration->id)continue;
         if(index>=declaration->parameter_count||!declaration->parameters||
             parameter->type.known!=declaration->parameters[index].known||parameter->type.type!=declaration->parameters[index].type||
@@ -182,10 +182,10 @@ XR_FUNC XrXirStatus xlsp_source_signature(const XlspSourceSnapshot *s,
     XrXirStatus status=lsp_symbol_named(s,selection->uri,selection->uri_length,selection->call.callee.start,&symbol);
     if(status!=XR_XIR_OK)return status;
     const uint32_t id=symbol.declaration;
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view=xr_xir_tree_facts_view(s->query);
     const XrXirSourceSyntaxView *syntax=lsp_syntax(s,view);
     if(!syntax||!id||id>view->declaration_count)return XR_XIR_BAD_STRUCTURE;
-    const XrXirSourceDeclaration *declaration=&view->declarations[id-1];
+    const XrXirTreeFactsDeclaration *declaration=&view->declarations[id-1];
     if((declaration->kind!=XR_XIR_SOURCE_FUNCTION&&declaration->kind!=XR_XIR_SOURCE_MEMBER)||
         (declaration->kind==XR_XIR_SOURCE_FUNCTION&&(declaration->native_identity||declaration->signature)))
         return XR_XIR_UNSUPPORTED;

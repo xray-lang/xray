@@ -12,29 +12,30 @@
 #include "xir_lower_fixture.h"
 enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
 typedef struct AtomicSourceCase {const char *name,*source;XrXirStatus expected;unsigned query;} AtomicSourceCase;
-static void atomic_source_query(const XrXirSourceView *view,unsigned expected){
-    /* A program that declares the name itself does not get the library. */
-    CHECK(view && view->complete && (view->types || expected==AS_ORDINARY_ATOMIC));unsigned found=0;
+static void atomic_source_query(const XrXirSourceResult *source,unsigned expected){
+    const XrXirModule *module=xr_xir_compile_artifact_module(source->checked);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source->snapshot);
+    CHECK(module && view);unsigned found=0;
+    const XrXirTypes *types=module->types;
+    for(uint32_t i=0;types && i<types->count;++i){
+        const XrXirTypeNode *node=&types->nodes[i];
+        if(node->kind==XR_XIR_TYPE_ATOMIC)found|=AS_ATOMIC;
+        if(node->kind==XR_XIR_TYPE_NOMINAL && xr_xir_nominal_native_ordering(types,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i)))found|=AS_ORDERING;
+    }
+    for(uint32_t f=0;f<module->function_count;++f)for(uint32_t i=0;i<module->functions[f].instruction_count;++i){
+        const XrXirInstruction *op=&module->functions[f].instructions[i];
+        if(op->op!=XR_XIR_ATOMIC_COMPARE_EXCHANGE)continue;
+        const XrXirTypeNode *tuple=xr_xir_type_node(types,op->type);
+        CHECK(tuple && tuple->kind==XR_XIR_TYPE_TUPLE && tuple->parameter_count==2);
+        CHECK(tuple->parameters[0].type==XR_XIR_I64 && tuple->parameters[1].type==XR_XIR_BOOL);found|=AS_CAS;
+    }
     for(uint32_t i=0;i<view->declaration_count;++i){
         const XrXirSourceDeclaration *d=&view->declarations[i];
-        if(d->kind==XR_XIR_SOURCE_TYPE && !strcmp(d->name,"Ordering") && d->native_identity==XR_NATIVE_DECLARATION_ORDERING){
-            CHECK(d->exported && d->type.known && xr_xir_nominal_native_ordering(view->types,d->type.type));found|=AS_ORDERING;
-        }
-        if(d->kind==XR_XIR_SOURCE_TYPE && !strcmp(d->name,"Atomic") && d->native_identity==XR_NATIVE_DECLARATION_ATOMIC){
-            CHECK(d->generic_parameter_count==1 && d->generic_constraints && d->generic_constraints[0].markers==XR_XIR_CONSTRAINT_ATOMIC_VALUE);found|=AS_ATOMIC;
-        }
-        if(d->kind==XR_XIR_SOURCE_MEMBER && !strcmp(d->name,"compareExchange")){
-            const XrXirTypeNode *tuple=xr_xir_type_node(view->types,d->type.type);
-            CHECK(d->type.known && tuple && tuple->kind==XR_XIR_TYPE_TUPLE && tuple->parameter_count==2);
-            CHECK(tuple->parameters[0].type==XR_XIR_TYPE_PARAMETER_BASE && tuple->parameters[1].type==XR_XIR_BOOL);
-            CHECK(d->parameter_count==3 && d->parameters[2].known);
-            XrXirType ord=d->parameters[2].type;CHECK(xr_xir_type_is_nullable(view->types,ord));
-            CHECK(xr_xir_nominal_native_ordering(view->types,xr_xir_nullable_element(view->types,ord)));found|=AS_CAS;
-        }
         if(d->range.module==0 && !strcmp(d->name,"Atomic")){
             CHECK(d->native_identity==0);found|=AS_ORDINARY_ATOMIC;
         }
     }
+    if((found&expected)!=expected)fprintf(stderr,"atomic types found%u expected%u\n",found,expected);
     CHECK((found&expected)==expected);
 }
 static XrXirStatus atomic_source_control(const XrXirCompileContext *context,void *opaque){
@@ -50,7 +51,7 @@ static XrXirStatus atomic_source_control(const XrXirCompileContext *context,void
     else CHECK(!source.checked && !source.snapshot);
     if(c->query&AS_PRIVATE_PERMISSION)CHECK(status==XR_XIR_BAD_STRUCTURE && strstr(diagnostic.message,"E0503: the module exports nothing with the name"));
     xr_compile_session_free(session);
-    if(status==XR_XIR_OK)atomic_source_query(xr_xir_compile_source_snapshot_view(source.snapshot),c->query);
+    if(status==XR_XIR_OK)atomic_source_query(&source,c->query);
     if(status==XR_XIR_OK)status=xr_xir_compile_checked_write(source.checked,&packet,NULL);
     xr_xir_compile_source_result_free(&source);
     if(status==XR_XIR_OK){status=xr_xir_compile_checked_read(context,packet.bytes,packet.length,&read,NULL);if(status!=XR_XIR_OK)CHECK(!read);}

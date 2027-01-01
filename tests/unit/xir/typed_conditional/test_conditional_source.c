@@ -1,6 +1,6 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_source.h"
-#include "xir/xxir_source_query.h"
+#include "xir/xxir_source_corpus.h"
 #include "xir/xxir_checked.h"
 #include "types/xcompile_memory.h"
 #include "types/xty_pool.h"
@@ -11,7 +11,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1); } } while (0)
 #include "../xir_source_compile_owner.h"
 
-static XrXirStatus check_text(const char *source,XrCompileResourceLimits limits,
+static XrXirStatus check_source(const char *source,XrCompileResourceLimits limits,bool observe,
     XrXirSourceResult *result,uint64_t *peak) {
     XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
     XrCompileResourceStatus created=xr_compile_resources_new(&limits,&context.resources);
@@ -24,7 +24,8 @@ static XrXirStatus check_text(const char *source,XrCompileResourceLimits limits,
             .authority=&authority,.context=&context,.linkage_kind=XR_XIR_PROGRAM,.target=XR_XIR_HOST_TARGET};
         XrXirSourceText text={"conditional.xr",source,strlen(source)};
         XrXirSourceDiagnostic diagnostic={0};
-        status=xr_xir_compile_source_check_text(&request,&text,result,&diagnostic,NULL);
+        status=xr_xir_compile_source_check_corpus(
+            &(XrXirSourceCorpusRequest){.entry=&request,.text=&text,.observe=observe},result,&diagnostic,NULL);
         CHECK(diagnostic.status==status);
         if(status!=XR_XIR_OK && status!=XR_XIR_MEMORY_LIMIT && status!=XR_XIR_OUT_OF_MEMORY)
             fprintf(stderr,"%d:%d %s\n",diagnostic.line,diagnostic.column,diagnostic.message);
@@ -35,6 +36,10 @@ static XrXirStatus check_text(const char *source,XrCompileResourceLimits limits,
     *peak=stats.peak_bytes;
     xr_compile_resources_release(context.resources);
     return status;
+}
+static XrXirStatus check_text(const char *source,XrCompileResourceLimits limits,
+    XrXirSourceResult *result,uint64_t *peak) {
+    return check_source(source,limits,false,result,peak);
 }
 static void release_result(XrXirSourceResult *result,bool success) {
     CHECK((result->checked!=NULL)==success && (result->snapshot!=NULL)==success);
@@ -86,16 +91,14 @@ static void callback_types(void) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
     XrXirSourceResult result = {0};
     uint64_t peak = 0;
-    CHECK(check_text(source, limits, &result, &peak) == XR_XIR_OK);
-    xr_xir_compile_artifact_free(result.checked);
-    result.checked = NULL;
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
-    CHECK(view && view->complete);
+    CHECK(check_source(source, limits, true, &result, &peak) == XR_XIR_OK);
+    const XrXirTypes *types = xr_xir_compile_artifact_module(result.checked)->types;
+    const XrXirSourceObserved *known = xr_xir_compile_source_snapshot_observed(result.snapshot);
     unsigned found[3] = {0};
-    for (uint32_t i = 0; i < view->expression_count; ++i) {
-        const XrXirSourceExpression *e = &view->expressions[i];
-        if (e->range.module || e->range.line < 7 || e->range.line > 9 || !e->type.known) continue;
-        const XrXirTypeNode *type = xr_xir_type_node(view->types, e->type.type);
+    for (uint32_t i = 0; i < known->value_count; ++i) {
+        const XrXirObservedValue *e = &known->values[i];
+        if (e->range.module || e->range.line < 7 || e->range.line > 9) continue;
+        const XrXirTypeNode *type = xr_xir_type_node(types, e->type);
         if (!type || type->kind != XR_XIR_TYPE_CALLABLE || type->parameter_count) continue;
         CHECK(type->element == (e->range.line == 7 ? XR_XIR_NEVER : XR_XIR_ERROR));
         ++found[e->range.line - 7];

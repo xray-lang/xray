@@ -40,7 +40,5 @@ static bool source_byte_array_call(SourceContext *ctx,SourceNode *node,
             {root.id,args[0].id},{0},0,{0}},NULL)) return false;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{root.id},{0},0,{0}},&candidate))
         return false;
-    if (!source_array_member_reference(ctx,node,member) ||
-        !source_array_call_signature(ctx,node,&(SourceNativeCallShape){root.type,parameters,count},candidate.type))return false;
     *value=candidate;return true;
 }

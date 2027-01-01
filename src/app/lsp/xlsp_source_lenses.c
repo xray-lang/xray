@@ -37,7 +37,7 @@ typedef struct LensWork {
 } LensWork;
 
 /* Library functions that the runtime implements count as functions. */
-static bool lens_eligible(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+static bool lens_eligible(const XrXirTreeFactsView *view, const XrXirTreeFactsDeclaration *d) {
     if (d->kind == XR_XIR_SOURCE_FUNCTION) return true;
     if (d->kind == XR_XIR_SOURCE_INTRINSIC) return d->signature && *d->signature;
     if (d->kind != XR_XIR_SOURCE_TYPE || !d->type.known) return false;
@@ -58,8 +58,8 @@ static bool lens_written(const XlspSourceLenses *lenses, const char *name, XrXir
 }
 /* Whether the declaration of the program gets a lens in the file in question. */
 static bool lens_shown(const XlspSourceLenses *lenses, XlspSourceNamed named) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(lenses->bindings, named.program);
-    const XrXirSourceDeclaration *d = &view->declarations[named.declaration - 1];
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(lenses->bindings, named.program);
+    const XrXirTreeFactsDeclaration *d = &view->declarations[named.declaration - 1];
     const XrXirSourceDeclarationSyntax *fact =
         &xlsp_source_bindings_syntax(lenses->bindings, named.program)->declarations[named.declaration - 1];
     return xlsp_source_bindings_document(lenses->bindings, named.program, d->range.module) == lenses->corpus->entry &&

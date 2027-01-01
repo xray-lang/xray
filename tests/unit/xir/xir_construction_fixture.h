@@ -94,16 +94,4 @@ static inline XrXirStatus xir_fixture_recheck(const XrXirCompileContext *context
     if (diagnostic) diagnostic->status = status;
     return status;
 }
-/* Synthetic observation records are not an executable Artifact. The copy
- * fixture supplies real zero facts and retains all original raw-data checks. */
-static inline XrXirStatus xir_fixture_snapshot_copy(const XrXirCompileContext *context,
-    const XrXirSourceView *view, XrXirSourceSnapshot **output) {
-    if (!view || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    XrXirConstruction *facts = NULL;
-    /* Raw observation fixtures validate descriptor storage before dense reads. */
-    XrXirStatus status = xir_fixture_construction(context, view->types, &facts);
-    if (status == XR_XIR_OK) status = xr_xir_compile_source_snapshot_copy_v2(context, view, facts, output);
-    xr_xir_compile_construction_free(facts);
-    return status;
-}
 #endif // XIR_CONSTRUCTION_FIXTURE_H

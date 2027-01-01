@@ -79,7 +79,7 @@ static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     if (!source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,parent->declaration,
         source_query_range(ctx,site,NULL))) return false;
     body->node = site; body->module = ctx->module; body->parameters = parameters;
-    body->type_owner = parent->type_owner; body->generic_owner = parent->generic_owner;
+    body->type_owner = parent->type_owner;
     body->type_parameters = parent->type_parameters; body->type_parameter_count = parent->type_parameter_count;
     body->declaration = declaration.declaration;
     ctx->functions[index] = (XrXirFunction){name,(uint32_t)source_text_size(ctx, name),parameters,
@@ -100,7 +100,7 @@ static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
-    bool ok = source_query_parameters(ctx,body->declaration) && source_requirement_helper_body(ctx,site,request);
+    bool ok = source_requirement_helper_body(ctx,site,request);
     ctx->function = outer; ctx->locals = locals; ctx->scope = scope; ctx->loop = loop; ctx->returned = returned;
     if (ok) *output = index;
     return ok;
@@ -161,7 +161,6 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     }
     XrXirInstruction op = {XR_XIR_FUNCTION_REF,helper.signature,{0},{0},function,{0}};
     return source_type_arguments(ctx,node,arguments,ambient,&op) &&
-        source_query_target_token_reference(ctx,node,
-            ctx->interface_member_declarations[application.declaration][helper.selected.member],XR_XIR_SOURCE_FUNCTION_VALUE) &&
+        source_observe_token(ctx, node, ctx->interface_member_declarations[application.declaration][helper.selected.member]) &&
         source_method_value_record(ctx,source_member_access_form(ctx,node).object,op,request->receiver,value);
 }

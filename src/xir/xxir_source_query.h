@@ -4,10 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_query.h - Owned facts from the source semantic owner
+ * xxir_source_query.h - What a check leaves beside the checked program
  *
  * KEY CONCEPT:
- *   Queries observe immutable checked decisions and cannot execute or infer.
+ *   Later stages and debuggers need the modules, the declarations and the
+ *   places of the instructions. What a name means is asked of the program tree.
  */
 #ifndef XXIR_SOURCE_QUERY_H
 #define XXIR_SOURCE_QUERY_H
@@ -24,8 +25,6 @@ typedef struct XrXirSourceDiagnostic {
     int line, column;
     char message[384];
 } XrXirSourceDiagnostic;
-/* Immediate producer scratch is not a published diagnostic owner. */
-typedef struct XrXirSourceDiagnosticFact {XrXirStatus status;uint32_t module;} XrXirSourceDiagnosticFact;
 /* Separate failure ownership leaves the diagnostic and semantic owner layouts
  * unchanged. Coordinates project actual parser text before teardown. */
 typedef struct XrXirSourceFailure {
@@ -118,126 +117,32 @@ typedef struct XrXirSourceDebugView {
     const XrXirSourceDebugGlobal *globals;
     uint32_t global_count;
 } XrXirSourceDebugView;
-typedef struct XrXirSourceType {
-    XrXirType type;
-    uint32_t generic_owner;
-    bool known;
-} XrXirSourceType;
 typedef enum XrXirSourceDeclarationKind {
     XR_XIR_SOURCE_FUNCTION, XR_XIR_SOURCE_BINDING, XR_XIR_SOURCE_PARAMETER,
     XR_XIR_SOURCE_IMPORT, XR_XIR_SOURCE_MODULE, XR_XIR_SOURCE_TYPE,
     XR_XIR_SOURCE_TYPE_PARAMETER, XR_XIR_SOURCE_MEMBER, XR_XIR_SOURCE_INTRINSIC
 } XrXirSourceDeclarationKind;
+/* A declaration of the program, or of a library that it reaches. */
 typedef struct XrXirSourceDeclaration {
-    uint32_t id, parent, target;
+    uint32_t parent; /* one-based row of the owner; zero in a module */
     XrXirSourceDeclarationKind kind;
     const char *name;
-    XrXirSourceRange range;
-    XrXirSourceType type;
-    const XrXirSourceType *parameters;
-    uint32_t parameter_count;
-    /* What a function throws, Never included. Unknown for anything else. */
-    XrXirSourceType failure;
-    bool mutable, exported;
+    XrXirSourceRange range; /* line zero where no text at hand declares it */
+    XrXirType type;         /* of a variable, a field or a type, once `typed` */
+    bool typed, mutable, exported;
     uint32_t native_identity;
-    const char *signature;
-    uint32_t generic_parent, generic_parent_count, generic_parameter_count;
-    const XrXirConstraint *generic_constraints;
-    const uint32_t *type_parameter_kinds;
-    /* Implicit receiver prefix copied from a verified Checked method identity.
-     * Imported definitions retain absent lexical spans and no synthetic this. */
-    uint32_t checked_receiver_count;
-    uint32_t flags;
-    /* Receiving-owned declaration display only. Hidden physical parameters have
-     * NULL names; this vector never grants a callable value named-argument rights. */
-    const char *const *parameter_names;
-    const uint32_t *parameter_modes;
 } XrXirSourceDeclaration;
-#define XR_XIR_SOURCE_DECL_REST 1u
-typedef enum XrXirSourceAccess {
-    XR_XIR_SOURCE_READ, XR_XIR_SOURCE_WRITE, XR_XIR_SOURCE_READ_WRITE,
-    XR_XIR_SOURCE_CALL, XR_XIR_SOURCE_FUNCTION_VALUE, XR_XIR_SOURCE_TYPE_USE,
-    /* A directive selects an export without executing or using it in code. */
-    XR_XIR_SOURCE_IMPORT_SELECTOR
-} XrXirSourceAccess;
-typedef struct XrXirSourceReference {
-    XrXirSourceRange range;
-    uint32_t declaration, target;
-    XrXirSourceAccess access;
-    /* The member of a built-in type that the text names and the target runs; NULL elsewhere. */
-    const char *member;
-    bool of_object; /* such a target takes the object in front of the name first */
-} XrXirSourceReference;
-typedef struct XrXirSourceExpression {
-    uint32_t node;
-    XrXirSourceRange range;
-    XrXirSourceType type;
-} XrXirSourceExpression;
 typedef struct XrXirSourceQueryModule {
     const char *identity, *path;
     XrFingerprint fingerprint;
 } XrXirSourceQueryModule;
 typedef struct XrXirSourceView {
-    bool complete;
-    XrXirSourceDiagnosticFact diagnostic;
     const XrXirSourceQueryModule *modules;
     uint32_t module_count;
     const XrXirSourceDeclaration *declarations;
     uint32_t declaration_count;
-    const XrXirSourceReference *references;
-    uint32_t reference_count;
-    const XrXirSourceExpression *expressions;
-    uint32_t expression_count;
-    const XrXirTypes *types;
-    const XrXirImplementationTable *implementations;
 } XrXirSourceView;
 typedef struct XrXirSourceSnapshot XrXirSourceSnapshot;
-/* Snapshot-owned display facts. These carry no execution or construction authority. */
-typedef enum XrXirSourceSyntaxRole {
-    XR_XIR_SOURCE_SYNTAX_NONE, XR_XIR_SOURCE_SYNTAX_NAME,
-    XR_XIR_SOURCE_SYNTAX_METHOD, XR_XIR_SOURCE_SYNTAX_CLOSURE,
-    XR_XIR_SOURCE_SYNTAX_RECEIVER, XR_XIR_SOURCE_SYNTAX_UNRESOLVED
-} XrXirSourceSyntaxRole;
-#define XR_XIR_SOURCE_SYNTAX_STATIC 1u
-#define XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING 2u
-#define XR_XIR_SOURCE_SYNTAX_UNSAFE 4u
-typedef struct XrXirSourceDeclarationSyntax {
-    XrXirSourceRange name;
-    XrXirSourceSyntaxRole role;
-    uint32_t flags;
-    /* Actual definition-scope order, including a real enclosing prefix.
-     * NULL/count-zero is explicitly unavailable, never an invented name. */
-    const char *const *type_parameters;
-    uint32_t type_parameter_count;
-} XrXirSourceDeclarationSyntax;
-typedef enum XrXirSourceMarkerRole {
-    XR_XIR_SOURCE_MARKER_REF = 1, XR_XIR_SOURCE_MARKER_MOVE, XR_XIR_SOURCE_MARKER_REF_PLACE,
-    /* One parser token both selects a payload field and declares this binding.
-     * Its same-range MEMBER reference identifies the field independently. */
-    XR_XIR_SOURCE_MARKER_PATTERN_FIELD_BINDING,
-    /* An unaliased selector also declares a local binding. Its target reference
-     * retains the independent export identity. Bare modules preserve their path. */
-    XR_XIR_SOURCE_MARKER_IMPORT_BINDING,
-    /* Parser-certified insertion point after a quoted module specifier. */
-    XR_XIR_SOURCE_MARKER_IMPORT_IMPLICIT,
-    /* A checked whole-local ownership transfer, independent of parameter mode. */
-    XR_XIR_SOURCE_MARKER_MOVE_VALUE
-} XrXirSourceMarkerRole;
-typedef struct XrXirSourceMarker {
-    XrXirSourceRange range;
-    uint32_t declaration;
-    XrXirSourceMarkerRole role;
-} XrXirSourceMarker;
-typedef struct XrXirSourceSyntaxView {
-    const XrXirSourceDeclarationSyntax *declarations;
-    uint32_t declaration_count;
-    const XrXirSourceRange *references;
-    uint32_t reference_count;
-    const XrXirSourceMarker *markers;
-    uint32_t marker_count;
-} XrXirSourceSyntaxView;
-XR_FUNC const XrXirSourceSyntaxView *xr_xir_compile_source_snapshot_syntax(const XrXirSourceSnapshot *snapshot);
-
 typedef struct XrXirSourceResult {
     XrXirArtifact *checked;
     XrXirSourceSnapshot *snapshot;

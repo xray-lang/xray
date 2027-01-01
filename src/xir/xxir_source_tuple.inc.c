@@ -34,14 +34,14 @@ static bool source_tuple_index_references(SourceNode *node, void *owner) {
     if (source_is_member(ctx, node)) {
         SourceName *module = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
         SourceName *target = imported_declaration(ctx, module, source_member_access_form(ctx, node).name);
-        return target && source_query_module_qualifier(ctx, node, module) &&
-            source_query_reference(ctx, node, module, target, XR_XIR_SOURCE_READ);
+        return target && source_observe_qualifier(ctx, node, module) &&
+            source_observe_symbol(ctx, node, target);
     }
     if (source_is_name(node)) {
         SourceName *binding = visible_name(ctx, source_variable_form(ctx, node).name);
         SourceName *target = binding && binding->kind == SOURCE_IMPORT ?
             imported_declaration(ctx, binding, binding->imported) : binding;
-        return target && source_query_reference(ctx, node, binding, target, XR_XIR_SOURCE_READ);
+        return target && source_observe_symbol(ctx, node, target);
     }
     return source_each_child(ctx, node, source_tuple_index_references, ctx);
 }

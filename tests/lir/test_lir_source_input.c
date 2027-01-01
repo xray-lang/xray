@@ -474,14 +474,6 @@ static void integer_parse_checked_roundtrip(void) {
         "fn parse(text:string)->i64? { return i64.tryParse(text) }\n"
         "fn magnitude(value:i64)->i64 { return value.abs() }\n"
         "print(magnitude(parse(\"42\")!))\n");
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(source.snapshot);
-    unsigned integer_types = 0;
-    for (uint32_t i = 0; i < view->declaration_count; ++i) {
-        const XrXirSourceDeclaration *declaration = &view->declarations[i];
-        integer_types += declaration->kind == XR_XIR_SOURCE_TYPE && declaration->type.type == XR_XIR_I64 &&
-            declaration->native_identity != 0 && !strcmp(declaration->name,"i64");
-    }
-    CHECK(integer_types == 1);
     XrXirCheckedPacket packet = {0};
     XrXirArtifact *loaded = NULL, *closed = NULL;
     XIR_OK(xr_xir_compile_checked_write(source.checked, &packet, NULL));
@@ -561,8 +553,7 @@ static void builtin_loader_identity(void) {
     }
     CHECK(positions==14);
     XrXirSourceSnapshot *observations=NULL;
-    XIR_OK(xr_xir_compile_source_snapshot_copy_v2(&source.checked->context,view,
-        xr_xir_compile_artifact_construction(source.checked),&observations));
+    XIR_OK(xr_xir_compile_source_snapshot_copy(&source.checked->context,view,NULL,&observations));
     XrXirSourceBuiltinBinding untouched={UINT32_MAX,UINT32_MAX,UINT32_MAX};
     for (uint32_t f=0;f<checked->function_count;++f) {
         CHECK(!xr_xir_compile_source_builtin_binding(observations,f,&untouched));

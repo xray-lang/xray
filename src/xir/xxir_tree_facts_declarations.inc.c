@@ -13,7 +13,7 @@
 static uint32_t facts_declare(SourceFacts *f, FactOrigin origin) {
     FactOrigin *row = facts_row(f, &f->origins, sizeof(*row));
     if (row) *row = origin;
-    (void)facts_row(f, &f->declarations, sizeof(XrXirSourceDeclaration));
+    (void)facts_row(f, &f->declarations, sizeof(XrXirTreeFactsDeclaration));
     (void)facts_row(f, &f->syntax, sizeof(XrXirSourceDeclarationSyntax));
     return facts_ok(f) ? f->origins.count : 0;
 }
@@ -84,7 +84,7 @@ static const char *facts_type_text(SourceFacts *f, const XrNativeTypeDeclaration
     return facts_copy_text(f, shown);
 }
 static void facts_fill_builtin(SourceFacts *f, uint32_t id, FactOrigin origin) {
-    XrXirSourceDeclaration row = {.id = id, .name = origin.type ? origin.type->name : NULL};
+    XrXirTreeFactsDeclaration row = {.id = id, .name = origin.type ? origin.type->name : NULL};
     XrXirSourceDeclarationSyntax fact = {.role = XR_XIR_SOURCE_SYNTAX_NAME};
     if (origin.aspect) {
         row.kind = XR_XIR_SOURCE_INTRINSIC;
@@ -128,7 +128,7 @@ static void facts_fill_builtin(SourceFacts *f, uint32_t id, FactOrigin origin) {
         fact.name = row.range;
     }
     if (!facts_ok(f)) return;
-    *FACT_AT(f, declarations, XrXirSourceDeclaration, id) = row;
+    *FACT_AT(f, declarations, XrXirTreeFactsDeclaration, id) = row;
     *FACT_AT(f, syntax, XrXirSourceDeclarationSyntax, id) = fact;
 }
 
@@ -157,7 +157,7 @@ static XrXirSourceSyntaxRole facts_role(const SourceFacts *f, XrHirDefId definit
     return facts_def(f, definition)->range.line ? XR_XIR_SOURCE_SYNTAX_NAME : XR_XIR_SOURCE_SYNTAX_NONE;
 }
 
-static void facts_fill_parameters(SourceFacts *f, XrHirDefId definition, XrXirSourceDeclaration *row) {
+static void facts_fill_parameters(SourceFacts *f, XrHirDefId definition, XrXirTreeFactsDeclaration *row) {
     const XrHirId node = facts_def(f, definition)->node;
     const XrHirDefId receiver = facts_signature(f, definition)->receiver;
     const bool text = facts_has_text(f, facts_def(f, definition)->module);
@@ -181,7 +181,7 @@ static void facts_fill_parameters(SourceFacts *f, XrHirDefId definition, XrXirSo
     row->parameter_names = names;
     row->parameter_modes = modes;
 }
-static void facts_fill_callable(SourceFacts *f, XrHirDefId definition, XrXirSourceDeclaration *row) {
+static void facts_fill_callable(SourceFacts *f, XrHirDefId definition, XrXirTreeFactsDeclaration *row) {
     const XrHirSignature *signature = facts_signature(f, definition);
     const XrXirTypeNode *closure = f->closures[definition] ?
         xr_xir_type_node(f->view->pool, xr_hir_type_of(f->closures[definition])) : NULL;
@@ -202,7 +202,7 @@ static bool facts_mutable(const XrHirDefinition *row) {
     return (row->kind == XR_HIR_DEF_BINDING || row->kind == XR_HIR_DEF_FIELD) && row->flags & XR_HIR_DEF_MUTABLE;
 }
 /* The names of all type parameters that the declaration sees, from the outermost in. */
-static void facts_fill_type_parameters(SourceFacts *f, XrHirDefId definition, XrXirSourceDeclaration *row,
+static void facts_fill_type_parameters(SourceFacts *f, XrHirDefId definition, XrXirTreeFactsDeclaration *row,
     XrXirSourceDeclarationSyntax *fact) {
     const uint32_t count = facts_seen_parameters(f, definition), own = facts_own_parameters(f, definition);
     if (!count) return;
@@ -220,8 +220,6 @@ static void facts_fill_type_parameters(SourceFacts *f, XrHirDefId definition, Xr
             named &= names[end + p] != NULL;
         }
     }
-    const XrHirDefId outer = facts_scope(f, facts_def(f, definition)->parent);
-    row->generic_parent = count > own ? facts_declaration(f, outer) : 0;
     row->generic_parent_count = count - own;
     row->generic_parameter_count = count;
     row->generic_constraints = constraints;
@@ -239,7 +237,7 @@ static XrXirSourceRange facts_extent(const SourceFacts *f, XrHirDefId definition
 }
 static void facts_fill_definition(SourceFacts *f, uint32_t id, XrHirDefId definition) {
     const XrHirDefinition *d = facts_def(f, definition);
-    XrXirSourceDeclaration row = {.id = id, .kind = facts_kind(f, d), .mutable = facts_mutable(d),
+    XrXirTreeFactsDeclaration row = {.id = id, .kind = facts_kind(f, d), .mutable = facts_mutable(d),
         .name = facts_text(f, d->name), .parent = facts_declaration(f, d->parent),
         .exported = !!(d->flags & XR_HIR_DEF_EXPORTED)};
     XrXirSourceDeclarationSyntax fact = {.role = facts_role(f, definition)};
@@ -263,7 +261,7 @@ static void facts_fill_definition(SourceFacts *f, uint32_t id, XrHirDefId defini
         facts_child(f, d->node, 0) && facts_node(f, facts_child(f, d->node, 0))->kind != XR_HIR_NODE_PROJECT)
         fact.flags |= XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING;
     if (!facts_ok(f)) return;
-    XrXirSourceDeclaration *output = FACT_AT(f, declarations, XrXirSourceDeclaration, id);
+    XrXirTreeFactsDeclaration *output = FACT_AT(f, declarations, XrXirTreeFactsDeclaration, id);
     /* What the statements said of the row before. */
     if (output->kind == XR_XIR_SOURCE_MODULE) row.kind = XR_XIR_SOURCE_MODULE;
     if (output->target) row.target = output->target;
@@ -282,10 +280,10 @@ static void facts_fill_declarations(SourceFacts *f) {
 
 static const XrXirSourceFunctionRange *facts_function_ranges(SourceFacts *f) {
     XrXirSourceFunctionRange *ranges =
-        xr_xir_source_snapshot_allocate(f->snapshot, f->origins.count, sizeof(*ranges), &f->status);
+        facts_allocate(f, f->origins.count, sizeof(*ranges));
     for (uint32_t id = 1; ranges && id <= f->origins.count; ++id) {
         const FactOrigin *origin = FACT_AT(f, origins, FactOrigin, id);
-        if (origin->aspect || FACT_AT(f, declarations, XrXirSourceDeclaration, id)->kind != XR_XIR_SOURCE_FUNCTION) continue;
+        if (origin->aspect || FACT_AT(f, declarations, XrXirTreeFactsDeclaration, id)->kind != XR_XIR_SOURCE_FUNCTION) continue;
         ranges[id - 1].range = facts_extent(f, origin->definition);
         ranges[id - 1].known = ranges[id - 1].range.line > 0;
     }
@@ -295,7 +293,7 @@ static const XrXirSourceTypeFact *facts_type_rows(SourceFacts *f) {
     static const uint8_t kinds[XR_HIR_DEF_KIND_COUNT] = {[XR_HIR_DEF_CLASS] = XR_XIR_SOURCE_TYPE_CLASS,
         [XR_HIR_DEF_STRUCT] = XR_XIR_SOURCE_TYPE_STRUCT, [XR_HIR_DEF_ENUM] = XR_XIR_SOURCE_TYPE_ENUM,
         [XR_HIR_DEF_INTERFACE] = XR_XIR_SOURCE_TYPE_INTERFACE};
-    XrXirSourceTypeFact *facts = xr_xir_source_snapshot_allocate(f->snapshot, f->origins.count, sizeof(*facts), &f->status);
+    XrXirSourceTypeFact *facts = facts_allocate(f, f->origins.count, sizeof(*facts));
     for (uint32_t id = 1; facts && id <= f->origins.count; ++id) {
         const FactOrigin *origin = FACT_AT(f, origins, FactOrigin, id);
         const XrHirDefinition *row = facts_def(f, origin->aspect ? 0 : origin->definition);

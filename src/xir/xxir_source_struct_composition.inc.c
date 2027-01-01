@@ -59,9 +59,8 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
         if(!source_hir_nominal_status(ctx,site,status,reason))return false;
         uint32_t member=ctx->nominal_members[symbol->index][f];
         /* A spread reads a field that it does not name. */
-        if(!(supplier.kind==XR_XIR_TYPED_NOMINAL_SPREAD_VALUE?
-            source_query_target_selected_reference(ctx,source_query_range(ctx,site,NULL),(XrXirSourceRange){ctx->module,0,0,0,0},member,XR_XIR_SOURCE_READ):
-            source_query_field_reference(ctx,literal->field_name_spans[supplier.component],names[supplier.component],member)))return false;
+        if(supplier.kind!=XR_XIR_TYPED_NOMINAL_SPREAD_VALUE&&
+            !source_observe_field(ctx, literal->field_name_spans[supplier.component], names[supplier.component], member))return false;
     }
     source_retire_array(ctx,components);
     return true;

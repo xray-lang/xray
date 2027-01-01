@@ -167,8 +167,7 @@ static bool source_interface_call(SourceContext *ctx,SourceNode *node,SourceValu
     if(status==XR_XIR_BAD_TYPE)return source_fail(ctx,callee,status,"interface does not declare this method");
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface dispatch requires a fixed read method");
     XrXirType result=call.result;
-    if(!source_query_target_token_reference(ctx,callee,
-        ctx->interface_member_declarations[view->requirement][call.member],XR_XIR_SOURCE_CALL))return false;
+    if(!source_observe_token(ctx, callee, ctx->interface_member_declarations[view->requirement][call.member]))return false;
     SourceValue *args=NULL;
     if(!source_interface_arguments(ctx,node,&call,&args))return false;
     SourceValue *inputs=source_recipe_storage(ctx,view->count*2,sizeof(*inputs));

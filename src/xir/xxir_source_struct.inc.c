@@ -200,11 +200,7 @@ static bool source_nominal_declare(SourceContext *ctx, SourceNode *node, const c
         !source_query_declare(ctx, symbol, XR_XIR_SOURCE_TYPE, 0, source_query_range(ctx, node, name))) return false;
     if (record->native.native_id)
         ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration - 1].native_identity = record->native.native_id;
-    ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration - 1].generic_parameter_count = count;
-    ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration - 1].generic_constraints = constraints;
-    SourceTypeScope saved = ctx->type_scope;
-    ctx->type_scope = (SourceTypeScope){true,node,parameters,count,count ? symbol->declaration : 0,0};
-    source_query_binding_type(ctx, symbol); ctx->type_scope = saved; return true;
+    source_query_binding_type(ctx, symbol); return true;
 }
 static bool source_nominal_constraints(SourceContext *ctx) {
     SourceTypeScope saved = ctx->type_scope;
@@ -219,7 +215,7 @@ static bool source_nominal_constraints(SourceContext *ctx) {
         const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[d];
         uint32_t count = declaration->parameter_count;
         ctx->module = owner->module;
-        ctx->type_scope = (SourceTypeScope){true,owner->node,parameters,count,count ? owner->declaration : 0,0};
+        ctx->type_scope = (SourceTypeScope){true,owner->node,parameters,count,0};
         XrXirConstraint *constraints = (XrXirConstraint *)declaration->constraints;
         for (uint32_t p = 0; p < count && ok; ++p)
             ok = source_parameter_constraints(ctx,owner->node,parameters[p],&constraints[p]);
@@ -414,7 +410,6 @@ static bool source_nominal_function_scope(SourceContext *ctx, uint32_t index, So
     if (!source_nominal_declaration(ctx,symbol->node,&declaration)) return false;
     ctx->bodies[index].type_parameters = declaration.parameters;
     ctx->bodies[index].type_parameter_count = nominal->parameter_count;
-    ctx->bodies[index].generic_owner = nominal->parameter_count ? symbol->declaration : 0;
     ctx->generics[index].parameter_count = nominal->parameter_count;
     ctx->generics[index].constraints = nominal->constraints;
     ctx->has_generics |= nominal->parameter_count != 0;
@@ -484,8 +479,7 @@ static bool source_struct_field(SourceContext *ctx,SourceNode *node,XrXirType ty
         .type=received.type,.field=field,.access=write},&resolved)||
         !source_hir_place_emitted(ctx,&resolved,NULL,ctx->bodies[ctx->function].count))return false;
     *index=resolved.field;*field_type=resolved.type;
-    return source_query_target_token_reference(ctx,node,ctx->nominal_members[info.declaration][field],
-        write==3?XR_XIR_SOURCE_READ_WRITE:write?XR_XIR_SOURCE_WRITE:XR_XIR_SOURCE_READ);
+    return source_observe_token(ctx, node, ctx->nominal_members[info.declaration][field]);
 }
 #include "xxir_source_struct_composition.inc.c"
 static bool source_struct_construct(SourceContext *ctx,SourceNode *node,const SourceStructLiteralForm *literal,SourceValue *value) {
@@ -530,11 +524,10 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,const So
         SourceValue field;XrXirTypedBodyUse producer={0};
         if(!source_hir_nominal_helper(ctx,node,instance_type,f,&field,&producer))return false;
         status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,f,(XrXirTypedNominalValue){.type=field.type,.value=field.id,.producer=producer},&reason);
-        if(!source_hir_nominal_status(ctx,node,status,reason)||!source_query_target_selected_reference(ctx,source_query_range(ctx,node,NULL),
-            (XrXirSourceRange){ctx->module,0,0,0,0},ctx->nominal_members[symbol->index][f],XR_XIR_SOURCE_READ))return false;
+        if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     }
     XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
-    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_type_path(ctx,path,binding,symbol)&&
+    return source_hir_nominal_status(ctx,node,status,reason)&&source_observe_type_path(ctx, path, binding, symbol)&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }
 static bool source_struct_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {

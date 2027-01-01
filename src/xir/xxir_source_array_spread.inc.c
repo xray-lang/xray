@@ -59,8 +59,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     if(!source_array_element_type(ctx,checked.value,&array))return false;
     XrXirTypedCollectionInput seed_input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     SourceValue seed, store, zero;
-    if (!source_native_array_declaration(ctx) ||
-        !source_collection_construct(ctx,node,&seed_input,array,NULL,0,0,&seed) ||
+    if (!source_collection_construct(ctx,node,&seed_input,array,NULL,0,0,&seed) ||
         !source_binding_new(ctx,seed,&store) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
     for (int i = 0; i < literal.count; ++i) {
@@ -70,6 +69,5 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
         } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,
             {store.id,parts[i].value.id},{0},0,{0}},NULL)) return false;
     }
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array,{store.id},{0},0,{0}},value) &&
-        source_query_target_token_reference(ctx,node,ctx->array_declaration,XR_XIR_SOURCE_TYPE_USE);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array,{store.id},{0},0,{0}},value);
 }

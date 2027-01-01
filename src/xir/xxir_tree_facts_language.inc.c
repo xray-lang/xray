@@ -57,7 +57,7 @@ static bool facts_is_language(const XrHirDefinition *row) {
 static uint32_t facts_extra_module(SourceFacts *f, XrXirSourceQueryModule wanted);
 static void facts_fill_language(SourceFacts *f, uint32_t id, XrHirDefId definition) {
     const XrHirDefinition *d = facts_def(f, definition);
-    XrXirSourceDeclaration row = {.id = id, .name = facts_text(f, d->name), .exported = true,
+    XrXirTreeFactsDeclaration row = {.id = id, .name = facts_text(f, d->name), .exported = true,
         .parent = facts_declaration(f, d->parent)};
     const XrCoreIntrinsicDesc *known = d->kind == XR_HIR_DEF_BUILTIN_FUNCTION ?
         xr_core_intrinsic_by_source_name(row.name, facts_text_length(f, d->name)) : NULL;
@@ -70,7 +70,7 @@ static void facts_fill_language(SourceFacts *f, uint32_t id, XrHirDefId definiti
     row.parameters = facts_take(f, row.parameter_count, sizeof(XrXirSourceType));
     row.parameter_modes = facts_take(f, row.parameter_count, sizeof(uint32_t));
     if (!facts_ok(f)) return;
-    *FACT_AT(f, declarations, XrXirSourceDeclaration, id) = row;
+    *FACT_AT(f, declarations, XrXirTreeFactsDeclaration, id) = row;
     *FACT_AT(f, syntax, XrXirSourceDeclarationSyntax, id) =
         (XrXirSourceDeclarationSyntax){.role = XR_XIR_SOURCE_SYNTAX_NONE};
 }

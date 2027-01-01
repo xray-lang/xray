@@ -25,6 +25,5 @@ static bool source_string_runes_call(SourceContext *ctx,SourceNode *node,SourceV
     const XrNativeMemberDeclaration *member,SourceValue *output) {
     XrXirType result;
     return source_string_runes_signature(ctx,node,receiver.type,member,&result) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_RUNES,result,{receiver.id},{0},0,{0}},output) &&
-        source_string_value_reference(ctx,source_call_expr_form(ctx, node).callee,member,result);
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_RUNES,result,{receiver.id},{0},0,{0}},output);
 }

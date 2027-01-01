@@ -98,25 +98,45 @@ static XrJsonValue *definition(const char *code,const char *symbol,const char *m
     XrJsonValue *r=xmcp_tool_xray_definition(&server,&context,args);
     xjson_free(args);CHECK(r);physical_zero();return r;
 }
+/* The text declares the name once, at this place. */
+static void defined_at(const char *code,const char *symbol,int line,int column,const char *content) {
+    XrJsonValue *r=definition(code,symbol,"mcp-query-test");
+    XrJsonValue *s=xjson_get_object(r,"structuredContent");
+    CHECK(s && xjson_get_bool(s,"found") && !xjson_get_bool(r,"isError"));
+    CHECK(!strcmp(xjson_get_string(s,"kind"),"source") && !strcmp(xjson_get_string(s,"moduleId"),"mcp-query-test"));
+    CHECK(xjson_get_int_or(s,"sourceStatus",-1)==XR_XIR_OK);
+    CHECK(xjson_get_int_or(s,"line",-1)==line && xjson_get_int_or(s,"column",-1)==column);
+    CHECK(xjson_get_int_or(s,"endLine",-1)==line &&
+        xjson_get_int_or(s,"endColumn",-1)==column+(int)strlen(symbol));
+    CHECK(!strcmp(xjson_get_string(s,"content"),content));
+    xjson_free(r);physical_zero();
+}
+static void not_defined(const char *code,const char *symbol,const char *content,bool failed) {
+    XrJsonValue *r=definition(code,symbol,"mcp-query-test");
+    XrJsonValue *s=xjson_get_object(r,"structuredContent");
+    CHECK(s && !xjson_get_bool(s,"found") && xjson_get_bool(r,"isError")==failed);
+    CHECK(!strcmp(xjson_get_string(s,"content"),content) && xjson_get_int_or(s,"line",-1)==-1);
+    xjson_free(r);physical_zero();
+}
 static void definition_cases(void) {
     static const char code[]="export fn answer()->i64 { return 42 }\n";
-    XrJsonValue *r=definition(code,"answer","mcp-query-test");
-    XrJsonValue *s=xjson_get_object(r,"structuredContent");
-    CHECK(s && xjson_get_bool(s,"found") && xjson_get_bool(s,"complete"));
-    CHECK(!strcmp(xjson_get_string(s,"kind"),"source"));
-    CHECK(xjson_get_int_or(s,"line",-1)==1 && xjson_get_int_or(s,"column",-1)==11);
-    CHECK(xjson_get_int_or(s,"endLine",-1)==1 && xjson_get_int_or(s,"endColumn",-1)==17);
-    CHECK(strstr(xjson_get_string(s,"content"),"answer"));
-    xjson_free(r);
-    r=definition(code,"absent","mcp-query-test");s=xjson_get_object(r,"structuredContent");
-    CHECK(s && !xjson_get_bool(s,"found") && xjson_get_bool(s,"complete") && !xjson_get_bool(r,"isError"));xjson_free(r);
-    r=definition(code,"answer",NULL);CHECK(xjson_get_bool(r,"isError"));xjson_free(r);
-    r=definition("var x:i64 = \"wrong\"\n","x","mcp-query-test");
-    CHECK(xjson_get_bool(r,"isError"));s=xjson_get_object(r,"structuredContent");
-    CHECK(s && !xjson_get_bool(s,"found") && !xjson_get_bool(s,"complete"));xjson_free(r);
-    r=definition("fn first(value:i64)->i64 { return value }\nfn second(value:i64)->i64 { return value }\n","value","mcp-query-test");
-    CHECK(xjson_get_bool(r,"isError"));s=xjson_get_object(r,"structuredContent");
-    CHECK(s && !xjson_get_bool(s,"found") && xjson_get_bool(s,"complete"));xjson_free(r);physical_zero();
+    defined_at(code,"answer",1,11,"answer");
+    not_defined(code,"absent","Source symbol was not found",false);
+    /* A name of the language or of a library is not a name of the text. */
+    not_defined("import time\nprint(time.now())\n","now","Source symbol was not found",false);
+    not_defined(code,"print","Source symbol was not found",false);
+    XrJsonValue *r=definition(code,"answer",NULL);CHECK(xjson_get_bool(r,"isError"));xjson_free(r);
+    /* Mistakes before, in and after a declaration do not hide it. */
+    defined_at("var x:i64 = \"wrong\"\n","x",1,5,"x");
+    static const char broken[]="fn first( { }\nclass Box {\n    size: i64\n}\nlet = 3\nfn last() -> Gone { return absent }\n";
+    defined_at(broken,"Box",2,7,"Box");
+    defined_at(broken,"size",3,5,"size");
+    defined_at(broken,"last",6,4,"last");
+    /* Another name for a type is a declaration of its own, and so is a type parameter. */
+    defined_at("type Id = i64\nfn same(value: Id) -> Id { return value }\n","Id",1,6,"Id");
+    defined_at("fn same<Kind>(value: Kind) -> Kind { return value }\n","Kind",1,9,"Kind");
+    not_defined("fn first(value:i64)->i64 { return value }\nfn second(value:i64)->i64 { return value }\n",
+        "value","Source symbol is ambiguous",true);
 }
 static void owner_case(void) {
     char text[]="export fn answer()->i64 { return 42 }\n";
@@ -128,7 +148,7 @@ static void owner_case(void) {
     CHECK(xmcp_source_check(&request,&owner)==XR_XIR_OK);
     memset(text,'?',sizeof(text));memset(&request,0,sizeof(request));
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(owner.result.snapshot);
-    CHECK(view && view->complete);
+    CHECK(view);
     bool found=false;for(uint32_t i=0;i<view->declaration_count;++i)
         if(!strcmp(view->declarations[i].name,"answer"))found=true;
     CHECK(found);xmcp_source_free(&owner);
@@ -173,7 +193,7 @@ static void same_owner_faults(void) {
         CHECK(after_failure.held_bytes==baseline.held_bytes);
         source_fixture_compile_fail_at=SIZE_MAX;
         CHECK(xmcp_source_check(&request,&owner)==XR_XIR_OK);
-        CHECK(xr_xir_compile_source_snapshot_view(owner.result.snapshot)->complete);
+        CHECK(owner.result.checked && owner.result.snapshot);
         xmcp_source_free(&owner);
         XrCompileResourceStats after_retry={0};CHECK(xr_compile_resources_stats(context.resources,&after_retry)==XR_COMPILE_RESOURCE_OK);
         CHECK(after_retry.held_bytes==baseline.held_bytes &&
@@ -235,8 +255,7 @@ static void request_control_cases(void) {
     XmcpSourceOwner owner={0};CHECK(xmcp_source_check(&request,&owner)==XR_XIR_OK);
     size_t polls=probe.polls;CHECK(polls>=3);
     memset(&control,0,sizeof(control));memset(&probe,0,sizeof(probe));
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(owner.result.snapshot);
-    CHECK(view && view->complete);xmcp_source_free(&owner);
+    CHECK(owner.result.checked && owner.result.snapshot);xmcp_source_free(&owner);
     size_t cuts[]={1,polls/2,polls};
     for(size_t i=0;i<3;++i) {
         probe=(CancelProbe){0,cuts[i]};control=(XrCompileRequestControl){0};

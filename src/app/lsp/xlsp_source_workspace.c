@@ -111,7 +111,8 @@ XR_FUNC XrXirStatus xlsp_source_workspace_check(XlspSourceWorkspace *w,size_t en
     if(status!=XR_XIR_OK)return status;
     for(size_t i=0;i<w->count;++i)texts[i]=*w->entries[i].binding;
     const XrXirSourceRequest request=workspace_request(w,entry);
-    const XrXirSourceCorpusRequest corpus={&request,texts,w->count,w->entries[entry].native_package,NULL};
+    const XrXirSourceCorpusRequest corpus={.entry=&request,.overlays=texts,.overlay_count=w->count,
+        .native_package=w->entries[entry].native_package};
     status=xr_xir_compile_source_check_corpus(&corpus,output,NULL,failure);
     xr_compile_resources_free(texts);
     return status;

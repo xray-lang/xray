@@ -40,7 +40,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
         *tail=(SourceMatchPattern){.node=array.rest_binding,.binding=array.rest_binding,.type=type,.any=true};
         out->fields[out->array_prefix]=tail;
     }
-    return source_native_array_declaration(ctx);
+    return true;
 }
 static bool source_match_array_payload(SourceContext *ctx,SourceMatchPattern *pattern,
     SourceValue receiver,bool test,SourceBranchEnd **failures) {

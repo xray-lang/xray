@@ -76,8 +76,8 @@ typedef struct SourceModuleInterfaceCapture {
 } SourceModuleInterfaceCapture;
 typedef struct SourceInput {
     bool supplied;
-    bool call_observations;
-    XrXirSourceSnapshot **facts;
+    bool observe;
+    XrXirTreeFacts **facts;
     const char *wanted; /* goes with the facts */
     bool validation_only;
     const XrNativePackagePlan *native_package;
@@ -158,7 +158,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     ctx.mistakes = mistakes;
     ctx.request = xr_compile_session_request(request->session);
     if (!source_request_poll(&ctx, NULL)) goto done;
-    ctx.call_observations=input.call_observations;
+    ctx.observe = input.observe;
     ctx.facts = input.facts && !*input.facts ? input.facts : NULL;
     ctx.remaining_blocks = ctx.compile.limits.blocks;
     ctx.remaining_instructions = ctx.compile.limits.instructions;
@@ -409,21 +409,25 @@ XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *reques
     if (status == XR_XIR_OK) *output = inputs.surface;
     return status;
 }
+static SourceInput source_corpus_input(const XrXirSourceCorpusRequest *request) {
+    return (SourceInput){.supplied = request->text != NULL, .text = request->text ? *request->text : (XrXirSourceText){0},
+        .overlays = request->overlays, .overlay_count = request->overlay_count, .native_package = request->native_package};
+}
 XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    SourceInput input = {.call_observations=true};
-    if (request) input = (SourceInput){.call_observations=true,.overlays=request->overlays,
-        .overlay_count=request->overlay_count,.native_package=request->native_package};
-    return source_check_input(request ? request->entry : NULL, input, output, diagnostic, failure);
+    if (!request) return XR_XIR_BAD_STRUCTURE;
+    SourceInput input = source_corpus_input(request);
+    input.observe = request->observe;
+    return source_check_input(request->entry, input, output, diagnostic, failure);
 }
-
 XR_FUNC XrXirStatus xr_xir_compile_source_query_corpus(const XrXirSourceCorpusRequest *request,
-    XrXirSourceSnapshot **facts, XrXirSourceDiagnostic *diagnostic) {
+    XrXirTreeFacts **facts, XrXirSourceDiagnostic *diagnostic) {
     if (!request || !facts || *facts) return XR_XIR_BAD_STRUCTURE;
     XrXirSourceResult unused = {0};
-    const XrXirStatus status = source_check_once(request->entry, (SourceInput){.facts = facts, .wanted = request->wanted,
-        .overlays = request->overlays, .overlay_count = request->overlay_count,
-        .native_package = request->native_package}, NULL, &unused, diagnostic, NULL);
+    SourceInput input = source_corpus_input(request);
+    input.facts = facts;
+    input.wanted = request->wanted;
+    const XrXirStatus status = source_check_once(request->entry, input, NULL, &unused, diagnostic, NULL);
     xr_xir_compile_source_result_free(&unused);
     return status;
 }

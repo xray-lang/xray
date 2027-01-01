@@ -15,7 +15,7 @@ static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node
     SourceFunction *original=&ctx->bodies[producer],*body=&ctx->bodies[factory];
     body->node=node;body->module=original->module;body->type_owner=original->type_owner;
     body->call_declaration=original->declaration;
-    body->generic_owner=original->generic_owner;body->type_parameters=original->type_parameters;
+    body->type_parameters=original->type_parameters;
     body->type_parameter_count=original->type_parameter_count;body->parameters=original->parameters;
     body->capture_count=original->capture_count;
     body->capture_names=original->capture_names;
@@ -46,8 +46,7 @@ static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node
     ctx->function=factory;ctx->returned=false;
     XrXirInstruction op={XR_XIR_GENERATOR_NEW,before->result,{0},{0},producer,{0}};
     SourceValue value;
-    bool ok=source_query_parameters(ctx,body->declaration) &&
-        source_type_arguments(ctx,node,types,generic,&op) &&
+    bool ok=source_type_arguments(ctx,node,types,generic,&op) &&
         source_recipe_group(ctx,op,arguments,count,&value) &&
         source_recipe_append(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.id},{0},0,{0}},NULL);
     if(ok) {ctx->returned=true;ok=finish_body(ctx);}

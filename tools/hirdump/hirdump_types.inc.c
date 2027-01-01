@@ -38,7 +38,8 @@ typedef struct DumpShift {
 
 typedef struct DumpTypes {
     DumpProgram *program;
-    const XrXirSourceView *source;
+    const XrXirSourceObserved *observed;
+    const XrXirTypes *pool; /* of the checked program */
     const uint32_t *modules;
     DumpShift *shifts;
     XrHirId *converted; /* the outermost conversion of each node its place asked for */
@@ -79,8 +80,8 @@ static void find_shifts(DumpTypes *types, DumpSpanNode *nodes) {
                 nodes[count++] = (DumpSpanNode){m, view->spans[i], view->nodes[i].origin};
     }
     qsort(nodes, count, sizeof(*nodes), compare_spans);
-    for (uint32_t e = 0; e < types->source->expression_count; ++e) {
-        const XrXirSourceExpression *known = &types->source->expressions[e];
+    for (uint32_t e = 0; e < types->observed->value_count; ++e) {
+        const XrXirObservedValue *known = &types->observed->values[e];
         DumpSpanNode key = {types->modules[known->range.module], written_span(known->range), 0};
         const DumpSpanNode *found = key.module == UINT32_MAX ? NULL :
             bsearch(&key, nodes, count, sizeof(*nodes), compare_spans);
@@ -88,7 +89,7 @@ static void find_shifts(DumpTypes *types, DumpSpanNode *nodes) {
             (found + 1 < nodes + count && !compare_spans(found + 1, found)))
             continue;
         DumpShift *shift = &types->shifts[key.module];
-        int64_t distance = (int64_t)known->node - found->origin;
+        int64_t distance = (int64_t)known->origin - found->origin;
         if (shift->distance == distance)
             ++shift->votes;
         else if (shift->votes)
@@ -105,7 +106,7 @@ static bool same_words(const DumpProgram *program, XrHirTextId text, XrXirLitera
 }
 
 static bool same_nominal(const DumpTypes *types, const XrXirNominalType *known, const XrXirNominalType *found) {
-    const XrXirNominalDeclaration *declared = &types->source->types->nominals->declarations[known->declaration];
+    const XrXirNominalDeclaration *declared = &types->pool->nominals->declarations[known->declaration];
     const XrHirDefinition *definition =
         &types->program->view->definitions[types->program->view->nominals[found->declaration] - 1];
     if (!same_words(types->program, definition->name, declared->name))
@@ -131,7 +132,7 @@ static bool same_members(const DumpTypes *types, const XrXirTypeNode *a, const X
 }
 
 static bool same_type(const DumpTypes *types, XrXirType known, XrXirType found, uint32_t depth) {
-    const XrXirTypeNode *a = xr_xir_type_node(types->source->types, known);
+    const XrXirTypeNode *a = xr_xir_type_node(types->pool, known);
     const XrXirTypeNode *b = xr_xir_type_node(types->program->view->pool, found);
     if (!a || !b || depth > 64)
         return !a && !b && known == found;
@@ -210,7 +211,7 @@ static void print_pool_type(const DumpProgram *program, const XrXirTypes *pool, 
  * value that may be missing is noted as that. */
 static bool is_element(const DumpTypes *types, XrXirType known, XrXirType found) {
     const XrXirTypeNode *tuple = xr_xir_type_node(types->program->view->pool, found);
-    const XrXirTypeNode *optional = xr_xir_type_node(types->source->types, known);
+    const XrXirTypeNode *optional = xr_xir_type_node(types->pool, known);
     if (optional && optional->kind == XR_XIR_TYPE_NULLABLE && is_element(types, optional->element, found))
         return true;
     for (uint32_t i = 0; tuple && tuple->kind == XR_XIR_TYPE_TUPLE && i < tuple->parameter_count; ++i)
@@ -333,14 +334,14 @@ static bool waits_for_another(const XrHirTreeView *view, XrHirId id) {
     return false;
 }
 
-static void compare_type(const DumpTypes *types, const XrXirSourceExpression *known) {
+static void compare_type(const DumpTypes *types, const XrXirObservedValue *known) {
     DumpProgram *program = types->program;
     const XrHirTreeView *view = program->view;
     DumpTotals *totals = program->totals;
     uint32_t module = types->modules[known->range.module];
-    if (module == UINT32_MAX || !known->type.known)
+    if (module == UINT32_MAX)
         return;
-    int64_t syntax = (int64_t)known->node - types->shifts[module].distance;
+    int64_t syntax = (int64_t)known->origin - types->shifts[module].distance;
     XrHirId id = syntax > 0 && syntax <= UINT32_MAX ? xr_hir_tree_node_of(view, (uint32_t)syntax) : 0;
     const XrHirNode *node = id ? &view->nodes[id - 1] : NULL;
     if (!node || xr_hir_node_kind_class(node->kind) != XR_HIR_CLASS_EXPRESSION) {
@@ -355,8 +356,8 @@ static void compare_type(const DumpTypes *types, const XrXirSourceExpression *kn
      * other operand, and widens any operand afterwards. */
     uint32_t role = types->roles[id];
     bool wrapped = role == DUMP_ROLE_OPERAND && optional && optional->kind == XR_XIR_TYPE_NULLABLE &&
-        same_type(types, known->type.type, xr_hir_type_of(placed->type), 0);
-    bool early = role == DUMP_ROLE_TRIED && same_type(types, known->type.type, xr_hir_type_of(node->type), 0);
+        same_type(types, known->type, xr_hir_type_of(placed->type), 0);
+    bool early = role == DUMP_ROLE_TRIED && same_type(types, known->type, xr_hir_type_of(node->type), 0);
     if ((role != DUMP_ROLE_OPERAND || wrapped) && !early && !notes_own_type(types, role, node, placed))
         node = placed;
     if (!node->type) {
@@ -364,15 +365,15 @@ static void compare_type(const DumpTypes *types, const XrXirSourceExpression *kn
         if (program->options->waiting && !waits_for_another(view, id)) {
             printf("%s: %s at %s:%d:%d has no type yet, the compiler says ", program->path,
                 xr_hir_node_kind_name(kind), program->modules[module].name, known->range.line, known->range.column);
-            print_pool_type(program, types->source->types, known->type.type, 0);
+            print_pool_type(program, types->pool, known->type, 0);
             putchar('\n');
         }
         return;
     }
     XrXirType found = xr_hir_type_of(node->type);
-    if (same_type(types, known->type.type, found, 0) ||
-        (kind == XR_HIR_NODE_SPREAD && is_element(types, known->type.type, found)) ||
-        is_erased(types, id, known->type.type, node->type)) {
+    if (same_type(types, known->type, found, 0) ||
+        (kind == XR_HIR_NODE_SPREAD && is_element(types, known->type, found)) ||
+        is_erased(types, id, known->type, node->type)) {
         ++totals->type_agreed[kind];
         return;
     }
@@ -380,14 +381,15 @@ static void compare_type(const DumpTypes *types, const XrXirSourceExpression *kn
         return;
     printf("%s: type of %s at %s:%d:%d is ", program->path, xr_hir_node_kind_name(kind),
         program->modules[module].name, known->range.line, known->range.column);
-    print_pool_type(program, types->source->types, known->type.type, 0);
+    print_pool_type(program, types->pool, known->type, 0);
     printf(", the tree says ");
     print_pool_type(program, view->pool, found, 0);
     putchar('\n');
 }
 
-static void compare_types(DumpProgram *program, const XrXirSourceView *source, const uint32_t *modules) {
-    DumpTypes types = {.program = program, .source = source, .modules = modules};
+static void compare_types(DumpProgram *program, const XrXirSourceObserved *observed, const XrXirTypes *pool,
+    const uint32_t *modules) {
+    DumpTypes types = {.program = program, .observed = observed, .pool = pool, .modules = modules};
     const XrHirTreeView *view = program->view;
     DumpSpanNode *nodes = NULL;
     if (xr_compile_resources_calloc(program->resources, view->module_count, sizeof(*types.shifts),
@@ -400,8 +402,8 @@ static void compare_types(DumpProgram *program, const XrXirSourceView *source, c
             XR_COMPILE_RESOURCE_OK) {
         find_places(&types);
         find_shifts(&types, nodes);
-        for (uint32_t e = 0; e < source->expression_count; ++e)
-            compare_type(&types, &source->expressions[e]);
+        for (uint32_t e = 0; e < observed->value_count; ++e)
+            compare_type(&types, &observed->values[e]);
     } else {
         ++program->totals->malformed;
     }

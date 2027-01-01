@@ -277,7 +277,7 @@ static void derived_library(const XrXirCompileContext *compile) {
     xr_xir_compile_artifact_free(closed);xr_xir_compile_source_result_free(&result);
 }
 int main(void) {
-    hash_native_declarations();
+    hash_members();
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
     CHECK(xr_compile_resources_new(&limits,&compile.resources)==XR_COMPILE_RESOURCE_OK);
     compile.limits=xr_xir_compile_default_limits();

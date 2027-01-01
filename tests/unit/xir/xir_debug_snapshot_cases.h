@@ -26,7 +26,7 @@ static void debug_snapshot_variant(const XrXirSourceRequest *request,unsigned mo
     }
     size_t attempts=mode==2 ? 2 : 3;
     XrXirSourceSnapshot *copy=NULL;
-    CHECK(xr_xir_compile_source_snapshot_copy_v2(context,view,result.checked->construction,&copy)==XR_XIR_OK);
+    CHECK(xr_xir_compile_source_snapshot_copy(context,view,NULL,&copy)==XR_XIR_OK);
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     for (size_t n=0;n<attempts;n=fault_point_next(n,attempts)) {
         source_fixture_compile_injected=false;
@@ -92,7 +92,7 @@ static void debug_snapshot_rethrow(const XrXirSourceRequest *request) {
     CHECK(module->functions[f].parameter_count == 1 && debug->functions[f].throw_sites[0].operand == 0);
     XrXirSourceSnapshot *copy = NULL;
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
-    CHECK(xr_xir_compile_source_snapshot_copy_v2(context, view, result.checked->construction, &copy) == XR_XIR_OK);
+    CHECK(xr_xir_compile_source_snapshot_copy(context,view,NULL,&copy) == XR_XIR_OK);
     XrXirModule invalid = *module;
     memcpy(functions, module->functions, module->function_count * sizeof(*functions));
     invalid.functions = functions;

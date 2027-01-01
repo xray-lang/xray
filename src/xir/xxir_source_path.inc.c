@@ -153,8 +153,7 @@ static bool source_path_start(SourceContext *ctx, SourceNode *node, SourceNode *
         .failure=root&&!root->mutable&&source_text_same(ctx,NULL,root->name,"this")?source_read_only(ctx,root):NULL},
         &root_action))return false;
     const SourceName saved = *root;
-    if (!source_query_reference(ctx,source_ref_root_syntax(ctx,node),root,root,
-        use==SOURCE_PLACE_READ?XR_XIR_SOURCE_READ:XR_XIR_SOURCE_READ_WRITE)) return false;
+    if (!source_observe_symbol(ctx, source_ref_root_syntax(ctx,node), root)) return false;
     SourceValue storage = {0};
     if (!source_binding_root(ctx, &saved, &storage)) return false;
     *place = (SourceValue){.id=storage.id,.type=root_action.type};
@@ -205,7 +204,7 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
             place->place=action.place;
         }
         /* The receiver of `?.` shares its text with the link behind it, which says the type. */
-        if (!source_is(step, XR_HIR_NODE_OPTIONAL_BIND) && !source_query_expression(ctx,step,place->type)) return false;
+        if (!source_is(step, XR_HIR_NODE_OPTIONAL_BIND) && !source_observe_value(ctx, step, place->type)) return false;
     }
     return true;
 }
@@ -223,7 +222,7 @@ static bool source_reference_root(SourceContext *ctx, SourceNode *node, bool rec
     const bool whole=root_node==node&&!known.layers&&!known.member;
     if(!source_path_object(ctx,node)&&!source_hir_reference(ctx,node,root,!whole,source_read_only(ctx,root)))return false;
     if (whole) {
-        return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ_WRITE) &&
+        return source_observe_symbol(ctx, node, root) &&
             source_binding_root(ctx,root,cell);
     }
     SourceValue place={0}; XrXirType physical;

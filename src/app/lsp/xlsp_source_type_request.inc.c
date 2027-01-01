@@ -40,11 +40,11 @@ XR_FUNC XrXirStatus xlsp_source_type_hierarchy_json(const XlspSourceHierarchyReq
         return XR_XIR_BAD_STRUCTURE;
     TypeWork w={.control=control,.request=request,.corpus=request->corpus,.resources=request->resources,.bindings=request->bindings};
     XrJsonValue *result=NULL;
-    for(size_t i=0;i<w.corpus->program_count;++i){const XrXirSourceView *view=type_view(&w,i);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w.bindings,i);
+    for(size_t i=0;i<w.corpus->program_count;++i){const XrXirTreeFactsView *view=type_view(&w,i);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w.bindings,i);
         const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w.bindings,i);
         if(!type_poll(&w))goto done;
         if(!view||!syntax||!facts||facts->declaration_count!=view->declaration_count||
-            syntax->declaration_count!=view->declaration_count||syntax->reference_count!=view->reference_count){type_fail(&w,XR_XIR_UNRESOLVED);goto done;}}
+            syntax->declaration_count!=view->declaration_count){type_fail(&w,XR_XIR_UNRESOLVED);goto done;}}
     if(!type_request_select(&w)) {
         /* No item to start from is an answer; a former item that is gone is not. */
         if(!request->mode&&type_skip(&w)){result=xjson_new_null();if(!result)w.status=XR_XIR_OUT_OF_MEMORY;goto publish;}

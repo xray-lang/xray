@@ -32,7 +32,7 @@ struct XlspSourceNames {
     size_t table_size;
 };
 
-static const XrXirSourceDeclaration *name_declaration(const XlspSourceNames *names, XlspSourceNamed named) {
+static const XrXirTreeFactsDeclaration *name_declaration(const XlspSourceNames *names, XlspSourceNamed named) {
     return &xlsp_source_bindings_view(names->bindings, named.program)->declarations[named.declaration - 1];
 }
 XR_FUNC size_t xlsp_source_names_document(const XlspSourceNames *names, XlspSourceNamed named) {
@@ -50,7 +50,7 @@ static uint32_t name_hash_text(uint32_t hash, const char *text) {
     return text ? xr_hash_bytes_update(hash, text, strlen(text) + 1) : hash;
 }
 static uint32_t name_hash(const XlspSourceNames *names, XlspSourceNamed named) {
-    const XrXirSourceDeclaration *d = name_declaration(names, named);
+    const XrXirTreeFactsDeclaration *d = name_declaration(names, named);
     const int place[3] = {d->range.line, d->range.column, (int)d->kind};
     const uint32_t hash = name_hash_text(xr_hash_bytes(place, sizeof(place)), d->name);
     return name_hash_text(hash, xlsp_source_bindings_view(names->bindings, named.program)->modules[d->range.module].identity);
@@ -59,7 +59,7 @@ static bool name_same_text(const char *a, const char *b) {
     return a && b ? !strcmp(a, b) : a == b;
 }
 static bool name_same(const XlspSourceNames *names, XlspSourceNamed left, XlspSourceNamed right) {
-    const XrXirSourceDeclaration *a = name_declaration(names, left), *b = name_declaration(names, right);
+    const XrXirTreeFactsDeclaration *a = name_declaration(names, left), *b = name_declaration(names, right);
     if (a->range.line != b->range.line || a->range.column != b->range.column || a->range.end_line != b->range.end_line ||
         a->range.end_column != b->range.end_column || a->kind != b->kind || a->native_identity != b->native_identity ||
         !name_same_text(a->name, b->name)) return false;
@@ -225,7 +225,7 @@ XR_FUNC uint32_t xlsp_source_shared_word(const XrXirSourceSyntaxView *syntax, Xr
     *pattern = false;
     return 0;
 }
-static XrXirStatus name_in_module(const XrXirSourceView *view, const XrXirSourceSyntaxView *syntax, uint32_t module,
+static XrXirStatus name_in_module(const XrXirTreeFactsView *view, const XrXirSourceSyntaxView *syntax, uint32_t module,
     const XlspSourceCursor *cursor, uint32_t *chosen) {
     XrXirStatus status = XR_XIR_OK;
     uint32_t local = 0;
@@ -238,7 +238,7 @@ static XrXirStatus name_in_module(const XrXirSourceView *view, const XrXirSource
         if (local != i + 1) status = name_choose(i + 1, chosen);
     }
     for (uint32_t i = 0; i < view->reference_count && status == XR_XIR_OK; ++i) {
-        const XrXirSourceRange range = syntax->references[i];
+        const XrXirSourceRange range = view->references[i].range;
         if (range.module != module || !name_under(range, cursor)) continue;
         const uint32_t named = xlsp_source_named(view, &view->references[i]);
         if (named != local) status = name_choose(named, chosen);
@@ -255,7 +255,7 @@ XR_FUNC XrXirStatus xlsp_source_names_at(const XlspSourceNames *names, size_t do
     XrXirStatus status = xlsp_source_bindings_cursor(bindings, document, position, &cursor);
     if (status != XR_XIR_OK) return status;
     for (size_t p = 0; p < xlsp_source_bindings_count(bindings); ++p) {
-        const XrXirSourceView *view = xlsp_source_bindings_view(bindings, p);
+        const XrXirTreeFactsView *view = xlsp_source_bindings_view(bindings, p);
         for (uint32_t m = 0; m < view->module_count; ++m) {
             if (xlsp_source_bindings_document(bindings, p, m) != document) continue;
             XlspSourceNamed found = {p, 0};
@@ -273,7 +273,7 @@ XR_FUNC XrXirStatus xlsp_source_names_at(const XlspSourceNames *names, size_t do
 // Places
 // ---------------------------------------------------------------------------
 
-static uint32_t name_behind(const XrXirSourceView *view, uint32_t id) {
+static uint32_t name_behind(const XrXirTreeFactsView *view, uint32_t id) {
     for (uint32_t n = 0; n < view->declaration_count && id; ++n) {
         const uint32_t next = view->declarations[id - 1].target;
         if (!next || next == id) return id;
@@ -282,12 +282,12 @@ static uint32_t name_behind(const XrXirSourceView *view, uint32_t id) {
     return 0;
 }
 XR_FUNC XlspSourceNamed xlsp_source_names_target(const XlspSourceNames *names, XlspSourceNamed named) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(names->bindings, named.program);
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(names->bindings, named.program);
     return (XlspSourceNamed){named.program, name_behind(view, named.declaration)};
 }
 /* `Box(1)` names the class and runs its constructor: a place of both. */
 static void name_meant(const XlspSourceNames *names, size_t program, const XrXirSourceReference *r, XlspSourceNamed means[2]) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(names->bindings, program);
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(names->bindings, program);
     means[0] = (XlspSourceNamed){program, name_behind(view, xlsp_source_named(view, r))};
     means[1] = (XlspSourceNamed){program, name_behind(view, r->target ? r->target : r->declaration)};
 }
@@ -301,19 +301,18 @@ static XlspSourceNamed name_met(const XlspSourceNames *names, size_t name, size_
 XR_FUNC XrXirStatus xlsp_source_names_references(const XlspSourceNames *names, XlspSourceReferenceFn place, void *owner) {
     XrXirStatus status = XR_XIR_OK;
     for (size_t p = 0; p < xlsp_source_bindings_count(names->bindings) && status == XR_XIR_OK; ++p) {
-        const XrXirSourceView *view = xlsp_source_bindings_view(names->bindings, p);
-        const XrXirSourceSyntaxView *syntax = xlsp_source_bindings_syntax(names->bindings, p);
+        const XrXirTreeFactsView *view = xlsp_source_bindings_view(names->bindings, p);
         status = name_poll(names);
         for (uint32_t i = 0; i < view->reference_count && status == XR_XIR_OK; ++i) {
             XlspSourceNamed means[2];
-            if (syntax->references[i].line <= 0) continue;
+            if (view->references[i].range.line <= 0) continue;
             name_meant(names, p, &view->references[i], means);
             const size_t first = xlsp_source_names_of(names, means[0]), second = xlsp_source_names_of(names, means[1]);
             const XrXirSourceAccess access = view->references[i].access;
             if (first != SIZE_MAX)
-                status = place(owner, &(XlspSourcePlace){means[0], syntax->references[i], access, false}, first);
+                status = place(owner, &(XlspSourcePlace){means[0], view->references[i].range, access, false}, first);
             if (second != SIZE_MAX && second != first && status == XR_XIR_OK)
-                status = place(owner, &(XlspSourcePlace){means[1], syntax->references[i], access, false}, second);
+                status = place(owner, &(XlspSourcePlace){means[1], view->references[i].range, access, false}, second);
         }
     }
     return status;
@@ -321,7 +320,7 @@ XR_FUNC XrXirStatus xlsp_source_names_references(const XlspSourceNames *names, X
 /* What the compiler made has no range, as the field that a default supplies. */
 static XrXirStatus name_places(const XlspSourceNames *names, size_t name, size_t program, bool behind_imports,
     XlspSourcePlaceFn place, void *owner) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(names->bindings, program);
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(names->bindings, program);
     const XrXirSourceSyntaxView *syntax = xlsp_source_bindings_syntax(names->bindings, program);
     XrXirStatus status = name_poll(names);
     for (uint32_t i = 0; i < view->declaration_count && status == XR_XIR_OK; ++i) {
@@ -333,7 +332,7 @@ static XrXirStatus name_places(const XlspSourceNames *names, size_t name, size_t
     }
     for (uint32_t i = 0; i < view->reference_count && status == XR_XIR_OK; ++i) {
         const XrXirSourceReference *r = &view->references[i];
-        const XrXirSourceRange range = syntax->references[i];
+        const XrXirSourceRange range = r->range;
         const XlspSourceNamed met = range.line > 0 ? name_met(names, name, program, r, behind_imports) : (XlspSourceNamed){0};
         if (met.declaration) status = place(owner, &(XlspSourcePlace){met, range, r->access, false});
     }

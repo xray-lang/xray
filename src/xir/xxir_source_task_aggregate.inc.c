@@ -34,45 +34,6 @@ static bool source_task_aggregate_type(SourceContext *ctx,SourceNode *node,Sourc
 static bool source_task_query(const XrNativeMemberDeclaration *member) {
     return member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN || member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
 }
-static bool source_task_aggregate_reference(SourceContext *ctx,SourceNode *node,
-    const XrNativeMemberDeclaration *member) {
-    uint32_t declaration=0;
-    for(uint32_t i=0;i<ctx->query.declaration_count;++i) {
-        if(!(i%64u)&&!source_request_poll(ctx,node))return false;
-        const XrXirSourceDeclaration *row=&ctx->query.declarations[i];
-        if(row->kind==XR_XIR_SOURCE_MEMBER&&row->parent==ctx->task_declaration&&row->native_identity==member->id) {
-            declaration=row->id;break;
-        }
-    }
-    if(!declaration) {
-        XrXirType element=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,error=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1);
-        bool timeout=member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT;
-        XrXirType task=XR_XIR_UNIT,array=XR_XIR_UNIT,result=element;
-        if(member->parameter_count && (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TASK,.element=element,.result=error},&task)||
-            !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=task},&array)||
-            (member->operation==XR_NATIVE_OPERATION_TASK_ALL&&
-                !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&result))))return false;
-        SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
-        const char *signature=source_owned_text(ctx,member->signature);
-        XrXirSourceType *parameter=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameter)) : NULL;
-        if(!symbol.name||!signature||(member->parameter_count && !parameter))return false;
-        if(member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT || member->operation==XR_NATIVE_OPERATION_TASK_YIELD)
-            result=XR_XIR_UNIT;
-        if(source_task_query(member)) result=XR_XIR_BOOL;
-        if (member->parameter_count) *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
-        if(timeout)parameter[1]=(XrXirSourceType){XR_XIR_I64,0,true};
-        if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
-            (XrXirSourceRange){ctx->task_module,(int)member->line,(int)member->column,
-                (int)member->line,(int)(member->column+source_text_size(ctx,member->name))}))return false;
-        declaration=symbol.declaration;
-        XrXirSourceDeclaration *row=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-        row->native_identity=member->id;row->signature=signature;row->exported=true;
-        row->type=(XrXirSourceType){result,ctx->task_declaration,true};row->parameters=parameter;row->parameter_count=member->parameter_count;
-        row->generic_parent=ctx->task_declaration;row->generic_parent_count=2;
-    }
-    return source_query_target_token_reference(ctx,source_member_access_form(ctx, node).object,ctx->task_declaration,XR_XIR_SOURCE_READ)&&
-        source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
-}
 static bool source_task_aggregate_begin(SourceContext *ctx,SourceNode *node,uint32_t native,
     SourceValue input,SourceValue *output) {
     bool all=native==XR_NATIVE_OPERATION_TASK_ALL_BEGIN;
@@ -104,7 +65,6 @@ static bool source_task_aggregate_begin(SourceContext *ctx,SourceNode *node,uint
 }
 static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if(!source_native_task_declaration(ctx))return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if(member && (member->operation==XR_NATIVE_OPERATION_TASK_YIELD ||
@@ -114,8 +74,7 @@ static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,Sourc
             call.arg_count || call.type_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,checkpoint ?
                 "Task.checkpoint takes no arguments or type arguments" : "Task.yieldNow takes no arguments or type arguments");
-        return source_task_aggregate_reference(ctx,call.callee,member) &&
-            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_YIELD,.type=XR_XIR_UNIT,.immediate=checkpoint},output);
+        return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_YIELD,.type=XR_XIR_UNIT,.immediate=checkpoint},output);
     }
     if(member&&source_task_query(member)) {
         const bool cancelled=member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
@@ -123,8 +82,7 @@ static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,Sourc
             call.type_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,cancelled ?
                 "Task.isCancelled takes no arguments or type arguments" : "Task.isMain takes no arguments or type arguments");
-        return source_task_aggregate_reference(ctx,call.callee,member) &&
-            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_QUERY,.type=XR_XIR_BOOL,.immediate=cancelled},output);
+        return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_QUERY,.type=XR_XIR_BOOL,.immediate=cancelled},output);
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);
@@ -146,5 +104,5 @@ static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,Sourc
     SourceValue input,task;
     return source_expression(ctx,call.arguments[0],(SourceExpectedType){0},&input)&&
         source_task_aggregate_begin(ctx,node,id,input,&task)&&
-        source_task_aggregate_reference(ctx,call.callee,member)&&source_task_await_value(ctx,node,task,output);
+        source_task_await_value(ctx,node,task,output);
 }

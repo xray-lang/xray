@@ -3,7 +3,7 @@
 #include "xlsp_source_snapshot_internal.h"
 #include "xlsp_source_signature.h"
 #include "../../os/os_fs.h"
-#include "../../xir/xxir_source_calls.h"
+#include "../../xir/xxir_tree_facts.h"
 #include "../../xir/xxir_source_corpus.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../types/xcompile_memory.h"
@@ -25,7 +25,7 @@ struct XlspSourceSnapshot {
     XrCompileResources *resources; /* The allocated owner itself pins this ledger. */
     LspSourceText *texts;
     size_t count, entry;
-    XrXirSourceSnapshot *query;
+    XrXirTreeFacts *query;
 };
 XR_FUNC bool xlsp_source_snapshot_uses_resources(const XlspSourceSnapshot *s,const XrCompileResources *resources) {
     return s&&resources&&s->resources==resources;
@@ -134,7 +134,7 @@ static void lsp_text_free(LspSourceText *d) {
 }
 void xlsp_source_snapshot_free(XlspSourceSnapshot *s) {
     if (!s) return;
-    xr_xir_compile_source_snapshot_free(s->query);
+    xr_xir_tree_facts_free(s->query);
     for (size_t i = 0; i < s->count; ++i) lsp_text_free(&s->texts[i]);
     xr_compile_resources_free(s->texts); xr_compile_resources_free(s);
 }
@@ -209,10 +209,11 @@ XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *request,
     }
     {
         XrXirSourceRequest selected = *request; selected.entry_path = s->texts[entry].path;
-        XrXirSourceCorpusRequest corpus={&selected,inputs,count,admitted[entry].native_package,wanted};
+        const XrXirSourceCorpusRequest corpus={.entry=&selected,.overlays=inputs,.overlay_count=count,
+            .native_package=admitted[entry].native_package,.wanted=wanted};
         status = xr_xir_compile_source_query_corpus(&corpus,&s->query,NULL);
         if (status != XR_XIR_OK) goto done;
-        const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
+        const XrXirTreeFactsView *view = xr_xir_tree_facts_view(s->query);
         for(size_t i=0;i<count;++i) {
             LspSourceText *d=&s->texts[i];
             if(view->module_count) {
@@ -241,7 +242,7 @@ static bool lsp_has_text(const XlspSourceSnapshot *s, uint32_t module) {
     return false;
 }
 static XrXirStatus lsp_read_module(XlspSourceSnapshot *s, uint32_t module) {
-    const XrXirSourceQueryModule *row = &xr_xir_compile_source_snapshot_view(s->query)->modules[module];
+    const XrXirSourceQueryModule *row = &xr_xir_tree_facts_view(s->query)->modules[module];
     XlspSourceFile file = {0};
     LspSourceText text = {.module = module, .on_disk = true, .module_count = 1};
     XrXirStatus status = xlsp_source_file_read(s->resources, row, &file);
@@ -258,7 +259,7 @@ static XrXirStatus lsp_read_module(XlspSourceSnapshot *s, uint32_t module) {
     return status;
 }
 XrXirStatus xlsp_source_snapshot_read_files(XlspSourceSnapshot *s) {
-    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view=xr_xir_tree_facts_view(s->query);
     for(uint32_t m=0;m<view->module_count;++m) {
         if(!view->modules[m].path||lsp_has_text(s,m))continue;
         if(s->count>=SIZE_MAX/sizeof(*s->texts))return XR_XIR_BUDGET;
@@ -268,10 +269,10 @@ XrXirStatus xlsp_source_snapshot_read_files(XlspSourceSnapshot *s) {
     }
     return XR_XIR_OK;
 }
-static XrXirStatus lsp_target(const XrXirSourceView *view, uint32_t *id) {
+static XrXirStatus lsp_target(const XrXirTreeFactsView *view, uint32_t *id) {
     for (uint32_t n = 0; n < view->declaration_count; ++n) {
         if (!*id || *id > view->declaration_count) return XR_XIR_UNRESOLVED;
-        const XrXirSourceDeclaration *d = &view->declarations[*id - 1];
+        const XrXirTreeFactsDeclaration *d = &view->declarations[*id - 1];
         if (!d->target || d->target == *id) return XR_XIR_OK;
         *id = d->target;
     }
@@ -282,7 +283,7 @@ static bool lsp_contains(XrXirSourceRange r, uint32_t module, int line, int colu
         (line < r.end_line || (line == r.end_line && column < r.end_column));
 }
 static XrXirStatus lsp_location(const XlspSourceSnapshot *,XrXirSourceRange,const char *,XlspSourceLocation *);
-static XrXirStatus lsp_symbol_equal(const XrXirSourceView *view,
+static XrXirStatus lsp_symbol_equal(const XrXirTreeFactsView *view,
     uint32_t a_id,uint32_t b_id,bool *equal) {
     /* Only its row tells a declaration of the language from another one. */
     *equal=a_id==b_id;
@@ -293,7 +294,7 @@ static XrXirStatus lsp_symbol_equal(const XrXirSourceView *view,
     *equal=same&&a.line==b.line&&a.column==b.column&&a.end_line==b.end_line&&a.end_column==b.end_column;
     return XR_XIR_OK;
 }
-static XrXirStatus lsp_choose_symbol(const XrXirSourceView *view,
+static XrXirStatus lsp_choose_symbol(const XrXirTreeFactsView *view,
     uint32_t candidate,uint32_t *chosen) {
     XrXirStatus status=lsp_target(view,&candidate);if(status!=XR_XIR_OK)return status;
     if(!*chosen){*chosen=candidate;return XR_XIR_OK;}
@@ -303,9 +304,9 @@ static XrXirStatus lsp_choose_symbol(const XrXirSourceView *view,
 static bool lsp_absent_selection(XrXirSourceRange range) {
     return !range.line&&!range.column&&!range.end_line&&!range.end_column;
 }
-static const XrXirSourceSyntaxView *lsp_syntax(const XlspSourceSnapshot *s,const XrXirSourceView *view) {
-    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(s->query);
-    return syntax&&syntax->declaration_count==view->declaration_count&&syntax->reference_count==view->reference_count?syntax:NULL;
+static const XrXirSourceSyntaxView *lsp_syntax(const XlspSourceSnapshot *s,const XrXirTreeFactsView *view) {
+    const XrXirSourceSyntaxView *syntax=xr_xir_tree_facts_syntax(s->query);
+    return syntax&&syntax->declaration_count==view->declaration_count?syntax:NULL;
 }
 /* Authenticate a producer-selected name against owned bytes. Identity was
  * already resolved by Source; this does not perform name-based resolution. */
@@ -327,12 +328,12 @@ static XrXirStatus lsp_name_selection(const LspSourceText *text,
 }
 /* A derived comparison selects a declared method with a different spelling.
  * Only a checked call can do this. Declarations still match byte for byte. */
-static bool lsp_comparison_method(const XrXirSourceDeclaration *decl, const XrXirSourceDeclarationSyntax *fact) {
+static bool lsp_comparison_method(const XrXirTreeFactsDeclaration *decl, const XrXirSourceDeclarationSyntax *fact) {
     return decl->kind == XR_XIR_SOURCE_FUNCTION && fact->role == XR_XIR_SOURCE_SYNTAX_METHOD &&
         (fact->flags & XR_XIR_SOURCE_SYNTAX_STATIC) && decl->name &&
         (!strcmp(decl->name, "==") || !strcmp(decl->name, "<"));
 }
-static bool lsp_comparison_reference(const XrXirSourceView *view, const XrXirSourceSyntaxView *syntax,
+static bool lsp_comparison_reference(const XrXirTreeFactsView *view, const XrXirSourceSyntaxView *syntax,
     const XrXirSourceReference *ref) {
     return ref->access == XR_XIR_SOURCE_CALL && lsp_comparison_method(&view->declarations[ref->declaration - 1],
         &syntax->declarations[ref->declaration - 1]);
@@ -348,7 +349,7 @@ static XrXirStatus lsp_selection(const LspSourceText *text, XrXirSourceRange ran
     return status;
 }
 /* The name that stands at a reference. */
-static const char *lsp_reference_name(const XrXirSourceView *view, const XrXirSourceReference *r) {
+static const char *lsp_reference_name(const XrXirTreeFactsView *view, const XrXirSourceReference *r) {
     return r->member ? r->member : view->declarations[xlsp_source_named(view, r) - 1].name;
 }
 /* The declaration that the name at a place means, and the member of a built-in
@@ -374,11 +375,11 @@ static XrXirStatus lsp_symbol_named(const XlspSourceSnapshot *s, const char *uri
     XlspSourceCursor cursor; XrXirStatus status = xlsp_source_lines_name(d->lines, position, &cursor);
     if (status != XR_XIR_OK) return status;
     int line = cursor.line, column = cursor.column;
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view = xr_xir_tree_facts_view(s->query);
     const XrXirSourceSyntaxView *syntax=lsp_syntax(s,view);if(!syntax)return XR_XIR_UNRESOLVED;
     for (uint32_t i = 0; i < view->reference_count; ++i) {
         const XrXirSourceReference *r = &view->references[i];
-        XrXirSourceRange selection=syntax->references[i];if(lsp_absent_selection(selection))continue;
+        XrXirSourceRange selection=view->references[i].range;if(lsp_absent_selection(selection))continue;
         bool matches=false;status=lsp_text_has_module(d,r->range.module,&matches);
         if(status!=XR_XIR_OK)return status;
         if(matches&&lsp_contains(selection,selection.module,line,column)) {
@@ -393,7 +394,7 @@ static XrXirStatus lsp_symbol_named(const XlspSourceSnapshot *s, const char *uri
     }
     if(*id)return XR_XIR_OK;
     for (uint32_t i = 0; i < view->declaration_count; ++i) {
-        const XrXirSourceDeclaration *declaration = &view->declarations[i];
+        const XrXirTreeFactsDeclaration *declaration = &view->declarations[i];
         XrXirSourceRange selection=syntax->declarations[i].name;if(lsp_absent_selection(selection))continue;
         bool matches=false;status=lsp_text_has_module(d,declaration->range.module,&matches);
         if(status!=XR_XIR_OK)return status;
@@ -413,7 +414,7 @@ static XrXirStatus lsp_symbol(const XlspSourceSnapshot *s, const char *uri, size
     return status;
 }
 /* Whether the place names the declaration or runs it. */
-static XrXirStatus lsp_reference_means(const XrXirSourceView *view, const XrXirSourceReference *r, uint32_t id,
+static XrXirStatus lsp_reference_means(const XrXirTreeFactsView *view, const XrXirSourceReference *r, uint32_t id,
     bool *means) {
     uint32_t meant[2] = {r->target ? r->target : r->declaration, xlsp_source_named(view, r)};
     *means = false;
@@ -448,9 +449,9 @@ XrXirStatus xlsp_source_same_symbol(const XlspSourceSnapshot *left,const XlspSou
     uint32_t a_id=0,b_id=0;XrXirStatus status=lsp_symbol(left,uri,length,position,&a_id);
     if(status!=XR_XIR_OK)return status;
     status=lsp_symbol(right,uri,length,position,&b_id);if(status!=XR_XIR_OK)return status;
-    const XrXirSourceView *a_view=xr_xir_compile_source_snapshot_view(left->query);
-    const XrXirSourceView *b_view=xr_xir_compile_source_snapshot_view(right->query);
-    const XrXirSourceDeclaration *a=&a_view->declarations[a_id-1],*b=&b_view->declarations[b_id-1];
+    const XrXirTreeFactsView *a_view=xr_xir_tree_facts_view(left->query);
+    const XrXirTreeFactsView *b_view=xr_xir_tree_facts_view(right->query);
+    const XrXirTreeFactsDeclaration *a=&a_view->declarations[a_id-1],*b=&b_view->declarations[b_id-1];
     if(a->range.module>=a_view->module_count||b->range.module>=b_view->module_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceQueryModule *a_module=&a_view->modules[a->range.module],*b_module=&b_view->modules[b->range.module];
     bool same=a->kind==b->kind&&a->native_identity==b->native_identity&&a->range.line==b->range.line&&
@@ -492,7 +493,7 @@ XrXirStatus xlsp_source_definition(const XlspSourceSnapshot *s, const char *uri,
     if (!output) return XR_XIR_BAD_STRUCTURE;
     uint32_t id = 0; XrXirStatus status = lsp_symbol(s, uri, length, position, &id);
     if (status != XR_XIR_OK) return status;
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view = xr_xir_tree_facts_view(s->query);
     const XrXirSourceSyntaxView *syntax=lsp_syntax(s,view);
     if(!syntax||lsp_absent_selection(syntax->declarations[id-1].name))return XR_XIR_UNRESOLVED;
     return lsp_location(s, syntax->declarations[id-1].name,view->declarations[id-1].name, output);
@@ -533,7 +534,7 @@ XrXirStatus xlsp_source_highlights(const XlspSourceSnapshot *s, const char *uri,
     if (status != XR_XIR_OK) return status;
     const uint32_t id = symbol.declaration;
     const LspSourceText *d = lsp_document(s, uri, length);
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view = xr_xir_tree_facts_view(s->query);
     const XrXirSourceSyntaxView *syntax = lsp_syntax(s, view);
     XlspSourceLocations locations = {0};
     XlspSourceLocation item = {0};
@@ -549,12 +550,12 @@ XrXirStatus xlsp_source_highlights(const XlspSourceSnapshot *s, const char *uri,
     for (uint32_t i = 0; i < view->reference_count && status == XR_XIR_OK; ++i) {
         const XrXirSourceReference *r = &view->references[i];
         bool means = false;
-        if (lsp_absent_selection(syntax->references[i])) continue;
+        if (lsp_absent_selection(view->references[i].range)) continue;
         status = lsp_text_has_module(d, r->range.module, &here);
         if (status == XR_XIR_OK && here) status = lsp_reference_means(view, r, id, &means);
         if (status != XR_XIR_OK || !means) continue;
         status = lsp_selected_location(
-            s, syntax->references[i], lsp_reference_name(view, r), lsp_comparison_reference(view, syntax, r), &item);
+            s, view->references[i].range, lsp_reference_name(view, r), lsp_comparison_reference(view, syntax, r), &item);
         item.access = r->access;
         if (status == XR_XIR_OK) status = lsp_highlight(s, d, &locations, &capacity, item);
     }

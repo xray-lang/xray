@@ -8,82 +8,12 @@
  *
  * KEY CONCEPT: Governed member identities select ordinary verified arithmetic.
  */
-static uint32_t source_primitive_query_find(SourceContext *ctx,
-    XrXirSourceDeclarationKind kind, uint32_t parent, uint32_t identity) {
-    for (uint32_t i = 0; i < ctx->query.declaration_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return 0;
-        const XrXirSourceDeclaration *row = &ctx->query.declarations[i];
-        if (row->kind == kind && row->parent == parent && row->native_identity == identity)
-            return row->id;
-    }
-    return 0;
-}
-static bool source_primitive_type(SourceContext *ctx,uint32_t identity,XrXirType *type) {
-    switch (identity) {
-    case XR_NATIVE_DECLARATION_INTEGER: *type=XR_XIR_I64;return true;
-    case XR_NATIVE_DECLARATION_FLOAT: *type=XR_XIR_F64;return true;
-    case XR_NATIVE_DECLARATION_BOOLEAN: *type=XR_XIR_BOOL;return true;
-    case XR_NATIVE_DECLARATION_RUNE: *type=XR_XIR_RUNE;return true;
-    default: return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"primitive declaration identity is not admitted");
-    }
-}
 static bool source_overflowing_type(SourceContext *ctx,XrXirType element,XrXirType *type) {
     XrXirCallableParameter *fields=source_alloc(ctx,2,sizeof(*fields));
     if (!fields) return false;
     fields[0]=(XrXirCallableParameter){.type=element};
     fields[1]=(XrXirCallableParameter){.type=XR_XIR_BOOL};
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=fields,.parameter_count=2},type);
-}
-static uint32_t source_primitive_declaration(SourceContext *ctx,
-    const XrNativeTypeDeclaration *native) {
-    uint32_t declaration = source_primitive_query_find(ctx,XR_XIR_SOURCE_TYPE,0,native->id);
-    if (declaration || ctx->diagnostic.status != XR_XIR_OK) return declaration;
-    if (!source_native_admit(ctx,native)) return 0;
-    XrXirSourceQueryModule *modules = source_query_append(ctx,ctx->query.modules,
-        &ctx->query.module_count,&ctx->query_module_capacity,sizeof(*modules));
-    if (!modules) return 0;
-    ctx->query.modules = modules;
-    uint32_t module = ctx->query.module_count-1;
-    modules[module] = (XrXirSourceQueryModule){native->identity,native->source_path,native->source_fingerprint};
-    SourceName symbol = {0}; symbol.name = source_owned_text(ctx,native->name);
-    XrXirSourceRange range = {module,(int)native->line,(int)native->column,
-        (int)native->line,(int)(native->column+source_text_size(ctx,native->name))};
-    if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_TYPE,0,range)) return 0;
-    XrXirSourceDeclaration *row = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
-    row->native_identity = native->id; row->exported = true;
-    XrXirType type;
-    if (!source_primitive_type(ctx,native->id,&type)) return 0;
-    row->type = (XrXirSourceType){type,0,true};
-    return symbol.declaration;
-}
-static uint32_t source_primitive_member_declaration(SourceContext *ctx, uint32_t parent,
-    const XrNativeMemberDeclaration *member) {
-    uint32_t declaration = source_primitive_query_find(ctx,XR_XIR_SOURCE_MEMBER,parent,member->id);
-    if (declaration || ctx->diagnostic.status != XR_XIR_OK) return declaration;
-    SourceName symbol = {0}; symbol.name = source_owned_text(ctx,member->name);
-    uint32_t module = ctx->query.declarations[parent-1].range.module;
-    XrXirSourceRange range = {module,(int)member->line,(int)member->column,
-        (int)member->line,(int)(member->column+source_text_size(ctx,member->name))};
-    if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,parent,range)) return 0;
-    const char *signature = source_owned_text(ctx,member->signature);
-    XrXirSourceType *parameters = member->parameter_count ?
-        source_alloc(ctx,member->parameter_count,sizeof(*parameters)) : NULL;
-    if (!signature || (member->parameter_count && !parameters)) return 0;
-    for (uint32_t p = 0; p < member->parameter_count; ++p)
-        if (!source_native_shape(ctx,parent,member->parameters[p].type,&parameters[p])) return 0;
-    XrXirSourceType result;
-    if (!source_native_shape(ctx,parent,member->result,&result)) return 0;
-    XrXirSourceDeclaration *row = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
-    row->native_identity = member->id; row->signature = signature;
-    row->type = result; row->exported = true;
-    row->parameters = parameters; row->parameter_count = member->parameter_count;
-    return symbol.declaration;
-}
-static bool source_primitive_member_reference(SourceContext *ctx, SourceNode *node,
-    const XrNativeTypeDeclaration *native,const XrNativeMemberDeclaration *member) {
-    uint32_t parent = source_primitive_declaration(ctx,native);
-    uint32_t declaration = parent ? source_primitive_member_declaration(ctx,parent,member) : 0;
-    return declaration && source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
 static bool source_integer_abs(SourceContext *ctx,SourceValue receiver,SourceValue *value) {
     SourceValue count, sign, folded;
@@ -289,18 +219,14 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
         ((absolute || extreme) && receiver.type != XR_XIR_I64) ||
         call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this integer method does not take these arguments");
-    if (!bits && !own && !source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     XrXirType parameter=own ? receiver.type : XR_XIR_I64;SourceValue other={0};uint32_t supplied;
-    SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=unary ? 0u : 1u,.maximum=unary ? 0u : 1u,
         .values=&other,.supplied=&supplied,.diagnostic="E0355: this integer method does not take these arguments",
-        .native_owner=native->id,.display=bits || own ? &display : NULL})) return false;
+        .native_owner=native->id})) return false;
     if (bits) {
         if (rotation && other.type!=XR_XIR_I64)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rotation count requires i64");
-        return source_integer_bits(ctx,member->operation,receiver,other,value) &&
-            source_primitive_member_reference(ctx,call.callee,native,member) &&
-            source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
+        return source_integer_bits(ctx,member->operation,receiver,other,value);
     }
     if (absolute) return source_integer_abs(ctx,receiver,value);
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
@@ -322,6 +248,5 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
                 (XrXirInstruction){XR_XIR_TUPLE_NEW,pair,{0},{0},0,{0}},fields,2,value)) return false;
         } else if (!source_integer_saturating_result(ctx,operation,receiver,other,overflow,computed,value)) return false;
     }
-    return source_primitive_member_reference(ctx,call.callee,native,member) &&
-        source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
+    return true;
 }

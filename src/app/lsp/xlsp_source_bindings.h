@@ -14,8 +14,7 @@
 #ifndef XLSP_SOURCE_BINDINGS_H
 #define XLSP_SOURCE_BINDINGS_H
 #include "xlsp_source_query.h"
-#include "../../xir/xxir_source_calls.h"
-#include "../../xir/xxir_source_type_facts.h"
+#include "../../xir/xxir_tree_facts.h"
 #include "../../base/xcompile_request.h"
 typedef struct XlspSourceBindings XlspSourceBindings;
 /* The programs of a corpus, with what an editor asks about beyond the plain
@@ -29,7 +28,7 @@ XR_FUNC XrXirStatus xlsp_source_bindings_build(const XrXirCompileContext *,const
 XR_FUNC void xlsp_source_bindings_free(XlspSourceBindings *);
 /* The next four count programs, the others documents. */
 XR_FUNC size_t xlsp_source_bindings_count(const XlspSourceBindings *);
-XR_FUNC const XrXirSourceView *xlsp_source_bindings_view(const XlspSourceBindings *,size_t);
+XR_FUNC const XrXirTreeFactsView *xlsp_source_bindings_view(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceSyntaxView *xlsp_source_bindings_syntax(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceCalls *xlsp_source_bindings_calls(const XlspSourceBindings *,size_t);
 XR_FUNC const XrXirSourceTypeFacts *xlsp_source_bindings_types(const XlspSourceBindings *,size_t);

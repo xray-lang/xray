@@ -99,7 +99,7 @@ static bool source_call_expand_reserve(SourceContext *ctx,SourceNode *node,
 }
 static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyntax *call,
     SourceCallPlan *formal,uint32_t parameter_count) {
-    formal->display_syntax=call;formal->display_node=node;
+    formal->written=call;formal->written_node=node;
     if(!source_hir_call_prepare(ctx,node,formal,parameter_count))return false;
     if (!source_call_binding_begin(ctx,node,formal,call)) return false;
     bool present=formal->argument_contexts!=NULL||formal->rest_count||formal->named_arguments;

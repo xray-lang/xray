@@ -24,7 +24,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_dependencies_copy(
     uint64_t row_bytes = (uint64_t)count * sizeof(XrXirSourceDependency);
     if (row_bytes > SIZE_MAX) return XR_XIR_BUDGET;
     size_t bytes = (size_t)row_bytes;
-    size_t entry_length = query_length(&copy, entry_path);
+    size_t entry_length = strlen(entry_path) + 1;
     size_t paths = entry_length;
     /* The graph stays immutable until publication. Check every edge against
      * the completed prefix, then copy directly into the snapshot. No graph
@@ -43,7 +43,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_dependencies_copy(
             spec->dep_count < 0 || (spec->dep_count && !spec->dep_indices)) {
             copy.status = XR_XIR_BAD_STRUCTURE; break;
         }
-        size_t length = query_length(&copy, path);
+        size_t length = strlen(path) + 1;
         if (copy.status != XR_XIR_OK || length > SIZE_MAX - paths ||
             (size_t)spec->dep_count > (SIZE_MAX - bytes) / sizeof(uint32_t)) {
             copy.status = XR_XIR_BUDGET; break;

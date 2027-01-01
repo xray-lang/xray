@@ -71,7 +71,6 @@ static bool source_core_contract(SourceContext *ctx) {
     return true;
 }
 
-#include "xxir_source_type_uses.inc.c"
 #include "xxir_source_construct.inc.c"
 
 static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {
@@ -109,48 +108,11 @@ static char *source_core_string(SourceContext *ctx, const char *input) {
     return input && source_text_length(ctx,NULL,input,&length) ? source_core_text(ctx,input,length) : NULL;
 }
 
-static XrXirSourceType source_core_query_type(XrXirSourceType type, uint32_t declaration, const XrXirType actions[SOURCE_CORE_TYPES]) {
-    if ((uint32_t)type.type >= XR_XIR_CONSTRUCTED_TYPE_BASE && (uint32_t)type.type < XR_XIR_CONSTRUCTED_TYPE_BASE+SOURCE_CORE_TYPES)
-        type.type = actions[type.type-XR_XIR_CONSTRUCTED_TYPE_BASE];
-    if (type.generic_owner) type.generic_owner += declaration;
-    return type;
-}
-/* Semantic and observational identities move together. Core facts keep their
- * generated-source ranges, while their receiving module and declaration IDs
- * are remapped before the producer is destroyed. */
-static bool source_core_query_references(SourceContext *ctx, const SourceContext *core,
-    uint32_t module, uint32_t first) {
-    for (uint32_t i=0;i<core->query.reference_count;++i) {
-        XrXirSourceReference original=core->query.references[i];
-        XrXirSourceRange selection=core->syntax.references[i];
-        original.range.module=selection.module=module;
-        if (original.declaration) original.declaration+=first;
-        if (original.target) original.target+=first;
-        if (original.member && !(original.member=source_owned_text(ctx,original.member))) return false;
-        if (!source_query_target_selected_reference(ctx,original.range,selection,
-            original.target,original.access)) return false;
-        XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[ctx->query.reference_count-1];
-        if (!source_copy_bytes(ctx,NULL,record,&original,sizeof(original))) return false;
-    }
-    for (uint32_t i=0;i<core->syntax.marker_count;++i) {
-        XrXirSourceMarker marker=core->syntax.markers[i];
-        marker.range.module=module;
-        if (marker.declaration) marker.declaration+=first;
-        XrXirSourceMarker *records=source_query_append(ctx,ctx->syntax.markers,
-            &ctx->syntax.marker_count,&ctx->syntax_marker_capacity,sizeof(*records));
-        if (!records) return false;
-        ctx->syntax.markers=records;
-        if (!source_copy_bytes(ctx,NULL,&records[ctx->syntax.marker_count-1],&marker,sizeof(marker))) return false;
-    }
-    return true;
-}
-static bool source_core_query(SourceContext *ctx, const SourceContext *core, uint32_t owners[SOURCE_CORE_ASSERTIONS], const XrXirType actions[SOURCE_CORE_TYPES]) {
-    uint32_t module=ctx->query.module_count, first=ctx->query.declaration_count;
-    if (core->query.declaration_count!=core->syntax.declaration_count ||
-        core->query.reference_count!=core->syntax.reference_count ||
-        ctx->query.declaration_count!=ctx->syntax.declaration_count ||
-        ctx->query.reference_count!=ctx->syntax.reference_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"core source syntax inventory is incomplete");
+
+/* The declarations of the core become some of the program's. Their module and
+ * their rows move, and the core itself is about to be freed. */
+static bool source_core_query(SourceContext *ctx, const SourceContext *core, uint32_t owners[SOURCE_CORE_ASSERTIONS]) {
+    const uint32_t module=ctx->query.module_count, first=ctx->query.declaration_count;
     XrXirSourceQueryModule *modules=source_query_append(ctx,ctx->query.modules,
         &ctx->query.module_count,&ctx->query_module_capacity,sizeof(*modules));
     if (!modules) return false;
@@ -161,55 +123,19 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
     modules[module]=(XrXirSourceQueryModule){identity,NULL,spec->source_content_fingerprint};
     for (uint32_t d=0;d<core->query.declaration_count;++d) {
         XrXirSourceDeclaration original=core->query.declarations[d];
+        original.name=source_core_string(ctx,original.name);
+        if (!original.name) return false;
+        if (original.parent) original.parent+=first;
+        original.range.module=module;
+        /* A type of the core has another number in the program, and nobody asks for it. */
+        original.type=XR_XIR_UNIT;
+        original.typed=false;
         XrXirSourceDeclaration *records=source_query_append(ctx,ctx->query.declarations,
             &ctx->query.declaration_count,&ctx->declaration_capacity,sizeof(*records));
         if (!records) return false;
         ctx->query.declarations=records;
-        original.id+=first;
-        if (original.parent) original.parent+=first;
-        if (original.target) original.target+=first;
-        if (original.generic_parent) original.generic_parent+=first;
-        original.range.module=module;
-        if (original.kind==XR_XIR_SOURCE_INTRINSIC && original.native_identity>=XR_CORE_BUILTIN_EXPECT_EQUAL &&
-            original.native_identity<=XR_CORE_BUILTIN_EXPECT) {
-            if (original.parameter_count<4) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"expectation has no coordinates");
-            original.parameter_count-=2;
-        }
-        original.type=source_core_query_type(original.type,first,actions);
-        original.failure=source_core_query_type(original.failure,first,actions);
-        original.name=source_core_string(ctx,original.name);
-        original.signature=source_core_string(ctx,original.signature);
-        original.parameters=source_library_bytes(ctx,original.parameters,
-            original.parameter_count,sizeof(*original.parameters));
-        original.generic_constraints=source_library_bytes(ctx,original.generic_constraints,
-            original.generic_parameter_count,sizeof(*original.generic_constraints));
-        original.type_parameter_kinds=source_library_bytes(ctx,original.type_parameter_kinds,
-            original.type_parameter_kinds ? original.generic_parameter_count : 0,sizeof(*original.type_parameter_kinds));
-        if (!original.name || (original.parameter_count && !original.parameters) ||
-            (original.generic_parameter_count && !original.generic_constraints) ||
-            (core->query.declarations[d].type_parameter_kinds && !original.type_parameter_kinds) ||
-            (core->query.declarations[d].signature && !original.signature)) return false;
-        for (uint32_t p=0;p<original.parameter_count;++p) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            XrXirSourceType *parameters=(XrXirSourceType *)original.parameters;
-            parameters[p]=source_core_query_type(parameters[p],first,actions);
-        }
         records[ctx->query.declaration_count-1]=original;
-        XrXirSourceDeclarationSyntax fact=core->syntax.declarations[d];
-        fact.name.module=module;
-        if(!source_display_names_copy(ctx,&fact))return false;
-        if (!source_query_syntax_declaration(ctx,fact.name)) return false;
-        XrXirSourceDeclarationSyntax *syntax=(XrXirSourceDeclarationSyntax *)&ctx->syntax.declarations[ctx->syntax.declaration_count-1];
-        if (!source_copy_bytes(ctx,NULL,syntax,&fact,sizeof(fact))) return false;
     }
-    for (uint32_t e=0;e<core->query.expression_count;++e) {
-        XrXirSourceExpression *record = source_query_expression_slot(ctx);
-        if (!record) return false;
-        *record = core->query.expressions[e];
-        record->range.module = module;
-        record->type = source_core_query_type(record->type,first,actions);
-    }
-    if (!source_core_query_references(ctx,core,module,first)) return false;
     for (uint32_t i=0;i<SOURCE_CORE_ASSERTIONS;++i) owners[i]=core->bodies[1+i].declaration+first;
     return true;
 }
@@ -387,7 +313,7 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
     for (uint32_t f=0;f<count;++f)
         if (!source_core_function_copy(ctx,module,f,first+f,map)) return false;
     uint32_t declarations[SOURCE_CORE_ASSERTIONS];
-    if (!source_core_query(ctx,core,declarations,map.actions)) return false;
+    if (!source_core_query(ctx,core,declarations)) return false;
     XrXirSourceModule *modules=source_alloc(ctx,(size_t)ctx->module_count+1,sizeof(*modules));
     if (!modules) return false;
     if (!source_copy_bytes(ctx, NULL, modules, ctx->modules, ctx->module_count*sizeof(*modules))) return false;

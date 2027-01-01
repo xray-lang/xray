@@ -35,13 +35,13 @@ static bool source_imported_slot_type(SourceContext *ctx,SourceNode *node,const 
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"imported slot requires a direct module dependency");
     *type=target->type;return true;
 }
-static bool source_imported_value(SourceContext *ctx,SourceNode *node,SourceName *binding,
-    SourceName *target,SourceExpectedType expected,SourceValue *value) {
+static bool source_imported_value(SourceContext *ctx,SourceNode *node,SourceName *target,
+    SourceExpectedType expected,SourceValue *value) {
     if (target && target->kind==SOURCE_IMPORT)target=imported_declaration(ctx,target,target->imported);
     if (!target || (target->kind!=SOURCE_SLOT && target->kind!=SOURCE_UNIT_SLOT))
-        return source_function_value(ctx,node,binding,target,expected,value);
+        return source_function_value(ctx, node, target, expected, value);
     XrXirType type=XR_XIR_UNIT;
-    if(!source_imported_slot_type(ctx,node,target,&type) || !source_query_reference(ctx,node,binding,target,XR_XIR_SOURCE_READ))return false;
+    if(!source_imported_slot_type(ctx,node,target,&type) || !source_observe_symbol(ctx, node, target))return false;
     return source_slot_read(ctx,target->index,value);
 }
 /* The tree has written a constant for the pattern, in a module of its own. */

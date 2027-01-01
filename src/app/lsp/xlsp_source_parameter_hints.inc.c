@@ -2,7 +2,7 @@
 #include "../../module/xmodule_fingerprint.h"
 typedef struct ParameterHintsContext {
     const XlspSourceSnapshot *snapshot;
-    const XrXirSourceView *view;
+    const XrXirTreeFactsView *view;
     const XrXirSourceSyntaxView *syntax;
     const LspSourceText *text;
     XrLspRange range;
@@ -13,7 +13,7 @@ static void parameter_hint_free(XlspSourceParameterHint *hint) {
     xlsp_source_hover_free(&hint->label);xlsp_source_hover_free(&hint->target_identity);xlsp_source_hover_free(&hint->target_path);
     xlsp_source_hover_free(&hint->target_uri);
 }
-static XrXirStatus parameter_hint_location(ParameterHintsContext *ctx,const XrXirSourceDeclaration *target,
+static XrXirStatus parameter_hint_location(ParameterHintsContext *ctx,const XrXirTreeFactsDeclaration *target,
     XlspSourceParameterHint *hint) {
     if(target->native_identity)return XR_XIR_OK;
     XlspSourceLocation location={0};
@@ -42,7 +42,7 @@ static XrXirStatus parameter_hint_same_variable(ParameterHintsContext *ctx,const
     if(length!=last.offset-first.offset)return XR_XIR_OK;
     return lsp_equal(ctx->text->text+first.offset,name,length,same);
 }
-static XrXirStatus parameter_hint_emit(ParameterHintsContext *ctx,const XrXirSourceDeclaration *target,
+static XrXirStatus parameter_hint_emit(ParameterHintsContext *ctx,const XrXirTreeFactsDeclaration *target,
     const char *name,const XlspSourceArgumentSyntax *argument,uint32_t mode) {
     if(type_hint_position_before(argument->range.start,ctx->range.start)||
         !type_hint_position_before(argument->range.start,ctx->range.end))return XR_XIR_OK;
@@ -72,7 +72,7 @@ done:
     xlsp_source_signature_free(&provenance);return status;
 }
 typedef struct ParameterHintFormal {const char *name;uint32_t mode;} ParameterHintFormal;
-static XrXirStatus parameter_hint_parameters(ParameterHintsContext *ctx,const XrXirSourceDeclaration *target,
+static XrXirStatus parameter_hint_parameters(ParameterHintsContext *ctx,const XrXirTreeFactsDeclaration *target,
     const XrXirSourceCall *observed,const XlspSourceArgumentCall *call) {
     const XrXirSourceCallSignature *signature=&observed->signature;
     if(signature->parameter_count!=target->parameter_count)return XR_XIR_BAD_STRUCTURE;
@@ -89,7 +89,7 @@ static XrXirStatus parameter_hint_parameters(ParameterHintsContext *ctx,const Xr
     } else {
         uint32_t index=0;
         for(uint32_t i=0;i<ctx->view->declaration_count;++i) {
-            const XrXirSourceDeclaration *parameter=&ctx->view->declarations[i];
+            const XrXirTreeFactsDeclaration *parameter=&ctx->view->declarations[i];
             if(parameter->kind!=XR_XIR_SOURCE_PARAMETER||parameter->parent!=target->id)continue;
             if(index>=target->parameter_count||!target->parameters||!signature->parameters[index].known||
                 parameter->type.known!=target->parameters[index].known||parameter->type.type!=target->parameters[index].type||
@@ -131,7 +131,7 @@ static XrXirStatus parameter_hint_call(ParameterHintsContext *ctx,const XlspSour
     XlspSourceSignatureSelection selection={ctx->snapshot->resources,ctx->text->uri,ctx->text->uri_length,call->call};
     uint32_t target=0;XrXirStatus status=lsp_symbol(ctx->snapshot,selection.uri,selection.uri_length,call->call.callee.start,&target);
     if(status!=XR_XIR_OK)return status;
-    const XrXirSourceDeclaration *declaration=&ctx->view->declarations[target-1];
+    const XrXirTreeFactsDeclaration *declaration=&ctx->view->declarations[target-1];
     if(declaration->kind!=XR_XIR_SOURCE_FUNCTION&&declaration->kind!=XR_XIR_SOURCE_MEMBER&&
         declaration->kind!=XR_XIR_SOURCE_INTRINSIC)return XR_XIR_UNSUPPORTED;
     const XrXirSourceCall *observed=NULL;status=signature_call_observation(ctx->snapshot,&selection,target,&observed);
@@ -152,7 +152,7 @@ XR_FUNC XrXirStatus xlsp_source_parameter_hints(const XlspSourceSnapshot *s,cons
     const XlspSourceCallArgumentsView *input=xlsp_source_call_arguments_view(arguments);
     if(!s||!input||input->resources!=s->resources||!out||out->items||out->count)return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status=xlsp_source_semantic_range(s,input->uri,input->uri_length,range);if(status!=XR_XIR_OK)return status;
-    ParameterHintsContext ctx={0};ctx.snapshot=s;ctx.range=range;ctx.view=xr_xir_compile_source_snapshot_view(s->query);
+    ParameterHintsContext ctx={0};ctx.snapshot=s;ctx.range=range;ctx.view=xr_xir_tree_facts_view(s->query);
     ctx.syntax=ctx.view?lsp_syntax(s,ctx.view):NULL;if(!ctx.syntax)return XR_XIR_UNRESOLVED;
     for(size_t i=0;i<s->count;++i) {
         if(s->texts[i].uri_length!=input->uri_length)continue;

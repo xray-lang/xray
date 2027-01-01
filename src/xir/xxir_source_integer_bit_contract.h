@@ -35,9 +35,4 @@ static inline bool source_integer_own_operation(XrNativeOperation operation) {
     default: return false;
     }
 }
-static inline bool source_overflowing_type_of(const XrXirTypes *types, XrXirType pair, XrXirType value) {
-    const XrXirTypeNode *node=xr_xir_tuple_signature(types,pair);
-    return node && node->parameter_count==2 && node->parameters[0].type==value &&
-        node->parameters[1].type==XR_XIR_BOOL;
-}
 #endif

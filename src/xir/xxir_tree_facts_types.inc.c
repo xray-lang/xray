@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_tree_facts_types.inc.c - The types of the tree, in the tables of a snapshot
+ * xxir_tree_facts_types.inc.c - The types of the tree, in tables of their own
  *
  * KEY CONCEPT:
  *   A type keeps its number. The pool of the tree knows its class, struct and
@@ -129,7 +129,7 @@ static const void *facts_copy(SourceFacts *f, const void *rows, uint32_t count, 
 static void facts_types(SourceFacts *f) {
     const XrXirTypes *pool = f->view->pool;
     XrXirTypes *types = facts_take(f, 1, sizeof(*types));
-    XrXirTypeNode *nodes = xr_xir_source_snapshot_allocate(f->snapshot, pool->count, sizeof(*nodes), &f->status);
+    XrXirTypeNode *nodes = facts_allocate(f, pool->count, sizeof(*nodes));
     for (uint32_t i = 0; nodes && i < pool->count && facts_ok(f); ++i) {
         nodes[i] = pool->nodes[i];
         nodes[i].parameters = facts_copy(f, nodes[i].parameters, xr_xir_type_parameter_slots(&nodes[i]), sizeof(*nodes[i].parameters));
@@ -143,5 +143,5 @@ static void facts_types(SourceFacts *f) {
     types->count = pool->count;
     facts_nominals(f, types);
     facts_interfaces(f, types);
-    f->snapshot->view.types = types;
+    f->made->view.types = types;
 }

@@ -185,8 +185,7 @@ static bool source_spawn_value(SourceContext *ctx, SourceSpawn *spawn, SourceVal
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,storage.values,count,0,true};
     if (!source_call_conversions(ctx,site,&conversions) || !source_hir_call_commit(ctx,site,&plan,storage.values,count,count))
         return false;
-    spawn->prepared=(SourceDirectArguments){substitution,storage.values,count,result,0,plan.signature,
-        plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known};return true;
+    spawn->prepared=(SourceDirectArguments){substitution,storage.values,count,result,0,plan.signature};return true;
 }
 /* Prepares what is started and its arguments, once. */
 static bool source_spawn_arguments(SourceContext *ctx, SourceSpawn *spawn) {
@@ -224,8 +223,8 @@ static bool source_spawn_prove(SourceContext *ctx, const SourceSpawn *spawn, XrX
             "E0358: a Thread result must be Sendable" : "E0358: a Task result must be Sendable");
 }
 static bool source_spawn_reference(SourceContext *ctx, const SourceSpawn *spawn) {
-    return spawn->method ? source_query_target_token_reference(ctx, spawn->callee, spawn->method->declaration, XR_XIR_SOURCE_CALL) :
-        !spawn->target || source_query_reference(ctx, spawn->callee, spawn->binding, spawn->target, XR_XIR_SOURCE_CALL);
+    return spawn->method ? source_observe_token(ctx, spawn->callee, spawn->method->declaration) :
+        !spawn->target || source_observe_symbol(ctx, spawn->callee, spawn->target);
 }
 static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     const SourceGoExprForm go = source_go_expr_form(ctx, node);
@@ -319,29 +318,6 @@ static bool source_task_result_type(SourceContext *ctx,XrXirType element,XrXirTy
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={symbol->index,arguments,2,NULL,0}},type);
 }
-static bool source_task_member_reference(SourceContext *ctx,SourceNode *node,
-    const XrNativeMemberDeclaration *member) {
-    if (!member->id || member->id>3)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"E0380: a Task has no such member");
-    uint32_t slot=member->id-1;
-    if (!ctx->task_members[slot]) {
-        XrXirSourceType result;
-        if (!source_native_shape(ctx,ctx->task_declaration,member->result,&result)) return false;
-        SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
-        if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
-            (XrXirSourceRange){ctx->task_module,(int)member->line,(int)member->column,
-                (int)member->line,(int)(member->column+source_text_size(ctx,member->name))})) return false;
-        ctx->task_members[slot]=symbol.declaration;
-        const char *signature=source_owned_text(ctx,member->signature);
-        if (!signature) return false;
-        XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
-        record->native_identity=member->id;record->signature=signature;
-        record->type=result;
-        record->exported=true;record->mutable=true;
-        record->generic_parent=ctx->task_declaration;record->generic_parent_count=2;
-    }
-    return source_query_target_token_reference(ctx,node,ctx->task_members[slot],XR_XIR_SOURCE_CALL);
-}
 /* These members act on the task, so they ask for a place that may be changed.
  * They leave the place as it is and only read its handle. */
 static bool source_task_receiver(SourceContext *ctx, SourceNode *object, SourceValue *task) {
@@ -360,7 +336,6 @@ static bool source_task_receiver(SourceContext *ctx, SourceNode *object, SourceV
 static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceNode *callee=call.callee;
-    if (!source_native_task_declaration(ctx)) return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, callee).name);
     if (!member || !member->is_public || !member->is_method || member->is_static ||
@@ -374,8 +349,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,task.type);
     XrXirType element=shape->element,error=shape->result;
     if (member->operation==XR_NATIVE_OPERATION_TASK_CANCEL)
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_CANCEL,XR_XIR_UNIT,{task.id,0},{0},0,{0}},value) &&
-            source_task_member_reference(ctx,callee,member);
+        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_CANCEL,XR_XIR_UNIT,{task.id,0},{0},0,{0}},value);
     XrXirType result=XR_XIR_UNIT;
     if (!source_task_result_type(ctx,element,error,&result)) return false;
     if (member->operation==XR_NATIVE_OPERATION_TASK_POLL) {
@@ -389,5 +363,5 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
             !begin_block(ctx) || !source_recipe_append(ctx,
                 (XrXirInstruction){XR_XIR_INVOKE_RESULT,result,{0},{0},origin,{0}},value)) return false;
     }
-    return source_task_member_reference(ctx,callee,member);
+    return true;
 }

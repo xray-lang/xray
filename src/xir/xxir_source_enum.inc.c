@@ -28,7 +28,7 @@ static bool source_enum_fields(SourceContext *ctx) {
         SourceEnumDeclForm source = source_enum_decl_form(ctx, owner->node);
         ctx->module = owner->module; ctx->function = owner->module;
         ctx->type_scope = (SourceTypeScope){true,owner->node,source.type_params,
-            (uint32_t)source.type_param_count,source.type_param_count ? owner->declaration : 0,0};
+            (uint32_t)source.type_param_count,0};
         uint32_t count = 0;
         for (int v = 0; v < source.member_count; ++v) {
             SourceNode *member = source.members[v];
@@ -41,7 +41,7 @@ static bool source_enum_fields(SourceContext *ctx) {
             count += (uint32_t)source_enum_member_form(ctx, member).payload_count;
         }
         XrXirNominalVariant *variants = source_alloc(ctx, (uint32_t)source.member_count, sizeof(*variants));
-        uint32_t *variant_ids = source_alloc(ctx, (uint32_t)source.member_count + 3, sizeof(*variant_ids));
+        uint32_t *variant_ids = source_alloc(ctx, (uint32_t)source.member_count, sizeof(*variant_ids));
         XrXirNominalField *fields = count ? source_alloc(ctx, count, sizeof(*fields)) : NULL;
         XrXirType *types = count ? source_alloc(ctx, count, sizeof(*types)) : NULL;
         uint32_t *members = count ? source_alloc(ctx, count, sizeof(*members)) : NULL;
@@ -74,19 +74,6 @@ static bool source_enum_fields(SourceContext *ctx) {
                 if (!field.name || !source_query_declare(ctx, &field, XR_XIR_SOURCE_MEMBER, variant.declaration, range)) return false;
                 source_query_binding_type(ctx, &field); members[next] = field.declaration;
             }
-        }
-        SourceName ordinal = {0}; ordinal.name = source_owned_text(ctx, "ordinal"); ordinal.type = XR_XIR_I64;
-        if (!ordinal.name || !source_query_declare(ctx, &ordinal, XR_XIR_SOURCE_INTRINSIC, owner->declaration,
-            (XrXirSourceRange) {ctx->module,0,0,0,0})) return false;
-        source_query_binding_type(ctx, &ordinal); variant_ids[record->variant_count] = ordinal.declaration;
-        const char *text_names[] = {"name", "toString"};
-        for (uint32_t intrinsic = 0; intrinsic < 2; ++intrinsic) {
-            SourceName text = {0}; text.name = source_owned_text(ctx, text_names[intrinsic]); text.type = XR_XIR_STRING;
-            if (!((ctx)->diagnostic.status == XR_XIR_OK) || !text.name ||
-                !source_query_declare(ctx, &text, XR_XIR_SOURCE_INTRINSIC, owner->declaration,
-                    (XrXirSourceRange) {ctx->module,0,0,0,0})) return false;
-            source_query_binding_type(ctx, &text);
-            variant_ids[record->variant_count + intrinsic + 1] = text.declaration;
         }
         XrXirTypeNode *type = (XrXirTypeNode *)&ctx->types.nodes[(uint32_t)owner->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
         type->nominal.fields = types; type->nominal.field_count = count;
@@ -178,12 +165,11 @@ static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnum
         if(!source_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false},&received))return false;
         status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,at,(XrXirTypedNominalValue){.type=received.type,.value=received.id},&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-        if(!source_query_field_reference(ctx,provided->spans[i],provided->names[i],
-            ctx->nominal_members[selected->owner->index][begin+at]))return false;
+        if(!source_observe_field(ctx, provided->spans[i], provided->names[i], ctx->nominal_members[selected->owner->index][begin+at]))return false;
     }
     XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
-    return source_hir_nominal_status(ctx,node,status,reason)&&source_query_type_path(ctx,selected->path,selected->binding,selected->owner)&&
-        source_query_target_token_reference(ctx,node,ctx->nominal_variants[selected->owner->index][selected->variant],XR_XIR_SOURCE_READ)&&
+    return source_hir_nominal_status(ctx,node,status,reason)&&source_observe_type_path(ctx, selected->path, selected->binding, selected->owner)&&
+        source_observe_token(ctx, node, ctx->nominal_variants[selected->owner->index][selected->variant])&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }
 static bool source_enum_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {

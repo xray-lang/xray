@@ -22,7 +22,7 @@ static bool call_edge(CallWork *w,CallSymbol other,XrLspRange site) {
     size_t index=w->count++;w->edges[index]=(CallEdge){other,NULL,0,0};return call_site(w,&w->edges[index],site);
 }
 static bool call_incoming(CallWork *w,size_t root,const XrXirSourceCall *call) {
-    const XrXirSourceView *view=call_view(w,root);if(w->selected.initializer)return true;
+    const XrXirTreeFactsView *view=call_view(w,root);if(w->selected.initializer)return true;
     if(call->reference==UINT32_MAX)return true;
     if(call->reference>=view->reference_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     uint32_t id=view->references[call->reference].target;if(!call_target(w,view,&id))return false;
@@ -38,7 +38,7 @@ static bool call_outgoing(CallWork *w,size_t root,const XrXirSourceCall *call) {
     if(!same)return true;
     /* A call of a value names no function, and one of the library no file here. */
     if(call->reference==UINT32_MAX||!call->selection_known)return true;
-    const XrXirSourceView *view=call_view(w,root);if(call->reference>=view->reference_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
+    const XrXirTreeFactsView *view=call_view(w,root);if(call->reference>=view->reference_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     uint32_t id=view->references[call->reference].target;if(!call_target(w,view,&id))return false;
     CallSymbol target;if(!call_resolve_symbol(w,root,id,&target))return call_skip(w);
     XrLspRange site;return call_span(w,w->selected.document,call->range,&site)&&call_edge(w,target,site);

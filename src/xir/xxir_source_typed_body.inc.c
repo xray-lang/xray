@@ -247,14 +247,6 @@ static bool source_hir_declared_function(SourceContext *ctx,SourceNode *node,Sou
     XrXirStatus status=xr_xir_typed_body_binding_function(ctx->typed_body,symbol->typed_binding,
         body->typed_projections->use,(uint32_t)recipe.immediate,ctx->request);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"nested function declaration binding receive failed");
-    const SourceFunction *target_body=&ctx->bodies[(uint32_t)recipe.immediate];
-    uint32_t owner=target_body->call_declaration?target_body->call_declaration:target_body->declaration;
-    if(symbol->declaration&&symbol->declaration<=ctx->query.declaration_count&&
-        ctx->query.declarations[symbol->declaration-1].kind==XR_XIR_SOURCE_BINDING) {
-        if(!owner||owner>ctx->query.declaration_count||ctx->query.declarations[owner-1].kind!=XR_XIR_SOURCE_FUNCTION)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nested declaration display target has no function owner");
-        ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration-1].target=owner;
-    }
     body->typed_projections->instruction=true;body->typed_projections->recipe=value.id;
     return true;
 }

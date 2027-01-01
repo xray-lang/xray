@@ -167,8 +167,8 @@ XR_FUNC XrJsonValue *xmcp_schema_definition(void) {
     XrJsonValue *p = xjson_new_object();
     schema_add_prop(p, "symbol", "string",
                     "Symbol name to look up (e.g., 'http.Server', 'print', 'chan')");
-    schema_add_prop(p, "code", "string", "Optional source text for checked definition lookup");
-    schema_add_prop(p, "moduleId", "string", "Explicit memory-module identity required when code is supplied");
+    schema_add_prop(p, "code", "string", "Optional source text that declares the symbol; it may have mistakes");
+    schema_add_prop(p, "moduleId", "string", "Name of the module that the code is; required with code");
     xmcp_json_set(s, "properties", p);
     XrJsonValue *r = xjson_new_array();
     xmcp_json_push(r, xjson_new_string("symbol"));

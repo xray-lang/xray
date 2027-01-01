@@ -40,7 +40,7 @@ XR_FUNC XrXirStatus xlsp_source_tokens_clone(XrCompileResources *resources,const
 typedef struct SemanticFile {
     const XlspSourceSnapshot *snapshot;
     const LspSourceText *text;
-    const XrXirSourceView *view;
+    const XrXirTreeFactsView *view;
     const XrXirSourceSyntaxView *syntax;
     XlspSourceTokens *tokens;
 } SemanticFile;
@@ -56,7 +56,7 @@ typedef struct SemanticKind {
 static bool semantic_literal_is(XrXirLiteral literal, const char *text) {
     return text && strlen(text) == literal.length && !memcmp(text, literal.bytes, literal.length);
 }
-static bool semantic_is_interface(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+static bool semantic_is_interface(const XrXirTreeFactsView *view, const XrXirTreeFactsDeclaration *d) {
     static const char word[] = "interface ";
     if (d->signature) return !strncmp(d->signature, word, sizeof(word) - 1); /* of the language */
     const XrXirInterfaceTable *table = view->types ? view->types->interfaces : NULL;
@@ -67,30 +67,30 @@ static bool semantic_is_interface(const XrXirSourceView *view, const XrXirSource
     return false;
 }
 /* The nominal declaration of a type, or NULL for any other type. */
-static const XrXirNominalDeclaration *semantic_nominal(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+static const XrXirNominalDeclaration *semantic_nominal(const XrXirTreeFactsView *view, const XrXirTreeFactsDeclaration *d) {
     const XrXirTypeNode *node = d->type.known ? hover_node(view, d->type.type) : NULL;
     const XrXirNominalTable *nominals = view->types ? view->types->nominals : NULL;
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL || !nominals || node->nominal.declaration >= nominals->count) return NULL;
     return &nominals->declarations[node->nominal.declaration];
 }
-static XlspSemanticTokenType semantic_type_kind(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+static XlspSemanticTokenType semantic_type_kind(const XrXirTreeFactsView *view, const XrXirTreeFactsDeclaration *d) {
     const XrXirNominalDeclaration *nominal = semantic_nominal(view, d);
     if (nominal)
         return nominal->kind == XR_XIR_NOMINAL_ENUM ? XLSP_TOKEN_ENUM :
             nominal->kind == XR_XIR_NOMINAL_CLASS ? XLSP_TOKEN_CLASS : XLSP_TOKEN_STRUCT;
     return !d->type.known && semantic_is_interface(view, d) ? XLSP_TOKEN_INTERFACE : XLSP_TOKEN_TYPE;
 }
-static XlspSemanticTokenType semantic_member_kind(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+static XlspSemanticTokenType semantic_member_kind(const XrXirTreeFactsView *view, const XrXirTreeFactsDeclaration *d) {
     /* The language writes a member down as `: type` or as what a function looks like. */
     if (d->native_identity && d->signature && *d->signature != ':') return XLSP_TOKEN_METHOD;
     if (!d->parent || d->parent > view->declaration_count) return XLSP_TOKEN_PROPERTY;
-    const XrXirSourceDeclaration *parent = &view->declarations[d->parent - 1];
+    const XrXirTreeFactsDeclaration *parent = &view->declarations[d->parent - 1];
     if (parent->kind != XR_XIR_SOURCE_TYPE) return XLSP_TOKEN_PROPERTY;
     const XrXirNominalDeclaration *nominal = semantic_nominal(view, parent);
     if (nominal) return nominal->kind == XR_XIR_NOMINAL_ENUM ? XLSP_TOKEN_ENUM_MEMBER : XLSP_TOKEN_PROPERTY;
     return semantic_is_interface(view, parent) ? XLSP_TOKEN_METHOD : XLSP_TOKEN_PROPERTY;
 }
-static SemanticKind semantic_kind(const SemanticFile *file, const XrXirSourceDeclaration *d) {
+static SemanticKind semantic_kind(const SemanticFile *file, const XrXirTreeFactsDeclaration *d) {
     const XrXirSourceDeclarationSyntax *fact = &file->syntax->declarations[d->id - 1];
     SemanticKind kind = {XLSP_TOKEN_COUNT, d->native_identity ? XLSP_MOD_DEFAULT_LIBRARY : 0};
     if (fact->role == XR_XIR_SOURCE_SYNTAX_METHOD) {
@@ -182,8 +182,8 @@ static XrXirStatus semantic_references(SemanticFile *file) {
     for (uint32_t i = 0; i < file->view->reference_count && status == XR_XIR_OK; ++i) {
         const XrXirSourceReference *reference = &file->view->references[i];
         uint32_t target = reference->target ? reference->target : reference->declaration;
-        if (lsp_absent_selection(file->syntax->references[i]) || lsp_target(file->view, &target) != XR_XIR_OK) continue;
-        const XrXirSourceDeclaration *d = &file->view->declarations[target - 1];
+        if (lsp_absent_selection(file->view->references[i].range) || lsp_target(file->view, &target) != XR_XIR_OK) continue;
+        const XrXirTreeFactsDeclaration *d = &file->view->declarations[target - 1];
         SemanticKind kind = semantic_kind(file, d);
         bool called = reference->access == XR_XIR_SOURCE_CALL || reference->access == XR_XIR_SOURCE_FUNCTION_VALUE;
         if (d->kind == XR_XIR_SOURCE_INTRINSIC && called) {
@@ -192,7 +192,7 @@ static XrXirStatus semantic_references(SemanticFile *file) {
         }
         if (reference->access == XR_XIR_SOURCE_WRITE || reference->access == XR_XIR_SOURCE_READ_WRITE)
             kind.modifiers |= XLSP_MOD_MODIFICATION;
-        status = semantic_add(file, file->syntax->references[i], kind);
+        status = semantic_add(file, file->view->references[i].range, kind);
     }
     return status;
 }
@@ -248,7 +248,7 @@ static const LspSourceText *semantic_text(const XlspSourceSnapshot *s, const cha
 }
 XrXirStatus xlsp_source_semantic_tokens(const XlspSourceSnapshot *s, const char *uri, size_t length, XlspSourceTokens **output) {
     if (!s || !uri || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *view = xr_xir_tree_facts_view(s->query);
     SemanticFile file = {.snapshot = s, .text = semantic_text(s, uri, length), .view = view, .syntax = lsp_syntax(s, view)};
     if (!file.text || !file.syntax) return XR_XIR_UNRESOLVED;
     XrXirStatus status = xir_compile_resource_status(xr_compile_resources_calloc(s->resources, 1, sizeof(*file.tokens), (void **)&file.tokens));

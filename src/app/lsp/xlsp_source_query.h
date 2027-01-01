@@ -4,6 +4,7 @@
 #include "xlsp_types.h"
 #include "xlsp_source_lines.h"
 #include "../../xir/xxir_source.h"
+#include "../../xir/xxir_tree_facts.h"
 
 /* Lengths exclude NUL; source text and URI need not have a terminator. The
  * synchronous caller excludes edits until the build returns. */
@@ -39,7 +40,7 @@ typedef struct XlspSourceDetail {
 XR_FUNC void xlsp_source_detail_set(XlspSourceDetail *,const char *path,int line,const char *words);
 /* What the text names at a reference. That can be another thing than the one
  * that runs there: `Box(1)` names the class and runs its constructor. */
-static inline uint32_t xlsp_source_named(const XrXirSourceView *view, const XrXirSourceReference *r) {
+static inline uint32_t xlsp_source_named(const XrXirTreeFactsView *view, const XrXirSourceReference *r) {
     if (view->declarations[r->declaration - 1].kind != XR_XIR_SOURCE_MODULE || !r->target) return r->declaration;
     const uint32_t parent = view->declarations[r->target - 1].parent;
     return parent ? parent : r->target;

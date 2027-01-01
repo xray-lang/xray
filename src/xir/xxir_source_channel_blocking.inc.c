@@ -25,8 +25,7 @@ static bool source_channel_blocking_call(SourceContext *ctx,SourceNode *node,Sou
         if (operands[1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel argument differs from its declared element type");
     }
     XrXirInstruction op={.op=send ? XR_XIR_CHANNEL_SEND : receive ? XR_XIR_CHANNEL_RECV : XR_XIR_CHANNEL_RECV_OR,.type=result};
-    bool recorded;
-    if (receive) { op.args[0]=receiver.id;recorded=source_recipe_record(ctx,op,value); }
-    else recorded=source_recipe_group(ctx,op,operands,element==XR_XIR_UNIT ? 1u : 2u,value);
-    return recorded && source_channel_member_reference(ctx,node,receiver.type,member);
+    if (!receive) return source_recipe_group(ctx,op,operands,element==XR_XIR_UNIT ? 1u : 2u,value);
+    op.args[0]=receiver.id;
+    return source_recipe_record(ctx,op,value);
 }

@@ -68,8 +68,7 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
     const SourceNarrowing known=source_narrowing(ctx,position,binding);
     XrXirTypedBindingAction action;
     if(!source_hir_binding_use(ctx,node,binding,XR_XIR_TYPED_BINDING_TAKE,(SourceValue){0},&action)||
-        !source_query_reference(ctx,position,binding,binding,XR_XIR_SOURCE_READ_WRITE)||
-        !source_query_move_value(ctx,binding->declaration,node))return false;
+        !source_observe_symbol(ctx, position, binding))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,
         {action.location},{0},0,{0}},output)&&source_hir_binding_emitted(ctx,&action,output,before)&&

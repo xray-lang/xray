@@ -359,7 +359,7 @@ static bool source_declaration_scope(SourceContext *ctx, const XrXirDeclarationC
     SourceNominalDeclaration declared;
     if (!source_nominal_declaration(ctx, name->node, &declared)) return false;
     const uint32_t count = (uint32_t)declared.parameter_count;
-    ctx->type_scope = (SourceTypeScope){true, name->node, declared.parameters, count, count ? name->declaration : 0, 0};
+    ctx->type_scope = (SourceTypeScope){true, name->node, declared.parameters, count, 0};
     return true;
 }
 /* A field that cannot be copied in a type that does not say so of itself. */

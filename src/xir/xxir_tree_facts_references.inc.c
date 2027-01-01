@@ -264,7 +264,7 @@ static void facts_member_references(SourceFacts *f, uint32_t module, XrHirId nod
         if (!field || binding->range.line != member->line || binding->range.column != member->column) continue;
         /* One name both selects the field and declares the variable. */
         const uint32_t declared = facts_declaration(f, value->data);
-        FACT_AT(f, declarations, XrXirSourceDeclaration, declared)->target = field;
+        FACT_AT(f, declarations, XrXirTreeFactsDeclaration, declared)->target = field;
         facts_mark(f, range, declared, XR_XIR_SOURCE_MARKER_PATTERN_FIELD_BINDING);
     }
 }
@@ -294,7 +294,7 @@ static void facts_import_references(SourceFacts *f, uint32_t module, const XrHir
             if (!target || target == declared) facts_note_unresolved(f, range, facts_text(f, member->name));
             else (void)facts_refer(f, (FactName){.range = range, .declaration = target, .access = XR_XIR_SOURCE_IMPORT_SELECTOR});
         } else {
-            FACT_AT(f, declarations, XrXirSourceDeclaration, declared)->kind = XR_XIR_SOURCE_MODULE;
+            FACT_AT(f, declarations, XrXirTreeFactsDeclaration, declared)->kind = XR_XIR_SOURCE_MODULE;
         }
         if (local->flags & XR_HIR_DEF_RENAMED) continue;
         facts_mark(f, range, declared, XR_XIR_SOURCE_MARKER_IMPORT_BINDING);

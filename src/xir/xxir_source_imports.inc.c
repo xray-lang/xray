@@ -17,27 +17,6 @@ static XrNameSpan source_import_binding_span(const SourceContext *ctx,const Sour
     }
     return decl->alias_span.line?decl->alias_span:decl->module_name_span;
 }
-static bool source_import_marker(SourceContext *ctx,uint32_t declaration,XrXirSourceRange range,XrXirSourceMarkerRole role) {
-    XrXirSourceMarker *facts=source_query_append(ctx,ctx->syntax.markers,&ctx->syntax.marker_count,
-        &ctx->syntax_marker_capacity,sizeof(*facts));
-    if (!facts)
-        return false;
-    ctx->syntax.markers = facts;
-    XrXirSourceMarker marker={range,declaration,role};
-    return source_copy_bytes(ctx,NULL,&facts[ctx->syntax.marker_count-1],&marker,sizeof(marker));
-}
-static bool source_import_syntax(SourceContext *ctx,const SourceImportStmtForm *decl,int index,uint32_t declaration,XrXirSourceRange range) {
-    if(decl->member_count) {
-        return source_import_member(ctx,decl->row,index).alias||!range.line||
-            source_import_marker(ctx,declaration,range,XR_XIR_SOURCE_MARKER_IMPORT_BINDING);
-    }
-    if(decl->alias_span.line)return true;
-    if(range.line)return source_import_marker(ctx,declaration,range,XR_XIR_SOURCE_MARKER_IMPORT_BINDING);
-    XrNameSpan end=decl->specifier_end;
-    if(!end.line)return true;
-    XrXirSourceRange insertion={ctx->module,end.line,end.column,end.line,end.column};
-    return source_import_marker(ctx,declaration,insertion,XR_XIR_SOURCE_MARKER_IMPORT_IMPLICIT);
-}
 static bool source_import_module(SourceContext *ctx, SourceNode *node, const char *path, uint32_t *module) {
     XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
     if (spec->host) {
@@ -178,25 +157,6 @@ static bool declare_import(SourceContext *ctx, SourceNode *node) {
         if(span.line)range=source_query_name_span(ctx,span,name);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         if (!source_query_declare(ctx, symbol, decl.member_count ? XR_XIR_SOURCE_IMPORT : XR_XIR_SOURCE_MODULE,0,range)) return false;
-        if(!source_import_syntax(ctx,&decl,i,symbol->declaration,range))return false;
     }
     return true;
-}
-static bool source_import_selectors(SourceContext *ctx,SourceName *binding) {
-    SourceName *target=imported_declaration(ctx,binding,binding->imported);
-    if(!target)return false;
-    if (!binding->node || !source_is(binding->node, XR_HIR_NODE_IMPORT))
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source import has no parser declaration");
-    SourceImportStmtForm decl = source_import_stmt_form(ctx, binding->node);
-    for(int i=0;i<decl.member_count;++i) {
-        if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
-        const SourceImportMember member=source_import_member(ctx,decl.row,i);
-        const char *local=member.alias?member.alias:member.name;
-        if(!source_text_same(ctx,binding->node,local,binding->name))continue;
-        if(!member.name_span.line)return true;
-        XrXirSourceRange range=source_query_name_span(ctx,member.name_span,member.name);
-        return ctx->diagnostic.status==XR_XIR_OK&&
-            source_query_target_reference(ctx,range,target->declaration,XR_XIR_SOURCE_IMPORT_SELECTOR);
-    }
-    return source_fail(ctx,binding->node,XR_XIR_BAD_STRUCTURE,"import binding has no parser member");
 }

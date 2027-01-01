@@ -101,18 +101,18 @@ static bool interface_checked_function(const CheckedMathInterface *view, const c
 }
 
 static bool interface_checked_slot(const CheckedMathInterface *view, const XrXirSourceDeclaration *declaration) {
-    if (declaration->mutable || !declaration->type.known) return false;
+    if (declaration->mutable || !declaration->typed) return false;
     for (uint32_t i = 0; i < view->slots->count; ++i) {
         const XrXirSlotFact *fact = &view->slots->rows[i];
         if (same_name(fact->name, fact->name_length, declaration->name))
-            return view->checked->declarations->slots[i].type == declaration->type.type;
+            return view->checked->declarations->slots[i].type == declaration->type;
     }
     return false;
 }
 
 static bool interface_source(const XrXirSourceSnapshot *snapshot, CheckedMathInterface *view) {
     const XrXirSourceView *source = xr_xir_compile_source_snapshot_view(snapshot);
-    if (!source || !source->complete ||
+    if (!source ||
         !xr_xir_builtin_dependencies_compiled(view->checked->declarations, view->root, source)) return false;
     const XrXirSourceModule *root = &view->checked->declarations->modules[view->root];
     uint32_t module = UINT32_MAX;

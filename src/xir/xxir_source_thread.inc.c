@@ -31,39 +31,10 @@ static bool source_thread_spawn_callee(SourceContext *ctx, SourceNode *callee) {
     SourceName *binding = visible_name(ctx, source_variable_form(ctx, module).name);
     return binding && binding->kind == SOURCE_MODULE && source_sys_module(ctx, binding->module);
 }
-static bool source_native_thread_declaration(SourceContext *ctx) {
-    if (ctx->thread_declaration) return true;
-    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_THREAD);
-    if (!source_native_admit(ctx, native)) return false;
-    if (native->parameter_count != 1 || !native->parameter_names || !native->parameter_names[0])
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "Thread declaration requires one value parameter");
-    XrXirSourceQueryModule *modules = source_query_append(ctx, ctx->query.modules,
-        &ctx->query.module_count, &ctx->query_module_capacity, sizeof(*modules));
-    if (!modules) return false;
-    ctx->query.modules = modules; ctx->thread_module = ctx->query.module_count - 1;
-    modules[ctx->thread_module] = (XrXirSourceQueryModule) {native->identity, native->source_path, native->source_fingerprint};
-    SourceName symbol = {0}; symbol.name = source_owned_text(ctx, native->name);
-    if (!symbol.name || !source_query_declare(ctx, &symbol, XR_XIR_SOURCE_TYPE, 0,
-        (XrXirSourceRange) {ctx->thread_module, (int) native->line, (int) native->column,
-            (int) native->line, (int) native->column + 6})) return false;
-    ctx->thread_declaration = symbol.declaration;
-    XrXirConstraint *constraints = source_alloc(ctx, 1, sizeof(*constraints));
-    if (!constraints) return false;
-    *constraints = (XrXirConstraint) {XR_XIR_CONSTRAINT_SENDABLE, NULL, 0};
-    XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
-    record->native_identity = native->id; record->exported = true;
-    record->generic_parameter_count = 1; record->generic_constraints = constraints;
-    SourceName parameter = {0}; parameter.name = source_owned_text(ctx, native->parameter_names[0]);
-    if (!parameter.name || !source_query_declare(ctx, &parameter, XR_XIR_SOURCE_TYPE_PARAMETER,
-        ctx->thread_declaration, (XrXirSourceRange) {ctx->thread_module, 0, 0, 0, 0})) return false;
-    record = (XrXirSourceDeclaration *) &ctx->query.declarations[parameter.declaration - 1];
-    record->type = (XrXirSourceType) {(XrXirType) XR_XIR_TYPE_PARAMETER_BASE, ctx->thread_declaration, true};
-    return true;
-}
 static bool source_thread_type(SourceContext *ctx, SourceNode *node, XrXirType element, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Thread cannot give a value of this type yet");
-    return source_native_thread_declaration(ctx) && source_intern_type(ctx,
+    return source_intern_type(ctx,
         (XrXirTypeNode) {.kind = XR_XIR_TYPE_TASK, .element = element, .result = XR_XIR_NEVER,
             .flags = XR_XIR_TASK_THREAD}, type);
 }
@@ -78,37 +49,11 @@ static bool source_native_thread_type(SourceContext *ctx, SourceTypeRef *ref, Xr
     bool ok = true;
     if (!source_type_ref_form(ctx, ref).children[0] || source_type_kind(source_type_ref_form(ctx, ref).children[0]) != XR_HIR_SYNTAX_NULL) ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
-    if (!ok || !source_thread_type(ctx, NULL, element, type)) return false;
-    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
-    return source_query_target_reference(ctx, range, ctx->thread_declaration, XR_XIR_SOURCE_TYPE_USE);
-}
-static bool source_thread_member_reference(SourceContext *ctx, SourceNode *node, const XrNativeMemberDeclaration *member) {
-    if (!member->id || member->id > sizeof(ctx->thread_members) / sizeof(ctx->thread_members[0]))
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0380: a Thread has no such member");
-    uint32_t slot = member->id - 1;
-    if (!ctx->thread_members[slot]) {
-        XrXirSourceType result;
-        if (!source_native_shape(ctx, ctx->thread_declaration, member->result, &result)) return false;
-        SourceName symbol = {0}; symbol.name = source_owned_text(ctx, member->name);
-        if (!symbol.name || !source_query_declare(ctx, &symbol, XR_XIR_SOURCE_MEMBER, ctx->thread_declaration,
-            (XrXirSourceRange) {ctx->thread_module, (int) member->line, (int) member->column,
-                (int) member->line, (int) (member->column + source_text_size(ctx, member->name))})) return false;
-        ctx->thread_members[slot] = symbol.declaration;
-        const char *signature = source_owned_text(ctx, member->signature);
-        if (!signature) return false;
-        XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
-        record->native_identity = member->id; record->signature = signature;
-        record->type = result;
-        record->exported = true;
-        record->generic_parent = ctx->thread_declaration; record->generic_parent_count = 1;
-    }
-    return source_query_target_token_reference(ctx, node, ctx->thread_members[slot],
-        member->is_method ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ);
+    return ok && source_thread_type(ctx, NULL, element, type);
 }
 /* join waits for the body and gives its result, or raises its panic; done
  * says whether the body has ended. Neither suspends. */
 static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceValue receiver, bool method, SourceValue *value) {
-    if (!source_native_thread_declaration(ctx)) return false;
     SourceNode *name_node = method ? source_call_expr_form(ctx, node).callee : node;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_THREAD);
     const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, name_node).name);
@@ -125,7 +70,7 @@ static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceVal
     } else if (member->operation == XR_NATIVE_OPERATION_THREAD_DONE) {
         op.op = XR_XIR_THREAD_DONE; op.type = XR_XIR_BOOL;
     } else return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member operation identity is invalid");
-    return source_recipe_record(ctx, op, value) && source_thread_member_reference(ctx, name_node, member);
+    return source_recipe_record(ctx, op, value);
 }
 /* sys.Thread.spawn(body) starts body on a thread of its own. The body is a
  * function value that takes no arguments, such as a function literal, or a

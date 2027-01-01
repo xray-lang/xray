@@ -37,7 +37,7 @@ static XrXirStatus source_debug_throw_validate(SourceQueryCopy *copy,
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapshot *snapshot,
     const XrXirSourceDebugView *debug,const XrXirModule *module) {
-    if (!snapshot || snapshot->debug_ready || !debug || !module || !snapshot->view.complete ||
+    if (!snapshot || snapshot->debug_ready || !debug || !module ||
         debug->function_count!=module->function_count ||
         (debug->function_count && (!debug->functions || !module->functions)) ||
         (!!debug->global_count != !!debug->globals) ||
@@ -53,15 +53,14 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
              global->declaration<=debug->globals[g-1].declaration))) return XR_XIR_BAD_STRUCTURE;
         const XrXirSourceDeclaration *declaration=&snapshot->view.declarations[global->declaration-1];
         const XrXirSlot *slot=&module->declarations->slots[global->slot];
-        if (declaration->kind!=XR_XIR_SOURCE_BINDING || declaration->parent || !declaration->type.known ||
+        if (declaration->kind!=XR_XIR_SOURCE_BINDING || declaration->parent || !declaration->typed ||
             declaration->range.module>=snapshot->view.module_count || slot->module>=module->declarations->module_count ||
             slot->mutable>1 || declaration->mutable!=!!slot->mutable ||
-            declaration->type.type!=slot->type) return XR_XIR_BAD_STRUCTURE;
+            declaration->type!=slot->type) return XR_XIR_BAD_STRUCTURE;
         const XrXirSourceModule *owner=&module->declarations->modules[slot->module];
         const char *identity=snapshot->view.modules[declaration->range.module].identity;
-        size_t bytes=query_length(&copy,identity);
-        if (!((&copy)->status == XR_XIR_OK)) return copy.status;
-        if (!bytes || !owner->name || bytes-1!=owner->name_length || memcmp(identity,owner->name,bytes-1)) return XR_XIR_BAD_STRUCTURE;
+        if (!identity || !owner->name || strlen(identity)!=owner->name_length ||
+            memcmp(identity,owner->name,owner->name_length)) return XR_XIR_BAD_STRUCTURE;
     }
     size_t point_count=0,binding_count=0;
     for (uint32_t f=0;f<debug->function_count;++f) {

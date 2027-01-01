@@ -20,7 +20,7 @@
 #include <string.h>
 
 struct XlspSourceBindings {
-    XrXirSourceSnapshot **snapshots; // Of each program
+    XrXirTreeFacts **snapshots; // Of each program
     size_t **documents;              // Of each program, for each of its modules
     size_t count;
     char **paths;                    // Of each document
@@ -30,7 +30,7 @@ struct XlspSourceBindings {
 XR_FUNC void xlsp_source_bindings_free(XlspSourceBindings *owner) {
     if (!owner) return;
     for (size_t i = 0; i < owner->count; ++i) {
-        if (owner->snapshots) xr_xir_compile_source_snapshot_free(owner->snapshots[i]);
+        if (owner->snapshots) xr_xir_tree_facts_free(owner->snapshots[i]);
         if (owner->documents) xr_compile_resources_free(owner->documents[i]);
     }
     for (size_t i = 0; i < owner->document_count; ++i) {
@@ -46,24 +46,24 @@ XR_FUNC void xlsp_source_bindings_free(XlspSourceBindings *owner) {
 XR_FUNC size_t xlsp_source_bindings_count(const XlspSourceBindings *owner) {
     return owner ? owner->count : 0;
 }
-static XrXirSourceSnapshot *bindings_snapshot(const XlspSourceBindings *owner, size_t program) {
+static XrXirTreeFacts *bindings_snapshot(const XlspSourceBindings *owner, size_t program) {
     return owner && program < owner->count ? owner->snapshots[program] : NULL;
 }
-XR_FUNC const XrXirSourceView *xlsp_source_bindings_view(const XlspSourceBindings *owner, size_t program) {
-    return xr_xir_compile_source_snapshot_view(bindings_snapshot(owner, program));
+XR_FUNC const XrXirTreeFactsView *xlsp_source_bindings_view(const XlspSourceBindings *owner, size_t program) {
+    return xr_xir_tree_facts_view(bindings_snapshot(owner, program));
 }
 XR_FUNC const XrXirSourceSyntaxView *xlsp_source_bindings_syntax(const XlspSourceBindings *owner, size_t program) {
-    return xr_xir_compile_source_snapshot_syntax(bindings_snapshot(owner, program));
+    return xr_xir_tree_facts_syntax(bindings_snapshot(owner, program));
 }
 XR_FUNC const XrXirSourceCalls *xlsp_source_bindings_calls(const XlspSourceBindings *owner, size_t program) {
-    return xr_xir_compile_source_snapshot_calls(bindings_snapshot(owner, program));
+    return xr_xir_tree_facts_calls(bindings_snapshot(owner, program));
 }
 XR_FUNC const XrXirSourceTypeFacts *xlsp_source_bindings_types(const XlspSourceBindings *owner, size_t program) {
-    return xr_xir_compile_source_snapshot_type_facts(bindings_snapshot(owner, program));
+    return xr_xir_tree_facts_types(bindings_snapshot(owner, program));
 }
 XR_FUNC const char *xlsp_source_bindings_path(const XlspSourceBindings *owner,size_t index){return owner&&index<owner->document_count?owner->paths[index]:NULL;}
 XR_FUNC size_t xlsp_source_bindings_document(const XlspSourceBindings *owner, size_t program, uint32_t module) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(owner, program);
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(owner, program);
     return view && module < view->module_count ? owner->documents[program][module] : SIZE_MAX;
 }
 static const XlspSourceLines *bindings_lines(const XlspSourceBindings *owner,size_t index){return owner&&index<owner->document_count?owner->lines[index]:NULL;}
@@ -136,18 +136,19 @@ static XrXirStatus bindings_document(BindingsBuild *build, XlspSourceBindings *o
     if (!xlsp_source_corpus_starts(build->corpus, index)) build->overlays[build->shared++] = *overlay;
     return bindings_path_copy(resources, xr_source_authority_source_path(build->authorities[index]), &owner->paths[index]);
 }
-static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXirSourceSnapshot **output) {
+static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXirTreeFacts **output) {
     XrSourceAuthority *authority = build->authorities[document];
     const XrProject *project = xr_source_authority_project(authority);
     XrXirSourceRequest request = {build->session, xr_source_authority_source_path(authority),
         xr_source_authority_entry(authority), build->context, build->library.path, xr_source_authority_lockfile(authority),
         XR_XIR_PROGRAM, NULL, xr_xir_target_host()};
     build->overlays[build->shared] = *xr_source_authority_overlay(authority);
-    XrXirSourceCorpusRequest corpus = {&request, build->overlays, build->shared + 1, project ? project->native_plan : NULL, NULL};
+    const XrXirSourceCorpusRequest corpus = {.entry = &request, .overlays = build->overlays,
+        .overlay_count = build->shared + 1, .native_package = project ? project->native_plan : NULL};
     return xr_xir_compile_source_query_corpus(&corpus, output, NULL);
 }
 static XrXirStatus bindings_match(BindingsBuild *build, XlspSourceBindings *owner, size_t program) {
-    const XrXirSourceView *view = xlsp_source_bindings_view(owner, program);
+    const XrXirTreeFactsView *view = xlsp_source_bindings_view(owner, program);
     const size_t count = view->module_count ? view->module_count : 1;
     XrXirStatus status = bindings_array(build->context->resources, count, sizeof(size_t), &owner->documents[program]);
     for (uint32_t m = 0; m < view->module_count && status == XR_XIR_OK; ++m) {

@@ -79,9 +79,6 @@ static bool source_function_copyable(SourceContext *ctx, uint32_t index) {
         if (!source_copyable_parameters(ctx, function->parameters[p], false, promised, count, 0)) return false;
     generic->constraints = source_copyable_constraints(ctx, generic->constraints, promised, count);
     if (!generic->constraints) return false;
-    const uint32_t declaration = ctx->bodies[index].declaration;
-    XrXirSourceDeclaration *record = declaration ? (XrXirSourceDeclaration *)&ctx->query.declarations[declaration - 1] : NULL;
-    if (record && record->generic_parameter_count == count) record->generic_constraints = generic->constraints;
     source_retire_array(ctx, promised);
     return true;
 }
@@ -100,11 +97,6 @@ static bool source_interface_method_copyable(SourceContext *ctx, uint32_t interf
         if (!source_copyable_parameters(ctx, signature->parameters[p].type, false, promised, count, 0)) return false;
     method->constraints = source_copyable_constraints(ctx, method->constraints, promised + outer, own);
     if (!method->constraints) return false;
-    const uint32_t declaration = ctx->interface_member_declarations[interface] ? ctx->interface_member_declarations[interface][member] : 0;
-    XrXirSourceDeclaration *record = declaration ? (XrXirSourceDeclaration *)&ctx->query.declarations[declaration - 1] : NULL;
-    for (uint32_t p = 0; p < outer; ++p) promised[p] = false;
-    if (record && record->generic_parameter_count == count)
-        record->generic_constraints = source_copyable_constraints(ctx, record->generic_constraints, promised, count);
     source_retire_array(ctx, promised);
     return ctx->diagnostic.status == XR_XIR_OK;
 }

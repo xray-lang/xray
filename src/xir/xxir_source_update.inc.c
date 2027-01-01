@@ -104,7 +104,7 @@ static bool source_compound(SourceContext *ctx, SourceNode *node) {
     XrXirTypedBindingAction qualification;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_COMPOUND,(SourceValue){0},&qualification)||
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;
-    if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ_WRITE)) return false;
+    if (!source_observe_symbol(ctx, node, symbol)) return false;
     SourceValue left, right, result;
     bool shift = assignment.operation == XR_HIR_SHIFT_LEFT || assignment.operation == XR_HIR_SHIFT_RIGHT;
     if (!source_binding_read(ctx, symbol, &left) || !source_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : symbol->type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : symbol->type, false}, &right) ||
@@ -155,9 +155,9 @@ static bool source_string_append_scalar_query(SourceContext *ctx, SourceNode *no
     for (int i = 0; i < source_template_str_form(ctx, node).part_count; ++i) {
         SourceNode *part = source_template_str_form(ctx, node).parts[i];
         if (source_is(part, XR_HIR_NODE_STRING) && !source_literal_form(ctx, part).string_length &&
-            !source_query_expression(ctx, part, XR_XIR_STRING)) return false;
+            !source_observe_value(ctx, part, XR_XIR_STRING)) return false;
     }
-    return source_query_expression(ctx, node, XR_XIR_STRING);
+    return source_observe_value(ctx, node, XR_XIR_STRING);
 }
 /* A name that was given `ref` is appended to in place when it stands for a
  * whole variable. A part of a value is read, extended and stored. */
@@ -206,10 +206,10 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
         XrXirTypedBindingAction assignment;
         if (!source_hir_binding_use(ctx, node, symbol, XR_XIR_TYPED_BINDING_ASSIGN, (SourceValue){0}, &assignment) ||
             !source_hir_binding_emitted(ctx, &assignment, NULL, ctx->bodies[ctx->function].count) ||
-            !source_query_reference(ctx, left, symbol, symbol, XR_XIR_SOURCE_READ) ||
-            !source_query_expression(ctx, left, XR_XIR_STRING)) return false;
+            !source_observe_symbol(ctx, left, symbol) ||
+            !source_observe_value(ctx, left, XR_XIR_STRING)) return false;
     }
-    if (!source_query_reference(ctx, node, symbol, symbol, left ? XR_XIR_SOURCE_WRITE : XR_XIR_SOURCE_READ_WRITE) ||
+    if (!source_observe_symbol(ctx, node, symbol) ||
         !source_binding_root(ctx, symbol, &cell)) return false;
     SourceNode *scalar = source_string_append_scalar(ctx, right);
     if (scalar) {
@@ -218,12 +218,12 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
             return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_STRING_APPEND, XR_XIR_UNIT,
                 {cell.id, suffix.id}, {0}, 1, {0}}, NULL) &&
                 source_string_append_scalar_query(ctx, right) &&
-                (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&
-                source_query_expression(ctx, node, XR_XIR_STRING);
+                (!concat || source_observe_value(ctx, concat, XR_XIR_STRING)) &&
+                source_observe_value(ctx, node, XR_XIR_STRING);
     }
     return source_expression(ctx, right, (SourceExpectedType){true, XR_XIR_STRING, false}, &suffix) &&
         source_recipe_record(ctx, (XrXirInstruction){XR_XIR_STRING_APPEND, XR_XIR_UNIT,
             {cell.id, suffix.id}, {0}, 0, {0}}, NULL) &&
-        (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&
-        source_query_expression(ctx, node, XR_XIR_STRING);
+        (!concat || source_observe_value(ctx, concat, XR_XIR_STRING)) &&
+        source_observe_value(ctx, node, XR_XIR_STRING);
 }

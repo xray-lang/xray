@@ -21,15 +21,14 @@ static bool source_atomic_construct(SourceContext *ctx,SourceNode *node,SourceNo
     if (!input || source_native_type_shadowed(ctx,"Atomic"))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this name does not stand for the built-in Atomic here");
     const XrNativeTypeDeclaration *native=source_native_find(ctx,"Atomic");
-    if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || !source_native_atomic_declaration(ctx))
+    if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic declaration authority is not admitted");
     SourceValue initial={0};XrXirType type=XR_XIR_UNIT;
     if (!source_expression(ctx,input,expected,&initial) ||
         (expected.present && initial.type!=expected.type)) return false;
     if (!source_atomic_prove(ctx,node,initial.type,XR_XIR_CONSTRAINT_ATOMIC_VALUE) ||
         !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ATOMIC,.element=initial.type},&type)) return false;
-    return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ATOMIC_NEW,.type=type,.args={initial.id,0}},value) &&
-        source_query_target_token_reference(ctx,node,ctx->atomic_declaration,XR_XIR_SOURCE_CALL);
+    return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ATOMIC_NEW,.type=type,.args={initial.id,0}},value);
 }
 static bool source_atomic_inferred_construct(SourceContext *ctx,SourceNode *node,
     SourceExpectedType context,SourceValue *value) {
@@ -69,39 +68,8 @@ static XrXirOp source_atomic_operation(XrNativeOperation operation) {
     default:return XR_XIR_INVALID;
     }
 }
-static bool source_atomic_member_reference(SourceContext *ctx,SourceNode *node,
-    const XrNativeMemberDeclaration *member) {
-    if (!member->id || member->id>10)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Atomic member identity is invalid");
-    uint32_t index=member->id-1;
-    if (!ctx->atomic_members[index]) {
-        SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
-        if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->atomic_declaration,
-            (XrXirSourceRange){ctx->atomic_module,(int)member->line,(int)member->column,
-                (int)member->line,(int)member->column+(int)source_text_size(ctx,member->name)})) return false;
-        ctx->atomic_members[index]=symbol.declaration;
-        XrXirSourceType *parameters=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameters)) : NULL;
-        if (member->parameter_count && !parameters) return false;
-        for (uint32_t p=0;p<member->parameter_count;++p) {
-            if (!source_native_shape(ctx,ctx->atomic_declaration,member->parameters[p].type,&parameters[p])) return false;
-            /* A memory order that may be left out is asked for as an optional. */
-            if (member->parameters[p].optional &&
-                !source_nullable_type(ctx,parameters[p].type,&parameters[p].type)) return false;
-        }
-        XrXirSourceType result;
-        if (!source_native_shape(ctx,ctx->atomic_declaration,member->result,&result)) return false;
-        XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
-        record->native_identity=member->id;record->signature=source_owned_text(ctx,member->signature);
-        if (!record->signature) return false;
-        record->exported=true;record->parameters=parameters;record->parameter_count=member->parameter_count;
-        record->type=result;
-        record->generic_parent=ctx->atomic_declaration;record->generic_parent_count=1;
-    }
-    return source_query_target_token_reference(ctx,node,ctx->atomic_members[index],XR_XIR_SOURCE_CALL);
-}
 static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (!source_native_atomic_declaration(ctx)) return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ATOMIC);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     XrXirOp operation=member ? source_atomic_operation(member->operation) : XR_XIR_INVALID;
@@ -141,6 +109,5 @@ static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue r
         fields[0]=(XrXirCallableParameter){element,0,0};fields[1]=(XrXirCallableParameter){XR_XIR_BOOL,0,0};
         if (!source_hir_tuple_type(ctx,fields,2,&result)) return false;
     }
-    return source_recipe_group(ctx,(XrXirInstruction){.op=operation,.type=result},operands,(uint32_t)call.arg_count+1,value) &&
-        source_atomic_member_reference(ctx,node,member);
+    return source_recipe_group(ctx,(XrXirInstruction){.op=operation,.type=result},operands,(uint32_t)call.arg_count+1,value);
 }

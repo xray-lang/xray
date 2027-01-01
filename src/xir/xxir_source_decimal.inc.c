@@ -30,8 +30,7 @@ static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrX
         XR_NATIVE_DECLARATION_INTEGER : scalar == XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN : XR_NATIVE_DECLARATION_FLOAT);
     if (!source_native_admit(ctx, native)) return false;
     const XrNativeMemberDeclaration *member = source_native_member(ctx, native, access.name);
-    const uint32_t owner = member ? source_primitive_declaration(ctx, native) : 0;
-    if (!owner || !source_query_target_token_reference(ctx, access.object, owner, XR_XIR_SOURCE_READ)) return false;
+    if (!member) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "a conversion from text has no declaration");
     if (member->function) return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
     const XrXirType text = XR_XIR_STRING;
     SourceValue input;
@@ -40,7 +39,6 @@ static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrX
     return source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.parameters = &text, .minimum = 1, .maximum = 1,
             .values = &input, .supplied = &supplied, .diagnostic = "tryParse takes one string",
             .native_owner = native->id}) &&
-        source_primitive_member_reference(ctx, call.callee, native, member) &&
         source_nullable_type(ctx, scalar, &result) &&
         source_recipe_record(ctx, (XrXirInstruction){scalar == XR_XIR_I64 ? XR_XIR_I64_TRY_PARSE :
             scalar == XR_XIR_BOOL ? XR_XIR_BOOL_TRY_PARSE : XR_XIR_F64_TRY_PARSE, result, {input.id}, {0}, 0, {0}}, value);

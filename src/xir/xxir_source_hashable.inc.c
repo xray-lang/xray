@@ -11,7 +11,7 @@ static bool source_hashable_owner_marker(SourceContext *ctx,SourceName *owner,co
     if(!source_nominal_declaration(ctx,owner->node,&declaration))return false;
     ctx->module=owner->module;
     ctx->type_scope=(SourceTypeScope){true,owner->node,declaration.parameters,
-        (uint32_t)declaration.parameter_count,declaration.parameter_count?owner->declaration:0,0};
+        (uint32_t)declaration.parameter_count,0};
     bool marker=source_hashable_marker(ctx,ref);
     ctx->type_scope=scope;ctx->module=module;return marker;
 }
@@ -71,7 +71,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         if(!source_nominal_declaration(ctx,owner->node,&declaration))return false;
         ctx->module=owner->module;
         ctx->type_scope=(SourceTypeScope){true,owner->node,declaration.parameters,
-            (uint32_t)declaration.parameter_count,declaration.parameter_count?owner->declaration:0,0};
+            (uint32_t)declaration.parameter_count,0};
         for(int i=0;i<declaration.interface_count;++i)
             if(source_hashable_marker(ctx,declaration.interfaces[i]))required[d]=true;
         SourceName *hash=find_name(ctx,ctx->nominal_methods[d],"hash");

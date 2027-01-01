@@ -117,8 +117,7 @@ static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uin
     return !reason || source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, reason);
 }
 static SourceTypeScope source_class_scope(const SourceName *symbol,const SourceClassDeclForm *syntax) {
-    return (SourceTypeScope){true,symbol->node,syntax->type_params,(uint32_t)syntax->type_param_count,
-        syntax->type_param_count?symbol->declaration:0,0};
+    return (SourceTypeScope){true,symbol->node,syntax->type_params,(uint32_t)syntax->type_param_count,0};
 }
 static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,SourceClassDeclForm *syntax) {
     if(!syntax->super_name)return NULL;

@@ -16,7 +16,6 @@
 #include "xir/xxir_library_catalog.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_source_corpus.h"
-#include "xir/xxir_source_calls.h"
 #include "types/xty_pool.h"
 #include "shared/xr_core_intrinsic.h"
 #include <stdio.h>
@@ -310,7 +309,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     XrXirSourceRequest request = {.session=session, .entry_path=entry, .authority=authority,
         .context=&compile, .stdlib_path=XR_STRICT_SUSPEND_COLD_STDLIB, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     XrModuleOverlayInput input = {*authority, "observed.xr", entry, source, sizeof(source)-1};
-    XrXirSourceCorpusRequest corpus={&request, &input, 1};
+    XrXirSourceCorpusRequest corpus={.entry=&request, .overlays=&input, .overlay_count=1, .observe=true};
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
     XrXirStatus status = xr_xir_compile_source_check_corpus(&corpus, &result, &diagnostic, NULL);
@@ -318,27 +317,25 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     if (status != XR_XIR_OK) fprintf(stderr,"expectation corpus %u: %s\n",(unsigned)status,diagnostic.message);
     CHECK(status == XR_XIR_OK);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
-    const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(result.snapshot);
-    CHECK(view && calls);
+    const XrXirSourceObserved *known=xr_xir_compile_source_snapshot_observed(result.snapshot);
+    CHECK(view && known);
     uint32_t seen=0;
-    for (uint32_t i=0; i<calls->count; ++i) {
-        const XrXirSourceCall *call=&calls->items[i];
-        uint32_t target=view->references[call->reference].target;
+    for (uint32_t i=0; i<known->call_count; ++i) {
+        const XrXirObservedCall *call=&known->calls[i];
         /* The library function that makes a failure's message has calls too. */
-        const char *path=view->modules[call->range.module].path;
+        const char *path=view->modules[call->at.module].path;
         size_t bytes=path ? strlen(path) : 0;
-        if (!target || bytes<sizeof(observed) || strcmp(path+bytes-(sizeof(observed)-1),observed)) continue;
-        const XrXirSourceDeclaration *decl=&view->declarations[target-1];
+        if (!call->target || bytes<sizeof(observed) || strcmp(path+bytes-(sizeof(observed)-1),observed)) continue;
+        const XrXirSourceDeclaration *decl=&view->declarations[call->target-1];
         if (decl->kind!=XR_XIR_SOURCE_INTRINSIC || !decl->native_identity) continue;
         const XrCoreIntrinsicDesc *intrinsic=xr_core_intrinsic_by_id((XrCoreBuiltinId)decl->native_identity);
-        CHECK(intrinsic && decl->parameter_count==intrinsic->max_arity &&
-            call->signature.parameter_count==intrinsic->max_arity && call->argument_binding_known &&
-            call->argument_count && call->argument_count<=intrinsic->max_arity);
+        CHECK(intrinsic && call->argument_count && call->argument_count<=intrinsic->max_arity);
         if (intrinsic->id==XR_CORE_BUILTIN_EXPECT_EQUAL)
-            CHECK(call->argument_count==2 && call->argument_formals[0]==1 && call->argument_formals[1]==0);
+            CHECK(call->argument_count==2 && call->formals[0]==1 && call->formals[1]==0);
         ++seen;
     }
-    CHECK(seen==7);
+    /* `assert` is an instruction of its own, not a call of a declared function. */
+    CHECK(seen==6);
     xr_xir_compile_source_result_free(&result);
     xr_compile_resources_release(compile.resources);
 }

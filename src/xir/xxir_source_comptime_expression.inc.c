@@ -99,7 +99,6 @@ static bool source_comptime_thunk(SourceContext *ctx,SourceNode *node,SourceExpe
     /* A genuine lexical helper inherits the declaration's symbolic binders.
      * Ordinary specialization closes them before any evaluator admission. */
     ctx->bodies[f].type_owner=ctx->bodies[outer].type_owner;
-    ctx->bodies[f].generic_owner=ctx->bodies[outer].generic_owner;
     ctx->bodies[f].type_parameters=ctx->bodies[outer].type_parameters;
     ctx->bodies[f].type_parameter_count=ctx->bodies[outer].type_parameter_count;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -111,14 +110,12 @@ static bool source_comptime_thunk(SourceContext *ctx,SourceNode *node,SourceExpe
     SourceName declaration={.name=name,.node=node};
     bool ok=source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,ctx->bodies[outer].declaration,source_query_range(ctx,node,NULL));
     ctx->bodies[f].declaration=declaration.declaration;
-    if (ok) ok=source_query_syntax_role(ctx,declaration.declaration,XR_XIR_SOURCE_SYNTAX_CLOSURE,0);
     if (ok) ok=source_comptime_body(ctx,node,expected);
     bool open=false;
     if (ok) ok=source_comptime_open_body(ctx,f,&open);
     if (ok && !open) {
         ctx->generics[f].constraints=NULL;ctx->generics[f].parameter_count=0;ctx->generics[f].parameter_kinds=NULL;
     }
-    if (ok) ok=source_query_parameters(ctx,declaration.declaration);
     source_emission_restore(ctx,&saved);
     if (ok) *output=f;
     return ok;

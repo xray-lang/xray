@@ -29,6 +29,3 @@ static void facts_offers(SourceFacts *f) {
                 (XrXirSourceOfferPlace)places[row->place]};
     }
 }
-XR_FUNC const XrXirSourceOffers *xr_xir_compile_source_snapshot_offers(const XrXirSourceSnapshot *snapshot) {
-    return snapshot && snapshot->offers_ready ? &snapshot->offers : NULL;
-}

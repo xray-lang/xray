@@ -39,7 +39,7 @@ static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const Sour
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rest argument differs from its declared element type");
     }
     SourceValue packed={0};
-    if(!source_native_array_declaration(ctx)||!source_recipe_group(ctx,
+    if(!source_recipe_group(ctx,
         (XrXirInstruction){XR_XIR_ARRAY_NEW,array,{0},{0},0,{0}},ordinary>first?values+first:NULL,ordinary-first,&packed))return false;
     if(plan->rest_array!=UINT32_MAX) {
         if(plan->rest_array+1!=count)

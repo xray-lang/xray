@@ -92,7 +92,7 @@ static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
         bool joined = conversion->argument == XR_XIR_TYPED_ARGUMENT_BOUND &&
             argument && argument->syntax == node && (source_is(node, XR_HIR_NODE_CONDITIONAL) ||
                 (argument->parent && source_is(argument->parent->syntax, XR_HIR_NODE_CONDITIONAL)));
-        if (!source_query_expression(ctx, node, joined ? conversion->declared_bound : value->type)) return false;
+        if (!source_observe_value(ctx, node, joined ? conversion->declared_bound : value->type)) return false;
     }
     value->static_type = own;
     return ctx->diagnostic.status == XR_XIR_OK;

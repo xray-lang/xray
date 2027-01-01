@@ -165,8 +165,7 @@ static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
     XrXirInstruction op = {XR_XIR_CALL_REQUIREMENT,callable.result,{0},{0},
         xr_xir_requirement(application.declaration,selected.member),{0}};
     ok = source_type_arguments(ctx,node,substitution.types,substitution.count,&op) &&
-        source_query_target_token_reference(ctx,call.callee,
-            ctx->interface_member_declarations[application.declaration][selected.member],XR_XIR_SOURCE_CALL) &&
+        source_observe_token(ctx, call.callee, ctx->interface_member_declarations[application.declaration][selected.member]) &&
         source_hir_call_group(ctx,plan.signature,op,arguments,value);
 done:
     return ok;

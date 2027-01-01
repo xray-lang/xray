@@ -65,7 +65,7 @@ static bool source_comptime_evaluate_library(SourceContext *ctx,const XrXirArtif
     if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"library CTFE input failed current checking");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceContext program={0};program.request=ctx->request;program.compile=ctx->compile;program.target=ctx->target;program.graph=ctx->graph;program.tree=ctx->tree;program.linkage_kind=XR_XIR_PROGRAM;
-    program.call_observations=ctx->call_observations;
+    program.observe=ctx->observe;
     source_comptime_inherit_module_owners(&program, ctx);
     program.remaining_blocks=ctx->remaining_blocks;program.remaining_instructions=ctx->remaining_instructions;
     XrXirSourceResult output={0};source_construct(&program,&output);

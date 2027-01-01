@@ -60,10 +60,7 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         XrXirSourceRange range = {ctx->module, source_parameter_form(ctx, param).line, source_parameter_form(ctx, param).column, source_parameter_form(ctx, param).line, 0};
         if (source_parameter_form(ctx, param).column > 0 && source_text_size(ctx, source_parameter_form(ctx, param).name) <= (size_t)(INT_MAX - source_parameter_form(ctx, param).column))
             range.end_column = source_parameter_form(ctx, param).column + (int)source_text_size(ctx, source_parameter_form(ctx, param).name);
-        if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range) ||
-            /* A mode that comes from the place has no word in the source. */
-            (source_parameter_form(ctx, param).mode_span.line > 0 &&
-                !source_query_mode(ctx, symbol->declaration, mode, source_parameter_form(ctx, param).mode_span))) return false;
+        if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range)) return false;
         if(!source_hir_parameter_declared(ctx,symbol))return false;
         source_query_binding_type(ctx, symbol);
         parameters[i] = (XrXirCallableParameter){physical, mode,

@@ -49,7 +49,7 @@ static bool source_generator_named_factory(SourceContext *ctx,SourceName *method
         return source_fail(ctx,original->node,XR_XIR_BUDGET,"generator method factory capacity exhausted");
     SourceFunction *body=&ctx->bodies[factory];
     body->node=original->node;body->module=original->module;body->type_owner=original->type_owner;
-    body->generic_owner=original->generic_owner;body->type_parameters=original->type_parameters;
+    body->type_parameters=original->type_parameters;
     body->type_parameter_count=original->type_parameter_count;body->parameters=original->parameters;
     body->declaration=method->declaration;
     ctx->generics[factory]=ctx->generics[producer];
@@ -73,7 +73,6 @@ static bool source_generator_named_factory(SourceContext *ctx,SourceName *method
     method->index=factory;
     uint32_t outer=ctx->function;bool returned=ctx->returned;
     ctx->function=factory;ctx->returned=false;
-    if(!source_query_parameters(ctx,method->declaration)) return false;
     uint32_t count=ctx->functions[factory].parameter_count,generic=ctx->generics[factory].parameter_count;
     SourceValue *arguments=count ? source_alloc(ctx,count,sizeof(*arguments)) : NULL;
     XrXirType *types=generic ? source_alloc(ctx,generic,sizeof(*types)) : NULL;

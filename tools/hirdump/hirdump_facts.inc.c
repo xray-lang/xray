@@ -4,11 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * hirdump_facts.inc.c - What a check tells editors and debuggers
+ * hirdump_facts.inc.c - What a check tells later stages and debuggers
  *
  * KEY CONCEPT:
  *   The checked code of a program says nothing about positions. A digest of
- *   the declarations, references, calls and statement positions beside it
+ *   the declarations, names, calls and statement positions beside it
  *   shows a compiler that moved one of them.
  */
 
@@ -36,54 +36,31 @@ static void fact_range(FactSink *sink, const XrXirSourceRange *range) {
     fact(sink, " %u:%d:%d-%d:%d", range->module, range->line, range->column, range->end_line, range->end_column);
 }
 
-static void fact_declarations(FactSink *sink, const XrXirSourceView *source, const XrXirSourceSyntaxView *syntax) {
+static void fact_declarations(FactSink *sink, const XrXirSourceView *source) {
     for (uint32_t d = 0; d < source->declaration_count; ++d) {
         const XrXirSourceDeclaration *row = &source->declarations[d];
-        fact(sink, "declaration %u in %u to %u kind %d %s type %u/%u/%d mutable %d exported %d flags %u generic %u/%u/%u",
-            row->id, row->parent, row->target, (int)row->kind, row->name ? row->name : "-", (unsigned)row->type.type,
-            row->type.generic_owner, row->type.known, row->mutable, row->exported, row->flags, row->generic_parent,
-            row->generic_parent_count, row->generic_parameter_count);
+        fact(sink, "declaration %u in %u kind %d %s type %u/%d mutable %d exported %d native %u", d + 1, row->parent,
+            (int)row->kind, row->name ? row->name : "-", (unsigned)row->type, row->typed, row->mutable, row->exported,
+            row->native_identity);
         fact_range(sink, &row->range);
-        for (uint32_t p = 0; p < row->parameter_count; ++p)
-            fact(sink, " (%u %s %u)", (unsigned)row->parameters[p].type,
-                row->parameter_names && row->parameter_names[p] ? row->parameter_names[p] : "-",
-                row->parameter_modes ? row->parameter_modes[p] : 0u);
-        fact(sink, "\n");
-    }
-    for (uint32_t r = 0; r < source->reference_count; ++r) {
-        const XrXirSourceReference *row = &source->references[r];
-        fact(sink, "reference %u to %u access %d", row->declaration, row->target, (int)row->access);
-        fact_range(sink, &row->range);
-        fact(sink, "\n");
-    }
-    for (uint32_t d = 0; syntax && d < syntax->declaration_count; ++d) {
-        const XrXirSourceDeclarationSyntax *row = &syntax->declarations[d];
-        fact(sink, "syntax %u role %d flags %u", d + 1, (int)row->role, row->flags);
-        fact_range(sink, &row->name);
-        fact(sink, "\n");
-    }
-    for (uint32_t m = 0; syntax && m < syntax->marker_count; ++m) {
-        fact(sink, "marker %u role %d", syntax->markers[m].declaration, (int)syntax->markers[m].role);
-        fact_range(sink, &syntax->markers[m].range);
         fact(sink, "\n");
     }
 }
 
-static void fact_calls(FactSink *sink, const XrXirSourceCalls *calls) {
-    for (uint32_t c = 0; calls && c < calls->count; ++c) {
-        const XrXirSourceCall *row = &calls->items[c];
-        fact(sink, "call %u from %u body %u selected %d", row->reference, row->caller, row->body, row->selection_known);
-        fact_range(sink, &row->range);
-        for (uint32_t a = 0; row->argument_formals && a < row->argument_count; ++a)
-            fact(sink, " %u", row->argument_formals[a]);
+static void fact_observed(FactSink *sink, const XrXirSourceObserved *observed) {
+    for (uint32_t n = 0; observed && n < observed->name_count; ++n) {
+        fact(sink, "name of %u", observed->names[n].target);
+        fact_range(sink, &observed->names[n].at);
         fact(sink, "\n");
     }
-    for (uint32_t d = 0; calls && d < calls->declaration_count; ++d)
-        if (calls->functions[d].known) {
-            fact(sink, "extent %u", d + 1);
-            fact_range(sink, &calls->functions[d].range);
-            fact(sink, "\n");
-        }
+    for (uint32_t c = 0; observed && c < observed->call_count; ++c) {
+        const XrXirObservedCall *row = &observed->calls[c];
+        fact(sink, "call of %u receiver %u", row->target, row->receiver_count);
+        fact_range(sink, &row->at);
+        for (uint32_t a = 0; a < row->argument_count; ++a)
+            fact(sink, " %u", row->formals[a]);
+        fact(sink, "\n");
+    }
 }
 
 static void fact_debug(FactSink *sink, const XrXirSourceDebugView *debug) {
@@ -115,8 +92,8 @@ static void print_facts(const DumpProgram *program, const XrXirSourceSnapshot *s
     uint8_t digest[32];
     char text[2 * sizeof(digest) + 1];
     xr_sha256_init(&sink.hash);
-    fact_declarations(&sink, source, xr_xir_compile_source_snapshot_syntax(snapshot));
-    fact_calls(&sink, xr_xir_compile_source_snapshot_calls(snapshot));
+    fact_declarations(&sink, source);
+    fact_observed(&sink, xr_xir_compile_source_snapshot_observed(snapshot));
     fact_debug(&sink, xr_xir_compile_source_snapshot_debug(snapshot));
     if (sink.print)
         return;

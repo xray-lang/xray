@@ -6,12 +6,6 @@
  *
  * xxir_source_index.inc.c - Type-directed indexing with one receiver
  */
-static bool source_index_map_reference(SourceContext *ctx, SourceNode *node, XrXirType type) {
-    const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
-    uint32_t declaration = 0;
-    return native && source_native_hash_declaration(ctx, native, &declaration) &&
-        source_query_target_token_reference(ctx, node, declaration, XR_XIR_SOURCE_TYPE_USE);
-}
 static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceNode *receiver = source_index_get_form(ctx, node).array, *index = source_index_get_form(ctx, node).index;
     SourceValue container = {0}, key = {0};
@@ -53,7 +47,7 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
             .type=container.type,.base=container.id,.key=key.type,.selector=key.id,.failure="Map index requires its exact key type"},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{container.id,key.id},{0},0,{0}},value)&&
-        source_hir_place_emitted(ctx,&action,value,before)&&source_index_map_reference(ctx,node,container.type);
+        source_hir_place_emitted(ctx,&action,value,before);
 }
 /* The operator of a compound assignment, after its element is read. */
 static bool source_binary_apply(SourceContext *ctx, SourceNode *node, uint32_t operation,
@@ -106,13 +100,13 @@ static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceN
         if (!source_member_place(ctx,receiver,access.object,access.name,3,&member)) return false;
         if (member.type != type)
             return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,"fixed array field type does not match its place");
-        if (!source_query_expression(ctx,receiver,member.type)) return false;
+        if (!source_observe_value(ctx, receiver, member.type)) return false;
     } else {
         binding = *symbol;
         XrXirTypedBindingAction preparation;
         if (!source_hir_binding_use(ctx,node,&binding,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
             !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
-            !source_query_reference(ctx,receiver,&binding,&binding,XR_XIR_SOURCE_READ_WRITE)) return false;
+            !source_observe_symbol(ctx, receiver, &binding)) return false;
     }
 
     XrXirType element = xr_xir_fixed_array_element(&ctx->types,type);
@@ -185,5 +179,5 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node) {
     if(action.operation==XR_XIR_ARRAY_SET)return source_array_set_values(ctx,node,args,&action);
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_group(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},0,{0}},args,3,NULL)&&
-        source_hir_place_emitted(ctx,&action,NULL,before)&&source_index_map_reference(ctx,node,args[0].type);
+        source_hir_place_emitted(ctx,&action,NULL,before);
 }

@@ -150,7 +150,7 @@ static bool source_derived_field_refused(SourceContext *ctx, SourceName *owner, 
     if (source_format(ctx, reason, sizeof(reason), "E0324: cannot derive %s because field '%s' has type",
             order ? "Ord" : "Eq", decl->name) != XR_DIAG_OK)
         return source_fail(ctx, owner->node, XR_XIR_BUDGET, "field name exceeds diagnostic capacity");
-    source_fail_types(ctx, owner->node, XR_XIR_BAD_TYPE, reason, decl->type.type, NULL, decl->type.type);
+    source_fail_types(ctx, owner->node, XR_XIR_BAD_TYPE, reason, decl->type, NULL, decl->type);
     ctx->diagnostic.line = decl->range.line;
     ctx->diagnostic.column = decl->range.column;
     return false;

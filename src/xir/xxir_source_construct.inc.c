@@ -571,6 +571,35 @@ static bool source_range_holds(const XrXirSourceRange *range, uint32_t module, i
         (!range->end_line || line < range->end_line || (line == range->end_line && column < range->end_column));
 }
 
+/* Whether DEFINITION, which a name in the tree leads to, is the function VALUE. A
+ * library was compiled without its text, and then the name has to tell. */
+static bool source_names_function(const SourceContext *ctx, XrHirDefId definition, const SourceFunction *value) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    for (uint32_t step = 0; definition && view->definitions[definition - 1].target && step < 64; ++step)
+        definition = view->definitions[definition - 1].target;
+    if (!definition || !value->declaration) return false;
+    const XrHirDefinition *row = &view->definitions[definition - 1];
+    if (value->node) return row == source_definition(ctx, value->node);
+    const XrXirSourceDeclaration *declaration = &ctx->query.declarations[value->declaration - 1];
+    const char *name = source_tree_text(ctx, row->name);
+    return row->module == declaration->range.module && name && !strcmp(name, declaration->name);
+}
+/* Where a name or a member of the statement at PLACE stands for VALUE, or PLACE. */
+static XrXirSourceRange source_function_name_range(const SourceContext *ctx, const SourceFunction *value, XrXirSourceRange place) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirModule none = {0}, *module = place.module < view->module_count ? &view->modules[place.module] : &none;
+    for (uint32_t i = 0; i < module->node_count; ++i) {
+        const XrHirNode *node = &view->nodes[module->first_node - 1 + i];
+        const XrHirSpan *at = &view->spans[module->first_node - 1 + i];
+        const XrHirDefId definition = node->kind == XR_HIR_NODE_REFERENCE ? node->data :
+            node->kind == XR_HIR_NODE_FIELD && node->member ? view->members[node->member - 1].target : 0;
+        if (definition && source_range_holds(&place, place.module, (int)at->line, (int)at->column) &&
+            source_names_function(ctx, definition, value))
+            return (XrXirSourceRange){place.module, (int)at->line, (int)at->column, (int)at->end_line, (int)at->end_column};
+    }
+    return place;
+}
+
 /* The place of INSTRUCTION inside its statement: what a call calls, or the name
  * or the closure that makes a function value. */
 static XrXirSourceRange source_instruction_position(SourceContext *ctx, uint32_t function, uint32_t instruction) {
@@ -590,12 +619,7 @@ static XrXirSourceRange source_instruction_position(SourceContext *ctx, uint32_t
         found.column = written.column;
         return found;
     }
-    for (uint32_t i = 0; value->declaration && i < ctx->query.reference_count; ++i) {
-        const XrXirSourceReference *name = &ctx->query.references[i];
-        if (name->target == value->declaration &&
-            source_range_holds(&point->range, name->range.module, name->range.line, name->range.column)) return name->range;
-    }
-    return found;
+    return source_function_name_range(ctx, value, found);
 }
 
 /* What a function that may wait or allocate breaks. The caller of this adds why,
@@ -1125,7 +1149,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
      * the declarations refuses is not about the one that was read last. */
     ctx->module = ctx->function = (uint32_t)ctx->graph->entry_index;
     uint32_t first_implicit_stage,last_implicit_stage;
-    if (declarations_ready && source_query_type_uses(ctx) && (!ctx->core_factory || source_core_contract(ctx)) &&
+    if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
         source_implementations_bind(ctx) && source_derived_comparison_fields(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&

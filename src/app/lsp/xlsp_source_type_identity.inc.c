@@ -19,7 +19,7 @@ static void type_identity_text(LspHoverBuilder *b,const char *text) {
     }
     type_identity_bytes(b,text,length);
 }
-static void type_identity_module(LspHoverBuilder *b,const XrXirSourceView *view,uint32_t module) {
+static void type_identity_module(LspHoverBuilder *b,const XrXirTreeFactsView *view,uint32_t module) {
     if(module>=view->module_count){b->status=XR_XIR_BAD_STRUCTURE;return;}
     const XrXirSourceQueryModule *source=&view->modules[module];
     type_identity_text(b,source->identity);type_identity_text(b,source->path);
@@ -32,10 +32,10 @@ static void type_identity_module(LspHoverBuilder *b,const XrXirSourceView *view,
     type_identity_number(b,selected?1:0);
     if(selected){type_identity_text(b,selected->uri);type_identity_number(b,(uint64_t)selected->version);}
 }
-static void type_identity_declaration(LspHoverBuilder *b,const XrXirSourceView *view,uint32_t id) {
+static void type_identity_declaration(LspHoverBuilder *b,const XrXirTreeFactsView *view,uint32_t id) {
     const XrXirSourceSyntaxView *syntax=lsp_syntax(b->snapshot,view);
     if(!id||id>view->declaration_count||!syntax||id>syntax->declaration_count){b->status=XR_XIR_UNRESOLVED;return;}
-    const XrXirSourceDeclaration *declaration=&view->declarations[id-1];
+    const XrXirTreeFactsDeclaration *declaration=&view->declarations[id-1];
     const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[id-1];
     type_identity_module(b,view,declaration->range.module);type_identity_text(b,declaration->name);
     type_identity_number(b,declaration->kind);type_identity_number(b,declaration->native_identity);
@@ -47,7 +47,7 @@ static void type_identity_declaration(LspHoverBuilder *b,const XrXirSourceView *
         type_identity_text(b,fact->type_parameters[i]);
     }
 }
-static void type_identity_nominal(LspHoverBuilder *b,const XrXirSourceView *view,const XrXirTypeNode *node) {
+static void type_identity_nominal(LspHoverBuilder *b,const XrXirTreeFactsView *view,const XrXirTypeNode *node) {
     const XrXirNominalTable *table=view->types->nominals;
     if(!table||!table->declarations||node->nominal.declaration>=table->count){b->status=XR_XIR_BAD_TYPE;return;}
     const XrXirNominalDeclaration *declaration=&table->declarations[node->nominal.declaration];
@@ -106,7 +106,7 @@ static bool type_identity_child(const XrXirTypeNode *node,uint64_t index,XrXirTy
     default:return false;
     }
 }
-static void type_identity_graph(LspHoverBuilder *b,const XrXirSourceView *view,XrXirSourceType source) {
+static void type_identity_graph(LspHoverBuilder *b,const XrXirTreeFactsView *view,XrXirSourceType source) {
     TypeIdentityFrame *stack=NULL;size_t count=0,capacity=0;XrXirType next=source.type;bool push=true;
     while((push||count)&&b->status==XR_XIR_OK) {
         if(push) {
@@ -148,7 +148,7 @@ static void type_identity_graph(LspHoverBuilder *b,const XrXirSourceView *view,X
     }
     xr_compile_resources_free(stack);
 }
-static void type_hint_identity(LspHoverBuilder *b,const XrXirSourceView *view,const XrXirSourceDeclaration *declaration) {
+static void type_hint_identity(LspHoverBuilder *b,const XrXirTreeFactsView *view,const XrXirTreeFactsDeclaration *declaration) {
     if(!declaration->type.known){b->status=XR_XIR_UNRESOLVED;return;}
     type_identity_number(b,1);type_identity_declaration(b,view,declaration->id);
     type_identity_number(b,declaration->type.generic_owner?1:0);

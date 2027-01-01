@@ -55,7 +55,7 @@ static bool source_implementation_applications(SourceContext *ctx) {
         if (!source_nominal_declaration(ctx,owner->node,&declaration)) { ok = false; break; }
         ctx->module = owner->module;
         ctx->type_scope = (SourceTypeScope){true,owner->node,declaration.parameters,
-            (uint32_t)declaration.parameter_count,declaration.parameter_count ? owner->declaration : 0,0};
+            (uint32_t)declaration.parameter_count,0};
         uint32_t first = next;
         for (int i = 0; i < declaration.interface_count && ok; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) {ok=false;break;}

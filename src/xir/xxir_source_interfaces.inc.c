@@ -39,17 +39,13 @@ static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
     XrXirInterfaceDeclaration *record = (XrXirInterfaceDeclaration *)&ctx->interfaces.declarations[symbol->index];
     *record = (XrXirInterfaceDeclaration){{module,(uint32_t)source_text_size(ctx, module)},
         {declaration.name,(uint32_t)source_text_size(ctx, declaration.name)},source_is_exported(ctx, node),constraints,count,NULL,0,NULL,0};
-    if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_TYPE, 0,
-        source_query_range(ctx, node, declaration.name))) return false;
-    XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol->declaration - 1];
-    query->generic_parameter_count = count; query->generic_constraints = constraints;
-    return true;
+    return source_query_declare(ctx, symbol, XR_XIR_SOURCE_TYPE, 0, source_query_range(ctx, node, declaration.name));
 }
 static void source_interface_scope(SourceContext *ctx, SourceName *owner) {
     SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, owner->node);
     ctx->module = owner->module;
     ctx->type_scope = (SourceTypeScope){true,owner->node,declaration.type_params,
-        (uint32_t)declaration.type_param_count,declaration.type_param_count ? owner->declaration : 0,0};
+        (uint32_t)declaration.type_param_count,0};
 }
 static bool source_interface_constraints(SourceContext *ctx) {
     SourceTypeScope saved = ctx->type_scope;
@@ -91,41 +87,7 @@ static bool source_interface_method_scope(SourceContext *ctx, SourceName *owner,
         }
         parameters[p] = parameter;
     }
-    uint32_t identity = ctx->interface_member_declarations[owner->index][member];
-    ctx->type_scope = (SourceTypeScope){true,owner->node,parameters,count,
-        own ? identity : prefix ? owner->declaration : 0,member + 1};
-    return true;
-}
-static bool source_interface_method_query(SourceContext *ctx, SourceName *owner,
-    uint32_t member, const XrXirInterfaceMethod *method) {
-    XrXirType signature = method->signature;
-    const XrXirTypeNode *callable = xr_xir_callable_signature(&ctx->types, signature);
-    if (!callable) return source_fail(ctx, owner->node, XR_XIR_BAD_TYPE, "interface method signature is missing");
-    uint32_t count = callable->parameter_count;
-    XrXirSourceType *parameters = count ? source_alloc(ctx, count, sizeof(*parameters)) : NULL;
-    if (count && !parameters) return false;
-    for (uint32_t p = 0; p < count; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        parameters[p] = source_query_type(ctx, callable->parameters[p].type);
-    }
-    uint32_t id = ctx->interface_member_declarations[owner->index][member];
-    XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)&ctx->query.declarations[id - 1];
-    query->type = source_query_type(ctx, callable->result);
-    query->failure = source_query_type(ctx, callable->element);
-    query->parameters = parameters; query->parameter_count = count;
-    const XrXirInterfaceDeclaration *parent = &ctx->interfaces.declarations[owner->index];
-    uint32_t total = parent->parameter_count + method->own_parameter_count;
-    XrXirConstraint *constraints = total ? source_alloc(ctx,total,sizeof(*constraints)) : NULL;
-    if (total && !constraints) return false;
-    for (uint32_t p = 0; p < total; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        constraints[p] = p < parent->parameter_count ? parent->constraints[p] :
-            method->constraints[p-parent->parameter_count];
-    }
-    query->generic_parent = parent->parameter_count ? owner->declaration : 0;
-    query->generic_parent_count = parent->parameter_count;
-    query->generic_parameter_count = total;
-    query->generic_constraints = constraints;
+    ctx->type_scope = (SourceTypeScope){true,owner->node,parameters,count,member + 1};
     return true;
 }
 static bool source_interface_method(SourceContext *ctx, SourceName *owner,
@@ -145,7 +107,6 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     symbol->kind = SOURCE_INTERFACE; symbol->index = member; symbol->module = owner->module;
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_MEMBER, owner->declaration,
         source_query_range(ctx, node, NULL))) return false;
-    if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD, 0)) return false;
     ctx->interface_member_declarations[owner->index][member] = symbol->declaration;
     if (!source_interface_method_scope(ctx,owner,member)) return false;
     uint32_t own = (uint32_t)method.type_param_count;
@@ -181,7 +142,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     if (method.thread) declared.flags = (declared.flags & ~XR_XIR_CALLABLE_THREAD) | xir_thread_flags(method.thread);
     if (!source_intern_type(ctx, declared, &signature)) return false;
     *output = (XrXirInterfaceMethod){{method.name,(uint32_t)source_text_size(ctx, method.name)},signature,0,own,constraints};
-    return source_interface_method_query(ctx, owner, member, output);
+    return true;
 }
 static bool source_interface_signature(SourceContext *ctx, SourceName *owner) {
     SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, owner->node);

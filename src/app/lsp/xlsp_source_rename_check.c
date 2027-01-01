@@ -90,7 +90,7 @@ static bool rename_text_same(const char *a, const char *b) {
 }
 /* The variable of `{code}` has the field as its target, and that of `{code: x}`
  * has none, while the reference to the field stands there in both. */
-static bool rename_declaration_same(const XrXirSourceDeclaration *a, const XrXirSourceDeclaration *b) {
+static bool rename_declaration_same(const XrXirTreeFactsDeclaration *a, const XrXirTreeFactsDeclaration *b) {
     return a->kind == b->kind && a->parent == b->parent && (a->target == b->target || a->kind == XR_XIR_SOURCE_BINDING) &&
         a->range.module == b->range.module && a->range.line == b->range.line && a->native_identity == b->native_identity;
 }
@@ -102,7 +102,7 @@ static bool rename_reference_same(const XrXirSourceReference *a, const XrXirSour
 typedef struct RenamePair {
     const XlspSourceRename *request;
     size_t program, name;
-    const XrXirSourceView *before, *after;
+    const XrXirTreeFactsView *before, *after;
     const XrXirSourceTypeFacts *known, *left; // The unresolved names of the two
     XlspSourceDetail *detail;
 } RenamePair;
@@ -113,7 +113,7 @@ static bool rename_changes(const RenamePair *w, uint32_t declaration) {
 static bool rename_declarations_same(const RenamePair *w) {
     bool same = w->before->declaration_count == w->after->declaration_count;
     for (uint32_t i = 0; same && i < w->before->declaration_count; ++i) {
-        const XrXirSourceDeclaration *a = &w->before->declarations[i], *b = &w->after->declarations[i];
+        const XrXirTreeFactsDeclaration *a = &w->before->declarations[i], *b = &w->after->declarations[i];
         same = rename_declaration_same(a, b) && (rename_changes(w, i + 1) || rename_text_same(a->name, b->name));
     }
     return same;
@@ -136,12 +136,12 @@ static void rename_say_here(const RenamePair *w, XrXirSourceRange at, const char
 }
 /* Numbers of declarations and modules can have shifted by now. */
 static bool rename_same_meaning(const RenamePair *w, uint32_t before, uint32_t after) {
-    const XrXirSourceDeclaration *a = &w->before->declarations[before - 1], *b = &w->after->declarations[after - 1];
+    const XrXirTreeFactsDeclaration *a = &w->before->declarations[before - 1], *b = &w->after->declarations[after - 1];
     return a->kind == b->kind && a->range.line == b->range.line && a->native_identity == b->native_identity &&
         (rename_changes(w, before) || rename_text_same(a->name, b->name)) &&
         rename_text_same(w->before->modules[a->range.module].identity, w->after->modules[b->range.module].identity);
 }
-static const XrXirSourceReference *rename_next(const XrXirSourceView *view, uint32_t module, uint32_t *at) {
+static const XrXirSourceReference *rename_next(const XrXirTreeFactsView *view, uint32_t module, uint32_t *at) {
     while (*at < view->reference_count && view->references[*at].range.module != module) ++*at;
     return *at < view->reference_count ? &view->references[(*at)++] : NULL;
 }

@@ -61,7 +61,7 @@ static bool source_condition_node(SourceContext *ctx, SourceNode *site, SourceNo
         built = built && source_condition_node(ctx, node, form.right, operand, truth, same, others);
     }
     --ctx->depth;
-    return built && (node->row.flags & XR_HIR_FLAG_SYNTHESIZED || source_query_expression(ctx, node, XR_XIR_BOOL));
+    return built && (node->row.flags & XR_HIR_FLAG_SYNTHESIZED || source_observe_value(ctx, node, XR_XIR_BOOL));
 }
 
 /* Leaves the function in a new block for the time that the condition is `true`.

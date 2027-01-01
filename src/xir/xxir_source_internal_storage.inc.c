@@ -43,10 +43,8 @@ static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTy
     if (!source_intern_type(ctx, node, &owner->type)) return false;
     if (!source_query_declare(ctx, owner, XR_XIR_SOURCE_TYPE, 0, (XrXirSourceRange) {ctx->module, 0, 0, 0, 0}))
         return false;
-    XrXirSourceDeclaration *query =
-        (XrXirSourceDeclaration *) ctx->query.declarations + owner->declaration - 1;
-    query->native_identity = native->id;
-    query->type = (XrXirSourceType) {owner->type, 0, true};
+    ((XrXirSourceDeclaration *) ctx->query.declarations)[owner->declaration - 1].native_identity = native->id;
+    source_query_binding_type(ctx, owner);
     return true;
 }
 static bool source_internal_storage_declare(SourceContext *ctx) {

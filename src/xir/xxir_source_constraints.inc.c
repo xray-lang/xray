@@ -6,8 +6,7 @@
  *
  * xxir_source_constraints.inc.c - Declaration-scoped interface applications
  */
-static SourceName *source_interface_name(SourceContext *ctx, SourceNode *node, const char *name,
-    uint32_t *binding) {
+static SourceName *source_interface_name(SourceContext *ctx, SourceNode *node, const char *name) {
     if (!name || !*name) return NULL;
     int count = 0;
     SourceGenericParameter **parameters = source_type_parameters(ctx, &count);
@@ -27,36 +26,12 @@ static SourceName *source_interface_name(SourceContext *ctx, SourceNode *node, c
         symbol = visible_name(ctx, prefix);
         if (symbol && symbol->kind == SOURCE_MODULE) symbol = imported_declaration(ctx, symbol, dot + 1);
         else symbol = NULL;
-        if (symbol) *binding = symbol->declaration;
     } else {
         symbol = visible_name(ctx, name);
         if (!symbol) symbol=source_prelude_lookup(ctx,name);
-        if (symbol) *binding = symbol->declaration;
         if (symbol && symbol->kind == SOURCE_IMPORT) symbol = imported_declaration(ctx, symbol, symbol->imported);
     }
     return symbol && symbol->kind == SOURCE_INTERFACE ? symbol : NULL;
-}
-static bool source_interface_reference(SourceContext *ctx, const SourceTypeRef *ref,
-    uint32_t binding, uint32_t target) {
-    const XrHirSpan span = source_type_ref_form(ctx, ref).name_span;
-    if (!span.end_line) return true;
-    if (!span.line || !span.column || span.end_column <= span.column || span.end_column > INT_MAX || !binding || !target)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "interface reference token is invalid");
-    XrXirSourceRange range = {ctx->module, (int)span.line, (int)span.column, (int)span.line, (int)span.end_column};
-    /* Constraints can be checked more than once. One written token keeps one
-     * binding/target observation, independently of semantic replay. */
-    for (uint32_t i = 0; i < ctx->query.reference_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrXirSourceReference *existing = &ctx->query.references[i];
-        if (existing->range.module == range.module && existing->range.line == range.line &&
-            existing->range.column == range.column && existing->range.end_line == range.end_line &&
-            existing->range.end_column == range.end_column && existing->declaration == binding &&
-            existing->target == target && existing->access == XR_XIR_SOURCE_TYPE_USE) return true;
-    }
-    XrXirSourceReference *record = source_query_reference_slot(ctx);
-    if (!record) return false;
-    *record = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE, NULL, false};
-    return source_query_syntax_reference(ctx, range);
 }
 static bool source_interface_application(SourceContext *ctx, SourceNode *node,
     const SourceTypeRef *ref, XrXirInterfaceApplication *output) {
@@ -64,10 +39,9 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
         !source_type_ref_form(ctx, ref).name || (source_is_type_name(ref) && source_type_ref_form(ctx, ref).nchildren) ||
         (source_type_ref_form(ctx, ref).nchildren && !source_type_ref_form(ctx, ref).children))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires an explicit named interface");
-    uint32_t binding = 0;
     const SourceTypeRef *outside = ctx->type_reference;
     if (ref->row.line) ctx->type_reference = ref;
-    SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name, &binding);
+    SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name);
     ctx->type_reference = outside;
     if (!symbol) {
         if (ctx->diagnostic.status == XR_XIR_OK && source_text_same(ctx, NULL,
@@ -102,7 +76,9 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
     }
     source_retire_array(ctx,markers);
     *output = (XrXirInterfaceApplication){index, arguments, count};
-    return source_interface_reference(ctx, ref, binding, target);
+    const XrHirSpan at = source_type_ref_form(ctx, ref).name_span;
+    return !at.end_line || source_observe_name(ctx, (XrXirSourceRange){ctx->module, (int)at.line, (int)at.column,
+        (int)at.end_line, (int)at.end_column}, target);
 }
 static bool source_constraint_same(SourceContext *ctx,
     const XrXirInterfaceApplication *a, const XrXirInterfaceApplication *b, bool *same) {

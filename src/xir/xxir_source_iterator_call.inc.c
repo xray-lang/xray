@@ -53,7 +53,7 @@ static bool source_iterator_call(SourceContext *ctx,SourceNode *node,SourceValue
     if(call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator pull requires its declared ordinary arguments");
     const XrNativeMemberDeclaration *member=source_iterator_member(ctx,call.callee,source_member_access_form(ctx, call.callee).name);
-    if(!member || !source_iterator_member_reference(ctx,call.callee,member)) return false;
+    if(!member) return false;
     bool nth=member->operation==XR_NATIVE_OPERATION_ITERATOR_NTH;
     if(call.arg_count!=(nth ? 1 : 0) || (nth && (!call.arguments ||
         (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))))

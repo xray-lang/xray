@@ -23,15 +23,6 @@ typedef struct SourceImportedParameterNames {
     bool present;
 } SourceImportedParameterNames;
 
-/* Query arrays can move. Native member ordinals are local to their parent. */
-typedef struct SourceHashDeclarations {
-    uint32_t module, declaration;
-    uint32_t *members;
-} SourceHashDeclarations;
-typedef struct SourceChannelDeclaration {
-    uint32_t module, declaration, members[7];
-} SourceChannelDeclaration;
-
 
 struct SourceContext {
     XrModuleGraph *graph;
@@ -163,27 +154,17 @@ struct SourceContext {
     SourceLoop *loop;
     SourceTaskScope *task_scope;
     bool returned, has_generics, query_ready;
-    bool call_observations;
-    XrXirSourceSnapshot **facts; /* filled from the program tree, when somebody asks */
+    bool observe; /* a test compares what checking decides with the program tree */
+    XrXirTreeFacts **facts; /* filled from the program tree, when somebody asks */
     XrXirSourceView query;
-    XrXirSourceSyntaxView syntax;
-    XrXirSourceCalls calls;
-    uint32_t call_capacity;
-    uint32_t syntax_declaration_capacity, syntax_reference_capacity, syntax_marker_capacity;
-    uint32_t declaration_capacity, reference_capacity, expression_capacity;
+    XrXirSourceObserved observed;
+    uint32_t observed_names, observed_values, observed_calls; /* room for the rows */
+    uint32_t declaration_capacity;
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     uint32_t prelude_functions; /* The same for the functions that are written in the language. */
     uint32_t json_types_module; /* the same for the enums and structs of JSON */
     uint32_t regex_module;      /* the same for Regex and what belongs to it */
-    uint32_t atomic_module, atomic_declaration, atomic_members[10];
-    uint32_t task_module, task_declaration, task_members[3];
-    uint32_t thread_module, thread_declaration, thread_members[2];
-    SourceChannelDeclaration channel_constructor, sender, receiver;
-    uint32_t iterator_module, iterator_declaration, iterator_members[3];
-    uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT];
-    uint32_t intrinsic_declarations[XR_CORE_BUILTIN_ID_LIMIT];
-    uint32_t string_module, string_declaration, string_members[24], string_static_members[4];
-    SourceHashDeclarations map_declarations, set_declarations;
+    uint32_t query_module_capacity;
 };
 typedef struct SourceEmissionScope {
     uint32_t function,module,depth;

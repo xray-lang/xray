@@ -29,7 +29,7 @@ static bool source_method_conditions(SourceContext *ctx, SourceFunction *body,
     }
     return true;
 }
-static bool source_method_scope(SourceContext *ctx, SourceName *owner, uint32_t index) {
+static bool source_method_scope(SourceContext *ctx, uint32_t index) {
     SourceFunction *body = &ctx->bodies[index];
     SourceMethodDeclForm method = source_method_decl_form(ctx, body->node);
     uint32_t prefix = body->type_parameter_count;
@@ -61,13 +61,8 @@ static bool source_method_scope(SourceContext *ctx, SourceName *owner, uint32_t 
     for (uint32_t p = prefix; p < count; ++p)
         if (!source_parameter_constraints(ctx,body->node,parameters[p],&constraints[p])) return false;
     if (!source_method_conditions(ctx, body, parameters, constraints, count)) return false;
-    body->generic_owner = body->declaration;
     ctx->generics[index].parameter_count = count; ctx->generics[index].constraints = constraints;
     ctx->has_generics = true;
-    XrXirSourceDeclaration *record = (XrXirSourceDeclaration *)&ctx->query.declarations[body->declaration - 1];
-    record->generic_parent = prefix ? owner->declaration : 0;
-    record->generic_parent_count = prefix; record->generic_parameter_count = count;
-    record->generic_constraints = constraints;
     return true;
 }
 static bool source_method_instantiation(SourceContext *ctx, SourceNode *node, uint32_t index,

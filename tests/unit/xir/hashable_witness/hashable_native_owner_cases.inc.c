@@ -26,7 +26,7 @@ static void native_storage_discovery(const XrXirCompileContext *compile) {
     CHECK(!module->declarations->hashable_witness_count);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);bool found=false;
     for(uint32_t d=0;d<view->declaration_count;++d)if(view->declarations[d].native_identity==XR_NATIVE_DECLARATION_FILE_STORAGE) {
-        CHECK(view->declarations[d].kind==XR_XIR_SOURCE_TYPE&&view->declarations[d].type.known);
+        CHECK(view->declarations[d].kind==XR_XIR_SOURCE_TYPE&&view->declarations[d].typed);
         found=true;
     }
     CHECK(found);xr_xir_compile_source_result_free(&result);

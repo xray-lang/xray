@@ -93,7 +93,7 @@ static bool type_contains(XrLspRange range,XrLspPosition p) {
     return type_position_compare(p,range.start)>=0&&(type_position_compare(p,range.end)<0||
         (type_position_same(range.start,range.end)&&type_position_same(p,range.start)));
 }
-static const XrXirSourceView *type_view(TypeWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
+static const XrXirTreeFactsView *type_view(TypeWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
 static bool type_span(TypeWork *w,size_t document,XrXirSourceRange source,XrLspRange *out) {
     XrXirStatus s=xlsp_source_bindings_range(w->bindings,document,source,out);
     return s==XR_XIR_OK||type_fail(w,s);
@@ -106,7 +106,7 @@ static bool type_cursor(TypeWork *w,XrLspPosition *position) {
     if(!type_span(w,w->corpus->entry,(XrXirSourceRange){0,cursor.line,cursor.column,cursor.line,cursor.column},&range))return false;
     *position=range.start;return true;
 }
-static bool type_document(TypeWork *w,const XrXirSourceView *view,uint32_t module,size_t *out) {
+static bool type_document(TypeWork *w,const XrXirTreeFactsView *view,uint32_t module,size_t *out) {
     if(module>=view->module_count)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     if(!view->modules[module].path)return type_fail(w,XR_XIR_UNRESOLVED); /* Compiled into the library */
     for(size_t i=0;i<w->corpus->count;++i){bool same=false;

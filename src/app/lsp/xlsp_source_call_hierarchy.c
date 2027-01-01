@@ -95,7 +95,7 @@ static bool call_contains(XrLspRange range,XrLspPosition p) {
     return call_position_compare(p,range.start)>=0&&(call_position_compare(p,range.end)<0||
         (call_position_same(range.start,range.end)&&call_position_same(p,range.start)));
 }
-static const XrXirSourceView *call_view(CallWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
+static const XrXirTreeFactsView *call_view(CallWork *w,size_t root){return xlsp_source_bindings_view(w->bindings,root);}
 static bool call_span(CallWork *w,size_t document,XrXirSourceRange source,XrLspRange *out) {
     XrXirStatus s=xlsp_source_bindings_range(w->bindings,document,source,out);
     return s==XR_XIR_OK||call_fail(w,s);
@@ -108,7 +108,7 @@ static bool call_cursor(CallWork *w,XrLspPosition *position) {
     if(!call_span(w,w->corpus->entry,(XrXirSourceRange){0,cursor.line,cursor.column,cursor.line,cursor.column},&range))return false;
     *position=range.start;return true;
 }
-static bool call_document(CallWork *w,const XrXirSourceView *view,uint32_t module,size_t *out) {
+static bool call_document(CallWork *w,const XrXirTreeFactsView *view,uint32_t module,size_t *out) {
     if(module>=view->module_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     if(!view->modules[module].path)return call_fail(w,XR_XIR_UNRESOLVED); /* Compiled into the library */
     for(size_t i=0;i<w->corpus->count;++i){bool same=false;
@@ -116,21 +116,21 @@ static bool call_document(CallWork *w,const XrXirSourceView *view,uint32_t modul
         if(same){*out=i;return true;}}
     return call_fail(w,XR_XIR_UNRESOLVED);
 }
-static bool call_callable(const XrXirSourceDeclaration *d,const XrXirSourceDeclarationSyntax *syntax) {
+static bool call_callable(const XrXirTreeFactsDeclaration *d,const XrXirSourceDeclarationSyntax *syntax) {
     return d->kind==XR_XIR_SOURCE_FUNCTION||(d->kind==XR_XIR_SOURCE_MEMBER&&syntax->role==XR_XIR_SOURCE_SYNTAX_METHOD);
 }
-static bool call_target(CallWork *w,const XrXirSourceView *view,uint32_t *id) {
+static bool call_target(CallWork *w,const XrXirTreeFactsView *view,uint32_t *id) {
     for(uint32_t i=0;i<view->declaration_count;++i){if(!call_poll(w))return false;
         if(!*id||*id>view->declaration_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
         uint32_t next=view->declarations[*id-1].target;if(!next||next==*id)return true;*id=next;}
     return call_fail(w,XR_XIR_BAD_STRUCTURE);
 }
 static bool call_symbol(CallWork *w,size_t root,uint32_t id,CallSymbol *out) {
-    const XrXirSourceView *view=call_view(w,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
+    const XrXirTreeFactsView *view=call_view(w,root);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
     const XrXirSourceCalls *calls=xlsp_source_bindings_calls(w->bindings,root);
     if(!id||id>view->declaration_count)return call_fail(w,XR_XIR_BAD_STRUCTURE);
     if(!call_poll(w))return false;
-    const XrXirSourceDeclaration *d=&view->declarations[id-1];const XrXirSourceDeclarationSyntax *name=&syntax->declarations[id-1];
+    const XrXirTreeFactsDeclaration *d=&view->declarations[id-1];const XrXirSourceDeclarationSyntax *name=&syntax->declarations[id-1];
     if(!call_callable(d,name)||!calls->functions[id-1].known)return call_fail(w,XR_XIR_UNSUPPORTED);
     CallSymbol symbol={.root=root,.declaration=id,.module=d->range.module};
     if(!call_document(w,view,symbol.module,&symbol.document)||!call_span(w,symbol.document,calls->functions[id-1].range,&symbol.range))return false;
@@ -140,7 +140,7 @@ static bool call_symbol(CallWork *w,size_t root,uint32_t id,CallSymbol *out) {
     *out=symbol;return true;
 }
 static bool call_module_symbol(CallWork *w,size_t root,uint32_t module,CallSymbol *out) {
-    const XrXirSourceView *view=call_view(w,root);CallSymbol symbol={.root=root,.module=module,.initializer=true};
+    const XrXirTreeFactsView *view=call_view(w,root);CallSymbol symbol={.root=root,.module=module,.initializer=true};
     if(!call_document(w,view,module,&symbol.document))return false;
     const XlspSourceDocument *d=&w->corpus->documents[symbol.document];int line=1,column=1;
     for(size_t i=0;i<d->length;++i){if(!call_poll(w))return false;
@@ -151,13 +151,13 @@ static bool call_module_symbol(CallWork *w,size_t root,uint32_t module,CallSymbo
 }
 static bool call_symbol_same(CallWork *w,CallSymbol a,CallSymbol b,bool *out) {
     *out=false;if(a.initializer!=b.initializer)return true;
-    const XrXirSourceView *va=call_view(w,a.root),*vb=call_view(w,b.root);bool same=false;
+    const XrXirTreeFactsView *va=call_view(w,a.root),*vb=call_view(w,b.root);bool same=false;
     if(!call_equal(w,va->modules[a.module].identity,vb->modules[b.module].identity,false,&same)||!same)return w->status==XR_XIR_OK;
     if(!call_poll(w))return false;
     if(memcmp(&va->modules[a.module].fingerprint,&vb->modules[b.module].fingerprint,sizeof(XrFingerprint)))return call_fail(w,XR_XIR_UNRESOLVED);
     if(!call_range_same(a.range,b.range)||!call_range_same(a.selection,b.selection))return true;
     if(a.initializer){*out=true;return true;}
-    const XrXirSourceDeclaration *da=&va->declarations[a.declaration-1],*db=&vb->declarations[b.declaration-1];
+    const XrXirTreeFactsDeclaration *da=&va->declarations[a.declaration-1],*db=&vb->declarations[b.declaration-1];
     if(da->kind!=db->kind)return true;
     const XrXirSourceSyntaxView *sa=xlsp_source_bindings_syntax(w->bindings,a.root),*sb=xlsp_source_bindings_syntax(w->bindings,b.root);
     if(sa->declarations[a.declaration-1].role!=sb->declarations[b.declaration-1].role)return true;

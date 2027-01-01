@@ -35,7 +35,7 @@ static void hover_text(LspHoverBuilder *b,const char *text) {
     }
     hover_bytes(b,text,length);
 }
-static const XrXirTypeNode *hover_node(const XrXirSourceView *v,XrXirType type) {
+static const XrXirTypeNode *hover_node(const XrXirTreeFactsView *v,XrXirType type) {
     uint32_t raw=(uint32_t)type;
     return v->types&&raw>=XR_XIR_CONSTRUCTED_TYPE_BASE&&raw<XR_XIR_TYPE_PARAMETER_BASE&&
         raw-XR_XIR_CONSTRUCTED_TYPE_BASE<v->types->count?v->types->nodes+raw-XR_XIR_CONSTRUCTED_TYPE_BASE:NULL;
@@ -58,12 +58,12 @@ static const char *hover_type_parameter(void *context,uint32_t ordinal) {
     const LspHoverTypeNames *known=context;
     return known->names&&ordinal<known->count?known->names[ordinal]:NULL;
 }
-static XrXirTypeText hover_type_text(LspHoverBuilder *b,const XrXirSourceView *v,LspHoverTypeNames *known) {
+static XrXirTypeText hover_type_text(LspHoverBuilder *b,const XrXirTreeFactsView *v,LspHoverTypeNames *known) {
     return (XrXirTypeText){.types=v->types,.nominals=v->types?v->types->nominals:NULL,.sink={b,hover_write},
         .context=known,.parameter=hover_type_parameter};
 }
 /* The names belong to the declaration of their owner. */
-static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSourceType source,
+static void hover_type_named(LspHoverBuilder *b,const XrXirTreeFactsView *v,XrXirSourceType source,
     const char *const *names,uint32_t name_count,uint32_t name_owner) {
     if(b->status!=XR_XIR_OK)return;
     if(!source.known){b->status=XR_XIR_UNRESOLVED;return;}
@@ -71,23 +71,23 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
     const XrXirTypeText text=hover_type_text(b,v,&known);
     if(!xr_xir_type_text(&text,source.type)&&b->status==XR_XIR_OK)b->status=XR_XIR_UNSUPPORTED;
 }
-static void hover_type(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSourceType source) {
+static void hover_type(LspHoverBuilder *b,const XrXirTreeFactsView *v,XrXirSourceType source) {
     if(b->status!=XR_XIR_OK)return;
-    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(b->snapshot->query);
+    const XrXirSourceSyntaxView *syntax=xr_xir_tree_facts_syntax(b->snapshot->query);
     if(source.generic_owner) {
         if(!syntax||source.generic_owner>syntax->declaration_count){b->status=XR_XIR_UNRESOLVED;return;}
         const XrXirSourceDeclarationSyntax *owner=&syntax->declarations[source.generic_owner-1];
         hover_type_named(b,v,source,owner->type_parameters,owner->type_parameter_count,source.generic_owner);
     } else hover_type_named(b,v,source,NULL,0,0);
 }
-static void hover_qualified_name(LspHoverBuilder *b,const XrXirSourceView *v,const XrXirSourceDeclaration *d) {
+static void hover_qualified_name(LspHoverBuilder *b,const XrXirTreeFactsView *v,const XrXirTreeFactsDeclaration *d) {
     /* Only canonical member ancestry rooted in a type supplies a qualifier.
      * Rewalk the bounded chain to emit outer names without retaining pointers
      * in an unaccounted temporary allocation or using recursive stack depth. */
     uint32_t owner=d->parent,depth=0;
     while(owner&&b->status==XR_XIR_OK) {
         if(owner>v->declaration_count||depth>=v->declaration_count){b->status=XR_XIR_BAD_STRUCTURE;return;}
-        const XrXirSourceDeclaration *parent=&v->declarations[owner-1];
+        const XrXirTreeFactsDeclaration *parent=&v->declarations[owner-1];
         ++depth;
         if(parent->kind==XR_XIR_SOURCE_TYPE)break;
         if(parent->kind!=XR_XIR_SOURCE_MEMBER){owner=0;break;}
@@ -109,7 +109,7 @@ static void hover_constraint(LspHoverBuilder *b,const XrXirTypeText *text,const 
     hover_text(b,": ");
     if(!xr_xir_constraint_text(text,asks)&&b->status==XR_XIR_OK)b->status=XR_XIR_UNSUPPORTED;
 }
-static void hover_type_parameters(LspHoverBuilder *b,const XrXirSourceView *v,const XrXirSourceDeclaration *d,
+static void hover_type_parameters(LspHoverBuilder *b,const XrXirTreeFactsView *v,const XrXirTreeFactsDeclaration *d,
     const XrXirSourceDeclarationSyntax *fact) {
     if(b->status!=XR_XIR_OK||d->generic_parameter_count<=d->generic_parent_count)return;
     LspHoverTypeNames known={fact->type_parameters,fact->type_parameter_count};
@@ -123,9 +123,9 @@ static void hover_type_parameters(LspHoverBuilder *b,const XrXirSourceView *v,co
     hover_text(b,">");
 }
 /* What a type parameter asks for stands with the declaration around it. */
-static void hover_type_parameter_declaration(LspHoverBuilder *b,const XrXirSourceView *v,
-    const XrXirSourceSyntaxView *syntax,const XrXirSourceDeclaration *d) {
-    const XrXirSourceDeclaration *around=d->parent?&v->declarations[d->parent-1]:NULL;
+static void hover_type_parameter_declaration(LspHoverBuilder *b,const XrXirTreeFactsView *v,
+    const XrXirSourceSyntaxView *syntax,const XrXirTreeFactsDeclaration *d) {
+    const XrXirTreeFactsDeclaration *around=d->parent?&v->declarations[d->parent-1]:NULL;
     if(!around||!d->name){b->status=XR_XIR_UNSUPPORTED;return;}
     const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[d->parent-1];
     LspHoverTypeNames known={fact->type_parameters,fact->type_parameter_count};
@@ -138,7 +138,7 @@ static void hover_type_parameter_declaration(LspHoverBuilder *b,const XrXirSourc
         return;
     }
 }
-static XrXirStatus hover_parameter_mode(const XrXirSourceSyntaxView *syntax,const XrXirSourceDeclaration *parameter,uint32_t *out) {
+static XrXirStatus hover_parameter_mode(const XrXirSourceSyntaxView *syntax,const XrXirTreeFactsDeclaration *parameter,uint32_t *out) {
     uint32_t mode=XR_PARAM_READ;bool found=false;
     for(uint32_t i=0;i<syntax->marker_count;++i) {
         const XrXirSourceMarker *marker=&syntax->markers[i];
@@ -161,7 +161,7 @@ typedef struct HoverParameter {
     const char *name;
     uint32_t ordinal, mode;
 } HoverParameter;
-static void hover_parameter(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
+static void hover_parameter(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d,
     HoverParameter parameter, bool first) {
     XrXirSourceType type = d->parameters[parameter.ordinal];
     const bool rest = d->flags & XR_XIR_SOURCE_DECL_REST && parameter.ordinal + 1 == d->parameter_count;
@@ -176,7 +176,7 @@ static void hover_parameter(LspHoverBuilder *b, const XrXirSourceView *v, const 
 }
 /* A function of a compiled library keeps the names and modes of its parameters
  * in its own declaration; one without a name is not written by a caller. */
-static void hover_library_parameters(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
+static void hover_library_parameters(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d,
     uint32_t start) {
     bool first = true;
     if (!d->parameter_modes && b->status == XR_XIR_OK) b->status = XR_XIR_BAD_STRUCTURE;
@@ -187,8 +187,8 @@ static void hover_library_parameters(LspHoverBuilder *b, const XrXirSourceView *
     }
 }
 /* The parameters from `start` on. */
-static void hover_parameters(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceSyntaxView *syntax,
-    const XrXirSourceDeclaration *d, uint32_t start) {
+static void hover_parameters(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirSourceSyntaxView *syntax,
+    const XrXirTreeFactsDeclaration *d, uint32_t start) {
     if (d->parameter_count && !d->parameters) b->status = XR_XIR_BAD_STRUCTURE;
     if (d->parameter_names) {
         hover_library_parameters(b, v, d, start);
@@ -197,7 +197,7 @@ static void hover_parameters(LspHoverBuilder *b, const XrXirSourceView *v, const
     uint32_t ordinal = 0;
     bool first = true;
     for (uint32_t i = 0; i < v->declaration_count && b->status == XR_XIR_OK; ++i) {
-        const XrXirSourceDeclaration *parameter = &v->declarations[i];
+        const XrXirTreeFactsDeclaration *parameter = &v->declarations[i];
         if (parameter->kind != XR_XIR_SOURCE_PARAMETER || parameter->parent != d->id) continue;
         if (ordinal >= d->parameter_count || parameter->type.type != d->parameters[ordinal].type ||
             parameter->type.generic_owner != d->parameters[ordinal].generic_owner) {
@@ -213,7 +213,7 @@ static void hover_parameters(LspHoverBuilder *b, const XrXirSourceView *v, const
     if (b->status == XR_XIR_OK && ordinal != d->parameter_count) b->status = XR_XIR_UNSUPPORTED;
 }
 /* What stands before `fn` of a method: how it is reached and what it does to its object. */
-static void hover_receiver(LspHoverBuilder *b, const XrXirSourceSyntaxView *syntax, const XrXirSourceDeclaration *d,
+static void hover_receiver(LspHoverBuilder *b, const XrXirSourceSyntaxView *syntax, const XrXirTreeFactsDeclaration *d,
     const XrXirSourceDeclarationSyntax *fact) {
     if (fact->flags & XR_XIR_SOURCE_SYNTAX_STATIC) hover_text(b, "static ");
     for (uint32_t i = 0; i < syntax->marker_count && b->status == XR_XIR_OK; ++i) {
@@ -222,7 +222,7 @@ static void hover_receiver(LspHoverBuilder *b, const XrXirSourceSyntaxView *synt
         hover_mode(b, marker->role == XR_XIR_SOURCE_MARKER_REF ? XR_PARAM_REF : XR_PARAM_MOVE);
     }
 }
-static void hover_results(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d, bool inferred) {
+static void hover_results(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d, bool inferred) {
     hover_text(b, ")");
     if (d->failure.known && d->failure.type != XR_XIR_NEVER && !inferred) {
         hover_text(b, " throws(");
@@ -232,8 +232,8 @@ static void hover_results(LspHoverBuilder *b, const XrXirSourceView *v, const Xr
     hover_text(b, " -> ");
     hover_type(b, v, d->type);
 }
-static void hover_function(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceSyntaxView *syntax,
-    const XrXirSourceDeclaration *d) {
+static void hover_function(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirSourceSyntaxView *syntax,
+    const XrXirTreeFactsDeclaration *d) {
     const XrXirSourceDeclarationSyntax *fact = &syntax->declarations[d->id - 1];
     if (lsp_comparison_method(d, fact)) {
         hover_text(b, "operator ");
@@ -256,7 +256,7 @@ static void hover_function(LspHoverBuilder *b, const XrXirSourceView *v, const X
 }
 /* A member of a built-in type that a function of the library carries out. The
  * function may have another name, and that of a value takes the value first. */
-static void hover_member(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
+static void hover_member(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d,
     const char *member, bool of_object) {
     const XrXirSourceSyntaxView *syntax = lsp_syntax(b->snapshot, v);
     if (!syntax) {
@@ -275,7 +275,7 @@ static void hover_member(LspHoverBuilder *b, const XrXirSourceView *v, const XrX
 // ---------------------------------------------------------------------------
 
 /* Whether the declaration is the one that a table of types has under this name. */
-static bool hover_declares(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
+static bool hover_declares(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d,
     XrXirLiteral module, XrXirLiteral name) {
     if (d->range.module >= v->module_count || !v->modules[d->range.module].identity) {
         b->status = XR_XIR_BAD_STRUCTURE;
@@ -285,21 +285,21 @@ static bool hover_declares(LspHoverBuilder *b, const XrXirSourceView *v, const X
     return strlen(d->name) == name.length && !memcmp(d->name, name.bytes, name.length) &&
         strlen(identity) == module.length && !memcmp(identity, module.bytes, module.length);
 }
-static const XrXirNominalDeclaration *hover_nominal(LspHoverBuilder *b, const XrXirSourceView *v,
-    const XrXirSourceDeclaration *d) {
+static const XrXirNominalDeclaration *hover_nominal(LspHoverBuilder *b, const XrXirTreeFactsView *v,
+    const XrXirTreeFactsDeclaration *d) {
     const XrXirTypeNode *node = d->type.known ? hover_node(v, d->type.type) : NULL;
     const XrXirNominalTable *table = v->types ? v->types->nominals : NULL;
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL || !table || node->nominal.declaration >= table->count) return NULL;
     const XrXirNominalDeclaration *nominal = &table->declarations[node->nominal.declaration];
     return hover_declares(b, v, d, nominal->module, nominal->name) ? nominal : NULL;
 }
-static bool hover_interface(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d) {
+static bool hover_interface(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d) {
     const XrXirInterfaceTable *table = v->types ? v->types->interfaces : NULL;
     for (uint32_t i = 0; table && i < table->count && b->status == XR_XIR_OK; ++i)
         if (hover_declares(b, v, d, table->declarations[i].module, table->declarations[i].name)) return true;
     return false;
 }
-static void hover_type_declaration(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
+static void hover_type_declaration(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d,
     const XrXirSourceDeclarationSyntax *fact) {
     const XrXirNominalDeclaration *nominal = hover_nominal(b, v, d);
     const bool interface = !nominal && hover_interface(b, v, d);
@@ -318,7 +318,7 @@ static void hover_type_declaration(LspHoverBuilder *b, const XrXirSourceView *v,
     hover_text(b, " = ");
     hover_type(b, v, d->type);
 }
-static void hover_declaration(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d) {
+static void hover_declaration(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirTreeFactsDeclaration *d) {
     /* Governed native signature is already an owned Source fact. */
     if (d->signature && *d->signature) {
         if (*d->signature == '(' || *d->signature == '<') {
@@ -375,9 +375,9 @@ XrXirStatus xlsp_source_hover(const XlspSourceSnapshot *s,const char *uri,size_t
     XrLspPosition position,XlspSourceHover *output) {
     if(!s||!uri||length==SIZE_MAX||!output||output->text||output->length)return XR_XIR_BAD_STRUCTURE;
     LspSymbol symbol={0};XrXirStatus status=lsp_symbol_named(s,uri,length,position,&symbol);if(status!=XR_XIR_OK)return status;
-    const XrXirSourceView *v=xr_xir_compile_source_snapshot_view(s->query);
+    const XrXirTreeFactsView *v=xr_xir_tree_facts_view(s->query);
     LspHoverBuilder builder={s,NULL,0,0,XR_XIR_OK};
-    const XrXirSourceDeclaration *declaration=&v->declarations[symbol.declaration-1];
+    const XrXirTreeFactsDeclaration *declaration=&v->declarations[symbol.declaration-1];
     if(symbol.member)hover_member(&builder,v,declaration,symbol.member,symbol.of_object);
     else hover_declaration(&builder,v,declaration);
     if(builder.status==XR_XIR_OK){*output=(XlspSourceHover){builder.text,builder.length};return XR_XIR_OK;}

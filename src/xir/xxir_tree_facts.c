@@ -12,7 +12,6 @@
  */
 #include "xxir_tree_facts.h"
 #include "../base/xchecks.h"
-#include "xxir_source_query_internal.h"
 #include "xxir_type_text.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xr_core_intrinsic.h"
@@ -24,7 +23,19 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Rows that grow while the facts are collected. The snapshot gets one copy. */
+typedef struct FactMemory {
+    struct FactMemory *next;
+} FactMemory;
+struct XrXirTreeFacts {
+    FactMemory *memory; /* of every row below */
+    XrXirTreeFactsView view;
+    XrXirSourceSyntaxView syntax;
+    XrXirSourceCalls calls;
+    XrXirSourceTypeFacts types;
+    XrXirSourceOffers offers;
+};
+
+/* Rows that grow while the facts are collected. The result gets one copy. */
 typedef struct FactRows {
     void *rows;
     uint32_t count, capacity;
@@ -43,11 +54,11 @@ typedef struct SourceFacts {
     const XrHirTreeView *view;
     const XrXirTreeFactsModule *inputs;
     const XrXirCompileContext *context;
-    XrXirSourceSnapshot *snapshot;
+    XrXirTreeFacts *made;
     XrXirStatus status;
-    unsigned char *chunk; /* of the snapshot, for its small arrays */
+    unsigned char *chunk; /* of the result, for its small arrays */
     size_t chunk_left;
-    const char *bytes;    /* the names of the tree, owned by the snapshot */
+    const char *bytes;    /* the names of the tree, owned by the result */
     FactRows modules, origins, declarations, syntax, references, markers, calls, unresolved, relations, unread, offers;
     uint32_t *ids;        /* of each definition: its declaration, or zero */
     uint32_t *interfaces; /* of each definition: one more than its row among the interfaces, or zero */
@@ -86,21 +97,36 @@ static void *facts_row(SourceFacts *f, FactRows *table, size_t size) {
     return row;
 }
 
-/* The rows for the snapshot. Nothing adds to the table any more. */
+/* Zeroed memory that lasts as long as the result, or NULL for none and after a
+ * failure. */
+static void *facts_allocate(SourceFacts *f, size_t count, size_t size) {
+    if (!facts_ok(f) || !count) return NULL;
+    if (count > (SIZE_MAX - sizeof(FactMemory)) / size) {
+        f->status = XR_XIR_BUDGET;
+        return NULL;
+    }
+    FactMemory *memory = xir_compile_calloc(f->context, 1, sizeof(*memory) + count * size, &f->status);
+    if (!memory) return NULL;
+    memory->next = f->made->memory;
+    f->made->memory = memory;
+    return memory + 1;
+}
+
+/* The rows for the result. Nothing adds to the table any more. */
 static const void *facts_publish(SourceFacts *f, const FactRows *table, size_t size) {
-    void *copy = xr_xir_source_snapshot_allocate(f->snapshot, table->count, size, &f->status);
+    void *copy = facts_allocate(f, table->count, size);
     if (copy) memcpy(copy, table->rows, table->count * size);
     return copy;
 }
 
-/* A small zeroed array in the snapshot. */
+/* A small zeroed array in the result. */
 static void *facts_take(SourceFacts *f, size_t count, size_t size) {
     enum { CHUNK = 1 << 16, LARGE = 1 << 12, ALIGNMENT = sizeof(void *) };
     if (!facts_ok(f) || !count) return NULL;
-    if (count > LARGE / size) return xr_xir_source_snapshot_allocate(f->snapshot, count, size, &f->status);
+    if (count > LARGE / size) return facts_allocate(f, count, size);
     const size_t bytes = (count * size + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
     if (bytes > f->chunk_left) {
-        f->chunk = xr_xir_source_snapshot_allocate(f->snapshot, CHUNK, 1, &f->status);
+        f->chunk = facts_allocate(f, CHUNK, 1);
         f->chunk_left = f->chunk ? CHUNK : 0;
     }
     if (!f->chunk) return NULL;
@@ -201,7 +227,7 @@ static void facts_scratch(SourceFacts *f) {
     f->functions = xir_compile_calloc(f->context, (size_t)view->node_count + 1, sizeof(*f->functions), &f->status);
     f->named = xir_compile_calloc(f->context, (size_t)view->node_count + 1, sizeof(*f->named), &f->status);
     f->expressed = xir_compile_calloc(f->context, (size_t)view->type_count + 1, sizeof(*f->expressed), &f->status);
-    char *bytes = xr_xir_source_snapshot_allocate(f->snapshot, view->byte_count, 1, &f->status);
+    char *bytes = facts_allocate(f, view->byte_count, 1);
     if (bytes) memcpy(bytes, view->bytes, view->byte_count);
     f->bytes = bytes;
 }
@@ -235,47 +261,40 @@ static void facts_modules(SourceFacts *f) {
     }
 }
 
-/* Every table is complete, and the snapshot takes it over. */
+/* Every table is complete, and the result takes it over. */
 static void facts_finish(SourceFacts *f) {
-    XrXirSourceSnapshot *s = f->snapshot;
+    XrXirTreeFacts *made = f->made;
     const uint32_t count = f->declarations.count;
-    s->view.modules = facts_publish(f, &f->modules, sizeof(XrXirSourceQueryModule));
-    s->view.module_count = f->modules.count;
-    s->view.declarations = facts_publish(f, &f->declarations, sizeof(XrXirSourceDeclaration));
-    s->view.declaration_count = count;
-    s->view.references = facts_publish(f, &f->references, sizeof(XrXirSourceReference));
-    s->view.reference_count = f->references.count;
-    s->syntax.declarations = facts_publish(f, &f->syntax, sizeof(XrXirSourceDeclarationSyntax));
-    s->syntax.declaration_count = count;
-    XrXirSourceRange *selections = xr_xir_source_snapshot_allocate(s, f->references.count, sizeof(*selections), &f->status);
-    for (uint32_t r = 0; selections && r < f->references.count; ++r) selections[r] = s->view.references[r].range;
-    s->syntax.references = selections;
-    s->syntax.reference_count = f->references.count;
-    s->syntax.markers = facts_publish(f, &f->markers, sizeof(XrXirSourceMarker));
-    s->syntax.marker_count = f->markers.count;
-    s->calls.items = facts_publish(f, &f->calls, sizeof(XrXirSourceCall));
-    s->calls.count = f->calls.count;
-    s->calls.functions = facts_function_ranges(f);
-    s->calls.declaration_count = count;
-    s->type_facts = (XrXirSourceTypeFacts){.declarations = facts_type_rows(f), .declaration_count = count,
+    made->view.modules = facts_publish(f, &f->modules, sizeof(XrXirSourceQueryModule));
+    made->view.module_count = f->modules.count;
+    made->view.declarations = facts_publish(f, &f->declarations, sizeof(XrXirTreeFactsDeclaration));
+    made->view.declaration_count = count;
+    made->view.references = facts_publish(f, &f->references, sizeof(XrXirSourceReference));
+    made->view.reference_count = f->references.count;
+    made->syntax.declarations = facts_publish(f, &f->syntax, sizeof(XrXirSourceDeclarationSyntax));
+    made->syntax.declaration_count = count;
+    made->syntax.markers = facts_publish(f, &f->markers, sizeof(XrXirSourceMarker));
+    made->syntax.marker_count = f->markers.count;
+    made->calls.items = facts_publish(f, &f->calls, sizeof(XrXirSourceCall));
+    made->calls.count = f->calls.count;
+    made->calls.functions = facts_function_ranges(f);
+    made->calls.declaration_count = count;
+    made->types = (XrXirSourceTypeFacts){.declarations = facts_type_rows(f), .declaration_count = count,
         .relations = facts_publish(f, &f->relations, sizeof(XrXirSourceRelation)), .relation_count = f->relations.count,
         .unresolved = facts_publish(f, &f->unresolved, sizeof(XrXirSourceUnresolved)),
         .unresolved_count = f->unresolved.count,
         .unread = facts_publish(f, &f->unread, sizeof(XrXirSourceRange)), .unread_count = f->unread.count};
-    s->offers = (XrXirSourceOffers){facts_publish(f, &f->offers, sizeof(XrXirSourceOffer)), f->offers.count};
-    s->offers_ready = true;
-    s->syntax_ready = s->calls_ready = s->type_facts_ready = true;
+    made->offers = (XrXirSourceOffers){facts_publish(f, &f->offers, sizeof(XrXirSourceOffer)), f->offers.count};
 }
 
 XR_FUNC XrXirStatus xr_xir_tree_facts_build(const XrXirCompileContext *context, const XrHirTreeView *view,
-    const XrXirTreeFactsModule *modules, XrXirSourceSnapshot **output) {
+    const XrXirTreeFactsModule *modules, XrXirTreeFacts **output) {
     if (!xir_compile_context_valid(context) || !view || !view->pool || !output || *output ||
         (view->module_count && !modules)) return XR_XIR_BAD_STRUCTURE;
     SourceFacts facts = {.view = view, .inputs = modules, .context = context};
     SourceFacts *f = &facts;
-    f->snapshot = xir_compile_calloc(context, 1, sizeof(*f->snapshot), &f->status);
-    if (!f->snapshot) return f->status;
-    f->snapshot->context = *context;
+    f->made = xir_compile_calloc(context, 1, sizeof(*f->made), &f->status);
+    if (!f->made) return f->status;
     facts_scratch(f);
     if (facts_ok(f)) {
         facts_modules(f);
@@ -290,7 +309,31 @@ XR_FUNC XrXirStatus xr_xir_tree_facts_build(const XrXirCompileContext *context, 
     }
     if (facts_ok(f)) facts_finish(f);
     facts_release(f);
-    if (facts_ok(f)) *output = f->snapshot;
-    else xr_xir_compile_source_snapshot_free(f->snapshot);
+    if (facts_ok(f)) *output = f->made;
+    else xr_xir_tree_facts_free(f->made);
     return f->status;
+}
+
+XR_FUNC const XrXirTreeFactsView *xr_xir_tree_facts_view(const XrXirTreeFacts *facts) {
+    return facts ? &facts->view : NULL;
+}
+XR_FUNC const XrXirSourceSyntaxView *xr_xir_tree_facts_syntax(const XrXirTreeFacts *facts) {
+    return facts ? &facts->syntax : NULL;
+}
+XR_FUNC const XrXirSourceCalls *xr_xir_tree_facts_calls(const XrXirTreeFacts *facts) {
+    return facts ? &facts->calls : NULL;
+}
+XR_FUNC const XrXirSourceTypeFacts *xr_xir_tree_facts_types(const XrXirTreeFacts *facts) {
+    return facts ? &facts->types : NULL;
+}
+XR_FUNC const XrXirSourceOffers *xr_xir_tree_facts_offers(const XrXirTreeFacts *facts) {
+    return facts ? &facts->offers : NULL;
+}
+XR_FUNC void xr_xir_tree_facts_free(XrXirTreeFacts *facts) {
+    while (facts && facts->memory) {
+        FactMemory *next = facts->memory->next;
+        xr_compile_resources_free(facts->memory);
+        facts->memory = next;
+    }
+    xr_compile_resources_free(facts);
 }

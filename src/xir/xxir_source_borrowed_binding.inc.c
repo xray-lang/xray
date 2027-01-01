@@ -38,7 +38,7 @@ static bool source_borrowed_settled(SourceContext *ctx, SourceNode *from, Source
         borrowed->owned = true;
         borrowed->owner = start->owned ? start->owner : start->index;
     }
-    return source_query_lent_place(ctx, from) && source_path_settled(ctx, steps, count, start, object ? receiver.type : source_read_type(ctx, from, start), settled);
+    return source_path_settled(ctx, steps, count, start, object ? receiver.type : source_read_type(ctx, from, start), settled);
 }
 /* A place is found once, when the name is declared. An element that is not
  * there, and a value that is null, stop the program there and not at the first use. */

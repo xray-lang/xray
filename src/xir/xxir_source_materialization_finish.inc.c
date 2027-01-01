@@ -51,7 +51,6 @@ static bool source_materialization_birth(SourceContext *ctx,const SourceMaterial
     SourceName declaration={.name=name,.node=owner->node};
     if (!source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,owner->declaration,range)) return false;
     ctx->bodies[f].declaration=declaration.declaration;
-    ((XrXirSourceDeclaration *)ctx->query.declarations)[declaration.declaration-1].type=source_query_type(ctx,request->type);
     return true;
 }
 static bool source_materialization_finish(SourceContext *ctx) {

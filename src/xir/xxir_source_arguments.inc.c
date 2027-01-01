@@ -126,7 +126,7 @@ static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,Source
                 ctx->functions[f].parameters[p + offset], NULL, 0, NULL, 0, NULL, 0, XR_XIR_UNIT,0,NULL,0,NULL};
             SourceFunction *target = &ctx->bodies[helper];
             target->node = node; target->type_owner = body->type_owner; target->module = body->module;
-            target->declaration = body->declaration; target->generic_owner = body->generic_owner;
+            target->declaration = body->declaration;
             target->type_parameters = body->type_parameters; target->type_parameter_count = body->type_parameter_count;
             target->default_expression = expression;
             target->infer_errors = target->infer_initializer = true;

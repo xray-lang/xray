@@ -15,61 +15,6 @@ static const char *source_owned_text(SourceContext *ctx, const char *text) {
     char *copy = source_alloc(ctx, length + 1, 1);
     return copy && source_copy_bytes(ctx,NULL,copy,text,length+1) ? copy : NULL;
 }
-static bool source_query_target_selected_reference(SourceContext *ctx, XrXirSourceRange range, XrXirSourceRange selection,
-    uint32_t declaration, XrXirSourceAccess access) {
-    XrXirSourceReference *record = source_query_reference_slot(ctx);
-    if (!record) return false;
-    *record = (XrXirSourceReference) {range, declaration, declaration, access, NULL, false};
-    return source_query_syntax_reference(ctx, selection);
-}
-static bool source_query_target_reference(SourceContext *ctx, XrXirSourceRange range,
-    uint32_t declaration, XrXirSourceAccess access) {
-    return source_query_target_selected_reference(ctx,range,range,declaration,access);
-}
-/* A field that a literal or a pattern names. */
-static bool source_query_field_reference(SourceContext *ctx, XrNameSpan at, const char *name, uint32_t declaration) {
-    size_t length = source_text_size(ctx, name);
-    XrXirSourceRange range = {ctx->module, at.line, at.column, at.line, at.column};
-    if (at.column > 0 && length <= (size_t) (INT_MAX - at.column)) range.end_column += (int) length;
-    return ctx->diagnostic.status == XR_XIR_OK &&
-        source_query_target_reference(ctx, range, declaration, XR_XIR_SOURCE_READ);
-}
-static bool source_query_target_token_reference(SourceContext *ctx, SourceNode *node,
-    uint32_t declaration, XrXirSourceAccess access) {
-    XrXirSourceRange selection=source_query_token_range(ctx,node);
-    return ctx->diagnostic.status==XR_XIR_OK&&source_query_target_selected_reference(ctx,
-        source_query_range(ctx,node,NULL),selection,declaration,access);
-}
-static bool source_native_array_declaration(SourceContext *ctx) {
-    if (ctx->array_declaration) return true;
-    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ARRAY);
-    if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (!source_native_admit(ctx,native)) return false;
-    XrXirSourceQueryModule *modules = source_query_append(ctx, ctx->query.modules,
-        &ctx->query.module_count, &ctx->query_module_capacity, sizeof(*modules));
-    if (!modules) return false;
-    ctx->query.modules = modules; ctx->array_module = ctx->query.module_count - 1;
-    modules[ctx->array_module] = (XrXirSourceQueryModule) {
-        native->identity, native->source_path, native->source_fingerprint};
-    SourceName symbol = {0}; symbol.name = source_owned_text(ctx, native->name);
-    if (!symbol.name) return false;
-    XrXirSourceRange range = {ctx->array_module, (int) native->line, (int) native->column,
-        (int) native->line, (int) (native->column + source_text_size(ctx, native->name))};
-    if (!source_query_declare(ctx, &symbol, XR_XIR_SOURCE_TYPE, 0, range)) return false;
-    ctx->array_declaration = symbol.declaration;
-    XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
-    record->native_identity = native->id; record->exported = true;
-    record->generic_parameter_count = 1;
-    record->generic_constraints = source_alloc(ctx, 1, sizeof(*record->generic_constraints));
-    if (!record->generic_constraints) return false;
-    symbol = (SourceName) {0}; symbol.name = source_owned_text(ctx, native->parameter_names[0]);
-    if (!symbol.name) return false;
-    if (!source_query_declare(ctx, &symbol, XR_XIR_SOURCE_TYPE_PARAMETER, ctx->array_declaration,
-        (XrXirSourceRange) {ctx->array_module, 0, 0, 0, 0})) return false;
-    record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
-    record->type = (XrXirSourceType) {(XrXirType) XR_XIR_TYPE_PARAMETER_BASE, ctx->array_declaration, true};
-    return true;
-}
 static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrXirType *type) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx,&declarations);
@@ -162,12 +107,6 @@ static bool source_native_shape_type(SourceContext *ctx, uint32_t shape, XrXirTy
     default: return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "native declaration has a type that a query cannot show");
     }
 }
-static bool source_native_shape(SourceContext *ctx, uint32_t parent, uint32_t shape, XrXirSourceType *output) {
-    XrXirType type = XR_XIR_UNIT;
-    if (!source_native_shape_type(ctx, shape, &type)) return false;
-    *output = (XrXirSourceType){type, xr_xir_type_span(&ctx->types, type) ? parent : 0, true};
-    return true;
-}
 static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
     if (find_name(ctx, ctx->locals, name) || find_name(ctx, ctx->names[ctx->module], name)) return true;
     int count;
@@ -207,9 +146,5 @@ static bool source_native_array_type(SourceContext *ctx, SourceTypeRef *ref, XrX
     XrXirType element;
     bool ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
-    if (!ok || !source_array_element_type(ctx, element, type) || !source_native_array_declaration(ctx)) return false;
-    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, 0};
-    if (range.column > 0 && source_text_size(ctx, source_type_ref_form(ctx, ref).name) <= (size_t) (INT_MAX - range.column))
-        range.end_column = range.column + (int) source_text_size(ctx, source_type_ref_form(ctx, ref).name);
-    return source_query_target_reference(ctx, range, ctx->array_declaration, XR_XIR_SOURCE_TYPE_USE);
+    return ok && source_array_element_type(ctx, element, type);
 }

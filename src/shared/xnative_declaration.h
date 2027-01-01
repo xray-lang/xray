@@ -92,12 +92,6 @@ XR_FUNC const XrNativeShape *xr_native_shape(uint32_t type);
 static inline bool xr_native_shape_is(uint32_t type, XrNativeShapeKind kind) {
     return xr_native_shape(type)->kind == kind;
 }
-/* Whether it is an array, a set or another type of one part that is the
- * receiver's type parameter at this position. */
-static inline bool xr_native_shape_of(uint32_t type, XrNativeShapeKind kind, uint32_t position) {
-    const XrNativeShape *row = xr_native_shape(type), *part = xr_native_shape(row->parts[0]);
-    return row->kind == kind && row->count == 1 && part->kind == XR_NATIVE_SHAPE_PARAMETER && part->detail == position;
-}
 typedef enum XrNativeReceiverMode {
     XR_NATIVE_RECEIVER_READ, XR_NATIVE_RECEIVER_REF, XR_NATIVE_RECEIVER_MOVE
 } XrNativeReceiverMode;

@@ -10,7 +10,7 @@
 #ifndef XLSP_SOURCE_FILE_H
 #define XLSP_SOURCE_FILE_H
 #include "xlsp_source_lines.h"
-#include "../../xir/xxir_source_query.h"
+#include "../../xir/xxir_tree_facts.h"
 
 typedef struct XlspSourceFile {
     char *uri, *text;

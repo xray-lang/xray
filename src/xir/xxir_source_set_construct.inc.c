@@ -49,12 +49,8 @@ static bool source_set_construct(SourceContext *ctx, SourceNode *node,
     }
     if (element == XR_XIR_UNIT || xr_xir_type_is_cell(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0365: an empty Set needs an element type, written here or given by its place");
-    uint32_t declaration = 0;
-    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_SET);
-    if (!source_native_hash_declaration(ctx, native, &declaration) ||
-        (type == XR_XIR_UNIT && !source_intern_type(ctx,
-            (XrXirTypeNode){.kind=XR_XIR_TYPE_SET, .element=element}, &type))) return false;
-    if (!source_query_target_token_reference(ctx, node, declaration, XR_XIR_SOURCE_TYPE_USE)) return false;
+    if (type == XR_XIR_UNIT && !source_intern_type(ctx,
+        (XrXirTypeNode){.kind=XR_XIR_TYPE_SET, .element=element}, &type)) return false;
     SourceValue seed;
     if (!source_recipe_group(ctx, (XrXirInstruction){XR_XIR_SET_NEW,type,{0},{0},0,{0}}, NULL, 0, &seed))
         return false;

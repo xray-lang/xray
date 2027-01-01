@@ -189,50 +189,10 @@ static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const c
     CHECK(xjson_array_len(out) == 0);
     xjson_free(out);
 }
-static size_t display_owner(size_t failure_site,bool malformed) {
-    runtime_fail_at=SIZE_MAX;
-    XrCompileResources *resources=sdk_ledger(&sdk_unlimited);
-    XrXirCompileContext context={resources,xr_xir_compile_default_limits()};
-    XrCompileResourceStats baseline=sdk_stats(resources);
-    char *name=xr_malloc(sizeof("actual")),*other=xr_malloc(sizeof("second"));CHECK(name&&other);
-    memcpy(name,"actual",sizeof("actual"));memcpy(other,"second",sizeof("second"));
-    const char *names[]={NULL,name,other};uint32_t modes[]={XR_PARAM_READ,XR_PARAM_REF,XR_PARAM_MOVE};
-    XrXirSourceType parameters[]={{XR_XIR_I64,0,true},{XR_XIR_I64,0,true},{XR_XIR_I64,0,true}};
-    XrXirSourceQueryModule module={"display::module","fixture.xr",{{0}}};
-    XrXirSourceDeclaration declaration={.id=1,.kind=XR_XIR_SOURCE_FUNCTION,.name="fixture",
-        .parameters=parameters,.parameter_count=3,.parameter_names=names,.parameter_modes=malformed?NULL:modes};
-    XrXirTypes types={0};XrXirConstructionSpec spec={0};XrXirSlotFacts slots={0};
-    XrXirConstruction *construction=NULL;
-    CHECK(xr_xir_compile_construction_new_v6(&context,&types,&spec,&slots,&construction,NULL)==XR_XIR_OK);
-    XrXirSourceView view={.modules=&module,.module_count=1,.declarations=&declaration,.declaration_count=1,.types=&types};
-    XrXirSourceSnapshot *snapshot=NULL;size_t first=runtime_attempts;
-    if(failure_site)runtime_fail_at=first+failure_site-1;
-    XrXirStatus status=xr_xir_compile_source_snapshot_copy_v2(&context,&view,construction,&snapshot);
-    size_t attempts=runtime_attempts-first;runtime_fail_at=SIZE_MAX;
-    xr_xir_compile_construction_free(construction);
-    memset(name,'?',sizeof("actual"));memset(other,'?',sizeof("second"));xr_free(name);xr_free(other);
-    if(malformed)CHECK(status==XR_XIR_BAD_STRUCTURE&&!snapshot);
-    else if(failure_site)CHECK(status==XR_XIR_OUT_OF_MEMORY&&!snapshot&&attempts>=failure_site);
-    else {
-        CHECK(status==XR_XIR_OK&&snapshot);
-        modes[1]=XR_PARAM_MOVE;
-        const XrXirSourceDeclaration *owned=xr_xir_compile_source_snapshot_view(snapshot)->declarations;
-        CHECK(owned->parameter_names!=names&&owned->parameter_modes!=modes&&!owned->parameter_names[0]);
-        CHECK(strcmp(owned->parameter_names[1],"actual")==0&&strcmp(owned->parameter_names[2],"second")==0);
-        CHECK(owned->parameter_modes[1]==XR_PARAM_REF&&owned->parameter_modes[2]==XR_PARAM_MOVE);
-    }
-    xr_xir_compile_source_snapshot_free(snapshot);
-    CHECK(sdk_stats(resources).held_bytes==baseline.held_bytes);
-    xr_compile_resources_release(resources);
-    CHECK(!runtime_live&&!runtime_bytes);return attempts;
-}
 #include "workspace_paths.h"
 int main(int argc,char **argv) {
     if(argc==7&&!strcmp(argv[1],"--paths"))return workspace_paths(argv[2],argv[3],argv[4],argv[5],argv[6]);
     CHECK(argc==2);
-    size_t sites=display_owner(0,false);CHECK(sites);
-    for(size_t site=1;site<=sites;++site)(void)display_owner(site,false);
-    (void)display_owner(0,true);
     run_case(argv[1],
         "struct V {\n"
         "operator ==(a: V, b: V) -> bool { return true }\n"

@@ -161,6 +161,9 @@ xray_c_test(test_xir_module_overlay xir/test_xir_module_overlay.c LINK xray_xir_
 xray_c_test(test_xir_source_text xir/test_xir_source_text.c LINK xray_xir_source
     DEFINE XR_SOURCE_TEXT_STDLIB="${PROJECT_SOURCE_DIR}/stdlib" LABELS "metadata" TIMEOUT 240)
 
+xray_c_test(test_xir_tree_facts xir/test_xir_tree_facts.c LINK xray_xir_source
+    DEFINE XR_TREE_FACTS_STDLIB="${PROJECT_SOURCE_DIR}/stdlib" LABELS "metadata" TIMEOUT 240)
+
 xray_c_test(test_xir_class_hierarchy_contract xir/test_xir_class_hierarchy_contract.c LINK xray_xir
     TIMEOUT 120)
 xray_c_test(test_xir_class_move_shape xir/test_xir_class_move_shape.c ARGS "${PROJECT_SOURCE_DIR}"

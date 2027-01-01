@@ -29,8 +29,7 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     if (!source_string_bytes_contract(ctx, node,receiver.type,member))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`bytes` takes no arguments");
     XrXirType result;
-    if (!source_string_bytes_type(ctx,&result) ||
-        !source_string_value_reference(ctx,call.callee,member,result)) return false;
+    if (!source_string_bytes_type(ctx,&result)) return false;
     SourceNode *syntax=source_member_access_form(ctx, call.callee).object;
     SourceName *binding=syntax && source_is_name(syntax) ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
     bool named=source_name_holds_value(binding) &&

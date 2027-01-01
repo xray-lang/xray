@@ -37,8 +37,8 @@
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
 #include "xir/xxir_source.h"
-#include "xir/xxir_source_calls.h"
 #include "xir/xxir_source_corpus.h"
+#include "xir/xxir_source_observed.h"
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>

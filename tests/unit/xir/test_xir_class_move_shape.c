@@ -129,7 +129,6 @@ static void class_move_source_owner(ClassMoveFixture *fixture,const char *root) 
     fprintf(stderr,"class move Source status%u %d:%d %s\n",status,
         diagnostic.line,diagnostic.column,diagnostic.message);
     CHECK(status==XR_XIR_OK && source.checked && source.snapshot);
-    CHECK(xr_xir_compile_source_snapshot_view(source.snapshot)->complete);
     fixture->source=source.checked;source.checked=NULL;
     xr_xir_compile_source_result_free(&source);xr_compile_session_free(session);
     memset(stdlib_path,0xa5,sizeof(stdlib_path));

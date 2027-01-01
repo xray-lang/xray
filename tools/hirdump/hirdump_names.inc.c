@@ -109,8 +109,7 @@ static bool starts_at(const XrHirSpan *span, XrXirSourceRange range) {
 
 /* The compiler places a receiver at its method, a construction at `init` and a
  * loop variable at its loop. */
-static bool leads_to(const XrHirTreeView *view, XrHirDefId definition, uint32_t module, XrXirSourceRange range,
-    XrXirSourceRange name) {
+static bool leads_to(const XrHirTreeView *view, XrHirDefId definition, uint32_t module, XrXirSourceRange range) {
     const XrHirDefinition *row = &view->definitions[definition - 1];
     if (row->module != module)
         return false;
@@ -121,8 +120,7 @@ static bool leads_to(const XrHirTreeView *view, XrHirDefId definition, uint32_t 
             if (view->definitions[member - 1].kind == XR_HIR_DEF_CONSTRUCTOR &&
                 starts_at(&view->definitions[member - 1].range, range))
                 return true;
-    const XrHirSpan *span = row->range.line || !row->node ? &row->range : &view->spans[row->node - 1];
-    return starts_at(span, range) || starts_at(span, name);
+    return starts_at(&row->range, range) || (row->node && starts_at(&view->spans[row->node - 1], range));
 }
 
 /* `len(x)` may run a method of x and a template may run toString. The
@@ -156,22 +154,17 @@ static bool qualifies_type(const XrHirTreeView *view, uint32_t module, XrXirSour
     return false;
 }
 
-static void compare_references(DumpProgram *program, const XrXirSourceView *source, const DumpPlace *places,
-    size_t count, const uint32_t *modules, const XrXirSourceSyntaxView *syntax) {
+static void compare_references(DumpProgram *program, const XrXirSourceView *source,
+    const XrXirSourceObserved *observed, const DumpPlace *places, size_t count, const uint32_t *modules) {
     DumpTotals *totals = program->totals;
-    for (uint32_t i = 0; i < source->reference_count; ++i) {
-        const XrXirSourceReference *use = &source->references[i];
-        if (!use->target)
-            continue;
-        const XrXirSourceDeclaration *declared = &source->declarations[use->target - 1];
-        XrXirSourceRange written = syntax->references[i], name = syntax->declarations[use->target - 1].name;
-        /* A selector is an import statement and not a use. */
-        if (use->access == XR_XIR_SOURCE_IMPORT_SELECTOR || written.line <= 0 ||
-            declared->range.line <= 0 || modules[use->range.module] == UINT32_MAX ||
+    for (uint32_t i = 0; i < observed->name_count; ++i) {
+        const XrXirSourceRange written = observed->names[i].at;
+        const XrXirSourceDeclaration *declared = &source->declarations[observed->names[i].target - 1];
+        if (declared->range.line <= 0 || modules[written.module] == UINT32_MAX ||
             modules[declared->range.module] == UINT32_MAX)
             continue;
         ++totals->names;
-        DumpPlace key = {modules[use->range.module], (uint32_t)written.line, (uint32_t)written.column, 0, 0, false};
+        DumpPlace key = {modules[written.module], (uint32_t)written.line, (uint32_t)written.column, 0, 0, false};
         const DumpPlace *found = bsearch(&key, places, count, sizeof(*places), compare_places);
         /* Names inside a template share one written place. */
         while (found && found > places && !compare_places(found - 1, &key))
@@ -185,7 +178,7 @@ static void compare_references(DumpProgram *program, const XrXirSourceView *sour
             for (XrHirDefId step = at->definition; step && !agreed; step = next) {
                 next = program->view->definitions[step - 1].target;
                 reached = step;
-                agreed = leads_to(program->view, step, modules[declared->range.module], declared->range, name);
+                agreed = leads_to(program->view, step, modules[declared->range.module], declared->range);
             }
         }
         totals->agreed += agreed;
@@ -220,12 +213,12 @@ static void compare_references(DumpProgram *program, const XrXirSourceView *sour
 /* The compiler counts a receiver as the first parameter and writes UINT32_MAX
  * for a spread that fills several. */
 static bool same_arguments(const XrHirTreeView *view, const XrHirCall *call, uint32_t count,
-    const XrXirSourceCall *known) {
+    const XrXirObservedCall *known) {
     if (!call->fits || count != known->argument_count)
         return false;
     for (uint32_t a = 0; a < count; ++a) {
-        uint32_t parameter = view->arguments[call->first_argument + a].parameter, formal = known->argument_formals[a];
-        if (parameter && formal != UINT32_MAX && parameter + known->signature.receiver_count != formal + 1)
+        uint32_t parameter = view->arguments[call->first_argument + a].parameter, formal = known->formals[a];
+        if (parameter && formal != UINT32_MAX && parameter + known->receiver_count != formal + 1)
             return false;
     }
     return true;
@@ -234,16 +227,14 @@ static bool same_arguments(const XrHirTreeView *view, const XrHirCall *call, uin
 /* A template may call toString on the value of a call written at the same
  * place. Only the call of the same declaration has the same arguments. */
 static bool calls_target(const DumpProgram *program, XrHirDefId callable, const XrXirSourceView *source,
-    uint32_t reference, const uint32_t *modules, const XrXirSourceSyntaxView *syntax) {
-    uint32_t target = source->references[reference].target;
+    uint32_t target, const uint32_t *modules) {
     if (!target)
         return true;
     const XrXirSourceDeclaration *declared = &source->declarations[target - 1];
     if (declared->range.line <= 0 || modules[declared->range.module] == UINT32_MAX)
         return true;
     for (XrHirDefId step = callable; step; step = program->view->definitions[step - 1].target)
-        if (leads_to(program->view, step, modules[declared->range.module], declared->range,
-                syntax->declarations[target - 1].name))
+        if (leads_to(program->view, step, modules[declared->range.module], declared->range))
             return true;
     return false;
 }
@@ -253,19 +244,17 @@ static bool is_built_in(const XrHirTreeView *view, const XrHirCall *call) {
     return call->target && view->definitions[call->target - 1].kind == XR_HIR_DEF_BUILTIN_TYPE;
 }
 
-static void compare_calls(DumpProgram *program, const XrXirSourceView *source, const XrXirSourceCalls *calls,
-    const DumpPlace *places, size_t count, const uint32_t *modules, const XrXirSourceSyntaxView *syntax) {
+static void compare_calls(DumpProgram *program, const XrXirSourceView *source, const XrXirSourceObserved *observed,
+    const DumpPlace *places, size_t count, const uint32_t *modules) {
     const XrHirTreeView *view = program->view;
     DumpTotals *totals = program->totals;
-    for (uint32_t i = 0; calls && i < calls->count; ++i) {
-        const XrXirSourceCall *known = &calls->items[i];
-        if (!known->argument_binding_known || known->reference == UINT32_MAX ||
-            modules[known->range.module] == UINT32_MAX)
+    for (uint32_t i = 0; i < observed->call_count; ++i) {
+        const XrXirObservedCall *known = &observed->calls[i];
+        const XrXirSourceRange written = known->at;
+        if (modules[written.module] == UINT32_MAX)
             continue;
-        XrXirSourceRange written = syntax->references[known->reference];
-        DumpPlace key = {modules[known->range.module], (uint32_t)written.line, (uint32_t)written.column, 0, 0, false};
-        const DumpPlace *found = written.line > 0 ?
-            bsearch(&key, places, count, sizeof(*places), compare_places) : NULL;
+        DumpPlace key = {modules[written.module], (uint32_t)written.line, (uint32_t)written.column, 0, 0, false};
+        const DumpPlace *found = bsearch(&key, places, count, sizeof(*places), compare_places);
         while (found && found > places && !compare_places(found - 1, &key))
             --found;
         bool compared = false, agreed = false, waiting = false, elsewhere = false;
@@ -274,7 +263,7 @@ static void compare_calls(DumpProgram *program, const XrXirSourceView *source, c
             bool binary = node && node->kind == XR_HIR_NODE_BINARY;
             const XrHirCall *call = node ? &view->calls[(binary ? node->operator_call : node->data) - 1] : NULL;
             if (call && (call->callable || is_built_in(view, call)) &&
-                !calls_target(program, call->callable, source, known->reference, modules, syntax)) {
+                !calls_target(program, call->callable, source, known->target, modules)) {
                 elsewhere = true;
                 continue;
             }
@@ -311,12 +300,12 @@ static void check_names(DumpProgram *program) {
     XrCompilerSession *session = NULL;
     uint64_t start = xr_time_monotonic_ns();
     if (xr_compile_session_new(program->resources, &session) == XR_COMPILE_RESOURCE_OK) {
-        /* Of the entries that check a file, this one also keeps the calls. */
+        /* Of the entries that check a file, only this one can observe. */
         XrXirSourceRequest entry = {.session = session, .entry_path = program->paths.entry,
             .authority = xr_source_authority_entry(program->authority), .context = &program->context,
             .stdlib_path = program->paths.stdlib, .lockfile = xr_source_authority_lockfile(program->authority),
             .linkage_kind = XR_XIR_PROGRAM, .target = xr_xir_target_host()};
-        XrXirSourceCorpusRequest request = {.entry = &entry};
+        XrXirSourceCorpusRequest request = {.entry = &entry, .observe = true};
         program->accepted =
             xr_xir_compile_source_check_corpus(&request, &result, &diagnostic, &failure) == XR_XIR_OK;
     }
@@ -331,13 +320,13 @@ static void check_names(DumpProgram *program) {
         if (program->view->unresolved_count)
             print_unresolved(program);
         const XrXirSourceView *source = xr_xir_compile_source_snapshot_view(result.snapshot);
-        const XrXirSourceSyntaxView *syntax = xr_xir_compile_source_snapshot_syntax(result.snapshot);
+        const XrXirSourceObserved *observed = xr_xir_compile_source_snapshot_observed(result.snapshot);
         DumpPlace *places = NULL;
         uint32_t *modules = NULL;
         /* One place for a node or a type, two for a named field. */
         size_t limit = (size_t)program->view->node_count + program->view->type_count +
             program->view->member_count * (size_t)2;
-        if (source && syntax &&
+        if (source && observed &&
             xr_compile_resources_calloc(program->resources, limit, sizeof(*places), (void **)&places) ==
                 XR_COMPILE_RESOURCE_OK &&
             xr_compile_resources_calloc(program->resources, source->module_count, sizeof(*modules),
@@ -345,10 +334,9 @@ static void check_names(DumpProgram *program) {
             for (uint32_t m = 0; m < source->module_count; ++m)
                 modules[m] = matching_module(program, source, m);
             size_t count = collect_places(program, places);
-            compare_references(program, source, places, count, modules, syntax);
-            compare_calls(program, source, xr_xir_compile_source_snapshot_calls(result.snapshot), places, count,
-                modules, syntax);
-            compare_types(program, source, modules);
+            compare_references(program, source, observed, places, count, modules);
+            compare_calls(program, source, observed, places, count, modules);
+            compare_types(program, observed, xr_xir_compile_artifact_module(result.checked)->types, modules);
         } else {
             ++program->totals->malformed;
         }

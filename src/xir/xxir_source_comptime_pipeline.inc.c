@@ -330,7 +330,7 @@ static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output
         source_comptime_values_free(ctx);return;
     }
     SourceContext received={0};received.request=ctx->request;received.compile=ctx->compile;received.target=ctx->target;received.graph=ctx->graph;received.tree=ctx->tree;received.linkage_kind=ctx->linkage_kind;
-    received.call_observations=ctx->call_observations;
+    received.observe=ctx->observe;
     source_comptime_inherit_module_owners(&received, ctx);
     received.remaining_blocks=ctx->remaining_blocks;received.remaining_instructions=ctx->remaining_instructions;
     received.comptime_input=ctx->comptime_sites;

@@ -32,8 +32,7 @@ static bool source_task_timeout_call(SourceContext *ctx,SourceNode *node,
     SourceName *symbol=source_prelude_name(ctx,"Timeout");
     if(!symbol||symbol->kind!=SOURCE_NOMINAL)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.timeout requires the governed Timeout declaration");
     XrXirType timeout;
-    if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=symbol->index}},&timeout)||
-        !source_task_aggregate_reference(ctx,call.callee,member))return false;
+    if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=symbol->index}},&timeout))return false;
     /* A task that is done in time gives its await no reason to wait. */
     SourceValue expired,error;
     SourceFunction *body=&ctx->bodies[ctx->function];

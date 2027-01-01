@@ -54,11 +54,6 @@ static bool source_quiescent_storage(SourceContext *ctx) {
     ctx->function_capacity=ctx->function_count;
     SOURCE_COMPACT(query.modules,ctx->query.module_count,ctx->query_module_capacity);
     SOURCE_COMPACT(query.declarations,ctx->query.declaration_count,ctx->declaration_capacity);
-    SOURCE_COMPACT(query.references,ctx->query.reference_count,ctx->reference_capacity);
-    SOURCE_COMPACT(query.expressions,ctx->query.expression_count,ctx->expression_capacity);
-    SOURCE_COMPACT(syntax.declarations,ctx->syntax.declaration_count,ctx->syntax_declaration_capacity);
-    SOURCE_COMPACT(syntax.references,ctx->syntax.reference_count,ctx->syntax_reference_capacity);
-    SOURCE_COMPACT(syntax.markers,ctx->syntax.marker_count,ctx->syntax_marker_capacity);
 #undef SOURCE_COMPACT
     return true;
 }

@@ -393,7 +393,7 @@ static XrXirStatus query_homes(QueryRun *run, const XlspSourceCorpus *corpus, co
     const XlspSourceNames *names, const bool *asked) {
     XrXirStatus status = XR_XIR_OK;
     for (size_t p = 0; p < xlsp_source_bindings_count(bindings); ++p) {
-        const XrXirSourceView *view = xlsp_source_bindings_view(bindings, p);
+        const XrXirTreeFactsView *view = xlsp_source_bindings_view(bindings, p);
         for (uint32_t i = 0; i < view->declaration_count && status == XR_XIR_OK; ++i) {
             if (!asked[xlsp_source_names_of(names, (XlspSourceNamed){p, i + 1})]) continue;
             const size_t at = xlsp_source_bindings_document(bindings, p, view->declarations[i].range.module);

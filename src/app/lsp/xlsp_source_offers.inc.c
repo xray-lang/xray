@@ -8,7 +8,7 @@
  */
 #include "xlsp_index_json.h"
 #include "xlsp_source_offers.h"
-#include "../../xir/xxir_source_offers.h"
+#include "../../xir/xxir_tree_facts.h"
 
 XR_FUNC bool xlsp_source_item_json(XrJsonValue *items, const XlspSourceItem *item) {
     const char order[] = {(char)item->order, '\0'};
@@ -22,7 +22,7 @@ XR_FUNC bool xlsp_source_item_json(XrJsonValue *items, const XlspSourceItem *ite
     xjson_free(value);
     return false;
 }
-static XrLspCompletionKind offer_kind(const SemanticFile *file, const XrXirSourceDeclaration *d) {
+static XrLspCompletionKind offer_kind(const SemanticFile *file, const XrXirTreeFactsDeclaration *d) {
     switch (semantic_kind(file, d).type) {
     case XLSP_TOKEN_METHOD: return XR_COMPLETION_METHOD;
     case XLSP_TOKEN_FUNCTION: return XR_COMPLETION_FUNCTION;
@@ -38,7 +38,7 @@ static XrLspCompletionKind offer_kind(const SemanticFile *file, const XrXirSourc
     default: return XR_COMPLETION_VARIABLE;
     }
 }
-static XlspSourceItemOrder offer_order(const XrXirSourceOffer *offer, const XrXirSourceDeclaration *d) {
+static XlspSourceItemOrder offer_order(const XrXirSourceOffer *offer, const XrXirTreeFactsDeclaration *d) {
     switch (offer->place) {
     case XR_XIR_SOURCE_OFFER_MODULE: return d->kind == XR_XIR_SOURCE_IMPORT ? XLSP_ITEM_IMPORT : XLSP_ITEM_MODULE;
     case XR_XIR_SOURCE_OFFER_LANGUAGE: return XLSP_ITEM_LANGUAGE;
@@ -54,7 +54,7 @@ static XrXirStatus offer_item(const SemanticFile *file, const XrXirSourceOffer *
         item.order = offer_order(offer, &file->view->declarations[id - 1]);
         const XrXirStatus status = lsp_target(file->view, &id);
         if (status != XR_XIR_OK) return status;
-        const XrXirSourceDeclaration *d = &file->view->declarations[id - 1];
+        const XrXirTreeFactsDeclaration *d = &file->view->declarations[id - 1];
         item.kind = offer_kind(file, d);
         if (offer->member) hover_member(&detail, file->view, d, offer->member, offer->of_object);
         else hover_declaration(&detail, file->view, d);
@@ -67,8 +67,8 @@ static XrXirStatus offer_item(const SemanticFile *file, const XrXirSourceOffer *
     return status;
 }
 XR_FUNC XrXirStatus xlsp_source_offers_json(const XlspSourceSnapshot *snapshot, XrJsonValue *items) {
-    const XrXirSourceOffers *offers = xr_xir_compile_source_snapshot_offers(snapshot->query);
-    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot->query);
+    const XrXirSourceOffers *offers = xr_xir_tree_facts_offers(snapshot->query);
+    const XrXirTreeFactsView *view = xr_xir_tree_facts_view(snapshot->query);
     const SemanticFile file = {.snapshot = snapshot, .view = view, .syntax = lsp_syntax(snapshot, view)};
     XrXirStatus status = offers && file.syntax ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = 0; status == XR_XIR_OK && i < offers->count; ++i) status = offer_item(&file, &offers->items[i], items);

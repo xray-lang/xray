@@ -95,9 +95,7 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
     if(checked.operands!=used)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal checked operands changed");
     XrXirType type=XR_XIR_UNIT;
     if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=checked.key,.result=checked.value},&type))return false;
-    uint32_t declaration=0,ordinal=0;
-    const XrNativeTypeDeclaration *native=source_hash_native(ctx,type);
-    return native && source_native_hash_declaration(ctx,native,&declaration) && source_map_literal_metadata(ctx,node,&ordinal) &&
-        source_collection_construct(ctx,node,&input,type,operands,used,ordinal,value) &&
-        source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_TYPE_USE);
+    uint32_t ordinal=0;
+    return source_map_literal_metadata(ctx,node,&ordinal) &&
+        source_collection_construct(ctx,node,&input,type,operands,used,ordinal,value);
 }

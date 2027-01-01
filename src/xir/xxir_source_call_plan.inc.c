@@ -76,11 +76,6 @@ static bool source_call_storage(SourceContext *ctx,size_t types,uint64_t values,
     output->values=values ? (SourceValue *)(storage+offset) : NULL;
     return true;
 }
-typedef struct SourceCallDisplayBinding {
-    const uint32_t *argument_formals;
-    uint32_t argument_count;
-    bool argument_binding_known;
-} SourceCallDisplayBinding;
 /* The private editor reads the root only after the other explicit arguments. */
 typedef struct SourceMemberPlace {
     SourceValue place;
@@ -110,13 +105,12 @@ typedef struct SourceCallPlan {
     bool named_arguments, json_path_root, caller_coordinates;
     SourceValue *ordered_values;
     XrXirTypedCallBinding binding;
-    /* Synchronous borrow of the active argument worker, never published.
-     * A `go` plans the call below it, so the node being checked may be another. */
-    const SourceCallSyntax *display_syntax;
-    SourceNode *display_node;
-    const uint32_t *display_argument_formals;
-    uint32_t display_argument_count;
-    bool display_argument_binding_known;
+    /* What the source writes, borrowed while the call is checked. NULL for a
+     * call that no text contains. A `go` plans the call below it, so the node
+     * being checked may be another. */
+    const SourceCallSyntax *written;
+    SourceNode *written_node;
+    uint32_t bound_function; /* what the name in `declaration.declaration_binding` holds */
 } SourceCallPlan;
 static XrXirType source_call_parameter_type(const SourceCallPlan *plan,uint32_t index) {
     if (plan->family==SOURCE_CALL_REQUIREMENT) return plan->requirement_parameters[index].type;
@@ -139,6 +133,7 @@ static XrXirType source_call_argument_type(const SourceCallPlan *plan,uint32_t a
 static bool source_call_caller_parameters(const SourceCallPlan *plan) {
     return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE;
 }
+static bool source_observe_plan(SourceContext *, const SourceCallPlan *);
 static bool source_hir_call_prepare(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,uint32_t count) {
     if(plan->signature.owner) {
         if (xr_xir_typed_body_call_binding(ctx->typed_body,plan->signature,&plan->binding)) plan->named_arguments=true;
@@ -185,7 +180,6 @@ static bool source_hir_default_input(SourceContext *ctx,SourceNode *node,uint32_
     input->default_value=producer.default_value;input->default_call=producer.default_call;
     input->default_conversion=producer.default_conversion;return true;
 }
-static bool source_call_display_complete(SourceContext *,SourceCallPlan *);
 static bool source_hir_call_commit(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,
     SourceValue *values,uint32_t count,uint32_t supplied) {
     uint32_t default_offset=0,target=0;
@@ -213,7 +207,7 @@ static bool source_hir_call_commit(SourceContext *ctx,SourceNode *node,SourceCal
         }
         if(!source_hir_call_use(ctx,node,plan,input,&values[p],NULL))return false;
     }
-    return source_call_display_complete(ctx,plan);
+    return source_observe_plan(ctx,plan);
 }
 static bool source_hir_call_group(SourceContext *ctx,XrXirTypedBodySignature signature,XrXirInstruction instruction,
     const SourceValue *arguments,SourceValue *value) {
@@ -245,17 +239,9 @@ static bool source_hir_call_native_finish(SourceContext *ctx,XrXirTypedBodySigna
         &(XrXirInstruction){XR_XIR_INVALID,XR_XIR_UNIT,{0},{0},0,{0}},ctx->request,&use,&action);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,"native call arguments have no complete typed owner");
 }
-/* Editors show the `ref` in front of PLACE as a word of the language. */
-static bool source_query_lent_place(SourceContext *ctx, SourceNode *place) {
-    SourceNode *root = source_ref_root_syntax(ctx,place);
-    const SourceName *symbol = source_ref_binding(ctx,place);
-    if (!root || !symbol) return ctx->diagnostic.status == XR_XIR_OK;
-    return source_query_ref_place(ctx,symbol->declaration,source_is(root, XR_HIR_NODE_THIS) ?
-        source_this_expr_form(ctx, root).access_marker_span : source_variable_form(ctx, root).access_marker_span);
-}
 #include "xxir_source_call_solution.inc.c"
 #include "xxir_source_call_spread.inc.c"
-#include "xxir_source_call_display.inc.c"
+#include "xxir_source_observe_call.inc.c"
 /* A ref argument transports the binding's stable Cell owner. The common
  * call admission establishes actual exclusive access after argument preparation;
  * its place must not overlap the ref receiver or any earlier ref argument. */
@@ -279,7 +265,6 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
         if (references[earlier] &&
             !source_reference_disjoint(ctx,source_call_argument_syntax(call,earlier),argument)) return false;
     }
-    if (written && !source_query_lent_place(ctx,argument)) return false;
     return source_reference_place(ctx,argument,false,value);
 }
 /* Which arguments lend a place instead of a value. */

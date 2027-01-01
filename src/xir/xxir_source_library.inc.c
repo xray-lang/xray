@@ -14,7 +14,6 @@
 #include "xxir_library_import_shape.inc.c"
 #include "xxir_source_library_names.inc.c"
 #include "xxir_source_receive_control.inc.c"
-static bool source_library_display_names(SourceContext *,uint32_t,const XrXirLiteral *,const uint32_t *,uint32_t);
 static bool source_owned_checked(const XrModuleSpec *spec) {
     return spec->representation==XR_MODULE_CHECKED_LIBRARY;
 }
@@ -416,49 +415,6 @@ static bool source_library_effect(SourceContext *ctx, const XrXirModule *library
     return true;
 }
 
-static bool source_library_display_names(SourceContext *ctx,uint32_t declaration,
-    const XrXirLiteral *original,const uint32_t *modes,uint32_t count) {
-    if(!count||!original)return true;
-    const char **names=source_alloc(ctx,count,sizeof(*names));
-    uint32_t *owned_modes=source_alloc(ctx,count,sizeof(*owned_modes));
-    if(!names||!owned_modes)return false;
-    for(uint32_t p=0;p<count;++p) {
-        if(!source_request_poll(ctx,NULL))return false;
-        XrXirLiteral name=original[p];
-        if(!name.length)continue;
-        char *bytes=source_alloc(ctx,(size_t)name.length+1,1);
-        if(!bytes||!source_copy_bytes(ctx,NULL,bytes,name.bytes,name.length))return false;
-        bytes[name.length]=0;names[p]=bytes;
-    }
-    if(!source_copy_bytes(ctx,NULL,owned_modes,modes,(size_t)count*sizeof(*modes)))return false;
-    XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-    if(query->parameter_count!=count)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"display parameter namespace arity diverged");
-    query->parameter_names=names;query->parameter_modes=owned_modes;return true;
-}
-static bool source_library_function_query(SourceContext *ctx,uint32_t declaration) {
-    if (!source_query_parameters(ctx,declaration)) return false;
-    const XrXirFunction *function=&ctx->functions[ctx->function];
-    source_library_query_results(ctx,declaration,function->result,function->error_type,declaration);
-    XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-    if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    query->checked_receiver_count=ctx->identities[ctx->function].method_kind==XR_XIR_READ_METHOD ? 1u : 0u;
-    const XrXirLiteral *names=ctx->bodies[ctx->function].call_parameter_names;
-    if(names) {
-        uint32_t *modes=source_alloc(ctx,function->parameter_count,sizeof(*modes));if(!modes)return false;
-        for(uint32_t p=0;p<function->parameter_count;++p)
-            modes[p]=xr_xir_declared_parameter_mode(&ctx->types,function->parameters[p],
-                function->consume_parameters,function->consume_parameter_count,p);
-        if(!source_library_display_names(ctx,declaration,names,modes,function->parameter_count))return false;
-    }
-    XrXirSourceType *parameters=(XrXirSourceType *)ctx->query.declarations[declaration-1].parameters;
-    for (uint32_t p=0; p<function->parameter_count; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        XrXirType shown=function->parameters[p];
-        if (xr_xir_type_is_cell(&ctx->types,shown)) shown=xr_xir_cell_element(&ctx->types,shown);
-        parameters[p].generic_owner=xr_xir_type_span(&ctx->types,shown) ? declaration : 0;
-    }
-    return true;
-}
 static bool source_library_function_ranges(SourceContext *ctx, const SourceLibraryMap *map,
     uint32_t original, uint32_t target, XrXirSourceRange *declaration) {
     const XirCheckedSourceRanges *source = &map->unit->artifact->source_ranges;
@@ -597,11 +553,6 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
         if (!source_query_declare(ctx,method,XR_XIR_SOURCE_FUNCTION,nominal->declaration,
             declaration_range)) return false;
         ctx->bodies[target].declaration=method->declaration;
-        ctx->bodies[target].generic_owner=ctx->generics[target].parameter_count ? method->declaration : 0;
-        if (!source_library_function_query(ctx,method->declaration)) return false;
-        XrXirSourceDeclaration *query=(XrXirSourceDeclaration *)&ctx->query.declarations[method->declaration-1];
-        query->generic_parent=declaration->parameter_count ? nominal->declaration : 0;
-        query->generic_parent_count=declaration->parameter_count;
         /* Source member access is represented by its owned function identity;
          * being public here never publishes a module-level function alias. */
         return true;
@@ -620,8 +571,6 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, 0,
         declaration_range)) return false;
     ctx->bodies[target].declaration = symbol->declaration;
-    ctx->bodies[target].generic_owner = ctx->generics[target].parameter_count ? symbol->declaration : 0;
-    if (!source_library_function_query(ctx,symbol->declaration)) return false;
     XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)ctx->query.declarations;
     query[symbol->declaration - 1].exported = ctx->identities[target].exported;
     return true;
