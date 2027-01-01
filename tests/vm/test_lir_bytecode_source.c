@@ -1240,6 +1240,36 @@ static void dispatch_replicas(void) {
     CHECK(run(program, 4) == 4 * 21);
     xr_rbc_program_destroy(program);
 
+    /* A call that can fail has its error edge in the same graph. The loop
+     * around it gets its copies, and the error still leaves the loop. */
+    program = callable_lowered(lower(
+        "enum Bad { Limit }\n"
+        "fn step(i:i64) throws(Bad)->i64 {\n"
+        "    if (i==20) { throw Bad.Limit }\n"
+        "    return i*7\n"
+        "}\n"
+        "fn sum(n:i64) throws(Bad)->i64 {\n"
+        "    var t=0\n"
+        "    var i=0\n"
+        "    while (i<n) {\n"
+        "        t=t+step(i)+1\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\n"
+        "fn caught(n:i64)->i64 {\n"
+        "    try { return sum(n) } catch (e:Bad) { return 1 }\n"
+        "}\n"
+        "assert(caught(3)==24)\nassert(caught(21)==1)\n", false));
+    module = xr_rbc_program_view(program);
+    replica_words(module);
+    replica_spread(module, XR_RBC_VALUE_ACCESS, XR_RBC_ADDI, &occurrences, &distinct);
+    CHECK(occurrences == 2 && distinct == 2);
+    CHECK(execute(program, NULL, 0, NULL) == XR_RBC_OK);
+    replica_reset(program);
+    CHECK(execute(program, NULL, 0, NULL) == XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+
     /* The inlined helper's loop is emitted after the caller's loop yet runs
      * inside it, so the two back edges are one loop nest and must not share
      * a copy. */
