@@ -32,6 +32,9 @@
   "cleanup_during_wait": {
     "stdout": "waits\nclosed x after 1\nx is gone\ngoes on\nclosed a after 4\ncleared\nfirst has 0\npopped\nclosed c after 8\nclosed y after 9\ny is gone\nclosed b after 11\npopped again\nsecond has 0\npopped\nno wait\npopped again\nclosed e after 17\nclosed d after 18\nthird has 0\npopped\nclosed h after 21\ncancels\nfourth still has 2\nclosed f after 24\nclosed g after 25\ncancelled\n"
   },
+  "cleanup_of_replaced_value": {
+    "stdout": "direct false 0 0 false 0 false 0\noptional false 0 0 false 0 false 0\ngoes on\nleft false 0 0 false 0 false 0 0\nstruct false 2 0 false 0 false 0\ngoes on\nleft false 2 0 false 0 false 0 0\npart false 3 0 false 0 false 0\ngoes on\nleft false 3 0 false 0 false 0 0\ntuple false 3 5 false 0 false 0\ngoes on\nleft false 3 5 false 0 false 0 0\nenum false 3 5 false 0 false 0\ngoes on\nleft false 3 5 false 0 false 0 0\ngoes on\nfield false 3 5 false 8 false 0\nleft false 3 5 false 8 false 0 0\ngoes on\nfield optional false 3 5 false 8 false 0\nleft false 3 5 false 8 false 0 0\nlist false 3 5 false 8 false 0\ngoes on\nleft false 3 5 false 8 false 0 0\ndirect false 3 5 false 8 false 0\noptional false 40 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\nstruct true 2 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\npart true 3 50 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\ntuple true 40 5 true 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\nenum true 40 50 false 70 true 2\ngoes on\nleft true 40 50 true 70 true 2 11\ngoes on\nfield true 40 50 true 8 true 2\nleft true 40 50 true 70 true 2 11\ngoes on\nfield optional true 40 50 true 70 false 2\nleft true 40 50 true 70 true 2 11\nlist true 40 50 true 70 true 0\ngoes on\nleft true 40 50 true 70 true 2 11\nend\n"
+  },
   "cleanup_reads_lent_variable": {
     "stdout": "cleanup [2, 4, 3]\n[2, 4, 6]\ncleanup [3, 4, 6]\n[3, 5, 7]\n"
   },

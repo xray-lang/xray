@@ -1,0 +1,94 @@
+// A function puts a new value into a place that it was lent. The new value is
+// there before the old one ends, whatever kind of value it is. So a cleanup of
+// the old value finds the place whole, and what the cleanup puts there stays.
+struct Row {
+    it: Iterator<i64>?
+    n: i64
+}
+enum Way {
+    Off,
+    On { it: Iterator<i64>, n: i64 }
+}
+class Box {
+    row: Row
+    one: Iterator<i64>?
+    init() {
+        this.row = Row{it: null, n: 0}
+        this.one = null
+    }
+}
+var one: Iterator<i64>? = null
+var row = Row{it: null, n: 0}
+var pair: (Iterator<i64>?, i64) = (null, 0)
+var way: Way = Way.Off
+var box = Box()
+var list: Array<Iterator<i64>> = []
+var fill = false
+
+fn on(w: Way) -> bool {
+    return match (w) {
+        Way.Off => false,
+        Way.On { it, n } => n > 0,
+    }
+}
+fn second(p: (Iterator<i64>?, i64)) -> i64 {
+    const (_, n) = p
+    return n
+}
+fn plain(n: i64) -> Iterator<i64> { for (i in 0..n) { yield i } }
+fn back(name: string) -> Iterator<i64> {
+    defer {
+        print(name, one != null, row.n, second(pair), on(way), box.row.n, box.one != null, len(list))
+        if (fill) {
+            one = plain(3)
+            row = Row{it: plain(4), n: 40}
+            pair = (plain(5), 50)
+            way = Way.On{it: plain(6), n: 60}
+            box.row = Row{it: plain(7), n: 70}
+            box.one = plain(8)
+            list = [plain(9), plain(10)]
+        }
+    }
+    yield 1
+}
+fn opened(name: string) -> Iterator<i64> {
+    const it = back(name)
+    it.hasNext()
+    return it
+}
+fn setOne(to: ref Iterator<i64>?, v: move Iterator<i64>?) { to = move v; print("goes on") }
+fn clearOne(to: ref Iterator<i64>?) { to = null; print("goes on") }
+fn setRow(to: ref Row, n: i64) { to = Row{it: null, n: n}; print("goes on") }
+fn setPart(to: ref Row) { to.it = null; print("goes on") }
+fn setPair(to: ref (Iterator<i64>?, i64), n: i64) { to = (null, n); print("goes on") }
+fn setWay(to: ref Way) { to = Way.Off; print("goes on") }
+fn setList(to: ref Array<Iterator<i64>>) { to = []; print("goes on") }
+
+fn state() {
+    var sum = 0
+    if (row.it != null) { sum += 1 }
+    if (box.row.it != null) { sum += 10 }
+    print("left", one != null, row.n, second(pair), on(way), box.row.n, box.one != null, len(list), sum)
+}
+fn round() {
+    one = opened("direct"); one = null
+    one = opened("optional"); clearOne(ref one); state()
+    row = Row{it: opened("struct"), n: 1}; setRow(ref row, 2); state()
+    row = Row{it: opened("part"), n: 3}; setPart(ref row); state()
+    pair = (opened("tuple"), 4); setPair(ref pair, 5); state()
+    way = Way.On{it: opened("enum"), n: 6}; setWay(ref way); state()
+    box.row = Row{it: opened("field"), n: 7}; setRow(ref box.row, 8); state()
+    box.one = opened("field optional"); clearOne(ref box.one); state()
+    list = [opened("list")]; setList(ref list); state()
+}
+round()
+fill = true
+round()
+fill = false
+one = null
+row = Row{it: null, n: 0}
+pair = (null, 0)
+way = Way.Off
+box = Box()
+list = []
+print("end")

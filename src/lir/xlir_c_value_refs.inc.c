@@ -51,7 +51,7 @@ static void c_inline_drop(LirC *c, const XrLirHomeBinding *home, uint32_t refere
     if (!c_value_helper_use(c, home->type, LIR_C_VALUE_DROP)) return;
     c_format(c, "    xrl_drop_%" PRIu32 "(", home->type); c_value(c, reference); c_text(c, ");\n");
 }
-/* The place is empty: a new one, or one whose former value was just retired.
+/* The place is empty: a new one, or one whose former value was just taken out.
  * GIVEN is a value that ends here, so its owners move instead. */
 static void c_inline_store(LirC *c, const XrLirHomeBinding *home, uint32_t reference, uint32_t value, bool given,
     uint32_t source) {
@@ -110,10 +110,18 @@ static void c_inline_ref_instruction(LirC *c, const XrLirInstructionView *v, uin
         if (!c_inline_cell_local(c, reference)) c_values_ensure_block(c, source);
         c_inline_store(c, home, reference, v->operands[0], c_given(c, v), source);
         return;
-    case XR_LIR_CELL_WRITE:
-        if (c_inline_owns(c, home)) c_inline_drop(c, home, reference);
+    case XR_LIR_CELL_WRITE: {
+        /* The end of the former value can run cleanups that read or fill the
+         * place, so it has its new value by then. */
+        const bool owns = c_inline_owns(c, home) && c_value_helper_use(c, home->type, LIR_C_VALUE_DROP);
+        if (owns) {
+            c_format(c, "    { XrlValue_%" PRIu32 " xrl_former;\n    memcpy(&xrl_former, ", home->type); c_value(c, reference);
+            c_text(c, ", sizeof(xrl_former));\n    memset("); c_value(c, reference); c_text(c, ", 0, sizeof(xrl_former));\n");
+        }
         c_inline_store(c, home, reference, v->operands[1], c_given(c, v), source);
+        if (owns) c_format(c, "    xrl_drop_%" PRIu32 "(&xrl_former); }\n", home->type);
         return;
+    }
     case XR_LIR_VALUE_CELL_DROP:
         if (c_inline_owns(c, home)) c_inline_drop(c, home, reference);
         return;

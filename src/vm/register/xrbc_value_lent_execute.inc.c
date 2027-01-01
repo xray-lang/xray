@@ -26,8 +26,21 @@ static XrtManagedStatus rbc_value_lent_place(XrRbcStack *stack, RbcValueActivati
     *address = state->payload;
     return XRT_MANAGED_OK;
 }
+/* Puts INCOMING into the place at ADDRESS and retires what the place held. That
+ * can run cleanups that read or fill the place, so it has its new value by then. */
+static void rbc_value_lent_replace(const XrtValuePlan *plan, uint8_t *address, uint8_t *incoming, size_t size) {
+    for (size_t at = 0; at < size;) {
+        uint8_t held[64];
+        const size_t count = size - at < sizeof(held) ? size - at : sizeof(held);
+        memcpy(held, address + at, count);
+        memcpy(address + at, incoming + at, count);
+        memcpy(incoming + at, held, count);
+        at += count;
+    }
+    xrt_value_drop(plan, incoming);
+}
 /* Fills a place of an image type with a copy of value, or with value itself
- * when nothing else will read it. What the place held is retired. */
+ * when nothing else will read it. */
 static XrtManagedStatus rbc_value_lent_store(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, uint32_t value, bool give, uint32_t type, uint8_t *address) {
     const XrtValueImageType *row = &activation->image->types[type - 1];
@@ -38,8 +51,8 @@ static XrtManagedStatus rbc_value_lent_store(const XrRbcModule *module, XrRbcSta
     if (give) {
         const XrLirValueHome *home = rbc_value_home(activation->code, value);
         if (!activation->payload || home->size != row->size) return XRT_MANAGED_ARGUMENT;
-        xrt_value_drop(plan, address);
-        return xrt_value_move_empty(plan, activation->payload + home->offset, address);
+        rbc_value_lent_replace(plan, address, activation->payload + home->offset, row->size);
+        return XRT_MANAGED_OK;
     }
     if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
     const uint8_t *from = NULL;
@@ -53,13 +66,11 @@ static XrtManagedStatus rbc_value_lent_store(const XrRbcModule *module, XrRbcSta
         if (status == XRT_MANAGED_OK && (payload.lanes || payload.size != row->size)) status = XRT_MANAGED_ARGUMENT;
         if (status == XRT_MANAGED_OK) from = payload.address;
     }
-    /* The value may be reached through what the place holds, so its owners
-     * are taken before anything is retired. */
+    /* The value may be reached through what the place holds. */
     if (status == XRT_MANAGED_OK) status = xrt_value_zero(plan, activation->snapshots);
     if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(plan, from, activation->snapshots);
     if (status != XRT_MANAGED_OK) return status;
-    xrt_value_drop(plan, address);
-    memcpy(address, activation->snapshots, row->size);
+    rbc_value_lent_replace(plan, address, activation->snapshots, row->size);
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_lent_load(const XrRbcModule *module, XrRbcStack *stack,
