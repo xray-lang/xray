@@ -25,6 +25,10 @@ fn check() {
         assert(colon.toNative(root) == null)
         assert(logical.LogicalPath.from("NuL.txt")!.toNative(root) == null)
         assert(logical.LogicalPath.from("x/lpt¹.bin")!.toNative(root) == null)
+        assert(logical.LogicalPath.from("con .txt")!.toNative(root) == null)
+        assert(logical.LogicalPath.from("x/Lpt1  .tar.gz")!.toNative(root) == null)
+        assert(logical.LogicalPath.from("cone .txt")!.toNative(root)!.toString() == "C:\\root\\cone .txt")
+        assert(logical.LogicalPath.from(" .txt")!.toNative(root)!.toString() == "C:\\root\\ .txt")
         assert(logical.LogicalPath.from("x.")!.toNative(root) == null)
         assert(leaf.toNative(path.Path("C:\\root\u0000other")) == null)
     } else {

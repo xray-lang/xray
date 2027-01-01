@@ -65,6 +65,8 @@ fn _windowsComponent(part: string) -> bool {
     }
     var stem=lexical.asciiLower(part)
     stem=stem.slice(0,stem.indexOf(".") ?? len(stem))
+    // Some Windows versions ignore spaces before the extension of a device.
+    while (len(stem)>0 && stem.slice(len(stem)-1,len(stem))==" ") { stem=stem.slice(0,len(stem)-1) }
     if (stem=="con" || stem=="prn" || stem=="aux" || stem=="nul" ||
         stem=="conin$" || stem=="conout$") { return false }
     if (len(stem)==4 && (stem.slice(0,3)=="com" || stem.slice(0,3)=="lpt")) {
