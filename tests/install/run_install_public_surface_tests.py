@@ -178,6 +178,11 @@ def main() -> int:
         ]
         for path, name in expected:
             gate.record(path.is_file(), name, f"missing {path}")
+        # Every product links this archive. Only debug info may name the folder it was built in.
+        if "CMAKE_BUILD_TYPE:STRING=Release\n" in (build / "CMakeCache.txt").read_text(encoding="utf-8"):
+            runtime = expected[0][0].read_bytes()
+            named = [name for name in (str(root), root.as_posix()) if name.encode() in runtime]
+            gate.record(not named, "installed native runtime does not name the source tree", str(named))
         # Generated C includes only the headers above; no other surface ships.
         gate.record(not (full / "include").exists(), "installed tree has one header directory")
         gate.record(sorted(path.name for path in (full / "lib/xray").iterdir()) == ["native", "stdlib"],
