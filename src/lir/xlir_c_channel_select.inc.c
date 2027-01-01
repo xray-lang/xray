@@ -10,7 +10,7 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
     const uint32_t arms = c_select_arms(v);
     ++c->task_pc;
     bool managed = c->homes && c->homes->values[v->result].owner_count;
-    if (managed) c_values_ensure(c, site);
+    if (managed) c_values_ensure_block(c, site);
     const bool heap_arms = arms > C_SELECT_ARMS;
     const char *slots = heap_arms ? "arms" : "xrl_select_arms";
     c_format(c, "    { %sxrl_select_pending = (XrtChannelI64Select){0};\n",

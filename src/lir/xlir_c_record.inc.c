@@ -49,7 +49,7 @@ static void c_value_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its exact owned operand");
         return;
     }
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_text(c, "    { XrtManagedStatus status = xrt_place_copy_replace(");
     if (read) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", value->first_owner);
     if (create) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}", home->first_owner);
@@ -81,7 +81,7 @@ static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_
 static void c_record_publish(LirC *c, uint32_t destination, uint32_t source) {
     const XrLirValueHome *home = c->homes ? &c->homes->values[destination] : NULL;
     if (home && home->value_home) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_record_value_copy_begin(c, home);
         c_text(c, "&input");
         c_record_value_copy_end(c, home, source);
@@ -135,7 +135,7 @@ static void c_native_entry(LirC *c, const XrLirInstructionView *v, const char *w
 static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrNativeEntry *entry = xr_native_entry((uint32_t)v->bits);
     const bool owned = entry->result >= XR_NATIVE_VALUE_STRING;
-    if (owned) c_values_ensure(c, source);
+    if (owned) c_values_ensure_block(c, source);
     if (entry->nullable) c_nullable_home_open(c);
     else if (owned) c_frame_home_store(c, c->homes->values[v->result].first_owner);
     else if (entry->result == XR_NATIVE_VALUE_UNIT) c_text(c, "    ");
@@ -191,7 +191,7 @@ static void c_field_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
     XrLirType type = write ? c_value_type(c, v->operands[1]) : v->type;
     const bool owns = xr_lir_block_owner_type(c->request->module, type), pointer = c_owner_pointer(c, type);
     const XrLirValueHome *home = write ? NULL : &c->homes->values[v->result];
-    if (!write && owns) c_values_ensure(c, source);
+    if (!write && owns) c_values_ensure_block(c, source);
     c_text(c, "    { unsigned char *xrl_field = ");
     c_field_address(c, v);
     c_text(c, ";\n");
@@ -274,7 +274,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     /* A Map, a Set or the handle of a task is one owner, like a Map<string, i64>. */
     if (v->op == XR_LIR_VALUE_RETAIN && (xr_lir_hash_type(c->request->module, v->type) ||
             xr_lir_task_handle(c->request->module, v->type))) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_collection_retain(c, v, source);
         return;
     }
@@ -299,7 +299,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value_drop_home(c, home->type, "xrl_payload", home->offset);
             return;
         }
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_value_copy_open(c, home->type);
         c_text(c, "&");
         c_value(c, v->operands[0]);
@@ -332,7 +332,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         }
         c_text(c, "};\n");
         if (class_new) {
-            c_values_ensure(c, source);
+            c_values_ensure_block(c, source);
             const XrLirValueHome *home = &c->homes->values[destination];
             c_frame_home_store(c, home->first_owner);
             c_format(c, "xrt_native_class_create(&xrl_value_image, UINT32_C(%" PRIu32
@@ -341,7 +341,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "    }\n"); return;
     }
     if (dynamic) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_record_value_copy_begin(c, result_home);
         c_text(c, "&");
     } else if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "&"); }

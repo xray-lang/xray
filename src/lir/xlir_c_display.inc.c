@@ -24,7 +24,7 @@ static void c_display_create(LirC *c, const XrLirInstructionView *v, uint32_t so
         const XrtValueImage *image = xr_lir_value_image_view(owner);
         XR_CHECK(image && input->type && input->type <= image->type_count,
             "a verified inline display uses its exact common physical type");
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         const char *helper = json_scalar ? "xrt_native_json_scalar_display_create" : "xrt_native_value_display_create";
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_format(c, "%s(&xrl_value_image, UINT32_C(%" PRIu32 "), &", helper, input->type);
@@ -43,7 +43,7 @@ static void c_display_create(LirC *c, const XrLirInstructionView *v, uint32_t so
             "every admitted Nullable display reaches one primitive without a cycle");
         type = shape->element; ++depth;
     }
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_frame_home_store(c, c->homes->values[v->result].first_owner);
     c_format(c, "xrt_native_pod_display_create(&(XrtPodDisplay){(XrPodScalar)%u, UINT32_C(%" PRIu32 "),\n",
         (unsigned)lir_pod_scalar(type), depth);

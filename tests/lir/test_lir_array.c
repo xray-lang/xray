@@ -1331,7 +1331,8 @@ static void frame_scalar_cell_admission(void) {
 }
 
 /* The 65th retain sits in a straight-line block in the first callee and in
- * a loop in the second. Both callees get a fresh inline allowance. */
+ * a loop in the second. Both callees get a fresh inline allowance. Every retain
+ * has a block of its own, since the guard of the first one serves its block. */
 static void frame_check_sites(void) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirFunction root={0},callee[2]={0};
@@ -1348,15 +1349,25 @@ static void frame_check_sites(void) {
         OK(xr_lir_set_entry(c.module,callee[n],body));
         OK(xr_lir_function_parameter(c.module,callee[n],0,&input));
         for (uint32_t i=0;i<64;++i) {
+            if (i) {
+                XrLirBlock next={0};
+                OK(xr_lir_add_block(c.module,callee[n],NULL,0,&next));
+                OK(xr_lir_set_terminator(c.module,body,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
+                    .edge_count=1,.edges={{next,NULL,0}}}));
+                body=next;
+            }
             XrLirValue copy=ca_value(&c,body,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
             ca_effect(&c,body,XR_LIR_STRING_DROP,copy);
+            if (!i && !n) {
+                /* A second retain in the same block reuses the frame guard. */
+                XrLirValue second=ca_value(&c,body,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
+                ca_effect(&c,body,XR_LIR_STRING_DROP,second);
+            }
         }
-        XrLirBlock last=body;
-        if (n) {
-            OK(xr_lir_add_block(c.module,callee[n],NULL,0,&last));
-            OK(xr_lir_set_terminator(c.module,body,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
-                .edge_count=1,.edges={{last,NULL,0}}}));
-        }
+        XrLirBlock last={0};
+        OK(xr_lir_add_block(c.module,callee[n],NULL,0,&last));
+        OK(xr_lir_set_terminator(c.module,body,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
+            .edge_count=1,.edges={{last,NULL,0}}}));
         XrLirValue copy=ca_value(&c,last,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
         ca_effect(&c,last,XR_LIR_STRING_DROP,copy);
         if (n) {
@@ -1365,6 +1376,8 @@ static void frame_check_sites(void) {
             OK(xr_lir_emit_value(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I1},&flag));
             OK(xr_lir_set_terminator(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
                 .operands=&flag,.operand_count=1,.edge_count=2,.edges={{last,NULL,0},{body,NULL,0}}}));
+        } else {
+            body=last;
         }
         /* A search keeps the callee's owners in a Frame instead of C locals. */
         XrLirValue search[]={input,input};

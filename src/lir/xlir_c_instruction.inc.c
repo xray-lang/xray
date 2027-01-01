@@ -459,7 +459,7 @@ static void c_channel_new(LirC *c, const XrLirInstructionView *v, uint32_t sourc
         c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
         return;
     }
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_text(c, "    { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n");
     c_text(c, c_channel_owner_form(message) ? "    xrt_native_channel_owner_new(" : "    xrt_native_channel_new(");
     c_value(c, v->operands[0]);
@@ -517,7 +517,7 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         if (!message) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
         bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64;
         const char *family = scalar ? "i64" : "owner";
-        if (!scalar) c_values_ensure(c, source);
+        if (!scalar) c_values_ensure_block(c, source);
         if (send) { c_channel_try_send(c, v, message, source); return; }
         c_text(c, "    ");
         c_value(c, v->result);
@@ -555,7 +555,7 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_INVALID_LIR, "a stream requires one managed receiver home");
         return;
     }
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_text(c, "    {\n");
     if (v->op == XR_LIR_CHANNEL_PRODUCE) {
         const XrLirType message = xr_lir_channel_element(c->request->module, v->type, false);
@@ -584,7 +584,7 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
 static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool create = v->op == XR_LIR_ATOMIC_NEW, compare = v->op == XR_LIR_ATOMIC_COMPARE_EXCHANGE;
     bool read = v->op == XR_LIR_ATOMIC_LOAD, store = v->op == XR_LIR_ATOMIC_STORE;
-    if (create) c_values_ensure(c,source);
+    if (create) c_values_ensure_block(c,source);
     c_text(c,"    { ");
     if (!read) {
         c_text(c,"uint64_t input; memcpy(&input, &");
@@ -647,7 +647,7 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_ATOMIC_NEW) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_format(c, "    { XrtManagedHeader *cell = xrt_native_atomic_%s_new(", element);
     } else if (v->op == XR_LIR_ATOMIC_LOAD) {
         c_format(c, "    v%u = xrt_native_atomic_%s_load(", v->result, element);
@@ -959,7 +959,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
              * the release behind this way finds it in the frame. */
             if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
                 c_text(c, "    "); c_value(c, v->result); c_text(c, " = NULL;\n");
-            } else c_values_ensure(c, 0);
+            } else c_values_ensure_block(c, 0);
             break;
         case XR_LIR_RUNE_IS:
         case XR_LIR_RUNE_FROM_I64: {

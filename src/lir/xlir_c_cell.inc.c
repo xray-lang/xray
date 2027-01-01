@@ -24,7 +24,7 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (!cell) return;
     XrtValueKind payload = c->value_types->rows[cell->cell_payload_type - 1].spec.kind;
     if (v->op == XR_LIR_CELL_NEW) {
-        c_values_ensure(c,source);
+        c_values_ensure_block(c,source);
         c_text(c,"    { XrtNativeCellInput input = {.image=&xrl_value_image, .state=");
         if (c->view.parameter_count && c->view.parameter_types[c->view.parameter_count - 1] == XR_LIR_STATE)
             c_format(c,"p%" PRIu32,c->view.parameter_count - 1);
@@ -37,7 +37,7 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c,"    v%" PRIu32 " = xrt_native_cell_i64_read(",v->result); c_value(c,value);
         c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
     } else if (v->op == XR_LIR_CELL_READ) {
-        c_values_ensure(c,source);
+        c_values_ensure_block(c,source);
         c_frame_home_store(c,c->homes->values[v->result].first_owner);
         c_text(c,"xrt_native_cell_map_read_copy("); c_value(c,value);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);

@@ -143,7 +143,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
              xr_lir_class_payload(c->request->module, shape.payload, NULL))) {
             const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
             if (home && home->value_home) {
-                c_values_ensure(c,source);
+                c_values_ensure_block(c,source);
                 c_value_drop_home(c,home->type,"xrl_payload",home->offset);
                 c_state_require(c); c_text(c,"xrt_module_copy(");
                 c_value(c,reference);
@@ -154,7 +154,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             bool owned = home && home->owner_count;
             /* Frame acquisition can call a provider that changes State. Take
              * the checked borrow only after that allocation has completed. */
-            if (owned) c_values_ensure(c, source);
+            if (owned) c_values_ensure_block(c, source);
             c_text(c, "    { const void *borrowed = NULL;\n"); c_state_require(c); c_text(c, "xrt_module_borrow(");
             c_value(c, reference); c_text(c, ", &borrowed)"); c_state_require_end(c, source);
             if (owned) {
@@ -162,7 +162,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             } else c_format(c, "    memcpy(&v%" PRIu32 ", borrowed, sizeof(v%" PRIu32 "));\n", v->result, v->result);
             c_text(c, "    }\n");
         } else if (c_managed_leaf(c, shape.payload) || xr_lir_hash_table_type(c->request->module, shape.payload)) {
-            c_values_ensure(c, source);
+            c_values_ensure_block(c, source);
             c_text(c, "    { XrtExternalOwner binding;\n"); c_state_require(c); c_text(c, "xrt_module_external_owner(");
             c_value(c, reference); c_text(c, ", 0, &binding)"); c_state_require_end(c, source);
             c_state_require(c);

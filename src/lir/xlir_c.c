@@ -153,8 +153,9 @@ typedef struct LirC {
     size_t string_event_cursor, set_event_cursor;
     size_t array_copy_event_cursor, map_copy_event_cursor;
     size_t view_call_cursor, view_event_cursor, landing_call_cursor;
-    /* Only a complete, unconditional Array NEW establishes this block fact. */
-    uint32_t array_frame_block;
+    /* The block in which a guard that runs on every path has made sure of the
+     * frame. It ends where a parked step goes on. */
+    uint32_t frame_block;
     bool frame_ready; /* all paths to this point have an active frame */
     uint32_t inline_frame_checks;
     size_t binding_forward_cursor;
@@ -188,6 +189,7 @@ static void c_values_root(LirC *);
 static void c_root_domain(LirC *, XrLirFunction);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_values_ensure_block(LirC *, uint32_t);
 static uint32_t c_next_location(LirC *);
 static bool c_call_may_cancel(LirC *, const XrLirInstructionView *);
 static void c_runtime_open(LirC *c);

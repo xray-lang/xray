@@ -383,14 +383,14 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     switch (v->op) {
     case XR_LIR_STRING_HOLD:
-        if (!c_landing(c, v->result)) c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure_block(c, source);
         c_held_move(c, held, v->result);
         c_held_text_load(c, v->result);
         c_format(c, "    xrl_hd%" PRIu32 " = false;\n", c_held_slot(c, v->result));
         c_held_count(c, v->result, "XrtStringBacking");
         return;
     case XR_LIR_STRING_UNHOLD:
-        if (!c_landing(c, v->result)) c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure_block(c, source);
         c_held_text_flush(c, held);
         c_held_move(c, held, v->result);
         return;
@@ -500,13 +500,13 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD:
-        if (!c_landing(c, v->result)) c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure_block(c, source);
         c_held_move(c, held, v->result);
         c_held_load(c, v->result);
         c_held_count(c, v->result, "XrtArrayBacking");
         return;
     case XR_LIR_ARRAY_UNHOLD:
-        if (!c_landing(c, v->result)) c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure_block(c, source);
         c_held_flush(c, held);
         c_held_move(c, held, v->result);
         return;

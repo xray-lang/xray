@@ -39,7 +39,7 @@ static void c_array_admit_shapes(LirC *c) {
  * owner's home: the same words move an owner of any kind. */
 static void c_cell_take(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_carried(c, v)) return;
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_frame_home_store(c, c->homes->values[v->result].first_owner);
     c_text(c, "xrt_managed_home_take(");
     c_frame_owner(c, c->homes->bindings[v->operands[0]].first_owner);
@@ -149,7 +149,7 @@ static void c_array_copy_close(LirC *c, uint32_t source) {
 /* An edit writes where the binding is. The frame matters only when this
  * activation owns something there; a lent place belongs to a caller. */
 static void c_array_edit_frame(LirC *c, uint32_t source) {
-    if (c->homes->owned_frame_needed) c_values_ensure(c, source);
+    if (c->homes->owned_frame_needed) c_values_ensure_block(c, source);
 }
 static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirArrayIntrinsic *shape,
     XrLirType element, uint32_t source) {
@@ -159,7 +159,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_value(c,v->operands[0]); c_text(c,")->capacity;\n"); return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_NEW) {
-        c_values_ensure(c,source);
+        c_values_ensure_block(c,source);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_inline_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
@@ -179,7 +179,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     if (shape->operation == XR_LIR_ARRAY_OP_REPEAT || shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY ||
         shape->operation == XR_LIR_ARRAY_OP_RESERVE) {
         const bool repeat = shape->operation == XR_LIR_ARRAY_OP_REPEAT;
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_frame_home_store(c, home->first_owner);
         c_format(c, "xrt_native_array_inline_%s(&xrl_value_image, UINT32_C(%" PRIu32 "), ", repeat ? "repeat" :
@@ -224,7 +224,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_error(c,XR_LIR_C_UNSUPPORTED,"inline Array operation has no target receiver"); return;
     }
     const XrLirValueHome *result = &c->homes->values[v->result];
-    if (result->owner_count || result->value_home) c_values_ensure(c,source);
+    if (result->owner_count || result->value_home) c_values_ensure_block(c,source);
     const XrLirValueHome *array = &c->homes->values[v->operands[0]];
     c_text(c,"    { const void *row = xrt_native_array_inline_at("); c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), ",array->type);
@@ -309,7 +309,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
      * needs the Frame only when its binding lives there. */
     if ((shape->operation != XR_LIR_ARRAY_OP_GET || element == XR_LIR_STRING) &&
         ((home && home->owner_count) || c->homes->owned_frame_needed)) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         /* This guard runs before the operation on every path through the
          * block. A resumed task can start after it. */
         if (!c->leave_edge && !c_task_step(c, c->function.id)) c->frame_ready = true;
@@ -319,7 +319,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c,"xrt_native_array_with_capacity(%s, ",kind);
         c_value(c,v->operands[0]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     }
     switch (shape->operation) {
@@ -338,10 +337,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
             c_text(c,"}");
         }
         c_format(c,", %" PRIu32 "}, UINT32_C(%" PRIu32 ")));\n",v->operand_count,source);
-        /* Both setup and publication must succeed before later instructions
-         * run. This function's Frame cannot leave until a terminating return.
-         * Merely emitting an ensure inside conditional C proves nothing. */
-        if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     case XR_LIR_ARRAY_OP_GET:
         if (element == XR_LIR_I1) {
@@ -455,7 +450,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_ARRAY_DROP && c->homes->values[v->operands[0]].module_array_slot) return;
     if (c_carried(c,v)) return;
     bool forwarded_drop=(v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) && c_binding_forward_drop(c,v);
-    if (!forwarded_drop && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_ARRAY_BORROW) c_values_ensure(c,source);
+    if (!forwarded_drop && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_ARRAY_BORROW) c_values_ensure_block(c,source);
     if (v->op==XR_LIR_ARRAY_BORROW) {
         const XrLirHomeBinding *binding=&c->homes->bindings[v->result];
         if (binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW) {

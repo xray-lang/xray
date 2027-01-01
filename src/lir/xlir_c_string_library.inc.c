@@ -133,7 +133,7 @@ static const XrLirHomeEvent *c_string_binding_event(LirC *c, XrLirOwnershipFactK
 /* A borrowed formal or suffix and an external destination can leave a
  * function with no owning frame. Both need the same String family setup. */
 static void c_string_binding_prepare(LirC *c, uint32_t source) {
-    if (c->homes->owned_frame_needed) c_values_ensure(c, source);
+    if (c->homes->owned_frame_needed) c_values_ensure_block(c, source);
     else c_format(c, "    xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
 }
 /* Local and reference bindings share these transfers with State, but do
@@ -259,7 +259,7 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
         return;
     }
     if (!c_string_append_events(c, v)) return;
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_runtime_open(c);
     c_text(c, "      XrtManagedHeader **xrl_left = ");
     c_frame_owner(c, left->first_owner);

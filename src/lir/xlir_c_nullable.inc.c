@@ -21,7 +21,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t source = c_nullable_managed_point(c, v) && c_located(&v->source) ? c_next_location(c) : 0;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
-            c_values_ensure(c, source);
+            c_values_ensure_block(c, source);
             if (v->op == XR_LIR_NULLABLE_NONE) {
                 c_value_drop_home(c, home->type, "xrl_payload", home->offset);
             } else {
@@ -68,7 +68,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
-            c_values_ensure(c, source);
+            c_values_ensure_block(c, source);
             c_value_copy_open(c, home->type);
             c_text(c, "&");
             c_value(c, v->operands[0]);

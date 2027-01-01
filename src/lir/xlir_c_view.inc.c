@@ -207,7 +207,7 @@ static void c_view_fixed_bind(LirC *c, const XrLirInstructionView *v,
             c_error(c, XR_LIR_C_INVALID_LIR, "a fixed window lost its stable inline binding"); return;
         }
     }
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_format(c, "    { const struct XrtValuePlan *xrl_fixed = xrt_native_bound_plan(&xrl_value_image, "
         "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", row, source);
     if (shape->state_fixed) {
@@ -257,7 +257,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     }
     /* All allocating setup precedes the checked binding borrow. The receiver
      * then retains the new keeper without an allocating callback. */
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
     if (shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || shape->operation == XR_LIR_SLICE_OP_BUFFER_NEW) {
         bool writable = shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
@@ -342,7 +342,7 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             c_error(c, XR_LIR_C_INVALID_LIR, "lossy decoding has no String result home");
             return;
         }
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n      XrtManagedStatus status = xrt_window_lossy_utf8(&");
         c_value(c, value);
         c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
@@ -356,7 +356,7 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (result->owner_count != 1 || result->first_owner == SIZE_MAX) {
             c_error(c, XR_LIR_C_INVALID_LIR, "Slice copy has no Array result home"); return;
         }
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n");
         c_format(c, "    XrtManagedStatus status = xrt_native_window_copy(%s, &", c_array_kind(shape.element));
         c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
@@ -437,7 +437,7 @@ static void c_view_call_instruction(LirC *c, const XrLirInstructionView *v, uint
     const XrLirHomeWorkspace *workspace = c_view_call_check(c, v);
     if (!workspace) return;
     /* Preparing the landing cannot retire the caller's live source. */
-    c_values_ensure(c, source);
+    c_values_ensure_block(c, source);
     const bool moved = c_consumed_arguments_begin(c, v);
     c_text(c, "    "); c_function_name(c, v->callee);
     XrLirFunctionView callee;

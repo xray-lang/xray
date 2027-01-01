@@ -147,7 +147,7 @@ static void c_hash_change(LirC *c, const XrLirInstructionView *v, uint32_t role,
     const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
     const bool item = v->operand_count == 3;
     if (!binding->type) { c_error(c, XR_LIR_C_INVALID_LIR, "a Map or Set change lost the type of its binding"); return; }
-    if (c->homes->owned_frame_needed) c_values_ensure(c, source);
+    if (c->homes->owned_frame_needed) c_values_ensure_block(c, source);
     c_text(c, "    { ");
     if (item) {
         c_format(c, "const %s xrl_item = ", c_type(c, c_value_type(c, v->operands[2])));
@@ -163,7 +163,7 @@ static void c_hash_change(LirC *c, const XrLirInstructionView *v, uint32_t role,
 }
 static void c_hash_key_at(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
-    if (v->type == XR_LIR_STRING) c_values_ensure(c, source);
+    if (v->type == XR_LIR_STRING) c_values_ensure_block(c, source);
     c_text(c, "    { uint64_t xrl_key;\n    (void)xrt_native_hash_at(");
     c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
     c_format(c, ", &xrl_key, UINT32_C(%" PRIu32 "));\n", source);
@@ -203,7 +203,7 @@ static bool c_hash_answers(LirC *c, const XrLirInstructionView *v, uint32_t role
 static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (xr_lir_map_changes(role)) { c_hash_change(c, v, role, source); return; }
     const XrLirValueHome *result = &c->homes->values[v->result];
-    if (result->owner_count || result->value_home) c_values_ensure(c, source);
+    if (result->owner_count || result->value_home) c_values_ensure_block(c, source);
     switch (role) {
     case XR_LIR_MAP_OP_NEW:
         c_frame_home_store(c, result->first_owner);
@@ -303,7 +303,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         return;
     }
     if (role == XR_LIR_MAP_OP_NEW) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_map_create(&(XrtMapInput){");
         for (uint32_t field = 0; field < 2; ++field) {
@@ -327,7 +327,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_value(c, v->operands[0]); c_text(c, ")->length;\n"); return;
     }
     if (role == XR_LIR_MAP_OP_KEY_AT) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_map_key_at("); c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
@@ -340,7 +340,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         return;
     }
     if (role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_map_project(");
         c_value(c, v->operands[0]);
@@ -392,7 +392,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     bool landing = binding->kind == XR_LIR_HOME_BINDING_LANDING;
     const char *operation = role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
         role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
-    if (!landing && c->homes->owned_frame_needed) c_values_ensure(c, source);
+    if (!landing && c->homes->owned_frame_needed) c_values_ensure_block(c, source);
     c_text(c, "    { bool removed = false;\n    ");
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);
@@ -440,7 +440,7 @@ static void c_collection_binding_copy(LirC *c,uint32_t receiver,uint32_t input,u
     if (!event) {
         c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its exact producer event"); return;
     }
-    if (c->homes->owned_frame_needed) c_values_ensure(c,source);
+    if (c->homes->owned_frame_needed) c_values_ensure_block(c,source);
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF) {
         c_state_check_value(c,receiver,source);
         c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,receiver);
@@ -506,7 +506,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             frame->owned_offsets[home->first_owner] != home->offset) {
             c_error(c, XR_LIR_C_INVALID_LIR, "Map literal lost its common receiving home"); return;
         }
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         if (table) { c_hash_literal(c, v, literal, source); return; }
         c_frame_home_store(c, home->first_owner);
         c_format(c, "xrt_native_map_literal_create(&xrl_map_literal_%" PRIu64 ", ", v->bits);
@@ -546,7 +546,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     }
     if (c_carried(c,v)) return;
     bool forwarded_drop=(v->op==XR_LIR_MAP_DROP || v->op==XR_LIR_MAP_CELL_DROP) && c_binding_forward_drop(c,v);
-    if (!forwarded_drop && v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_MAP_BORROW) c_values_ensure(c, source);
+    if (!forwarded_drop && v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_MAP_BORROW) c_values_ensure_block(c, source);
     if (v->op == XR_LIR_MAP_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->result];
         if (binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW) {

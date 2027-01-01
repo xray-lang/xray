@@ -267,7 +267,7 @@ static void c_values_function(LirC *c) {
     c->array_copy_event_cursor = c->map_copy_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->inline_frame_checks = 0;
-    c->array_frame_block = 0;
+    c->frame_block = 0;
     c->binding_forward_cursor = 0;
     c->binding_forward_pending = NULL;
     c->binding_forwarding = false;
@@ -405,7 +405,7 @@ static bool c_outline_frame_check(LirC *c) {
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if ((c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) ||
-        c->frame_ready || (c->array_frame_block && c->array_frame_block == c->block)) return;
+        c->frame_ready || (c->frame_block && c->frame_block == c->block)) return;
     bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
     /* Keep the two-stage String binding setup together in its own guard. */
     bool outline = !string_binding && !c->leave_edge &&
@@ -444,6 +444,13 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     if (string_binding)
         c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
     c_text(c, "    }\n");
+}
+/* The same for an instruction whose guard runs whenever the instruction does:
+ * the rest of the block then has its frame. A guard that is written into a
+ * condition, an edge or cold code proves nothing and takes c_values_ensure. */
+static void c_values_ensure_block(LirC *c, uint32_t source) {
+    c_values_ensure(c, source);
+    c->frame_block = c->block;
 }
 static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
@@ -934,7 +941,8 @@ static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, u
         c_text(c, "    }\n");
         return;
     }
-    c_values_ensure(c, source);
+    if (now) c_values_ensure(c, source);
+    else c_values_ensure_block(c, source);
     /* An owned, immediate literal at the start of a block always enters
      * the frame or leaves the function. No later ordinary instruction can
      * detach the frame; a task resume could enter after this guard. */
@@ -1082,7 +1090,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (v->op == XR_LIR_CALL && c_values_owned_type(c, v->type)) {
         XrLirFunctionView callee;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c->landing_argument = c_values_landing_argument(c, v);
         if (c->status != XR_LIR_C_OK) return true;
         const bool moved = c_consumed_arguments_begin(c, v);
@@ -1170,7 +1178,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_runtime_open(c);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, v->op == XR_LIR_STRING_RUNE ? "xrt_native_string_rune_create(xrl_x, " :
@@ -1181,7 +1189,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_F64) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_runtime_open(c);
         c_text(c, "    { uint64_t bits; memcpy(&bits, &"); c_value(c, v->operands[0]); c_text(c, ", sizeof(bits));\n");
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
@@ -1195,7 +1203,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_STRING_RETAIN) {
         bool local = c->owner_local && c->owner_local[v->result];
-        if (!local) c_values_ensure(c, source);
+        if (!local) c_values_ensure_block(c, source);
         c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_text(c, ";\n");
         c_text(c, "        if (!xrt_managed_retain(owner))");
         c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
@@ -1208,7 +1216,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_CONCAT) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_runtime_open(c);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_concat_create(xrl_x, "); c_value(c, v->operands[0]); c_text(c, ", ");
@@ -1218,7 +1226,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_REPLACE) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_runtime_open(c);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_replace_create(xrl_x");
@@ -1232,7 +1240,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_SLICE) {
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_runtime_open(c);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_slice_create(xrl_x");
@@ -1256,7 +1264,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_BUFFER_PTR_READONLY || v->op == XR_LIR_BUFFER_PTR_OFFSET) {
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_values_ensure(c, source);
+        c_values_ensure_block(c, source);
         c_frame_home_store(c, home->first_owner);
         if (v->op == XR_LIR_BUFFER_PTR_READONLY) {
             c_format(c, "xrt_native_buffer_pointer_readonly(&xrl_value_image, %u, ", home->type);

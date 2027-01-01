@@ -1790,7 +1790,7 @@ static void c_task_save(LirC *c, uint32_t site) {
  * nothing that this block did before the wait says that there is one. */
 static void c_resume_label(LirC *c) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
-    c->array_frame_block = 0;
+    c->frame_block = 0;
 }
 
 static void c_task_restore_values(LirC *c, uint32_t site) {
@@ -1870,7 +1870,7 @@ static void c_generator_yield(LirC *c, const XrLirInstructionView *v, uint32_t s
 /* Moves the element, or the error, that the last pull found. */
 static void c_iterator_take(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     if (c_owner_pointer(c, v->type)) {
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, v->bits == XR_LIR_ITERATOR_ERROR ? "xrt_native_iterator_error(" : "xrt_native_iterator_take_owner(");
         c_value(c, v->operands[0]);
@@ -1904,14 +1904,14 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? c_next_location(c) : 0;
     switch (v->op) {
     case XR_LIR_STRING_RUNES:
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_iterator_rune_new((const struct XrtStringBacking *)");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", site);
         return;
     case XR_LIR_GENERATOR_NEW:
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_format(c, "xrt_native_generator_new(xrl_mixed_start%" PRIu32 ", ", v->callee);
         if (v->operand_count)
@@ -2357,7 +2357,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         /* Reserve the activation and its continuation before the group can own
          * any children, so waiting for them never needs an allocation. */
-        if (c->homes && c->homes->owned_frame_needed) c_values_ensure(c,site);
+        if (c->homes && c->homes->owned_frame_needed) c_values_ensure_block(c,site);
         c_format(c,"    v%u = xrt_native_scope_open_reserved(frame ? 0 : sizeof(*frame), %u);\n",v->result,site);
         if (v->bits) c_format(c, "    xrt_native_scope_isolate(v%" PRIu32 ");\n", v->result);
         return;
@@ -2374,7 +2374,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         uint32_t member = xr_lir_scope_member_error(c->request->module,
             &c->request->module->functions[c->function.id - 1], v);
         if (member) c_format(c, "    xrt_native_scope_member_error(v%" PRIu32 ", %" PRIu32 ");\n", group, member);
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
             c_format(c, "xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
@@ -2663,7 +2663,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             (pinned ? " | XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED" : " | XRT_TASK_SITE_BACKGROUND") :
             pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
             const char *route = xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
@@ -2682,7 +2682,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_TASK_GATHER) {
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, v->bits == XR_LIR_GATHER_FIRST ? "xrt_native_task_first(" : "xrt_native_task_all(");
         c_value(c, v->operands[0]);
@@ -2709,7 +2709,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t arg = v->operands[0];
     if (v->op == XR_LIR_ERROR_SNAPSHOT) {
         uint32_t literal = (uint32_t)v->bits;
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_format(c, "xrt_native_error_snapshot(&xrl_value_image, xrl_error_metadata%u, sizeof(xrl_error_metadata%u), &",
             literal, literal);
@@ -2733,7 +2733,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         bool test = v->op == XR_LIR_ERROR_IS;
         uint32_t literal = (uint32_t)v->bits;
         const XrLirValueHome *home = test ? NULL : &c->homes->values[v->result];
-        if (home && home->value_home) c_values_ensure(c, site);
+        if (home && home->value_home) c_values_ensure_block(c, site);
         c_text(c, "    { const void *xrl_snapshot_payload = xrt_native_error_payload(");
         c_value(c, arg);
         c_format(c, ", xrl_error_metadata%" PRIu32 ", sizeof(xrl_error_metadata%" PRIu32 "), ", literal, literal);
@@ -2757,7 +2757,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_error(c, XR_LIR_C_INVALID_LIR, "TaskResult error read lost its fieldless error");
             return;
         }
-        if (c->homes && c->homes->values[v->result].value_home) c_values_ensure(c, site);
+        if (c->homes && c->homes->values[v->result].value_home) c_values_ensure_block(c, site);
         c_text(c, "    { uint32_t xrl_ordinal = xrt_native_task_error_ordinal("); c_value(c, arg);
         c_format(c, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n      ", variants, site);
         c_value(c, v->result);
@@ -2778,10 +2778,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_THREAD_JOIN) {
         /* The handle keeps the result's owner; the receiver takes a copy. */
         const char *owner_kind = c_task_owner_kind(v->type);
-        if (owner_kind) {
-            c->array_frame_block = 0;
-            c_values_ensure(c, site);
-        }
+        if (owner_kind) c_values_ensure_block(c, site);
         c_text(c, "    {\n");
         c_text(c, "      XrtTaskResult joined = xrt_native_thread_join(");
         c_value(c, arg);
@@ -2800,7 +2797,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_POLL) {
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_values_ensure(c, site);
+        c_values_ensure_block(c, site);
         c_text(c, "    xrt_native_task_poll_into_status(");
         c_value(c, arg);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), ", home->type);

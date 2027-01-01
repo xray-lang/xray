@@ -100,7 +100,7 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
 static void c_sum_widen(LirC *c, const XrLirInstructionView *v, const XrtValuePlanSpec *spec) {
     const XrLirModule *m = c->request->module;
     XrLirType from = c_value_type(c, v->operands[0]);
-    if (c->homes->values[v->result].value_home) c_values_ensure(c, 0);
+    if (c->homes->values[v->result].value_home) c_values_ensure_block(c, 0);
     c_format(c, "    { %s input;\n      memset(&input, 0, sizeof(input));\n", c_type(c, v->type));
     if (!xr_lir_error_union(m, from)) {
         uint32_t to = 0;
@@ -152,7 +152,7 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
         c_format(c, ".payload.variant%zu.f%" PRIu64 " = NULL;\n", variant, v->bits);
         return;
     }
-    c_values_ensure(c, 0);
+    c_values_ensure_block(c, 0);
     c_text(c, "    { XrtManagedHeader *owner = ");
     c_value(c, v->operands[0]);
     c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n      ", variant, v->bits);
@@ -235,7 +235,7 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f)
         if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
             c_sum_rune(c, v->operands[f], source);
-    if (c->homes->values[v->result].value_home) c_values_ensure(c, 0);
+    if (c->homes->values[v->result].value_home) c_values_ensure_block(c, 0);
     c_format(c, "    { const %s input = {", c_type(c, v->type));
     bool wrote = false;
     if (spec->sum.tag_size) {

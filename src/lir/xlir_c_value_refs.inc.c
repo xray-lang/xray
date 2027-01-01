@@ -79,7 +79,7 @@ static void c_inline_load(LirC *c, const XrLirHomeBinding *home, const XrLirInst
         return;
     }
     if (!c_value_helper_use(c, home->type, LIR_C_VALUE_DROP)) return;
-    if (!c_landing(c, v->result)) c_values_ensure(c, source);
+    if (!c_landing(c, v->result)) c_values_ensure_block(c, source);
     c_format(c, "    xrl_drop_%" PRIu32 "(&", home->type); c_value(c, v->result); c_text(c, ");\n");
     if (v->op == XR_LIR_CELL_READ) {
         c_value_copy_open(c, home->type);
@@ -107,7 +107,7 @@ static void c_inline_ref_instruction(LirC *c, const XrLirInstructionView *v, uin
         c_format(c, "    v%" PRIu32 " = xrl_access%" PRIu32 ".payload;\n", reference, v->operands[0]);
         return;
     case XR_LIR_CELL_NEW:
-        if (!c_inline_cell_local(c, reference)) c_values_ensure(c, source);
+        if (!c_inline_cell_local(c, reference)) c_values_ensure_block(c, source);
         c_inline_store(c, home, reference, v->operands[0], c_given(c, v), source);
         return;
     case XR_LIR_CELL_WRITE:

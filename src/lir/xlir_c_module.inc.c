@@ -388,7 +388,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             uint32_t entry = c->view.entry;
             c->frame_ready = (entry && entry <= b && frame_at_exit[entry - 1]) ||
                 (pred && pred <= b && frame_at_exit[pred - 1]);
-            c->array_frame_block = 0;
+            c->frame_block = 0;
             uint32_t error = errors ? errors[b] : 0;
             c_format(c, "bb%" PRIu32 ": ;\n", block.id);
             if (error) c_stage_error(c, error);

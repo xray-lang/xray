@@ -700,7 +700,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
-        if (v->result && c_landed_result(c, v->type)) c_values_ensure(c, source);
+        if (v->result && c_landed_result(c, v->type)) c_values_ensure_block(c, source);
         const bool moved = c_consumed_arguments_begin(c, v);
         c_callable_direct_call(c, v, source);
         c_consumed_arguments_end(c, moved);
@@ -713,7 +713,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     } else if (v->op == XR_LIR_CELL_NEW) {
         XR_CHECK(v->type==XR_LIR_I64_CELL,"only a scalar Cell lives in the C frame");
         if (c_inline_cell(c, v->result)) {
-            if (!c_inline_cell_local(c, v->result)) c_values_ensure(c, source);
+            if (!c_inline_cell_local(c, v->result)) c_values_ensure_block(c, source);
             c_text(c, "    *"); c_value(c, v->result); c_text(c, " = "); c_value(c, v->operands[0]); c_text(c, ";\n");
             return;
         }

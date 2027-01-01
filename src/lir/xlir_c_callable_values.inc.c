@@ -19,7 +19,7 @@ static void c_callable_owned_constructor(LirC *c, const XrLirInstructionView *v,
     if (!home->environment_type || home->owner_count != 1) {
         c_error(c,XR_LIR_C_INVALID_LIR,"owning callable constructor lost its exact environment home"); return;
     }
-    c_values_ensure(c,source);
+    c_values_ensure_block(c,source);
     c_text(c,"    { XrtNativeEnvironmentInput input = {.image=&xrl_value_image, .state=");
     if (c->view.parameter_count && c->view.parameter_types[c->view.parameter_count - 1] == XR_LIR_STATE)
         c_format(c,"p%" PRIu32,c->view.parameter_count - 1);
