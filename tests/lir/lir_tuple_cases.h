@@ -8,6 +8,7 @@
  */
 #include "lir_tuple_fixture.h"
 #include "lir_module_fixture.h"
+#include "../vm/rbc_support.h"
 
 static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueOperation operation,
     uint32_t invalid_index) {
@@ -46,7 +47,7 @@ static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueO
     }
     CHECK(found);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&raw, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
+    CHECK(rbc_module_prepare(&raw, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
         XR_RBC_INVALID && !execution);
     xr_free(accesses);
     xr_free(codes);

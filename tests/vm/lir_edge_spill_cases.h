@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 static XrLirModule *edge_spill_fixture(XrLirFunction *root) {
     CArrayFixture fixture = {.element=XR_LIR_I64};
     OK(lir_array_module(&fixture.module));
@@ -73,7 +74,7 @@ static void typed_edge_spill_cycles(void) {
     CHECK(xr_rbc_compile(module, root, &program, NULL) == XR_RBC_COMPILE_OK);
     size_t total = attempts;
     const XrRbcModule *physical=xr_rbc_program_view(program);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(physical,0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(physical,0);
     const XrRbcValueCode *code=xr_rbc_module_value_code(physical,0);
     const XrtValueImage *image=xr_rbc_module_value_image(physical);
     CHECK(homes && code && image && homes->edge_count && homes->owned_frame_needed);

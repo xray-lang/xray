@@ -189,13 +189,6 @@ XR_FUNC XrtExec **xrt_exec_slot(void);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
-/* The root of the current run names a caller-owned value it may write
- * into. Once every task has finished, the runner replaces each immortal
- * object of this execution reachable from it with an ordinary copy. */
-XR_FUNC void xrt_execution_guard_input(struct XrtManagedHeader **owned);
-struct XrtValuePlan;
-/* A successful exact JSON landing fills the retained plan and its bytes. */
-XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 /* Runs code whose failures an interpreter lands itself. A failure returns
  * false with the current execution still holding it and every other part of
@@ -279,9 +272,6 @@ XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void);
 /* The scheduler owns host resources shared by its tasks. A private
  * activation may rebind values without changing that execution owner. */
 XR_FUNC XrtValueRoot *xrt_execution_resource_root(uint32_t source_id);
-/* The closer is borrowed through the one drain at execution exit. */
-XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtLocationOwner *, XrtExecutionFailure *,
-    XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser);
 
 typedef XrtExecutionStatus (*XrtTestSessionStep)(void *, XrtModuleLayout *, XrtModuleState *, bool);
 /* The backend keeps its immutable code and borrowed image alive through owner
@@ -298,8 +288,6 @@ XR_FUNC XrOsIoStatus xrt_test_session_free(XrtTestSession **);
 /* A generated file descriptor is immutable and lives through retirement.
  * Failure storage is empty on entry; a failure can be retained independently. */
 XR_FUNC XrtManagedStatus xrt_test_session_create_native(const XrtNativeTestFile *, XrtTestSession **);
-XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(const XrtNativeTestFile *,
-    XrtMetadataCloser, XrtTestSession **);
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *, uint32_t action,
     XrtExecutionFailure *);
@@ -308,11 +296,8 @@ typedef enum XrtNativeTestActionStage {
 } XrtNativeTestActionStage;
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *, uint32_t action,
     XrtExecutionFailure *, XrtNativeTestActionStage *);
-/* Borrow control only for this action's execution, after module initialization. */
-XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *, uint32_t action,
-    const XrtHostExecutionControl *, XrtExecutionFailure *);
 /* The host probe observes the active Root after the action ends and before
- * its sole drain. It returns normally and is never called for a close retry. */
+ * its sole drain. It returns normally. */
 typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
@@ -336,10 +321,7 @@ typedef struct XrtTestActionOptions {
 /* A nonzero budget applies to the action between entry and ordinary return.
  * This private entry has no deadline wakeup for a suspended continuation. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
-    XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
-    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionOptions);
-XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
-    const XrtTestRetirementHook *, XrtExecutionFailure *);
+    XrtSynchronousRoot, void *context, XrtValueRoot *, const XrtTestRetirementHook *, XrtTestActionOptions);
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
     const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
     uint32_t source_id, XrtManagedHeader **empty);

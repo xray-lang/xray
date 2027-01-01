@@ -16,6 +16,7 @@
 #include "xray_native_values.h"
 #include "xray_native_window.h"
 #include "lir/xlir_internal.h"
+#include "rbc_support.h"
 
 
 // The sole guest result is owned; this test helper consumes it after inspection.
@@ -265,7 +266,7 @@ static void callable_mutable_frame_storage(void) {
     CHECK(xr_rbc_compile(module, root, &program, NULL) == XR_RBC_COMPILE_OK);
     xr_lir_module_destroy(module);
     const XrRbcModule *view = xr_rbc_program_view(program);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(view,0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(view,0);
     CHECK(!homes || !homes->owned_frame_needed);
     const XrtValueImage *image=xr_rbc_module_value_image(view);
     CHECK(image && image->types);
@@ -276,7 +277,7 @@ static void callable_mutable_frame_storage(void) {
     size_t slots = 0, cells = 0, spills = 0, environments = 0;
     for (size_t f = 0; f < view->function_count; ++f) {
         const XrRbcFunction *function = &view->functions[f];
-        const XrLirValueHomes *function_homes=xr_rbc_module_value_homes(view,(uint32_t)f);
+        const XrLirValueHomes *function_homes=rbc_module_value_homes(view,(uint32_t)f);
         CHECK(!function_homes || (!function_homes->owned_frame_needed && !function_homes->frame.slot_count));
         size_t environment, bytes;
         CHECK(xr_rbc_activation_size(function, &environment, &bytes));
@@ -637,7 +638,7 @@ static void compiled_string_edge_owners(bool stationary) {
     CHECK(xr_rbc_compile(m,f,&program,&diagnostic)==XR_RBC_COMPILE_OK);
     xr_lir_module_destroy(m);
     const XrRbcModule *module=xr_rbc_program_view(program);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(module,0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(module,0);
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
     CHECK(homes && code && code->homes==homes && homes->frame.slot_count>=2);
     if (stationary) {
@@ -752,7 +753,7 @@ static void jump_compaction(void) {
     for (uint64_t argument = 1; argument <= 2; ++argument) {
         uint64_t arguments[] = {1, argument}, bits = 0;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, arguments, 2, owner, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&module, 0, arguments, 2, owner, &execution) == XR_RBC_OK);
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
         CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == (argument == 1 ? 23u : 17u));
@@ -1208,7 +1209,7 @@ static void compacted_frame_scalar_cells(void) {
     XrRbcFunction function={.code=words,.code_count=c.code_count,.register_count=2,.cell_count=c.cell_count};
     XrRbcModule module={.functions=&function,.function_count=1}; XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(NULL,0,&locations)==XRT_LOCATION_OK);
-    XrRbcExecution *execution=NULL; CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_OK);
+    XrRbcExecution *execution=NULL; CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_OK);
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution); uint64_t result=0;
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result) && result==42);
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome); xrt_locations_release(locations);

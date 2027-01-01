@@ -14,6 +14,7 @@
 #include "vm/register/xrbc_code_owner.h"
 #include "vm/register/xrbc_ctfe.h"
 #include "vm/register/xrbc_lir.h"
+#include "rbc_support.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +85,7 @@ static TestProgram *package_program(XrRbcCodeLease provider, uint32_t binding, b
 
 static void reject(const XrRbcModule *module, XrtLocationOwner *locations) {
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID);
+    CHECK(rbc_module_prepare(module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID);
     CHECK(!execution);
 }
 
@@ -123,7 +124,7 @@ static void check_raw_package(void) {
     xrt_locations_release(foreign_locations);
 
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&program->module, 0, NULL, 0,
+    CHECK(rbc_module_prepare(&program->module, 0, NULL, 0,
         program->owner.locations, &execution) == XR_RBC_OK);
     provider_release(&provider);
     xr_rbc_code_owner_release(&program->owner);
@@ -139,7 +140,7 @@ static void check_raw_package(void) {
     /* A binding for a pinned-thread function also runs on the main thread. */
     PackageProvider pinned_provider = {.references = 1};
     program = package_program((XrRbcCodeLease){&pinned_provider, provider_retain, provider_release}, 0, true, true);
-    CHECK(xr_rbc_module_prepare(&program->module, 0, NULL, 0,
+    CHECK(rbc_module_prepare(&program->module, 0, NULL, 0,
         program->owner.locations, &execution) == XR_RBC_OK);
     provider_release(&pinned_provider);
     xr_rbc_code_owner_release(&program->owner);

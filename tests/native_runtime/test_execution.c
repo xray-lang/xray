@@ -416,7 +416,7 @@ static void test_action_deadline(void) {
         unsigned char prior[sizeof(failure)];
         memcpy(prior, &failure, sizeof(prior));
         CHECK(xrt_run_embedded_test_action(where, &failure, cases[i].invoke, &test, &root,
-            xr_os_io_file_metadata_close, &hook, NULL, cases[i].budget) == cases[i].status);
+            &hook, cases[i].budget) == cases[i].status);
         CHECK(failure.kind == cases[i].failure && test.retirements == 1 && test.cleanup == cases[i].cleanup);
         if (cases[i].status == XRT_EXECUTION_COMPLETED) CHECK(!memcmp(&failure, prior, sizeof(prior)));
         if (failure.kind == XRT_FAILURE_TEST_TIMEOUT) CHECK(failure.detail.test_timeout_source == 1);
@@ -430,9 +430,9 @@ static void test_action_deadline(void) {
     XrtExecutionFailure failure = {.kind=XRT_FAILURE_TEST_TIMEOUT,.detail.test_timeout_source=421};
     if (!managed_ok(xrt_native_values_prepare(&root, &billing))) return;
     CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
-        xr_os_io_file_metadata_close, NULL, NULL, (XrtTestActionOptions){.milliseconds=UINT32_MAX, .source_id=1}) == XRT_EXECUTION_INVALID);
+        NULL, (XrtTestActionOptions){.milliseconds=UINT32_MAX, .source_id=1}) == XRT_EXECUTION_INVALID);
     CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
-        xr_os_io_file_metadata_close, NULL, NULL, (XrtTestActionOptions){.milliseconds=1, .source_id=2}) == XRT_EXECUTION_INVALID);
+        NULL, (XrtTestActionOptions){.milliseconds=1, .source_id=2}) == XRT_EXECUTION_INVALID);
     CHECK(failure.kind == XRT_FAILURE_TEST_TIMEOUT && failure.detail.test_timeout_source == 421);
     CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK && xrt_value_root_empty(&root));
     xrt_locations_release(where);
@@ -485,9 +485,18 @@ typedef struct MetadataRetirement {
     XrOsFileMetadataOwner *metadata;
     XrtManagedHeader *result, *witness;
     size_t cold_bytes;
-    unsigned visits, closes;
+    unsigned visits;
     bool fail_guest, guard_result, reserve_slot;
 } MetadataRetirement;
+
+/* No handle of this process, so the system refuses to close it. A test that
+ * lets the next attempt succeed takes it out of the slot. */
+#define REFUSED_HANDLE ((intptr_t)0x7ffffff0)
+#if defined(XR_OS_WINDOWS)
+#define REFUSED_CLOSE XR_XIR_VALUE_IO
+#else
+#define REFUSED_CLOSE XR_XIR_VALUE_BAD_ARGUMENT
+#endif
 
 static MetadataRetirement *metadata_retirement;
 
@@ -521,7 +530,7 @@ static void metadata_root(void *context) {
         CHECK(xrt_managed_retain(call->result));
         call->witness = call->result;
     }
-    call->metadata->handle = 17; /* Token used only with the injected closer. */
+    call->metadata->handle = REFUSED_HANDLE;
     if (call->reserve_slot) {
         xrt_billing_owner_fail_after(call->billing, 0);
         xrt_native_values_metadata_finish(call->root, call->metadata);
@@ -534,21 +543,6 @@ static void metadata_root(void *context) {
     if (call->fail_guest) (void)xrt_fail_cancel(xrt_exec_current(), 1);
 }
 
-static XrOsIoStatus metadata_close(XrOsFileMetadataOwner *owner) {
-    MetadataRetirement *call = metadata_retirement;
-    CHECK(call && call->visits == 1 && owner == call->metadata && owner->handle == 17);
-    if (call->result) {
-        CHECK(!call->closes && call->result == call->witness &&
-            xr_signed_rc_read(&call->witness->references) == 2);
-    } else {
-        CHECK(xrt_billing_owner_stats(call->billing).bytes == call->cold_bytes);
-    }
-    CHECK(xrt_value_root_drain(call->root) == XR_OS_IO_BAD_ARGUMENT);
-    if (++call->closes <= 2) return XR_OS_IO_IO;
-    owner->handle = 0;
-    return XR_OS_IO_OK;
-}
-
 static void managed_metadata_retirement(void) {
     XrtLocationOwner *where = locations("metadata-close.xr");
     XrtValueRoot *previous = xrt_value_root_active();
@@ -558,10 +552,9 @@ static void managed_metadata_retirement(void) {
             .guard_result=(scenario & 2) != 0, .reserve_slot=(scenario & 4) != 0};
         XrtExecutionFailure failure = {0};
         metadata_retirement = &call;
-        CHECK(xrt_run_embedded_owned_with_metadata_close(where, &failure, metadata_root, &call, &root, metadata_close) ==
-            XRT_EXECUTION_FAILURE);
+        CHECK(xrt_run_embedded_owned(where, &failure, metadata_root, &call, &root) == XRT_EXECUTION_FAILURE);
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == (uint32_t)call.fail_guest);
-        CHECK(failure.detail.value.status == (call.fail_guest ? XR_XIR_VALUE_CANCELLED : XR_XIR_VALUE_IO));
+        CHECK(failure.detail.value.status == (call.fail_guest ? XR_XIR_VALUE_CANCELLED : REFUSED_CLOSE));
         if (call.guard_result) {
             CHECK(!call.result && xr_signed_rc_read(&call.witness->references) == 1);
             xrt_managed_drop(call.witness);
@@ -569,7 +562,8 @@ static void managed_metadata_retirement(void) {
         }
         unsigned char original_failure[sizeof(failure)];
         memcpy(original_failure, &failure, sizeof(failure));
-        CHECK(call.closes == 1 && call.metadata->handle == 17 && !xrt_value_root_empty(&root));
+        CHECK(call.metadata->handle == REFUSED_HANDLE && !xrt_value_root_empty(&root));
+        CHECK(xrt_billing_owner_stats(call.billing).bytes == call.cold_bytes);
         CHECK(xrt_value_root_active() == previous);
         Context refused = {0};
         CHECK(xrt_run_embedded_owned(where, &failure, normal_root, &refused, &root) == XRT_EXECUTION_INVALID);
@@ -580,12 +574,13 @@ static void managed_metadata_retirement(void) {
         CHECK(xrt_native_values_backings(&root, &types) == XRT_MANAGED_CLOSED);
         CHECK(!refused.visits && !billing && !unused && !types);
 
-        CHECK(xrt_value_root_drain_with(&root, metadata_close) == XR_OS_IO_IO);
-        CHECK(call.closes == 2 && call.metadata->handle == 17 && !xrt_value_root_empty(&root));
-        CHECK(xrt_value_root_drain_with(&root, metadata_close) == XR_OS_IO_OK);
-        CHECK(call.closes == 3 && call.visits == 1 && xrt_value_root_empty(&root));
+        CHECK(xrt_value_root_drain(&root) != XR_OS_IO_OK);
+        CHECK(call.metadata->handle == REFUSED_HANDLE && !xrt_value_root_empty(&root));
+        call.metadata->handle = 0;
+        CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
+        CHECK(call.visits == 1 && xrt_value_root_empty(&root));
         CHECK(root.byte_limit == 1024 * 1024 && xrt_billing_owner_stats(call.billing).blocks == 1);
-        CHECK(xrt_value_root_drain_with(&root, metadata_close) == XR_OS_IO_OK && call.closes == 3);
+        CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
         CHECK(xrt_run_embedded_owned(where, &failure, normal_root, &refused, &root) == XRT_EXECUTION_COMPLETED);
         CHECK(refused.visits == 1 && xrt_value_root_empty(&root));
         CHECK(!memcmp(original_failure, &failure, sizeof(failure)));
@@ -618,7 +613,7 @@ static void session_metadata_failure(void *unused, XrtModuleState *state) {
 
 static void session_after_metadata(void *unused, XrtModuleState *state) {
     (void)unused;
-    CHECK(!state && metadata_retirement->closes == 3);
+    CHECK(!state);
     CHECK(xrt_billing_owner_stats(metadata_retirement->billing).blocks == 1);
     ++session_successes;
 }
@@ -634,26 +629,27 @@ static void managed_test_session_close_only(void) {
         MetadataRetirement call = {.fail_guest=true};
         metadata_retirement = &call;
         session_initializations = session_successes = 0;
-        if (!managed_ok(xrt_test_session_create_native_with_metadata_close(&file, metadata_close, &metadata_session))) return;
+        if (!managed_ok(xrt_test_session_create_native(&file, &metadata_session))) return;
         XrtExecutionFailure first = {0}, second = {0};
         CHECK(xrt_test_session_run_native(metadata_session, 2, &first) == XRT_EXECUTION_INVALID);
         CHECK(!session_initializations);
         CHECK(xrt_test_session_run_native(metadata_session, 0, &first) == XRT_EXECUTION_FAILURE);
-        CHECK(session_initializations == 1 && call.closes == 1 && call.metadata->handle == 17);
+        CHECK(session_initializations == 1 && call.metadata->handle == REFUSED_HANDLE);
         CHECK(first.kind == XRT_FAILURE_VALUE && first.detail.value.status == XR_XIR_VALUE_CANCELLED);
         if (retire) {
-            CHECK(xrt_test_session_free(&metadata_session) == XR_OS_IO_IO && metadata_session);
+            CHECK(xrt_test_session_free(&metadata_session) != XR_OS_IO_OK && metadata_session);
         } else {
             CHECK(xrt_test_session_run_native(metadata_session, 1, &second) == XRT_EXECUTION_FAILURE);
-            CHECK(second.kind == XRT_FAILURE_VALUE && second.detail.value.status == XR_XIR_VALUE_IO);
+            CHECK(second.kind == XRT_FAILURE_VALUE && second.detail.value.status == REFUSED_CLOSE);
         }
-        CHECK(!session_successes && session_initializations == 1 && call.closes == 2 && call.metadata->handle == 17);
+        CHECK(!session_successes && session_initializations == 1 && call.metadata->handle == REFUSED_HANDLE);
+        call.metadata->handle = 0;
         if (!retire) {
             xrt_execution_failure_drop(&second);
             CHECK(xrt_test_session_run_native(metadata_session, 1, &second) == XRT_EXECUTION_COMPLETED);
         }
         CHECK(xrt_test_session_free(&metadata_session) == XR_OS_IO_OK && !metadata_session);
-        CHECK(call.closes == 3 && call.visits == 1 && session_successes == (retire ? 0u : 1u));
+        CHECK(call.visits == 1 && session_successes == (retire ? 0u : 1u));
         CHECK(xrt_billing_owner_stats(call.billing).blocks == 1);
         xrt_billing_owner_drop(call.billing);
         metadata_retirement = NULL;
@@ -926,16 +922,8 @@ typedef struct LoadAverageProbe {
     XrtBillingOwner *billing;
     XrtManagedFrame *frame;
     XrtManagedHeader *before;
-    unsigned scenario, polls;
-    bool available, check_request, published, retired;
+    bool without_storage, available, published, retired;
 } LoadAverageProbe;
-
-static bool load_average_current(void *context) {
-    LoadAverageProbe *probe = context;
-    if (!probe->check_request) return true;
-    ++probe->polls;
-    return probe->scenario != 1;
-}
 
 /* Store a lookup the way generated code does: owner and tag after return. */
 static void host_environment_store(XrtHostNullableOwner *result, XrtManagedHeader *made) {
@@ -974,8 +962,7 @@ static void load_average_value(void *context) {
 #else
     CHECK(!probe->before);
 #endif
-    probe->check_request = true;
-    if (probe->scenario == 2) xrt_billing_owner_fail_after(probe->billing, 0);
+    if (probe->without_storage) xrt_billing_owner_fail_after(probe->billing, 0);
     made = xrt_os_load_average(1);
     if (xrt_exec_current()->status != XRT_STATUS_OK) {
         CHECK(!made);
@@ -996,21 +983,18 @@ static void load_average_retirement(void *context) {
 }
 
 static void managed_host_load_average(void) {
-    XrtLocationOwner *where = locations("load-average-control.xr");
-    /* An ordinary request, a withdrawn one, and one without storage. */
-    for (unsigned scenario = 0; scenario <= 2; ++scenario) {
+    XrtLocationOwner *where = locations("load-average.xr");
+    for (unsigned scenario = 0; scenario < 2; ++scenario) {
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
-        LoadAverageProbe probe = {.scenario=scenario};
+        LoadAverageProbe probe = {.without_storage=scenario != 0};
         if (!managed_ok(xrt_native_values_prepare(&root, &probe.billing))) return;
         CHECK(xrt_billing_owner_retain(probe.billing));
-        const XrtHostExecutionControl control = {load_average_current, &probe};
         const XrtTestRetirementHook retiring = {load_average_retirement, &probe};
 #if defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
-        if (scenario == 2) {
+        if (probe.without_storage) {
             VM_FATAL(xrt_run_embedded_test_action(where, &failure, load_average_value, &probe, &root,
-                xr_os_io_file_metadata_close, &retiring, &control, (XrtTestActionOptions){0}),
-                VALUE_AT(3, "load-average-control.xr"));
+                &retiring, (XrtTestActionOptions){0}), VALUE_AT(3, "load-average.xr"));
             CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
             CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
             xrt_billing_owner_drop(probe.billing);
@@ -1018,8 +1002,8 @@ static void managed_host_load_average(void) {
         }
 #endif
         XrtExecutionStatus status = xrt_run_embedded_test_action(where, &failure, load_average_value, &probe,
-            &root, xr_os_io_file_metadata_close, &retiring, &control, (XrtTestActionOptions){0});
-        CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && !probe.polls);
+            &root, &retiring, (XrtTestActionOptions){0});
+        CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind);
         CHECK(probe.published && probe.retired && xrt_value_root_empty(&root));
         CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
         xrt_billing_owner_drop(probe.billing);

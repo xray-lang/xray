@@ -481,7 +481,7 @@ static void native_image_free(struct XrtNativeValues *values, NativeEnvironmentI
     if (code.context) code.drop(code.context);
 }
 static XrtManagedStatus native_image_create(struct XrtNativeValues *values, const XrtValueImage *source,
-    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, NativeEnvironmentImage **output) {
+    XrtManagedLease code, NativeEnvironmentImage **output) {
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing, sizeof(NativeEnvironmentImage), &memory);
     if (status != XRT_MANAGED_OK) return status;
@@ -490,8 +490,6 @@ static XrtManagedStatus native_image_create(struct XrtNativeValues *values, cons
     /* Keep the original raw image alive even when none of its plans leases it. */
     bool retained = code.context && code.retain(code.context);
     if (code.context && !retained) status = XRT_MANAGED_REFCOUNT;
-    else if (json_plan)
-        status = xrt_value_image_bind_owned_json(values->billing, source, code, json_type, json_plan, &image->plans);
     else status = xrt_value_image_bind(values->billing, source, code, &image->plans);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_metadata_free(values->billing, image, sizeof(*image));
@@ -506,7 +504,7 @@ static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
     NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
     NativeEnvironmentImage *image = find_environment_image(head, source, code);
     if (!image) {
-        XrtManagedStatus status = native_image_create(values, source, code, 0, NULL, &image);
+        XrtManagedStatus status = native_image_create(values, source, code, &image);
         if (status != XRT_MANAGED_OK) return status;
         /* A checked caller can continue after preparation fails, and runners
          * can bind one image at once: publish only complete entries, and keep
@@ -1910,9 +1908,9 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     values->borrowed_literals = NULL;
 }
 
-XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataCloser close_metadata) {
+XR_FUNC XrOsIoStatus xrt_value_root_drain(XrtValueRoot *owner) {
     if (!owner || !owner->managed) return XR_OS_IO_OK;
-    if (owner->draining || !close_metadata) return XR_OS_IO_BAD_ARGUMENT;
+    if (owner->draining) return XR_OS_IO_BAD_ARGUMENT;
     owner->draining = true;
     struct XrtNativeValues *values = owner->managed;
     if (!values->retired) {
@@ -1921,7 +1919,7 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
     }
     if (values->metadata.handle) {
         intptr_t handle = values->metadata.handle;
-        XrOsIoStatus status = close_metadata(&values->metadata);
+        XrOsIoStatus status = xr_os_io_file_metadata_close(&values->metadata);
         XR_CHECK(values->metadata.handle == (status == XR_OS_IO_OK ? 0 : handle),
             "metadata close consumes only on success and otherwise preserves the original handle");
         if (status != XR_OS_IO_OK) {
@@ -1933,7 +1931,7 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
         MetadataSpill **pending = values->spilled ? &values->spilled : &values->pending_path_mutations;
         MetadataSpill *spill = *pending;
         intptr_t handle = spill->owner.handle;
-        XrOsIoStatus status = close_metadata(&spill->owner);
+        XrOsIoStatus status = xr_os_io_file_metadata_close(&spill->owner);
         XR_CHECK(spill->owner.handle == (status == XR_OS_IO_OK ? 0 : handle),
             "metadata close consumes only on success and otherwise preserves the original handle");
         if (status != XR_OS_IO_OK) {
@@ -1972,8 +1970,4 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
     xrt_billing_owner_drop(billing);
     owner->draining = false;
     return status;
-}
-
-XR_FUNC XrOsIoStatus xrt_value_root_drain(XrtValueRoot *owner) {
-    return xrt_value_root_drain_with(owner, xr_os_io_file_metadata_close);
 }

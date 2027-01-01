@@ -39,6 +39,58 @@
  * bit as well when the integer is signed. */
 #define XR_RBC_SIGNED_INTEGER 1u
 
+// CALL A,Bx returns into A; the callee starts at A+1, the caller's top argument
+// window. CALLN selects a fixed native kind with Bx. Clocks read id at A+1
+// and return I64 bits into A.
+// UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
+// PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
+// code owner's typed package table. Raw modules have no package call authority.
+// Callee locals may overwrite slots beyond the call window. LT/LE/EQ compare
+// A,B as signed 64-bit values, LTU/LEU compare the same bits as unsigned, and
+// each executes the following JMP only when the comparison is true.
+// FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
+// field is a constant index, including 255, rather than a register operand.
+// CANCEL_MARK names the landing of the next cancellable operation through
+// its paired JMP. Execution normally skips the JMP. CANCEL_CLEAR retires a
+// completed operation's mark along the success path. FAIL_STATUS writes the
+// pending status to A. FAIL_RETURN leaves the frame with that status pending.
+// UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
+// a second one that landed there, and UNWIND_END restores the first. They nest.
+// EDIT_MARK opens an edit when A is one and ends it when A is zero. In between a
+// part of an object is out of its place, and a generator that is released there
+// ends behind the last edit. Edits nest too.
+// CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
+// SCOPE_BEGIN A,B opens the task group of A. When B is one, a member that fails
+// stops no other, and the group passes on the errors of all that failed.
+// TASK_NAME Bx names the task of the next spawn after literal Bx. Without it a
+// task has the name of its worker.
+// SCOPE_MEMBER A,B adds the task of the spawn right before it, whose enum
+// without fields is member B of the union that the members throw. SCOPE_WAIT A
+// waits for the members at the end of the body, as any other wait does.
+// SCOPE_JOIN A cancels the members unless the exit is normal, waits for them and
+// closes the group, innermost first. SCOPE_JOIN_ERROR also writes to B whether a
+// member returned a business error, which stays in the group until the
+// SCOPE_ERROR access that follows. After a cancelled exit an error ends the
+// cancellation without UNWIND_END.
+// PRINT reserves A as zero and writes one line of scalar registers. Bx selects
+// its shape in the constant pool: the operand count N (at least one), then N
+// descriptors, each a register in the low byte and its XrRbcPrintKind in the
+// next. Its location is the instruction's source map entry. A line with a
+// String operand is instead a typed value access over the String's home.
+// Registers hold 64-bit lanes, so a narrow integer result is computed at full
+// width and then normalized: ZEXT keeps the low C bits of B and clears the
+// rest, SEXT sign-extends them. C is the lane width, exactly 8, 16 or 32.
+// SPILL_ARG A,Bx copies A into outgoing argument Bx, just above the caller's
+// spill bank. A run of them, in order from zero, immediately precedes the CALL
+// whose callee has that many spill parameters; only MOV, LOADK, LOADI and
+// RELOAD may interleave. CALL then moves them to the callee's scalar spill slots.
+// Held Array words read a view register: the borrowed backing of an owner
+// that stays in its Frame home between hold and unhold. GET and LEN read it
+// directly after one bounds check; the _U8 forms move one zero-extended
+// byte. SET and PUSH write in place only while the owner is unshared and the
+// index or spare capacity allows it, then skip the following VALUE_ACCESS
+// word; otherwise that word completes the write. Only compiler-owned code
+// carries them.
 // A zero operand in a format is reserved and must be encoded as zero.
 #define XR_RBC_OPS(X)                                                                              \
     X(MOV, AB)                                                                                     \
@@ -239,13 +291,6 @@ static inline uint32_t xr_rbc_word_base(uint32_t word) {
     return (word & ~255u) | (uint32_t)xr_rbc_word_op(word);
 }
 
-/* 0 when a word runs on its base handler, 1..XR_RBC_REPLICAS on a copy. */
-static inline uint32_t xr_rbc_word_replica(uint32_t word) {
-    uint32_t op = word & 255u;
-    return op >= XR_RBC_OP_COUNT && op < XR_RBC_WORD_OP_COUNT ?
-        (op - XR_RBC_OP_COUNT) % XR_RBC_REPLICAS + 1u : 0;
-}
-
 /* Whether the base opcode has copies. */
 static inline bool xr_rbc_op_replicated(uint32_t op) {
     switch (op) {
@@ -273,17 +318,6 @@ static inline uint32_t xr_rbc_word_on_replica(uint32_t word, uint32_t replica) {
     }
     if (!replica || replica > XR_RBC_REPLICAS) return (word & ~255u) | op;
     return (word & ~255u) | (XR_RBC_OP_COUNT + XR_RBC_REPLICAS * slot + replica - 1u);
-}
-
-/* Held Array words read a view register: the borrowed backing of an owner
- * that stays in its Frame home between hold and unhold. GET and LEN read it
- * directly after one bounds check; the _U8 forms move one zero-extended
- * byte. SET and PUSH write in place only while the owner is unshared and the
- * index or spare capacity allows it, then skip the following VALUE_ACCESS
- * word; otherwise that word completes the write. Only compiler-owned code
- * carries them. */
-static inline bool xr_rbc_op_is_held(uint32_t op) {
-    return op >= XR_RBC_ARRAY_HELD_GET && op <= XR_RBC_ARRAY_HELD_LEN;
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
@@ -548,14 +582,6 @@ typedef struct XrRbcFunctionCallableParameters {
     uint32_t count;
 } XrRbcFunctionCallableParameters;
 
-static inline XrPodType xr_rbc_fixed_type(uint32_t count, uint32_t element) {
-    XrPodLayout scalar;
-    uint32_t width = element < XR_POD_SCALAR_COUNT &&
-        xr_pod_scalar_layout((XrPodScalar)element, &scalar) ? scalar.size : 0;
-    return (XrPodType){XR_POD_FIXED_INT, count, element,
-        {count * width, width ? width : 1, count}};
-}
-
 typedef struct XrRbcCodeLease {
     void *owner;
     bool (*retain)(void *);
@@ -624,72 +650,6 @@ XR_FUNC bool xr_rbc_jump(uint32_t *out, size_t from, size_t to, size_t code_coun
 typedef struct XrRbcExecution XrRbcExecution;
 typedef struct XrRbcOutcome XrRbcOutcome;
 
-// Prepare copies arguments, owns the initial stack and pending outcome, and
-// retains locations before any guest effects. Every function's source map is
-// validated first, together with every instruction in every function, including
-// unreachable code. Invalid register, constant, branch, comparison, and call
-// operands reject preparation before any execution is published. Nonzero IDs
-// belong to locations. Code/descriptors/maps stay
-// immutable until execution_free. A supplied code lease is retained during
-// preparation and released by execution_free; otherwise they are borrowed.
-// Mutating any of these descriptors violates this
-// trusted in-process API. Runtime argument values, arithmetic failures and
-// stack allocation failures remain execution-time concerns. Output is empty on entry;
-// failure never publishes one.
-// CALL A,Bx returns into A; the callee starts at A+1, the caller's top argument
-// window. CALLN selects a fixed native kind with Bx. Clocks read id at A+1
-// and return I64 bits into A.
-// UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
-// PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
-// code owner's typed package table. Raw modules have no package call authority.
-// Callee locals may overwrite slots beyond the call window. LT/LE/EQ compare
-// A,B as signed 64-bit values, LTU/LEU compare the same bits as unsigned, and
-// each executes the following JMP only when the comparison is true.
-// FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
-// field is a constant index, including 255, rather than a register operand.
-// CANCEL_MARK names the landing of the next cancellable operation through
-// its paired JMP. Execution normally skips the JMP. CANCEL_CLEAR retires a
-// completed operation's mark along the success path. FAIL_STATUS writes the
-// pending status to A. FAIL_RETURN leaves the frame with that status pending.
-// UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
-// a second one that landed there, and UNWIND_END restores the first. They nest.
-// EDIT_MARK opens an edit when A is one and ends it when A is zero. In between a
-// part of an object is out of its place, and a generator that is released there
-// ends behind the last edit. Edits nest too.
-// CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
-// SCOPE_BEGIN A,B opens the task group of A. When B is one, a member that fails
-// stops no other, and the group passes on the errors of all that failed.
-// TASK_NAME Bx names the task of the next spawn after literal Bx. Without it a
-// task has the name of its worker.
-// SCOPE_MEMBER A,B adds the task of the spawn right before it, whose enum
-// without fields is member B of the union that the members throw. SCOPE_WAIT A
-// waits for the members at the end of the body, as any other wait does.
-// SCOPE_JOIN A cancels the members unless the exit is normal, waits for them and
-// closes the group, innermost first. SCOPE_JOIN_ERROR also writes to B whether a
-// member returned a business error, which stays in the group until the
-// SCOPE_ERROR access that follows. After a cancelled exit an error ends the
-// cancellation without UNWIND_END.
-// PRINT reserves A as zero and writes one line of scalar registers. Bx selects
-// its shape in the constant pool: the operand count N (at least one), then N
-// descriptors, each a register in the low byte and its XrRbcPrintKind in the
-// next. Its location is the instruction's source map entry. A line with a
-// String operand is instead a typed value access over the String's home.
-// Registers hold 64-bit lanes, so a narrow integer result is computed at full
-// width and then normalized: ZEXT keeps the low C bits of B and clears the
-// rest, SEXT sign-extends them. C is the lane width, exactly 8, 16 or 32.
-// SPILL_ARG A,Bx copies A into outgoing argument Bx, just above the caller's
-// spill bank. A run of them, in order from zero, immediately precedes the CALL
-// whose callee has that many spill parameters; only MOV, LOADK, LOADI and
-// RELOAD may interleave. CALL then moves them to the callee's scalar spill slots.
-XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t entry,
-    const uint64_t *arguments, size_t argument_count, XrtLocationOwner *locations,
-    XrRbcExecution **output);
-/* Internal receiving entry for a real Owned Fn outcome. Its Env supplies the
- * exact RBC code owner, raw snapshot and original locations. Arguments are
- * ordinary scalar bits; preparation holds the Env independently of the lender.
- * Failure preserves the empty output and invokes no guest code. */
-XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *, const uint64_t *,
-    size_t argument_count, XrRbcExecution **empty);
 // A valid single-use run transfers its already allocated non-NULL outcome,
 // including ordinary VM failure. NULL/consumed misuse invokes no guest.
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution);
@@ -727,11 +687,7 @@ XR_FUNC bool xr_rbc_outcome_inline(const XrRbcOutcome *, const XrtValueImage **,
 XR_FUNC bool xr_rbc_outcome_string(const XrRbcOutcome *outcome, const XrtManagedHeader **borrowed);
 XR_FUNC bool xr_rbc_outcome_take_string(XrRbcOutcome *outcome, XrtManagedHeader **output);
 XR_FUNC bool xr_rbc_outcome_array(const XrRbcOutcome *, const XrtManagedHeader **borrowed);
-XR_FUNC bool xr_rbc_outcome_take_array(XrRbcOutcome *, XrtManagedHeader **empty);
 XR_FUNC bool xr_rbc_outcome_map(const XrRbcOutcome *, const XrtManagedHeader **borrowed);
-XR_FUNC bool xr_rbc_outcome_take_map(XrRbcOutcome *, XrtManagedHeader **empty);
-XR_FUNC bool xr_rbc_outcome_function(const XrRbcOutcome *, const XrtFunction **borrowed);
-XR_FUNC bool xr_rbc_outcome_take_function(XrRbcOutcome *, XrtFunction *empty);
 XR_FUNC bool xr_rbc_outcome_value_failure(const XrRbcOutcome *outcome,
     XrXirValueStatus *status, uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
 XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
@@ -739,6 +695,5 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *);
-XR_FUNC const char *xr_rbc_dispatch_name(void);
 
 #endif  // XRBC_H

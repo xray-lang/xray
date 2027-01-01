@@ -182,24 +182,3 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
     }
     return XRT_MANAGED_OK;
 }
-/* The root result of an execution leaves with the owner it had here. */
-static XrtManagedStatus rbc_value_function_return(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,uint32_t value) {
-    const XrLirValueHome *home=rbc_value_home(activation->code,value);
-    RbcValuePayload payload;
-    XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,value},&payload);
-    if (status!=XRT_MANAGED_OK) return status;
-    XrtFunction binding; memcpy(&binding,payload.address,sizeof(binding));
-    if (!stack->function_result || stack->function_result->entry || stack->function_result->owner ||
-        home->parameter || home->owner_count!=1 || !binding.entry || !module->code_lease.owner) return XRT_MANAGED_ARGUMENT;
-    if (binding.owner) {
-        XrtManagedHeader *taken=NULL;
-        status=xrt_managed_slot_take(activation->frame,home->first_owner,&taken);
-        if (status!=XRT_MANAGED_OK) return status;
-        XR_CHECK(taken==binding.owner,"a callable return transfers its actual stable owner leaf");
-    }
-    XrtFunction empty={0}; memcpy(payload.address,&empty,offsetof(XrtFunction,owner));
-    *stack->function_result=binding;
-    stack->slots[0]=(XrRbcRegister){0};
-    return XRT_MANAGED_OK;
-}

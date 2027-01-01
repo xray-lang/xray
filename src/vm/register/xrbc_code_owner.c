@@ -112,9 +112,3 @@ XR_FUNC const uint32_t *xr_rbc_module_type_callables(const XrRbcModule *module) 
     const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
     return owner ? owner->type_callables : module ? module->borrowed_type_callables : NULL;
 }
-XR_FUNC const XrLirValueHomes *xr_rbc_module_value_homes(const XrRbcModule *module, uint32_t function) {
-    const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
-    if (owner) return function < owner->function_count && owner->value_homes ? owner->value_homes[function] : NULL;
-    const XrRbcValueCode *code=xr_rbc_module_value_code(module,function);
-    return code ? code->homes : NULL;
-}

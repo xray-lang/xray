@@ -22,19 +22,10 @@ typedef struct XrRbcHomeLocation {
     uint32_t value;
 } XrRbcHomeLocation;
 
-/* Only the receiving compiler creates and destroys these immutable code assets.
- * No runtime plan, Ops, Layout, module pointer or actual owner is retained here. */
-/* The physical function index is zero-based. The immutable module snapshot must
- * carry the compiler's live code lease or explicit validated owner-free raw
- * descriptions for the entire borrow. Scalar-only functions may have no
- * descriptor. Cold homes stay outside the hot
- * function table so adding physical metadata cannot change interpreter stride. */
-XR_FUNC const XrLirValueHomes *xr_rbc_module_value_homes(const XrRbcModule *, uint32_t function);
-/* A scalar-only or entirely borrowed activation creates no frame and performs
- * no payload initialization. Formal parameters borrow their caller's normalized
- * stable places; they never acquire references merely to enter a function. */
-XR_FUNC XrtManagedStatus xr_rbc_value_homes_enter(const XrLirValueHomes *,
-    XrtManagedRoot *, XrtManagedFrame **empty);
+/* Only the receiving compiler creates and destroys the homes, which are part
+ * of immutable code. Nothing here retains a runtime plan, a Layout, a module
+ * or an owner. An activation of scalars or borrowed values alone has no frame,
+ * and a formal parameter borrows the stable place of its caller. */
 /* These resolve an activation's own home, never a borrowed formal. The address
  * is stable until its real frame retires. Neither operation grants mutation or
  * guest borrowing authority; typed NULL policy remains explicit at each use.

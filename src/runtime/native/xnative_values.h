@@ -100,9 +100,6 @@ XR_FUNC void xrt_native_values_metadata_finish(XrtValueRoot *, XrOsFileMetadataO
 /* A runner leaving its execution hands the Root a handle its own slot still
  * retains; the Root retries closing it when it drains. */
 XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *, XrOsFileMetadataOwner *slot);
-/* The closer is borrowed during this retirement attempt. A failure retains
- * the same address and native handle for the next close-only attempt. */
-XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser);
 /* The native execution root has already bound this image to its State.
  * This synchronous association is shared by every helper in that root. */
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);

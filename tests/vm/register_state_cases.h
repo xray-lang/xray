@@ -49,7 +49,7 @@ static void test_raw_state_deferred_publication(void) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(points, 2, &locations) == XRT_LOCATION_OK);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
     uint64_t result = 0;
     CHECK(xr_rbc_outcome_bits(outcome, &result) && result == 37);
@@ -61,7 +61,7 @@ static void test_raw_state_deferred_publication(void) {
         emit(code, 2, XR_RBC_RET, 1, 0, 0);
         ids[1] = ids[2] = 2;
         function.code_count = function.source_id_count = 3;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
         CHECK(ids[1] == 2 && xrt_locations_get(locations, ids[1])->line == 37);
         VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
         xr_rbc_execution_free(&execution);
@@ -257,7 +257,7 @@ static void test_raw_fixed_state_frontier(void) {
     types[1] = (XrtValueImageType){.kind=XRT_VALUE_FIXED_INT,.count=1,.size=8,.alignment=8,.element=1};
     spec.payload_size = slot.size = 8;
     spec.payload_alignment = slot.alignment = 8;
-    XrPodType fixed = xr_rbc_fixed_type(1, XR_POD_I64);
+    XrPodType fixed = rbc_fixed_type(1, XR_POD_I64);
     module.aggregate_types = &fixed;
     module.aggregate_type_count = 1;
     XrRbcAggregateValue home = {0};
@@ -279,7 +279,7 @@ static void test_raw_fixed_state_frontier(void) {
     CHECK(execute(&module, 0, NULL, 0, &result) == XR_RBC_OK && result == UINT64_MAX);
     types[0].kind = XRT_VALUE_U64;
     reject_prepare(&module, 0, NULL, 0);
-    fixed = xr_rbc_fixed_type(1, XR_POD_U64);
+    fixed = rbc_fixed_type(1, XR_POD_U64);
     CHECK(execute(&module, 0, NULL, 0, &result) == XR_RBC_OK && result == UINT64_MAX);
     types[0].kind = XRT_VALUE_I64;
     reject_prepare(&module, 0, NULL, 0);

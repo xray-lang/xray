@@ -7,6 +7,7 @@
  * register_fixed_value_cases.h - Real lane and compact byte construction
  */
 #include "base/xmalloc.h"
+#include "rbc_support.h"
 
 static uint32_t fixed_raw_word(XrRbcOp op, uint32_t a, uint32_t b, int64_t immediate) {
     uint32_t word = 0;
@@ -15,7 +16,7 @@ static uint32_t fixed_raw_word(XrRbcOp op, uint32_t a, uint32_t b, int64_t immed
 }
 
 static void test_raw_fixed_values(uint32_t count, uint32_t element, bool spills) {
-    XrPodType type = xr_rbc_fixed_type(count, element);
+    XrPodType type = rbc_fixed_type(count, element);
     /* Every element keeps only its declared width; a value with bits above a
      * byte proves the store and the read agree on the wider element. */
     const uint64_t value = element == XR_POD_U64 ? UINT64_C(0x100000001) :
@@ -63,7 +64,7 @@ static void test_raw_fixed_values(uint32_t count, uint32_t element, bool spills)
 }
 
 static void test_raw_fixed_failures(void) {
-    XrPodType type = xr_rbc_fixed_type(1, XR_POD_U8);
+    XrPodType type = rbc_fixed_type(1, XR_POD_U8);
     XrRbcAggregateValue home = {0, 0};
     XrRbcArrayLocation operands[] = {{0, false}, {1, false}};
     XrRbcAggregateAccess accesses[] = {
@@ -89,7 +90,7 @@ static void test_raw_fixed_failures(void) {
         constants[0] = scenario < 3 ? (scenario == 0 ? 256 : scenario == 1 ? 257 : UINT64_MAX) : 37;
         constants[1] = scenario == 3 ? UINT64_MAX : 1;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
         VM_FATAL(xr_rbc_execution_run(execution), scenario < 3 ?
             VM_VALUE_FAILURE(1, "fixed-get.xr:37:4-37:12") : scenario == 3 ?
             "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n" :
@@ -118,7 +119,7 @@ static void test_raw_fixed_failures(void) {
             CHECK(site && site->path_length == 12 && !memcmp(site->path, "fixed-get.xr", 12));
             CHECK(site->line == 37 && site->column == 4 && site->end_line == 37 && site->end_column == 12);
             XrRbcExecution *probe = NULL;
-            CHECK(xr_rbc_module_prepare(&replay, 0, NULL, 0, mapped, &probe) == XR_RBC_OK);
+            CHECK(rbc_module_prepare(&replay, 0, NULL, 0, mapped, &probe) == XR_RBC_OK);
             xrt_locations_release(mapped);
             xr_rbc_execution_enable_fatal_trace(probe);
             VM_FATAL(xr_rbc_execution_run(probe), scenario == 3 ?
@@ -147,13 +148,13 @@ static void test_raw_fixed_failures(void) {
         if (scenario == 6) wrong_code[0] = fixed_raw_word(XR_RBC_JMP, 0, 0, 0);
         module.functions = &changed;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID && !execution);
     }
     xrt_locations_release(locations);
 }
 
 static void test_raw_fixed_selected_edges(void) {
-    XrPodType type = xr_rbc_fixed_type(17, XR_POD_U8);
+    XrPodType type = rbc_fixed_type(17, XR_POD_U8);
     XrRbcAggregateValue homes[] = {{0, 0}, {0, 17}, {0, 34}};
     XrRbcArrayLocation operands[18];
     for (uint32_t n = 0; n < 18; ++n) operands[n] = (XrRbcArrayLocation){1, false};
@@ -186,12 +187,12 @@ static void test_raw_fixed_selected_edges(void) {
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
     XrRbcExecution *execution = NULL;
     uint64_t argument = 0;
-    CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, locations, &execution) == XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module, 0, &argument, 1, locations, &execution) == XR_RBC_INVALID && !execution);
     xrt_locations_release(locations);
 }
 
 static void test_raw_fixed_callee_growth(void) {
-    XrPodType type = xr_rbc_fixed_type(256, XR_POD_U8);
+    XrPodType type = rbc_fixed_type(256, XR_POD_U8);
     XrRbcAggregateValue home = {0, 0};
     XrRbcArrayLocation operands[257] = {{0}};
     operands[256].index = 1;

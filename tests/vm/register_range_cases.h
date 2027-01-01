@@ -14,7 +14,7 @@ static void test_raw_range_checks(void) {
         {UINT64_MAX,2,3}, {2,1,3}, {0,4,3}, {0,0,UINT64_MAX}};
     for (unsigned n = 0; n < sizeof(arguments) / sizeof(*arguments); ++n) {
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, arguments[n], 3, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&module, 0, arguments[n], 3, locations, &execution) == XR_RBC_OK);
         XrRbcOutcome *outcome = NULL;
         if (n < 4) {
             outcome = xr_rbc_execution_run(execution);
@@ -39,7 +39,7 @@ static void test_raw_range_checks(void) {
         if (n == 4) operands[2].index = 3;
         if (n == 5) function.parameter_count = 0;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, arguments[0], function.parameter_count, locations, &execution) == XR_RBC_INVALID);
+        CHECK(rbc_module_prepare(&module, 0, arguments[0], function.parameter_count, locations, &execution) == XR_RBC_INVALID);
         CHECK(!execution);
         access = saved; operands[2].index = 2; function.parameter_count = 3;
     }

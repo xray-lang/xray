@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "lir_callable_bytecode_cases.h"
 #include "lir_callable_construction_fixture.h"
+#include "../vm/rbc_support.h"
 
 static void callable_rbc_i64(const XrLirModule *module, XrLirFunction root, uint64_t expected) {
     OK(xr_lir_verify(module,NULL));
@@ -225,16 +226,16 @@ static void callable_code_lease_cases(const XrRbcProgram *program) {
         if (invalid == 1) module.code_lease.retain = NULL;
         if (invalid == 2) module.code_lease.release = NULL;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID);
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID);
         CHECK(!execution && !probe.retained && !probe.released);
     }
     module.code_lease = lease;
     probe.reject = true;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_VALUE_FAILURE);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_VALUE_FAILURE);
     CHECK(!execution && !probe.retained && !probe.released);
     probe.reject = false;
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
     uint32_t leases = 1;
     CHECK(probe.retained == leases && !probe.released);
     xr_rbc_execution_free(&execution);

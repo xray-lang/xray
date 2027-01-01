@@ -40,7 +40,7 @@ static XrLirModule *receiving_map_literal(XrLirFunction *root, bool duplicate) {
 }
 static void receiving_map_refused(const XrRbcModule *module, XrtLocationOwner *locations) {
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
 }
 static void receiving_map_provenance(void) {
     XrLirFunction root = {0}; XrLirModule *module = receiving_map_literal(&root,false);

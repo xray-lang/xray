@@ -3008,16 +3008,15 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     bool inline_array_result = root.result == XR_LIR_ARRAY &&
         xr_lir_array_result_view(input, entry, &root_array) == XR_LIR_OK &&
         xr_lir_inline_array_ordinal(input, root_array.element);
-    const XrLirRecordField *json_fields = NULL;
-    const XrLirSumVariant *json_variants = NULL;
-    uint32_t field_count = 0, variant_count = 0;
-    bool json_result = xr_lir_json_scalar_type(input, root.result) &&
-        xr_lir_sum_variants(input, root.result, &json_fields, &field_count, &json_variants, &variant_count) &&
-        variant_count == XR_XIR_JSON_ARM_COUNT;
-    if (inline_array_result || (!json_result && rbc_lir_inline_type(input,root.result) &&
-        xr_lir_boxed_type(input,root.result)) ||
-        rbc_lir_slice_type(input,root.result))
-        return rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,"inline value results require an internal typed caller",(XrLirSource){0});
+    if (inline_array_result ||
+        (rbc_lir_inline_type(input, root.result) && xr_lir_boxed_type(input, root.result)) ||
+        rbc_lir_slice_type(input, root.result))
+        return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "inline value results require an internal typed caller",
+            (XrLirSource){0});
+    XrLirCallableType callable;
+    if (xr_lir_callable_type_view(input, root.result, &callable) == XR_LIR_OK)
+        return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "a function result requires a caller in the program",
+            (XrLirSource){0});
     uint32_t *ids = xr_malloc(all * sizeof(*ids));
     uint32_t *mapping = xr_calloc(all, sizeof(*mapping));
     XrRbcProgram *p = xr_calloc(1, sizeof(*p));
@@ -3190,19 +3189,18 @@ struct XrRbcTestSession {
     XrtTestSession *owner;
     XrRbcProgram *program;
     XrRbcExecution *pending;
-    XrtMetadataCloser close_metadata;
     uint32_t *entries;
     uint32_t count;
     uint32_t *deadline_milliseconds;
 };
 
 static XrRbcCompileStatus rbc_test_session_compile(const XrLirModule *input,
-    XrLirFunction initializer, const XrLirFunction *actions, uint32_t count, XrtMetadataCloser close_metadata,
+    XrLirFunction initializer, const XrLirFunction *actions, uint32_t count,
     XrLirTestDeadlines deadlines, XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
     XrRbcCompileDiagnostic local = {0};
     XrRbcCompileDiagnostic *d = diagnostic ? diagnostic : &local;
     *d = (XrRbcCompileDiagnostic){0};
-    if (!output || *output || !close_metadata || !actions || !count || deadlines.count > count ||
+    if (!output || *output || !actions || !count || deadlines.count > count ||
         count > xr_lir_function_count(input) ||
         sizeof(uint32_t) > SIZE_MAX / count)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid test session output or roles",
@@ -3210,7 +3208,6 @@ static XrRbcCompileStatus rbc_test_session_compile(const XrLirModule *input,
     XrRbcTestSession *session = xr_calloc(1, sizeof(*session));
     if (!session)
         return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate test session", (XrLirSource){0});
-    session->close_metadata = close_metadata;
     session->entries = xr_malloc((size_t)count * sizeof(*session->entries));
     if (deadlines.count)
         session->deadline_milliseconds = xr_calloc(count, sizeof(*session->deadline_milliseconds));
@@ -3240,17 +3237,9 @@ static XrRbcCompileStatus rbc_test_session_compile(const XrLirModule *input,
     return XR_RBC_COMPILE_OK;
 }
 
-XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const XrLirModule *input,
-    XrLirFunction initializer, const XrLirFunction *actions, uint32_t count, XrtMetadataCloser close_metadata,
-    XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
-    return rbc_test_session_compile(input, initializer, actions, count, close_metadata,
-        (XrLirTestDeadlines){0}, output, diagnostic);
-}
-
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile(const XrLirModule *input, XrLirFunction initializer,
     const XrLirFunction *actions, uint32_t count, XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
-    return xr_rbc_test_session_compile_with_metadata_close(input, initializer, actions, count,
-        xr_os_io_file_metadata_close, output, diagnostic);
+    return rbc_test_session_compile(input, initializer, actions, count, (XrLirTestDeadlines){0}, output, diagnostic);
 }
 
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_plan(const XrLirTestPlan *plan,
@@ -3270,7 +3259,7 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_plan(const XrLirTestPlan 
     const char *error = xr_lir_test_plan_select_deadlines(plan, actions, count, items, timed);
     XrRbcCompileStatus status = error
         ? rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, error, (XrLirSource){0})
-        : rbc_test_session_compile(initializer.module, initializer, actions, count, xr_os_io_file_metadata_close,
+        : rbc_test_session_compile(initializer.module, initializer, actions, count,
             (XrLirTestDeadlines){items, timed}, output, diagnostic);
     xr_free(items);
     return status;
@@ -3281,8 +3270,6 @@ typedef struct RbcTestAction {
     XrRbcStatus status;
     uint32_t action;
     XrRbcOutcome **output;
-    const XrtTestRetirementHook *hook;
-    const XrtHostExecutionControl *control;
     XrRbcTestActionStage stage;
     const XrtTestActionReport *report;
     XrtTestActionReport initialization;
@@ -3293,7 +3280,7 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     XrRbcTestSession *session = action->session;
     const XrRbcProgram *program = session->program;
     action->stage = initialize ? XR_RBC_TEST_ACTION_INITIALIZATION : XR_RBC_TEST_ACTION_PREPARE;
-    XrOsIoStatus closed = xr_rbc_test_action_free(&session->pending, session->close_metadata);
+    XrOsIoStatus closed = xr_rbc_execution_free(&session->pending);
     if (closed != XR_OS_IO_OK) {
         action->status = xr_rbc_test_close_failure(closed, program->locations, action->output);
         return XRT_EXECUTION_FAILURE;
@@ -3315,13 +3302,12 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     }
     if (!initialize && session->deadline_milliseconds)
         budget.milliseconds = session->deadline_milliseconds[action->action];
-    XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,
-        initialize ? NULL : action->hook, session->close_metadata, initialize ? NULL : action->control, budget);
+    XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending, budget);
     action->status = xr_rbc_outcome_status(outcome);
     /* The bound action already tried closing its own handles. Keep a failed
      * drain in this owner for the next request, before any guest dispatch. */
     if (xr_rbc_execution_root_retired(session->pending))
-        xr_rbc_test_action_free(&session->pending, session->close_metadata);
+        xr_rbc_execution_free(&session->pending);
     if (!initialize || action->status != XR_RBC_OK)
         *action->output = outcome;
     else
@@ -3329,43 +3315,22 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     return action->status == XR_RBC_OK ? XRT_EXECUTION_COMPLETED : XRT_EXECUTION_FAILURE;
 }
 
-static XrRbcStatus rbc_test_session_run(XrRbcTestSession *session, uint32_t action,
-    const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control,
+XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *session, uint32_t action,
     const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
     if (stage) *stage = XR_RBC_TEST_ACTION_REJECTED;
-    if (!session || action >= session->count || !output || *output ||
-        (control && !control->current)) return XR_RBC_INVALID;
-    RbcTestAction request = {.session=session, .status=XR_RBC_INVALID, .action=action, .output=output, .hook=hook,
-        .control=control, .stage=XR_RBC_TEST_ACTION_REJECTED, .report=report};
+    if (!session || action >= session->count || !output || *output) return XR_RBC_INVALID;
+    RbcTestAction request = {.session=session, .status=XR_RBC_INVALID, .action=action, .output=output,
+        .stage=XR_RBC_TEST_ACTION_REJECTED, .report=report};
     xrt_test_session_run(session->owner, rbc_test_step, &request);
     if (stage) *stage = request.stage;
     return request.status;
-}
-
-XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *session, uint32_t action, XrRbcOutcome **output) {
-    return rbc_test_session_run(session, action, NULL, NULL, NULL, output, NULL);
-}
-
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_with_retirement_hook(XrRbcTestSession *session, uint32_t action,
-    const XrtTestRetirementHook *hook, XrRbcOutcome **output) {
-    return rbc_test_session_run(session, action, hook, NULL, NULL, output, NULL);
-}
-
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_detailed(XrRbcTestSession *session, uint32_t action,
-    const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return rbc_test_session_run(session, action, NULL, NULL, report, output, stage);
-}
-
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_controlled(XrRbcTestSession *session, uint32_t action,
-    const XrtHostExecutionControl *control, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return rbc_test_session_run(session, action, NULL, control, NULL, output, stage);
 }
 
 XR_FUNC XrOsIoStatus xr_rbc_test_session_free(XrRbcTestSession **owner) {
     if (!owner || !*owner) return XR_OS_IO_OK;
     XrRbcTestSession *session = *owner;
     if (xrt_test_session_active(session->owner)) return XR_OS_IO_BAD_ARGUMENT;
-    XrOsIoStatus status = xr_rbc_test_action_free(&session->pending, session->close_metadata);
+    XrOsIoStatus status = xr_rbc_execution_free(&session->pending);
     if (status == XR_OS_IO_OK) status = xrt_test_session_free(&session->owner);
     if (status != XR_OS_IO_OK) return status;
     *owner = NULL;

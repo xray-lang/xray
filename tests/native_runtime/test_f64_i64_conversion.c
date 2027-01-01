@@ -13,6 +13,7 @@
 #include "vm/register/xrbc_lir.h"
 #include "../vm/f64_family_vectors.h"
 #include "../vm/vm_death.h"
+#include "../vm/rbc_support.h"
 #include <fenv.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,19 +238,19 @@ static void raw_admission(XrtLocationOwner *locations) {
         XrRbcModule module={.functions=&f,.function_count=1};
         uint64_t input=raw_conversions[i].input;
         XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_OK && execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_OK && execution);
         XrRbcOutcome *outcome=xr_rbc_execution_run(execution); uint64_t result=0;
         CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result));
         CHECK(result==raw_conversions[i].result);
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
         f.parameter_count=0;
-        CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
         f.parameter_count=1; code[0]|=UINT32_C(0x02000000);
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
         code[0]=conversion(i,1,0); code[1]=word(XR_RBC_RET,1,0,0); f.register_count=2;
         const XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_CALL_WINDOW};
         f.register_kinds=kinds; f.register_kind_count=2;
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
     }
 }
 static uint32_t jump(size_t from,size_t to,size_t count) {
@@ -267,20 +268,20 @@ static void raw_initialization(XrtLocationOwner *locations) {
         uint64_t input=42; XrRbcExecution *execution=NULL;
         /* The defined edge reaches the join first. A later empty predecessor
          * must remove that guarantee and schedule a new evaluation. */
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
         code[6]=load;
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_OK && execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_OK && execution);
         XrRbcOutcome *outcome=xr_rbc_execution_run(execution); uint64_t result=UINT64_MAX;
         CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result));
         CHECK(result==raw_conversions[i].one);
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
         uint32_t cycle[]={conversion(i,0,1),load,jump(2,0,4),word(XR_RBC_RET0,0,0,0)};
         function.code=cycle; function.code_count=4;
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
         uint32_t window[]={word(XR_RBC_MOV,1,0,0),conversion(i,0,1),word(XR_RBC_RET,0,0,0)};
         const XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_CALL_WINDOW};
         function.code=window; function.code_count=3; function.register_kinds=kinds; function.register_kind_count=2;
-        CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
     }
 }
 /* The public operations of the native runtime against the exact results. */

@@ -14,6 +14,7 @@
 #include "register_vm_programs.h"
 #include "../lir/native_entry_lookup.h"
 #include "base/xmalloc.h"
+#include "rbc_support.h"
 
 /* Root and started worker each have four separately movable VM banks. */
 enum { VM_TEST_BANKS = 8 };
@@ -139,7 +140,7 @@ static void nullable_allocation_failures(void) {
         uint64_t seed = 7;
         XrRbcExecution *execution = NULL;
         XrRbcOutcome *outcome = NULL;
-        XrRbcStatus status = xr_rbc_module_prepare(&fixture.module, 0, &seed, 1, locations, &execution);
+        XrRbcStatus status = rbc_module_prepare(&fixture.module, 0, &seed, 1, locations, &execution);
         if (status == XR_RBC_OK) {
             outcome = xr_rbc_execution_run(execution);
             status = xr_rbc_outcome_status(outcome);
@@ -168,7 +169,7 @@ static void invoke(const XrRbcModule *module, XrtLocationOwner *owner, bool prep
     XrRbcStatus expected) {
     uint64_t argument = 128, result = 999;
     XrRbcExecution *execution = NULL;
-    XrRbcStatus status = xr_rbc_module_prepare(module, 0, &argument, 1, owner, &execution);
+    XrRbcStatus status = rbc_module_prepare(module, 0, &argument, 1, owner, &execution);
     if (prepare_fails) {
         XR_CHECK(fault == NO_FAILURE, "preparation fault was reached");
         XR_CHECK(status == XR_RBC_OUT_OF_MEMORY && !execution, "failed prepare publishes nothing");
@@ -198,7 +199,7 @@ static void entry_initialization(void) {
     XR_CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK, "entry locations");
     for (uint64_t flag = 0; flag < 2; ++flag) {
         XrRbcExecution *execution = NULL;
-        XR_CHECK(xr_rbc_module_prepare(&module,0,&flag,1,owner,&execution)==XR_RBC_OK,"entry prepared");
+        XR_CHECK(rbc_module_prepare(&module,0,&flag,1,owner,&execution)==XR_RBC_OK,"entry prepared");
         XR_CHECK(execution->entries[0].count==1 && execution->entries[0].registers[0]==1,
             "a join retains zero initialization and an unused written local omits it");
         XrRbcOutcome *outcome=xr_rbc_execution_run(execution);uint64_t result=99;
@@ -210,7 +211,7 @@ static void entry_initialization(void) {
     function=(XrRbcFunction){.code=code,.code_count=2,.register_count=2,
         .register_kinds=kinds,.register_kind_count=2};
     XrRbcExecution *execution=NULL;
-    XR_CHECK(xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"managed entry prepared");
+    XR_CHECK(rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"managed entry prepared");
     XR_CHECK(execution->entries[0].count==1 && execution->entries[0].registers[0]==1 &&
         !execution->stack.slots[1].string,"unused managed locals always start empty");
     xr_rbc_execution_free(&execution);
@@ -219,7 +220,7 @@ static void entry_initialization(void) {
     const XrRbcNativeKind native=native_entry_find("xrt_sys_thread_pause");
     function=(XrRbcFunction){.code=code,.code_count=4,.register_count=3};
     module.natives=&native;module.native_count=1;
-    XR_CHECK(xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"native entry prepared");
+    XR_CHECK(rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"native entry prepared");
     XR_CHECK(execution->entries[0].count==1 && execution->entries[0].registers[0]==0 &&
         !execution->stack.slots[0].bits,"void native calls preserve the destination's initial zero");
     xr_rbc_execution_free(&execution);
@@ -244,7 +245,7 @@ static void panic_after_growth(void) {
         emit(code, 10, kind ? XR_RBC_REM : XR_RBC_DIV, 0, 0, 1);
         uint64_t argument = 128;
         XrRbcExecution *execution = NULL;
-        XR_CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK,
+        XR_CHECK(rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK,
             "prepared growing execution");
         XR_CHECK(ids[10] == 1 && xrt_locations_get(owner, ids[10])->line == 19, "deepest instruction site");
         VM_FATAL(xr_rbc_execution_run(execution), kind ? VM_REM_ZERO : VM_DIV_ZERO);
@@ -269,7 +270,7 @@ static void sparse_cell_admission_failures(void) {
         nullable_observe=true; nullable_injected=false; nullable_attempts=0;
         nullable_failure=attempt ? attempt-1 : SIZE_MAX;
         XrRbcExecution *execution=NULL; XrRbcOutcome *outcome=NULL;
-        XrRbcStatus status=xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution);
+        XrRbcStatus status=rbc_module_prepare(&module,0,NULL,0,locations,&execution);
         if (!attempt) {
             XR_CHECK(status==XR_RBC_OK && execution,"sparse Cell preparation succeeds");
             sites=nullable_attempts;
@@ -323,7 +324,7 @@ static void cell_growth(bool panic) {
     XrRbcExecution *execution = NULL;
     bool prepare_fails = fault == CELL_INITIAL_FAILURE;
     bool growth_fails = fault == CELL_GROWTH_FAILURE;
-    XrRbcStatus status = xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution);
+    XrRbcStatus status = rbc_module_prepare(&module, 0, &argument, 1, owner, &execution);
     if (prepare_fails) {
         XR_CHECK(status == XR_RBC_OUT_OF_MEMORY && !execution && fault == NO_FAILURE,
             "real initial cell allocation failed atomically");
@@ -367,7 +368,7 @@ static void spill_branch_admission_oom(void) {
     for (unsigned i=0; i<2; ++i) {
         fault=i?NO_FAILURE:SPILL_STATE_FAILURE;
         XrRbcExecution *execution=NULL;
-        XrRbcStatus status=xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution);
+        XrRbcStatus status=rbc_module_prepare(&module,0,NULL,0,owner,&execution);
         XR_CHECK(fault==NO_FAILURE,"actual spilled branch admission allocation reached");
         if (!i) XR_CHECK(status==XR_RBC_OUT_OF_MEMORY && !execution,"failed branch admission publishes nothing");
         else {
@@ -401,7 +402,7 @@ static void spill_growth(bool panic) {
     XrRbcModule module={.functions=functions,.function_count=2};
     XrtLocationOwner *owner=NULL;XR_CHECK(xrt_locations_create(NULL,0,&owner)==XRT_LOCATION_OK,"spill location owner");
     unsigned expected_fault=fault;XrRbcExecution *execution=NULL;
-    XrRbcStatus status=xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution);
+    XrRbcStatus status=rbc_module_prepare(&module,0,NULL,0,owner,&execution);
     if(expected_fault==SPILL_STATE_FAILURE || expected_fault==SPILL_INITIAL_FAILURE)
         XR_CHECK(status==XR_RBC_OUT_OF_MEMORY&&!execution&&fault==NO_FAILURE,"spill prepare first OOM preserved");
     else if (panic && expected_fault != SPILL_GROWTH_FAILURE) {
@@ -432,7 +433,7 @@ static void spill_cycle_admission_oom(void) {
     for(unsigned i=0;i<4;++i) {
         fault=i==0?CFG_INDEX_FAILURE:i==1?CFG_JOIN_FAILURE:i==2?SPILL_STATE_FAILURE:NO_FAILURE;
         XrRbcExecution *execution=NULL;
-        XrRbcStatus status=xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution);
+        XrRbcStatus status=rbc_module_prepare(&module,0,NULL,0,owner,&execution);
         XR_CHECK(fault==NO_FAILURE,"actual graph allocation fault reached");
         if(i<3) XR_CHECK(status==XR_RBC_OUT_OF_MEMORY && !execution,"no Execution after graph OOM");
         else XR_CHECK(status==XR_RBC_OK && execution,"fresh cyclic graph admission recovers");
@@ -469,11 +470,11 @@ static void module_state_cache_failure(void) {
     XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "empty image owner");
     XrRbcExecution *execution = NULL;
     fault = STATE_CACHE_FAILURE;
-    XR_CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OUT_OF_MEMORY,
+    XR_CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OUT_OF_MEMORY,
         "cache allocation failure is reported before publication");
     XR_CHECK(fault == NO_FAILURE && !execution, "the actual cache allocation was reached");
     for (unsigned run = 0; run < 2; ++run) {
-        XR_CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
+        XR_CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
             "preparation recovers after a cache allocation failure");
         if (!run) {
             XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
@@ -504,7 +505,7 @@ static void aggregate_call_failures(void) {
         XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "fixed call locations");
         for (unsigned failure = 0; failure < 2; ++failure) {
             XrRbcExecution *execution = NULL;
-            XR_CHECK(xr_rbc_module_prepare(&f.module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
+            XR_CHECK(rbc_module_prepare(&f.module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
                 "fixed call prepare");
             if (failure) fault = SPILL_GROWTH_FAILURE;
             fixed_register_moves = fixed_spill_moves = 0;
@@ -527,7 +528,7 @@ static void aggregate_call_failures(void) {
             XrRbcExecution *execution = NULL;
             uint64_t seed = 37;
             fault = AGGREGATE_OUTCOME_FAILURE;
-            XR_CHECK(xr_rbc_module_prepare(&f.module, 1, &seed, 1, locations, &execution) == XR_RBC_OUT_OF_MEMORY &&
+            XR_CHECK(rbc_module_prepare(&f.module, 1, &seed, 1, locations, &execution) == XR_RBC_OUT_OF_MEMORY &&
                 !execution && fault == NO_FAILURE, "fixed outcome allocation failure publishes no execution");
             for (size_t p = 0; p < 4; ++p) XR_CHECK(!blocks[p].pointer, "failed outcome retires every moving bank");
         }
@@ -537,7 +538,7 @@ static void aggregate_call_failures(void) {
 }
 
 static void aggregate_bank_failures(void) {
-    XrPodType type = xr_rbc_fixed_type(17, XR_POD_U8);
+    XrPodType type = rbc_fixed_type(17, XR_POD_U8);
     XrRbcAggregateValue home = {0, 0};
     XrRbcArrayLocation operands[18] = {{0}};
     operands[17].index = 2;
@@ -565,10 +566,10 @@ static void aggregate_bank_failures(void) {
     XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "aggregate failure locations");
     XrRbcExecution *execution = NULL;
     fault = AGGREGATE_STATE_FAILURE;
-    XR_CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OUT_OF_MEMORY &&
+    XR_CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OUT_OF_MEMORY &&
         !execution && fault == NO_FAILURE, "aggregate CFG state OOM publishes no execution");
     for (unsigned failure = 0; failure < 2; ++failure) {
-        XR_CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
+        XR_CHECK(rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
             "aggregate execution prepared after failed attempt");
         if (failure) fault = INITIAL_STACK_FAILURE;
         observe_aggregate_allocations = true;

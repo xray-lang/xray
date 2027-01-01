@@ -24,6 +24,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_value_image.h"
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 #include <fenv.h>
 #if defined(XR_ARCH_X86_64)
 #include <xmmintrin.h>
@@ -133,229 +134,6 @@ static XrRbcProgram *callable(const char *text) {
     return callable_lowered(lower(text, true));
 }
 
-static XrtFunction take_json_reader(const char *stdlib) {
-    SourceFixture source = source_fixture_stdlib(
-        "fn makeDocumentReader() -> fn(i64) -> i64 {\n"
-        "    const initial = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7},null]}\")\n"
-        "    return fn(replacement: i64) -> i64 {\n"
-        "        var edit = initial\n"
-        "        try! JSON.set(edit, [\"items\", 0, \"n\"], replacement)\n"
-        "        const before = try! JSON.require<i64>(initial, [\"items\", 0, \"n\"])\n"
-        "        const after = try! JSON.require<i64>(edit, [\"items\", 0, \"n\"])\n"
-        "        return before * 100 + after\n"
-        "    }\n"
-        "}\n"
-        "makeDocumentReader()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    XrLirLowered lowered = {0};
-    XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
-    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
-    CHECK(status == XR_LIR_OK);
-    xr_lir_lower_failure_free(&failure);
-    source_fixture_free(&source);
-    lowered.entry = source_named_function(lowered.module, "makeDocumentReader", sizeof("makeDocumentReader") - 1);
-    XrRbcProgram *program = callable_lowered(lowered);
-
-    XrRbcExecution *producer = NULL;
-    XrRbcModule unleased = *xr_rbc_program_view(program);
-    CHECK(!unleased.state_spec);
-    unleased.code_lease = (XrRbcCodeLease){0};
-    CHECK(xr_rbc_module_prepare(&unleased, 0, NULL, 0, xr_rbc_program_locations(program),
-        &producer) == XR_RBC_INVALID && !producer);
-    CHECK(xr_rbc_program_prepare(program, NULL, 0, &producer) == XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome = xr_rbc_execution_run(producer);
-    xr_rbc_execution_free(&producer);
-    XrtFunction callable = {0};
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
-        xr_rbc_outcome_take_function(outcome, &callable) && callable.owner);
-    xr_rbc_outcome_free(&outcome);
-    return callable;
-}
-
-static void json_owned_capture_lifetime(const char *stdlib) {
-    const XrtFunction reader = take_json_reader(stdlib);
-    const XrtFunction foreign = take_json_reader(stdlib);
-    const uint64_t arguments[] = {19, 23};
-    XrRbcExecution *consumers[2] = {0};
-    XrtFunction unowned = reader;
-    unowned.owner = NULL;
-    CHECK(xr_rbc_owned_function_prepare(&unowned, arguments, 1, &consumers[0]) ==
-        XR_RBC_INVALID && !consumers[0]);
-    XrtFunction wrong_entry = reader;
-    wrong_entry.entry = foreign.entry;
-    CHECK(wrong_entry.entry != reader.entry &&
-        xr_rbc_owned_function_prepare(&wrong_entry, arguments, 1, &consumers[0]) ==
-        XR_RBC_INVALID && !consumers[0]);
-    xrt_managed_drop(foreign.owner);
-
-    for (size_t i = 0; i < 2; ++i)
-        CHECK(xr_rbc_owned_function_prepare(&reader, &arguments[i], 1, &consumers[i]) == XR_RBC_OK);
-    XrRbcExecution *unused = NULL;
-    CHECK(xr_rbc_owned_function_prepare(&reader, arguments, 1, &unused) == XR_RBC_OK);
-    xrt_managed_drop(reader.owner);
-    CHECK(xr_rbc_execution_free(&unused) == XR_OS_IO_OK && !unused);
-    for (size_t i = 0; i < 2; ++i) {
-        XrRbcOutcome *outcome = xr_rbc_execution_run(consumers[i]);
-        xr_rbc_execution_free(&consumers[i]);
-        uint64_t result = 0;
-        if (xr_rbc_outcome_status(outcome) != XR_RBC_OK) {
-            XrXirValueStatus failure = 0;
-            uint32_t source = 0;
-            const XrtLocationOwner *locations = NULL;
-            xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations);
-            fprintf(stderr, "consumer %zu: status %u value %u at source %u\n", i,
-                (unsigned)xr_rbc_outcome_status(outcome), (unsigned)failure, source);
-        }
-        CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
-            xr_rbc_outcome_bits(outcome, &result) && result == 700 + arguments[i]);
-        xr_rbc_outcome_free(&outcome);
-    }
-}
-
-static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2]) {
-    SourceFixture source = source_fixture_stdlib(
-        "fn acceptTaken(initial: JSON.Value, replacement: i64) -> i64 {\n"
-        "    var edit = copy initial\n"
-        "    try! JSON.set(edit, [\"items\", 0, \"n\"], replacement)\n"
-        "    const label = try! JSON.require<string>(initial, [\"items\", 0, \"label\"])\n"
-        "    if (label != \"persistent literal\") { return -1 }\n"
-        "    const before = try! JSON.require<i64>(initial, [\"items\", 0, \"n\"])\n"
-        "    const after = try! JSON.require<i64>(edit, [\"items\", 0, \"n\"])\n"
-        "    return before * 100 + after\n"
-        "}\n"
-        "fn acceptTaken19(initial: JSON.Value) -> i64 { return acceptTaken(initial, 19) }\n"
-        "fn acceptTaken23(initial: JSON.Value) -> i64 { return acceptTaken(initial, 23) }\n"
-        "fn produceTaken(checkFailure: bool) -> JSON.Value {\n"
-        "    var initial = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7,\\\"label\\\":null},null]}\")\n"
-        "    try! JSON.set(initial, [\"items\", 0, \"label\"], \"persistent literal\")\n"
-        "    if (checkFailure && acceptTaken19(initial) == 719 && acceptTaken23(initial) == 723) {\n"
-        "        return try! JSON.parseValue(\"{\")\n"
-        "    }\n"
-        "    return initial\n"
-        "}\n"
-        "produceTaken(false)\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    XrLirLowered lowered = {0};
-    XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
-    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
-    CHECK(status == XR_LIR_OK);
-    xr_lir_lower_failure_free(&failure);
-    source_fixture_free(&source);
-    const uint32_t consumers[] = {
-        source_named_function(lowered.module, "acceptTaken19", sizeof("acceptTaken19") - 1).id,
-        source_named_function(lowered.module, "acceptTaken23", sizeof("acceptTaken23") - 1).id,
-    };
-    lowered.entry = source_named_function(lowered.module, "produceTaken", sizeof("produceTaken") - 1);
-    XrRbcProgram *program = callable_lowered(lowered);
-    const XrRbcModule *module = xr_rbc_program_view(program);
-    receivers[0] = receivers[1] = UINT32_MAX;
-    CHECK(!module->state_spec);
-    for (uint32_t i = 0; i < module->function_count; ++i) {
-        const XrRbcValueCode *code = xr_rbc_module_value_code(module, i);
-        if (!code || !code->homes) continue;
-        for (size_t target = 0; target < 2; ++target) {
-            if (code->homes->source_function != consumers[target]) continue;
-            CHECK(receivers[target] == UINT32_MAX);
-            receivers[target] = i;
-        }
-    }
-    CHECK(receivers[0] != UINT32_MAX && receivers[1] != UINT32_MAX);
-    return program;
-}
-
-static void json_host_idle(void *context) { (void)context; }
-static void json_host_deny_final_allocation(void *context) {
-    XrtBillingOwner **owner = context;
-    CHECK(!*owner && xrt_native_values_prepare(xrt_value_root_current(0), owner) == XRT_MANAGED_OK);
-    CHECK(xrt_billing_owner_retain(*owner));
-    /* Hosted runs the callback after the guest result was staged, while its
-     * literal owners still live. The only new allocation is in retirement. */
-    xrt_billing_owner_fail_after(*owner, 0);
-}
-
-static void json_host_cancel_after_staging(void *context) {
-    json_host_deny_final_allocation(context);
-    CHECK(xrt_fail_cancel(xrt_exec_current(), 0) == XRT_STATUS_CANCEL);
-}
-
-static void json_taken_lifetime(const char *stdlib) {
-    uint32_t receivers[2], foreign_receivers[2];
-    XrRbcProgram *program = json_value_program(stdlib, receivers);
-    XrRbcProgram *foreign = json_value_program(stdlib, foreign_receivers);
-    const XrRbcCodeLease code = xr_rbc_program_view(program)->code_lease;
-    const XrRbcCodeLease foreign_code = xr_rbc_program_view(foreign)->code_lease;
-    XrRbcExecution *producer = NULL;
-    XrRbcExecution *panicking = NULL;
-    XrRbcExecution *rollback = NULL;
-    const uint64_t healthy = 0;
-    const uint64_t bad_json = 1;
-    const uint64_t untyped_argument = 0;
-    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), receivers[0], &untyped_argument, 1,
-        xr_rbc_program_locations(program), &producer) == XR_RBC_INVALID && !producer);
-    CHECK(xr_rbc_program_prepare(program, &healthy, 1, &producer) == XR_RBC_OK);
-    CHECK(xr_rbc_program_prepare(program, &bad_json, 1, &panicking) == XR_RBC_OK);
-    CHECK(xr_rbc_program_prepare(program, &healthy, 1, &rollback) == XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome = xr_rbc_execution_run(producer);
-    CHECK(xr_rbc_execution_root_retired(producer));
-    CHECK(xr_rbc_execution_free(&producer) == XR_OS_IO_OK && !producer);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
-    XrRbcOwnedJson *taken = NULL;
-    uint64_t raw = 0;
-    CHECK(!xr_rbc_outcome_bits(outcome, &raw) && xr_rbc_outcome_take_json(outcome, &taken));
-    XrRbcOwnedJson *again = NULL;
-    CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && !xr_rbc_outcome_bits(outcome, &raw));
-    CHECK(xr_rbc_outcome_free(&outcome) && !outcome);
-    VM_FATAL_ARG(xr_rbc_execution_run(panicking),
-        "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n", stdlib);
-    CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
-    XrtBillingOwner *billing = NULL;
-    XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
-    VM_FATAL_ARG(xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing),
-        VM_VALUE_FAILURE(3, "unknown source"), stdlib);
-    /* A cancellation discards the staged value without thawing it, even
-     * when the same allocator refuses all further requests. */
-    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_cancel_after_staging, &billing);
-    CHECK(billing && xr_rbc_execution_root_retired(rollback));
-    XrXirValueStatus failure;
-    uint32_t source;
-    const XrtLocationOwner *locations = NULL;
-    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_CANCELLED);
-    CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
-    CHECK(xr_rbc_execution_free(&rollback) == XR_OS_IO_OK && !rollback);
-    XrtBillingOwner *empty_billing = NULL;
-    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &empty_billing) == XRT_MANAGED_OK);
-    XrtBillingStats empty = xrt_billing_owner_stats(empty_billing);
-    xrt_billing_owner_drop(empty_billing);
-    XrtBillingStats retired = xrt_billing_owner_stats(billing);
-    CHECK(retired.bytes == empty.bytes && retired.blocks == empty.blocks);
-    xrt_billing_owner_drop(billing);
-
-    XrRbcExecution *first = NULL, *second = NULL;
-    CHECK(xr_rbc_owned_json_prepare(taken, foreign_code, foreign_receivers[0], &first) ==
-        XR_RBC_INVALID && !first);
-    CHECK(xr_rbc_owned_json_prepare(taken, (XrRbcCodeLease){0}, receivers[0], &first) ==
-        XR_RBC_INVALID && !first);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, 0, &first) == XR_RBC_INVALID && !first);
-    xr_rbc_program_destroy(foreign);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, receivers[0], &first) == XR_RBC_OK);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, receivers[1], &second) == XR_RBC_OK);
-    xr_rbc_owned_json_drop(&taken);
-    CHECK(!taken && xr_rbc_owned_json_prepare(taken, code, receivers[0], &producer) ==
-        XR_RBC_INVALID && !producer);
-    outcome = xr_rbc_execution_run(first);
-    CHECK(xr_rbc_execution_free(&first) == XR_OS_IO_OK && !first);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome, &raw) && raw == 719);
-    CHECK(xr_rbc_outcome_free(&outcome));
-    outcome = xr_rbc_execution_run(second);
-    CHECK(xr_rbc_execution_free(&second) == XR_OS_IO_OK && !second);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome, &raw) && raw == 723);
-    CHECK(xr_rbc_outcome_free(&outcome));
-}
-
 /* The product request: small direct calls expand into their callers. */
 static XrRbcProgram *callable_inlined(const char *text) {
     return callable_lowered(lower_with(text, true, true));
@@ -367,6 +145,8 @@ static uint64_t run(XrRbcProgram *program, uint64_t argument) {
     return result;
 }
 
+static void host_loop_idle(void *context) { (void)context; }
+
 static void observe_root_plan_billing(void *context) {
     XrtBillingOwner *billing=NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(0),&billing)==XRT_MANAGED_OK);
@@ -377,7 +157,7 @@ static void worker_first_class_plan_billing(void) {
     XrRbcProgram *program=callable_lowered(lower(
         "class Box { value: i64; init(x: i64) { this.value = x } }\n"
         "fn worker() -> i64 { const box = Box(42); return box.value }\n"
-        "go worker()",false));
+        "assert(await go worker() == 42)",false));
     const XrtValueImage *image=xr_rbc_module_value_image(xr_rbc_program_view(program));
     CHECK(image && image->type_count && !xr_rbc_program_view(program)->state_spec);
     XrtBillingOwner *reference=NULL;
@@ -392,11 +172,10 @@ static void worker_first_class_plan_billing(void) {
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     XrtBillingStats observed={0};
-    const XrtTestRetirementHook hook={observe_root_plan_billing,&observed};
-    XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(
-        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionOptions){0});
+    const XrtHostLoop loop={.post=host_loop_idle,.quit=host_loop_idle};
+    XrRbcOutcome *outcome=xr_rbc_execution_run_hosted(execution,&loop,observe_root_plan_billing,&observed);
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-    /* The scheduler already destroyed every child before this observation. */
+    /* The worker has ended before this observation. */
     CHECK(expected.bytes && expected.blocks && observed.bytes>=expected.bytes && observed.blocks>=expected.blocks);
     xr_rbc_outcome_free(&outcome);
     CHECK(xr_rbc_execution_free(&execution)==XR_OS_IO_OK);
@@ -468,7 +247,7 @@ static void local_map_edit(void) {
         words[pc] = (original & ~255u) | XR_RBC_MAP_READ;
         uint64_t argument = 3;
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+        CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
             &execution) == XR_RBC_INVALID && !execution);
         words[pc] = original;
     }
@@ -505,7 +284,7 @@ static void held_drop_description(void) {
             if (change % 3 == 0) access->window = module->functions[0].register_count;
             if (change % 3 == 1) access->result = change < 3 ? 0 : access->source;
             if (change % 3 == 2) access->source = 0;
-            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+            CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                 &execution) == XR_RBC_INVALID && !execution);
             *access = saved;
         }
@@ -565,7 +344,7 @@ static void local_owner_array_words(void) {
             code->homes->values[value].stationary_owner;
     CHECK(carried == 1);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t original = words[pc], op = xr_rbc_word_op(original);
@@ -578,7 +357,7 @@ static void local_owner_array_words(void) {
             op == XR_RBC_OWNER_ARRAY_GET ? XR_RBC_OWNER_ARRAY_LEN : XR_RBC_OWNER_ARRAY_GET};
         for (size_t r = 0; r < sizeof(replacements) / sizeof(*replacements); ++r) {
             words[pc] = (original & ~255u) | replacements[r];
-            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+            CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                 &execution) == XR_RBC_INVALID && !execution);
         }
         words[pc] = original;
@@ -619,7 +398,7 @@ static void local_string_words(void) {
     CHECK(equals == 4 && lengths == 2);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t original = words[pc], op = xr_rbc_word_op(original);
@@ -628,7 +407,7 @@ static void local_string_words(void) {
             op == XR_RBC_OWNER_STRING_EQUAL ? XR_RBC_OWNER_STRING_LENGTH : XR_RBC_OWNER_STRING_EQUAL};
         for (size_t r = 0; r < sizeof(replacements) / sizeof(*replacements); ++r) {
             words[pc] = (original & ~255u) | replacements[r];
-            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+            CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                 &execution) == XR_RBC_INVALID && !execution);
         }
         words[pc] = original;
@@ -751,7 +530,7 @@ static void owner_calls(void) {
     CHECK(calls == 4 && returns == 5 && generic_calls == 1);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
@@ -766,7 +545,7 @@ static void owner_calls(void) {
                 op == XR_RBC_OWNER_CALL ? XR_RBC_OWNER_RETURN : XR_RBC_OWNER_CALL};
             for (size_t r = 0; r < sizeof(replacements) / sizeof(*replacements); ++r) {
                 words[pc] = (original & ~255u) | replacements[r];
-                CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+                CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                     &execution) == XR_RBC_INVALID && !execution);
             }
             words[pc] = original;
@@ -1294,7 +1073,7 @@ static void replica_words(const XrRbcModule *module) {
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
         for (size_t pc = 0; pc < function->code_count; ++pc)
-            if (xr_rbc_word_replica(function->code[pc]))
+            if (rbc_word_replica(function->code[pc]))
                 CHECK(xr_rbc_op_replicated(xr_rbc_word_op(function->code[pc])) && !replica_consumed(function, pc));
     }
 }
@@ -1332,7 +1111,7 @@ static void replica_spread(const XrRbcModule *module, XrRbcOp marker, XrRbcOp op
     for (size_t pc = loop.first; pc <= loop.last; ++pc) {
         if (xr_rbc_word_op(function->code[pc]) != op || replica_consumed(function, pc)) continue;
         ++*occurrences;
-        seen |= 1u << xr_rbc_word_replica(function->code[pc]);
+        seen |= 1u << rbc_word_replica(function->code[pc]);
     }
     *distinct = 0;
     for (uint32_t r = 0; r <= XR_RBC_REPLICAS; ++r) *distinct += (seen >> r) & 1u;
@@ -1343,7 +1122,7 @@ static uint32_t replica_back_edge(const XrRbcModule *module, XrRbcOp marker) {
     size_t f = 0;
     ReplicaLoop loop = {0};
     CHECK(replica_innermost(module, marker, &f, &loop));
-    return xr_rbc_word_replica(module->functions[f].code[loop.last]);
+    return rbc_word_replica(module->functions[f].code[loop.last]);
 }
 
 /* An assertion that holds runs a test and a jump. The words that take its
@@ -1722,18 +1501,18 @@ static void local_array_updates(void) {
     CHECK(sets == 1 && pushes == 1 && !legacy);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc + 1 < entry->code_count; ++pc) {
         uint32_t original = words[pc], op = xr_rbc_word_op(original);
         if (op != XR_RBC_ARRAY_HELD_SET && op != XR_RBC_ARRAY_HELD_PUSH) continue;
         uint32_t completion = words[pc + 1];
         words[pc] = (original & ~255u) | (op == XR_RBC_ARRAY_HELD_SET ? XR_RBC_ARRAY_HELD_SET_U8 : XR_RBC_ARRAY_HELD_PUSH_U8);
-        CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+        CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
             &execution) == XR_RBC_INVALID && !execution);
         words[pc] = original;
         words[pc + 1] = (completion & ~255u) | XR_RBC_OWNER_DROP;
-        CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+        CHECK(rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
             &execution) == XR_RBC_INVALID && !execution);
         words[pc + 1] = completion;
     }
@@ -2337,16 +2116,7 @@ int main(int argc, char **argv) {
         VM_REPLAY(numbered_values());
         VM_REPLAY(held_drop_description());
         if (!strcmp(vm_death_name, "scalar_lease_rollback")) { scalar_execution_lifetime(); return 2; }
-        VM_REPLAY(json_taken_lifetime(vm_death_argument));
         return 2;
-    }
-    if (argc == 3 && !strcmp(argv[1], "--json-taken")) {
-        json_taken_lifetime(argv[2]);
-        return 0;
-    }
-    if (argc == 3 && !strcmp(argv[1], "--json-owned-capture")) {
-        json_owned_capture_lifetime(argv[2]);
-        return 0;
     }
     if (argc==2 && !strcmp(argv[1],"--scalar-task-lifetime")) { scalar_execution_lifetime(); return 0; }
     if(argc==3&&!strcmp(argv[1],"--frame-cell-result")){frame_cell_result(argv[2]);return 0;}

@@ -102,16 +102,10 @@ typedef struct XrRbcTestSession XrRbcTestSession;
  * The session owns one immutable image and preserves State across actions. */
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile(const XrLirModule *, XrLirFunction initializer,
     const XrLirFunction *actions, uint32_t count, XrRbcTestSession **, XrRbcCompileDiagnostic *);
-XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const XrLirModule *,
-    XrLirFunction initializer, const XrLirFunction *actions, uint32_t count, XrtMetadataCloser,
-    XrRbcTestSession **, XrRbcCompileDiagnostic *);
 /* Private synchronous deadline qualification. Only the exact selected role
  * can use the supplied budget, through its already-verified deadline guards. */
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_plan(const XrLirTestPlan *, const XrLirFunction *actions,
     uint32_t count, XrRbcTestSession **, XrRbcCompileDiagnostic *);
-XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *, uint32_t action, XrRbcOutcome **);
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_with_retirement_hook(XrRbcTestSession *, uint32_t action,
-    const XrtTestRetirementHook *, XrRbcOutcome **);
 typedef enum XrRbcTestActionStage {
     XR_RBC_TEST_ACTION_REJECTED,
     XR_RBC_TEST_ACTION_INITIALIZATION,
@@ -119,11 +113,8 @@ typedef enum XrRbcTestActionStage {
     XR_RBC_TEST_ACTION_INVOKE
 } XrRbcTestActionStage;
 /* Reports how far this request reached, including failures without an outcome. */
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_detailed(XrRbcTestSession *, uint32_t action,
+XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *, uint32_t action,
     const XrtTestActionReport *, XrRbcOutcome **, XrRbcTestActionStage *);
-/* Borrow control only for this action's execution, after module initialization. */
-XR_FUNC XrRbcStatus xr_rbc_test_session_run_controlled(XrRbcTestSession *, uint32_t action,
-    const XrtHostExecutionControl *, XrRbcOutcome **, XrRbcTestActionStage *);
 XR_FUNC XrOsIoStatus xr_rbc_test_session_free(XrRbcTestSession **);
 
 #endif  // XRBC_LIR_H

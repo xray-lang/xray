@@ -1645,27 +1645,16 @@ XR_FUNCDEF XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *plan,
     owner_walk(plan, (unsigned char *)(uintptr_t)payload, add_immortal_owner, marking);
     return marking->marked.status != XRT_MANAGED_OK ? marking->marked.status : marking->shared.status;
 }
-typedef struct ValueThaw {
-    XrtManagedStatus status;
-    bool shared;
-} ValueThaw;
 static bool thaw_owner(void *context, XrtManagedHeader **owner) {
-    ValueThaw *thaw = context;
-    thaw->status = thaw->shared ? xrt_managed_thaw_shared(owner) : xrt_managed_thaw(owner);
-    return thaw->status == XRT_MANAGED_OK;
-}
-static XrtManagedStatus value_thaw(const XrtValuePlan *plan, void *payload, bool shared) {
-    XRT_PROVEN(publication_payload_valid(plan, payload), "a thawed payload is a valid value");
-    ValueThaw thaw = {.status=XRT_MANAGED_OK,.shared=shared};
-    owner_walk(plan, payload, thaw_owner, &thaw);
-    return thaw.status;
+    XrtManagedStatus *status = context;
+    *status = xrt_managed_thaw(owner);
+    return *status == XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_thaw(const XrtValuePlan *plan, void *payload) {
-    return value_thaw(plan, payload, false);
-}
-XR_FUNCDEF XrtManagedStatus xrt_value_thaw_json_result(const XrtValuePlan *plan, void *payload) {
-    XRT_PROVEN(plan && xrt_value_plan_json_capture(&plan->view), "a JSON result thaws through its capture plan");
-    return value_thaw(plan, payload, true);
+    XRT_PROVEN(publication_payload_valid(plan, payload), "a thawed payload is a valid value");
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    owner_walk(plan, payload, thaw_owner, &status);
+    return status;
 }
 static bool owner_found(void *context, XrtManagedHeader **owner) {
     (void)context; (void)owner;

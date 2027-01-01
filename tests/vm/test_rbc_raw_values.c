@@ -15,6 +15,7 @@
 #include "vm/register/xrbc_value_code.h"
 #include "shared/xr_pod_state.h"
 #include "../lir/lir_record_fixture.h"
+#include "rbc_support.h"
 
 static void effect(XrLirModule *module, XrLirBlock block, XrLirOp operation,
     const XrLirValue *arguments, uint32_t count, uint64_t bits) {
@@ -102,12 +103,12 @@ static void scalar_entry_receives_state_descriptions(void) {
     module.code_lease = (XrRbcCodeLease){0};
     CHECK(module.borrowed_value_codes && module.borrowed_value_code_count == 1);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_INVALID && !execution);
     /* The new scalar function has no typed accesses. Extend the real borrowed
      * directory with its absent description instead of reusing a short span. */
     const struct XrRbcValueCode *codes[] = {module.borrowed_value_codes[0],NULL};
     module.borrowed_value_codes = codes; module.borrowed_value_code_count = 2;
-    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution); uint64_t result = 0;
     CHECK(outcome && xr_rbc_outcome_bits(outcome,&result) && result == 42);
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
@@ -125,12 +126,12 @@ static void scalar_entry_receives_state_descriptions(void) {
     word->size = word->alignment = slot.size = slot.alignment = 1;
     spec.payload_size = spec.payload_alignment = 1;
     CHECK(xrt_value_image_admit(billing,&image) == XRT_MANAGED_ARGUMENT);
-    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) ==
+    CHECK(rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) ==
         XR_RBC_INVALID && !execution);
     word->size = word->alignment = slot.size = slot.alignment = 8;
     spec.payload_size = spec.payload_alignment = 8;
     CHECK(xrt_value_image_admit(billing,&image) == XRT_MANAGED_OK);
-    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution); xrt_billing_owner_drop(billing);
     xr_rbc_program_destroy(program); xr_lir_module_destroy(input);
 }
@@ -150,14 +151,14 @@ static void scalar_and_mapping(void) {
         .operands=&text,.operand_count=1})); OK(xr_lir_module_finish(module,NULL));
     XrRbcProgram *program = NULL; CHECK(xr_rbc_compile(module,root,&program,NULL) == XR_RBC_COMPILE_OK);
     CHECK(!xr_rbc_module_value_image(xr_rbc_program_view(program)) &&
-        !xr_rbc_module_value_homes(xr_rbc_program_view(program),0));
+        !rbc_module_value_homes(xr_rbc_program_view(program),0));
     xr_rbc_program_destroy(program); xr_lir_module_destroy(module);
     XrLirModule *samples[] = {test_fib(),test_sum()};
     for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); ++i) {
         OK(xr_lir_function_at(samples[i],0,&root)); program = NULL;
         CHECK(xr_rbc_compile(samples[i],root,&program,NULL) == XR_RBC_COMPILE_OK);
         CHECK(!xr_rbc_module_value_image(xr_rbc_program_view(program)) &&
-            !xr_rbc_module_value_homes(xr_rbc_program_view(program),0));
+            !rbc_module_value_homes(xr_rbc_program_view(program),0));
         xr_rbc_program_destroy(program); xr_lir_module_destroy(samples[i]);
     }
     XrtValueKind kind = XRT_VALUE_STRING; CHECK(xr_pod_value_kind(XR_POD_UNIT,&kind) && kind == XRT_VALUE_UNIT);
@@ -313,7 +314,7 @@ static void ctfe_admission_and_panic(void) {
     xr_rbc_ctfe_outcome_free(&success);
     XrRbcExecution *execution = NULL;
     // Ordinary preparation also admits the unreachable native caller.
-    CHECK(xr_rbc_module_prepare(&ordinary, 0, args, 2, locations, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&ordinary, 0, args, 2, locations, &execution) == XR_RBC_OK);
     XrRbcOutcome *result = xr_rbc_execution_run(execution);
     uint64_t bits = 0;
     CHECK(xr_rbc_outcome_bits(result, &bits) && bits == (uint64_t)INT64_MIN);

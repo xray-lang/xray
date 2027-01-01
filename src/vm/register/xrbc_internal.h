@@ -17,16 +17,6 @@
 #include "base/xchecks.h"
 #include <string.h>
 
-/* The host takes an exact sealed JSON result and retires that owner through
- * this API. Preparation borrows a live token and retains it for the returned
- * execution. The receiver is the code identity recorded while the Program
- * was live. The taken result keeps that identity and its storage alive. */
-typedef struct XrRbcOwnedJson XrRbcOwnedJson;
-XR_FUNC bool xr_rbc_outcome_take_json(XrRbcOutcome *, XrRbcOwnedJson **empty);
-XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned);
-XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *, XrRbcCodeLease receiver,
-    uint32_t entry, XrRbcExecution **empty);
-
 typedef struct XrRbcNativeShape {
     /* The result is at A. Arguments follow it, ending with the source ID. */
     uint8_t window_inputs;
@@ -173,9 +163,6 @@ static inline uint32_t xr_rbc_array_family(XrRbcRegisterKind kind) {
         if (kind == xr_rbc_array_kind_at(i)) return i;
     return XR_RBC_ARRAY_FAMILY_COUNT;
 }
-static inline bool xr_rbc_state_array(uint32_t kind) {
-    return xrt_value_kind_is_scalar_array(kind);
-}
 static inline XrRbcRegisterKind xr_rbc_array_ref_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[] = {
         XR_RBC_ARRAY_I64_REF, XR_RBC_ARRAY_STRING_REF, XR_RBC_ARRAY_U8_REF, XR_RBC_ARRAY_U64_REF,
@@ -188,22 +175,26 @@ static inline uint32_t xr_rbc_array_ref_family(XrRbcRegisterKind kind) {
     return XR_RBC_ARRAY_FAMILY_COUNT;
 }
 
-/* Compiler publication and public raw preparation use this complete receiver.
- * It does not allocate an execution or retain the borrowed module/locations. */
+/* Checks every instruction of every function, including unreachable code:
+ * registers, constants, branches, comparisons, call operands and source maps.
+ * Nonzero source IDs belong to locations. It does not allocate an execution
+ * or retain the borrowed module and locations. */
 XR_FUNC XrRbcStatus xr_rbc_module_admit(const XrRbcModule *, const XrtLocationOwner *);
 
-/* Private receiving path for an immutable module that has already passed
- * complete admission. Runtime entry arguments and allocation failures remain
- * checked. Public raw callers use xr_rbc_module_prepare instead. */
+/* Receives an immutable module that has passed complete admission. It copies
+ * the arguments, owns the initial stack and the pending outcome, and retains
+ * the locations before any guest effect. Only entry arguments and allocation
+ * failures are checked here; arithmetic failures belong to the run. Code,
+ * descriptors and maps stay immutable until xr_rbc_execution_free, which
+ * releases the code lease that preparation retained; without a lease they are
+ * borrowed. The output is empty on entry, and a failure publishes none. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *, uint32_t entry,
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *, XrRbcExecution **);
 /* Only the synchronous test-session owner supplies this matching State pair. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *, uint32_t entry,
     XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, XrtBillingOwner *, XrRbcExecution **);
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *, const XrtTestRetirementHook *,
-    XrtMetadataCloser, const XrtHostExecutionControl *, XrtTestActionOptions);
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *, XrtTestActionOptions);
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *);
-XR_FUNC XrOsIoStatus xr_rbc_test_action_free(XrRbcExecution **, XrtMetadataCloser);
 XR_FUNC XrRbcStatus xr_rbc_test_close_failure(XrOsIoStatus, XrtLocationOwner *, XrRbcOutcome **);
 
 #endif // XRBC_INTERNAL_H

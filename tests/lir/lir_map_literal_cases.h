@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Literal provenance remains owned across vector growth and rewrites. */
 #include "vm/register/xrbc_code_owner.h"
+#include "../vm/rbc_support.h"
 static void map_literal_metadata(void) {
     XrLirModule *m=NULL,*copy=NULL;OK(xr_lir_module_create(NULL,&m));OK(xr_lir_module_create(NULL,&copy));
     char path[]="app.xr";XrLirMapLiteralOrigin items[]={{0,3,12},{1,4,9}};
@@ -146,13 +147,13 @@ static void map_literal_operand_boundaries(void) {
         CHECK(encoded==1);
         XrtLocationOwner *locations=xr_rbc_program_locations(program);CHECK(locations);
         XrRbcExecution *execution=NULL;
-        XrRbcStatus status=xr_rbc_module_prepare(view,0,NULL,0,locations,&execution);
+        XrRbcStatus status=rbc_module_prepare(view,0,NULL,0,locations,&execution);
         if(status!=XR_RBC_OK)fprintf(stderr,"Map literal items %u operands %u admission %u\n",count,operand_count,(unsigned)status);
         CHECK(status==XR_RBC_OK&&execution);xr_rbc_execution_free(&execution);
         /* Borrowing the exact descriptions cannot replace the real code owner. */
         XrRbcModule raw=*view;raw.code_lease=(XrRbcCodeLease){0};
         raw.borrowed_value_codes=&code;raw.borrowed_value_code_count=1;raw.borrowed_value_image=image;
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,locations,&execution)==XR_RBC_INVALID&&!execution);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,locations,&execution)==XR_RBC_INVALID&&!execution);
         xr_rbc_program_destroy(program);
     }
 }
@@ -235,7 +236,7 @@ static void map_literal_products(unsigned mode,bool rewrite,const char *path) {
         const XrRbcModule *view=xr_rbc_program_view(program);CHECK(view->map_literal_count==2);
         XrtLocationOwner *locations=xr_rbc_program_locations(program);CHECK(locations);
         XrRbcExecution *valid=NULL;
-        CHECK(xr_rbc_module_prepare(view,0,NULL,0,locations,&valid)==XR_RBC_OK&&valid);
+        CHECK(rbc_module_prepare(view,0,NULL,0,locations,&valid)==XR_RBC_OK&&valid);
         xr_rbc_execution_free(&valid);
         for(unsigned bad=0;bad<8;++bad) {
             XrRbcModule module=*view;XrtMapLiteral literals[]={view->map_literals[0],view->map_literals[1]};
@@ -249,7 +250,7 @@ static void map_literal_products(unsigned mode,bool rewrite,const char *path) {
             if(bad==6)literals[0].count=65537;
             if(bad==7)origins[0].kind=1;
             XrRbcExecution *execution=NULL;
-            CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
+            CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
         }
     }
     if(mode!=1 && mode!=3)check_vm(program,NULL,0,mode==2?0:42);

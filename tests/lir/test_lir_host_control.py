@@ -35,6 +35,15 @@ FILE_SIZES = {
 PATH_CHANGES = {"remove": ("run", "before"), "chmod": ("run", "before"), "symlink": ("run", "before"),
                 "mkdir": ("run", "before"), "rename": ("run", "before", "destination")}
 PEER_RETRY = "host-peer-retry"
+# What a program of host-leaves.xr prints before its cancellation.
+LEFT = {
+    "waitsForTasks": b"alone cancelled\ntree cancelled\nlate cancelled\ntrue\n",
+    "waitsForMessageOnMain": b"5\nleft\n",
+    "waitsForTaskOnMain": b"5\ntree cancelled\n",
+    "waitsForTurnOnMain": b"5\nleft\n",
+    "waitsBriefly": b"partner cancelled\nother cancelled\n2\n",
+    "waitsInScope": b"2\n",
+}
 LOOPS = {
     "timer": (0, b"guest root\nhost enter\ntimer start\ntimer resume\nhost return\n", ""),
     "timer_rearm": (0, b"host enter\nlate timer cancelled\nearly timer fired\nhost return\n", ""),
@@ -120,6 +129,21 @@ class Host:
                     child.kill()
             assert peer_ran and (child.returncode, stdout.strip(), stderr) == (0, b"1", b""), (backend, stdout, stderr)
 
+    def check_leaving(self, row: tuple[str, str]) -> None:
+        """A host that withdraws ends every wait. A native execution withdraws from its
+        tasks in test_sched_tasks."""
+        name, workers = row
+        folder = self.work / f"leave-{name}-{workers}"
+        folder.mkdir()
+        source = folder / "program.xr"
+        text = (self.args.source_root / "tests/lir/programs/host-leaves.xr").read_text(encoding="utf-8")
+        entry = "@entry(main)\n" if name.endswith("OnMain") else ""
+        source.write_text(f"{entry}{text}\n{name}()\n", encoding="utf-8", newline="\n")
+        result = shown(execute([self.args.driver, source, self.stdlib, "leave"], folder,
+                               env=dict(os.environ, XRAY_WORKERS=workers, NO_COLOR="1")))
+        assert result[:2] == (1, LEFT[name]), (row, result)
+        assert result[2].startswith(b"[Uncaught Cancellation] at "), (row, result)
+
     def check_loop(self, name: str) -> None:
         source = loop_source(self.args, name)
         status, stdout, stderr = LOOPS[name]
@@ -190,6 +214,8 @@ def main() -> None:
             for backend in ("bytecode", "native"):
                 host.check_path_change(operation, mode, backend)
     host.check_peer_retry()
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(host.check_leaving, [(name, workers) for name in LEFT for workers in ("1", "4")]))
     for name in LOOPS:
         host.check_loop(name)
     # The host reads and drops a managed result after the execution has ended.

@@ -7,6 +7,7 @@
  * lir_slice_bytecode_cases.h - Natural windows, duplicate keeper edges and retirement
  */
 #include "../lir/lir_view_end.h"
+#include "rbc_support.h"
 typedef struct SliceBytecodeFixture {
     XrLirModule *module;
     XrLirBlock block;
@@ -146,7 +147,7 @@ static void slice_bytecode_retirement(void) {
         // A real lease on copied function descriptors is still an external raw input.
         XrRbcFunction function=module->functions[0]; XrRbcModule raw=*module; raw.functions=&function;
         CHECK(module->function_count==1); XrRbcExecution *invalid=NULL;
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
         xr_lir_module_destroy(input); run_after_input_retirement(program,stateful ? 76 : 59);
     }
     puts("readonly Slice: I64/U8 windows, copied Arrays, duplicate keeper edges and retired creators passed");

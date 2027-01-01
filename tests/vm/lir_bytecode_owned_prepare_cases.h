@@ -79,16 +79,16 @@ static void owned_program_admission(void) {
     memcpy(code, function.code, function.code_count * sizeof(*code));
     function.code = code;
     code[0] = UINT32_MAX;
-    CHECK(xr_rbc_module_prepare(&raw, 0, &argument, 1,
+    CHECK(rbc_module_prepare(&raw, 0, &argument, 1,
         xr_rbc_program_locations(program), &execution) == XR_RBC_INVALID && !execution);
     function = view->functions[0];
     function.register_kind_count = 0;
-    CHECK(xr_rbc_module_prepare(&raw, 0, &argument, 1,
+    CHECK(rbc_module_prepare(&raw, 0, &argument, 1,
         xr_rbc_program_locations(program), &execution) == XR_RBC_INVALID && !execution);
     function = view->functions[0];
     raw.functions=view->functions;
     unsigned before = admission_source_map_passes;
-    CHECK(xr_rbc_module_prepare(&raw, 0, &argument, 1,
+    CHECK(rbc_module_prepare(&raw, 0, &argument, 1,
         xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     CHECK(admission_source_map_passes == before + 1);
     owned_prepare_result(&execution);

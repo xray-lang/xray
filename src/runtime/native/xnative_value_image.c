@@ -285,7 +285,7 @@ static XrtManagedStatus image_bind_group(XrtValueImagePlans *set, const XrtValue
 }
 
 static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
-    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, bool admitting, XrtValueImagePlans **output) {
+    XrtManagedLease code, bool admitting, XrtValueImagePlans **output) {
     /* Borrowed bytecode is checked here before any plan relies on its layout. */
     XRT_PROVEN(billing && image && output && !*output && image_lease_valid(code), "an image binds into an empty home");
     if (code.retain && !code.retain(code.context)) return XRT_MANAGED_REFCOUNT;
@@ -295,18 +295,9 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
     XRT_PROVEN(shaped, "an image's types reference earlier types or their own group");
     (void)shaped;
     XrtManagedStatus status = XRT_MANAGED_OK;
-    if (json_type) {
-        XrtValuePlanSpec capture = {0};
-        XRT_PROVEN(json_type <= image->type_count &&
-            image->types[json_type - 1].variant_count == XR_XIR_JSON_ARM_COUNT &&
-            xrt_value_image_json_scalar_shape(image, json_type - 1) &&
-            xrt_value_plan_view(json_plan, &capture) == XRT_MANAGED_OK && xrt_value_plan_json_capture(&capture),
-            "an owned JSON type binds to a JSON capture plan");
-        (void)capture;
-    }
     XrtValueImagePlans *set = NULL;
     ImageScratch scratch = {0};
-    if (status == XRT_MANAGED_OK && image->type_count) {
+    if (image->type_count) {
         size_t bytes = sizeof(*set);
         if (!image_extent(&bytes, image->type_count, sizeof(XrtValuePlan *)) ||
             (has_backings && !image_extent(&bytes, image->type_count, sizeof(ImageBacking)))) status = XRT_MANAGED_OVERFLOW;
@@ -331,11 +322,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             }
             XrtValuePlanSpec spec = image_plan(set, image, i, &scratch, code);
             XrtValuePlan *plan = NULL;
-            if (i + 1 == json_type) {
-                plan = (XrtValuePlan *)json_plan;
-                if (!xrt_value_plan_retain(plan)) status = XRT_MANAGED_REFCOUNT;
-            } else if (admitting && !xrt_value_plan_admits(&spec))
-                status = XRT_MANAGED_ARGUMENT;
+            if (admitting && !xrt_value_plan_admits(&spec)) status = XRT_MANAGED_ARGUMENT;
             else status = xrt_value_plan_new(billing, &spec, &plan);
             if (status == XRT_MANAGED_OK) {
                 image_publish(set, i, plan);
@@ -351,19 +338,13 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_admit(XrtBillingOwner *billing, const XrtValueImage *image) {
     XrtValueImagePlans *plans = NULL;
-    XrtManagedStatus status = image_bind(billing, image, (XrtManagedLease){0}, 0, NULL, true, &plans);
+    XrtManagedStatus status = image_bind(billing, image, (XrtManagedLease){0}, true, &plans);
     xrt_value_image_drop(&plans);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
     XrtManagedLease code, XrtValueImagePlans **output) {
-    return image_bind(billing, image, code, 0, NULL, false, output);
-}
-XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *billing,
-    const XrtValueImage *image, XrtManagedLease code, uint32_t type, const XrtValuePlan *capture,
-    XrtValueImagePlans **output) {
-    XRT_PROVEN(type && capture, "an owned JSON image names its type and capture plan");
-    return image_bind(billing, image, code, type, capture, false, output);
+    return image_bind(billing, image, code, false, output);
 }
 XR_FUNCDEF uint32_t xrt_value_image_count(const XrtValueImagePlans *set) { return set ? set->count : 0; }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *set, uint32_t id,

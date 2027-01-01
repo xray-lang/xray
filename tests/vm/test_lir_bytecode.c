@@ -20,6 +20,7 @@
 #include "vm/register/xrbc_value_code.h"
 #include "xray_native_string_value.h"
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 
 
 // The sole guest result is owned; this test helper consumes it after inspection.
@@ -108,10 +109,10 @@ static void test_raw_typed_error_rejected(void) {
     XrRbcModule module={.functions=&function,.function_count=1,
         .borrowed_value_codes=borrowed,.borrowed_value_code_count=1};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_OK && execution);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_OK && execution);
     xr_rbc_execution_free(&execution);
     code.error_type=1;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
     code.error_type=0;
     XrRbcValueOperation typed[]={XR_RBC_VALUE_INVOKE,XR_RBC_VALUE_INVOKE_RESULT,
         XR_RBC_VALUE_INVOKE_ERROR,XR_RBC_VALUE_RETURN_ERROR,XR_RBC_VALUE_PANIC_ERROR,XR_RBC_VALUE_UNCAUGHT_ERROR};
@@ -120,7 +121,7 @@ static void test_raw_typed_error_rejected(void) {
     code.access_count=1;
     for (size_t n=0;n<sizeof(typed)/sizeof(*typed);++n) {
         access.operation=typed[n];
-        CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
     }
     xrt_locations_release(locations);
 }
@@ -239,7 +240,7 @@ static void reject_forged_error_literal(const XrRbcProgram *program, const uint6
     XrRbcModule fake=*module;
     fake.literals=&literal; /* The old lease cannot attest new diagnostic bytes. */
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&fake,0,arguments,count,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID &&
+    CHECK(rbc_module_prepare(&fake,0,arguments,count,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID &&
         !execution);
     xr_free(forged);
 }
@@ -342,7 +343,7 @@ static void test_owned_try_assert(void) {
     CHECK(xrt_locations_create(forged_points,count,&forged_map)==XRT_LOCATION_OK);
     xr_free(forged_points);
     XrRbcExecution *forged_execution=NULL;
-    CHECK(xr_rbc_module_prepare(module,0,&argument,1,forged_map,&forged_execution)==XR_RBC_INVALID &&
+    CHECK(rbc_module_prepare(module,0,&argument,1,forged_map,&forged_execution)==XR_RBC_INVALID &&
         !forged_execution);
     xrt_locations_release(forged_map);
 
@@ -351,7 +352,7 @@ static void test_owned_try_assert(void) {
         const XrRbcValueCode *code=xr_rbc_module_value_code(module,n);
         if (code && code->error_type) {
             XrRbcExecution *entry_execution=NULL;
-            CHECK(xr_rbc_module_prepare(module,n,&argument,1,locations,&entry_execution)==XR_RBC_INVALID &&
+            CHECK(rbc_module_prepare(module,n,&argument,1,locations,&entry_execution)==XR_RBC_INVALID &&
                 !entry_execution);
         }
     }
@@ -2550,7 +2551,7 @@ static void test_fresh_string_stationary_edges(void) {
     test_return(m,join,test_binary(m,join,XR_LIR_ADD,lengths[0],lengths[1],XR_LIR_PREDICATE_NONE));
     OK(xr_lir_module_finish(m,NULL));
     XrRbcProgram *program=compile(m,f);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(xr_rbc_program_view(program),0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(xr_rbc_program_view(program),0);
     CHECK(homes && !homes->edge_count);
     for(unsigned n=0;n<2;++n) CHECK(xr_lir_home_stationary_edge(homes,values[n].id,parameters[n].id));
     xr_lir_module_destroy(m);
@@ -2639,7 +2640,7 @@ static void owner_word_reject(XrRbcProgram *program, uint32_t function, size_t p
     uint32_t *words=(uint32_t *)xr_rbc_program_view(program)->functions[function].code, saved=words[pc];
     words[pc]=(saved&~255u)|op;
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program),0,NULL,0,xr_rbc_program_locations(program),
+    CHECK(rbc_module_prepare(xr_rbc_program_view(program),0,NULL,0,xr_rbc_program_locations(program),
         &execution)==XR_RBC_INVALID && !execution);
     words[pc]=saved;
 }
@@ -2705,7 +2706,7 @@ static void test_owner_words(void) {
     // 400 / (5 + 5 + 90) = 4 turns; the final text adds its length once more.
     CHECK(run(program,NULL,0)==405);
     XrRbcExecution *accepted=NULL;
-    CHECK(root==0 && xr_rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&accepted)==XR_RBC_OK &&
+    CHECK(root==0 && rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&accepted)==XR_RBC_OK &&
         accepted);
     xr_rbc_execution_free(&accepted);
     const XrRbcFunction *physical=&module->functions[root];
@@ -2750,7 +2751,7 @@ static void test_backward_owned_dag(void) {
     CHECK(xr_rbc_compile(m,f,&program,&diagnostic)==XR_RBC_COMPILE_OK);
     CHECK(program && diagnostic.status==XR_RBC_COMPILE_OK);
     const XrRbcModule *physical=xr_rbc_program_view(program);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(physical,0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(physical,0);
     const XrRbcValueCode *code=xr_rbc_module_value_code(physical,0);
     CHECK(homes && code && homes->values[text.id].owner_count==1 && homes->values[value.id].owner_count==1);
     CHECK(code->locations[text.id].kind==XR_RBC_VALUE_NOWHERE && code->locations[value.id].kind==XR_RBC_VALUE_NOWHERE);

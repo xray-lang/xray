@@ -19,6 +19,7 @@
 #include "xray_native_string_value.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "../native_runtime/slot_support.h"
+#include "rbc_support.h"
 
 static size_t attempts, fail_at = SIZE_MAX, tracked_live;
 static void *watched_program, *watched_layout;
@@ -76,6 +77,7 @@ static void *resize(void *memory, size_t bytes) {
 #include "vm/register/xrbc_lir.c"
 #include "../lir/lir_fixed_bytecode_fixture.h"
 #include "../lir/lir_array_c_fixture.h"
+#include "../lir/lir_result_caller_fixture.h"
 #include "../lir/lir_callable_fixture.h"
 #include "../lir/lir_callable_bytecode_cases.h"
 
@@ -176,6 +178,7 @@ static XrLirModule *owned_fixture(XrLirFunction *root,unsigned capture) {
     OK(xr_lir_emit_value(c.module,block,&instruction,&value));
     if (capture>=2) ca_effect(&c,block,XR_LIR_VALUE_DROP,seed);
     ca_return(&c,block,value);
+    *root=lir_result_caller(c.module,*root,callable);
     OK(xr_lir_module_finish(c.module,NULL));
     return c.module;
 }
@@ -283,7 +286,7 @@ static void raw_callable_rejection(CallableRawFixture *raw,const XrRbcProgram *p
     }
     CHECK(rejected==1);
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw->module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
+    CHECK(rbc_module_prepare(&raw->module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
     CHECK(!execution);
 }
 static void raw_callable_exact_boundaries(void) {
@@ -366,23 +369,7 @@ static void check_result(XrRbcExecution **execution, unsigned kind) {
     XrRbcOutcome *outcome = xr_rbc_execution_run(*execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
     xr_rbc_execution_free(execution);
-    if (kind>=4) {
-        const XrtFunction *function=NULL;
-        CHECK(xr_rbc_outcome_function(outcome,&function));
-        XrtEnvironmentBorrow environment={0}; XrtValuePlanSpec shape={0};
-        CHECK(xrt_environment_borrow_owned(function->owner,&environment)==XRT_MANAGED_OK);
-        CHECK(xrt_value_plan_view(environment.plan,&shape)==XRT_MANAGED_OK);
-        CHECK(shape.kind==XRT_VALUE_ENVIRONMENT && shape.capture_count==(kind==5 ? 0u : 1u));
-        if (kind==5) CHECK(!shape.size && environment.payload==(const void *)(function->owner+1));
-        uint64_t argument=2;
-        CHECK(xr_rbc_owned_function_prepare(function,&argument,1,execution)==XR_RBC_OK);
-        xr_rbc_outcome_free(&outcome);
-        outcome=xr_rbc_execution_run(*execution);
-        CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-        xr_rbc_execution_free(execution);
-        uint64_t result=0;
-        CHECK(xr_rbc_outcome_bits(outcome,&result) && result==42);
-    } else if (kind == 3) {
+    if (kind == 3) {
         const XrtManagedHeader *string = NULL;
         CHECK(xr_rbc_outcome_string(outcome, &string));
         const XrtStringBacking *text = (const XrtStringBacking *)string;
@@ -390,109 +377,9 @@ static void check_result(XrRbcExecution **execution, unsigned kind) {
     } else {
         uint64_t value = UINT64_MAX;
         CHECK(xr_rbc_outcome_bits(outcome, &value));
-        CHECK(value == (kind == 1 ? 42u : kind == 2 ? 128u : 7u));
+        CHECK(value == (kind == 1 || kind >= 4 ? 42u : kind == 2 ? 128u : 7u));
     }
     xr_rbc_outcome_free(&outcome);
-}
-static void owned_receiving_failures(void) {
-    XrRbcProgram *program=compile_fixture(4);
-    XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    const XrtFunction *function=NULL;
-    CHECK(xr_rbc_outcome_function(outcome,&function));
-    size_t baseline=tracked_live;
-    uint64_t argument=2;
-    attempts=0;
-    CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    size_t calls=attempts;
-    xr_rbc_execution_free(&execution);
-    CHECK(tracked_live==baseline);
-    for (size_t point=1;point<=calls;++point) {
-        attempts=0; fail_at=point;
-        CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OUT_OF_MEMORY);
-        CHECK(!execution && tracked_live==baseline);
-    }
-    fail_at=SIZE_MAX;
-    for (unsigned mutation=0;mutation<3;++mutation) {
-        XrtFunction invalid=*function;
-        if (!mutation) invalid.entry=&argument;
-        if (mutation==1) ++invalid.environment;
-        if (mutation==2) invalid.owner=NULL;
-        CHECK(xr_rbc_owned_function_prepare(&invalid,&argument,1,&execution)==XR_RBC_INVALID);
-        CHECK(!execution && tracked_live==baseline);
-    }
-    int32_t references=atomic_load(&function->owner->references);
-    atomic_store(&function->owner->references,-INT32_MAX);
-    CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_VALUE_FAILURE && !execution);
-    atomic_store(&function->owner->references,references);
-    CHECK(tracked_live==baseline);
-    CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    xr_rbc_outcome_free(&outcome);
-    outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    uint64_t result=0;
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result) && result==42);
-    xr_rbc_outcome_free(&outcome);
-    CHECK(!tracked_live);
-    printf("Retired Owned Fn prepare: %zu allocation failures preserve the lender\n",calls);
-}
-static void owned_outcome_take(void) {
-    XrRbcProgram *program=compile_fixture(5);
-    XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    XrtFunction function={0};
-    CHECK(xr_rbc_outcome_take_function(outcome,&function) && function.entry && function.owner);
-    const XrtFunction *sentinel=&function;
-    CHECK(!xr_rbc_outcome_function(outcome,&sentinel) && sentinel==&function);
-    xr_rbc_outcome_free(&outcome);
-    uint64_t argument=2;
-    CHECK(xr_rbc_owned_function_prepare(&function,&argument,1,&execution)==XR_RBC_OK);
-    xrt_managed_drop(function.owner);
-    outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    uint64_t result=0;
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result) && result==42);
-    xr_rbc_outcome_free(&outcome);
-    CHECK(!tracked_live);
-}
-static void borrowed_cell_edge_rollback(void) {
-    XrRbcProgram *program=compile_fixture(6);
-    XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *lender=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    const XrtFunction *function=NULL;
-    CHECK(xr_rbc_outcome_function(lender,&function));
-    XrtEnvironmentBorrow environment={0};
-    CHECK(xrt_environment_borrow_owned(function->owner,&environment)==XRT_MANAGED_OK);
-    const XrtValuePlan *type=NULL; const void *bytes=NULL;
-    CHECK(xrt_environment_capture_borrow(&environment,0,&type,&bytes)==XRT_MANAGED_OK);
-    XrtValuePlanSpec shape={0}; CHECK(xrt_value_plan_view(type,&shape)==XRT_MANAGED_OK && shape.kind==XRT_VALUE_CELL);
-    XrtManagedHeader *cell=NULL; memcpy(&cell,bytes,sizeof(cell)); CHECK(cell);
-    int32_t saved=atomic_load(&cell->references);
-    /* The body retains its Cell once for each argument of the edge. The count
-     * leaves room for one, so the second must fail and give the first back. */
-    atomic_store(&cell->references,INT32_MAX-1);
-    uint64_t argument=2;
-    CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "array-c.xr:3:1-3:9"));
-    xr_rbc_execution_free(&execution);
-    CHECK(atomic_load(&cell->references)==INT32_MAX-1);
-    atomic_store(&cell->references,saved);
-    CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    xr_rbc_outcome_free(&lender);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    uint64_t result=0;
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result) && result==42);
-    xr_rbc_outcome_free(&outcome); CHECK(!tracked_live);
 }
 /* VM bookkeeping can reject before the guest runs. A guest allocation
  * failure instead terminates the child with the precise OOM diagnostic. */
@@ -537,24 +424,6 @@ static void owned_run_sweep(unsigned kind, size_t calls, const XrRbcProgram *pro
     }
 }
 
-static void owned_run_failures(void) {
-    XrRbcProgram *program=compile_fixture(4);
-    size_t baseline=tracked_live;
-    XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    attempts=0;
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    size_t calls=attempts;
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-    xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-    CHECK(tracked_live==baseline);
-    owned_run_sweep(4, calls, program);
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    check_result(&execution,4);
-    xr_rbc_program_destroy(program);
-    CHECK(!tracked_live);
-    printf("Owned Fn run: %zu allocation failures checked\n",calls);
-}
 static void scalar_callable_directory(void) {
     CHECK(!tracked_live);
     XrLirModule *module=NULL; XrLirFunction wrapper={0};
@@ -596,10 +465,10 @@ static void prepared_after_program(unsigned kind) {
         XrRbcModule raw=*xr_rbc_program_view(program);
         raw.code_lease=(XrRbcCodeLease){0};
         XrRbcExecution *rejected=NULL;
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,program->locations,&rejected)==XR_RBC_INVALID && !rejected);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,program->locations,&rejected)==XR_RBC_INVALID && !rejected);
         uint32_t references=1;
         raw.code_lease=(XrRbcCodeLease){&references,cell_raw_retain,cell_raw_drop};
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,program->locations,&rejected)==XR_RBC_INVALID && !rejected && references==1);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,program->locations,&rejected)==XR_RBC_INVALID && !rejected && references==1);
     }
     if (!kind) CHECK(program->module.natives == program->image->natives && program->module.natives != program->natives);
     XrRbcExecution *execution = NULL;
@@ -654,7 +523,7 @@ static void raw_borrow_and_refusal(void) {
     CHECK(tracked_live == baseline && atomic_load(&image->code.references) == 1);
     XrRbcModule raw = program->module;
     raw.code_lease = (XrRbcCodeLease){0};
-    CHECK(xr_rbc_module_prepare(&raw, 0, NULL, 0, program->locations, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&raw, 0, NULL, 0, program->locations, &execution) == XR_RBC_OK);
     CHECK(!execution->code_lease.owner && execution->module != &raw);
     check_result(&execution, 2);
     CHECK(tracked_live == baseline);
@@ -682,15 +551,8 @@ static void failure_sweep(unsigned kind) {
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     size_t prepare_calls = attempts;
     attempts = 0;
-    size_t run_calls;
-    if (kind>=6) {
-        /* Measure only the factory run. Retired invocation is a separate real
-         * prepare/run boundary and has its own owner in check_result. */
-        XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-        run_calls=attempts;
-        CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-        xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-    } else { check_result(&execution,kind); run_calls=attempts; }
+    check_result(&execution, kind);
+    size_t run_calls = attempts;
     CHECK(tracked_live == baseline);
     for (size_t point = 1; point <= prepare_calls; ++point) {
         attempts = 0; fail_at = point;
@@ -779,7 +641,7 @@ static void class_callback_home_identity(void) {
     received.result = argument.value;
     argument.value = swap;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&view, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
+    CHECK(rbc_module_prepare(&view, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
         XR_RBC_INVALID && !execution);
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK && execution);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
@@ -796,16 +658,11 @@ int main(int argc, char **argv) {
             owned_run_probe((unsigned)strtoul(vm_death_argument, NULL, 10), (size_t)strtoull(vm_death_site, NULL, 10));
             return 0;
         }
-        VM_REPLAY(borrowed_cell_edge_rollback());
         return 2;
     }
     class_callback_home_identity();
-    for (unsigned kind = 0; kind < 4; ++kind) { prepared_after_program(kind); failure_sweep(kind); }
+    for (unsigned kind = 0; kind < 8; ++kind) { prepared_after_program(kind); failure_sweep(kind); }
     code_lease_is_leaf(); raw_borrow_and_refusal();
-    prepared_after_program(4); prepared_after_program(5); owned_receiving_failures(); owned_outcome_take();
-    owned_run_failures();
-    for (unsigned kind=6;kind<8;++kind) { prepared_after_program(kind); failure_sweep(kind); }
-    borrowed_cell_edge_rollback();
     scalar_callable_directory();
     raw_callable_exact_boundaries();
     header_only_edge_failures(); tagged_edge_keeps_publication();

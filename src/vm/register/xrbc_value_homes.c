@@ -7,12 +7,6 @@
  * xrbc_value_homes.c - Resolve raw descriptors into actual stable Root slots
  */
 #include "xrbc_value_homes.h"
-XR_FUNCDEF XrtManagedStatus xr_rbc_value_homes_enter(const XrLirValueHomes *homes,
-    XrtManagedRoot *root, XrtManagedFrame **output) {
-    if (!output || *output) return XRT_MANAGED_ARGUMENT;
-    if (!homes || (!homes->frame.slot_count && !homes->frame.payload_size)) return XRT_MANAGED_OK;
-    return xrt_managed_frame_enter_layout(root, &homes->frame, output);
-}
 static const XrLirValueHome *owned_home(const XrLirValueHomes *homes, uint32_t value,
     size_t *offset, size_t *first) {
     if (!homes || !value || value > homes->value_count) return NULL;

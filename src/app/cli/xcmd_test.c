@@ -302,7 +302,7 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
         report.initialization = test_journal_finish_initialization;
         report.context = &file->journal;
     }
-    XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, selected->session_index, &report, &outcome, &stage);
+    XrRbcStatus status = xr_rbc_test_session_run(file->session, selected->session_index, &report, &outcome, &stage);
     if (stage == XR_RBC_TEST_ACTION_INVOKE && role->role == XR_XIR_TEST_ROLE_TEST)
         ++results->executed;
     if (status != XR_RBC_OK) {

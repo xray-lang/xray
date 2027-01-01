@@ -25,6 +25,7 @@
 #include "xir/xxir_generic.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_value_homes.h"
+#include "../vm/rbc_support.h"
 #include <inttypes.h>
 #if defined(XR_OS_WINDOWS)
 #include <fcntl.h>
@@ -48,7 +49,7 @@ static void add_count(uint64_t *total, uint64_t count) {
     *total += count;
 }
 static void count_string_homes(Facts *facts, const XrRbcModule *module, uint32_t function) {
-    const XrLirValueHomes *homes = xr_rbc_module_value_homes(module, function);
+    const XrLirValueHomes *homes = rbc_module_value_homes(module, function);
     if (!homes) return;
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     CHECK(image && (!image->type_count || image->types) && (!image->owned_count || image->owned_offsets));

@@ -18,6 +18,7 @@
 #include "xray_native_array_slice.h"
 #include "base/xmalloc.h"
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,17 +127,17 @@ static void check_receiving(const XrRbcProgram *program) {
     CHECK(borrowed==xr_rbc_module_value_code(module,0) && borrowed &&
         borrowed->homes && borrowed->homes->owned_frame_needed);
     XrRbcExecution *invalid = NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw.borrowed_value_codes=NULL; raw.borrowed_value_code_count=0;
     CHECK(!xr_rbc_module_value_code(&raw,0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw = *module; raw.functions = NULL; CHECK(!xr_rbc_module_value_code(&raw,0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw = *module; --raw.function_count; CHECK(!xr_rbc_module_value_code(&raw,0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module,f);
-        CHECK(code && code->homes == xr_rbc_module_value_homes(module,f));
+        CHECK(code && code->homes == rbc_module_value_homes(module,f));
         for (uint32_t v = 1; v <= code->value_count; ++v)
             if (code->homes->values[v].owner_count) CHECK(code->locations[v].kind == XR_RBC_VALUE_NOWHERE);
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
@@ -350,11 +351,11 @@ static void array_outcome_lifetime(void) {
     OK(xr_lir_module_finish(module,NULL)); XrRbcProgram *program=compile(module,root); check_receiving(program);
     const XrRbcModule *view=xr_rbc_program_view(program); XrRbcModule raw=*view; raw.code_lease=(XrRbcCodeLease){0};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     uint32_t word=XR_RBC_RET; XrRbcRegisterKind kind=XR_RBC_ARRAY_STRING;
     XrRbcFunction function={.code=&word,.code_count=1,.register_count=1,.register_kinds=&kind,.register_kind_count=1,.result_kind=kind};
     raw=(XrRbcModule){.functions=&function,.function_count=1};
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     xr_lir_module_destroy(module); CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     xr_rbc_program_destroy(program); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK); xr_rbc_execution_free(&execution);
@@ -363,7 +364,7 @@ static void array_outcome_lifetime(void) {
     const XrtStringBacking *first=NULL,*second=NULL;
     CHECK(xrt_array_backing_string_at(result,0,&first)==XRT_MANAGED_OK && xrt_array_backing_string_at(result,1,&second)==XRT_MANAGED_OK);
     CHECK(first==second && first->length==sizeof(bytes) && first->runes==4 && !memcmp(first->bytes,bytes,sizeof(bytes)));
-    XrtManagedHeader *owned=NULL; CHECK(xr_rbc_outcome_take_array(outcome,&owned) && owned==header);
+    XrtManagedHeader *owned=(XrtManagedHeader *)header; CHECK(xrt_managed_retain(owned));
     xr_rbc_outcome_free(&outcome); CHECK(!compiler_live_allocations);
     CHECK(first->length==sizeof(bytes) && !memcmp(first->bytes,bytes,sizeof(bytes))); xrt_managed_drop(owned);
     puts("Array outcome: real aliased String tail survives code and outcome retirement; raw Array returns reject passed");
@@ -459,11 +460,11 @@ static void map_outcome_lifetime(void) {
     }
     CHECK(local_reads==2 && formal_reads==2);
     XrRbcModule raw=*view; raw.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     uint32_t word=XR_RBC_RET; XrRbcRegisterKind kind=XR_RBC_MAP_STRING_I64;
     XrRbcFunction function={.code=&word,.code_count=1,.register_count=1,.register_kinds=&kind,.register_kind_count=1,.result_kind=kind};
     raw=(XrRbcModule){.functions=&function,.function_count=1};
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     xr_lir_module_destroy(module); CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     xr_rbc_program_destroy(program); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK); xr_rbc_execution_free(&execution);
@@ -474,7 +475,7 @@ static void map_outcome_lifetime(void) {
     CHECK(key->length==sizeof(bytes) && key->runes==4 && !memcmp(key->bytes,bytes,sizeof(bytes)));
     int64_t found_value=0; bool found=false;
     CHECK(xrt_map_backing_get(answer,key,&found_value,&found)==XRT_MANAGED_OK && found && found_value==84);
-    XrtManagedHeader *owned=NULL; CHECK(xr_rbc_outcome_take_map(outcome,&owned) && owned==header);
+    XrtManagedHeader *owned=(XrtManagedHeader *)header; CHECK(xrt_managed_retain(owned));
     xr_rbc_outcome_free(&outcome); CHECK(!compiler_live_allocations);
     CHECK(key->length==sizeof(bytes) && !memcmp(key->bytes,bytes,sizeof(bytes))); xrt_managed_drop(owned);
     printf("Map typed code: %zu allocation rollback sites; real UTF-8 key and call/result owner survive code retirement\n",sites);
@@ -556,7 +557,7 @@ static void string_map_lookup_destination(void) {
         CHECK(image->types[b->nullable_element - 1].kind == XRT_VALUE_ARRAY_I64);
         CHECK(xr_rbc_value_instruction_valid(view, function, pc));
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
         xr_rbc_execution_free(&execution);
         read->result = test.array.id;
         CHECK(!xr_rbc_value_instruction_valid(view, function, pc));
@@ -567,7 +568,7 @@ static void string_map_lookup_destination(void) {
     }
     CHECK(lookups == 1);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
     uint64_t answer = 0;
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK &&

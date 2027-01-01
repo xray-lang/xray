@@ -7,6 +7,7 @@
  * lir_fixed_bytecode_cases.h - Exact dynamic and spilled construction execution
  */
 #include "lir_fixed_bytecode_fixture.h"
+#include "../vm/rbc_support.h"
 
 /* The first snapshot precedes the second read of the same state slot. */
 static void fixed_fault_site(const XrRbcProgram *program, XrRbcAggregateOperation operation,
@@ -140,7 +141,7 @@ static void fixed_bytecode_state_rejections(XrRbcProgram *program, bool immutabl
         }
         CHECK(snapshot != UINT32_MAX);
     } else {
-        XrPodType types[] = {owned->aggregate_types[0], xr_rbc_fixed_type(18, XR_POD_U8)};
+        XrPodType types[] = {owned->aggregate_types[0], rbc_fixed_type(18, XR_POD_U8)};
         module.aggregate_types = types;
         module.aggregate_type_count = 2;
         uint32_t home = (uint32_t)function.aggregate_value_count++;
@@ -158,10 +159,10 @@ static void fixed_bytecode_state_rejections(XrRbcProgram *program, bool immutabl
         for (size_t n = 0; n < count; ++n)
             if (accesses[n].operation == XR_RBC_AGGREGATE_GET && accesses[n].source == previous)
                 accesses[n].source = home;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0,
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0,
             xr_rbc_program_locations(program), &execution) == XR_RBC_INVALID && !execution);
     }
-    if (immutable) CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0,
+    if (immutable) CHECK(rbc_module_prepare(&module, 0, NULL, 0,
         xr_rbc_program_locations(program), &execution) == XR_RBC_INVALID && !execution);
     xr_free(accesses); xr_free(values);
 }

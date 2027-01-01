@@ -24,6 +24,7 @@
 #include "shared/xerror_codes.h"
 #include "base/xmalloc.h"
 #include "lir_module_fixture.h"
+#include "../vm/rbc_support.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,7 @@ static void ca_return(CArrayFixture *c, XrLirBlock block, XrLirValue value) {
 #include "lir_callable_fixture.h"
 #include "lir_callable_bytecode_cases.h"
 #include "lir_callable_construction_fixture.h"
+#include "lir_result_caller_fixture.h"
 
 static XrRbcProgram *compile(XrLirModule *module, XrLirFunction root) {
     XrRbcProgram *program = NULL;
@@ -215,7 +217,7 @@ static void nullable_array_direct_boundary(void) {
     CHECK(!nullable_array_access_admitted(module, 0, wrong, wrong_arguments));
     uint64_t raw[] = {0, 0};
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, call.index, raw, 2, xr_rbc_program_locations(program),
+    CHECK(rbc_module_prepare(module, call.index, raw, 2, xr_rbc_program_locations(program),
         &execution) == XR_RBC_INVALID && !execution);
     dynamic_owner_image_refused(program);
 
@@ -241,7 +243,7 @@ static void pure_captures(void) {
         XrRbcModule raw = *xr_rbc_program_view(program);
         raw.code_lease = (XrRbcCodeLease){0};
         XrRbcExecution *borrowed = NULL;
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&borrowed) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&borrowed) == XR_RBC_OK);
         XrRbcOutcome *outcome = xr_rbc_execution_run(borrowed);
         uint64_t bits = 0;
         CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits == 42);
@@ -550,7 +552,7 @@ static void mixed_scalar_callback(XrLirType scalar, uint64_t maximum) {
      * check. The following i64 slot holds 1, which passes either check. */
     for (uint64_t bits = maximum; bits <= maximum + 1; ++bits) {
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(module, 0, &bits, 1, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(module, 0, &bits, 1, locations, &execution) == XR_RBC_OK);
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         xr_rbc_execution_free(&execution);
         CHECK(xr_rbc_outcome_status(outcome) == (bits == maximum ? XR_RBC_OK : XR_RBC_INVALID));
@@ -803,7 +805,7 @@ static void owned_zero_capture(void) {
     XrRbcModule raw=*module;
     raw.code_lease=(XrRbcCodeLease){0};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     xr_lir_module_destroy(c.module);
     execute(program,42);
 }
@@ -817,7 +819,7 @@ static void supported_and_rejected_captures(void) {
     XrRbcModule raw=*xr_rbc_program_view(program);
     raw.code_lease=(XrRbcCodeLease){0};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     xr_lir_module_destroy(module); execute(program,42);
 }
 static XrLirValue map_capture_operation(CArrayFixture *c,XrLirBlock block,XrLirMapOperation role,
@@ -958,21 +960,8 @@ static XrLirModule *map_capture_fixture(unsigned mode,XrLirFunction *root) {
     map_capture_drop(&c,block,XR_LIR_MAP_CELL_DROP,cell);
     map_capture_drop(&c,block,XR_LIR_MAP_DROP,map);
     map_capture_drop(&c,block,XR_LIR_STRING_DROP,key); ca_return(&c,block,result);
+    if (!snapshot) *root=lir_result_caller(c.module,*root,result_type);
     OK(xr_lir_module_finish(c.module,NULL)); return c.module;
-}
-static void map_capture_retain_failure(const XrtFunction *function) {
-    XrtEnvironmentBorrow environment={0};
-    CHECK(xrt_environment_borrow_owned(function->owner,&environment)==XRT_MANAGED_OK);
-    const XrtValuePlan *plan=NULL; const void *bytes=NULL;
-    CHECK(xrt_environment_capture_borrow(&environment,0,&plan,&bytes)==XRT_MANAGED_OK);
-    XrtValuePlanSpec spec={0}; CHECK(xrt_value_plan_view(plan,&spec)==XRT_MANAGED_OK && spec.kind==XRT_VALUE_MAP_STRING_I64);
-    XrtManagedHeader *map=NULL; memcpy(&map,bytes,sizeof(map)); CHECK(map);
-    int32_t references=atomic_load(&map->references); atomic_store(&map->references,-INT32_MAX);
-    XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_owned_function_prepare(function,NULL,0,&execution)==XR_RBC_OK);
-    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "unknown source"));
-    xr_rbc_execution_free(&execution);
-    CHECK(atomic_load(&map->references)==-INT32_MAX); atomic_store(&map->references,references);
 }
 static void owned_string_capture(void) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
@@ -999,26 +988,15 @@ static void owned_string_capture(void) {
     OK(xr_lir_emit_value(c.module,block,&op,&result));
     map_capture_drop(&c,block,XR_LIR_STRING_DROP,label);
     ca_return(&c,block,result);
+    root=lir_result_caller(c.module,root,reader);
     OK(xr_lir_module_finish(c.module,NULL));
     XrRbcProgram *program=compile(c.module,root);
     xr_lir_module_destroy(c.module);
     XrRbcModule raw=*xr_rbc_program_view(program);
     raw.code_lease=(XrRbcCodeLease){0};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
-    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
-    XrtFunction function={0};
-    CHECK(xr_rbc_outcome_take_function(outcome,&function) && function.owner);
-    xr_rbc_outcome_free(&outcome);
-    CHECK(xr_rbc_owned_function_prepare(&function,NULL,0,&execution)==XR_RBC_OK);
-    xrt_managed_drop(function.owner);
-    outcome=xr_rbc_execution_run(execution); xr_rbc_execution_free(&execution);
-    uint64_t value=0;
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&value) && value==6);
-    xr_rbc_outcome_free(&outcome);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    execute(program,6);
 }
 static void owned_map_captures(void) {
     for (unsigned mode=0;mode<10;++mode) {
@@ -1039,22 +1017,8 @@ static void owned_map_captures(void) {
         }
         CHECK(found);
         XrRbcModule raw=*module; raw.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *foreign=NULL;
-        CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&foreign)==XR_RBC_INVALID && !foreign);
-        if (mode==2) { execute(program,112); continue; }
-        XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK); xr_rbc_program_destroy(program);
-        XrRbcOutcome *outcome=xr_rbc_execution_run(execution); xr_rbc_execution_free(&execution);
-        for (unsigned nested=0;nested<=(mode==1 ? 1u : 0u);++nested) {
-            XrtFunction function={0};
-            CHECK(xr_rbc_outcome_take_function(outcome,&function) && function.owner); xr_rbc_outcome_free(&outcome);
-            if (!mode || mode>=6) map_capture_retain_failure(&function);
-            CHECK(xr_rbc_owned_function_prepare(&function,NULL,0,&execution)==XR_RBC_OK);
-            xrt_managed_drop(function.owner);
-            outcome=xr_rbc_execution_run(execution); xr_rbc_execution_free(&execution);
-        }
-        uint64_t length=0;
-        CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&length) && length==1);
-        xr_rbc_outcome_free(&outcome);
+        CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&foreign)==XR_RBC_INVALID && !foreign);
+        execute(program,mode==2 ? 112 : 1);
     }
 }
 #include "lir_map_borrow_fixture.h"
@@ -1095,7 +1059,7 @@ static void slice_call_boundaries(void) {
         }
         CHECK(reader && formal_edge && returning);
         XrRbcModule foreign=*module; foreign.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
         xr_lir_module_destroy(c.module); execute(program,68);
     }
 }
@@ -1374,7 +1338,6 @@ static void task_local_lookup_owns_its_result(void) {
 
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
-        if (!strcmp(vm_death_name, "map_capture_retain_failure")) { owned_map_captures(); return 2; }
         VM_REPLAY(slice_state_reads());
         return 2;
     }

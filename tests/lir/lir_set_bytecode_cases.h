@@ -11,6 +11,7 @@
 #include "lir_set_binding_fixture.h"
 #include "lir_set_header_edge_fixture.h"
 #include "lir_set_block_cell_fixture.h"
+#include "../vm/rbc_support.h"
 static XrLirValue set_edge_owned(const SetLirFixture *c,XrLirBlock block,const int64_t *keys,size_t count) {
     XrLirValue cell=set_binding_new_cell(c,block);
     for (size_t n=0;n<count;++n) set_binding_add(c,block,cell,keys[n]);
@@ -78,7 +79,7 @@ static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
                 XrRbcValueAccess *row=&((XrRbcValueAccess *)code->accesses)[n];
                 XrRbcExecution *invalid=NULL;
                 row->source=access.source+1;
-                CHECK(xr_rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
+                CHECK(rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
                 row->source=access.source;
                 edited=true;
             }
@@ -96,7 +97,7 @@ static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
             XrRbcValueAccess *row=&((XrRbcValueAccess *)code->accesses)[n];
             XrRbcExecution *invalid=NULL;
             row->window=0;
-            CHECK(xr_rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
+            CHECK(rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
             row->window=access.window;
             borrowed_copy=true;
         }
@@ -105,7 +106,7 @@ static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
     if (c.make.id) CHECK(reader);
     if (c.write.id && !c.make.id) CHECK(borrowed_copy);
     XrRbcModule raw=*module; raw.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *foreign=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&foreign)==XR_RBC_INVALID && !foreign);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&foreign)==XR_RBC_INVALID && !foreign);
     xr_lir_module_destroy(c.module); execute(program,expected);
 }
 static void set_bytecode_boundaries(void) {

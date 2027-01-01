@@ -80,7 +80,7 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
         }
         XrRbcOutcome *outcome = NULL;
         XrRbcTestActionStage stage;
-        XrRbcStatus status = xr_rbc_test_session_run_detailed(session, row->action, NULL, &outcome, &stage);
+        XrRbcStatus status = xr_rbc_test_session_run(session, row->action, NULL, &outcome, &stage);
         if (stage != XR_RBC_TEST_ACTION_INVOKE || status == XR_RBC_INVALID || !outcome) {
             fprintf(stderr, "VM test action could not start (stage %u, status %u)\n",
                 (unsigned)stage, (unsigned)status);

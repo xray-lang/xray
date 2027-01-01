@@ -23,6 +23,7 @@
 #include "lir_array_fixture.h"
 #include "lir_array_repeat_fixture.h"
 #include "lir_module_fixture.h"
+#include "../vm/rbc_support.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +77,7 @@ static void inline_array_external_result(void) {
     const XrRbcModule *owned = xr_rbc_program_view(program);
     CHECK(owned && !owned->state_spec && owned->function_count == 2);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(owned, 1, NULL, 0, xr_rbc_program_locations(program), &execution) ==
+    CHECK(rbc_module_prepare(owned, 1, NULL, 0, xr_rbc_program_locations(program), &execution) ==
         XR_RBC_INVALID && !execution);
 
     XrRbcModule borrowed = *owned;
@@ -184,7 +185,7 @@ static void inline_array_callable_reachability(void) {
         XrRbcExecution *execution = NULL;
         if (i == 2) {
             uint64_t external = 42;
-            CHECK(xr_rbc_module_prepare(owned, 1, &external, 1, xr_rbc_program_locations(program), &execution) ==
+            CHECK(rbc_module_prepare(owned, 1, &external, 1, xr_rbc_program_locations(program), &execution) ==
                 XR_RBC_INVALID && !execution);
         }
         CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
@@ -1213,7 +1214,7 @@ static XrRbcExecution *array_repeat_probe(const XrRbcProgram *program, uint32_t 
     CHECK(xrt_locations_create(rows, count, &tagged) == XRT_LOCATION_OK);
     xr_free(rows);
     XrRbcExecution *probe = NULL;
-    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), 0, NULL, 0, tagged, &probe) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(xr_rbc_program_view(program), 0, NULL, 0, tagged, &probe) == XR_RBC_OK);
     xrt_locations_release(tagged);
     xr_rbc_execution_enable_fatal_trace(probe);
     return probe;
@@ -1267,7 +1268,10 @@ static void array_vm_fixture(const char *name,int64_t expected) {
     if(!strncmp(name,"return-",7)) {
         ArrayVmResult result={.string=strstr(name,"string")!=NULL,
             .element=strstr(name,"u64")?XR_LIR_U64:strstr(name,"u8")?XR_LIR_U8:XR_LIR_I64};
-        CHECK(xr_rbc_outcome_take_array(outcome,&result.array));
+        const XrtManagedHeader *borrowed=NULL;
+        CHECK(xr_rbc_outcome_array(outcome,&borrowed));
+        result.array=(XrtManagedHeader *)borrowed;
+        CHECK(xrt_managed_retain(result.array));
         xr_rbc_outcome_free(&outcome);
         XrtSourceMap map={0};xrt_run_standalone(&map,array_vm_result,&result,0, NULL);
         CHECK(result.value==expected);xrt_managed_drop(result.array);

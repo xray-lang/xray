@@ -12,7 +12,6 @@
  */
 #include "lir/xlir_source.h"
 #include "lir/xlir_test_plan.h"
-#define TEST_ROLE_SESSION_CLOSE_CONTROL 1
 #include "../lir/test_role_session_selection.h"
 #include "../lir/lir_host_loop_fixture.h"
 #include "vm/register/xrbc_lir.h"
@@ -24,7 +23,7 @@
 #include <string.h>
 
 static void compile_file(const char *path, bool optimize, const char *stdlib,
-    const char *session_name, bool defer_close,
+    const char *session_name,
     XrRbcProgram **program, XrRbcTestSession **session, uint32_t *action_count) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
@@ -67,10 +66,7 @@ static void compile_file(const char *path, bool optimize, const char *stdlib,
         XrRbcCompileDiagnostic diagnostic = {0};
         XrLirFunction entry = plan ? xr_lir_test_plan_initializer(plan) : lowered.entry;
         XrRbcCompileStatus compiled;
-        if (defer_close)
-            compiled = xr_rbc_test_session_compile_with_metadata_close(entry.module, entry, actions,
-                *action_count, session_close_attempt, session, &diagnostic);
-        else if (session_name)
+        if (session_name)
             compiled = xr_rbc_test_session_compile_plan(plan, actions, *action_count, session, &diagnostic);
         else
             compiled = xr_rbc_compile(entry.module, entry, program, &diagnostic);
@@ -97,73 +93,19 @@ static bool report_test_failure(const XrRbcOutcome *outcome) {
     return false;
 }
 
-static bool run_deferred_close(XrRbcTestSession *session, SessionCloseControl *close, XrRbcOutcome **first) {
-    const XrtTestRetirementHook hook = {session_close_retire, close};
-    if (xr_rbc_test_session_run_with_retirement_hook(session, 0, &hook, first) != XR_RBC_UNCAUGHT_ERROR ||
-        close->attempts != 1 || !close->metadata || close->metadata->handle != 17) return false;
-    XrRbcOutcome *outcome = NULL;
-    XrXirValueStatus error;
-    uint32_t source;
-    const XrtLocationOwner *locations;
-    bool valid = xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_VALUE_FAILURE &&
-        xr_rbc_outcome_value_failure(outcome, &error, &source, &locations) &&
-        error == XR_XIR_VALUE_IO && source == 0 && locations &&
-        close->attempts == 2 && close->metadata->handle == 17;
-    xr_rbc_outcome_free(&outcome);
-    valid = valid && xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_OK &&
-        xr_rbc_outcome_status(outcome) == XR_RBC_OK && close->attempts == 3 && !xrt_value_root_active();
-    xr_rbc_outcome_free(&outcome);
-    return valid;
+static XrRbcStatus run_action(XrRbcTestSession *session, uint32_t index, XrRbcOutcome **outcome) {
+    XrRbcTestActionStage stage;
+    return xr_rbc_test_session_run(session, index, NULL, outcome, &stage);
 }
 
-static int run_controlled_action(XrRbcTestSession *session, uint32_t action_count, SessionRequestMode mode) {
-    const XrtHostExecutionControl invalid = {0};
-    XrRbcOutcome *outcome = NULL;
-    XrRbcTestActionStage stage = XR_RBC_TEST_ACTION_INVOKE;
-    bool valid = action_count == 2 &&
-        xr_rbc_test_session_run_controlled(session, 0, &invalid, &outcome, &stage) == XR_RBC_INVALID &&
-        !outcome && stage == XR_RBC_TEST_ACTION_REJECTED;
-    SessionRequestProbe probe = {.mode=mode};
-    const XrtHostExecutionControl control = {session_request_current, &probe};
-    probe.control = &control;
-    if (valid) {
-        XrRbcStatus status = xr_rbc_test_session_run_controlled(session, 0, &control, &outcome, &stage);
-        valid = stage == XR_RBC_TEST_ACTION_INVOKE && probe.polls &&
-            !xrt_execution_host_control() && !xrt_value_root_active();
-        if (mode == SESSION_REQUEST_ALLOW) valid = valid && status == XR_RBC_OK;
-        else if (valid) {
-            XrXirValueStatus error = XR_XIR_VALUE_OK;
-            uint32_t source = 0;
-            const XrtLocationOwner *locations = NULL;
-            valid = status == XR_RBC_VALUE_FAILURE &&
-                xr_rbc_outcome_value_failure(outcome, &error, &source, &locations) &&
-                error == XR_XIR_VALUE_CANCELLED && locations;
-            if (valid) xrt_value_failure_report(error, xrt_locations_get(locations, source));
-        }
-    }
-    xr_rbc_outcome_free(&outcome);
-    unsigned polls = probe.polls;
-    valid = valid && xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_OK &&
-        probe.polls == polls && !xrt_execution_host_control() && !xrt_value_root_active();
-    xr_rbc_outcome_free(&outcome);
-    if (xr_rbc_test_session_free(&session) != XR_OS_IO_OK) valid = false;
-    return !valid ? 2 : mode == SESSION_REQUEST_ALLOW ? 0 : 1;
-}
-
-static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bool retry_first, bool defer_close) {
+static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bool retry_first) {
     XrRbcOutcome *first = NULL;
-    XrRbcStatus first_status = xr_rbc_test_session_run(session, action_count, &first);
+    XrRbcStatus first_status = run_action(session, action_count, &first);
     bool valid = first_status == XR_RBC_INVALID && !first;
-    SessionCloseControl close = {0};
-    bool failed = defer_close;
-    if (defer_close) {
-        session_close_control = &close;
-        valid = valid && action_count == 2 && run_deferred_close(session, &close, &first);
-        first_status = XR_RBC_UNCAUGHT_ERROR;
-    }
-    for (uint32_t i = 0; valid && !defer_close && i < action_count; ++i) {
+    bool failed = false;
+    for (uint32_t i = 0; valid && i < action_count; ++i) {
         XrRbcOutcome *outcome = NULL;
-        XrRbcStatus status = xr_rbc_test_session_run(session, i, &outcome);
+        XrRbcStatus status = run_action(session, i, &outcome);
         if (status == XR_RBC_INVALID) valid = failed && !outcome;
         else if (status != XR_RBC_OK && !failed) {
             first = outcome;
@@ -175,7 +117,7 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
     }
     if (valid && retry_first) {
         XrRbcOutcome *discarded = NULL;
-        valid = failed && xr_rbc_test_session_run(session, 0, &discarded) == XR_RBC_INVALID && !discarded;
+        valid = failed && run_action(session, 0, &discarded) == XR_RBC_INVALID && !discarded;
         xr_rbc_outcome_free(&discarded);
     }
     if (xr_rbc_test_session_free(&session) != XR_OS_IO_OK) valid = false;
@@ -183,7 +125,6 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
     if (valid && failed)
         result = report_test_failure(first) ? 1 : lir_vm_result_report(first, first_status);
     xr_rbc_outcome_free(&first);
-    if (defer_close && !session_close_finish(&close)) result = 2;
     return result;
 }
 
@@ -191,9 +132,8 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     xr_test_suppress_dialogs();
 #endif
-    bool twice = false, optimize = false, retry_first = false, defer_close = false;
+    bool twice = false, optimize = false, retry_first = false;
     bool hosted = false;
-    SessionRequestMode mode = SESSION_REQUEST_NONE;
     bool valid = argc >= 2 && argc <= 8;
     const char *stdlib = NULL, *session_name = NULL, *roams = NULL;
     for (int i = 2; i < argc; ++i) {
@@ -206,29 +146,21 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
         else if (!strcmp(argv[i], "--retry-first") && !retry_first) retry_first = true;
-        else if (!strcmp(argv[i], "--defer-close") && !defer_close) defer_close = true;
-        else if (mode == SESSION_REQUEST_NONE) {
-            mode = session_request_mode(argv[i]);
-            if (mode == SESSION_REQUEST_NONE) valid = false;
-        } else valid = false;
+        else valid = false;
     }
     if (!valid ||
         (roams && (twice || hosted || session_name)) || (session_name && twice) ||
         (hosted && (session_name || twice)) ||
-        ((retry_first || defer_close || mode != SESSION_REQUEST_NONE) && !session_name) ||
-        (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
+        (retry_first && !session_name)) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
-            "[--root-roams 0|1 | --hosted | --test-session NAME "
-            "[--retry-first | --defer-close | --allow-action | --cancel-action | --withdraw-action]]\n", stderr);
+            "[--root-roams 0|1 | --hosted | --test-session NAME [--retry-first]]\n", stderr);
         return 2;
     }
     XrRbcProgram *program = NULL;
     XrRbcTestSession *session = NULL;
     uint32_t action_count = 0;
-    compile_file(argv[1], optimize, stdlib, session_name, defer_close, &program,
-        &session, &action_count);
-    if (session && mode != SESSION_REQUEST_NONE) return run_controlled_action(session, action_count, mode);
-    if (session) return run_test_session(session, action_count, retry_first, defer_close);
+    compile_file(argv[1], optimize, stdlib, session_name, &program, &session, &action_count);
+    if (session) return run_test_session(session, action_count, retry_first);
     if (!program) return 1;
     if (roams) {
         /* Compile only: whether the program's root may leave the entry thread. */

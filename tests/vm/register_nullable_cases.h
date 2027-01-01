@@ -8,6 +8,7 @@
  */
 #include "register_nullable_fixture.h"
 #include "shared/xnative_declaration.h"
+#include "rbc_support.h"
 
 static void test_raw_nullable_boundaries(void) {
     XrtLocationOwner *locations = NULL;
@@ -26,7 +27,7 @@ static void test_raw_nullable_boundaries(void) {
         if (scenario == 9) f.types[0].physical.size = UINT32_MAX;
         XrRbcExecution *execution = NULL;
         uint64_t seed = 7;
-        XrRbcStatus status = xr_rbc_module_prepare(&f.module, 0, &seed, 1, locations, &execution);
+        XrRbcStatus status = rbc_module_prepare(&f.module, 0, &seed, 1, locations, &execution);
         if (scenario) CHECK(status == XR_RBC_INVALID && !execution);
         else {
             CHECK(status == XR_RBC_OK && execution);

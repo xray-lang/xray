@@ -2,6 +2,7 @@
 #ifndef LIR_SLICE_CLEANUP_BYTECODE_CASES_H
 #define LIR_SLICE_CLEANUP_BYTECODE_CASES_H
 #include "lir_slice_cleanup_fixture.h"
+#include "../vm/rbc_support.h"
 
 static void slice_cleanup_bytecode(void) {
     const XrLirType elements[]={XR_LIR_I64,XR_LIR_U8};
@@ -44,9 +45,9 @@ static void slice_cleanup_bytecode(void) {
         CHECK(target);
         CHECK(formal==((shape==SLICE_CLEANUP_CALL_BEFORE || shape==SLICE_CLEANUP_CALL_AFTER)?2u:0u));
         XrRbcModule foreign=*module;foreign.code_lease=(XrRbcCodeLease){0};XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
         foreign=*module;++foreign.callable_type_count;
-        CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+        CHECK(rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
         /* The execution owns the same common events after both creators retire. */
         xr_lir_module_destroy(c.module);execute(program,(uint64_t)c.expected);
     }

@@ -15,6 +15,7 @@
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,9 +86,9 @@ static void scalar_zero_frame(void) {
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     OK(xr_lir_set_terminator(module, block, &ret)); OK(xr_lir_module_finish(module, NULL));
     XrRbcProgram *program = compile(module, function); xr_lir_module_destroy(module);
-    CHECK(!xr_rbc_module_value_homes(xr_rbc_program_view(program), 0) && run(program) == 42);
+    CHECK(!rbc_module_value_homes(xr_rbc_program_view(program), 0) && run(program) == 42);
     XrtManagedFrame *frame = NULL;
-    MANAGED(xr_rbc_value_homes_enter(NULL, NULL, &frame)); CHECK(!frame);
+    MANAGED(rbc_homes_enter(NULL, NULL, &frame)); CHECK(!frame);
     xr_rbc_program_destroy(program);
 }
 typedef struct OptionalString { uint8_t tag; XrtManagedHeader *payload; } OptionalString;
@@ -98,7 +99,7 @@ static void real_compiler_and_root(void) {
     CHECK(run(program) == 100);
     const XrRbcModule *code = xr_rbc_program_view(program);
     CHECK(code->function_count == 2);
-    const XrLirValueHomes *homes = xr_rbc_module_value_homes(code, 0), *callee = xr_rbc_module_value_homes(code, 1);
+    const XrLirValueHomes *homes = rbc_module_value_homes(code, 0), *callee = rbc_module_value_homes(code, 1);
     CHECK(homes && callee && !homes->unmodeled && !callee->unmodeled);
     CHECK(homes->call_count == 1 && homes->calls[0].callee == callee->source_function && homes->calls[0].count == 1);
     uint32_t actual = homes->arguments[homes->calls[0].first], formal = 0, local = 0;
@@ -119,27 +120,27 @@ static void real_compiler_and_root(void) {
     CHECK(saw_return);
     XrRbcModule snapshot = *code;
     XrRbcCodeLease lease = snapshot.code_lease; CHECK(lease.retain(lease.owner));
-    CHECK(!xr_rbc_module_value_homes(NULL, 0) && !xr_rbc_module_value_homes(&snapshot, UINT32_MAX));
+    CHECK(!rbc_module_value_homes(NULL, 0) && !rbc_module_value_homes(&snapshot, UINT32_MAX));
     XrRbcModule raw = snapshot; raw.code_lease = (XrRbcCodeLease){0};
     /* Borrowing explicit metadata does not confer its Frame owner inventory. */
-    CHECK(xr_rbc_module_value_homes(&raw, 0) == homes && homes->owned_frame_needed && homes->frame.slot_count);
+    CHECK(rbc_module_value_homes(&raw, 0) == homes && homes->owned_frame_needed && homes->frame.slot_count);
     XrRbcExecution *invalid=NULL;
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw.borrowed_value_codes=NULL; raw.borrowed_value_code_count=0;
-    CHECK(!xr_rbc_module_value_homes(&raw, 0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(!rbc_module_value_homes(&raw, 0));
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw = snapshot; --raw.function_count;
-    CHECK(!xr_rbc_module_value_homes(&raw, 0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(!rbc_module_value_homes(&raw, 0));
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     raw = snapshot; raw.functions = NULL;
-    CHECK(!xr_rbc_module_value_homes(&raw, 0));
-    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
+    CHECK(!rbc_module_value_homes(&raw, 0));
+    CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&invalid) == XR_RBC_INVALID && !invalid);
     xr_rbc_program_destroy(program);
-    CHECK(xr_rbc_module_value_homes(&snapshot, 0) == homes && xr_rbc_module_value_homes(&snapshot, 1) == callee);
+    CHECK(rbc_module_value_homes(&snapshot, 0) == homes && rbc_module_value_homes(&snapshot, 1) == callee);
     XrtBillingOwner *billing = NULL; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     XrtBackingTypes types = {0}; MANAGED(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
     MANAGED(xrt_backing_types_init(billing, &types)); MANAGED(xrt_managed_root_new(billing, &root));
-    MANAGED(xr_rbc_value_homes_enter(homes, root, &frame));
+    MANAGED(rbc_homes_enter(homes, root, &frame));
     XrRbcHomeLocation location = {homes, frame, record}; void *address = NULL;
     MANAGED(xr_rbc_value_home_address(location, &address)); Record *value = address;
     XrtPlace place; MANAGED(xr_rbc_value_home_place(location, 0, XRT_PLACE_NONNULL, &place));
@@ -159,7 +160,7 @@ static void real_compiler_and_root(void) {
         covered += span.size;
     }
     CHECK(covered + sizeof(XrtManagedHeader *) == sizeof(Record));
-    XrtManagedFrame *child = NULL; MANAGED(xr_rbc_value_homes_enter(callee, root, &child));
+    XrtManagedFrame *child = NULL; MANAGED(rbc_homes_enter(callee, root, &child));
     address = NULL;
     CHECK(xr_rbc_value_home_address((XrRbcHomeLocation){callee, child, formal}, &address) == XRT_MANAGED_ARGUMENT && !address);
     CHECK(xr_signed_rc_read(&borrowed->references) == 1);
@@ -174,7 +175,7 @@ static void state_snapshots_and_ref_boundaries(void) {
     const XrRbcModule *code = xr_rbc_program_view(program);
     bool read_owner = false, raw_ref = false;
     for (size_t f = 0; f < code->function_count; ++f) {
-        const XrLirValueHomes *homes = xr_rbc_module_value_homes(code, (uint32_t)f); CHECK(homes);
+        const XrLirValueHomes *homes = rbc_module_value_homes(code, (uint32_t)f); CHECK(homes);
         raw_ref |= (homes->unmodeled & XR_LIR_OWNERSHIP_UNMODELED_REFERENCE) != 0;
         for (size_t e = 0; e < homes->event_count; ++e) {
             XrLirHomeEvent event = homes->events[e];
@@ -244,7 +245,7 @@ static void selected_edge_sources(void) {
         homes->transfers[first.first + 1].source == homes->transfers[second.first].source);
     XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL; XrtBackingTypes types = {0};
     MANAGED(xrt_backing_types_init(billing, &types));
-    MANAGED(xrt_managed_root_new(billing, &root)); MANAGED(xr_rbc_value_homes_enter(homes, root, &frame));
+    MANAGED(xrt_managed_root_new(billing, &root)); MANAGED(rbc_homes_enter(homes, root, &frame));
     XrtPlaceEdge edge[2];
     for (size_t i = 0; i < 2; ++i) {
         XrLirHomeTransfer transfer = homes->transfers[second.first + i];
@@ -308,7 +309,7 @@ static void pod_needs_no_owner_frame(void) {
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     OK(xr_lir_set_terminator(module, block, &ret)); OK(xr_lir_module_finish(module, NULL));
     XrRbcProgram *program = compile(module, function); xr_lir_module_destroy(module);
-    const XrLirValueHomes *homes = xr_rbc_module_value_homes(xr_rbc_program_view(program), 0);
+    const XrLirValueHomes *homes = rbc_module_value_homes(xr_rbc_program_view(program), 0);
     CHECK(homes && !homes->owned_frame_needed && !homes->frame.slot_count && !homes->event_count);
     CHECK(homes->values[record.id].size == sizeof(int64_t) && homes->values[record.id].byte_count == 1);
     CHECK(run(program) == 17); xr_rbc_program_destroy(program); CHECK(!home_live);
@@ -389,7 +390,7 @@ static XrRbcProgram *multi_return_fixture(void) {
 static void complete_multi_leaf_return(void) {
     XrRbcProgram *program = multi_return_fixture(); CHECK(run(program) == 42);
     const XrRbcModule *code = xr_rbc_program_view(program);
-    const XrLirValueHomes *caller = xr_rbc_module_value_homes(code, 0), *callee = xr_rbc_module_value_homes(code, 1);
+    const XrLirValueHomes *caller = rbc_module_value_homes(code, 0), *callee = rbc_module_value_homes(code, 1);
     uint32_t result = caller->calls[0].result, returned = 0;
     for (size_t i = 0; i < callee->event_count; ++i)
         if (callee->events[i].kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER) returned = callee->events[i].source;
@@ -399,7 +400,7 @@ static void complete_multi_leaf_return(void) {
     XrtBillingOwner *billing = NULL; XrtManagedRoot *root = NULL; XrtManagedFrame *destination = NULL, *source = NULL;
     XrtBackingTypes types = {0}; MANAGED(xrt_billing_owner_new(&provider, SIZE_MAX, &billing));
     MANAGED(xrt_backing_types_init(billing, &types)); MANAGED(xrt_managed_root_new(billing, &root));
-    MANAGED(xr_rbc_value_homes_enter(caller, root, &destination)); MANAGED(xr_rbc_value_homes_enter(callee, root, &source));
+    MANAGED(rbc_homes_enter(caller, root, &destination)); MANAGED(rbc_homes_enter(callee, root, &source));
     XrRbcHomeLocation incoming = {callee, source, returned}, landing = {caller, destination, result};
     void *source_bytes = NULL, *destination_bytes = NULL;
     _Alignas(XrMaxAlignment) unsigned char snapshot[256];

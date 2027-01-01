@@ -7,6 +7,7 @@
  * lir_array_copy_cases.h - Selected-edge parallel copies retain one real owner
  */
 #include "../lir/lir_module_fixture.h"
+#include "rbc_support.h"
 static void compiled_array_edge_owners(bool stationary) {
     CArrayFixture builder={.element=XR_LIR_I64};
     OK(lir_array_module(&builder.module));
@@ -42,7 +43,7 @@ static void compiled_array_edge_owners(bool stationary) {
     CHECK(xr_rbc_compile(m,f,&program,NULL)==XR_RBC_COMPILE_OK);
     xr_lir_module_destroy(m);
     const XrRbcModule *module=xr_rbc_program_view(program);
-    const XrLirValueHomes *homes=xr_rbc_module_value_homes(module,0);
+    const XrLirValueHomes *homes=rbc_module_value_homes(module,0);
     CHECK(homes);
     if (stationary) {
         CHECK(!homes->edge_count);

@@ -8,6 +8,7 @@
  */
 #include "xray_native_function.h"
 #include "vm/register/xrbc_code_owner.h"
+#include "../vm/rbc_support.h"
 
 typedef struct CallableRawFixture {
     const XrRbcModule *original;
@@ -90,7 +91,7 @@ static void callable_raw_positive(CallableRawFixture *raw,const XrRbcProgram *pr
             .flags=XR_RBC_PLACE_OWNER | XR_RBC_PLACE_OWNED,.at=UINT32_MAX-7,.slot=UINT32_MAX,.size=8};
     raw->code.places=forged;
     XrRbcExecution *execution=NULL;
-    XrRbcStatus status=xr_rbc_module_prepare(&raw->module,0,NULL,0,xr_rbc_program_locations(program),&execution);
+    XrRbcStatus status=rbc_module_prepare(&raw->module,0,NULL,0,xr_rbc_program_locations(program),&execution);
     if (status!=XR_RBC_OK) fprintf(stderr,"raw Frame prepare status=%u functions=%zu environments=%u\n",
         (unsigned)status,raw->module.function_count,raw->functions[0].environment_count);
     CHECK(status==XR_RBC_OK);
@@ -132,7 +133,7 @@ static inline void callable_raw_receiving(const XrRbcProgram *program) {
         if (scenario==12) raw.entries[constructor->index].physical_function=UINT32_MAX;
         if (scenario==13) constructor->operation=XR_RBC_VALUE_ASSERT_CONDITION;
         XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
+        CHECK(rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
         CHECK(!execution);
     }
     callable_raw_free(&raw);
@@ -161,12 +162,12 @@ static inline void callable_narrow_argument(const XrRbcProgram *program) {
     XrRbcCallableType signature={.parameters=&parameter,.parameter_count=1,.result={XR_RBC_CALLABLE_SCALAR,XR_POD_I64}};
     XrRbcModule module={.functions=functions,.function_count=2,.callable_types=&signature,.callable_type_count=1};
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_OK);
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_INVALID);
     xr_rbc_outcome_free(&outcome); xr_rbc_execution_free(&execution);
     CHECK(xr_rbc_encode(&root_words[1],(XrRbcOperands){.op=XR_RBC_LOADI,.a=2,.immediate=255}));
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_OK);
     outcome=xr_rbc_execution_run(execution);
     uint64_t bits=0;
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==255);
@@ -222,7 +223,7 @@ static inline void callable_frame_receiving(const XrRbcProgram *program) {
         /* Writing the environment again is sound once its closure has no later use. */
         bool repeated=scenario==9 || scenario==10;
         XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==
+        CHECK(rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==
             (repeated ? XR_RBC_OK : XR_RBC_INVALID));
         CHECK(!execution==!repeated);
         xr_rbc_execution_free(&execution);

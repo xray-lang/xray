@@ -206,7 +206,7 @@ static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *cop
     if (status == XRT_MANAGED_OK && spec->thaw_payload) status = spec->thaw_payload(value, spec->code.context);
     return status;
 }
-static XrtManagedStatus managed_thaw(XrtManagedHeader **slot, bool shared) {
+XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
     XRT_PROVEN(slot, "a thaw names its slot");
     if (!*slot) return XRT_MANAGED_OK;
     XrtBillingOwner *billing = ((XrtManagedOps *)(*slot)->ops)->billing;
@@ -215,14 +215,7 @@ static XrtManagedStatus managed_thaw(XrtManagedHeader **slot, bool shared) {
     XrtManagedStatus status = thaw_slot(&seen, &copies, slot);
     for (size_t index = 0; status == XRT_MANAGED_OK && index < seen.count; ++index)
         status = thaw_expand(&seen, &copies, publication_nodes(&seen)[index]);
-    if (status == XRT_MANAGED_OK && shared) status = xrt_managed_publication_apply(&seen);
     thaw_copies_discard(&copies);
     xrt_managed_publication_discard(&seen);
     return status;
-}
-XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
-    return managed_thaw(slot, false);
-}
-XR_FUNCDEF XrtManagedStatus xrt_managed_thaw_shared(XrtManagedHeader **slot) {
-    return managed_thaw(slot, true);
 }

@@ -264,8 +264,34 @@ static int run_path_request(int argc, char **argv, HostProgram run_program) {
     return 0;
 }
 
-/* SOURCE STDLIB MODE is a request about a file, SOURCE STDLIB MODE OPERATION one that changes a path. */
+/* A request that stands until the program makes the file "withdrawn". */
+typedef struct LeftRequest {
+    XrtHostExecutionControl control;
+    _Atomic(unsigned) polls;
+} LeftRequest;
+
+static bool left_request_current(void *context) {
+    LeftRequest *request = context;
+    CHECK(!xrt_value_root_active() || xrt_execution_host_control() == &request->control);
+    atomic_fetch_add_explicit(&request->polls, 1u, memory_order_relaxed);
+    FILE *withdrawal = fopen("withdrawn", "rb");
+    if (withdrawal) fclose(withdrawal);
+    return !withdrawal;
+}
+
+static int run_left_request(char **argv, HostProgram run_program) {
+    LeftRequest request = {0};
+    request.control = (XrtHostExecutionControl){left_request_current, &request};
+    XrXirValueStatus status = run_program(argv[1], argv[2], &request.control);
+    CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
+    CHECK(atomic_load_explicit(&request.polls, memory_order_relaxed) && status == XR_XIR_VALUE_CANCELLED);
+    return 1;
+}
+
+/* SOURCE STDLIB MODE is a request about a file or one that the host leaves,
+ * SOURCE STDLIB MODE OPERATION one that changes a path. */
 static int run_host_control(int argc, char **argv, HostProgram program) {
+    if (argc == 4 && strcmp(argv[3], "leave") == 0) return run_left_request(argv, program);
     return argc == 4 ? run_file_request(argc, argv, program) : run_path_request(argc, argv, program);
 }
 

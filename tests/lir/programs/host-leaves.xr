@@ -2,9 +2,9 @@ import io
 import path
 import time
 
-// The host withdraws while every task of the test waits: in a sleep, for a
-// message, at the end of a scope, and for another task. Nothing else would
-// ever end these waits.
+// The host withdraws while every task waits: in a sleep, for a message, at the
+// end of a scope, and for another task. Nothing else would ever end these
+// waits. One of the functions whose name starts with `waits` runs.
 
 const cleaned = Atomic(0)
 
@@ -42,8 +42,7 @@ fn outcome(name: string, result: TaskResult<i64, Never>) {
     }
 }
 
-@test
-fn selected_withdrawal() {
+fn waitsForTasks() {
     const (ready, started) = Channel<bool>(8)
     const (held, silent) = Channel<i64>(1)
     var alone = go sleeper(ready)
@@ -65,15 +64,14 @@ fn selected_withdrawal() {
 }
 
 fn withdraw() {
-    _ = try? io.writeFile(path.Path("test-action-withdrawn"), "")
+    _ = try? io.writeFile(path.Path("withdrawn"), "")
 }
 
 fn onMain() -> i64 { return 5 }
 
 // A task of the main thread keeps the root on it, where the root waits for a
 // message, for a task that hides its cancellation, or for its next turn.
-@test
-main fn selected_pinned_receive() {
+main fn waitsForMessageOnMain() {
     defer { print("left") }
     const (held, silent) = Channel<i64>(1)
     print(await go(main) onMain())
@@ -83,8 +81,7 @@ main fn selected_pinned_receive() {
     print("not reached")
 }
 
-@test
-main fn selected_pinned_await() {
+main fn waitsForTaskOnMain() {
     const (ready, started) = Channel<bool>(8)
     const (_held, silent) = Channel<i64>(1)
     print(await go(main) onMain())
@@ -96,8 +93,7 @@ main fn selected_pinned_await() {
     print("not reached")
 }
 
-@test
-main fn selected_pinned_turns() {
+main fn waitsForTurnOnMain() {
     defer { print("left") }
     print(await go(main) onMain())
     withdraw()
@@ -118,8 +114,7 @@ fn echo(ready: Sender<bool>, inbox: Receiver<i64>, outbox: Sender<i64>) -> i64 {
 }
 
 // Nobody waits for long: each message is answered at once.
-@test
-fn selected_busy() {
+fn waitsBriefly() {
     const (ready, started) = Channel<bool>(2)
     const (there, inbox) = Channel<i64>(1)
     const (outbox, back) = Channel<i64>(1)
@@ -139,8 +134,7 @@ fn selected_busy() {
 
 // The body of a scope finds the withdrawal at its own checkpoint, while the
 // members wait.
-@test
-fn selected_checkpoint() {
+fn waitsInScope() {
     const (ready, started) = Channel<bool>(8)
     const (_held, silent) = Channel<i64>(1)
     defer { print(cleaned.load()) }
@@ -151,9 +145,4 @@ fn selected_checkpoint() {
         withdraw()
         while (true) { Task.checkpoint() }
     }
-}
-
-@after_each
-fn after_withdrawal() {
-    print(43)
 }

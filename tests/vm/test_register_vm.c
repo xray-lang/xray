@@ -20,6 +20,7 @@
 #include "vm/register/xrbc_lir.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_verify.h"
+#include "rbc_support.h"
 #if defined(XR_RBC_LINKED_MATH_LERP)
 #include "xir/xxir_builtin_stdlib.h"
 #endif
@@ -39,7 +40,7 @@ static XrRbcStatus execute(const XrRbcModule *module, uint32_t entry,
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
     XrRbcExecution *execution = NULL;
-    XrRbcStatus status = xr_rbc_module_prepare(module, entry, arguments, count, locations, &execution);
+    XrRbcStatus status = rbc_module_prepare(module, entry, arguments, count, locations, &execution);
     xrt_locations_release(locations);
     if (status != XR_RBC_OK) return status;
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
@@ -56,7 +57,7 @@ static void reject_prepare(const XrRbcModule *module, uint32_t entry,
     XrtLocationOwner *owner = NULL;
     CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK);
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(module, entry, arguments, count, owner, &execution) == XR_RBC_INVALID);
+    CHECK(rbc_module_prepare(module, entry, arguments, count, owner, &execution) == XR_RBC_INVALID);
     CHECK(!execution);
     xrt_locations_release(owner);
 }
@@ -637,7 +638,7 @@ static void test_workloads(bool timing) {
         clock_t start = clock();
         CHECK(run_function(fib, inputs + i, 1) == expected[i]);
         if (timing && inputs[i] == 32)
-            printf("fib(32),%s,%.3f ms (coarse)\n", xr_rbc_dispatch_name(),
+            printf("fib(32),%.3f ms (coarse)\n",
                    (double) (clock() - start) * 1000.0 / CLOCKS_PER_SEC);
     }
     uint64_t count = 1000000;
@@ -869,11 +870,11 @@ static void test_prepare_unreachable(void) {
     CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK);
     XrRbcExecution *execution = NULL;
     immediate(code, 3, XR_RBC_JMP, 0, -4);
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution); // A valid unreachable loop is admitted.
     code[0] = XR_RBC_LT;
     immediate(code, 1, XR_RBC_JMP, 0, 1);
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     xrt_locations_release(owner);
 }
@@ -906,9 +907,9 @@ static void test_owned_execution(void) {
     CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK);
     uint64_t argument = UINT64_C(0x7ff0000000000001), bits = 123;
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK);
     XrRbcExecution *same = execution;
-    CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
+    CHECK(rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
     CHECK(execution == same);
     argument = 0;
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
@@ -924,13 +925,13 @@ static void test_owned_execution(void) {
     xr_rbc_outcome_free(&outcome);
     CHECK(!outcome && !xr_rbc_outcome_bits(NULL, &bits));
     CHECK(bits == UINT64_C(0x7ff0000000000001));
-    CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution); // Unrun preparation owns and frees its pending result.
     CHECK(!execution);
     const XrRbcNativeKind native[] = {XR_RBC_NATIVE_LIMIT};
     module.natives = native;
     module.native_count = 1;
-    CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
+    CHECK(rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
     CHECK(!execution);
     const XrRbcNativeKind actual[] = {native_entry_find("xrt_clock_utc_offset_at")};
     module.natives = actual;
@@ -939,7 +940,7 @@ static void test_owned_execution(void) {
     immediate(code, 0, XR_RBC_CALLN, 0, 0);
     emit(code, 1, XR_RBC_RET0, 0, 0, 0);
     uint64_t args[] = {0, 55, UINT64_C(1) << 32};
-    CHECK(xr_rbc_module_prepare(&module, 0, args, 3, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, args, 3, owner, &execution) == XR_RBC_OK);
     outcome = xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_INVALID);
     xr_rbc_execution_free(&execution);
@@ -964,11 +965,11 @@ static void test_unknown_arithmetic_panic(void) {
         if (op == 2) CHECK(xr_rbc_encode(code, (XrRbcOperands){XR_RBC_REMI, 0, 0, 0, 0}));
         else emit(code, 0, op ? XR_RBC_REM : XR_RBC_DIV, 0, 0, 1);
         XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, arguments, 2, NULL, &execution) == XR_RBC_INVALID);
+        CHECK(rbc_module_prepare(&module, 0, arguments, 2, NULL, &execution) == XR_RBC_INVALID);
         CHECK(!execution);
         XrtLocationOwner *owner = NULL;
         CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK && owner);
-        CHECK(xr_rbc_module_prepare(&module, 0, arguments, 2, owner, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&module, 0, arguments, 2, owner, &execution) == XR_RBC_OK);
         CHECK(!xrt_locations_count(owner) && !xrt_locations_get(owner, 0));
         xrt_locations_release(owner);
         VM_FATAL(xr_rbc_execution_run(execution), op ? VM_REM_ZERO : VM_DIV_ZERO);
@@ -994,7 +995,7 @@ static void test_rune_predicate_panic(void) {
         emit(code, 0, ops[i], 0, 0, 0);
         for (size_t j = 0; j < sizeof(invalid) / sizeof(invalid[0]); ++j) {
             XrRbcExecution *execution = NULL;
-            CHECK(xr_rbc_module_prepare(&module, 0, &invalid[j], 1, owner, &execution) == XR_RBC_OK);
+            CHECK(rbc_module_prepare(&module, 0, &invalid[j], 1, owner, &execution) == XR_RBC_OK);
             CHECK(ids[0] == 1 && xrt_locations_get(owner, 1)->line == 4 && xrt_locations_get(owner, 1)->column == 8);
             VM_FATAL(xr_rbc_execution_run(execution), VM_OUT_OF_RANGE);
             xr_rbc_execution_free(&execution);
@@ -1034,13 +1035,13 @@ static void test_source_maps(void) {
                 functions[f].source_id_count = 5;
             }
             XrRbcExecution *execution = NULL;
-            CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
+            CHECK(rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
             CHECK(!execution);
         }
         functions[f] = original;
     }
     XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     // Dispatch copies follow the base opcodes; the first byte past them and the
     // last byte name no handler.
@@ -1048,7 +1049,7 @@ static void test_source_maps(void) {
     for (size_t i = 0; i < 2; ++i) {
         functions[0] = (XrRbcFunction) {&invalid[i], 1, NULL, 0, 1, 0, NULL, 0, 0};
         module.function_count = 1;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
+        CHECK(rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
         CHECK(!execution);
     }
     xrt_locations_release(owner);
@@ -1424,7 +1425,7 @@ static void test_spills(void) {
     /* Admission must terminate even though this guest loop intentionally does not. */
     XrRbcExecution *loop=NULL; XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(NULL,0,&locations)==XRT_LOCATION_OK);
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&loop)==XR_RBC_OK && loop);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,locations,&loop)==XR_RBC_OK && loop);
     xr_rbc_execution_free(&loop);xrt_locations_release(locations);
 }
 
@@ -1717,6 +1718,6 @@ int main(int argc, char **argv) {
     test_unknown_arithmetic_panic();
     test_rune_predicate_panic();
     test_workloads(argc == 2 && strcmp(argv[1], "--timing") == 0);
-    printf("register_vm: passed (%s)\n", xr_rbc_dispatch_name());
+    puts("register_vm: passed");
     return 0;
 }

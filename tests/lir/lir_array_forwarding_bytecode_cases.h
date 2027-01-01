@@ -10,6 +10,7 @@
 #define LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #include "lir_array_forwarding_fixture.h"
 #include "lir_module_fixture.h"
+#include "../vm/rbc_support.h"
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 #include "../native_runtime/slot_support.h"
 #endif
@@ -76,13 +77,13 @@ static void array_forwarding_bytecode_execution(void) {
             const XrRbcModule *module=xr_rbc_program_view(program);
             CHECK(array_forwarding_encoded_sites(module)==expected[mode]);
             XrRbcExecution *execution=NULL; XrRbcModule raw=*module; raw.code_lease=(XrRbcCodeLease){0};
-            CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+            CHECK(rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
             array_forwarding_run_retired(program,NULL,0,elements[e]==XR_LIR_STRING ? 0u : 1u);
         }
 }
 static void array_forwarding_reject(const XrRbcProgram *program) {
     XrRbcExecution *execution=NULL;
-    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program),0,NULL,0,
+    CHECK(rbc_module_prepare(xr_rbc_program_view(program),0,NULL,0,
         xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
 }
 static void array_forwarding_bytecode_corruptions(enum ArrayForwardMode mode) {
@@ -160,17 +161,17 @@ static void array_forwarding_raw_fields(void) {
     XrRbcExecution *execution=NULL;
     /* An explicit typed directory selects complete bank/CFG admission even
      * when every logical home is scalar and has no image or owning slot. */
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
     const XrRbcRegisterKind kinds[]={XR_RBC_BITS};
     function.register_kinds=kinds; function.register_kind_count=1;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_OK);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_OK);
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution); uint64_t bits=0;
     CHECK(outcome && xr_rbc_outcome_bits(outcome,&bits) && bits==42);
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     event.forwarding_mode=XR_LIR_OWNERSHIP_TRANSFER_MOVE;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
     event.forwarding_mode=XR_LIR_OWNERSHIP_TRANSFER_NONE; event.forwarding_drop=1;
-    CHECK(xr_rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
+    CHECK(rbc_module_prepare(&module,0,NULL,0,source,&execution)==XR_RBC_INVALID && !execution);
     xrt_locations_release(source);
 }
 static ArrayForwardFixture array_forwarding_branch_fixture(void) {

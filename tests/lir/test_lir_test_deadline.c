@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
     xrt_stdout_set_guard(count_output, &output);
     XrRbcOutcome *outcome = NULL;
     XrRbcTestActionStage stage;
-    XrRbcStatus actual = xr_rbc_test_session_run_detailed(session, 0, NULL, &outcome, &stage);
+    XrRbcStatus actual = xr_rbc_test_session_run(session, 0, NULL, &outcome, &stage);
     CHECK(stage == XR_RBC_TEST_ACTION_INVOKE);
     if (frozen) {
         CHECK(actual == XR_RBC_OK && output.calls == 0);
@@ -100,12 +100,12 @@ int main(int argc, char **argv) {
         CHECK(actual == XR_RBC_UNCAUGHT_ERROR && !output.calls && !xr_rbc_outcome_test_timeout_location(outcome));
         CHECK(xrt_uncaught_error_report(xr_rbc_outcome_uncaught_error(outcome)));
         CHECK(xr_rbc_outcome_free(&outcome));
-        CHECK(xr_rbc_test_session_run_detailed(session, 1, NULL, &outcome, &stage) == XR_RBC_OK && output.calls == 1);
+        CHECK(xr_rbc_test_session_run(session, 1, NULL, &outcome, &stage) == XR_RBC_OK && output.calls == 1);
     } else {
         CHECK(actual == XR_RBC_TEST_TIMEOUT && output.calls == before_next);
         record_timeout(xr_rbc_outcome_test_timeout_location(outcome));
         CHECK(xr_rbc_outcome_free(&outcome));
-        CHECK(xr_rbc_test_session_run_detailed(session, 1, NULL, &outcome, &stage) == XR_RBC_OK &&
+        CHECK(xr_rbc_test_session_run(session, 1, NULL, &outcome, &stage) == XR_RBC_OK &&
             output.calls == before_next + 1);
     }
     CHECK(xr_rbc_outcome_free(&outcome));

@@ -7,6 +7,7 @@
  * register_fixed_call_cases.h - Value returns survive later calls and retirement
  */
 #include "register_fixed_call_fixture.h"
+#include "rbc_support.h"
 
 
 static void test_raw_fixed_calls(void) {
@@ -31,7 +32,7 @@ static void test_raw_fixed_calls(void) {
         CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
         XrRbcExecution *execution = NULL;
         uint64_t seed = 37;
-        CHECK(xr_rbc_module_prepare(&f.module, 1, &seed, 1, locations, &execution) == XR_RBC_OK);
+        CHECK(rbc_module_prepare(&f.module, 1, &seed, 1, locations, &execution) == XR_RBC_OK);
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         xr_rbc_execution_free(&execution); xrt_locations_release(locations);
         xr_free(f.operands);
@@ -46,7 +47,7 @@ static void test_raw_fixed_calls(void) {
 }
 
 static void test_raw_fixed_no_value_callee(void) {
-    XrPodType type = xr_rbc_fixed_type(17, XR_POD_U8);
+    XrPodType type = rbc_fixed_type(17, XR_POD_U8);
     XrRbcAggregateValue home = {0};
     XrRbcAggregateAccess call = {.operation=XR_RBC_AGGREGATE_CALL, .callee=1};
     XrRbcRegisterKind window = XR_RBC_CALL_WINDOW;
