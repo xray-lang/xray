@@ -1,0 +1,80 @@
+// A whole number written without a fraction is read as a float in JSON values,
+// TOML and YAML when a float holds exactly this number. Any other integer has
+// no value of that type, so a number never changes on the way.
+import toml
+import yaml
+import { TomlPathError } from toml
+import { YamlPathError } from yaml
+
+@derive(JSON)
+struct Settings {
+    ratio: f64
+    scale: f32
+    limit: f64?
+}
+
+@derive(JSON)
+class Gauge {
+    level: f64
+    init(level: f64) { this.level = level }
+}
+
+fn usual() -> f64 { return 0.25 }
+
+// A default that runs code makes decoding check the whole object first.
+@derive(JSON)
+struct Step {
+    size: f64 = usual()
+    weight: f64
+}
+
+// The last three lie between two floats or beyond the largest i64 float.
+const numbers = ["0", "3", "-7", "9007199254740992", "9007199254740994", "-9223372036854775808",
+                 "9223372036854774784", "9007199254740993", "-9007199254740993", "9223372036854775807"]
+
+print("json toml yaml")
+for (number in numbers) {
+    const json = JSON.decode<f64>(try! JSON.parseValue(number))
+    const table = try! toml.parse("n = " + number)
+    const mapping = try! yaml.parse("n: " + number)
+    print(number, json, table.read<f64>("n"), mapping.read<f64>("n"))
+}
+print(toml.value(5).read<f64>(), yaml.value(5).read<f64>(), toml.value(5).read<i64>(), yaml.value(5).read<i64>())
+
+print("required")
+const root = try! JSON.parseObject("{\"whole\":4,\"odd\":9007199254740993,\"list\":[1,2.5],\"text\":\"4\"}")
+const table = try! toml.parse("whole = 4\nodd = 9007199254740993\ntext = \"4\"\n")
+const mapping = try! yaml.parse("whole: 4\nodd: 9007199254740993\ntext: \"4\"\n")
+for (name in ["whole", "odd", "text", "none"]) {
+    var found: Array<string> = []
+    try { found.push(string(JSON.require<f64>(root, [name]))) } catch (e: JSON.PathError) { found.push(e == JSON.PathError.NotFound ? "nothing" : "another type") }
+    try { found.push(string(table.require<f64>(name))) }
+    catch (TomlPathError.NotFound { path }) { found.push("nothing") }
+    catch (TomlPathError.TypeMismatch { path }) { found.push("another type") }
+    try { found.push(string(mapping.require<f64>(name))) }
+    catch (YamlPathError.NotFound { path }) { found.push("nothing") }
+    catch (YamlPathError.TypeMismatch { path }) { found.push("another type") }
+    print(name, found)
+}
+
+print("inside other types")
+print(JSON.get<Array<f64>>(root, ["list"]), JSON.get<Array<f64>>(root, ["odd"]) == null)
+for (text in ["{\"ratio\":1,\"scale\":2,\"limit\":3}", "{\"ratio\":1.5,\"scale\":2.5,\"limit\":null}",
+              "{\"ratio\":9007199254740993,\"scale\":1,\"limit\":null}", "{\"ratio\":1,\"scale\":16777217,\"limit\":null}",
+              "{\"ratio\":1,\"scale\":1,\"limit\":true}"]) {
+    const made = JSON.decodeObject<Settings>(try! JSON.parseObject(text))
+    if (made == null) { print("null") } else { print(made!.ratio, made!.scale, made!.limit) }
+}
+for (text in ["{\"level\":6}", "{\"level\":9007199254740993}"]) { print(JSON.decode<Gauge>(try! JSON.parseValue(text))?.level) }
+for (text in ["{\"weight\":2}", "{\"size\":8,\"weight\":2}", "{\"weight\":9007199254740993}"]) {
+    const step = JSON.decode<Step>(try! JSON.parseValue(text))
+    print(step?.size, step?.weight)
+}
+const rates = JSON.decode<Map<string, f64>>(try! JSON.parseValue("{\"a\":1,\"b\":0.5}"))!
+print(rates["a"] + rates["b"])
+
+// The text of a float is rounded to the nearest one, as it always was, and a
+// float is no integer. A cast asks for the kind of the value.
+print("unchanged")
+print(try! JSON.parse<f64>("9007199254740993"), JSON.decode<i64>(4.0) == null, toml.value(4.0).read<i64>() == null,
+    yaml.value(4.0).read<i64>() == null, (JSON.asArray(root["list"])![0] as f64?) == null)

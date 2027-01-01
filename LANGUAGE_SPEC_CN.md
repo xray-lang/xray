@@ -8711,6 +8711,8 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
 
+`JSON.decode`、`JSON.decodeObject`、`JSON.get` 和 `JSON.require` 读的是值，不是文本。按 `f64` 或 `f32` 读时，也接受该类型能精确表示的整数，例如 `17` 和 `9007199254740992` 可读成 `f64`；其他整数，例如 `9007199254740993`，算类型不符。浮点数不会读成整数。数组、映射和字段里的值同样处理。`as` 转换仍然只看值是哪一种。
+
 `JSON.Path` 是 `Array<string | i64>`：string segment 是完整 object key，i64 segment 是 array index。`["user", "profile", "name"]` 表示深层字段；`"user.profile"` 只是一个含点号的 key，不会解析成三段。动态 object key 也可直接使用 `JSON.Object` 的 Map 下标和方法。
 
 <!-- xr-source:example json-boundary-and-path -->
@@ -9094,7 +9096,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `remove(...path)` | 去掉该处的值，返回原来有没有 |
 | `keys()` | 表的键，按文档顺序；其余值为空数组 |
 
-`T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
+`T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。按 `f64` 读时也接受 `f64` 能精确表示的整数，其他整数算类型不符；浮点数不会读成整数。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
 
 `toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
 
@@ -9104,7 +9106,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 文档是一个 `yaml.Value`，它的变体是 `Null`、`Boolean`、`Integer`、`Float`、`String`、`Binary`、`Sequence`、`Mapping`、`Tagged` 和 `Alias`。普通标量按核心模式定类型，映射的键是字符串，重复的键取最后一个值。别名读成锚点的值，一份文档的别名合计最多增加一百万个节点。标签、`?` 键和作键的集合不支持，会报错，所以 `parse` 不产生 `Tagged` 和 `Alias`，这两个变体供 `stringify` 写出。`maxDepth` 是序列和映射最多嵌套几层，超过 256 时按 256。
 
-`read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。
+`read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。按 `f64` 读整数的规则与 TOML 相同。
 
 `yaml.value(x)` 从普通值得到 `yaml.Value`：`bool`、除 `u64` 外的数、`string`、`Array<u8>`（得到 `Binary`）、`yaml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `yaml.Writable`。空值写 `yaml.Value.Null`。`yaml.stringify(value, indent: 2)` 写出一份文档；嵌套超过 256 层，映射的键与值个数不同或有重复的键，标签不是恰好带一个值，标签或锚点名不是一个词时，抛 `YamlError`，行列都是 0。本模块不读写文件，写 `yaml.parse(io.readFile(path))`。
 

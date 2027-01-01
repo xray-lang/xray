@@ -20,7 +20,7 @@ fn verify(root: JSON.Object) {
     print(readRows<Array<Map<string, string>>>(root["strings"])![0]["text"])
     print((try! requireRows<Array<Map<string, bool>>>(document, ["flags"]))[0]["flag"])
     print(JSON.get<Array<Map<string, f64>>>(document, ["floats"])![0]["value"] == 1.25)
-    assert(JSON.get<Array<Map<string, f64>>>(document, ["ints"]) == null)
+    assert(JSON.get<Array<Map<string, f64>>>(document, ["ints"])![0]["value"] == 7.0)
 
     try {
         const unexpected = requireRows<Array<Map<string, i64>>>(document, ["badTail"])

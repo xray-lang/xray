@@ -1,7 +1,7 @@
 import {demand, findValue, read, readObject} from "./nested_integer_materialized_provider"
 
 fn verify() {
-    const doc = try! JSON.parseValue("{\"labels\":[[],[\"雪\",\"a\\u0000b\"]],\"flags\":[[true,false]],\"measurements\":[[-0.0,0.5]],\"bad\":[[0.5],[1]]}")
+    const doc = try! JSON.parseValue("{\"labels\":[[],[\"雪\",\"a\\u0000b\"]],\"flags\":[[true,false]],\"measurements\":[[-0.0,0.5]],\"bad\":[[0.5],[true]]}")
     const names = try! demand<Array<Array<string>>>(doc, ["labels"])
     print(names[1][0])
     print(len(names[1][1]))

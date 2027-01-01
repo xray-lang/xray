@@ -12,7 +12,7 @@ fn reject(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
 
 fn verify() {
     assert(anchor() == 2)
-    const root = try! JSON.parseValue("{\"rates\":{\"负\":-0.0,\"last\":2.5},\"incorrect\":{\"first\":1.0,\"last\":2},\"empty\":{},\"null\":null}")
+    const root = try! JSON.parseValue("{\"rates\":{\"负\":-0.0,\"last\":2.5},\"incorrect\":{\"first\":1.0,\"last\":9007199254740993},\"empty\":{},\"null\":null}")
     const maps = try! requireMap(root, ["rates"])
     print(maps.keys()[0])
     print(maps["负"] == 0.0 && 1.0 / maps["负"] < 0.0)

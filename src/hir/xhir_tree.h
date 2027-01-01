@@ -572,7 +572,6 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_JSON_KIND,          /* what a JSON value holds */
     XR_HIR_LIBRARY_JSON_AS_BOOL,
     XR_HIR_LIBRARY_JSON_AS_I64,
-    XR_HIR_LIBRARY_JSON_AS_F64,
     XR_HIR_LIBRARY_JSON_AS_STRING,
     XR_HIR_LIBRARY_JSON_AS_OBJECT,
     XR_HIR_LIBRARY_EQUAL,       /* same by operator == */

@@ -21,6 +21,7 @@
       "bullets": [
         "Use `JSON.Object` Map methods and subscripts for one-level dynamic keys",
         "Use `JSON.get<T>()`, `JSON.require<T>()`, `JSON.containsPath()`, `JSON.set()`, and `JSON.remove()` with `JSON.Path` for deep access",
+        "Reading a value as `f64` or `f32` also accepts an integer that the type represents exactly; any other integer does not match",
         "Use `JSON.asObject()` / `JSON.asArray()` to unwrap a `JSON.Value` without copying",
         "`JSON.Value` itself has no dot access, subscript, iteration, or `len`"
       ]

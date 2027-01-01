@@ -20,6 +20,14 @@ export fn jsonFloat(text: string) -> f64? {
     return try? jsonParseFloatToken(text)
 }
 
+// A whole number is often written without a fraction. It is read as a float
+// when one holds exactly this integer, so the number never changes.
+export fn jsonWholeFloat(value: i64) throws(JSON.ParseError) -> f64 {
+    const near = value as f64
+    if (near < 9223372036854775808.0 && (near as i64) == value) { return near }
+    throw JSON.ParseError.TypeMismatch
+}
+
 // The nearest f32 of a number that has one.
 export fn jsonNarrowFloat(value: f64) throws(JSON.ParseError) -> f32 {
     const narrow = value as f32

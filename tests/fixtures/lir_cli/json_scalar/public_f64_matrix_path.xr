@@ -1,5 +1,5 @@
 fn verify() {
-    const root = try! JSON.parseValue("{\"outer\":[{\"values\":[[],[-0.0,1.25]],\"bad\":[[2.5],[3]],\"nil\":null}]}")
+    const root = try! JSON.parseValue("{\"outer\":[{\"values\":[[],[-0.0,1.25]],\"bad\":[[2.5],[\"3\"]],\"nil\":null}]}")
     const retained = JSON.get<Array<Array<f64>>>(root, ["outer", 0, "values"])
     print(JSON.get<Array<Array<f64>>>(root, ["outer", 0, "nil"]) == null)
     print(JSON.get<Array<Array<f64>>>(root, ["outer", 0, "bad"]) == null)

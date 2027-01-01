@@ -66,6 +66,8 @@
 
 公开 `JSON.parse<f64>` 对符合 JSON 数字语法的输入按 binary64 的最近值舍入，中点取偶数。正负上溢均报告类型化范围错误。下溢产生的非零次正规数保留其舍入值，舍入到零时保留输入符号。例如，`1e309` 和 `-1e309` 产生范围错误，`1e-400` 得到 `+0.0`，`-1e-400` 得到 `-0.0`。此条款仅规定显式浮点解析。
 
+从已有的值读 `f64` 或 `f32` 时（`decode`、`decodeObject`、`get`、`require`），也接受该类型能精确表示的整数。其他整数与目标类型不符：`decode` 和 `get` 返回 `null`，`require` 抛 `JSON.PathError.TypeMismatch`。浮点数不会读成整数。`as` 转换只看值是哪一种，不受影响。
+
 `JSON.parseValue` 和 `JSON.parseObject` 均声明 `throws(JSON.ParseError)`。每层对象在当前对象范围内按解码后的成员名判重，重复时抛 `DuplicateField`。整数词形进入 `i64`，含小数点或指数的词形进入 `f64`，超出对应类别范围时抛 `OutOfRange`。坏文法抛 `InvalidSyntax`，`JSON.parseObject` 接到可解码的非对象根时抛 `TypeMismatch`。`JSON.isValid` 只检查文法。
 
 公开 `JSON.stringify<T: JSON.Encodable>(value, indent?)` 声明 `throws(JSON.EncodeError)`。任意层的 NaN、正无穷或负无穷均使整次调用抛出 `JSON.EncodeError.NonFiniteNumber`，编码结果在完整成功后才返回。JSON 空值编码为 `null`。有限 `f64` 的文本与 `string(value)` 相同：用最少的有效数字，按位回读得到原值，并保留浮点种类与零符号。十进制指数在 `[-4, 16)` 内时用定点写法，整数值以 `.0` 结尾，其余用指数写法。示例包括 `10.0`、`1000000000000000.0`、`1e+16`、`1e-5`、`0.0` 和 `-0.0`，整数 `1` 编码为 `1`。

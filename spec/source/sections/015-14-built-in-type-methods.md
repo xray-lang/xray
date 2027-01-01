@@ -351,6 +351,8 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
 
+`JSON.decode`、`JSON.decodeObject`、`JSON.get` 和 `JSON.require` 读的是值，不是文本。按 `f64` 或 `f32` 读时，也接受该类型能精确表示的整数，例如 `17` 和 `9007199254740992` 可读成 `f64`；其他整数，例如 `9007199254740993`，算类型不符。浮点数不会读成整数。数组、映射和字段里的值同样处理。`as` 转换仍然只看值是哪一种。
+
 `JSON.Path` 是 `Array<string | i64>`：string segment 是完整 object key，i64 segment 是 array index。`["user", "profile", "name"]` 表示深层字段；`"user.profile"` 只是一个含点号的 key，不会解析成三段。动态 object key 也可直接使用 `JSON.Object` 的 Map 下标和方法。
 
 <!-- xr-source:example json-boundary-and-path -->
@@ -842,6 +844,8 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 The four functions that read a text let at most `maxDepth` arrays and objects nest, 128 by default; a scalar is not a level. They stop at the first `[` or `{` beyond that and throw `JSON.ParseError.MaxDepthExceeded`; only a mistake in the grammar before it is reported first. Reading a `JSON.Value` does not depend on the stack, so `maxDepth` may be any number. A target type that contains itself is read with recursion for each level, and a very large `maxDepth` then needs enough stack. `JSON.isValid` looks at the grammar only and has no limit.
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
+
+`JSON.decode`, `JSON.decodeObject`, `JSON.get` and `JSON.require` read a value instead of a text. Reading one as `f64` or `f32` accepts an integer that the type represents exactly, such as `17` or `9007199254740992` as `f64`. Another integer, such as `9007199254740993`, does not match the type. A float is never read as an integer. The same holds inside arrays, maps and fields. An `as` cast still asks which kind the value is.
 
 `JSON.Path` is `Array<string | i64>`: a string segment is one complete object key, and an i64 segment is an array index. `["user", "profile", "name"]` addresses nested fields; `"user.profile"` is only one key containing dots. A dynamic object key can also use the Map subscript and methods on `JSON.Object` directly.
 

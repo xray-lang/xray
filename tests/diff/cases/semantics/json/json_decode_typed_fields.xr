@@ -22,7 +22,7 @@ print(JSON.decode<User>(
 print(JSON.decode<User>(
           JSON.parseValue("{\"name\":\"Ada\",\"age\":37,\"active\":1,\"score\":9.5}")) == null)
 print(JSON.decode<User>(
-          JSON.parseValue("{\"name\":\"Ada\",\"age\":37,\"active\":true,\"score\":9}")) == null)
+          JSON.parseValue("{\"name\":\"Ada\",\"age\":37,\"active\":true,\"score\":9}"))!.score)
 
 struct Payload {
     payload: JSON.Value

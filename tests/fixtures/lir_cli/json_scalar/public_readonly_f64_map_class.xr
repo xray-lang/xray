@@ -12,7 +12,7 @@ class Window {
 }
 
 fn check() {
-    const root = try! JSON.parseValue("{\"one\":{\"rates\":{\"雪\":-0.0},\"overrides\":{},\"label\":\"first\"},\"bad\":{\"rates\":{\"early\":2.5,\"late\":1},\"label\":\"invalid\"}}")
+    const root = try! JSON.parseValue("{\"one\":{\"rates\":{\"雪\":-0.0},\"overrides\":{},\"label\":\"first\"},\"bad\":{\"rates\":{\"early\":2.5,\"late\":\"1\"},\"label\":\"invalid\"}}")
     const first = try! JSON.require<Window>(root, ["one"])
     print(first.rates.keys()[0])
     print(first.rates["雪"] == 0.0 && 1.0 / first.rates["雪"] < 0.0)

@@ -1348,9 +1348,21 @@ fn _readInt(from: Value) -> i64? {
     return match (from) { Value.Int { value: number } => number, _ => null }
 }
 
+// A whole number is often written without a fraction. It is read as a float
+// when that changes nothing.
 @by_type(_readAs, f64)
 fn _readFloat(from: Value) -> f64? {
-    return match (from) { Value.Float { value: number } => number.value, _ => null }
+    return match (from) {
+        Value.Float { value: number } => number.value,
+        Value.Int { value: number } => _wholeFloat(number),
+        _ => null,
+    }
+}
+
+// The f64 that is this integer, or null when none is.
+fn _wholeFloat(value: i64) -> f64? {
+    const near = value as f64
+    return near < 9223372036854775808.0 && (near as i64) == value ? near : null
 }
 
 @by_type(_readAs, string)

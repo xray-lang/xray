@@ -19,7 +19,7 @@ fn verifyOptionalFloats(root: JSON.Object) {
     print(try! JSON.require<Array<f64>?>(root, ["nil"]) == null)
     const empty = try! JSON.require<Array<f64>?>(root, ["empty"])
     print(empty != null && len(empty!) == 0)
-    try { JSON.require<Array<f64>?>(root, ["integerTail"]) } catch (error: JSON.PathError) {
+    try { JSON.require<Array<f64>?>(root, ["inexactTail"]) } catch (error: JSON.PathError) {
         assert(error == JSON.PathError.TypeMismatch)
         print("optional float mismatch")
     }
@@ -28,7 +28,7 @@ fn verifyOptionalFloats(root: JSON.Object) {
         print("optional float missing")
     }
     print(JSON.value(numbers!))
-    print(JSON.decode<Array<f64>>(root["integerTail"]) == null)
+    print(JSON.decode<Array<f64>>(root["inexactTail"]) == null)
 }
 
 fn verify(root: JSON.Object) {
@@ -80,7 +80,7 @@ verify({
     "empty": JSON.value<Array<JSON.Value>>([]),
     "nil": null,
     "finite": JSON.value<Array<JSON.Value>>([1.25, -0.0, 4.5]),
-    "integerTail": JSON.value<Array<JSON.Value>>([1.25, 4]),
+    "inexactTail": JSON.value<Array<JSON.Value>>([1.25, 9007199254740993]),
     "floatTail": JSON.value<Array<JSON.Value>>([8, 9, 1.0]),
     "nullTail": JSON.value<Array<JSON.Value>>([8, 9, null]),
     "wrongTail": JSON.value<Array<JSON.Value>>(["字" + "符", "雪" + "花", 7])

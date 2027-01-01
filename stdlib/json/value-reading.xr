@@ -2,7 +2,7 @@
 // structs, classes and enums, one for each that a program reads.
 import { jsonAgain, jsonKind, jsonBool, jsonI64, jsonF64, jsonString, jsonArray, jsonObject, jsonOfObject } from "./value"
 import { jsonLocatePath } from "./dynamic-document"
-import { jsonNarrowFloat } from "./float-decoding"
+import { jsonNarrowFloat, jsonWholeFloat } from "./float-decoding"
 import { jsonRunsCode } from "./decoding-order"
 
 @by_type
@@ -63,12 +63,17 @@ fn u8OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> u8 {
 }
 @by_type(jsonFromValue, f64)
 fn f64OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> f64 {
-    if (jsonKind(from) != 3) { throw JSON.ParseError.TypeMismatch }
-    return jsonF64(from)
+    const kind = jsonKind(from)
+    if (kind == 3) { return jsonF64(from) }
+    if (kind == 2) { return jsonWholeFloat(jsonI64(from)) }
+    throw JSON.ParseError.TypeMismatch
 }
 @by_type(jsonFromValue, f32)
 fn f32OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> f32 {
-    return jsonNarrowFloat(f64OfValue(from, strict))
+    const value = f64OfValue(from, strict)
+    const narrow = jsonNarrowFloat(value)
+    if (jsonKind(from) == 2 && (narrow as f64) != value) { throw JSON.ParseError.TypeMismatch }
+    return narrow
 }
 @by_type(jsonFromValue, string)
 fn stringOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> string {
@@ -126,8 +131,9 @@ fn floatsOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Arra
     if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
     var made: Array<f64> = []
     for (item in jsonArray(from)) {
-        if (jsonKind(item) != 3) { throw JSON.ParseError.TypeMismatch }
-        made.push(jsonF64(item))
+        const kind = jsonKind(item)
+        if (kind != 3 && kind != 2) { throw JSON.ParseError.TypeMismatch }
+        made.push(kind == 2 ? jsonWholeFloat(jsonI64(item)) : jsonF64(item))
     }
     return made
 }

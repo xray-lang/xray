@@ -33,12 +33,12 @@ fn verify() {
     assert(JSON.decode<Array<Array<f64>>>(dynamicValue("{\"row\":[1.0]}")) == null)
     assert(JSON.decode<Array<Array<f64>>>(dynamicValue("[[1.0],{}]")) == null)
     assert(JSON.decode<Array<Array<f64>>>(dynamicValue("[[1.0],[true]]")) == null)
-    assert(JSON.decode<Array<Array<f64>>>(dynamicValue("[[1]]")) == null)
+    assert(JSON.decode<Array<Array<f64>>>(dynamicValue("[[1]]"))![0][0] == 1.0)
     const lexical = try! JSON.parse<Array<Array<f64>>>("[[1]]")
     print(lexical[0][0])
 
     var retained = decoded
-    const rejected = JSON.decode<Array<Array<f64>>>(dynamicValue("[[1.25],[2.0,3]]"))
+    const rejected = JSON.decode<Array<Array<f64>>>(dynamicValue("[[1.25],[2.0,false]]"))
     if (rejected != null) { retained = rejected! }
     assert(rejected == null)
     assert(len(retained) == 3)

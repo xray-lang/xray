@@ -27,8 +27,8 @@ fn reading(doc: Value) {
     print(len(doc.read<Array<Value>>("mixed")!), doc.read<Value>("mixed", 2)!.read<i64>(0), doc.read<i64>("mixed", 2, 0))
     print(doc.read<string>("users", 1, "name"), doc.read<i64>("server", "a b", "n"))
 
-    // No conversion happens: another type is no value.
-    print(doc.read<i64>("load") == null, doc.read<f64>("server", "ports", 0) == null, doc.read<string>("born") == null,
+    // Another type is no value.
+    print(doc.read<i64>("load") == null, doc.read<bool>("server", "ports", 0) == null, doc.read<string>("born") == null,
           doc.read<bool>("title") == null, doc.read<toml.DateTime>("title") == null, doc.read<Array<Value>>("title") == null)
     print(doc.read<Array<u8>>("server", "ports") == null, doc.read<Array<u8>>("mixed") == null)
 

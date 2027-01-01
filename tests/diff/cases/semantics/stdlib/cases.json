@@ -465,5 +465,8 @@
   },
   "parallel_plan_function_values": {
     "stdout": "64\n128\n192\n"
+  },
+  "whole_numbers_as_floats": {
+    "stdout": "json toml yaml\n0 0.0 0.0 0.0\n3 3.0 3.0 3.0\n-7 -7.0 -7.0 -7.0\n9007199254740992 9007199254740992.0 9007199254740992.0 9007199254740992.0\n9007199254740994 9007199254740994.0 9007199254740994.0 9007199254740994.0\n-9223372036854775808 -9.223372036854776e+18 -9.223372036854776e+18 -9.223372036854776e+18\n9223372036854774784 9.223372036854775e+18 9.223372036854775e+18 9.223372036854775e+18\n9007199254740993 null null null\n-9007199254740993 null null null\n9223372036854775807 null null null\n5.0 5.0 5 5\nrequired\nwhole [\"4.0\", \"4.0\", \"4.0\"]\nodd [\"another type\", \"another type\", \"another type\"]\ntext [\"another type\", \"another type\", \"another type\"]\nnone [\"nothing\", \"nothing\", \"nothing\"]\ninside other types\n[1.0, 2.5] true\n1.0 2.0 3.0\n1.5 2.5 null\nnull\nnull\nnull\n6.0\nnull\n0.25 2.0\n8.0 2.0\nnull null\n1.5\nunchanged\n9007199254740992.0 true true true true\n"
   }
 }

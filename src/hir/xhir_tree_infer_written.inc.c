@@ -35,7 +35,6 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_JSON_KIND] = {"json/value.xr", "jsonKind"},
     [XR_HIR_LIBRARY_JSON_AS_BOOL] = {"json/value.xr", "jsonBool"},
     [XR_HIR_LIBRARY_JSON_AS_I64] = {"json/value.xr", "jsonI64"},
-    [XR_HIR_LIBRARY_JSON_AS_F64] = {"json/value.xr", "jsonF64"},
     [XR_HIR_LIBRARY_JSON_AS_STRING] = {"json/value.xr", "jsonString"},
     [XR_HIR_LIBRARY_JSON_AS_OBJECT] = {"json/value.xr", "jsonObject"},
 };

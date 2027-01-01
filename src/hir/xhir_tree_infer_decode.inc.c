@@ -266,11 +266,12 @@ static void put_members(HirTyper *t, HirReader *reader) {
 }
 
 /* The kind that a JSON value has for a scalar, which is then taken where it
- * stands. That saves a call for each. */
+ * stands. That saves a call for each. A float has two kinds, as an integer
+ * can be one, so the library reads it. */
 static XrHirLibrary scalar_reader(XrHirTypeId type, uint32_t *kind) {
     static const struct { XrXirType type; uint32_t kind; XrHirLibrary function; } known[] = {
         {XR_XIR_BOOL, 1, XR_HIR_LIBRARY_JSON_AS_BOOL}, {XR_XIR_I64, 2, XR_HIR_LIBRARY_JSON_AS_I64},
-        {XR_XIR_F64, 3, XR_HIR_LIBRARY_JSON_AS_F64}, {XR_XIR_STRING, 4, XR_HIR_LIBRARY_JSON_AS_STRING},
+        {XR_XIR_STRING, 4, XR_HIR_LIBRARY_JSON_AS_STRING},
     };
     for (size_t i = 0; i < sizeof(known) / sizeof(*known); ++i)
         if (is_scalar(type, known[i].type)) {

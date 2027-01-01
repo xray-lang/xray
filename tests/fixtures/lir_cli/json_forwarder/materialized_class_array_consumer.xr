@@ -41,11 +41,11 @@ fn verify() {
     print(current![0].weight)
     print(current![0].sequence)
 
-    rejectLate(first, parcel("bad-weight", weight: "1"))
+    rejectLate(first, parcel("bad-weight", weight: "9007199254740993"))
     rejectLate(first, parcel("bad-part", parts: "[4,8.0]"))
     rejectLate(first, parcel("bad-label", labels: "[\"kept\",false]"))
     rejectLate(first, parcel("bad-flag", flags: "[true,0]"))
-    rejectLate(first, parcel("bad-sample", samples: "[1.0,2]"))
+    rejectLate(first, parcel("bad-sample", samples: "[1.0,false]"))
     const extra = "[" + parcel("bag", extra: ",\"extra\":true") + "]"
     print(readRows(extra, JSON.UnknownFields.Reject) == null)
     print(constructions())

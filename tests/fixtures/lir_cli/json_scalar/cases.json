@@ -45,7 +45,7 @@
     "source_error": ":1:25: error: a JSON path starts at a JSON.Value or a JSON.Object"
   },
   "decode_exact": {
-    "stdout": "policy\ninput\n雪\n17\ntrue\ntrue\n17.25\nfalse\ntrue\n木\nfalse\ntrue\n7\n雪\n雪\ntrue\nobject\n雪\n"
+    "stdout": "policy\ninput\n雪\n17\ntrue\n17.0\ntrue\n17.25\nfalse\ntrue\n木\nfalse\ntrue\n7\n雪\n雪\ntrue\nobject\n雪\n"
   },
   "encode_derived_private_read_reject": {
     "source_error": ":6:38: error: E0377: field 'secret' is private: only 'Account' itself can use it"
@@ -474,7 +474,7 @@
     "stdout": "true\ntrue\nPathError.NotFound\nPathError.TypeMismatch\ntrue\ntrue\n0\n1.25\n"
   },
   "public_float_array_decode": {
-    "stdout": "[-0.0, 1.0, 2.5, -3.125]\n0\ntrue\ntrue\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\nmismatch\nmissing\n-0.0\n"
+    "stdout": "[-0.0, 1.0, 2.5, -3.125]\n0\n[1.0, 2.5, -9007199254740992.0]\ntrue\ntrue\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\ntrue\ntrue\n[-0.0, 1.0, 2.5, -3.125]\nmismatch\nmissing\n-0.0\n"
   },
   "public_float_map_parse": {
     "stdout": "雪\n-0.0\n0.0\n-0.0\n5e-324\ntrue\ntrue\ntrue\ntrue\nParseError.OutOfRange\nParseError.OutOfRange\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.TypeMismatch\nParseError.InvalidSyntax\nParseError.InvalidSyntax\nParseError.DuplicateField\ntrue\ntrue\n0\n-0.25\n-0.0\n"

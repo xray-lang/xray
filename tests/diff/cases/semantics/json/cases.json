@@ -6,7 +6,7 @@
     "stdout": "21\n"
   },
   "json_decode_typed_fields": {
-    "stdout": "false\nAda\n37\ntrue\n9.5\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n4\ntrue\n"
+    "stdout": "false\nAda\n37\ntrue\n9.5\ntrue\ntrue\ntrue\n9.0\nfalse\ntrue\nfalse\n4\ntrue\n"
   },
   "json_document_order_and_size": {
     "stdout": "[] | TypeMismatch | [] {\"m\":[]}\n{} | object of 0 | {} {\"m\":{}}\nnull | TypeMismatch | null {\"m\":null}\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n[true,false,null] | TypeMismatch | [true,false,null] {\"m\":[true,false,null]}\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n{\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]} | object of 3 | {\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]} {\"m\":{\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]}}\n[\"A\\n\\\"\",\"\",\"𝄞中\"] | TypeMismatch | [\"A\\n\\\"\",\"\",\"𝄞中\"] {\"m\":[\"A\\n\\\"\",\"\",\"𝄞中\"]}\nDuplicateField | DuplicateField | DuplicateField\nDuplicateField | DuplicateField | DuplicateField\n{\"a\":{\"a\":1},\"b\":{\"a\":2}} | object of 2 | {\"a\":{\"a\":1},\"b\":{\"a\":2}} {\"m\":{\"a\":{\"a\":1},\"b\":{\"a\":2}}}\nOutOfRange | OutOfRange | OutOfRange\nOutOfRange | OutOfRange | OutOfRange\n[-9223372036854775808,0.0,-0.0] | TypeMismatch | [-9223372036854775808,0.0,-0.0] {\"m\":[-9223372036854775808,0.0,-0.0]}\nDuplicateField | DuplicateField | DuplicateField\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\nInvalidSyntax | InvalidSyntax | InvalidSyntax\n20000 true\n20000 20000\ntrue\ntrue\n"
