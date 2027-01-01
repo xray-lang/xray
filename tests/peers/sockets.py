@@ -9,7 +9,7 @@ from threading import Event
 from time import sleep
 
 from peer import (STEP_SECONDS, Checks, accepted, free_port, ipv6_loopback, listener, partial, read_to_end, receive,
-                  reset_on_close, same)
+                  reset_on_close, same, tcp_server)
 
 CHECKS = Checks()
 LARGE = 16 * 1024 * 1024
@@ -180,9 +180,8 @@ def datagrams(host: str, family: int) -> socket.socket:
 @CHECKS.of("net", workers=(1, 4))
 def datagram_bind(run, workers):
     # The number stays taken for TCP, which says nothing about UDP.
-    port = free_port()
-    with socket.create_server(("127.0.0.1", port)), datagrams(*FAMILIES[0]) as held:
-        same(run("datagram bind", port, held.getsockname()[1], IPV6, workers=workers),
+    with tcp_server() as server, datagrams(*FAMILIES[0]) as held:
+        same(run("datagram bind", server.getsockname()[1], held.getsockname()[1], IPV6, workers=workers),
              "datagram-bind\nmulticast-bind\n")
 
 

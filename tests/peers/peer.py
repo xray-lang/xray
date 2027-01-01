@@ -17,7 +17,7 @@ from typing import Callable, Mapping
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from xraytest import proc  # noqa: E402
-from xraytest.ports import free_port  # noqa: E402
+from xraytest.ports import free_port, tcp_server  # noqa: E402
 from xraytest.products import Checks, same  # noqa: E402
 
 # The VM compiles its program before it dials, on a machine that runs other tests.
@@ -109,4 +109,4 @@ def ipv6_loopback() -> bool:
 
 
 __all__ = ["Checks", "Run", "STEP_SECONDS", "accepted", "free_port", "ipv6_loopback", "listen", "listener",
-           "partial", "read_to_end", "receive", "reset_on_close", "same"]
+           "partial", "read_to_end", "receive", "reset_on_close", "same", "tcp_server"]
