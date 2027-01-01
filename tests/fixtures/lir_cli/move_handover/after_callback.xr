@@ -1,0 +1,48 @@
+// A variable can move once the callbacks that use it are done. Its closures keep
+// a storage of its own, which ends with the scope on every way out.
+fn run(f: fn() -> i64) -> i64 { return f() }
+fn each(f: fn()) { f() }
+fn count(xs: move Array<i64>) -> i64 { return len(xs) }
+
+fn once() {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    const u = move t
+    print(len(u))
+}
+fn named() {
+    var t = [1, 2, 3]
+    const f = fn() -> i64 { return len(t) }
+    print(f())
+    print(count(move t))
+}
+fn grown() {
+    var t = [1]
+    each(fn() { t.push(2) })
+    const u = move t
+    print(len(u))
+}
+fn text() {
+    var t = "ab"
+    t = t + "c"
+    print(run(fn() -> i64 { return len(t) }))
+    const u = move t
+    print(u)
+}
+fn number() {
+    var n = 1
+    each(fn() { n += 2 })
+    const m = move n
+    print(m)
+}
+fn returned() -> Array<i64> {
+    var t = [1, 2, 3, 4]
+    print(run(fn() -> i64 { return len(t) }))
+    return t
+}
+once()
+named()
+grown()
+text()
+number()
+print(len(returned()))

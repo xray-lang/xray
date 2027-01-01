@@ -1,0 +1,12 @@
+// The closure of one turn is called in the next one, after its variable moved.
+fn run() {
+    var size = fn() -> i64 { return 0 }
+    for (i in 0..3) {
+        print(size())
+        var x: Array<i64> = [i]
+        size = fn() -> i64 { return len(x) }
+        const y = move x
+        print(len(y))
+    }
+}
+run()

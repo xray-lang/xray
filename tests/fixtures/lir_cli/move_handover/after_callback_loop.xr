@@ -1,0 +1,36 @@
+// Each turn of a loop has a variable of its own, so the callback of the last
+// turn says nothing about this one.
+fn run(f: fn() -> i64) -> i64 { return f() }
+
+fn turns() {
+    for (var i = 0; i < 3; i++) {
+        var t = [1, 2, i]
+        print(run(fn() -> i64 { return len(t) }))
+        const u = move t
+        print(u[2])
+    }
+}
+fn named() {
+    var i = 0
+    while (i < 2) {
+        var t = [i]
+        var f = fn() -> i64 { return t[0] }
+        print(f())
+        const u = move t
+        print(len(u))
+        i++
+    }
+}
+fn outside() {
+    var t = [1]
+    for (var i = 0; i < 3; i++) {
+        print(run(fn() -> i64 { return len(t) }))
+        var u = move t
+        u.push(i)
+        t = move u
+    }
+    print(len(t))
+}
+turns()
+named()
+outside()

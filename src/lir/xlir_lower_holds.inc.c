@@ -57,7 +57,9 @@ static bool lower_holds_block(LowerFunction *f, uint32_t b, uint8_t *held) {
     memcpy(held, &f->holds[(size_t)b * f->cell_count], f->cell_count);
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        bool ends = op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE;
+        /* The object of a captured variable outlives a move of what it holds. */
+        bool ends = op->op == XR_XIR_RELEASE ||
+            (op->op == XR_XIR_PLACE_TAKE && !lower_boxed(f->owner, source, op->args[0]));
         uint32_t made = lower_value_cell(f, source->parameter_count + i);
         if (tree && lower_unwinds(f->owner, source, op)) changed |= lower_holds_into(f, tree - 1, held);
         for (uint32_t a = 0, count = op->op == XR_XIR_PHI ? 0 : lower_operand_count(f->owner, source, op); a < count; ++a) {

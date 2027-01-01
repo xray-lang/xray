@@ -1,0 +1,80 @@
+// A variable that moved takes a new value, on some ways out of the move only.
+enum Bad { code }
+fn run(f: fn() -> i64) -> i64 { return f() }
+fn may(fails: bool) throws(Bad) { if (fails) { throw Bad.code } }
+
+fn again() {
+    var t = [1, 2]
+    const f = fn() -> i64 { return len(t) }
+    print(f())
+    const u = move t
+    t = [7]
+    print(f())
+    print(len(u))
+}
+fn branch(c: bool) {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    const u = move t
+    if (c) {
+        t = [3]
+        print(len(t))
+    }
+    print(len(u))
+}
+fn one_way(c: bool) {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    if (c) {
+        const u = move t
+        print(len(u))
+    } else {
+        print("kept ${len(t)}")
+    }
+}
+fn thrown(fails: bool) throws(Bad) {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    const u = move t
+    may(fails)
+    t = [1, 2, 3]
+    print(len(t) + len(u))
+}
+fn caught(fails: bool) {
+    try { thrown(fails) } catch (e) { print("caught") }
+}
+fn waits(c: bool) {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    Task.yieldNow()
+    const u = move t
+    Task.yieldNow()
+    if (c) {
+        t = [1]
+        Task.yieldNow()
+        print(len(t))
+    }
+    print(len(u))
+}
+fn endless(started: Sender<bool>) {
+    var t = [1, 2]
+    print(run(fn() -> i64 { return len(t) }))
+    const u = move t
+    _ = started.send(true)
+    while (true) { Task.yieldNow() }
+    print(len(u))
+}
+again()
+branch(true)
+branch(false)
+one_way(true)
+one_way(false)
+caught(true)
+caught(false)
+waits(true)
+waits(false)
+const (started, running) = Channel<bool>(1)
+var task = go endless(started)
+_ = running.recv()
+task.cancel()
+print("end")

@@ -56,8 +56,9 @@ static uint8_t move_after(const InitializationNode *node,uint32_t value,bool cel
     uint32_t count=operand_count(node->function,op,context->module);
     for(uint32_t a=0;a<count;++a) {
         uint32_t id=xr_xir_op_uses_operand_table(op->op)?node->function->operands[op->args[0]+a]:op->args[a];
-        if(move_consumes(context,node->function,op,a)&&(cell?(aliases[id]&1)!=0:id==value))
-            state=cell?(uint8_t)(2u|(state&4u)):0u;
+        if(!move_consumes(context,node->function,op,a)||(cell?!(aliases[id]&1):id!=value))continue;
+        /* A closure keeps what the end of a scope gives up. */
+        state=!cell?0u:move_releases_binding(context->module,node->function,op)?(uint8_t)(state&6u):(uint8_t)(2u|(state&4u));
     }
     return state;
 }
@@ -74,12 +75,16 @@ static uint8_t move_failed(const InitializationNode *node,uint32_t value,bool ce
     }
     return state;
 }
-/* Identity and contained-reference bits are distinct: reading a Cell takes a
+/* What a value has to do with the Cell under test. Reading a Cell takes a
  * logical value snapshot, while a closure inside that value can still capture
- * the Cell itself. Monotone bits describe references, never NoAlias permission. */
+ * the Cell itself. The constructor of the Cell comes before every value made
+ * from it, so a value that only operations made names the newest Cell. What
+ * came out of a place or past a PHI can be older. Monotone bits describe
+ * references, never NoAlias permission. */
+enum {MOVE_ALIAS_CELL=1,MOVE_ALIAS_CAPTURE=2,MOVE_ALIAS_OLDER=4};
 static void move_aliases(const XrXirModule *module,const XrXirFunction *function,
     uint32_t cell,uint8_t *aliases) {
-    aliases[cell]=1;bool changed=true;
+    aliases[cell]=MOVE_ALIAS_CELL;bool changed=true;
     while(changed) {
         changed=false;
         for(uint32_t i=0;i<function->instruction_count;++i) {
@@ -93,16 +98,18 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
                 bits|=aliases[id];
             }
             if(xr_xir_op_writes_binding(function,op)) {
-                uint8_t stored=count>1&&aliases[op->args[1]]?2u:0u;
+                uint8_t stored=count>1&&aliases[op->args[1]]?(uint8_t)(MOVE_ALIAS_CAPTURE|MOVE_ALIAS_OLDER):0u;
                 uint32_t owner=op->args[0];
                 if((aliases[owner]|stored)!=aliases[owner]){aliases[owner]|=stored;changed=true;}
             }
             XrXirPlaceKind place=xr_xir_place_kind(function,destination);
-            if(place!=XR_XIR_PLACE_NONE&&!xr_xir_place_is_binding(place))bits=bits?1u:0u;
+            if(place!=XR_XIR_PLACE_NONE&&!xr_xir_place_is_binding(place))bits=bits?MOVE_ALIAS_CELL:0u;
             else if(op->type==XR_XIR_UNIT||op->type==XR_XIR_STRING||scalar(op->type))bits=0;
-            else if(xr_xir_op_reads_binding(function,op)||op->op==XR_XIR_PLACE_TAKE)bits&=2u;
+            else if(xr_xir_op_reads_binding(function,op)||op->op==XR_XIR_PLACE_TAKE)
+                bits=bits&MOVE_ALIAS_CAPTURE?(uint8_t)(MOVE_ALIAS_CAPTURE|MOVE_ALIAS_OLDER):0u;
+            else if(op->op==XR_XIR_PHI)bits|=bits&MOVE_ALIAS_CAPTURE?MOVE_ALIAS_OLDER:0u;
             else if(!xr_xir_op_borrows_binding(function,op)&&op->op!=XR_XIR_COPY&&op->op!=XR_XIR_OWNED_RETAIN&&op->op!=XR_XIR_VALUE_TAKE&&
-                op->op!=XR_XIR_PHI&&bits)bits=2;
+                bits)bits=(uint8_t)(MOVE_ALIAS_CAPTURE|(bits&MOVE_ALIAS_OLDER));
             if((aliases[destination]|bits)!=aliases[destination]){aliases[destination]|=bits;changed=true;}
         }
     }
@@ -126,7 +133,7 @@ static XrXirStatus move_source(const XrXirFunction *function,uint32_t value,bool
 /* Whether a node's own step takes the owner away on this edge. */
 static bool move_takes(const InitializationNode *node,bool transfer,uint32_t value,bool cell,
     const uint8_t *aliases,VerifyContext *context) {
-    if(!node->op)return false;
+    if(!node->op||node->op->op==XR_XIR_RELEASE)return false;
     for(uint32_t a=0;a<operand_count(node->function,node->op,context->module);++a) {
         if(transfer?!move_consumes(context,node->function,node->op,a):
             !xr_xir_call_consumes(context->module,node->function,node->op,a))continue;
@@ -203,17 +210,18 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         if(!op||(op->op==XR_XIR_RELEASE&&op->immediate)||xr_xir_op_borrows_binding(function,op))continue;
         context->location.instruction=node->instruction;context->location.block=node->block;
         bool write=cell&&xr_xir_op_writes_binding(function,op);
-        bool executing=xr_xir_op_passes_arguments(op->op)||op->op==XR_XIR_CALL_INDIRECT||
-            op->op==XR_XIR_INVOKE_INDIRECT;
-        bool available=(node->state&1u)!=0,captured_unavailable=!available||(node->state&6u)!=0;
+        bool available=(node->state&1u)!=0,captured_unavailable=!available||(node->state&2u)!=0,
+            older_unavailable=captured_unavailable||(node->state&4u)!=0;
         context->location.reason=XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE;
         context->location.related=move+1;
-        if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
-            aliases[(uint32_t)op->immediate])
+        bool indirect=op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT,
+            executing=indirect||xr_xir_op_passes_arguments(op->op);
+        if(cell&&indirect&&aliases[(uint32_t)op->immediate]&&
+            (aliases[(uint32_t)op->immediate]&MOVE_ALIAS_OLDER?older_unavailable:captured_unavailable))
             return move_needed(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,
                 XR_XIR_DIAGNOSTIC_MOVE_CAPTURED,context);
         /* What an indirect call runs is not among its operands. */
-        if(!cell&&!available&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
+        if(!cell&&!available&&indirect&&
             (uint32_t)op->immediate==value) {
             context->location.related=move_reaching(graph,n,value,cell,aliases,move,context)+1;
             return XR_XIR_BAD_VALUE;
@@ -231,7 +239,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
             }
             uint32_t id=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             if(write&&!a)continue;
-            if(cell&&executing&&(aliases[id]&2)&&captured_unavailable&&!((aliases[id]&1)&&!available))
+            if(cell&&executing&&(aliases[id]&MOVE_ALIAS_CAPTURE)&&!((aliases[id]&MOVE_ALIAS_CELL)&&!available)&&
+                (aliases[id]&MOVE_ALIAS_OLDER?older_unavailable:captured_unavailable))
                 return move_needed(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,
                     XR_XIR_DIAGNOSTIC_MOVE_CAPTURED,context);
             if(cell?((aliases[id]&1)&&!available):(!available&&id==value)) {

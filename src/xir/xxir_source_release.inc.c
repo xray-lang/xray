@@ -14,7 +14,9 @@
  *   as code of that scope, so the first recipe outside of it comes after them.
  *   A cancelled wait runs them in its unwind tree. Several waits share a tree,
  *   so it releases what any of them holds. A closure can still use a variable
- *   that it captures when nothing else does, so its scope keeps that one.
+ *   that it captures when nothing else does, so its scope keeps that one. Its
+ *   storage is an owner of its own: a move takes what it holds, and it ends
+ *   with the scope all the same.
  */
 #include "xxir_owner_type.h"
 
@@ -35,11 +37,18 @@ typedef struct SourceOwner {
     SourceExtent extent;
     bool named;         /* A binding of the program. */
     bool cell;          /* A Cell, which a whole write fills again. */
+    bool captured;      /* A Cell that a closure names. */
     bool empty;         /* A field of an object under construction, which its first write fills. */
     bool taken;         /* The last use takes it over. */
     bool shared;        /* A place owned the same object when this one was read. */
     bool reader;        /* It keeps storage that another value owns, and lends nothing. */
 } SourceOwner;
+
+typedef enum SourceAddress {
+    SOURCE_ADDRESS_NONE,
+    SOURCE_ADDRESS_WINDOW, /* A view of a fixed array. */
+    SOURCE_ADDRESS_CLOSURE
+} SourceAddress;
 
 /* A view reads what another value owns, so each use of the view uses the owner. */
 typedef struct SourceLoan {
@@ -86,7 +95,7 @@ typedef struct SourceReleases {
     uint32_t *run;   /* The first later recipe of another full expression, or the end of the block. */
     uint32_t *leave; /* The first later recipe outside of the scope, or the end of the block. */
     uint32_t *wait;  /* The first recipe from here on that a cancellation can end, or the end of the block. */
-    uint32_t *addressed; /* A closure or a fixed window needs this binding's own storage. */
+    uint32_t *addressed; /* A SourceAddress: what needs this binding's own storage. */
     uint32_t *lent;  /* By value: one plus its first loan, or none. */
     SourceLoan *loans;
     uint32_t loan_count, loan_capacity;
@@ -352,13 +361,13 @@ static void source_release_addresses(SourceReleases *r) {
     for (uint32_t i = 0; i < r->body->count; ++i) {
         const XrXirInstruction *op = &r->body->recipes[i].instruction;
         for (uint32_t a = 0; op->op == XR_XIR_FUNCTION_REF && a < op->args[1]; ++a)
-            r->addressed[source_recipe_borrowed(r->ctx, r->body->operands[op->args[0] + a])] = 1;
+            r->addressed[source_recipe_borrowed(r->ctx, r->body->operands[op->args[0] + a])] = SOURCE_ADDRESS_CLOSURE;
         /* Even a fixed array of bytes has a storage lifetime when a view
          * reads its address. The loan keeps it until the last user ends. */
         if (op->op == XR_XIR_RANGE_BORROW && op->args[1] == 3) {
             uint32_t root = r->body->operands[op->args[0]];
-            if (xr_xir_type_is_fixed_array(&r->ctx->types, source_recipe_type(r->ctx, root)))
-                r->addressed[root] = 1;
+            if (!r->addressed[root] && xr_xir_type_is_fixed_array(&r->ctx->types, source_recipe_type(r->ctx, root)))
+                r->addressed[root] = SOURCE_ADDRESS_WINDOW;
         }
     }
 }
@@ -389,7 +398,8 @@ static bool source_release_inventory(SourceReleases *r) {
             if (kind == XR_XIR_OWNER_NONE) continue;
             /* A handler gives the error up as soon as it is done with it. */
             bool caught = (op->type == XR_XIR_ERROR && !cell) || op->op == XR_XIR_ERROR_NARROW;
-            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty, .empty = empty,
+            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty,
+                .captured = cell && r->addressed[id] == SOURCE_ADDRESS_CLOSURE, .empty = empty,
                 .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op),
                 .reader = source_release_views(r, op->type)}, kind);
         }
@@ -654,7 +664,8 @@ static bool source_release_own(SourceReleases *r, uint32_t b, SourceOwner *value
     if (value->bit != SOURCE_RELEASE_NONE) return true;
     bool used = value->last > from;
     if (value->empty && !used) return true;
-    if (used && value->taken) {
+    const bool taken = used && value->taken;
+    if (taken && !value->captured) {
         /* The unwind tree of a wait in front of that use needs it too. */
         if (source_release_waits(r, b, from, value->last - 1) &&
             source_release_kept(r, r->body->blocks[b].block.unwind - 1, value)) value->bit = 0;
@@ -665,7 +676,7 @@ static bool source_release_own(SourceReleases *r, uint32_t b, SourceOwner *value
         (!used || r->write[value->last - 1] <= value->since))
         value->extent = SOURCE_EXTENT_USE;
     uint32_t at = source_release_point(r, b, value, from);
-    if (at != SOURCE_RELEASE_NONE) return source_release_row(r, at, value, false);
+    if (at != SOURCE_RELEASE_NONE) return source_release_row(r, at, value, taken);
     value->bit = 0;
     return true;
 }
@@ -744,8 +755,9 @@ static bool source_release_through(SourceReleases *r, uint32_t b, uint32_t bit, 
     const XrXirBlock *block = &r->body->blocks[b].block;
     const SourceOwner *value = &r->values[r->bits[bit]];
     bool used = value->last > from && value->last <= block->first + block->count;
-    bool taken = used && value->taken;
+    bool taken = used && value->taken && !value->captured;
     uint32_t at = SOURCE_RELEASE_NONE;
+    perhaps |= used && value->taken;
     if (!taken && !source_release_has(r->need, bit) && !source_release_has(r->joined, bit))
         at = source_release_point(r, b, value, from);
     if (source_release_waits(r, b, from, taken ? value->last - 1 : at)) source_release_put(r->stay, bit);

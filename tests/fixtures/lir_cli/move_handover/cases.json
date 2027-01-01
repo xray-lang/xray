@@ -1,4 +1,13 @@
 {
+  "after_callback": {
+    "stdout": "2\n2\n3\n3\n2\n3\nabc\n3\n4\n4\n"
+  },
+  "after_callback_loop": {
+    "stdout": "3\n0\n3\n1\n3\n2\n0\n1\n1\n1\n1\n2\n3\n4\n"
+  },
+  "after_callback_refilled": {
+    "stdout": "2\n1\n2\n2\n1\n2\n2\n2\n2\n2\n2\nkept 2\n2\ncaught\n2\n5\n2\n1\n2\n2\n2\n2\nend\n"
+  },
   "array_to_task": {
     "stdout": "3\n"
   },
