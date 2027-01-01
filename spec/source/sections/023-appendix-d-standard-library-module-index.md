@@ -8,7 +8,7 @@ order: 023
 
 ## 附录 D. 标准库模块索引
 
-完整 25 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
+完整 26 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
 
 | 模块 | 用途 |
 |--|--|
@@ -20,6 +20,7 @@ order: 023
 | `datetime` | 日期时间 |
 | `encoding` | 字符编码转换 |
 | `http` | HTTP/REST |
+| `inbox` | 交给主线程的工作 |
 | `io` | 文件 I/O |
 | `log` | 结构化日志 |
 | `math` | 数学函数 |
@@ -44,7 +45,7 @@ order: 023
 
 ## Appendix D. Standard Library Module Index
 
-The full set of 25 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
+The full set of 26 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
 
 | Module | Purpose |
 |--|--|
@@ -56,6 +57,7 @@ The full set of 25 stdlib modules (native, pure Xray, or mixed) is documented in
 | `datetime` | date and time |
 | `encoding` | character encoding conversion |
 | `http` | HTTP/REST |
+| `inbox` | work handed to the main thread |
 | `io` | file I/O |
 | `log` | structured logging |
 | `math` | math functions |

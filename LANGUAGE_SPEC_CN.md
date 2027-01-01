@@ -4495,7 +4495,7 @@ helper()
 
 - **写法。** `main` 或 `pinned` 紧接在 `fn` 之前，二者只能写一个。`unsafe`、`suspend` 和其他修饰符写在它们前面，如 `export unsafe main fn`。模块级函数、局部函数、class、struct、enum 和接口的方法、`extern "C"` 函数、测试函数和函数类型都可以写；方法带上它们时保留 `fn`，如 `main fn draw() { }`。构造器和字段默认值不能写，它们可以在任何地方运行。
 - **入口。** 程序默认不固定线程，顶层语句可能在等待之后换到另一条线程，`Task.isMain()` 为 `false`。在入口文件的首个导入或声明之前单独写一行 `@entry(main)`，顶层语句就在主线程上运行。这一行只能写一次，只能写在入口文件里，库文件中写它报 `E0338`。它不改变文件里各个函数的要求。
-- **启动主线程任务。** 只有主线程上的代码可以写 `go(main)`。主线程以外的任务需要主线程做事时，用 Channel 把数据交给主线程上的接收者。`go(main)` 的实参留在主线程上，因此可以传入普通的可变对象和任何函数值，不要求 Sendable。`go(main)` 的函数同样不能使用外层的 `var`（§5.2.8）。
+- **启动主线程任务。** 只有主线程上的代码可以写 `go(main)`。主线程以外的任务需要主线程做事时，用 Channel 把数据交给主线程上的接收者，或者用 `inbox` 事先登记的处理函数（§10.14）。`go(main)` 的实参留在主线程上，因此可以传入普通的可变对象和任何函数值，不要求 Sendable。`go(main)` 的函数同样不能使用外层的 `var`（§5.2.8）。
 - **函数值。** 要求少的函数可以用在允许要求更多的地方：`fn` 可以当作 `pinned fn` 或 `main fn`，`pinned fn` 可以当作 `main fn`；反过来不行。把 `main fn` 存进普通函数类型的变量、字段或容器，或者传给 `escaping fn` 参数，都报 `E0338`。
 - **借出的回调。** 不逃逸的参数只在本次调用期间运行，类型上没有写线程要求时，它在调用者的线程上运行。因此主线程上的代码可以把 `main fn` 传给 `items.forEach(...)` 这样的普通函数，写在这个位置的匿名函数也可以调用 `main fn`。`sendable fn` 参数可能在其他线程上运行，不适用这一条。
 - **覆写与实现。** 覆写的方法、实现接口的方法不能比原来的声明要求更多，否则报 `E0374`。原来的声明写了 `main fn` 时，实现可以是 `fn`、`pinned fn` 或 `main fn`。
@@ -7839,6 +7839,60 @@ eu idle
 ```
 <!-- /xr-source -->
 
+### 10.14 交给主线程的工作：`inbox`
+
+窗口、对话框或程序本身拥有一个 `Inbox`，在主线程上登记怎样处理送来的值。其他任务只拿到交值的端点，拿不到处理函数，也拿不到它用到的对象。需显式 `import { Inbox } from inbox`。
+
+<!-- xr-source:example coro-inbox -->
+```xray @run
+@entry(main)
+import { AskResult, Inbox } from inbox
+
+class Output { lines: Array<string> = [] }
+
+const inbox = Inbox()
+const output = Output()
+const lines = inbox.onMessage<string>(64, fn(text) { output.lines.push(text) })
+const progress = inbox.onLatest<i64>(fn(percent) { output.lines.push("${percent}%") })
+const confirm = inbox.onRequest<string, bool>(8, fn(path) { return path != "keep.txt" })
+
+fn work(lines: Sender<string>) -> i64 {
+    _ = lines.send("first")
+    _ = lines.send("second")
+    return 2
+}
+print(await go work(lines))
+
+_ = progress.publish(10)
+_ = progress.publish(90)
+print(match (confirm.ask("keep.txt")) {
+    AskResult.Answered { value } => value,
+    _ => false,
+})
+
+inbox.close()
+print(lines.isClosed(), progress.isClosed())
+```
+```output
+2
+false
+true true
+```
+<!-- /xr-source -->
+
+| 登记 | 得到 | 登记有效期间 |
+|--|--|--|
+| `onMessage<T>(capacity, handler)` | `Sender<T>` | 按到达顺序逐个处理；最多 `capacity` 个在等，满了以后发送者等待 |
+| `onLatest<T>(handler)` | `Latest<T>` | 只留一个在等的值，新发布的取代旧的，最后一次发布总会送到 |
+| `onRequest<Q, R>(capacity, handler)` | `Requests<Q, R>` | 按到达顺序逐个回答，处理函数的返回值就是回答 |
+
+- **谁能做什么。** `onMessage`、`onLatest`、`onRequest` 和 `close` 是 `main fn`；三种端点是 Sendable，可以交给任何任务。`T`、`Q`、`R` 须 Sendable 并可复制。
+- **处理函数。** 类型是 `escaping suspend main fn`：在主线程上运行，可以等待，可以改主线程的对象，不能抛出错误。同一个登记同时只运行一个处理函数，它等待时后面的值排队，其他登记照常进行。处理函数不能等待自己所在登记的新请求，那样报 `E0701`。
+- **`publish(value)`。** 从不等待，得到 `SendResult<T>`。发送成功只表示值已交出，不表示已经处理，这三种端点都一样。
+- **`ask(question)`。** 等待排队和回答，得到 `AskResult<Q, R>`：`Answered { value }` 是处理函数的返回值；`Closed { question }` 表示关闭前没有收下，问题原样退回；`Abandoned` 表示收下后、回答前关闭了，处理函数可能已经开始。提问的任务在处理开始前被取消时，这个问题跳过。
+- **关闭。** `close()` 立即生效：不再开始任何处理，还在等的值释放，等位置的发送者拿回自己的值，正在等待的处理函数在那里取消并运行它的 `defer`。处理函数可以关闭运行它的 `Inbox`，自己继续到下一个挂起点。关闭以后再登记，得到的端点一开始就是关闭的。处理函数另外启动的任务不受影响。
+- **有效期。** 登记随 `Inbox` 结束，与谁还留着端点无关。最后一个发送端释放后，处理完已经收下的值，那个登记也结束。登记不会让程序继续运行：其他任务都结束后，程序照常退出。
+
 ---
 
 ## 11. 模块系统 (Modules)
@@ -8810,9 +8864,9 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 > MCP knowledge 和 API inventory 使用 source-derived inventory。
 > 详见 [附录 D stdlib 模块索引](#d-stdlib-模块索引)。
 
-> **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.xr`）：
+> **真实 stdlib 模块清单**（26 个，源码：`stdlib/<module>/*.xr`）：
 >
-> `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`runtime`、`sync`、`sys`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
+> `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`inbox`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`runtime`、`sync`、`sys`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
 > 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`Channel`、`OsCondvar`、`TestFailure`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
 
@@ -8939,6 +8993,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `log` | `debug` / `info` / `warn` / `error`、`enabled(level)`；上下文键 `log.level`（默认 `LogLevel.Info`）、`log.format`（默认 `LogFormat.Text`）、`log.sink`（默认 `log.Sink.stderr()`，另有 `Sink.stdout()` 与 `Sink.file(path)`）、`log.fields`（默认没有字段），用 `provide` 为一个块和其中启动的任务设定，见 §10.13；一条记录同步写成一行，带 UTC 时间，模块没有可改的全局设置；`Logger(fields)` 只绑定字段，其余取写记录处的设置；`Logger` 与 `Fields` 的 `with(fields)` 得到字段更多的新值。同名字段后写的生效，次序是 `log.fields`、`Logger`、这次调用 |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()` |
+| `inbox` | 交给主线程的工作：`Inbox` 的 `onMessage` / `onLatest` / `onRequest` / `close` / `isClosed`，端点 `Sender<T>`、`Latest<T>` 与 `Requests<Q, R>`，回答 `AskResult<Q, R>`；规则见 §10.14 |
 | `sync` | 协程域同步：`Mutex<T>` 的 `lock` / `tryLock` / `snapshot` / `exchange`，`RwLock<T>` 的 `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange`，`Once` `Barrier` `Condvar` `CachePadded` 等，`fence(order: Ordering)` 是单独的内存屏障；需显式 `import sync`；锁的规则见 §10.9 |
 | `sys` | OS / 线程底层接口：编译器定义的 `sys.Thread.spawn(body)`，以及 `ThreadLocal`、`OsMutex` `OsRwLock` `OsCondvar` `OsBarrier` `OsOnce`、`Dylib`、`threadYield()`、`pinToCpu()`、`onSignal()`；子进程和管道在 `os` 中；主机 CPU 拓扑统一使用 `os.cpuCount()`，协程友好延时统一使用 `time.sleep(ms)` |
 
@@ -11088,7 +11143,7 @@ PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panic
 
 ## 附录 D. 标准库模块索引
 
-完整 25 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
+完整 26 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
 
 | 模块 | 用途 |
 |--|--|
@@ -11100,6 +11155,7 @@ PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panic
 | `datetime` | 日期时间 |
 | `encoding` | 字符编码转换 |
 | `http` | HTTP/REST |
+| `inbox` | 交给主线程的工作 |
 | `io` | 文件 I/O |
 | `log` | 结构化日志 |
 | `math` | 数学函数 |

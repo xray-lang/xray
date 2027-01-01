@@ -1,0 +1,65 @@
+// A request gets the handler's answer, or learns that none comes.
+@entry(main)
+import { AskResult, Inbox, Requests } from inbox
+import { Semaphore } from sync
+
+enum Choice { Yes, No, Refused { reason: string } }
+
+fn show(result: AskResult<string, Choice>) -> string {
+    return match (result) {
+        AskResult.Answered { value } => match (value) {
+            Choice.Yes => "yes",
+            Choice.No => "no",
+            Choice.Refused { reason } => "refused: " + reason,
+        },
+        AskResult.Closed { question } => "closed before " + question,
+        AskResult.Abandoned => "abandoned",
+    }
+}
+fn ask(confirm: Requests<string, Choice>, question: string) -> string { return show(confirm.ask(question)) }
+
+class Dialog {
+    asked: Array<string> = []
+}
+
+const inbox = Inbox()
+const dialog = Dialog()
+const began = Semaphore(0)
+const goOn = Semaphore(0)
+const confirm = inbox.onRequest<string, Choice>(2, fn(question) {
+    dialog.asked.push(question)
+    if (question.startsWith("wait")) {
+        began.release()
+        defer { dialog.asked.push("left " + question) }
+        goOn.acquire()
+    }
+    return question == "a" ? Choice.Yes : question == "b" ? Choice.No : Choice.Refused{ reason: question }
+})
+
+print(await go ask(confirm, "a"), await go ask(confirm, "b"), await go ask(confirm, "c"))
+
+// The main thread may ask as well: the handler runs while it waits.
+print(ask(confirm, "a"))
+
+// Answers go to the task that asked, in whatever order the tasks run.
+print(Task.all([go ask(confirm, "x"), go ask(confirm, "y"), go ask(confirm, "z"), go ask(confirm, "a")]))
+
+// A task that stops waiting takes its question back unless the handler began.
+const slow = go ask(confirm, "wait 1")
+began.acquire()
+const given = go(main) ask(confirm, "given up")
+Task.yieldNow()
+given.cancel()
+_ = given.awaitResult()
+goOn.release()
+print(await slow)
+print(await go ask(confirm, "b"))
+
+// Closing ends the handler that runs, the question that waits and later ones.
+const running = go ask(confirm, "wait 2")
+began.acquire()
+const waiting = go(main) ask(confirm, "queued")
+Task.yieldNow()
+inbox.close()
+print(await running, "|", await waiting, "|", await go ask(confirm, "late"))
+print(dialog.asked.filter(text => text != "x" && text != "y" && text != "z"))

@@ -1,0 +1,12 @@
+// A handler that asks its own registration waits for itself.
+@entry(main)
+import { AskResult, Inbox, Requests } from inbox
+class Self { requests: Requests<i64, i64>? = null }
+fn ask(requests: Requests<i64, i64>?, n: i64) -> i64 {
+    if (requests == null) { return -2 }
+    return match (requests.ask(n)) { AskResult.Answered { value } => value, _ => -1 }
+}
+const inbox = Inbox()
+const self = Self()
+self.requests = inbox.onRequest<i64, i64>(1, fn(n) { return ask(self.requests, n + 1) })
+print(ask(self.requests, 1))

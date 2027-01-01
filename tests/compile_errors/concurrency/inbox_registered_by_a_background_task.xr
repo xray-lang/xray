@@ -1,0 +1,3 @@
+// Only the main thread registers what runs on the main thread.
+import { Inbox } from inbox
+fn register(inbox: Inbox) -> Sender<i64> { return inbox.onMessage<i64>(1, fn(n) { print(n) }) }

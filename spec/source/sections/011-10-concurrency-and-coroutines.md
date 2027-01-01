@@ -760,6 +760,60 @@ eu req-7
 eu idle
 ```
 <!-- /xr-source -->
+
+### 10.14 交给主线程的工作：`inbox`
+
+窗口、对话框或程序本身拥有一个 `Inbox`，在主线程上登记怎样处理送来的值。其他任务只拿到交值的端点，拿不到处理函数，也拿不到它用到的对象。需显式 `import { Inbox } from inbox`。
+
+<!-- xr-source:example coro-inbox -->
+```xray @id=coro-inbox @run
+@entry(main)
+import { AskResult, Inbox } from inbox
+
+class Output { lines: Array<string> = [] }
+
+const inbox = Inbox()
+const output = Output()
+const lines = inbox.onMessage<string>(64, fn(text) { output.lines.push(text) })
+const progress = inbox.onLatest<i64>(fn(percent) { output.lines.push("${percent}%") })
+const confirm = inbox.onRequest<string, bool>(8, fn(path) { return path != "keep.txt" })
+
+fn work(lines: Sender<string>) -> i64 {
+    _ = lines.send("first")
+    _ = lines.send("second")
+    return 2
+}
+print(await go work(lines))
+
+_ = progress.publish(10)
+_ = progress.publish(90)
+print(match (confirm.ask("keep.txt")) {
+    AskResult.Answered { value } => value,
+    _ => false,
+})
+
+inbox.close()
+print(lines.isClosed(), progress.isClosed())
+```
+```output
+2
+false
+true true
+```
+<!-- /xr-source -->
+
+| 登记 | 得到 | 登记有效期间 |
+|--|--|--|
+| `onMessage<T>(capacity, handler)` | `Sender<T>` | 按到达顺序逐个处理；最多 `capacity` 个在等，满了以后发送者等待 |
+| `onLatest<T>(handler)` | `Latest<T>` | 只留一个在等的值，新发布的取代旧的，最后一次发布总会送到 |
+| `onRequest<Q, R>(capacity, handler)` | `Requests<Q, R>` | 按到达顺序逐个回答，处理函数的返回值就是回答 |
+
+- **谁能做什么。** `onMessage`、`onLatest`、`onRequest` 和 `close` 是 `main fn`；三种端点是 Sendable，可以交给任何任务。`T`、`Q`、`R` 须 Sendable 并可复制。
+- **处理函数。** 类型是 `escaping suspend main fn`：在主线程上运行，可以等待，可以改主线程的对象，不能抛出错误。同一个登记同时只运行一个处理函数，它等待时后面的值排队，其他登记照常进行。处理函数不能等待自己所在登记的新请求，那样报 `E0701`。
+- **`publish(value)`。** 从不等待，得到 `SendResult<T>`。发送成功只表示值已交出，不表示已经处理，这三种端点都一样。
+- **`ask(question)`。** 等待排队和回答，得到 `AskResult<Q, R>`：`Answered { value }` 是处理函数的返回值；`Closed { question }` 表示关闭前没有收下，问题原样退回；`Abandoned` 表示收下后、回答前关闭了，处理函数可能已经开始。提问的任务在处理开始前被取消时，这个问题跳过。
+- **关闭。** `close()` 立即生效：不再开始任何处理，还在等的值释放，等位置的发送者拿回自己的值，正在等待的处理函数在那里取消并运行它的 `defer`。处理函数可以关闭运行它的 `Inbox`，自己继续到下一个挂起点。关闭以后再登记，得到的端点一开始就是关闭的。处理函数另外启动的任务不受影响。
+- **有效期。** 登记随 `Inbox` 结束，与谁还留着端点无关。最后一个发送端释放后，处理完已经收下的值，那个登记也结束。登记不会让程序继续运行：其他任务都结束后，程序照常退出。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -1521,4 +1575,58 @@ eu req-7
 eu idle
 ```
 <!-- /xr-source -->
+
+### 10.14 Work handed to the main thread: `inbox`
+
+A window, a dialog or the program itself owns an `Inbox` and registers on the main thread what it does with the values that arrive. Other tasks only get an endpoint to hand values over, and neither the handler nor the objects that it uses. It needs `import { Inbox } from inbox`.
+
+<!-- xr-source:example coro-inbox -->
+```xray @id=coro-inbox @run
+@entry(main)
+import { AskResult, Inbox } from inbox
+
+class Output { lines: Array<string> = [] }
+
+const inbox = Inbox()
+const output = Output()
+const lines = inbox.onMessage<string>(64, fn(text) { output.lines.push(text) })
+const progress = inbox.onLatest<i64>(fn(percent) { output.lines.push("${percent}%") })
+const confirm = inbox.onRequest<string, bool>(8, fn(path) { return path != "keep.txt" })
+
+fn work(lines: Sender<string>) -> i64 {
+    _ = lines.send("first")
+    _ = lines.send("second")
+    return 2
+}
+print(await go work(lines))
+
+_ = progress.publish(10)
+_ = progress.publish(90)
+print(match (confirm.ask("keep.txt")) {
+    AskResult.Answered { value } => value,
+    _ => false,
+})
+
+inbox.close()
+print(lines.isClosed(), progress.isClosed())
+```
+```output
+2
+false
+true true
+```
+<!-- /xr-source -->
+
+| Registration | Gives | While it lasts |
+|--|--|--|
+| `onMessage<T>(capacity, handler)` | `Sender<T>` | handles the values one by one in the order of arrival; `capacity` of them can wait, and then a sender waits |
+| `onLatest<T>(handler)` | `Latest<T>` | keeps one waiting value, which a new one replaces; the last one published always arrives |
+| `onRequest<Q, R>(capacity, handler)` | `Requests<Q, R>` | answers one by one in the order of arrival with what the handler returns |
+
+- **Who may do what.** `onMessage`, `onLatest`, `onRequest` and `close` are `main fn`. The three endpoints are Sendable, so every task may have them. `T`, `Q` and `R` have to be Sendable and copyable.
+- **Handlers.** Their type is `escaping suspend main fn`: they run on the main thread, may wait, may change the objects of the main thread and may not throw. One handler of a registration runs at a time. While it waits, the values after it queue and other registrations go on. A handler cannot wait for a new request of its own registration, which ends with `E0701`.
+- **`publish(value)`** never waits and gives a `SendResult<T>`. That a value was sent says that it was handed over and not that it was handled, which holds for all three endpoints.
+- **`ask(question)`** waits for a place and for the answer and gives an `AskResult<Q, R>`: `Answered { value }` with what the handler returned, `Closed { question }` with the question when the Inbox closed before it took it, and `Abandoned` when it closed before the handler returned, which may have begun. A question whose task is cancelled before the handler begins is skipped.
+- **Closing.** `close()` takes effect at once: no handler begins any more, the values that wait are released, a sender that waits for a place gets its value back, and a handler that waits is cancelled there and runs its `defer`. A handler may close the `Inbox` that runs it and goes on to its next suspension point. What is registered afterwards has an endpoint that is closed from the start. Tasks that a handler started go on.
+- **Lifetime.** A registration ends with its `Inbox`, whoever still keeps an endpoint. When its last sender is released it handles what it has taken and ends as well. A registration does not keep the program running: once all other tasks have ended, the program exits as usual.
 <!-- /xr-spec:en -->

@@ -1,0 +1,5 @@
+{
+  "module": "inbox",
+  "summary": "Work that other tasks hand to the main thread",
+  "lead": "Work that other tasks hand to an object of the main thread. `Inbox()` belongs to a window, a dialog or the program. On the main thread, `onMessage<T>(capacity, handler)` gives a `Sender<T>` whose values are handled one by one, `onLatest<T>(handler)` gives a `Latest<T>` whose `publish` never waits and replaces the value that waits, and `onRequest<Q, R>(capacity, handler)` gives a `Requests<Q, R>` whose `ask` returns what the handler returned. The endpoints may go to every task. The handlers run on the main thread, may wait and may not throw.\n\n`close()` ends every registration at once: waiting values are dropped and handlers that wait are cancelled. A registration also ends with its `Inbox`, whoever still keeps an endpoint."
+}

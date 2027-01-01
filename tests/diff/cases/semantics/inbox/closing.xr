@@ -1,0 +1,143 @@
+// Closing takes effect at once, wherever the handlers are.
+@entry(main)
+import { Inbox } from inbox
+import { Semaphore } from sync
+
+class Notes {
+    lines: Array<string> = []
+}
+// Tells through its channel when the last reference to it is gone.
+class Parcel implements Sendable {
+    const name: string
+    private const _gone: Sender<bool>
+    init(name: string, gone: Sender<bool>) { this.name = name; this._gone = gone }
+}
+fn parcel(name: string) -> (Parcel, Receiver<bool>) {
+    const (gone, released) = Channel<bool>(0)
+    return (Parcel(name, gone), released)
+}
+fn post(out: Sender<Parcel>, item: Parcel) -> string {
+    return match (out.send(item)) { SendResult.Sent => "sent", SendResult.Closed { value } => "back: " + value.name }
+}
+
+const notes = Notes()
+
+// Before the handler begins: the messages are dropped, each of them once.
+main fn beforeTheFirst() {
+    const inbox = Inbox()
+    const out = inbox.onMessage<Parcel>(2, fn(item) { notes.lines.push("handled " + item.name) })
+    const (first, firstGone) = parcel("first")
+    const (second, secondGone) = parcel("second")
+    print(post(out, first), post(out, second))
+    inbox.close()
+    print(firstGone.isClosed(), secondGone.isClosed())
+    Task.yieldNow()
+    print(notes.lines, inbox.isClosed(), out.isClosed())
+    print(post(out, first))
+}
+beforeTheFirst()
+
+// A handler that waits leaves at that place; what it put off still runs.
+main fn whileWaiting() {
+    const inbox = Inbox()
+    const began = Semaphore(0)
+    const never = Semaphore(0)
+    const left = Semaphore(0)
+    const out = inbox.onMessage<string>(4, fn(text) {
+        defer { notes.lines.push("left " + text); left.release() }
+        began.release()
+        never.acquire()
+        notes.lines.push("not reached")
+    })
+    _ = out.send("one")
+    _ = out.send("two")
+    began.acquire()
+    inbox.close()
+    left.acquire()
+    Task.yieldNow()
+    print(notes.lines)
+    notes.lines.clear()
+}
+whileWaiting()
+
+// The handler closes the Inbox that runs it and goes on to its next wait.
+// The handler of another registration waits already, and a message behind it.
+main fn fromTheHandler() {
+    const inbox = Inbox()
+    const began = Semaphore(0)
+    const never = Semaphore(0)
+    const left = Semaphore(0)
+    const out = inbox.onMessage<string>(4, fn(text) {
+        defer { left.release() }
+        inbox.close()
+        notes.lines.push("closed by " + text)
+        Task.yieldNow()
+        notes.lines.push("not reached")
+    })
+    const other = inbox.onMessage<string>(4, fn(text) {
+        defer { left.release() }
+        began.release()
+        never.acquire()
+        notes.lines.push("other " + text)
+    })
+    _ = other.send("two")
+    _ = other.send("three")
+    began.acquire()
+    _ = out.send("one")
+    _ = out.send("four")
+    left.acquire()
+    left.acquire()
+    Task.yieldNow()
+    print(notes.lines, out.isClosed(), other.isClosed())
+    notes.lines.clear()
+}
+fromTheHandler()
+
+// A sender that waits for a place gets its message back.
+main fn withAWaitingSender() {
+    const inbox = Inbox()
+    const began = Semaphore(0)
+    const never = Semaphore(0)
+    const out = inbox.onMessage<Parcel>(0, fn(item) { began.release(); never.acquire() })
+    const (first, firstGone) = parcel("first")
+    const (second, secondGone) = parcel("second")
+    print(post(out, first))
+    began.acquire()
+    const sender = go post(out, second)
+    Task.yieldNow()
+    inbox.close()
+    print(await sender)
+    inbox.close()          // Once is enough
+}
+withAWaitingSender()
+
+// A new registration has nothing to do with the closed one.
+main fn again() {
+    const handled = Semaphore(0)
+    var inbox = Inbox()
+    const old = inbox.onMessage<string>(1, fn(text) { notes.lines.push("old " + text) })
+    inbox.close()
+    const late = inbox.onMessage<string>(1, fn(text) { notes.lines.push("late " + text) })
+    inbox = Inbox()
+    const out = inbox.onMessage<string>(1, fn(text) { notes.lines.push("new " + text); handled.release() })
+    _ = old.send("a"); _ = late.send("b"); _ = out.send("c")
+    handled.acquire()
+    print(old.isClosed(), late.isClosed(), out.isClosed(), notes.lines)
+    notes.lines.clear()
+    inbox.close()
+}
+again()
+
+// Work that a handler started for somebody else goes on.
+fn save(text: string, saved: Sender<string>) {
+    for (i in 0..3) { Task.yieldNow() }
+    _ = saved.send("saved " + text)
+}
+main fn independentWork() {
+    const inbox = Inbox()
+    const (saved, results) = Channel<string>(1)
+    const out = inbox.onMessage<string>(1, fn(text) { go save(text, saved); inbox.close() })
+    _ = out.send("report")
+    print(results.recvOr("lost"))
+}
+independentWork()

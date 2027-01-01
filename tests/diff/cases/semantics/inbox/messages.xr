@@ -1,0 +1,54 @@
+// Several tasks send; the handler runs on the main thread, one message after
+// the other, and changes an object that stays there.
+@entry(main)
+import { Inbox } from inbox
+import { Semaphore } from sync
+
+class Log {
+    lines: Array<string> = []
+    running: i64 = 0
+    most: i64 = 0
+}
+
+fn send(out: Sender<string>, name: string, count: i64) -> i64 {
+    var sent = 0
+    for (i in 0..count) {
+        match (out.send("${name}${i}")) { SendResult.Sent => { sent += 1 }, SendResult.Closed { value } => { return sent } }
+    }
+    return sent
+}
+
+const inbox = Inbox()
+const log = Log()
+const (done, finished) = Channel<bool>(1)
+const lines = inbox.onMessage<string>(3, fn(text) {
+    log.running += 1
+    if (log.running > log.most) { log.most = log.running }
+    if (len(text) == 2 && text.endsWith("3")) { Task.yieldNow() }
+    log.lines.push(text)
+    log.running -= 1
+    if (len(log.lines) == 30) { _ = done.trySend(Task.isMain()) }
+})
+print(lines.capacity)
+
+const senders = [go send(lines, "a", 10), go send(lines, "b", 10), go send(lines, "c", 10)]
+print(Task.all(senders))
+print(finished.recvOr(false), log.most)
+for (name in ["a", "b", "c"]) {
+    print(log.lines.filter(line => line.startsWith(name)))
+}
+
+// An accepted message is not yet a handled one, whatever the capacity.
+const goOn = Semaphore(0)
+const handled = Semaphore(0)
+const counts = inbox.onMessage<i64>(1, fn(n) {
+    goOn.acquire()
+    log.lines = ["${n}"]
+    handled.release()
+})
+_ = counts.send(7)
+print(len(log.lines))
+goOn.release()
+handled.acquire()
+print(log.lines)
+inbox.close()

@@ -1,0 +1,7 @@
+// Nobody waits for a handler, so it has to deal with its errors itself.
+@entry(main)
+import { Inbox } from inbox
+enum Bad { Value }
+fn check(n: i64) throws(Bad) { if (n < 0) { throw Bad.Value } }
+const inbox = Inbox()
+const numbers = inbox.onMessage<i64>(1, fn(n) { check(n) })

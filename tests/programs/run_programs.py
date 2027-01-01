@@ -18,6 +18,8 @@ built the way `xray build` builds it, many programs to one executable.
   set_env, unset_env        Environment variables to set and to remove.
   stdout_pattern            A regular expression for the whole output, where the order
                             of tasks shows in it.
+  stderr_pattern            The same for the error output, where a place in the library
+                            would change with every edit there.
   arguments                 Arguments of the program.
   stdin                     Its input; empty unless stated.
   stdin_hex, stdout_hex     Input and output that are no text.
@@ -93,7 +95,8 @@ WAITS = re.compile(r"\b(?:go|await|select|Task|yield|produce|merge|parallel|spaw
 KEYS = {"exit", "stdout", "stderr", "stdout_utf8", "stderr_utf8", "stdout_posix_utf8", "stdout_windows_utf8",
         "source", "source_error", "lowering_error", "set_env", "unset_env", "arguments", "stdlib_module", "library_copy",
         "c_count", "trace", "record_times", "files", "final", "seed_hex", "final_hex", "absent", "directory",
-        "directory_link", "temp_directories", "udp_peer", "stdin", "stdin_hex", "stdout_hex", "posix", "stdout_pattern"}
+        "directory_link", "temp_directories", "udp_peer", "stdin", "stdin_hex", "stdout_hex", "posix", "stdout_pattern",
+        "stderr_pattern"}
 RECORD_TIME = re.compile(rb"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 # The runtime warns when a step still runs 100 ms after its cancellation. More threads
 # than processors run here, so even a short step can take that long. It is advice to
@@ -329,6 +332,9 @@ class Suite:
         if "stdout_pattern" in spec:
             pattern = spec["stdout_pattern"].encode("utf-8")
             output = stdout if re.fullmatch(pattern, stdout) else b"a match of " + pattern
+        if "stderr_pattern" in spec:
+            pattern = spec["stderr_pattern"].encode("utf-8")
+            errors = got[2] if re.fullmatch(pattern, got[2], re.S) else b"a match of " + pattern
         want = (spec.get("exit", 0), output, errors)
         problems += [f"{name}\n  got  {actual!r}\n  want {stated!r}"
                      for name, actual, stated in zip(("exit", "stdout", "stderr"), got, want) if actual != stated]

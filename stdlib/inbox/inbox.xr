@@ -1,0 +1,177 @@
+// inbox — work that other tasks hand to an object of the main thread.
+//
+// A window, a dialog or the program itself owns an Inbox and registers there
+// what it does with the values that arrive. Other tasks only get an endpoint to
+// hand values over. The handlers and everything that they use stay on the main
+// thread, and one handler of a registration runs at a time.
+//
+// A registration lasts as long as its Inbox, whoever still keeps an endpoint.
+// Closing the Inbox takes effect at once: no handler begins any more, the
+// values that wait are dropped, and the handlers that wait for something are
+// cancelled there.
+
+// What the registrations of an Inbox share. They keep this and not the Inbox,
+// so the Inbox goes away with its owner.
+class _Registrations {
+    open: bool = true
+    next: i64 = 0
+    // By number, what ends each registration.
+    stops: Map<i64, main fn()> = {}
+
+    main fn close() {
+        this.open = false
+        const stops = this.stops
+        this.stops = {}
+        for (_, stop in stops) { stop() }
+    }
+}
+
+// Ends the registrations of an Inbox that went away without `close`.
+main fn _closeWhenReleased(owner: move Receiver<bool>, registrations: _Registrations) {
+    owner.recv()
+    registrations.close()
+}
+
+main fn _serve<T: Sendable & Copyable>(values: move Receiver<T>, registrations: _Registrations, number: i64,
+    handler: escaping suspend main fn(T)) {
+    defer { registrations.stops.delete(number) }
+    for (value in values) {
+        // The Inbox can close between the arrival of a value and this line.
+        if (!registrations.open) { return }
+        handler(value)
+        Task.checkpoint()
+    }
+}
+
+// The value that came after FIRST, if there is one.
+fn _latest<T: Sendable & Copyable>(first: T, values: Receiver<T>) -> T {
+    return match (values.tryRecv()) {
+        Recv.Value { value } => value,
+        _ => copy first,
+    }
+}
+
+// What `onLatest` gives to the tasks that publish.
+export class Latest<T: Sendable & Copyable> implements Sendable {
+    private const _values: Sender<T>
+    private const _waiting: Receiver<T>
+
+    init(values: Sender<T>, waiting: Receiver<T>) {
+        this._values = values
+        this._waiting = waiting
+    }
+
+    // Takes the place of the value that waits for the handler, if there is one.
+    // Never waits. `Closed` brings the value back when the Inbox is closed.
+    @strict(suspend)
+    publish(value: move T) -> SendResult<T> {
+        var outcome = this._values.trySend(move value)
+        while (true) {
+            match (move outcome) {
+                TrySendResult.Sent => { return SendResult<T>.Sent },
+                TrySendResult.Closed { value } => { return SendResult<T>.Closed{ value: move value } },
+                TrySendResult.Full { value } => {
+                    this._waiting.tryRecv()
+                    outcome = this._values.trySend(move value)
+                },
+            }
+        }
+    }
+
+    isClosed() -> bool { return this._values.isClosed() }
+}
+
+struct _Question<Q: Sendable & Copyable, R: Sendable & Copyable> {
+    value: Q
+    answer: Sender<R>
+}
+
+export enum AskResult<Q, R> {
+    // What the handler returned.
+    Answered { value: R },
+    // The Inbox closed before it took the question, which comes back.
+    Closed { question: Q },
+    // The Inbox closed before the handler returned. It may have begun.
+    Abandoned,
+}
+
+// What `onRequest` gives to the tasks that ask.
+export class Requests<Q: Sendable & Copyable, R: Sendable & Copyable> implements Sendable {
+    private const _questions: Sender<_Question<Q, R>>
+
+    init(questions: Sender<_Question<Q, R>>) { this._questions = questions }
+
+    // Waits for a place among the questions and then for the answer. A question
+    // whose task is cancelled before the handler begins is skipped.
+    ask(question: move Q) -> AskResult<Q, R> {
+        const (answer, answered) = Channel<R>(1)
+        match (this._questions.send(_Question<Q, R>{ value: move question, answer: move answer })) {
+            SendResult.Closed { value } => { return AskResult<Q, R>.Closed{ question: copy value.value } },
+            SendResult.Sent => {},
+        }
+        return match (answered.recv()) {
+            Recv.Value { value } => AskResult<Q, R>.Answered{ value: move value },
+            _ => AskResult<Q, R>.Abandoned,
+        }
+    }
+
+    isClosed() -> bool { return this._questions.isClosed() }
+}
+
+export class Inbox {
+    private const _registrations: _Registrations = _Registrations()
+    // Closes when this Inbox goes away.
+    private _owner: Sender<bool>? = null
+
+    // Hands every value to the handler in the order of arrival. CAPACITY values
+    // can wait, and then a sender waits for a place.
+    main fn onMessage<T: Sendable & Copyable>(capacity: i64, handler: escaping suspend main fn(T)) -> Sender<T> {
+        const (tx, rx) = Channel<T>(capacity)
+        this._register<T>(rx, handler)
+        return tx
+    }
+
+    // Hands the handler the latest value. What is published while it runs
+    // replaces what was published before, and the last value always arrives.
+    main fn onLatest<T: Sendable & Copyable>(handler: escaping suspend main fn(T)) -> Latest<T> {
+        const (tx, rx) = Channel<T>(1)
+        this._register<T>(rx, fn(first) { handler(_latest<T>(first, rx)) })
+        return Latest<T>(tx, rx)
+    }
+
+    // Answers each question with what the handler returns, in the order of
+    // arrival. CAPACITY questions can wait.
+    main fn onRequest<Q: Sendable & Copyable, R: Sendable & Copyable>(capacity: i64,
+        handler: escaping suspend main fn(Q) -> R) -> Requests<Q, R> {
+        const (tx, rx) = Channel<_Question<Q, R>>(capacity)
+        this._register<_Question<Q, R>>(rx, fn(question) {
+            defer { question.answer.close() }
+            if (question.answer.isClosed()) { return }
+            _ = question.answer.trySend(handler(question.value))
+        })
+        return Requests<Q, R>(tx)
+    }
+
+    isClosed() -> bool { return !this._registrations.open }
+
+    // Ends every registration, the one of the handler that calls this included.
+    // What is registered later is closed from the start.
+    main fn close() { this._registrations.close() }
+
+    private main fn _register<T: Sendable & Copyable>(values: Receiver<T>, handler: escaping suspend main fn(T)) {
+        const registrations = this._registrations
+        if (!registrations.open) { values.close(); return }
+        if (this._owner == null) {
+            const (owner, released) = Channel<bool>(0)
+            this._owner = owner
+            go(main) _closeWhenReleased(released, registrations)
+        }
+        const number = registrations.next
+        registrations.next += 1
+        const task = go(main) _serve(values, registrations, number, handler)
+        registrations.stops[number] = fn() {
+            values.close()
+            task.cancel()
+        }
+    }
+}

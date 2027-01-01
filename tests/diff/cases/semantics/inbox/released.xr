@@ -1,0 +1,52 @@
+// A registration lasts as long as the object that owns the Inbox, whoever still
+// keeps an endpoint, and goes away with its last sender as well.
+@entry(main)
+import { Inbox, Latest } from inbox
+import { Semaphore } from sync
+
+class Window {
+    private const _inbox: Inbox = Inbox()
+    title: string = ""
+    main fn titles(log: Log) -> Sender<string> {
+        return this._inbox.onMessage<string>(1, fn(text) { log.lines.push(text); log.handled.release() })
+    }
+}
+class Log {
+    lines: Array<string> = []
+    const handled: Semaphore = Semaphore(0)
+}
+
+const log = Log()
+main fn open() -> Sender<string> {
+    const window = Window()
+    const titles = window.titles(log)
+    _ = titles.send("open")
+    log.handled.acquire()
+    return titles
+}
+const titles = open()
+while (!titles.isClosed()) { Task.yieldNow() }
+print(log.lines, titles.isClosed())
+match (titles.send("after")) { SendResult.Sent => print("sent"), SendResult.Closed { value } => print("back", value) }
+
+// Without a sender the handler gets what was sent, and then its registration ends.
+class Marker {
+    const gone: Sender<bool>
+    init(gone: Sender<bool>) { this.gone = gone }
+}
+main fn lastSender(inbox: Inbox) -> Receiver<bool> {
+    const (gone, released) = Channel<bool>(0)
+    const marker = Marker(gone)
+    const out = inbox.onMessage<string>(2, fn(text) { log.lines.push(text); _ = marker.gone.capacity })
+    _ = out.send("first")
+    _ = out.send("last")
+    return released
+}
+const inbox = Inbox()
+const released = lastSender(inbox)
+print(released.recvOr(true), log.lines, inbox.isClosed())
+
+// The script owns this one, so it ends with the script.
+const last: Latest<i64> = inbox.onLatest<i64>(fn(value) { print("shown", value); log.handled.release() })
+_ = last.publish(1)
+log.handled.acquire()

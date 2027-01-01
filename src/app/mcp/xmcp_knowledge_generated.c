@@ -648,6 +648,27 @@ static const XmcpGeneratedStdlibSymbol _symbols_http2[] = {
     {.name = "writeFrameHeader", .signature = "(out: ref Array<u8>, length: i64, kind: i64, flags: i64, streamId: i64) throws(Http2Error): ()", .summary = "",},
 };
 
+static const XmcpGeneratedStdlibSymbol _symbols_inbox[] = {
+    {.name = "AskResult", .signature = "enum AskResult<Q, R>", .summary = "",},
+    {.name = "AskResult.Abandoned", .signature = "AskResult.Abandoned", .summary = "Enum variant",},
+    {.name = "AskResult.Answered", .signature = "AskResult.Answered { value: R }", .summary = "Enum variant",},
+    {.name = "AskResult.Closed", .signature = "AskResult.Closed { question: Q }", .summary = "Enum variant",},
+    {.name = "Inbox", .signature = "Inbox", .summary = "",},
+    {.name = "Inbox.close", .signature = "(): ()", .summary = "",},
+    {.name = "Inbox.isClosed", .signature = "(): bool", .summary = "",},
+    {.name = "Inbox.onLatest", .signature = "(handler: escaping suspend main fn(T)): Latest<T>", .summary = "",},
+    {.name = "Inbox.onMessage", .signature = "(capacity: i64, handler: escaping suspend main fn(T)): Sender<T>", .summary = "",},
+    {.name = "Inbox.onRequest", .signature = "(capacity: i64, handler: escaping suspend main fn(Q) -> R): Requests<Q, R>", .summary = "",},
+    {.name = "Latest", .signature = "Latest", .summary = "",},
+    {.name = "Latest.init", .signature = "(values: Sender<T>, waiting: Receiver<T>): ()", .summary = "",},
+    {.name = "Latest.isClosed", .signature = "(): bool", .summary = "",},
+    {.name = "Latest.publish", .signature = "(value: move T): SendResult<T>", .summary = "",},
+    {.name = "Requests", .signature = "Requests", .summary = "",},
+    {.name = "Requests.ask", .signature = "(question: move Q): AskResult<Q, R>", .summary = "",},
+    {.name = "Requests.init", .signature = "(questions: Sender<_Question<Q, R>>): ()", .summary = "",},
+    {.name = "Requests.isClosed", .signature = "(): bool", .summary = "",},
+};
+
 static const XmcpGeneratedStdlibSymbol _symbols_io[] = {
     {.name = "BufReader", .signature = "BufReader", .summary = "",},
     {.name = "BufReader.close", .signature = "() throws(IoError): ()", .summary = "",},
@@ -1853,6 +1874,16 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_http2) / sizeof(_symbols_http2[0])),
     },
     {
+        .module = "inbox",
+        .summary = "Work that other tasks hand to the main thread",
+        .body =
+            "# inbox module\n" "\n" "Work that other tasks hand to an object of the main thread. `Inbox()` belongs to a window, a dialog or the program. On the main thread, `onMessage<T>(capacity, handler)` gives a `Sender<T>` whose values are handled one by one, `onLatest<T>(handler)` gives a `Latest<T>` whose `publish` never waits and replaces the value that waits, and `onRequest<Q, R>(capacity, handler)` gives a `Requests<Q, R>` whose `ask` returns what the handler returned. The endpoints may go to every task. The handlers run on the main thread, may wait and may not throw.\n" "\n" "`close()` ends every registration at once: waiting values are dropped and handlers that wait are cancelled. A registration also ends with its `Inbox`, whoever still keeps an endpoint.\n" "\n" "Usage: `import inbox` then call `inbox.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `inbox.AskResult` | `enum AskResult<Q, R>` |  |\n"
+            "| `inbox.AskResult.Abandoned` | `AskResult.Abandoned` | Enum variant |\n" "| `inbox.AskResult.Answered` | `AskResult.Answered { value: R }` | Enum variant |\n" "| `inbox.AskResult.Closed` | `AskResult.Closed { question: Q }` | Enum variant |\n" "| `Inbox` | `Inbox` |  |\n" "| `Inbox.close` | `(): ()` |  |\n" "| `Inbox.isClosed` | `(): bool` |  |\n" "| `Inbox.onLatest` | `(handler: escaping suspend main fn(T)): Latest<T>` |  |\n" "| `Inbox.onMessage` | `(capacity: i64, handler: escaping suspend main fn(T)): Sender<T>` |  |\n" "| `Inbox.onRequest` | `(capacity: i64, handler: escaping suspend main fn(Q) -> R): Requests<Q, R>` |  |\n" "| `Latest` | `Latest` |  |\n" "| `Latest.init` | `(values: Sender<T>, waiting: Receiver<T>): ()` |  |\n" "| `Latest.isClosed` | `(): bool` |  |\n" "| `Latest.publish` | `(value: move T): SendResult<T>` |  |\n" "| `Requests` | `Requests` |  |\n" "| `Requests.ask` | `(question: move Q): AskResult<Q, R>` |  |\n"
+            "| `Requests.init` | `(questions: Sender<_Question<Q, R>>): ()` |  |\n" "| `Requests.isClosed` | `(): bool` |  |\n" "",
+        .symbols = _symbols_inbox,
+        .symbol_count = (int)(sizeof(_symbols_inbox) / sizeof(_symbols_inbox[0])),
+    },
+    {
         .module = "io",
         .summary = "Files, directories, links and standard streams",
         .body =
@@ -2060,7 +2091,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_yaml) / sizeof(_symbols_yaml[0])),
     },
 };
-XR_DATADEF const int xmcp_generated_stdlib_count = 29;
+XR_DATADEF const int xmcp_generated_stdlib_count = 30;
 
 XR_DATADEF const char xmcp_generated_cheatsheet[] =
     "# Xray Language Cheatsheet\n" "\n" "## Basics\n" "```xray\n" "var x = 1                         // type inferred as i64\n" "var name: string = \"Alice\"        // explicit type\n" "var count: i64                    // no initializer: zero value used\n" "var maybeName: string?            // OK: defaults to null\n" "var empty: string = \"\"            // string requires an explicit initializer\n" "```\n" "```xray\n" "const PI = 3.14159\n" "const MAX_LEN: i64 = 1024\n" "```\n" "```xray\n" "fn add(a: i64, b: i64) -> i64 {\n" "    return a + b\n" "}\n" "\n" "fn greet(name: string) -> () {         // explicit Unit\n" "    print(\"Hi ${name}\")\n" "}\n" "\n" "fn echo(x: i64) {                       // omitted return type = ()\n" "    print(x)\n" "}\n" "```\n" "```xray\n" "// \xe2\x94\x80\xe2\x94\x80 Arrow lambda: each parameter may be annotated or inferred independently \xe2\x94\x80\xe2\x94\x80\n" "var doubled = [1, 2, 3].map(x => x * 2)\n" "var add: fn(i64, i64) -> i64 = (x: i64, y) => x + y\n" "\n"
@@ -2089,7 +2120,7 @@ XR_DATADEF const char xmcp_generated_concurrency[] =
     "`sync.*` locks are coroutine-domain primitives: they may suspend and require `import sync`. `sys.Os*` locks are OS-thread-domain primitives: they block the current OS thread and require `import sys`. Name synchronization handles with `const`; their audited methods provide synchronized interior mutation. The callback of a lock cannot suspend: take out what you need, let it return, then wait.\n" "\n" "```xray\n" "import sync\n" "import sys\n" "\n" "const m = sync.Mutex<Array<i64>>([])\n" "const count = m.lock((items) => { items.push(1); return len(items) })\n" "const copied = m.snapshot()\n" "const taken = m.exchange([])\n" "const os_m = sys.OsMutex()\n" "```\n" "";
 
 XR_DATADEF const char xmcp_generated_stdlib_list[] =
-    "# Xray Standard Library Modules\n" "\n" "| Module | Description |\n" "|--------|-------------|\n" "| `base64` | Base64 encoding/decoding |\n" "| `cluster` | Distributed cluster communication |\n" "| `compress` | Compression/decompression and checksums |\n" "| `crypto` | Cryptographic hashing, encryption, randomness, and constant-time comparison |\n" "| `csv` | CSV parsing and generation |\n" "| `datetime` | Date and time manipulation |\n" "| `encoding` | Character encoding conversion |\n" "| `http` | HTTP/1.x client/server, REST API, and routing |\n" "| `http2` | HTTP/2 capability and typed request transport |\n" "| `io` | File I/O operations |\n" "| `log` | Structured logging system |\n" "| `math` | Mathematical functions |\n" "| `mem` | Raw memory, Buffer, page allocation, volatile access, and memory primitives |\n" "| `net` | TCP/UDP/TLS networking |\n" "| `os` | Operating system interface |\n" "| `parallel` | Structured CPU data-parallel operations |\n" "| `path` | File path manipulation |\n"
-    "| `runtime` | Runtime and heap introspection |\n" "| `sync` | Coroutine-domain synchronization primitives |\n" "| `sys` | OS-thread-domain system primitives |\n" "| `time` | Time, timers, sleep |\n" "| `toml` | TOML configuration parsing |\n" "| `url` | URL parsing and construction |\n" "| `ws` | WebSocket client and server |\n" "| `xml` | XML parsing |\n" "| `yaml` | YAML parsing |\n" "\n" "Usage: `import <module>` then call `module.function()`. All listed modules ship in the Xray standard-library installation unit.\n" "\n" "The prelude `JSON` namespace exposes `JSON.parse<T>()`, `JSON.parseObject()`, `JSON.value()`, and `JSON.stringify()` without an import; it is not an importable module or a value type.\n" "";
+    "# Xray Standard Library Modules\n" "\n" "| Module | Description |\n" "|--------|-------------|\n" "| `base64` | Base64 encoding/decoding |\n" "| `cluster` | Distributed cluster communication |\n" "| `compress` | Compression/decompression and checksums |\n" "| `crypto` | Cryptographic hashing, encryption, randomness, and constant-time comparison |\n" "| `csv` | CSV parsing and generation |\n" "| `datetime` | Date and time manipulation |\n" "| `encoding` | Character encoding conversion |\n" "| `http` | HTTP/1.x client/server, REST API, and routing |\n" "| `http2` | HTTP/2 capability and typed request transport |\n" "| `inbox` | Work that other tasks hand to the main thread |\n" "| `io` | File I/O operations |\n" "| `log` | Structured logging system |\n" "| `math` | Mathematical functions |\n" "| `mem` | Raw memory, Buffer, page allocation, volatile access, and memory primitives |\n" "| `net` | TCP/UDP/TLS networking |\n" "| `os` | Operating system interface |\n"
+    "| `parallel` | Structured CPU data-parallel operations |\n" "| `path` | File path manipulation |\n" "| `runtime` | Runtime and heap introspection |\n" "| `sync` | Coroutine-domain synchronization primitives |\n" "| `sys` | OS-thread-domain system primitives |\n" "| `time` | Time, timers, sleep |\n" "| `toml` | TOML configuration parsing |\n" "| `url` | URL parsing and construction |\n" "| `ws` | WebSocket client and server |\n" "| `xml` | XML parsing |\n" "| `yaml` | YAML parsing |\n" "\n" "Usage: `import <module>` then call `module.function()`. All listed modules ship in the Xray standard-library installation unit.\n" "\n" "The prelude `JSON` namespace exposes `JSON.parse<T>()`, `JSON.parseObject()`, `JSON.value()`, and `JSON.stringify()` without an import; it is not an importable module or a value type.\n" "";
 
 // clang-format on

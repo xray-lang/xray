@@ -1,0 +1,21 @@
+{
+  "closing": {
+    "stdout": "sent sent\nfalse false\n[] true true\nback: first\n[\"left one\"]\n[\"closed by one\"] true true\nsent\nback: second\ntrue true false [\"new c\"]\nsaved report\n"
+  },
+  "latest": {
+    "stdout": "1\n48 [1]\n[1, 49]\n10\n[1, 49, 59] false\ntrue -60 [1, 49, 59]\ntrue\n"
+  },
+  "messages": {
+    "stdout": "3\n[10, 10, 10]\ntrue 1\n[\"a0\", \"a1\", \"a2\", \"a3\", \"a4\", \"a5\", \"a6\", \"a7\", \"a8\", \"a9\"]\n[\"b0\", \"b1\", \"b2\", \"b3\", \"b4\", \"b5\", \"b6\", \"b7\", \"b8\", \"b9\"]\n[\"c0\", \"c1\", \"c2\", \"c3\", \"c4\", \"c5\", \"c6\", \"c7\", \"c8\", \"c9\"]\n30\n[\"7\"]\n"
+  },
+  "released": {
+    "stdout": "[\"open\"] true\nback after\ntrue [\"open\", \"first\", \"last\"] false\nshown 1\n"
+  },
+  "requests": {
+    "stdout": "yes no refused: c\nyes\n[\"refused: x\", \"refused: y\", \"refused: z\", \"yes\"]\nrefused: wait 1\nno\nabandoned | abandoned | closed before late\n[\"a\", \"b\", \"c\", \"a\", \"a\", \"wait 1\", \"left wait 1\", \"b\", \"wait 2\", \"left wait 2\"]\n"
+  },
+  "self_ask": {
+    "exit": 1,
+    "stderr_pattern": "\\[Fatal\\] E0701: deadlock: every task is waiting .*to receive from the channel made at .*inbox\\.xr:.*"
+  }
+}

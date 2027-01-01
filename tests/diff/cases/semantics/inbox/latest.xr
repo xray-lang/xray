@@ -1,0 +1,54 @@
+// A slow handler sees the newest state and never misses the last one.
+@entry(main)
+import { Inbox, Latest } from inbox
+import { Semaphore } from sync
+
+class View {
+    shown: Array<i64> = []
+}
+
+fn publish(progress: Latest<i64>, from: i64, to: i64) -> i64 {
+    var sent = 0
+    for (i in from..to) {
+        match (progress.publish(i)) { SendResult.Sent => { sent += 1 }, SendResult.Closed { value } => { return -value } }
+    }
+    return sent
+}
+
+const inbox = Inbox()
+const view = View()
+const began = Semaphore(0)
+const goOn = Semaphore(0)
+const progress = inbox.onLatest<i64>(fn(value) {
+    view.shown.push(value)
+    began.release()
+    goOn.acquire()
+})
+
+// The handler has the first value, and the later ones replace each other.
+print(await go publish(progress, 1, 2))
+began.acquire()
+print(await go publish(progress, 2, 50), view.shown)
+goOn.release()
+began.acquire()
+print(view.shown)
+
+// What was published before the handler could begin counts as waiting too.
+goOn.release()
+Task.yieldNow()
+print(publish(progress, 50, 60))
+began.acquire()
+print(view.shown, progress.isClosed())
+goOn.release()
+
+inbox.close()
+print(progress.isClosed(), await go publish(progress, 60, 70), view.shown)
+
+// Many publishers: whoever comes last, one of the last values is the last one shown.
+const wide = Inbox()
+const seen = View()
+const crowd = wide.onLatest<i64>(fn(value) { seen.shown.push(value) })
+Task.all([go publish(crowd, 0, 1000), go publish(crowd, 1000, 2000), go publish(crowd, 2000, 3000)])
+while (len(seen.shown) == 0 || ![999, 1999, 2999].contains(seen.shown[len(seen.shown) - 1])) { Task.yieldNow() }
+print(len(seen.shown) <= 3000)
+wide.close()

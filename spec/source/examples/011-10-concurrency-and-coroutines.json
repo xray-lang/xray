@@ -152,5 +152,10 @@
     "fence": "xray @run",
     "code": "const traceId = ContextKey<string>(\"-\")\nconst region = ContextKey<string>(\"-\")\n\nfn show() {\n    print(\"${region.get()} ${traceId.get()}\")\n}\n\nfn work(request: Context) {\n    provide (traceId: \"idle\", region: \"eu\") {\n        provide (...request) {\n            show()\n        }\n        show()\n    }\n}\n\nfn accept() {\n    const request = Context.current()\n    const handler = go work(request)\n    await handler\n}\n\nprovide (traceId: \"req-7\") {\n    go accept()\n}",
     "output": "eu req-7\neu idle\n"
+  },
+  "coro-inbox": {
+    "fence": "xray @id=coro-inbox @run",
+    "code": "@entry(main)\nimport { AskResult, Inbox } from inbox\n\nclass Output { lines: Array<string> = [] }\n\nconst inbox = Inbox()\nconst output = Output()\nconst lines = inbox.onMessage<string>(64, fn(text) { output.lines.push(text) })\nconst progress = inbox.onLatest<i64>(fn(percent) { output.lines.push(\"${percent}%\") })\nconst confirm = inbox.onRequest<string, bool>(8, fn(path) { return path != \"keep.txt\" })\n\nfn work(lines: Sender<string>) -> i64 {\n    _ = lines.send(\"first\")\n    _ = lines.send(\"second\")\n    return 2\n}\nprint(await go work(lines))\n\n_ = progress.publish(10)\n_ = progress.publish(90)\nprint(match (confirm.ask(\"keep.txt\")) {\n    AskResult.Answered { value } => value,\n    _ => false,\n})\n\ninbox.close()\nprint(lines.isClosed(), progress.isClosed())",
+    "output": "2\nfalse\ntrue true\n"
   }
 }

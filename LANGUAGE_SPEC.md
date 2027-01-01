@@ -4522,7 +4522,7 @@ helper()
 
 - **Form.** `main` or `pinned` stands right before `fn`, and only one of them may be written. `unsafe`, `suspend` and the other modifiers come before it, as in `export unsafe main fn`. Module-level functions, local functions, the methods of classes, structs, enums and interfaces, `extern "C"` functions, test functions and function types can carry it. A method that does keeps its `fn`, as in `main fn draw() { }`. Constructors and field defaults cannot, because they can run anywhere.
 - **Entry.** A program has no fixed thread by default: after a wait its top-level statements may go on on another thread, and `Task.isMain()` is `false`. A line `@entry(main)` before the first import or declaration of the entry file makes the top-level statements run on the main thread. It is written once and only in the entry file; in a library file it is refused with `E0338`. It does not change what the functions of the file ask for.
-- **Starting a task on the main thread.** Only code on the main thread may write `go(main)`. A task elsewhere that needs something done there sends the data through a Channel to a receiver on the main thread. The arguments of `go(main)` stay on the main thread, so it can take ordinary mutable objects and every function value, which need not be Sendable. What `go(main)` runs may not use an outer `var` either (§5.2.8).
+- **Starting a task on the main thread.** Only code on the main thread may write `go(main)`. A task elsewhere that needs something done there sends the data through a Channel to a receiver on the main thread, or to a handler that was registered with `inbox` (§10.14). The arguments of `go(main)` stay on the main thread, so it can take ordinary mutable objects and every function value, which need not be Sendable. What `go(main)` runs may not use an outer `var` either (§5.2.8).
 - **Function values.** A function that asks for less fits a place that allows more: a `fn` fits `pinned fn` and `main fn`, and a `pinned fn` fits `main fn`. The reverse does not hold. Keeping a `main fn` in a variable, field or container of an ordinary function type, or passing it to an `escaping fn` parameter, is refused with `E0338`.
 - **Lent callbacks.** A non-escaping parameter runs only during the call, and when its type asks for no thread it runs on the thread of the caller. Code on the main thread can therefore pass a `main fn` to an ordinary function such as `items.forEach(...)`, and a function literal in that position may call a `main fn`. A `sendable fn` parameter may run on other threads, so this does not apply to it.
 - **Overriding and implementing.** A method that overrides another or implements that of an interface may not ask for more than the original declaration (`E0374`). Where the original is a `main fn`, the new one may be a `fn`, a `pinned fn` or a `main fn`.
@@ -7892,6 +7892,60 @@ eu idle
 ```
 <!-- /xr-source -->
 
+### 10.14 Work handed to the main thread: `inbox`
+
+A window, a dialog or the program itself owns an `Inbox` and registers on the main thread what it does with the values that arrive. Other tasks only get an endpoint to hand values over, and neither the handler nor the objects that it uses. It needs `import { Inbox } from inbox`.
+
+<!-- xr-source:example coro-inbox -->
+```xray @run
+@entry(main)
+import { AskResult, Inbox } from inbox
+
+class Output { lines: Array<string> = [] }
+
+const inbox = Inbox()
+const output = Output()
+const lines = inbox.onMessage<string>(64, fn(text) { output.lines.push(text) })
+const progress = inbox.onLatest<i64>(fn(percent) { output.lines.push("${percent}%") })
+const confirm = inbox.onRequest<string, bool>(8, fn(path) { return path != "keep.txt" })
+
+fn work(lines: Sender<string>) -> i64 {
+    _ = lines.send("first")
+    _ = lines.send("second")
+    return 2
+}
+print(await go work(lines))
+
+_ = progress.publish(10)
+_ = progress.publish(90)
+print(match (confirm.ask("keep.txt")) {
+    AskResult.Answered { value } => value,
+    _ => false,
+})
+
+inbox.close()
+print(lines.isClosed(), progress.isClosed())
+```
+```output
+2
+false
+true true
+```
+<!-- /xr-source -->
+
+| Registration | Gives | While it lasts |
+|--|--|--|
+| `onMessage<T>(capacity, handler)` | `Sender<T>` | handles the values one by one in the order of arrival; `capacity` of them can wait, and then a sender waits |
+| `onLatest<T>(handler)` | `Latest<T>` | keeps one waiting value, which a new one replaces; the last one published always arrives |
+| `onRequest<Q, R>(capacity, handler)` | `Requests<Q, R>` | answers one by one in the order of arrival with what the handler returns |
+
+- **Who may do what.** `onMessage`, `onLatest`, `onRequest` and `close` are `main fn`. The three endpoints are Sendable, so every task may have them. `T`, `Q` and `R` have to be Sendable and copyable.
+- **Handlers.** Their type is `escaping suspend main fn`: they run on the main thread, may wait, may change the objects of the main thread and may not throw. One handler of a registration runs at a time. While it waits, the values after it queue and other registrations go on. A handler cannot wait for a new request of its own registration, which ends with `E0701`.
+- **`publish(value)`** never waits and gives a `SendResult<T>`. That a value was sent says that it was handed over and not that it was handled, which holds for all three endpoints.
+- **`ask(question)`** waits for a place and for the answer and gives an `AskResult<Q, R>`: `Answered { value }` with what the handler returned, `Closed { question }` with the question when the Inbox closed before it took it, and `Abandoned` when it closed before the handler returned, which may have begun. A question whose task is cancelled before the handler begins is skipped.
+- **Closing.** `close()` takes effect at once: no handler begins any more, the values that wait are released, a sender that waits for a place gets its value back, and a handler that waits is cancelled there and runs its `defer`. A handler may close the `Inbox` that runs it and goes on to its next suspension point. What is registered afterwards has an endpoint that is closed from the start. Tasks that a handler started go on.
+- **Lifetime.** A registration ends with its `Inbox`, whoever still keeps an endpoint. When its last sender is released it handles what it has taken and ends as well. A registration does not keep the program running: once all other tasks have ended, the program exits as usual.
+
 ---
 
 ## 11. Modules
@@ -8861,9 +8915,9 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 > MCP knowledge and the API inventory use the source-derived inventory.
 > See [Appendix D — stdlib module index](#d-stdlib-module-index).
 
-> **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.xr`):
+> **Authoritative stdlib module list** (26 modules; source: `stdlib/<module>/*.xr`):
 >
-> `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `runtime`, `sync`, `sys`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
+> `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `inbox`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `runtime`, `sync`, `sys`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
 > Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `Channel`, `OsCondvar`, `TestFailure`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
 
@@ -8990,6 +9044,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 | `log` | `debug` / `info` / `warn` / `error`, `enabled(level)`; the context keys `log.level` (default `LogLevel.Info`), `log.format` (default `LogFormat.Text`), `log.sink` (default `log.Sink.stderr()`, with `Sink.stdout()` and `Sink.file(path)`) and `log.fields` (default none), set by `provide` for a block and the tasks that start in it (§10.13); each record is written synchronously as one line with its time in UTC, and the module has no global setting to change; `Logger(fields)` binds fields only and takes the rest where a record is written; `with(fields)` of a `Logger` or `Fields` gives a new value with more fields. A name that occurs again has the later value: first `log.fields`, then the `Logger`, then the call |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()` |
+| `inbox` | work handed to the main thread: `onMessage` / `onLatest` / `onRequest` / `close` / `isClosed` of `Inbox`, the endpoints `Sender<T>`, `Latest<T>` and `Requests<Q, R>`, and the answer `AskResult<Q, R>`, with the rules in §10.14 |
 | `sync` | coroutine-domain synchronization: `lock` / `tryLock` / `snapshot` / `exchange` of `Mutex<T>`, `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange` of `RwLock<T>`, `Once` `Barrier` `Condvar` `CachePadded`, and the standalone memory fence `fence(order: Ordering)`, with explicit `import sync`, with the rules of locks specified in §10.9 |
 | `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, `Dylib`, `threadYield()`, `pinToCpu()`, and `onSignal()`; child processes and pipes belong to `os`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
@@ -11307,7 +11362,7 @@ The complete operator listing organized by purpose is in [§1.7](#17-operators-a
 
 ## Appendix D. Standard Library Module Index
 
-The full set of 25 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
+The full set of 26 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
 
 | Module | Purpose |
 |--|--|
@@ -11319,6 +11374,7 @@ The full set of 25 stdlib modules (native, pure Xray, or mixed) is documented in
 | `datetime` | date and time |
 | `encoding` | character encoding conversion |
 | `http` | HTTP/REST |
+| `inbox` | work handed to the main thread |
 | `io` | file I/O |
 | `log` | structured logging |
 | `math` | math functions |
