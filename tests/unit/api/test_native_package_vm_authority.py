@@ -21,6 +21,15 @@ main fn run() {
 run()
 '''
 
+# The check of loans reads every function, and a foreign one has no body to read.
+LENT_VIEW = '@entry(main)\n\nimport os\n\n' + declaration('main ', FUNCTION + ' blocks') + '''
+main fn first(part: Slice<i64>) -> i64 {
+    unsafe { return fixture_double(part[0]) }
+}
+const values = [-21, os.pid()]
+print(first(values[:]))
+'''
+
 HOSTED_C = b'''#include <stdint.h>
 int64_t fixture_double(int64_t value) {
 #if __STDC_HOSTED__
@@ -261,7 +270,7 @@ def main():
 
         write_package(root, NATIVE_C, vm='verified-dynamic')
         direct = '@entry(main)\n' + declaration('main ', FUNCTION + ' blocks') + 'unsafe { print(fixture_double(-21)) }\n'
-        for source in (direct, MAIN_TASK):
+        for source in (direct, MAIN_TASK, LENT_VIEW):
             entry.write_text(source, encoding='utf-8')
             result = subprocess.run([checked_driver, str(entry)], capture_output=True,
                                     encoding='utf-8', timeout=30, errors="strict")

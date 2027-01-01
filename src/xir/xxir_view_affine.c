@@ -319,8 +319,8 @@ static XrXirStatus affine_module(const XrXirCompileContext *context,
     bool pending=false;
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
 
-        if (module->declarations && module->declarations->functions[f].native_callable) {
-            status=xir_native_callable_verify(module,f);continue;
+        if (xir_bodyless_callable(module,f)) {
+            status=xir_bodyless_callable_verify(module,f);continue;
         }
         AffineCheck a={.context=&remaining,.module=module,.function=&module->functions[f],.types=types,.loans=transport,.control=control,
             .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};

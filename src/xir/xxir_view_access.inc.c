@@ -826,8 +826,8 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
     }
     c->reserved+=fixed;ViewAccess access={.resolver=resolver,.cells=cells};
     for (uint32_t f=0;f<module->function_count;++f) {
-        if (module->declarations && module->declarations->functions[f].native_callable) {
-            status=xir_native_callable_verify(module,f);if (status!=XR_XIR_OK) break;continue;
+        if (xir_bodyless_callable(module,f)) {
+            status=xir_bodyless_callable_verify(module,f);if (status!=XR_XIR_OK) break;continue;
         }
         status=view_access_function_needed(&access,f,&needed);if (status!=XR_XIR_OK) break;
         if (!needed) continue;

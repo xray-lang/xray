@@ -105,7 +105,8 @@ static inline bool xir_native_entry_declared(const XrXirModule *module, uint32_t
         !memcmp(function->name, entry->name, function->name_length);
 }
 /* The operations of a built-in type that a call reaches as a function without a
- * body. Every other callee without one is an entry of the registry. */
+ * body. Every other callee without one is an entry of the registry or C code of
+ * the project. */
 static inline bool xir_native_member_callable(uint32_t id) {
     return id==XR_NATIVE_OPERATION_STRING_FROM_UTF8 || id==XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY ||
         xir_task_aggregate_native(id);
@@ -159,6 +160,30 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         if (module->declarations->modules[m].initializer==index) return XR_XIR_BAD_STRUCTURE;
     return xir_native_callable_types(id->native_callable,module->types,function->parameters,
         function->parameter_count,function->result,function->error_type) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+/* A foreign function of the project itself: the C code of its native package is the body. */
+static inline bool xir_package_callable(const XrXirModule *module, uint32_t index) {
+    return module->declarations && module->declarations->functions &&
+        (module->declarations->functions[index].promises & XR_XIR_FUNCTION_PACKAGE_C);
+}
+static inline XrXirStatus xir_package_callable_verify(const XrXirModule *module, uint32_t index) {
+    const XrXirFunction *function = &module->functions[index];
+    return function->block_count || function->blocks || function->instruction_count ||
+        function->instructions || function->operand_count || function->operands ||
+        function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
+        function->escaping_parameter_count || function->parameter_count != 1 ||
+        !function->parameters || function->parameters[0] != XR_XIR_I64 || function->result != XR_XIR_I64 ?
+        XR_XIR_BAD_STRUCTURE : XR_XIR_OK;
+}
+/* Every function that is only declared. Its code is elsewhere, so a check that
+ * walks the bodies of a module verifies the declaration and passes over it. */
+static inline bool xir_bodyless_callable(const XrXirModule *module, uint32_t index) {
+    return xir_package_callable(module, index) || (module->declarations && module->declarations->functions &&
+        module->declarations->functions[index].native_callable);
+}
+static inline XrXirStatus xir_bodyless_callable_verify(const XrXirModule *module, uint32_t index) {
+    return xir_package_callable(module, index) ? xir_package_callable_verify(module, index) :
+        xir_native_callable_verify(module, index);
 }
 /* The strictly decoding prelude member is the only bodyless direct
  * throwing definition admitted by the target execution backends. */

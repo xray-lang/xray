@@ -1,0 +1,23 @@
+[project]
+name = "native-package"
+main = "main.xr"
+
+[native]
+name = "native-package"
+version = "1.0.0"
+license = "MIT"
+source = "local"
+audit_mode = "exploratory"
+vm = "unsupported"
+
+[[native.unit]]
+name = "fixture"
+kind = "c"
+sources = ["fixture.c"]
+source_hashes = ["15236da43a9cc9a050aebeb4b54e8203fd7d9a8a33585ee1756dd7603954d368"]
+c_standard = "c11"
+optimization = "release"
+visibility = "default"
+warnings = "strict"
+output = "fixture.obj"
+purpose = "scalar C function of a project"

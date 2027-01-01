@@ -308,7 +308,7 @@ static XrXirStatus view_origins_verify(const XrXirCompileContext *context,
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
         if (candidates[f]==UINT32_MAX) continue;
         const XrXirFunction *body=&module->functions[f];
-        if (module->declarations && module->declarations->functions[f].native_callable) continue;
+        if (xir_bodyless_callable(module,f)) continue;
         ViewOriginQuery query={.context=context,.module=module,.construction=construction,.flags=flags,
             .candidates=candidates,.function=body,.function_index=f,.candidate=candidates[f],.control=control,
             .class_methods=&class_methods};

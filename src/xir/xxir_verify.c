@@ -585,21 +585,12 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
     if (!(bytes <= SIZE_MAX) || bytes > SIZE_MAX)
         return XR_XIR_BUDGET;
     uint32_t native_index=(uint32_t)(function-context->module->functions);
-    const XrXirFunctionIdentity *identity = context->module->declarations ?
-        &context->module->declarations->functions[native_index] : NULL;
-    bool native = identity && identity->native_callable;
-    bool package = identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C);
-    if (package && (function->block_count || function->blocks || function->instruction_count ||
-        function->instructions || function->operand_count || function->operands ||
-        function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
-        function->escaping_parameter_count || function->parameter_count != 1 ||
-        !function->parameters || function->parameters[0] != XR_XIR_I64 || function->result != XR_XIR_I64))
-        return XR_XIR_BAD_STRUCTURE;
-    if (native) {
-        XrXirStatus status=xir_native_callable_verify(context->module,native_index);
+    bool bodyless = xir_bodyless_callable(context->module, native_index);
+    if (bodyless) {
+        XrXirStatus status=xir_bodyless_callable_verify(context->module,native_index);
         if (status!=XR_XIR_OK) return status;
     }
-    if (!function->name || !function->name_length || (!native && !package && (!function->blocks ||
+    if (!function->name || !function->name_length || (!bodyless && (!function->blocks ||
         !function->block_count || !function->instructions || !function->instruction_count)) ||
         (function->parameter_count && !function->parameters) ||
         (function->operand_count && !function->operands) || (!function->operand_count && function->operands) ||
@@ -1537,10 +1528,7 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
     if (status != XR_XIR_OK)
         return status;
     uint32_t index=(uint32_t)(function-context->module->functions);
-    if (context->module->declarations) {
-        const XrXirFunctionIdentity *identity = &context->module->declarations->functions[index];
-        if (identity->native_callable || (identity->promises & XR_XIR_FUNCTION_PACKAGE_C)) return XR_XIR_OK;
-    }
+    if (xir_bodyless_callable(context->module, index)) return XR_XIR_OK;
     Graph graph = {0};
     status = graph_allocate(&graph, function, context);
     if (status == XR_XIR_OK)

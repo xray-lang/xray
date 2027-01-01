@@ -302,8 +302,8 @@ static XrXirStatus view_liveness_run(const XrXirCompileContext *context,
     XrXirDiagnostic pending_location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
 
-        if (module->declarations && module->declarations->functions[f].native_callable) {
-            status=xir_native_callable_verify(module,f);continue;
+        if (xir_bodyless_callable(module,f)) {
+            status=xir_bodyless_callable_verify(module,f);continue;
         }
         ViewLive a={.context=context,.module=module,.function=&module->functions[f],.types=flags,
             .visitor=request->visitor,.user=request->user,.loans=loans,.loan_transport=transport,.control=request->control,
@@ -345,8 +345,7 @@ XR_FUNC XrXirStatus xir_compile_view_liveness_function_verified(const XrXirCompi
     XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(context) || !module || !module->functions || function>=module->function_count)
         return XR_XIR_BAD_STRUCTURE;
-    if (module->declarations && module->declarations->functions[function].native_callable)
-        return xir_native_callable_verify(module,function);
+    if (xir_bodyless_callable(module,function)) return xir_bodyless_callable_verify(module,function);
     uint64_t fixed=sizeof(ViewLive)+(module->types?module->types->count:0u);
     if (fixed>context->limits.frame_bytes) return XR_XIR_BUDGET;
     XrXirCompileContext remaining=*context;remaining.limits.frame_bytes-=fixed;

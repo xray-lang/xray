@@ -179,20 +179,13 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
     if (target>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
     return local_error_substitute(cfg,op,cfg->input->functions[target].error_type,output);
 }
-static const XrXirFunctionIdentity *local_error_identity(const XrXirModule *input,uint32_t function) {
-    const XrXirDeclarations *d=input->declarations;
-    return d && d->functions && function<input->function_count ? &d->functions[function] : NULL;
-}
 static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
     if (cfg->function>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
     cfg->head=cfg->input->functions[cfg->function];
     XrXirStatus status=XR_XIR_OK;
     cfg->bound = xr_xir_function_body_error(cfg->input, cfg->function);
     if (cfg->bound == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
-    const XrXirFunctionIdentity *identity = local_error_identity(cfg->input, cfg->function);
-    if (identity && identity->native_callable) return xir_native_callable_verify(cfg->input,cfg->function);
-    if (identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C))
-        return cfg->bound == XR_XIR_NEVER && !cfg->head.block_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    if (xir_bodyless_callable(cfg->input,cfg->function)) return xir_bodyless_callable_verify(cfg->input,cfg->function);
     if (!cfg->head.block_count ||
         (uint64_t)cfg->head.parameter_count+cfg->head.instruction_count>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     cfg->values=cfg->head.parameter_count+cfg->head.instruction_count;

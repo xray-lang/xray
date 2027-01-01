@@ -3,8 +3,8 @@
 
     run_projects.py --binary build/xray --output build/projects --runtime-library LIBRARY [CHECK...]
 
-Here are the settings and packages of a project, the edits of a module, a compiler
-without its library, programs of a size that nobody writes by hand, and the options of
+Here are the settings, packages and C functions of a project, the edits of a module, a
+compiler without its library, programs of a size that nobody writes by hand, and the options of
 `build`. All programs are compiled at once, into as few images as possible. CHECK
 selects the checks whose names contain it.
 """
@@ -192,6 +192,20 @@ class Suite:
         same((code, output), (1, ""))
         assert errors.startswith(f"{place}:") and text in errors.splitlines()[0], errors
         self.everywhere(entry, (code, output, errors))
+
+    # The C functions of a project. A virtual machine has to be given their image first.
+
+    def check_c_functions(self) -> None:
+        """Views and pointers, also those of an imported module, change nothing for them."""
+        work = self.folder / "c-functions"
+        for name in ("xray.toml", "main.xr", "fixture.c"):
+            write(work / name, (FIXTURES / "native_package" / name).read_bytes())
+        product = work / "main.exe"
+        same(self.xray("check", "main.xr", cwd=work), (0, "", ""))
+        same(self.xray("build", "main.xr", "-o", product, cwd=work), (0, f"Built: {product}\n", ""))
+        result = proc.run([product], cwd=work, env=self.library, timeout=60)
+        same((result.returncode, result.stdout_text().replace("\r\n", "\n"), result.stderr),
+             (0, "6\n10\n[1, 4, 6, 4]\n30\ntrue\n", b""))
 
     # The modules of a program that changes on disk.
 
@@ -434,8 +448,8 @@ def main() -> int:
     checks += [(f"test: overflow checks {mode}", partial(suite.check_test_overflow, mode, reported, passes))
                for mode, reported, passes in (("off", False, True), ("report", True, True), ("panic", True, False))]
     checks += [(name.removeprefix("check_").replace("_", "-"), getattr(suite, name)) for name in (
-        "check_edits", "check_library_discovery", "check_runtime_discovery", "check_mark_at_the_start", "check_help",
-        "check_verbose", "check_refused_builds", "check_toolchain")]
+        "check_c_functions", "check_edits", "check_library_discovery", "check_runtime_discovery",
+        "check_mark_at_the_start", "check_help", "check_verbose", "check_refused_builds", "check_toolchain")]
     return run_checks(checks, args.checks)
 
 

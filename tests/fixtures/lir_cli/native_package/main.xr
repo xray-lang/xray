@@ -1,0 +1,30 @@
+// C functions of a project work beside views and pointers, its own and those
+// that come with a library module.
+import os
+
+unsafe extern "C" {
+    safe fn fixture_double(value: i64) -> i64
+}
+
+fn total(part: Slice<i64>) -> i64 {
+    var sum = 0
+    for (i in 0..len(part)) { sum += fixture_double(part[i]) }
+    return sum
+}
+
+fn inner(part: Slice<i64>) -> Slice<i64> { return part[1:3] }
+
+fn doubleInner(values: ref Array<i64>) {
+    const part: MutSlice<i64> = values[1:3]
+    for (i in 0..len(part)) { part[i] = fixture_double(part[i]) }
+}
+
+fn inTask(values: Array<i64>) -> i64 { return total(values[:]) }
+
+var values = [1, 2, 3, 4]
+print(total(values[0:2]))
+print(total(inner(values[:])))
+doubleInner(ref values)
+print(values)
+print(await go inTask(values))
+print(fixture_double(os.pid()) == 2 * os.pid())
