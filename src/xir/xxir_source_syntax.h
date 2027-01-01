@@ -279,7 +279,7 @@ typedef struct SourcePatternArrayForm {
     bool has_rest;
     const char *rest_name;
 } SourcePatternArrayForm;
-typedef struct SourcePatternTypeForm { SourceTypeRef *type; const char *binding_name; } SourcePatternTypeForm;
+typedef struct SourcePatternTypeForm { SourceTypeRef *type; SourceNode *binding; } SourcePatternTypeForm;
 typedef struct SourceTernaryForm { SourceNode *condition, *true_expr, *false_expr; } SourceTernaryForm;
 typedef struct SourceTypeAliasForm {
     const char *name;

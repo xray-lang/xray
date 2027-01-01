@@ -11,7 +11,6 @@
  */
 typedef struct SourceMatchPattern {
     SourceNode *node, *binding, *literal;
-    const char *binding_name; /* `is T name` names its binding beside the type pattern node */
     SourceEnumSelection selection;
     SourceName *symbol;
     struct SourcePatternProduct *product;
@@ -91,8 +90,9 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (source_is(node, XR_HIR_NODE_TYPE_SHAPE)) {
         if (!xr_xir_data_union_shape(&ctx->types,type))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern requires a data-union scrutinee");
+        const SourcePatternTypeForm form=source_pattern_type_form(ctx, node);
         XrXirType target=XR_XIR_UNIT;
-        if (!source_type(ctx,source_pattern_type_form(ctx, node).type,&target)) return false;
+        if (!source_type(ctx,form.type,&target)) return false;
         uint32_t variant=0;
         if (!xr_xir_data_union_member_index(&ctx->types,type,target,&variant))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern is not a member of the union");
@@ -101,12 +101,11 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         /* `is T name` binds the member value. It is the variant's one field,
          * so coverage, which never specializes synthesized-enum fields, is
          * unchanged by the binding. */
-        if (source_pattern_type_form(ctx, node).binding_name) {
+        if (form.binding) {
             SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
             SourceMatchPattern **fields=source_alloc(ctx,1,sizeof(*fields));
             if (!child || !fields) return false;
-            *child=(SourceMatchPattern){.node=node,.binding=node,
-                .binding_name=source_pattern_type_form(ctx, node).binding_name,.type=target,.any=true};
+            *child=(SourceMatchPattern){.node=form.binding,.binding=form.binding,.type=target,.any=true};
             fields[0]=child; out->fields=fields; out->count=1;
         }
         return true;

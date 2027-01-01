@@ -479,7 +479,7 @@ class LanguageServer(unittest.TestCase):
                 self.assertIn(word, editor.ask("textDocument/hover", **where)["contents"]["value"])
         # Without an import, every place of a name changes
         for word in ("parts", "content", "blank", "links", "each", "step", "reason", "count", "left", "head", "again",
-                     "got", "caught", "slots"):
+                     "got", "caught", "slots", "whole", "words"):
             where = {"textDocument": {"uri": names.as_uri()}, "position": places[word][0]["range"]["start"]}
             edits = self.renamed(editor, where, "changed")
             self.assertEqual({path: len(re.findall(r"\bchanged\b", text)) for path, text in edits.items()},

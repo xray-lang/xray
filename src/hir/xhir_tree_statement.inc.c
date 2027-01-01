@@ -192,9 +192,11 @@ static XrHirId build_pattern_type(HirBuilder *b, const AstNode *syntax) {
     XrHirSyntaxId type = type_syntax(b, shape->type);
     node_at(b, node)->data = type;
     XrHirId name = shape->binding_name ? open_hidden(b, XR_HIR_NODE_NAME, syntax) : 0;
-    if (name)
-        bind_pattern(b, name, shape->binding_name, syntax,
-            name_span(shape->binding_line, shape->binding_column, shape->binding_name));
+    if (name) {
+        const XrHirSpan at = name_span(shape->binding_line, shape->binding_column, shape->binding_name);
+        set_span(b, name, at);
+        bind_pattern(b, name, shape->binding_name, syntax, at);
+    }
     return close_node(b, node, name, 0, 0, 1);
 }
 

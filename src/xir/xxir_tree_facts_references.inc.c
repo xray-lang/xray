@@ -267,8 +267,7 @@ static void facts_pattern_name(SourceFacts *f, uint32_t module, XrHirId node) {
     const XrHirDefId binding = facts_node(f, node)->data;
     const XrHirSpan *span = &f->view->spans[node - 1], *declared = &facts_def(f, binding)->range;
     const uint32_t length = facts_text_length(f, facts_def(f, binding)->name);
-    if (!binding || (span->line == declared->line && span->column == declared->column) ||
-        facts_node(f, node)->flags & XR_HIR_FLAG_SYNTHESIZED) return;
+    if (!binding || (span->line == declared->line && span->column == declared->column)) return;
     f->named[node] = facts_refer(f, (FactName){.range = facts_name_at(module, span->line, span->column, length),
         .declaration = facts_declaration(f, binding), .access = XR_XIR_SOURCE_WRITE});
 }

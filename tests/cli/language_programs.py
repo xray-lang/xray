@@ -56,6 +56,13 @@ fn code_of(problem: Problem) -> i64 {
         Problem.Broken{code: reason} => reason
     }
 }
+fn width(held: (i64 | string, i64)) -> i64 {
+    return match (held) {
+        (is i64 whole, 1), (is i64 whole, 2) => whole,
+        (is i64 rest, _) => rest + 1,
+        (is string words, _) => len(words)
+    }
+}
 const made = Ring(origin())
 var rings: Rings = [made]
 var chosen: Ring? = made
@@ -88,7 +95,7 @@ fn run() {
 run()
 '''
 # The other words: those of the language, those of its built-in types, and a name that several things have
-WORDS = set("""_ abstract after as break class catch comptime const copy else enum export extends fn for from if import
+WORDS = set("""_ abstract after as break class catch comptime const copy else enum export extends fn for from if import is
     implements in init interface match null open print return select static struct super this throw throws true try type
     var Array Channel Copyable i64 string len push send title""".split())
 

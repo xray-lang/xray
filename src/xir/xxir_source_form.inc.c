@@ -591,8 +591,7 @@ static SourcePatternArrayForm source_pattern_array_form(const SourceContext *ctx
     return form;
 }
 static SourcePatternTypeForm source_pattern_type_form(const SourceContext *ctx, const SourceNode *node) {
-    const SourceNode *name = source_only(ctx, node);
-    return (SourcePatternTypeForm){source_written_type(ctx, node->row.data), name ? source_written_name(ctx, name) : NULL};
+    return (SourcePatternTypeForm){source_written_type(ctx, node->row.data), source_only(ctx, node)};
 }
 
 /* ---- Statements ---- */
