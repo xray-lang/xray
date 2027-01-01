@@ -148,7 +148,7 @@ static void c_view_cleanup(LirC *c, const XrLirInstructionView *v, uint32_t sour
     /* A keeper can still be empty on one of the paths that lead here. Inspect
      * only the common storage metadata; do not evaluate its natural Slice bytes
      * or allocate a Frame solely to retire a keeper that was never published. */
-    c_text(c, "    if (xrl_frame) {\n    XrtManagedStatus status = xrt_array_slice_clear(");
+    c_text(c, "    if (xrl_frame) {\n    XrtManagedStatus status = xrt_window_clear(");
     c_view_home_parts(c, workspace); c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
 }
 /* Reject a failed view operation before publishing any result. */
@@ -160,13 +160,20 @@ static void c_view_require(LirC *c, uint32_t source) {
     c_text(c, ");\n");
     c_text(c, "    }\n");
 }
+/* A window's producer has checked its bounds against its owner, so an access
+ * checks only the index. Stating that the failure does not return lets the C
+ * compiler drop or move repeated checks. */
 static void c_view_index_require(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    c_format(c, "    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", c_exec(c), source);
-    c_value(c, v->operands[1]);
-    c_text(c, ", (");
-    c_value(c, v->operands[0]);
-    c_text(c, ").count);\n");
-    c_view_require(c, source);
+    c_text(c, "    if ((uint64_t)"); c_value(c, v->operands[1]);
+    c_text(c, " >= ("); c_value(c, v->operands[0]);
+    c_format(c, ").count) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", c_exec(c), source);
+    c_value(c, v->operands[1]); c_text(c, ", ("); c_value(c, v->operands[0]); c_text(c, ").count);\n");
+}
+/* The address of element `index`; its elements have the type of `like`. */
+static void c_view_element(LirC *c, const XrLirInstructionView *v, const char *like) {
+    c_text(c, "("); c_value(c, v->operands[0]);
+    c_text(c, ").data + (size_t)"); c_value(c, v->operands[1]);
+    c_format(c, " * sizeof(%s)", like);
 }
 static uint32_t c_view_image_row(LirC *c, XrLirType type) {
     const XrtValuePlan *plan = NULL;
@@ -225,15 +232,10 @@ static void c_view_fixed_bind(LirC *c, const XrLirInstructionView *v,
     c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n");
 }
 static void c_view_record_get(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    const uint32_t row = c_view_image_row(c, v->type);
-    if (!row) return;
-    c_text(c, "    { const void *borrowed = NULL;\n    { XrtManagedStatus status = xrt_window_read_record(&");
-    c_value(c, v->operands[0]);
-    c_format(c, ", xrt_native_bound_plan(&xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")), ",
-        row, source);
-    c_value(c, v->operands[1]); c_text(c, ", &borrowed);\n");
     c_view_index_require(c, v, source);
-    c_format(c, "    }\n    %s input;\n    memcpy(&input, borrowed, sizeof(input));\n", c_type(c, v->type));
+    c_format(c, "    { %s input;\n    memcpy(&input, ", c_type(c, v->type));
+    c_view_element(c, v, "input");
+    c_text(c, ", sizeof(input));\n");
     c_record_publish(c, v->result, source);
     c_text(c, "    }\n");
 }
@@ -330,11 +332,10 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
-        c_text(c, "    { XrtManagedStatus status = xrt_mutable_window_write_bits(&");
-        c_value(c, value);
-        c_format(c, ", %s", c_array_kind(shape.element));
-        for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
-        c_text(c, ");\n"); c_view_index_require(c, v, source); c_text(c, "    }\n"); return;
+        c_view_index_require(c, v, source);
+        c_format(c, "    { const %s item = ", c_type(c, shape.element)); c_value(c, v->operands[2]);
+        c_text(c, ";\n    memcpy("); c_view_element(c, v, "item"); c_text(c, ", &item, sizeof(item)); }\n");
+        return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *result = &c->homes->values[v->result];
@@ -366,24 +367,19 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_LEN) {
-        bool mutable = shape.operation == XR_LIR_SLICE_OP_MUT_LEN;
-        c_format(c, "    { XrtManagedStatus status = xrt_%swindow_length(&", mutable ? "mutable_" : "");
-        c_value(c, value);
-        if (mutable) c_format(c, ", %s", c_array_kind(shape.element));
-        c_format(c, ", &v%" PRIu32 ");\n", v->result); c_view_require(c, source); c_text(c, "    }\n"); return;
+        c_format(c, "    v%" PRIu32 " = (int64_t)(", v->result); c_value(c, value); c_text(c, ").count;\n");
+        return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_GET && shape.element >= XR_LIR_TYPE_COUNT) {
         c_view_record_get(c, v, source); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_GET || shape.operation == XR_LIR_SLICE_OP_MUT_GET) {
-        const char *prefix = shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "mutable_" : "";
-        c_format(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_%swindow_read_bits(&", prefix);
-        c_value(c, value);
-        c_format(c, ", %s, ", c_array_kind(shape.element)); c_value(c, v->operands[1]); c_text(c, ", &bits);\n");
+        char result[16];
+        snprintf(result, sizeof(result), "v%" PRIu32, v->result);
         c_view_index_require(c, v, source);
-        if (shape.element == XR_LIR_I64) c_format(c, "    memcpy(&v%" PRIu32 ", &bits, sizeof(bits));\n", v->result);
-        else c_format(c, "    v%" PRIu32 " = (%s)bits;\n", v->result, c_type(c, v->type));
-        c_text(c, "    }\n"); return;
+        c_format(c, "    memcpy(&%s, ", result); c_view_element(c, v, result);
+        c_format(c, ", sizeof(%s));\n", result);
+        return;
     }
     c_error(c, XR_LIR_C_UNSUPPORTED, "Slice operation has no target execution receiver");
 }

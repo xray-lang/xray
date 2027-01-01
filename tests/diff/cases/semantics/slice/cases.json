@@ -17,6 +17,9 @@
   "dynamic_join_fixed_state": {
     "stdout": "12 10\n"
   },
+  "element_access": {
+    "stdout": "179 31 5 0 0\n10018 252 0\n2 5 13 4 0\n47037 1790 130\na1b2c3 b2 \n[1, 20, 60, 40, 5] [1, 2, 3, 4, 5]\n[1, 255, 255]\n"
+  },
   "fixed_bytes_subrange": {
     "stdout": "2348\n"
   },
@@ -59,13 +62,31 @@
   "mutable_byte_local_bounds": {
     "exit": 1,
     "stdout": "1\n",
-    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n",
+    "c_count": {
+      ").count) xrt_fatal_index(": 1,
+      ".data + (size_t)": 1
+    }
   },
   "mutable_byte_move": {
     "stdout": "42\n42\n2\n73\n73\n3\n"
   },
+  "mutable_store_before_its_start": {
+    "exit": 1,
+    "stdout": "[1, 2, 7]\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 2)\n"
+  },
   "object_passed_on_beside_view": {
     "stdout": "4\n4 4 4\n4\n4\n2 4\n4\n4\n4\n3\n4\n2 2\n"
+  },
+  "record_view_read_past_its_end": {
+    "exit": 1,
+    "stdout": "c\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n",
+    "c_count": {
+      ").count) xrt_fatal_index(": 1,
+      ".data + (size_t)": 1
+    }
   },
   "returned_view_beside_owner": {
     "stdout": "[4]\n[4, 5]\n[4, 5]\nab 1\n[5, 6]\n1\n[1, 2]\n"
@@ -111,6 +132,20 @@
   },
   "view_of_chosen_array": {
     "stdout": "1 42\n3 42\n"
+  },
+  "view_read_before_its_start": {
+    "exit": 1,
+    "stdout": "99\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 2)\n"
+  },
+  "view_read_past_its_end": {
+    "exit": 1,
+    "stdout": "3\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n",
+    "c_count": {
+      ").count) xrt_fatal_index(": 1,
+      ".data + (size_t)": 1
+    }
   },
   "views_in_uncalled_functions": {
     "stdout": "ok\n"

@@ -85,10 +85,11 @@ RETURNED = r"""
 typedef struct Probe { XrtManagedHeader *array; int64_t value; } Probe;
 static void probe(void *context) {
     Probe *p = context;
-    XrtArrayItem item = {0};
-    xrt_native_array_get(p->array, %s, 0, &item, 0);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return;
-    p->value = (int64_t)item.value.%s + (int64_t)((const XrtArrayBacking *)p->array)->length;
+    const XrtArrayBacking *array = (const XrtArrayBacking *)p->array;
+    %s item;
+    if (!array->length) return;
+    memcpy(&item, array->elements, sizeof(item));
+    p->value = (int64_t)item%s + (int64_t)array->length;
 }
 int main(int argc, char **argv) {
     (void)argc;
@@ -109,17 +110,17 @@ def client(name: str) -> str:
     if not name.startswith("return-"):
         return PRINT
     item = name.removeprefix("return-")
-    return RETURNED % ("XRT_BACKING_ARRAY_" + item.upper(), "string->runes" if item == "string" else item)
+    return RETURNED % {"string": ("const XrtStringBacking *", "->runes"), "i64": ("int64_t", ""),
+                       "u8": ("uint8_t", ""), "u64": ("uint64_t", "")}[item]
 
 
 def check_text(name: str, text: str) -> None:
     assert "({" not in text, name
     if name in ("i64", "u8", "u64", "phi-i64", "phi-u8", "phi-u64"):
-        reads = re.findall(r"const size_t extent = array && array->length <= array->capacity && "
-                           r"array->length <= INT64_MAX \? array->length : 0;\s+if "
-                           r"\(\(uint64_t\)index < extent\) \{(.*?)\n    \} else \{", text, re.DOTALL)
-        # The element base comes from the inline xrt_array_elements; nothing
-        # else in an admitted read calls into the runtime.
+        # A read checks its index once, and the failure is a call that does
+        # not return. The element base comes from the inline
+        # xrt_array_elements; nothing else calls into the runtime.
+        reads = re.findall(r"    if \(\(uint64_t\)index >= array->length\) xrt_fatal_index\([^\n]*;\n([^\n]*)\n    }\n", text)
         assert reads and all("xrt_array_elements(array)" in body and
                              "xrt_" not in body.replace("xrt_array_elements(", "") for body in reads), name
     if name in ("string", "phi-string"):

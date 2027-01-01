@@ -30,7 +30,7 @@
   "rune_array_literal": {
     "stdout": "5\ntrue\ntrue\ntrue\ntrue\n🙂\n0\n5\n🙂\n;\ncaught\né\n🙂\n",
     "c_count": {
-      "XRT_BACKING_ARRAY_RUNE": 10
+      "XRT_BACKING_ARRAY_RUNE": 4
     }
   },
   "rune_array_bounds": {

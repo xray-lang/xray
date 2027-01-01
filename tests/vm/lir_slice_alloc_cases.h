@@ -46,7 +46,7 @@ static void slice_seed_edge(RbcValueActivation *activation) {
     const XrLirValueHomes *homes=activation->code->homes;
     CHECK(homes->edge_count==1 && homes->edges[0].count==2);
     const XrLirHomeEdge *edge=&homes->edges[0];
-    XrtInlineValueSpec spec=xrt_array_slice_bundle_spec();
+    XrtInlineValueSpec spec=xrt_window_bundle_spec();
     for (size_t n=0;n<edge->count;++n) {
         XrLirHomeTransfer transfer=homes->transfers[edge->first+n];
         RbcValuePayload payload;

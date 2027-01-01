@@ -1,0 +1,9 @@
+// The owner has an element there, but the view does not.
+fn store(data: ref Array<i64>, index: i64) {
+    var tail: MutSlice<i64> = data[1:]
+    tail[index] = 7
+}
+var data = [1, 2, 3]
+store(ref data, 1)
+print(data)
+store(ref data, -1)

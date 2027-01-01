@@ -119,28 +119,21 @@ static void c_array_item(LirC *c, XrLirType element, uint32_t operand) {
     if (element==XR_LIR_STRING) c_text(c,"(XrtStringBacking *)");
     c_value(c,operand); c_text(c,"}}");
 }
-/* Exact scalar tails have no child owner to retain. The original receiver
- * owns rejection and its diagnostic order; only admitted reads load bytes. */
+/* A scalar element has no owner to retain, so its bytes are copied here. One
+ * unsigned comparison rejects negative and oversized indices together, and
+ * stating that the failure does not return lets the C compiler drop or move
+ * repeated checks. */
 static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     c_text(c,"    { const XrtArrayBacking *array = (const XrtArrayBacking *)");
     c_value(c,v->operands[0]); c_text(c,";\n    const int64_t index = ");
     c_value(c,v->operands[1]); c_text(c,";\n");
-    if (xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
-        c_format(c,"    memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n    }\n",
-            v->result,v->result,v->result);
-        return;
-    }
-    /* An unsigned comparison against a valid signed extent rejects negative
-     * and oversized indices together. Any unrepresentable or malformed extent
-     * keeps the receiver's original slow path and error ordering. */
-    c_text(c,"    const size_t extent = array && array->length <= array->capacity && array->length <= INT64_MAX ? array->length : 0;\n"
-        "    if ((uint64_t)index < extent) {\n");
-    c_format(c,"        memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n",
+    if (!xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS))
+        c_format(c,"    if ((uint64_t)index >= array->length) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), index, array->length);\n",
+            c_exec(c),source);
+    if (v->type == XR_LIR_I1)
+        c_format(c,"    v%" PRIu32 " = xrt_array_elements(array)[index] != 0;\n    }\n",v->result);
+    else c_format(c,"    memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n    }\n",
         v->result,v->result,v->result);
-    c_text(c,"    } else { XrtArrayItem item = {0};\n");
-    c_format(c,"        xrt_native_array_get((const XrtManagedHeader *)array, %s, index, &item, UINT32_C(%" PRIu32 "));\n",
-        c_array_kind(v->type),source);
-    c_format(c,"        v%" PRIu32 " = item.value.%s;\n    }\n    }\n",v->result,c_array_member(v->type));
 }
 static void c_array_copy_close(LirC *c, uint32_t source) {
     c_format(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK) xrt_fatal_managed(%s, "
@@ -339,14 +332,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c,", %" PRIu32 "}, UINT32_C(%" PRIu32 ")));\n",v->operand_count,source);
         return;
     case XR_LIR_ARRAY_OP_GET:
-        if (element == XR_LIR_I1) {
-            c_text(c, "    { XrtArrayItem item = {0};\n    xrt_native_array_get(");
-            c_value(c,v->operands[0]); c_format(c, ", %s, ", kind);
-            c_value(c,v->operands[1]);
-            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.%s != 0; }\n",
-                source, v->result, c_array_member(element));
-            return;
-        }
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
         c_frame_home_store(c,c->homes->values[v->result].first_owner);
         c_text(c,"xrt_native_array_string_read_copy(");

@@ -12,12 +12,16 @@
 #include "xray_native_place.h"
 #include "xray_native_value_image.h"
 
-/* The compiler and runtime agree on one natural window for all producers.
- * It never grants loan permission. Only the separate Frame hold owns a ref:
- * the natural Slice plan has no owned leaf. */
+/* A borrowed run of `count` elements that starts at `data`, for every kind of
+ * source: an Array, the bytes of a String, or a loan of a Buffer or of a fixed
+ * array. `owner` keeps the elements in place, and the producer of a window
+ * checks its bounds against the owner once, so an access checks only its
+ * index. `data` may be NULL when there are no elements. A window grants no
+ * permission and owns nothing; only the Frame's separate hold owns a ref. */
 typedef struct XrtReadonlyWindow {
     const XrtManagedHeader *owner;
-    size_t start, count;
+    const unsigned char *data;
+    size_t count;
 } XrtReadonlyWindow;
 typedef struct XrtReadonlyWindowBundle {
     XrtReadonlyWindow value;
@@ -27,7 +31,8 @@ typedef struct XrtReadonlyWindowBundle {
  * access token that owns the actual storage. */
 typedef struct XrtMutableWindow {
     XrtManagedHeader *owner;
-    size_t start, count;
+    unsigned char *data;
+    size_t count;
 } XrtMutableWindow;
 typedef struct XrtMutableWindowBundle {
     XrtMutableWindow value;
@@ -44,15 +49,14 @@ static inline XrtBackingArrayKind xrt_window_backing_kind(XrtValueKind kind) {
 }
 #ifndef __cplusplus
 _Static_assert(sizeof(XrtReadonlyWindow) == 24 && _Alignof(XrtReadonlyWindow) == 8 &&
-    offsetof(XrtReadonlyWindow, owner) == 0 && offsetof(XrtReadonlyWindow, start) == 8 &&
-    offsetof(XrtReadonlyWindow, count) == 16, "a readonly window has one natural layout");
-_Static_assert(sizeof(XrtReadonlyWindowBundle) == 32 && _Alignof(XrtReadonlyWindowBundle) == 8 &&
-    offsetof(XrtReadonlyWindowBundle, value) == 0 && offsetof(XrtReadonlyWindowBundle, hold) == 24,
-    "the keeper is outside the window's own bytes");
+    offsetof(XrtReadonlyWindow, owner) == 0 && offsetof(XrtReadonlyWindow, data) == 8 &&
+    offsetof(XrtReadonlyWindow, count) == 16 && sizeof(XrtReadonlyWindowBundle) == 32 &&
+    offsetof(XrtReadonlyWindowBundle, hold) == 24,
+    "the compiler and the runtime agree on a window and on the keeper outside it");
 _Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
     _Alignof(XrtMutableWindow) == _Alignof(XrtReadonlyWindow) &&
     offsetof(XrtMutableWindow, owner) == offsetof(XrtReadonlyWindow, owner) &&
-    offsetof(XrtMutableWindow, start) == offsetof(XrtReadonlyWindow, start) &&
+    offsetof(XrtMutableWindow, data) == offsetof(XrtReadonlyWindow, data) &&
     offsetof(XrtMutableWindow, count) == offsetof(XrtReadonlyWindow, count) &&
     sizeof(XrtMutableWindowBundle) == sizeof(XrtReadonlyWindowBundle) &&
     offsetof(XrtMutableWindowBundle, hold) == offsetof(XrtReadonlyWindowBundle, hold),
@@ -62,11 +66,13 @@ _Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* The layout of a bundle in a Frame and its one owned leaf. */
-XRAY_API XrtInlineValueSpec xrt_array_slice_bundle_spec(void);
-/* Ends the view that VALUE holds in its receiving home and retires the keeper
- * before it returns. Zero bytes are not another readable view. */
-XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, size_t first_owner);
+/* The one place in a Frame bundle that owns a reference. */
+XRAY_API XrtInlineValueSpec xrt_window_bundle_spec(void);
+/* The caller has already checked the real source binding and loan permission,
+ * and keeps that borrow live without an allocating callback until the call has
+ * retained the new keeper. The complete bundle is published before the old
+ * keeper retires, and a rejection leaves the old bundle as it was. NEW takes
+ * normalized bounds; `open` takes the parent's length as the limit. */
 XRAY_API XrtManagedStatus xrt_window_range_bind(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtManagedHeader *, int64_t start, int64_t limit);
 /* The caller keeps the whole fixed array alive, immobile and read-only until
@@ -80,20 +86,12 @@ XRAY_API XrtManagedStatus xrt_window_rebind(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtReadonlyWindow *);
 XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtReadonlyWindow *, int64_t start, int64_t limit, bool open);
-XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *, int64_t *);
-XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
-    XrtBackingArrayKind, int64_t index, uint64_t *);
-/* Success lends one row until the borrow ends. The caller copies with its
- * exact plan before releasing the window. Failure leaves the output intact. */
-XRAY_API XrtManagedStatus xrt_window_read_record(const XrtReadonlyWindow *,
-    const struct XrtValuePlan *element, int64_t index, const void **out);
+/* Empties the bundle of a Frame and releases what it held. */
+XRAY_API XrtManagedStatus xrt_window_clear(XrtManagedFrame *, void *value, size_t first_owner);
 XRAY_API XrtManagedStatus xrt_mutable_window_transfer(const XrtInlineValueHome *, XrtBackingArrayKind,
     const XrtMutableWindow *);
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *, XrtBackingArrayKind, XrtPlace,
     int64_t start, int64_t limit, uint32_t source_id);
-XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *, XrtBackingArrayKind, int64_t *);
-XRAY_API XrtManagedStatus xrt_mutable_window_read_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t *);
-XRAY_API XrtManagedStatus xrt_mutable_window_write_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t);
 /* A failed copy leaves the receiving owner empty. */
 XRAY_API XrtManagedStatus xrt_native_window_copy(XrtBackingArrayKind, const XrtReadonlyWindow *,
     uint32_t source_id, XrtManagedHeader **empty);

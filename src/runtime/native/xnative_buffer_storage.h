@@ -29,10 +29,12 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, int
 
 /* One metered loan descriptor serves both producers. Only a Buffer loan
  * owns storage and an access claim. A fixed loan owns the element plan and
- * borrows stable bytes. Fixed arrays have at most UINT16_MAX elements. */
+ * borrows stable bytes. Each `data` is the first element lent. Fixed arrays
+ * have at most UINT16_MAX elements. */
 typedef struct XrtBufferLoan {
     XrtManagedHeader *storage;
-    size_t start, count;
+    unsigned char *data;
+    size_t count;
     uint64_t generation;
 } XrtBufferLoan;
 typedef struct XrtFixedLoan {
@@ -40,7 +42,7 @@ typedef struct XrtFixedLoan {
     const unsigned char *data;
     size_t stride;
     XrtValueKind kind;
-    uint16_t start, count;
+    uint16_t count;
 } XrtFixedLoan;
 typedef struct XrtWindowLoan {
     XrtManagedHeader header;
@@ -55,10 +57,11 @@ XR_FUNC XrtManagedStatus xrt_window_loan_prepare(XrtBillingOwner *, XrtManagedPe
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueHome *,
     const XrtManagedHeader *owner, const XrtManagedHeader *pointer, int64_t count);
-XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *, unsigned char **);
+/* The bytes of a live Buffer loan, which must have the access asked for. */
+XR_FUNC XrtManagedStatus xrt_buffer_loan_bytes(const XrtManagedHeader *, bool writable,
+    const unsigned char **, size_t *count);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_readonly_window(const XrtInlineValueHome *,
     const XrtManagedHeader *);
-XR_FUNC XrtManagedStatus xrt_buffer_readonly_loan_bytes(const XrtReadonlyWindow *, const unsigned char **);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *, int64_t);
 
 #endif

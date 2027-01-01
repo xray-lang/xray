@@ -23,6 +23,7 @@
 #include "runtime/native/xnative_place.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_host_nullable.h"
+#include "runtime/native/xnative_array_slice.h"
 #include "runtime/native/xnative_buffer_storage.h"
 #include "os/os_thread.h"
 #include "runtime/native/xnative_managed.h"
@@ -1047,7 +1048,7 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     OK(xrt_buffer_pointer_copy(output, input, 32, false));
     CHECK(xrt_buffer_pointer_copy(input, output, 32, false) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_buffer_pointer_copy(input, input, 1, true) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_array_slice_clear(reading.frame,home.value,0));
+    OK(xrt_window_clear(reading.frame,home.value,0));
     OK(xrt_managed_frame_leave(xrt_managed_frame_root(frame), reading.frame));
 
     BufferCopyRace race;
@@ -1110,10 +1111,8 @@ static XrtManagedStatus buffer_bytes(XrtManagedRoot *root, const XrtManagedHeade
     const XrtInlineValueHome home = {locations.frame, view, 0};
     const XrtManagedStatus status = xrt_buffer_storage_readonly_window(&home, owner);
     if (status == XRT_MANAGED_OK) {
-        int64_t count = -1;
-        OK(xrt_window_length(&view->value, &count));
-        OK(xrt_buffer_readonly_loan_bytes(&view->value, bytes));
-        *length = (size_t)count;
+        *bytes = view->value.data;
+        *length = view->value.count;
     }
     OK(xrt_managed_frame_leave(root, locations.frame));
     return status;
@@ -1263,9 +1262,13 @@ static void buffer_storage_ownership(void) {
     CHECK(buffer_bytes(root, replacement, &bytes, &length) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_buffer_storage_mutable_window(&home, replacement, matching, 4) ==
         XRT_MANAGED_ARGUMENT);
-    OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 0, 7));
-    OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 1, 9));
-    CHECK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 4, 7) == XRT_MANAGED_BOUNDS);
+    XrtMutableWindow *const written = &homes->value.value;
+    CHECK(written->count == 4 && xrt_window_admitted(&(XrtReadonlyWindow){written->owner, written->data, 4},
+        XRT_BACKING_ARRAY_U8, true));
+    CHECK(!xrt_window_admitted(&(XrtReadonlyWindow){written->owner, written->data, 5}, XRT_BACKING_ARRAY_U8, true) &&
+        !xrt_window_admitted(&(XrtReadonlyWindow){written->owner, written->data, 4}, XRT_BACKING_ARRAY_U8, false));
+    written->data[0] = 7;
+    written->data[1] = 9;
     OK(xrt_managed_frame_unwind(root, frame));
     OK(buffer_bytes(root, replacement, &bytes, &length));
     CHECK(length == 4096 && bytes[0] == 7 && bytes[1] == 9 && !bytes[2] && !bytes[3]);
@@ -1274,12 +1277,8 @@ static void buffer_storage_ownership(void) {
     Windows *after_unwind = reopened.payload;
     const XrtInlineValueHome second_home = {reopened.frame,&after_unwind->value,0};
     OK(xrt_buffer_storage_mutable_window(&second_home, replacement, matching, 4));
-    uint64_t bits = 0;
-    OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 0, &bits));
-    CHECK(bits == 7);
-    OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 1, &bits));
-    CHECK(bits == 9);
-    OK(xrt_array_slice_clear(reopened.frame,second_home.value,0));
+    CHECK(after_unwind->value.value.data[0] == 7 && after_unwind->value.value.data[1] == 9);
+    OK(xrt_window_clear(reopened.frame,second_home.value,0));
     OK(xrt_buffer_storage_length(replacement, &observed));
     CHECK(observed == 4096);
 
@@ -1299,11 +1298,9 @@ static void buffer_storage_ownership(void) {
     const size_t loan_bytes = xrt_billing_owner_stats(billing).bytes - before_loan;
     OK(xrt_buffer_storage_readonly_window(&right, replacement));
     OK(xrt_window_range_reborrow(&sub, XRT_BACKING_ARRAY_U8, &views->first.value, 1, 3, false));
-    const unsigned char *actual = NULL;
-    OK(xrt_buffer_readonly_loan_bytes(&views->sub.value, &actual));
-    CHECK(actual == bytes + 1 && views->first.hold == views->sub.hold && views->second.hold != views->first.hold);
-    OK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 0, &bits));
-    CHECK(bits == 9);
+    CHECK(views->sub.value.data == bytes + 1 && views->sub.value.count == 2 &&
+        views->first.hold == views->sub.hold && views->second.hold != views->first.hold);
+    CHECK(xrt_window_admitted(&views->sub.value, XRT_BACKING_ARRAY_U8, false) && *views->sub.value.data == 9);
     /* Two equally sized loans on one billing owner retain different things.
      * Neither a readonly Buffer nor a fixed array is a writable Buffer. */
     const XrtInlineValueHome temporary = {reading.frame,&views->temporary,3};
@@ -1314,27 +1311,26 @@ static void buffer_storage_ownership(void) {
     const size_t before_fixed = xrt_billing_owner_stats(billing).bytes;
     OK(xrt_fixed_window_bind(&temporary, fixed, payload, 1, 2));
     CHECK(xrt_billing_owner_stats(billing).bytes - before_fixed == loan_bytes);
-    CHECK(xrt_buffer_readonly_loan_bytes(&views->temporary.value, &actual) == XRT_MANAGED_ARGUMENT && actual == bytes + 1);
-    const XrtMutableWindow wrong_mode = {views->first.hold, 0, 1};
-    CHECK(xrt_mutable_window_write_bits(&wrong_mode, XRT_BACKING_ARRAY_U8, 0, 11) == XRT_MANAGED_ARGUMENT);
-    uint64_t fixed_bits = 0;
-    OK(xrt_window_read_bits(&views->temporary.value, XRT_BACKING_ARRAY_U8, 0, &fixed_bits));
-    CHECK(fixed_bits == 37 && bytes[0] == 7);
-    OK(xrt_array_slice_clear(reading.frame, temporary.value, 3));
+    const unsigned char *actual = NULL;
+    size_t lent = 0;
+    CHECK(xrt_buffer_loan_bytes(views->temporary.hold, false, &actual, &lent) == XRT_MANAGED_ARGUMENT &&
+        xrt_buffer_loan_bytes(views->first.hold, true, &actual, &lent) == XRT_MANAGED_ARGUMENT && !actual);
+    CHECK(!xrt_window_admitted(&views->first.value, XRT_BACKING_ARRAY_U8, true) &&
+        !xrt_window_admitted(&views->temporary.value, XRT_BACKING_ARRAY_U8, true));
+    CHECK(*views->temporary.value.data == 37 && bytes[0] == 7);
+    OK(xrt_window_clear(reading.frame, temporary.value, 3));
     CHECK(xrt_billing_owner_stats(billing).bytes == before_fixed);
     xrt_value_plan_drop(fixed);
     xrt_value_plan_drop(octet);
     OK(xrt_buffer_pointer_load(matching, 1, &byte));
     CHECK(byte == 9 && xrt_buffer_pointer_store(matching, 1, 22) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 2, &bits) == XRT_MANAGED_BOUNDS &&
-        bits == 9);
     CHECK(xrt_buffer_storage_mutable_window(&second_home, replacement, matching, 4) ==
         XRT_MANAGED_ARGUMENT);
     CHECK(xrt_buffer_storage_resize(replacement, 2) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_array_slice_clear(reading.frame,left.value,0));
-    OK(xrt_array_slice_clear(reading.frame,right.value,1));
+    OK(xrt_window_clear(reading.frame,left.value,0));
+    OK(xrt_window_clear(reading.frame,right.value,1));
     CHECK(xrt_buffer_storage_resize(replacement, 2) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_array_slice_clear(reading.frame,sub.value,2));
+    OK(xrt_window_clear(reading.frame,sub.value,2));
 
     /* A refund and unchanged origin distinguish rollback from retiring an
      * alias or replacing the bytes before a failed allocation. */
@@ -1363,9 +1359,9 @@ static void buffer_storage_ownership(void) {
     CHECK(length == 2 && bytes[0] == 7 && bytes[1] == 9);
     OK(xrt_buffer_storage_resize(replacement, 0));
     OK(xrt_buffer_storage_readonly_window(&left, replacement));
-    OK(xrt_window_length(&views->first.value, &observed));
-    CHECK(!observed && xrt_window_read_bits(&views->first.value, XRT_BACKING_ARRAY_U8, 0, &bits) == XRT_MANAGED_BOUNDS);
-    OK(xrt_array_slice_clear(reading.frame,left.value,0));
+    CHECK(!views->first.value.data && !views->first.value.count &&
+        xrt_window_admitted(&views->first.value, XRT_BACKING_ARRAY_U8, false));
+    OK(xrt_window_clear(reading.frame,left.value,0));
     OK(xrt_managed_slot_drop(frame, 0));
     OK(xrt_managed_slot_drop(frame, 1));
     buffer_pointer_retirement(frame, buffer, pointer);

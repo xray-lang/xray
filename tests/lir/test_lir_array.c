@@ -18,6 +18,7 @@
 #include "lir/xlir_string.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_value_code.h"
+#include "runtime/native/xnative_array_ops.h"
 #include "xray_native_array.h"
 #include "base/xmalloc.h"
 #include "lir_array_fixture.h"
@@ -1137,12 +1138,12 @@ static void array_c_output(const char *name, const char *path) {
     }
     if (!strncmp(name,"slice-boundary-",15)) {
         slice_c_reader_has_no_owners(output.bytes);
-        CHECK(strstr(output.bytes,"xrt_array_slice_clear(xrl_frame, (unsigned char *)xrl_payload + ") &&
-            !strstr(output.bytes,"xrt_array_slice_clear(&(XrtInlineValueHome)"));
+        CHECK(strstr(output.bytes,"xrt_window_clear(xrl_frame, (unsigned char *)xrl_payload + ") &&
+            !strstr(output.bytes,"xrt_window_clear(&(XrtInlineValueHome)"));
     }
     if (!strncmp(name,"slice-proof-",12)) {
         size_t clear=0;const char *at=output.bytes;
-        while ((at=strstr(at,"xrt_array_slice_clear("))!=NULL) {++clear;++at;}
+        while ((at=strstr(at,"xrt_window_clear("))!=NULL) {++clear;++at;}
         CHECK(clear==((strstr(name,"-held-") || strstr(name,"-bind-") || strstr(name,"-call-"))?2u:1u));
     }
     if (!strcmp(name,"scalar-edge-swap") || !strcmp(name,"scalar-edge-mixed"))
@@ -1160,13 +1161,13 @@ static void array_c_output(const char *name, const char *path) {
 typedef struct ArrayVmResult { XrtManagedHeader *array; bool string; int64_t value; XrLirType element; } ArrayVmResult;
 static void array_vm_result(void *context) {
     ArrayVmResult *result = context;
+    const XrtArrayBacking *array = (const XrtArrayBacking *)result->array;
     XrtArrayItem item = {0};
     XrtBackingArrayKind kind = result->string ? XRT_BACKING_ARRAY_STRING :
         result->element == XR_LIR_U8 ? XRT_BACKING_ARRAY_U8 :
         result->element == XR_LIR_U64 ? XRT_BACKING_ARRAY_U64 : XRT_BACKING_ARRAY_I64;
-    xrt_native_array_get(result->array, kind, 0, &item, 0);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    result->value = (int64_t)((const XrtArrayBacking *)result->array)->length;
+    CHECK(xrt_array_backing_get(array, kind, 0, &item) == XRT_MANAGED_OK);
+    result->value = (int64_t)array->length;
     if (result->string) result->value += (int64_t)item.value.string->runes;
     else if (result->element == XR_LIR_U8) result->value += item.value.u8;
     else if (result->element == XR_LIR_U64) {

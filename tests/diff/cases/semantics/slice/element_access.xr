@@ -1,0 +1,54 @@
+struct Point { x: i64; name: string }
+
+const words: string = "héllo"
+var counts: [i64; 5] = [10, 20, 30, 40, 50]
+var points: [Point; 3] = [Point{x: 1, name: "a"}, Point{x: 2, name: "b"}, Point{x: 3, name: "c"}]
+
+fn total(view: Slice<i64>) -> i64 {
+    var sum = 0
+    for (var i = 0; i < len(view); i++) { sum = sum * 3 + view[i] }
+    return sum
+}
+fn bytes(view: Slice<u8>) -> i64 {
+    var sum = 0
+    for (var i = 0; i < len(view); i++) { sum = sum * 3 + (view[i] as i64) }
+    return sum
+}
+fn names(view: Slice<Point>) -> string {
+    var text = ""
+    for (var i = 0; i < len(view); i++) { text = text + view[i].name + string(view[i].x) }
+    return text
+}
+// A part keeps its place in the whole, whichever owner lends the elements.
+fn arrays() {
+    const whole = [1, 2, 3, 4, 5]
+    const small: Array<u8> = [250, 251, 252, 253]
+    const none: Array<i64> = []
+    print(total(whole[:]), total(whole[1:4]), total(whole[4:]), total(whole[5:]), total(none[:]))
+    print(bytes(small[:]), bytes(small[2:3]), bytes(small[3:3]))
+    const part: Slice<i64> = whole[1:]
+    const inner: Slice<i64> = part[1:3]
+    const end: Slice<i64> = part[4:]
+    print(part[0], part[3], total(inner), inner[1], len(end))
+}
+fn others() {
+    print(bytes(words.bytes()), total(counts[:]), total(counts[2:4]))
+    print(names(points[:]), names(points[1:2]), names(points[3:]))
+}
+// Stores reach the array that was lent, and no other holder of its elements.
+fn stores() {
+    var numbers = [1, 2, 3, 4, 5]
+    const before = numbers
+    var middle: MutSlice<i64> = numbers[1:4]
+    for (var i = 0; i < len(middle); i++) { middle[i] = middle[i] * 10 }
+    middle[1] = middle[0] + middle[2]
+    print(numbers, before)
+    var small: Array<u8> = [1, 2, 3]
+    var tail: MutSlice<u8> = small[1:]
+    tail[0] = 255
+    tail[1] = tail[0]
+    print(small)
+}
+arrays()
+others()
+stores()

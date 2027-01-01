@@ -42,7 +42,6 @@
     "stdout": "0\n9\n4\n9\n8\n5\n",
     "c_count": {
       "(int64_t)value->length": 4,
-      "xrt_array_slice_": 0,
       "xrt_window_": 0,
       "xrt_string_bytes_bind": 0
     }

@@ -47,6 +47,6 @@ static XrtManagedStatus rbc_value_slice_return(const XrRbcModule *module,XrRbcSt
     borrowed.hold=(XrtManagedHeader *)borrowed.value.owner;
     XrtInlineValueHome landing={0};
     status=rbc_value_slice_storage(caller,call->view_result_workspace,&landing);
-    XrtInlineValueSpec spec=xrt_array_slice_bundle_spec();
+    XrtInlineValueSpec spec=xrt_window_bundle_spec();
     return status==XRT_MANAGED_OK ? xrt_inline_value_replace(&landing,&spec,&borrowed) : status;
 }

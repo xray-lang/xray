@@ -474,18 +474,22 @@ static XrtManagedStatus buffer_window_bind(const XrtInlineValueHome *home, XrtBu
         record->storage = &storage->header;
         window->kind = writable ? XRT_LOAN_BUFFER_WRITE : XRT_LOAN_BUFFER_READ;
         record->generation = storage->generation;
-        if (writable)
-            status = buffer_pointer_range(pointer, storage, count, &record->start);
+        size_t start = 0;
+        if (writable) status = buffer_pointer_range(pointer, storage, count, &start);
+        /* The claim just taken keeps every resize out, so the bytes stay at
+         * this address until the loan drops. An empty Buffer has none. */
+        unsigned char *bytes = buffer_storage_data(storage);
+        record->data = bytes ? bytes + start : NULL;
         record->count = writable ? (size_t)count : storage->length;
         if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &loan);
     }
     if (status == XRT_MANAGED_OK) {
-        const XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();
+        const XrtInlineValueSpec spec = xrt_window_bundle_spec();
         if (writable) {
-            const XrtMutableWindowBundle bundle = {.value={loan,record->start,record->count},.hold=loan};
+            const XrtMutableWindowBundle bundle = {.value={loan,record->data,record->count},.hold=loan};
             status = xrt_inline_value_replace(home, &spec, &bundle);
         } else {
-            const XrtReadonlyWindowBundle bundle = {.value={loan,record->start,record->count},.hold=loan};
+            const XrtReadonlyWindowBundle bundle = {.value={loan,record->data,record->count},.hold=loan};
             status = xrt_inline_value_replace(home, &spec, &bundle);
         }
     }
@@ -509,39 +513,19 @@ XR_UNUSED static bool buffer_access_claimed(const XrtBufferStorage *storage, boo
     return writable ? access == XRT_BUFFER_EXCLUSIVE : access && access != XRT_BUFFER_EXCLUSIVE;
 }
 
-static XrtManagedStatus buffer_loan_bounds(const XrtManagedHeader *owner, bool writable,
-    size_t start, size_t count, unsigned char **data) {
+XR_FUNC XrtManagedStatus xrt_buffer_loan_bytes(const XrtManagedHeader *owner, bool writable,
+    const unsigned char **data, size_t *count) {
+    XRT_PROVEN(data && count, "a loan read names its outputs");
     const XrtWindowLoan *window = xrt_window_loan(owner);
     if (!window || window->kind != (writable ? XRT_LOAN_BUFFER_WRITE : XRT_LOAN_BUFFER_READ))
         return XRT_MANAGED_ARGUMENT;
     const XrtBufferLoan *loan = &window->source.buffer;
-    const XrtBufferStorage *storage = (const XrtBufferStorage *)loan->storage;
-    /* The loan holds its access claim until it drops, so no resize can
-     * advance the generation underneath it. */
-    XRT_PROVEN(storage && loan->generation == storage->generation &&
-        start >= loan->start && start - loan->start <= loan->count && count <= loan->count - (start - loan->start),
-        "a loan window stays inside its live loan");
-    XRT_PROVEN(buffer_access_claimed(storage, writable), "a live loan holds its access claim");
-    if (data) *data = buffer_storage_data(storage);
+    XRT_PROVEN(loan->storage && loan->generation == ((const XrtBufferStorage *)loan->storage)->generation &&
+        buffer_access_claimed((const XrtBufferStorage *)loan->storage, writable),
+        "a live loan holds its access claim, so no resize moved its bytes");
+    *data = loan->data;
+    *count = loan->count;
     return XRT_MANAGED_OK;
-}
-
-XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *window, unsigned char **bytes) {
-    XRT_PROVEN(window, "a loan span names its window");
-    unsigned char *data = NULL;
-    XrtManagedStatus status = buffer_loan_bounds(window->owner, true, window->start, window->count,
-        bytes ? &data : NULL);
-    if (status == XRT_MANAGED_OK && bytes) *bytes = data ? data + window->start : NULL;
-    return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_buffer_readonly_loan_bytes(const XrtReadonlyWindow *window,
-    const unsigned char **bytes) {
-    XRT_PROVEN(window && bytes, "a loan read names its window and output");
-    unsigned char *data = NULL;
-    XrtManagedStatus status = buffer_loan_bounds(window->owner, false, window->start, window->count, &data);
-    if (status == XRT_MANAGED_OK) *bytes = data ? data + window->start : NULL;
-    return status;
 }
 
 static XrtManagedHeader *buffer_settle(XrtManagedStatus status, XrtManagedHeader *made, uint32_t source_id) {

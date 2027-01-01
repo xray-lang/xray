@@ -178,10 +178,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, Xr
 /* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
 XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
-/* String GET returns a synchronous borrow. On failure all reads and
- * updates leave the status on the current execution. */
-XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
-    int64_t index, XrtArrayItem *output, uint32_t source_id);
 /* Keep the Array live while its String is borrowed and retained. Return the
  * new reference for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,

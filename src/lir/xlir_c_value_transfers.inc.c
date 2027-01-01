@@ -418,7 +418,7 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
                 "    if (!value || !value->owner || !landing.frame || !landing.destination || (frame && !root))\n"
                 "        return XRT_MANAGED_ARGUMENT;\n"
                 "    XrtReadonlyWindowBundle incoming = {*value, (XrtManagedHeader *)value->owner};\n"
-                "    XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();\n"
+                "    XrtInlineValueSpec spec = xrt_window_bundle_spec();\n"
                 "    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner}, &spec, &incoming);\n"
                 "    if (status != XRT_MANAGED_OK) return status;\n"
                 "    return frame ? xrt_managed_frame_leave(root, frame) : XRT_MANAGED_OK;\n}\n");

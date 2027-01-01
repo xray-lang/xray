@@ -1,0 +1,5 @@
+struct Row { id: i64; title: string }
+var rows: [Row; 3] = [Row{id: 1, title: "a"}, Row{id: 2, title: "b"}, Row{id: 3, title: "c"}]
+fn title(view: Slice<Row>, index: i64) -> string { return view[index].title }
+print(title(rows[1:], 1))
+print(title(rows[:2], 2))

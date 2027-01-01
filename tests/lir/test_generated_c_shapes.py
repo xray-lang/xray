@@ -192,7 +192,7 @@ def check(name: str, text: str) -> None:
         # scan, indexed and reread read their Array parameter with no
         # check, scan and reread with a call between its length and a
         # read; unproven keeps the check on both of its reads.
-        checks = [body.count("xrt_native_array_get(") for body in re.findall(
+        checks = [body.count("xrt_fatal_index(") for body in re.findall(
             r"^(?:static|XRL_STEP_BODY) [^\n]* xrl_\w+\([^\n]*\) \{\n(.*?)^}", text,
             re.MULTILINE | re.DOTALL) if "const XrtArrayBacking *array" in body]
         assert sorted(checks) == [0, 0, 0, 2], checks

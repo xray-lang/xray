@@ -1576,13 +1576,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *arra
     native_status_failure(status, source_id);
     return made;
 }
-XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArrayKind kind,
-    int64_t index, XrtArrayItem *output, uint32_t source_id) {
-    XrtManagedStatus status = xrt_array_backing_get((const XrtArrayBacking *)array, kind, index, output);
-    if (status == XRT_MANAGED_BOUNDS)
-        xrt_fatal_index(xrt_exec_current(), source_id, index, ((const XrtArrayBacking *)array)->length);
-    native_status_failure(status, source_id);
-}
 static XR_AINLINE XrtManagedStatus native_array_string_read_copy(const XrtManagedHeader *array, int64_t index,
     XrtManagedHeader **out) {
     XrtArrayItem item = {0};

@@ -41,7 +41,6 @@ int main() {
     every = linked(xrt_native_array_capacity) && every;
     every = linked(xrt_native_array_reserve) && every;
     every = linked(xrt_native_array_equal) && every;
-    every = linked(xrt_native_array_get) && every;
     every = linked(xrt_native_array_string_read_copy) && every;
     every = linked(xrt_native_array_display) && every;
     every = linked(xrt_native_array_update_place) && every;

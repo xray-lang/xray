@@ -1,0 +1,10 @@
+// The owner has an element there, but the view does not.
+fn at(view: Slice<u8>, index: i64) -> u8 { return view[index] }
+const text = "abcd"
+fn exercise() {
+    const bytes: Slice<u8> = text.bytes()
+    const tail: Slice<u8> = bytes[2:]
+    print(at(tail, 0))
+    print(at(tail, -1))
+}
+exercise()
