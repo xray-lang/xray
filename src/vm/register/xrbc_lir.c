@@ -698,6 +698,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
     case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:
+    case XR_LIR_STATE_RELEASE: case XR_LIR_STATE_KEEP:
     case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:
         return true;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
@@ -1629,7 +1630,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_held_emit(c, i, result);
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
-    case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:
+    case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE: case XR_LIR_STATE_RELEASE:
     case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:
         return rbc_lir_state_instruction(c, i);
     case XR_LIR_CONST:

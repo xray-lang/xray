@@ -380,10 +380,10 @@ static inline XrLirType xr_lir_task_error(const XrLirModule *module, XrLirType t
 }
 XR_FUNC XrLirType xr_lir_task_array_element(const XrLirModule *, XrLirType task);
 /* One counted reference to an object of the runtime: an Atomic, an end of a
- * channel or a task. Copies of it share that object. */
+ * channel, a task, an Iterator or a keeper. Copies of it share that object. */
 static inline bool xr_lir_runtime_handle(const XrLirModule *module, XrLirType type) {
-    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type) || xr_lir_task_handle(module, type) ||
-        xr_lir_iterator_handle(module, type);
+    return type == XR_LIR_KEEPER || xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type) ||
+        xr_lir_task_handle(module, type) || xr_lir_iterator_handle(module, type);
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {

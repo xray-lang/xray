@@ -23,6 +23,7 @@ typedef struct LowerErrorAdapter {
     XrLirType from, to;       /* FROM is absent for a named function. */
     uint32_t callee;
     bool synchronous;         /* No call through the made value waits. */
+    bool keeps;               /* The value owns a keeper, which the callee does not take. */
     XrLirFunction function;
 } LowerErrorAdapter;
 
@@ -136,7 +137,8 @@ typedef struct LowerBoxedParameter {
 } LowerBoxedParameter;
 
 /* The parameters of an adapter are its captures, those of its signature and,
- * for a named function that needs it, the module state. */
+ * for a named function that needs it, the module state. One that KEEPS starts
+ * with a keeper, which its call leaves out. */
 typedef struct LowerAdapterShape {
     XrLirType *types, *elements; /* Of an Array parameter, its element. */
     /* What the callee takes in place of an Array that brings it into a task as
@@ -146,6 +148,7 @@ typedef struct LowerAdapterShape {
     uint32_t *consumed;
     XrLirFunctionCallableParameter *contracts;
     uint32_t count, captures, consumed_count, contract_count;
+    bool keeps;
 } LowerAdapterShape;
 
 static bool lower_adapter_shape(Lower *c, uint32_t captures, uint32_t hidden, const XrLirCallableType *signature,
@@ -176,9 +179,10 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
     XrLirInstruction *call, XrLirType thrown, XrLirType array_result, XrLirFunction function) {
     XrLirBlock block = {0};
     XrLirValue *arguments = lower_alloc(c, shape->count, sizeof(*arguments));
-    XrLirValue *owners = shape->boxed ? lower_alloc(c, shape->count, sizeof(*owners)) : NULL;
+    const bool owns = shape->boxed || shape->keeps;
+    XrLirValue *owners = owns ? lower_alloc(c, shape->count, sizeof(*owners)) : NULL;
     uint32_t owned = 0;
-    bool good = (arguments || !shape->count) && (owners || !shape->boxed) && lower_build(c, xr_lir_define_function(c->module, function)) &&
+    bool good = (arguments || !shape->count) && (owners || !shape->count || !owns) && lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
         lower_build(c, xr_lir_set_entry(c->module, function, block));
     for (uint32_t p = 0; good && p < shape->count; ++p) {
@@ -191,6 +195,7 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
         XrLirInstruction adopt = {.op=XR_LIR_PARAMETER_ADOPT,.type=shape->types[shape->consumed[k]],.operands=&formal,
             .operand_count=1,.source=call->source};
         good = lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[shape->consumed[k]]));
+        if (shape->keeps && !shape->consumed[k]) owners[owned++] = arguments[0];
     }
     for (uint32_t p = 0; good && shape->boxed && p < shape->count; ++p) {
         const LowerBoxedParameter *boxed = &shape->boxed[p];
@@ -198,10 +203,11 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
         good = lower_task_unwrap(c, block, boxed->type, call->source, &arguments[p]);
         if (!boxed->consumed && lower_managed_type(c, boxed->type)) owners[owned++] = arguments[p];
     }
-    call->operands = arguments;
-    call->operand_count = shape->count;
-    const LowerDispatchArm arm = {.arguments=arguments,.owners=owners,.owner_count=owned,.result=call->type,.error=spec->error,
-        .array_result={array_result},.row=shape->row,.yielded=shape->yielded,.parameters=shape->count,.source=call->source};
+    XrLirValue *passed = lower_values_after(arguments, shape->keeps);
+    call->operands = passed;
+    call->operand_count = shape->count - shape->keeps;
+    const LowerDispatchArm arm = {.arguments=passed,.owners=owners,.owner_count=owned,.result=call->type,.error=spec->error,
+        .array_result={array_result},.row=shape->row,.yielded=shape->yielded,.parameters=call->operand_count,.source=call->source};
     good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend);
     xr_free(owners);
     xr_free(arguments);
@@ -216,9 +222,9 @@ static bool lower_adapter_define(Lower *c, const LowerErrorAdapter *wanted, XrLi
     const bool named = !from;
     if (!lower_build(c, xr_lir_callable_type_view(c->module, to, &signature)) ||
         (!named && !lower_build(c, xr_lir_callable_type_view(c->module, from, &source)))) return false;
-    LowerAdapterShape shape = {0};
-    const uint32_t hidden = named ? lower_hidden_state(c, callee) : 0;
-    const uint32_t captures = named ? lower_capture_prefix(c, callee) : 1;
+    LowerAdapterShape shape = {.keeps=wanted->keeps};
+    const uint32_t hidden = named ? lower_hidden_state(c, callee) : 0, first = wanted->keeps;
+    const uint32_t captures = named ? first + lower_capture_prefix(c, callee) : 1;
     bool good = lower_adapter_shape(c, captures, hidden, &signature, &shape);
     char name[64];
     int length = snprintf(name, sizeof(name), "error_adapter_%u_%u", c->function, c->instruction);
@@ -227,31 +233,35 @@ static bool lower_adapter_define(Lower *c, const LowerErrorAdapter *wanted, XrLi
         .result_lender=signature.result_lender ? captures + signature.result_lender : 0};
     XrLirInstruction call = {.op=named ? XR_LIR_CALL : XR_LIR_CALL_INDIRECT,.type=signature.result,.source=lower_source(c)};
     XrLirType thrown = source.error_type;
+    const XrLirFunctionData *target = named ? &c->module->functions[c->functions[callee].id - 1] : NULL;
     if (good && named) {
         call.callee = c->functions[callee];
-        const XrLirFunctionData *target = &c->module->functions[call.callee.id - 1];
         thrown = target->error;
         if (!wanted->synchronous) lower_merge_control(c, callee, &spec);
-        good = target->parameter_count == shape.count && target->consumed_parameter_count == shape.consumed_count;
+        good = target->parameter_count + first == shape.count && target->consumed_parameter_count == shape.consumed_count;
         for (uint32_t k = 0; good && k < shape.consumed_count; ++k)
-            good = target->consumed_parameters[k] == shape.consumed[k];
+            good = target->consumed_parameters[k] + first == shape.consumed[k];
         if (!good) lower_unsupported(c, "function value that owns an argument across a wait");
-        for (uint32_t p = 0; good && p < captures; ++p) {
-            shape.types[p] = target->parameter_types[p];
-            shape.elements[p] = target->values[p].array_element;
+        if (good && first) shape.types[0] = XR_LIR_KEEPER;
+        for (uint32_t p = first; good && p < captures; ++p) {
+            shape.types[p] = target->parameter_types[p - first];
+            shape.elements[p] = target->values[p - first].array_element;
         }
     } else if (good) {
         shape.types[0] = from;
         spec.may_suspend = !wanted->synchronous;
     }
-    /* The call takes nothing from the environment that it runs in. */
-    uint32_t contracts = 0;
+    /* The environment lends the callee what it captures, so a function there
+     * may leave the call only where the callee's own environment allows it. */
+    uint32_t contracts = 0, known = 0;
     XrLirFunctionCallableParameter *rows = good ? lower_alloc(c, shape.count, sizeof(*rows)) : NULL;
     good = good && (rows || !shape.count);
     for (uint32_t p = 0; good && p < captures; ++p) {
-        if (xr_lir_held_callable(c->module, shape.types[p]))
-            rows[contracts++] = (XrLirFunctionCallableParameter){.parameter=p,
-                .contract={.type=shape.types[p],.mode=XR_PARAM_READ}};
+        if (!xr_lir_held_callable(c->module, shape.types[p])) continue;
+        while (target && known < target->callable_parameter_count && target->callable_parameters[known].parameter + first < p) ++known;
+        rows[contracts++] = (XrLirFunctionCallableParameter){.parameter=p,
+            .contract={.type=shape.types[p],.mode=XR_PARAM_READ,.escaping=target && known < target->callable_parameter_count &&
+                target->callable_parameters[known].parameter + first == p && target->callable_parameters[known].contract.escaping}};
     }
     if (good && shape.contract_count)
         memcpy(rows + contracts, shape.contracts, shape.contract_count * sizeof(*rows));
@@ -288,11 +298,12 @@ static bool lower_error_adapter(Lower *c, const XrXirFunction *f, const XrXirIns
     const LowerErrorAdapter wanted = {
         .from=named != UINT32_MAX ? XR_LIR_TYPE_INVALID : lower_type(c, xr_xir_operand_type(f, op->args[0])),
         .to=lower_type(c, lower_made_callable(c, f, op)),.callee=named != UINT32_MAX ? named : 0,
-        .synchronous=lower_made_synchronous(c, f, op)};
+        .synchronous=lower_made_synchronous(c, f, op),
+        .keeps=lower_reference_keeps(c, (uint32_t)(f - c->source->functions), (uint32_t)(op - f->instructions))};
     for (uint32_t n = 0; n < c->error_adapter_count; ++n) {
         const LowerErrorAdapter *made = &c->error_adapters[n];
         if (made->from != wanted.from || made->to != wanted.to || made->callee != wanted.callee ||
-            made->synchronous != wanted.synchronous) continue;
+            made->synchronous != wanted.synchronous || made->keeps != wanted.keeps) continue;
         *output = made->function;
         return true;
     }
@@ -316,15 +327,23 @@ static bool lower_error_adapter(Lower *c, const XrXirFunction *f, const XrXirIns
 
 /* The bodies name the adapters, and facts about views need every function. */
 static bool lower_error_adapters(Lower *c) {
-    for (uint32_t n = 0; n < c->source->function_count; ++n) {
+    bool good = true;
+    for (uint32_t n = 0; good && n < c->source->function_count; ++n) {
         const XrXirFunction *body = &c->source->functions[n];
-        for (uint32_t i = 0; lower_active(c, n) && i < body->instruction_count; ++i) {
-            XrLirFunction made;
-            if (!lower_adapts_callable(c, body, &body->instructions[i])) continue;
-            c->function = n;
-            c->instruction = i;
-            if (!lower_error_adapter(c, body, &body->instructions[i], &made)) return false;
+        uint8_t *uses = NULL;
+        for (uint32_t b = 0; good && lower_active(c, n) && b < body->block_count; ++b) {
+            const XrXirBlock *block = &body->blocks[b];
+            for (uint32_t i = block->first; good && i < block->first + block->count; ++i) {
+                XrLirFunction made;
+                bool omitted = false;
+                if (!lower_adapts_callable(c, body, &body->instructions[i]) && !lower_reference_keeps(c, n, i)) continue;
+                c->function = n;
+                c->instruction = i;
+                good = lower_reference_omitted(c, body, block, i, &uses, &omitted) &&
+                    (omitted || lower_error_adapter(c, body, &body->instructions[i], &made));
+            }
         }
+        xr_free(uses);
     }
-    return true;
+    return good;
 }

@@ -449,7 +449,8 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
     }
     for (uint32_t i = 0; i < d->slot_count; ++i) {
         const XrXirSlot *slot = &d->slots[i];
-        if (slot->module >= d->module_count || slot->mutable > 1) return XR_XIR_BAD_STRUCTURE;
+        if (slot->module >= d->module_count || slot->mutable > 1 ||
+            (slot->scoped && (slot->scoped > 1 || kind != XR_XIR_PROGRAM || slot->module != d->root_module))) return XR_XIR_BAD_STRUCTURE;
         if (slot->type != XR_XIR_UNIT && slot->type != XR_XIR_BOOL && slot->type != XR_XIR_RUNE &&
             !xr_xir_type_is_number(slot->type) &&
             (xr_xir_type_is_cell(types, slot->type) || !xr_xir_type_is_owned(types, slot->type))) return XR_XIR_BAD_TYPE;

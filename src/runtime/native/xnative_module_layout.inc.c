@@ -23,8 +23,23 @@ static bool module_layout_storage(XrtModuleLayout *layout, const XrtModuleLayout
     MODULE_LAYOUT_PART(view.modules, spec->module_count, XrtModuleSpec);
     MODULE_LAYOUT_PART(view.dependencies, spec->dependency_count, uint32_t);
     MODULE_LAYOUT_PART(view.slots, spec->slot_count, XrtModuleSlotSpec);
+    MODULE_LAYOUT_PART(view.keepers, spec->keeper_count, XrtModuleKeeperSpec);
+    MODULE_LAYOUT_PART(view.kept_slots, spec->kept_slot_count, uint32_t);
 #undef MODULE_LAYOUT_PART
     return true;
+}
+XR_UNUSED static bool module_keepers_shape(const XrtModuleLayoutSpec *spec) {
+    uint32_t first = 0;
+    if ((spec->keeper_count != 0) != (spec->keepers != NULL) || (spec->kept_slot_count != 0) != (spec->kept_slots != NULL))
+        return false;
+    for (uint32_t h = 0; h < spec->keeper_count; ++h) {
+        if (spec->keepers[h].first_slot != first || spec->keepers[h].slot_count > spec->kept_slot_count - first) return false;
+        first += spec->keepers[h].slot_count;
+    }
+    for (uint32_t n = 0; n < spec->kept_slot_count; ++n)
+        if (spec->kept_slots[n] >= spec->slot_count ||
+            !(spec->slots[spec->kept_slots[n]].flags & XRT_MODULE_SLOT_RELEASED)) return false;
+    return first == spec->kept_slot_count;
 }
 XR_UNUSED static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
     if (!spec || !spec->values || !spec->module_count || !spec->modules ||
@@ -43,7 +58,7 @@ XR_UNUSED static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
         }
         first += row.dependency_count;
     }
-    return first == spec->dependency_count;
+    return first == spec->dependency_count && module_keepers_shape(spec);
 }
 static void module_type_child(ModuleType *type, const ModuleType *child) {
     type->supported &= child->supported;
@@ -77,7 +92,7 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
     for (uint32_t s = 0; s < layout->view.slot_count; ++s) {
         const XrtModuleSlotSpec *slot = &layout->view.slots[s];
         XRT_PROVEN(slot->type && slot->type <= layout->view.type_count && slot->module < layout->view.module_count &&
-            !(slot->flags & ~XRT_MODULE_SLOT_MUTABLE), "a compiled slot names its type and module");
+            !(slot->flags & ~(XRT_MODULE_SLOT_MUTABLE | XRT_MODULE_SLOT_RELEASED)), "a compiled slot names its type and module");
         const ModuleType *type = &layout->types[slot->type - 1];
         /* Lowering rejects member types the runtime cannot store. */
         bool aligned = module_align(&end, slot->alignment);
@@ -135,7 +150,8 @@ XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const X
                 layout->view = (XrtModuleLayoutView){.type_count=spec->values->type_count,
                     .module_count=spec->module_count, .dependency_count=spec->dependency_count,
                     .slot_count=spec->slot_count, .payload_size=spec->payload_size,
-                    .payload_alignment=spec->payload_alignment};
+                    .payload_alignment=spec->payload_alignment, .keeper_count=spec->keeper_count,
+                    .kept_slot_count=spec->kept_slot_count};
                 bool valid = module_layout_storage(layout, spec, &bytes);
                 XR_CHECK(valid && bytes == layout->bytes, "layout vectors match their reserved extent");
                 memcpy((void *)layout->view.modules, spec->modules, (size_t)spec->module_count * sizeof(*spec->modules));
@@ -143,6 +159,10 @@ XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const X
                     (size_t)spec->dependency_count * sizeof(*spec->dependencies));
                 if (spec->slot_count) memcpy((void *)layout->view.slots, spec->slots,
                     (size_t)spec->slot_count * sizeof(*spec->slots));
+                if (spec->keeper_count) memcpy((void *)layout->view.keepers, spec->keepers,
+                    (size_t)spec->keeper_count * sizeof(*spec->keepers));
+                if (spec->kept_slot_count) memcpy((void *)layout->view.kept_slots, spec->kept_slots,
+                    (size_t)spec->kept_slot_count * sizeof(*spec->kept_slots));
                 status = xrt_value_image_bind(billing, spec->values, code, &layout->plans);
                 if (status == XRT_MANAGED_OK) status = module_layout_types(layout, spec->values);
                 /* LIR verification rejects dependency cycles before a layout

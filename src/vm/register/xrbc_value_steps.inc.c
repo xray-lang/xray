@@ -195,6 +195,15 @@ RBC_VALUE_STEP(class_is) {
 RBC_VALUE_STEP(state) {
     return rbc_value_step_done(stack, rbc_value_state(module, stack, activation, *access), pc, source);
 }
+RBC_VALUE_STEP(state_keep) {
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+        rbc_value_home(activation->code, access->result)->first_owner);
+    if (!home) return rbc_value_step_done(stack, XRT_MANAGED_ARGUMENT, pc, source);
+    const XrtModuleState *state = rbc_value_register(stack, activation, access->source)->state;
+    XrtManagedHeader *keeper = xrt_module_keeper_new(state, access->index, source);
+    if (xrt_exec_current()->status == XRT_STATUS_OK) xrt_managed_home_store(home, keeper);
+    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
+}
 RBC_VALUE_STEP(binding) {
     return rbc_value_step_done(stack, rbc_value_binding_step(module, stack, activation, *access, source), pc, source);
 }

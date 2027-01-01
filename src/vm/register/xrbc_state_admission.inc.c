@@ -105,6 +105,20 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
     }
     return true;
 }
+static bool rbc_state_keepers_shape(const XrtModuleLayoutSpec *spec) {
+    uint32_t first = 0;
+    if (!rbc_state_vector(spec->keepers,spec->keeper_count,sizeof(*spec->keepers)) ||
+        !rbc_state_vector(spec->kept_slots,spec->kept_slot_count,sizeof(*spec->kept_slots))) return false;
+    for (uint32_t k = 0; k < spec->keeper_count; ++k) {
+        const XrtModuleKeeperSpec row = spec->keepers[k];
+        if (row.first_slot != first || row.slot_count > spec->kept_slot_count - first) return false;
+        first += row.slot_count;
+    }
+    for (uint32_t n = 0; n < spec->kept_slot_count; ++n)
+        if (spec->kept_slots[n] >= spec->slot_count ||
+            !(spec->slots[spec->kept_slots[n]].flags & XRT_MODULE_SLOT_RELEASED)) return false;
+    return first == spec->kept_slot_count;
+}
 static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
     if (!spec || !rbc_state_image_shape(spec->values) || !spec->module_count ||
         !rbc_state_vector(spec->modules,spec->module_count,sizeof(*spec->modules)) ||
@@ -124,7 +138,7 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
     for (uint32_t i = 0; i < spec->slot_count; ++i) {
         const XrtModuleSlotSpec *slot = &spec->slots[i];
         if (slot->module >= spec->module_count || !slot->type || slot->type > spec->values->type_count ||
-            (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return false;
+            (slot->flags & ~(XRT_MODULE_SLOT_MUTABLE | XRT_MODULE_SLOT_RELEASED))) return false;
         const XrtValueImageType *type = &spec->values->types[slot->type - 1];
         /* The image check has validated the layout behind every kind. */
         bool pod = xrt_value_image_type_owner_free(type) && type->kind == XRT_VALUE_FIXED_INT;
@@ -134,7 +148,7 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;
         end = slot->offset + slot->size;
     }
-    return true;
+    return rbc_state_keepers_shape(spec);
 }
 static bool xr_rbc_state_layout_valid(const XrRbcModule *module) {
     const XrtModuleLayoutSpec *spec = module->state_spec;
@@ -171,6 +185,9 @@ static bool xr_rbc_state_instruction_valid(const XrRbcModule *module, const XrRb
     if (!spec || !function->register_kinds || a >= function->register_count) return false;
     if (op == XR_RBC_MODULE_BEGIN || op == XR_RBC_MODULE_READY)
         return rbc_register_kind(function,a) == XR_RBC_STATE && index < spec->module_count;
+    if (op == XR_RBC_STATE_RELEASE)
+        return rbc_register_kind(function,a) == XR_RBC_STATE && index < spec->slot_count &&
+            (spec->slots[index].flags & XRT_MODULE_SLOT_RELEASED);
     if (op == XR_RBC_STATE_PUBLISH) return !b && !c && rbc_register_kind(function,a) == XR_RBC_STATE_REF;
     XrRbcRegisterKind payload = XR_RBC_BITS;
     if (op == XR_RBC_STATE_READ || op == XR_RBC_STATE_WRITE) {

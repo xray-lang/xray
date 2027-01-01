@@ -85,7 +85,7 @@ static bool lower_storage_closures(Lower *c) {
         const XrXirFunction *body = &c->source->functions[f];
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op == XR_XIR_SLOT_PLACE) c->state_required[f] = 1;
+            if (op->op == XR_XIR_SLOT_PLACE || lower_keeps(c, op)) c->state_required[f] = 1;
             uint32_t target;
             if (lower_storage_target(c,f,i,&target)) {
                 const LowerClassCall *method = lower_class_call(c, f, i);

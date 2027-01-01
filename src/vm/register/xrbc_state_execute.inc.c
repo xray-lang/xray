@@ -140,6 +140,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
     if (op == XR_RBC_MODULE_BEGIN || op == XR_RBC_MODULE_READY) {
         status = op == XR_RBC_MODULE_BEGIN ? xrt_module_begin(registers[a].state,word >> 16) :
             xrt_module_ready(registers[a].state,word >> 16);
+    } else if (op == XR_RBC_STATE_RELEASE) {
+        status = xrt_module_release(registers[a].state,word >> 16);
     } else if (op == XR_RBC_STATE_PUBLISH) {
         status = xrt_module_publish(registers[a].state_ref->reference);
     } else {

@@ -99,7 +99,7 @@ static const char *const lir_type_names[] = {
     [XR_LIR_SENDER_STRING] = "sender_string", [XR_LIR_RECEIVER_STRING] = "receiver_string",
     [XR_LIR_ATOMIC_I64] = "atomic_i64", [XR_LIR_ATOMIC_BOOL] = "atomic_bool",
     [XR_LIR_ATOMIC_F64] = "atomic_f64", [XR_LIR_ERASED_ERROR] = "erased_error",
-    [XR_LIR_JSON_CONTAINER] = "json_container", [XR_LIR_RUNE] = "rune",
+    [XR_LIR_JSON_CONTAINER] = "json_container", [XR_LIR_RUNE] = "rune", [XR_LIR_KEEPER] = "keeper",
 };
 _Static_assert(sizeof(lir_type_names) / sizeof(*lir_type_names) == XR_LIR_TYPE_COUNT, "every type has a name");
 static const char *const lir_op_names[] = {
@@ -1087,6 +1087,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
+        v->op != XR_LIR_STATE_RELEASE && v->op != XR_LIR_STATE_KEEP &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_FUNCTION_REF &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_PART &&

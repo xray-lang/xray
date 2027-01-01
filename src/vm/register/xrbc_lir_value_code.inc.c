@@ -696,6 +696,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ATOMIC_FETCH_ADD: access.operation=XR_RBC_VALUE_ATOMIC_FETCH_ADD; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_SWAP: access.operation=XR_RBC_VALUE_ATOMIC_SWAP; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_NEW: access.operation=XR_RBC_VALUE_ATOMIC_NEW; break;
+    case XR_LIR_STATE_KEEP: access.operation=XR_RBC_VALUE_STATE_KEEP; access.index=(uint32_t)i->bits; break;
     case XR_LIR_GENERATOR_NEW:
         access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_GENERATOR_NEW, .result=i->result,
             .index=c->functions[i->callee-1]-1, .count=i->operand_count};

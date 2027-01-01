@@ -73,7 +73,7 @@ static Fixture fixture_new(bool unsupported) {
         CHECK(xr_lir_internal_state_payload(f.module,roots[i].type,&size,&alignment));
         end = (end + alignment - 1) & ~(size_t)(alignment - 1);
         slots[i] = (XrLirStateSlot){.module=i % 2,.payload=roots[i].type,.mutable=i % 2 == 0,
-            .offset=end,.size=size,.alignment=alignment,.array_element=roots[i].array_element};
+            .released=i == 7 || i == 2,.offset=end,.size=size,.alignment=alignment,.array_element=roots[i].array_element};
         end += size;
     }
     if (unsupported) {
@@ -81,7 +81,9 @@ static Fixture fixture_new(bool unsupported) {
         slots[0].payload = fn;
     }
     XrLirStateModule modules[] = {{0,0},{0,1}}; uint32_t dependency = 0;
-    XrLirStateLayout layout = {modules,2,&dependency,1,slots,SLOTS,(end + 7) & ~(size_t)7,8};
+    const XrLirStateKeeper keepers[] = {{0,1},{1,2}};
+    const uint32_t kept[] = {7,2,7};
+    XrLirStateLayout layout = {modules,2,&dependency,1,slots,SLOTS,(end + 7) & ~(size_t)7,8,keepers,2,kept,3};
     LIR(xr_lir_set_state_layout(f.module,&layout)); define_entry(f.module);
     LIR(xr_lir_module_finish(f.module,NULL)); return f;
 }
@@ -117,8 +119,11 @@ static void physical_projection(void) {
         const XrtValuePlan *plan = NULL; uint32_t id = 0;
         LAYOUT(xr_lir_value_layouts_lookup(set,f.roots[i],&plan,&id));
         CHECK(spec->slots[i].type == id && spec->slots[i].offset == offsets[i] && spec->slots[i].module == i % 2 &&
-            spec->slots[i].flags == (i % 2 ? 0u : XRT_MODULE_SLOT_MUTABLE));
+            spec->slots[i].flags == ((i % 2 ? 0u : XRT_MODULE_SLOT_MUTABLE) |
+                (i == 7 || i == 2 ? XRT_MODULE_SLOT_RELEASED : 0u)));
     }
+    CHECK(spec->keeper_count == 2 && spec->keepers[1].first_slot == 1 && spec->keepers[1].slot_count == 2 &&
+        spec->kept_slot_count == 3 && spec->kept_slots[0] == 7 && spec->kept_slots[1] == 2 && spec->kept_slots[2] == 7);
     CHECK(spec->slots[0].size == sizeof(Record) && spec->slots[1].size == sizeof(MaybeRecord));
     uint32_t record_id = spec->slots[0].type;
     xr_lir_module_destroy(f.module); xr_lir_value_layouts_destroy(set);

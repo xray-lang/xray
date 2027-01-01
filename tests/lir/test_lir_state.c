@@ -41,10 +41,17 @@ static StateFixture state_fixture(bool mutable, bool json_payload, bool json_cat
     XrLirStateModule modules[] = {{0, 0}, {0, 1}};
     uint32_t dependencies[] = {0};
     XrLirStateSlot slot = {.module=1, .payload=json_payload ? map : XR_LIR_I64,
-        .mutable=mutable, .size=8, .alignment=8};
+        .mutable=mutable, .released=!json_payload, .size=8, .alignment=8};
+    XrLirStateKeeper keeper = {0, 1};
+    uint32_t kept = 0;
     XrLirStateLayout layout = {.modules=modules, .module_count=2, .dependencies=dependencies,
         .dependency_count=1, .slots=&slot, .slot_count=1, .payload_size=8, .payload_alignment=8};
+    if (!json_payload) {
+        layout.keepers = &keeper; layout.keeper_count = 1;
+        layout.kept_slots = &kept; layout.kept_slot_count = 1;
+    }
     OK(xr_lir_set_state_layout(f.module, &layout));
+    keeper.slot_count = kept = UINT32_MAX;
     memset(modules, 0xff, sizeof(modules)); dependencies[0] = UINT32_MAX;
     memset(&slot, 0xff, sizeof(slot));
     XrLirType parameter = XR_LIR_STATE;
@@ -72,8 +79,21 @@ static void state_finish(StateFixture *f) {
     OK(xr_lir_module_finish(f->module, NULL));
 }
 
+static XrLirStatus state_keep(StateFixture *f, XrLirOp op, uint32_t bits) {
+    XrLirValue keeper;
+    XrLirInstruction instruction = {.op=op, .type=op == XR_LIR_STATE_KEEP ? XR_LIR_KEEPER : XR_LIR_UNIT,
+        .operands=&f->state, .operand_count=1, .bits=bits};
+    if (op != XR_LIR_STATE_KEEP) return xr_lir_emit_effect(f->module, f->entry, &instruction);
+    XrLirStatus status = xr_lir_emit_value(f->module, f->entry, &instruction, &keeper);
+    if (status != XR_LIR_OK) return status;
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&keeper, .operand_count=1};
+    return xr_lir_emit_effect(f->module, f->entry, &drop);
+}
+
 static void state_ownership(void) {
     StateFixture f = state_fixture(true,false,false);
+    OK(state_keep(&f, XR_LIR_STATE_KEEP, 0));
+    OK(state_keep(&f, XR_LIR_STATE_RELEASE, 0));
     state_finish(&f);
     XrLirModule *copies[3] = {0};
     OK(xr_lir_internal_copy(f.module, &copies[0], NULL));
@@ -84,7 +104,9 @@ static void state_ownership(void) {
         XrLirStateLayout layout; XrLirFunction entry; XrLirStateReference shape;
         OK(xr_lir_state_layout_view(copies[i], &layout));
         CHECK(layout.module_count == 2 && layout.dependencies[0] == 0 && layout.slot_count == 1);
-        CHECK(layout.slots[0].payload == XR_LIR_I64 && layout.slots[0].mutable);
+        CHECK(layout.slots[0].payload == XR_LIR_I64 && layout.slots[0].mutable && layout.slots[0].released);
+        CHECK(layout.keeper_count == 1 && layout.keepers[0].slot_count == 1 &&
+            layout.kept_slot_count == 1 && !layout.kept_slots[0]);
         OK(xr_lir_state_entry(copies[i], &entry));
         CHECK(entry.module == copies[i] && entry.id == 1);
         OK(xr_lir_state_reference_view(copies[i], (XrLirValue){copies[i], 1, 2}, &shape));
@@ -111,6 +133,26 @@ static void state_rejections(void) {
             xr_lir_emit_effect(f.module, f.entry, &instruction) :
             xr_lir_emit_value(f.module, f.entry, &instruction, &out);
         CHECK(status == XR_LIR_VERIFY_ERROR && !out.id);
+        CHECK(xr_lir_module_finish(f.module, NULL) == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(f.module);
+    }
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        /* No such slot or keeper, or a slot that stays until the program ends. */
+        StateFixture f = state_fixture(true,false,false);
+        XrLirStateSlot *slot = (XrLirStateSlot *)f.module->state_layout.slots;
+        if (scenario == 2) slot->released = false;
+        if (scenario == 3) ((uint32_t *)f.module->state_layout.kept_slots)[0] = 1;
+        const XrLirOp op = scenario == 1 || scenario == 2 ? XR_LIR_STATE_RELEASE : XR_LIR_STATE_KEEP;
+        const XrLirStatus status = state_keep(&f, op, scenario < 2);
+        CHECK(scenario == 3 ? status == XR_LIR_OK : status == XR_LIR_VERIFY_ERROR);
+        if (scenario == 3) {
+            XrLirInstruction zero = {.op=XR_LIR_CONST, .type=XR_LIR_I64}, ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
+                .operand_count=1};
+            XrLirValue value;
+            OK(xr_lir_emit_value(f.module, f.entry, &zero, &value));
+            ret.operands = &value;
+            OK(xr_lir_set_terminator(f.module, f.entry, &ret));
+        }
         CHECK(xr_lir_module_finish(f.module, NULL) == XR_LIR_VERIFY_ERROR);
         xr_lir_module_destroy(f.module);
     }

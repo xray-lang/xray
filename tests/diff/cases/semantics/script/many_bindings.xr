@@ -1,0 +1,58 @@
+// Every function of the script reads the bindings where they are, so their number
+// makes no call longer.
+var v0 = 0; var v1 = 1; var v2 = 2; var v3 = 3; var v4 = 4; var v5 = 5; var v6 = 6; var v7 = 7; var v8 = 8; var v9 = 9
+var v10 = 10; var v11 = 11; var v12 = 12; var v13 = 13; var v14 = 14; var v15 = 15; var v16 = 16; var v17 = 17; var v18 = 18; var v19 = 19
+var v20 = 20; var v21 = 21; var v22 = 22; var v23 = 23; var v24 = 24; var v25 = 25; var v26 = 26; var v27 = 27; var v28 = 28; var v29 = 29
+var v30 = 30; var v31 = 31; var v32 = 32; var v33 = 33; var v34 = 34; var v35 = 35; var v36 = 36; var v37 = 37; var v38 = 38; var v39 = 39
+var v40 = 40; var v41 = 41; var v42 = 42; var v43 = 43; var v44 = 44; var v45 = 45; var v46 = 46; var v47 = 47; var v48 = 48; var v49 = 49
+var v50 = 50; var v51 = 51; var v52 = 52; var v53 = 53; var v54 = 54; var v55 = 55; var v56 = 56; var v57 = 57; var v58 = 58; var v59 = 59
+var v60 = 60; var v61 = 61; var v62 = 62; var v63 = 63; var v64 = 64; var v65 = 65; var v66 = 66; var v67 = 67; var v68 = 68; var v69 = 69
+var v70 = 70; var v71 = 71; var v72 = 72; var v73 = 73; var v74 = 74; var v75 = 75; var v76 = 76; var v77 = 77; var v78 = 78; var v79 = 79
+var v80 = 80; var v81 = 81; var v82 = 82; var v83 = 83; var v84 = 84; var v85 = 85; var v86 = 86; var v87 = 87; var v88 = 88; var v89 = 89
+var v90 = 90; var v91 = 91; var v92 = 92; var v93 = 93; var v94 = 94; var v95 = 95; var v96 = 96; var v97 = 97; var v98 = 98; var v99 = 99
+var v100 = 100; var v101 = 101; var v102 = 102; var v103 = 103; var v104 = 104; var v105 = 105; var v106 = 106; var v107 = 107; var v108 = 108; var v109 = 109
+var v110 = 110; var v111 = 111; var v112 = 112; var v113 = 113; var v114 = 114; var v115 = 115; var v116 = 116; var v117 = 117; var v118 = 118; var v119 = 119
+var v120 = 120; var v121 = 121; var v122 = 122; var v123 = 123; var v124 = 124; var v125 = 125; var v126 = 126; var v127 = 127; var v128 = 128; var v129 = 129
+var v130 = 130; var v131 = 131; var v132 = 132; var v133 = 133; var v134 = 134; var v135 = 135; var v136 = 136; var v137 = 137; var v138 = 138; var v139 = 139
+var v140 = 140; var v141 = 141; var v142 = 142; var v143 = 143; var v144 = 144; var v145 = 145; var v146 = 146; var v147 = 147; var v148 = 148; var v149 = 149
+fn change(by: i64) {
+    v0 += by; v1 += by; v2 += by; v3 += by; v4 += by; v5 += by; v6 += by; v7 += by; v8 += by; v9 += by
+    v10 += by; v11 += by; v12 += by; v13 += by; v14 += by; v15 += by; v16 += by; v17 += by; v18 += by; v19 += by
+    v20 += by; v21 += by; v22 += by; v23 += by; v24 += by; v25 += by; v26 += by; v27 += by; v28 += by; v29 += by
+    v30 += by; v31 += by; v32 += by; v33 += by; v34 += by; v35 += by; v36 += by; v37 += by; v38 += by; v39 += by
+    v40 += by; v41 += by; v42 += by; v43 += by; v44 += by; v45 += by; v46 += by; v47 += by; v48 += by; v49 += by
+    v50 += by; v51 += by; v52 += by; v53 += by; v54 += by; v55 += by; v56 += by; v57 += by; v58 += by; v59 += by
+    v60 += by; v61 += by; v62 += by; v63 += by; v64 += by; v65 += by; v66 += by; v67 += by; v68 += by; v69 += by
+    v70 += by; v71 += by; v72 += by; v73 += by; v74 += by; v75 += by; v76 += by; v77 += by; v78 += by; v79 += by
+    v80 += by; v81 += by; v82 += by; v83 += by; v84 += by; v85 += by; v86 += by; v87 += by; v88 += by; v89 += by
+    v90 += by; v91 += by; v92 += by; v93 += by; v94 += by; v95 += by; v96 += by; v97 += by; v98 += by; v99 += by
+    v100 += by; v101 += by; v102 += by; v103 += by; v104 += by; v105 += by; v106 += by; v107 += by; v108 += by; v109 += by
+    v110 += by; v111 += by; v112 += by; v113 += by; v114 += by; v115 += by; v116 += by; v117 += by; v118 += by; v119 += by
+    v120 += by; v121 += by; v122 += by; v123 += by; v124 += by; v125 += by; v126 += by; v127 += by; v128 += by; v129 += by
+    v130 += by; v131 += by; v132 += by; v133 += by; v134 += by; v135 += by; v136 += by; v137 += by; v138 += by; v139 += by
+    v140 += by; v141 += by; v142 += by; v143 += by; v144 += by; v145 += by; v146 += by; v147 += by; v148 += by; v149 += by
+}
+fn sum() -> i64 {
+    var total = 0
+    total += v0 + v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9
+    total += v10 + v11 + v12 + v13 + v14 + v15 + v16 + v17 + v18 + v19
+    total += v20 + v21 + v22 + v23 + v24 + v25 + v26 + v27 + v28 + v29
+    total += v30 + v31 + v32 + v33 + v34 + v35 + v36 + v37 + v38 + v39
+    total += v40 + v41 + v42 + v43 + v44 + v45 + v46 + v47 + v48 + v49
+    total += v50 + v51 + v52 + v53 + v54 + v55 + v56 + v57 + v58 + v59
+    total += v60 + v61 + v62 + v63 + v64 + v65 + v66 + v67 + v68 + v69
+    total += v70 + v71 + v72 + v73 + v74 + v75 + v76 + v77 + v78 + v79
+    total += v80 + v81 + v82 + v83 + v84 + v85 + v86 + v87 + v88 + v89
+    total += v90 + v91 + v92 + v93 + v94 + v95 + v96 + v97 + v98 + v99
+    total += v100 + v101 + v102 + v103 + v104 + v105 + v106 + v107 + v108 + v109
+    total += v110 + v111 + v112 + v113 + v114 + v115 + v116 + v117 + v118 + v119
+    total += v120 + v121 + v122 + v123 + v124 + v125 + v126 + v127 + v128 + v129
+    total += v130 + v131 + v132 + v133 + v134 + v135 + v136 + v137 + v138 + v139
+    total += v140 + v141 + v142 + v143 + v144 + v145 + v146 + v147 + v148 + v149
+    return total
+}
+fn twice(by: i64) -> i64 { change(by); change(by); return sum() }
+print(sum())
+print(twice(1))
+const later = twice
+print(later(2))

@@ -1,0 +1,37 @@
+// Functions use the ends of a channel that the script made. The script gives its
+// own ends up when it is done. A task that still runs keeps what its function
+// uses, itself or through another function or task, and nothing else.
+const (tx, rx) = Channel<i64>(4)
+const (start_tx, start_rx) = Channel<i64>(1)
+const (sum_tx, sum_rx) = Channel<i64>(1)
+
+fn send(n: i64) { _ = tx.send(n) }
+fn leaf(n: i64) { send(n) }
+fn later() {
+    _ = start_rx.recv()
+    const a = go leaf(10)
+    await a
+    _ = go leaf(20)
+}
+fn drain() {
+    var sum = 0
+    while (true) {
+        match (rx.recv()) {
+            Recv.Value { value } => { sum += value },
+            _ => { _ = sum_tx.send(sum); return }
+        }
+    }
+}
+fn report() {
+    match (sum_rx.recv()) {
+        Recv.Value { value } => { print("closed after ${value}") },
+        _ => { print("no sum") }
+    }
+}
+
+_ = go drain()
+_ = go later()
+_ = go report()
+send(1)
+_ = start_tx.send(0)
+print("script done")

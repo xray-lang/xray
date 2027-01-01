@@ -153,6 +153,7 @@
     X(STATE_PUBLISH, A)                                                                            \
     X(STATE_INITIALIZE, ABX)                                                                       \
     X(STATE_REFERENCE, ABX)                                                                        \
+    X(STATE_RELEASE, ABX)                                                                          \
     X(STATE_READ, ABK8)                                                                            \
     X(STATE_WRITE, ABK8)                                                                            \
     X(AGGREGATE_ACCESS, ABX)                                                                        \

@@ -75,6 +75,11 @@ static bool lir_state_instruction_types(const XrLirModule *m, const XrLirFunctio
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
     if (v->op == XR_LIR_MODULE_BEGIN || v->op == XR_LIR_MODULE_READY)
         return v->type == XR_LIR_UNIT && a == XR_LIR_STATE && v->bits < m->state_layout.module_count;
+    if (v->op == XR_LIR_STATE_KEEP)
+        return v->type == XR_LIR_KEEPER && a == XR_LIR_STATE && v->bits < m->state_layout.keeper_count;
+    if (v->op == XR_LIR_STATE_RELEASE)
+        return v->type == XR_LIR_UNIT && a == XR_LIR_STATE && v->bits < m->state_layout.slot_count &&
+            m->state_layout.slots[v->bits].released;
     if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_INITIALIZE ||
         v->op == XR_LIR_STATE_REFERENCE) {
         if (a != XR_LIR_STATE || v->bits >= m->state_layout.slot_count) return false;

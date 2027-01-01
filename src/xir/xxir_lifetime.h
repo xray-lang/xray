@@ -19,7 +19,7 @@ typedef enum XrXirLifetime {
     XR_XIR_LIFETIME_ACTIVATION, /* This call. */
     XR_XIR_LIFETIME_TASK,       /* A caller or a closure of the same task, which lends them to this call. */
     XR_XIR_LIFETIME_LONG,       /* Until the last holder is gone. */
-    XR_XIR_LIFETIME_STATIC,     /* Until the program ends. */
+    XR_XIR_LIFETIME_STATIC,     /* Longer than any call: a module, or the script and who keeps its bindings. */
     XR_XIR_LIFETIME_UNRESOLVED  /* Not known yet. No root has this class. */
 } XrXirLifetime;
 

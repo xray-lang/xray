@@ -182,6 +182,84 @@ static void channel_endpoint_members(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
+/* Two ends of a channel that the initializer gives up. The first keeper holds
+ * both ends, the second one only the sender. */
+static XrtModuleLayout *kept_layout(XrtBillingOwner *billing, XrtModuleKeeperSpec *keepers, uint32_t *kept) {
+    static const XrtModuleSpec module = {0};
+    static const XrtModuleSlotSpec slots[] = {
+        {0,18,XRT_MODULE_SLOT_RELEASED,0,sizeof(void *),alignof(void *)},
+        {0,19,XRT_MODULE_SLOT_RELEASED,sizeof(void *),sizeof(void *),alignof(void *)}};
+    const XrtModuleLayoutSpec spec = {.values=&image,.modules=&module,.module_count=1,.slots=slots,.slot_count=2,
+        .payload_size=2 * sizeof(void *),.payload_alignment=alignof(void *),.keepers=keepers,.keeper_count=2,
+        .kept_slots=kept,.kept_slot_count=3};
+    XrtModuleLayout *layout = NULL;
+    OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
+    return layout;
+}
+typedef struct KeeperLeaves {
+    XrtManagedHeader *keeper;
+} KeeperLeaves;
+static void *keeper_leaves(void *context) {
+    xrt_managed_drop(((KeeperLeaves *)context)->keeper);
+    return NULL;
+}
+static void kept_members(void) {
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleKeeperSpec keepers[] = {{0,2},{2,1}};
+    uint32_t kept[] = {0,1,0};
+    XrtModuleLayout *layout = kept_layout(billing, keepers, kept);
+    keepers[0].slot_count = 9; kept[2] = 9;
+    const XrtValuePlan *element = NULL;
+    OK(xrt_module_layout_plan(layout, 2, &element));
+    for (unsigned left = 0; left < 2; ++left) {
+        /* LEFT: the State ends while a keeper of its members is still there. */
+        XrtModuleState *state = NULL;
+        XrtChannelTypes endpoints = {0};
+        XrtChannelPair pair = {0};
+        OK(xrt_module_state_new(layout, billing, &state));
+        OK(xrt_channel_types_init(billing, &endpoints));
+        OK(xrt_channel_new(&endpoints, (XrtValuePlan *)element, 2, 0, &pair));
+        OK(xrt_module_begin(state, 0));
+        OK(xrt_module_initialize(state, 0, &pair.sender));
+        OK(xrt_module_initialize(state, 1, &pair.receiver));
+        OK(xrt_module_ready(state, 0));
+        xrt_managed_drop(pair.sender);
+        XrtManagedHeader *both = xrt_module_keeper_new(state, 0, 0), *sender = xrt_module_keeper_new(state, 1, 0);
+        CHECK(both && sender && xrt_module_keeper_matches(both) && !xrt_module_keeper_matches(pair.receiver));
+        OK(xrt_module_release(state, 1));
+        OK(xrt_module_release(state, 0));
+        /* Whoever keeps members makes keepers for others after the initializer. */
+        XrtManagedHeader *late = xrt_module_keeper_new(state, 1, 0);
+        xrt_managed_drop(both);
+        xrt_managed_drop(sender);
+        XrtChannelResult result;
+        int64_t input = 7, output = 0;
+        XrtManagedHeader *borrowed = NULL;
+        OK(xrt_module_copy(member_of(state, 0), &borrowed));
+        OK(xrt_channel_try_send(borrowed, element, &input, &result)); CHECK(result == XRT_CHANNEL_SENT);
+        xrt_managed_drop(borrowed);
+        OK(xrt_channel_try_recv(pair.receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_VALUE && output == 7);
+        OK(xrt_channel_try_recv(pair.receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_EMPTY);
+        if (left) {
+            xrt_module_state_clear(state);
+            OK(xrt_channel_try_recv(pair.receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_CLOSED);
+            xrt_managed_drop(late);
+        } else {
+            /* The last keeper ends on another thread, and the member with it. */
+            KeeperLeaves leaves = {late};
+            xr_thread_t thread;
+            CHECK(xr_thread_create(&thread, keeper_leaves, &leaves) && xr_thread_join(thread, NULL) == 0);
+            OK(xrt_channel_try_recv(pair.receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_CLOSED);
+        }
+        xrt_managed_drop(pair.receiver);
+        xrt_module_state_drop(&state); CHECK(!state);
+        xrt_channel_types_drop(&endpoints);
+    }
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+}
 typedef struct ExternalBusy {
     XrtModuleRef *reference;
     bool *busy;
@@ -1434,7 +1512,7 @@ int main(int argc, char **argv) {
     CHECK(argc == 1);
     recursive_sum_state_identity(); tagged_string_state(); wide_string_state(); payloadless_sum_state();
     optional_scalar_members(); worker_reads_published_members();
-    channel_endpoint_members(); atomic_record(); family_borrows(); array_state_guards();
+    channel_endpoint_members(); kept_members(); atomic_record(); family_borrows(); array_state_guards();
     compact_array_state(false,false); compact_array_state(true,false);
     compact_array_state(false,true); compact_array_state(true,true);
     inline_array_state(); local_byte_sender_array_state();

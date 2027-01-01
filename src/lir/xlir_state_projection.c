@@ -81,7 +81,9 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_state_projection_create(const XrLirModu
     if (!source.module_count) return XR_LIR_VALUE_LAYOUT_OK;
     if (!layouts || !image || xr_lir_value_layouts_count(layouts) != image->type_count)
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-    size_t modules = sizeof(XrLirStateProjection), dependencies, slots, bytes;
+    _Static_assert(sizeof(XrLirStateKeeper) == sizeof(XrtModuleKeeperSpec) &&
+        offsetof(XrLirStateKeeper, slot_count) == offsetof(XrtModuleKeeperSpec, slot_count), "both are one range");
+    size_t modules = sizeof(XrLirStateProjection), dependencies, slots, keepers, kept, bytes;
     if (!state_align(&modules,alignof(XrtModuleSpec))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     dependencies = modules;
     if (!state_extent(&dependencies,source.module_count,sizeof(XrtModuleSpec)) ||
@@ -89,8 +91,13 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_state_projection_create(const XrLirModu
     slots = dependencies;
     if (!state_extent(&slots,source.dependency_count,sizeof(uint32_t)) ||
         !state_align(&slots,alignof(XrtModuleSlotSpec))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
-    bytes = slots;
-    if (!state_extent(&bytes,source.slot_count,sizeof(XrtModuleSlotSpec))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    keepers = slots;
+    if (!state_extent(&keepers,source.slot_count,sizeof(XrtModuleSlotSpec)) ||
+        !state_align(&keepers,alignof(XrtModuleKeeperSpec))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    kept = keepers;
+    if (!state_extent(&kept,source.keeper_count,sizeof(XrtModuleKeeperSpec))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    bytes = kept;
+    if (!state_extent(&bytes,source.kept_slot_count,sizeof(uint32_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     if (!xrt_billing_owner_retain(billing)) return XR_LIR_VALUE_LAYOUT_REFCOUNT;
     void *memory = NULL;
     XrLirValueLayoutStatus status = state_memory(xrt_managed_metadata_allocate(billing,bytes,&memory));
@@ -100,9 +107,15 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_state_projection_create(const XrLirModu
     XrtModuleSpec *module_rows = (XrtModuleSpec *)((uint8_t *)memory + modules);
     uint32_t *dependency_rows = (uint32_t *)((uint8_t *)memory + dependencies);
     XrtModuleSlotSpec *slot_rows = (XrtModuleSlotSpec *)((uint8_t *)memory + slots);
-    projection->spec = (XrtModuleLayoutSpec){image,module_rows,source.module_count,
-        source.dependency_count ? dependency_rows : NULL,source.dependency_count,
-        source.slot_count ? slot_rows : NULL,source.slot_count,0,1};
+    XrtModuleKeeperSpec *keeper_rows = (XrtModuleKeeperSpec *)((uint8_t *)memory + keepers);
+    uint32_t *kept_rows = (uint32_t *)((uint8_t *)memory + kept);
+    projection->spec = (XrtModuleLayoutSpec){.values=image,.modules=module_rows,.module_count=source.module_count,
+        .dependencies=source.dependency_count ? dependency_rows : NULL,.dependency_count=source.dependency_count,
+        .slots=source.slot_count ? slot_rows : NULL,.slot_count=source.slot_count,.payload_alignment=1,
+        .keepers=source.keeper_count ? keeper_rows : NULL,.keeper_count=source.keeper_count,
+        .kept_slots=source.kept_slot_count ? kept_rows : NULL,.kept_slot_count=source.kept_slot_count};
+    if (source.keeper_count) memcpy(keeper_rows,source.keepers,(size_t)source.keeper_count * sizeof(*keeper_rows));
+    if (source.kept_slot_count) memcpy(kept_rows,source.kept_slots,(size_t)source.kept_slot_count * sizeof(*kept_rows));
     for (uint32_t i = 0; i < source.module_count; ++i)
         module_rows[i] = (XrtModuleSpec){source.modules[i].first_dependency,source.modules[i].dependency_count};
     if (source.dependency_count) memcpy(dependency_rows,source.dependencies,
@@ -118,7 +131,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_state_projection_create(const XrLirModu
         XrtValuePlanSpec spec;
         if (xrt_value_plan_view(plan,&spec) != XRT_MANAGED_OK || !id) { status = XR_LIR_VALUE_LAYOUT_ARGUMENT; break; }
         if (!state_align(&size,spec.alignment)) { status = XR_LIR_VALUE_LAYOUT_OVERFLOW; break; }
-        slot_rows[i] = (XrtModuleSlotSpec){slot->module,id,slot->mutable ? XRT_MODULE_SLOT_MUTABLE : 0,
+        slot_rows[i] = (XrtModuleSlotSpec){slot->module,id,
+            (slot->mutable ? XRT_MODULE_SLOT_MUTABLE : 0) | (slot->released ? XRT_MODULE_SLOT_RELEASED : 0),
             size,spec.size,spec.alignment};
         if (!state_extent(&size,spec.size,1)) { status = XR_LIR_VALUE_LAYOUT_OVERFLOW; break; }
         if (spec.alignment > alignment) alignment = spec.alignment;

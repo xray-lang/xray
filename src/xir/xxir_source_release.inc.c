@@ -320,6 +320,15 @@ static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType typ
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
 
+/* A binding of the script that functions use, at the place through which the
+ * next recipe gives it its first value. */
+static bool source_release_scoped(const SourceReleases *r, uint32_t recipe) {
+    const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
+    if (op->op != XR_XIR_SLOT_PLACE || !r->ctx->slots[op->immediate].scoped || recipe + 1 == r->body->count) return false;
+    const XrXirInstruction *start = &r->body->recipes[recipe + 1].instruction;
+    return start->op == XR_XIR_PLACE_INIT && start->args[0] == r->parameters + recipe;
+}
+
 /* A literal is part of the program, and its join ends a task group. */
 static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     XrXirOp op = r->body->recipes[recipe].instruction.op;
@@ -392,6 +401,14 @@ static bool source_release_inventory(SourceReleases *r) {
             const XrXirInstruction *op = &body->recipes[i].instruction;
             bool cell = op->op == XR_XIR_LOCAL_NEW, empty = op->op == XR_XIR_LOCAL_UNINIT;
             uint32_t id = r->parameters + i;
+            if (source_release_scoped(r, i)) {
+                /* Any call can use it, so only the end of the script ends it. */
+                r->scope[id] = root;
+                if (r->ctx->slots[op->immediate].mutable || source_release_kind(r, op->type) != XR_XIR_OWNER_NONE)
+                    source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = true, .captured = true},
+                        XR_XIR_OWNER_IDENTITY);
+                continue;
+            }
             if (!source_release_defines(r, i)) continue;
             XrXirOwnerKind kind = cell && r->addressed[id] ? XR_XIR_OWNER_IDENTITY :
                 source_release_kind(r, op->type);

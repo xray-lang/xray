@@ -1,7 +1,7 @@
-// Functions can use a module variable that holds an Iterator, alone or inside
-// another value. A new value closes what the variable had. What the variables
-// hold when the program ends closes behind its last statement, each body once
-// and in the order of the variables.
+// Functions can use a variable of the script or of a module that holds an
+// Iterator, alone or inside another value. A new value closes what the variable
+// had. Behind its last statement the script gives its variables up, the last one
+// first, and closes what they hold. The modules come after it, each body once.
 
 @entry(main)
 

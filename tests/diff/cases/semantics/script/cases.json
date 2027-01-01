@@ -1,14 +1,29 @@
 {
+  "binding_holds_its_user": {
+    "source_error": ":9:1: error: what this runs is not known well enough to check the borrows around it"
+  },
   "bindings": {
     "stdout": "size 3\nsize 4\n2 1\n2 1\n2 5\n[4, 5, 6, 0, 1, 2] 2\n"
   },
+  "ends_close_its_channels": {
+    "stdout": "script done\nclosed after 31\n"
+  },
   "ends_its_bindings": {
     "stdout": "script done\nsum 6\n"
+  },
+  "many_bindings": {
+    "stdout": "11175\n11475\n12075\n"
   },
   "moves": {
     "stdout": "13\n[5]\n4\n5\n6\n15\n"
   },
   "shared_constants": {
     "stdout": "10 14 range true false\nrange 12 0.5 Mode.Wide 14\n27 34 4\n30 6\n"
+  },
+  "values_keep_bindings": {
+    "stdout": "7 17\n8 9\n6\n[\"+4\", \"+1\", \"+1\", \"+1\", \"+2\"] 7\n"
+  },
+  "waiting_values_use_bindings": {
+    "stdout": "r2\n[\"r2\"]\n2 r2\nfailed big\nfailed\n7 r7\n9 [1]\n3\n"
   }
 }

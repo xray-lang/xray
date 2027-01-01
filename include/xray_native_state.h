@@ -30,11 +30,17 @@ typedef struct XrtNativeI64Ref {
 } XrtNativeI64Ref;
 typedef XrtManagedStatus XrtModuleStatus;
 typedef struct XrtModuleSpec { uint32_t first_dependency, dependency_count; } XrtModuleSpec;
-enum { XRT_MODULE_SLOT_MUTABLE = 1u };
+enum {
+    XRT_MODULE_SLOT_MUTABLE = 1u,
+    /* Its initializer gives the member up again. Keepers alone hold it then. */
+    XRT_MODULE_SLOT_RELEASED = 2u
+};
 typedef struct XrtModuleSlotSpec {
     uint32_t module, type, flags;
     size_t offset, size, alignment;
 } XrtModuleSlotSpec;
+/* The released members that one keeper holds, a range of kept_slots. */
+typedef struct XrtModuleKeeperSpec { uint32_t first_slot, slot_count; } XrtModuleKeeperSpec;
 typedef struct XrtModuleLayoutSpec {
     const XrtValueImage *values;
     const XrtModuleSpec *modules;
@@ -44,6 +50,10 @@ typedef struct XrtModuleLayoutSpec {
     const XrtModuleSlotSpec *slots;
     uint32_t slot_count;
     size_t payload_size, payload_alignment;
+    const XrtModuleKeeperSpec *keepers;
+    uint32_t keeper_count;
+    const uint32_t *kept_slots;
+    uint32_t kept_slot_count;
 } XrtModuleLayoutSpec;
 /* A bound view borrows owned metadata, never the raw receiving image. Type ids
  * remain one-based ordinals in that exact image. */
@@ -56,6 +66,10 @@ typedef struct XrtModuleLayoutView {
     const XrtModuleSlotSpec *slots;
     uint32_t slot_count;
     size_t payload_size, payload_alignment;
+    const XrtModuleKeeperSpec *keepers;
+    uint32_t keeper_count;
+    const uint32_t *kept_slots;
+    uint32_t kept_slot_count;
 } XrtModuleLayoutView;
 /* Binding copies all input descriptions and names through the supplied billing
  * owner. Code pins the raw input throughout provider callbacks; only plans that
@@ -89,6 +103,14 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *, uint32_t slot,
     const void *value, XrtModuleRef **);
 XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *);
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, const void *value);
+/* The initializer of a released member gives it up at its end. The member then
+ * ends with the last keeper that holds it, or with the State if it holds
+ * itself. Every other member ends with the State. */
+XRAY_API XrtModuleStatus xrt_module_release(XrtModuleState *, uint32_t slot);
+/* A new object of kind KEEPER, for a task or a function that can outlive the
+ * initializer. Whoever makes one is the initializer or has a keeper of these
+ * members itself. Any thread may drop it. */
+XRAY_API XrtManagedHeader *xrt_module_keeper_new(const XrtModuleState *, uint32_t keeper, uint32_t source_id);
 /* A worker may test immutable reference readiness while the owner initializes
  * other bindings. A successful check acquires the member. Mutable
  * references remain exclusive to the state owner. */

@@ -1669,6 +1669,7 @@ int main(int argc, char **argv) {
     test_raw_callable_state_requires_typed_transport();
     test_raw_state_spill_transport();
     test_raw_state_spill_shapes();
+    test_raw_state_release();
     test_raw_state_bool_bits();
     test_raw_state_fused_read_entries();
     test_raw_fixed_state_frontier();

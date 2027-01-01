@@ -15,7 +15,7 @@ static bool rbc_state_payload(RbcStringAdmission *s, uint32_t slot, uint32_t kin
 }
 
 static bool rbc_state_transfer(RbcStringAdmission *s, XrRbcOperands v) {
-    if (v.op == XR_RBC_MODULE_BEGIN || v.op == XR_RBC_MODULE_READY)
+    if (v.op == XR_RBC_MODULE_BEGIN || v.op == XR_RBC_MODULE_READY || v.op == XR_RBC_STATE_RELEASE)
         return s->state[v.a] == RBC_STATE_BORROWED;
     if (v.op == XR_RBC_STATE_PUBLISH)
         return s->state[v.a] == RBC_STATE_REFERENCE && (s->origin[v.a] & 1u);

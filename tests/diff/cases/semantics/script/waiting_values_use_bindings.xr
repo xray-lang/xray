@@ -1,0 +1,53 @@
+// Function values that wait read a binding of the script. Whoever calls them gets
+// the result or the error of every shape, and a function inside one still works.
+enum Fault { Text { why: string }, Plain }
+enum Flat { Bad }
+
+var base = ["a"]
+var log: Array<i64> = []
+
+fn text(n: i64) throws(Fault) -> string {
+    Task.yieldNow()
+    if (n > 5) { throw Fault.Text { why: "big" } }
+    return "r${n}"
+}
+fn list(n: i64) throws(Flat) -> Array<string> {
+    Task.yieldNow()
+    if (n > 5) { throw Flat.Bad }
+    return ["r${n}"]
+}
+fn both(n: i64) -> (i64, string) {
+    Task.yieldNow()
+    return (n, "r${n}")
+}
+fn show_text(f: fn() throws(Fault) -> string) {
+    try { print(f()) } catch (e) {
+        match (e) { Fault.Text { why } => print("failed", why), Fault.Plain => print("plain") }
+    }
+}
+fn show_list(f: fn() throws(Flat) -> Array<string>) {
+    try { print(f()) } catch (e) { print("failed") }
+}
+fn show_both(f: fn() -> (i64, string)) {
+    const (a, b) = f()
+    print(a, b)
+}
+fn adder(k: i64) -> fn(i64) -> i64 { return fn(x: i64) -> i64 { return x + k } }
+fn nested(k: i64) -> fn(i64) -> i64 {
+    const outer = adder(k)
+    return fn(x: i64) -> i64 { log.push(x); return outer(x) + k }
+}
+
+for (n in [1, 6]) {
+    show_text(() => { return text(n + len(base)) })
+    show_list(() => { return list(n + len(base)) })
+    show_both(() => { return both(n + len(base)) })
+}
+print(nested(4)(1), log)
+const total = Atomic<i64>(0)
+const (tx, rx) = Channel<i64>(3)
+for (i in 0..3) {
+    go fn() { total.fetchAdd(i); _ = tx.send(i) }()
+}
+for (i in 0..3) { _ = rx.recv() }
+print(total.load())

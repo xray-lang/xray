@@ -678,20 +678,23 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!lower_reference_omitted(c, f->source, &f->source->blocks[b], i, &f->reference_uses, &omitted)) return false;
         if (omitted) return true;
         const bool heap = lower_heap_closure(c, c->function, i);
-        const uint32_t hidden = heap ? 0 : lower_hidden_state(c, named), own = op->op == XR_XIR_FUNCTION_REF ? op->args[1] : 0;
-        if (own > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
-        uint32_t count = own + hidden;
+        const uint32_t hidden = heap ? 0 : lower_hidden_state(c, named), own = op->op == XR_XIR_FUNCTION_REF ? op->args[1] : 0,
+            first = lower_reference_keeps(c, c->function, i);
+        if (own > UINT32_MAX - hidden - first) return lower_unsupported(c, "function capture count");
+        uint32_t count = first + own + hidden;
         XrLirValue *captures = lower_alloc(c, count, sizeof(*captures));
         if (count && !captures) return false;
-        bool good = true;
+        bool good = !first || lower_keeper_new(f, b, named, &captures[0]);
         for (uint32_t p = 0; p < own && good; ++p)
-            good = lower_value(f, f->source->operands[op->args[0] + p], &captures[p]);
+            good = lower_value(f, f->source->operands[op->args[0] + p], &captures[first + p]);
         if (hidden) captures[own] = f->state;
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, lower_made_callable(c, f->source, op)),
             .callee=c->functions[named], .operands=captures, .operand_count=count, .source=lower_source(c)};
         reference.bits = heap ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME;
-        if (good && adapts) good = lower_error_adapter(c, f->source, op, &reference.callee);
+        if (good && (adapts || first)) good = lower_error_adapter(c, f->source, op, &reference.callee);
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
+        /* The environment has a reference of its own. */
+        if (good && first) good = lower_owner_drop(f, b, &captures[0]);
         xr_free(captures);
         return good;
     }

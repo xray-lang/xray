@@ -190,8 +190,9 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     if (hidden > UINT32_MAX - parameters) return lower_unsupported(c, "module argument count");
     if (indirect && parameters == UINT32_MAX) return lower_unsupported(c, "indirect argument count");
     uint32_t count = parameters + hidden + indirect;
-    XrLirValue *arguments = lower_alloc(c, count, sizeof(*arguments));
-    if (count && !arguments)
+    const uint32_t first = lower_keeps(c, op);
+    XrLirValue *taken = lower_alloc(c, (size_t)count + first, sizeof(*taken)), *arguments = lower_values_after(taken, first);
+    if (count + first && !taken)
         return false;
     bool good = true;
     if (method) good = lower_value(f,method->receiver,&arguments[0]);
@@ -217,13 +218,14 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (good && spawn && lower_task_adapts(c, op)) {
         good = lower_task_arguments(f, b, op, arguments);
-        selected = c->task_workers[callee_index];
+        selected = *lower_task_worker(c, op);
     }
+    if (good && first) good = lower_keeper_new(f, b, callee_index, &taken[0]);
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
         .type = lower_type(c, op->type),
-        .operands = arguments,
-        .operand_count = count,
+        .operands = taken,
+        .operand_count = first + count,
         .source = lower_source(c),
         .bits = indirect ? lower_call_wait(c, f->source, op) : 0,
         .callee = indirect ? (XrLirFunction){0} : selected};
@@ -240,7 +242,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         call.op == XR_LIR_CALL && call.type == XR_LIR_STRING &&
         lower_returned_string_argument(c, callee_index, &call, &returned)) {
         f->values[f->source->parameter_count + i] = arguments[returned];
-        xr_free(arguments);
+        xr_free(taken);
         return true;
     }
     if (good)
@@ -251,7 +253,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     if (good && lower_fail_call(f, b, &call))
         good = lower_fail_edge(f, b, xr_lir_block_owner_type(c->module, call.type) ?
             f->values[f->source->parameter_count + i].id : 0);
-    xr_free(arguments);
+    xr_free(taken);
     return good;
 }
 

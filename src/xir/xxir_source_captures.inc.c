@@ -146,13 +146,38 @@ static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, c
         !xr_hir_captures_held(captures, node->data));
 }
 
+/* The bindings that functions use end with the body of the script as well. Only
+ * what a test or a hook uses stays, because those run after the script, and what
+ * other modules import. */
+static bool source_captures_scope(SourceContext *ctx) {
+    const uint32_t entry = (uint32_t)ctx->graph->entry_index;
+    const XrHirCaptures *captures = ctx->tree->captures;
+    if (!source_standalone_entry(ctx, entry)) return true;
+    for (const SourceName *name = ctx->names[entry]; name; name = name->next) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        if (name->kind == SOURCE_SLOT) ctx->slots[name->index].scoped = !source_is_exported(ctx, name->node);
+    }
+    for (uint32_t f = 0; f < ctx->first_closure; ++f) {
+        const XrXirFunctionIdentity *identity = &ctx->identities[f];
+        if (identity->module != entry || identity->test_role == XR_XIR_TEST_ROLE_NONE) continue;
+        const XrHirId body = source_capture_function(ctx, ctx->bodies[f].node);
+        for (XrHirDefId at = 0; body && (at = xr_hir_captures_next(captures, body, at, XR_HIR_CAPTURE_BODY)) != 0;) {
+            if (!source_request_poll(ctx, NULL)) return false;
+            const SourceName *name = find_name(ctx, ctx->names[entry],
+                source_tree_text(ctx, source_captured_binding(ctx, at)->name));
+            if (name && name->kind == SOURCE_SLOT) ctx->slots[name->index].scoped = 0;
+        }
+    }
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
+
 /* Before any body is built: the script uses its bindings in order. The bodies
  * are built again after compile-time code or a withdrawn statement. */
 static bool source_captures_open(SourceContext *ctx) {
     XrHirCaptureFaults faults = {0};
     if (!source_captures_read(ctx)) return false;
-    return !ctx->tree->captures ||
-        source_captures_report(ctx, xr_hir_captures_order(ctx->tree->captures, &faults), &faults);
+    return !ctx->tree->captures || (source_captures_scope(ctx) &&
+        source_captures_report(ctx, xr_hir_captures_order(ctx->tree->captures, &faults), &faults));
 }
 
 /* Once the statements of the script are built, it is known which constants

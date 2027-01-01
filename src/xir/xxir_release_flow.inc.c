@@ -9,7 +9,8 @@
  * KEY CONCEPT:
  *   Most values are released in the block that defines them and no other block
  *   may name them. The rest get a bit each, which their definition clears. A
- *   binding always gets one, because a whole write fills it again.
+ *   binding always gets one, because a whole write fills it again. All places
+ *   of one slot share the bit of the one that is released.
  */
 #define RELEASE_HELD (UINT32_MAX - 1u)
 #define RELEASE_GONE UINT32_MAX
@@ -30,7 +31,8 @@ static bool release_is_gone(const ReleaseFlow *flow, uint32_t value, uint32_t bl
 }
 static void release_step(ReleaseFlow *flow, uint32_t instruction) {
     const XrXirInstruction *op = &flow->function->instructions[instruction];
-    uint32_t defined = flow->states[xr_xir_op_writes_binding(flow->function, op) ? op->args[0] : flow->function->parameter_count + instruction];
+    uint32_t defined = op->op == XR_XIR_SLOT_PLACE ? 0 :
+        flow->states[xr_xir_op_writes_binding(flow->function, op) ? op->args[0] : flow->function->parameter_count + instruction];
     if (defined && defined < RELEASE_HELD) flow->now[(defined - 1) / 64] &= ~(UINT64_C(1) << ((defined - 1) % 64));
     uint32_t state = op->op == XR_XIR_RELEASE ? flow->states[op->args[0]] : 0;
     if (state && state < RELEASE_HELD) flow->now[(state - 1) / 64] |= UINT64_C(1) << ((state - 1) % 64);
@@ -91,6 +93,25 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         }
     return XR_XIR_OK;
 }
+/* Every place of a slot names the same storage, so they share one state. */
+static XrXirStatus release_share_slots(const ReleaseFlow *flow, VerifyContext *context) {
+    const XrXirFunction *function = flow->function;
+    const uint32_t slot_count = context->module->declarations ? context->module->declarations->slot_count : 0;
+    uint32_t *shared = NULL;
+    XrXirStatus status = XR_XIR_OK;
+    for (uint32_t i = 0; i < function->instruction_count; ++i) {
+        const XrXirInstruction *op = &function->instructions[i];
+        if (op->op != XR_XIR_RELEASE || xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_SLOT) continue;
+        if (!shared && !(shared = xir_compile_calloc(&context->remaining, slot_count, sizeof(*shared), &status))) return status;
+        shared[function->instructions[op->args[0] - function->parameter_count].immediate] = flow->states[op->args[0]];
+    }
+    for (uint32_t i = 0; shared && i < function->instruction_count; ++i) {
+        const XrXirInstruction *op = &function->instructions[i];
+        if (op->op == XR_XIR_SLOT_PLACE && shared[op->immediate]) flow->states[function->parameter_count + i] = shared[op->immediate];
+    }
+    xr_compile_resources_free(shared);
+    return XR_XIR_OK;
+}
 static XrXirStatus release_check(const Graph *graph, const XrXirFunction *function, VerifyContext *context) {
     ReleaseFlow flow = {.function = function, .owner = graph->owner,
         .timed = xr_xir_function_timed_test(context->module->declarations, context->location.function)};
@@ -108,8 +129,9 @@ static XrXirStatus release_check(const Graph *graph, const XrXirFunction *functi
         else if (!own && (!*state || *state >= RELEASE_HELD)) *state = ++flow.bits;
     }
     if (!flow.states) return XR_XIR_OK;
+    status = release_share_slots(&flow, context);
     flow.words = (flow.bits + 63) / 64;
-    if (flow.words) flow.entry = xir_compile_calloc(&context->remaining,
+    if (status == XR_XIR_OK && flow.words) flow.entry = xir_compile_calloc(&context->remaining,
         (size_t) (function->block_count + 1) * flow.words, sizeof(*flow.entry), &status);
     flow.now = flow.entry ? flow.entry + (size_t) function->block_count * flow.words : NULL;
     for (bool changed = status == XR_XIR_OK; changed;) {

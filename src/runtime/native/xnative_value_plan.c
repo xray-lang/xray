@@ -12,6 +12,7 @@
  */
 #include "xnative_value_plan.h"
 #include "xnative_status.h"
+#include "xnative_module_state.h"
 #include "xnative_task.h"
 #include "xray_native_task.h"
 #include "xnative_values.h"
@@ -1125,6 +1126,7 @@ static void class_finish(void *context) {
 XR_FUNCDEF bool xrt_value_handle_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
     if (kind == XRT_VALUE_TASK) return xrt_native_task_matches(owner);
     if (kind == XRT_VALUE_ITERATOR) return xrt_native_iterator_matches(owner);
+    if (kind == XRT_VALUE_KEEPER) return xrt_module_keeper_matches(owner);
     if (xrt_value_kind_is_atomic(kind)) return xrt_native_atomic_matches(owner, kind);
     return xrt_value_kind_is_channel_endpoint(kind) && xrt_channel_endpoint_matches(owner, kind);
 }

@@ -3674,7 +3674,7 @@ static bool collect_declarations(SourceContext *ctx) {
                 if (!symbol) return false;
                 symbol->kind = SOURCE_SLOT; symbol->index = slot; symbol->module=m; symbol->mutable = !source_var_decl_form(ctx, node).is_const;
                 if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_BINDING, 0, source_query_range(ctx, node, symbol->name))) return false;
-                ctx->slots[slot++] = (XrXirSlot) {m, XR_XIR_UNIT, symbol->mutable};
+                ctx->slots[slot++] = (XrXirSlot) {.module = m, .type = XR_XIR_UNIT, .mutable = symbol->mutable};
             } else if(source_is_destructure_binding(node)) {
                 SourceDestructurePlan plan={0};
                 if (!source_destructure_pattern(ctx,node,&plan)) return false;
@@ -3691,7 +3691,7 @@ static bool collect_declarations(SourceContext *ctx) {
                     if(!symbol)return false;
                     symbol->kind=SOURCE_SLOT;symbol->index=slot;symbol->module=m;symbol->mutable=!source_destructure_decl_form(ctx, node).is_const;
                     if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,0,source_destructure_range(ctx,field)))return false;
-                    ctx->slots[slot++]=(XrXirSlot){m,XR_XIR_UNIT,symbol->mutable};
+                    ctx->slots[slot++]=(XrXirSlot){.module=m,.type=XR_XIR_UNIT,.mutable=symbol->mutable};
                 }
             }
         }

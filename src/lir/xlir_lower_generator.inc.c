@@ -108,9 +108,9 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
 
 static bool lower_generator_new(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t result) {
     Lower *c = f->owner;
-    const uint32_t count = op->args[1];
-    XrLirValue *arguments = lower_alloc(c, count, sizeof(*arguments));
-    if (count && !arguments) return false;
+    const uint32_t count = op->args[1], first = lower_keeps(c, op);
+    XrLirValue *taken = lower_alloc(c, (size_t)count + first, sizeof(*taken)), *arguments = lower_values_after(taken, first);
+    if (count + first && !taken) return false;
     bool good = true;
     for (uint32_t a = 0; a < count && good; ++a)
         good = lower_value(f, f->source->operands[op->args[0] + a], &arguments[a]);
@@ -118,12 +118,13 @@ static bool lower_generator_new(LowerFunction *f, uint32_t b, const XrXirInstruc
     good = good && lower_consuming_call(f, b, op, NULL, arguments, count, &body);
     if (good && lower_task_adapts(c, op)) {
         good = lower_task_arguments(f, b, op, arguments);
-        body = c->task_workers[op->immediate];
+        body = *lower_task_worker(c, op);
     }
-    const XrLirInstruction create = {.op=XR_LIR_GENERATOR_NEW, .type=lower_type(c, op->type), .operands=arguments,
-        .operand_count=count, .callee=body, .source=lower_source(c)};
+    if (good && first) good = lower_keeper_new(f, b, (uint32_t)op->immediate, &taken[0]);
+    const XrLirInstruction create = {.op=XR_LIR_GENERATOR_NEW, .type=lower_type(c, op->type), .operands=taken,
+        .operand_count=first + count, .callee=body, .source=lower_source(c)};
     good = good && lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &create, &f->values[result]));
-    xr_free(arguments);
+    xr_free(taken);
     return good;
 }
 

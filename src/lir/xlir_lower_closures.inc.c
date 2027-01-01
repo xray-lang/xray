@@ -30,7 +30,7 @@ enum {
     LOWER_REF_CAPTURED = 8   /* Formal: the caller lent it, and a closure of this function names it. */
 };
 
-/* A constructor with captures that the lowering has to place, or an Iterator that takes the
+/* A constructor that the lowering has to place, or an Iterator that takes the
  * captures of its generator. */
 typedef struct LowerClosure {
     uint32_t function, instruction;
@@ -53,6 +53,20 @@ static uint32_t lower_closure_size(const Lower *c, uint32_t function, uint32_t i
     const XrXirFunction *body = &c->source->functions[function];
     return lower_adapts_callable(c, body, op) && lower_named_callable(body, op) == UINT32_MAX ? 1 : 0;
 }
+/* The function whose slots the function value made at INSTRUCTION has to keep
+ * if it leaves its creator, or UINT32_MAX. */
+static uint32_t lower_closure_keeps(const Lower *c, uint32_t function, uint32_t instruction) {
+    const XrXirFunction *body = &c->source->functions[function];
+    const XrXirInstruction *op = &body->instructions[instruction];
+    if (!c->keepers || (op->op != XR_XIR_FUNCTION_REF ? !lower_adapts_callable(c, body, op) :
+            lower_direct_reference(c, function, instruction))) return UINT32_MAX;
+    const uint32_t named = lower_named_callable(body, op);
+    return named != UINT32_MAX && lower_needs_keeper(c, named) ? named : UINT32_MAX;
+}
+/* Whether the lowering has to place the function value made at INSTRUCTION. */
+static bool lower_closure_placed(const Lower *c, uint32_t function, uint32_t instruction) {
+    return lower_closure_size(c, function, instruction) || lower_closure_keeps(c, function, instruction) != UINT32_MAX;
+}
 static uint32_t lower_closure_capture(const XrXirFunction *f, const XrXirInstruction *reference, uint32_t p) {
     return reference->op == XR_XIR_FUNCTION_REF || reference->op == XR_XIR_GENERATOR_NEW ?
         f->operands[reference->args[0] + p] : reference->args[0];
@@ -69,6 +83,11 @@ static bool lower_captures_refs(const Lower *c, uint32_t function) {
 static bool lower_heap_closure(const Lower *c, uint32_t function, uint32_t instruction) {
     return lower_closure_fact(c, function, c->source->functions[function].parameter_count + instruction,
         LOWER_CLOSURE_HEAP);
+}
+/* Whether the function value made at INSTRUCTION owns a keeper. */
+static bool lower_reference_keeps(const Lower *c, uint32_t function, uint32_t instruction) {
+    return c->keepers && lower_heap_closure(c, function, instruction) &&
+        lower_closure_keeps(c, function, instruction) != UINT32_MAX;
 }
 static XrLirType lower_owned_cell_type(const Lower *c, XrXirType type) {
     return lower_box_type(c, xr_xir_contents(c->source->types, type));
@@ -219,7 +238,7 @@ static bool lower_closure_inventory(Lower *c, LowerClosure **output, uint32_t *c
         for (uint32_t f = 0; f < c->source->function_count; ++f) {
             const XrXirFunction *body = &c->source->functions[f];
             for (uint32_t i = 0; lower_active(c, f) && i < body->instruction_count; ++i) {
-                if (!lower_closure_size(c, f, i) && !lower_passed_captures(c, &body->instructions[i])) continue;
+                if (!lower_closure_placed(c, f, i) && !lower_passed_captures(c, &body->instructions[i])) continue;
                 if (pass) (*output)[*count] = (LowerClosure){f, i};
                 if (*count == UINT32_MAX) return lower_unsupported(c, "closure count");
                 ++*count;
@@ -260,7 +279,7 @@ static bool lower_closure_uses(Lower *c, const LowerClosure *closures, uint32_t 
                 uint32_t used = xr_xir_op_uses_operand_table(op->op) ? body->operands[op->args[0] + a] : op->args[a];
                 if (!xr_xir_held_signature(c->source->types, xr_xir_operand_type(body, used))) continue;
                 uint32_t constructor = lower_closure_constructor(c, body, used);
-                if (constructor == UINT32_MAX || !lower_closure_size(c, row->function, constructor)) continue;
+                if (constructor == UINT32_MAX || !lower_closure_placed(c, row->function, constructor)) continue;
                 bool placed = body->instructions[constructor].op == XR_XIR_FUNCTION_REF;
                 if ((lower_closure_kept(c, body, op, a) || (!placed && lower_closure_escapes(c, body, op, a))) &&
                     !lower_closure_mark(c, row->function, body->parameter_count + constructor, LOWER_CLOSURE_HEAP, changed))
@@ -299,7 +318,7 @@ static bool lower_closure_captures(Lower *c, const LowerClosure *row, bool *chan
         }
         uint32_t inner = heap && xr_xir_held_signature(c->source->types, type) ?
             lower_closure_constructor(c, body, capture) : UINT32_MAX;
-        if (inner != UINT32_MAX && lower_closure_size(c, row->function, inner) &&
+        if (inner != UINT32_MAX && lower_closure_placed(c, row->function, inner) &&
             !lower_closure_mark(c, row->function, body->parameter_count + inner, LOWER_CLOSURE_HEAP, changed))
             return false;
     }

@@ -216,3 +216,5 @@ XR_RBC_VALUE_OP(TASK_FIRST, task_group)
 XR_RBC_VALUE_OP(TASK_ALL, task_group)
 /* Drops the task in source with its result, which nothing reads again. */
 XR_RBC_VALUE_OP(TASK_DROP_DELIVERED, task_drop_delivered)
+/* A new keeper, which index names, of members of the State in source. */
+XR_RBC_VALUE_OP(STATE_KEEP, state_keep)

@@ -272,6 +272,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_ATOMIC_F64: kind = XRT_VALUE_ATOMIC_F64; size = alignment = 8; break;
     case XR_LIR_ATOMIC_BOOL: kind = XRT_VALUE_ATOMIC_BOOL; size = alignment = 8; break;
     case XR_LIR_ATOMIC_I64: kind = XRT_VALUE_ATOMIC_I64; size = alignment = 8; break;
+    case XR_LIR_KEEPER: kind = XRT_VALUE_KEEPER; size = alignment = 8; break;
     case XR_LIR_SENDER_I64: kind = XRT_VALUE_SENDER_I64; size = alignment = 8; break;
     case XR_LIR_RECEIVER_I64: kind = XRT_VALUE_RECEIVER_I64; size = alignment = 8; break;
     case XR_LIR_ERASED_ERROR: kind = XRT_VALUE_ERASED_ERROR; size = alignment = sizeof(void *); break;

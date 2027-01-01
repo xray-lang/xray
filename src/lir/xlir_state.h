@@ -23,10 +23,16 @@ typedef struct XrLirStateSlot {
     uint32_t module;
     XrLirType payload;
     bool mutable;
+    bool released; /* Its initializer gives it up again. Keepers alone hold it then. */
     uint64_t offset;
     uint32_t size, alignment;
     XrLirType array_element;
 } XrLirStateSlot;
+
+/* The released slots that one keeper holds, a range of kept_slots. */
+typedef struct XrLirStateKeeper {
+    uint32_t first_slot, slot_count;
+} XrLirStateKeeper;
 
 typedef struct XrLirStateLayout {
     const XrLirStateModule *modules;
@@ -37,6 +43,10 @@ typedef struct XrLirStateLayout {
     uint32_t slot_count;
     uint64_t payload_size;
     uint32_t payload_alignment;
+    const XrLirStateKeeper *keepers;
+    uint32_t keeper_count;
+    const uint32_t *kept_slots;
+    uint32_t kept_slot_count;
 } XrLirStateLayout;
 
 typedef struct XrLirStateReference {
@@ -73,7 +83,9 @@ XR_FUNC XrLirStatus xr_lir_state_reference_view(const XrLirModule *, XrLirValue,
 
 /* MODULE_BEGIN/READY use bits as a module ordinal. STATE_CONSTRUCT,
  * INITIALIZE and REFERENCE use bits as a slot ordinal. All other state ops
- * require zero bits. READ produces the reference payload type. WRITE requires
+ * require zero bits. STATE_RELEASE gives up a released slot at the end of its
+ * initializer. STATE_KEEP makes the keeper that its bits name, for what can
+ * outlive the initializer. READ produces the reference payload type. WRITE requires
  * an exactly matching payload and a mutable reference. PUBLISH is mutable-only.
  * CONSTRUCT/INITIALIZE/WRITE omit the value operand for the Unit payload.
  * STATE and STATE_REF have no constant, cast, native-result or user-return path.

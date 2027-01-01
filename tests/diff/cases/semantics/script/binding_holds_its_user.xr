@@ -1,0 +1,10 @@
+// The binding holds a function that uses the binding, while another function is
+// called beside a loan.
+var log: Array<string> = []
+var hook: (fn() -> i64)? = null
+var box = 1
+fn read() -> i64 { return box }
+fn size() -> i64 { return hook == null ? 0 : len(log) }
+hook = size
+print(hook!())
+print(log, read())

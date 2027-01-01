@@ -182,6 +182,33 @@ static void test_raw_state_spill_shapes(void) {
     reject_prepare(&f.module, 0, &choice, 1);
 }
 
+/* Only a slot that the layout releases can be given up, by the initializer
+ * that has the State, and a keeper holds such slots alone. */
+static void test_raw_state_release(void) {
+    RawStateTransport f;
+    raw_state_transport(&f);
+    uint64_t choice = 0, result = 0;
+    XrtModuleKeeperSpec keeper = {0, 1};
+    uint32_t kept = 3;
+    immediate(f.code, 14, XR_RBC_STATE_RELEASE, 1, 3);
+    reject_prepare(&f.module, 0, &choice, 1);
+    f.slots[3].flags |= XRT_MODULE_SLOT_RELEASED;
+    f.layout.keepers = &keeper; f.layout.keeper_count = 1;
+    f.layout.kept_slots = &kept; f.layout.kept_slot_count = 1;
+    immediate(f.code, 12, XR_RBC_LOADI, 2, 0);
+    CHECK(execute(&f.module, 0, &choice, 1, &result) == XR_RBC_OK && result == 11);
+    immediate(f.code, 14, XR_RBC_STATE_RELEASE, 1, 9);
+    reject_prepare(&f.module, 0, &choice, 1);
+    immediate(f.code, 14, XR_RBC_STATE_RELEASE, 2, 3);
+    reject_prepare(&f.module, 0, &choice, 1);
+    immediate(f.code, 14, XR_RBC_STATE_RELEASE, 1, 3);
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        kept = scenario == 0 ? 2 : scenario == 1 ? 9 : 3;
+        keeper = (XrtModuleKeeperSpec){scenario == 2, scenario == 3 ? 2 : 1};
+        reject_prepare(&f.module, 0, &choice, 1);
+    }
+}
+
 static void test_raw_state_bool_bits(void) {
     RawStateTransport f;
     raw_state_transport(&f);

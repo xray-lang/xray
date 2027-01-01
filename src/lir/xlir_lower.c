@@ -42,6 +42,7 @@
 #include "../xir/xxir_effect_contract_internal.h"
 #include "../xir/xxir_local_errors.h"
 #include "../types/xty_class_hierarchy_internal.h"
+#include "../xir/xxir_owner_type.h"
 #include "../xir/xxir_operand_roles.h"
 #include "../xir/xxir_place_loans.h"
 #include "../xir/xxir_parallel_auth.h"
@@ -185,7 +186,7 @@ typedef struct Lower {
     LowerChannelAnswer *channel_answers; /* By the type that a channel operation answers. */
     /* What a task or an Iterator runs for a function whose arguments, result or
      * error travel in an Array. */
-    XrLirFunction *task_workers;
+    XrLirFunction *task_workers; /* Two for each function: without a keeper, and with one. */
     XirIteratorPlan iterators;
     uint8_t **consumed;
     uint8_t *formal_states; /* Packed rows for the direct entries that can have a twin. */
@@ -204,6 +205,7 @@ typedef struct Lower {
     uint32_t initialization_count;
     XrLirStateLayout state_layout;
     uint32_t *state_slots, *slot_places;
+    struct LowerKeepers *keepers; /* Absent when the script gives up no slot. */
     uint8_t *state_required;
     bool arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool lossy_utf8;
@@ -490,6 +492,10 @@ static void *lower_alloc(Lower *c, size_t count, size_t size) {
         memset(memory, 0, count * size);
     return memory;
 }
+/* The values of an array behind the first COUNT. An empty array has no storage. */
+static XrLirValue *lower_values_after(XrLirValue *values, uint32_t count) {
+    return values ? values + count : NULL;
+}
 static bool lower_build(Lower *c, XrLirStatus status) {
     if (status == XR_LIR_OK)
         return true;
@@ -528,6 +534,8 @@ static bool lower_build_at(Lower *c, XrLirStatus status, const char *file, unsig
 #include "xlir_lower_control.inc.c"
 #include "xlir_lower_class_calls.inc.c"
 
+static uint32_t lower_named_callable(const XrXirFunction *, const XrXirInstruction *);
+#include "xlir_lower_keepers.inc.c"
 #include "xlir_lower_storage_calls.inc.c"
 
 static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
@@ -552,6 +560,7 @@ static bool lower_consumed_formals(Lower *, uint32_t, bool, uint32_t *, uint32_t
 static bool lower_error_carried(Lower *, XrLirBlock, XrLirType bound, bool owned, XrLirValue *);
 #include "xlir_lower_class_dispatch.inc.c"
 static uint32_t lower_capture_prefix(const Lower *, uint32_t);
+static bool lower_reference_keeps(const Lower *, uint32_t function, uint32_t instruction);
 static bool lower_reference_omitted(Lower *, const XrXirFunction *, const XrXirBlock *, uint32_t, uint8_t **, bool *);
 #include "xlir_lower_error_adapters.inc.c"
 #include "xlir_lower_task_result.inc.c"

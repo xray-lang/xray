@@ -1531,6 +1531,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_I64,XR_POD_I64);
     case XR_RBC_VALUE_F64_TRY_PARSE:
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_F64,XR_POD_F64);
+    case XR_RBC_VALUE_STATE_KEEP:
+        return !a.other && module->state_spec && a.index < module->state_spec->keeper_count &&
+            rbc_value_scalar(code,function,a.source,XR_RBC_STATE) &&
+            rbc_value_kind(module,code,a.result) == XRT_VALUE_KEEPER && rbc_value_inline(module,code,a.result,true);
     case XR_RBC_VALUE_STATE_READ:
         return !a.other && rbc_value_scalar(code,function,a.source,XR_RBC_STATE_REF) &&
             (rbc_value_module_array(module,code,function,a.result) || rbc_value_owner(module,code,a.result,true));

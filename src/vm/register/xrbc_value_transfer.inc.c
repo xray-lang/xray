@@ -486,6 +486,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         /* The module State outlives every call. */
         if (rbc_value_holds_function(state->module,code,access.other) && !rbc_value_flow_kept(state,code,access.other)) return false;
         return rbc_value_flow_reference(state,code,access.source,rbc_value_kind(state->module,code,access.other),true);
+    case XR_RBC_VALUE_STATE_KEEP:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && incoming.value.state==RBC_STATE_BORROWED &&
+            rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_STATE_CONSTRUCT: case XR_RBC_VALUE_STATE_INITIALIZE:
         if (!rbc_value_flow_read(state,code,access.source,&incoming) || incoming.value.state!=RBC_STATE_BORROWED)
             return false;

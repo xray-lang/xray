@@ -1,5 +1,5 @@
-// An error that nothing catches ends the program. The Iterators that module
-// variables hold close as they do behind the last statement.
+// An error that nothing catches ends the program. The Iterators that the variables
+// of the script hold close as they do behind the last statement, the last one first.
 
 enum Bad {
     Broken,

@@ -1,0 +1,34 @@
+// A function value and an Iterator read the bindings of the script that their
+// function names, wherever they are kept and however late they run.
+class Box { value: i64
+    init(value: i64) { this.value = value } }
+
+var box = Box(3)
+var log: Array<string> = []
+
+fn read() -> i64 { return box.value }
+fn bump(by: i64) { box = Box(box.value + by); log.push("+${by}") }
+fn reader(extra: i64) -> fn() -> i64 { return () => read() + extra }
+fn nested() -> Array<fn() -> i64> {
+    fn next() -> i64 { bump(1); return read() }
+    return [next, next]
+}
+fn numbers() -> Iterator<i64> {
+    var i = 0
+    while (i < box.value) { yield i; i += 1 }
+}
+fn same_numbers() -> Iterator<i64> { return numbers() }
+
+const readers: Array<fn() -> i64> = [read, reader(10)]
+const changes: Array<fn(i64)> = [bump]
+changes[0](4)
+print(readers[0](), readers[1]())
+const nexts = nested()
+print(nexts[0](), nexts[1]())
+const lazy = same_numbers()
+box = Box(4)
+var sum = 0
+for (n in lazy) { sum += n }
+print(sum)
+[1, 2].forEach(bump)
+print(log, read())

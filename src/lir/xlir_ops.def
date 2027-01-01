@@ -49,6 +49,8 @@ XR_LIR_OP(STATE_CONSTRUCT, "state_construct", -1)
 XR_LIR_OP(STATE_PUBLISH, "state_publish", 1)
 XR_LIR_OP(STATE_INITIALIZE, "state_initialize", -1)
 XR_LIR_OP(STATE_REFERENCE, "state_reference", 1)
+XR_LIR_OP(STATE_RELEASE, "state_release", 1)
+XR_LIR_OP(STATE_KEEP, "state_keep", 1)
 XR_LIR_OP(STATE_READ, "state_read", 1)
 XR_LIR_OP(STATE_WRITE, "state_write", -1)
 /* Array owners use the canonical value kernel; Cells stay in their activation. */

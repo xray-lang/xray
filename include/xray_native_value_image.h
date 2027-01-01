@@ -55,6 +55,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_TASK,
     /* A borrowed window whose element names its exact record plan. */
     XRT_VALUE_SLICE_RECORD,
+    /* Keeps members of the module State that their initializer gives up. */
+    XRT_VALUE_KEEPER,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
@@ -90,10 +92,10 @@ static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
     return XRT_VALUE_KIND_COUNT;
 }
 /* One counted reference to an object of the runtime: an Atomic, an end of a
- * channel, a task or an Iterator. Copies of it share that object. */
+ * channel, a task, an Iterator or a keeper. Copies of it share that object. */
 static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
     return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_TASK ||
-        kind == XRT_VALUE_ITERATOR;
+        kind == XRT_VALUE_ITERATOR || kind == XRT_VALUE_KEEPER;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */

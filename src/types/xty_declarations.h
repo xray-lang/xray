@@ -113,6 +113,9 @@ typedef struct XrXirSlot {
     uint32_t module;
     XrXirType type;
     uint32_t mutable;
+    /* A binding of the script, which the end of its body releases. What still
+     * runs then keeps what it uses. Any other one stays with its module. */
+    uint32_t scoped;
 } XrXirSlot;
 
 /* Literal provenance is typed metadata, independent of executable operands.

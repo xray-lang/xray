@@ -10,6 +10,7 @@ XR_RBC_CASE(MODULE_BEGIN)
 XR_RBC_CASE(MODULE_READY)
 XR_RBC_CASE(STATE_CONSTRUCT)
 XR_RBC_CASE(STATE_INITIALIZE)
+XR_RBC_CASE(STATE_RELEASE)
 XR_RBC_CASE(STATE_PUBLISH) {
     XrRbcStatus status = xr_rbc_state_step(function, registers, stack->module_accesses,
         instruction, XR_RBC_SOURCE());

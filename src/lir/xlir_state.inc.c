@@ -55,9 +55,24 @@ static void lir_state_layout_free(XrLirStateLayout *layout) {
     xr_free((void *)layout->modules);
     xr_free((void *)layout->dependencies);
     xr_free((void *)layout->slots);
+    xr_free((void *)layout->keepers);
+    xr_free((void *)layout->kept_slots);
     *layout = (XrLirStateLayout){0};
 }
 
+static bool lir_state_keepers_shape(const XrLirStateLayout *layout) {
+    uint32_t first = 0;
+    if ((layout->keeper_count != 0) != (layout->keepers != NULL) ||
+        (layout->kept_slot_count != 0) != (layout->kept_slots != NULL)) return false;
+    for (uint32_t k = 0; k < layout->keeper_count; ++k) {
+        if (layout->keepers[k].first_slot != first ||
+            layout->keepers[k].slot_count > layout->kept_slot_count - first) return false;
+        first += layout->keepers[k].slot_count;
+    }
+    for (uint32_t n = 0; n < layout->kept_slot_count; ++n)
+        if (layout->kept_slots[n] >= layout->slot_count || !layout->slots[layout->kept_slots[n]].released) return false;
+    return first == layout->kept_slot_count;
+}
 static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout *layout) {
     if (!layout || !layout->module_count || !layout->modules ||
         (layout->dependency_count != 0) != (layout->dependencies != NULL) ||
@@ -91,7 +106,7 @@ static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout 
             size > layout->payload_size - slot->offset) return false;
         end = slot->offset + size;
     }
-    return true;
+    return lir_state_keepers_shape(layout);
 }
 
 XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *m, const XrLirStateLayout *layout) {
@@ -107,8 +122,10 @@ XR_FUNC XrLirStatus xr_lir_set_state_layout(XrLirModule *m, const XrLirStateLayo
     copy.modules = lir_copy(m, input->modules, input->module_count, sizeof(*copy.modules));
     copy.dependencies = lir_copy(m, input->dependencies, input->dependency_count, sizeof(*copy.dependencies));
     copy.slots = lir_copy(m, input->slots, input->slot_count, sizeof(*copy.slots));
-    if (!copy.modules || (copy.dependency_count && !copy.dependencies) ||
-        (copy.slot_count && !copy.slots)) {
+    copy.keepers = lir_copy(m, input->keepers, input->keeper_count, sizeof(*copy.keepers));
+    copy.kept_slots = lir_copy(m, input->kept_slots, input->kept_slot_count, sizeof(*copy.kept_slots));
+    if (!copy.modules || (copy.dependency_count && !copy.dependencies) || (copy.slot_count && !copy.slots) ||
+        (copy.keeper_count && !copy.keepers) || (copy.kept_slot_count && !copy.kept_slots)) {
         lir_state_layout_free(&copy);
         return m->failure;
     }

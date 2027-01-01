@@ -901,7 +901,7 @@ static XrXirStatus local_operand(const XrXirFunction *function, const XrXirInstr
         op->op == XR_XIR_STRING_APPEND && !operand ? xr_xir_lent_place(function, id) : id);
     if (place == XR_XIR_PLACE_LOCAL && !operand &&
         (op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_STRING_APPEND)) return XR_XIR_OK;
-    if (place == XR_XIR_PLACE_SLOT && !operand && op->op == XR_XIR_STRING_APPEND) return XR_XIR_OK;
+    if (place == XR_XIR_PLACE_SLOT && !operand && (op->op == XR_XIR_STRING_APPEND || op->op == XR_XIR_RELEASE)) return XR_XIR_OK;
     return place == XR_XIR_PLACE_NONE ? XR_XIR_OK : XR_XIR_BAD_VALUE;
 }
 
@@ -936,6 +936,14 @@ static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function, u
     return XR_XIR_OK;
 }
 
+/* The body of the script ends the bindings of it that functions use. */
+static bool releases_scoped(const VerifyContext *context, const XrXirFunction *function, const XrXirInstruction *op) {
+    const XrXirDeclarations *d = context->module->declarations;
+    if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_SLOT || !d) return false;
+    const int64_t slot = function->instructions[op->args[0] - function->parameter_count].immediate;
+    return slot >= 0 && (uint64_t)slot < d->slot_count && d->slots[slot].scoped &&
+        d->modules[d->slots[slot].module].initializer == context->location.function;
+}
 static XrXirStatus place_write_authority(const XrXirFunction *function,
     VerifyContext *context, uint32_t id) {
     for (;;) {
@@ -1403,7 +1411,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         XrXirPlaceKind place = xr_xir_place_kind(function, op->args[0]);
         if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
                 expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
-            (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL) ||
+            (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL && !releases_scoped(context, function, op)) ||
             (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_CELL)) ||
             (place == XR_XIR_PLACE_NONE && !xir_effect_evidence_is_closed(context->module) &&
                 context->module->stage != XR_XIR_LOWERED && expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&

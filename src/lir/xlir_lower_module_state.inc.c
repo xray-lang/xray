@@ -35,6 +35,9 @@ static void lower_modules_free(Lower *c) {
     xr_free((void *)c->state_layout.modules);
     xr_free((void *)c->state_layout.dependencies);
     xr_free((void *)c->state_layout.slots);
+    xr_free((void *)c->state_layout.keepers);
+    xr_free((void *)c->state_layout.kept_slots);
+    lower_keepers_free(c->keepers);
     xr_free(c->state_required);
     xr_free(c->module_order);
     xr_free(c->active_modules);
@@ -77,6 +80,7 @@ static bool lower_modules(Lower *c, const XrXirCompileContext *context) {
 static bool lower_state_layout(Lower *c) {
     const XrXirDeclarations *d = c->source->declarations;
     if (!d->slot_count) return true;
+    if (!lower_keepers_find(c)) return false;
     c->state_slots = lower_alloc(c, d->slot_count, sizeof(*c->state_slots));
     XrLirStateSlot *slots = lower_alloc(c, d->slot_count, sizeof(*slots));
     c->state_layout.slots = slots;
@@ -90,7 +94,8 @@ static bool lower_state_layout(Lower *c) {
         XrXirType type = slot->type;
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
-            .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
+            .mutable = slot->mutable != 0, .released = lower_slot_released(c, s),
+            .array_element = lower_array_element(c, type)};
         if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -138,7 +143,7 @@ static bool lower_state_layout(Lower *c) {
         if (modules[m].dependency_count)
             memcpy(targets + modules[m].first_dependency, d->modules[m].dependencies,
                 (size_t)modules[m].dependency_count * sizeof(*targets));
-    return true;
+    return lower_keepers_layout(c);
 }
 
 /* Finds the place through which each slot gets its first value. */

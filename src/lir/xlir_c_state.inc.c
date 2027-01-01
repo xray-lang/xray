@@ -39,13 +39,25 @@ static void c_state_layout(LirC *c) {
             (uint64_t)slot.offset, (uint64_t)slot.size, (uint64_t)slot.alignment);
     }
     if (layout->slot_count) c_text(c, "};\n");
+    if (layout->keeper_count) c_text(c, "static const XrtModuleKeeperSpec xrl_state_keepers[] = {\n");
+    for (uint32_t i = 0; i < layout->keeper_count && c_request_poll(c); ++i)
+        c_format(c, "    {UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")},\n",
+            layout->keepers[i].first_slot, layout->keepers[i].slot_count);
+    if (layout->keeper_count) c_text(c, "};\n");
+    if (layout->kept_slot_count) c_text(c, "static const uint32_t xrl_state_kept_slots[] = {\n");
+    for (uint32_t i = 0; i < layout->kept_slot_count && c_request_poll(c); ++i)
+        c_format(c, "    UINT32_C(%" PRIu32 "),\n", layout->kept_slots[i]);
+    if (layout->kept_slot_count) c_text(c, "};\n");
     c_text(c, "static const XrtModuleLayoutSpec xrl_state_spec = {\n    &xrl_value_image,\n");
     c_format(c, "    %s, UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 "),\n",
         layout->module_count ? "xrl_state_modules" : "NULL", layout->module_count,
         layout->dependency_count ? "xrl_state_dependencies" : "NULL", layout->dependency_count);
-    c_format(c, "    %s, UINT32_C(%" PRIu32 "), UINT64_C(%" PRIu64 "), UINT64_C(%" PRIu64 ")\n};\n\n",
+    c_format(c, "    %s, UINT32_C(%" PRIu32 "), UINT64_C(%" PRIu64 "), UINT64_C(%" PRIu64 "),\n",
         layout->slot_count ? "xrl_state_slots" : "NULL", layout->slot_count,
         (uint64_t)layout->payload_size, (uint64_t)layout->payload_alignment);
+    c_format(c, "    %s, UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 ")\n};\n\n",
+        layout->keeper_count ? "xrl_state_keepers" : "NULL", layout->keeper_count,
+        layout->kept_slot_count ? "xrl_state_kept_slots" : "NULL", layout->kept_slot_count);
 }
 
 static void c_state_require(LirC *c) {
@@ -190,6 +202,14 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_format(c, "    v%" PRIu32 " = xrl_access%" PRIu32 ".reference;\n", v->result, v->result);
         return;
     }
+    if (v->op == XR_LIR_STATE_KEEP) {
+        c_values_ensure(c, source);
+        c_text(c, "    { XrtManagedHeader *keeper = xrt_module_keeper_new("); c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "keeper); }\n");
+        return;
+    }
     const char *operation = NULL;
     switch (v->op) {
     case XR_LIR_MODULE_BEGIN: operation = "xrt_module_begin"; break;
@@ -197,6 +217,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     case XR_LIR_STATE_CONSTRUCT: operation = "xrt_module_construct"; break;
     case XR_LIR_STATE_PUBLISH: operation = "xrt_module_publish"; break;
     case XR_LIR_STATE_INITIALIZE: operation = "xrt_module_initialize"; break;
+    case XR_LIR_STATE_RELEASE: operation = "xrt_module_release"; break;
     default: c_error(c, XR_LIR_C_INVALID_LIR, "invalid module state operation"); return;
     }
     if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_REFERENCE)

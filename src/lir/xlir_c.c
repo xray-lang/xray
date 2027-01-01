@@ -321,7 +321,7 @@ static bool c_managed_leaf(const LirC *c, XrLirType type) {
         xr_lir_hash_type(c->request->module, type);
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
+    if (xr_lir_runtime_handle(NULL, type) || xr_lir_failure_snapshot(type)) return "XrtManagedHeader *";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";

@@ -49,6 +49,8 @@ XR_FUNC XrtManagedStatus xrt_module_state_reach(XrtModuleState *, XrtManagedPubl
 XR_FUNC XrtManagedStatus xrt_module_state_plan(const XrtModuleState *, uint32_t type,
     const XrtValuePlan **empty);
 XR_FUNC XrtManagedStatus xrt_module_layout_hash(const XrtModuleLayout *, uint32_t type, XrtManagedOps **);
+/* Whether OWNER keeps members of some State. */
+XR_FUNC bool xrt_module_keeper_matches(const XrtManagedHeader *owner);
 XR_FUNC XrtManagedStatus xrt_module_state_hash(const XrtModuleState *, uint32_t type, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *, uint32_t type,
     XrtBoundInlineArray *empty);

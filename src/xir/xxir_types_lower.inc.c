@@ -19,7 +19,7 @@ LOWERED_TYPES_OF(XrXirFunction, 112, "lower_type_uses");
 LOWERED_TYPES_OF(XrXirInstruction, 40, "lower_type_uses");
 LOWERED_TYPES_OF(XrXirDeclarations, 168, "lower_type_uses");
 LOWERED_TYPES_OF(XrXirFunctionIdentity, 48, "lower_type_uses");
-LOWERED_TYPES_OF(XrXirSlot, 12, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirSlot, 16, "lower_type_uses");
 LOWERED_TYPES_OF(XrXirHashableWitness, 12, "lower_type_uses");
 LOWERED_TYPES_OF(XrXirOrigin, 40, "lower_provenance");
 LOWERED_TYPES_OF(XrXirEffectArgument, 8, "lower_provenance");
