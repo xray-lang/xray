@@ -35,6 +35,9 @@ XR_FUNC XrXirStatus xlsp_handle_lc_initialize(XrLspServer *server, XrJsonValue *
         server->config_loaded = true;
         lsp_log("The configuration comes from this folder");
     }
+    server->project = server->config;
+    server->project.ignore_patterns = NULL;
+    server->project.ignore_pattern_count = server->project.ignore_pattern_capacity = 0;
     return XR_XIR_OK;
 }
 

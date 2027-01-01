@@ -39,9 +39,7 @@ static void server_default_config(XlspConfig *config) {
     *config = (XlspConfig){
         .diagnostic_debounce_ms = 300,
         .diagnostics_enabled = true,
-        .format_tab_size = 4,
         .format_max_line_length = 100,
-        .format_insert_spaces = true,
         .format_align_branch_arrows = true,
         .format_multiline_trailing_comma = true,
     };

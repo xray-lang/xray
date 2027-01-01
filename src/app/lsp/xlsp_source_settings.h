@@ -22,6 +22,8 @@ typedef struct XlspSourceSettings XlspSourceSettings;
  * after the DOM and external ledger lease die. No JSON pointers are retained. */
 XR_FUNC XrXirStatus xlsp_source_settings_read(XrCompileResources *, const XrJsonValue *, XlspSourceSettings **);
 XR_FUNC void xlsp_source_settings_free(XlspSourceSettings *);
-/* Changes only the settings that the notification names. */
-XR_FUNC void xlsp_source_settings_apply(const XlspSourceSettings *, XlspConfig *);
+/* The notification names everything that the editor has a wish for. Whatever it
+ * leaves out is as the project says. */
+XR_FUNC void xlsp_source_settings_apply(const XlspSourceSettings *patch, const XlspConfig *project,
+    XlspConfig *config);
 #endif // XLSP_SOURCE_SETTINGS_H

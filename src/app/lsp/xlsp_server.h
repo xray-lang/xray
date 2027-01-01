@@ -73,14 +73,13 @@ typedef struct XlspIgnorePattern {
     bool is_dir_only;  // true if pattern applies only to directories
 } XlspIgnorePattern;
 
-// Settings of the client and the [lsp] section of xray.toml
+/* How the server works. Spaces and tabs are not here: an editor sends them with
+ * every request to format. */
 typedef struct XlspConfig {
     int diagnostic_debounce_ms;
     bool diagnostics_enabled;
 
-    int format_tab_size;
     int format_max_line_length;
-    bool format_insert_spaces;
     bool format_align_branch_arrows;
     bool format_align_enum_values;
     bool format_align_struct_fields;
@@ -127,6 +126,10 @@ struct XrLspServer {
     XlspWorkspaceFolder workspace_folders[MAX_WORKSPACE_FOLDERS];
     int workspace_folder_count;
     XlspConfig config;
+    /* What the [lsp] table of an xray.toml and the defaults say. The choices of
+     * the editor go on top, and it holds again where the editor takes one back.
+     * The ignored names stay with `config`. */
+    XlspConfig project;
     bool config_loaded; // An xray.toml has given the configuration
     XlspDiagnostics diagnostics;
 

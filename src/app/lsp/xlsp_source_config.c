@@ -20,9 +20,9 @@
 #include <string.h>
 
 #define CONFIG_INTS(X) \
-    X(diagnostic_debounce_ms, 0) X(format_tab_size, 1) X(format_max_line_length, 0)
+    X(diagnostic_debounce_ms, 0) X(format_max_line_length, 0)
 #define CONFIG_BOOLS(X) \
-    X(diagnostics_enabled) X(format_insert_spaces) X(format_align_branch_arrows) \
+    X(diagnostics_enabled) X(format_align_branch_arrows) \
     X(format_align_enum_values) X(format_align_struct_fields) \
     X(format_align_trailing_comments) X(format_wrap_long_lines) \
     X(format_multiline_trailing_comma)

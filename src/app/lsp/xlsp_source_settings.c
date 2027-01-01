@@ -23,11 +23,9 @@ struct XlspSourceSettings {
 };
 #define SETTINGS_INTS(X) \
     X(SET_DIAGNOSTICS, "debounceMs", diagnostic_debounce_ms, 0) \
-    X(SET_FORMAT, "tabSize", format_tab_size, 1) \
     X(SET_FORMAT, "maxLineLength", format_max_line_length, 0)
 #define SETTINGS_BOOLS(X) \
     X(SET_DIAGNOSTICS, "enabled", diagnostics_enabled) \
-    X(SET_FORMAT, "insertSpaces", format_insert_spaces) \
     X(SET_FORMAT, "alignBranchArrows", format_align_branch_arrows) \
     X(SET_FORMAT, "alignEnumValues", format_align_enum_values) \
     X(SET_FORMAT, "alignStructFields", format_align_struct_fields) \
@@ -177,13 +175,15 @@ XR_FUNC XrXirStatus xlsp_source_settings_read(XrCompileResources *resources, con
 XR_FUNC void xlsp_source_settings_free(XlspSourceSettings *owner) {
     xr_compile_resources_free(owner);
 }
-XR_FUNC void xlsp_source_settings_apply(const XlspSourceSettings *patch, XlspConfig *config) {
-#define INT_APPLY(section, key, field, minimum) \
-    if (patch->present & (UINT32_C(1) << SET_FIELD_##field)) config->field = patch->values.field;
+XR_FUNC void xlsp_source_settings_apply(const XlspSourceSettings *patch, const XlspConfig *project,
+    XlspConfig *config) {
+#define APPLY(field) \
+    config->field = patch->present & (UINT32_C(1) << SET_FIELD_##field) ? patch->values.field : project->field;
+#define INT_APPLY(section, key, field, minimum) APPLY(field)
     SETTINGS_INTS(INT_APPLY)
 #undef INT_APPLY
-#define BOOL_APPLY(section, key, field) \
-    if (patch->present & (UINT32_C(1) << SET_FIELD_##field)) config->field = patch->values.field;
+#define BOOL_APPLY(section, key, field) APPLY(field)
     SETTINGS_BOOLS(BOOL_APPLY)
 #undef BOOL_APPLY
+#undef APPLY
 }

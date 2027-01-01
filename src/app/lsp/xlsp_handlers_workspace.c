@@ -72,7 +72,7 @@ XR_FUNC void xlsp_handle_ws_did_change_configuration(XrLspServer *server, XrJson
     if (status == XR_XIR_OK) status = xlsp_source_settings_read(resources, xjson_get(params, "settings"), &settings);
     if (status == XR_XIR_OK) {
         bool shown = server->config.diagnostics_enabled;
-        xlsp_source_settings_apply(settings, &server->config);
+        xlsp_source_settings_apply(settings, &server->project, &server->config);
         if (shown && !server->config.diagnostics_enabled) xlsp_diagnostics_clear(server);
         else if (!shown && server->config.diagnostics_enabled) xlsp_diagnostics_schedule(server, XLSP_CHECK_NOW);
     } else if (status != XR_XIR_UNRESOLVED) lsp_log("The settings stay as they were (status %u)", (unsigned)status);

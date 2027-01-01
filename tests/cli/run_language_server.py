@@ -714,6 +714,33 @@ class LanguageServer(unittest.TestCase):
         self.assertEqual(editor.ask("textDocument/formatting", textDocument={"uri": path.as_uri()}, options=options), [])
         self.leave(editor)
 
+    def test_settings_of_the_project_and_the_editor(self) -> None:
+        """An editor replaces what it has a wish for, and the project decides the rest."""
+        self.write("xray.toml", '[project]\nname = "settings"\nversion = "0.1.0"\n\n'
+                   "[lsp]\nformat_align_struct_fields = true\ndiagnostics_enabled = false\n")
+        plain = "struct Box {\n    a: i64\n    long: i64\n}\n"
+        aligned = plain.replace("a: ", "a   : ")
+        path = self.write("loose.xr", plain)
+        wrong = self.write("wrong.xr", 'const wrong: i64 = "one"\n')
+        editor = self.editor(path, wrong)
+
+        def formatted() -> str:
+            return self.applied(plain, editor.ask("textDocument/formatting", textDocument={"uri": path.as_uri()},
+                                                  options={"tabSize": 4, "insertSpaces": True}))
+        self.assertEqual(formatted(), aligned)
+        wish = lambda **sections: editor.tell("workspace/didChangeConfiguration", settings={"xray": sections})
+        wish(format={"alignStructFields": False}, diagnostics={"enabled": True})
+        self.assertEqual(formatted(), plain)
+        editor.checked(wrong, ["E0352: this value has another type than this place needs: `string` instead of `i64`"])
+        wish(format={"wrapLongLines": True, "nothingOfThisName": 3})
+        self.assertEqual(formatted(), aligned)
+        editor.checked(wrong, [])
+        wish(format={"alignStructFields": "no"})  # Not a setting: everything stays as it was
+        self.assertEqual(formatted(), aligned)
+        editor.tell("workspace/didChangeConfiguration", settings={"another": {}})
+        self.assertEqual(formatted(), aligned)
+        self.leave(editor)
+
     def test_workspace_symbols(self) -> None:
         editor = self.editor()
         editor.until(lambda: editor.indexed, "the end of the index")
