@@ -14,7 +14,6 @@
 #define XXIR_CTFE_INSTANCE_INTERNAL_H
 #include "xxir_ctfe.h"
 
-typedef struct XirCtfeInstanceResult XirCtfeInstanceResult;
 typedef struct XirCtfeInstanceBatch XirCtfeInstanceBatch;
 typedef struct XirCtfeInstanceRequest {
     const XrXirArtifact *checked;
@@ -41,27 +40,6 @@ typedef struct XirCtfeInstanceBatchRequest {
     uint32_t call_depth;
 } XirCtfeInstanceBatchRequest;
 
-/* Only genuine zero-runtime-argument generic instances qualify. This entry
- * receives an independent Checked owner and executes the common evaluator
- * with freshly lowered reachable frames. It never accepts a supplied result.
- * All controlled allocation belongs to checked's original memory owner.
- * Failure preserves an empty output and never refunds consumed resources. */
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(
-    const XirCtfeInstanceRequest *request,XrCompileRequestControl *control,XirCtfeInstanceResult **output);
-
-/* The caller keeps owner alive and excludes mutation throughout the borrow.
- * Paranoid builds verify the private frames again and compare the current
- * Checked encoding with the captured source packet byte for byte. The view
- * borrows result types and target together with the real definition and closed
- * substitution. The output must be entirely zero. */
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_view(
-    const XirCtfeInstanceResult *owner,XirCtfeInstanceView *output);
-XR_FUNC void xr_xir_compile_ctfe_instance_free(XirCtfeInstanceResult *owner);
-/* One synchronous operation receives the immutable Checked input once and
- * evaluates every genuine instance under its own execution limits. Selection
- * storage remains immutable until return. Failure publishes no owner. */
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch(
-    const XirCtfeInstanceBatchRequest *request,XrCompileRequestControl *control,XirCtfeInstanceBatch **output);
 /* Same ownership and admission. The index starts at UINT32_MAX and reports
  * the actual failed selection. Global admission and success preserve it. */
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch_at(

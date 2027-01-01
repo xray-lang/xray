@@ -13,6 +13,7 @@
 #define XIR_ARRAY_CHECKED_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir_array_metadata_fixture.h"
+#include "xir_lower_fixture.h"
 
 static void array_checked_const_slot(XrXirCheckedPacket *packet, size_t slot) {
     /* A valid const Array slot must precede the hostile write. */
@@ -23,7 +24,7 @@ static void array_checked_const_slot(XrXirCheckedPacket *packet, size_t slot) {
     const XrCompileResourceStats baseline = consumer_context_stats(&probe);
     XrXirArtifact *decoded = NULL;
     CHECK(xr_xir_compile_checked_read(&probe, packet->bytes, packet->length, &decoded, NULL) == XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded); decoded = NULL;
     consumer_context_ephemeral_free(&probe, baseline);
 }
@@ -82,13 +83,13 @@ static void array_checked_cases(void) {
     xr_free(original);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     XrXirTarget target = XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_specialize(decoded,&closed,NULL, NULL)==XR_XIR_OK);
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
-    const XrXirFunctionLayout *layout = xr_xir_compile_artifact_layout(lowered, 1);
+    const XrXirFunctionLayout *layout = &lowered->layouts[1];
     CHECK(layout->offsets[5] == UINT32_MAX && layout->owned_count == 3 && layout->outgoing_count == 2);
     xr_xir_compile_artifact_free(lowered);lowered=NULL;
 }

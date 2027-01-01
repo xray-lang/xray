@@ -24,6 +24,7 @@
 #include "toolchain/xcompiler_session.h"
 #include "base/xsha256.h"
 #include "../test_win_compat.h"
+#include "xir_lower_fixture.h"
 
 #define CHECK(expression) do { if (!(expression)) { \
     fprintf(stderr,"FAIL %d: %s\n",__LINE__,#expression); exit(1); \
@@ -125,7 +126,7 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
     CHECK(status==XR_XIR_OK);
     xr_free(producer);
     function.error_type=XR_XIR_UNIT;
-    CHECK(xr_xir_compile_artifact_verify(checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked,NULL, NULL)==XR_XIR_OK);
     CHECK(xr_xir_compile_artifact_module(checked)->functions[0].error_type==error_type);
 
     XrXirCheckedPacket packet={0};
@@ -165,7 +166,7 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
     CHECK(xr_xir_compile_checked_read(work,packet.bytes,packet.length,&received,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);
     xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(received,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(received,NULL, NULL)==XR_XIR_OK);
     CHECK(xr_xir_compile_artifact_module(received)->functions[0].error_type==error_type);
     xr_xir_compile_artifact_free(received);
 }
@@ -208,7 +209,7 @@ static void check_generic_error_argument(const XrXirCompileContext *work) {
         }
     }
     CHECK(found);
-    CHECK(xr_xir_compile_artifact_verify(closed,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_artifact_free(checked);
 }
@@ -253,7 +254,7 @@ static void check_generic_declaration(const XrXirCompileContext *work) {
         }
     }
     CHECK(found);
-    CHECK(xr_xir_compile_artifact_verify(closed,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_artifact_free(checked);
 }
@@ -309,7 +310,7 @@ static void check_lowered_error_remap(const XrXirCompileContext *work) {
         before_remap|=before->functions[f].error_type==(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
     CHECK(before_remap && before->types->nodes[0].parameter_span==1);
     XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed,&target, NULL,&lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed,&target, NULL,&lowered,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
     const XrXirModule *after=xr_xir_compile_artifact_module(lowered);
     bool remapped=false;
@@ -320,7 +321,7 @@ static void check_lowered_error_remap(const XrXirCompileContext *work) {
             remapped=true;
         }
     CHECK(remapped);
-    CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);
 }
 
@@ -627,7 +628,7 @@ static void check_imported_default(const XrXirCompileContext *work,bool wide) {
     CHECK(xr_xir_compile_checked_read(work,packet.bytes,packet.length,&received,NULL)==XR_XIR_OK);
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);
     check_imported_default_bound(received,wide);
-    CHECK(xr_xir_compile_artifact_verify(received,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(received,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(received);
     CHECK(xr_test_rmdir(directory)==0);
 }
@@ -691,7 +692,7 @@ static void check_source_transport(const XrXirCompileContext *work) {
     CHECK(xr_xir_compile_checked_read(work,packet.bytes,packet.length,&received,NULL)==XR_XIR_OK);
     xr_xir_compile_checked_packet_free(&packet);
     check_source_bounds(received,true);
-    CHECK(xr_xir_compile_artifact_verify(received,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(received,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(received);
     CHECK(xr_test_rmdir(directory)==0);
 }
@@ -742,7 +743,7 @@ static void check_catch_binding_names(const XrXirCompileContext *work) {
                 status,diagnostic.line,diagnostic.column,diagnostic.message);
         if (cases[i].valid) {
             CHECK(status==XR_XIR_OK && result.checked && result.snapshot);
-            CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+            CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
         } else {
             CHECK(status==XR_XIR_BAD_TYPE && diagnostic.status==status);
             CHECK(!result.checked && !result.snapshot);

@@ -112,8 +112,6 @@ typedef struct XrXirErrorMatch {
     const XrXirType *arguments;
     uint32_t argument_count;
     XrXirType bound,actual;
-    void *owner;
-    XrXirNominalMatch nominal_match;
 } XrXirErrorMatch;
 XR_FUNC XrXirStatus xr_xir_compile_error_substitution_accepts(const XrXirCompileContext *context,
     const XrXirErrorMatch *match);
@@ -121,9 +119,6 @@ XR_FUNC XrXirStatus xr_xir_compile_error_substitution_accepts(const XrXirCompile
 XR_FUNC const XrXirTypeNode *xr_xir_tuple_signature(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_callable(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_c_callable(const XrXirTypes *types, XrXirType type);
-/* The shared walker borrows an explicit work policy in either allocation domain. */
-XR_FUNC XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
-    XrXirType source, XrXirType target, void *work_owner, bool (*charge)(void *, uint64_t));
 XR_FUNC XrXirStatus xr_xir_compile_callable_weakening(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType source, XrXirType target);
 /* Classification requires a verified pool and grants no operation authority. */
 /* Structural classification grants no construction or execution authority. */
@@ -235,9 +230,6 @@ XR_FUNC bool xr_xir_type_is_class(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_owned(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type);
-/* The first inner Array in a bounded Array chain ending in the exact leaf. */
-XR_FUNC XrXirType xr_xir_nested_array_element_for_leaf(const XrXirTypes *, XrXirType type, XrXirType leaf);
-XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *, XrXirType type);
 XR_FUNC uint32_t xr_xir_type_span(const XrXirTypes *types, XrXirType type);
 /* Structural admission precedes declaration-context constraint proofs. */
 XR_FUNC XrXirStatus xr_xir_compile_type_expression_shape(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType type, uint32_t parameter_count);

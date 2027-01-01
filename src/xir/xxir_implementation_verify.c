@@ -45,7 +45,7 @@ static XrXirStatus implementation_application_equal(const XrXirTypes *from, cons
     uint64_t nominal_work = budget->limits.instructions;
     for (uint32_t a = 0; a < expected->argument_count; ++a) {
         XirTypeMatchRead match = {from,to,substitution->arguments,substitution->argument_count,
-            expected->arguments[a],actual->arguments[a],NULL,false};
+            expected->arguments[a],actual->arguments[a], false};
         XrXirStatus status = from && to && from->nominals != to->nominals ?
             xir_type_match_read_identities(budget,&match,control,&nominal_work) : xir_type_match_read(budget,&match);
         if (status != XR_XIR_OK) return status;
@@ -117,7 +117,7 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
         } else {
             /* A method with a body takes a callback without saying whether it waits. */
             status = xir_type_match_read(budget, &(XirTypeMatchRead){types, module->types, arguments, full_count,
-                signature->parameters[a].type, f->parameters[a+1], NULL, true});
+                signature->parameters[a].type, f->parameters[a+1], true});
         }
         (void)implementation_at(site, status, function, XR_XIR_SITE_PARAMETER, a);
     }
@@ -126,7 +126,7 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
         (void)implementation_at(site, status, function, XR_XIR_SITE_RESULT, 0);
     }
     if (status == XR_XIR_OK) {
-        XrXirErrorMatch match={types,module->types,arguments,full_count,signature->element,f->error_type,NULL,NULL};
+        XrXirErrorMatch match={types,module->types,arguments,full_count,signature->element,f->error_type};
         status=xr_xir_compile_error_substitution_accepts(budget,&match);
         (void)implementation_at(site, status, function, XR_XIR_SITE_ERROR, 0);
     }

@@ -101,11 +101,10 @@ static bool source_slot_facts_prepare(SourceContext *ctx,XrXirSlotFacts *output)
                 if(!source_collection_key_copy(ctx,name->constant_key,&ctx->slot_facts[slot].constant_key))return false;
                 continue;
             }
-            if (ctx->slots[slot].module!=m || name->checked_library || !name->node || (!name->hidden &&
-                !source_is(name->node, XR_HIR_NODE_BIND) &&
-                !source_is_destructure_binding(name->node)))
+            if (ctx->slots[slot].module!=m || name->checked_library || !name->node ||
+                (!source_is(name->node, XR_HIR_NODE_BIND) && !source_is_destructure_binding(name->node)))
                 return source_fail(ctx,name->node,XR_XIR_BAD_STRUCTURE,"source slot has no declaration facts");
-            uint32_t exported=!name->hidden && source_is_exported(ctx, name->node);
+            uint32_t exported=source_is_exported(ctx, name->node);
             size_t length=source_text_size(ctx,name->name);
             if (ctx->diagnostic.status!=XR_XIR_OK ||
                 !source_slot_fact(ctx,slot,name->name,(uint32_t)length,exported)) return false;
@@ -166,7 +165,6 @@ static bool source_construction_prepare(SourceContext *ctx) {
 }
 #include "xxir_source_quiescent_storage.inc.c"
 
-#include "xxir_source_binding_readers.inc.c"
 #include "xxir_source_view_prepare.inc.c"
 static bool source_item_resource(SourceContext *ctx,SourceNode *node,XrCompileResourceStatus status) {
     if(status==XR_COMPILE_RESOURCE_OK)return true;
@@ -279,7 +277,7 @@ static bool source_closure_parameter_items(SourceNode *node,void *pointer) {
 }
 static bool source_reexport_items(SourceContext *ctx,SourceNode *node) {
     SourceExportStmtForm decl = source_export_stmt_form(ctx, node);
-    if (decl.is_reexport_all || ctx->interactive || ctx->linkage_kind!=XR_XIR_PROGRAM)
+    if (decl.is_reexport_all || ctx->linkage_kind!=XR_XIR_PROGRAM)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"only `export { name } from` can export the names of another module");
     if (!decl.from_path || !*decl.from_path || decl.reexport_count<=0)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"invalid named re-export");
@@ -316,9 +314,6 @@ static bool source_type_names_own(SourceContext *ctx) {
         if (row->module >= view->module_count) continue;
         const XrModuleSpec *spec = &ctx->graph->specs[row->module];
         if (spec->authority.kind == XR_MODULE_IDENTITY_STDLIB || spec->host) continue;
-        /* A published module has no resolver authority. The checked prelude
-         * was identified by its canonical name and verified inventory. */
-        if (spec->representation == XR_MODULE_CHECKED_HISTORY && row->module + 1 == ctx->prelude_module) continue;
         const bool renamed = row->kind == XR_HIR_DEF_IMPORT && row->flags & XR_HIR_DEF_RENAMED && row->target;
         switch (renamed ? view->definitions[row->target - 1].kind : row->kind) {
         case XR_HIR_DEF_CLASS: case XR_HIR_DEF_STRUCT: case XR_HIR_DEF_UNION: case XR_HIR_DEF_ENUM:
@@ -1134,8 +1129,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_implementations_bind(ctx) && source_derived_comparison_fields(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
-        source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
-        source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
+        source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_applied_fields_all(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
         source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_slots_finish(ctx) &&

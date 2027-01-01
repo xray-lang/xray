@@ -21,7 +21,11 @@ static inline XrXirStatus xir_fixture_construction(const XrXirCompileContext *co
     const XrXirTypes *types, XrXirConstruction **output) {
     /* Admit raw fixture storage before deriving the dense zero denominator. */
     XrXirStatus status = xr_xir_compile_types_structure_verify(context, types);
-    return status == XR_XIR_OK ? xir_construction_empty(context, types, output, NULL) : status;
+    return status == XR_XIR_OK ? xir_construction_project(context, types, &(XrXirSlotFacts){0}, output, NULL) : status;
+}
+static inline XrXirStatus xir_fixture_verify_facts(const XrXirCompileContext *context,
+    const XrXirModule *module, const XrXirConstruction *construction, XrXirDiagnostic *diagnostic) {
+    return xir_compile_verify_effects_input(context, (XirEffectInput){module, construction, NULL}, NULL, diagnostic);
 }
 static inline bool xir_fixture_invalid_prefix(const XrXirCompileContext *context,
     const XrXirModule *module) {
@@ -56,10 +60,10 @@ static inline void xir_fixture_preparation_diagnostic(XrXirStatus status,XrXirDi
 static inline XrXirStatus xir_fixture_check(const XrXirCompileContext *context,
     const XrXirModule *module, XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
     if (xir_fixture_invalid_prefix(context,module) || !output || *output || module->stage!=XR_XIR_BUILT)
-        return xr_xir_compile_check_v2(context,module,NULL,output,diagnostic);
+        return xir_check(context,module,NULL,output,diagnostic, NULL);
     XrXirConstruction *facts = NULL;
     XrXirStatus status = xir_fixture_module_construction(context, module, &facts);
-    if (status == XR_XIR_OK) status = xr_xir_compile_check_v2(context, module, facts, output, diagnostic);
+    if (status == XR_XIR_OK) status = xir_check(context, module, facts, output, diagnostic, NULL);
     else xir_fixture_preparation_diagnostic(status,diagnostic);
     xr_xir_compile_construction_free(facts);
     if (diagnostic) diagnostic->status = status;
@@ -68,10 +72,10 @@ static inline XrXirStatus xir_fixture_check(const XrXirCompileContext *context,
 static inline XrXirStatus xir_fixture_verify(const XrXirCompileContext *context,
     const XrXirModule *module, XrXirDiagnostic *diagnostic) {
     if (xir_fixture_invalid_prefix(context,module))
-        return xr_xir_compile_verify_v2(context,module,NULL,diagnostic);
+        return xir_fixture_verify_facts(context,module,NULL,diagnostic);
     XrXirConstruction *facts = NULL;
     XrXirStatus status = xir_fixture_module_construction(context, module, &facts);
-    if (status == XR_XIR_OK) status = xr_xir_compile_verify_v2(context, module, facts, diagnostic);
+    if (status == XR_XIR_OK) status = xir_fixture_verify_facts(context, module, facts, diagnostic);
     else xir_fixture_preparation_diagnostic(status,diagnostic);
     xr_xir_compile_construction_free(facts);
     if (diagnostic) diagnostic->status = status;
@@ -83,7 +87,7 @@ static inline XrXirStatus xir_fixture_recheck(const XrXirCompileContext *context
         return xr_xir_compile_recheck_v2(context,module,NULL,NULL,output,diagnostic, NULL);
     XrXirConstruction *facts = NULL;
     XrXirStatus status = xir_fixture_module_construction(context, module, &facts);
-    if (status == XR_XIR_OK) status = xr_xir_compile_verify_v2(context, module, facts, diagnostic);
+    if (status == XR_XIR_OK) status = xir_fixture_verify_facts(context, module, facts, diagnostic);
     if (status == XR_XIR_OK) status = xr_xir_compile_recheck_v2(context, module, NULL, facts, output, diagnostic, NULL);
     else xir_fixture_preparation_diagnostic(status,diagnostic);
     xr_xir_compile_construction_free(facts);

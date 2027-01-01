@@ -46,7 +46,7 @@ static inline XrXirValueStatus error_fixture_arena(const XrXirCompileContext *co
     memset(&f,0xCC,sizeof(f)); return status;
 }
 static inline XrXirValueAdmission error_fixture_admission(XrXirDomain *domain, XrXirTypeArena *arena) {
-    return (XrXirValueAdmission) {arena,domain,NULL,NULL,1000000,65536};
+    return (XrXirValueAdmission) {arena,domain,NULL,NULL,65536};
 }
 static inline XrXirValue error_fixture_code(XrXirValueAdmission *admission, int64_t code) {
     XrXirValue field={XR_XIR_I64,0,code}, value={0};
@@ -54,7 +54,7 @@ static inline XrXirValue error_fixture_code(XrXirValueAdmission *admission, int6
     return value;
 }
 static inline bool error_fixture_is_code(const XrXirValue *value, XrXirDomain *domain, int64_t code) {
-    XrXirValueAdmission admission={xr_xir_value_arena(value),domain,NULL,NULL,10000,65536};
+    XrXirValueAdmission admission={xr_xir_value_arena(value),domain,NULL,NULL,65536};
     XrXirValue field={0};
     bool ok=xr_xir_enum_get(value,0,0,&admission,&field)==XR_XIR_VALUE_OK &&
         field.type==XR_XIR_I64 && field.payload==code;

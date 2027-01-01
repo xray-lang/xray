@@ -10,9 +10,6 @@
  *   Checked factories create identities. Field receiving visits the actual
  *   graph before mutation; opaque handle equality only rejects write cycles.
  */
-static bool ctfe_class_operation(XrXirOp op) {
-    return op==XR_XIR_CLASS_NEW || op==XR_XIR_CLASS_GET || op==XR_XIR_CLASS_SET || op==XR_XIR_OBJECT_PLACE;
-}
 static XrXirCtfeStatus ctfe_class_member_read(ScalarRun *run,CtfeOwnedState *state,
     const XrXirValue *receiver,uint32_t field,XrXirValue *output) {
     const XrXirTypeNode *node=xr_xir_type_node(run->module->types,(XrXirType)receiver->type);

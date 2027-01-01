@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Known fragments borrow immutable source bytes until the final literal is
  * assembled. Scalar display shares the VM/CTFE formatter and its spelling. */
-#include "xxir_output.h"
+#include "xxir_scalar_text.h"
 #include "xxir_compile_domain.h"
 #include "xxir_format.h"
 #include "xxir_enum.h"

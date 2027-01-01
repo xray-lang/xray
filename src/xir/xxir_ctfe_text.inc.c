@@ -10,7 +10,7 @@
  *   Only scalar_text chooses bytes. Fixed decimal workspaces remain bounded
  *   by the current frame, including finite nonzero IEEE formatting.
  */
-#include "xxir_output.h"
+#include "xxir_scalar_text.h"
 #include "xxir_float.h"
 #include "../shared/xr_decimal_float.h"
 _Static_assert(sizeof(XrDecimalInteger)<=1024,"scalar text requires a bounded decimal workspace");

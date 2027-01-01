@@ -15,6 +15,7 @@
 #include "xir/xxir.h"
 #include "xir/xxir_generic.h"
 #include "xir_error_fixture.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context,uint32_t mode) {
     const XrXirType atomic=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+(mode==2));
     const uint32_t atomic_operands[]={1,2};
@@ -127,7 +128,7 @@ static XrXirArtifact *program_fixture(const XrXirCompileContext *context,uint32_
     XrXirArtifact *checked=program_fixture_checked(context,mode),*closed=NULL,*lowered=NULL;
     const XrXirTarget target=XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_specialize(checked,&closed,NULL, NULL)==XR_XIR_OK);
-    CHECK(xr_xir_compile_lower(closed,&target, NULL,&lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed,&target, NULL,&lowered,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;xr_xir_compile_artifact_free(checked);checked=NULL;return lowered;
 }
 

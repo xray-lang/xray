@@ -31,11 +31,8 @@
 #include "xxir_typed_nominal_source.h"
 #include "xxir_typed_collection.h"
 #include "xxir_source_corpus.h"
-#include "xxir_map.h"
 #include "xxir_ctfe.h"
 #include "xxir_ctfe_batch_internal.h"
-#include "xxir_source_instance_internal.h"
-#include "xxir_source_comptime_instances_internal.h"
 #include "xxir_literal_internal.h"
 #include "../base/xsha256.h"
 #include "xxir_internal.h"
@@ -115,8 +112,6 @@ typedef struct SourceName {
     uint32_t declaration;
     bool inferred;
     bool checked_library;
-    uint32_t reader;
-    bool hidden;
     uint32_t debug_function, debug_binding;
     uint32_t hir_item,binding_function;
     XrXirTypedBodyBinding typed_binding;
@@ -426,22 +421,11 @@ typedef struct SourceTypeScope {
     uint32_t interface_member;
 } SourceTypeScope;
 typedef struct SourceLibraryUnit SourceLibraryUnit;
-typedef struct SourceSemanticEnvironment SourceSemanticEnvironment;
 typedef struct SourceComptimeSite SourceComptimeSite;
-typedef struct SourceInstanceBatch {
-    const XirCtfeInstanceView *views;
-    uint32_t *providers;
-    uint32_t count;
-} SourceInstanceBatch;
 typedef struct SourceMaterialization SourceMaterialization;
 typedef struct SourceMistakes SourceMistakes;
 #include "xxir_source_context.inc.c"
 #include "xxir_source_form.inc.c"
-static bool source_semantic_capture(SourceContext *ctx,SourceSemanticEnvironment **output);
-static const XrXirModule *source_history_module(SourceContext *ctx,const SourceHistoryUnit *unit);
-static SourceName *source_history_name(SourceContext *ctx,const char *name);
-typedef enum SourceBindingAccessor { SOURCE_ACCESS_READ, SOURCE_ACCESS_WRITE, SOURCE_ACCESS_PUSH } SourceBindingAccessor;
-static bool source_history_binding_push(SourceContext *ctx,const SourceName *symbol,SourceValue input,SourceValue *value);
 
 static XrXirModule source_module_view(SourceContext *ctx, XrXirDeclarations *declarations) {
     *declarations = (XrXirDeclarations){ctx->modules,ctx->module_count,ctx->identities,
@@ -1418,7 +1402,6 @@ static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *va
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
-    if (!symbol) symbol=source_history_name(ctx,name);
     if (!symbol && ctx->prelude_functions && xir_prelude_function(name))
         symbol=find_name(ctx,ctx->names[ctx->prelude_functions-1],name);
     return symbol ? symbol : source_regex_name(ctx,name);
@@ -3551,7 +3534,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_library.inc.c"
 #include "xxir_source_outline.inc.c"
 #include "xxir_source_exported_const.inc.c"
-#include "xxir_source_history_receive.inc.c"
 #include "xxir_source_declaration_storage.inc.c"
 #include "xxir_source_entry.inc.c"
 
@@ -3559,7 +3541,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_copyable.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
-    uint32_t readers = ctx->repl_tail ? 1u : 0u, function_values=0;
     SourceClosureCount closures = {.ctx=ctx};
     if (!source_captures_read(ctx)) return false;
     for (uint32_t m = 0; m < count; ++m) {
@@ -3572,30 +3553,12 @@ static bool collect_declarations(SourceContext *ctx) {
                 (first && !source_library_group_inventory(ctx,&functions,&slots,&nominals,&interfaces))) return false;
             continue;
         }
-        if (source_owned_checked(&ctx->graph->specs[m])) {
-            const XrXirModule *library=source_owned_module_view(ctx,m);
-            if(!library)return false;
-            uint32_t imported = 0;
-            if(!source_library_inventory(ctx,m,library,&imported,&slots))return false;
-            if(imported > ctx->compile.limits.functions ||
-                functions > ctx->compile.limits.functions-imported)
-                return source_fail(ctx,NULL,XR_XIR_BUDGET,"library function inventory exhausted");
-            functions+=imported;
-            if (!source_library_declaration_inventory(ctx,m,library,&nominals,&interfaces)) return false;
-            continue;
-        }
         if (!ast || !source_is(ast, XR_HIR_NODE_MODULE)) return source_fail(ctx, ast, XR_XIR_BAD_STRUCTURE, "parsed module required");
         if (!source_module_entry_check(ctx,ast) || !count_closures(ast,&closures)) return false;
         for (int i = 0; i < source_program_form(ctx, ast).count; ++i) {
             SourceNode *node = source_program_form(ctx, ast).statements[i];
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (source_item(ctx, node) == XR_HIR_DEF_FUNCTION) {
-                ++functions;
-                if(ctx->interactive && ctx->binding_readers && m==(uint32_t)ctx->graph->entry_index && !source_function_decl_form(ctx, node).type_param_count) {
-                    if(readers==UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"function reader inventory exhausted");
-                    ++readers;++function_values;
-                }
-            }
+            if (source_item(ctx, node) == XR_HIR_DEF_FUNCTION) ++functions;
             if (source_item(ctx, node) == XR_HIR_DEF_INTERFACE) ++interfaces;
             if (source_item(ctx, node) == XR_HIR_DEF_STRUCT || source_item(ctx, node) == XR_HIR_DEF_CLASS || source_item(ctx, node) == XR_HIR_DEF_ENUM) ++nominals;
             if (source_item(ctx, node) == XR_HIR_DEF_STRUCT || source_item(ctx, node) == XR_HIR_DEF_CLASS || source_item(ctx, node) == XR_HIR_DEF_ENUM) {
@@ -3621,11 +3584,6 @@ static bool collect_declarations(SourceContext *ctx) {
                 if (slots==UINT32_MAX) return source_fail(ctx,node,XR_XIR_BUDGET,"module binding inventory exhausted");
                 ++slots;
                 if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-                if (ctx->binding_readers && m==(uint32_t)ctx->graph->entry_index) {
-                    uint32_t added=source_is_variable(ctx, node) ? 3u : 1u;
-                    if (readers>UINT32_MAX-added) return source_fail(ctx,node,XR_XIR_BUDGET,"binding accessor inventory exhausted");
-                    readers+=added;
-                }
             }
             if(source_is_destructure_binding(node)) {
                 SourceDestructurePlan plan={0};
@@ -3633,15 +3591,6 @@ static bool collect_declarations(SourceContext *ctx) {
                 if (plan.count>UINT32_MAX-slots)
                     return source_fail(ctx,node,XR_XIR_BUDGET,"module binding inventory exhausted");
                 for (uint32_t f=0;f<plan.count;++f) slots+=!source_binding_is_local(ctx,m,&plan.fields[f].pattern->row);
-                if (ctx->binding_readers && m==(uint32_t)ctx->graph->entry_index) {
-                    uint32_t added=source_destructure_decl_form(ctx, node).is_const ? 1u : 3u;
-                    for (uint32_t f=0;f<plan.count;++f) {
-                        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                        if (readers>UINT32_MAX-added)
-                            return source_fail(ctx,node,XR_XIR_BUDGET,"binding accessor inventory exhausted");
-                        readers+=added;
-                    }
-                }
             }
         }
     }
@@ -3671,11 +3620,8 @@ static bool collect_declarations(SourceContext *ctx) {
     if (count>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"string producer capacity overflow");
     capacity+=count;
     if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
-    if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
-    capacity+=readers;
     if (capacity > ctx->compile.limits.functions) capacity = ctx->compile.limits.functions;
     ctx->function_capacity = capacity;
-    ctx->function_value_capacity=function_values;
     if (!source_declaration_storage(ctx,nominals,interfaces) || !source_declaration_modules(ctx)) return false;
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
@@ -3695,12 +3641,12 @@ static bool collect_declarations(SourceContext *ctx) {
             if (source_is(node, XR_HIR_NODE_IMPORT) && !declare_import(ctx, node)) return false;
         }
     }
-    if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true) || !source_bind_reexports(ctx)) return false;
+    if (!source_library_metadata(ctx) || !source_bind_reexports(ctx)) return false;
     if (!source_internal_storage_declare(ctx) || !source_nominal_constraints(ctx) || !source_interface_constraints(ctx) ||
         !source_interface_signatures(ctx) || !source_struct_fields(ctx) || !source_enum_fields(ctx) ||
         !source_class_field_capabilities(ctx)) return false;
     if (!source_struct_defaultability(ctx)) return false;
-    if (!source_history_dependencies(ctx) || !source_written_scopes(ctx)) return false;
+    if (!source_written_scopes(ctx)) return false;
     uint32_t function = count, slot = 0;
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
@@ -3709,8 +3655,7 @@ static bool collect_declarations(SourceContext *ctx) {
         if(source_owned_checked(spec)){
             bool first = source_library_first(ctx,m);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-            if (first && !(spec->representation==XR_MODULE_CHECKED_HISTORY ?
-                source_history_install(ctx,m,&function,&slot) : source_library_install(ctx,m,&function,&slot))) return false;
+            if (first && !source_library_install(ctx,m,&function,&slot)) return false;
             continue;
         }
         const SourceProgramForm program = source_program_form(ctx, source_module_root(ctx, m));
@@ -4273,7 +4218,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
 #include "xxir_source_task_timeout.inc.c"
 #include "xxir_source_select.inc.c"
 #include "xxir_source_materialization_finish.inc.c"
-#include "xxir_source_instance_writer.inc.c"
+#include "xxir_source_instance_types.inc.c"
 /* Preparing another generated body is a synchronous scope switch. Shared tables
  * may grow, so only function identities survive this call in its consumers. */
 static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) {
@@ -4431,13 +4376,8 @@ static XrXirStatus source_dependencies_publish(SourceContext *ctx, XrXirSourceSn
 #include "xxir_source_comptime_table.inc.c"
 #include "xxir_core_source.inc.c"
 #include "xxir_source_comptime_pipeline.inc.c"
-#include "xxir_source_semantic.inc.c"
-#include "xxir_source_history_input.inc.c"
-#include "xxir_source_instance_pipeline.inc.c"
-#include "xxir_source_comptime_instances.inc.c"
 #include "xxir_literal_pipeline.inc.c"
 #include "xxir_comptime_resolve.inc.c"
 #include "xxir_source_program_comptime.inc.c"
 #include "xxir_source_early_integer.inc.c"
 #include "xxir_source_input.inc.c"
-#include "xxir_source_generation.inc.c"

@@ -13,11 +13,6 @@
 #ifndef XTY_TASK_SHAPES_H
 #define XTY_TASK_SHAPES_H
 #include "xty_pool.h"
-static inline bool xr_xir_task_hash_shape(const XrXirTypes *types,XrXirType type) {
-    const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    return node && !xr_xir_type_span(types,type) &&
-        (node->kind==XR_XIR_TYPE_MAP || node->kind==XR_XIR_TYPE_SET);
-}
 static inline bool xr_xir_task_scalar_shape(XrXirType type) {
     return type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE ||
         xr_xir_type_is_number(type) || type == XR_XIR_STRING;

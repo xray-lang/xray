@@ -69,8 +69,6 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
     if(!source_hir_binding_use(ctx,syntax,symbol,XR_XIR_TYPED_BINDING_READ,(SourceValue){0},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action.route==XR_XIR_TYPED_BINDING_UNIT){*value=(SourceValue){.id=UINT32_MAX,.type=action.logical,.place={0}};ok=true;}
-    else if(action.history)
-        ok=source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{0},{0},action.accessor,{0}},value);
     else if(action.route==XR_XIR_TYPED_BINDING_DIRECT){*value=(SourceValue){.id=action.location,.type=action.logical,.place={0}};ok=true;}
     else {
         SourceValue root={0};ok=source_binding_storage(ctx,symbol,&action,&root)&&
@@ -82,17 +80,12 @@ static bool source_binding_write_checked(SourceContext *ctx,const SourceName *sy
     SourceValue value,const XrXirTypedBindingAction *action) {
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action->route==XR_XIR_TYPED_BINDING_UNIT)ok=true;
-    else if(action->history)
-        ok=source_recipe_group(ctx,(XrXirInstruction){action->operation,XR_XIR_UNIT,{0},{0},action->accessor,{0}},
-            &value,value.type==XR_XIR_UNIT?0u:1u,NULL);
     else {
         SourceValue root={0};ok=source_binding_storage(ctx,symbol,action,&root)&&
             source_recipe_record(ctx,(XrXirInstruction){action->operation,XR_XIR_UNIT,
                 {root.id,action->logical==XR_XIR_UNIT?0:value.id},{0},0,{0}},NULL);
     }
-    if(!ok||!source_hir_binding_emitted(ctx,action,NULL,before))return false;
-    if(action->history)ctx->bodies[ctx->function].typed_projections->recipe=ctx->functions[ctx->function].parameter_count+before;
-    return true;
+    return ok&&source_hir_binding_emitted(ctx,action,NULL,before);
 }
 static bool source_binding_write(SourceContext *ctx,const SourceName *symbol,SourceValue value) {
     XrXirTypedBindingAction action;
@@ -154,7 +147,7 @@ static bool source_binding_initialize(SourceContext *ctx,SourceName *symbol,Sour
     if(!source_hir_binding_use(ctx,symbol->node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,*initial,&action))return false;
     ctx->slots[symbol->index].type=action.physical;
     if(!source_hir_binding_emitted(ctx,&action,initial,ctx->bodies[ctx->function].count))return false;
-    if(!symbol->hidden && symbol->node && source_is_exported(ctx, symbol->node) &&
+    if(symbol->node && source_is_exported(ctx, symbol->node) &&
         !ctx->slot_fact_present[symbol->index]) {
         size_t length=source_text_size(ctx,symbol->name);
         if(ctx->diagnostic.status!=XR_XIR_OK || length>UINT32_MAX ||

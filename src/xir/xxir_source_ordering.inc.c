@@ -4,15 +4,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_ordering.inc.c - Governed enum source in the ordinary checking graph
+ * xxir_source_ordering.inc.c - The names and modules of the prelude in the ordinary checking graph
  *
  * KEY CONCEPT:
  *   Bringing a module in only adds source; ordinary lookup and declaration proof grant authority.
  */
-#include "xxir_prelude_source.h"
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
-static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
 /* The classes that the prelude writes out in source. */
 static const struct SourcePreludeClass { const char *name; int parameters; } source_prelude_classes[] = {
     {"ContextKey", 1}, {"Context", 0}, {"Range", 1}, {"Weak", 1},
@@ -27,60 +25,6 @@ static bool source_prelude_written_name(SourceContext *ctx,SourceNode *node,cons
     return source_prelude_class(ctx,node,name) || source_text_same(ctx,node,name,XIR_TASK_FAILURE_NAME) ||
         source_text_same(ctx,node,name,XIR_TASK_FAILURES_NAME);
 }
-static bool source_json_enum_syntax(SourceContext *ctx, const SourceNode *declaration,
-    const XirPreludeEnum *expected) {
-    if (!declaration || source_item(ctx, declaration) != XR_HIR_DEF_ENUM || !source_is_exported(ctx, declaration)) return false;
-    SourceEnumDeclForm enumeration = source_enum_decl_form(ctx, declaration);
-    if (!source_text_same(ctx, NULL, enumeration.name, expected->name) ||
-        enumeration.type_param_count || enumeration.interface_count || enumeration.method_count ||
-        enumeration.attr_count || !enumeration.members ||
-        enumeration.member_count != (int)expected->variant_count)
-        return false;
-    for (int i = 0; i < enumeration.member_count; ++i) {
-        const SourceNode *variant = enumeration.members[i];
-        if (!variant || source_item(ctx, variant) != XR_HIR_DEF_VARIANT || source_enum_member_form(ctx, variant).payload_count ||
-            !source_text_same(ctx, NULL, source_enum_member_form(ctx, variant).name, expected->variants[i])) return false;
-    }
-    return true;
-}
-
-static bool source_json_with_rest_field(SourceContext *ctx, const SourceNode *node,
-    const char *name, bool parameter, const char *type) {
-    if (!node || source_item(ctx, node) != XR_HIR_DEF_FIELD) return false;
-    SourceFieldDeclForm field = source_field_decl_form(ctx, node);
-    const SourceTypeRef *annotation = field.field_type;
-    return !field.is_private && !field.is_protected && !field.is_static &&
-        !field.is_const && !field.is_flexible && !field.initializer &&
-        source_text_same(ctx, NULL, field.name, name) && annotation && annotation->row.kind == XR_HIR_SYNTAX_NAMED &&
-        source_names_parameter(ctx, annotation) == parameter && !annotation->row.count && source_text_same(ctx, NULL, source_type_ref_form(ctx, annotation).name, type);
-}
-
-static bool source_json_with_rest_syntax(SourceContext *ctx, const SourceNode *declaration) {
-    if (!declaration || source_item(ctx, declaration) != XR_HIR_DEF_STRUCT || !source_is_exported(ctx, declaration)) return false;
-    SourceClassDeclForm record = source_class_decl_form(ctx, declaration);
-    if (!source_text_same(ctx, NULL, record.name, "WithRest") || record.type_param_count != 1 ||
-        !record.type_params || !record.type_params[0] || source_generic_parameter_form(ctx, record.type_params[0]).constraint_count ||
-        !source_text_same(ctx, NULL, source_generic_parameter_form(ctx, record.type_params[0]).name, "T") ||
-        record.field_count != 2 || !record.fields || record.method_count || record.interface_count ||
-        record.super_name || record.super_module || record.is_packed ||
-        record.explicit_align || record.attr_count)
-        return false;
-    return source_json_with_rest_field(ctx, record.fields[0], "value", true, "T") &&
-        source_json_with_rest_field(ctx, record.fields[1], "rest", false, "JSON.Object");
-}
-
-/* What borrowed syntax declares, which has no text to compare. */
-static bool source_json_types_syntax(SourceContext *ctx, uint32_t module) {
-    const SourceNode *program = source_module_root(ctx, module);
-    const int count = (int)(sizeof(xir_json_enums) / sizeof(*xir_json_enums));
-    if (!program || !source_is(program, XR_HIR_NODE_MODULE) || source_program_form(ctx, program).count != count + 1 ||
-        !source_program_form(ctx, program).statements) return false;
-    for (int i = 0; i < count; ++i) {
-        if (!source_json_enum_syntax(ctx, source_program_form(ctx, program).statements[i], &xir_json_enums[i])) return false;
-    }
-    return source_json_with_rest_syntax(ctx, source_program_form(ctx, program).statements[count]);
-}
-
 static SourceName *source_prelude_name(SourceContext *ctx,const char *name) {
     if (!ctx->prelude_module || !ctx->names || !name) return NULL;
     bool known=source_prelude_written_name(ctx,NULL,name) || source_text_same(ctx,NULL,name,"Stringable");

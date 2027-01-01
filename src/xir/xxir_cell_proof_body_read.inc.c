@@ -203,53 +203,6 @@ static uint32_t cell_proof_operand_count(CellProofBuild *build,uint32_t f,
         build->body->domain.declarations &&
         (build->body->domain.declarations->functions[f].promises & XR_XIR_FUNCTION_GENERATOR)!=0,op);
 }
-static bool cell_proof_compare_bytes(const void *a,const void *b,
-    size_t count,size_t stride,XrXirStatus *status) {
-    if (!!a!=!!count || !!b!=!!count || (stride && count>SIZE_MAX/stride)) {*status=XR_XIR_BAD_STRUCTURE;return false;}
-    size_t bytes=count*stride;
-
-    if (bytes && memcmp(a,b,bytes)) {*status=XR_XIR_BAD_STRUCTURE;return false;}
-    return true;
-}
-/* Counts are matched before any borrowed owned-array slice is read. Every
- * function record is compared by its real fields, never by C padding bytes. */
-static XrXirStatus cell_proof_matches(
-    const XrXirCellProvenance *stored,const XrXirCellProvenance *fresh) {
-
-    if (stored->function_count!=fresh->function_count || stored->value_count!=fresh->value_count ||
-        stored->scope_count!=fresh->scope_count || stored->class_count!=fresh->class_count ||
-        stored->project_count!=fresh->project_count || stored->class_dependency_count!=fresh->class_dependency_count ||
-        (!!stored->functions!=!!fresh->function_count)) return XR_XIR_BAD_STRUCTURE;
-    size_t words=0;
-    for (uint32_t f=0;f<fresh->function_count;++f) {
-
-        const CellProofFunction *a=&stored->functions[f],*b=&fresh->functions[f];
-        if (a->begin!=b->begin || a->count!=b->count || a->parameters!=b->parameters ||
-            a->scope_begin!=b->scope_begin || a->scopes!=b->scopes || a->words!=b->words ||
-            a->stored!=b->stored || a->role_calls!=b->role_calls ||
-            a->dependency_begin!=b->dependency_begin || a->class_begin!=b->class_begin ||
-            a->class_count!=b->class_count || a->class_words!=b->class_words ||
-            a->class_dependency_begin!=b->class_dependency_begin) return XR_XIR_BAD_STRUCTURE;
-        if (b->words && b->stored>(SIZE_MAX-words)/b->words) return XR_XIR_BAD_STRUCTURE;
-        words+=(size_t)b->stored*b->words;
-    }
-    XrXirStatus status=XR_XIR_OK;
-    if (!cell_proof_compare_bytes(stored->origins,fresh->origins,fresh->value_count,1,&status) ||
-        !cell_proof_compare_bytes(stored->roles,fresh->roles,fresh->value_count,1,&status) ||
-        !cell_proof_compare_bytes(stored->tracked,fresh->tracked,fresh->value_count,1,&status) ||
-        !cell_proof_compare_bytes(stored->value_functions,fresh->value_functions,fresh->value_count,sizeof(uint32_t),&status) ||
-        !cell_proof_compare_bytes(stored->scope_parameters,fresh->scope_parameters,fresh->scope_count,sizeof(uint32_t),&status) ||
-        !cell_proof_compare_bytes(stored->dependencies,fresh->dependencies,words,sizeof(uint64_t),&status) ||
-        !cell_proof_compare_bytes(stored->class_dependencies,fresh->class_dependencies,fresh->class_dependency_count,sizeof(uint64_t),&status))
-        return status;
-    if (!!stored->class_roots!=!!fresh->class_count) return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t r=0;r<fresh->class_count;++r) {
-
-        if (stored->class_roots[r].place!=fresh->class_roots[r].place ||
-            stored->class_roots[r].value!=fresh->class_roots[r].value) return XR_XIR_BAD_STRUCTURE;
-    }
-    return XR_XIR_OK;
-}
 
 /* The physical borrow ends with this function walk. Only the exact raw
  * adapter family can select it; custom callbacks retain every original read.

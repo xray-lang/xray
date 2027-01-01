@@ -26,16 +26,16 @@ static void storage_cache_cases(void) {
         {.kind = XR_XIR_TYPE_ARRAY, .element = XR_XIR_STRING}};
     XrXirTypes types = {nodes, 4, &table, NULL};
     XrXirDomain *domain = NULL; XrXirTypeArena *arena = NULL;
-    CHECK(!live && xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(!value_compile_live && value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     const XrCompileResourceLimits limits=value_compile_limits();
     const ValueCompileProbe probe={&types,NULL,XR_XIR_UNIT,0,65536};
     value_compile_boundaries(&probe,limits);
     CHECK(value_compile_arena(&types,65536,limits,&arena)==XR_XIR_VALUE_OK);
-    CHECK(domain->stats.live_bytes==sizeof(*domain));
+    CHECK(domain->live_bytes==sizeof(*domain));
     memset(nodes, 0xCC, sizeof(nodes)); memset(inner, 0xCC, sizeof(inner));
     memset(outer, 0xCC, sizeof(outer)); memset(identities, 0xCC, sizeof(identities));
     memset(fields, 0xCC, sizeof(fields)); memset(variants, 0xCC, sizeof(variants));
-    size_t allocations = value_allocation_calls; fail_at = value_allocation_calls;
+    size_t allocations = value_compile_calls; value_compile_fail_at = value_compile_calls;
     const XrXirStorageLayout *choice = xr_xir_compile_type_arena_storage(arena, (XrXirType)256);
     const XrXirStorageLayout *box = xr_xir_compile_type_arena_storage(arena, (XrXirType)257);
     const XrXirStorageLayout *empty = xr_xir_compile_type_arena_storage(arena, (XrXirType)258);
@@ -55,7 +55,7 @@ static void storage_cache_cases(void) {
     xr_xir_domain_drop(domain);
     CHECK(xr_xir_compile_type_arena_layout(arena, (XrXirType)257, &layout) && layout.size == 32);
     xr_xir_compile_type_arena_drop(arena);
-    CHECK(!live && value_allocation_calls == allocations); fail_at = SIZE_MAX;
+    CHECK(!value_compile_live && value_compile_calls == allocations); value_compile_fail_at = SIZE_MAX;
 }
 static void storage_cache_shared_graph(void) {
     enum { COUNT = 160 };
@@ -77,7 +77,7 @@ static void storage_cache_shared_graph(void) {
     XrXirType roots[] = {(XrXirType)257, (XrXirType)257};
     nodes[0].nominal.fields = roots; nodes[0].nominal.field_count = 2;
     XrXirTypes types = {nodes, COUNT, &table, NULL}; XrXirDomain *domain = NULL; XrXirTypeArena *arena = NULL;
-    CHECK(!live && xr_xir_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
+    CHECK(!value_compile_live && value_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
     XrCompileResourceLimits limits=value_compile_limits();
     CHECK(value_compile_arena(&types,65536,limits,&arena) == XR_XIR_VALUE_OK);
     const XrXirStorageLayout *root = xr_xir_compile_type_arena_storage(arena, (XrXirType)256);
@@ -89,14 +89,14 @@ static void storage_cache_shared_graph(void) {
         CHECK(layout->depth == COUNT - i && layout->owned_depth == COUNT - i);
     }
     unsigned char raw[16] = {0}; StorageFrame frames[COUNT]; StorageCursor cursor = {0};
-    StorageSpan leaf = {0}; bool found = false; uint64_t work = 10000;
+    StorageSpan leaf = {0}; bool found = false;
     CHECK(storage_cursor_init(arena, (StorageSpan){(XrXirType)256, raw}, frames, COUNT, true, &cursor) == XR_XIR_VALUE_OK);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == raw);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == raw + 8);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && !found);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == raw);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == raw + 8);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && !found);
     xr_xir_compile_type_arena_drop(arena); arena = NULL;
     inner[COUNT - 1] = (XrXirType)256;
     CHECK(value_compile_arena(&types,65536,limits,&arena) == XR_XIR_VALUE_BAD_ARGUMENT && !arena);
-    xr_xir_domain_drop(domain); CHECK(!live);
+    xr_xir_domain_drop(domain); CHECK(!value_compile_live);
 }
 #endif // XIR_STORAGE_CACHE_CASES_H

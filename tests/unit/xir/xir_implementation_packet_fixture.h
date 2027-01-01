@@ -4,6 +4,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_implementation.h"
 #include "types/xty_nominal.h"
+#include "xir/xxir_internal.h"
 static XrXirStatus implementation_packet_fixture(const XrXirCompileContext *context,XrXirArtifact **output) {
     XrXirType receiver = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, argument = XR_XIR_I64;
     XrXirTypeNode nodes[2] = {0};
@@ -39,7 +40,7 @@ static XrXirStatus implementation_packet_fixture(const XrXirCompileContext *cont
     if(status!=XR_XIR_OK){CHECK(!checked);return status;}
     argument = XR_XIR_BOOL; binding.function = UINT32_MAX;
     memset(&implementation,0xcc,sizeof(implementation));
-    status=xr_xir_compile_artifact_verify(checked,NULL);
+    status=xir_artifact_verify(checked,NULL, NULL);
     if(status==XR_XIR_OK)*output=checked;else xr_xir_compile_artifact_free(checked);checked=NULL;
     return status;
 }

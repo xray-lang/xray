@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../xir_lower_fixture.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
 static const char source[]="var values: Array<string | i64> = [1, \"hello\"]\n";
@@ -54,7 +55,7 @@ static void facts(const XrXirArtifact *artifact) {
             CHECK(in->type==type);CHECK(xr_xir_data_union_contains(module->types,type,xr_xir_operand_type(function,in->args[0])));++injections;
         }
     }
-    CHECK(injections==2);XrXirDiagnostic diagnostic={0};CHECK(xr_xir_compile_artifact_verify(artifact,&diagnostic)==XR_XIR_OK);
+    CHECK(injections==2);XrXirDiagnostic diagnostic={0};CHECK(xir_artifact_verify(artifact,&diagnostic, NULL)==XR_XIR_OK);
 }
 static void packet_failures(const XrXirArtifact *producer) {
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
@@ -106,7 +107,7 @@ static void owned_receiving(void) {
     xr_compile_resources_release(context.resources);
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);facts(received);
     XrXirTarget target=XR_XIR_HOST_TARGET;XrXirArtifact *lowered=NULL;
-    CHECK(xr_xir_compile_lower(received,&target,NULL,&lowered,&diagnostic)!=XR_XIR_OK && !lowered);
+    CHECK(xir_fixture_lower(received,&target,NULL,&lowered,&diagnostic)!=XR_XIR_OK && !lowered);
     xr_xir_compile_artifact_free(received);zero();
 }
 typedef struct Cancel {size_t polls,trigger;} Cancel;

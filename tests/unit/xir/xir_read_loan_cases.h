@@ -22,10 +22,6 @@ static XrXirTypeArena *read_loan_arena(void) {
     CHECK(value_compile_arena(&types,65536,value_compile_limits(),&arena)==XR_XIR_VALUE_OK);
     return arena;
 }
-static XrXirValueStatus read_loan_domain(XrXirDomain **domain) {
-    const XrXirDomainBudgetControls controls={65536,65536,1000000,65536,65536};
-    return xr_xir_domain_new_budgeted(65536,&controls,domain);
-}
 static void read_loan_read(const XrXirValue *cell,const XrXirCellAuthority *authority,
     XrXirValueAdmission *admission,int64_t expected) {
     const XrXirValuePathStep step={XR_XIR_PATH_INDEX,(XrXirType)256,0};
@@ -38,11 +34,10 @@ static void read_loan_mutation_denied(const XrXirValue *cell,const XrXirValue *p
     XrXirValue copy={0},number={XR_XIR_I64,0,99};XrXirValuePlace place={0};
     const XrXirValuePathStep step={XR_XIR_PATH_INDEX,(XrXirType)256,0};
     const XrXirValuePath path={&step,1},empty={0};XrXirFaultDetail fault={0};
-    XrXirCellLoan exclusive={0};XrXirCellPublication publication={cell,admission->domain,0};
-    CHECK(xr_xir_cell_read(cell,&copy)==XR_XIR_VALUE_OK && copy.type==256);
-    CHECK(xr_xir_cell_write(cell,&copy,admission)==XR_XIR_VALUE_BAD_ARGUMENT);
+    XrXirCellLoan exclusive={0};
+    CHECK(xr_xir_cell_authorized_read(cell,authority,&copy)==XR_XIR_VALUE_OK && copy.type==256);
+    CHECK(xr_xir_cell_authorized_write(cell,NULL,&copy,admission)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_cell_authorized_write(cell,authority,&copy,admission)==XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xr_xir_cell_value_place(cell,admission,&place)==XR_XIR_VALUE_BAD_ARGUMENT && !place.payload);
     CHECK(xr_xir_cell_authorized_place(cell,authority,admission,&place)==XR_XIR_VALUE_BAD_ARGUMENT && !place.payload);
     CHECK(xr_xir_cell_authorized_path_write(cell,authority,&path,&number,admission,&fault)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_cell_authorized_path_push(cell,authority,&empty,&number,admission,&fault)==XR_XIR_VALUE_BAD_ARGUMENT);
@@ -50,15 +45,15 @@ static void read_loan_mutation_denied(const XrXirValue *cell,const XrXirValue *p
     CHECK(xr_xir_cell_authorized_path_write(projection,authority,&empty,&number,admission,&fault)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_cell_loan_prepare(cell,authority,&exclusive)==XR_XIR_VALUE_BAD_ARGUMENT && !exclusive.cell);
     CHECK(xr_xir_cell_loan_prepare_path(projection,authority,admission,&fault,&exclusive)==XR_XIR_VALUE_BAD_ARGUMENT && !exclusive.cell);
-    CHECK(xr_xir_cell_publication_prepare(cell,&publication)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(!xr_xir_cell_unborrowed(cell));
     read_loan_read(cell,authority,admission,11);xr_xir_value_drop(&copy);
 }
 static XrXirValueStatus read_loan_sequence(XrXirTypeArena *arena) {
+    const size_t blocks=value_compile_live;
     XrXirDomain *domain=NULL;XrXirValue array={0},cell={0},projection={0};
-    XrXirValueStatus status=read_loan_domain(&domain);
+    XrXirValueStatus status=value_domain_new(65536,&domain);
     if (status!=XR_XIR_VALUE_OK) return status;
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,1000000,65536};
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,65536};
     const XrXirValue items[]={{XR_XIR_I64,0,11},{XR_XIR_I64,0,22}};
     const XrXirCellAuthority authority={domain,arena,1};
     const XrXirValuePathStep step={XR_XIR_PATH_INDEX,(XrXirType)256,0};
@@ -67,20 +62,14 @@ static XrXirValueStatus read_loan_sequence(XrXirTypeArena *arena) {
     TRY_VALUE(xr_xir_cell_new(domain,arena,(XrXirType)257,&array,&admission,&cell));
     TRY_VALUE(xr_xir_cell_project_authorized((XrXirType)258,&cell,&path,&authority,&admission,&projection));
     XrXirCellReadLoan loans[3]={{0}},waiting={0};
-    uint64_t work=xr_xir_domain_budget_stats(domain).work;size_t first=value_allocation_calls;
+    size_t first=value_compile_calls;
     CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&waiting)==XR_XIR_VALUE_OK);
-    uint64_t paid=xr_xir_domain_budget_stats(domain).work-work;
-    CHECK(paid==XR_XIR_CELL_READ_LOAN_WORK);
     read_loan_mutation_denied(&cell,&projection,&authority,&admission);
     CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loans[0])==XR_XIR_VALUE_BAD_ARGUMENT && !loans[0].cell);
     xr_xir_cell_read_loan_abort(&waiting);
     CHECK(!waiting.cell && xr_xir_cell_unborrowed(&cell));
-    admission.work=paid-1;
-    CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&waiting)==XR_XIR_VALUE_LIMIT && !waiting.cell);
-    admission.work=paid;
-    CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loans[0])==XR_XIR_VALUE_OK && !admission.work);
+    CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loans[0])==XR_XIR_VALUE_OK);
     xr_xir_cell_read_loan_commit(&cell,&loans[0],&authority,NULL);
-    admission.work=1000000;
     for (unsigned i=1;i<3;++i) {
         CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loans[i])==XR_XIR_VALUE_OK);
         xr_xir_cell_read_loan_commit(&cell,&loans[i],&authority,NULL);
@@ -91,9 +80,7 @@ static XrXirValueStatus read_loan_sequence(XrXirTypeArena *arena) {
     xr_xir_cell_read_loan_release(&loans[2]);
     read_loan_mutation_denied(&cell,&projection,&authority,&admission);
     xr_xir_cell_read_loan_release(&loans[1]);
-    CHECK(xr_xir_cell_unborrowed(&cell) && value_allocation_calls==first);
-    XrXirCellPublication publication={&cell,domain,0};
-    CHECK(xr_xir_cell_publication_prepare(&cell,&publication)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_cell_unborrowed(&cell) && value_compile_calls==first);
     XrXirValue number={XR_XIR_I64,0,77};
     TRY_VALUE(xr_xir_cell_authorized_path_write(&cell,&authority,&path,&number,&admission,&fault));
     read_loan_read(&cell,&authority,&admission,77);
@@ -107,11 +94,12 @@ static XrXirValueStatus read_loan_sequence(XrXirTypeArena *arena) {
     CHECK(original.type==XR_XIR_I64 && original.payload==11);xr_xir_value_drop(&original);
 done:
     xr_xir_value_drop(&projection);xr_xir_value_drop(&cell);xr_xir_value_drop(&array);
-    xr_xir_domain_drop(domain);CHECK(!live);return status;
+    xr_xir_domain_drop(domain);CHECK(value_compile_live==blocks);return status;
 }
 static void read_loan_authority(XrXirTypeArena *arena) {
-    XrXirDomain *domain=NULL;CHECK(read_loan_domain(&domain)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,1000000,65536};
+    const size_t blocks=value_compile_live;
+    XrXirDomain *domain=NULL;CHECK(value_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,65536};
     XrXirValue scalar={XR_XIR_I64,0,3},cell={0},read={0};
     CHECK(xr_xir_cell_new(domain,arena,(XrXirType)258,&scalar,&admission,&cell)==XR_XIR_VALUE_OK);
     const XrXirCellAuthority parent={domain,arena,11},wrong={domain,&cell,12},invalid={domain,arena,0};
@@ -122,7 +110,7 @@ static void read_loan_authority(XrXirTypeArena *arena) {
     CHECK(xr_xir_cell_read_loan_prepare(&cell,&invalid,NULL,&admission,&loan)==XR_XIR_VALUE_BAD_ARGUMENT && !loan.cell);
     CHECK(xr_xir_cell_read_loan_prepare(&cell,&parent,NULL,&admission,&loan)==XR_XIR_VALUE_OK);
     xr_xir_cell_read_loan_commit(&cell,&loan,&parent,NULL);
-    CHECK(xr_xir_cell_read(&cell,&read)==XR_XIR_VALUE_BAD_ARGUMENT && !read.type);
+    CHECK(xr_xir_cell_authorized_read(&cell,NULL,&read)==XR_XIR_VALUE_BAD_ARGUMENT && !read.type);
     CHECK(xr_xir_cell_authorized_read(&cell,&wrong,&read)==XR_XIR_VALUE_BAD_ARGUMENT && !read.type);
     CHECK(xr_xir_cell_authorized_read(&cell,&parent,&read)==XR_XIR_VALUE_OK && read.payload==3);
     xr_xir_value_drop(&read);scalar.payload=4;
@@ -130,13 +118,14 @@ static void read_loan_authority(XrXirTypeArena *arena) {
     xr_xir_cell_read_loan_release(&loan);
     CHECK(xr_xir_cell_authorized_write(&cell,&parent,&scalar,&admission)==XR_XIR_VALUE_OK);
     xr_xir_cell_loan_release(&exclusive);
-    CHECK(xr_xir_cell_read(&cell,&read)==XR_XIR_VALUE_OK && read.payload==4);xr_xir_value_drop(&read);
-    xr_xir_value_drop(&cell);xr_xir_domain_drop(domain);CHECK(!live);
+    CHECK(xr_xir_cell_authorized_read(&cell,NULL,&read)==XR_XIR_VALUE_OK && read.payload==4);xr_xir_value_drop(&read);
+    xr_xir_value_drop(&cell);xr_xir_domain_drop(domain);CHECK(value_compile_live==blocks);
 }
 static void read_loan_rejections(XrXirTypeArena *arena) {
+    const size_t blocks=value_compile_live;
     XrXirDomain *domain=NULL,*foreign=NULL;
-    CHECK(read_loan_domain(&domain)==XR_XIR_VALUE_OK && read_loan_domain(&foreign)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,1000000,0};
+    CHECK(value_domain_new(65536,&domain)==XR_XIR_VALUE_OK && value_domain_new(65536,&foreign)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,0};
     XrXirValue scalar={XR_XIR_I64,0,5},cell={0};XrXirCellReadLoan loan={0};
     CHECK(xr_xir_cell_new(domain,arena,(XrXirType)258,&scalar,&admission,&cell)==XR_XIR_VALUE_OK);
     const XrXirCellAuthority authority={domain,arena,13};
@@ -156,21 +145,12 @@ static void read_loan_rejections(XrXirTypeArena *arena) {
     admission.domain=foreign;
     CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loan)==XR_XIR_VALUE_BAD_ARGUMENT && !loan.cell);
     admission.domain=domain;
-    uint64_t work=xr_xir_domain_budget_stats(domain).work,limit=domain->budget.work_limit;
-    domain->budget.work_limit=work+XR_XIR_CELL_READ_LOAN_WORK-1;
-    CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loan)==XR_XIR_VALUE_LIMIT && !loan.cell);
-    CHECK(xr_xir_cell_unborrowed(&cell));
-    domain->budget.work_limit=work+XR_XIR_CELL_READ_LOAN_WORK;
-    CHECK(xr_xir_cell_read_loan_prepare(&cell,&authority,NULL,&admission,&loan)==XR_XIR_VALUE_OK);
-    xr_xir_cell_read_loan_abort(&loan);
-    CHECK(xr_xir_domain_budget_stats(domain).work==work+XR_XIR_CELL_READ_LOAN_WORK);
-    domain->budget.work_limit=limit;
     CHECK(xr_xir_cell_unborrowed(&cell));xr_xir_value_drop(&cell);
-    xr_xir_domain_drop(foreign);xr_xir_domain_drop(domain);CHECK(!live);
+    xr_xir_domain_drop(foreign);xr_xir_domain_drop(domain);CHECK(value_compile_live==blocks);
 }
 static void read_loan_late_owner(XrXirTypeArena **arena) {
-    XrXirDomain *domain=NULL;CHECK(read_loan_domain(&domain)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission={*arena,domain,NULL,NULL,1000000,65536};
+    XrXirDomain *domain=NULL;CHECK(value_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={*arena,domain,NULL,NULL,65536};
     XrXirValue scalar={XR_XIR_I64,0,31},cell={0},alias={0},read={0};
     CHECK(xr_xir_cell_new(domain,*arena,(XrXirType)258,&scalar,&admission,&cell)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&cell,&alias)==XR_XIR_VALUE_OK);
@@ -180,23 +160,23 @@ static void read_loan_late_owner(XrXirTypeArena **arena) {
     CHECK(xr_xir_cell_read_loan_prepare(&alias,&authority,NULL,&admission,&second)==XR_XIR_VALUE_OK);
     xr_xir_cell_read_loan_commit(&alias,&second,&authority,NULL);
     xr_xir_value_drop(&cell);xr_xir_compile_type_arena_drop(*arena);*arena=NULL;
-    size_t before=value_allocation_calls;xr_xir_domain_drop(domain);
-    CHECK(xr_xir_cell_read(&alias,&read)==XR_XIR_VALUE_OK && read.payload==31);xr_xir_value_drop(&read);
+    size_t before=value_compile_calls;xr_xir_domain_drop(domain);
+    CHECK(xr_xir_cell_authorized_read(&alias,NULL,&read)==XR_XIR_VALUE_OK && read.payload==31);xr_xir_value_drop(&read);
     xr_xir_cell_read_loan_release(&first);
     CHECK(!xr_xir_cell_unborrowed(&alias));xr_xir_cell_read_loan_release(&second);
     CHECK(xr_xir_cell_unborrowed(&alias));xr_xir_value_drop(&alias);
-    CHECK(value_allocation_calls==before && !live && !value_compile_live && !value_compile_bytes);
+    CHECK(value_compile_calls==before && !value_compile_live && !value_compile_bytes);
 }
 static void read_loan_cases(void) {
-    XrXirTypeArena *arena=read_loan_arena();size_t first=value_allocation_calls;
-    CHECK(read_loan_sequence(arena)==XR_XIR_VALUE_OK);size_t sites=value_allocation_calls-first;
-    CHECK(sites>3);
+    XrXirTypeArena *arena=read_loan_arena();size_t first=value_compile_calls;
+    CHECK(read_loan_sequence(arena)==XR_XIR_VALUE_OK);size_t sites=value_compile_calls-first;
+    const size_t blocks=value_compile_live;CHECK(sites>3);
     for (size_t point=0;point<sites;++point) {
-        fail_at=value_allocation_calls+point;
-        XrXirValueStatus status=read_loan_sequence(arena);fail_at=SIZE_MAX;
-        CHECK(status==XR_XIR_VALUE_OOM && !live);
+        value_compile_fail_at=value_compile_calls+point;
+        XrXirValueStatus status=read_loan_sequence(arena);value_compile_fail_at=SIZE_MAX;
+        CHECK(status==XR_XIR_VALUE_OOM && value_compile_live==blocks);
     }
     read_loan_authority(arena);read_loan_rejections(arena);read_loan_late_owner(&arena);
-    CHECK(!arena && !live && !value_compile_live && !value_compile_bytes);
-    printf("Shared Cell root loans: every mutable route denied, non-LIFO release, exact work, authority, COW and late owner PASS; allocation sites=%zu\n",sites);
-   }
+    CHECK(!arena && !value_compile_live && !value_compile_bytes);
+    printf("Shared Cell root loans: every mutable route denied, non-LIFO release, authority, COW and late owner PASS; allocation sites=%zu\n",sites);
+}

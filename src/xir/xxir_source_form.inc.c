@@ -289,9 +289,6 @@ static bool source_is_type_name(const SourceTypeRef *type) {
 static bool source_is_type_with_arguments(const SourceTypeRef *type) {
     return type->row.kind == XR_HIR_SYNTAX_NAMED && type->row.count;
 }
-static bool source_names_parameter(const SourceContext *ctx, const SourceTypeRef *type) {
-    return type->row.target && ctx->tree->view.definitions[type->row.target - 1].kind == XR_HIR_DEF_TYPE_PARAMETER;
-}
 static SourceTypeRefForm source_type_ref_form(const SourceContext *ctx, const SourceTypeRef *type) {
     const XrHirTypeSyntax *row = &type->row;
     const bool made = row->flags & SOURCE_MADE, callable = row->kind == XR_HIR_SYNTAX_FUNCTION;

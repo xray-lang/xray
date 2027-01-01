@@ -9,6 +9,7 @@
 #ifndef XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
 #define XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
 #include "types/xcompile_memory.h"
+#include "xir_lower_fixture.h"
 enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
 typedef struct AtomicSourceCase {const char *name,*source;XrXirStatus expected;unsigned query;} AtomicSourceCase;
 static void atomic_source_query(const XrXirSourceView *view,unsigned expected){
@@ -56,9 +57,9 @@ static XrXirStatus atomic_source_control(const XrXirCompileContext *context,void
     xr_xir_compile_checked_packet_free(&packet);
     if(status==XR_XIR_OK){status=xr_xir_compile_specialize(read,&specialized,NULL, NULL);if(status!=XR_XIR_OK)CHECK(!specialized);}
     xr_xir_compile_artifact_free(read);
-    if(status==XR_XIR_OK){status=xr_xir_compile_lower(specialized,&(XrXirTarget)XR_XIR_HOST_TARGET, NULL,&lowered,NULL);if(status!=XR_XIR_OK)CHECK(!lowered);}
+    if(status==XR_XIR_OK){status=xir_fixture_lower(specialized,&(XrXirTarget)XR_XIR_HOST_TARGET, NULL,&lowered,NULL);if(status!=XR_XIR_OK)CHECK(!lowered);}
     xr_xir_compile_artifact_free(specialized);
-    if(status==XR_XIR_OK)status=xr_xir_compile_artifact_verify(lowered,NULL);
+    if(status==XR_XIR_OK)status=xir_artifact_verify(lowered,NULL, NULL);
     xr_xir_compile_artifact_free(lowered);
     if(status!=c->expected)fprintf(stderr,"Source %s status%u expected%u at%u:%d:%d %s\n",c->name,status,c->expected,diagnostic.module,diagnostic.line,diagnostic.column,diagnostic.message);
     CHECK(status==c->expected);return status;

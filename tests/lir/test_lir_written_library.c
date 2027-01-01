@@ -15,6 +15,8 @@
 #include "lir_catalog_execution.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_construction_internal.h"
+#include "../unit/xir/xir_declarations_fixture.h"
+#include "xir/xxir_internal.h"
 
 enum { MODULE_LIMIT = 16, NAME_LIMIT = 512 };
 
@@ -94,10 +96,10 @@ static void slot_guards(const XrXirCompileContext *context, const XrXirArtifact 
     uint32_t added = types.count++;
     nodes[added] = (XrXirTypeNode){.kind = XR_XIR_TYPE_CELL, .element = saved.type};
     slots[pair].type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + added);
-    CHECK(xr_xir_compile_declarations_verify(context, &declarations, &types, module.function_count,
+    CHECK(xir_fixture_declarations_verify(context, &declarations, &types, module.function_count,
         module.linkage_kind, NULL) == XR_XIR_BAD_TYPE);
     slots[pair] = saved;
-    CHECK(xr_xir_compile_declarations_verify(context, &declarations, &types, module.function_count,
+    CHECK(xir_fixture_declarations_verify(context, &declarations, &types, module.function_count,
         module.linkage_kind, NULL) == XR_XIR_OK);
     nodes[added] = (XrXirTypeNode){.kind = XR_XIR_TYPE_ATOMIC, .element = XR_XIR_STRING};
     CHECK(xr_xir_compile_type_descriptors_verify(context, &types) == XR_XIR_BAD_TYPE);
@@ -250,7 +252,7 @@ int main(int argc, char **argv) {
     CHECK(check(&context, scripts, stdlib, "consumer.xr", consumer, XR_XIR_PROGRAM, catalog, &source) == XR_XIR_OK);
     /* Two came with the package. The rest is the text of four enums and one name. */
     CHECK(written_modules(xr_xir_compile_artifact_module(source.checked)) == 7);
-    CHECK(xr_xir_compile_artifact_verify(source.checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(source.checked, NULL, NULL) == XR_XIR_OK);
     execute_source(&source, resources, "consumer.xr", NULL, true, false);
     xr_xir_compile_library_catalog_free(catalog);
     xr_compile_resources_release(resources);

@@ -7,11 +7,13 @@
  * test_xir_interfaces.c - Abstract declaration structure and owned failure paths
  */
 #include "xir_construction_fixture.h"
+#include "xir_interface_fixture.h"
 #include "types/xty_interface.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 static size_t attempts, fail_at = SIZE_MAX, interface_live;
 static void *counted_malloc(size_t size) {
@@ -71,7 +73,7 @@ static void ownership_and_oom(void) {
         Fixture f; fixture(&f); attempts = 0; fail_at = site ? site - 1 : SIZE_MAX;
         XrXirCompileContext budget = interface_context_default();
         XrXirInterfaceTable *copy = NULL;
-        XrXirStatus status = xr_xir_compile_interfaces_clone(&budget, &f.table, &f.types, &copy);
+        XrXirStatus status = xir_fixture_interfaces_copy(&budget, &f.table, &f.types, &copy);
         if (!site) {
             CHECK(status == XR_XIR_OK && copy); sites = attempts;
             memset(f.name, 0xcc, sizeof(f.name)); memset(f.method, 0xcc, sizeof(f.method));
@@ -110,7 +112,7 @@ static void rejection_and_budget(void) {
         }
         XrXirCompileContext context = interface_context_default();
         XrXirInterfaceTable *copy = NULL;
-        XrXirStatus status = xr_xir_compile_interfaces_clone(&context,&f.table,&f.types,&copy);
+        XrXirStatus status = xir_fixture_interfaces_copy(&context,&f.table,&f.types,&copy);
         if (attack == 5) {
             CHECK(status == XR_XIR_OK && copy);
             CHECK(copy->declarations[0].constraints[0].markers == XR_XIR_CONSTRAINT_ATOMIC_VALUE);
@@ -124,14 +126,14 @@ static void rejection_and_budget(void) {
     interface_temporary_clean(&measured);
     measured = interface_context_default();
     XrXirInterfaceTable *copy = NULL;
-    CHECK(xr_xir_compile_interfaces_clone(&measured,&f.table,&f.types,&copy)==XR_XIR_OK && copy);
+    CHECK(xir_fixture_interfaces_copy(&measured,&f.table,&f.types,&copy)==XR_XIR_OK && copy);
     XrCompileResourceStats stats = stage_stats(&measured);
     xr_xir_compile_interfaces_free(copy); copy = NULL;
     interface_temporary_clean(&measured);
     for (unsigned boundary = 0; boundary < 4; ++boundary) {
         XrXirCompileContext context = interface_exact_context(stats,boundary < 3 ? boundary : 0);
         if (boundary == 3) context.limits.parameters = 1;
-        CHECK(xr_xir_compile_interfaces_clone(&context,&f.table,&f.types,&copy)==(boundary == 1 ? XR_XIR_MEMORY_LIMIT : boundary == 3 ? XR_XIR_BUDGET : XR_XIR_OK));
+        CHECK(xir_fixture_interfaces_copy(&context,&f.table,&f.types,&copy)==(boundary == 1 ? XR_XIR_MEMORY_LIMIT : boundary == 3 ? XR_XIR_BUDGET : XR_XIR_OK));
         CHECK((copy!=NULL)==(boundary==0 || boundary==2));
         xr_xir_compile_interfaces_free(copy); copy = NULL;
         interface_temporary_clean(&context);
@@ -174,7 +176,7 @@ static void checked_owner_lifetime(void) {
             CHECK(owned->types != &f.types && owned->types->interfaces != &f.table);
             memset(&f,0xcc,sizeof(f)); memset(instructions,0xcc,sizeof(instructions));
             memset(&block,0xcc,sizeof(block)); memset(&function,0xcc,sizeof(function));
-            CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+            CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
             const XrXirInterfaceDeclaration *decls = owned->types->interfaces->declarations;
             CHECK(owned->types->interfaces->count == 3);
             CHECK(!memcmp(decls[0].name.bytes,"Measure",7));
@@ -274,7 +276,7 @@ static void checked_owner_outlives_producer(void) {
     memset(&f,0xcc,sizeof(f)); memset(instructions,0xcc,sizeof(instructions));
     memset(&block,0xcc,sizeof(block)); memset(&function,0xcc,sizeof(function));
     CHECK(stage_physical_count>blocks_before && stage_physical_bytes>bytes_before);
-    CHECK(xr_xir_compile_artifact_verify(checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked,NULL, NULL)==XR_XIR_OK);
     const XrXirModule *owned = xr_xir_compile_artifact_module(checked);
     CHECK(owned->types->interfaces->count==3);
     CHECK(!memcmp(owned->types->interfaces->declarations[0].name.bytes,"Measure",7));

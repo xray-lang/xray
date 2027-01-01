@@ -36,28 +36,6 @@ static inline bool xr_xir_json_array_type(const XrXirTypes *types,XrXirType type
 static inline bool xr_xir_json_implicit_scalar(XrXirType type) {
     return type==XR_XIR_BOOL || type==XR_XIR_I64 || type==XR_XIR_F64 || type==XR_XIR_STRING;
 }
-static inline XrXirType xir_json_nullable_scalar_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_json_implicit_scalar(xr_xir_nullable_element(types, element)) ? element : XR_XIR_UNIT;
-}
-/* Nullable leaves and non-integer trees use the direct scalar reader. */
-static inline XrXirType xir_json_direct_array_tree_leaf(const XrXirTypes *types, XrXirType type) {
-    XrXirType row = xir_json_array_element(types, type);
-    for (uint32_t depth = 0; depth < 128 && row != XR_XIR_UNIT; ++depth) {
-        XrXirType leaf = xir_json_array_element(types, row);
-        if (leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING ||
-            xr_xir_json_implicit_scalar(xr_xir_nullable_element(types, leaf))) return leaf;
-        row = leaf;
-    }
-    return XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_scalar_tree_leaf(const XrXirTypes *types, XrXirType type) {
-    XrXirType nullable = xir_json_nullable_scalar_array_element(types, type);
-    if (nullable != XR_XIR_UNIT) return nullable;
-    XrXirType leaf = xir_json_direct_array_tree_leaf(types, type);
-    if (leaf != XR_XIR_UNIT) return leaf;
-    return xr_xir_nested_i64_array_element(types, type) ? XR_XIR_I64 : XR_XIR_UNIT;
-}
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
 static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirType type) {

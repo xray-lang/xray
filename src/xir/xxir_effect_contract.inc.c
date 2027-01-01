@@ -69,15 +69,15 @@ static XrXirStatus effect_callable_error_compare(const XrXirCompileContext *cont
 
 /* Matching keeps capacity only. Every result and physical parameter is
  * traversed again; nested invocations claim distinct live stack blocks. */
-static XrXirStatus effect_callable_bound_compare_scratch(const XrXirCompileContext *context,
-    const XirEffectCallableBound *request,uint32_t actual_scope,XrXirTypeMatchScratch *scratch) {
+static XrXirStatus effect_callable_bound_matches_scratch(const XrXirCompileContext *context,
+    const XirEffectCallableBound *request,XrXirTypeMatchScratch *scratch) {
     if (!xir_compile_context_valid(context) || !request || !scratch ||
         scratch->resources!=context->resources ||
         !!request->arguments != !!request->argument_count) return XR_XIR_BAD_STRUCTURE;
 
     const XrXirTypeNode *declared=xr_xir_callable_signature(request->source,request->declared);
     const XrXirTypeNode *actual=xr_xir_callable_signature(request->destination,request->actual);
-    if (!declared || !actual || actual->parameter_span>actual_scope ||
+    if (!declared || !actual || actual->parameter_span ||
         !!declared->parameters != !!declared->parameter_count ||
         !!actual->parameters != !!actual->parameter_count ||
         declared->parameter_count != actual->parameter_count ||
@@ -97,73 +97,6 @@ static XrXirStatus effect_callable_bound_compare_scratch(const XrXirCompileConte
             declared->parameters[p].type,actual->parameters[p].type,scratch);
     }
     return status;
-}
-
-static XrXirStatus effect_callable_bound_matches_scratch(const XrXirCompileContext *context,
-    const XirEffectCallableBound *request,XrXirTypeMatchScratch *scratch) {
-    return effect_callable_bound_compare_scratch(context,request,0,scratch);
-}
-
-/* An open actual Fn belongs to one authentic definition context. This
- * entry never accepts a prepared scope count or substitutes a callee's real
- * call arguments. The current definition proves all nested type obligations
- * before the common outer-bound relation is evaluated. */
-static XrXirStatus effect_callable_bound_metadata_scratch(const XrXirCompileContext *context,
-    const XirEffectCallableBound *request,const XirMetadataDomain *module,uint32_t function,
-    XrXirTypeMatchScratch *scratch) {
-    if (!xir_compile_context_valid(context) || !request || !scratch ||
-        scratch->resources!=context->resources || !module || !module->types ||
-        function>=module->function_count ||
-        request->source!=module->types || request->destination!=module->types ||
-        request->arguments || request->argument_count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirGeneric *generic=module->generics?&module->generics[function]:NULL;
-    uint32_t count=generic?generic->parameter_count:0;
-    if (count>XR_XIR_TYPE_PARAMETER_LIMIT-XR_XIR_TYPE_PARAMETER_BASE ||
-        (uint64_t)count*sizeof(XrXirType)>SIZE_MAX) return XR_XIR_BUDGET;
-    if (generic && (!!generic->constraints!=!!count ||
-        !!generic->arguments!=!!generic->argument_count || (!count && generic->parameter_kinds)))
-        return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t p=0;p<count;++p) {
-
-        if (xr_xir_binder_kind(generic,p)>XR_XIR_BINDER_RESULT_VARIABLE) return XR_XIR_BAD_STRUCTURE;
-    }
-    XirMetadataProofContext proof={module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
-    XrXirStatus status=xir_metadata_context_constraints_verify(context,&proof);
-    /* Only this sequential pair shares storage. Each query clears its own
-     * pending/seen state and rebuilds the actual declaration proof. Neither
-     * capacity survives this definition call or overlaps final matching. */
-    XirTypeScratch shape={context->resources,NULL,0};
-    if (status==XR_XIR_OK) status=xr_xir_compile_type_expression_shape_scratch(context,module->types,request->declared,count,&shape);
-    if (status==XR_XIR_OK) status=xr_xir_compile_type_expression_shape_scratch(context,module->types,request->actual,count,&shape);
-    xir_type_scratch_free(&shape);
-    XirConstraintScratch use={context->resources,NULL};
-    if (status==XR_XIR_OK) status=xir_metadata_type_use_verify_scratch(context,&proof,request->declared,&use);
-    if (status==XR_XIR_OK) status=xir_metadata_type_use_verify_scratch(context,&proof,request->actual,&use);
-    xr_xir_constraint_scratch_free(&use);
-    XrXirType *arguments=status==XR_XIR_OK && count?xir_compile_alloc(context,(size_t)count*sizeof(*arguments),&status):NULL;
-    for (uint32_t p=0;p<count && status==XR_XIR_OK;++p) {
-
-        arguments[p]=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p);
-    }
-    XirEffectCallableBound bound=*request;bound.arguments=arguments;bound.argument_count=count;
-    if (status==XR_XIR_OK) status=effect_callable_bound_compare_scratch(context,&bound,count,scratch);
-    xr_compile_resources_free(arguments);return status;
-}
-static XrXirStatus effect_callable_bound_definition_scratch(const XrXirCompileContext *context,
-    const XirEffectCallableBound *request,const XrXirModule *module,uint32_t function,
-    XrXirTypeMatchScratch *scratch) {
-    if (!xir_compile_context_valid(context) || !request || !scratch ||
-        scratch->resources!=context->resources) return XR_XIR_BAD_STRUCTURE;
-    XirMetadataDomain domain=xir_metadata_domain_from_module(module);
-    return effect_callable_bound_metadata_scratch(context,request,module ? &domain : NULL,function,scratch);
-}
-
-XR_FUNC XrXirStatus xir_effect_callable_bound_matches_definition(const XrXirCompileContext *context,
-    const XrXirModule *module,uint32_t function,const XirEffectCallableBound *request) {
-    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
-    XrXirTypeMatchScratch scratch={context->resources,NULL};
-    XrXirStatus status=effect_callable_bound_definition_scratch(context,request,module,function,&scratch);
-    xr_xir_type_match_scratch_free(&scratch);return status;
 }
 
 XR_FUNC XrXirStatus xir_effect_callable_bound_matches(const XrXirCompileContext *context,
@@ -276,104 +209,6 @@ static XrXirStatus effect_contract_template(
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
-}
-
-static int effect_contract_proof_order(const XrXirEffectBindingProof *left,
-    const XrXirEffectBindingProof *right) {
-    if (left->caller != right->caller) return left->caller < right->caller ? -1 : 1;
-    if (left->family != right->family) return left->family < right->family ? -1 : 1;
-    if (left->instruction != right->instruction) return left->instruction < right->instruction ? -1 : 1;
-    if (left->parameter != right->parameter) return left->parameter < right->parameter ? -1 : 1;
-    return 0;
-}
-
-XR_FUNC XrXirStatus xir_effect_binding_proofs_shape(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirProvenance *p) {
-    if (!xir_compile_context_valid(context) || !module || !p ||
-        !!p->bindings != !!p->binding_count || (module->function_count && !module->functions))
-        return XR_XIR_BAD_STRUCTURE;
-
-    for (uint32_t b = 0; b < p->binding_count; ++b) {
-
-        const XrXirEffectBindingProof *proof = &p->bindings[b];
-        if (proof->family < XR_XIR_EFFECT_BINDING_DIRECT || proof->family > XR_XIR_EFFECT_BINDING_REQUIREMENT ||
-            proof->caller >= module->function_count || proof->callee >= module->function_count ||
-            (b && effect_contract_proof_order(&p->bindings[b - 1], proof) >= 0))
-            return XR_XIR_BAD_STRUCTURE;
-        const XrXirFunction *caller = &module->functions[proof->caller];
-        if (proof->instruction >= caller->instruction_count ||
-            proof->parameter >= module->functions[proof->callee].parameter_count ||
-            proof->actual_value >= (uint64_t)caller->parameter_count + caller->instruction_count)
-            return XR_XIR_BAD_STRUCTURE;
-    }
-    return XR_XIR_OK;
-}
-
-/* Keys are read from this request's full sorted/unique inventory. The two
- * remaining fields still establish exact membership, never authority. */
-static XrXirStatus effect_contract_proof_key_compare(
-    const XrXirEffectBindingProof *left,const XrXirEffectBindingProof *right,int *output) {
-
-    if (left->caller!=right->caller) {
-
-        *output=left->caller<right->caller?-1:1;return XR_XIR_OK;
-    }
-
-    if (left->family!=right->family) {
-
-        *output=left->family<right->family?-1:1;return XR_XIR_OK;
-    }
-
-    if (left->instruction!=right->instruction) {
-
-        *output=left->instruction<right->instruction?-1:1;return XR_XIR_OK;
-    }
-
-    if (left->parameter!=right->parameter) {
-
-        *output=left->parameter<right->parameter?-1:1;return XR_XIR_OK;
-    }
-
-    *output=0;return XR_XIR_OK;
-}
-
-/* Both callers execute the complete current inventory shape before reaching
- * this common lookup. No order bit, cached index or retained result is used.
- * Output remains untouched on failure, including a budget cut at publication. */
-XR_FUNC XrXirStatus xir_effect_binding_proof_lookup(const XrXirCompileContext *context,
-    const XrXirProvenance *p,const XrXirEffectBindingProof *wanted,bool *output) {
-    if (!xir_compile_context_valid(context) || !p || !wanted || !output ||
-        !!p->bindings!=!!p->binding_count) return XR_XIR_BAD_STRUCTURE;
-
-    uint32_t first=0,last=p->binding_count;
-    while (first<last) {
-
-        uint32_t middle=first+(last-first)/2;int order=0;
-        XrXirStatus status=effect_contract_proof_key_compare(&p->bindings[middle],wanted,&order);
-        if (status!=XR_XIR_OK) return status;
-
-        if (order<0) {
-
-            first=middle+1;
-        } else last=middle;
-    }
-
-    bool same=false;
-    if (first<p->binding_count) {
-
-        int order=0;
-        XrXirStatus status=effect_contract_proof_key_compare(&p->bindings[first],wanted,&order);
-        if (status!=XR_XIR_OK) return status;
-
-        if (!order) {
-
-            bool callee=p->bindings[first].callee==wanted->callee;
-            bool value=p->bindings[first].actual_value==wanted->actual_value;
-            same=callee && value;
-        }
-    }
-
-    *output=same;return XR_XIR_OK;
 }
 
 static XrXirStatus effect_contract_instance(const XrXirCompileContext *context,

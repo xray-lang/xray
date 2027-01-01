@@ -1730,7 +1730,7 @@ static void class_method_evaluation_control(void) {
     CHECK(xr_xir_compile_construction_new_v6(context,built.types,&spec,
         xr_xir_compile_construction_slots(original),&construction,NULL)==XR_XIR_OK);
     XrXirArtifact *unresolved = NULL, *evaluation = NULL;
-    CHECK(xr_xir_compile_check_v2(context,&built,construction,&unresolved,NULL)==XR_XIR_OK);
+    CHECK(xir_check(context,&built,construction,&unresolved,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_construction_free(construction);
     XirComptimePending *pending = NULL;
     CHECK(xr_xir_compile_comptime_pending(unresolved,&pending,NULL,NULL)==XR_XIR_OK && pending);

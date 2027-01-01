@@ -12,6 +12,7 @@
 #include "base/xhash.h"
 #include "types/xcompile_context.h"
 #include <string.h>
+#include "xir_lower_fixture.h"
 typedef struct SourceFixtureCompileAllocation { void *pointer; size_t bytes; } SourceFixtureCompileAllocation;
 static SourceFixtureCompileAllocation *source_fixture_compile_allocations;
 static size_t source_fixture_compile_capacity;
@@ -192,7 +193,7 @@ static XrXirArtifact *source_fixture_lower(const XrXirCompileContext *context,co
                     (long long)op->immediate,op->type_arguments[0],op->type_arguments[1]);}}}
     CHECK(status==XR_XIR_OK && specialized);xr_xir_compile_artifact_free(checked);
     const XrXirTarget target=XR_XIR_HOST_TARGET;
-    XrXirDiagnostic lower_diagnostic={0};source_fixture_compile_phase="Lower";status=xr_xir_compile_lower(specialized,&target, NULL,&lowered,&lower_diagnostic);
+    XrXirDiagnostic lower_diagnostic={0};source_fixture_compile_phase="Lower";status=xir_fixture_lower(specialized,&target, NULL,&lowered,&lower_diagnostic);
     if(status!=XR_XIR_OK)fprintf(stderr,"lower status %u function %u block %u instruction %u\n",(unsigned)status,lower_diagnostic.function,lower_diagnostic.block,lower_diagnostic.instruction);
     CHECK(status==XR_XIR_OK && lowered);xr_xir_compile_artifact_free(specialized);return lowered;
 }

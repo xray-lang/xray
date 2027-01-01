@@ -6,6 +6,7 @@
  *
  * xir_checkpoint_cases.h - Checkpoint suspension through Checked control summaries
  */
+#include "xir_effect_fixture.h"
 typedef enum CheckpointSuspend { NEVER, MAY, BY_CALLBACK } CheckpointSuspend;
 
 static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
@@ -38,7 +39,7 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         const XrXirEffects *effects = artifact->checked_effects ? artifact->checked_effects :
             module->provenance->source->checked_effects;
         const uint32_t f = artifact->checked_effects ? index : origin;
-        const XrXirEffectFacts read = xr_xir_effects_read(effects, f);
+        const XirEffectRead read = xir_fixture_effect_read(&effect_context, effects, f);
         CHECK(read.status == XR_XIR_OK && read.control.may_suspend == facts.may_suspend &&
             read.control.suspend_conditional == facts.suspend_conditional);
         /* Listing a directory reports a host refusal as an error. */

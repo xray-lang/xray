@@ -62,16 +62,11 @@ static XrXirValueStatus storage_cursor_enter(StorageCursor *cursor, StorageSpan 
     }
     return XR_XIR_VALUE_OK;
 }
-static XrXirValueStatus storage_cursor_next_bounded(StorageCursor *cursor, uint64_t *work,
-    XrXirDomain *domain, StorageSpan *leaf, bool *found) {
+static XrXirValueStatus storage_cursor_next(StorageCursor *cursor, StorageSpan *leaf, bool *found) {
     if (!cursor || !leaf || !found) return XR_XIR_VALUE_BAD_ARGUMENT;
     *found = false; *leaf = (StorageSpan) {0};
     const XrXirTypes *types = xr_xir_compile_type_arena_types(cursor->arena);
     while (cursor->has_pending || cursor->depth) {
-        if (work) {
-            if (!*work || (domain && !xr_xir_domain_work(domain, 1))) return XR_XIR_VALUE_LIMIT;
-            --*work;
-        }
         StorageSpan span = cursor->pending;
         if (cursor->has_pending) cursor->has_pending = false;
         else {
@@ -94,10 +89,6 @@ static XrXirValueStatus storage_cursor_next_bounded(StorageCursor *cursor, uint6
     }
     return XR_XIR_VALUE_OK;
 }
-static XrXirValueStatus storage_cursor_next(StorageCursor *cursor, uint64_t *work,
-    StorageSpan *leaf, bool *found) {
-    return storage_cursor_next_bounded(cursor, work, NULL, leaf, found);
-}
 /* Only initialized owners may reach this path. A finite prefix stops before
  * any later field or enum tag is read, including during failed construction. */
 static void storage_queue_release(StorageCursor *cursor, uint64_t owners, XirObject **pending) {
@@ -105,7 +96,7 @@ static void storage_queue_release(StorageCursor *cursor, uint64_t owners, XirObj
     uint64_t released = 0;
     while (released < owners) {
         StorageSpan leaf = {0}; bool found = false;
-        XrXirValueStatus status = storage_cursor_next(cursor, NULL, &leaf, &found);
+        XrXirValueStatus status = storage_cursor_next(cursor, &leaf, &found);
         XR_CHECK(status == XR_XIR_VALUE_OK, "invalid initialized inline storage during release");
         if (!found) break;
         XrXirValue value = {0};

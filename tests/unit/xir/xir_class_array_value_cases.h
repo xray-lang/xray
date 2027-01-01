@@ -25,15 +25,15 @@ static XrXirTypeArena *class_array_field_arena(XrXirDomain *domain) {
     return arena;
 }
 static void class_array_field_value_cases(void) {
-    size_t initial=live;XrXirDomain *domain=NULL,*foreign=NULL;
-    CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(1048576,&foreign)==XR_XIR_VALUE_OK);
+    size_t initial=value_compile_live;XrXirDomain *domain=NULL,*foreign=NULL;
+    CHECK(value_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(1048576,&foreign)==XR_XIR_VALUE_OK);
     XrXirTypeArena *arena=class_array_field_arena(domain);
     const XrXirStorageLayout *layout=xr_xir_compile_type_arena_storage(arena,(XrXirType)258);
     CHECK(layout && layout->value.size==8 && layout->value.alignment==8 && layout->body.size==24);
     CHECK(layout->field_offsets[0]==0 && layout->field_offsets[1]==8 && layout->field_offsets[2]==16);
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,1000000,65536};
-    XrXirValueAdmission remote={arena,foreign,NULL,NULL,1000000,65536};
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,65536};
+    XrXirValueAdmission remote={arena,foreign,NULL,NULL,65536};
     XrXirValue forty={XR_XIR_I64,0,40},number={0},text={0},texts={0};
     CHECK(xr_xir_array_new((XrXirType)256,&forty,1,&remote,&number)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(foreign,"mapped",6,&text)==XR_XIR_VALUE_OK);
@@ -41,38 +41,36 @@ static void class_array_field_value_cases(void) {
     XrXirValue fields[]={{XR_XIR_BOOL,0,1},number,texts},object={0},alias={0},invalid={0},old={0};
     CHECK(xr_xir_class_new((XrXirType)258,fields,3,&admission,&object)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&object,&alias)==XR_XIR_VALUE_OK && alias.payload==object.payload);
-    CHECK(xr_xir_class_get(&object,1,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object),.work=10000},&old)==XR_XIR_VALUE_OK && old.payload==number.payload);
+    CHECK(xr_xir_class_get(&object,1,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object)},&old)==XR_XIR_VALUE_OK && old.payload==number.payload);
     CHECK(xr_xir_class_set(&object,1,&number,&admission)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_class_set(&object,0,&fields[0],&admission)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_class_set(&object,1,&texts,&admission)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_class_set(&object,1,&number,&remote)==XR_XIR_VALUE_BAD_ARGUMENT);
-    XrXirValueAdmission bounded=admission;bounded.work=0;
-    CHECK(xr_xir_class_set(&object,1,&number,&bounded)==XR_XIR_VALUE_LIMIT);
     CHECK(xr_xir_class_new((XrXirType)258,fields,2,&admission,&invalid)==XR_XIR_VALUE_BAD_ARGUMENT && !invalid.type);
-    XirObject *last=object_pointer(&texts);int32_t refs=atomic_load(&last->references);
-    size_t baseline=live;uint64_t bytes=xr_xir_domain_stats(domain).live_bytes;
-    atomic_store(&last->references,INT32_MAX);
+    XirObject *last=object_pointer(&texts);int32_t refs=last->references;
+    size_t baseline=value_compile_live;uint64_t bytes=domain->live_bytes;
+    last->references = UINT32_MAX;
     CHECK(xr_xir_class_new((XrXirType)258,fields,3,&admission,&invalid)==XR_XIR_VALUE_REFCOUNT_LIMIT);
-    CHECK(!invalid.type && live==baseline && xr_xir_domain_stats(domain).live_bytes==bytes);
+    CHECK(!invalid.type && value_compile_live==baseline && domain->live_bytes==bytes);
     CHECK(xr_xir_class_set(&object,2,&texts,&admission)==XR_XIR_VALUE_REFCOUNT_LIMIT);
-    atomic_store(&last->references,refs);
-    XrXirValue observed={0};CHECK(xr_xir_class_get(&object,1,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object),.work=10000},&observed)==XR_XIR_VALUE_OK && observed.payload==old.payload);xr_xir_value_drop(&observed);
+    last->references = refs;
+    XrXirValue observed={0};CHECK(xr_xir_class_get(&object,1,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object)},&observed)==XR_XIR_VALUE_OK && observed.payload==old.payload);xr_xir_value_drop(&observed);
     size_t sites=0;
-    for(size_t pass=0;pass<=sites;++pass){value_allocation_calls=0;fail_at=pass?pass-1:SIZE_MAX;
+    for(size_t pass=0;pass<=sites;++pass){value_compile_calls=0;value_compile_fail_at=pass?pass-1:SIZE_MAX;
         XrXirValue value={0};XrXirValueStatus status=xr_xir_class_new((XrXirType)258,fields,3,&admission,&value);
-        if(!pass){CHECK(status==XR_XIR_VALUE_OK);sites=value_allocation_calls;CHECK(sites>0);}else CHECK(status==XR_XIR_VALUE_OOM && !value.type);
-        size_t before=value_allocation_calls;xr_xir_value_drop(&value);CHECK(value_allocation_calls==before && live==baseline && xr_xir_domain_stats(domain).live_bytes==bytes);
+        if(!pass){CHECK(status==XR_XIR_VALUE_OK);sites=value_compile_calls;CHECK(sites>0);}else CHECK(status==XR_XIR_VALUE_OOM && !value.type);
+        size_t before=value_compile_calls;xr_xir_value_drop(&value);CHECK(value_compile_calls==before && value_compile_live==baseline && domain->live_bytes==bytes);
     }
-    fail_at=SIZE_MAX;
+    value_compile_fail_at=SIZE_MAX;
     xr_xir_value_drop(&old);xr_xir_value_drop(&alias);xr_xir_value_drop(&number);xr_xir_value_drop(&texts);xr_xir_value_drop(&text);
-    CHECK(xr_xir_class_get(&object,2,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object),.work=10000},&observed)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_class_get(&object,2,&(XrXirValueAdmission){.arena=xr_xir_value_arena(&object)},&observed)==XR_XIR_VALUE_OK);
     xr_xir_compile_type_arena_drop(arena);xr_xir_domain_drop(domain);xr_xir_domain_drop(foreign);
-    size_t before=value_allocation_calls;fail_at=value_allocation_calls;xr_xir_value_drop(&object);CHECK(value_allocation_calls==before);
-    XrXirValueAdmission retained={xr_xir_value_arena(&observed),NULL,NULL,NULL,64,0};XrXirFaultDetail fault={0};
+    size_t before=value_compile_calls;value_compile_fail_at=value_compile_calls;xr_xir_value_drop(&object);CHECK(value_compile_calls==before);
+    XrXirValueAdmission retained={xr_xir_value_arena(&observed),NULL,NULL,NULL,0};XrXirFaultDetail fault={0};
     CHECK(xr_xir_array_get(&observed,0,&retained,&text,&fault)==XR_XIR_VALUE_OK);
     xr_xir_value_drop(&observed);const char *data=NULL;size_t length=0;
     CHECK(xr_xir_string_view(&text,&data,&length)&&length==6&&!memcmp(data,"mapped",6));
-    xr_xir_value_drop(&text);CHECK(value_allocation_calls==before && live==initial);fail_at=SIZE_MAX;
+    xr_xir_value_drop(&text);CHECK(value_compile_calls==before && value_compile_live==initial);value_compile_fail_at=SIZE_MAX;
     printf("class Array fields: %zu NEW failure sites, cross-domain backing, physical release PASS\n",sites);
 }
 #endif

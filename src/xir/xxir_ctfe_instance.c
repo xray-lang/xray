@@ -18,14 +18,6 @@
 #include "../types/xty_receive_control.h"
 #include <string.h>
 
-struct XirCtfeInstanceResult {
-    XrXirCompileContext context;
-    XrXirArtifact *checked,*lowered;
-    XirCtfeFrameScope scope;
-    XrXirValue value;
-    uint32_t function;
-};
-
 static XrXirCtfeStatus instance_compile_status(XrXirStatus status) {
     return status==XR_XIR_OK?XR_XIR_CTFE_OK:status==XR_XIR_OUT_OF_MEMORY?XR_XIR_CTFE_OUT_OF_MEMORY:
         status==XR_XIR_BUDGET?XR_XIR_CTFE_COMPLEXITY_LIMIT:
@@ -105,66 +97,5 @@ static XirCtfeInstanceView instance_result_view(const XrXirArtifact *checked,con
     const XrXirArtifact *definition,const XrXirValue *value,uint32_t function,uint32_t declaration) {
     return (XirCtfeInstanceView){.checked=checked,.definition=definition,.result_types=lowered->module.types,
         .result_target=&lowered->target,.value=value,.instance_function=function,.definition_function=declaration};
-}
-XR_FUNC void xr_xir_compile_ctfe_instance_free(XirCtfeInstanceResult *owner) {
-    if (!owner) return;
-    xr_xir_value_drop(&owner->value);
-    xr_xir_compile_artifact_free(owner->lowered);
-    xr_xir_compile_artifact_free(owner->checked);
-    xr_compile_resources_free(owner->scope.reachable);
-    xr_compile_resources_free(owner);
-}
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(const XirCtfeInstanceRequest *request,XrCompileRequestControl *control,
-    XirCtfeInstanceResult **output) {
-    if (!request || !request->checked || !output || *output || !instance_limits_valid(request))
-        return XR_XIR_CTFE_BAD_ARGUMENT;
-    XrXirCtfeStatus controlled=instance_control_poll(control);
-    if (controlled!=XR_XIR_CTFE_OK) return controlled;
-    const XrXirArtifact *input=request->checked;
-    if (!xir_compile_context_valid(&input->context)) return XR_XIR_CTFE_BAD_ARTIFACT;
-    XrXirStatus status=XR_XIR_OK;
-    if(XR_XIR_PARANOID)status=xir_artifact_verify(input,NULL,control);
-    if (status!=XR_XIR_OK) return instance_compile_status(status);
-    const XrXirArtifact *definition=NULL;uint32_t declaration=0;
-    XrXirCtfeStatus admitted=instance_definition(input,request->function,&definition,&declaration);
-    if (admitted!=XR_XIR_CTFE_OK) return admitted;
-    (void)definition;(void)declaration;
-    XirCtfeInstanceResult *owner=xir_type_copy_zero(&input->context,1,sizeof(*owner),&status,control);
-    if (!owner) return instance_compile_status(status);
-
-    owner->context=input->context;owner->function=request->function;
-    status=instance_checked_receive(input,&owner->checked,control);
-    if (status==XR_XIR_OK) {
-        controlled=instance_control_poll(control);
-        if (controlled!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_free(owner);return controlled; }
-        owner->scope=(XirCtfeFrameScope){.roots=&owner->function,.count=1};
-        status=xir_ctfe_lower_borrow(owner->checked,&request->target,&owner->scope,control,&owner->lowered,NULL);
-    }
-    if (status!=XR_XIR_OK) { xr_xir_compile_ctfe_instance_free(owner);return instance_compile_status(status); }
-    XirCtfeBatchRequest call={.artifact=owner->lowered,.functions=&owner->function,.count=1,
-        .target=request->target,.limits=request->limits,.call_depth=request->call_depth};
-    memcpy(call.checked_identity,owner->lowered->checked_identity,sizeof(call.checked_identity));
-    uint32_t failed_index=UINT32_MAX;
-    admitted=xir_ctfe_scoped_batch_at(&call,&owner->scope,control,&owner->value,&failed_index);
-    if (admitted!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_free(owner);return admitted; }
-
-    controlled=instance_control_poll(control);
-    if (controlled!=XR_XIR_CTFE_OK) {xr_xir_compile_ctfe_instance_free(owner);return controlled;}
-    *output=owner;return XR_XIR_CTFE_OK;
-}
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_view(const XirCtfeInstanceResult *owner,
-    XirCtfeInstanceView *output) {
-    if (!owner || !output || !instance_view_empty(output)) return XR_XIR_CTFE_BAD_ARGUMENT;
-
-    XrXirStatus status=instance_inputs_match(&owner->context,owner->checked,owner->lowered,&owner->scope,NULL);
-    if (status!=XR_XIR_OK) return instance_compile_status(status);
-    const XrXirArtifact *definition=NULL;uint32_t declaration=0;
-    XrXirCtfeStatus admitted=instance_definition(owner->checked,owner->function,&definition,&declaration);
-    if (admitted!=XR_XIR_CTFE_OK) return admitted;
-    if (owner->lowered->context.resources!=owner->context.resources ||
-        owner->lowered->module.functions[owner->function].result!=(XrXirType)owner->value.type)
-        return XR_XIR_CTFE_BAD_ARTIFACT;
-    *output=instance_result_view(owner->checked,owner->lowered,definition,&owner->value,owner->function,declaration);
-    return XR_XIR_CTFE_OK;
 }
 #include "xxir_ctfe_instance_batch.inc.c"

@@ -3,7 +3,6 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_defaults_internal.h"
 #include "xir/xxir_array.h"
-#include "xir/xxir_map.h"
 #include "xir/xxir_compile_domain.h"
 #include "xir/xxir_type_arena.h"
 #include "types/xcompile_memory.h"
@@ -24,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../xir_lower_fixture.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
 #include "../../fault_points.h"
@@ -77,7 +77,7 @@ static void facts(const XrXirArtifact *artifact) {
         }
     }
     CHECK(inject>=5 && nulls>=2 && none>=1 && some>=1);
-    XrXirDiagnostic diagnostic={0};CHECK(xr_xir_compile_artifact_verify(artifact,&diagnostic)==XR_XIR_OK);
+    XrXirDiagnostic diagnostic={0};CHECK(xir_artifact_verify(artifact,&diagnostic, NULL)==XR_XIR_OK);
 }
 static void packet_failures(const XrXirArtifact *producer) {
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
@@ -165,7 +165,7 @@ static void owned_receiving(void) {
     xr_compile_resources_release(context.resources);
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);facts(received);
     XrXirTarget target=XR_XIR_HOST_TARGET;XrXirArtifact *lowered=NULL;
-    CHECK(xr_xir_compile_lower(received,&target,NULL,&lowered,&diagnostic)!=XR_XIR_OK && !lowered);
+    CHECK(xir_fixture_lower(received,&target,NULL,&lowered,&diagnostic)!=XR_XIR_OK && !lowered);
     xr_xir_compile_artifact_free(received);zero();
 }
 typedef struct Cancel {size_t polls,trigger;} Cancel;
@@ -236,7 +236,7 @@ static void cold_catalog_case(const char *text, const char *body, const char *ne
     else json_consumer_failures(catalog,body);
     CHECK(check_script(consumer,"consumer.xr",body,XR_XIR_PROGRAM,catalog,NULL,&source_result)==XR_XIR_OK);
     xr_xir_compile_library_catalog_free(catalog);
-    CHECK(xr_xir_compile_artifact_verify(source_result.checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(source_result.checked,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&source_result);zero();
 }
 static void cold_catalog(void) {
@@ -285,20 +285,20 @@ static void owned_tags(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
     XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
     CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
-    const XrXirTypeNode nodes[]={
-        {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE},
-        {.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE}};
-    const XrXirTypes types={.nodes=nodes,.count=2};
-    const XrXirType array=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, object=(XrXirType)(array+1);
+    const size_t idle=source_fixture_compile_live;
+    /* Compile-time evaluation makes no Map, so the object arm is the only one without a value here. */
+    enum { ARMS=XR_XIR_JSON_ARRAY_ARM+1 };
+    const XrXirTypeNode node={.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE};
+    const XrXirTypes types={.nodes=&node,.count=1};
+    const XrXirType array=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeArena *arena=NULL,*foreign=NULL;
     CHECK(xr_xir_compile_type_arena_new(&context,&types,&arena)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_compile_type_arena_new(&context,&types,&foreign)==XR_XIR_VALUE_OK);
     XrXirDomain *domain=NULL;
-    CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission={.arena=arena,.domain=domain,.work=1000000,.scratch_bytes=65536};
-    uint64_t baseline=xr_xir_domain_stats(domain).live_bytes;
-    XrXirValue boxes[XR_XIR_JSON_ARM_COUNT]={0};
-    XrXirValue members[XR_XIR_JSON_ARM_COUNT]={
+    CHECK(xr_xir_compile_domain_new(context.resources,1048576,&domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={.arena=arena,.domain=domain,.scratch_bytes=65536};
+    XrXirValue boxes[ARMS]={0};
+    XrXirValue members[ARMS]={
         {0},{XR_XIR_BOOL,0,1},{XR_XIR_I64,0,-7},{XR_XIR_F64,0,INT64_MIN}};
     CHECK(xr_xir_string_new(domain,"field",5,&members[XR_XIR_JSON_STRING_ARM])==XR_XIR_VALUE_OK);
 
@@ -332,9 +332,6 @@ static void owned_tags(void) {
         CHECK(xr_xir_json_value_new(&members[arm],&admission,&boxes[arm])==XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_new(array,boxes,XR_XIR_JSON_ARRAY_ARM,&admission,&members[XR_XIR_JSON_ARRAY_ARM])==XR_XIR_VALUE_OK);
     CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_ARRAY_ARM],&admission,&boxes[XR_XIR_JSON_ARRAY_ARM])==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_map_new(object,&members[XR_XIR_JSON_STRING_ARM],&boxes[XR_XIR_JSON_ARRAY_ARM],1,
-        &admission,&members[XR_XIR_JSON_OBJECT_ARM])==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_OBJECT_ARM],&admission,&boxes[XR_XIR_JSON_OBJECT_ARM])==XR_XIR_VALUE_OK);
 
     XrXirValueAdmission other=admission;other.arena=foreign;
     CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_ARRAY_ARM],&other,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
@@ -348,7 +345,7 @@ static void owned_tags(void) {
     CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_STRING_ARM],foreign,XR_XIR_STRING,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_ARRAY_ARM],arena,array,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(!refused.type && !refused.reserved && !refused.payload);
-    for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
+    for (unsigned arm=0;arm<ARMS;++arm) {
         CHECK(xr_xir_json_value_arm(&boxes[arm],arena,&observed)==XR_XIR_VALUE_OK && (unsigned)observed==arm);
         CHECK(xr_xir_value_admit(&boxes[arm],XR_XIR_JSON_VALUE,&admission)==XR_XIR_VALUE_OK);
         const XrXirType families[]={XR_XIR_I64,XR_XIR_F64,XR_XIR_BOOL,XR_XIR_STRING};
@@ -366,22 +363,22 @@ static void owned_tags(void) {
 
     XrXirValue retained={0},text={0};
     CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_STRING_ARM],arena,XR_XIR_STRING,&text)==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_value_copy(&boxes[XR_XIR_JSON_OBJECT_ARM],&retained)==XR_XIR_VALUE_OK);
-    for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
+    CHECK(xr_xir_value_copy(&boxes[XR_XIR_JSON_ARRAY_ARM],&retained)==XR_XIR_VALUE_OK);
+    for (unsigned arm=0;arm<ARMS;++arm) {
         xr_xir_value_drop(&members[arm]);
         xr_xir_value_drop(&boxes[arm]);
     }
     xr_xir_compile_type_arena_drop(foreign);
     xr_xir_compile_type_arena_drop(arena);
     CHECK(xr_xir_json_value_arm(&retained,xr_xir_value_arena(&retained),&observed)==XR_XIR_VALUE_OK &&
-        observed==XR_XIR_JSON_OBJECT_ARM);
+        observed==XR_XIR_JSON_ARRAY_ARM);
     xr_xir_value_drop(&retained);
     const char *contents=NULL;
     size_t length=0;
     CHECK(xr_xir_string_view(&text,&contents,&length) && length==5 && !memcmp(contents,"field",length));
     xr_xir_value_drop(&text);
-    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
     xr_xir_domain_drop(domain);
+    CHECK(source_fixture_compile_live==idle);
     xr_compile_resources_release(context.resources);
     zero();
 }

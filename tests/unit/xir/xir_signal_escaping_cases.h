@@ -6,6 +6,7 @@
  *
  * xir_signal_escaping_cases.h - Source-backed registration parameter ownership
  */
+#include "xir_overlay_fixture.h"
 
 static XrXirStatus signal_contract_source(const char *input, XrXirSourceResult *output,
     XrXirSourceDiagnostic *diagnostic) {
@@ -19,7 +20,7 @@ static XrXirStatus signal_contract_source(const char *input, XrXirSourceResult *
     XrXirSourceRequest request = {session, path, &authority, &effect_context,
         stdlib, NULL, XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
     const XrModuleOverlayInput overlay = {authority, "sys/sys.xr", path, input, strlen(input)};
-    XrXirStatus status = xr_xir_compile_source_check_overlay(&request, &overlay, 1, output, diagnostic, NULL);
+    XrXirStatus status = xir_fixture_overlay_check(&request, &overlay, 1, output, diagnostic);
     xr_compile_session_free(session);
     return status;
 }

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../xir_lower_fixture.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1); } } while (0)
 #include "base/xmalloc.h"
 static size_t attempts,live;
@@ -27,7 +28,6 @@ static void observed_free(void *pointer) {if(pointer){CHECK(live);--live;}xr_fre
 #include "base/xcompile_resources.c"
 #undef xr_malloc
 #undef xr_free
-#include "base/xsha256.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
@@ -76,7 +76,7 @@ static uint64_t held(const XrXirCompileContext *context) {
     XrCompileResourceStats stats={0};CHECK(xr_compile_resources_stats(context->resources,&stats)==XR_COMPILE_RESOURCE_OK);
     return stats.held_bytes;
 }
-static XrXirArtifact *receive(const XrXirCompileContext *receiver,const char *path,uint8_t identity[32]) {
+static XrXirArtifact *receive(const XrXirCompileContext *receiver,const char *path) {
     FILE *file=fopen(path,"rb");CHECK(file);
     char text[16384];size_t length=fread(text,1,sizeof(text),file);
     CHECK(length && length<sizeof(text) && feof(file) && !ferror(file) && fclose(file)==0);
@@ -90,32 +90,32 @@ static XrXirArtifact *receive(const XrXirCompileContext *receiver,const char *pa
     CHECK(status==XR_XIR_OK);memset(text,'!',sizeof(text));xr_compile_session_free(session);
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(result.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&result);xr_compile_resources_release(producer.resources);producer.resources=NULL;
-    XrXirArtifact *received=NULL,*closed=NULL,*lowered=NULL;
+    XrXirArtifact *received=NULL,*closed=NULL;
     CHECK(xr_xir_compile_checked_read(receiver,packet.bytes,packet.length,&received,NULL)==XR_XIR_OK);
     memset(packet.bytes,'!',packet.length);xr_xir_compile_checked_packet_free(&packet);
     CHECK(empty>0 && xr_xir_compile_specialize(received,&closed,NULL, NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(received);
-    CHECK(xr_xir_compile_checked_write(closed,&packet,NULL)==XR_XIR_OK);
-    xr_sha256(packet.bytes,packet.length,identity);xr_xir_compile_checked_packet_free(&packet);
-    const XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(closed);
-    CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);return lowered;
+    return closed;
 }
-static XrXirCtfeCallRequest selected(const XrXirArtifact *artifact,const uint8_t identity[32],const char *name) {
-    const XrXirModule *module=xr_xir_compile_artifact_module(artifact);uint32_t found=UINT32_MAX;
+static uint32_t named(const XrXirModule *module,const char *name) {
+    uint32_t found=UINT32_MAX;
     for(uint32_t i=0;i<module->function_count;++i)if(module->functions[i].name_length==strlen(name) &&
         !memcmp(module->functions[i].name,name,strlen(name))) {CHECK(found==UINT32_MAX);found=i;}
-    CHECK(found!=UINT32_MAX);
-    XrXirCtfeCallRequest request={.evaluation={.artifact=artifact,.function=found,
-        .target=XR_XIR_HOST_TARGET,
-        .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,XR_XIR_CTFE_MAX_OUTPUT_BYTES}},
-        .call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
-    memcpy(request.evaluation.checked_identity,identity,32);return request;
+    CHECK(found!=UINT32_MAX);return found;
 }
-static void number(const XrXirArtifact *artifact,const uint8_t identity[32],const char *name,int64_t expected) {
-    XrXirCtfeCallRequest request=selected(artifact,identity,name);XrXirValue value={0};
-    XrXirCtfeStatus status=xr_xir_compile_ctfe_calls(&request,&value);
+static XirFixtureEvaluation selected(const XrXirArtifact *artifact,const char *name) {
+    XirFixtureEvaluation evaluation={0};
+    CHECK(xir_fixture_evaluation_new(artifact,named(&artifact->module,name),&evaluation)==XR_XIR_OK);
+    return evaluation;
+}
+static XrXirCtfeStatus evaluate(const XirFixtureEvaluation *evaluation,XrXirValue *output) {
+    return xir_fixture_evaluate(evaluation,XR_XIR_CTFE_MAX_OUTPUT_BYTES,output);
+}
+static void number(const XrXirArtifact *artifact,const char *name,int64_t expected) {
+    XirFixtureEvaluation request=selected(artifact,name);XrXirValue value={0};
+    XrXirCtfeStatus status=evaluate(&request,&value);
     if(status!=XR_XIR_CTFE_OK)fprintf(stderr,"CTFE %s status%u\n",name,(unsigned)status);
     CHECK(status==XR_XIR_CTFE_OK && value.type==XR_XIR_I64 && value.payload==expected);xr_xir_value_drop(&value);
+    xir_fixture_evaluation_free(&request);
 }
 static void check_output(const XrXirValue *value,XrXirCtfeStatus expected) {
     if (expected!=XR_XIR_CTFE_OK) {
@@ -127,7 +127,7 @@ static void check_output(const XrXirValue *value,XrXirCtfeStatus expected) {
     CHECK(xr_xir_string_view(value,&bytes,&length));
     CHECK(length==sizeof(expected_text)-1 && !memcmp(bytes,expected_text,length));
 }
-static void failures(const XrXirCompileContext *context,const XrXirArtifact *artifact,const uint8_t identity[32]) {
+static void failures(const XrXirCompileContext *context,const XrXirArtifact *artifact) {
     static const struct {const char *name;XrXirCtfeStatus expected;} cases[]={
         {"ctfeDouble",XR_XIR_CTFE_DIVIDE_BY_ZERO},{"ctfeDouble446",XR_XIR_CTFE_TRY_ASSERT_FAILURE},
         {"ctfeLexicalOutside",XR_XIR_CTFE_DIVIDE_BY_ZERO},{"ctfeLexicalInside",XR_XIR_CTFE_DIVIDE_BY_ZERO},
@@ -136,48 +136,50 @@ static void failures(const XrXirCompileContext *context,const XrXirArtifact *art
     };
     uint64_t before=held(context);size_t blocks=live;
     for(size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
-        XrXirCtfeCallRequest request=selected(artifact,identity,cases[i].name);XrXirValue output={0};
-        XrXirCtfeStatus status=xr_xir_compile_ctfe_calls(&request,&output);
+        XirFixtureEvaluation request=selected(artifact,cases[i].name);XrXirValue output={0};
+        XrXirCtfeStatus status=evaluate(&request,&output);xir_fixture_evaluation_free(&request);
         if(status!=cases[i].expected)fprintf(stderr,"CTFE %s: got %u expected %u\n",
             cases[i].name,(unsigned)status,(unsigned)cases[i].expected);
         CHECK(status==cases[i].expected);
         check_output(&output,status);
         CHECK(held(context)==before && live==blocks);
-        number(artifact,identity,"ctfeOldGraph",42);CHECK(held(context)==before && live==blocks);
+        number(artifact,"ctfeOldGraph",42);CHECK(held(context)==before && live==blocks);
     }
 }
 /* Refuse every physical allocation in the real request, including the
  * cleanup's own string, the two owned error graphs and the final string. Repeat
  * the same request on the same owner after each failure. */
 static void allocation_failures(const XrXirCompileContext *context,const XrXirArtifact *artifact,
-    const uint8_t identity[32],const char *name,XrXirCtfeStatus expected) {
-    XrXirCtfeCallRequest request=selected(artifact,identity,name);XrXirValue output={0};
+    const char *name,XrXirCtfeStatus expected) {
+    XirFixtureEvaluation request=selected(artifact,name);XrXirValue output={0};
     uint64_t before=held(context);size_t blocks=live;
     size_t start=attempts;
-    CHECK(xr_xir_compile_ctfe_calls(&request,&output)==expected);
+    CHECK(evaluate(&request,&output)==expected);
     size_t sites=attempts-start;CHECK(sites);
     check_output(&output,expected);xr_xir_value_drop(&output);
     CHECK(held(context)==before && live==blocks);
     for(size_t site=1;site<=sites;++site) {
         injected=false;fail_at=attempts+site;
-        XrXirCtfeStatus status=xr_xir_compile_ctfe_calls(&request,&output);fail_at=0;
+        XrXirCtfeStatus status=evaluate(&request,&output);fail_at=0;
         if(status!=XR_XIR_CTFE_OUT_OF_MEMORY)fprintf(stderr,"CTFE %s site %zu/%zu: got %u\n",
             name,site,sites,(unsigned)status);
         CHECK(injected && status==XR_XIR_CTFE_OUT_OF_MEMORY);
         check_output(&output,status);
         CHECK(held(context)==before && live==blocks);
         start=attempts;
-        CHECK(xr_xir_compile_ctfe_calls(&request,&output)==expected && attempts-start==sites);
+        CHECK(evaluate(&request,&output)==expected && attempts-start==sites);
         check_output(&output,expected);xr_xir_value_drop(&output);
         CHECK(held(context)==before && live==blocks);
     }
     fprintf(stderr,"CTFE %s: %zu allocation failures, no publication, same-owner retries\n",name,sites);
+    xir_fixture_evaluation_free(&request);
 }
 /* The cleanup runs in the frame that throws: the request opens one frame each
  * for the root and its two callees, and the pending error is delivered whole. */
-static void observe_cleanup(const XrXirArtifact *artifact,const uint8_t identity[32]) {
-    const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
-    const XrXirFunction *body=&module->functions[selected(artifact,identity,"oldBusiness").evaluation.function];
+static void observe_cleanup(const XrXirArtifact *artifact) {
+    XirFixtureEvaluation request=selected(artifact,"ctfeBothMessage");XrXirValue output={0};
+    const XrXirModule *module=&request.lowered->module;
+    const XrXirFunction *body=&module->functions[named(module,"oldBusiness")];
     const XrXirLiteral *literals=module->declarations->literals;
     uint32_t cleanup=UINT32_MAX,thrown=UINT32_MAX;
     for(uint32_t b=0;b<body->block_count;++b)for(uint32_t i=0;i<body->blocks[b].count;++i) {
@@ -189,10 +191,9 @@ static void observe_cleanup(const XrXirArtifact *artifact,const uint8_t identity
     CHECK(cleanup!=UINT32_MAX && thrown!=UINT32_MAX && cleanup!=thrown);
     const XrXirInstruction *leave=&body->instructions[body->blocks[cleanup].first+body->blocks[cleanup].count-1];
     CHECK(leave->op==XR_XIR_JUMP && leave->targets[0]==thrown);calibrating=true;
-    XrXirCtfeCallRequest request=selected(artifact,identity,"ctfeBothMessage");XrXirValue output={0};
-    CHECK(xr_xir_compile_ctfe_calls(&request,&output)==XR_XIR_CTFE_OK);calibrating=false;
+    CHECK(evaluate(&request,&output)==XR_XIR_CTFE_OK);calibrating=false;
     CHECK(frame_count==3 && erased_requests);check_output(&output,XR_XIR_CTFE_OK);
-    xr_xir_value_drop(&output);
+    xr_xir_value_drop(&output);xir_fixture_evaluation_free(&request);
     fprintf(stderr,"Owned Error delivery through cleanup: %zu erasures, %zu allocation requests\n",erased_requests,erase_allocations);
 }
 /* A fault of an evaluation refuses the program. Nothing of the attempt may stay, and the
@@ -246,21 +247,22 @@ static void fault_cases(XrXirCompileContext *context) {
     }
 }
 int main(void) {
-    XrXirCompileContext context=context_new();uint64_t empty=held(&context);uint8_t identity[32]={0};
-    XrXirArtifact *artifact=receive(&context,XR_CTFE_CLEANUP_ORIGINAL,identity);
-    allocation_failures(&context,artifact,identity,"answer",XR_XIR_CTFE_DIVIDE_BY_ZERO);
+    XrXirCompileContext context=context_new();uint64_t empty=held(&context);
+    XrXirArtifact *artifact=receive(&context,XR_CTFE_CLEANUP_ORIGINAL);
+    allocation_failures(&context,artifact,"answer",XR_XIR_CTFE_DIVIDE_BY_ZERO);
     xr_xir_compile_artifact_free(artifact);CHECK(held(&context)==empty);
-    artifact=receive(&context,XR_CTFE_CLEANUP_FIXTURE,identity);
+    artifact=receive(&context,XR_CTFE_CLEANUP_FIXTURE);
     const char *names[]={"ctfeOldGraph","ctfePendingLocal","ctfeRemaining","ctfeBusinessLocal"};
-    for(size_t i=0;i<sizeof(names)/sizeof(names[0]);++i)number(artifact,identity,names[i],42);
-    observe_cleanup(artifact,identity);
-    allocation_failures(&context,artifact,identity,"ctfeBothMessage",XR_XIR_CTFE_OK);
-    allocation_failures(&context,artifact,identity,"ctfeReplace",XR_XIR_CTFE_DIVIDE_BY_ZERO);
-    allocation_failures(&context,artifact,identity,"ctfeReplace446",XR_XIR_CTFE_TRY_ASSERT_FAILURE);
+    for(size_t i=0;i<sizeof(names)/sizeof(names[0]);++i)number(artifact,names[i],42);
+    observe_cleanup(artifact);
+    allocation_failures(&context,artifact,"ctfeBothMessage",XR_XIR_CTFE_OK);
+    allocation_failures(&context,artifact,"ctfeReplace",XR_XIR_CTFE_DIVIDE_BY_ZERO);
+    allocation_failures(&context,artifact,"ctfeReplace446",XR_XIR_CTFE_TRY_ASSERT_FAILURE);
     fault_cases(&context);
-    failures(&context,artifact,identity);
-    XrXirCtfeCallRequest request=selected(artifact,identity,"ctfeBothMessage");XrXirValue value={0};
-    CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_OK);xr_xir_compile_artifact_free(artifact);
+    failures(&context,artifact);
+    XirFixtureEvaluation request=selected(artifact,"ctfeBothMessage");XrXirValue value={0};
+    CHECK(evaluate(&request,&value)==XR_XIR_CTFE_OK);
+    xir_fixture_evaluation_free(&request);xr_xir_compile_artifact_free(artifact);
     xr_compile_resources_release(context.resources);context.resources=NULL;
     check_output(&value,XR_XIR_CTFE_OK);
     size_t calls=attempts;deny_allocations=true;xr_xir_value_drop(&value);deny_allocations=false;

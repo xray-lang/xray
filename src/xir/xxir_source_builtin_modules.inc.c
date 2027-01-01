@@ -12,8 +12,7 @@
  *   with one of its own never gets here. The module that asks depends on the
  *   one it gets; ordinary lookup and declaration proof then grant authority.
  */
-/* Checked history has durable declaration identities outside the resolver's
- * file index, so an owner that is there is found by its name. */
+/* An owner that is there is found by its name. */
 static bool source_library_find(SourceContext *ctx, const char *canonical, const char *ambiguous, int *index) {
     for (int i = 0; i < ctx->graph->spec_count; ++i) {
         if (!source_request_poll(ctx, NULL)) return false;
@@ -66,45 +65,28 @@ static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const c
 
 /* ---- JSON ---- */
 
-/* The enum declarations have one governed text. Borrowed syntax has none; the
- * program tree tells what it says. */
+/* The enum declarations have one governed text. */
 static bool source_json_types_governed(SourceContext *ctx, uint32_t module) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];
     if (source_owned_checked(spec)) {
-        const XrXirModule *owned = source_owned_module_view(ctx, module);
+        const XrXirModule *owned = source_library_module(ctx, module);
         if (!owned) return false;
-        const uint32_t ordinal = spec->representation == XR_MODULE_CHECKED_HISTORY ?
-            spec->history_module : spec->resource->checked_module;
-        const XrXirStatus checked = library_json_types_validate(owned, ordinal, ctx->request);
+        const XrXirStatus checked = library_json_types_validate(owned, spec->resource->checked_module, ctx->request);
         return checked == XR_XIR_OK || source_fail(ctx, NULL, checked, "invalid checked JSON type owner");
     }
-    if (spec->ast_borrowed ? !ctx->tree || source_json_types_syntax(ctx, module) :
-            source_text_same(ctx, NULL, spec->source_text, xir_json_types_source)) return true;
+    if (source_text_same(ctx, NULL, spec->source_text, xir_json_types_source)) return true;
     return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON types differ from the governed source");
 }
 
 static bool source_json_types_use(SourceContext *ctx, uint32_t index) {
     if (ctx->json_types_module) return true;
     const XrModuleSpec *spec = &ctx->graph->specs[index];
-    if (spec->representation != XR_MODULE_CHECKED_HISTORY && (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
-            !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
-            !source_text_same(ctx, NULL, spec->logical_path, xir_json_types_logical)))
+    if (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
+        !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
+        !source_text_same(ctx, NULL, spec->logical_path, xir_json_types_logical))
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON types have foreign authority");
     ctx->json_types_module = index + 1;
     return source_json_types_governed(ctx, index);
-}
-
-/* Whether an earlier generation of an interactive program declares the name
- * JSON. Relocation comes later, so consult only the authenticated names. */
-static bool source_json_history_shadow(SourceContext *ctx, uint32_t module) {
-    if (!ctx->history || module != (uint32_t)ctx->graph->entry_index) return false;
-    const SourceSemanticEnvironment *previous = ctx->history->unit->semantic;
-    for (uint32_t i = 0; i < previous->latest_count; ++i) {
-        if (!source_request_poll(ctx, NULL)) return false;
-        const SourceName *binding = previous->latest[i];
-        if (binding && source_text_same(ctx, NULL, binding->name, "JSON")) return true;
-    }
-    return false;
 }
 
 static uint32_t source_json_name(SourceContext *ctx, uint32_t module, const char *name) {
@@ -136,12 +118,10 @@ static bool source_prelude_load(SourceContext *ctx) {
         return source_module_fail(ctx, NULL, status == XR_MODULE_OK ? XR_MODULE_INVALID : status, "canonical prelude identity is missing");
     const XrModuleSpec *selected = &ctx->graph->specs[index];
     if (source_owned_checked(selected)) {
-        const XrXirModule *owner = source_owned_module_view(ctx, (uint32_t)index);
+        const XrXirModule *owner = source_library_module(ctx, (uint32_t)index);
         if (!owner) return false;
-        const uint32_t ordinal = selected->representation == XR_MODULE_CHECKED_HISTORY ?
-            selected->history_module : selected->resource->checked_module;
         bool admitted = false;
-        const XrXirStatus checked = library_prelude_module(owner, ordinal, &admitted, ctx->request);
+        const XrXirStatus checked = library_prelude_module(owner, selected->resource->checked_module, &admitted, ctx->request);
         if (checked != XR_XIR_OK || !admitted)
             return source_fail(ctx, NULL, checked == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : checked,
                 "governed Checked prelude inventory is invalid");
@@ -231,8 +211,6 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
     const XrHirTreeModule **modules, uint32_t *count) {
     SourceContext *ctx = pointer;
     if (ctx->diagnostic.status != XR_XIR_OK || ctx->core_factory) return 0;
-    if (space && (source_text_same(ctx, NULL, space, "JSON") || !strncmp(space, "json/", 5)) &&
-        source_json_history_shadow(ctx, module)) return 0;
     const uint32_t outer = ctx->module;
     ctx->module = module;
     const uint32_t found = !space ? source_language_name(ctx, module, name) :
@@ -273,8 +251,6 @@ static bool source_library_present(SourceContext *ctx) {
 
 /* Complete the module graph and build the program tree over it. */
 static bool source_library_open(SourceContext *ctx) {
-    if (!source_library_present(ctx) || !source_tree_open(ctx) || !source_prelude_checked(ctx) ||
-        !source_prelude_values(ctx)) return false;
-    const uint32_t types = ctx->json_types_module;
-    return !types || !ctx->graph->specs[types - 1].ast_borrowed || source_json_types_governed(ctx, types - 1);
+    return source_library_present(ctx) && source_tree_open(ctx) && source_prelude_checked(ctx) &&
+        source_prelude_values(ctx);
 }

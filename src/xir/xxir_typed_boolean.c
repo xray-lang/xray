@@ -36,8 +36,3 @@ XR_FUNC XrXirStatus xr_xir_typed_boolean_check(const XrXirTypes *types,const XrX
     if(input->operand!=XR_XIR_BOOL)return boolean_failure(reason,XR_XIR_BAD_TYPE,message);
     *output=(XrXirTypedBoolean){input->origin,input->operation,XR_XIR_BOOL};return XR_XIR_OK;
 }
-XR_FUNC XrXirType xr_xir_typed_boolean_result_type(XrXirTypedBooleanOperation operation) {
-    XR_CHECK(operation==XR_XIR_TYPED_BOOLEAN_NOT || operation==XR_XIR_TYPED_BOOLEAN_AND || operation==XR_XIR_TYPED_BOOLEAN_OR,
-        "only logical syntax has a declared Bool expression result");
-    return XR_XIR_BOOL;
-}

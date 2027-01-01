@@ -13,15 +13,9 @@ typedef struct XirClassObject {
     XirObject object;
     size_t allocation_bytes, release_offset;
     uint32_t release_capacity;
-    _Atomic(uint32_t) publication_state;
+    uint32_t loan_state;
     XrXirCellLoan *borrow_top;
-    uint64_t observation_serial;
-    uint32_t observation_state, observation_declaration;
 } XirClassObject;
-_Static_assert(offsetof(XirClassObject, publication_state) ==
-    offsetof(XirClassObject, release_capacity) + sizeof(uint32_t), "Class origin uses the existing padding");
-_Static_assert(offsetof(XirClassObject, borrow_top) ==
-    offsetof(XirClassObject, publication_state) + sizeof(uint32_t), "Class origin preserves the loan offset");
 _Static_assert(_Alignof(XirClassObject) >= _Alignof(int64_t), "class body alignment");
 _Static_assert((uint32_t)XR_XIR_TYPE_NOMINAL < (uint32_t)XIR_OBJECT_CLASS, "class object tag is not a type-node kind");
 static const XrXirStorageLayout *class_body_layout(const XirObject *object) {
@@ -38,19 +32,18 @@ static bool inline_nominal_type(const XrXirTypes *types, XrXirType type) {
 
 static bool class_allocation_valid(const XirObject *object);
 static uint32_t class_origin_state(const XirClassObject *object) {
-    return atomic_load_explicit(&object->publication_state, memory_order_acquire);
+    return object->loan_state;
 }
-/* A single reservation belongs to either a prepared publication or loan. */
-static bool class_origin_reserve(XirClassObject *object, bool loan) {
-    uint32_t state = class_origin_state(object);
-    if ((state & ~(uint32_t)XIR_CLASS_ORIGIN_VALID) ||
-        (state & XIR_CLASS_ORIGIN_PREPARED) ||
-        (!loan && (state & XIR_CLASS_ORIGIN_BORROWED))) return false;
-    return atomic_compare_exchange_strong_explicit(&object->publication_state,
-        &state, state | XIR_CLASS_ORIGIN_PREPARED, memory_order_acq_rel, memory_order_acquire);
+static bool class_origin_reserve(XirClassObject *object) {
+    if (object->loan_state & XIR_CLASS_ORIGIN_PREPARED) return false;
+    object->loan_state |= XIR_CLASS_ORIGIN_PREPARED;
+    return true;
 }
 static void class_origin_cancel(XirClassObject *object) {
-    uint32_t state = atomic_fetch_and_explicit(&object->publication_state,
-        ~(uint32_t)XIR_CLASS_ORIGIN_PREPARED, memory_order_release);
-    XR_CHECK(state & XIR_CLASS_ORIGIN_PREPARED, "only the actual prepared Class owner cancels its reservation");
+    XR_CHECK(object->loan_state & XIR_CLASS_ORIGIN_PREPARED, "only the actual prepared Class owner cancels its reservation");
+    object->loan_state &= ~(uint32_t)XIR_CLASS_ORIGIN_PREPARED;
+}
+XR_FUNC bool xr_xir_class_lent(const XrXirValue *value) {
+    const XirObject *object = object_pointer(value);
+    return object && object->kind == XIR_OBJECT_CLASS && ((const XirClassObject *)object)->borrow_top != NULL;
 }

@@ -13,9 +13,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d %s\n",__LINE__,#x); exit(1); } } while (0)
 #include "xir/xxir.h"
 #include "xir_library_compile_owner.h"
+#include "xir_lower_fixture.h"
 #include "xir_construction_fixture.h"
 #include "xir/xxir_generic.h"
 
@@ -73,10 +75,10 @@ static void scale_operation(uint32_t n) {
     for (uint32_t i=1;i<=n;++i) CHECK(proof->origins[i].function==i && proof->origins[i].argument_count==1 &&
         proof->origins[i].arguments[0]==XR_XIR_I64 && !proof->origins[i].effect_argument_count);
     xr_xir_compile_artifact_free(read);
-    CHECK(xr_xir_compile_artifact_verify(closed,&diagnostic)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed,&diagnostic, NULL)==XR_XIR_OK);
     XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower_take(&closed,&target, NULL,&lowered,&diagnostic)==XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(lowered,&diagnostic)==XR_XIR_OK);xr_xir_compile_artifact_free(lowered);
+    CHECK(xir_fixture_lower(closed,&target, NULL,&lowered,&diagnostic)==XR_XIR_OK);xr_xir_compile_artifact_free(closed);
+    CHECK(xir_artifact_verify(lowered,&diagnostic, NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(lowered);
     XrCompileResourceStats final=library_compile_stats(&owner.context);CHECK(final.held_bytes==start.held_bytes);
     printf("SPEC_CLOSURE_SCALE N%u keyElements%u functions%u rows%u calls%u specializeAllocated%llu specializeSites%llu wholeAllocated%llu wholeSites%llu live%llu peak%llu\n",
         n,n*5+4,n+1,n*4+2,n*2,

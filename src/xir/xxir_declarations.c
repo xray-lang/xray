@@ -12,6 +12,7 @@
  */
 
 #include "../types/xty_pool.h"
+#include "../base/xchecks.h"
 #include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "../types/xty_native_opaque.h"
@@ -468,9 +469,6 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             return XR_XIR_BAD_STRUCTURE;
     }
     return declaration_module_order(work, d, NULL, control);
-}
-XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compile_context, const XrXirDeclarations *d, const XrXirTypes *types, uint32_t functions, XrXirLinkageKind kind, XrCompileRequestControl *control) {
-    return declarations_verify(compile_context, d, types, NULL, functions, kind, control);
 }
 XR_FUNC XrXirStatus xir_module_declarations_verify(const XrXirCompileContext *context,
     const XrXirModule *module, XrCompileRequestControl *control) {

@@ -47,6 +47,12 @@ static XrXirTypedBodyUse checked(XrXirTypedBody *body,const XrXirTypes *types,Xr
     XrXirTypedBodyUse use={0};CHECK(xr_xir_typed_body_check(body,types,&input,NULL,&use,NULL)==XR_XIR_OK);
     XrXirTypedBodyAction action={0};CHECK(xr_xir_typed_body_consume(body,use,&action)==XR_XIR_OK);return use;
 }
+/* Every use up to the first index that the body does not know. */
+static uint32_t use_count(XrXirTypedBody *body) {
+    XrXirTypedBodyUse use={body,0};XrXirTypedBodyAction action={0};
+    while(xr_xir_typed_body_consume(body,use,&action)==XR_XIR_OK)++use.index;
+    return use.index;
+}
 static void typed_owners(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};XrCompileResources *resources=NULL;
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
@@ -55,16 +61,16 @@ static void typed_owners(void) {
     CHECK(xr_xir_typed_body_new(resources,&types,&body)==XR_XIR_OK&&xr_xir_typed_body_new(resources,&types,&other)==XR_XIR_OK);
     XrXirTypedBodyInput input={.rule=XR_XIR_TYPED_BODY_EQUAL,.source=XR_XIR_I64,.target=XR_XIR_I64};
     XrXirTypedBodyUse first=checked(body,&types,input),second=checked(body,&types,input),sentinel={other,123},out=sentinel;
-    CHECK(first.index!=second.index&&xr_xir_typed_body_use_count(body)==2);
+    CHECK(first.index!=second.index&&use_count(body)==2);
     CHECK(xr_xir_typed_body_check(body,&foreign,&input,NULL,&out,NULL)==XR_XIR_BAD_STRUCTURE&&out.owner==sentinel.owner&&out.index==sentinel.index);
     XrXirTypedBodyAction action={0};CHECK(xr_xir_typed_body_consume(other,first,&action)==XR_XIR_BAD_STRUCTURE);
     input.target=XR_XIR_STRING;CHECK(xr_xir_typed_body_check(body,&types,&input,NULL,&out,NULL)==XR_XIR_BAD_TYPE);
     input.target=XR_XIR_I64;
     XrXirTypedBodyUse last=second;
-    while(xr_xir_typed_body_use_count(body)<16)last=checked(body,&types,input);
+    while(use_count(body)<16)last=checked(body,&types,input);
     CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);size_t live=physical_live,bytes=physical_bytes;
     physical_fail=physical_attempts;CHECK(xr_xir_typed_body_check(body,&types,&input,NULL,&out,NULL)==XR_XIR_OUT_OF_MEMORY);physical_fail=SIZE_MAX;
-    CHECK(xr_xir_typed_body_use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
+    CHECK(use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
     CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
     CHECK(out.owner==sentinel.owner&&out.index==sentinel.index);
     for(size_t stop=1;;++stop) {
@@ -74,13 +80,13 @@ static void typed_owners(void) {
         XrXirStatus status=xr_xir_typed_body_check(body,&types,&input,&control,&out,NULL);
         if(status==XR_XIR_OK) {
             CHECK(cancellation.polls+1==stop&&stop>4&&out.owner==body&&out.index==16);
-            CHECK(xr_xir_typed_body_consume(body,out,&action)==XR_XIR_OK&&xr_xir_typed_body_use_count(body)==17);
+            CHECK(xr_xir_typed_body_consume(body,out,&action)==XR_XIR_OK&&use_count(body)==17);
             printf("HIR typed growth: %zu cancellation points\n",cancellation.polls);
             break;
         }
         CHECK(status==XR_XIR_CANCELLED&&cancellation.polls==stop);
         CHECK(out.owner==sentinel.owner&&out.index==sentinel.index);
-        CHECK(xr_xir_typed_body_use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
+        CHECK(use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
         CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
         CHECK(xr_xir_typed_body_consume(body,first,&action)==XR_XIR_OK&&xr_xir_typed_body_consume(body,last,&action)==XR_XIR_OK);
     }

@@ -23,17 +23,6 @@ typedef struct XirCtfeBatchRequest {
     uint32_t call_depth;
     const uint64_t *steps; /* of each root, or NULL for the ones of `limits` */
 } XirCtfeBatchRequest;
-/* Input and function storage remain immutable and do not overlap output.
- * All roots have zero runtime arguments. Every root receives its own original
- * steps/frame/output/depth limits; the finite compiler memory owner is shared and
- * never renewed. No callbacks, native code or stored validation hint enter.
- * Output has count canonical Unit slots. Any failure restores every slot. */
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_batch(const XirCtfeBatchRequest *request,XrCompileRequestControl *control,
-    XrXirValue *output);
-/* The index starts at UINT32_MAX. A root-local failure reports its actual
- * selection without retrying. Global admission and success preserve it. */
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_batch_at(const XirCtfeBatchRequest *request,XrCompileRequestControl *control,
-    XrXirValue *output,uint32_t *failed_index);
 struct XirCtfeFrameScope;
 /* The private frames and borrowed roots are rechecked before any evaluation. */
 XR_FUNC XrXirCtfeStatus xir_ctfe_scoped_batch_at(const XirCtfeBatchRequest *request,

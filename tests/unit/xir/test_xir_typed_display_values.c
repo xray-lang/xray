@@ -8,8 +8,8 @@
  * test_xir_typed_display_values.c - Finite text conversion and real failures
  *
  * KEY CONCEPT:
- *   The provider fault is injected into actual Value allocations. Metadata
- *   and execution budgets remain independent owners with observable refunds.
+ *   The provider fault is injected into actual Value allocations. Type metadata
+ *   and values are separate owners of compile resources with observable refunds.
  */
 #include "base/xmalloc.h"
 #include "xir/xxir_format.h"
@@ -25,16 +25,7 @@ static uint64_t display_clock(void) {return observed_now;}
 #define xr_time_monotonic_ns display_clock
 #include "base/xcompile_request.c"
 #undef xr_time_monotonic_ns
-static size_t allocation_attempts,fail_at=SIZE_MAX;
-static void *display_malloc(size_t size) {return allocation_attempts++==fail_at?NULL:xr_malloc(size);}
-static void *display_calloc(size_t count,size_t size) {return allocation_attempts++==fail_at?NULL:xr_calloc(count,size);}
-static void *display_realloc(void *p,size_t size) {return allocation_attempts++==fail_at?NULL:xr_realloc(p,size);}
-#undef xr_malloc
-#undef xr_calloc
-#undef xr_realloc
-#define xr_malloc(size) display_malloc(size)
-#define xr_calloc(count,size) display_calloc(count,size)
-#define xr_realloc(p,size) display_realloc(p,size)
+#include "xir_value_compile_blocks.h"
 #include "xir/xxir_value.c"
 static uint64_t held(XrCompileResources *resources) {
     XrCompileResourceStats out={0};CHECK(xr_compile_resources_stats(resources,&out)==XR_COMPILE_RESOURCE_OK);return out.held_bytes;
@@ -96,27 +87,24 @@ static void exact_text(const XrXirValue *value,const char *expected,size_t size)
     const char *bytes=NULL;size_t length=0;CHECK(xr_xir_string_view(value,&bytes,&length));CHECK(length==size&&!memcmp(bytes,expected,size));
 }
 static XrXirValueAdmission admission(XrXirDomain *domain,XrXirTypeArena *arena) {
-    return (XrXirValueAdmission){arena,domain,NULL,NULL,UINT64_MAX,1048576};
+    return (XrXirValueAdmission){arena,domain,NULL,NULL,1048576};
 }
 static void text_failures(XrXirDomain *domain,XrXirTypeArena *arena,const XrXirValue *array) {
     XrXirValueAdmission receive=admission(domain,arena);XrXirValue output={0};
-    uint64_t baseline=xr_xir_domain_stats(domain).live_bytes;size_t before=allocation_attempts;
-    CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_OK);size_t sites=allocation_attempts-before;
+    uint64_t baseline=domain->live_bytes;size_t before=value_compile_calls;
+    CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_OK);size_t sites=value_compile_calls-before;
     CHECK(sites>=3);exact_text(&output,"[1, 2]",6);xr_xir_value_drop(&output);
     /* Exercise temporary-buffer failure and a later String-publication failure. */
     const size_t offsets[]={0,sites-1};
-    for(unsigned i=0;i<2;++i){receive=admission(domain,arena);fail_at=allocation_attempts+offsets[i];
-        CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_OOM && !output.type && !output.payload);fail_at=SIZE_MAX;
-        CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);receive=admission(domain,arena);
+    for(unsigned i=0;i<2;++i){receive=admission(domain,arena);value_compile_fail_at=value_compile_calls+offsets[i];
+        CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_OOM && !output.type && !output.payload);value_compile_fail_at=SIZE_MAX;
+        CHECK(domain->live_bytes==baseline);receive=admission(domain,arena);
         CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_OK);exact_text(&output,"[1, 2]",6);xr_xir_value_drop(&output);}
-    receive=admission(domain,arena);receive.work=1;
-    CHECK(xr_xir_value_display_text(array,&receive,&output)==XR_XIR_VALUE_LIMIT && !output.type && !output.payload);
-    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
     XrXirValue sentinel={XR_XIR_I64,0,42};receive=admission(domain,arena);
     CHECK(xr_xir_value_display_text(array,&receive,&sentinel)==XR_XIR_VALUE_BAD_ARGUMENT && sentinel.type==XR_XIR_I64 && sentinel.payload==42);
     XrXirValue forged=*array;forged.type=257;receive=admission(domain,arena);
     CHECK(xr_xir_value_display_text(&forged,&receive,&output)==XR_XIR_VALUE_BAD_ARGUMENT && !output.type && !output.payload);
-    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
+    CHECK(domain->live_bytes==baseline);
 }
 static void finite_values(XrXirDomain *domain,XrXirTypeArena *arena) {
     XrXirValueAdmission receive=admission(domain,arena);XrXirValue fill={XR_XIR_I64,0,1},large={0},output={0};
@@ -134,50 +122,46 @@ static void finite_values(XrXirDomain *domain,XrXirTypeArena *arena) {
     receive=admission(domain,arena);CHECK(xr_xir_value_display_text(&deep,&receive,&output)==XR_XIR_VALUE_OK);
     exact_text(&output,"[[[[...]]]]",11);xr_xir_value_drop(&output);xr_xir_value_drop(&deep);
 }
-static void received_nullable(XrXirCompileContext *context) {
+/* Each optional level is transparent: the text is that of the innermost value. */
+static void nested_nullable(XrXirCompileContext *context) {
     uint64_t frame=held(context->resources);
-    XrXirTypeNode original_nodes[]={
-        {.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64}};
-    XrXirTypeNode received_nodes[]={
+    const XrXirTypeNode nodes[]={
         {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)256},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)258},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)259},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)260}};
-    XrXirTypes original={original_nodes,2,NULL,NULL},received={received_nodes,6,NULL,NULL};
-    XrXirTypeArena *a=NULL,*b=NULL;
-    CHECK(xr_xir_compile_type_arena_new(context,&original,&a)==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_compile_type_arena_new(context,&received,&b)==XR_XIR_VALUE_OK);
-    const XirTypeReceivingRoot roots[]={{(XrXirType)257,(XrXirType)256},{(XrXirType)256,(XrXirType)258}};
-    CHECK(xir_compile_type_arena_receive(context,b,a,roots,2)==XR_XIR_VALUE_OK);
-    XrXirDomain *domain=NULL;CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
-    uint64_t bytes=xr_xir_domain_stats(domain).live_bytes;XrXirValue values[]={{XR_XIR_I64,0,7},{XR_XIR_I64,0,8}},array={0},some={0},output={0};
-    XrXirValueAdmission receive=admission(domain,a);
-    CHECK(xr_xir_array_new((XrXirType)257,values,2,&receive,&array)==XR_XIR_VALUE_OK);
-    receive=admission(domain,b);CHECK(xr_xir_nullable_new((XrXirType)257,&array,&receive,&some)==XR_XIR_VALUE_OK);
-    xr_xir_value_drop(&array);receive=admission(domain,b);
+    const XrXirTypes types={nodes,6,NULL,NULL};XrXirTypeArena *arena=NULL;XrXirDomain *domain=NULL;
+    CHECK(xr_xir_compile_type_arena_new(context,&types,&arena)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_compile_domain_new(context->resources,1048576,&domain)==XR_XIR_VALUE_OK);
+    uint64_t bytes=domain->live_bytes;
+    const XrXirValue values[]={{XR_XIR_I64,0,7},{XR_XIR_I64,0,8}};XrXirValue array={0},some={0},output={0};
+    XrXirValueAdmission receive=admission(domain,arena);
+    CHECK(xr_xir_array_new((XrXirType)256,values,2,&receive,&array)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_nullable_new((XrXirType)257,&array,&receive,&some)==XR_XIR_VALUE_OK);
+    xr_xir_value_drop(&array);
     CHECK(xr_xir_value_display_text(&some,&receive,&output)==XR_XIR_VALUE_OK);exact_text(&output,"[7, 8]",6);
     xr_xir_value_drop(&output);xr_xir_value_drop(&some);
-    receive=admission(domain,a);CHECK(xr_xir_nullable_new((XrXirType)256,&values[0],&receive,&some)==XR_XIR_VALUE_OK);
-    for(unsigned i=0;i<3;++i){XrXirValue next={0};receive=admission(domain,b);
-        CHECK(xr_xir_nullable_new((XrXirType)(259+i),&some,&receive,&next)==XR_XIR_VALUE_OK);xr_xir_value_drop(&some);some=next;}
-    receive=admission(domain,b);CHECK(xr_xir_value_display_text(&some,&receive,&output)==XR_XIR_VALUE_OK);exact_text(&output,"7",1);
-    xr_xir_value_drop(&output);xr_xir_value_drop(&some);CHECK(xr_xir_domain_stats(domain).live_bytes==bytes);
-    xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(b);xr_xir_compile_type_arena_drop(a);CHECK(held(context->resources)==frame);
+    CHECK(xr_xir_nullable_new((XrXirType)258,&values[0],&receive,&some)==XR_XIR_VALUE_OK);
+    for(unsigned i=0;i<3;++i){XrXirValue next={0};receive=admission(domain,arena);
+        CHECK(xr_xir_nullable_new((XrXirType)(259+i),&some,&receive,&next)==XR_XIR_VALUE_OK);
+        xr_xir_value_drop(&some);some=next;}
+    CHECK(xr_xir_value_display_text(&some,&receive,&output)==XR_XIR_VALUE_OK);exact_text(&output,"7",1);
+    xr_xir_value_drop(&output);xr_xir_value_drop(&some);CHECK(domain->live_bytes==bytes);
+    xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);CHECK(held(context->resources)==frame);
 }
 int main(void) {
     XrXirCompileContext context={0};context.limits=xr_xir_compile_default_limits();
     CHECK(xr_compile_resources_new(&(XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true},&context.resources)==XR_COMPILE_RESOURCE_OK);
-    uint64_t frame=held(context.resources);type_controls(&context);received_nullable(&context);
+    uint64_t frame=held(context.resources);type_controls(&context);nested_nullable(&context);
     XrXirTypeNode nodes[6]={0};nodes[0]=(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64};nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING};
     for(unsigned i=2;i<6;++i)nodes[i]=(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=(XrXirType)(i==2?256:255+i)};
     XrXirTypes types={nodes,6,NULL,NULL};XrXirTypeArena *arena=NULL;CHECK(xr_xir_compile_type_arena_new(&context,&types,&arena)==XR_XIR_VALUE_OK);
-    XrXirDomain *domain=NULL;CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);uint64_t bytes=xr_xir_domain_stats(domain).live_bytes;
+    XrXirDomain *domain=NULL;CHECK(xr_xir_compile_domain_new(context.resources,1048576,&domain)==XR_XIR_VALUE_OK);uint64_t bytes=domain->live_bytes;
     XrXirValueAdmission receive=admission(domain,arena);XrXirValue values[]={{XR_XIR_I64,0,1},{XR_XIR_I64,0,2}},array={0};
     CHECK(xr_xir_array_new((XrXirType)256,values,2,&receive,&array)==XR_XIR_VALUE_OK);text_failures(domain,arena,&array);xr_xir_value_drop(&array);
-    finite_values(domain,arena);CHECK(xr_xir_domain_stats(domain).live_bytes==bytes);xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
+    finite_values(domain,arena);CHECK(domain->live_bytes==bytes);xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
     CHECK(held(context.resources)==frame);xr_compile_resources_release(context.resources);
-    puts("Typed display finite limits, forged type, actual OOM/work and request recovery PASS");return 0;
+    puts("Typed display finite limits, forged type, actual OOM and request recovery PASS");return 0;
 }

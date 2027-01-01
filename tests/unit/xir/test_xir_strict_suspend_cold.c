@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -606,7 +607,7 @@ static void cold_catalog(const char *root, const XrModuleIdentityAuthority *auth
     if (status != XR_XIR_OK) fprintf(stderr, "cold consumer %u: %s\n", (unsigned)status, diagnostic.message);
     CHECK(status == XR_XIR_OK);
     xr_xir_compile_library_catalog_free(catalog);
-    CHECK(xr_xir_compile_artifact_verify(result.checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked, NULL, NULL) == XR_XIR_OK);
     assert_promises(xr_xir_compile_artifact_module(result.checked));
     xr_xir_compile_source_result_free(&result);
     xr_compile_resources_release(receiving.resources);

@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Named re-exports borrow exactly one original declaration. */
+#include "../xir_declarations_fixture.h"
 /* Fail each allocation of a ninth item. Growth, index replacement and
  * spelling ownership must all preserve earlier aliases on the same owner. */
 static size_t named_reexport_owner(size_t fail_at) {
@@ -80,7 +81,7 @@ static void reexport_declarations(const XrXirCompileContext *compile,const XrXir
         case 8: rows[0].role=XR_XIR_TYPE_SELECT;break;
         case 9: rows[2]=rows[1]; view.type_bindings[XR_XIR_BIND_NOMINAL].count=3;break;
         }
-        CHECK(xr_xir_compile_declarations_verify(compile,&view,module->types,
+        CHECK(xir_fixture_declarations_verify(compile,&view,module->types,
             module->function_count,XR_XIR_PROGRAM,NULL)==XR_XIR_BAD_STRUCTURE);
     }
     Cancel cancellation={0,SIZE_MAX};
@@ -88,14 +89,14 @@ static void reexport_declarations(const XrXirCompileContext *compile,const XrXir
     XrCompileRequestControl control={0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     size_t live=physical_live,bytes=physical_bytes;
-    CHECK(xr_xir_compile_declarations_verify(compile,module->declarations,module->types,
+    CHECK(xir_fixture_declarations_verify(compile,module->declarations,module->types,
         module->function_count,XR_XIR_PROGRAM,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls;
     CHECK(polls>0);
     for (size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-        CHECK(xr_xir_compile_declarations_verify(compile,module->declarations,module->types,
+        CHECK(xir_fixture_declarations_verify(compile,module->declarations,module->types,
             module->function_count,XR_XIR_PROGRAM,&control)==XR_XIR_CANCELLED);
         CHECK(physical_live==live && physical_bytes==bytes);
     }

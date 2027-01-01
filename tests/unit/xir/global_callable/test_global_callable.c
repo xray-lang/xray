@@ -53,15 +53,15 @@ static void reject_changed_producers(XrXirArtifact *artifact) {
     uint32_t ordinal=contract->values[record].instruction;
     CHECK(instructions[ordinal].args[0]!=reference);instructions[ordinal].args[0]=reference;functions[caller].instructions=instructions;
     XrXirArtifact invalid=*artifact;invalid.module.functions=functions;
-    CHECK(xr_xir_compile_artifact_verify(&invalid,NULL)!=XR_XIR_OK);
+    CHECK(xir_artifact_verify(&invalid,NULL, NULL)!=XR_XIR_OK);
     xr_compile_resources_free(instructions);xr_compile_resources_free(functions);
     XrXirFunctionEffectContract *contracts=copy_bytes(owner,provenance->contracts,provenance->contract_count*sizeof(*contracts));
     XrXirEffectValue *values=copy_bytes(owner,contract->values,contract->value_count*sizeof(*values));
     values[record].declared_type=XR_XIR_I64;contracts[caller].values=values;
     XrXirProvenance changed=*provenance;changed.contracts=contracts;invalid=*artifact;invalid.module.provenance=&changed;
-    CHECK(xr_xir_compile_artifact_verify(&invalid,NULL)!=XR_XIR_OK);
+    CHECK(xir_artifact_verify(&invalid,NULL, NULL)!=XR_XIR_OK);
     xr_compile_resources_free(values);xr_compile_resources_free(contracts);
-    CHECK(held(owner)==before && xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);
+    CHECK(held(owner)==before && xir_artifact_verify(artifact,NULL, NULL)==XR_XIR_OK);
 }
 int main(void) {
     const XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
@@ -80,11 +80,11 @@ int main(void) {
     if(status!=XR_XIR_OK)fprintf(stderr,"Source%u %d:%d %s\n",status,diagnostic.line,diagnostic.column,diagnostic.message);
     CHECK(status==XR_XIR_OK && result.checked);memset(source,'!',sizeof(source));xr_compile_session_free(session);
     XrXirArtifact *artifact=result.checked;result.checked=NULL;xr_xir_compile_source_result_free(&result);
-    CHECK(xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);reject_changed_producers(artifact);
+    CHECK(xir_artifact_verify(artifact,NULL, NULL)==XR_XIR_OK);reject_changed_producers(artifact);
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(artifact,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(artifact);artifact=NULL;
     CHECK(xr_xir_compile_checked_read(&context,packet.bytes,packet.length,&artifact,NULL)==XR_XIR_OK);
-    xr_xir_compile_checked_packet_free(&packet);CHECK(xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);CHECK(xir_artifact_verify(artifact,NULL, NULL)==XR_XIR_OK);
     reject_changed_producers(artifact);xr_xir_compile_artifact_free(artifact);
     CHECK(held(context.resources)==before);xr_compile_resources_release(context.resources);
     puts("Global callable Source: 737 source bytes, retired inputs, exact packet intake and producer/advertisement refusals PASS");return 0;

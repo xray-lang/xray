@@ -32,7 +32,7 @@ typedef struct EffectModuleProjection {
 static XrXirStatus effect_module_producer(const XrXirArtifact *artifact,
     EffectModuleProjection *projection) {
     *projection = (EffectModuleProjection){.actual=artifact,.producer=artifact};
-    if (!artifact->program_final && !artifact->checked_effects) {
+    if (!artifact->checked_effects) {
         const XrXirProvenance *instance=artifact->module.provenance;
         if (!instance || instance->kind!=XR_XIR_EVIDENCE_INSTANCE || !instance->source ||
             !instance->origins || instance->count!=artifact->module.function_count ||

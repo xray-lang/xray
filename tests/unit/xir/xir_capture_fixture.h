@@ -16,6 +16,7 @@
 #include "xir/xxir_generic.h"
 #include "types/xty_pool.h"
 #include "xir_error_fixture.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool throwing) {
     XrXirType fn = (XrXirType) 256, t = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;
     XrXirCallableParameter input = {XR_XIR_STRING,0,0};
@@ -121,7 +122,7 @@ static XrXirArtifact *capture_fixture(const XrXirCompileContext *context, bool t
     const XrXirTypeNode *signature = xr_xir_callable_signature(m->types, m->functions[2].result);
     CHECK(signature && signature->flags == 0u);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL; return lowered;
 }
 #endif // XIR_CAPTURE_FIXTURE_H

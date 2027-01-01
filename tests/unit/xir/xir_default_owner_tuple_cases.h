@@ -128,7 +128,7 @@ static void default_tuple_case(bool constructor,unsigned mode) {
     for(unsigned a=0;a<4;++a)CHECK(packet32(&packet,tuple_offset+4*a)==(uint32_t)tuple[a]);
     for(unsigned a=0;a<4;++a){
         XrXirType old=tuple[a];tuple[a]=actual[(a+1)%4];
-        CHECK(xr_xir_compile_artifact_verify(derived, NULL)==XR_XIR_BAD_TYPE);tuple[a]=old;
+        CHECK(xir_artifact_verify(derived, NULL, NULL)==XR_XIR_BAD_TYPE);tuple[a]=old;
         default_tuple_u32(packet.bytes+tuple_offset+4*a,(uint32_t)actual[(a+1)%4]);
         XrSHA256Context sha;xr_sha256_init(&sha);xr_sha256_update(&sha,packet.bytes,32);
         xr_sha256_update(&sha,packet.bytes+64,packet.length-64);xr_sha256_final(&sha,packet.bytes+32);
@@ -146,9 +146,9 @@ static void default_tuple_case(bool constructor,unsigned mode) {
         default_tuple_u32(packet.bytes+tuple_offset+4*a,(uint32_t)old);
     }
     XrXirType swap=tuple[0];tuple[0]=tuple[2];tuple[2]=swap;
-    CHECK(xr_xir_compile_artifact_verify(derived, NULL)==XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(derived, NULL, NULL)==XR_XIR_BAD_TYPE);
     tuple[2]=tuple[0];tuple[0]=swap;
-    CHECK(xr_xir_compile_artifact_verify(derived, NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(derived, NULL, NULL)==XR_XIR_OK);
     default_tuple_u32(packet.bytes+tuple_offset,(uint32_t)actual[2]);
     default_tuple_u32(packet.bytes+tuple_offset+8,(uint32_t)actual[0]);
     XrSHA256Context sha;xr_sha256_init(&sha);xr_sha256_update(&sha,packet.bytes,32);

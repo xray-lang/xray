@@ -29,7 +29,7 @@ static bool sendable_task_result(const XrXirConstraintEnvironment *environment,
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+index),info);
 }
 static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *environment,
-    const XrXirTypeNode *node, const XrXirCompileContext *work,XirReadScratch *read,bool *reference) {
+    const XrXirTypeNode *node, const XrXirCompileContext *work,bool *reference) {
     *reference=false;
     const XrXirNominalTable *table = environment->types->nominals;
     if (!table || (!!table->declarations == !!table->identities) ||
@@ -70,7 +70,7 @@ static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *envi
         if (!d->fields) return XR_XIR_BAD_STRUCTURE;
         for (uint32_t f = 0; f < count; ++f) {
             XrXirStatus status = xir_type_match_read(work,&(XirTypeMatchRead){environment->types,environment->types,
-                node->nominal.arguments,arity,d->fields[f].type,node->nominal.fields[f],read,false});
+                node->nominal.arguments,arity,d->fields[f].type,node->nominal.fields[f], false});
             if (status != XR_XIR_OK) return status;
         }
     }
@@ -117,7 +117,6 @@ typedef struct SendableWalk {
     uint32_t *state;
     SendableFrame *frames;
     uint32_t depth;
-    XirReadScratch *read;
 } SendableWalk;
 static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
     XrXirType type, SendableWalk *walk,
@@ -128,7 +127,7 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
     if (node && node->kind == XR_XIR_TYPE_UNION) {
         if (!error_edge || node->parameter_count < 2 || !node->parameters) return XR_XIR_BAD_TYPE;
     } else if (error_edge) {
-        XrXirStatus status=constraint_markers(environment,type,XR_XIR_CONSTRAINT_ERROR,work,walk->read);
+        XrXirStatus status=constraint_markers(environment,type,XR_XIR_CONSTRAINT_ERROR,work);
         if (status!=XR_XIR_OK) return status;
         if (type==XR_XIR_NEVER) return XR_XIR_OK;
     }
@@ -164,7 +163,7 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
         XrXirTaskResultType info={0};
         /* Both logical arguments share this walk's active cycle state. */
         XrXirStatus status=sendable_task_result(environment,node,&info) ? XR_XIR_OK :
-            sendable_nominal_shape(environment,node,work,walk->read,&reference);
+            sendable_nominal_shape(environment,node,work,&reference);
         if (status != XR_XIR_OK) return status;
     } else if (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind == XR_XIR_TYPE_DATA_UNION) {
         if (!node->parameter_count || !node->parameters) return XR_XIR_BAD_STRUCTURE;
@@ -176,16 +175,16 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
     return XR_XIR_OK;
 }
 static XrXirStatus constraint_sendable_graph(const XrXirConstraintEnvironment *environment,
-    XrXirType type, const XrXirCompileContext *work,XirReadScratch *read) {
+    XrXirType type, const XrXirCompileContext *work) {
     const XrXirTypes *types = environment->types;
     if (!types || !types->count || !types->nodes) return XR_XIR_BAD_TYPE;
     uint64_t bytes = (uint64_t)types->count * (sizeof(SendableFrame) + sizeof(uint32_t));
     if ((types->count==UINT32_MAX) || (bytes > SIZE_MAX)) return XR_XIR_BUDGET;
     XrXirStatus status = XR_XIR_OK;
-    SendableFrame *frames = xir_read_scratch_alloc(work,read,(size_t)bytes,true,&status);
+    SendableFrame *frames = xir_compile_calloc(work, 1, (size_t)bytes, &status);
     if (!frames) return status;
     uint32_t *state = (uint32_t *)(frames + types->count);
-    SendableWalk walk={state,frames,0,read};
+    SendableWalk walk={state,frames,0};
     status = sendable_enter(environment, type, &walk, work,false);
     while (walk.depth && status == XR_XIR_OK) {
 
@@ -212,5 +211,5 @@ static XrXirStatus constraint_sendable_graph(const XrXirConstraintEnvironment *e
         }
         status = sendable_enter(environment, child, &walk, work,error_child);
     }
-    xir_read_scratch_release(read,frames); return status;
+    xr_compile_resources_free(frames); return status;
 }

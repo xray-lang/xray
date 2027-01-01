@@ -9,7 +9,7 @@
 XR_FUNC XrXirStatus xr_xir_compile_closure_placements(const XrXirArtifact *artifact,
     const XirClosurePlacement **output, uint32_t *count) {
     if (!artifact || !output || !count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirEffects *effects = artifact->program_final ? artifact->program_final : artifact->checked_effects;
+    const XrXirEffects *effects = artifact->checked_effects;
     if (!effects || !effects->checked_roots ||
         !xir_effects_context_matches(&artifact->context, effects, artifact->module.function_count))
         return XR_XIR_BAD_STAGE;

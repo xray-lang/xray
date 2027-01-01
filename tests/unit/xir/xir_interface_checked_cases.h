@@ -10,6 +10,7 @@
 #define XIR_INTERFACE_CHECKED_CASES_H
 #include "xir_construction_fixture.h"
 #include "types/xty_interface.h"
+#include "xir_lower_fixture.h"
 
 static XrXirArtifact *interface_checked_fixture(const XrXirCompileContext *context) {
     XrXirConstraint constraint = {0};
@@ -93,7 +94,7 @@ static void interface_checked_cases(void) {
         CHECK(!failed);
     }
     memset(packet.bytes,0xcc,packet.length); xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     const XrXirInterfaceTable *table = xr_xir_compile_artifact_module(decoded)->types->interfaces;
     CHECK(table && table->count == 3);
     const XrXirTypeNode *signature = xr_xir_callable_signature(
@@ -109,10 +110,10 @@ static void interface_checked_cases(void) {
     const XrXirModule *projected = xr_xir_compile_artifact_module(closed);
     CHECK(!projected->types || !projected->types->interfaces);
     CHECK(projected->provenance && projected->functions[0].instructions[0].immediate == 41);
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);lowered=NULL; xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
 }

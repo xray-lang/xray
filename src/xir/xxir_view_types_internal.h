@@ -74,12 +74,6 @@ static inline XrXirStatus xir_view_lending_value(const XrXirModule *module,const
  * actual signatures, capture bindings and every returned borrowed leaf.
  * This proves input provenance only, never moves, liveness or access authority. */
 XR_FUNC XrXirStatus xir_compile_view_return_origins_verified(const XrXirCompileContext *context,XirEffectInput input, XrXirDiagnostic *diagnostic);
-/* Requires ordinary type, structure and SSA admission. Independently checks
- * Shared/Mut owner availability after END, logical affine transfers and PHIs.
- * Shared copies retain independent owners; calls temporarily borrow inputs.
- * This grants neither root/NLL permissions nor executable move semantics. */
-XR_FUNC XrXirStatus xir_compile_view_affine_verified(const XrXirCompileContext *context,
-    const XrXirModule *module, XrXirDiagnostic *diagnostic);
 struct XrXirEffects;
 /* Solves availability with point-specific callable loans after private semantic
  * collection. Ordinary type, SSA and origin admission precedes this consumer. */

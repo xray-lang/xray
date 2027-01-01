@@ -11,6 +11,7 @@
 #include "xir_construction_fixture.h"
 #include "types/xty_constraints.h"
 #include "types/xty_nominal.h"
+#include "xir/xxir_internal.h"
 
 static XrXirStatus constraint_packet_fixture(const XrXirCompileContext *context,uint32_t markers,XrXirArtifact **output) {
     XrXirType parameter = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
@@ -45,7 +46,7 @@ static XrXirStatus constraint_packet_fixture(const XrXirCompileContext *context,
     XrXirStatus status=xir_fixture_check(context, &module, &artifact, NULL);
     if(status!=XR_XIR_OK){CHECK(!artifact);return status;}
     parameter = XR_XIR_UNIT; requirement.declaration = UINT32_MAX; constraint.markers = UINT32_MAX;
-    status=xr_xir_compile_artifact_verify(artifact,NULL);
+    status=xir_artifact_verify(artifact,NULL, NULL);
     if(status==XR_XIR_OK)*output=artifact;else xr_xir_compile_artifact_free(artifact);artifact=NULL;
     return status;
 }

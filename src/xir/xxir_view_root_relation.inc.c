@@ -17,7 +17,6 @@ typedef struct ViewRootSaved {
 typedef struct ViewRootComparison {
     XirViewRootResolver *resolver;
     ViewRootSaved *left;
-    bool disjoint;
 } ViewRootComparison;
 
 static XrXirStatus view_root_key_source(ViewRootCheck *c,ViewOriginPair *site,const XrXirInstruction **op) {
@@ -148,34 +147,4 @@ static XrXirStatus view_root_save(void *user,const XrXirCompileContext *context,
         memcpy(selection, event->selection, (size_t) selected);
     saved->event.steps=event->step_count?path:NULL;saved->event.selection=event->selection_count?selection:NULL;
     comparison->left=saved;return XR_XIR_OK;
-}
-static XrXirStatus view_root_compare(void *user,const XrXirCompileContext *context,const XrXirViewRootEvent *event) {
-    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
-    ViewRootComparison *comparison=user;
-    for (ViewRootSaved *p=comparison->left;p;p=p->next) {
-
-        bool disjoint=false;XrXirStatus status=view_root_path_pair(&comparison->resolver->check,&p->event,event,&disjoint);
-        if (status != XR_XIR_OK)
-            return status;
-        comparison->disjoint &= disjoint;
-    }
-    return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_compile_view_roots_disjoint(XirViewRootResolver *r,
-    const XirViewRootRequest *left,const XirViewRootRequest *right,bool *output,XrXirDiagnostic *diagnostic) {
-    if (output) *output=false;
-    if (!r || !left || !right || !output || left->function!=right->function) return XR_XIR_BAD_STRUCTURE;
-    if (r->busy)
-        return XR_XIR_BAD_STAGE;
-    r->busy = true;
-    ViewRootComparison comparison={r,NULL,true};XrXirStatus status=view_root_resolve(r,left,view_root_save,&comparison,NULL);
-    if (status==XR_XIR_OK) status=view_root_resolve(r,right,view_root_compare,&comparison,NULL);
-    while (comparison.left) {
-        ViewRootSaved *p=comparison.left;comparison.left=p->next;
-        XR_CHECK(r->check.reserved>=p->bytes,"saved root paths remain owned by their replay ledger");
-        r->check.reserved-=p->bytes;xr_compile_resources_free(p);
-    }
-    r->busy=false;if (status==XR_XIR_OK) *output=comparison.disjoint;
-    else if (diagnostic) {*diagnostic=r->check.location;diagnostic->status=status;}
-    return status;
 }

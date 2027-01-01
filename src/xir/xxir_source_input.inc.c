@@ -9,7 +9,6 @@
  * KEY CONCEPT:
  *   Input selection precedes the same checked construction and owned publication.
  */
-#include "xxir_source_ast_owner.h"
 #include "xxir_module_interface.h"
 
 XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const SourceContext *ctx, uint32_t declaration) {
@@ -68,19 +67,6 @@ XR_FUNC bool xir_source_interface_argument(const SourceContext *ctx, uint32_t fu
     return true;
 }
 
-typedef struct SourceInputCapture {
-    struct AstNode *ast;
-    uint32_t module;
-    SourceSemanticEnvironment *semantic;
-} SourceInputCapture;
-typedef struct SourceInstanceOperation {
-    const XirSourceInstanceRequest *request;
-    uint32_t *providers;
-} SourceInstanceOperation;
-typedef struct SourceComptimeInstancesOperation {
-    const XirSourceComptimeRequest *request;
-    XirSourceComptimeInstances *output;
-} SourceComptimeInstancesOperation;
 typedef struct SourceModuleInterfaceCapture {
     const char *const *canonical;
     size_t module_count;
@@ -97,38 +83,9 @@ typedef struct SourceInput {
     XrXirSourceText text;
     const XrModuleOverlayInput *overlays;
     size_t overlay_count;
-    bool prelude_factory;
-    SourceInputCapture *capture;
-    struct AstNode *ast;
-    const XrXirSourceAstOwner *ast_owner;
-    bool ast_input;
-    bool binding_readers;
-    bool interactive, type_query;
-    const char *module_scope;
-    const SourceHistoryUnit *history, *self;
-    const SourceInstanceOperation *instances;
-    const SourceComptimeInstancesOperation *comptime_instances;
     SourceModuleInterfaceCapture *module_interface;
-    XrFingerprint *entry_sha256;
 } SourceInput;
 
-static void source_entry_sha256(SourceContext *ctx, XrFingerprint *output) {
-    const XrModuleSpec *entry = &ctx->graph->specs[ctx->graph->entry_index];
-    if (!entry->source_text) {
-        source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "entry source bytes are unavailable");
-        return;
-    }
-    XrSHA256Context hash;
-    xr_sha256_init(&hash);
-    for (size_t offset = 0; offset < entry->source_length;) {
-        if (!source_request_poll(ctx, NULL)) return;
-        size_t count = entry->source_length - offset;
-        if (count > 4096) count = 4096;
-        xr_sha256_update(&hash, (const uint8_t *)entry->source_text + offset, count);
-        offset += count;
-    }
-    xr_sha256_final(&hash, output->bytes);
-}
 static void source_input_nul(SourceContext *ctx,const char *path,size_t line,size_t column,XrXirSourceFailure *failure) {
     if(line>INT_MAX || column>INT_MAX) {
         source_fail(ctx,NULL,XR_XIR_BUDGET,"source location is not representable");return;
@@ -173,8 +130,6 @@ static void source_syntax_collect(SourceContext *ctx) {
  * past the ones that it can go on after. */
 static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceInput input, SourceMistakes *mistakes,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    const SourceInstanceOperation *instances=input.instances;
-    const SourceComptimeInstancesOperation *comptime_instances=input.comptime_instances;
     const bool supplied = input.supplied;
     const char *logical_path = input.text.logical_path, *text = input.text.text;
     const size_t length = input.text.length, overlay_count = input.overlay_count;
@@ -185,12 +140,8 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     char *error = NULL;
     bool semantic_started = false;
     if (!request || !xir_compile_context_valid(request->context) || !request->session ||
-        (!supplied && !input.ast_input && !request->entry_path) || !request->authority ||
+        (!supplied && !request->entry_path) || !request->authority ||
         (supplied && !text) || !output || output->checked || output->snapshot ||
-        (input.ast_input && (!input.ast || overlays || overlay_count ||
-            (input.capture && (!input.ast_owner || input.ast_owner->input.program!=input.ast ||
-                input.ast_owner->resources!=request->context->resources)))) ||
-        (input.binding_readers && (!input.capture || request->linkage_kind!=XR_XIR_PROGRAM)) ||
         !xr_xir_compile_source_failure_empty(failure)) {
         source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, "source request is incomplete"); goto done;
     }
@@ -205,11 +156,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     ctx.mistakes = mistakes;
     ctx.request = xr_compile_session_request(request->session);
     if (!source_request_poll(&ctx, NULL)) goto done;
-    ctx.semantic_output=input.capture ? &input.capture->semantic : NULL;
-    ctx.binding_readers=input.binding_readers;
     ctx.call_observations=input.call_observations;
-    ctx.interactive=input.interactive;ctx.type_query=input.type_query;ctx.module_scope=input.module_scope;
-    ctx.history_input=input.history;ctx.self_unit=input.self;
     ctx.remaining_blocks = ctx.compile.limits.blocks;
     ctx.remaining_instructions = ctx.compile.limits.instructions;
     XrOsIoPolicy policy = xr_compile_io_policy(ctx.compile.resources);
@@ -251,18 +198,9 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
             if(text[i]=='\n'){++line;line_start=i+1;}
         }
         if (!source_copy_bytes(&ctx, NULL, terminated, text, length)) goto done;
-        if (input.ast_input) {
-            XrModuleSourceAstInput syntax = {request->authority, logical_path,
-                request->entry_path, terminated, input.ast};
-            module_status = xr_compile_module_graph_build_ast(ctx.graph, &syntax, &error);
-        } else {
-            module_status = xr_compile_module_graph_build_logical_source(ctx.graph,
-                request->authority, logical_path, request->entry_path, terminated, &error);
-        }
+        module_status = xr_compile_module_graph_build_logical_source(ctx.graph,
+            request->authority, logical_path, request->entry_path, terminated, &error);
         source_release_private(terminated);
-    } else if (input.ast_input) {
-        XrModuleSourceAstInput syntax = {request->authority,logical_path,request->entry_path,NULL,input.ast};
-        module_status = xr_compile_module_graph_build_ast(ctx.graph,&syntax,&error);
     } else if (resolver->overlay) {
         char *canonical = NULL, *logical = NULL; const XrModuleOverlayEntry *entry = NULL;
         module_status = xr_compile_module_identity_from_source(ctx.compile.resources,
@@ -280,8 +218,6 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     if (module_status != XR_MODULE_OK) {
         source_graph_fail(&ctx,module_status,error?error:"module graph build failed");goto done;
     }
-    if (input.prelude_factory) ctx.prelude_module=(uint32_t)ctx.graph->entry_index+1;
-    if (!source_history_input(&ctx)) goto done;
     if (!source_library_open(&ctx)) goto done;
     module_status = xr_compile_module_graph_topological_sort(ctx.graph);
     if (module_status != XR_MODULE_OK) {
@@ -290,17 +226,12 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
     if (ctx.graph->has_cycle || ctx.graph->entry_index < 0) {
         source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, error ? error : "module graph is not an acyclic source closure"); goto done;
     }
-    if(!source_repl_select_tail(&ctx))goto done;
     if (!source_request_poll(&ctx, NULL)) goto done;
     semantic_started = true;
     source_construct(&ctx, &result);
     if (!source_request_poll(&ctx, NULL)) goto done;
-    if (comptime_instances) source_comptime_instances_prepare(&ctx,result.checked,comptime_instances->request,comptime_instances->output);
-    else {
-        source_comptime_receive(&ctx, &result);
-        if (instances) source_instance_receive(&ctx,&result,instances->request,instances->providers);
-        if (ctx.diagnostic.status == XR_XIR_OK) source_check_instance_alignments(&ctx, result.checked);
-    }
+    source_comptime_receive(&ctx, &result);
+    if (ctx.diagnostic.status == XR_XIR_OK) source_check_instance_alignments(&ctx, result.checked);
 done:
     source_mistake_last(&ctx);
     /* A comptime receiver has already copied the complete final query from its
@@ -308,12 +239,9 @@ done:
     if (input.validation_only) {
         if (ctx.diagnostic.status == XR_XIR_OK && (!ctx.query_ready || !result.checked))
             source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, "source validation has no complete checked result");
-    } else if (!comptime_instances && !result.snapshot) {
+    } else if (!result.snapshot) {
         source_query_publish(&ctx, &result);
     }
-    XrFingerprint entry_sha256 = {0};
-    if (input.entry_sha256 && ctx.diagnostic.status == XR_XIR_OK)
-        source_entry_sha256(&ctx, &entry_sha256);
     if (input.module_interface && ctx.diagnostic.status == XR_XIR_OK) {
         SourceModuleInterfaceCapture *capture = input.module_interface;
         size_t count = capture->module_count;
@@ -340,15 +268,6 @@ done:
         *failure=owned;
         module->source_path = NULL;
     }
-    if (ctx.diagnostic.status == XR_XIR_OK && input.capture) {
-        if (!input.capture->semantic) source_fail(&ctx,NULL,XR_XIR_BAD_STRUCTURE,"final Source semantic environment is missing");
-        else {
-            input.capture->module=(uint32_t)ctx.graph->entry_index;
-            input.capture->ast=ctx.graph->specs[ctx.graph->entry_index].ast;
-            input.capture->semantic->graph=ctx.graph;
-            ctx.graph->compiler_session=NULL;ctx.graph->resolver=NULL;ctx.graph=NULL;
-        }
-    }
     /* A failed entry phase owns every root before graph/AST teardown. Other
      * producers contribute one immediate fact to that same report family. */
     XrFrontendReport *report=ctx.report?ctx.report:xr_hir_items_take_report(ctx.items);ctx.report=NULL;
@@ -374,19 +293,12 @@ done:
     while (ctx.memory) { SourceMemory *next = ctx.memory->next; xr_compile_resources_free(ctx.memory); ctx.memory = next; }
     source_tree_free(ctx.tree);
     xr_compile_module_graph_free(ctx.graph); xr_compile_module_resolver_free(resolver);
-    if (ctx.diagnostic.status == XR_XIR_OK && !comptime_instances) {
-        *output = result;
-        if (input.entry_sha256) *input.entry_sha256 = entry_sha256;
-    } else xr_xir_compile_source_result_free(&result);
+    if (ctx.diagnostic.status == XR_XIR_OK) *output = result;
+    else xr_xir_compile_source_result_free(&result);
     if (diagnostic) *diagnostic = ctx.diagnostic;
     return ctx.diagnostic.status;
 }
 
-/* A question about one text, or about a part of the program, ends at the first failure. */
-static bool source_check_collects(const SourceInput *input, const XrXirSourceFailure *failure) {
-    return failure && !input->instances && !input->comptime_instances && !input->type_query && !input->history &&
-        !input->self && !input->interactive;
-}
 /* The request is over, whatever the program is like. A limit of the program is
  * not among these: what was found before it stays the answer. */
 static bool source_request_ended(XrXirStatus status) {
@@ -398,12 +310,9 @@ static bool source_request_ended(XrXirStatus status) {
 static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceInput input,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
     SourceMistakes mistakes = {0};
-    XrXirStatus status = source_check_once(request, input, source_check_collects(&input, failure) ? &mistakes : NULL,
+    XrXirStatus status = source_check_once(request, input, failure ? &mistakes : NULL,
         output, diagnostic, failure);
-    input.capture = NULL;
-    input.entry_sha256 = NULL;
     input.module_interface = NULL;
-    input.binding_readers = false;
     for (uint32_t c = 1; mistakes.again && c < SOURCE_MISTAKE_CONSTRUCTIONS; ++c) {
         XrXirSourceResult unused = {0};
         XrXirSourceFailure repeated = {0};
@@ -448,16 +357,6 @@ XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest 
     return status;
 }
 
-XR_FUNC XrXirStatus xr_xir_compile_source_validate(const XrXirSourceRequest *request,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    return xr_xir_compile_source_project_file(request, NULL, NULL, NULL, diagnostic, failure);
-}
-XR_FUNC XrXirStatus xr_xir_compile_source_check_entry_sha256(const XrXirSourceRequest *request,
-    XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure,
-    XrFingerprint *sha256) {
-    if (!sha256) return XR_XIR_BAD_STRUCTURE;
-    return source_check_input(request, (SourceInput){.entry_sha256=sha256}, output, diagnostic, failure);
-}
 XrXirStatus xr_xir_compile_source_check_text(const XrXirSourceRequest *request,
     const XrXirSourceText *text,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
@@ -465,23 +364,6 @@ XrXirStatus xr_xir_compile_source_check_text(const XrXirSourceRequest *request,
     return source_check_input(request, input, output, diagnostic, failure);
 }
 
-XrXirStatus xr_xir_compile_source_check_ast(const XrXirSourceRequest *request,
-    const XrXirSourceAst *syntax, XrXirSourceResult *output,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    if (!syntax || !syntax->program) {
-        if (diagnostic) *diagnostic = (XrXirSourceDiagnostic){.status=XR_XIR_BAD_STRUCTURE};
-        return XR_XIR_BAD_STRUCTURE;
-    }
-    SourceInput input = {.supplied=syntax->source.text!=NULL, .text=syntax->source, .ast=syntax->program, .ast_input=true};
-    return source_check_input(request, input, output, diagnostic, failure);
-}
-
-XrXirStatus xr_xir_compile_source_check_overlay(const XrXirSourceRequest *request,
-    const XrModuleOverlayInput *overlays, size_t count, XrXirSourceResult *output,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    SourceInput input = {.overlays=overlays, .overlay_count=count};
-    return source_check_input(request, input, output, diagnostic, failure);
-}
 
 static XrXirStatus source_module_fingerprints(const XrXirSourceRequest *request,
     const XrModuleOverlayInput *overlays, size_t count, const char *const *canonical, size_t module_count,
@@ -523,89 +405,3 @@ XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRe
         .overlay_count=request->overlay_count,.native_package=request->native_package};
     return source_check_input(request ? request->entry : NULL, input, output, diagnostic, failure);
 }
-
-XR_FUNC void xr_xir_compile_source_instance_constants_free(XirSourceInstanceConstants *result) {
-    if (!result) return;
-    xr_xir_compile_source_result_free(&result->source);
-    xr_compile_resources_free(result->functions);*result=(XirSourceInstanceConstants){0};
-}
-XR_FUNC XrXirStatus xr_xir_compile_source_instance_constants(const XirSourceInstanceRequest *request,
-    XirSourceInstanceConstants *output,XrXirSourceDiagnostic *diagnostic) {
-    if (!request || !request->source || !xir_compile_context_valid(request->source->context) ||
-        !request->selections || !request->count || request->count>request->source->context->limits.functions ||
-        (request->text && (request->overlays || request->overlay_count)) ||
-        !output || output->source.checked || output->source.snapshot || output->functions || output->count ||
-        request->limits.steps>XR_XIR_CTFE_MAX_STEPS || request->limits.frame_bytes>XR_XIR_CTFE_MAX_FRAME_BYTES ||
-        request->limits.output_bytes>XR_XIR_CTFE_MAX_OUTPUT_BYTES || request->call_depth>XR_XIR_CTFE_MAX_CALL_DEPTH) {
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=XR_XIR_BAD_STRUCTURE};
-        return XR_XIR_BAD_STRUCTURE;
-    }
-    if (!xr_xir_target_is_host(&request->target) ||
-        !xr_xir_target_equal(&request->target,&request->source->target)) {
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=XR_XIR_UNSUPPORTED};
-        return XR_XIR_UNSUPPORTED;
-    }
-    XirSourceInstanceConstants result={0};XrXirStatus status=XR_XIR_OK;
-    uint64_t bytes=(uint64_t)request->count*sizeof(*result.functions);
-    if (bytes>SIZE_MAX) {
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=XR_XIR_BUDGET};
-        return XR_XIR_BUDGET;
-    }
-    result.functions=xir_compile_calloc(request->source->context,request->count,sizeof(*result.functions),&status);
-    if (!result.functions) {
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=status};
-        return status;
-    }
-    SourceInstanceOperation operation={request,result.functions};
-    SourceInput input={.supplied=request->text!=NULL,.text=request->text?*request->text:(XrXirSourceText){0},
-        .overlays=request->overlays,.overlay_count=request->overlay_count,.instances=&operation};
-    status=source_check_input(request->source,input,&result.source,diagnostic,NULL);
-
-    if (status!=XR_XIR_OK) {
-        xr_xir_compile_source_instance_constants_free(&result);
-        if (diagnostic) diagnostic->status=status;
-        return status;
-    }
-    result.count=request->count;*output=result;return XR_XIR_OK;
-}
-
-XR_FUNC XrXirStatus xr_xir_compile_prelude_library(const XrXirCompileContext *context,
-    XrXirSourceResult *output,XrXirSourceDiagnostic *diagnostic) {
-    if (!xir_compile_context_valid(context) || !output || output->checked || output->snapshot) {
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=XR_XIR_BAD_STRUCTURE};
-        return XR_XIR_BAD_STRUCTURE;
-    }
-    XrCompilerSession *session=NULL;
-    XrCompileResourceStatus opened=xr_compile_session_new(context->resources,&session);
-    if (opened!=XR_COMPILE_RESOURCE_OK) {
-        XrXirStatus status=xir_compile_resource_status(opened);
-        if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=status};
-        return status;
-    }
-    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_STDLIB,"prelude",NULL};
-    XrXirSourceRequest request={session,NULL,&authority,context,NULL,NULL,XR_XIR_LIBRARY,NULL, xr_xir_target_host()};
-    size_t length=0;
-    while (true) {
-
-        if (!xir_prelude_source.text[length]) break;
-        if (length==SIZE_MAX-1) {
-            xr_compile_session_free(session);
-            if (diagnostic) *diagnostic=(XrXirSourceDiagnostic){.status=XR_XIR_BUDGET};
-            return XR_XIR_BUDGET;
-        }
-        ++length;
-    }
-    SourceInput input={.supplied=true,.text={XIR_PRELUDE_LOGICAL,xir_prelude_source.text,length},.prelude_factory=true};
-    XrXirSourceResult result={0};
-    XrXirStatus status=source_check_input(&request,input,&result,diagnostic,NULL);
-    if (status==XR_XIR_OK) {
-        bool admitted=false;
-        status=library_prelude_module(xr_xir_compile_artifact_module(result.checked),0,&admitted,NULL);
-        if (status==XR_XIR_OK && !admitted) status=XR_XIR_BAD_STRUCTURE;
-    }
-    if (diagnostic) diagnostic->status=status;
-    xr_compile_session_free(session);
-    if (status==XR_XIR_OK) { *output=result; return status; }
-    xr_xir_compile_source_result_free(&result); return status;
-}
-#include "xxir_source_comptime_instances_input.inc.c"

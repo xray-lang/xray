@@ -30,7 +30,6 @@ static XrXirStatus layout_control_poll(XrCompileRequestControl *control) {
 
 #include "xxir_layout_input.inc.c"
 
-
 static XrXirStatus layout_function_bounds(const XrXirModule *module) {
     for (uint32_t f = 0; f < module->function_count; ++f) {
 
@@ -221,29 +220,6 @@ static XrXirStatus function_layout(const LayoutInputRequest *request,uint32_t in
     } else if (!layout_equal(layout->result, result) || layout->frame_bytes != bytes ||
                layout->owned_count != owned || layout->outgoing_count != outgoing || layout->path_count != paths) {
         return XR_XIR_BAD_LAYOUT;
-    }
-    return XR_XIR_OK;
-}
-
-XrXirStatus xr_xir_compile_layout_build(XrXirArtifact *artifact, XrCompileRequestControl *control) {
-    XrXirStatus allocation_status = XR_XIR_OK;
-    if (!artifact) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext compile_state = artifact->context;
-    XrXirCompileContext *budget = &compile_state;
-    XrXirStatus status = layout_structure(&artifact->module, budget, control);
-    if (status != XR_XIR_OK)
-        return status;
-    artifact->layouts = xir_compile_calloc(&artifact->context, artifact->module.function_count, sizeof(*artifact->layouts), &allocation_status);
-    if (!artifact->layouts)
-        return allocation_status;
-    XirLayoutInput input=layout_raw_input(&artifact->module);
-    LayoutInputRequest request={budget,&input,&artifact->target,control};
-    for (uint32_t f = 0; f < artifact->module.function_count; ++f) {
-        status=layout_control_poll(control);
-        if (status!=XR_XIR_OK) return status;
-        status = function_layout(&request,f,&artifact->layouts[f],true);
-        if (status != XR_XIR_OK)
-            return status;
     }
     return XR_XIR_OK;
 }

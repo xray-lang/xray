@@ -8,6 +8,7 @@
  */
 #ifndef XIR_EFFECT_MODULE_ORDER_CASES_H
 #define XIR_EFFECT_MODULE_ORDER_CASES_H
+#include "xir_effect_fixture.h"
 
 /* Component numbers are assigned at closure. Every equation, including
  * unused results and private helpers, belongs to the module that closes it. */
@@ -79,7 +80,7 @@ static void module_stage_projection(XrXirEffects *effects) {
     row->bits = NULL;
     CHECK(!effect_checked_root_row(roots, 4));
     row->bits = bits;
-    CHECK(xr_xir_effects_read(effects, 4).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_effect_read(&effect_context, effects, 4).status == XR_XIR_BAD_STRUCTURE);
     if (attempts != before) fprintf(stderr, "module projection allocations: %zu\n", attempts - before);
     CHECK(attempts == before);
 }
@@ -125,12 +126,8 @@ static void module_projection(const XrXirModule *module, EffectCheckedRoots *roo
     CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_BAD_STRUCTURE);
     CHECK(effects.outcomes_owner == &owner && !effects.final_outcomes);
     summary->functions++;
-    CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
-    XrXirEffectWitness pending_witness = {XR_XIR_EFFECT_CAUSE_CALL, 3, 1, 2};
-    CHECK(effect_read_final(&effects, 4, &control, &pending_witness) == XR_XIR_BAD_STRUCTURE);
-    CHECK(control.may_suspend && control.suspend_conditional &&
-        pending_witness.cause == XR_XIR_EFFECT_CAUSE_CALL && pending_witness.instruction == 3 &&
-        pending_witness.callee == 1 && pending_witness.distance == 2);
+    CHECK(effect_read_final(&effects, 4, &control) == XR_XIR_BAD_STRUCTURE);
+    CHECK(control.may_suspend && control.suspend_conditional);
     const EffectCheckNode *first = effect_declaration_body(&effect_context, &effects, 4, NULL);
     const EffectCheckNode *second = effect_declaration_body(&effect_context, &effects, 5, NULL);
     CHECK(first && first->task_creation);
@@ -141,7 +138,7 @@ static void module_projection(const XrXirModule *module, EffectCheckedRoots *roo
     CHECK(steps == 4);
     CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_OK);
     summary->resources = NULL;
-    CHECK(xr_xir_effects_read(&effects, 0).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_effect_read(&effect_context, &effects, 0).status == XR_XIR_BAD_STRUCTURE);
     CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &control, NULL) == XR_XIR_BAD_STRUCTURE);
     CHECK(control.may_suspend && control.suspend_conditional);
     CHECK(xir_effects_suspend_trace(&effects, 0, 0, module_suspend_step, &steps, NULL) == XR_XIR_BAD_STRUCTURE);
@@ -154,19 +151,13 @@ static void module_projection(const XrXirModule *module, EffectCheckedRoots *roo
     steps = 0;
     CHECK(xir_effects_suspend_trace(&effects, 0, 0, module_suspend_step, &steps, NULL) == XR_XIR_OK);
     CHECK(steps == 4);
-    XrXirEffectFacts caller = xr_xir_effects_read(&effects, 1), quiet = xr_xir_effects_read(&effects, 4);
+    XirEffectRead caller = xir_fixture_effect_read(&effect_context, &effects, 1);
+    XirEffectRead quiet = xir_fixture_effect_read(&effect_context, &effects, 4);
     CHECK(caller.status == XR_XIR_OK && caller.control.may_suspend && caller.suspend_witness.callee == 2);
     CHECK(quiet.status == XR_XIR_OK && !quiet.control.may_suspend);
-    CHECK(effect_read_final(&effects, 1, NULL, &pending_witness) == XR_XIR_BAD_STRUCTURE);
-    CHECK(pending_witness.cause == XR_XIR_EFFECT_CAUSE_CALL && pending_witness.instruction == 3 &&
-        pending_witness.callee == 1 && pending_witness.distance == 2);
-    CHECK(effect_read_final(&effects, 1, &control, &pending_witness) == XR_XIR_OK);
+    CHECK(effect_read_final(&effects, 1, &control) == XR_XIR_OK);
     CHECK(control.may_suspend == caller.control.may_suspend && control.suspend_conditional == caller.control.suspend_conditional);
-    CHECK(pending_witness.cause == caller.suspend_witness.cause &&
-        pending_witness.instruction == caller.suspend_witness.instruction &&
-        pending_witness.callee == caller.suspend_witness.callee &&
-        pending_witness.distance == caller.suspend_witness.distance);
-    CHECK(effect_read_final(&effects, 4, &control, NULL) == XR_XIR_OK);
+    CHECK(effect_read_final(&effects, 4, &control) == XR_XIR_OK);
     CHECK(control.may_suspend == quiet.control.may_suspend && control.suspend_conditional == quiet.control.suspend_conditional);
     /* Even a node of the same function cannot stand for its root. The last
      * case preserves the index but makes twice the value count wrap at 32 bits. */
@@ -176,13 +167,11 @@ static void module_projection(const XrXirModule *module, EffectCheckedRoots *roo
     for (size_t i = 0; i < sizeof(wrong) / sizeof(*wrong); ++i) {
         row->root = wrong[i];
         if (wrong[i] == saved) row->values = values | (UINT32_C(1) << 31);
-        CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_fixture_effect_read(&effect_context, &effects, 4).status == XR_XIR_BAD_STRUCTURE);
         control = (XrXirFunctionEffects){true, true};
         XrXirEffectWitness witness = {XR_XIR_EFFECT_CAUSE_CALL, 3, 1, 2};
-        CHECK(effect_read_final(&effects, 4, &control, &witness) == XR_XIR_BAD_STRUCTURE);
-        CHECK(control.may_suspend && control.suspend_conditional &&
-            witness.cause == XR_XIR_EFFECT_CAUSE_CALL && witness.instruction == 3 &&
-            witness.callee == 1 && witness.distance == 2);
+        CHECK(effect_read_final(&effects, 4, &control) == XR_XIR_BAD_STRUCTURE);
+        CHECK(control.may_suspend && control.suspend_conditional);
         CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &control, &witness) == XR_XIR_BAD_STRUCTURE);
         CHECK(control.may_suspend && control.suspend_conditional &&
             witness.cause == XR_XIR_EFFECT_CAUSE_CALL &&

@@ -21,7 +21,7 @@ static bool effect_iterator_pull_sync(const XrXirArtifact *artifact, uint32_t fu
     if (effect_module_producer(artifact, &projection) != XR_XIR_OK ||
         effect_module_export_function(&projection, function, &origin) != XR_XIR_OK) return false;
     const XrXirArtifact *producer = projection.producer;
-    const XrXirEffects *effects = producer->program_final ? producer->program_final : producer->checked_effects;
+    const XrXirEffects *effects = producer->checked_effects;
     if (!effects || !effect_final_outcomes(effects) || !effects->checked_roots ||
         !xir_effects_context_matches(&producer->context, effects, producer->module.function_count)) return false;
     const EffectCheckedRoots *roots = effects->checked_roots;

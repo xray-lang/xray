@@ -2,6 +2,7 @@
 #include "../fault_points.h"
 #include "types/xcompile_memory.h"
 #include "xir/xxir_checked.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_ctfe.h"
 #include "xir/xxir_fixed_array.h"
 #include "base/xsha256.h"
@@ -12,7 +13,7 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
-#include "xir/xxir_source_generation.h"
+#include "xir/xxir_source.h"
 #include "xir/xxir_source_query_internal.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_view_types_internal.h"
@@ -25,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir_lower_fixture.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #include "xir_source_compile_owner.h"
 
@@ -135,11 +137,6 @@ static void text_access_scope(const XrXirCompileContext *context,XirEffectInput 
         CHECK(xir_compile_view_may_owned_function_scoped(context,module,resolver,f,NULL,NULL,NULL)==XR_XIR_OK);
         CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     }
-    size_t scoped=source_fixture_compile_attempts-first;
-    first=source_fixture_compile_attempts;
-    CHECK(xir_compile_view_may_owned_verified(context,module,NULL,NULL,NULL)==XR_XIR_OK);
-    CHECK(source_fixture_compile_attempts-first==scoped+1);
-    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     xir_compile_view_root_resolver_free(resolver);
 }
 /* Access must borrow the same ledger as the checked effects. Replay all
@@ -194,15 +191,15 @@ static void text_access_graph(const XrXirCompileContext *context,XirEffectInput 
     text_access_scope(context,input);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
 }
-/* A pointer producer needs a graph but no concrete slice scratch. Compare
- * the exact graph admission boundary with the independent resolver. */
+/* A pointer producer needs a graph but no concrete slice scratch: below the
+ * exact frame of the graph, access is refused as well. */
 static void text_pointer_graph_budget(const XrXirSourceRequest *request) {
     static const char source[]="fn use()->MutPtr<u8> {return MutPtr<u8>.null()}\nprint(1)\n";
     XrXirSourceResult result={0};
     CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
     XrXirCompileContext context=*xr_xir_compile_artifact_context(result.checked);
     const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
-    XirEffectInput input={module,NULL,NULL};
+    XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),NULL};
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     uint64_t low=1,high=context.limits.frame_bytes;
     while (low<high) {
@@ -217,11 +214,8 @@ static void text_pointer_graph_budget(const XrXirSourceRequest *request) {
     }
     CHECK(low>1);
     context.limits.frame_bytes=low-1;
-    XrXirDiagnostic diagnostic={0};
-    CHECK(xir_compile_view_access_verified(&context,module,&diagnostic)==XR_XIR_BUDGET);
-    CHECK(diagnostic.status==XR_XIR_BUDGET && diagnostic.function==UINT32_MAX &&
-        diagnostic.block==UINT32_MAX && diagnostic.instruction==UINT32_MAX &&
-        diagnostic.reason==XR_XIR_DIAGNOSTIC_NONE);
+    CHECK(xir_compile_view_cell_access_verified_input(&context,input,result.checked->checked_effects,NULL)==
+        XR_XIR_BUDGET);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
@@ -336,119 +330,6 @@ static void script_slot_order(const XrXirSourceResult *result, const char *path)
         CHECK(row->slot == i && row->name_length == strlen(names[i]));
         CHECK(!memcmp(row->name, names[i], row->name_length));
     }
-}
-
-/* Roots belong to the history. Only a real accessor grants a later
- * input permission to read mutable storage in the birth module. */
-static void generation_binding_lifetime(bool readers) {
-    XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
-    XrCompileResourceLimits limits = text_limits();
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
-    XrXirSourceGenerationConfig config = {.context = context, .namespace_id = "binding-lifetime"};
-    XrXirSourceGenerations *history = NULL;
-    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    static const char first[] = "const folded=4\nvar count=1\nconst alias=folded\n"
-        "const width:i8=2\nvar narrow:i16=3\nvar ratio:f64=1.25\nvar letter:rune='A'\n"
-        "var pair:[i64;2]=[2,3]\nvar choice:string|i64=1\n"
-        "const flag=Atomic(true)\nconst ratioBox=Atomic(1.25)\n"
-        "fn word()->string{return \"ready\"}\nfn valid()->bool{return true}\n"
-        "const ticket=go word()\nconst other=go valid()\n"
-        "struct Item{label:string}\nvar records:[Item;2]=[Item{label:\"a\"},Item{label:\"b\"}]\n"
-        "fn read()->i64{return folded}\nprint(read())\n";
-    static const char later[] = "print(folded,read(),alias,width)\n";
-    static const char dynamic[] = "print(folded,read(),count,alias)\n"
-        "fn nested()->fn()->i16{return () => narrow}\n"
-        "narrow=5\nratio=3.5\nletter='界'\npair=[5,6]\nchoice=\"changed\"\n"
-        "print(nested()(),ratio,letter,pair[1],choice is string)\n"
-        "const savedFlag:Atomic<bool> = flag\nconst savedRatio:Atomic<f64> = ratioBox\n"
-        "print(await ticket,await other,records[0].label)\n";
-    XrXirSourceDiagnostic diagnostic = {0};
-    uint64_t birth = 0, serial = 0;
-    XrXirSourceText input = {NULL, first, sizeof(first) - 1};
-    XrXirStatus (*prepare)(XrXirSourceGenerations *, const XrXirSourceText *, uint64_t *, XrXirSourceDiagnostic *) =
-        readers ? xr_xir_compile_source_generation_prepare_bindings : xr_xir_compile_source_generation_prepare;
-    CHECK(prepare(history, &input, &birth, &diagnostic) == XR_XIR_OK);
-    CHECK(xr_xir_compile_source_generation_publish(history, birth) == XR_XIR_OK);
-    input = readers ? (XrXirSourceText){NULL, dynamic, sizeof(dynamic) - 1} :
-        (XrXirSourceText){NULL, later, sizeof(later) - 1};
-    CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_OK);
-    CHECK(xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
-    if (!readers) {
-        input = (XrXirSourceText){NULL, dynamic, sizeof(dynamic) - 1};
-        serial = 0;
-        CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_BAD_TYPE);
-        CHECK(!serial && strstr(diagnostic.message, "foreign binding accessor"));
-    }
-    /* A failed transfer cannot publish an uninitialized module slot. */
-    static const char moved[] = "var text=\"value\"\nfn take(s:move string){}\ntake(move text)\n";
-    input = (XrXirSourceText){NULL, moved, sizeof(moved) - 1};
-    serial = 0;
-    CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_BAD_TYPE);
-    CHECK(!serial && strstr(diagnostic.message, "E0397"));
-    XrXirSourceGenerationBinding missing = {0};
-    CHECK(xr_xir_compile_source_generation_lookup(history, "text", &missing) == XR_XIR_BAD_STRUCTURE);
-    static const char *const names[] = {"folded", "count", "alias"};
-    for (uint32_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
-        XrXirSourceGenerationBinding binding = {0};
-        CHECK(xr_xir_compile_source_generation_lookup(history, names[i], &binding) == XR_XIR_OK);
-        CHECK(binding.generation == birth);
-        XrXirSourceGenerationDefinition definition = {0};
-        CHECK(xr_xir_compile_source_generation_definition(history, binding.generation, names[i], &definition) == XR_XIR_OK);
-        CHECK(definition.kind == XR_XIR_SOURCE_DEFINITION_BINDING && definition.ordinal == i);
-        CHECK(definition.logical_type == XR_XIR_I64 && definition.mutable == (i == 1));
-        CHECK((definition.reader != UINT32_MAX) == readers);
-        CHECK((definition.writer != UINT32_MAX) == (readers && definition.mutable));
-    }
-    xr_xir_compile_source_generations_free(history);
-    xr_compile_resources_release(context.resources);
-    text_physical_zero();
-}
-
-/* A native parameter can name a prelude declaration the reader never spells.
- * Reusing that declaration does not let a later input redeclare it. */
-static void generation_native_receiver(void) {
-    XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
-    XrCompileResourceLimits limits = text_limits();
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
-    XrXirSourceGenerationConfig config = {.context = context, .namespace_id = "native-receiver"};
-    XrXirSourceGenerations *history = NULL;
-    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    static const struct {
-        const char *source;
-        XrXirStatus status;
-        const char *message;
-    } steps[] = {
-        {"const count=Atomic(1)\nvar flag=Atomic(true)\n", XR_XIR_OK, NULL},
-        {"const saved=count\nprint(flag.load())\n", XR_XIR_OK, NULL},
-        {"fn nested()->fn()->i64{return ()=>saved.load()}\nprint(nested()())\n", XR_XIR_OK, NULL},
-        {"enum Ordering { SeqCst }\n", XR_XIR_BAD_STRUCTURE, "E0350"},
-        {"struct Utf8Error {x:i64}\n", XR_XIR_BAD_STRUCTURE, "E0350"},
-        {"print(count.load(Ordering.Release))\n", XR_XIR_BAD_TYPE, "ordering that releases"},
-        {"print(flag.load(true))\n", XR_XIR_BAD_TYPE, "E0352"},
-        {"print(count.toggle())\n", XR_XIR_BAD_TYPE, "definition-context constraint"},
-        {"flag.add(true)\n", XR_XIR_BAD_TYPE, "definition-context constraint"},
-        {"print(saved.swap(2),flag.toggle())\n", XR_XIR_OK, NULL},
-        {"const count=Atomic(1.25)\n", XR_XIR_OK, NULL},
-        {"print(count.load()+2.0,saved.load(Ordering.SeqCst))\n", XR_XIR_OK, NULL}
-    };
-    uint64_t parent = 0;
-    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
-        XrXirSourceText input = {NULL, steps[i].source, strlen(steps[i].source)};
-        XrXirSourceDiagnostic diagnostic = {0};
-        uint64_t serial = 0;
-        CHECK(xr_xir_compile_source_generation_prepare_bindings(history, &input, &serial, &diagnostic) == steps[i].status);
-        if (steps[i].message) {
-            CHECK(!serial && diagnostic.line == 1 && strstr(diagnostic.message, steps[i].message));
-            continue;
-        }
-        XrXirSourceGenerationView view = {0};
-        CHECK(xr_xir_compile_source_generation_view(history, serial, &view) == XR_XIR_OK && view.parent == parent);
-        CHECK(xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
-        parent = serial;
-    }
-    xr_xir_compile_source_generations_free(history);
-    xr_compile_resources_release(context.resources);
-    text_physical_zero();
 }
 
 /* Only the runtime binding belongs to the published slot table. */
@@ -860,56 +741,31 @@ static void text_rejections(const XrXirSourceRequest *request) {
         CHECK(!result.checked && !result.snapshot); text_physical_zero();
     }
 }
-static void fixed_receiving(const XrXirSourceRequest *request) {
+/* The logical bytes of a fixed array count against the limit of the result,
+ * and the value outlives the program that made it. */
+static void fixed_result(const XrXirSourceRequest *request) {
     static const char text[] =
-        "fn table()->[i64;3]{return [-9223372036854775808,-1,7]}\n"
-        "fn keep(a:[i64;3])->[i64;3]{return a}\n"
-        "fn unsignedTable(a:[u64;3])->[u64;3]{return a}\n"
-        "fn shorter(a:[i64;2])->[i64;2]{return a}\n"
-        "print(keep(table())[0])\nprint(unsignedTable([1;3])[0])\nprint(shorter([1;2])[0])\n";
+        "fn table()->[i64;3]{return [-9223372036854775808,-1,7]}\nprint(table()[0])\n";
     XrXirSourceResult source={0};
     CHECK(text_check(request,"root.xr",text,sizeof(text)-1,text_limits(),&source)==XR_XIR_OK);
-    XrXirArtifact *closed=NULL,*lowered=NULL;
+    XrXirArtifact *closed=NULL;
     CHECK(xr_xir_compile_specialize(source.checked,&closed,NULL,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&source);
-    XrXirCheckedPacket packet={0};
-    CHECK(xr_xir_compile_checked_write(closed,&packet,NULL)==XR_XIR_OK);
-    XrXirCtfeCallRequest call={.evaluation={.target=XR_XIR_HOST_TARGET,
-        .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,23}},.call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
-    xr_sha256(packet.bytes,packet.length,call.evaluation.checked_identity);
-    xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_lower(closed,&call.evaluation.target,NULL,&lowered,NULL)==XR_XIR_OK);
+    uint32_t f=0;
+    while (f<closed->module.function_count && (closed->module.functions[f].name_length!=5 ||
+        memcmp(closed->module.functions[f].name,"table",5))) ++f;
+    CHECK(f<closed->module.function_count);
+    XirFixtureEvaluation evaluation={0};
+    CHECK(xir_fixture_evaluation_new(closed,f,&evaluation)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
-    call.evaluation.artifact=lowered;
-    const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
-    const char *names[]={"table","keep","unsignedTable","shorter"};
-    XrXirValue table={0},received={0};
-    for (unsigned i=0;i<4;++i) {
-        uint32_t f=0;
-        for (;f<module->function_count;++f)
-            if (module->functions[f].name_length==strlen(names[i]) &&
-                !memcmp(module->functions[f].name,names[i],strlen(names[i]))) break;
-        CHECK(f<module->function_count);
-        call.evaluation.function=f;
-        if (!i) {
-            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OUTPUT_LIMIT && !table.type && !table.payload);
-            call.evaluation.limits.output_bytes=24;
-            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OK);
-            call.evaluation.arguments=&table;call.evaluation.argument_count=1;
-        } else if (i==1) {
-            CHECK(xr_xir_compile_ctfe_calls(&call,&received)==XR_XIR_CTFE_OK);
-            CHECK(received.payload!=table.payload && xr_xir_value_arena(&received)!=xr_xir_value_arena(&table));
-        } else {
-            XrXirValue invalid={0};
-            CHECK(xr_xir_compile_ctfe_calls(&call,&invalid)==XR_XIR_CTFE_BAD_ARGUMENT && !invalid.type && !invalid.payload);
-        }
-    }
-    xr_xir_value_drop(&table);
-    xr_xir_compile_artifact_free(lowered);
+    XrXirValue table={0};
+    CHECK(xir_fixture_evaluate(&evaluation,23,&table)==XR_XIR_CTFE_OUTPUT_LIMIT && !table.type && !table.payload);
+    CHECK(xir_fixture_evaluate(&evaluation,24,&table)==XR_XIR_CTFE_OK);
+    xir_fixture_evaluation_free(&evaluation);
     XrXirValue lane={0};
-    CHECK(xr_xir_fixed_array_get(&received,0,&lane,NULL)==XR_XIR_VALUE_OK &&
+    CHECK(xr_xir_fixed_array_get(&table,0,&lane,NULL)==XR_XIR_VALUE_OK &&
         lane.type==XR_XIR_I64 && lane.payload==INT64_MIN);
-    xr_xir_value_drop(&lane);xr_xir_value_drop(&received);text_physical_zero();
+    xr_xir_value_drop(&lane);xr_xir_value_drop(&table);text_physical_zero();
 }
 static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     CHECK(path && result->checked && result->snapshot);
@@ -1759,7 +1615,7 @@ static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     CHECK(xr_xir_compile_construction_new_v6(context,built.types,&spec,
         xr_xir_compile_construction_slots(original),&construction,NULL) == XR_XIR_OK);
     XrXirArtifact *unresolved = NULL, *evaluation = NULL;
-    CHECK(xr_xir_compile_check_v2(context,&built,construction,&unresolved,NULL) == XR_XIR_OK);
+    CHECK(xir_check(context,&built,construction,&unresolved,NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_construction_free(construction);
     XirComptimePending *pending = NULL;
     CHECK(xr_xir_compile_comptime_pending(unresolved,&pending,NULL,NULL) == XR_XIR_OK && pending);
@@ -1784,7 +1640,7 @@ static void class_method_index_evaluation(const XrXirSourceRequest *request) {
 static void timeout_shape(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     XrXirEffects *effects = NULL;
-    CHECK(module && xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
+    CHECK(module && xir_fixture_effects(artifact, &effects) == XR_XIR_OK);
     unsigned waits = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *body = &module->functions[f];
@@ -1801,7 +1657,7 @@ static void timeout_shape(const XrXirArtifact *artifact) {
             CHECK(done->op == XR_XIR_TASK_AWAIT && done->args[0] == wait->args[0]);
             const XrXirTypeNode *task = xr_xir_type_node(module->types, xr_xir_operand_type(body, wait->args[0]));
             CHECK(task && task->kind == XR_XIR_TYPE_TASK);
-            CHECK(xr_xir_effects_read(effects, f).control.may_suspend);
+            CHECK(xir_fixture_effect_read(&artifact->context, effects, f).control.may_suspend);
             ++waits;
         }
     }
@@ -1925,7 +1781,7 @@ int main(int argc,char **argv) {
     memset(logical, '?', sizeof(logical)); producer_authority = (XrModuleIdentityAuthority){0};
     CHECK(xr_test_unlink(path) == 0);
     text_facts(&result, path);
-    CHECK(xr_xir_compile_artifact_verify(result.checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked, NULL, NULL) == XR_XIR_OK);
     XrXirArtifact *checked = result.checked; XrXirSourceSnapshot *snapshot = result.snapshot;
     CHECK(text_check(&request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(result.checked == checked && result.snapshot == snapshot);
@@ -1998,7 +1854,7 @@ int main(int argc,char **argv) {
         fixed_field_receivers(&request);
         text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
         text_allocations(&request,captured,sizeof(captured)-1,map_capture_facts);
-        fixed_receiving(&request);
+        fixed_result(&request);
     }
     text_rejections(&request);text_null_descriptor(&request);
     XrModuleIdentityAuthority memory = {XR_MODULE_IDENTITY_MEMORY, "entry-query", NULL};
@@ -2022,9 +1878,6 @@ int main(int argc,char **argv) {
             "    if(ready && choice is string){return count+folded+len(s)+len(saved)+len(items)+len(alias)}\n"
             "    return 0\n}\nprint(read())\n";
         text_allocations(&request, captured_slots, sizeof(captured_slots) - 1, script_slot_order);
-        generation_binding_lifetime(false);
-        generation_binding_lifetime(true);
-        generation_native_receiver();
         default_constant_slots(&request);
         text_capture_refusal(&memory_request);
         private_literal_types(&memory_request);

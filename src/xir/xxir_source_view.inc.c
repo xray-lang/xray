@@ -87,8 +87,7 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
     if (xr_xir_type_is_fixed_array(&ctx->types, read_type) && view_kind == XR_XIR_TYPE_SLICE) {
         /* The range refers to the binding itself. Loading the owner to ask
          * for its length would copy every field before the loan begins. */
-        if (!source_is_name(node) || binding->type != read_type ||
-            (binding->kind == SOURCE_SLOT && ctx->history && binding->module != ctx->bodies[ctx->function].module))
+        if (!source_is_name(node) || binding->type != read_type)
             return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "a fixed array view needs an addressable binding");
         return source_array_read_place(ctx, node, binding, root);
     }

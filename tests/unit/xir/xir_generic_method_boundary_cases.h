@@ -13,6 +13,7 @@
 #ifndef XIR_GENERIC_METHOD_BOUNDARY_CASES_H
 #define XIR_GENERIC_METHOD_BOUNDARY_CASES_H
 #include "xir_construction_fixture.h"
+#include "xir_interface_fixture.h"
 #include "xir_generic_method_owned_fixture.h"
 static void generic_method_total_boundary(void) {
     GenericMethodOwnedFixture f; generic_method_owned_fixture(&f);
@@ -23,7 +24,7 @@ static void generic_method_total_boundary(void) {
     XrXirCompileContext limit = consumer_context_default();
     limit.limits.parameters = UINT32_MAX;
     XrXirCompileContext copy_budget = limit; XrXirInterfaceTable *copy = NULL;
-    CHECK(xr_xir_compile_interfaces_clone(&copy_budget, &f.table, &f.types, &copy) == XR_XIR_BUDGET);
+    CHECK(xir_fixture_interfaces_copy(&copy_budget, &f.table, &f.types, &copy) == XR_XIR_BUDGET);
     CHECK(!copy);
     XrXirArtifact *checked = NULL;
     CHECK(xir_fixture_check(&limit, &f.module, &checked, NULL) == XR_XIR_BUDGET);
@@ -53,7 +54,7 @@ static void generic_method_nested_boundaries(void) {
     GenericMethodOwnedFixture f; XrXirTypeNode nodes[2];
     generic_method_nested_prepare(&f,nodes);
     XrXirCompileContext budget = consumer_context_default(); XrXirInterfaceTable *copy = NULL;
-    CHECK(xr_xir_compile_interfaces_clone(&budget, &f.table, &f.types, &copy) == XR_XIR_OK && copy);
+    CHECK(xir_fixture_interfaces_copy(&budget, &f.table, &f.types, &copy) == XR_XIR_OK && copy);
     xr_xir_compile_interfaces_free(copy);
     XrXirArtifact *checked = NULL;
     CHECK(xir_fixture_check(suite_context, &f.module, &checked, NULL) == XR_XIR_OK && checked);
@@ -70,7 +71,7 @@ static void generic_method_nested_boundaries(void) {
         CHECK(xr_xir_compile_type_descriptors_verify(&budget, &f.types) ==
             (attack ? XR_XIR_BAD_TYPE : XR_XIR_OK));
         budget = consumer_context_default(); copy = NULL;
-        CHECK(xr_xir_compile_interfaces_clone(&budget, &f.table, &f.types, &copy) == XR_XIR_BAD_TYPE && !copy);
+        CHECK(xir_fixture_interfaces_copy(&budget, &f.table, &f.types, &copy) == XR_XIR_BAD_TYPE && !copy);
         checked = NULL;
         CHECK(xir_fixture_check(suite_context, &f.module, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
         put32(packet.bytes+array+4,nodes[1].parameter_span);

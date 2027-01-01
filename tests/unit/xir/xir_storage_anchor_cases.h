@@ -90,8 +90,8 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool write
         if (op->op != XR_XIR_CALL) continue;
         CHECK(handle != UINT32_MAX && i + 1 < body->instruction_count);
         uint32_t before, after;
-        CHECK(xir_storage_flow_contents(storage, owner, i, handle, &before) == XR_XIR_OK);
-        CHECK(xir_storage_flow_contents(storage, owner, i + 1, handle, &after) == XR_XIR_OK);
+        CHECK(xir_storage_flow_contents_at(storage, owner, i, handle, XIR_STORAGE_BEFORE, &before) == XR_XIR_OK);
+        CHECK(xir_storage_flow_contents_at(storage, owner, i + 1, handle, XIR_STORAGE_BEFORE, &after) == XR_XIR_OK);
         /* A module write or read, an indirect call, a Cell write, a forwarded
          * ref and scalar operations with hidden writes all remain barriers. */
         uint32_t last_barrier = 2 * pairs + 6;

@@ -79,12 +79,6 @@ static XrXirStatus value_layout(const XrXirCompileContext *compile_context,
     return XR_XIR_OK;
 }
 
-XrXirStatus xr_xir_builtin_layout(XrXirType type, const XrXirTarget *target,
-    XrXirLayoutContext context, XrXirLayout *layout) {
-    if (!xr_xir_target_valid(target)) return XR_XIR_BAD_LAYOUT;
-    return xir_builtin_value_layout(type, context, layout);
-}
-
 XrXirStatus xr_xir_compile_layout(const XrXirCompileContext *compile_context,
     const XrXirTypes *types, XrXirType type, const XrXirTarget *target,
     XrXirLayoutContext context, XrXirLayout *layout) {
@@ -130,7 +124,6 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
     XrXirCompileContext *remaining = &compile_state;
     if (count != (types ? types->count : 0) || (count != 0) != (layouts != NULL)) return XR_XIR_BAD_LAYOUT;
     XrXirCompileContext budget = *remaining;
-
 
     bool nominal = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -210,9 +203,3 @@ XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context
     xr_compile_resources_free(offsets); xr_compile_resources_free(result); return status;
 }
 
-XrXirStatus xr_xir_compile_storage_layouts(const XrXirCompileContext *context,
-    const XrXirTypes *types, const XrXirTarget *target, XrXirStorageLayout *layouts, uint32_t count) {
-    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
-    if (!xr_xir_target_valid(target)) return XR_XIR_BAD_LAYOUT;
-    return xir_value_storage_layouts(context, types, layouts, count);
-}

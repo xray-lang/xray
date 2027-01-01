@@ -12,6 +12,7 @@
 #include "xir_checked_fixture.h"
 #include "xir/xxir_generic.h"
 #include "xir_nominal_fixture.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *nominal_checked_fixture(const XrXirCompileContext *context, unsigned mode) {
     XrXirArtifact *base = checked_fixture(context), *checked = NULL;
     XrXirModule built = *xr_xir_compile_artifact_module(base); built.stage = XR_XIR_BUILT;
@@ -39,7 +40,7 @@ static XrXirArtifact *nominal_checked_fixture(const XrXirCompileContext *context
     CHECK(xir_fixture_check(context, &built, &checked, NULL) == XR_XIR_OK && checked);
     memset(&f, 0xCC, sizeof(f)); memset(nodes, 0xCC, sizeof(nodes)); memset(arguments, 0xCC, sizeof(arguments));
     xr_xir_compile_artifact_free(base);base=NULL;
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
     return checked;
 }
 static inline XrXirArtifact *nominal_lowered_fixture(const XrXirCompileContext *context, unsigned mode) {
@@ -47,9 +48,9 @@ static inline XrXirArtifact *nominal_lowered_fixture(const XrXirCompileContext *
     const XrXirTarget target = XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     return lowered;
 }
 #endif // XIR_NOMINAL_CHECKED_FIXTURE_H

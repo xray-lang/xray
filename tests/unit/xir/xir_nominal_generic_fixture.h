@@ -14,6 +14,7 @@
 #include "xir_construction_fixture.h"
 #include "xir_array_generic_fixture.h"
 #include "xir_nominal_fixture.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *nominal_generic_fixture(const XrXirCompileContext *context, bool expressions) {
     XrXirArtifact *base = array_generic_fixture(context), *checked = NULL;
     XrXirModule built = *xr_xir_compile_artifact_module(base); built.stage = XR_XIR_BUILT;
@@ -49,7 +50,7 @@ static inline XrXirArtifact *nominal_generic_lowered(const XrXirCompileContext *
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     return lowered;
 }

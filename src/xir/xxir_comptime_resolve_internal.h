@@ -26,11 +26,4 @@ typedef struct XirComptimeResolveFailure {
     XrXirComptimeSite site;
     bool root_local;
 } XirComptimeResolveFailure;
-/* The immutable input stays alive throughout this synchronous operation.
- * Output and optional failure metadata start empty. The result independently
- * owns genuine Source with every actually required key, original TEMPLATE and
- * declarations. Uninstantiated sites require no evaluation. Every allocation,
- * current proof and retry uses the original finite compiler ledger. */
-XR_FUNC XrXirStatus xr_xir_compile_comptime_resolve(const XirComptimeResolveRequest *request,
-    XrXirArtifact **output,XirComptimeResolveFailure *failure,XrXirDiagnostic *diagnostic);
 #endif // XXIR_COMPTIME_RESOLVE_INTERNAL_H

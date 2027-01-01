@@ -17,54 +17,6 @@
 #include <stdlib.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 #include "xir_value_compile_owner.h"
-static size_t value_allocation_calls, live, fail_at = SIZE_MAX;
-static bool closed_fail_all;
-
-static void *counted_malloc(size_t size) {
-    if (value_allocation_calls++ == fail_at || closed_fail_all)
-        return NULL;
-    void *pointer = xr_malloc(size);
-    if (pointer)
-        ++live;
-    return pointer;
-}
-
-static void *counted_calloc(size_t count, size_t size) {
-    if (value_allocation_calls++ == fail_at || closed_fail_all)
-        return NULL;
-    void *pointer = xr_calloc(count, size);
-    if (pointer)
-        ++live;
-    return pointer;
-}
-
-static void counted_free(void *pointer) {
-    if (pointer) {
-        CHECK(live > 0);
-        --live;
-    }
-    xr_free(pointer);
-}
-
-static void *counted_realloc(void *pointer, size_t size) {
-    if (value_allocation_calls++ == fail_at || closed_fail_all)
-        return NULL;
-    bool was_null = pointer == NULL;
-    void *replacement = xr_realloc(pointer, size);
-    if (replacement && was_null)
-        ++live;
-    return replacement;
-}
-
-#undef xr_malloc
-#undef xr_calloc
-#undef xr_free
-#undef xr_realloc
-#define xr_malloc(size) counted_malloc(size)
-#define xr_calloc(count, size) counted_calloc(count, size)
-#define xr_free(pointer) counted_free(pointer)
-#define xr_realloc(pointer, size) counted_realloc(pointer, size)
-
 
 #include "types/xcompile_context.c"
 #include "types/xty_pool.c"
@@ -81,87 +33,28 @@ static void *counted_realloc(void *pointer, size_t size) {
 #include "xir/xxir_type_layout.c"
 #include "xir/xxir_type_arena.c"
 #include "xir/xxir_value.c"
-#include "xir/xxir_scalar.c"
-#include "xir/xxir_float.c"
-#include "xir/xxir_output.c"
-static XrXirOutputStatus counted_float_sink(void *context, XrXirOutputStream stream, const char *bytes, size_t length) {
-    size_t *published = context;
-    CHECK(stream == XR_XIR_STDOUT && length == 9 && !memcmp(bytes, "0.1 -0.0\n", 9));
-    ++*published;
-    return XR_XIR_OUTPUT_OK;
-}
-static void float_output_allocation(void) {
-    XrXirValue values[] = {{XR_XIR_F32, 0, INT64_C(0x3dcccccd)}, {XR_XIR_F64, 0, INT64_MIN}};
-    XrXirOutputGroup group = {XR_XIR_STDOUT, values, 2, true};
-    size_t published = 0, before = value_allocation_calls;
-    XrXirOutputSink sink = {XR_XIR_OUTPUT_ABI_VERSION, 0, counted_float_sink, &published, 9};
-    fail_at = value_allocation_calls;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OOM && !published && !live);
-    CHECK(value_allocation_calls == before + 1);
-    fail_at = SIZE_MAX; before = value_allocation_calls;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OK && published == 1 && !live);
-    CHECK(value_allocation_calls == before + 1);
-    before = value_allocation_calls; sink.byte_limit = 8;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_LIMIT && published == 1 && value_allocation_calls == before && !live);
-}
-static XrXirOutputStatus counted_sink(void *context, XrXirOutputStream stream, const char *bytes, size_t length) {
-    size_t *published = context;
-    CHECK(stream == XR_XIR_STDOUT && length == 12 && !memcmp(bytes, "false 0 123\n", 12));
-    ++*published;
-    return XR_XIR_OUTPUT_OK;
-}
-static void output_allocation(void) {
-    XrXirValue values[] = {{XR_XIR_BOOL, 0, 0}, {XR_XIR_I64, 0, 0}, {XR_XIR_I64, 0, 123}};
-    XrXirOutputGroup group = {XR_XIR_STDOUT, values, 3, true};
-    size_t published = 0;
-    XrXirOutputSink sink = {XR_XIR_OUTPUT_ABI_VERSION, 0, counted_sink, &published, 12};
-    fail_at = value_allocation_calls;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OOM && !published && !live);
-    fail_at = SIZE_MAX;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OK && published == 1 && !live);
-    size_t before = value_allocation_calls;
-    sink.byte_limit = 10;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_LIMIT);
-    sink.byte_limit = 12;
-    values[0].payload = 2;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    values[0].payload = 0; values[1].reserved = 1;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    values[1].reserved = 0; values[1].type = XR_XIR_UNIT;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    values[1].type = XR_XIR_I64;
-    group.stream = XR_XIR_STDERR;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    group.stream = XR_XIR_STDOUT; group.line = false;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    group.line = true; group.count = 65537;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    group.count = 3; group.values = NULL;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT);
-    CHECK(value_allocation_calls == before && published == 1 && !live);
-}
 static void fail_sequence(void) {
     XrXirDomain *domain = NULL;
     XrXirValue left = {0}, right = {0}, copy = {0};
-    XrXirValueStatus status = xr_xir_domain_new(65536, &domain);
+    XrXirValueStatus status = value_domain_new(65536, &domain);
     if (status != XR_XIR_VALUE_OK) goto done;
     status = xr_xir_string_new(domain, "123456789012345", 15, &left);
     if (status != XR_XIR_VALUE_OK) goto done;
     status = xr_xir_string_new(domain, "123456789012345", 15, &right);
     if (status != XR_XIR_VALUE_OK) goto done;
-    size_t baseline = live;
-    uint64_t bytes = xr_xir_domain_stats(domain).live_bytes;
+    size_t baseline = value_compile_live;
+    uint64_t bytes = domain->live_bytes;
     status = xr_xir_string_append(&left, &right);
     if (status != XR_XIR_VALUE_OK) {
-        CHECK(live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
+        CHECK(value_compile_live == baseline && domain->live_bytes == bytes);
         CHECK(string_pointer(&left)->length == 15);
         goto done;
     }
     CHECK(xr_xir_value_copy(&left, &copy) == XR_XIR_VALUE_OK);
-    baseline = live; bytes = xr_xir_domain_stats(domain).live_bytes;
+    baseline = value_compile_live; bytes = domain->live_bytes;
     status = xr_xir_string_append(&left, &right);
     if (status != XR_XIR_VALUE_OK) {
-        CHECK(live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
+        CHECK(value_compile_live == baseline && domain->live_bytes == bytes);
         CHECK(string_pointer(&left)->length == 30 && left.payload == copy.payload);
         goto done;
     }
@@ -169,28 +62,25 @@ static void fail_sequence(void) {
     CHECK(status == XR_XIR_VALUE_OK || status == XR_XIR_VALUE_OOM);
     xr_xir_domain_drop(domain);
     xr_xir_value_drop(&left); xr_xir_value_drop(&right); xr_xir_value_drop(&copy);
-    CHECK(!live);
+    CHECK(!value_compile_live);
 }
 static void saturation(void) {
     XrXirDomain *domain = NULL; XrXirValue value = {0}, copy = {0};
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "x", 1, &value) == XR_XIR_VALUE_OK);
     XirString *string = string_pointer(&value);
-    atomic_store(&string->object.references, INT32_MAX);
+    string->object.references = UINT32_MAX;
     CHECK(xr_xir_value_copy(&value, &copy) == XR_XIR_VALUE_REFCOUNT_LIMIT && !copy.type);
-    atomic_store(&string->object.references, 1);
+    string->object.references = 1;
     atomic_store(&domain->references, UINT32_MAX);
     CHECK(xr_xir_string_new(domain, "y", 1, &copy) == XR_XIR_VALUE_REFCOUNT_LIMIT && !copy.type);
     atomic_store(&domain->references, 2);
     xr_xir_value_drop(&value); xr_xir_domain_drop(domain);
-    CHECK(!live);
+    CHECK(!value_compile_live);
 }
 static void capture_release(void *owner) { ++*(size_t *) owner; }
 static XrXirValueStatus capture_admit(void *context, const XrXirFunctionBinding *binding,
-                                     XrXirType type, uint64_t *work) {
-    uint64_t cost = (uint64_t) binding->capture_count + 1;
-    if (*work < cost) return XR_XIR_VALUE_LIMIT;
-    *work -= cost;
+                                     XrXirType type) {
     return type == (XrXirType) 256 && binding->owner == context && binding->release == capture_release &&
         binding->entry <= 7 ? XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
 }
@@ -214,28 +104,28 @@ static XrXirTypeArena *allocation_arena(XrXirDomain *domain) {
 }
 static XrXirValueAdmission allocation_admission(XrXirDomain *domain, XrXirTypeArena *arena,
                                                size_t *owner) {
-    return (XrXirValueAdmission) {arena, domain, capture_admit, owner, UINT64_C(10000000), 0};
+    return (XrXirValueAdmission) {arena, domain, capture_admit, owner, 0};
 }
 static void capture_ownership(void) {
     XrXirDomain *domain = NULL; XrXirValue values[2] = {{0}}, output = {0};
-    CHECK(xr_xir_domain_new(65536,&domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536,&domain) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain,"first",5,&values[0]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain,"second",6,&values[1]) == XR_XIR_VALUE_OK);
     size_t releases = 0;
     XrXirTypeArena *arena = allocation_arena(domain);
     XrXirValueAdmission admission = allocation_admission(domain, arena, &releases);
-    size_t baseline = live;
-    uint64_t bytes = xr_xir_domain_stats(domain).live_bytes;
+    size_t baseline = value_compile_live;
+    uint64_t bytes = domain->live_bytes;
     XrXirFunctionBinding binding = {&releases,capture_release,7,values,2};
-    atomic_store(&object_pointer(values+1)->references,INT32_MAX);
+    object_pointer(values+1)->references = UINT32_MAX;
     CHECK(xr_xir_function_new(domain,arena,(XrXirType)256,&binding,&admission,&output) == XR_XIR_VALUE_REFCOUNT_LIMIT);
-    CHECK(!output.type && !releases && live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
-    CHECK(atomic_load(&object_pointer(values)->references) == 1);
-    atomic_store(&object_pointer(values+1)->references,1);
-    fail_at = value_allocation_calls;
+    CHECK(!output.type && !releases && value_compile_live == baseline && domain->live_bytes == bytes);
+    CHECK(object_pointer(values)->references == 1);
+    object_pointer(values+1)->references = 1;
+    value_compile_fail_at = value_compile_calls;
     CHECK(xr_xir_function_new(domain,arena,(XrXirType)256,&binding,&admission,&output) == XR_XIR_VALUE_OOM);
-    CHECK(!output.type && !releases && live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
-    fail_at = SIZE_MAX;
+    CHECK(!output.type && !releases && value_compile_live == baseline && domain->live_bytes == bytes);
+    value_compile_fail_at = SIZE_MAX;
     domain->limit = bytes;
     CHECK(xr_xir_function_new(domain,arena,(XrXirType)256,&binding,&admission,&output) == XR_XIR_VALUE_LIMIT);
     domain->limit = 65536;
@@ -248,11 +138,11 @@ static void capture_ownership(void) {
     CHECK(xr_xir_string_view(owned->captures,&text,&length) && length == 5 && !memcmp(text,"first",5));
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); xr_xir_value_drop(values); xr_xir_value_drop(values+1);
     xr_xir_value_drop(&output); CHECK(!releases);
-    xr_xir_value_drop(&copy); CHECK(releases == 1 && !live);
+    xr_xir_value_drop(&copy); CHECK(releases == 1 && !value_compile_live);
 }
 static void deep_capture_release(void) {
     XrXirDomain *domain = NULL; XrXirValue previous = {XR_XIR_I64,0,17};
-    CHECK(xr_xir_domain_new(32u*1024u*1024u,&domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(32u*1024u*1024u,&domain) == XR_XIR_VALUE_OK);
     size_t releases = 0;
     XrXirTypeArena *arena = allocation_arena(domain);
     XrXirValueAdmission admission = allocation_admission(domain, arena, &releases);
@@ -263,18 +153,18 @@ static void deep_capture_release(void) {
         xr_xir_value_drop(&previous); previous = next;
     }
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain);
-    size_t allocations = value_allocation_calls;
-    fail_at = value_allocation_calls;
+    size_t allocations = value_compile_calls;
+    value_compile_fail_at = value_compile_calls;
     xr_xir_value_drop(&previous);
-    CHECK(releases == 100000 && !live && value_allocation_calls == allocations);
-    fail_at = SIZE_MAX;
-    puts("Capture cleanup: 100000 nested environments; zero cleanup allocations; zero live blocks");
+    CHECK(releases == 100000 && !value_compile_live && value_compile_calls == allocations);
+    value_compile_fail_at = SIZE_MAX;
+    puts("Capture cleanup: 100000 nested environments; zero cleanup allocations; zero value_compile_live blocks");
 }
 static void arena_allocation_cases(void) {
     XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    size_t baseline = live;
-    uint64_t bytes = xr_xir_domain_stats(domain).live_bytes;
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    size_t baseline = value_compile_live;
+    uint64_t bytes = domain->live_bytes;
     XrXirCallableParameter parameter = {XR_XIR_STRING, 0,0};
     XrXirTypeNode node = {.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER, .parameters = &parameter,
         .parameter_count = 1, .result = XR_XIR_I64};
@@ -286,27 +176,19 @@ static void arena_allocation_cases(void) {
     CHECK(value_compile_arena(&types,0,limits,&arena)==XR_XIR_VALUE_LIMIT && !arena);
     CHECK(value_compile_arena(&types,1,limits,&arena)==XR_XIR_VALUE_OK);
     xr_xir_compile_type_arena_drop(arena);arena=NULL;
-    /* Compiler metadata does not acquire runtime-domain references or bytes. */
-    atomic_store(&domain->references,UINT32_MAX);
-    CHECK(value_compile_arena(&types,10,limits,&arena)==XR_XIR_VALUE_OK);
-    CHECK(atomic_load(&domain->references)==UINT32_MAX && xr_xir_domain_stats(domain).live_bytes==bytes);
-    xr_xir_compile_type_arena_drop(arena);arena=NULL;atomic_store(&domain->references,1);
-    domain->limit=bytes;
-    CHECK(value_compile_arena(&types,10,limits,&arena)==XR_XIR_VALUE_OK);
-    xr_xir_compile_type_arena_drop(arena);arena=NULL;domain->limit=65536;
     parameter.type=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE;node.parameter_span=1;
     CHECK(value_compile_arena(&types,10,limits,&arena)==XR_XIR_VALUE_BAD_ARGUMENT && !arena);
     parameter.type=XR_XIR_STRING;node.parameter_span=0;
+    CHECK(value_compile_live==baseline && domain->live_bytes==bytes);
     CHECK(value_compile_arena(&types,10,limits,&arena)==XR_XIR_VALUE_OK);
-    CHECK(live==baseline && xr_xir_domain_stats(domain).live_bytes==bytes);
     size_t releases = 0;
     XrXirFunctionBinding binding = {&releases, capture_release, 0, NULL, 0};
     XrXirValueAdmission admission = allocation_admission(domain, arena, &releases);
     XrXirValue function = {0};
     domain->limit=bytes;
-    size_t runtime_blocks=live;
+    size_t blocks=value_compile_live;
     CHECK(xr_xir_function_new(domain,arena,(XrXirType)256,&binding,&admission,&function)==XR_XIR_VALUE_LIMIT);
-    CHECK(!function.type && !releases && live==runtime_blocks && xr_xir_domain_stats(domain).live_bytes==bytes);
+    CHECK(!function.type && !releases && value_compile_live==blocks && domain->live_bytes==bytes);
     domain->limit=65536;
     atomic_store(&arena->references, UINT32_MAX);
     CHECK(!xr_xir_compile_type_arena_retain(arena));
@@ -315,15 +197,15 @@ static void arena_allocation_cases(void) {
     atomic_store(&arena->references, 1);
     CHECK(xr_xir_function_new(domain, arena, (XrXirType) 256, &binding, &admission, &function) == XR_XIR_VALUE_OK);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain);
-    size_t allocations = value_allocation_calls; fail_at = value_allocation_calls;
+    size_t allocations = value_compile_calls; value_compile_fail_at = value_compile_calls;
     CHECK(xr_xir_value_valid(&function));
     xr_xir_value_drop(&function);
-    CHECK(!live && releases == 1 && value_allocation_calls == allocations);
-    fail_at = SIZE_MAX;
+    CHECK(!value_compile_live && releases == 1 && value_compile_calls == allocations);
+    value_compile_fail_at = SIZE_MAX;
 }
 static void deep_arena_release(void) {
     const uint32_t count = 2048;
-    XrXirTypeNode *nodes = counted_calloc(count, sizeof(*nodes));
+    XrXirTypeNode *nodes = xr_calloc(count, sizeof(*nodes));
     CHECK(nodes);
     for (uint32_t i = 0; i < count; ++i) {
         nodes[i].kind = XR_XIR_TYPE_ARRAY;
@@ -331,18 +213,14 @@ static void deep_arena_release(void) {
     }
     XrXirTypes types = {nodes, count, NULL, NULL};
     XrCompileResourceLimits limits = value_compile_limits();
-    XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(1024 * 1024, &domain) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = NULL;
     CHECK(value_compile_arena(&types, 65536, limits, &arena) == XR_XIR_VALUE_OK);
-    counted_free(nodes);
-    xr_xir_domain_drop(domain);
-    size_t allocations = value_allocation_calls; fail_at = value_allocation_calls;
+    xr_free(nodes);
+    size_t allocations = value_compile_calls; value_compile_fail_at = value_compile_calls;
     xr_xir_compile_type_arena_drop(arena);
-    CHECK(!live && value_allocation_calls == allocations); fail_at = SIZE_MAX;
+    CHECK(!value_compile_live && value_compile_calls == allocations); value_compile_fail_at = SIZE_MAX;
 }
 #include "xir_cell_allocation_cases.h"
-#include "xir_closed_domain_cases.h"
 #include "xir_array_allocation_cases.h"
 #include "xir_nominal_fixture.h"
 static void nominal_arena_allocation(void) {
@@ -350,25 +228,20 @@ static void nominal_arena_allocation(void) {
     XrXirType field_types[] = {XR_XIR_I64, XR_XIR_STRING};
     XrXirTypeNode node = {XR_XIR_TYPE_NOMINAL, XR_XIR_UNIT, NULL, 0, XR_XIR_UNIT, 0, 0, {0, NULL, 0, field_types, 2}};
     XrXirTypes types = {&node, 1, &f.table, NULL};
-    value_allocation_calls = 0; fail_at = SIZE_MAX;
-    XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    size_t baseline = live;
+    value_compile_fail_at = SIZE_MAX;
     const XrCompileResourceLimits limits=value_compile_limits();
     const ValueCompileProbe probe={&types,NULL,XR_XIR_UNIT,0,100};
     value_compile_boundaries(&probe,limits);
     XrXirTypeArena *arena=NULL;
     CHECK(value_compile_arena(&types,100,limits,&arena)==XR_XIR_VALUE_OK);
-    CHECK(value_allocation_calls==1 && live==baseline);
     memset(&f, 0xCC, sizeof(f)); memset(field_types, 0xCC, sizeof(field_types)); memset(&node, 0xCC, sizeof(node));
     CHECK(xr_xir_compile_type_arena_types(arena)->nodes[0].nominal.fields[0] == XR_XIR_I64);
     CHECK(xr_xir_compile_type_arena_types(arena)->nodes[0].nominal.fields[1] == XR_XIR_STRING);
-    xr_xir_domain_drop(domain);
     CHECK(!memcmp(xr_xir_compile_type_arena_types(arena)->nominals->identities[0].name.bytes, "Pair", 4));
-    size_t allocations = value_allocation_calls; fail_at = value_allocation_calls;
+    size_t allocations = value_compile_calls; value_compile_fail_at = value_compile_calls;
     xr_xir_compile_type_arena_drop(arena);
-    CHECK(live == 0 && value_allocation_calls == allocations);
-    fail_at = SIZE_MAX; value_allocation_calls = 0;
+    CHECK(value_compile_live == 0 && value_compile_calls == allocations);
+    value_compile_fail_at = SIZE_MAX;
 }
 
 #include "xir_struct_value_cases.h"
@@ -376,58 +249,61 @@ static void nominal_arena_allocation(void) {
 #include "xir_class_array_value_cases.h"
 #include "xir_class_inline_value_cases.h"
 static void struct_allocation_failures(void) {
-    XrXirDomain *domain = NULL; CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    XrXirDomain *domain = NULL; CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = struct_value_arena(domain);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 100000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue fields[2] = {{XR_XIR_I64, 0, 7}, {0}}, leaf = {0}, parent = {0};
     CHECK(xr_xir_string_new(domain, "label", 5, &fields[1]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_struct_new((XrXirType)256, fields, 2, &admission, &leaf) == XR_XIR_VALUE_OK);
     XrXirValue outer[] = {leaf, fields[1]};
     CHECK(xr_xir_struct_new((XrXirType)257, outer, 2, &admission, &parent) == XR_XIR_VALUE_OK);
-    size_t baseline = live;
+    const XrXirValuePathStep leaf_step = {XR_XIR_PATH_FIELD, (XrXirType)257, 0};
+    const XrXirValuePath leaf_path = {&leaf_step, 1}; XrXirFaultDetail fault = {0};
+    size_t baseline = value_compile_live;
     for (unsigned mode = 0; mode < 3; ++mode) {
         size_t sites = 0;
         for (size_t attempt = 0; attempt <= sites; ++attempt) {
             XrXirValue destination = {0}, output = {0};
             CHECK(xr_xir_value_copy(&parent, &destination) == XR_XIR_VALUE_OK);
-            admission.work = 100000; value_allocation_calls = 0; fail_at = attempt ? attempt - 1 : SIZE_MAX;
+            value_compile_calls = 0; value_compile_fail_at = attempt ? attempt - 1 : SIZE_MAX;
             XrXirValueStatus status = mode == 0 ? xr_xir_struct_new((XrXirType)257, outer, 2, &admission, &output) :
                 mode == 1 ? xr_xir_struct_get(&parent, 0, &admission, &output) :
-                xr_xir_struct_set(&(XrXirValuePlace) {(XrXirType) destination.type, &destination.payload, NULL}, 0, &leaf, &admission);
-            if (!attempt) { CHECK(status == XR_XIR_VALUE_OK); sites = value_allocation_calls; }
+                xr_xir_value_path_write(&(XrXirValuePlace) {(XrXirType) destination.type, &destination.payload},
+                    &leaf_path, &leaf, &admission, &fault);
+            if (!attempt) { CHECK(status == XR_XIR_VALUE_OK); sites = value_compile_calls; }
             else {
                 CHECK(status == XR_XIR_VALUE_OOM && !output.type && destination.payload == parent.payload);
-                CHECK(live == baseline && admission.scratch_bytes == 65536);
+                CHECK(value_compile_live == baseline && admission.scratch_bytes == 65536);
             }
-            fail_at = SIZE_MAX;
-            xr_xir_value_drop(&output); xr_xir_value_drop(&destination); CHECK(live == baseline);
+            value_compile_fail_at = SIZE_MAX;
+            xr_xir_value_drop(&output); xr_xir_value_drop(&destination); CHECK(value_compile_live == baseline);
         }
     }
     XrXirValue rejected = {0};
     XirObject *string = object_pointer(&fields[1]);
-    int32_t references = atomic_load(&string->references);
-    atomic_store(&string->references, INT32_MAX); admission.work = 100000;
+    uint32_t references = string->references;
+    string->references = UINT32_MAX;
     CHECK(xr_xir_struct_new((XrXirType)257, outer, 2, &admission, &rejected) == XR_XIR_VALUE_REFCOUNT_LIMIT);
-    CHECK(!rejected.type && live == baseline);
-    atomic_store(&string->references, references);
+    CHECK(!rejected.type && value_compile_live == baseline);
+    string->references = references;
     xr_xir_value_drop(&parent); xr_xir_value_drop(&leaf); xr_xir_value_drop(&fields[1]);
-    xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); CHECK(!live);
-    XrXirValue deep = struct_deep_value(); size_t before = value_allocation_calls; fail_at = value_allocation_calls;
-    xr_xir_value_drop(&deep); CHECK(!live && value_allocation_calls == before); fail_at = SIZE_MAX;
+    xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); CHECK(!value_compile_live);
+    XrXirValue deep = struct_deep_value(); size_t before = value_compile_calls; value_compile_fail_at = value_compile_calls;
+    xr_xir_value_drop(&deep); CHECK(!value_compile_live && value_compile_calls == before); value_compile_fail_at = SIZE_MAX;
 }
 static void string_predicate_allocations(void) {
     XrXirDomain *domain = NULL;
     XrXirValue text = {0}, pattern = {0}, copy = {0};
-    CHECK(!live && fail_at == SIZE_MAX);
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(!value_compile_live && value_compile_fail_at == SIZE_MAX);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "a\0abcdefghijklmnop", 18, &text) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "abcdefghijklmnop", 16, &pattern) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&text, &copy) == XR_XIR_VALUE_OK);
     xr_xir_domain_drop(domain); xr_xir_value_drop(&text);
-    size_t before = value_allocation_calls, allocations = live;
-    int32_t text_references = atomic_load(&object_pointer(&copy)->references);
-    int32_t pattern_references = atomic_load(&object_pointer(&pattern)->references);
-    fail_at = value_allocation_calls;
+    size_t before = value_compile_calls, allocations = value_compile_live;
+    uint32_t text_references = object_pointer(&copy)->references;
+    uint32_t pattern_references = object_pointer(&pattern)->references;
+    value_compile_fail_at = value_compile_calls;
     bool result = false;
     CHECK(xr_xir_string_contains(&copy, &pattern, &result) && result);
     CHECK(xr_xir_string_starts_with(&copy, &pattern, &result) && !result);
@@ -446,12 +322,12 @@ static void string_predicate_allocations(void) {
     CHECK(xr_xir_string_index_of(&copy, &pattern, 0, &index) == XR_XIR_VALUE_LIMIT && index == 99);
     CHECK(xr_xir_string_last_index_of(&copy, &pattern, &index) == XR_XIR_VALUE_LIMIT && index == 99);
     stored->runes = saved_runes;
-    CHECK(value_allocation_calls == before && live == allocations);
-    CHECK(atomic_load(&object_pointer(&copy)->references) == text_references);
-    CHECK(atomic_load(&object_pointer(&pattern)->references) == pattern_references);
+    CHECK(value_compile_calls == before && value_compile_live == allocations);
+    CHECK(object_pointer(&copy)->references == text_references);
+    CHECK(object_pointer(&pattern)->references == pattern_references);
     xr_xir_value_drop(&copy); xr_xir_value_drop(&pattern);
-    CHECK(!live && value_allocation_calls == before);
-    fail_at = SIZE_MAX;
+    CHECK(!value_compile_live && value_compile_calls == before);
+    value_compile_fail_at = SIZE_MAX;
 }
 #include "xir_enum_metadata_fixture.h"
 static void enum_arena_allocations(void) {
@@ -465,13 +341,13 @@ static void enum_arena_allocations(void) {
     CHECK(xr_xir_compile_nominal_project(&owner.context,&f.table,NULL,&projection)==XR_XIR_OK);
     CHECK(projection->count==1 && projection->identities[0].kind==XR_XIR_NOMINAL_ENUM);
     XrXirTypes types={NULL,0,projection,NULL};XrXirDomain *domain=NULL;
-    CHECK(xr_xir_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
     const ValueCompileProbe arena_probe={&types,NULL,XR_XIR_UNIT,0,100};
     value_compile_boundaries(&arena_probe,limits);
-    XrXirTypeArena *arena=NULL;size_t baseline=live;
+    XrXirTypeArena *arena=NULL;size_t baseline=value_compile_live;
     value_compile_injected=false;value_compile_fail_at=value_compile_calls;
     CHECK(xr_xir_compile_type_arena_new(&owner.context,&types,&arena)==XR_XIR_VALUE_OOM && !arena);
-    CHECK(value_compile_injected && live==baseline);value_compile_fail_at=SIZE_MAX;
+    CHECK(value_compile_injected && value_compile_live==baseline);value_compile_fail_at=SIZE_MAX;
     CHECK(xr_xir_compile_type_arena_new(&owner.context,&types,&arena)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_compile_type_arena_types(arena)->nominals!=projection);
     memset(&f,0xCC,sizeof(f));xr_xir_compile_nominal_free(projection);value_compile_owner_release(&owner);
@@ -479,7 +355,7 @@ static void enum_arena_allocations(void) {
     const XrXirNominalIdentity *identity=&xr_xir_compile_type_arena_types(arena)->nominals->identities[0];
     CHECK(identity->kind==XR_XIR_NOMINAL_ENUM && identity->variant_count==3);
     CHECK(identity->variants[2].field_begin==1 && !memcmp(identity->variants[2].name.bytes,"Right",5));
-    xr_xir_compile_type_arena_drop(arena);CHECK(!live);value_allocation_calls=0;
+    xr_xir_compile_type_arena_drop(arena);CHECK(!value_compile_live);value_compile_calls=0;
 }
 
 static void enum_layout_allocation_failures(const XrXirTypes *types) {
@@ -494,7 +370,7 @@ static void enum_layout_allocation_failures(const XrXirTypes *types) {
 }
 static void enum_arena_and_slot_boundaries(const XrXirTypes *types, const XrXirValue *empty,
     XrXirValueAdmission *admission) {
-    size_t baseline = live;
+    size_t baseline = value_compile_live;
     XrXirNominalIdentity identity = types->nominals->identities[0]; identity.module = (XrXirLiteral) {"beta", 4};
     XrXirNominalTable table = {NULL, 1, &identity}; XrXirTypes other = *types; other.nominals = &table;
     XrCompileResourceLimits limits = value_compile_limits();
@@ -517,30 +393,31 @@ static void enum_arena_and_slot_boundaries(const XrXirTypes *types, const XrXirV
     XrXirValue borrowed = {(uint32_t)256, 0, slot};
     const XrXirNominalIdentity *escaped = &xr_xir_compile_type_arena_types(xr_xir_value_arena(&borrowed))->nominals->identities[0];
     CHECK(escaped->module.length == 4 && !memcmp(escaped->module.bytes, "beta", 4));
-    xr_xir_owned_slot_clear(&slot, 0); CHECK(!slot && live == baseline);
+    xr_xir_owned_slot_clear(&slot, 0); CHECK(!slot && value_compile_live == baseline);
 }
 #include "xir_error_value_cases.h"
 static void domainless_error_result_copy(const XrXirTypes *types) {
-    size_t baseline = live;
+    size_t baseline = value_compile_live;
     XrXirDomain *domain = NULL;
     XrXirTypeArena *arena = NULL;
     const XrCompileResourceLimits limits = value_compile_limits();
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     CHECK(value_compile_arena(types, 100, limits, &arena) == XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission = {.domain=domain, .arena=arena, .work=100000, .scratch_bytes=65536};
+    XrXirValueAdmission admission = {.domain=domain, .arena=arena, .scratch_bytes=65536};
     XrXirValue empty = {0}, thrown = {0}, staged = {0};
     CHECK(xr_xir_enum_new(XR_XIR_CONSTRUCTED_TYPE_BASE, 0, NULL, 0, &admission, &empty) == XR_XIR_VALUE_OK);
     CHECK(!object_pointer(&empty)->domain);
     CHECK(xr_xir_error_erase(&empty, &admission, &thrown) == XR_XIR_VALUE_OK);
     xr_xir_value_drop(&empty);
-    size_t before_drop = live;
+    size_t before_drop = value_compile_live;
     xr_xir_domain_drop(domain);
-    CHECK(live + 1 == before_drop);
+    /* The Domain and its compile resources; the arena has resources of its own. */
+    CHECK(value_compile_live + 2 == before_drop);
     xr_xir_compile_type_arena_drop(arena);
     /* The returning frame lends its error to the result, then retires. The
      * arena reference alone keeps every subsequent result copy alive. */
-    size_t before = value_allocation_calls;
-    fail_at = value_allocation_calls;
+    size_t before = value_compile_calls;
+    value_compile_fail_at = value_compile_calls;
     CHECK(xr_xir_value_copy(&thrown, &staged) == XR_XIR_VALUE_OK);
     xr_xir_value_drop(&thrown);
     for (uint32_t i = 0; i < 64; ++i) {
@@ -549,10 +426,10 @@ static void domainless_error_result_copy(const XrXirTypes *types) {
         CHECK(copy.type == XR_XIR_ERROR && copy.payload == staged.payload && !object_pointer(&copy)->domain);
         xr_xir_value_drop(&copy);
     }
-    CHECK(value_allocation_calls == before);
-    fail_at = SIZE_MAX;
+    CHECK(value_compile_calls == before);
+    value_compile_fail_at = SIZE_MAX;
     xr_xir_value_drop(&staged);
-    CHECK(live == baseline);
+    CHECK(value_compile_live == baseline);
 }
 
 static void enum_value_ownership(void) {
@@ -568,23 +445,23 @@ static void enum_value_ownership(void) {
     const XrXirTypes types = {&node, 1, &table, NULL};
     const XrCompileResourceLimits limits=value_compile_limits();
     XrXirDomain *domain=NULL;XrXirTypeArena *arena=NULL;
-    CHECK(live==0 && xr_xir_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
+    CHECK(value_compile_live==0 && value_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
     const ValueCompileProbe probe={&types,NULL,XR_XIR_UNIT,0,100};
     value_compile_boundaries(&probe,limits);
-    CHECK(live==1);
+    CHECK(value_compile_live==2);
     CHECK(value_compile_arena(&types,100,limits,&arena)==XR_XIR_VALUE_OK);
     XrXirValueAdmission admission = {0}; admission.domain = domain; admission.arena = arena;
-    admission.work = 100000; admission.scratch_bytes = 65536;
+    admission.scratch_bytes = 65536;
     XrXirValue empty = {0}, pair = {0}, values[2] = {{0}}, out = {0};
-    size_t before = value_allocation_calls;
-    fail_at = value_allocation_calls;
+    size_t before = value_compile_calls;
+    value_compile_fail_at = value_compile_calls;
     CHECK(xr_xir_enum_new(type, 0, NULL, 0, &admission, &empty) == XR_XIR_VALUE_OK);
     for (uint32_t i = 0; i < 1000; ++i) {
         CHECK(xr_xir_value_copy(&empty, &out) == XR_XIR_VALUE_OK);
         CHECK(xr_xir_value_admit(&out, type, &admission) == XR_XIR_VALUE_OK);
         xr_xir_value_drop(&out);
     }
-    CHECK(value_allocation_calls == before); fail_at = SIZE_MAX;
+    CHECK(value_compile_calls == before); value_compile_fail_at = SIZE_MAX;
     uint32_t leases = atomic_load(&arena->references);
     atomic_store(&arena->references, UINT32_MAX);
     CHECK(xr_xir_value_copy(&empty, &out) == XR_XIR_VALUE_REFCOUNT_LIMIT && !out.type);
@@ -605,17 +482,17 @@ static void enum_value_ownership(void) {
     CHECK(xr_xir_enum_new(type, 2, NULL, 0, &admission, &out) == XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(xr_xir_string_new(domain, "left", 4, &values[0]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "right", 5, &values[1]) == XR_XIR_VALUE_OK);
-    size_t baseline = live; uint64_t bytes = xr_xir_domain_stats(domain).live_bytes;
-    fail_at = value_allocation_calls;
+    size_t baseline = value_compile_live; uint64_t bytes = domain->live_bytes;
+    value_compile_fail_at = value_compile_calls;
     CHECK(xr_xir_enum_new(type, 1, values, 2, &admission, &out) == XR_XIR_VALUE_OOM && !out.type);
-    fail_at = SIZE_MAX;
-    CHECK(live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
+    value_compile_fail_at = SIZE_MAX;
+    CHECK(value_compile_live == baseline && domain->live_bytes == bytes);
     XirObject *right = object_pointer(&values[1]);
-    atomic_store(&right->references, INT32_MAX);
+    right->references = UINT32_MAX;
     CHECK(xr_xir_enum_new(type, 1, values, 2, &admission, &out) == XR_XIR_VALUE_REFCOUNT_LIMIT && !out.type);
-    CHECK(atomic_load(&object_pointer(&values[0])->references) == 1);
-    atomic_store(&right->references, 1);
-    CHECK(live == baseline && xr_xir_domain_stats(domain).live_bytes == bytes);
+    CHECK(object_pointer(&values[0])->references == 1);
+    right->references = 1;
+    CHECK(value_compile_live == baseline && domain->live_bytes == bytes);
     CHECK(xr_xir_enum_new(type, 1, values, 2, &admission, &pair) == XR_XIR_VALUE_OK);
     error_value_cases(&types, &empty, &pair, &admission);
     CHECK(xr_xir_enum_get(&pair, 0, 0, &admission, &out) == XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
@@ -638,48 +515,37 @@ static void enum_value_ownership(void) {
     CHECK(xr_xir_enum_variant(&empty, &ordinal) == XR_XIR_VALUE_OK && ordinal == 0);
     const XrXirNominalIdentity *escaped = &xr_xir_compile_type_arena_types(xr_xir_value_arena(&empty))->nominals->identities[0];
     CHECK(escaped->module.length == 5 && !memcmp(escaped->module.bytes, "alpha", 5));
-    xr_xir_value_drop(&empty); CHECK(live == 0);
+    xr_xir_value_drop(&empty); CHECK(value_compile_live == 0);
     domainless_error_result_copy(&types);
 }
 
 static void deep_value_admission_failures(void) {
-    fail_at = SIZE_MAX;
+    value_compile_fail_at = SIZE_MAX;
     XrXirValue value = struct_deep_value();
     XirObject *object = object_pointer(&value);
-    XrXirValueAdmission admission = {object->arena, object->domain, NULL, NULL, 1000000, 65536};
-    size_t baseline = live, begin = value_allocation_calls;
-    uint64_t bytes = xr_xir_domain_stats(object->domain).live_bytes;
+    XrXirValueAdmission admission = {object->arena, object->domain, NULL, NULL, 65536};
+    size_t baseline = value_compile_live, begin = value_compile_calls;
+    uint64_t bytes = object->domain->live_bytes;
     CHECK(xr_xir_value_admit(&value, (XrXirType)value.type, &admission) == XR_XIR_VALUE_OK);
-    size_t sites = value_allocation_calls - begin; CHECK(sites > 1);
-    CHECK(admission.scratch_bytes == 65536 && live == baseline);
+    size_t sites = value_compile_calls - begin; CHECK(sites > 1);
+    CHECK(admission.scratch_bytes == 65536 && value_compile_live == baseline);
     for (size_t i = 0; i < sites; ++i) {
-        admission.work = 1000000; fail_at = value_allocation_calls + i;
+        value_compile_fail_at = value_compile_calls + i;
         CHECK(xr_xir_value_admit(&value, (XrXirType)value.type, &admission) == XR_XIR_VALUE_OOM);
-        fail_at = SIZE_MAX;
-        CHECK(admission.scratch_bytes == 65536 && live == baseline);
-        CHECK(xr_xir_domain_stats(object->domain).live_bytes == bytes && xr_xir_value_valid(&value));
+        value_compile_fail_at = SIZE_MAX;
+        CHECK(admission.scratch_bytes == 65536 && value_compile_live == baseline);
+        CHECK(object->domain->live_bytes == bytes && xr_xir_value_valid(&value));
     }
-    admission.work = 80;
+    admission.scratch_bytes = 100;
     CHECK(xr_xir_value_admit(&value, (XrXirType)value.type, &admission) == XR_XIR_VALUE_LIMIT);
-    CHECK(admission.scratch_bytes == 65536 && live == baseline);
-    admission.work = 1000000; admission.scratch_bytes = 100;
-    CHECK(xr_xir_value_admit(&value, (XrXirType)value.type, &admission) == XR_XIR_VALUE_LIMIT);
-    CHECK(admission.scratch_bytes == 100 && live == baseline);
-    CHECK(xr_xir_domain_stats(object->domain).live_bytes == bytes);
-    xr_xir_value_drop(&value); CHECK(!live);
+    CHECK(admission.scratch_bytes == 100 && value_compile_live == baseline);
+    CHECK(object->domain->live_bytes == bytes);
+    xr_xir_value_drop(&value); CHECK(!value_compile_live);
 }
 #include "xir_storage_cache_cases.h"
 #include "xir_storage_cursor_cases.h"
 #include "xir_storage_pack_cases.h"
 #include "xir_value_path_cases.h"
-#include "xir_closed_aggregate_cases.h"
-#include "xir_closed_thread_cases.h"
-#include "xir_cross_domain_ring_cases.h"
-#include "xir_cross_domain_extra_cases.h"
-#include "xir_foreign_write_fi_cases.h"
-#include "xir_foreign_array_fi_cases.h"
-#include "xir_array_set_callback_case.h"
-#include "xir_value_path_replacement_cases.h"
 
 static void retired_execution_storage(void) {
     const XrXirTypeNode nodes[] = {
@@ -694,8 +560,8 @@ static void retired_execution_storage(void) {
     XrXirTypeArena *arena = NULL;
     CHECK(value_compile_arena(&types, 65536, value_compile_limits(), &arena) == XR_XIR_VALUE_OK);
     XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 1024, 0};
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 0};
     for (uint32_t kind = 0; kind < 2; ++kind) {
         XrXirValue array = {0}, none = {0}, copy = {0};
         CHECK(xr_xir_array_new((XrXirType)(258 + kind), NULL, 0, &admission, &array) == XR_XIR_VALUE_OK);
@@ -712,25 +578,25 @@ static void retired_execution_storage(void) {
         retired.type = (XrXirType)(256 + kind);
         retired.arena = arena;
         retired.domain = domain;
-        atomic_init(&retired.references, 1);
+        retired.references = 1;
         XirObject *pointer = &retired;
         XrXirValue value = {(uint32_t)retired.type, 0, 0};
         memcpy(&value.payload, &pointer, sizeof(pointer));
         CHECK(!xr_xir_value_valid(&value));
         CHECK(xr_xir_value_admit(&value, retired.type, &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
         CHECK(xr_xir_value_copy(&value, &copy) == XR_XIR_VALUE_BAD_ARGUMENT && !copy.type);
-        CHECK(atomic_load(&retired.references) == 1);
+        CHECK(retired.references == 1);
     }
     xr_xir_domain_drop(domain);
     xr_xir_compile_type_arena_drop(arena);
-    CHECK(!live && !value_compile_live && !value_compile_bytes);
+    CHECK(!value_compile_live && !value_compile_bytes);
 }
 static void domain_identity_bytes_case(void) {
-    const size_t baseline = live;
-    CHECK(fail_at == SIZE_MAX && !closed_fail_all);
+    const size_t baseline = value_compile_live;
+    CHECK(value_compile_fail_at == SIZE_MAX);
     CHECK(!xr_xir_domain_current(NULL));
     XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(sizeof(*domain), &domain) == XR_XIR_VALUE_OK && domain);
+    CHECK(value_domain_new(sizeof(*domain), &domain) == XR_XIR_VALUE_OK && domain);
     CHECK(xr_xir_domain_current(domain));
     unsigned char saved[sizeof(domain->identity)];
     memcpy(saved, domain->identity, sizeof(saved));
@@ -741,13 +607,11 @@ static void domain_identity_bytes_case(void) {
         CHECK(xr_xir_domain_current(domain));
     }
     xr_xir_domain_drop(domain);
-    CHECK(live == baseline);
+    CHECK(value_compile_live == baseline);
 }
-#include "xir_signed_rc_cases.h"
 static void managed_value_cases(void) {
-    signed_rc_cases();
     retired_execution_storage();
-    value_path_replacement_cases(true);value_path_cases();
+    value_path_cases();
     storage_pack_cases();
     storage_cursor_cases();
     storage_cache_cases(); storage_cache_shared_graph();
@@ -757,39 +621,25 @@ static void managed_value_cases(void) {
     enum_arena_allocations();
     string_predicate_allocations();
     struct_allocation_failures();
-    struct_value_cases(); CHECK(!live);
+    struct_value_cases(); CHECK(!value_compile_live);
     class_array_field_value_cases();
     class_inline_value_cases();
-    class_value_cases(); class_value_allocation_failures(); class_array_allocation_failures(); CHECK(!live);
+    class_value_cases(); class_value_allocation_failures(); class_array_allocation_failures(); CHECK(!value_compile_live);
     nominal_arena_allocation();
-    fail_at = SIZE_MAX; value_allocation_calls = 0; fail_sequence();
-    size_t count = value_allocation_calls;
-    for (size_t i = 0; i < count; ++i) { fail_at = i; value_allocation_calls = 0; fail_sequence(); }
-    fail_at = SIZE_MAX; saturation(); output_allocation(); float_output_allocation(); capture_ownership(); deep_capture_release();
-    cell_allocation_cases(); cell_cycles_and_domains(); deep_cell_release(); closed_domain_cases(); closed_aggregate_cases(); closed_thread_cases();
+    value_compile_fail_at = SIZE_MAX; value_compile_calls = 0; fail_sequence();
+    size_t count = value_compile_calls;
+    for (size_t i = 0; i < count; ++i) { value_compile_fail_at = i; value_compile_calls = 0; fail_sequence(); }
+    value_compile_fail_at = SIZE_MAX; saturation(); capture_ownership(); deep_capture_release();
+    cell_allocation_cases(); cell_cycles_and_domains(); deep_cell_release();
     arena_allocation_cases(); deep_arena_release(); array_allocation_cases();
-    cross_domain_ring_cases();
-    cross_domain_extra_cases();
-    foreign_write_fi_cases();
-    foreign_array_fi_cases();
-    array_set_callback_case();
     domain_identity_bytes_case();
     printf("Managed allocation failures: %zu; every domain and value physically released\n", count);
     CHECK(!value_compile_live && !value_compile_bytes);
 }
 #include "xir_compile_domain_cases.h"
 #include "xir_array_capacity_cases.h"
-#include "xir_array_grow_budget_cases.h"
-#include "xir_graph_quiescence_cases.h"
-#include "xir_hash_key_cases.h"
-#include "xir_hash_cases.h"
-#include "xir_hash_contains_cases.h"
-#include "xir_hash_position_cases.h"
-#include "xir_hash_projection_cases.h"
-#include "xir_map_key_path_cases.h"
-#include "xir_map_value_cases.h"
 #include "xir_read_loan_cases.h"
-#include "xir_set_algebra_cases.h"
+#include "xir_view_storage_cases.h"
 
 /* The kernel above is compiled here once, with its allocations counted, for all
  * of these groups. A name on the command line runs that group alone. */
@@ -797,29 +647,18 @@ static const struct { const char *name; void (*run)(void); } groups[] = {
     {"managed-values", managed_value_cases},
     {"compile-domain", compile_domain_cases},
     {"array-capacity", array_capacity_cases},
-    {"array-grow-budget", array_grow_budget_cases},
-    {"graph-quiescence", graph_quiescence_cases},
-    {"hash-keys", hash_key_cases},
-    {"hash", hash_cases},
-    {"hash-contains", hash_contains_cases},
-    {"hash-position", hash_position_cases},
-    {"hash-projection", hash_projection_cases},
-    {"map-key-path", map_key_path_cases},
-    {"map-value", map_value_cases},
     {"read-loan", read_loan_cases},
-    {"set-algebra", set_algebra_cases},
-    {"closed-threads", closed_thread_cases},
+    {"view-storage", view_storage_cases},
 };
 int main(int argc, char **argv) {
     CHECK(argc <= 2);
     const char *name = argc < 2 ? NULL : argv[1] + (strncmp(argv[1], "--", 2) ? 0 : 2);
     bool found = false;
     for (size_t i = 0; i < sizeof(groups) / sizeof(*groups); ++i) {
-        /* The first group contains the threads; alone they serve a race check. */
-        if (name ? strcmp(name, groups[i].name) != 0 : groups[i].run == closed_thread_cases) continue;
+        if (name && strcmp(name, groups[i].name) != 0) continue;
         found = true;
         groups[i].run();
-        CHECK(!live && !value_compile_live && !value_compile_bytes && fail_at == SIZE_MAX);
+        CHECK(!value_compile_live && !value_compile_bytes && value_compile_fail_at == SIZE_MAX);
     }
     if (!found) fprintf(stderr, "%s names no group\n", name);
     return found ? 0 : 2;

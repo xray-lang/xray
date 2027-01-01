@@ -2,11 +2,10 @@
  * Binding producers retain declaration order while consuming typed actions. */
 #include "xxir_source_recursive_binding.inc.c"
 #include "xxir_source_borrowed_binding.inc.c"
-/* A generation keeps its root bindings for later inputs, even when the
- * caller did not request reader functions. Only a standalone entry can
- * decide their lifetime from the uses in this input alone. */
+/* Only the entry module of a program decides the lifetime of its bindings
+ * from the uses in its own text. */
 static bool source_standalone_entry(const SourceContext *ctx, uint32_t module) {
-    return ctx->linkage_kind == XR_XIR_PROGRAM && !ctx->self_unit && module == (uint32_t)ctx->graph->entry_index;
+    return ctx->linkage_kind == XR_XIR_PROGRAM && module == (uint32_t)ctx->graph->entry_index;
 }
 
 static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
@@ -127,7 +126,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     if (!symbol) return false;
     XrXirType logical_type=initial.type;
     *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl.is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
-        /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
+        /* owned: This AST loan ends with Source construction. */
         .name=decl.name,.type=logical_type,.module=ctx->module,.mutable=!decl.is_const,.inferred=!decl.type_annotation,.borrowed=decl.borrows,
         .owned=borrowed.owned,.owner=borrowed.owner,
         .constant_object=object,.initializer_locals=ctx->locals,.declared_const=decl.is_const,.annotation=annotation,.has_annotation=decl.type_annotation!=NULL,.constant_key=constant,
@@ -155,7 +154,6 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     source_query_binding_type(ctx,symbol);
     return true;
 }
-#include "xxir_source_repl.inc.c"
 /* A nested function is a closure value bound immutably from its declaration on. */
 static bool source_nested_function(SourceContext *ctx, SourceNode *node) {
     SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);

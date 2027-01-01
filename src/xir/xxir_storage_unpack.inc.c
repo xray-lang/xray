@@ -17,11 +17,10 @@ typedef struct StorageUnpack {
     XrXirValueAdmission *admission;
     StorageUnpackFrame *frames;
     uint32_t depth, capacity;
-    bool receiving, observer;
 } StorageUnpack;
 
 static XrXirValueStatus storage_unpack_leaf(StorageSpan span,
-    XrXirValueAdmission *admission, XrXirValue *output,bool receiving) {
+    XrXirValueAdmission *admission, XrXirValue *output) {
     XrXirLayout layout = {0};
     uint32_t length=xr_xir_fixed_array_length(xr_xir_compile_type_arena_types(admission->arena),span.type);
     if(length)return xr_xir_fixed_array_from_bytes(span.type,span.bytes,length,admission,output);
@@ -31,12 +30,12 @@ static XrXirValueStatus storage_unpack_leaf(StorageSpan span,
     if (!storage_leaf_value(admission->arena,span.type,span.bytes,layout.size,&value))
         return XR_XIR_VALUE_BAD_ARGUMENT;
     if (!xr_xir_value_argument(&value, admission->arena, span.type)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    return receiving?value_copy_on_domain(&value,admission->domain,output):xr_xir_value_copy(&value,output);
+    return xr_xir_value_copy(&value, output);
 }
 static XrXirValueStatus storage_unpack_enter(StorageUnpack *unpack,
     StorageSpan span, XrXirValue *ready) {
     const XrXirTypes *types = xr_xir_compile_type_arena_types(unpack->admission->arena);
-    if (!inline_nominal_type(types, span.type)) return storage_unpack_leaf(span,unpack->admission,ready,unpack->receiving);
+    if (!inline_nominal_type(types, span.type)) return storage_unpack_leaf(span, unpack->admission, ready);
     const XrXirTypeNode *node = xr_xir_type_node(types, span.type);
     const XrXirStorageLayout *layout = xr_xir_compile_type_arena_storage(unpack->admission->arena, span.type);
     const XrXirNominalIdentity *identity = node->kind == XR_XIR_TYPE_NOMINAL ?
@@ -67,7 +66,6 @@ static XrXirValueStatus storage_unpack_enter(StorageUnpack *unpack,
     record->variant = variant; record->count = count;
     record->fields = node->kind == XR_XIR_TYPE_NULLABLE && !count ? NULL : (XrXirValue *)(record + 1);
     if (node->kind == XR_XIR_TYPE_NULLABLE && !count) {
-        xr_xir_value_object_publish(&record->object);
         *ready = (XrXirValue){(uint32_t)span.type, 0, 0};
         memcpy(&ready->payload, &record, sizeof(record)); return XR_XIR_VALUE_OK;
     }
@@ -78,14 +76,11 @@ static XrXirValueStatus storage_unpack_walk(StorageUnpack *unpack,
     StorageSpan span, XrXirValue *output) {
     XrXirValue ready = {0}; bool first = true;
     while (first || unpack->depth) {
-        if (!admission_is_compile(unpack->admission) && (!unpack->admission->work || (unpack->observer && !xr_xir_domain_work(unpack->admission->domain,1)))) return XR_XIR_VALUE_LIMIT;
-        if (!admission_is_compile(unpack->admission)) --unpack->admission->work;
         XrXirValueStatus status = XR_XIR_VALUE_OK;
         if (first) { first = false; status = storage_unpack_enter(unpack, span, &ready); }
         else {
             StorageUnpackFrame *frame = &unpack->frames[unpack->depth - 1];
             if (frame->next == frame->record->count) {
-                xr_xir_value_object_publish(&frame->record->object);
                 ready = (XrXirValue){(uint32_t)frame->record->object.type, 0, 0};
                 memcpy(&ready.payload, &frame->record, sizeof(frame->record)); --unpack->depth;
             } else {
@@ -122,17 +117,16 @@ static void storage_unpack_discard(StorageUnpack *unpack) {
 }
 /* Input belongs to a previously admitted owner and remains borrowed for this
  * synchronous operation. Materialization confers no new construction authority. */
-static XrXirValueStatus storage_unpack_operation_mode(StorageSpan span,
-    XrXirValueAdmission *admission, XrXirValue *output,bool receiving,bool observer) {
-    if (!admission || !unit_value(output)) return XR_XIR_VALUE_BAD_ARGUMENT;
+static XrXirValueStatus storage_unpack(StorageSpan span, XrXirValueAdmission *admission, XrXirValue *output) {
+    if (!admission_domain_current(admission) || !unit_value(output)) return XR_XIR_VALUE_BAD_ARGUMENT;
     if (!inline_nominal_type(xr_xir_compile_type_arena_types(admission->arena), span.type))
-        return storage_unpack_leaf(span,admission,output,receiving);
+        return storage_unpack_leaf(span, admission, output);
     if (!admission->domain) return XR_XIR_VALUE_BAD_ARGUMENT;
     const XrXirStorageLayout *layout = xr_xir_compile_type_arena_storage(admission->arena, span.type);
     uint64_t scratch = (uint64_t)layout->depth * sizeof(StorageUnpackFrame);
     if (scratch > SIZE_MAX || scratch > admission->scratch_bytes) return XR_XIR_VALUE_LIMIT;
     XrXirValueStatus status = XR_XIR_VALUE_OK;
-    StorageUnpack unpack = {admission,NULL,0,layout->depth,receiving,observer};
+    StorageUnpack unpack = {admission,NULL,0,layout->depth};
     unpack.frames = xr_xir_domain_allocate(admission->domain, (size_t)scratch, &status);
     if (!unpack.frames) return status;
     admission->scratch_bytes -= scratch;
@@ -140,18 +134,5 @@ static XrXirValueStatus storage_unpack_operation_mode(StorageSpan span,
     if (status != XR_XIR_VALUE_OK) storage_unpack_discard(&unpack);
     xr_xir_domain_deallocate(admission->domain, unpack.frames, (size_t)scratch);
     admission->scratch_bytes += scratch;
-    return status;
-}
-static XrXirValueStatus storage_unpack_operation(StorageSpan span,
-    XrXirValueAdmission *admission,XrXirValue *output,bool receiving) {
-    return storage_unpack_operation_mode(span,admission,output,receiving,false);
-}
-
-static XrXirValueStatus storage_unpack(StorageSpan span,
-    XrXirValueAdmission *admission, XrXirValue *output) {
-    if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
-    XrXirValueStatus status = storage_unpack_operation(span,admission,output,false);
-    xr_xir_value_graph_end();
     return status;
 }

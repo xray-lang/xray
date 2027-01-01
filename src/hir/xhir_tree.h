@@ -645,15 +645,6 @@ typedef struct XrHirOutlineValue {
     XrXirType type;
 } XrHirOutlineValue;
 
-/* A binding in an enclosing scope. Its type belongs to the checked module
- * that declared it. The reader does not export the name. */
-typedef struct XrHirOuterValue {
-    XrXirLiteral name;
-    uint32_t module;
-    XrXirType type;
-    bool mutable;
-} XrHirOuterValue;
-
 typedef struct XrHirOutline {
     const XrXirTypes *types;
     XrXirLiteral module; /* the name its declarations carry in `types` */
@@ -707,8 +698,6 @@ typedef struct XrHirTreeInput {
     XrHirLibraryFn library; /* optional */
     XrHirWriteFn write;     /* optional; asked for only when `library` is given */
     void *owner;            /* of these functions */
-    const XrHirOuterValue *outer;
-    uint32_t outer_count, reader; /* only this module sees the enclosing scope */
 } XrHirTreeInput;
 
 typedef struct XrHirTree XrHirTree;

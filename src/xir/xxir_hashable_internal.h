@@ -3,7 +3,7 @@
 #ifndef XXIR_HASHABLE_INTERNAL_H
 #define XXIR_HASHABLE_INTERNAL_H
 #include "xxir_metadata_domain_internal.h"
-#include "../types/xcompile_scratch.h"
+#include "../types/xcompile_memory.h"
 typedef struct XirHashableTargets {
     uint32_t functions[2];
     const XrXirType *arguments;
@@ -14,10 +14,10 @@ typedef struct XirHashableTargets {
  * caller proves both method binders in the same operation's obligation FIFO;
  * these observations neither seed facts nor authorize executable dispatch. */
 XR_FUNC XrXirStatus xir_hashable_witness_targets(const XrXirCompileContext *,
-    const XirMetadataProofContext *,XrXirType,XirReadScratch *,
+    const XirMetadataProofContext *,XrXirType,
     XrCompileRequestControl *,XirHashableTargets *);
 XR_FUNC XrXirStatus xir_hashable_witness_read(const XrXirCompileContext *,
-    const XirMetadataProofContext *,XrXirType,XirReadScratch *,XrCompileRequestControl *);
+    const XirMetadataProofContext *,XrXirType,XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *,
     const XrXirModule *,XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_shape(const XrXirCompileContext *,

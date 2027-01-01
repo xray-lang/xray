@@ -12,11 +12,13 @@
 #ifndef XIR_DEFAULT_BINDING_CASES_H
 #define XIR_DEFAULT_BINDING_CASES_H
 #include "xir_construction_fixture.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_internal.h"
 #include "types/xty_declarations.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_effects.h"
 #include "xir/xxir_value.h"
+#include "xir_lower_fixture.h"
 static void default_binding_case(unsigned mode,bool generic) {
  XrXirInstruction ret={XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
  XrXirInstruction entry[]={
@@ -103,9 +105,9 @@ static void default_binding_case(unsigned mode,bool generic) {
  if(status!=expected) fprintf(stderr,"mode%u generic%u status%u expected%u f%u i%u\n",mode,generic,status,expected,diagnostic.function,diagnostic.instruction);
  CHECK(status==expected);CHECK((checked!=NULL)==(expected==XR_XIR_OK));
  if(!checked)return;
- if(mode>=19){XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked, &effects)==XR_XIR_OK);
- CHECK(xr_xir_effects_read(effects,1).control.may_suspend);
- XrXirEffectFacts w_read=xr_xir_effects_read(effects,1);
+ if(mode>=19){XrXirEffects *effects=NULL;CHECK(xir_fixture_effects(checked, &effects)==XR_XIR_OK);
+ CHECK(xir_fixture_effect_read(suite_context, effects,1).control.may_suspend);
+ XirEffectRead w_read=xir_fixture_effect_read(suite_context, effects,1);
  const XrXirEffectWitness *w=(w_read.status==XR_XIR_OK && w_read.suspend_witness.cause!=0?&w_read.suspend_witness:NULL);
  CHECK(w && w->callee==3 && w->instruction==0);xr_xir_compile_effects_free(effects);}
 
@@ -115,22 +117,22 @@ static void default_binding_case(unsigned mode,bool generic) {
  CHECK(xr_xir_compile_specialize(special, &again, NULL, NULL)==XR_XIR_OK);
  CHECK(again->module.provenance && !again->module.provenance->source->module.provenance);
  XrXirTarget target=XR_XIR_HOST_TARGET;
- CHECK(xr_xir_compile_lower(checked, &target, NULL, &lowered, NULL)==XR_XIR_BAD_STAGE && !lowered);
- CHECK(xr_xir_compile_lower(special, &target, NULL, &lowered, NULL)==XR_XIR_OK);
+ CHECK(xir_fixture_lower(checked, &target, NULL, &lowered, NULL)==XR_XIR_BAD_STAGE && !lowered);
+ CHECK(xir_fixture_lower(special, &target, NULL, &lowered, NULL)==XR_XIR_OK);
  XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(special, &packet, NULL)==XR_XIR_OK);
  CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &read, NULL)==XR_XIR_OK);
  xr_xir_compile_checked_packet_free(&packet);xr_xir_compile_artifact_free(read);read=NULL;
  XrXirInstruction *mut=(XrXirInstruction *)special->module.functions[1].instructions;
  int64_t saved=mut[0].immediate;mut[0].immediate=saved==2?3:2;
- CHECK(xr_xir_compile_artifact_verify(special, NULL)!=XR_XIR_OK);mut[0].immediate=saved;
- CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);
+ CHECK(xir_artifact_verify(special, NULL, NULL)!=XR_XIR_OK);mut[0].immediate=saved;
+ CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);
  if(generic){XrXirOrigin *origin=&special->module.provenance->origins[saved];
   XrXirType *tuple=(XrXirType *)origin->arguments;XrXirType old=tuple[0];tuple[0]=XR_XIR_STRING;
-  CHECK(xr_xir_compile_artifact_verify(special, NULL)!=XR_XIR_OK);tuple[0]=old;
-  CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);}
+  CHECK(xir_artifact_verify(special, NULL, NULL)!=XR_XIR_OK);tuple[0]=old;
+  CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);}
  XrXirInstruction previous=mut[0];mut[0]=mut[1];mut[1]=previous;
- CHECK(xr_xir_compile_artifact_verify(special, NULL)!=XR_XIR_OK);mut[1]=mut[0];mut[0]=previous;
- CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);
+ CHECK(xir_artifact_verify(special, NULL, NULL)!=XR_XIR_OK);mut[1]=mut[0];mut[0]=previous;
+ CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);
  xr_xir_compile_artifact_free(lowered);lowered=NULL;xr_xir_compile_artifact_free(again);again=NULL;xr_xir_compile_artifact_free(special);special=NULL;xr_xir_compile_artifact_free(checked);checked=NULL;
 }
 static void default_binding_cases(void) {

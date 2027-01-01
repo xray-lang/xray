@@ -8,6 +8,7 @@
  */
 #ifndef XIR_EFFECT_CONVERSION_CASES_H
 #define XIR_EFFECT_CONVERSION_CASES_H
+#include "xir_effect_fixture.h"
 
 typedef struct ConversionPreparation {
     EffectLifetimePreparation lifetime;
@@ -57,7 +58,7 @@ static void conversion_access(const ConversionPreparation *preparation, const Xr
 static void conversion_facts(const ConversionPreparation *preparation, const XrXirEffects *effects) {
     bool weakened = preparation->copy->op == XR_XIR_FUNCTION_WEAKEN;
     const EffectCheckedRoots *roots = effects->checked_roots;
-    CHECK(xr_xir_effects_read(effects, 1).status == XR_XIR_OK);
+    CHECK(xir_fixture_effect_read(&effect_context, effects, 1).status == XR_XIR_OK);
     conversion_access(preparation, effects, weakened ? XR_XIR_UNRESOLVED : XR_XIR_OK);
     CHECK(conversion_call_waits(preparation, effects) == weakened);
     CHECK(roots->pending_count == 1 && roots->pending[0].kind == EFFECT_CHECK_HIGHER_ORDER);
@@ -120,8 +121,8 @@ static void conversion_module_slots(void) {
         XrXirArtifact *artifact = root_source(fixtures[i],XR_XIR_OK);
         const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
         XrXirDiagnostic diagnostic = {0};
-        CHECK(xr_xir_compile_verify_effects_v2(&effect_context,module,
-            artifact->construction,artifact->checked_effects,&diagnostic) == XR_XIR_OK);
+        CHECK(xir_compile_verify_effects_input(&effect_context,
+            (XirEffectInput){module,artifact->construction,NULL},artifact->checked_effects,&diagnostic) == XR_XIR_OK);
         XrXirCheckedPacket packet = {0};
         CHECK(xr_xir_compile_checked_write(artifact,&packet,&diagnostic) == XR_XIR_OK);
         xr_xir_compile_artifact_free(artifact);

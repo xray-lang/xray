@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -131,8 +132,8 @@ static void verify_case(const XrXirCompileContext *context, EndpointCase variant
     XrXirConstruction *facts = NULL;
     XrXirDiagnostic diagnostic = {0};
     XrXirStatus status = xr_xir_compile_types_structure_verify(context,&types);
-    if (status == XR_XIR_OK) status = xir_construction_empty(context,&types,&facts,NULL);
-    if (status == XR_XIR_OK) status = xr_xir_compile_check_v2(context,&module,facts,&checked,&diagnostic);
+    if (status == XR_XIR_OK) status = xir_construction_project(context, &types, &(XrXirSlotFacts){0}, &facts, NULL);
+    if (status == XR_XIR_OK) status = xir_check(context,&module,facts,&checked,&diagnostic, NULL);
     if (variant == CORRECT) {
         if (status != XR_XIR_OK) fprintf(stderr,"valid pair: status %u at instruction %u\n",
                                           (unsigned)status,diagnostic.instruction);

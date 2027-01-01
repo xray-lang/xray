@@ -105,8 +105,8 @@ static XrXirStatus view_may_edges(ViewMayOwner *m,uint32_t b,bool emit,bool *cha
     }
     return XR_XIR_OK;
 }
-static XrXirStatus view_may_function(ViewMayOwner *m,uint32_t flag_bytes) {
-    AffineCheck *a=&m->affine;XrXirStatus status=view_may_allocate(m,flag_bytes);
+static XrXirStatus view_may_function(ViewMayOwner *m) {
+    AffineCheck *a=&m->affine;XrXirStatus status=view_may_allocate(m,0);
     if (status!=XR_XIR_OK || !a->count) return status;
     bool changed=true;
     while (changed) {
@@ -128,24 +128,6 @@ static XrXirStatus view_may_function(ViewMayOwner *m,uint32_t flag_bytes) {
         if (status!=XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_compile_view_may_owned_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XrXirViewOwnerVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
-    if (!xir_compile_context_valid(context) || !module || !module->functions || !module->function_count)
-        return XR_XIR_BAD_STRUCTURE;
-    if (module->types && (sizeof(ViewMayOwner)>context->limits.frame_bytes ||
-        module->types->count>context->limits.frame_bytes-sizeof(ViewMayOwner))) return XR_XIR_BUDGET;
-    uint8_t *flags=NULL;XrXirStatus status=xir_compile_view_static_flags_new(context,module->types,&flags);
-    if (status!=XR_XIR_OK || !flags) return status;
-    for (uint32_t f=0;f<module->function_count;++f) {
-
-        ViewMayOwner m={.affine={.context=context,.module=module,.function=module->functions+f,.types=flags,
-            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}},.visitor=visitor,.user=user};
-        status=view_may_function(&m,module->types->count);
-        if (status!=XR_XIR_OK && diagnostic) {*diagnostic=m.affine.location;diagnostic->status=status;}
-        xr_compile_resources_free(m.extra);affine_free(&m.affine);if (status!=XR_XIR_OK) break;
-    }
-    xr_compile_resources_free(flags);return status;
 }
 
 typedef struct ViewMayScoped {
@@ -177,7 +159,7 @@ XR_FUNC XrXirStatus xir_compile_view_may_owned_function_scoped(const XrXirCompil
     ViewMayScoped scope={&m,visitor,user};m.visitor=visitor?view_may_scoped_visit:NULL;m.user=&scope;
     if (module->declarations && module->declarations->functions[function].native_callable)
         status=xir_native_callable_verify(module,function);
-    else status=view_may_function(&m,0);
+    else status=view_may_function(&m);
     if (status!=XR_XIR_OK && diagnostic) {*diagnostic=m.affine.location;diagnostic->status=status;}
     xr_compile_resources_free(m.extra);affine_free(&m.affine);return status;
 }

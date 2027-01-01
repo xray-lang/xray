@@ -99,7 +99,7 @@ static XrXirCtfeStatus ctfe_array_cut(ScalarRun *run,CtfeOwnedState *state,const
     status=ctfe_array_capacity_admit(run,state,(XrXirType)array->type,(uint64_t)length);
     if (status==XR_XIR_CTFE_OK)
         status=ctfe_value_status(xr_xir_array_with_capacity((XrXirType)array->type,length,&admission,output));
-    const XrXirValuePlace place={(XrXirType)array->type,&output->payload,NULL};
+    const XrXirValuePlace place={(XrXirType)array->type,&output->payload};
     for (int64_t i=0;status==XR_XIR_CTFE_OK && i<length;++i) {
         if (!(i&63)) status=ctfe_control_poll(state->control);
         if (status!=XR_XIR_CTFE_OK || (i>=start && i<start+count)) continue;

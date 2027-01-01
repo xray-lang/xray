@@ -31,7 +31,7 @@ static void closure_placement_source_expectations(const XrXirArtifact *artifact)
 }
 
 static XrXirStatus closure_placement_receive_case(const XrXirArtifact *artifact) {
-    const XrXirEffects *effects = artifact->program_final ? artifact->program_final : artifact->checked_effects;
+    const XrXirEffects *effects = artifact->checked_effects;
     const EffectCheckedRoots *roots = effects->checked_roots;
     const XirRestrictionView *input = &roots->restrictions.view;
     EffectCheckRestrictions received = {0};
@@ -52,7 +52,7 @@ static XrXirStatus closure_placement_receive_case(const XrXirArtifact *artifact)
 }
 
 static void closure_placement_receiving_boundaries(const XrXirArtifact *artifact) {
-    const XrXirEffects *effects = artifact->program_final ? artifact->program_final : artifact->checked_effects;
+    const XrXirEffects *effects = artifact->checked_effects;
     const EffectCheckedRoots *roots = effects->checked_roots;
     XirRestrictionView input = roots->restrictions.view;
     CHECK(input.placement_count);
@@ -105,7 +105,7 @@ static void closure_publication_points(void) {
     EffectMark baseline = effect_mark();
     XrXirArtifact *artifact = root_source("closure_publications.xr", XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
-    const XrXirEffects *effects = artifact->program_final ? artifact->program_final : artifact->checked_effects;
+    const XrXirEffects *effects = artifact->checked_effects;
     const EffectCheckedRoots *roots = effects->checked_roots;
     const uint32_t f = root_find(module, "publish"), invoke = root_find(module, "invoke");
     const XrXirFunction *body = &module->functions[f];

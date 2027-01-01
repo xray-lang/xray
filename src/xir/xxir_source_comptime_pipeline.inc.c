@@ -273,7 +273,7 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
  * keeps its one construction: each evaluated function gives its value and
  * nothing around it changes. */
 static bool source_comptime_settles(const SourceContext *ctx) {
-    if (ctx->linkage_kind != XR_XIR_PROGRAM || ctx->interactive || ctx->comptime_demanded) return false;
+    if (ctx->linkage_kind != XR_XIR_PROGRAM || ctx->comptime_demanded) return false;
     for (const SourceComptimeSite *site=ctx->comptime_sites;site;site=site->next)
         if (site->result_arity || !xir_settled_type(ctx->functions[site->helper].result)) return false;
     return true;
@@ -331,10 +331,6 @@ static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output
     }
     SourceContext received={0};received.request=ctx->request;received.compile=ctx->compile;received.target=ctx->target;received.graph=ctx->graph;received.tree=ctx->tree;received.linkage_kind=ctx->linkage_kind;
     received.call_observations=ctx->call_observations;
-    received.semantic_output=ctx->semantic_output;
-    received.binding_readers=ctx->binding_readers;
-    received.interactive=ctx->interactive;received.type_query=ctx->type_query;received.repl_tail=ctx->repl_tail;
-    received.history_input=ctx->history_input;received.self_unit=ctx->self_unit;
     source_comptime_inherit_module_owners(&received, ctx);
     received.remaining_blocks=ctx->remaining_blocks;received.remaining_instructions=ctx->remaining_instructions;
     received.comptime_input=ctx->comptime_sites;

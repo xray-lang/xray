@@ -18,8 +18,8 @@ static bool cell_projection_allocation_bytes(size_t count, size_t *bytes) {
 }
 static bool cell_projection_valid(const XirCell *cell) {
     size_t bytes = 0;
-    if (!cell || !cell->initialized || !cell->projection_count || cell->module_storage ||
-        cell->borrow_top || cell->prepared_loan || cell->module_owner || cell->module_slot != UINT32_MAX ||
+    if (!cell || !cell->initialized || !cell->projection_count ||
+        cell->borrow_top || cell->prepared_loan ||
         !cell_authority_valid(&cell->projection_authority) ||
         !cell_projection_allocation_bytes(cell->projection_count, &bytes) ||
         cell->allocation_bytes != bytes ||
@@ -31,18 +31,7 @@ static bool cell_projection_valid(const XirCell *cell) {
     XrXirType root=owner->kind==XIR_OBJECT_CLASS ? owner->type :
         xr_xir_cell_element(xr_xir_compile_type_arena_types(owner->arena),owner->type);
     const XrXirValuePathStep *steps=(const XrXirValuePathStep *)(cell+1);
-    return xir_type_arena_same_type(owner->arena,root,cell->object.arena,steps[0].container);
-}
-static bool cell_projection_work(XrXirValueAdmission *admission, uint64_t work) {
-    if (!admission || !admission->domain || work > admission->work) return false;
-    admission->work -= work;
-    return xr_xir_domain_work(admission->domain, work);
-}
-static XrXirValueStatus cell_projection_type(XrXirValueAdmission *admission,
-    const XrXirTypeArena *arena,XrXirType source,XrXirType *output) {
-    if (arena==admission->arena) {*output=source;return XR_XIR_VALUE_OK;}
-    if ((!admission_is_compile(admission) && !cell_projection_work(admission,xir_type_arena_lookup_work(admission->arena)))) return XR_XIR_VALUE_LIMIT;
-    return xir_type_arena_local_type(admission->arena,arena,source,output) ? XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
+    return owner->arena == cell->object.arena && root == steps[0].container;
 }
 static XrXirValueStatus cell_projection_shape(const XrXirValuePath *path,
     XrXirType start, XrXirValueAdmission *admission, XrXirType *leaf) {
@@ -54,12 +43,6 @@ static XrXirValueStatus cell_projection_shape(const XrXirValuePath *path,
         if (step->kind == XR_XIR_PATH_INDEX) {
             if (!xr_xir_type_is_array(types, current)) return XR_XIR_VALUE_BAD_ARGUMENT;
             current = xr_xir_array_element(types, current);
-        } else if (step->kind == XR_XIR_PATH_KEY) {
-            if (!xr_xir_type_is_map(types, current)) return XR_XIR_VALUE_BAD_ARGUMENT;
-            XrXirValue key = path_key_value(step, admission->arena);
-            XrXirValueStatus status = xr_xir_value_admit(&key, (XrXirType)key.type, admission);
-            if (status != XR_XIR_VALUE_OK) return status;
-            current = xr_xir_map_element(types, current);
         } else if (step->kind == XR_XIR_PATH_FIELD) {
             const XrXirTypeNode *node = xr_xir_type_node(types, current);
             bool identity_root = i == 0 && xr_xir_type_is_class(types, start);
@@ -98,16 +81,14 @@ static XrXirValueStatus cell_project_operation(XrXirType type,
     bool object_root = identity && identity->kind == XIR_OBJECT_CLASS;
     XirObject *owner = cell ? cell_root_object(cell) : identity;
     const XrXirValue *root=object_root ? value : xr_xir_cell_canonical_root(value);
-    XrXirValueAdmission local={0};
-    XrXirValueStatus status=storage_admission_begin(root,admission,&local);
+    XrXirValueStatus status = storage_admit(root, admission);
     if (status!=XR_XIR_VALUE_OK) return status;
     if ((!cell && !object_root) || (cell && !cell_access(cell, authority)) ||
         (object_root && !cell_project_class_authority((const XirClassObject *)identity, authority)) ||
-        !admission_owner(&local,owner->arena,owner->domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
+        !admission_owner(admission,owner->arena,owner->domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
     const XrXirTypes *types = xr_xir_compile_type_arena_types(admission->arena);
-    XrXirType input_type=XR_XIR_UNIT;
-    status=cell_projection_type(admission,xr_xir_value_arena(value),(XrXirType)value->type,&input_type);
-    if (status!=XR_XIR_VALUE_OK) return status;
+    if (xr_xir_value_arena(value) != admission->arena) return XR_XIR_VALUE_BAD_ARGUMENT;
+    const XrXirType input_type = (XrXirType)value->type;
     /* A Cell containing a Class is a binding owner, never the object owner. */
     if (cell && xr_xir_type_is_class(types,xr_xir_cell_element(types,input_type)))
         return XR_XIR_VALUE_BAD_ARGUMENT;
@@ -117,25 +98,17 @@ static XrXirValueStatus cell_project_operation(XrXirType type,
     uint32_t count = prefix + path->count;
     size_t bytes = 0;
     if (!cell_projection_allocation_bytes(count, &bytes)) return XR_XIR_VALUE_LIMIT;
-    if ((!admission_is_compile(admission) && !cell_projection_work(admission, (uint64_t)count + bytes))) return XR_XIR_VALUE_LIMIT;
     XrXirType leaf = XR_XIR_UNIT;
     status=cell_projection_shape(path,object_root ? input_type : xr_xir_cell_element(types,input_type),admission,&leaf);
     if (status != XR_XIR_VALUE_OK) return status;
     if (xr_xir_cell_element(types, type) != leaf) return XR_XIR_VALUE_BAD_ARGUMENT;
-    if (prefix && cell->object.arena!=admission->arena && !admission_is_compile(admission)) {
-        uint64_t work=xir_type_arena_lookup_work(admission->arena);
-        if (work>UINT64_MAX/prefix || (!admission_is_compile(admission) && !cell_projection_work(admission,work*prefix))) return XR_XIR_VALUE_LIMIT;
-    }
     XirCell *projection = (XirCell *)constructed_allocate(admission->domain,
         (XrXirTypeArena *)admission->arena,type,bytes,&status);
     if (!projection) return status;
     projection->value = (XrXirValue){0};
     projection->borrow_top = NULL;
     projection->prepared_loan = NULL;
-    projection->module_owner = NULL;
-    projection->module_slot = UINT32_MAX;
     projection->initialized = false;
-    projection->module_storage = false;
     projection->projection_count = count;
     projection->allocation_bytes = bytes;
     projection->projection_authority = *authority;
@@ -143,31 +116,8 @@ static XrXirValueStatus cell_project_operation(XrXirType type,
     if (status != XR_XIR_VALUE_OK) { constructed_discard(&projection->object, bytes); return status; }
     XrXirValuePathStep *steps = (XrXirValuePathStep *)(projection + 1);
     if (prefix) memcpy(steps, cell + 1, (size_t)prefix * sizeof(*steps));
-    for (uint32_t i=0;i<prefix && cell->object.arena!=admission->arena;++i) {
-        if (!xir_type_arena_local_type(admission->arena,cell->object.arena,steps[i].container,&steps[i].container)) {
-            xr_xir_value_drop(&projection->value);constructed_discard(&projection->object,bytes);
-            return XR_XIR_VALUE_BAD_ARGUMENT;
-        }
-    }
     memcpy(steps + prefix, path->steps, (size_t)path->count * sizeof(*steps));
-    /* Each flattened descriptor owns its keys independently of its caller and
-     * any parent descriptor. Retention finishes before the object is visible. */
-    uint32_t acquired = 0;
-    for (; acquired < count; ++acquired) {
-        XrXirValue key = path_key_value(&steps[acquired], admission->arena), owned = {0};
-        status = xr_xir_value_copy(&key, &owned);
-        if (status != XR_XIR_VALUE_OK) break;
-    }
-    if (status != XR_XIR_VALUE_OK) {
-        while (acquired) {
-            XrXirValue key = path_key_value(&steps[--acquired], admission->arena);
-            xr_xir_value_drop(&key);
-        }
-        xr_xir_value_drop(&projection->value);
-        constructed_discard(&projection->object, bytes); return status;
-    }
     projection->initialized = true;
-    xr_xir_value_object_publish(&projection->object);
     output->type = (uint32_t)type;
     memcpy(&output->payload, &projection, sizeof(projection));
     return XR_XIR_VALUE_OK;
@@ -177,10 +127,7 @@ XR_FUNC XrXirValueStatus xr_xir_cell_project_authorized(XrXirType type,
     const XrXirCellAuthority *authority, XrXirValueAdmission *admission,
     XrXirValue *output) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
-    XrXirValueStatus status = cell_project_operation(type, root, path, authority, admission, output);
-    xr_xir_value_graph_end();
-    return status;
+    return cell_project_operation(type, root, path, authority, admission, output);
 }
 static ValuePathRoute cell_projection_route(const XirCell *cell,
     const XrXirValuePath *suffix) {
@@ -188,11 +135,7 @@ static ValuePathRoute cell_projection_route(const XirCell *cell,
         cell->projection_count};
     XirObject *owner = cell_root_object(cell);
     bool identity = owner && owner->kind == XIR_OBJECT_CLASS;
-    bool published = identity ?
-        (atomic_load_explicit(&((const XirClassObject *)owner)->publication_state, memory_order_acquire) &
-            XIR_CLASS_ORIGIN_MODULE) != 0 : owner && ((const XirCell *)owner)->module_storage;
-    const XrXirTypeArena *arena=identity ? owner->arena : ((const XirCell *)owner)->object.arena;
-    return (ValuePathRoute){prefix,*suffix,identity ? owner : NULL,published,arena,cell->object.arena,owner};
+    return (ValuePathRoute){prefix, *suffix, identity ? owner : NULL};
 }
 XR_FUNC XrXirValueStatus xr_xir_cell_loan_prepare_path(const XrXirValue *value,
     const XrXirCellAuthority *parent, XrXirValueAdmission *admission,
@@ -201,30 +144,25 @@ XR_FUNC XrXirValueStatus xr_xir_cell_loan_prepare_path(const XrXirValue *value,
     if (!fault || !cell_loan_empty(output)) return XR_XIR_VALUE_BAD_ARGUMENT;
     *fault = (XrXirFaultDetail){0};
     XirCell *cell = cell_owner(value);
-    XrXirValueAdmission local={0};
-    XrXirValueStatus status=storage_admission_begin(value,admission,&local);
+    XrXirValueStatus status = storage_admit(value, admission);
     if (status!=XR_XIR_VALUE_OK) return status;
-    if (!cell || !admission_owner(&local,cell->object.arena,cell->object.domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
+    if (!cell || !admission_owner(admission,cell->object.arena,cell->object.domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
     /* The finite scope comparison is charged before the ordinary authority check. */
-    if (cell->projection_count && (!admission_is_compile(admission) && !cell_projection_work(admission, cell->projection_count)))
-        return XR_XIR_VALUE_LIMIT;
-    status = cell_loan_prepare_operation(value, parent, output, admission);
+    status = cell_loan_prepare_operation(value, parent, output);
     if (status != XR_XIR_VALUE_OK || !cell->projection_count) return status;
-    xr_xir_value_graph_begin();
     XirObject *owner = cell_root_object(cell);
     XrXirValue *root = owner->kind == XIR_OBJECT_CLASS ? &cell->value : &((XirCell *)owner)->value;
     XrXirType root_type=owner->kind==XIR_OBJECT_CLASS ? owner->type :
         xr_xir_cell_element(xr_xir_compile_type_arena_types(owner->arena),owner->type);
-    XrXirValuePlace place = {root_type,&root->payload, NULL};
+    XrXirValuePlace place = {root_type,&root->payload};
     XrXirValuePath empty = {0}; ValuePathRoute route = cell_projection_route(cell, &empty);
     ValuePathSlot slot = {0}; uint32_t count = 0;
     status = path_route_begin(&place, &route, admission, &slot, &count, fault);
     for (uint32_t i = 0; status == XR_XIR_VALUE_OK && i < count; ++i)
-        status = path_step(&slot,path_route_step(&route,i,admission->arena),admission,NULL,fault,i ? NULL : route.borrow_owner);
-    if (status == XR_XIR_VALUE_OK && !xir_type_arena_same_type(slot.arena,slot.type,
-            cell->object.arena,xr_xir_cell_element(xr_xir_compile_type_arena_types(cell->object.arena),cell->object.type)))
+        status = path_step(&slot,path_route_step(&route,i),admission,NULL,fault,i ? NULL : route.borrow_owner);
+    if (status == XR_XIR_VALUE_OK && slot.type !=
+            xr_xir_cell_element(xr_xir_compile_type_arena_types(cell->object.arena), cell->object.type))
         status = XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_end();
     if (status != XR_XIR_VALUE_OK) xr_xir_cell_loan_abort(output);
     return status;
 }
@@ -240,27 +178,22 @@ static XrXirValueStatus cell_path_operation(const XrXirValue *value,
     const CellPathOperation *operation) {
     const XrXirValuePath *suffix = operation->suffix;
     XirCell *cell = cell_owner(value);
-    /* A received Cell retains its birth arena. Domain and loan authority stay
-     * exact; authenticate the received type view before checking its owner. */
     if (!cell || !suffix || !(operation->output ? cell_access(cell,authority) :
             cell_write_access(cell,authority)) || !admission || admission->domain!=cell->object.domain)
         return XR_XIR_VALUE_BAD_ARGUMENT;
-    XrXirValueAdmission local={0};
-    XrXirValueStatus status=storage_admission_begin(value,admission,&local);
+    XrXirValueStatus status = storage_admit(value, admission);
     if (status!=XR_XIR_VALUE_OK) return status;
-    if (!admission_owner(&local,cell->object.arena,cell->object.domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
+    if (!admission_owner(admission,cell->object.arena,cell->object.domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
     /* Descriptor selectors add real traversal to every access. */
-    if (cell->projection_count && (!admission_is_compile(admission) && !cell_projection_work(admission, cell->projection_count)))
-        return XR_XIR_VALUE_LIMIT;
     XirObject *owner = cell_root_object(cell);
     XrXirValue *root = owner->kind == XIR_OBJECT_CLASS ? &cell->value : &((XirCell *)owner)->value;
     XrXirType root_type=owner->kind==XIR_OBJECT_CLASS ? owner->type :
         xr_xir_cell_element(xr_xir_compile_type_arena_types(owner->arena),owner->type);
-    XrXirValuePlace place = {root_type,&root->payload, NULL};
+    XrXirValuePlace place = {root_type,&root->payload};
     ValuePathRoute route = cell_projection_route(cell, suffix);
     if (operation->output) return value_path_read_route(&place,&route,admission,operation->output,operation->fault);
     if (!cell->projection_count && !suffix->count && !operation->append)
-        return xr_xir_cell_write_graph_operation(value,operation->replacement,admission,authority);
+        return cell_write_admitted(value,operation->replacement,admission,authority);
     status=path_mutate_route(&place,&route,operation->replacement,admission,operation->fault,operation->append);
     if (status==XR_XIR_VALUE_OK && owner->kind==XIR_OBJECT_CELL) {
         XrXirValue actual={0};
@@ -274,30 +207,24 @@ XR_FUNC XrXirValueStatus xr_xir_cell_authorized_path_read(const XrXirValue *cell
     const XrXirCellAuthority *authority, const XrXirValuePath *suffix,
     XrXirValueAdmission *admission, XrXirValue *output, XrXirFaultDetail *fault) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
     CellPathOperation operation = {suffix, NULL, output, fault, false};
     XrXirValueStatus status = cell_path_operation(cell, authority, admission, &operation);
-    xr_xir_value_graph_end();
     return status;
 }
 XR_FUNC XrXirValueStatus xr_xir_cell_authorized_path_write(const XrXirValue *cell,
     const XrXirCellAuthority *authority, const XrXirValuePath *suffix,
     const XrXirValue *value, XrXirValueAdmission *admission, XrXirFaultDetail *fault) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
     CellPathOperation operation = {suffix, value, NULL, fault, false};
     XrXirValueStatus status = cell_path_operation(cell, authority, admission, &operation);
-    xr_xir_value_graph_end();
     return status;
 }
 XR_FUNC XrXirValueStatus xr_xir_cell_authorized_path_push(const XrXirValue *cell,
     const XrXirCellAuthority *authority, const XrXirValuePath *suffix,
     const XrXirValue *value, XrXirValueAdmission *admission, XrXirFaultDetail *fault) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
     CellPathOperation operation = {suffix, value, NULL, fault, true};
     XrXirValueStatus status = cell_path_operation(cell, authority, admission, &operation);
-    xr_xir_value_graph_end();
     return status;
 }
 static XrXirValueStatus cell_projection_write(const XrXirValue *cell,

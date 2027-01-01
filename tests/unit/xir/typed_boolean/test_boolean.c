@@ -31,7 +31,6 @@ static void relations(void) {
         XrXirTypedBoolean typed={0};const char *reason=NULL;
         CHECK(xr_xir_typed_boolean_check(&types,&input,NULL,&typed,&reason)==XR_XIR_OK && !reason);
         CHECK(typed.type==XR_XIR_BOOL && typed.operation==roles[i] && !memcmp(&typed.origin,&input.origin,sizeof(input.origin)));
-        if(i<3)CHECK(xr_xir_typed_boolean_result_type(roles[i])==XR_XIR_BOOL);
         for(size_t j=0;j<sizeof(invalid)/sizeof(invalid[0]);++j) {
             input.operand=invalid[j];memset(&typed,0xa5,sizeof(typed));XrXirTypedBoolean before=typed;
             CHECK(xr_xir_typed_boolean_check(&types,&input,NULL,&typed,&reason)==XR_XIR_BAD_TYPE);

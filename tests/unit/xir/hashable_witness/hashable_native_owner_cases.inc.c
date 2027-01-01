@@ -1,4 +1,5 @@
 /* A native storage class is not a guest Hashable candidate. */
+#include "../xir_overlay_fixture.h"
 #include "shared/xnative_declaration.h"
 static void native_storage_discovery(const XrXirCompileContext *compile) {
     static const char path_text[]="export class Path{raw:string\ninit(raw:string){this.raw=raw}}\n";
@@ -16,7 +17,7 @@ static void native_storage_discovery(const XrXirCompileContext *compile) {
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(compile->resources,&session)==XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest request={session,entry,&authority,compile,root,NULL,XR_XIR_LIBRARY,NULL, XR_XIR_HOST_TARGET};
     XrXirSourceResult result={0};XrXirSourceDiagnostic diagnostic={0};
-    XrXirStatus status=xr_xir_compile_source_check_overlay(&request,overlays,2,&result,&diagnostic,NULL);
+    XrXirStatus status=xir_fixture_overlay_check(&request,overlays,2,&result,&diagnostic);
     if(status!=XR_XIR_OK)fprintf(stderr,"Hashable native storage source status%u %d:%d %s\n",
         (unsigned)status,diagnostic.line,diagnostic.column,diagnostic.message);
     CHECK(status==XR_XIR_OK&&result.checked&&result.snapshot);

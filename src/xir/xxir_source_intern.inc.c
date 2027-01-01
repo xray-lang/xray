@@ -107,11 +107,6 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
         source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid declaration owner module");
         return NULL;
     }
-    if (name && ctx->interactive && ctx->graph && ctx->graph->entry_index >= 0 &&
-        module == (uint32_t)ctx->graph->entry_index && source_text_same(ctx, node, name, "it")) {
-        source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "it is reserved for the last successful non-Unit REPL result");
-        return NULL;
-    }
     SourceName **head = &ctx->names[module];
     if (!ctx->items || !name || !*name) return add_name(ctx, head, name, node);
     uint32_t item = 0;

@@ -17,11 +17,6 @@ struct XrCompileResources;
 struct XrCompileState;
 struct XrArena;
 
-/* The caller retains resources until arena open; the factory does not retain.
- * A failed binding leaves output unchanged. No default or fresh ledger exists. */
-XR_FUNC XrArenaStatus xr_compiler_arena_backing(
-    struct XrCompileResources *resources, XrArenaBacking *output);
-
 /* The arena retains shared failure state independently of its producer. */
 XR_FUNC XrArenaStatus xr_compiler_arena_state_backing(
     struct XrCompileState *state, XrArenaBacking *output);

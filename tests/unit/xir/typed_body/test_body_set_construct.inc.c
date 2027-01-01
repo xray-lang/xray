@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Array construction publishes complete Set loops and retires failed producers. */
+#include "xir/xxir_internal.h"
 static XrXirStatus collection_source_receive(const XrXirCompileContext *compile, const char *source,
     XrCompileRequestControl *control, XrXirSourceResult *result) {
     XrCompilerSession *session=NULL;
@@ -39,7 +40,7 @@ static void interface_array_receivers(void) {
     CHECK(collection_source_receive(&compile,source,NULL,&result)==XR_XIR_OK);
     memset(source,0xa5,sizeof(source));
     xr_xir_compile_source_snapshot_free(result.snapshot);result.snapshot=NULL;
-    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
     CHECK(module && module->types && module->types->nominals && module->declarations);
     const XrXirImplementationTable *table=module->declarations->implementations;
@@ -83,7 +84,7 @@ static void set_construct_receivers(void) {
         creates+=op.op==XR_XIR_SET_NEW;inserts+=op.op==XR_XIR_SET_ADD;
         calls+=op.op==XR_XIR_CALL && op.immediate==(int64_t)factory;
     }
-    CHECK(creates==1 && inserts==1 && calls==1 && xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    CHECK(creates==1 && inserts==1 && calls==1 && xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     collection_source_retire(&result);size_t live=physical_live,bytes=physical_bytes;
     memcpy(source,"fn values()->Array<i64>{const first=[1,2];return [...first,1]}\nfn main(){const value=Set(values());print(len(value))}\nmain()\n",sizeof(source));
     for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {

@@ -33,7 +33,4 @@ typedef struct XrXirTypedBoolean {
  * epochs or branches. Failure preserves output and the request's first error. */
 XR_FUNC XrXirStatus xr_xir_typed_boolean_check(const XrXirTypes *,const XrXirTypedBooleanInput *,
     XrCompileRequestControl *,XrXirTypedBoolean *,const char **reason);
-/* A logical expression's declared result hint grants no operand qualification
- * and creates no checked node. Conditions do not determine their arms' types. */
-XR_FUNC XrXirType xr_xir_typed_boolean_result_type(XrXirTypedBooleanOperation);
 #endif // XXIR_TYPED_BOOLEAN_H

@@ -11,6 +11,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_checked.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *nominal_expression_fixture(const XrXirCompileContext *context) {
     XrXirType t = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;
     XrXirType box = (XrXirType)256, outer = (XrXirType)257;
@@ -96,7 +97,7 @@ static inline XrXirArtifact *nominal_forwarding_checked(const XrXirCompileContex
     CHECK(closed->module.function_count == 9 && closed->module.types->count == 8);
     CHECK(closed->module.provenance && closed->module.provenance->count == 9);
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
     return closed;
 }
 static inline XrXirArtifact *nominal_expression_lowered(const XrXirCompileContext *context) {
@@ -107,7 +108,7 @@ static inline XrXirArtifact *nominal_expression_lowered(const XrXirCompileContex
     CHECK(xr_xir_compile_checked_read(context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_checked_packet_free(&packet);
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(decoded, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(decoded, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     CHECK(lowered->module.types->count == 6 && lowered->module.provenance->source->module.types->count == 2);
     for (uint32_t i = 0; i < 3; ++i) {
@@ -115,7 +116,7 @@ static inline XrXirArtifact *nominal_expression_lowered(const XrXirCompileContex
         CHECK(lowered->module.provenance->origins[6+i].arguments[0] == expected);
         CHECK(lowered->module.functions[6+i].parameters[0] == expected);
     }
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     return lowered;
 }
 #endif // XIR_NOMINAL_EXPRESSION_FIXTURE_H

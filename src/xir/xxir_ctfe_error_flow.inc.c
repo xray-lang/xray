@@ -15,8 +15,7 @@ static XrXirCtfeStatus ctfe_frame_edge(CtfeCallExecution *execution,CtfeCallFram
     if (target>=body->block_count) return XR_XIR_CTFE_BAD_ARTIFACT;
     XrXirInstruction edge={.op=XR_XIR_JUMP,.targets={target}};
     XrXirCtfeStatus status=ctfe_tuple_flow_admit(&frame->run,&edge,&execution->owned);if (status!=XR_XIR_CTFE_OK) return status;
-    XrXirRunStatus moved=xir_scalar_core_edge(&frame->run,frame->state.instruction,target);
-    if (moved!=XR_XIR_RUN_OK) return moved==XR_XIR_RUN_STEP_LIMIT?XR_XIR_CTFE_STEP_LIMIT:XR_XIR_CTFE_BAD_ARTIFACT;
+    if (xir_scalar_core_edge(&frame->run,frame->state.instruction,target)!=XR_XIR_RUN_OK) return XR_XIR_CTFE_BAD_ARTIFACT;
     frame->state.instruction=body->blocks[target].first;return XR_XIR_CTFE_OK;
 }
 static XrXirCtfeStatus ctfe_invoke_deliver(CtfeCallExecution *execution,CtfeCallFrame *parent,
@@ -42,7 +41,7 @@ static XrXirCtfeStatus ctfe_invoke_deliver(CtfeCallExecution *execution,CtfeCall
     if (status==XR_XIR_CTFE_OK && !ctfe_result_value(received,expected,state->arena)) status=XR_XIR_CTFE_BAD_ARTIFACT;
     if (status==XR_XIR_CTFE_OK) status=ctfe_frame_edge(execution,parent,target);
     if (status==XR_XIR_CTFE_OK && !discard && expected!=XR_XIR_UNIT)
-        status=ctfe_argument_store(&parent->run,parent->run.layout->offsets[body->parameter_count+first],received,state,false);
+        status=ctfe_argument_store(&parent->run,parent->run.layout->offsets[body->parameter_count+first],received,state);
     if (status==XR_XIR_CTFE_OK && produced) ++parent->state.instruction;
     xr_xir_value_drop(&erased);return status;
 }

@@ -34,11 +34,6 @@ static XrXirValueStatus storage_pack_leaf(StoragePack *pack,
         uint32_t width=xr_xir_fixed_array_element_size(xr_xir_fixed_array_element(types,type));
         uint64_t extent=(uint64_t)fixed->length*width;
         if(!width || !extent || extent>SIZE_MAX)return XR_XIR_VALUE_BAD_ARGUMENT;
-        if(!admission_is_compile(pack->admission)) {
-            if(extent>pack->admission->work || !xr_xir_domain_work(pack->admission->domain,extent))
-                return XR_XIR_VALUE_LIMIT;
-            pack->admission->work-=extent;
-        }
         memcpy(bytes,fixed->bytes,(size_t)extent);return XR_XIR_VALUE_OK;
     }
     if (!xr_xir_compile_type_arena_layout(pack->admission->arena,type,&layout) ||
@@ -74,8 +69,6 @@ static XrXirValueStatus storage_pack_walk(StoragePack *pack,
     XrXirType type=pack->type;
     bool pending = true;
     while (pending || pack->depth) {
-        if (!admission_is_compile(pack->admission) && (!pack->admission->work)) return XR_XIR_VALUE_LIMIT;
-        if (!admission_is_compile(pack->admission)) --pack->admission->work;
         if (pending) pending = false;
         else {
             StoragePackFrame *frame = &pack->frames[pack->depth - 1];
@@ -166,7 +159,7 @@ static XrXirValueStatus storage_pack_copy(StoragePack *pack,
     uint64_t owners = 0;
     while (status == XR_XIR_VALUE_OK) {
         StorageSpan leaf = {0}; bool found = false;
-        status = storage_cursor_next(&cursor, pack->frames && !admission_is_compile(pack->admission) ? &pack->admission->work : NULL, &leaf, &found);
+        status = storage_cursor_next(&cursor, &leaf, &found);
         if (status != XR_XIR_VALUE_OK || !found) break;
         XrXirValue value = {0}, owned = {0};
         if (!storage_leaf_value(pack->admission->arena,leaf.type,leaf.bytes,sizeof(uint64_t),&value)) {

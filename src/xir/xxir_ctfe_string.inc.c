@@ -11,7 +11,7 @@
  *   authentic owned slots. Logical exports contain UTF-8 bytes, never pointers.
  */
 static XrXirCtfeStatus ctfe_argument_store(ScalarRun *run,uint32_t offset,
-    const XrXirValue *value,CtfeOwnedState *state,bool snapshot) {
+    const XrXirValue *value,CtfeOwnedState *state) {
     if (!xr_xir_type_is_owned(run->module->types,(XrXirType)value->type)) {
         xr_xir_scalar_store(run->frame,offset,value->payload);return XR_XIR_CTFE_OK;
     }
@@ -19,21 +19,15 @@ static XrXirCtfeStatus ctfe_argument_store(ScalarRun *run,uint32_t offset,
     if (validation!=XR_XIR_CTFE_OK) return validation;
     if (xr_xir_type_is_cell(run->module->types,(XrXirType)value->type)) {
         if (xr_xir_cell_is_projection(value)) {
-            if (!xr_xir_cell_in_domain(value,state->domain) || xr_xir_cell_module_storage(value)) return XR_XIR_CTFE_NOT_SUPPORTED;
+            if (!xr_xir_cell_in_domain(value,state->domain)) return XR_XIR_CTFE_NOT_SUPPORTED;
             /* A new descendant descriptor is not readable until its real loan
              * enters. Preparation authenticates it before any child executes. */
         } else {
             XrXirCtfeStatus access=ctfe_value_held(run,state,value);if (access!=XR_XIR_CTFE_OK) return access;
         }
     }
-    if (!snapshot) return ctfe_value_status(xr_xir_owned_slot_copy(run->frame,offset,
+    return ctfe_value_status(xr_xir_owned_slot_copy(run->frame,offset,
         state->arena,(XrXirType)value->type,value->payload));
-    if (value->type!=XR_XIR_STRING) return XR_XIR_CTFE_NOT_SUPPORTED;
-    const char *bytes=NULL;size_t length=0;XrXirValue copy={0};
-    if (!xr_xir_string_view(value,&bytes,&length)) return XR_XIR_CTFE_BAD_ARGUMENT;
-    XrXirCtfeStatus status=ctfe_value_status(xr_xir_string_new(state->domain,bytes,length,&copy));
-    if (status==XR_XIR_CTFE_OK) xr_xir_owned_slot_move(run->frame,offset,&copy);
-    xr_xir_value_drop(&copy);return status;
 }
 static XrXirCtfeStatus ctfe_result_publish(ScalarRun *run,const XrXirValue *value,
     XrXirType type,uint64_t maximum,CtfeOwnedState *state,XrXirValue *output) {

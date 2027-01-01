@@ -273,12 +273,6 @@ bool xr_hir_items_named_function(const XrHirItems *h,uint32_t module,uint32_t no
     uint32_t item=0;
     return xr_hir_items_find_scope(h,module,node,&item)&&h->items[item].kind==XR_HIR_ITEM_NAMED_FUNCTION_SCOPE;
 }
-bool xr_hir_items_module(const XrHirItems *h,uint32_t item,uint32_t *out) {
-    if (!h || !out || item >= h->count)
-        return false;
-    *out = h->items[item].module;
-    return true;
-}
 bool xr_hir_items_bind(XrHirItems *h,uint32_t item,void *binding) {
     if(!h||!binding||item>=h->count||h->items[item].binding||h->items[item].kind==XR_HIR_ITEM_REEXPORT)return false;
     h->items[item].binding=binding;

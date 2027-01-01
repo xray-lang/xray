@@ -11,9 +11,25 @@
  */
 #ifndef XXIR_LAYOUT_INPUT_INTERNAL_H
 #define XXIR_LAYOUT_INPUT_INTERNAL_H
-#include "xxir_input_owned.h"
+#include "xxir.h"
 #include "xxir_metadata_domain_internal.h"
 
+typedef struct XirInputFunctionHead {
+    const char *name;
+    uint32_t name_length;
+    const XrXirType *parameters;
+    uint32_t parameter_count;
+    XrXirType result;
+    const XrXirBlock *blocks;
+    uint32_t block_count,instruction_count;
+    const uint32_t *operands;
+    uint32_t operand_count;
+    XrXirType error_type;
+    uint32_t consume_parameter_count;
+    const uint32_t *consume_parameters;
+    uint32_t escaping_parameter_count;
+    const uint32_t *escaping_parameters;
+} XirInputFunctionHead;
 typedef struct XirLayoutInput {
     XirMetadataDomain domain;
     const void *owner;

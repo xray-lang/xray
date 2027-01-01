@@ -13,6 +13,7 @@
 #ifndef XIR_SPECIALIZE_KEY_ORDER_CASES_H
 #define XIR_SPECIALIZE_KEY_ORDER_CASES_H
 #include "xir_specialize_source_fixture.h"
+#include "xir_lower_fixture.h"
 
 enum { SPEC_KEY_WIDTH = 16, SPEC_KEY_CALLS = 10, SPEC_KEY_UNIQUE = 5 };
 static const uint32_t spec_key_calls[SPEC_KEY_CALLS] = {2,4,1,2,3,0,4,1,0,3};
@@ -124,28 +125,17 @@ static void spec_key_source_controls(void) {
     CHECK(xr_xir_compile_specialize(read,&instance,&diagnostic, NULL) == XR_XIR_OK);
     spec_key_origins(&read->module,&instance->module);
     xr_xir_compile_artifact_free(read);
-    CHECK(xr_xir_compile_artifact_verify(instance,&diagnostic) == XR_XIR_OK);
-    // Specialization leaves control facts with the Source semantic owner.
-    // Physical lowering derives its own instance facts only when requested.
-    CHECK(!instance->checked_effects && !instance->program_final);
+    CHECK(xir_artifact_verify(instance,&diagnostic, NULL) == XR_XIR_OK);
+    // Specialization leaves the control facts with the artifact of the source.
+    CHECK(!instance->checked_effects);
     uint32_t run = spec_index_source_function(&instance->module,"run");
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    XrXirArtifact *borrowed = NULL, *consumed = NULL;
-    CHECK(xr_xir_compile_lower(instance,&target,NULL,&borrowed,&diagnostic) == XR_XIR_OK);
-    CHECK(instance && borrowed->program_final);
-    XrXirEffectFacts borrowed_facts = xr_xir_effects_read(borrowed->program_final,run);
-    CHECK(borrowed_facts.status == XR_XIR_OK &&
-        !borrowed_facts.control.may_suspend &&
-        borrowed->module.functions[run].error_type == XR_XIR_NEVER);
-    CHECK(xr_xir_compile_lower_take(&instance,&target,NULL,&consumed,&diagnostic) == XR_XIR_OK);
-    CHECK(!instance && consumed->program_final &&
-        borrowed->program_final != consumed->program_final);
-    xr_xir_compile_artifact_free(borrowed);
-    XrXirEffectFacts facts = xr_xir_effects_read(consumed->program_final,run);
-    CHECK(facts.status == XR_XIR_OK && !facts.control.may_suspend &&
-        consumed->module.functions[run].error_type == XR_XIR_NEVER);
-    CHECK(xr_xir_compile_artifact_verify(consumed,&diagnostic) == XR_XIR_OK);
-    xr_xir_compile_artifact_free(consumed); xr_xir_compile_source_failure_free(&failure);
+    XrXirArtifact *lowered = NULL;
+    CHECK(xir_fixture_lower(instance,&target,NULL,&lowered,&diagnostic) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(instance);
+    CHECK(!lowered->checked_effects && lowered->module.functions[run].error_type == XR_XIR_NEVER);
+    CHECK(xir_artifact_verify(lowered,&diagnostic, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(lowered); xr_xir_compile_source_failure_free(&failure);
     CHECK(library_compile_stats(&owner.context).held_bytes == owner.baseline.held_bytes);
     library_compile_owner_drop(&owner);
     puts("specialization 16-element keys, endpoint/order distinctions, declaration separation, first-discovery reuse and producer death PASS");

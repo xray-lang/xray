@@ -42,11 +42,6 @@ XrCompileResourceStatus xr_compile_session_new(XrCompileResources *resources, Xr
     XrCompileResourceStatus status=xr_compile_state_new(resources,&state);
     return status==XR_COMPILE_RESOURCE_OK ? session_receive(state,output) : status;
 }
-XrCompileResourceStatus xr_compile_session_new_with_state(XrCompileState *state,XrCompilerSession **output) {
-    if (!state || !output || *output) return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
-    XrCompileResourceStatus status=xr_compile_state_retain(state);
-    return status==XR_COMPILE_RESOURCE_OK ? session_receive(state,output) : status;
-}
 
 void xr_compile_session_free(XrCompilerSession *session) {
     if (!session) return;

@@ -14,6 +14,7 @@
 #define XIR_GENERIC_METHOD_PACKET_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir_generic_method_owned_fixture.h"
+#include "xir/xxir_internal.h"
 static size_t generic_method_packet_find(const XrXirCheckedPacket *packet,const uint8_t *row,size_t length) {
     size_t offset=0;unsigned matches=0;
     for(size_t i=64;i+length<=packet->length;++i) {
@@ -73,7 +74,7 @@ static void generic_method_packet_cases(void) {
     packet.length=length;memcpy(packet.bytes,original,length);xr_free(original);
     CHECK(xr_xir_compile_checked_read(suite_context,packet.bytes,packet.length,&decoded,NULL)==XR_XIR_OK);
     memset(packet.bytes,0xcc,packet.length);xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded,NULL, NULL)==XR_XIR_OK);
     generic_method_owned_assert(xr_xir_compile_artifact_module(decoded)->types->interfaces);
     CHECK(xr_xir_compile_artifact_module(decoded)->types->nodes[0].flags==XR_XIR_CALLABLE_NO_SUSPEND);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;

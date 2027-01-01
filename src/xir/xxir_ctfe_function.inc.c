@@ -33,9 +33,9 @@ static XrXirValueStatus ctfe_function_cell_admit(CtfeOwnedState *state,XrXirType
         status==XR_XIR_CTFE_FRAME_LIMIT || status==XR_XIR_CTFE_COMPLEXITY_LIMIT?XR_XIR_VALUE_LIMIT:XR_XIR_VALUE_BAD_ARGUMENT;
 }
 static XrXirValueStatus ctfe_function_admit(void *context,const XrXirFunctionBinding *binding,
-    XrXirType type,uint64_t *runtime_work) {
+    XrXirType type) {
     CtfeOwnedState *state=context;
-    if (runtime_work || !state || !xr_xir_domain_is_compile(state->domain) ||
+    if (!state || !xr_xir_domain_current(state->domain) ||
         !state->identity || !state->artifact || state->context!=&state->artifact->context ||
         state->identity->domain!=state->domain || !binding || binding->release!=ctfe_function_release)
         return XR_XIR_VALUE_BAD_ARGUMENT;
@@ -82,7 +82,7 @@ static XrXirValueStatus ctfe_function_admit(void *context,const XrXirFunctionBin
         XrXirValueStatus paid=ctfe_function_cell_admit(state,target->parameters[p]);if (paid!=XR_XIR_VALUE_OK) return paid;
         if (!state->cells || xr_xir_cell_provenance_role(state->cells,lease->entry,p)!=XR_XIR_CELL_PROOF_OWNED_CAPTURE ||
              !xr_xir_cell_in_domain(&binding->captures[p],state->domain) || !xr_xir_cell_unborrowed(&binding->captures[p]) ||
-             xr_xir_cell_is_projection(&binding->captures[p]) || xr_xir_cell_module_storage(&binding->captures[p]))
+             xr_xir_cell_is_projection(&binding->captures[p]))
             return XR_XIR_VALUE_BAD_ARGUMENT;
     }
     return XR_XIR_VALUE_OK;
@@ -91,7 +91,7 @@ static XrXirCtfeStatus ctfe_function_binding(CtfeOwnedState *state,const XrXirVa
     const XrXirFunctionBinding **output) {
 
     const XrXirFunctionBinding *binding=xr_xir_function_binding(value);if (!binding) return XR_XIR_CTFE_BAD_ARTIFACT;
-    XrXirCtfeStatus status=ctfe_value_status(ctfe_function_admit(state,binding,(XrXirType)value->type,NULL));
+    XrXirCtfeStatus status=ctfe_value_status(ctfe_function_admit(state,binding,(XrXirType)value->type));
     if (status == XR_XIR_CTFE_OK)
         *output = binding;
     return status;

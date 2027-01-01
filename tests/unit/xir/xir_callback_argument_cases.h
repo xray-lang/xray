@@ -9,6 +9,7 @@
 #define XIR_CALLBACK_ARGUMENT_CASES_H
 #include "base/xsha256.h"
 #include "xir/xxir_internal.h"
+#include "xir_effect_fixture.h"
 #include "xir_construction_fixture.h"
 /* The returned signature promises a synchronous call that uses no variables
  * of the caller. Checking those promises is independent of lowering a live
@@ -41,7 +42,7 @@ static void indirect_returned_sync(void) {
     if (status != XR_XIR_OK)
         fprintf(stderr, "returned callable %d:%d %s\n", diagnostic.line, diagnostic.column, diagnostic.message);
     CHECK(status == XR_XIR_OK && result.checked);
-    CHECK(xr_xir_compile_artifact_verify(result.checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_source_result_free(&result);
     xr_compile_session_free(session);
 }
@@ -97,12 +98,12 @@ static void indirect_default_joins(const XrXirArtifact *artifact) {
     XrXirEffects *effects = NULL;
     EffectMark before = effect_mark();
     attempts = 0;
-    CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK && effects);
+    CHECK(xir_fixture_effects(artifact, &effects) == XR_XIR_OK && effects);
     size_t sites = attempts;
     const char *names[] = {"call", "mixed", "generic", "opaque"};
     for (uint32_t i = 0; i < 4; ++i) {
         uint32_t f = root_find(&artifact->module, names[i]);
-        XrXirEffectFacts read = xr_xir_effects_read(effects, f);
+        XirEffectRead read = xir_fixture_effect_read(&effect_context, effects, f);
         CHECK(read.status == XR_XIR_OK);
         if (i < 2) CHECK(!read.control.may_suspend);
         if (i == 3) CHECK(read.control.may_suspend);
@@ -114,7 +115,7 @@ static void indirect_default_joins(const XrXirArtifact *artifact) {
         attempts = 0;
         injected = false;
         fail_at = site;
-        XrXirStatus status = xr_xir_compile_effects_analyze(artifact, &effects);
+        XrXirStatus status = xir_fixture_effects(artifact, &effects);
         fail_at = SIZE_MAX;
         if (status != XR_XIR_OUT_OF_MEMORY || !injected || effects)
             fprintf(stderr, "callback site %zu/%zu status %u injected %d\n", site, sites, (unsigned)status, injected);

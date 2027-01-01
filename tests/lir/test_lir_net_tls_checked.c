@@ -10,6 +10,7 @@
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_checked.h"
+#include "../unit/xir/xir_effect_fixture.h"
 #include "xir/xxir_effects.h"
 #include "xir/xxir_native_callable.h"
 #include "xir/xxir_source.h"
@@ -84,7 +85,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     CHECK(module && module->declarations);
     XrXirEffects *effects = NULL;
-    CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
+    CHECK(xir_fixture_effects(artifact, &effects) == XR_XIR_OK);
     unsigned declared = 0, waiting = 0;
     uint32_t wrapper = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
@@ -94,7 +95,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
         if (!entry || strcmp(entry->module, NET_MODULE)) continue;
         const bool suspends = entry->flags & XR_NATIVE_ENTRY_SUSPENDS;
         CHECK(xir_native_callable_verify(module, i) == XR_XIR_OK);
-        XrXirEffectFacts facts = xr_xir_effects_read(effects, i);
+        XirEffectRead facts = xir_fixture_effect_read(&artifact->context, effects, i);
         CHECK(facts.status == XR_XIR_OK && module->functions[i].error_type == XR_XIR_NEVER &&
             facts.control.may_suspend == suspends);
         reject_forged(module, i);
@@ -107,7 +108,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrNativeEntry *reached = NULL;
     for (uint32_t function = wrapper, step = 0; !reached; ++step) {
         CHECK(step < module->function_count);
-        XrXirEffectFacts facts = xr_xir_effects_read(effects, function);
+        XirEffectRead facts = xir_fixture_effect_read(&artifact->context, effects, function);
         CHECK(facts.status == XR_XIR_OK && facts.control.may_suspend &&
             facts.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL);
         function = facts.suspend_witness.callee;

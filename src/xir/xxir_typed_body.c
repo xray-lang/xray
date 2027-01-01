@@ -16,7 +16,6 @@
 #include "xxir_construction.h"
 #include "../types/xty_pool.h"
 #include "xxir_operand_roles.h"
-#include "xxir_map.h"
 #include "../types/xty_json_domain.h"
 #include "../types/xty_interface.h"
 #include "../types/xty_class_hierarchy_internal.h"
@@ -54,7 +53,7 @@ typedef struct HirBodyUse {
     uint32_t second_operand;
     int64_t expected_immediate;
     uint32_t expected_arguments[3];
-    bool consumed,projected,retired,has_source,has_selector,has_field,required_instruction,foreign_slot,is_call,has_operand,defaulted;
+    bool consumed,projected,retired,has_source,has_selector,has_field,required_instruction,is_call,has_operand,defaulted;
 } HirBodyUse;
 typedef struct HirBodyBinding {
     XrXirTypedBindingInput declaration;
@@ -324,7 +323,6 @@ XR_FUNC void xr_xir_typed_body_end(XrXirTypedBody *body) {
     body->nominal_generics = NULL;
     body->ended = true;
 }
-XR_FUNC bool xr_xir_typed_body_live(const XrXirTypedBody *body){return body&&!body->ended;}
 static uint32_t body_scope_hash(XrXirTypedBodyScope parent,XrXirTypedBodyOrigin origin) {
     uint32_t key[] = {parent.owner!=NULL,parent.index,origin.function,origin.module,origin.node};
     return xr_hash_bytes(key,sizeof(key));
@@ -525,8 +523,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
             (row->action.operation==XR_XIR_CALL_INDIRECT&&projection->operation==XR_XIR_INVOKE_INDIRECT)||
             (row->action.operation==XR_XIR_CALL_REQUIREMENT&&projection->operation==XR_XIR_INVOKE_REQUIREMENT));
         bool helper_invoke=row->nominal_helper&&(projection->operation==XR_XIR_INVOKE||projection->operation==XR_XIR_INVOKE_RESULT);
-        if(!invoke&&!helper_invoke&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
-            projection->operation!=XR_XIR_INVOKE)))return XR_XIR_BAD_STRUCTURE;
+        if(!invoke&&!helper_invoke)return XR_XIR_BAD_STRUCTURE;
     }
     if(row->is_call) {
         if(row->signature.owner!=body||row->signature.index>=body->signatures.count)return XR_XIR_BAD_STRUCTURE;
@@ -571,14 +568,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
     if(row->binding.owner&&projection->has_instruction&&!row->initializes) {
         HirBodyBinding binding=body->bindings[row->binding.index];
         bool slot=binding.declaration.storage==XR_XIR_TYPED_BODY_SLOT||binding.declaration.storage==XR_XIR_TYPED_BODY_UNIT_SLOT;
-        if(row->foreign_slot&&(row->binding_kind==XR_XIR_TYPED_BINDING_READ||row->binding_kind==XR_XIR_TYPED_BINDING_WRITE)) {
-            uint32_t accessor=row->binding_kind==XR_XIR_TYPED_BINDING_READ?binding.declaration.reader:binding.declaration.writer;
-            if(!accessor||!projection->has_call||projection->call.immediate!=(int64_t)(accessor-1))
-                return body_projection_failure(reason,"typed history projection changed its received accessor");
-            uint32_t count=row->binding_kind==XR_XIR_TYPED_BINDING_WRITE&&binding.declaration.logical!=XR_XIR_UNIT?1u:0u;
-            if(projection->source_argument_count!=count||(count&&(!projection->source_arguments||
-                projection->source_arguments[0]!=row->second_operand)))return body_projection_failure(reason,"typed history projection changed its stored value");
-        } else if(slot&&(row->action.operation==XR_XIR_PLACE_READ||row->action.operation==XR_XIR_PLACE_WRITE||
+        if(slot&&(row->action.operation==XR_XIR_PLACE_READ||row->action.operation==XR_XIR_PLACE_WRITE||
             row->action.operation==XR_XIR_PLACE_INIT)) {
             if(projection->operand_operation!=XR_XIR_SLOT_PLACE||projection->operand_immediate!=binding.location||
                 projection->operand_type!=binding.declaration.physical)return body_projection_failure(reason,"typed storage projection lost its actual module binding");
@@ -605,13 +595,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
     /* The emission coordinates and borrowed operands are consumed above.
      * Finish only needs proof that this distinct use was projected once. */
     row->projected=true;if(reason)*reason=NULL;return XR_XIR_OK;
-}
-XR_FUNC uint32_t xr_xir_typed_body_use_count(const XrXirTypedBody *body){return body?body->count:0;}
-XR_FUNC bool xr_xir_typed_body_origin(const XrXirTypedBody *body,uint32_t use,XrXirTypedBodyOrigin *out) {
-    if (!body || use >= body->count || !out)
-        return false;
-    *out = body->uses[use].origin;
-    return true;
 }
 XR_FUNC bool xr_xir_typed_body_scope_origin(const XrXirTypedBody *body, uint32_t scope,
     XrXirTypedBodyScope *parent, XrXirTypedBodyOrigin *origin) {

@@ -8,6 +8,7 @@
  */
 #ifndef XIR_MODULE_BORROW_CASES_H
 #define XIR_MODULE_BORROW_CASES_H
+#include "xir/xxir_internal.h"
 
 typedef struct ModuleBorrowFixture {
     XrXirTypeNode nodes[2];
@@ -106,7 +107,7 @@ static void module_borrow_captured_origin(void) {
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
-        XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
+        XrXirStatus status=xir_check(&effect_context,&fixture.module,construction,&artifact,&diagnostic, NULL);
         CHECK(status==XR_XIR_BAD_VALUE && !artifact);
         CHECK(diagnostic.function==2 && diagnostic.instruction==2);
         xr_xir_compile_artifact_free(artifact);
@@ -169,7 +170,7 @@ static void module_borrow_projected_capture(void) {
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&module,&construction)==XR_XIR_OK);
-        XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&module,construction,&artifact,&diagnostic);
+        XrXirStatus status=xir_check(&effect_context,&module,construction,&artifact,&diagnostic, NULL);
         CHECK(status==XR_XIR_BAD_VALUE && !artifact);
         CHECK(diagnostic.function==2 && diagnostic.instruction==4);
         xr_xir_compile_artifact_free(artifact);
@@ -203,7 +204,7 @@ static void module_borrow_cleanup_access(void) {
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
-        XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
+        XrXirStatus status=xir_check(&effect_context,&fixture.module,construction,&artifact,&diagnostic, NULL);
         if (status!=(conflict?XR_XIR_BAD_TYPE:XR_XIR_OK))
             fprintf(stderr,"cleanup module access conflict%u status%u reason%u f%u i%u\n",conflict,status,
                 diagnostic.reason,diagnostic.function,diagnostic.instruction);
@@ -376,7 +377,7 @@ static void module_borrow_owner_cases(void) {
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
-        XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
+        XrXirStatus status=xir_check(&effect_context,&fixture.module,construction,&artifact,&diagnostic, NULL);
         if (variant==0) {
             if (status!=XR_XIR_BAD_TYPE || diagnostic.reason!=XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS)
                 fprintf(stderr,"module borrower raw status%u reason%u f%u b%u i%u\n",status,diagnostic.reason,
@@ -392,7 +393,7 @@ static void module_borrow_owner_cases(void) {
             xr_xir_compile_artifact_free(artifact);artifact=NULL;
             memset(&fixture,0xCE,sizeof(fixture));
             CHECK(xr_xir_compile_checked_read(&effect_context,packet.bytes,packet.length,&artifact,&diagnostic)==XR_XIR_OK);
-            CHECK(xr_xir_compile_artifact_verify(artifact,&diagnostic)==XR_XIR_OK);
+            CHECK(xir_artifact_verify(artifact,&diagnostic, NULL)==XR_XIR_OK);
             xr_xir_compile_checked_packet_free(&packet);
         }
         xr_xir_compile_artifact_free(artifact);
@@ -423,7 +424,7 @@ static void module_borrow_owner_cases(void) {
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
-        XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
+        XrXirStatus status=xir_check(&effect_context,&fixture.module,construction,&artifact,&diagnostic, NULL);
         if (status!=(unknown?XR_XIR_BAD_TYPE:XR_XIR_OK))
             fprintf(stderr,"module unknown%u status%u reason%u f%u i%u\n",unknown,status,
                 diagnostic.reason,diagnostic.function,diagnostic.instruction);

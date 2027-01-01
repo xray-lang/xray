@@ -12,6 +12,7 @@
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
 #include "types/xty_nominal.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *enum_ops_checked(const XrXirCompileContext *context, unsigned invalid, bool wrong_variant) {
     XrXirNominalVariant variants[] = {{{"Empty",5},0,0},{{"Some",4},0,2}};
     XrXirNominalField fields[] = {{{"value",5},XR_XIR_I64,0},{{"note",4},XR_XIR_STRING,0}};
@@ -75,7 +76,7 @@ static XrXirArtifact *enum_ops_lowered(const XrXirCompileContext *context, bool 
     CHECK(xr_xir_compile_checked_read(context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK); xr_xir_compile_checked_packet_free(&packet);
     CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK); xr_xir_compile_artifact_free(decoded);decoded=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK); xr_xir_compile_artifact_free(closed);closed=NULL;
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK); xr_xir_compile_artifact_free(closed);closed=NULL;
     return lowered;
 }
 #endif // XIR_ENUM_OPS_FIXTURE_H

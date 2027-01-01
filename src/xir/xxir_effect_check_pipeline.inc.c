@@ -58,20 +58,12 @@ static const EffectCheckFunction *effect_checked_root_row(const EffectCheckedRoo
 /* A published control row still requires a valid equation. Diagnostic
  * paths are read separately, only when a caller asks for a trace. */
 static XrXirStatus effect_read_final(const XrXirEffects *effects, uint32_t function,
-    XrXirFunctionEffects *control, XrXirEffectWitness *witness) {
+    XrXirFunctionEffects *control) {
     const EffectFinalOutcomes *records = effect_final_outcomes(effects);
-    if (!records || function >= records->count || (witness && !control) ||
+    if (!records || function >= records->count ||
         !effect_checked_root_row(effects->checked_roots, function)) return XR_XIR_BAD_STRUCTURE;
-    const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
-    if (control) *control = row->facts;
-    if (witness) *witness = row->witness;
+    if (control) *control = effect_control_rows(records->control_summary)[function].facts;
     return XR_XIR_OK;
-}
-
-XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects, uint32_t function) {
-    XrXirEffectFacts read = {0};
-    read.status = effect_read_final(effects, function, &read.control, &read.suspend_witness);
-    return read;
 }
 
 static XrXirStatus effect_artifact_row(const XrXirArtifact *artifact, uint32_t function,
@@ -82,7 +74,7 @@ static XrXirStatus effect_artifact_row(const XrXirArtifact *artifact, uint32_t f
     if (function >= module->function_count) return XR_XIR_BAD_VALUE;
     if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
         return XR_XIR_BAD_STRUCTURE;
-    return effect_read_final(artifact->checked_effects, function, control, NULL);
+    return effect_read_final(artifact->checked_effects, function, control);
 }
 
 XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *artifact, uint32_t function,
@@ -482,11 +474,6 @@ XR_FUNC XrXirStatus xir_effects_prepare_verified_input(const XrXirCompileContext
 
 XR_FUNC const XirExecutionOwner *xir_effects_prepared_execution(const XrXirEffects *effects) {
     return effects && effects->outcomes_owner && !effects->final_outcomes ? effects->checked_roots : NULL;
-}
-
-XR_FUNC XirStorageFlow *xir_effects_prepared_storage(const XrXirEffects *effects) {
-    const EffectCheckedRoots *roots = xir_effects_prepared_execution(effects);
-    return roots ? roots->storage : NULL;
 }
 
 #include "xxir_effect_cell_read.inc.c"

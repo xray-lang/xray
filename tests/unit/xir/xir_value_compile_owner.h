@@ -4,51 +4,21 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_value_compile_owner.h - Finite compiler owners independent of runtime domains
+ * xir_value_compile_owner.h - Finite owners of type arenas and compile-time values
  *
  * KEY CONCEPT:
- *   Actual compiler allocations are observed separately from runtime fault sites.
+ *   Type arenas and values allocate from compile resources, whose every block
+ *   is counted here and can be refused.
  */
 #ifndef XIR_VALUE_COMPILE_OWNER_H
 #define XIR_VALUE_COMPILE_OWNER_H
 #include "xir/xxir_type_layout.h"
-#include "base/xmalloc.h"
+#include "xir_value_compile_blocks.h"
 #include "types/xcompile_context.h"
+#include "xir/xxir_compile_domain.h"
+#include "xir_layout_fixture.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_type_arena.h"
-typedef struct ValueCompileBlock { void *pointer; size_t bytes; } ValueCompileBlock;
-static ValueCompileBlock value_compile_blocks[65536];
-static size_t value_compile_calls, value_compile_live, value_compile_bytes;
-static size_t value_compile_fail_at = SIZE_MAX;
-static bool value_compile_injected;
-static void *value_compile_malloc(size_t bytes) {
-    if (value_compile_calls++ == value_compile_fail_at) { value_compile_injected = true; return NULL; }
-    void *p = xr_malloc(bytes);
-    if (p) {
-        CHECK(value_compile_live < 65536 && bytes <= SIZE_MAX - value_compile_bytes);
-        value_compile_blocks[value_compile_live++] = (ValueCompileBlock){p, bytes};
-        value_compile_bytes += bytes;
-    }
-    return p;
-}
-static void value_compile_free(void *p) {
-    if (!p) return;
-    size_t i = 0;
-    while (i < value_compile_live && value_compile_blocks[i].pointer != p) ++i;
-    CHECK(i < value_compile_live && value_compile_blocks[i].bytes <= value_compile_bytes);
-    value_compile_bytes -= value_compile_blocks[i].bytes;
-    value_compile_blocks[i] = value_compile_blocks[--value_compile_live];
-    xr_free(p);
-}
-#pragma push_macro("xr_malloc")
-#pragma push_macro("xr_free")
-#undef xr_malloc
-#undef xr_free
-#define xr_malloc(bytes) value_compile_malloc(bytes)
-#define xr_free(p) value_compile_free(p)
-#include "base/xcompile_resources.c"
-#pragma pop_macro("xr_free")
-#pragma pop_macro("xr_malloc")
 typedef struct ValueCompileOwner {
     XrXirCompileContext context;
     XrCompileResourceStats baseline;
@@ -90,6 +60,15 @@ static XrXirValueStatus value_compile_arena(const XrXirTypes *types, uint32_t pa
     value_compile_owner_release(&owner);
     return result;
 }
+static XrXirValueStatus value_domain_new(uint64_t limit, XrXirDomain **output) {
+    ValueCompileOwner owner = {0};
+    XrXirStatus status = value_compile_owner_new(&owner, value_compile_limits(), 0);
+    if (status != XR_XIR_OK) return status == XR_XIR_OUT_OF_MEMORY ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_BAD_ARGUMENT;
+    XrXirValueStatus result = xr_xir_compile_domain_new(owner.context.resources, limit, output);
+    /* The blocks of the domain pin these resources after the release. */
+    value_compile_owner_release(&owner);
+    return result;
+}
 typedef struct ValueCompileProbe {
     const XrXirTypes *types;
     const XrXirNominalTable *nominals;
@@ -107,9 +86,7 @@ static XrXirStatus value_compile_probe(const XrXirCompileContext *c,
     if (probe->operation == 1)
         return xr_xir_compile_nominal_project(c, probe->nominals,NULL, &result->nominals);
     if (probe->operation == 2) {
-        const XrXirTarget target = XR_XIR_HOST_TARGET;
-        return xr_xir_compile_nominal_layout(c, probe->types, probe->type, &target,
-            &result->layout, result->offsets, 2);
+        return xir_fixture_type_layout(c, probe->types, probe->type, &result->layout, result->offsets);
     }
     if (probe->operation == 3) return xr_xir_compile_class_field_verify(c, probe->types, probe->type);
     XrXirValueStatus status = xr_xir_compile_type_arena_new(c, probe->types, &result->arena);

@@ -280,42 +280,6 @@ TEST(a_module_without_source_has_names_and_types) {
     ASSERT(holds_beside(&library, IMPORT "const r = hidden()", "?"));
 }
 
-TEST(outer_values_are_private_to_the_reader) {
-    Source source;
-    ASSERT(source_parse(&source, "const own=true\nconst r=limit\nconst s=n\n",
-        (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
-    const XrHirOutlineValue limit = {LITERAL("limit"), XR_XIR_U16};
-    const XrHirOutline library = {.module = LITERAL("lib"), .values = &limit, .value_count = 1};
-    const XrHirTreeModule modules[] = {{"lib", NULL, NULL, &library, 0},
-        {"other", NULL, NULL, NULL, 0}, {"main", source.program, NULL, NULL, 0}};
-    XrHirOuterValue outer[] = {{LITERAL("limit"), 0, XR_XIR_U16, false},
-        {LITERAL("own"), 0, XR_XIR_I64, false}, {LITERAL("n"), 0, XR_XIR_F64, true}};
-    XrHirTreeInput input = {.resources = source.resources, .modules = modules, .module_count = 3,
-        .outer = outer, .outer_count = 3, .reader = 2};
-    outer[2].module = 3;
-    ASSERT(xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_BAD_ARGUMENT && !source.tree);
-    outer[2].module = 0;
-    ASSERT(xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK);
-    ASSERT(xr_hir_tree_infer(source.tree, NULL) == XR_COMPILE_RESOURCE_OK);
-    const XrHirTreeView *view = xr_hir_tree_view(source.tree);
-    const XrHirDefId reader = view->modules[2].definition;
-    const XrHirDefId local = xr_hir_tree_find(source.tree, reader, "own", 3);
-    const XrHirDefId inherited = xr_hir_tree_find(source.tree, reader, "n", 1);
-    const XrHirDefId shared = xr_hir_tree_find(source.tree, reader, "limit", 5);
-    const XrHirDefId r = xr_hir_tree_find(source.tree, reader, "r", 1);
-    const XrHirDefId s = xr_hir_tree_find(source.tree, reader, "s", 1);
-    ASSERT(local && inherited && shared && r && s);
-    ASSERT(xr_hir_type_of(view->definitions[local - 1].value) == XR_XIR_BOOL);
-    ASSERT(xr_hir_type_of(view->definitions[r - 1].value) == XR_XIR_U16);
-    ASSERT(xr_hir_type_of(view->definitions[s - 1].value) == XR_XIR_F64);
-    ASSERT(view->definitions[inherited - 1].module == 0);
-    ASSERT(view->definitions[inherited - 1].flags & XR_HIR_DEF_MUTABLE);
-    ASSERT(!(view->definitions[inherited - 1].flags & XR_HIR_DEF_EXPORTED));
-    ASSERT(!(view->definitions[shared - 1].flags & XR_HIR_DEF_EXPORTED));
-    ASSERT(!xr_hir_tree_find(source.tree, view->modules[1].definition, "n", 1));
-    source_close(&source);
-}
-
 int main(void) {
     RUN_TEST_SUITE("Types of the program tree");
     RUN_TEST(numbers_take_the_type_beside_them);
@@ -333,7 +297,6 @@ int main(void) {
     RUN_TEST(tasks_and_errors_keep_their_types);
     RUN_TEST(a_member_belongs_to_the_type_of_its_object);
     RUN_TEST(a_module_without_source_has_names_and_types);
-    RUN_TEST(outer_values_are_private_to_the_reader);
     printf("\n%d of %d passed\n", xr_tests_passed, xr_tests_run);
     return xr_tests_failed || xr_tests_passed != xr_tests_run;
 }

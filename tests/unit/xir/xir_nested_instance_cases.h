@@ -10,8 +10,9 @@
 #define XIR_NESTED_INSTANCE_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir_nested_instance_fixture.h"
+#include "xir_lower_fixture.h"
 static XrXirStatus nested_instance_verify(const XrXirArtifact *closed) {
-    return xr_xir_compile_verify_v2(suite_context, &closed->module,
+    return xir_fixture_verify_facts(suite_context, &closed->module,
         xr_xir_compile_artifact_construction(closed), NULL);
 }
 static void nested_instance_cases(void) {
@@ -22,7 +23,7 @@ static void nested_instance_cases(void) {
     CHECK(xir_fixture_verify(suite_context, &checked->module, NULL) == XR_XIR_BAD_TYPE);
     constraint->markers = 0;
     ((XrXirFunctionIdentity *)checked->module.declarations->functions)[2].promises = XR_XIR_FUNCTION_NO_SUSPEND;
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);
@@ -55,9 +56,9 @@ static void nested_instance_cases(void) {
     CHECK(nested_instance_verify(closed) == XR_XIR_BAD_STRUCTURE);
     ++closed->module.function_count; ++proof->count;
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);
     puts("Nested instances: definition bounds, promises, packets and provenance passed");
 }

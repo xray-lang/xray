@@ -28,7 +28,6 @@ static bool query_dependency_kind(const XrModuleSpec *spec, const XrModuleSpec *
             XR_XIR_DEPENDENCY_FILE : XR_XIR_DEPENDENCY_PACKAGE;
         break;
     case XR_MOD_MEMORY: *result = XR_XIR_DEPENDENCY_MEMORY; break;
-    case XR_MOD_HISTORY: *result = XR_XIR_DEPENDENCY_HISTORY; break;
     default: return false;
     }
     return true;

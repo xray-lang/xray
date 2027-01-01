@@ -140,7 +140,7 @@ static bool source_borrowed_binding(SourceContext *ctx, SourceNode *node, const 
     if (!source_borrowed_loan(ctx, place, decl->is_const, &loan) || !source_local_name_free(ctx, node, decl->name)) return false;
     SourceName *symbol = source_name_allocate(ctx);
     if (!symbol) return false;
-    /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
+    /* owned: This AST loan ends with Source construction. */
     *symbol = (SourceName){.node=node, .kind=SOURCE_LOCAL, .name=decl->name, .type=place.type, .module=ctx->module,
         .index=loan.id, .lent_place=place.id, .borrowed=true, .lent=true, .mutable=!decl->is_const,
         .declared_const=decl->is_const, .inferred=source_borrowed_inferred(ctx, from, place.id), .annotation=place.type,

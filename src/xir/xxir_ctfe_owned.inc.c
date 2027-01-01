@@ -13,7 +13,7 @@
  */
 #include "xxir_compile_domain.h"
 #include "../base/xchecks.h"
-#include "xxir_type_arena_internal.h"
+#include "xxir_type_arena.h"
 #include "xxir_operand_roles.h"
 #include "xxir_cell_owner_internal.h"
 #include "xxir_cell_provenance_internal.h"
@@ -56,7 +56,7 @@ static uint64_t ctfe_frame_spare(const CtfeOwnedState *state) {
 static XrXirCtfeStatus ctfe_mutation_admit(ScalarRun *run,CtfeOwnedState *state,
     const XrXirValue *owner,const XrXirValue *incoming);
 
-static XrXirValueStatus ctfe_function_admit(void *context,const XrXirFunctionBinding *binding,XrXirType type,uint64_t *runtime_work);
+static XrXirValueStatus ctfe_function_admit(void *context,const XrXirFunctionBinding *binding,XrXirType type);
 static XrXirCtfeStatus ctfe_function_binding(CtfeOwnedState *state,const XrXirValue *value,const XrXirFunctionBinding **output);
 static XrXirCtfeStatus ctfe_projection_access_admit(CtfeOwnedState *state,const XrXirValue *value,uint32_t suffix);
 static XrXirCtfeStatus ctfe_projection_incoming_admit(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *cell,const XrXirValue *value);
@@ -254,5 +254,3 @@ static const XrXirNominalVariant *ctfe_enum_variant_info(const XrXirTypes *types
 #include "xxir_ctfe_equal.inc.c"
 
 #include "xxir_ctfe_function.inc.c"
-
-#include "xxir_ctfe_import.inc.c"

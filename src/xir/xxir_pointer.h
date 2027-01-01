@@ -24,28 +24,4 @@ static inline bool xr_xir_pointer_writable(const XrXirTypes *types,XrXirType typ
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return xr_xir_type_is_pointer(types,type) && node->kind==XR_XIR_TYPE_MUT_PTR;
 }
-XR_FUNC XrXirValueStatus xr_xir_pointer_null(XrXirDomain *domain,const XrXirTypeArena *arena,
-    XrXirType type,XrXirValue *output);
-XR_FUNC XrXirValueStatus xr_xir_pointer_readonly(const XrXirValue *source,
-    const XrXirTypeArena *arena,XrXirType type,XrXirValue *output);
-XR_FUNC XrXirValueStatus xr_xir_pointer_offset(const XrXirValue *source,int64_t offset,XrXirValue *output);
-/* Checks an existing writable byte pointer against an actual payload owner.
- * This observation grants no loan or lifetime extension. */
-XR_FUNC bool xr_xir_pointer_buffer_range(const XrXirValue *pointer,
-    const XrXirValue *storage,int64_t bytes,uint64_t *offset);
-/* These raw accesses require a live origin and actual writable type for stores.
- * The unsafe caller is responsible for address, bounds, NULL and alignment. */
-XR_FUNC XrXirValueStatus xr_xir_pointer_load(const XrXirValue *source,int64_t offset,uint8_t *output);
-XR_FUNC XrXirValueStatus xr_xir_pointer_store(const XrXirValue *target,int64_t offset,uint8_t value);
-XR_FUNC XrXirValueStatus xr_xir_pointer_copy(const XrXirValue *target,
-    const XrXirValue *source,int64_t bytes,bool overlap);
-XR_FUNC XrXirValueStatus xr_xir_pointer_equal(const XrXirValue *left,const XrXirValue *right,bool *output);
-XR_FUNC XrXirValueStatus xr_xir_pointer_prefetch(const XrXirValue *source,int64_t write);
-XR_FUNC XrXirValueStatus xr_xir_pointer_cache_flush(const XrXirValue *source,int64_t bytes);
-XR_FUNC XrXirValueStatus xr_xir_pointer_volatile_load(const XrXirValue *source,int64_t size,int64_t *output);
-XR_FUNC XrXirValueStatus xr_xir_pointer_volatile_store(const XrXirValue *target,int64_t value,int64_t size,bool streaming);
-XR_FUNC XrXirValueStatus xr_xir_page_allocate(XrXirDomain *domain,const XrXirTypeArena *arena,
-    XrXirType type,int64_t bytes,int64_t protection,XrXirValue *output);
-XR_FUNC XrXirValueStatus xr_xir_page_protect(const XrXirValue *pointer,int64_t bytes,int64_t protection,bool *output);
-XR_FUNC XrXirValueStatus xr_xir_page_free(const XrXirValue *pointer,int64_t bytes,bool *output);
 #endif // XXIR_POINTER_H

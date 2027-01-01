@@ -12,6 +12,7 @@
  *   only the request's structural limits.
  */
 #include "xir/xxir_library_catalog_internal.h"
+#include "xir_effect_fixture.h"
 
 static size_t admission_receive(XrXirSourceRequest,XrCompileRequestControl *,XrXirStatus);
 
@@ -67,11 +68,11 @@ static void admission_decode(const XrXirCompileContext *context,const XrXirCheck
         xr_xir_compile_artifact_free(artifact);
         if (order) {
             xir_source_facts_release(facts);
-            CHECK(xr_xir_effects_read(effects,0).status==XR_XIR_OK);
+            CHECK(xir_fixture_effect_read(context, effects,0).status==XR_XIR_OK);
             xr_xir_compile_effects_free(effects);
         } else {
             xr_xir_compile_effects_free(effects);
-            CHECK(xr_xir_effects_read(saved,0).status==XR_XIR_OK);
+            CHECK(xir_fixture_effect_read(context, saved,0).status==XR_XIR_OK);
             xir_source_facts_release(facts);
         }
         CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);

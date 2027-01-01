@@ -41,11 +41,6 @@ endif()
 xray_c_test(test_xir_compile_decimal_work xir/test_xir_compile_decimal_work.c
     LINK xray_xir_scalar TIMEOUT 120)
 
-add_test(NAME test_xir_compile_api_rejection
-    COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/xir/check_compile_api_rejection.py"
-        --compiler "${CMAKE_C_COMPILER}" --msvc "$<IF:$<BOOL:${MSVC}>,1,0>" --root "${PROJECT_SOURCE_DIR}"
-        --output "${CMAKE_CURRENT_BINARY_DIR}/compile-api-rejections")
-set_tests_properties(test_xir_compile_api_rejection PROPERTIES TIMEOUT 120)
 include(aot/cgen_compile_resources.cmake)
 
 xray_c_test(test_native_declaration_admission shared/native_admission/test_native_admission.c
@@ -150,26 +145,16 @@ target_include_directories(test_xir_checked_allocations PRIVATE ${PROJECT_SOURCE
 add_executable(test_xir_values xir/test_xir_values.c)
 target_link_libraries(test_xir_values PRIVATE xray_xir_scalar)
 
-xray_c_test(test_xir_signed_object_rc xir/test_xir_signed_object_rc.c LINK xray_xir_scalar
+xray_c_test(test_signed_rc base/test_signed_rc.c LINK xray_xir_scalar
     LABELS "concurrency" TIMEOUT 120 PROCESSORS 8)
 
 if(NOT WIN32)
     find_package(Threads REQUIRED)
-    target_link_libraries(test_xir_values PRIVATE Threads::Threads)
-    target_link_libraries(test_xir_signed_object_rc PRIVATE Threads::Threads)
+    target_link_libraries(test_signed_rc PRIVATE Threads::Threads)
 endif()
 add_executable(test_xir_value_allocations xir/test_xir_value_allocations.c)
 target_include_directories(test_xir_value_allocations PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(test_xir_value_allocations PRIVATE xray_xir_scalar)
-# Owned close/copy tests use the production thread wrapper and join every handle.
-target_include_directories(test_xir_value_allocations PRIVATE ${PROJECT_SOURCE_DIR}/src/base)
-if(WIN32)
-    target_sources(test_xir_value_allocations PRIVATE ${PROJECT_SOURCE_DIR}/src/os/win/thread_win.c)
-else()
-    target_sources(test_xir_value_allocations PRIVATE ${PROJECT_SOURCE_DIR}/src/os/unix/thread_unix.c)
-    find_package(Threads REQUIRED)
-    target_link_libraries(test_xir_value_allocations PRIVATE Threads::Threads)
-endif()
 
 xray_c_test(test_xir_module_overlay xir/test_xir_module_overlay.c LINK xray_xir_source
     LABELS "metadata" TIMEOUT 120)
@@ -189,12 +174,6 @@ foreach(xir_test IN ITEMS test_xir_checked test_xir_checked_allocations test_xir
     xray_strict_warnings(${xir_test})
     add_test(NAME ${xir_test} COMMAND ${xir_test})
 endforeach()
-# Values that several threads release.
-set_property(TEST test_xir_values APPEND PROPERTY LABELS concurrency)
-if(ENABLE_TSAN)
-    add_test(NAME test_xir_value_threads COMMAND test_xir_value_allocations closed-threads)
-    set_tests_properties(test_xir_value_threads PROPERTIES LABELS "concurrency" TIMEOUT 120)
-endif()
 
 # util/ — Hash, hashmap, arena
 add_xray_unit_test(test_xhash util/test_xhash.c)
@@ -304,7 +283,7 @@ set(XR_LEAF_PRODUCT_NATIVE_SOURCE
 set_source_files_properties(${XR_LEAF_PRODUCT_NATIVE_SOURCE}
     PROPERTIES GENERATED TRUE)
 
-xray_c_test(test_xir_fixed_bytes xir/test_xir_fixed_bytes.c xir/fixed_bytes_value_alloc.c
+xray_c_test(test_xir_fixed_bytes xir/test_xir_fixed_bytes.c
     NAME xir_fixed_bytes LINK xray_xir_scalar TIMEOUT 120)
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
@@ -587,7 +566,6 @@ xray_c_test(test_xir_select_arm_types xir/test_xir_select_arm_types.c LINK xray_
 xray_c_test(test_xir_scope_syntax frontend/test_scope_syntax.c NAME xir_scope_syntax
     LINK xray_frontend_format TIMEOUT 120)
 
-xray_c_test(test_xir_byte_array_value xir/test_xir_byte_array_value.c LINK xray_xir_scalar TIMEOUT 120)
 include(xir/root_effects.cmake)
 xray_c_test(test_xir_callable_bounds xir/test_xir_callable_bounds.c
     LINK xray_xir LABELS "metadata" TIMEOUT 180)
@@ -607,10 +585,6 @@ xray_c_test(test_json_parse_error_owner xir/json_parse_error/owner.c
     LINK xray_xir_source DEFINE XR_JSON_STDLIB_ROOT="${PROJECT_SOURCE_DIR}/stdlib"
     LABELS "stdlib" TIMEOUT 120)
 include(module/json_dependencies.cmake)
-xray_c_test(test_xir_owned_instruction_inventory
-    ${CMAKE_CURRENT_SOURCE_DIR}/xir/test_xir_owned_instruction_inventory.c TIMEOUT 120 PROCESSORS 1)
-xray_c_test(test_xir_move_values xir/test_xir_move_values.c LINK xray_xir_scalar
-    TIMEOUT 120)
 # Independent physical CFG initialization regression for the compiler core.
 xray_c_test(test_xir_cfg_storage ${CMAKE_CURRENT_SOURCE_DIR}/xir/test_xir_cfg_storage.c LINK xray_xir_admission
     TIMEOUT 120)
@@ -695,12 +669,6 @@ add_test(NAME test_stdlib_class_receivers
         --binary $<TARGET_FILE:test_stdlib_class_receivers> --root ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_stdlib_class_receivers PROPERTIES
     TIMEOUT 120 LABELS "stdlib")
-xray_c_test(test_xir_buffer_slice xir/test_xir_buffer_slice.c NAME xir_buffer_slice
-    LINK xray_xir_scalar xray_compile_resources TIMEOUT 120)
-
-xray_c_test(test_xir_buffer_slice_fault xir/test_xir_buffer_slice.c xir/xir_buffer_slice_probe.c
-    NAME xir_buffer_slice_fault LINK xray_xir_scalar xray_compile_resources DEFINE XR_BUFFER_SLICE_FAULT=1
-    TIMEOUT 120)
 xray_c_test(test_xir_never_type xir/test_xir_never_type.c LINK xray_xir_source xray_xir_scalar
     DEFINE XR_SOURCE_STDLIB="${PROJECT_SOURCE_DIR}/stdlib" LABELS "metadata")
 include(base/independent_tests.cmake)

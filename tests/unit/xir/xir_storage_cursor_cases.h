@@ -50,44 +50,41 @@ static void storage_cursor_owners(XrXirDomain *domain, unsigned char *bytes) {
 }
 static void storage_cursor_cases(void) {
     XrXirDomain *domain = NULL;
-    CHECK(!live && xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(!value_compile_live && value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = storage_cursor_arena(domain);
-    uint64_t baseline = domain->stats.live_bytes;
+    uint64_t baseline = domain->live_bytes;
     unsigned char bytes[48]; memset(bytes, 0xFF, sizeof(bytes));
     StorageFrame frames[2]; StorageCursor cursor = {0};
     StorageSpan root = {(XrXirType)257, bytes}, leaf = {0}; bool found = false;
     storage_cursor_owners(domain, bytes); bytes[24] = 0;
     CHECK(storage_cursor_init(arena, root, frames, 1, true, &cursor) == XR_XIR_VALUE_LIMIT);
     CHECK(storage_cursor_init(arena, root, frames, 2, true, &cursor) == XR_XIR_VALUE_OK);
-    uint64_t work = 1;
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_LIMIT && !found && !work);
-    work = 100;
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && found);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && found);
     CHECK(leaf.type == XR_XIR_STRING && leaf.bytes == bytes + 8);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == bytes + 16);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_OK && !found);
-    size_t allocations = value_allocation_calls; fail_at = value_allocation_calls; XirObject *pending = NULL;
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && found && leaf.bytes == bytes + 16);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && !found);
+    size_t allocations = value_compile_calls; value_compile_fail_at = value_compile_calls; XirObject *pending = NULL;
     CHECK(storage_cursor_init(arena, root, frames, 2, true, &cursor) == XR_XIR_VALUE_OK);
     storage_queue_release(&cursor, UINT64_MAX, &pending); CHECK(pending);
-    release_pending(pending); CHECK(value_allocation_calls == allocations && domain->stats.live_bytes == baseline);
-    fail_at = SIZE_MAX;
+    release_pending(pending); CHECK(value_compile_calls == allocations && domain->live_bytes == baseline);
+    value_compile_fail_at = SIZE_MAX;
     storage_cursor_owners(domain, bytes); bytes[24] = 255;
-    allocations = value_allocation_calls; fail_at = value_allocation_calls; pending = NULL;
+    allocations = value_compile_calls; value_compile_fail_at = value_compile_calls; pending = NULL;
     CHECK(storage_cursor_init(arena, root, frames, 2, true, &cursor) == XR_XIR_VALUE_OK);
     storage_queue_release(&cursor, 2, &pending);
-    release_pending(pending); CHECK(value_allocation_calls == allocations && domain->stats.live_bytes == baseline);
+    release_pending(pending); CHECK(value_compile_calls == allocations && domain->live_bytes == baseline);
     /* The suffix tag is uninitialized: rollback above must not inspect it. */
-    root = (StorageSpan) {(XrXirType)256, bytes + 24}; work = 100;
+    root = (StorageSpan) {(XrXirType)256, bytes + 24};
     CHECK(storage_cursor_init(arena, root, frames, 2, false, &cursor) == XR_XIR_VALUE_OK);
-    CHECK(storage_cursor_next(&cursor, &work, &leaf, &found) == XR_XIR_VALUE_BAD_ARGUMENT && !found);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_BAD_ARGUMENT && !found);
     root = (StorageSpan) {(XrXirType)258, NULL};
     CHECK(storage_cursor_init(arena, root, NULL, 0, true, &cursor) == XR_XIR_VALUE_OK);
-    CHECK(storage_cursor_next(&cursor, NULL, &leaf, &found) == XR_XIR_VALUE_OK && !found);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && !found);
     CHECK(storage_cursor_init(arena, root, frames, 2, false, &cursor) == XR_XIR_VALUE_OK);
-    CHECK(storage_cursor_next(&cursor, NULL, &leaf, &found) == XR_XIR_VALUE_OK && !found);
+    CHECK(storage_cursor_next(&cursor, &leaf, &found) == XR_XIR_VALUE_OK && !found);
     CHECK(storage_cursor_init(arena, (StorageSpan){XR_XIR_STRING, NULL}, NULL, 0, true, &cursor) == XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(value_allocation_calls == allocations);
-    xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); CHECK(!live && value_allocation_calls == allocations);
-    fail_at = SIZE_MAX;
+    CHECK(value_compile_calls == allocations);
+    xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); CHECK(!value_compile_live && value_compile_calls == allocations);
+    value_compile_fail_at = SIZE_MAX;
 }
 #endif // XIR_STORAGE_CURSOR_CASES_H

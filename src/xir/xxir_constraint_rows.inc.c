@@ -75,7 +75,7 @@ static XrXirStatus proof_by_rows(ConstraintProof *proof, const ConstraintObligat
     /* The choice compares places in the tables of nominal types. Two programs
      * have two tables, so there the types it named have to be the same ones. */
     if (!from || !to || from->nominals == to->nominals) return XR_XIR_OK;
-    XirTypeMatchRead match = {from, to, arguments, chosen.count, chosen.row->form, task->subject, proof->read, false};
+    XirTypeMatchRead match = {from, to, arguments, chosen.count, chosen.row->form, task->subject, false};
     return xir_type_match_read_identities(proof->budget, &match, proof->environment.control, &proof->nominal_work);
 }
 
@@ -103,7 +103,7 @@ static XrXirStatus proof_comparison_rows(ConstraintProof *proof, const Constrain
             (identity->promises & ~XR_XIR_FUNCTION_NO_ALLOC) != XR_XIR_FUNCTION_NO_SUSPEND)
             continue;
         XirMetadataFunctionSignature signature = {0};
-        status = domain->signature(domain->signature_owner, proof->budget, row->function, proof->read,
+        status = domain->signature(domain->signature_owner, proof->budget, row->function,
             proof->environment.control, &signature);
         if (status != XR_XIR_OK) return status;
         if (signature.parameter_count != 2 || !signature.parameters ||

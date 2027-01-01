@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * An implicit derived constructor must own one parent transaction even
  * after source retirement. Rejected requests publish neither artifact. */
+#include "xir/xxir_internal.h"
 typedef struct DerivedProbe {
     size_t polls, cancel_at, allocations;
 } DerivedProbe;
@@ -13,7 +14,7 @@ static void derived_receipt(const XrXirCompileContext *compile,XrXirCheckedPacke
     CHECK(xr_xir_compile_checked_read(compile,packet->bytes,packet->length,&copy,NULL)==XR_XIR_OK);
     memset(packet->bytes,0xa5,packet->length);
     xr_xir_compile_checked_packet_free(packet);
-    CHECK(xr_xir_compile_artifact_verify(copy,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(copy,NULL, NULL)==XR_XIR_OK);
     const XrXirModule *module=xr_xir_compile_artifact_module(copy);
     uint32_t stages=0,creates=0,super_calls=0;
     for(uint32_t f=0;f<module->function_count;++f) {

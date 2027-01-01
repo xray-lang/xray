@@ -65,19 +65,6 @@ static inline bool xr_xir_key_type(const XrXirTypes *types,XrXirType type) {
         !variants[v].name.length||!variants[v].name.bytes)return false;
     return true;
 }
-/* Borrowed keys retain no owner and allocate no storage. Empty enum keys
- * require the receiving arena's authenticated identity lineage, including real
- * nominal arguments; identical descriptor shapes or local ordinals do not join
- * domains. Their work includes the bounded receiving type lookup; key eligibility is
- * presealed in the arena and never rescans enum metadata at runtime.
- * Built-in keys require no arena.
- * All NaNs share one key; both signed zeros share one key. Strings use all bytes.
- * Hash work is one plus eight scalar bytes or the String byte length. Equality
- * work is one scalar/length decision plus all equal-length String bytes.
- * A current receiving admission Domain is required. Failures preserve output;
- * consumed work is not refunded. Unsupported families confer no false proof. */
-XR_FUNC XrXirValueStatus xr_xir_key_hash(const XrXirValue *value,
-    XrXirValueAdmission *admission, uint64_t *output);
 XR_FUNC XrXirValueStatus xr_xir_key_equal(const XrXirValue *left,
     const XrXirValue *right, XrXirValueAdmission *admission, bool *output);
 #endif // XXIR_KEY_H

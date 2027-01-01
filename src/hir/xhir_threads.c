@@ -40,7 +40,7 @@ typedef struct Threads {
     XrCompileRequestControl *control;
     XrCompileResourceStatus status;
     uint32_t module, entry; /* the one that is read, and the one the program starts with */
-    const bool *scripts;    /* the modules with statements that run */
+    bool script;            /* the entry has statements that run, and not only declarations */
     XrHirId first, end;
     ThreadState *states;
     XrHirThreadFaults found;
@@ -221,7 +221,8 @@ static void read_variable(Threads *t, XrHirId node, const XrHirNode *row, const 
     const XrHirDefId named = named_declaration(t, row);
     const XrHirDefinition *variable = named ? def_of(t, named) : NULL;
     if (state->level == XR_HIR_THREAD_MAIN || !variable || variable->kind != XR_HIR_DEF_BINDING ||
-        !(variable->flags & XR_HIR_DEF_MUTABLE) || t->scripts[variable->module] || !variable->parent ||
+        !(variable->flags & XR_HIR_DEF_MUTABLE) || (t->script && variable->module == t->entry) ||
+        !variable->parent ||
         def_of(t, variable->parent)->kind != XR_HIR_DEF_MODULE || (variable->module == t->module && !state->around))
         return;
     refuse(t, (XrHirThreadFault){XR_HIR_THREAD_VARIABLE, XR_HIR_THREAD_MAIN, node, named, state->around, state->task});
@@ -313,15 +314,15 @@ static void read_node(Threads *t, XrHirId node) {
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_threads_check(const XrHirTreeView *view, XrCompileResources *resources,
-    XrCompileRequestControl *control, uint32_t module, uint32_t entry, const bool *scripts, XrHirThreadFaults *output) {
-    if (!view || !resources || !scripts || !output || output->rows || module >= view->module_count)
+    XrCompileRequestControl *control, uint32_t module, uint32_t entry, bool script, XrHirThreadFaults *output) {
+    if (!view || !resources || !output || output->rows || module >= view->module_count)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     const XrHirModule *row = &view->modules[module];
     if (!row->root)
         return XR_COMPILE_RESOURCE_OK;
     XR_CHECK(row->root == row->first_node, "the nodes of a module start with the module");
     Threads t = {.view = view, .resources = resources, .control = control,
-        .module = module, .entry = entry, .scripts = scripts,
+        .module = module, .entry = entry, .script = script,
         .first = row->first_node, .end = row->first_node + row->node_count};
     t.status = xr_compile_resources_calloc(resources, row->node_count, sizeof(*t.states), (void **)&t.states);
     if (t.status != XR_COMPILE_RESOURCE_OK)

@@ -9,6 +9,7 @@
 #ifndef XIR_CONSTRAINT_PACKET_CASES_H
 #define XIR_CONSTRAINT_PACKET_CASES_H
 #include "xir_constraint_packet_fixture.h"
+#include "xir/xxir_internal.h"
 static void constraint_record_equality_cases(void) {
     XrXirConstraint empty = {0};
     XrXirInterfaceDeclaration declaration = {{"alpha",5},{"Base",4},1,&empty,1,NULL,0,NULL,0};
@@ -64,7 +65,7 @@ static void constraint_packet_cases(void) {
         }
         CHECK(found == 3);
         memset(packet.bytes,0xcc,packet.length); xr_xir_compile_checked_packet_free(&packet);
-        CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+        CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
         constraint_packet_owned(decoded,markers); xr_xir_compile_artifact_free(decoded);decoded=NULL;
     }
 }

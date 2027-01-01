@@ -20,10 +20,16 @@
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"fixed %d: %s\n",__LINE__,#c);exit(1);}} while(0)
+#include "xir_value_compile_blocks.h"
 #include "xir_source_fixture_owner.h"
 #include "xir_construction_fixture.h"
-XR_FUNC void fixed_bytes_fail_next(void);
-XR_FUNC bool fixed_bytes_failure_observed(void);
+static uint64_t held(const XrXirCompileContext *context) {
+    XrCompileResourceStats stats={0};
+    CHECK(xr_compile_resources_stats(context->resources,&stats)==XR_COMPILE_RESOURCE_OK);
+    return stats.held_bytes;
+}
+static void fail_next(void) {value_compile_injected=false;value_compile_fail_at=value_compile_calls;}
+static bool failure_observed(void) {value_compile_fail_at=SIZE_MAX;return value_compile_injected;}
 static void fixed_shapes(const XrXirCompileContext *context) {
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_FIXED_ARRAY,.element=XR_XIR_U8,.parameter_count=4},
         {.kind=XR_XIR_TYPE_FIXED_ARRAY,.element=XR_XIR_U8,.parameter_count=5}};
@@ -86,8 +92,8 @@ static void fixed_record_width(const XrXirCompileContext *context) {
     XrXirTypeArena *arena = NULL;
     XrXirDomain *domain = NULL;
     CHECK(xr_xir_compile_type_arena_new(context, &types, &arena) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 1000000, 1048576};
+    CHECK(xr_xir_compile_domain_new(context->resources,1048576,&domain) == XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 1048576};
     const uint8_t bytes[16] = {0};
     XrXirValue value = {0}, output = {0};
     CHECK(xr_xir_fixed_array_from_bytes(fixed, bytes, 2, &admission, &value) == XR_XIR_VALUE_OK);
@@ -111,15 +117,15 @@ static void fixed_values(const XrXirCompileContext *context) {
         {.kind=XR_XIR_TYPE_ARRAY,.element=fixed}};
     const XrXirTypes types={nodes,2,NULL,NULL};XrXirTypeArena *arena=NULL;XrXirDomain *domain=NULL;
     CHECK(xr_xir_compile_type_arena_new(context,&types,&arena)==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
-    const XrXirDomainStats baseline=xr_xir_domain_stats(domain);
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,1000000,1048576};
+    CHECK(xr_xir_compile_domain_new(context->resources,1048576,&domain)==XR_XIR_VALUE_OK);
+    const uint64_t baseline=held(context);
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,1048576};
     const uint8_t golden[]={0,255,137,80,78,71,3,4,5,6,7,8};
     XrXirValue value={0},copy={0},items={0},roundtrip={0},out={0};int64_t length=-1;
-    fixed_bytes_fail_next();
+    fail_next();
     CHECK(xr_xir_fixed_array_from_bytes(fixed,golden,12,&admission,&value)==XR_XIR_VALUE_OOM &&
-        fixed_bytes_failure_observed() && !value.type && !value.payload &&
-        xr_xir_domain_stats(domain).live_bytes==baseline.live_bytes);
+        failure_observed() && !value.type && !value.payload &&
+        held(context)==baseline);
     CHECK(xr_xir_fixed_array_from_bytes(fixed,golden,12,&admission,&value)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_valid(&value) && xr_xir_fixed_array_count(&value,&length)==XR_XIR_VALUE_OK && length==12);
     CHECK(xr_xir_value_copy(&value,&copy)==XR_XIR_VALUE_OK && value.payload==copy.payload);
@@ -143,11 +149,10 @@ static void fixed_values(const XrXirCompileContext *context) {
     XrXirValue elements[12];for(uint32_t i=0;i<12;++i)elements[i]=(XrXirValue){XR_XIR_U8,0,golden[i]};
     elements[4].type=XR_XIR_I64;
     CHECK(xr_xir_fixed_array_new(fixed,elements,12,&admission,&out)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
-    elements[4].type=XR_XIR_U8;admission.work=11;
-    CHECK(xr_xir_fixed_array_new(fixed,elements,12,&admission,&out)==XR_XIR_VALUE_LIMIT && !out.type);
-    admission.work=1000000;CHECK(xr_xir_fixed_array_new(fixed,elements,12,&admission,&out)==XR_XIR_VALUE_OK);
+    elements[4].type=XR_XIR_U8;
+    CHECK(xr_xir_fixed_array_new(fixed,elements,12,&admission,&out)==XR_XIR_VALUE_OK);
     xr_xir_value_drop(&roundtrip);xr_xir_value_drop(&out);
-    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline.live_bytes);
+    CHECK(held(context)==baseline);
     xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
 }
 static void fixed_instructions(const XrXirCompileContext *context) {
@@ -214,8 +219,8 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
     CHECK(xr_xir_fixed_array_bytes(owned,fixed)==24);
     const XrXirStorageLayout *storage=xr_xir_compile_type_arena_storage(arena,fixed);
     CHECK(storage && storage->value.size==24 && storage->value.alignment==8 && !storage->owned_depth);
-    XrXirDomain *domain=NULL;CHECK(xr_xir_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission={arena,domain,NULL,NULL,100000,65536};
+    XrXirDomain *domain=NULL;CHECK(xr_xir_compile_domain_new(context->resources,65536,&domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={arena,domain,NULL,NULL,65536};
     XrXirValue elements[3]={{element,0,11},{element,0,4000000000},{element,0,INT64_MAX}};
     if(element==XR_XIR_I64){elements[0].payload=INT64_MIN;elements[1].payload=-1;}
     XrXirValue value={0},out={0};XrXirFaultDetail fault={0};
@@ -240,13 +245,10 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
     CHECK(xr_xir_fixed_array_update(&value,0,elements+1,&admission,&out,&fault)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
     CHECK(xr_xir_fixed_array_update(&value,-1,elements,&admission,&out,&fault)==XR_XIR_VALUE_BOUNDS && !out.type);
     CHECK(xr_xir_fixed_array_update(&value,3,elements,&admission,&out,&fault)==XR_XIR_VALUE_BOUNDS && !out.type);
-    uint64_t baseline=xr_xir_domain_stats(domain).live_bytes;
-    admission.work=2;
-    CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_LIMIT && !out.type);
-    admission.work=100;
-    fixed_bytes_fail_next();
+    uint64_t baseline=held(context);
+    fail_next();
     CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_OOM &&
-        fixed_bytes_failure_observed() && !out.type && !out.payload && xr_xir_domain_stats(domain).live_bytes==baseline);
+        failure_observed() && !out.type && !out.payload && held(context)==baseline);
     CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_OK);
     XrXirValue lane={0};
     CHECK(xr_xir_fixed_array_get(&value,0,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==1);
@@ -255,20 +257,14 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
     xr_xir_value_drop(&lane);
     CHECK(xr_xir_fixed_array_get(&out,2,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==INT64_MIN);
     xr_xir_value_drop(&lane);xr_xir_value_drop(&out);
-    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
-    XrXirDomain *borrowed=NULL,*compiler=NULL;
-    CHECK(xr_xir_compile_value_domain_borrow(context->resources,&value,arena,&borrowed)==
-        XR_XIR_VALUE_BAD_ARGUMENT && !borrowed);
-    CHECK(xr_xir_compile_domain_new(context->resources,65536,&compiler)==XR_XIR_VALUE_OK);
-    XrXirValueAdmission target={.arena=arena,.domain=compiler};
-    CHECK(xr_xir_fixed_array_receive(fixed,&value,&target,&out)==XR_XIR_VALUE_OK && value.payload!=out.payload);
+    CHECK(held(context)==baseline);
+    XrXirDomain *borrowed=NULL;
     SourceFixtureOwner foreign={0};source_fixture_owner_new(&foreign);
-    CHECK(xr_xir_compile_value_domain_borrow(foreign.context.resources,&out,arena,&borrowed)==
+    CHECK(xr_xir_compile_value_domain_borrow(foreign.context.resources,&value,arena,&borrowed)==
         XR_XIR_VALUE_BAD_ARGUMENT && !borrowed);
     source_fixture_owner_free(&foreign);
-    CHECK(xr_xir_compile_value_domain_borrow(context->resources,&out,arena,&borrowed)==
-        XR_XIR_VALUE_OK && borrowed==compiler);
-    xr_xir_value_drop(&out);xr_xir_domain_drop(compiler);
+    CHECK(xr_xir_compile_value_domain_borrow(context->resources,&value,arena,&borrowed)==
+        XR_XIR_VALUE_OK && borrowed==domain);
     xr_xir_value_drop(&value);
     xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
 }

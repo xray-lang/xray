@@ -21,6 +21,4 @@ XR_FUNC XrXirValueStatus xr_xir_struct_get(const XrXirValue *value, uint32_t fie
  * no construction, member or loan authority. */
 XR_FUNC XrXirValueStatus xr_xir_struct_observe(const XrXirValue *value, uint32_t field,
     XrXirValueAdmission *admission, XrXirValue *output);
-XR_FUNC XrXirValueStatus xr_xir_struct_set(const XrXirValuePlace *place, uint32_t field,
-    const XrXirValue *value, XrXirValueAdmission *admission);
 #endif // XXIR_STRUCT_H

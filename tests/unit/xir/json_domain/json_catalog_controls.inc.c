@@ -2,6 +2,7 @@
  * Included by test_json_domain.c after the controlled check_script helper.
  */
 #include "xir/xxir_operand_roles.h"
+#include "xir/xxir_internal.h"
 
 static void json_catalog_failures(const XrXirLibraryInput *input) {
     const size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
@@ -142,7 +143,7 @@ static void json_record_map_catalog(void) {
     const XrXirConstruction *construction = xr_xir_compile_artifact_construction(source.checked);
     uint32_t key = operands[values+1], member = operands[values+2];
     operands[values+2] = peer;
-    CHECK(xr_xir_compile_check_v2(&context, &built, construction, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
+    CHECK(xir_check(&context, &built, construction, &checked, NULL, NULL) == XR_XIR_BAD_TYPE && !checked);
     operands[values+2] = member;
 
     /* A constructor that starts with an entry is as good as an empty one. */
@@ -157,7 +158,7 @@ static void json_record_map_catalog(void) {
         if (xr_xir_op_uses_operand_table(instructions[i].op) && instructions[i].args[1])
             instructions[i].args[0] += 2;
     XrXirDiagnostic diagnostic = {0};
-    status = xr_xir_compile_check_v2(&context, &built, construction, &checked, &diagnostic);
+    status = xir_check(&context, &built, construction, &checked, &diagnostic, NULL);
     if (status != XR_XIR_OK)
         fprintf(stderr, "Record Map checked constructor: %u (function %u block %u instruction %u)\n",
             (unsigned)status, diagnostic.function, diagnostic.block, diagnostic.instruction);

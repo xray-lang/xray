@@ -68,7 +68,7 @@ static XrXirCtfeStatus ctfe_value_graph_visit(ScalarRun *run,CtfeOwnedState *sta
         uint32_t count=cell?1:node?ctfe_composite_fields(node):0;const XrXirFunctionBinding *function=NULL;
         if (cell) {
             if (!xr_xir_cell_in_domain(&current,state->domain) ||
-                xr_xir_cell_is_projection(&current) || xr_xir_cell_module_storage(&current)) { status=XR_XIR_CTFE_NOT_SUPPORTED;break; }
+                xr_xir_cell_is_projection(&current)) { status=XR_XIR_CTFE_NOT_SUPPORTED;break; }
             if (state->forbidden_cell.type && xr_xir_cell_same_owner(&current,&state->forbidden_cell)) {
                 status=XR_XIR_CTFE_NOT_SUPPORTED;break;
             }
@@ -79,9 +79,8 @@ static XrXirCtfeStatus ctfe_value_graph_visit(ScalarRun *run,CtfeOwnedState *sta
         }
         if (identity) {
             if (!xr_xir_value_argument(&current,state->arena,(XrXirType)current.type)) { status=XR_XIR_CTFE_BAD_ARTIFACT;break; }
-            if (xr_xir_class_module_storage(&current) ||
-                /* A view of the object as another class is the same object. */
-                (state->forbidden_class.type && state->forbidden_class.payload==current.payload)) {
+            /* A view of the object as another class is the same object. */
+            if (state->forbidden_class.type && state->forbidden_class.payload==current.payload) {
                 status=XR_XIR_CTFE_NOT_SUPPORTED;break;
             }
             /* Whoever has the loan of a part writes it, and walks what it writes. */

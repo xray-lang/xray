@@ -8,13 +8,6 @@
  */
 static bool source_declaration_storage(SourceContext *ctx,uint32_t nominals,uint32_t interfaces) {
     uint32_t count=ctx->module_count,capacity=ctx->function_capacity,slots=ctx->slot_count;
-    if(ctx->repl_tail) {
-        if(slots==UINT32_MAX)return source_fail(ctx,ctx->repl_tail,XR_XIR_BUDGET,"implicit result slot capacity exhausted");
-        ++slots;
-    }
-    if(ctx->function_value_capacity>UINT32_MAX-slots)
-        return source_fail(ctx,NULL,XR_XIR_BUDGET,"function value slot capacity exhausted");
-    slots+=ctx->function_value_capacity;
     ctx->slot_capacity=slots;
     ctx->functions = source_alloc(ctx, capacity, sizeof(*ctx->functions));
     ctx->bodies = source_alloc(ctx, capacity, sizeof(*ctx->bodies));
@@ -45,7 +38,6 @@ static bool source_declaration_storage(SourceContext *ctx,uint32_t nominals,uint
     return true;
 }
 
-#include "xxir_source_module_identity.inc.c"
 static bool source_declaration_modules(SourceContext *ctx) {
     uint32_t count=ctx->module_count;
     for (uint32_t m = 0; m < count; ++m) {
@@ -53,7 +45,7 @@ static bool source_declaration_modules(SourceContext *ctx) {
         uint32_t *deps = source_alloc(ctx, (size_t) spec->dep_count, sizeof(*deps));
         if (!deps) return false;
         for (int i = 0; i < spec->dep_count; ++i) deps[i] = (uint32_t) spec->dep_indices[i];
-        const char *name=source_declaration_module_name(ctx,spec);
+        const char *name=spec->canonical;
         if(!name)return false;
         size_t length=source_text_size(ctx,name);
         if(length>UINT32_MAX)return source_fail(ctx,NULL,XR_XIR_BUDGET,"module declaration name size exhausted");
@@ -63,4 +55,27 @@ static bool source_declaration_modules(SourceContext *ctx) {
         ctx->identities[m].module = m;
     }
     return true;
+}
+static bool source_module_dependency(SourceContext *ctx,uint32_t from,uint32_t to) {
+    XrXirSourceModule *module=&ctx->modules[from];
+    if (!module->name) return true;
+    for (uint32_t i=0;i<module->dependency_count;++i) {
+        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        if (module->dependencies[i]==to) return true;
+    }
+    if (module->dependency_count==UINT32_MAX)
+        return source_fail(ctx,NULL,XR_XIR_BUDGET,"module dependency count exhausted");
+    uint32_t *dependencies=source_alloc(ctx,(size_t)module->dependency_count+1,sizeof(*dependencies));
+    if (!dependencies || !source_copy_bytes(ctx,NULL,dependencies,module->dependencies,module->dependency_count*sizeof(*dependencies))) return false;
+    dependencies[module->dependency_count++]=to;module->dependencies=dependencies;return true;
+}
+/* What the compiler wrote for declarations of a module sees all of that module. */
+static bool source_written_scopes(SourceContext *ctx) {
+    for (int m = 0; m < ctx->graph->spec_count; ++m) {
+        const int host = ctx->graph->specs[m].host;
+        if (!host || source_owned_checked(&ctx->graph->specs[m])) continue;
+        const uint32_t outer = ctx->modules[host - 1].lexical_scope;
+        ctx->modules[m].lexical_scope = outer ? outer : (uint32_t)host;
+    }
+    return source_request_poll(ctx, NULL);
 }

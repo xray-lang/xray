@@ -110,17 +110,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_declare(XrXirTypedBody *body,const
                 function.consume_parameters,function.consume_parameter_count,input->parameter)!=XR_PARAM_MOVE ||
             !input->rebindable)return XR_XIR_BAD_TYPE;
     }
-    for(uint32_t write=0;write<2;++write) {
-        uint32_t accessor=write?input->writer:input->reader;if(!accessor)continue;
-        if(!slot_input||!body->declarations.functions||!*body->declarations.functions||
-            accessor-1>=*body->declarations.function_count)return XR_XIR_BAD_STRUCTURE;
-        XrXirFunction function=(*body->declarations.functions)[accessor-1];
-        XrXirFunctionIdentity identity=(*body->declarations.identities)[accessor-1];
-        uint32_t count=write&&input->logical!=XR_XIR_UNIT?1u:0u;
-        if(identity.module!=input->origin.module||!identity.exported||function.parameter_count!=count||
-            function.result!=(write?XR_XIR_UNIT:input->logical)||(count&&(!function.parameters||function.parameters[0]!=input->logical)))
-            return XR_XIR_BAD_STRUCTURE;
-    }
     /* A binding is its own place. A ref parameter and a capture reach one through a Cell. */
     bool refers=xr_xir_type_is_cell(body->types,input->physical)&&xr_xir_cell_element(body->types,input->physical)==input->logical;
     const XrXirTypeNode *loan=input->lent?xr_xir_type_node(body->types,input->physical):NULL;
@@ -153,10 +142,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_declare(XrXirTypedBody *body,const
     body_binding_link_node(body->binding_map,body->binding_capacity,&row,body->binding_count);
     body->bindings[body->binding_count]=row;
     body->binding_map[slot]=body->binding_count+1;*out=(XrXirTypedBodyBinding){body,body->binding_count++};return XR_XIR_OK;
-}
-XR_FUNC bool xr_xir_typed_body_binding_info(const XrXirTypedBody *body,XrXirTypedBodyBinding binding,XrXirTypedBindingInput *output) {
-    if(!body||binding.owner!=body||binding.index>=body->binding_count||!output)return false;
-    *output=body->bindings[binding.index].declaration;return true;
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_binding_instance(XrXirTypedBody *body,XrXirTypedBodyBinding source,
     XrXirTypedBodyScope scope,XrCompileRequestControl *control,XrXirTypedBodyBinding *output) {
@@ -271,13 +256,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     default:return XR_XIR_BAD_STRUCTURE;
     }
     if(!initialization&&!owned.materialized)return XR_XIR_BAD_STRUCTURE;
-    bool history=slot&&decl.history&&input->origin.module!=decl.origin.module&&
-        (input->kind==XR_XIR_TYPED_BINDING_READ||input->kind==XR_XIR_TYPED_BINDING_WRITE);
-    if(history) {
-        uint32_t accessor=input->kind==XR_XIR_TYPED_BINDING_READ?decl.reader:decl.writer;
-        if(!accessor)return body_binding_failure(reason,"foreign binding accessor is not in its exact received Checked owner");
-        action.operation=XR_XIR_CALL;action.accessor=accessor-1;action.history=true;
-    }
     XrXirTypedBodyInput use={.origin=input->origin,.definition=decl.origin,.rule=XR_XIR_TYPED_BODY_IDENTITY,
         .source=input->value,.target=decl.logical};
     XrXirStatus status=xr_xir_typed_body_check(body,body->types,&use,control,&action.use,reason);
@@ -290,7 +268,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE||input->kind==XR_XIR_TYPED_BINDING_PUBLISH)record->action.target=XR_XIR_UNIT;
     record->binding=binding;record->binding_kind=input->kind;record->initializes=initialization;
     record->required_instruction=action.operation!=XR_XIR_INVALID;
-    record->foreign_slot=history;
     if(action.operation==XR_XIR_SLOT_PLACE) {
         record->has_immediate=true;record->expected_immediate=owned.location;
     }
@@ -300,7 +277,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     }
     if(action.operation==XR_XIR_LOAN_PLACE){record->has_second_operand=true;record->second_operand=owned.location;}
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE||input->kind==XR_XIR_TYPED_BINDING_PUBLISH) {
-        record->has_second_operand=!record->foreign_slot;record->second_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
+        record->has_second_operand=true;record->second_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
     if(initialization&&(action.operation==XR_XIR_LOCAL_NEW||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;

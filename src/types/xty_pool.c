@@ -63,19 +63,6 @@ static bool callable_parameter_fits(const XrXirTypes *types, const XrXirCallable
     return has->mode == given->mode && has->escaping == given->escaping &&
         xr_xir_callable_parameter_takes(types, has->type, given->type);
 }
-XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
-    XrXirType source, XrXirType target, void *work_owner, bool (*charge)(void *, uint64_t)) {
-    if (!work_owner || !charge) return XR_XIR_BAD_STRUCTURE;
-    if (!charge(work_owner, 1)) return XR_XIR_BUDGET;
-    const XrXirTypeNode *from = NULL, *to = NULL;
-    XrXirStatus status = callable_weakening_head(types, source, target, &from, &to);
-    if (status != XR_XIR_OK) return status;
-    for (uint32_t p = 0; p < from->parameter_count; ++p) {
-        if (!charge(work_owner, 1)) return XR_XIR_BUDGET;
-        if (!callable_parameter_fits(types, &from->parameters[p], &to->parameters[p])) return XR_XIR_BAD_TYPE;
-    }
-    return XR_XIR_OK;
-}
 XrXirStatus xr_xir_compile_callable_weakening(const XrXirCompileContext *context,
     const XrXirTypes *types, XrXirType source, XrXirType target) {
     if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
@@ -317,20 +304,6 @@ XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type) {
 }
 XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_ARRAY);
-}
-XR_FUNC XrXirType xr_xir_nested_array_element_for_leaf(const XrXirTypes *types, XrXirType type, XrXirType leaf) {
-    XrXirType element = xr_xir_array_element(types, type);
-    if (!xr_xir_type_is_array(types, element)) return XR_XIR_UNIT;
-    XrXirType inner = element;
-    for (uint32_t depth = 0; depth < 128; ++depth) {
-        inner = xr_xir_array_element(types, inner);
-        if (inner == leaf) return element;
-        if (!xr_xir_type_is_array(types, inner)) break;
-    }
-    return XR_XIR_UNIT;
-}
-XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *types, XrXirType type) {
-    return xr_xir_nested_array_element_for_leaf(types, type, XR_XIR_I64);
 }
 XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_NULLABLE);

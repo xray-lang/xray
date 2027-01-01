@@ -33,17 +33,6 @@ typedef struct XirViewAccessCells {
  * borrowed access. The access consumer still checks the actual live loans. */
 XR_FUNC XrXirStatus xir_effects_value_restricted(const XrXirCompileContext *context,
     const struct XrXirEffects *effects, uint32_t function, uint32_t value, bool *output);
-/* Requires ordinary type/structure/SSA, return-origin and affine admission of
- * the immutable generation. Recomputes actual may-owned state, scope ancestry,
- * compatible PHI choices and storage paths. Borrowed inputs denote compatible
- * temporary grants installed by their common actual Call entry; checking a
- * body under those grants does not independently admit an entry or caller.
- * BAD_VALUE reports a proven access
- * conflict; UNRESOLVED preserves missing epoch, alias or boundary obligations.
- * OK covers these access checks only, not root lifetime, effects, foreign or
- * suspension authority, executable admission or any other consumer proof. */
-XR_FUNC XrXirStatus xir_compile_view_access_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XrXirDiagnostic *diagnostic);
 /* Internal receiver of the same-generation owner described above. The joined
  * entry below alone creates that owner and charges its simultaneous residency. */
 XR_FUNC XrXirStatus xir_compile_view_access_cells_verified(const XrXirCompileContext *context,

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir_lower_fixture.h"
 
 #define CHECK(c) do { if (!(c)) { \
     fprintf(stderr,"class move shape %d: %s\n",__LINE__,#c);exit(1); \
@@ -132,7 +133,7 @@ static void class_move_source_owner(ClassMoveFixture *fixture,const char *root) 
     fixture->source=source.checked;source.checked=NULL;
     xr_xir_compile_source_result_free(&source);xr_compile_session_free(session);
     memset(stdlib_path,0xa5,sizeof(stdlib_path));
-    CHECK(xr_xir_compile_artifact_verify(fixture->source,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(fixture->source,NULL, NULL)==XR_XIR_OK);
 }
 
 static void class_move_fixture_types(ClassMoveFixture *fixture) {
@@ -163,11 +164,11 @@ static void class_move_fixture_types(ClassMoveFixture *fixture) {
 static XrXirArtifact *class_move_check(const ClassMoveFixture *fixture,const XrXirModule *module,
     const char *operation) {
     XrXirArtifact *output=NULL;XrXirDiagnostic diagnostic={0};
-    XrXirStatus status=xr_xir_compile_check_v2(fixture->context,module,
-        xr_xir_compile_artifact_construction(fixture->source),&output,&diagnostic);
+    XrXirStatus status=xir_check(fixture->context,module,
+        xr_xir_compile_artifact_construction(fixture->source),&output,&diagnostic, NULL);
     class_move_status(operation,status,&diagnostic);
     CHECK(status==XR_XIR_OK && output);
-    CHECK(xr_xir_compile_artifact_verify(output,NULL)==XR_XIR_OK);return output;
+    CHECK(xir_artifact_verify(output,NULL, NULL)==XR_XIR_OK);return output;
 }
 
 static void class_move_original_raw(const ClassMoveFixture *fixture) {
@@ -250,7 +251,7 @@ static void class_move_retain_ancestor(const ClassMoveFixture *fixture,XrXirArti
     CHECK(instruction<function->instruction_count && function->result==dog);
     XrXirInstruction *retain=(XrXirInstruction *)(uintptr_t)(function->instructions+instruction);
     CHECK(retain->op==XR_XIR_OWNED_RETAIN && retain->type==dog);
-    const XrXirFunctionLayout *layout=xr_xir_compile_artifact_layout(lowered,function_id);
+    const XrXirFunctionLayout *layout=&lowered->layouts[function_id];
     CHECK(layout && layout->result.size==dog_result.size &&
         layout->result.alignment==dog_result.alignment);
     CHECK(function->parameter_count+instruction<layout->slot_count);
@@ -260,11 +261,11 @@ static void class_move_retain_ancestor(const ClassMoveFixture *fixture,XrXirArti
      * Source artifact and every constructor fact remain untouched. */
     retain->type=base;function->result=base;
     XrXirDiagnostic diagnostic={0};
-    XrXirStatus status=xr_xir_compile_artifact_verify(lowered,&diagnostic);
+    XrXirStatus status=xir_artifact_verify(lowered,&diagnostic, NULL);
     class_move_status("ancestor OWNED_RETAIN of a take",status,&diagnostic);
     CHECK(status==XR_XIR_OK);
     retain->type=dog;function->result=dog;
-    CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered,NULL, NULL)==XR_XIR_OK);
 }
 
 static void class_move_lowered(const ClassMoveFixture *fixture,const ClassMoveCase *test,
@@ -280,10 +281,10 @@ static void class_move_lowered(const ClassMoveFixture *fixture,const ClassMoveCa
         origin==test->function);
     CHECK(closed->functions[selected].instruction_count==test->block.count);
     const XrXirTarget target=XR_XIR_HOST_TARGET;
-    status=xr_xir_compile_lower(specialized,&target,NULL,&lowered,&diagnostic);
+    status=xir_fixture_lower(specialized,&target,NULL,&lowered,&diagnostic);
     class_move_status("raw Lowered positive",status,&diagnostic);
     CHECK(status==XR_XIR_OK && lowered);
-    CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered,NULL, NULL)==XR_XIR_OK);
     const XrXirModule *physical=xr_xir_compile_artifact_module(lowered);
     const XrXirModule *source=xr_xir_compile_artifact_module(fixture->source);
     CHECK(physical!=source && physical->functions!=source->functions &&
@@ -301,7 +302,7 @@ static void class_move_case(const ClassMoveFixture *fixture,ClassMoveKind kind) 
     class_move_lowered(fixture,&test,checked,kind);
     xr_xir_compile_artifact_free(checked);xr_free(test.functions);
     CHECK(class_move_held(fixture->context)==held);
-    CHECK(xr_xir_compile_artifact_verify(fixture->source,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(fixture->source,NULL, NULL)==XR_XIR_OK);
 }
 
 int main(int argc,char **argv) {

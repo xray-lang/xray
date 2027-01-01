@@ -2,6 +2,7 @@
  * Cold declaration namespaces retain names independently of callable types. */
 #include "../../fault_points.h"
 #include "xir/xxir_source.h"
+#include "../xir_declarations_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
@@ -91,7 +92,7 @@ static void namespace_callback_default(const XrXirCompileContext *compile,const 
     CHECK(xr_xir_compile_defaults_verify(compile,&malformed)==XR_XIR_BAD_TYPE);
     xr_compile_resources_free(nodes);
     xr_compile_resources_free(functions);
-    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     XrXirCheckedPacket packet={0};
     CHECK(xr_xir_compile_checked_write(result.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&result);
@@ -105,7 +106,7 @@ static void namespace_callback_default(const XrXirCompileContext *compile,const 
         "fn worker()->i64{return apply(n:0,value:42)}\nconst t=go worker()\nprint(await t)\n";
     CHECK(namespace_source(compile,"consumer.xr",consumer,XR_XIR_PROGRAM,catalog,&result,&diagnostic)==XR_XIR_OK);
     xr_xir_compile_library_catalog_free(catalog);
-    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     XrXirArtifact *specialized=NULL;
     CHECK(xr_xir_compile_specialize(result.checked,&specialized,NULL,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(specialized);
@@ -132,7 +133,7 @@ static void namespace_shapes(const XrXirCompileContext *compile) {
     XrXirParameterNames row={XR_XIR_PARAMETER_FUNCTION,1,0,0,names,2};
     XrXirDeclarations d={.modules=&module,.module_count=1,.functions=functions,
         .entry_function=1,.parameter_names=&row,.parameter_name_count=1};
-    CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,NULL)==XR_XIR_OK);
     for(unsigned bad=0;bad<8;++bad) {
         XrXirParameterNames original=row;XrXirLiteral first=names[0];
         if(bad==0)row.owner=2;
@@ -143,7 +144,7 @@ static void namespace_shapes(const XrXirCompileContext *compile) {
         else if(bad==5)names[0]=(XrXirLiteral){"\xff",1};
         else if(bad==6)names[0]=(XrXirLiteral){"x\0",2};
         else names[0]=names[1];
-        CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,NULL)==XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_fixture_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,NULL)==XR_XIR_BAD_STRUCTURE);
         row=original;names[0]=first;
     }
     char long_name[16385];memset(long_name,'x',sizeof(long_name));
@@ -151,12 +152,12 @@ static void namespace_shapes(const XrXirCompileContext *compile) {
     NamespaceCancel cancellation={0,SIZE_MAX};
     XrCompileRequestOptions options={.cancel_poll=namespace_cancel,.cancel_context=&cancellation};
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-    CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_OK);
     size_t polls=cancellation.polls,live=physical_live,bytes=physical_bytes;CHECK(polls>8);
     for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(NamespaceCancel){0,point};control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-        CHECK(xr_xir_compile_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_CANCELLED);
+        CHECK(xir_fixture_declarations_verify(compile,&d,NULL,2,XR_XIR_PROGRAM,&control)==XR_XIR_CANCELLED);
         CHECK(physical_live==live && physical_bytes==bytes);
     }
 }
@@ -190,41 +191,41 @@ static void declaration_module_order_cases(const XrXirCompileContext *compile) {
     };
     const uint32_t duplicate_names[] = {3, 6, 4, 2, 0, 1, 5};
     CHECK(module_order_expect(compile, &declarations, duplicate_names) == XR_XIR_OK);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[3].name = "ab";
     modules[3].name_length = 2;
     modules[6].name = "ac";
     modules[6].name_length = 2;
     const uint32_t ordered[] = {4, 3, 6, 2, 0, 1, 5};
     CHECK(module_order_expect(compile, &declarations, ordered) == XR_XIR_OK);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OK);
 
     modules[0].name = NULL;
     CHECK(module_order_expect(compile, &declarations, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[0].name_length = 0;
     const uint32_t empty_name[] = {0, 1, 4, 3, 6, 2, 5};
     CHECK(module_order_expect(compile, &declarations, empty_name) == XR_XIR_OK);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[0].name = "z";
     modules[0].name_length = 1;
 
     modules[1].dependency_count = 2;
     CHECK(module_order_expect(compile, &declarations, ordered) == XR_XIR_OK);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[1].dependency_count = 1;
     deps[0] = 7;
     CHECK(module_order_expect(compile, &declarations, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     deps[0] = 0;
     modules[1].dependencies = NULL;
     CHECK(module_order_expect(compile, &declarations, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[1].dependencies = deps;
     uint32_t back = 1;
     modules[0].dependencies = &back;
     modules[0].dependency_count = 1;
     CHECK(module_order_expect(compile, &declarations, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_BAD_STRUCTURE);
     modules[0].dependencies = NULL;
     modules[0].dependency_count = 0;
 
@@ -233,7 +234,7 @@ static void declaration_module_order_cases(const XrXirCompileContext *compile) {
     CHECK(module_order_expect(compile, &declarations, ordered) == XR_XIR_OK);
     size_t order_sites = physical_attempts - first;
     first = physical_attempts;
-    CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OK);
     size_t verify_sites = physical_attempts - first;
     CHECK(order_sites && verify_sites);
     for (size_t point = 0; point < order_sites; point = fault_point_next(point, order_sites)) {
@@ -244,7 +245,7 @@ static void declaration_module_order_cases(const XrXirCompileContext *compile) {
     }
     for (size_t point = 0; point < verify_sites; point = fault_point_next(point, verify_sites)) {
         physical_fail = physical_attempts + point;
-        CHECK(xr_xir_compile_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(xir_fixture_declarations_verify(compile, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_OUT_OF_MEMORY);
         physical_fail = SIZE_MAX;
         CHECK(physical_live == live && physical_bytes == bytes);
     }
@@ -255,7 +256,7 @@ static void declaration_module_order_cases(const XrXirCompileContext *compile) {
     CHECK(xr_compile_resources_new(&limits, &restricted) == XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext bounded = {restricted, compile->limits};
     CHECK(module_order_expect(&bounded, &declarations, NULL) == XR_XIR_MEMORY_LIMIT);
-    CHECK(xr_xir_compile_declarations_verify(&bounded, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_MEMORY_LIMIT);
+    CHECK(xir_fixture_declarations_verify(&bounded, &declarations, NULL, 8, XR_XIR_PROGRAM, NULL) == XR_XIR_MEMORY_LIMIT);
     xr_compile_resources_release(restricted);
     CHECK(physical_live == live && physical_bytes == bytes);
 }
@@ -377,7 +378,7 @@ int main(void) {
         "fn via<T:Join>(value:T)->i64{return value.join(right:2,left:1)}\n"
         "const answer=combine(right:2,left:1)\nconst defaulted=combine(left:3)\n";
     CHECK(namespace_source(&compile,"consumer.xr",consumer,XR_XIR_PROGRAM,catalog,&source,&diagnostic)==XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(source.checked,NULL)==XR_XIR_OK);xr_xir_compile_source_result_free(&source);
+    CHECK(xir_artifact_verify(source.checked,NULL, NULL)==XR_XIR_OK);xr_xir_compile_source_result_free(&source);
     const char alias[]="import {combine} from \"./library\"\nconst value=combine\nconst answer=value(left:1,right:2)\n";
     diagnostic=(XrXirSourceDiagnostic){0};
     CHECK(namespace_source(&compile,"consumer.xr",alias,XR_XIR_PROGRAM,catalog,&source,&diagnostic)==XR_XIR_BAD_TYPE);

@@ -175,8 +175,6 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
     CHECK(effect_check_restrictions_receive(roots, &view) == XR_XIR_OK);
     XrXirEffects effects = {.resources=effect_context.resources, .count=2, .checked_roots=roots};
     XrXirDiagnostic diagnostic = {0};
-    CHECK(xir_compile_view_affine_verified(&effect_context, &module, &diagnostic) ==
-        (no_points ? XR_XIR_BAD_VALUE : XR_XIR_OK));
     attempts = 0;
     XrXirStatus status = xir_compile_view_affine_loans_verified(&effect_context, &module, &effects, NULL, &diagnostic);
     size_t sites = attempts;

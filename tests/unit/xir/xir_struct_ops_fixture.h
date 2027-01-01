@@ -12,6 +12,7 @@
 #include "xir_nominal_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *struct_ops_checked(const XrXirCompileContext *context, unsigned invalid) {
     const XrXirType pair = (XrXirType)256;
     XrXirType parameters[] = {XR_XIR_I64,XR_XIR_STRING};
@@ -81,7 +82,7 @@ static inline XrXirArtifact *struct_ops_lowered(const XrXirCompileContext *conte
     CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL; return lowered;
 }
 #endif // XIR_STRUCT_OPS_FIXTURE_H

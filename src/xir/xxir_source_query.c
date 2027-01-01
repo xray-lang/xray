@@ -399,9 +399,6 @@ XR_FUNC bool xr_xir_compile_source_builtin_binding(const XrXirSourceSnapshot *sn
         }
     return false;
 }
-XR_FUNC const XrXirConstruction *xr_xir_compile_source_snapshot_construction(const XrXirSourceSnapshot *snapshot) {
-    return snapshot ? snapshot->construction : NULL;
-}
 XR_FUNC void xr_xir_compile_source_snapshot_free(XrXirSourceSnapshot *snapshot) {
     if (!snapshot) return;
     xr_xir_compile_construction_free(snapshot->construction);

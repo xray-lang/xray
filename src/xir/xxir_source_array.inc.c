@@ -127,8 +127,6 @@ static SourceName *source_array_root(SourceContext *ctx, SourceNode *node) {
         xr_xir_type_is_array(&ctx->types, root->type) ? root : NULL;
 }
 static bool source_array_read_place(SourceContext *ctx, SourceNode *node, SourceName *root, SourceValue *place) {
-    if(root&&root->kind==SOURCE_SLOT&&root->module!=ctx->bodies[ctx->function].module&&ctx->history)
-        return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ)&&source_binding_read(ctx,root,place);
     XrXirTypedBodyBinding binding={0};if(root&&!source_hir_binding_receive(ctx,node,root,&binding))return false;
     XrXirTypedPlaceAction action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_BORROW_ROOT,.root=binding},&action))return false;
@@ -529,15 +527,6 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
     }
     case XR_NATIVE_OPERATION_ARRAY_PUSH: {
         SourceValue place, input;uint32_t supplied;
-        SourceName *root=source_array_root(ctx,access.object);
-        if(root && root->kind==SOURCE_SLOT && root->module!=ctx->bodies[ctx->function].module && ctx->history) {
-            if(!root->mutable)return source_fail(ctx,access.object,XR_XIR_BAD_TYPE,"push requires a mutable Array binding");
-            SourceName saved=*root;XrXirType element=xr_xir_array_element(&ctx->types,saved.type);
-            return source_query_reference(ctx,access.object,root,root,XR_XIR_SOURCE_READ_WRITE) &&
-                source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&element,.minimum=1,.maximum=1,
-        .values=&input,.supplied=&supplied,.diagnostic="this Array method takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY}) &&
-                source_history_binding_push(ctx,&saved,input,value) && source_array_member_reference(ctx,node,member);
-        }
         if (!source_array_receiver(ctx, access.object, NULL, true, &place)) return false;
         XrXirType parameter=xr_xir_array_element(&ctx->types,place.type);
         if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,

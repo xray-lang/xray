@@ -11,6 +11,7 @@
  *   bytes into a temporary that no transfer consumes.
  */
 #include "xir_construction_fixture.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_effects.h"
 #include "types/xty_declarations.h"
 #include "base/xmalloc.h"
@@ -63,11 +64,11 @@ static void ee_release(XrXirCompileContext *c, uint64_t baseline) {
     *c=(XrXirCompileContext){0};CHECK(!live && !live_bytes);
 }
 
-static void ee_golden(const XrXirEffects *effects) {
+static void ee_golden(const XrXirCompileContext *context, const XrXirEffects *effects) {
     CHECK(effects->count == 3);
-    XrXirEffectFacts entry = xr_xir_effects_read(effects, 0);
-    XrXirEffectFacts caller = xr_xir_effects_read(effects, 1);
-    XrXirEffectFacts target = xr_xir_effects_read(effects, 2);
+    XirEffectRead entry = xir_fixture_effect_read(context, effects, 0);
+    XirEffectRead caller = xir_fixture_effect_read(context, effects, 1);
+    XirEffectRead target = xir_fixture_effect_read(context, effects, 2);
     CHECK(entry.status == XR_XIR_OK && caller.status == XR_XIR_OK && target.status == XR_XIR_OK);
     CHECK(!entry.control.may_suspend && !target.control.may_suspend);
     const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, 0);
@@ -86,10 +87,10 @@ static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool sn
         CHECK(functions[0].error_type == XR_XIR_NEVER && functions[1].error_type != XR_XIR_NEVER);
         CHECK(functions[1].error_type == f.functions[1].error_type);
         CHECK(functions[2].error_type == (mode == EE_TEMPORARY ? XR_XIR_NEVER : (XrXirType)EE_ENUM));
-        status=xr_xir_compile_effects_analyze(checked,&e);
+        status=xir_fixture_effects(checked,&e);
     } else CHECK(!checked);
     xr_xir_compile_artifact_free(checked);checked=NULL;memset(&f,0xCE,sizeof(f));
-    if (status==XR_XIR_OK) ee_golden(e);else CHECK(!e);
+    if (status==XR_XIR_OK) ee_golden(c,e);else CHECK(!e);
     xr_xir_compile_effects_free(e);return status;
 }
 static void ee_cases(void) {

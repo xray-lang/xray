@@ -110,7 +110,3 @@ static XrXirStatus source_comptime_resolve(const XirComptimeResolveRequest *requ
     if (status==XR_XIR_OK) { *output=current;current=NULL; }
     xr_xir_compile_artifact_free(current);return resolution_status(diagnostic,status);
 }
-XR_FUNC XrXirStatus xr_xir_compile_comptime_resolve(const XirComptimeResolveRequest *request,
-    XrXirArtifact **output,XirComptimeResolveFailure *failure,XrXirDiagnostic *diagnostic) {
-    return source_comptime_resolve(request,output,failure,diagnostic,NULL);
-}

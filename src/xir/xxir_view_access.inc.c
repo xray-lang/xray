@@ -14,7 +14,6 @@ static XrXirStatus view_access_class_fresh_input(ViewAccess *,const XrXirViewRoo
 static bool view_access_scalar_storage(XrXirType);
 #include "xxir_view_access_relation.inc.c"
 #include "xxir_view_types_internal.h"
-#include "xxir_map.h"
 #include "xxir_view_loan_internal.h"
 #include "xxir_internal.h"
 static XrXirStatus view_access_buffer_alias(ViewAccess *a,uint32_t *value) {
@@ -434,7 +433,7 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value,uint32_t
         if (status!=XR_XIR_OK) return status;
         if (stable) return XR_XIR_OK;
     }
-    ViewRootComparison roots={a->resolver,NULL,false};XirViewRootRequest request={a->function,value,a->instruction,NULL,0};
+    ViewRootComparison roots={a->resolver,NULL};XirViewRootRequest request={a->function,value,a->instruction,NULL,0};
     XirViewOrigin origin={0};
     status=view_access_view_origin(a,result,XIR_NO_SHARED_STORAGE,&origin);
     if (status==XR_XIR_OK)
@@ -841,10 +840,6 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
     }
     XR_CHECK(c->reserved>=fixed,"access checking retires its receiver after every borrowed callback");
     c->reserved-=fixed;xir_compile_view_root_resolver_free(resolver);return status;
-}
-XR_FUNC XrXirStatus xir_compile_view_access_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XrXirDiagnostic *diagnostic) {
-    return view_access_check(context,module,NULL,diagnostic);
 }
 XR_FUNC XrXirStatus xir_compile_view_access_cells_verified(const XrXirCompileContext *context,
     const XrXirModule *module,const XirViewAccessCells *cells,XrXirDiagnostic *diagnostic) {

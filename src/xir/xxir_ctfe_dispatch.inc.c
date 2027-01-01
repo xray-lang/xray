@@ -70,6 +70,6 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
     if (ctfe_cell_opcode(run->function,op)) return ctfe_cell_step(run,&frame->state.instruction,&execution->owned);
     if (ctfe_string_opcode(run,op)) return ctfe_string_step(run,&frame->state.instruction,&execution->owned);
     XrXirRunStatus ran=xir_scalar_core_step(run,&frame->state.instruction,action);
-    return ran==XR_XIR_RUN_OK?XR_XIR_CTFE_OK:ran==XR_XIR_RUN_STEP_LIMIT?XR_XIR_CTFE_STEP_LIMIT:
-        ran==XR_XIR_RUN_DIVIDE_BY_ZERO?XR_XIR_CTFE_DIVIDE_BY_ZERO:ran==XR_XIR_RUN_NUMERIC_RANGE?XR_XIR_CTFE_NUMERIC_RANGE:XR_XIR_CTFE_BAD_ARTIFACT;
+    return ran==XR_XIR_RUN_OK?XR_XIR_CTFE_OK:ran==XR_XIR_RUN_DIVIDE_BY_ZERO?XR_XIR_CTFE_DIVIDE_BY_ZERO:
+        ran==XR_XIR_RUN_NUMERIC_RANGE?XR_XIR_CTFE_NUMERIC_RANGE:XR_XIR_CTFE_BAD_ARTIFACT;
 }

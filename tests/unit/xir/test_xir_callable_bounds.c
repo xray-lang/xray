@@ -7,6 +7,7 @@
  * test_xir_callable_bounds.c - What function types promise, by table and through real bodies
  */
 #include "xir/xxir_checked.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_effects.h"
 #include "types/xty_pool.h"
 #include <stdio.h>
@@ -186,11 +187,11 @@ static void bound_facts(void) {
     XrXirStatus status=bound_fixture(&context,0,3,&checked,&diagnostic);
     if(status!=XR_XIR_OK)fprintf(stderr,"bound fixture status%u f%u b%u i%u\n",status,diagnostic.function,diagnostic.block,diagnostic.instruction);
     CHECK(status==XR_XIR_OK && checked);
-    XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
+    XrXirEffects *effects=NULL;CHECK(xir_fixture_effects(checked,&effects)==XR_XIR_OK && effects);
     /* A call of a parameter waits when the caller gives a function that does,
      * unless the type of the parameter settles it. The thread says nothing. */
     for(uint32_t f=0;f<15;++f) {
-        XrXirEffectFacts read=xr_xir_effects_read(effects,f);
+        XirEffectRead read=xir_fixture_effect_read(&context, effects,f);
         const bool follows=f>=7 && f<11, waits=follows || f>=13;
         if(read.status!=XR_XIR_OK || read.control.may_suspend!=waits || read.control.suspend_conditional!=follows)
             fprintf(stderr,"bound facts f%u status%u suspend%d conditional%d\n",f,read.status,
@@ -198,7 +199,7 @@ static void bound_facts(void) {
         CHECK(read.status==XR_XIR_OK && read.control.may_suspend==waits && read.control.suspend_conditional==follows);
     }
     XrCompileResourceStats before=bound_stats(&context);
-    CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_fixture_effects(checked,&effects)==XR_XIR_BAD_STRUCTURE);
     XrCompileResourceStats after=bound_stats(&context);CHECK(before.allocation_count==after.allocation_count && before.allocated_bytes==after.allocated_bytes);
     xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);bound_owner_free(&context);
 }
@@ -240,8 +241,8 @@ static void bound_weak_execution(void) {
     XrXirCompileContext context=bound_owner(bound_caps());XrXirArtifact *checked=NULL;
     XrXirDiagnostic diagnostic={0};
     CHECK(bound_fixture_build(&context,0,3,true,&checked,&diagnostic)==XR_XIR_OK && checked);
-    XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK);
-    XrXirEffectFacts facts=xr_xir_effects_read(effects,11);
+    XrXirEffects *effects=NULL;CHECK(xir_fixture_effects(checked,&effects)==XR_XIR_OK);
+    XirEffectRead facts=xir_fixture_effect_read(&context, effects,11);
     CHECK(facts.status==XR_XIR_OK && !facts.control.may_suspend);
     uint32_t calls=0;
     CHECK(xir_execution_visit_calls(effects->checked_roots,bound_physical_call,&calls)==XR_XIR_OK && calls==1);

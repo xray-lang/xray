@@ -32,8 +32,7 @@ static bool ctfe_view_current(const CtfeViewAccessContext *context) {
     const XrXirCellAuthority *authority=&execution->owned.authority;
     return authority->activation==execution && authority->frame==frame && authority->epoch==frame->epoch &&
         context->admission && context->admission->domain==execution->owned.domain &&
-        context->admission->arena==execution->owned.arena && xr_xir_domain_current(context->admission->domain) &&
-        xr_xir_domain_is_compile(context->admission->domain);
+        context->admission->arena==execution->owned.arena && xr_xir_domain_current(context->admission->domain);
 }
 static CtfeViewBinding *ctfe_view_find(CtfeViewAccessContext *context,const XrXirValue *value) {
     if (!ctfe_view_current(context) || !value || value->reserved) return NULL;
@@ -93,7 +92,7 @@ static XrXirCtfeStatus ctfe_view_reserve(CtfeViewAccessContext *context,CtfeView
 static XrXirCtfeStatus ctfe_view_root_length(CtfeViewAccessContext *context,
     const XrXirValue *root,int64_t *length) {
     CtfeOwnedState *state=&context->execution->owned;
-    if (!xr_xir_cell_in_domain(root,state->domain) || xr_xir_cell_module_storage(root) ||
+    if (!xr_xir_cell_in_domain(root,state->domain) ||
         xr_xir_cell_is_projection(root)) return XR_XIR_CTFE_NOT_SUPPORTED;
     const XrXirTypes *types=context->frame->run.module->types;
     XrXirType element=xr_xir_cell_element(types,(XrXirType)root->type);

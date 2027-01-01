@@ -14,7 +14,6 @@
 #ifndef XXIR_DISPLAY_H
 #define XXIR_DISPLAY_H
 #include "../types/xty_pool.h"
-#include "xxir_map.h"
 #include "../types/xty_receive_control.h"
 typedef struct XirDisplayTypes {
     const XrXirTypes *types;

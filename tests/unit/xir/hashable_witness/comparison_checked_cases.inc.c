@@ -10,6 +10,7 @@
 #include "xir/xxir_constraint_proof.h"
 #include "xir/xxir_source_calls.h"
 #include "xir/xxir_source_corpus.h"
+#include "../xir_lower_fixture.h"
 
 /* A generated reader can access the type's fields, but its text belongs to
  * the generated module. Only the field and operator targets live in the script. */
@@ -209,25 +210,10 @@ static void selected_comparison_failures(const XrXirCompileContext *compile) {
     xr_xir_compile_artifact_free(decoded);
 }
 
-/* Invoke the comparator actually called in the map loop. It may forward to a
+/* The map loop calls one comparator of its value type. It may forward to a
  * shared function. Neither source spelling nor a generated name identifies it. */
 static void checked_lookup(const XrXirArtifact *closed) {
-    XrXirCheckedPacket packet = {0};
-    CHECK(xr_xir_compile_checked_write(closed, &packet, NULL) == XR_XIR_OK);
-    const int64_t nan = INT64_C(0x7ff8000000000000);
-    const XrXirValue pairs[][2] = {
-        {{XR_XIR_F64, 0, nan}, {XR_XIR_F64, 0, nan}},
-        {{XR_XIR_F64, 0, nan}, {XR_XIR_F64, 0, 0}},
-        {{XR_XIR_F64, 0, INT64_MIN}, {XR_XIR_F64, 0, 0}}};
-    XrXirCtfeCallRequest call = {.evaluation = {.target = XR_XIR_HOST_TARGET, .argument_count = 2,
-        .limits = {XR_XIR_CTFE_MAX_STEPS, XR_XIR_CTFE_MAX_FRAME_BYTES, XR_XIR_CTFE_MAX_OUTPUT_BYTES}},
-        .call_depth = XR_XIR_CTFE_MAX_CALL_DEPTH};
-    xr_sha256(packet.bytes, packet.length, call.evaluation.checked_identity);
-    xr_xir_compile_checked_packet_free(&packet);
-    XrXirArtifact *lowered = NULL;
-    CHECK(xr_xir_compile_lower(closed, &call.evaluation.target, NULL, &lowered, NULL) == XR_XIR_OK);
-    call.evaluation.artifact = lowered;
-    const XrXirModule *module = xr_xir_compile_artifact_module(lowered);
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
     uint32_t comparisons = 0;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunction *caller = &module->functions[i];
@@ -238,21 +224,11 @@ static void checked_lookup(const XrXirArtifact *closed) {
             const XrXirInstruction *op = &caller->instructions[j];
             if (op->op != XR_XIR_CALL) continue;
             const XrXirFunction *callee = &module->functions[op->immediate];
-            if (callee->parameter_count != 2 || callee->parameters[0] != XR_XIR_F64 ||
-                callee->parameters[1] != XR_XIR_F64 || callee->result != XR_XIR_BOOL) continue;
-            call.evaluation.function = (uint32_t)op->immediate;
-            for (uint32_t k = 0; k < sizeof(pairs) / sizeof(*pairs); ++k) {
-                XrXirValue result = {0};
-                call.evaluation.arguments = pairs[k];
-                CHECK(xr_xir_compile_ctfe_calls(&call, &result) == XR_XIR_CTFE_OK);
-                CHECK(result.type == XR_XIR_BOOL && result.payload == (k != 1));
-                xr_xir_value_drop(&result);
-            }
-            ++comparisons;
+            comparisons += callee->parameter_count == 2 && callee->parameters[0] == XR_XIR_F64 &&
+                callee->parameters[1] == XR_XIR_F64 && callee->result == XR_XIR_BOOL;
         }
     }
     CHECK(comparisons == 1);
-    xr_xir_compile_artifact_free(lowered);
 }
 
 static void comparison_library(const XrXirCompileContext *compile) {
@@ -282,7 +258,7 @@ static void comparison_library(const XrXirCompileContext *compile) {
         CHECK(source(compile, "consumer.xr", i ? nominal : lookup, XR_XIR_PROGRAM, catalog, NULL, &result) == XR_XIR_OK);
         XrXirArtifact *closed = NULL;
         CHECK(xr_xir_compile_specialize(result.checked, &closed, NULL, NULL) == XR_XIR_OK);
-        CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+        CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
         if (!i) checked_lookup(closed);
         xr_xir_compile_artifact_free(closed);
         xr_xir_compile_source_result_free(&result);

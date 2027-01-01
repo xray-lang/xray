@@ -298,10 +298,6 @@ XR_FUNC XrXirStatus xir_compile_view_normalization_matches(const XrXirCompileCon
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xir_compile_view_normalize_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XirViewNormalization **output,XrXirDiagnostic *diagnostic) {
-    return view_normalize_verified(context,module,NULL,output,diagnostic);
-}
 XR_FUNC XrXirStatus xir_compile_view_normalize_source_verified(const XrXirCompileContext *context,
     const XrXirModule *module,const XirViewNormalizationSource *source,
     XirViewNormalization **output,XrXirDiagnostic *diagnostic) {

@@ -109,7 +109,6 @@ static bool source_tree_fill(SourceContext *ctx, SourceTree *tree) {
     return source_request_poll(ctx, NULL);
 }
 static bool source_tree_outline(SourceContext *, uint32_t, const XrHirOutline **);
-static bool source_tree_outer(SourceContext *, XrHirTreeInput *);
 /* Every module that the graph has now. */
 static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modules, uint32_t *count) {
     const uint32_t known = *count, present = (uint32_t)ctx->graph->spec_count;
@@ -137,7 +136,7 @@ static bool source_tree_open(SourceContext *ctx) {
         .import = source_tree_import, .library = source_tree_library, .write = source_tree_write, .owner = ctx};
     XrHirTree *built = NULL;
     SourceTree *tree = NULL;
-    if (!source_tree_modules(ctx, &input.modules, &input.module_count) || !source_tree_outer(ctx, &input)) return false;
+    if (!source_tree_modules(ctx, &input.modules, &input.module_count)) return false;
     XrCompileResourceStatus status = xr_hir_tree_build(&input, &built);
     if (status == XR_COMPILE_RESOURCE_OK) status = xr_hir_tree_infer(built, ctx->request);
     if (ctx->diagnostic.status == XR_XIR_OK && status != XR_COMPILE_RESOURCE_OK)

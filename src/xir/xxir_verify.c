@@ -14,11 +14,11 @@
  */
 
 #include "xxir_escape.h"
+#include "../base/xchecks.h"
 #include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "xxir_intrinsic.h"
 #include "xxir_source_replay_internal.h"
-#include "xxir_map.h"
 #include "../types/xty_task_shapes.h"
 #include "../types/xcompile_memory.h"
 #include "xxir_defaults_internal.h"
@@ -37,7 +37,6 @@
 #include "xxir_view_types_internal.h"
 #include "xxir_view_access_internal.h"
 #include "xxir_view_prepare_internal.h"
-#include "../types/xty_task_shapes.h"
 #include "xxir_operand_roles.h"
 #include "xxir_owner_type.h"
 #include "xxir_initialization.h"
@@ -1853,10 +1852,6 @@ static XrXirStatus structure_verify_source(const XrXirCompileContext *context,
     return structure_verify_scope(context,input,source_effects,NULL,diagnostic);
 }
 
-XrXirStatus xr_xir_compile_structure_verify_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction, XrXirDiagnostic *diagnostic) {
-    return structure_verify_source(context,(XirEffectInput){module,construction,NULL},NULL,diagnostic);
-}
 XR_FUNC XrXirStatus xir_compile_structure_verify_input(const XrXirCompileContext *context,
     XirEffectInput input,XrXirDiagnostic *diagnostic) {
     return structure_verify_source(context,input,NULL,diagnostic);
@@ -1879,11 +1874,6 @@ XR_FUNC XrXirStatus xir_compile_verify_source_effects_input(const XrXirCompileCo
     location.status=status;if (diagnostic) *diagnostic=location;
     return status;
 }
-XR_FUNC XrXirStatus xr_xir_compile_verify_source_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *source,const XrXirConstruction *construction,
-    const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
-    return xir_compile_verify_source_effects_input(context,(XirEffectInput){source,construction,NULL},effects,diagnostic);
-}
 
 /* Reusing an owned derivation never substitutes for a current proof. The
  * terminal replays all finite relations after any declaration-read callbacks. */
@@ -1901,11 +1891,6 @@ XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects_input(const XrXirCompi
     if(status==XR_XIR_OK) status=xir_effects_raw_source_terminal_input(context,input,effects);
     location.status=status;if(diagnostic) *diagnostic=location;
     return status;
-}
-XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects(const XrXirCompileContext *context,
-    const XrXirModule *source,const XrXirConstruction *construction,
-    const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
-    return xir_compile_verify_raw_source_effects_input(context,(XirEffectInput){source,construction,NULL},effects,diagnostic);
 }
 
 /* Receiving facts are independently derived from the destination. Only the
@@ -1942,12 +1927,6 @@ XR_FUNC XrXirStatus xir_compile_verify_ctfe_effects_input(const XrXirCompileCont
     return verify_provenance_effects_scope(context,input,source_effects,physical_scope,diagnostic);
 }
 
-XR_FUNC XrXirStatus xr_xir_compile_verify_provenance_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module,const XrXirConstruction *construction,
-    const XrXirEffects *source_effects,XrXirDiagnostic *diagnostic) {
-    return xir_compile_verify_provenance_effects_input(context,(XirEffectInput){module,construction,NULL},source_effects,diagnostic);
-}
-
 /* The same complete checker consumes either freshly inferred facts or the
  * private prepared owner; neither path omits declarations or permissions. */
 static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
@@ -1968,11 +1947,6 @@ static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
     location.status = status;
     if (diagnostic) *diagnostic = location;
     return status;
-}
-XR_FUNC XrXirStatus xr_xir_compile_verify_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module,const XrXirConstruction *construction,
-    const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
-    return verify_effects_body(context,(XirEffectInput){module,construction,NULL},effects,NULL,diagnostic);
 }
 XR_FUNC XrXirStatus xir_compile_verify_effects_input(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
@@ -2008,38 +1982,17 @@ static XrXirStatus verify_collected_effects(const XrXirCompileContext *context,
     if (status!=XR_XIR_OK) { xr_xir_compile_effects_free(owned);return status; }
     *output=owned;return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xr_xir_compile_verify_owned_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction,
-    XrXirEffects **output, XrXirDiagnostic *diagnostic) {
-    return xir_compile_verify_owned_effects_input(context,(XirEffectInput){module,construction,NULL},output,diagnostic);
-}
 XR_FUNC XrXirStatus xir_compile_verify_owned_effects_input(const XrXirCompileContext *context,
     XirEffectInput input,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
     if (!input.module || !input.module->provenance || input.module->provenance->kind!=XR_XIR_EVIDENCE_TEMPLATE)
         return XR_XIR_BAD_STRUCTURE;
     return verify_collected_effects(context,input,NULL,output,diagnostic);
 }
-XR_FUNC XrXirStatus xr_xir_compile_verify_analyzed_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction,
-    XrXirEffects **output, XrXirDiagnostic *diagnostic) {
-    return verify_collected_effects(context,(XirEffectInput){module,construction,NULL},NULL,output,diagnostic);
-}
-/* The destination collector still reconstructs all receiving facts. Its
- * genuine Source owner must already have passed full current input admission. */
-XR_FUNC XrXirStatus xr_xir_compile_verify_receiving_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module,const XrXirConstruction *construction,
-    const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
-    return xir_compile_verify_receiving_effects_input(context,(XirEffectInput){module,construction,NULL},source_effects,output,diagnostic);
-}
 XR_FUNC XrXirStatus xir_compile_verify_receiving_effects_input(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
     if (source_effects && (!input.module || !input.module->provenance ||
         !xir_effect_kind_is_closed(input.module->provenance->kind))) return XR_XIR_BAD_STRUCTURE;
     return verify_collected_effects(context,input,source_effects,output,diagnostic);
-}
-XrXirStatus xr_xir_compile_verify_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction, XrXirDiagnostic *diagnostic) {
-    return xr_xir_compile_verify_effects_v2(context,module,construction,NULL,diagnostic);
 }
 
 XR_FUNC XrXirStatus xir_compile_verify_receiving_collect(const XrXirCompileContext *context,

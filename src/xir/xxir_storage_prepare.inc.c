@@ -44,11 +44,3 @@ static XrXirValueStatus storage_prepared_begin(StoragePrepared *prepared,
     if (status != XR_XIR_VALUE_OK) { storage_prepared_end(prepared); return status; }
     prepared->owns = true; return XR_XIR_VALUE_OK;
 }
-static XrXirValueStatus storage_prepared_copy(StoragePrepared *prepared,
-    XrXirType type,const unsigned char *bytes,uint32_t stride,XrXirValueAdmission *admission) {
-    XrXirValueStatus status = storage_prepared_storage(prepared, type, stride, admission);
-    if (status != XR_XIR_VALUE_OK) return status;
-    status = storage_pack_copy(&prepared->pack, bytes, prepared->bytes);
-    if (status != XR_XIR_VALUE_OK) { storage_prepared_end(prepared); return status; }
-    prepared->owns = true; return XR_XIR_VALUE_OK;
-}

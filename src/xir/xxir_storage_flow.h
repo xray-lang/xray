@@ -226,10 +226,6 @@ XR_FUNC XrXirStatus xir_storage_flow_compose_environment(XirStorageFlow *,
 /* Reads an already owned relative environment without allocating or linking. */
 XR_FUNC XrXirStatus xir_storage_flow_environment(const XirStorageFlow *,
     uint32_t application, uint32_t parent, uint32_t *output);
-/* Returns the contents immediately before instruction. Physical handles retain
- * identity independently of contents. Queries may append numeric aux values. */
-XR_FUNC XrXirStatus xir_storage_flow_contents(XirStorageFlow *, uint32_t function,
-    uint32_t instruction, uint32_t handle, uint32_t *value);
 XR_FUNC XrXirStatus xir_storage_flow_contents_at(XirStorageFlow *, uint32_t function,
     uint32_t instruction, uint32_t handle, XirStoragePointKind, uint32_t *value);
 /* HIR supplies publication events. These transport exposure through the same

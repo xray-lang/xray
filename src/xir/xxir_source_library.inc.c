@@ -16,15 +16,13 @@
 #include "xxir_source_receive_control.inc.c"
 static bool source_library_display_names(SourceContext *,uint32_t,const XrXirLiteral *,const uint32_t *,uint32_t);
 static bool source_owned_checked(const XrModuleSpec *spec) {
-    return spec->representation==XR_MODULE_CHECKED_LIBRARY || spec->representation==XR_MODULE_CHECKED_HISTORY;
+    return spec->representation==XR_MODULE_CHECKED_LIBRARY;
 }
 static const XrXirArtifact *source_owned_artifact(const XrModuleSpec *spec) {
-    return spec->representation==XR_MODULE_CHECKED_HISTORY ? (spec->history ? spec->history->checked : NULL) :
-        spec->representation==XR_MODULE_CHECKED_LIBRARY && spec->resource ? spec->resource->checked : NULL;
+    return source_owned_checked(spec) && spec->resource ? spec->resource->checked : NULL;
 }
 static uint32_t source_owned_module(const XrModuleSpec *spec) {
-    return spec->representation==XR_MODULE_CHECKED_HISTORY ? spec->history_module :
-        spec->resource ? spec->resource->checked_module : UINT32_MAX;
+    return spec->resource ? spec->resource->checked_module : UINT32_MAX;
 }
 static bool source_library_view(SourceContext *ctx,uint32_t module,
     const XrXirArtifact *artifact,const XrXirModule *library) {
@@ -110,18 +108,6 @@ static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t modu
         if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library diagnostic ranges are invalid");return NULL;}
     }
     return source_library_view(ctx,module,artifact,library)?library:NULL;
-}
-static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module) {
-    const XrModuleSpec *spec=&ctx->graph->specs[module];
-    if (spec->representation==XR_MODULE_CHECKED_LIBRARY) return source_library_module(ctx,module);
-    if (spec->representation!=XR_MODULE_CHECKED_HISTORY) {
-        source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"owned Checked module view is missing");return NULL;
-    }
-    const XrXirModule *history=source_history_module(ctx,spec->history);
-    if (history && spec->history_module>=history->declarations->module_count) {
-        source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"history module ordinal is outside its Checked owner");return NULL;
-    }
-    return history;
 }
 /* Each artifact is installed once even when several of its module views are
  * reachable. An absent module map entry is not an initialization dependency. */

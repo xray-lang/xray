@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_sdk_resource_test.h"
 typedef struct EnumKeyCancel {size_t polls,after;} EnumKeyCancel;
@@ -36,7 +37,7 @@ int main(void) {
     XrXirCompileContext compile={resources,xr_xir_compile_default_limits()};XrXirSourceResult result={0};
     size_t first=runtime_attempts;CHECK(enum_key_source(&compile,text,NULL,&result)==XR_XIR_OK);
     size_t sites=runtime_attempts-first;CHECK(sites>0);memset(text,0xa5,sizeof(original));xr_free(text);text=NULL;
-    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);enum_key_source_retire(&result);
+    CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);enum_key_source_retire(&result);
     CHECK(sdk_stats(resources).held_bytes==initial.held_bytes);
     CHECK(sdk_stats(resources).allocation_count>initial.allocation_count);
     size_t live=runtime_live,bytes=runtime_bytes;

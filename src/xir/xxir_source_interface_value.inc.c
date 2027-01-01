@@ -38,7 +38,7 @@ static bool source_interface_view_declare(SourceContext *ctx,SourceNode *node,Xr
     /* The original interface owns the query identity. No name or enum
      * intrinsics are added to the language namespace for the physical view. */
     *owner=(SourceName){.kind=SOURCE_NOMINAL,.index=d,.module=ctx->module,
-        .hidden=true,.name=ctx->interface_sources[view->requirement]->name};
+        .name=ctx->interface_sources[view->requirement]->name};
     ((XrXirNominalDeclaration *)ctx->nominals.declarations)[d]=(XrXirNominalDeclaration){
         .kind=XR_XIR_NOMINAL_ENUM,.name=requirement.name,.module=requirement.module,
         .fields=fields,.field_count=count,.variants=variants,.variant_count=count};

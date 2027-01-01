@@ -169,8 +169,7 @@ static bool source_native_shape(SourceContext *ctx, uint32_t parent, uint32_t sh
     return true;
 }
 static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
-    if (find_name(ctx, ctx->locals, name) || find_name(ctx, ctx->names[ctx->module], name) ||
-        source_history_name(ctx,name)) return true;
+    if (find_name(ctx, ctx->locals, name) || find_name(ctx, ctx->names[ctx->module], name)) return true;
     int count;
     SourceGenericParameter **parameters = source_type_parameters(ctx, &count);
     for (int i = 0; i < count; ++i) {

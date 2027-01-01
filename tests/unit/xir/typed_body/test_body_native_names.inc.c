@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Native optional holes and final operands share one declaration-owned map. */
+#include "xir/xxir_internal.h"
 static void native_named_binding_receivers(void) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
@@ -69,7 +70,7 @@ static void named_source_case(const char *source) {
     CHECK(sites>0);
     /* The result keeps nothing of the text it was made from. */
     memset(text,0xa5,sizeof(text));
-    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     collection_source_retire(&result);
     size_t live=physical_live,bytes=physical_bytes;
     for (size_t point=0;point<sites;point=fault_point_next(point,sites)) {

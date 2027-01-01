@@ -20,7 +20,7 @@ static bool signature_identity_bytes(SignatureIdentity *c,XrXirLiteral a,XrXirLi
  * it authenticates the real owner and every substituted signature type. The
  * complete body/effects/name correspondence is still checked separately. */
 static XrXirStatus signature_declaration(const XrXirCompileContext *work,
-    const XrXirModule *module,uint32_t index,XirReadScratch *read,
+    const XrXirModule *module,uint32_t index,
     XrCompileRequestControl *control,const XrXirFunction **output) {
     const XrXirFunction *actual=&module->functions[index];
     if(!xir_effect_evidence_is_closed(module)){*output=actual;return XR_XIR_OK;}
@@ -62,7 +62,7 @@ static XrXirStatus signature_declaration(const XrXirCompileContext *work,
             if(s!=XR_XIR_OK)return s;}
     }
     XirTypeMatchRead match={source->types,module->types,origin->arguments,origin->argument_count,
-        declared->result,actual->result,read,false};
+        declared->result,actual->result, false};
     uint64_t nominal_work=work->limits.instructions;
     XrXirStatus s=xir_type_match_read_identities(work,&match,control,&nominal_work);
     if(s==XR_XIR_OK){match.expected=declared->error_type;match.actual=actual->error_type;
@@ -76,7 +76,7 @@ static XrXirStatus signature_declaration(const XrXirCompileContext *work,
 }
 
 XrXirStatus xir_metadata_module_signature(const void *owner,const XrXirCompileContext *work,
-    uint32_t index,XirReadScratch *read,XrCompileRequestControl *control,XirMetadataFunctionSignature *output) {
+    uint32_t index,XrCompileRequestControl *control,XirMetadataFunctionSignature *output) {
     const XrXirModule *module=owner;
     if(!xir_compile_context_valid(work) || !module || !output || !module->functions || index>=module->function_count)
         return XR_XIR_BAD_STRUCTURE;
@@ -85,7 +85,7 @@ XrXirStatus xir_metadata_module_signature(const void *owner,const XrXirCompileCo
         (f->consume_parameter_count && !f->consume_parameters) ||
         (f->escaping_parameter_count && !f->escaping_parameters)) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *declaration=NULL;
-    XrXirStatus s=signature_declaration(work,module,index,read,control,&declaration);
+    XrXirStatus s=signature_declaration(work,module,index,control,&declaration);
     if(s!=XR_XIR_OK)return s;
     *output=(XirMetadataFunctionSignature){declaration->name,declaration->name_length,f->parameters,
         f->parameter_count,f->result,f->error_type,f->consume_parameters,
@@ -162,8 +162,7 @@ XrXirStatus xir_hashable_witnesses_sort(const XrXirCompileContext *work,
     return xir_receive_poll(control);
 }
 static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMetadataDomain *d,
-    const XrXirHashableWitness *row,const XrXirTypeNode *node,uint32_t index,bool equals,
-    XirReadScratch *read,XrCompileRequestControl *control) {
+    const XrXirHashableWitness *row,const XrXirTypeNode *node,uint32_t index,bool equals,XrCompileRequestControl *control) {
     if(!d->signature || !d->signature_owner || !d->declarations->functions || index>=d->function_count)
         return XR_XIR_BAD_TYPE;
     const XrXirFunctionIdentity *id=&d->declarations->functions[index];
@@ -187,7 +186,7 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     int order=0;XrXirStatus s=xir_receive_compare(control,actual->name,module.bytes,module.length,&order);
     if(s!=XR_XIR_OK)return s;
     if(order)return XR_XIR_BAD_TYPE;
-    XirMetadataFunctionSignature f={0};s=d->signature(d->signature_owner,work,index,read,control,&f);
+    XirMetadataFunctionSignature f={0};s=d->signature(d->signature_owner,work,index,control,&f);
     if(s!=XR_XIR_OK)return s;
     const char *name=derived?"equalFields":equals?"==":"hash";
     const uint32_t length=(uint32_t)strlen(name);
@@ -201,7 +200,7 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     return xir_receive_poll(control);
 }
 XrXirStatus xir_hashable_witness_targets(const XrXirCompileContext *work,
-    const XirMetadataProofContext *context,XrXirType type,XirReadScratch *read,
+    const XirMetadataProofContext *context,XrXirType type,
     XrCompileRequestControl *control,XirHashableTargets *output) {
     if(!xir_compile_context_valid(work) || !context || !context->domain || !output)
         return XR_XIR_BAD_STRUCTURE;
@@ -248,17 +247,17 @@ XrXirStatus xir_hashable_witness_targets(const XrXirCompileContext *work,
             if(node->nominal.arguments[a]!=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+a))return XR_XIR_BAD_TYPE;
         }
     }
-    XrXirStatus s=hashable_method(work,d,row,node,row->equals_function,true,read,control);
-    if(s==XR_XIR_OK)s=hashable_method(work,d,row,node,row->hash_function,false,read,control);
+    XrXirStatus s=hashable_method(work,d,row,node,row->equals_function,true,control);
+    if(s==XR_XIR_OK)s=hashable_method(work,d,row,node,row->hash_function,false,control);
     if(s!=XR_XIR_OK)return s;
     *output=(XirHashableTargets){{row->equals_function,row->hash_function},
         node->parameter_span?subject->nominal.arguments:NULL,node->parameter_span?subject->nominal.argument_count:0};
     return XR_XIR_OK;
 }
 XrXirStatus xir_hashable_witness_read(const XrXirCompileContext *work,
-    const XirMetadataProofContext *context,XrXirType type,XirReadScratch *read,XrCompileRequestControl *control) {
+    const XirMetadataProofContext *context,XrXirType type,XrCompileRequestControl *control) {
     XirHashableTargets targets;
-    return xir_hashable_witness_targets(work,context,type,read,control,&targets);
+    return xir_hashable_witness_targets(work,context,type,control,&targets);
 }
 XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *work,
     const XrXirModule *module,XrCompileRequestControl *control) {
@@ -276,7 +275,7 @@ XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *work,
         const bool declared=module->types->nominals->declarations!=NULL;
         XirMetadataProofContext context={&domain,{declared?XR_XIR_CONTEXT_NOMINAL:XR_XIR_CONTEXT_CLOSED,
             declared?n->nominal.declaration:0,0}};
-        s=xir_hashable_witness_read(work,&context,r->nominal_type,NULL,control);
+        s=xir_hashable_witness_read(work,&context,r->nominal_type,control);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->equals_function);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->hash_function);
         if(s==XR_XIR_OK) {

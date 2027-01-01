@@ -2,6 +2,7 @@
 #ifndef XIR_IMPLEMENTATION_PACKET_CASES_H
 #define XIR_IMPLEMENTATION_PACKET_CASES_H
 #include "xir_implementation_packet_fixture.h"
+#include "xir/xxir_internal.h"
 static void implementation_packet_cases(void) {
     XrXirArtifact *source=NULL,*decoded=NULL;
     CHECK(implementation_packet_fixture(suite_context,&source)==XR_XIR_OK);
@@ -32,7 +33,7 @@ static void implementation_packet_cases(void) {
     }
     memset(packet.bytes,0xcc,packet.length); xr_xir_compile_checked_packet_free(&packet);
     implementation_packet_owned(decoded);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
 }
 #endif // XIR_IMPLEMENTATION_PACKET_CASES_H

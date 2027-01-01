@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir/xxir_internal.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
 typedef struct NominalControlProbe {
@@ -79,7 +80,7 @@ static void nominal_source_trial(const char *text,size_t length,unsigned stage,u
     } else {
         CHECK(status==XR_XIR_OK&&diagnostic.status==XR_XIR_OK&&result.checked&&result.snapshot);
         CHECK(nominal_probe.arena_calls&&nominal_probe.receiving_calls);
-        CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+        CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
     }
     xr_xir_compile_source_result_free(&result);
     CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
@@ -92,7 +93,7 @@ static void nominal_source_trial(const char *text,size_t length,unsigned stage,u
         request.session=session;diagnostic=(XrXirSourceDiagnostic){0};
         CHECK(xr_xir_compile_source_check_text(&request,&input,&result,&diagnostic,NULL)==XR_XIR_OK);
         xr_compile_session_free(session);CHECK(result.checked&&result.snapshot);
-        CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+        CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
         xr_xir_compile_source_result_free(&result);
         CHECK(xr_compile_request_control_poll(&control)==latched);
         CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);

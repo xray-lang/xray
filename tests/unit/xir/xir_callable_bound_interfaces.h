@@ -9,6 +9,7 @@
 #ifndef XIR_CALLABLE_BOUND_INTERFACES_H
 #define XIR_CALLABLE_BOUND_INTERFACES_H
 #include "xir_construction_fixture.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_implementation.h"
 static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     uint32_t flags,bool suspends,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
@@ -99,8 +100,8 @@ static void bound_interfaces(void) {
             if(!invoke && wait==WAIT_OPEN)continue;
             XrXirStatus status=invoke?bound_invoke(&context,flags,&checked,&diagnostic):bound_requirement(&context,flags,&checked,&diagnostic);
             if(status!=XR_XIR_OK)fprintf(stderr,"abstract flags%u invoke%u status%u f%u i%u\n",flags,invoke,status,diagnostic.function,diagnostic.instruction);
-            CHECK(status==XR_XIR_OK && checked && xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
-            XrXirEffectFacts read=xr_xir_effects_read(effects,2);
+            CHECK(status==XR_XIR_OK && checked && xir_fixture_effects(checked,&effects)==XR_XIR_OK && effects);
+            XirEffectRead read=xir_fixture_effect_read(&checked->context, effects,2);
             CHECK(read.status==XR_XIR_OK && read.control.may_suspend==(wait!=WAIT_NEVER) &&
                 read.control.suspend_conditional==(wait==WAIT_OPEN));
             xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);

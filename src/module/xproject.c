@@ -108,7 +108,6 @@ XR_FUNC XrManifestStatus xr_project_load_owned(const XrOsIoPolicy *policy,
         else if (member->value->type==XR_TOML_TABLE) {
             dependency->version=project_string(&ctx,member->value,"version");
             dependency->path=project_string(&ctx,member->value,"path");
-            dependency->is_local=dependency->path!=NULL;
         } else manifest_error(&ctx,"dependency must be a version string or a table");
         if (ctx.status==XR_MANIFEST_OK)
             manifest_io(&ctx,xr_hashmap_owned_set(project->dependencies,dependency->name,dependency));

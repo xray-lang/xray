@@ -30,7 +30,6 @@ typedef struct XrDependency {
     char *name;
     char *version;
     char *path;
-    bool is_local;
 } XrDependency;
 
 /* ========== Native Target Configuration ========== */

@@ -8,6 +8,7 @@
  */
 #include "types/xcompile_memory.h"
 #include "xir/xxir_source.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_effects.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_checked.h"
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir_lower_fixture.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 #include "xir_library_compile_owner.h"
 #include "xir_root_parameter_oracles.h"
@@ -107,7 +109,7 @@ static void rps_template(XrXirArtifact *artifact) {
     CHECK(m && m->stage==XR_XIR_CHECKED && m->provenance && m->provenance->kind==1);
     uint32_t apply=rps_named(m,"apply");CHECK(apply!=UINT32_MAX);
     XrXirEffects *effects=NULL;
-    CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK && effects);
+    CHECK(xir_fixture_effects(artifact,&effects)==XR_XIR_OK && effects);
     const XrXirFunctionEffectContract *c=xir_effects_contract(effects,apply);
     CHECK(c && c->parameter_count==1 && c->parameters[0].kind==1);
     xr_xir_compile_effects_free(effects);
@@ -123,8 +125,8 @@ static void rps_instance(XrXirArtifact *artifact) {
             !m->provenance->origins[f].effect_argument_count) destination=f;
     CHECK(destination!=UINT32_MAX);
     XrXirEffects *effects=NULL;
-    CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK && effects);
-    CHECK(xr_xir_effects_read(effects,destination).status == XR_XIR_OK);
+    CHECK(xir_fixture_effects(artifact,&effects)==XR_XIR_OK && effects);
+    CHECK(xir_fixture_effect_read(&artifact->context, effects,destination).status == XR_XIR_OK);
     uint32_t instances=0;
     uint32_t apply=rps_named(source,"apply");CHECK(apply!=UINT32_MAX);
     for (uint32_t f=0;f<m->function_count;++f) {
@@ -159,9 +161,9 @@ static XrXirStatus rps_operation(const XrXirCompileContext *context, void *opaqu
     if (status==XR_XIR_OK) status=xr_xir_compile_specialize(read,&instance,NULL, NULL);
     if (status==XR_XIR_OK) {
         if (operation->qualify) rps_instance(instance);
-        status=xr_xir_compile_lower(instance,&target, NULL,&lowered,NULL);
+        status=xir_fixture_lower(instance,&target, NULL,&lowered,NULL);
     }
-    if (status==XR_XIR_OK) { CHECK(lowered);status=xr_xir_compile_artifact_verify(lowered,NULL); }
+    if (status==XR_XIR_OK) { CHECK(lowered);status=xir_artifact_verify(lowered,NULL, NULL); }
     if (status!=XR_XIR_OK && source_program_compile_fail_at==SIZE_MAX && status!=XR_XIR_BUDGET)
         fprintf(stderr,"%s status%u %d:%d %s\n",oracle->file,status,diagnostic.line,diagnostic.column,diagnostic.message);
     xr_xir_compile_artifact_free(lowered);xr_xir_compile_artifact_free(instance);xr_xir_compile_artifact_free(read);

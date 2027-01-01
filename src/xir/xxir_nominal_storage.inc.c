@@ -40,7 +40,6 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
     nodes[root_index].depth = 1;
     while (depth && status == XR_XIR_OK) {
 
-
         uint32_t index = stack[depth - 1];
         NominalStorageNode *current = &nodes[index];
         if (types->nodes[index].parameter_span) return XR_XIR_BAD_LAYOUT;
@@ -159,56 +158,23 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
     }
     return status;
 }
-typedef struct InlineLayoutOutput {
-    XrXirLayout *layout;
-    uint32_t *field_offsets, field_count;
-} InlineLayoutOutput;
-static XrXirStatus inline_layout_query(const XrXirTypes *types, XrXirType type,
-    XrXirCompileContext *remaining, InlineLayoutOutput output) {
-    XrXirStatus allocation_status = XR_XIR_OK;
-    XrXirLayout *layout=output.layout;
-    uint32_t *field_offsets=output.field_offsets,field_count=output.field_count;
+/* The storage of a nullable, a union or a fixed array with everything that it holds inline. */
+static XrXirStatus nested_storage_layout(const XrXirCompileContext *compile_context,
+    const XrXirTypes *types, XrXirType type, XrXirLayout *layout) {
     if (!layout) return XR_XIR_BAD_LAYOUT;
-
-    if (!remaining ||
-        (field_count != 0) != (field_offsets != NULL)) return XR_XIR_BAD_LAYOUT;
-    XrXirCompileContext budget = *remaining;
+    XrXirCompileContext budget = *compile_context;
     XrXirStatus status = xr_xir_compile_types_structure_verify(&budget, types);
     if (status != XR_XIR_OK) return status;
     const XrXirTypeNode *root = xr_xir_type_node(types, type);
-    if (!nominal_storage_nested(types, type) || root->parameter_span ||
-        root->nominal.field_count != field_count) return XR_XIR_BAD_LAYOUT;
-    uint64_t bytes = (uint64_t) types->count * (sizeof(NominalStorageNode) + sizeof(uint32_t)) +
-        (uint64_t) field_count * sizeof(uint32_t);
-    if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
-
-    NominalStorageNode *nodes = xir_compile_calloc(remaining, 1, (size_t) bytes, &allocation_status);
-    if (!nodes) return allocation_status;
-    uint32_t *stack = (uint32_t *) (nodes + types->count), *offsets = stack + types->count;
-    uint32_t root_index = (uint32_t) type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    nodes[root_index].offsets = field_count ? offsets : NULL;
-    status = nominal_storage_walk(types, &budget, nodes, stack, root_index, NULL);
-
-    if (status == XR_XIR_OK) {
-        *layout = nodes[root_index].layout;
-        if (field_count) memcpy(field_offsets, offsets, (size_t) field_count * sizeof(*offsets));
-        *remaining = budget;
-    }
-    xr_compile_resources_free(nodes); return status;
-}
-XR_FUNC XrXirStatus xr_xir_compile_nominal_layout(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType type, const XrXirTarget *target, XrXirLayout *layout, uint32_t *field_offsets, uint32_t field_count) {
-    if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext compile_state = *compile_context;
-    XrXirCompileContext *remaining = &compile_state;
-    if (!xr_xir_target_valid(target) || !xr_xir_type_is_nominal(types, type)) {
-
+    if (!nominal_storage_nested(types, type) || root->parameter_span || root->nominal.field_count)
         return XR_XIR_BAD_LAYOUT;
-    }
-    return inline_layout_query(types, type, remaining,
-        (InlineLayoutOutput){layout,field_offsets,field_count});
-}
-static XrXirStatus nested_storage_layout(const XrXirCompileContext *compile_context,
-    const XrXirTypes *types, XrXirType type, XrXirLayout *layout) {
-    XrXirCompileContext context = *compile_context;
-    return inline_layout_query(types, type, &context, (InlineLayoutOutput){layout,NULL,0});
+    uint64_t bytes = (uint64_t) types->count * (sizeof(NominalStorageNode) + sizeof(uint32_t));
+    if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
+    NominalStorageNode *nodes = xir_compile_calloc(compile_context, 1, (size_t) bytes, &status);
+    if (!nodes) return status;
+    uint32_t root_index = (uint32_t) type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    status = nominal_storage_walk(types, &budget, nodes, (uint32_t *) (nodes + types->count), root_index, NULL);
+    if (status == XR_XIR_OK) *layout = nodes[root_index].layout;
+    xr_compile_resources_free(nodes);
+    return status;
 }

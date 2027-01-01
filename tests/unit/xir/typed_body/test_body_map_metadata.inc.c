@@ -1,9 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Typed origins survive the producer and roll back every receiving allocation. */
 #include "xir/xxir_source.h"
+#include "../xir_declarations_fixture.h"
 #include "xir/xxir_checked.h"
 #include "toolchain/xcompiler_session.h"
 #include "base/xsha256.h"
+#include "xir/xxir_internal.h"
 static void map_literal_packet_digest(XrXirCheckedPacket *packet) {
     XrSHA256Context sha;xr_sha256_init(&sha);xr_sha256_update(&sha,packet->bytes,32);
     xr_sha256_update(&sha,packet->bytes+64,packet->length-64);xr_sha256_final(&sha,packet->bytes+32);
@@ -51,7 +53,7 @@ static void map_literal_packet_owners(void) {
     const XrXirMapLiteral *literal=&module->declarations->map_literals[1];
     CHECK(!literal->file.bytes && !literal->file.length && literal->count==2 && literal->items[0].kind==1 && literal->items[0].line==2 && literal->items[0].column==15 &&
         literal->items[1].kind==0 && literal->items[1].line==2 && literal->items[1].column==24);
-    CHECK(xr_xir_compile_artifact_verify(decoded,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(decoded);
+    CHECK(xir_artifact_verify(decoded,NULL, NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(decoded);
     xr_compile_resources_release(resources);CHECK(!physical_live && !physical_bytes);
 }
 static void map_literal_metadata_owners(void) {
@@ -63,7 +65,7 @@ static void map_literal_metadata_owners(void) {
     XrXirMapLiteralOrigin items[]={{0,3,12},{1,4,9}};
     XrXirMapLiteral literal={.file={file,6},.items=items,.count=2};
     XrXirDeclarations source={.modules=&module,.module_count=1,.functions=functions,.entry_function=1,.map_literals=&literal,.map_literal_count=1};
-    CHECK(xr_xir_compile_declarations_verify(&compile,&source,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(&compile,&source,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_OK);
     XrXirDeclarations *copy=NULL;
     XrCompileResourceStats baseline={0},after={0};
     CHECK(xr_compile_resources_stats(resources,&baseline)==XR_COMPILE_RESOURCE_OK);
@@ -87,7 +89,7 @@ static void map_literal_metadata_owners(void) {
         if(malformed==4)items[0].kind=2;
         if(malformed==5)items[0].line=0;
         if(malformed==6)items[0].column=0;
-        CHECK(xr_xir_compile_declarations_verify(&compile,&source,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_fixture_declarations_verify(&compile,&source,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_BAD_STRUCTURE);
         CHECK(xr_xir_compile_declarations_clone(&compile,&source,2,NULL,&copy)==XR_XIR_BAD_STRUCTURE && !copy);
         literal=saved;items[0]=origin;
     }
@@ -100,7 +102,7 @@ static void map_literal_metadata_owners(void) {
         copy->map_literals[0].items[0].kind==0 && copy->map_literals[0].items[0].line==3 &&
         copy->map_literals[0].items[0].column==12 && copy->map_literals[0].items[1].kind==1 &&
         copy->map_literals[0].items[1].line==4 && copy->map_literals[0].items[1].column==9);
-    CHECK(xr_xir_compile_declarations_verify(&compile,copy,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_declarations_verify(&compile,copy,NULL,2,XR_XIR_PROGRAM, NULL)==XR_XIR_OK);
     xr_xir_compile_declarations_free(copy);xr_compile_resources_release(resources);
     CHECK(!physical_live && !physical_bytes);
     map_literal_packet_owners();

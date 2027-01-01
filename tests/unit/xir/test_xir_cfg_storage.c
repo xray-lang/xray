@@ -213,7 +213,7 @@ static void cfg_storage_owned_case(void) {
     XrXirArtifact *artifact=NULL;
     CHECK(xir_fixture_check(&context,&fixture.module,&artifact,NULL)==XR_XIR_OK && artifact);
     memset(&fixture,0xCC,sizeof(fixture));
-    CHECK(xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(artifact,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(artifact);rp_allocation_poison=false;
     rp_owner_free(&context,baseline);rp_balanced(mark);
 }

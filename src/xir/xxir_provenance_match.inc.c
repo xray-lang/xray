@@ -143,7 +143,6 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
     const XrXirInterfaceApplication *application = NULL;
     for (uint32_t a = 0; a < xr_xir_interface_closure_application_count(closure); ++a) {
 
-
         const XrXirInterfaceApplication *candidate = xr_xir_interface_closure_application(closure,a);
         if (candidate->declaration == root.declaration) { application = candidate; break; }
     }
@@ -242,7 +241,6 @@ XR_FUNC XrXirStatus xir_chosen_call_authorized(const XrXirCompileContext *contex
 static XrXirStatus provenance_name(const XrXirOrigin *origin,
     const XrXirFunction *from, const XrXirFunction *to, bool is_default) {
     if (!to->name || to->name_length < from->name_length) return XR_XIR_BAD_STRUCTURE;
-
 
     if (memcmp(from->name, to->name, from->name_length)) return XR_XIR_BAD_STRUCTURE;
     size_t at = from->name_length;
@@ -348,7 +346,6 @@ static XrXirStatus provenance_function_match(ProvenanceMatch *c, uint32_t f, con
             return XR_XIR_BAD_STRUCTURE;
     }
 
-
     for (uint32_t b = 0; b < from->block_count; ++b)
         if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
             from->blocks[b].unwind != to->blocks[b].unwind)
@@ -420,7 +417,6 @@ static XrXirStatus provenance_bytes( const char *a, uint32_t an,
     const char *b, uint32_t bn) {
     if (an != bn || (an && (!a || !b))) return XR_XIR_BAD_STRUCTURE;
 
-
     return an && memcmp(a, b, an) ? XR_XIR_BAD_STRUCTURE : XR_XIR_OK;
 }
 
@@ -452,7 +448,6 @@ static XrXirStatus provenance_variants(
     uint32_t actual_kind, const XrXirNominalVariant *b, uint32_t actual_count) {
     if (kind != actual_kind || count != actual_count || (count && (!a || !b))) return XR_XIR_BAD_STRUCTURE;
 
-
     for (uint32_t i = 0; i < count; ++i) {
         if (a[i].field_begin != b[i].field_begin || a[i].field_count != b[i].field_count) return XR_XIR_BAD_STRUCTURE;
         XrXirStatus status = provenance_bytes( a[i].name.bytes, a[i].name.length, b[i].name.bytes, b[i].name.length);
@@ -462,7 +457,6 @@ static XrXirStatus provenance_variants(
 }
 static XrXirStatus provenance_nominal_instances(ProvenanceMatch *c, const XrXirNominalTable *source) {
     const XrXirTypes *types = c->destination->types;
-
 
     for (uint32_t n = 0; n < types->count; ++n) {
         const XrXirTypeNode *node = &types->nodes[n];
@@ -501,7 +495,6 @@ static XrXirStatus provenance_lowered_nominals(ProvenanceMatch *c,
         if (a->exported != b->exported || a->parameter_count != b->arity || a->field_count != b->field_count ||
             (b->field_count && !b->fields)) return XR_XIR_BAD_STRUCTURE;
 
-
         XrXirStatus status = provenance_bytes( a->module.bytes, a->module.length, b->module.bytes, b->module.length);
         if (status != XR_XIR_OK) return status;
         status = provenance_bytes( a->name.bytes, a->name.length, b->name.bytes, b->name.length);
@@ -525,7 +518,6 @@ static XrXirStatus provenance_nominals(ProvenanceMatch *c) {
     if (c->destination->stage == XR_XIR_LOWERED) return provenance_lowered_nominals(c, a, b);
     if (b->identities || (b->count && !b->declarations)) return XR_XIR_BAD_STRUCTURE;
 
-
     for (uint32_t d = 0; d < a->count; ++d) {
         const XrXirNominalDeclaration *from = &a->declarations[d], *to = &b->declarations[d];
         if (from->flags != to->flags || from->parent!=to->parent) return XR_XIR_BAD_TYPE;
@@ -538,7 +530,6 @@ static XrXirStatus provenance_nominals(ProvenanceMatch *c) {
         if (from->exported != to->exported || from->parameter_count != to->parameter_count ||
             from->field_count != to->field_count || (to->parameter_count && !to->constraints) ||
             (to->field_count && !to->fields)) return XR_XIR_BAD_STRUCTURE;
-
 
         XrXirStatus status = provenance_bytes( from->module.bytes, from->module.length,
             to->module.bytes, to->module.length);
@@ -588,7 +579,6 @@ static XrXirStatus provenance_declarations(ProvenanceMatch *c) {
         !b->modules || (b->literal_count && !b->literals) || (b->slot_count && !b->slots) ||
         !provenance_ordinary(c, a->entry_function, b->entry_function)) return XR_XIR_BAD_STRUCTURE;
 
-
     for (uint32_t m = 0; m < a->module_count; ++m) {
         const XrXirSourceModule *from = &a->modules[m], *to = &b->modules[m];
         if (from->lexical_scope != to->lexical_scope || from->storage!=to->storage || from->dependency_count != to->dependency_count ||
@@ -596,7 +586,6 @@ static XrXirStatus provenance_declarations(ProvenanceMatch *c) {
             !provenance_ordinary(c, from->initializer, to->initializer)) return XR_XIR_BAD_STRUCTURE;
         XrXirStatus status = provenance_bytes( from->name, from->name_length, to->name, to->name_length);
         if (status != XR_XIR_OK) return status;
-
 
         for (uint32_t d = 0; d < from->dependency_count; ++d)
             if (from->dependencies[d] != to->dependencies[d]) return XR_XIR_BAD_STRUCTURE;
@@ -734,7 +723,7 @@ static XrXirStatus provenance_hashable(ProvenanceMatch *c) {
                     return XR_XIR_BAD_STRUCTURE;
             }
             XirTypeMatchRead request={c->source->types,c->destination->types,equals->arguments,count,
-                raw->nominal_type,row->nominal_type,NULL,false};
+                raw->nominal_type,row->nominal_type, false};
             XrXirStatus status=xir_type_match_read_controlled(c->remaining,&request,c->control,NULL,NULL);
             if(status!=XR_XIR_OK)return status;
             found=true;break;
@@ -748,7 +737,6 @@ static XrXirStatus provenance_reachable(ProvenanceMatch *c) {
     uint64_t bytes = (uint64_t)c->count * (2*sizeof(uint32_t) + 1) + c->source->function_count;
     if (bytes > SIZE_MAX)
         return XR_XIR_BUDGET;
-
 
     uint32_t *queue = xir_compile_alloc(c->remaining, (size_t)bytes, &allocation_status);
     if (!queue) return allocation_status;
@@ -793,7 +781,6 @@ static XrXirStatus provenance_reachable(ProvenanceMatch *c) {
     for (uint32_t head = 0; head < tail; ++head) {
         const XrXirFunction *function = &c->destination->functions[queue[head]];
 
-
         for (uint32_t i = 0; i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
             if (!xr_xir_op_references_function(op->op) && op->op!=XR_XIR_CLASS_METHOD_REF) continue;
@@ -819,7 +806,6 @@ static XrXirStatus provenance_match(ProvenanceMatch *match) {
     if (status==XR_XIR_OK) status=provenance_evaluation_root(match);
     return status;
 }
-
 
 static XrXirStatus provenance_functions_match_owned(const XrXirCompileContext *compile_context,
     const XrXirModule *source, const XrXirModule *destination, const XrXirProvenance *instance,
@@ -861,12 +847,6 @@ static XrXirStatus provenance_functions_match_owned(const XrXirCompileContext *c
     location.status = status;
     if (diagnostic) *diagnostic = location;
     return status;
-}
-
-XrXirStatus xr_xir_compile_provenance_functions_match(const XrXirCompileContext *context,
-    const XrXirModule *source, const XrXirModule *destination, const XrXirProvenance *instance,
-    XrXirDiagnostic *diagnostic) {
-    return provenance_functions_match_owned(context,source,destination,instance,diagnostic,NULL);
 }
 
 /* Raw verification creates and retires its fresh Source derivation.

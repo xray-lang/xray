@@ -15,7 +15,7 @@
 #define XXIR_CONSTRAINT_PROOF_INTERNAL_H
 #include "xxir_constraint_proof.h"
 #include "xxir_metadata_domain_internal.h"
-#include "../types/xcompile_scratch.h"
+#include "../types/xcompile_memory.h"
 struct ConstraintProofMemory;
 /* The request is borrowed only by this stack operation. Legacy queries pass NULL. */
 XR_FUNC XrXirStatus xir_compile_constraints_prove_controlled(const XrXirCompileContext *context,
@@ -46,17 +46,6 @@ XR_FUNC XrXirStatus xir_metadata_type_use_verify_scratch(const XrXirCompileConte
     const XirMetadataProofContext *proof,XrXirType type,XirConstraintScratch *scratch);
 XR_FUNC XrXirStatus xir_metadata_context_constraints_verify(const XrXirCompileContext *context,
     const XirMetadataProofContext *proof);
-XR_FUNC XrXirStatus xir_metadata_type_markers_prove(const XrXirCompileContext *context,
-    const XirMetadataProofContext *proof,XrXirType type,uint32_t markers);
-/* Missing capacity unwinds the complete read. The owner grows storage and
- * reframes actual Input before retrying; no proof fact survives the attempt. */
-XR_FUNC XrXirStatus xir_metadata_type_markers_read(const XrXirCompileContext *context,
-    const XirMetadataProofContext *proof,XrXirType type,uint32_t markers,XirReadScratch *memory);
-/* The closed pool is already structurally admitted. Each enum root completes
- * the ordinary marker query independently; only temporary capacity is reused.
- * Output belongs to an unpublished owner and has exactly types->count bytes. */
-XR_FUNC XrXirStatus xir_compile_enum_sendable_flags(const XrXirCompileContext *context,
-    const XrXirTypes *types,uint8_t *output,uint32_t count);
 XR_FUNC XrXirStatus xir_metadata_constraint_arguments_prove(const XrXirCompileContext *context,
     const XirMetadataProofContext *proof,const XirMetadataArguments *use);
 XR_FUNC void xr_xir_constraint_scratch_free(XirConstraintScratch *scratch);

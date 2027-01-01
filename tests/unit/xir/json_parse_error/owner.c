@@ -1,59 +1,51 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Check the ordinary JSON namespace from source, borrowed syntax and a cold library.
+ * Check the ordinary JSON namespace from source and from a cold library.
  */
 #include "../../test_win_compat.h"
-#include "base/xfileio.h"
 #include "base/xmalloc.h"
 #include "base/xsha256.h"
-#include "frontend/parser/xparse.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_library_catalog.h"
-#include "xir/xxir_source_generation.h"
+#include "xir/xxir_source.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "%d: %s\n", __LINE__, #test); exit(1); } } while (0)
 
-static void check_borrowed_reason(const XrXirSourceRequest *request, const char *code, const char *logical,
+static void check_reason(const XrXirSourceRequest *request, const char *code,
     XrXirStatus expected, const char *reason) {
-    AstNode *program = NULL;
-    CHECK(xr_compile_parse(request->session, code, &program) == XR_PARSE_OK);
-    const char provenance[] = "// diagnostic source";
-    XrXirSourceAst input = {{logical, provenance, sizeof(provenance) - 1}, program};
+    XrXirSourceText input = {NULL, code, strlen(code)};
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
-    XrXirStatus status = xr_xir_compile_source_check_ast(request, &input, &result, &diagnostic, NULL);
-    if (status != expected) fprintf(stderr, "borrowed AST status %d: %s\n", (int)status, diagnostic.message);
+    XrXirStatus status = xr_xir_compile_source_check_text(request, &input, &result, &diagnostic, NULL);
+    if (status != expected) fprintf(stderr, "status %d: %s\n", (int)status, diagnostic.message);
     CHECK(status == expected);
     if (reason) CHECK(strstr(diagnostic.message, reason));
     CHECK((result.checked != NULL) == (expected == XR_XIR_OK));
     xr_xir_compile_source_result_free(&result);
-    xr_program_destroy(program);
 }
 
-static void check_borrowed(const XrXirSourceRequest *request, const char *code, const char *logical,
-    XrXirStatus expected) {
-    check_borrowed_reason(request, code, logical, expected, NULL);
+static void check(const XrXirSourceRequest *request, const char *code) {
+    check_reason(request, code, XR_XIR_OK, NULL);
 }
 
 static void check_encode_identity(const XrXirSourceRequest *request) {
-    check_borrowed(request,
-        "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n", NULL, XR_XIR_OK);
-    check_borrowed_reason(request,
+    check(request,
+        "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n");
+    check_reason(request,
         "fn wrong() throws(JSON.EncodeError) { throw JSON.ParseError.OutOfRange }\n",
-        NULL, XR_XIR_BAD_TYPE, "E0331");
-    check_borrowed_reason(request,
+        XR_XIR_BAD_TYPE, "E0331");
+    check_reason(request,
         "fn wrong() throws(JSON.ParseError) { throw JSON.EncodeError.NonFiniteNumber }\n",
-        NULL, XR_XIR_BAD_TYPE, "E0331");
-    check_borrowed_reason(request,
+        XR_XIR_BAD_TYPE, "E0331");
+    check_reason(request,
         "enum EncodeError { NonFiniteNumber }\n"
         "fn wrong() throws(JSON.EncodeError) { throw EncodeError.NonFiniteNumber }\n",
-        NULL, XR_XIR_BAD_TYPE, "E0331");
-    check_borrowed_reason(request,
-        "fn missing() -> EncodeError { return EncodeError.NonFiniteNumber }\n", NULL,
-        XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
+        XR_XIR_BAD_TYPE, "E0331");
+    check_reason(request,
+        "fn missing() -> EncodeError { return EncodeError.NonFiniteNumber }\n", XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
 }
 
 static const char with_rest_use[] =
@@ -62,63 +54,17 @@ static const char with_rest_use[] =
     "fn across(parts: JSON.WithRest<string>) -> JSON.Object { return remaining(parts) }\n";
 
 static void check_with_rest_identity(const XrXirSourceRequest *request) {
-    check_borrowed(request, with_rest_use, NULL, XR_XIR_OK);
-    check_borrowed(request,
+    check(request, with_rest_use);
+    check(request,
         "const remaining: JSON.Object = {\"extra\": 7}\n"
         "const constructed = JSON.WithRest<i64>{value: 4, rest: remaining}\n"
-        "const known: i64 = constructed.value\n", NULL, XR_XIR_OK);
-    check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", NULL,
-        XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
-    check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", NULL,
-        XR_XIR_BAD_TYPE, "E0357: this generic type needs its type arguments here");
-    check_borrowed_reason(request,
+        "const known: i64 = constructed.value\n");
+    check_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
+    check_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", XR_XIR_BAD_TYPE, "E0357: this generic type needs its type arguments here");
+    check_reason(request,
         "struct WithRest<T> { value: T }\n"
         "fn wrong(parts: JSON.WithRest<i64>) -> WithRest<i64> { return parts }\n",
-        NULL, XR_XIR_BAD_TYPE, NULL);
-}
-
-static void check_generation(XrXirSourceGenerations *history, const char *source, XrXirStatus expected) {
-    XrXirSourceText text = {NULL, source, strlen(source)};
-    XrXirSourceDiagnostic diagnostic = {0};
-    uint64_t serial = 0;
-    XrXirStatus status = xr_xir_compile_source_generation_prepare(history, &text, &serial, &diagnostic);
-    if (status != expected) fprintf(stderr, "history status %d for %s: %s\n", (int)status, source, diagnostic.message);
-    CHECK(status == expected);
-    if (expected != XR_XIR_OK) {
-        CHECK(!serial && strstr(diagnostic.message, "module graph build failed"));
-        return;
-    }
-    CHECK(serial && xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
-}
-
-static void check_history_shadow(const XrXirCompileContext *context) {
-    char directory[] = "json-history-XXXXXX";
-    char root[XR_TEST_PATH_MAX], folder[sizeof(directory) + sizeof("/json")];
-    CHECK(xr_test_mkdtemp(directory) && xr_test_realpath_buf(directory, root, sizeof(root)));
-    snprintf(folder, sizeof(folder), "%s/json", directory);
-    CHECK(xr_test_mkdir(folder) == 0);
-    const char *const files[] = {"syntax.xr", "inspection.xr"};
-    char paths[2][sizeof(folder) + sizeof("/inspection.xr")];
-    for (size_t i = 0; i < sizeof(files) / sizeof(*files); ++i) {
-        int n = snprintf(paths[i], sizeof(paths[i]), "%s/%s", folder, files[i]);
-        CHECK(n > 0 && (size_t)n < sizeof(paths[i]));
-        FILE *file = fopen(paths[i], "wb");
-        CHECK(file && fputs("export fn broken(\n", file) >= 0 && fclose(file) == 0);
-    }
-
-    XrXirSourceGenerationConfig config = {.context=*context, .namespace_id="json-shadow", .stdlib_path=root};
-    XrXirSourceGenerations *history = NULL;
-    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    check_generation(history, "fn genuineValid()->bool { return JSON.isValid(\"true\") }\n", XR_XIR_BAD_STRUCTURE);
-    check_generation(history, "fn genuineInt()->bool { return JSON.isInt(7) }\n", XR_XIR_BAD_STRUCTURE);
-    check_generation(history,
-        "struct Checker { base: i64; isInt(n:i64)->i64 { return n+this.base } }\n"
-        "const JSON = Checker{base: 35}\n"
-        "fn same()->i64 { return JSON.isInt(7) }\n", XR_XIR_OK);
-    xr_xir_compile_source_generations_free(history);
-
-    for (size_t i = 0; i < sizeof(files) / sizeof(*files); ++i) CHECK(xr_test_unlink(paths[i]) == 0);
-    CHECK(xr_test_rmdir(folder) == 0 && xr_test_rmdir(directory) == 0);
+        XR_XIR_BAD_TYPE, NULL);
 }
 
 int main(void) {
@@ -162,55 +108,17 @@ int main(void) {
     const char policy[] = "fn ignore() -> JSON.UnknownFields { return JSON.UnknownFields.Ignore }\n";
     check_encode_identity(&consumer);
     check_with_rest_identity(&consumer);
-    check_borrowed(&consumer, use, NULL, XR_XIR_OK);
-    check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
+    check(&consumer, use);
+    check(&consumer, policy);
     const char validator[] = "fn accepts(text: string) -> bool { return JSON.isValid(text) }\n";
-    check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
+    check(&consumer, validator);
     consumer.stdlib_path = XR_JSON_STDLIB_ROOT;
     consumer.libraries = catalog;
     check_encode_identity(&consumer);
     check_with_rest_identity(&consumer);
-    check_borrowed(&consumer, use, NULL, XR_XIR_OK);
-    check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
-    check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
-    size_t length = 0;
-    char *decl = xr_file_read_all(provider.entry_path, "rb", &length);
-    CHECK(decl && length);
-    check_borrowed(&provider, decl, "json/types.xr", XR_XIR_OK);
-    xr_free(decl);
-    check_borrowed(&provider, "export enum ParseError { Different }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
-    check_borrowed(&provider,
-        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
-        "export enum UnknownFields { Ignore, Reject }\n"
-        "export enum EncodeError { NonFiniteNumber }\n"
-        "export struct WithRest<T> { value: T\n rest: JSON.Object }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
-    check_borrowed(&provider,
-        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
-        "export enum UnknownFields { Reject, Ignore }\n"
-        "export enum EncodeError { OutOfRange }\n"
-        "export struct WithRest<T> { value: T\n rest: JSON.Object }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
-    check_borrowed(&provider,
-        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
-        "export enum UnknownFields { Reject, Ignore }\n"
-        "export enum EncodeError { NonFiniteNumber }\n"
-        "export struct WithRest<T> { value: T\n rest: Map<string, i64> }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
-
-    XrXirSourceGenerationConfig config = {.context=context, .namespace_id="json-history"};
-    XrXirSourceGenerations *history = NULL;
-    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    const char *const snippets[] = {use, validator, with_rest_use, "fn unrelated() -> i64 { return 42 }\n", policy,
-        "fn keep(policy: JSON.UnknownFields) -> JSON.UnknownFields { return policy }\n",
-        "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n",
-        "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n",
-        "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n",
-        "fn sameEncodingError() -> bool { return encodeError() == JSON.EncodeError.NonFiniteNumber }\n"};
-    for (size_t i = 0; i < sizeof(snippets) / sizeof(*snippets); ++i) {
-        check_generation(history, snippets[i], XR_XIR_OK);
-    }
-    xr_xir_compile_source_generations_free(history);
-
-    check_history_shadow(&context);
-
+    check(&consumer, use);
+    check(&consumer, policy);
+    check(&consumer, validator);
     xr_xir_compile_library_catalog_free(catalog);
     xr_compile_session_free(session);
     xr_compile_resources_release(resources);

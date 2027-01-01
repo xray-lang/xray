@@ -120,14 +120,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         (id==XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY ? error==XR_XIR_NEVER :
             xir_native_nominal_identity(types,error,XR_NATIVE_DECLARATION_UTF8_ERROR));
 }
-static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32_t id) {
-    if (id!=XR_NATIVE_OPERATION_STRING_FROM_UTF8 || !types) return XR_XIR_NEVER;
-    for (uint32_t i=0;i<types->count;++i) {
-        XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i);
-        if (xir_native_nominal_identity(types,type,XR_NATIVE_DECLARATION_UTF8_ERROR)) return type;
-    }
-    return XR_XIR_NEVER;
-}
 /* A builtin entry stands for an instruction, so exporting it exposes no runtime entry. */
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
     const XrNativeEntry *entry = id ? xr_native_entry(id->native_callable) : NULL;

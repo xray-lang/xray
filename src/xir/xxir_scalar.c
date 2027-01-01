@@ -46,45 +46,6 @@ XrXirRunStatus xr_xir_rune_is_whitespace(int64_t payload, int64_t *output) {
     return XR_XIR_RUN_OK;
 }
 
-XrXirRunStatus xr_xir_scalar_frame_begin(XrXirRunContext *context, uint32_t bytes,
-                                       void **frame) {
-    if (!frame)
-        return XR_XIR_RUN_BAD_ARGUMENT;
-    *frame = NULL;
-    if (!context || context->frees > context->allocations ||
-        context->peak_bytes < context->live_bytes)
-        return XR_XIR_RUN_BAD_ARGUMENT;
-#if !defined(XR_ARCH_LE64)
-    return XR_XIR_RUN_BAD_ABI;
-#endif
-    if (context->live_bytes > context->frame_limit ||
-        bytes > context->frame_limit - context->live_bytes)
-        return XR_XIR_RUN_FRAME_LIMIT;
-    if (!bytes)
-        return XR_XIR_RUN_OK;
-    if (context->allocations == UINT64_MAX)
-        return XR_XIR_RUN_FRAME_LIMIT;
-    void *storage = xr_calloc(1, bytes);
-    if (!storage)
-        return XR_XIR_RUN_OUT_OF_MEMORY;
-    context->live_bytes += bytes;
-    if (context->live_bytes > context->peak_bytes)
-        context->peak_bytes = context->live_bytes;
-    ++context->allocations;
-    *frame = storage;
-    return XR_XIR_RUN_OK;
-}
-
-void xr_xir_scalar_frame_end(XrXirRunContext *context, uint32_t bytes, void *frame) {
-    if (!frame)
-        return;
-    XR_CHECK(context && bytes && context->live_bytes >= bytes &&
-             context->frees < context->allocations, "invalid scalar frame release");
-    context->live_bytes -= bytes;
-    ++context->frees;
-    xr_free(frame);
-}
-
 static bool integer_format_valid(XrXirIntegerFormat format) {
     return format.bits == 8 || format.bits == 16 || format.bits == 32 || format.bits == 64;
 }

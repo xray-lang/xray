@@ -65,8 +65,6 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *, const XrX
 XR_FUNC XrXirStatus xir_effects_module_borrows_verify_input(const XrXirCompileContext *,
     XirEffectInput, const XrXirEffects *, XrXirDiagnostic *);
 
-/* Requires verified source and type pools; proves function correspondence and instance closure. */
-XR_FUNC XrXirStatus xr_xir_compile_provenance_functions_match(const XrXirCompileContext *compile_context, const XrXirModule *source, const XrXirModule *destination, const XrXirProvenance *instance, XrXirDiagnostic *diagnostic);
 /* Complete current Source admission and correspondence use a genuine
  * same-call derivation. A raw entry constructs its owner; the private producer
  * borrow still repeats every field, type, contract and permission gate. */
@@ -106,15 +104,6 @@ typedef struct XirEffectCallableBound {
  * This structural relation is not an effect-instance or permission proof. */
 XR_FUNC XrXirStatus xir_effect_callable_bound_matches(const XrXirCompileContext *context,
     const XirEffectCallableBound *request);
-/* Requires the real module's complete prior descriptor, generic-call,
- * binder/Unit-use and body admission. This helper does not reconstruct those
- * proofs from metadata. Definition-local structural matching of open callable
- * types: both pools
- * must be the authentic module pool; the function's full declaration context
- * supplies symbolic binder identities. This never proves execution authority
- * and cannot replace a real generic-call substitution vector. */
-XR_FUNC XrXirStatus xir_effect_callable_bound_matches_definition(const XrXirCompileContext *context,
-    const XrXirModule *module,uint32_t function,const XirEffectCallableBound *request);
 /* These values borrow only the current verified effects owner. */
 XR_FUNC const XrXirFunctionEffectContract *xir_effects_contract(
     const XrXirEffects *effects, uint32_t function);
@@ -153,7 +142,6 @@ struct XrXirArtifact {
     uint8_t checked_identity[32];
     XirSourceFacts *source_facts;
     XrXirEffects *checked_effects;
-    XrXirEffects *program_final;
     uint32_t evaluation_only;
 };
 
@@ -190,8 +178,6 @@ XR_FUNC XrXirStatus xir_effects_source_terminal_input(const XrXirCompileContext 
 
 /* Requires completed structural and type verification; never re-enters verification. */
 XR_FUNC XrXirStatus xr_xir_compile_effects_infer_verified_input(const XrXirCompileContext *compile_context, XirEffectInput input, XrXirEffects **output);
-XR_FUNC XrXirStatus xir_effects_lower_verified_input(const XrXirCompileContext *context,
-    XirEffectInput input, const XrXirEffects *checked, XrXirEffects **output);
 XR_FUNC XrXirStatus xir_effects_infer_lifetimes_input(const XrXirCompileContext *context,
     XirEffectInput input, XrXirEffects **output, XrXirDiagnostic *diagnostic);
 struct XirStorageFlow;
@@ -237,7 +223,6 @@ XR_FUNC XrXirStatus xir_effects_relocate_prepared(const XrXirCompileContext *,
 XR_FUNC XrXirStatus xir_effects_accept_view_normalization(const XrXirCompileContext *,
     XrXirEffects *, const XrXirModule *, const struct XirViewNormalization *, XrCompileRequestControl *);
 XR_FUNC const XirExecutionOwner *xir_effects_prepared_execution(const XrXirEffects *);
-XR_FUNC struct XirStorageFlow *xir_effects_prepared_storage(const XrXirEffects *);
 XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXirEffects *,
     const XrXirDiagnostic *);
 /* Read suspension and its optional witness before or after publication.
@@ -251,8 +236,6 @@ XR_FUNC XrXirStatus xir_compile_task_arguments_verified(const XrXirCompileContex
 XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext *,
     const XrXirModule *, uint32_t, bool transfer);
 
-XR_FUNC XrXirStatus xr_xir_compile_structure_verify_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction, XrXirDiagnostic *diagnostic);
 /* Request pointers expire with these synchronous complete verifier calls. */
 XR_FUNC XrXirStatus xir_compile_structure_verify_input(const XrXirCompileContext *context,
     XirEffectInput input,XrXirDiagnostic *diagnostic);
@@ -273,32 +256,6 @@ XR_FUNC XrXirStatus xir_compile_verify_receiving_effects_input(const XrXirCompil
     XirEffectInput input,const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic);
 /* These current readers consume genuine canonical Input and Final storage. */
 
-XR_FUNC XrXirStatus xr_xir_compile_verify_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction, const XrXirEffects *effects, XrXirDiagnostic *diagnostic);
-/* This same-call Source borrow is never a verification exemption. Fresh
- * structure, body/domain correspondence and all permission obligations run. */
-XR_FUNC XrXirStatus xr_xir_compile_verify_source_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *source, const XrXirConstruction *construction,
-    const XrXirEffects *effects, XrXirDiagnostic *diagnostic);
-XR_FUNC XrXirStatus xr_xir_compile_verify_provenance_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction,
-    const XrXirEffects *source_effects, XrXirDiagnostic *diagnostic);
-/* Returns only the same complete checker's fresh, owned Template derivation.
- * Output must be empty. Failure preserves it; success transfers ownership to
- * this private producer call. Neither entry accepts prepared caller facts. */
-XR_FUNC XrXirStatus xr_xir_compile_verify_owned_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction,
-    XrXirEffects **output, XrXirDiagnostic *diagnostic);
-XR_FUNC XrXirStatus xr_xir_compile_artifact_verify_owned_effects(const XrXirArtifact *artifact,
-    XrXirEffects **output, XrXirDiagnostic *diagnostic);
-/* Complete analysis collects this call's fresh owner for every admitted stage.
- * It accepts no prepared facts and publishes only after all obligations pass. */
-XR_FUNC XrXirStatus xr_xir_compile_verify_receiving_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module,const XrXirConstruction *construction,
-    const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic);
-XR_FUNC XrXirStatus xr_xir_compile_verify_analyzed_effects_v2(const XrXirCompileContext *context,
-    const XrXirModule *module, const XrXirConstruction *construction,
-    XrXirEffects **output, XrXirDiagnostic *diagnostic);
 XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *context,
     const XrXirModule *built, const XrXirTarget *target, const XrXirConstruction *construction,
     const XrXirRootRefiner *refiner, XrCompileRequestControl *control, XrXirEffects **prepared, XrXirArtifact **output, XrXirDiagnostic *diagnostic);
@@ -310,7 +267,6 @@ XR_FUNC XrXirStatus xir_compile_worker_error_verify(const XrXirCompileContext *c
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t interface, uint32_t member, XrXirType receiver, uint32_t *output);
 
-XR_FUNC XrXirStatus xr_xir_compile_layout_build(XrXirArtifact *artifact, XrCompileRequestControl *control);
 /* The Source evaluator borrows the selected roots for one synchronous batch.
  * Its unique owner releases the reachability table with the private artifact. */
 typedef struct XirCtfeFrameScope {
@@ -360,12 +316,6 @@ XR_FUNC XrXirStatus xr_xir_compile_layout_verify(const XrXirArtifact *artifact);
  * admission. Every physical row and function bound is still recomputed. */
 XR_FUNC XrXirStatus xr_xir_compile_layout_match_verified(const XrXirArtifact *artifact);
 
-/* Request rejection preserves both slots and charges no work. Acceptance
- * clears the unique input slot; every later failure releases that owner.
- * Same-slot and occupied-output aliases are rejected before acceptance.
- * The caller must own the Artifact exclusively; all full proofs still run. */
-XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
-    const XrXirTarget *target, XrCompileRequestControl *control, XrXirArtifact **output, XrXirDiagnostic *diagnostic);
 /* Only scoped CTFE consumes these physical artifacts. The caller owns
  * the resulting reachability mask. Public Lowered still requires every frame. */
 XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input,
@@ -373,12 +323,6 @@ XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input,
     XrXirArtifact **output, XrXirDiagnostic *diagnostic);
 XR_FUNC XrXirStatus xir_ctfe_lower_borrow(const XrXirArtifact *checked,
     const XrXirTarget *target, XirCtfeFrameScope *scope, XrCompileRequestControl *control,
-    XrXirArtifact **output, XrXirDiagnostic *diagnostic);
-
-/* Couples fresh owned decoding and its full verification to immediate lowering.
- * Accepts bytes only; no published artifact grants a verification exemption. */
-XR_FUNC XrXirStatus xr_xir_compile_checked_read_lower(const XrXirCompileContext *context,
-    const void *bytes, size_t length, const XrXirTarget *target,
     XrXirArtifact **output, XrXirDiagnostic *diagnostic);
 
 /* Verify the diagnostic inventory at an ordinary Library publication boundary. */

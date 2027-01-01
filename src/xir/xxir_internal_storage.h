@@ -36,15 +36,4 @@ static inline const XrInternalStorageType *xir_internal_storage_lookup_name(cons
         if (!strcmp(table[i].name, name)) return &table[i];
     return NULL;
 }
-static inline bool xir_internal_storage_nominal_table(uint32_t id, const char **module, const char **name) {
-    uint32_t count = 0;
-    const XrInternalStorageType *table = xr_internal_storage_table(&count);
-    for (uint32_t i = 0; i < count; ++i)
-        if (table[i].carrier == XR_INTERNAL_STORAGE_NOMINAL && table[i].native_id == id) {
-            if (module) *module = table[i].module;
-            if (name) *name = table[i].name;
-            return true;
-        }
-    return false;
-}
 #endif // XXIR_INTERNAL_STORAGE_H

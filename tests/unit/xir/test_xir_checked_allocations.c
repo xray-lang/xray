@@ -11,11 +11,13 @@
  */
 #include "../fault_points.h"
 #include "xir_construction_fixture.h"
+#include "xir_effect_fixture.h"
 #include "base/xmalloc.h"
 #include "base/xhash.h"
 #include "xir/xxir_checked.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include "xir_lower_fixture.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 static size_t packet_allocation_calls, live, fail_at = SIZE_MAX, live_bytes, peak_bytes;
 enum { PACKET_LIVE_LIMIT=16384,PACKET_SLOT_COUNT=32768 };
@@ -88,7 +90,6 @@ static void packet_free(void *p) {
 #include "xir/xxir_generic.c"
 #include "xir/xxir_defaults.c"
 #include "xir/xxir.c"
-#include "xir/xxir_input_owned.c"
 #include "xir/xxir_declarations.c"
 #include "xir/xxir_verify.c"
 #include "xir/xxir_effects.c"
@@ -237,34 +238,34 @@ static void nominal_lowering_failures(void) {
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     size_t baseline = live; packet_allocation_calls = 0; fail_at = SIZE_MAX;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     size_t sites = packet_allocation_calls; xr_xir_compile_artifact_free(lowered); lowered=NULL; CHECK(live == baseline);
     for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i;
-        CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!lowered && live == baseline);
     }
     fail_at = SIZE_MAX; xr_xir_compile_artifact_free(closed);closed=NULL; CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
     printf("Nominal lowering: %zu allocation sites physically released\n", sites);
 }
 
+#include "xir_layout_fixture.h"
 static void nominal_layout_failures(void) {
     XrXirArtifact *checked = nominal_chain_fixture(suite_context, 3, 2), *closed = NULL;
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const XrXirTypes *types = xr_xir_compile_artifact_module(closed)->types;
-    const XrXirTarget target = XR_XIR_HOST_TARGET;
     XrXirCompileContext original = consumer_context_default(), budget = original;
     XrXirLayout layout = {0}; uint32_t offsets[] = {99, 99};
     size_t baseline = live; packet_allocation_calls = 0;
-    CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, types, (XrXirType)256, &layout, offsets) == XR_XIR_OK);
     CHECK(layout.size == 64 && layout.alignment == 8 && offsets[0] == 0 && offsets[1] == 32 && live == baseline);
     size_t sites = packet_allocation_calls;
     XrCompileResourceStats required=consumer_context_stats(&budget);
     CHECK(required.peak_bytes>consumer_context_owners[consumer_context_owner_count-1].baseline.held_bytes);
     for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; budget = original; layout=(XrXirLayout){0};offsets[0] = offsets[1] = 99;
-        CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(xir_fixture_type_layout(&budget, types, (XrXirType)256, &layout, offsets) == XR_XIR_OUT_OF_MEMORY);
         CHECK(live == baseline && !layout.size && !layout.alignment && offsets[0] == 99 && offsets[1] == 99 &&
             !memcmp(&budget, &original, sizeof(budget)));
     }
@@ -273,7 +274,7 @@ static void nominal_layout_failures(void) {
         budget=consumer_context_limits((XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE,required.peak_bytes-minus,true});
         baseline=live;layout=(XrXirLayout){0};offsets[0]=offsets[1]=99;
         XrXirCompileContext short_budget=budget;
-        CHECK(xr_xir_compile_nominal_layout(&budget,types,(XrXirType)256,&target,&layout,offsets,2)==
+        CHECK(xir_fixture_type_layout(&budget,types, (XrXirType)256, &layout, offsets)==
             (minus?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         CHECK(live==baseline && !memcmp(&budget,&short_budget,sizeof(budget)));
         if(minus)CHECK(!layout.size && !layout.alignment && offsets[0]==99 && offsets[1]==99);
@@ -337,12 +338,12 @@ static void provenance_ownership(void) {
     integer = XR_XIR_BOOL; string = XR_XIR_I64;
     memset(origins, 0xa5, sizeof(origins)); xr_xir_compile_artifact_free(source);source=NULL;
     CHECK(copy->origins[1].arguments[0] == XR_XIR_I64 && copy->origins[2].arguments[0] == XR_XIR_STRING);
-    CHECK(xr_xir_compile_artifact_verify(copy->source, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(copy->source, NULL, NULL) == XR_XIR_OK);
     remaining = initial;
-    CHECK(xr_xir_compile_provenance_functions_match(&remaining, &copy->source->module, &closed->module, copy, NULL) == XR_XIR_OK);
+    CHECK(xr_xir_compile_provenance_verify(&remaining, &closed->module, copy, NULL, NULL, NULL) == XR_XIR_OK);
     const XrXirType *saved_arguments = copy->origins[1].arguments;
     copy->origins[1].arguments = NULL; remaining = initial;
-    CHECK(xr_xir_compile_provenance_functions_match(&remaining, &copy->source->module, &closed->module, copy, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_xir_compile_provenance_verify(&remaining, &closed->module, copy, NULL, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
     copy->origins[1].arguments = saved_arguments;
     xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_provenance_free(copy); CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
@@ -411,7 +412,7 @@ static void provenance_packet_roundtrip(XrXirArtifact *closed) {
     checked_digest(packet.bytes, packet.length, packet.bytes + 32,NULL);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     memset(packet.bytes, 0xa5, packet.length); xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded); decoded=NULL; CHECK(live == baseline);
     printf("provenance packet: %zu write and %zu read allocation failures released\n", writes, reads);
 }
@@ -420,7 +421,7 @@ static void provenance_lowering(XrXirArtifact *closed) {
     XrXirTarget target = XR_XIR_HOST_TARGET;
     XrXirArtifact *lowered = NULL;
     size_t baseline = live; packet_allocation_calls = 0;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     size_t sites = packet_allocation_calls;
     if (XR_XIR_PARANOID) {
         CHECK(lowered->checked_packet.bytes && lowered->checked_packet.length >= 64);
@@ -430,10 +431,10 @@ static void provenance_lowering(XrXirArtifact *closed) {
         CHECK(!memcmp(expected.bytes, lowered->checked_packet.bytes, expected.length));
         xr_xir_compile_checked_packet_free(&expected);
         lowered->checked_packet.bytes[0] ^= 1;
-        CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
         lowered->checked_packet.bytes[0] ^= 1;
         lowered->checked_identity[0] ^= 1;
-        CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
         lowered->checked_identity[0] ^= 1;
     } else {
         const uint8_t empty_identity[32] = {0};
@@ -442,7 +443,7 @@ static void provenance_lowering(XrXirArtifact *closed) {
     }
     XrXirCompileContext tight=consumer_context_ephemeral((XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE,consumer_context_owners[0].baseline.held_bytes,true});
     XrCompileResourceStats tight_baseline=consumer_context_stats(&tight);
-    CHECK(xr_xir_compile_verify_v2(&tight, &lowered->module, xr_xir_compile_artifact_construction(lowered), NULL)==XR_XIR_MEMORY_LIMIT);
+    CHECK(xir_fixture_verify_facts(&tight, &lowered->module, xr_xir_compile_artifact_construction(lowered), NULL)==XR_XIR_MEMORY_LIMIT);
     consumer_context_ephemeral_free(&tight,tight_baseline);
     CHECK(lowered->module.provenance && lowered->module.provenance != closed->module.provenance);
     CHECK(lowered->module.provenance->source->module.stage == XR_XIR_CHECKED);
@@ -452,14 +453,14 @@ static void provenance_lowering(XrXirArtifact *closed) {
         CHECK(node->kind == XR_XIR_TYPE_NOMINAL && node->nominal.field_count);
         XrXirType *field = (XrXirType *)node->nominal.fields, saved = *field;
         *field = saved == XR_XIR_I64 ? XR_XIR_U8 : XR_XIR_I64;
-        CHECK(xr_xir_compile_artifact_verify(lowered, NULL) != XR_XIR_OK);
+        CHECK(xir_artifact_verify(lowered, NULL, NULL) != XR_XIR_OK);
         *field = saved;
     }
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered); lowered=NULL; CHECK(live == baseline);
     for (size_t i = 0; i < sites; i = fault_point_next(i, sites)) {
         packet_allocation_calls = 0; fail_at = i; lowered = NULL;
-        CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OUT_OF_MEMORY);
         CHECK(!lowered && live == baseline);
     }
     fail_at = SIZE_MAX;
@@ -482,7 +483,7 @@ static void provenance_artifact_ownership(void) {
     xr_xir_compile_provenance_free((XrXirProvenance *)closed->module.provenance);
     closed->module.provenance = proof;
     xr_xir_compile_artifact_free(source);source=NULL;
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
     size_t baseline = live; packet_allocation_calls = 0;
     CHECK(xr_xir_compile_recheck_v2(suite_context, &closed->module, &closed->target, xr_xir_compile_artifact_construction(closed), &copy, NULL, NULL) == XR_XIR_OK);
     size_t sites = packet_allocation_calls;
@@ -497,20 +498,20 @@ static void provenance_artifact_ownership(void) {
     CHECK(closed->module.function_count==3 && proof->source->module.function_count==2);
     /* The structural limit bounds one module, not accumulated source history. */
     remaining = consumer_context_default(); remaining.limits.functions = 2;
-    CHECK(xr_xir_compile_verify_v2(&remaining, &closed->module, xr_xir_compile_artifact_construction(closed), NULL)==XR_XIR_BUDGET);
+    CHECK(xir_fixture_verify_facts(&remaining, &closed->module, xr_xir_compile_artifact_construction(closed), NULL)==XR_XIR_BUDGET);
     remaining.limits.functions = 3;
-    CHECK(xr_xir_compile_verify_v2(&remaining, &closed->module, xr_xir_compile_artifact_construction(closed), NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_verify_facts(&remaining, &closed->module, xr_xir_compile_artifact_construction(closed), NULL)==XR_XIR_OK);
     proof->source->module.provenance = proof;
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
     proof->source->module.provenance = NULL;
     --proof->count;
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
     ++proof->count;
     provenance_packet_roundtrip(closed);
     provenance_lowering(closed);
     CHECK(xr_xir_compile_specialize(closed, &copy, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
-    CHECK(xr_xir_compile_artifact_verify(copy, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(copy, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(copy);copy=NULL; CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
     printf("provenance artifact: %zu allocation failures released\n", sites);
 }
@@ -551,7 +552,7 @@ static void provenance_nominal_attacks(void) {
         if (attack == 9) *function_name ^= 1;
         XrXirCompileContext remaining=consumer_context_ephemeral((XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true});
         XrCompileResourceStats probe_baseline=consumer_context_stats(&remaining);
-        CHECK(xr_xir_compile_provenance_functions_match(&remaining, &source->module, &closed->module, &instance, NULL) ==
+        CHECK(xr_xir_compile_provenance_verify(&remaining, &closed->module, &instance, NULL, NULL, NULL) ==
             (!attack ? XR_XIR_OK : attack == 7 ? XR_XIR_BAD_TYPE : XR_XIR_BAD_STRUCTURE));
         consumer_context_ephemeral_free(&remaining,probe_baseline);CHECK(live == baseline);
         *module = old_module; *name = old_name; *field_name = old_field; *function_name = old_function;
@@ -603,7 +604,7 @@ static void provenance_declaration_attacks(void) {
         if (attack == 9) d->root_module = (d->root_module + 1) % d->module_count;
         XrXirCompileContext remaining=consumer_context_ephemeral((XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true});
         XrCompileResourceStats probe_baseline=consumer_context_stats(&remaining);
-        CHECK(xr_xir_compile_provenance_functions_match(&remaining, &source->module, &closed->module, &instance, NULL) ==
+        CHECK(xr_xir_compile_provenance_verify(&remaining, &closed->module, &instance, NULL, NULL, NULL) ==
             (!attack ? XR_XIR_OK : attack == 8 ? XR_XIR_BAD_TYPE : XR_XIR_BAD_STRUCTURE));
         consumer_context_ephemeral_free(&remaining,probe_baseline);CHECK(live == baseline);
         name[0] = saved_name; bytes[0] = saved_byte; *dependency = saved_dependency;
@@ -645,7 +646,7 @@ static void provenance_closure_attacks(void) {
         XrCompileResourceStats probe_baseline=consumer_context_stats(&remaining);
         instance.origins = attack == 4 ? origins + 1 : origins;
         instance.count = destination.function_count;
-        CHECK(xr_xir_compile_provenance_functions_match(&remaining, &source->module, &destination, &instance, NULL) == (attack ? XR_XIR_BAD_STRUCTURE : XR_XIR_OK));
+        CHECK(xr_xir_compile_provenance_verify(&remaining, &destination, &instance, NULL, NULL, NULL) == (attack ? XR_XIR_BAD_STRUCTURE : XR_XIR_OK));
         consumer_context_ephemeral_free(&remaining,probe_baseline);CHECK(live == baseline);
     }
     xr_xir_compile_artifact_free(closed);closed=NULL; xr_xir_compile_artifact_free(source);source=NULL; CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
@@ -676,7 +677,7 @@ static void specialization_correspondence_attacks(void) {
         if (attack == 5) op->targets[1] = 1;
         if (attack == 6) origins[1].function = 0;
         XrXirCompileContext remaining = consumer_context_default();
-        XrXirStatus status = xr_xir_compile_provenance_functions_match(&remaining, &source->module, module, &instance, NULL);
+        XrXirStatus status = xr_xir_compile_provenance_verify(&remaining, module, &instance, NULL, NULL, NULL);
         CHECK(status == (!attack ? XR_XIR_OK : attack == 2 ? XR_XIR_BAD_TYPE : XR_XIR_BAD_STRUCTURE));
         *op = saved; *operand = old_operand; *block = old_block; origins[1].function = 1;
     }
@@ -701,7 +702,7 @@ static void declaration_effect_owners(void) {
         CHECK(occupied == owner);
         XirEffectInput copy = {&checked->module, checked->construction, NULL};
         CHECK(xir_compile_verify_built_replay(suite_context, copy, owner, &diagnostic) == XR_XIR_OK);
-        CHECK(xr_xir_effects_read(owner, 0).status == XR_XIR_OK);
+        CHECK(xir_fixture_effect_read(suite_context, owner, 0).status == XR_XIR_OK);
         xr_xir_compile_effects_free(owner);
         if (declared) {
             XrXirDeclarations declarations = *built.declarations;

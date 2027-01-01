@@ -31,54 +31,6 @@ struct XrXirCellProvenance {
     uint64_t *class_dependencies;
 };
 
-static XrXirStatus cell_proof_storage_range(const XrXirCompileContext *context,
-    const void *memory,size_t count,size_t element,size_t alignment) {
-    if (!count) return XR_XIR_OK;
-    if ((uintptr_t)memory%alignment) return XR_XIR_BAD_STRUCTURE;
-    if (count>SIZE_MAX/element) return XR_XIR_BUDGET;
-    XrCompileResourceStatus status=xr_compile_resources_extent(context->resources,memory,count*element);
-    return status==XR_COMPILE_RESOURCE_OK?XR_XIR_OK:
-        XR_XIR_BAD_STRUCTURE;
-}
-#define CELL_STORAGE(pointer,count,type) do { \
-    XrXirStatus range_status=cell_proof_storage_range(context,pointer,count,sizeof(type),_Alignof(type)); \
-    if (range_status!=XR_XIR_OK) return range_status; \
-} while (0)
-XR_FUNC XrXirStatus xir_cell_provenance_storage(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof,uint32_t functions) {
-    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
-    CELL_STORAGE(proof,1,XrXirCellProvenance);
-    if (proof->resources!=context->resources || proof->function_count!=functions)
-        return XR_XIR_BAD_STRUCTURE;
-    CELL_STORAGE(proof->functions,functions,CellProofFunction);
-    CELL_STORAGE(proof->origins,proof->value_count,uint8_t);
-    CELL_STORAGE(proof->roles,proof->value_count,uint8_t);
-    CELL_STORAGE(proof->tracked,proof->value_count,uint8_t);
-    CELL_STORAGE(proof->value_functions,proof->value_count,uint32_t);
-    CELL_STORAGE(proof->scope_parameters,proof->scope_count,uint32_t);
-    CELL_STORAGE(proof->class_roots,proof->class_count,XrXirCellClassRoot);
-    CELL_STORAGE(proof->class_dependencies,proof->class_dependency_count,uint64_t);
-    size_t dependencies=0;
-    for (uint32_t f=0;f<functions;++f) {
-
-        const CellProofFunction *function=&proof->functions[f];
-        if (function->parameters>function->count || function->stored>function->count ||
-            function->begin>proof->value_count || function->stored>proof->value_count-function->begin ||
-            function->scope_begin>proof->scope_count || function->scopes>proof->scope_count-function->scope_begin ||
-            function->class_begin>proof->class_count || function->class_count>proof->class_count-function->class_begin ||
-            function->class_dependency_begin>proof->class_dependency_count ||
-            (function->class_words && function->stored>
-                (proof->class_dependency_count-function->class_dependency_begin)/function->class_words))
-            return XR_XIR_BAD_STRUCTURE;
-        if (function->words && function->stored>(SIZE_MAX-function->dependency_begin)/function->words)
-            return XR_XIR_BUDGET;
-        size_t end=function->dependency_begin+(size_t)function->stored*function->words;
-        if (end>dependencies) dependencies=end;
-    }
-    CELL_STORAGE(proof->dependencies,dependencies,uint64_t);
-    return XR_XIR_OK;
-}
-#undef CELL_STORAGE
 typedef struct CellProofEdge {
     uint32_t from, to, next, reverse;
     bool identity;
@@ -236,7 +188,6 @@ static bool cell_proof_inventory_begin(CellProofBuild *build) {
     return true;
 }
 
-
 static bool cell_proof_inventory_store(CellProofBuild *build,uint32_t f,uint32_t first,
     uint32_t count,XrXirType type,XrXirOp op) {
     const CellProofFunction *stored=&build->proof->functions[f];
@@ -304,8 +255,6 @@ static bool cell_proof_inventory_storage(CellProofBuild *build,uint64_t values) 
     }
     return true;
 }
-
-
 
 static bool cell_proof_inventory_run(CellProofBuild *build,const XrXirCellProofRunCursor *cursor,
     const XrXirCellProofBodyHead *head,const XrXirCellProofRun *run,bool *tracked) {
@@ -417,7 +366,6 @@ static bool cell_proof_inventory(CellProofBuild *build) {
     }
     return cell_proof_inventory_storage(build,values);
 }
-
 
 #include "xxir_cell_method_roles.inc.c"
 static bool cell_proof_role_opcode(XrXirOp op) {
@@ -1111,177 +1059,6 @@ static XrXirStatus cell_proof_derive(const XrXirCompileContext *context,
     else *output = build.proof;
     return build.status;
 }
-struct XrXirCellProofBuilder {
-    CellProofBuild build;
-    XrXirCellProofBodyRead body;
-    XrXirCellProofBodyHead head;
-    XrXirCellProofSpanCursor span;
-    uint64_t values,physical;
-    uint32_t function,value;
-    bool open,tracked;
-};
-XR_FUNC void xir_cell_proof_builder_free(XrXirCellProofBuilder *builder) {
-    if (!builder) return;
-    cell_proof_workspace_free(&builder->build);
-    xr_xir_compile_cell_provenance_free(builder->build.proof);
-    xr_compile_resources_free(builder);
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_begin(const XrXirCompileContext *context,
-    const XrXirCellProofBodyRead *body,XrXirCellProofBuilder **output) {
-    if (!cell_proof_body_valid(context,body) || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status=XR_XIR_OK;
-    XrXirCellProofBuilder *builder=xir_compile_calloc(context,1,sizeof(*builder),&status);
-    if (!builder) return status;
-
-    builder->body=*body;builder->build.context=context;builder->build.body=&builder->body;
-    builder->build.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
-    if (!cell_proof_inventory_begin(&builder->build)) {
-        status=builder->build.status;xir_cell_proof_builder_free(builder);return status;
-    }
-    *output=builder;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_head(XrXirCellProofBuilder *builder,
-    uint32_t f,const XrXirCellProofBodyHead *head) {
-    if (!builder) return XR_XIR_BAD_STRUCTURE;
-    CellProofBuild *build=&builder->build;
-    if (build->status!=XR_XIR_OK) return build->status;
-    if (!head || builder->open || f!=builder->function || f>=build->body->domain.function_count ||
-        (head->parameter_count && !head->parameters) || (head->operand_count && !head->operands)) {
-        cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);return build->status;
-    }
-    uint64_t count=(uint64_t)head->parameter_count+head->instruction_count;
-    if (count>UINT32_MAX || count>UINT32_MAX-builder->physical) {
-        cell_proof_error(build,f,UINT32_MAX,XR_XIR_BUDGET);return build->status;
-    }
-    if (!((build)->status == XR_XIR_OK)) return build->status;
-    if (builder->body.span) {
-        if (!((build)->status == XR_XIR_OK)) return build->status;
-        builder->span=(XrXirCellProofSpanCursor){.function=f};
-    }
-    builder->physical+=count;builder->head=*head;builder->value=0;
-    builder->open=true;builder->tracked=false;return XR_XIR_OK;
-}
-static XrXirStatus cell_proof_builder_begin_row(XrXirCellProofBuilder *builder,
-    uint32_t f,uint32_t value) {
-    if (!builder) return XR_XIR_BAD_STRUCTURE;
-    CellProofBuild *build=&builder->build;
-    if (build->status!=XR_XIR_OK) return build->status;
-    if (!builder->open || f!=builder->function || value!=builder->value) {
-        cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);return build->status;
-    }
-    if (!((build)->status == XR_XIR_OK)) return build->status;
-    return XR_XIR_OK;
-}
-/* Distinct real row kinds share range/type/op inventory without a caller
- * verified flag. Every new entry and kernel has at most six parameters. */
-XR_FUNC XrXirStatus xir_cell_proof_builder_parameter(XrXirCellProofBuilder *builder,
-    uint32_t f,uint32_t value,XrXirType type) {
-    XrXirStatus status=cell_proof_builder_begin_row(builder,f,value);
-    if (status!=XR_XIR_OK) return status;
-    CellProofBuild *build=&builder->build;
-    if (!cell_proof_inventory_parameter(build,f,&builder->head,value,type,&builder->tracked))
-        return build->status;
-    ++builder->value;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_instruction(XrXirCellProofBuilder *builder,
-    uint32_t f,uint32_t value,XrXirType type,XrXirOp opcode,XrXirType actual_type) {
-    XrXirStatus status=cell_proof_builder_begin_row(builder,f,value);
-    if (status!=XR_XIR_OK) return status;
-    CellProofBuild *build=&builder->build;
-    if (!cell_proof_inventory_value(build,f,&builder->head,value)) return build->status;
-    if (value<builder->head.parameter_count || actual_type!=type) {
-        cell_proof_error(build,f,value<builder->head.parameter_count?UINT32_MAX:
-            value-builder->head.parameter_count,XR_XIR_BAD_TYPE);return build->status;
-    }
-    uint32_t i=value-builder->head.parameter_count;
-    if (!cell_proof_inventory_instruction(build,f,i,type,opcode,&builder->tracked)) return build->status;
-    ++builder->value;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_span(XrXirCellProofBuilder *builder,
-    uint32_t f,uint32_t first,uint32_t count,const XrXirCellProofInstructionShape *source) {
-    if (!builder) return XR_XIR_BAD_STRUCTURE;
-    CellProofBuild *build=&builder->build;
-    if (build->status!=XR_XIR_OK) return build->status;
-    if (!builder->open || f!=builder->function || !source || !count || !builder->body.span ||
-        first>builder->head.instruction_count || count>builder->head.instruction_count-first ||
-        (uint64_t)builder->head.parameter_count+first!=builder->value ||
-        source->op<=XR_XIR_INVALID || source->op>=XR_XIR_OP_COUNT) {
-        cell_proof_error(build,f,first,XR_XIR_BAD_STRUCTURE);return build->status;
-    }
-    if (!((build)->status == XR_XIR_OK)) return build->status;
-    XrXirStatus status=builder->body.span(build->context,builder->body.owner,f,first,count,&builder->span);
-    if (status!=XR_XIR_OK) { cell_proof_error(build,f,first,status);return build->status; }
-    if (!((build)->status == XR_XIR_OK)) return build->status;
-    if (builder->span.shape.op!=source->op || builder->span.shape.type!=source->type ||
-        !xir_cell_proof_scalar_shape(builder->span.shape.op,builder->span.shape.type)) {
-        cell_proof_error(build,f,first,XR_XIR_BAD_TYPE);return build->status;
-    }
-    if (!cell_proof_inventory_instruction(build,f,first,builder->span.shape.type,
-        builder->span.shape.op,&builder->tracked)) return build->status;
-    builder->value+=count;return XR_XIR_OK;
-}
-static bool cell_proof_builder_span_end(XrXirCellProofBuilder *builder,uint32_t f) {
-    CellProofBuild *build=&builder->build;
-    if (!((build)->status == XR_XIR_OK)) return false;
-    XrXirCellProofBodyHead head={0};
-    XrXirStatus status=builder->body.head(build->context,builder->body.owner,f,&head);
-    if (status!=XR_XIR_OK) return cell_proof_error(build,f,UINT32_MAX,status);
-    if (!((build)->status == XR_XIR_OK)) return false;
-    if (head.parameter_count!=builder->head.parameter_count || head.result!=builder->head.result ||
-        head.instruction_count!=builder->head.instruction_count || head.operand_count!=builder->head.operand_count ||
-        (head.parameter_count && (!head.parameters || !builder->head.parameters)) ||
-        (head.operand_count && (!head.operands || !builder->head.operands)))
-        return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
-    for (uint32_t p=0;p<head.parameter_count;++p) {
-        if (!((build)->status == XR_XIR_OK)) return false;
-        if (head.parameters[p]!=builder->head.parameters[p]) return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_TYPE);
-    }
-    for (uint32_t a=0;a<head.operand_count;++a) {
-        if (!((build)->status == XR_XIR_OK)) return false;
-        if (head.operands[a]!=builder->head.operands[a]) return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
-    }
-    status=builder->body.span(build->context,builder->body.owner,f,head.instruction_count,0,&builder->span);
-    return status==XR_XIR_OK || cell_proof_error(build,f,UINT32_MAX,status);
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_function(XrXirCellProofBuilder *builder,uint32_t f) {
-    if (!builder) return XR_XIR_BAD_STRUCTURE;
-    CellProofBuild *build=&builder->build;
-    if (build->status!=XR_XIR_OK) return build->status;
-    uint64_t count=(uint64_t)builder->head.parameter_count+builder->head.instruction_count;
-    if (!builder->open || f!=builder->function || builder->value!=count) {
-        cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);return build->status;
-    }
-    if (builder->body.span) {
-        if (!((build)->status == XR_XIR_OK)) return build->status;
-        /* Only a successful numeric span advance needs the new prefix EOF
-         * check. A nonempty scalar function still completes its original
-         * full writer; an empty function has no scalar row to prove EOF. */
-        if ((!builder->head.instruction_count || builder->span.next) &&
-            !cell_proof_builder_span_end(builder,f)) return build->status;
-    }
-    if (builder->tracked && count>UINT32_MAX-builder->values) {
-        cell_proof_error(build,f,UINT32_MAX,XR_XIR_BUDGET);return build->status;
-    }
-    if (!((build)->status == XR_XIR_OK))
-        return build->status;
-    build->proof->functions[f]=(CellProofFunction){.begin=(uint32_t)builder->values,
-        .count=(uint32_t)count,.parameters=builder->head.parameter_count,
-        .stored=builder->tracked?(uint32_t)count:0,.role_calls=build->proof->functions[f].role_calls};
-    if (builder->tracked) builder->values+=count;
-    ++builder->function;builder->open=false;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_cell_proof_builder_finish(XrXirCellProofBuilder **input,
-    XrXirCellProvenance **output) {
-    if (!input || !*input || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    XrXirCellProofBuilder *builder=*input;CellProofBuild *build=&builder->build;
-    if (build->status==XR_XIR_OK && (builder->open ||
-        builder->function!=build->body->domain.function_count))
-        cell_proof_error(build,UINT32_MAX,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
-    if (build->status==XR_XIR_OK && cell_proof_inventory_storage(build,builder->values)) cell_proof_complete(build);
-    XrXirStatus status=build->status;
-    if (status==XR_XIR_OK) { *output=build->proof;build->proof=NULL; }
-    xir_cell_proof_builder_free(builder);*input=NULL;return status;
-}
 
 XR_FUNC XrXirStatus xr_xir_compile_cell_provenance_verified(const XrXirCompileContext *context,
     const XrXirModule *module,XrXirCellProvenance **output,XrXirDiagnostic *diagnostic) {
@@ -1289,27 +1066,6 @@ XR_FUNC XrXirStatus xr_xir_compile_cell_provenance_verified(const XrXirCompileCo
         (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
     XrXirCellProofBodyRead body=cell_proof_raw_body(context,module);
     return cell_proof_derive(context,&body,output,diagnostic);
-}
-XR_FUNC XrXirStatus xr_xir_compile_cell_provenance_body_matches(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof,const XrXirCellProofBodyRead *body,XrXirDiagnostic *diagnostic) {
-    if (!cell_proof_body_valid(context,body) || !proof || proof->resources!=context->resources)
-        return XR_XIR_BAD_STRUCTURE;
-    XrXirCellProvenance *fresh=NULL;XrXirDiagnostic location={0};
-    XrXirStatus status=cell_proof_derive(context,body,&fresh,&location);
-    if (status==XR_XIR_OK) status=xir_cell_provenance_storage(context,proof,body->domain.function_count);
-    if (status==XR_XIR_OK) status=xir_cell_provenance_storage(context,fresh,body->domain.function_count);
-    if (status==XR_XIR_OK) status=cell_proof_matches(proof,fresh);
-    xr_xir_compile_cell_provenance_free(fresh);
-    location.status=status;if (diagnostic) *diagnostic=location;
-    return status;
-}
-
-XR_FUNC XrXirStatus xir_cell_provenance_module_matches(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof,const XrXirModule *module,XrXirDiagnostic *diagnostic) {
-    if (!xir_compile_context_valid(context) || !module ||
-        (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
-    XrXirCellProofBodyRead body=cell_proof_raw_body(context,module);
-    return xr_xir_compile_cell_provenance_body_matches(context,proof,&body,diagnostic);
 }
 
 XR_FUNC uint32_t xr_xir_cell_provenance_origin(const XrXirCellProvenance *proof,
@@ -1325,88 +1081,4 @@ XR_FUNC XrXirCellProofRole xr_xir_cell_provenance_role(const XrXirCellProvenance
         return XR_XIR_CELL_PROOF_UNKNOWN;
     const CellProofFunction *f = &proof->functions[function];
     return f->stored ? (XrXirCellProofRole)proof->roles[f->begin+parameter] : XR_XIR_CELL_PROOF_UNKNOWN;
-}
-XR_FUNC XrXirStatus xr_xir_compile_cell_origin_view(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof, uint32_t function, uint32_t value, XrXirCellOriginView *output) {
-    if (!xir_compile_context_valid(context) || !proof || proof->resources != context->resources ||
-        !output || function >= proof->function_count ||
-        value >= proof->functions[function].count) return XR_XIR_BAD_STRUCTURE;
-
-    const CellProofFunction *f = &proof->functions[function]; uint32_t node = f->begin+value;
-    uint8_t origin = f->stored ? proof->origins[node] : 0;
-    uint32_t intrinsic = (origin & XR_XIR_CELL_ORIGIN_MODULE ? XR_XIR_CELL_ACCESS_ROOT : 0) |
-        (origin & (XR_XIR_CELL_ORIGIN_UNKNOWN | XR_XIR_CELL_ORIGIN_ROOT_UNRESOLVED) ?
-            XR_XIR_CELL_ACCESS_UNKNOWN : 0);
-    *output = (XrXirCellOriginView){intrinsic,
-        f->words ? proof->dependencies+f->dependency_begin+(size_t)value*f->words : NULL,
-        f->words,f->scopes ? proof->scope_parameters+f->scope_begin : NULL,f->scopes};
-    return XR_XIR_OK;
-}
-/* The legacy view remains conservative. Only the unique equation replay
- * may substitute every real Class subject and retain actual MODULE checks. */
-XR_FUNC XrXirStatus xr_xir_compile_cell_class_origin_view(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof,uint32_t function,uint32_t value,XrXirCellClassOriginView *output) {
-    if (!xir_compile_context_valid(context) || !proof || proof->resources!=context->resources ||
-        !output || function>=proof->function_count || value>=proof->functions[function].count ||
-        output->cells.intrinsic_mask || output->cells.dependencies || output->cells.word_count ||
-        output->cells.parameters || output->cells.parameter_count || output->residual_intrinsic_mask ||
-        output->dependencies || output->word_count || output->roots || output->root_count)
-        return XR_XIR_BAD_STRUCTURE;
-    const CellProofFunction *f=&proof->functions[function];
-
-    if (f->class_words!=f->class_count/64u+(f->class_count%64u!=0) ||
-        f->class_begin>proof->class_count || f->class_count>proof->class_count-f->class_begin ||
-        f->class_dependency_begin>proof->class_dependency_count ||
-        (f->class_words && f->stored>(proof->class_dependency_count-f->class_dependency_begin)/f->class_words) ||
-        (!!proof->class_roots!=!!proof->class_count) ||
-        (!!proof->class_dependencies!=!!proof->class_dependency_count) ||
-        (f->class_count && f->stored!=f->count)) return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t r=0;r<f->class_count;++r) {
-
-        XrXirCellClassRoot root=proof->class_roots[f->class_begin+r];
-        if (root.place<f->parameters || root.place>=f->count || root.value>=f->count ||
-            !(proof->tracked[f->begin+root.value]&4u) ||
-            (r && proof->class_roots[f->class_begin+r-1].place>=root.place))
-            return XR_XIR_BAD_STRUCTURE;
-    }
-    const uint64_t *row=f->class_words ? proof->class_dependencies+f->class_dependency_begin+
-        (size_t)value*f->class_words : NULL;
-    bool present=false;
-    for (uint32_t w=0;w<f->class_words;++w) {
-
-        if (w+1==f->class_words && f->class_count%64u &&
-            row[w]>>(f->class_count%64u)) return XR_XIR_BAD_STRUCTURE;
-        present|=row[w]!=0;
-    }
-    uint8_t origin=f->stored ? proof->origins[f->begin+value] : 0;
-    if (!!(origin&XR_XIR_CELL_ORIGIN_ROOT_UNRESOLVED)!=present) return XR_XIR_BAD_STRUCTURE;
-    XrXirCellClassOriginView view={0};
-    XrXirStatus status=xr_xir_compile_cell_origin_view(context,proof,function,value,&view.cells);
-    if (status!=XR_XIR_OK) return status;
-    view.residual_intrinsic_mask=(origin&XR_XIR_CELL_ORIGIN_MODULE ? XR_XIR_CELL_ACCESS_ROOT:0) |
-        (origin&XR_XIR_CELL_ORIGIN_UNKNOWN ? XR_XIR_CELL_ACCESS_UNKNOWN:0);
-    view.dependencies=row;view.word_count=f->class_words;
-    view.roots=f->class_count ? proof->class_roots+f->class_begin : NULL;view.root_count=f->class_count;
-
-    *output=view;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xr_xir_compile_cell_access(const XrXirCompileContext *context,
-    const XrXirCellProvenance *proof, const XrXirCellAccessRequest *request, uint32_t *output) {
-    if (!request || !output || !proof || request->function >= proof->function_count ||
-        (request->parameter_owners ? request->parameter_count != proof->functions[request->function].parameters :
-            request->parameter_count != 0)) return XR_XIR_BAD_STRUCTURE;
-    XrXirCellOriginView view = {0};
-    XrXirStatus status = xr_xir_compile_cell_origin_view(context,proof,request->function,request->value,&view);
-    if (status != XR_XIR_OK) return status;
-    uint32_t result = view.intrinsic_mask;
-    for (uint32_t b = 0; b < view.parameter_count; ++b) {
-
-        if (!(view.dependencies[b/64u] & (UINT64_C(1)<<(b%64u)))) continue;
-
-        uint8_t owner = request->parameter_owners ? request->parameter_owners[view.parameters[b]] : XR_XIR_CELL_ACCESS_UNKNOWN;
-        if (owner & ~(XR_XIR_CELL_ACCESS_ROOT | XR_XIR_CELL_ACCESS_UNKNOWN)) return XR_XIR_BAD_STRUCTURE;
-        result |= owner;
-    }
-    *output = result;
-    return XR_XIR_OK;
 }

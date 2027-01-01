@@ -552,8 +552,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
 
 XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output) {
     if (!input || !input->resources || !output || *output || !input->modules || !input->module_count ||
-        input->module_count >= UINT32_MAX / 2 || (input->outer_count && (!input->outer ||
-            input->reader >= input->module_count || !input->modules[input->reader].program)))
+        input->module_count >= UINT32_MAX / 2)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     for (uint32_t i = 0; i < input->module_count; ++i)
         if (input->modules[i].program && input->modules[i].program->type != AST_PROGRAM)

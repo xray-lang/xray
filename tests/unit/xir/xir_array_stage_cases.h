@@ -14,6 +14,7 @@
 #include "xir_construction_fixture.h"
 #include "xir_array_metadata_fixture.h"
 #include "xir/xxir_operand_roles.h"
+#include "xir_lower_fixture.h"
 
 static void array_stage_immutable_slot(XirArrayMetadataFixture *f) {
     XrXirType array = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -46,8 +47,8 @@ static void array_stage_layout(void) {
     XrXirArtifact *checked = NULL, *lowered = NULL;
     CHECK(xir_fixture_check(&stage_context, &f.module, &checked, NULL) == XR_XIR_OK);
     memset(&f, 0xCC, sizeof(f));
-    CHECK(xr_xir_compile_lower(checked, &fixture_target, NULL, &lowered, NULL) == XR_XIR_OK);
-    const XrXirFunctionLayout *layout = xr_xir_compile_artifact_layout(lowered, 1);
+    CHECK(xir_fixture_lower(checked, &fixture_target, NULL, &lowered, NULL) == XR_XIR_OK);
+    const XrXirFunctionLayout *layout = &lowered->layouts[1];
     const XrXirModule *module = xr_xir_compile_artifact_module(lowered);
     const XrXirFunction *function = &module->functions[1];
     CHECK(layout->slot_count == function->parameter_count + function->instruction_count);
@@ -80,13 +81,13 @@ static void array_stage_layout(void) {
     uint32_t *offsets = (uint32_t *) layout->offsets;
     uint32_t saved_place = offsets[5], saved_owned = layout->owned_offsets[0];
     offsets[5] = offsets[0];
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_BAD_LAYOUT);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_BAD_LAYOUT);
     offsets[5] = saved_place;
     uint32_t *owned = (uint32_t *) layout->owned_offsets;
     owned[0] = UINT32_MAX;
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_BAD_LAYOUT);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_BAD_LAYOUT);
     owned[0] = saved_owned;
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered); lowered = NULL;
     xr_xir_compile_artifact_free(checked);
 }

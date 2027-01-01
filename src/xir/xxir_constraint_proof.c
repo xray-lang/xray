@@ -171,7 +171,7 @@ static XrXirStatus constraint_atomic(const XrXirConstraintEnvironment *environme
     return (actual & required)==required ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 static XrXirStatus constraint_hashable(const XrXirConstraintEnvironment *environment,
-    XrXirType type, const XrXirCompileContext *work,XirReadScratch *read) {
+    XrXirType type, const XrXirCompileContext *work) {
     if (!(work)) return XR_XIR_BUDGET;
     if (xr_xir_key_type(environment->types,type)) return XR_XIR_OK;
     uint32_t id = (uint32_t)type;
@@ -185,7 +185,7 @@ static XrXirStatus constraint_hashable(const XrXirConstraintEnvironment *environ
     if(!environment->domain || environment->types!=environment->domain->types ||
         !environment->hashable_goals)return XR_XIR_BAD_TYPE;
     XirMetadataProofContext proof={environment->domain,environment->owner};
-    XrXirStatus status=xir_hashable_witness_read(work,&proof,type,read,environment->control);
+    XrXirStatus status=xir_hashable_witness_read(work,&proof,type,environment->control);
     return status==XR_XIR_OK?environment->hashable_goals(environment->hashable_owner,type):status;
 }
 /* For a template type, its JSON obligation is the conjunction of the
@@ -201,7 +201,6 @@ typedef struct JsonObligation {
 typedef struct JsonProof {
     const XrXirConstraintEnvironment *environment;
     const XrXirCompileContext *work;
-    XirReadScratch *read;
     uint32_t required;
     ConstraintWork budget;
     JsonObligation *nodes;
@@ -303,7 +302,7 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
         if (access == XIR_JSON_FIELD_DENY) return XR_XIR_UNSUPPORTED;
         if (declaration && member.resolved) {
             XirTypeMatchRead match = {types, types, instance->arguments, arity,
-                member.template_type, member.type, proof->read, false};
+                member.template_type, member.type, false};
             status = xir_type_match_read_metered(proof->work, &match,
                 proof->environment->control, NULL, NULL, &proof->budget.remaining);
             if (status != XR_XIR_OK) return status;
@@ -360,9 +359,9 @@ static XrXirStatus json_bound_parameter(const XrXirConstraintEnvironment *enviro
 }
 
 static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment, XrXirType type,
-    uint32_t required, const XrXirCompileContext *work, XirReadScratch *read) {
+    uint32_t required, const XrXirCompileContext *work) {
     if (!xir_compile_context_valid(work)) return XR_XIR_BAD_STRUCTURE;
-    JsonProof proof = {.environment=environment, .work=work, .read=read, .required=required,
+    JsonProof proof = {.environment=environment, .work=work, .required=required,
         .budget={work->limits.instructions, 0, environment->control}};
     XrXirStatus status = constraint_step(&proof.budget);
     if (status != XR_XIR_OK) return status;
@@ -382,13 +381,13 @@ static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment
         bytes += extra;
     }
     if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
-    proof.nodes = xir_read_scratch_alloc(work, read, (size_t)bytes, true, &status);
+    proof.nodes = xir_compile_calloc(work, 1, (size_t)bytes, &status);
     if (!proof.nodes) return status;
     uint64_t *words = (uint64_t *)(proof.nodes + types->count);
     for (uint32_t i = 0; i < types->count; ++i) {
         status = constraint_step(&proof.budget);
         if (status != XR_XIR_OK) {
-            xir_read_scratch_release(read, proof.nodes);
+            xr_compile_resources_free(proof.nodes);
             return status;
         }
         proof.nodes[i].span = types->nodes[i].parameter_span;
@@ -425,7 +424,7 @@ static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment
         if (root->parameters[p / 64] & (UINT64_C(1) << (p % 64)))
             status = json_bound_parameter(environment, p, required);
     }
-    xir_read_scratch_release(read, proof.nodes);
+    xr_compile_resources_free(proof.nodes);
     return status;
 }
 
@@ -475,15 +474,15 @@ static XrXirStatus constraint_copies(const XrXirConstraintEnvironment *environme
     return constraint_copyable(environment, type, &budget);
 }
 static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environment,
-    XrXirType type,uint32_t required,const XrXirCompileContext *work,XirReadScratch *read);
+    XrXirType type,uint32_t required,const XrXirCompileContext *work);
 #include "xxir_tuple_sendable.inc.c"
 static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environment,
-    XrXirType type, uint32_t required, const XrXirCompileContext *work,XirReadScratch *read) {
+    XrXirType type, uint32_t required, const XrXirCompileContext *work) {
     const XrXirTypes *types = environment->types;
     if (required & ~XR_XIR_CONSTRAINT_MASK) return XR_XIR_BAD_TYPE;
     uint32_t json = required & (XR_XIR_CONSTRAINT_JSON_ENCODABLE | XR_XIR_CONSTRAINT_JSON_DECODABLE);
     if (json) {
-        XrXirStatus status = constraint_json(environment, type, json, work, read);
+        XrXirStatus status = constraint_json(environment, type, json, work);
         if (status != XR_XIR_OK) return status;
         required &= ~json;
         if (!required) return XR_XIR_OK;
@@ -508,7 +507,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         if(required & ~XR_XIR_CONSTRAINT_SENDABLE)return XR_XIR_BAD_TYPE;
         if(!xr_xir_data_union_shape(types,type))return XR_XIR_BAD_TYPE;
         for(uint32_t p=0;p<expression->parameter_count;++p) {
-            XrXirStatus status=constraint_markers(environment,expression->parameters[p].type,required,work,read);
+            XrXirStatus status=constraint_markers(environment,expression->parameters[p].type,required,work);
             if(status!=XR_XIR_OK)return status;
         }
         return XR_XIR_OK;
@@ -518,13 +517,13 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         if (expression->parameter_count<2 || !expression->parameters) return XR_XIR_BAD_TYPE;
         for (uint32_t p=0;p<expression->parameter_count;++p) {
             XrXirStatus status=constraint_markers(environment,expression->parameters[p].type,
-                required|XR_XIR_CONSTRAINT_ERROR,work,read);
+                required|XR_XIR_CONSTRAINT_ERROR,work);
             if (status!=XR_XIR_OK) return status;
         }
         return XR_XIR_OK;
     }
     if (required & XR_XIR_CONSTRAINT_HASHABLE) {
-        XrXirStatus status = constraint_hashable(environment, type, work,read);
+        XrXirStatus status = constraint_hashable(environment, type, work);
         if (status != XR_XIR_OK) return status;
     }
     uint32_t atomic=required & (XR_XIR_CONSTRAINT_ATOMIC_VALUE | XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN);
@@ -565,7 +564,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
             return constraint_atomic(environment,node->element,XR_XIR_CONSTRAINT_ATOMIC_VALUE);
         if (node && (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_NOMINAL ||
                      node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET || node->kind == XR_XIR_TYPE_DATA_UNION))
-            return constraint_sendable_graph(environment,type,work,read);
+            return constraint_sendable_graph(environment,type,work);
         if (node && node->kind == XR_XIR_TYPE_FIXED_ARRAY) {
             /* Immutable fixed bytes inherit only their admitted scalar element's
              * transfer proof. A kind tag alone does not authenticate storage. */
@@ -655,7 +654,6 @@ typedef struct ConstraintProof {
     XirConstraintScratch local;
     XirConstraintScratch *scratch;
     bool borrowed_scratch;
-    XirReadScratch *read;
     XrXirCompileContext *budget;
     uint64_t nominal_work;
     XirStringableRead stringable;
@@ -679,7 +677,7 @@ static XrXirStatus proof_memory(ConstraintProof *proof, uint32_t capacity, uint3
         memory = memory->next;
     }
     if (!memory) {
-        memory = xir_read_scratch_alloc(proof->budget,proof->read,(size_t)bytes,false,&allocation_status);
+        memory = xir_compile_alloc(proof->budget, (size_t)bytes, &allocation_status);
         if (!memory) return allocation_status;
         memory->next = proof->scratch->memory; memory->capacity = capacity;
         memory->payload_capacity = payload;
@@ -700,14 +698,11 @@ static XrXirStatus proof_enqueue(ConstraintProof *proof, ConstraintObligation ta
     if (proof->last) proof->last->next = copy; else proof->first = copy;
     proof->last = copy; return XR_XIR_OK;
 }
-static void constraint_scratch_free(XirConstraintScratch *scratch,XirReadScratch *read) {
+XR_FUNC void xr_xir_constraint_scratch_free(XirConstraintScratch *scratch) {
     if (!scratch) return;
     while (scratch->memory) { ConstraintProofMemory *next = scratch->memory->next;
-        xir_read_scratch_release(read,scratch->memory); scratch->memory = next; }
+        xr_compile_resources_free(scratch->memory); scratch->memory = next; }
     *scratch=(XirConstraintScratch){0};
-}
-XR_FUNC void xr_xir_constraint_scratch_free(XirConstraintScratch *scratch) {
-    constraint_scratch_free(scratch,NULL);
 }
 static void proof_dispose(ConstraintProof *proof) {
     if (proof->borrowed_scratch) {
@@ -715,7 +710,7 @@ static void proof_dispose(ConstraintProof *proof) {
          * query. Owned bytes survive; every selected task is assigned afresh. */
         for (ConstraintProofMemory *m = proof->scratch->memory; m; m = m->next)
             m->claimed = false;
-    } else constraint_scratch_free(proof->scratch,proof->read);
+    } else xr_xir_constraint_scratch_free(proof->scratch);
     xr_xir_compile_interface_closure_free(proof->seed_closure);
 }
 static XrXirStatus proof_type(ConstraintProof *proof, XrXirType type) {
@@ -787,7 +782,7 @@ static XrXirStatus proof_hashable_goals(void *owner,XrXirType type) {
     ConstraintProof *proof=owner;
     XirMetadataProofContext context={proof->environment.domain,proof->environment.owner};
     XirHashableTargets targets={0};
-    XrXirStatus status=xir_hashable_witness_targets(proof->budget,&context,type,proof->read,
+    XrXirStatus status=xir_hashable_witness_targets(proof->budget,&context,type,
         proof->environment.control,&targets);
     for(uint32_t i=0;status==XR_XIR_OK && i<2;++i)
         status=proof_arguments(proof,proof->environment.domain,
@@ -826,18 +821,18 @@ static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
     } else if (node->kind == XR_XIR_TYPE_TASK || node->kind == XR_XIR_TYPE_ITERATOR) {
         uint32_t markers=XR_XIR_CONSTRAINT_ERROR |
             (node->kind==XR_XIR_TYPE_TASK ? XR_XIR_CONSTRAINT_SENDABLE : 0);
-        status = constraint_markers(&proof->environment,node->result,markers,proof->budget,proof->read);
+        status = constraint_markers(&proof->environment,node->result,markers,proof->budget);
         if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->result);
         if (status == XR_XIR_OK && node->kind == XR_XIR_TYPE_TASK)
             status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE,
-                proof->budget,proof->read);
+                proof->budget);
         if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->element);
     } else if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
         status = constraint_markers(&proof->environment, node->element, XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE,
-            proof->budget,proof->read);
+            proof->budget);
         if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
     } else if (node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) {
-        status = constraint_hashable(&proof->environment, node->element, proof->budget,proof->read);
+        status = constraint_hashable(&proof->environment, node->element, proof->budget);
         if (status == XR_XIR_OK) status = constraint_copies(&proof->environment, type, proof->budget);
         if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
         if (status == XR_XIR_OK && node->kind == XR_XIR_TYPE_MAP)
@@ -853,9 +848,9 @@ static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
         if (node->parameter_count && !node->parameters) return XR_XIR_BAD_STRUCTURE;
         if(node->kind==XR_XIR_TYPE_DATA_UNION && !xr_xir_data_union_shape(proof->environment.types,type))return XR_XIR_BAD_TYPE;
         if (node->kind == XR_XIR_TYPE_UNION)
-            status=constraint_markers(&proof->environment,type,XR_XIR_CONSTRAINT_ERROR,proof->budget,proof->read);
+            status=constraint_markers(&proof->environment,type,XR_XIR_CONSTRAINT_ERROR,proof->budget);
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
-            status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_ERROR,proof->budget,proof->read);
+            status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_ERROR,proof->budget);
             if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->element);
             if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->result);
         }
@@ -874,7 +869,7 @@ static XrXirStatus proof_match(ConstraintProof *proof, const ConstraintObligatio
     const XrXirTypes *to = xr_xir_interface_closure_types(closure);
     for (uint32_t a = 0; a < fact->argument_count; ++a) {
         XirTypeMatchRead match = {from,to,task->arguments,task->argument_count,
-            required->arguments[a],fact->arguments[a],proof->read,false};
+            required->arguments[a],fact->arguments[a], false};
         XrXirStatus status = from && to && from->nominals != to->nominals ?
             xir_type_match_read_identities(proof->budget,&match,proof->environment.control,&proof->nominal_work) :
             xir_type_match_read(proof->budget,&match);
@@ -901,7 +896,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     uint64_t bytes = (uint64_t)count * sizeof(XrXirInterfaceApplication);
     if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
 
-    XrXirInterfaceApplication *roots = xir_read_scratch_alloc(proof->budget,proof->read,(size_t)bytes,false,&allocation_status);
+    XrXirInterfaceApplication *roots = xir_compile_alloc(proof->budget, (size_t)bytes, &allocation_status);
     if (!roots) {  return allocation_status; }
     uint32_t at = 0;
     for (uint32_t i = 0; i < table->count; ++i)
@@ -909,9 +904,9 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
             roots[at++] = table->records[i].application;
     XrXirInterfaceClosureRequest request = {task->declaration_domain->types,proof->environment.types,
         roots,count,node->nominal.arguments,node->nominal.argument_count,proof->environment.parameter_count};
-    status = xir_interface_closure_read_substitute(proof->budget, &request, output,proof->read);
+    status = xr_xir_compile_interface_closure_substitute(proof->budget, &request, output);
 
-    xir_read_scratch_release(proof->read,roots);
+    xr_compile_resources_free(roots);
     if (status == XR_XIR_OK) status = proof_nominal(proof,task->declaration_domain,node);
     return status;
 }
@@ -927,14 +922,14 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
     if (compared && (compared->kind == XR_XIR_TYPE_NOMINAL || compared->kind == XR_XIR_TYPE_TUPLE ||
             (comparison == XR_XIR_CONSTRAINT_EQUAL &&
             (compared->kind == XR_XIR_TYPE_ARRAY || compared->kind == XR_XIR_TYPE_NULLABLE)))) {
-        status = constraint_markers(&proof->environment, task->subject, comparison, proof->budget, proof->read);
+        status = constraint_markers(&proof->environment, task->subject, comparison, proof->budget);
         if (status == XR_XIR_BAD_TYPE)
             status = proof_comparison_rows(proof, task, comparison & XR_XIR_CONSTRAINT_COMPARABLE ?
                 XR_XIR_CONSTRAINT_COMPARABLE : XR_XIR_CONSTRAINT_EQUAL);
         if (status != XR_XIR_OK) return status;
         markers &= ~comparison;
     }
-    status = constraint_markers(&proof->environment,task->subject,markers,proof->budget,proof->read);
+    status = constraint_markers(&proof->environment,task->subject,markers,proof->budget);
     if (status != XR_XIR_OK || !task->requirement.interface_count) return status;
     /* A type parameter has only the bounds that it declares. */
     const bool closed = !xr_xir_type_is_parameter(task->subject);
@@ -962,7 +957,7 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
         if (status == XR_XIR_OK) {
             XrXirInterfaceClosureRoots roots = {proof->environment.types ? proof->environment.types->interfaces : NULL,
                 proof->environment.types,facts->interfaces,facts->interface_count,proof->environment.parameter_count};
-            status = xir_interface_closure_read_build(proof->budget, &roots, &closure,proof->read);
+            status = xr_xir_compile_interface_closure_build(proof->budget, &roots, &closure);
 
         }
     } else {
@@ -1023,7 +1018,7 @@ static XrXirStatus proof_conformance_seed(ConstraintProof *proof) {
         identity->member_access != XR_XIR_MEMBER_PUBLIC || 
         (module->generics ? module->generics[binding->function].parameter_count : 0) != count) return XR_XIR_BAD_TYPE;
     XrXirInterfaceClosureRoots roots = {interfaces,module->types,&binding->requirement,1,nominal->parameter_count};
-    XrXirStatus status = xir_interface_closure_read_build(proof->budget, &roots, &proof->seed_closure,proof->read);
+    XrXirStatus status = xr_xir_compile_interface_closure_build(proof->budget, &roots, &proof->seed_closure);
     if (status != XR_XIR_OK) return status;
     const XrXirInterfaceRequirement *required = NULL;
     for (uint32_t r = 0; r < xr_xir_interface_closure_requirement_count(proof->seed_closure); ++r) {
@@ -1040,9 +1035,9 @@ static XrXirStatus proof_conformance_seed(ConstraintProof *proof) {
         .domain=module,.owner=owner};
     return XR_XIR_OK;
 }
-static XrXirStatus proof_begin(ConstraintProof *proof, const XirMetadataProofContext *context, XrXirCompileContext *budget, XirConstraintScratch *scratch,XirReadScratch *read) {
+static XrXirStatus proof_begin(ConstraintProof *proof, const XirMetadataProofContext *context, XrXirCompileContext *budget, XirConstraintScratch *scratch) {
     if (!context || !budget) return XR_XIR_BAD_STRUCTURE;
-    *proof = (ConstraintProof){0}; proof->context = context; proof->budget = budget;proof->read=read;
+    *proof = (ConstraintProof){0}; proof->context = context; proof->budget = budget;
     proof->nominal_work = budget->limits.instructions;
     proof->stringable=xir_stringable_read(NULL);
     proof->local.resources = budget->resources;
@@ -1110,7 +1105,7 @@ static XrXirStatus proof_argument_selection(const XrXirCompileContext *compile_c
         return status == XR_XIR_OK && formal.parameter_count ? XR_XIR_BAD_STRUCTURE : status;
     }
     ConstraintProof proof = {0};
-    XrXirStatus status = proof_begin(&proof,context,budget,NULL,NULL);
+    XrXirStatus status = proof_begin(&proof,context,budget,NULL);
     proof.stringable=xir_stringable_read(control);
     proof.environment.control=control;
     if (status==XR_XIR_OK) status=proof.stringable.status;
@@ -1145,7 +1140,7 @@ XR_FUNC XrXirStatus xir_metadata_type_use_verify_scratch(const XrXirCompileConte
         scratch->resources != compile_context->resources) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
-    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,scratch,NULL);
+    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,scratch);
     if (status == XR_XIR_OK) status = proof_type(&proof,type);
     return proof_run(&proof,status);
 }
@@ -1161,18 +1156,18 @@ static XrXirStatus metadata_type_storage_prove(const XrXirCompileContext *compil
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
     ConstraintProof proof = {0};
-    XrXirStatus status = proof_begin(&proof,context,budget,NULL,NULL);
+    XrXirStatus status = proof_begin(&proof,context,budget,NULL);
     if (status == XR_XIR_OK && (type == XR_XIR_NEVER || !xr_xir_constraint_argument_shape(proof.environment.types,type,
         proof.environment.parameter_count))) status = XR_XIR_BAD_TYPE;
     if (status == XR_XIR_OK) status = proof_type(&proof,type);
     return proof_run(&proof,status);
 }
-static XrXirStatus metadata_markers_run(const XrXirCompileContext *compile_context, const XirMetadataProofContext *context, XrXirType type, uint32_t markers,XirConstraintScratch *scratch,XirReadScratch *read,XrCompileRequestControl *control) {
+static XrXirStatus metadata_markers_run(const XrXirCompileContext *compile_context, const XirMetadataProofContext *context, XrXirType type, uint32_t markers,XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus polled=xir_receive_poll(control);if(polled!=XR_XIR_OK)return polled;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
-    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,scratch,read);
+    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,NULL);
     proof.environment.control=control;
     proof.stringable=xir_stringable_read(control);
     if(status==XR_XIR_OK)status=proof.stringable.status;
@@ -1180,54 +1175,15 @@ static XrXirStatus metadata_markers_run(const XrXirCompileContext *compile_conte
     if (type != XR_XIR_UNIT && !xr_xir_constraint_argument_shape(proof.environment.types,type,proof.environment.parameter_count))
         return proof_run(&proof,XR_XIR_BAD_TYPE);
     status = proof_type(&proof,type);
-    if (status == XR_XIR_OK) status = constraint_markers(&proof.environment,type,markers,budget,proof.read);
+    if (status == XR_XIR_OK) status = constraint_markers(&proof.environment,type,markers,budget);
     return proof_run(&proof,status);
-}
-XR_FUNC XrXirStatus xir_metadata_type_markers_prove(const XrXirCompileContext *context,
-    const XirMetadataProofContext *proof,XrXirType type,uint32_t markers) {
-    return metadata_markers_run(context,proof,type,markers,NULL,NULL,NULL);
-}
-XR_FUNC XrXirStatus xir_metadata_type_markers_read(const XrXirCompileContext *context,
-    const XirMetadataProofContext *proof,XrXirType type,uint32_t markers,XirReadScratch *memory) {
-    if(!xir_compile_context_valid(context) || !memory || memory->resources!=context->resources)
-        return XR_XIR_BAD_STRUCTURE;
-    XirConstraintScratch scratch={context->resources,NULL};
-    XrXirStatus status=metadata_markers_run(context,proof,type,markers,&scratch,memory,NULL);
-    constraint_scratch_free(&scratch,memory);return status;
-}
-XR_FUNC XrXirStatus xir_compile_enum_sendable_flags(const XrXirCompileContext *context,
-    const XrXirTypes *types,uint8_t *output,uint32_t count) {
-    if (!xir_compile_context_valid(context) || count!=(types?types->count:0) ||
-        (count && (!types->nodes || !output))) return XR_XIR_BAD_STRUCTURE;
-    const XirMetadataDomain domain={.types=types};
-    const XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_CLOSED,0,0}};
-    XirReadScratch memory={context->resources,NULL,0};
-    XrXirStatus status=XR_XIR_OK;
-    for (uint32_t i=0;i<count && status==XR_XIR_OK;++i) {
-        output[i]=0;
-        XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i);
-        if (!xr_xir_type_is_enum(types,type)) continue;
-        for (;;) {
-            status=xir_read_scratch_begin(context,&memory);
-            if (status!=XR_XIR_OK) break;
-            status=xir_metadata_type_markers_read(context,&proof,type,
-                XR_XIR_CONSTRAINT_SENDABLE,&memory);
-            if (status!=XR_XIR_BUDGET || !memory.required) break;
-            status=xir_read_scratch_grow(context,&memory);
-            if (status!=XR_XIR_OK) break;
-        }
-        if (status==XR_XIR_OK) output[i]=1;
-        else if (status==XR_XIR_BAD_TYPE) status=XR_XIR_OK;
-    }
-    xir_read_scratch_free(&memory);
-    return status;
 }
 static XrXirStatus metadata_interface_prove(const XrXirCompileContext *compile_context, const XirMetadataProofContext *context, const XirMetadataDomain *declaration_domain, XrXirType subject, XrXirInterfaceApplication application) {
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
-    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,NULL,NULL);
+    ConstraintProof proof = {0}; XrXirStatus status = proof_begin(&proof,context,budget,NULL);
     if (status != XR_XIR_OK || !declaration_domain)
         return proof_run(&proof,status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : status);
     uint32_t count = proof.environment.parameter_count;
@@ -1347,7 +1303,7 @@ XR_FUNC XrXirStatus xir_compile_type_markers_prove_controlled(const XrXirCompile
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XirMetadataDomain domain={0};
     XirMetadataProofContext proof=xir_metadata_context_from_raw(context,&domain);
-    return metadata_markers_run(compile_context,context ? &proof : NULL,type,markers,NULL,NULL,control);
+    return metadata_markers_run(compile_context,context ? &proof : NULL,type,markers,control);
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_markers_prove(const XrXirCompileContext *compile_context,
     const XrXirProofContext *context,XrXirType type,uint32_t markers) {

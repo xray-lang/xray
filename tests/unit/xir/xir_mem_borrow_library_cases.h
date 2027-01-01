@@ -11,11 +11,13 @@
  *   no disk locator or independent import name and carry no extra permission.
  */
 #include "xir/xxir_library_catalog.h"
+#include "xir_overlay_fixture.h"
 #include "xir/xxir_generic.h"
 #include "base/xsha256.h"
 #include "base/xio_policy.h"
 #include "module/xmodule_graph.h"
 #include "os/os_fs.h"
+#include "xir_lower_fixture.h"
 static void mem_library_graph_rejections(const XrXirCompileContext *context,
     XrCompilerSession *session,const char *root,const XrXirLibraryCatalog *catalog,const XrXirArtifact *foreign) {
     size_t count=0;const XrModuleResourceBinding *resources=xr_xir_compile_library_catalog_resources_v2(catalog,&count);
@@ -119,10 +121,10 @@ static void mem_library_case(const XrXirCompileContext *context,const char *stdl
     }
     xr_xir_compile_library_catalog_free(catalog);xr_compile_session_free(session);
     if (!assertions) {
-        XrXirArtifact *closed=NULL,*lowered=NULL;CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+        XrXirArtifact *closed=NULL,*lowered=NULL;CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);
         CHECK(xr_xir_compile_specialize(result.checked,&closed,NULL,NULL)==XR_XIR_OK);
         XrXirTarget target=XR_XIR_HOST_TARGET;
-        CHECK(xr_xir_compile_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);
+        CHECK(xir_fixture_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);
         xr_xir_compile_source_result_free(&result);xr_xir_compile_artifact_free(closed);xr_xir_compile_artifact_free(lowered);
     }
     xr_compile_resources_free(root);CHECK(held(context->resources)==baseline);
@@ -175,7 +177,7 @@ static void mem_direct_built_rejections(const XrXirCompileContext *context,const
         functions[targets[k]]=*body;functions[targets[k]].instructions=direct;functions[targets[k]].instruction_count=3;
         functions[targets[k]].operands=direct_operands;functions[targets[k]].operand_count=1;functions[targets[k]].blocks=&block;
         XrXirModule built=*original;built.stage=XR_XIR_BUILT;built.provenance=NULL;built.functions=functions;
-        XrXirArtifact *output=NULL;CHECK(xr_xir_compile_check_v2(context,&built,construction,&output,NULL)==XR_XIR_OK&&output);
+        XrXirArtifact *output=NULL;CHECK(xir_check(context,&built,construction,&output,NULL, NULL)==XR_XIR_OK&&output);
         xr_xir_compile_artifact_free(output);output=NULL;
         XrXirInstruction effects[]={
             {.op=XR_XIR_CLASS_GET,.type=XR_XIR_BUFFER_STORAGE,.args={0}},
@@ -186,7 +188,7 @@ static void mem_direct_built_rejections(const XrXirCompileContext *context,const
         uint32_t effect_operands[]={1,2,1};block.count=5;
         functions[targets[k]].instructions=effects;functions[targets[k]].instruction_count=5;
         functions[targets[k]].operands=effect_operands;functions[targets[k]].operand_count=3;
-        CHECK(xr_xir_compile_check_v2(context,&built,construction,&output,NULL)!=XR_XIR_OK&&!output);
+        CHECK(xir_check(context,&built,construction,&output,NULL, NULL)!=XR_XIR_OK&&!output);
         if (k==2) {
             XrXirInstruction stores[]={direct[0],direct[1],
                 {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=0},
@@ -197,7 +199,7 @@ static void mem_direct_built_rejections(const XrXirCompileContext *context,const
             uint32_t store_operands[]={1,2,3,4,1};block.count=7;
             functions[targets[k]].instructions=stores;functions[targets[k]].instruction_count=7;
             functions[targets[k]].operands=store_operands;functions[targets[k]].operand_count=5;
-            CHECK(xr_xir_compile_check_v2(context,&built,construction,&output,NULL)!=XR_XIR_OK&&!output);
+            CHECK(xir_check(context,&built,construction,&output,NULL, NULL)!=XR_XIR_OK&&!output);
         }
         functions[targets[k]]=*body;
     }
@@ -231,7 +233,7 @@ static void mem_direct_source_rejections(const XrXirCompileContext *context,cons
         XrXirSourceRequest request={session,entry,&authority,context,stdroot,NULL,XR_XIR_PROGRAM,NULL, XR_XIR_HOST_TARGET};
         XrModuleOverlayInput overlays[]={{authority,"direct-body.xr",entry,main_text[k],strlen(main_text[k])},
             {{XR_MODULE_IDENTITY_STDLIB,"mem",stdroot},"mem/mem.xr",path,candidate,length}};
-        XrXirSourceResult result={0};CHECK(xr_xir_compile_source_check_overlay(&request,overlays,2,&result,NULL,NULL)!=XR_XIR_OK&&!result.checked&&!result.snapshot);
+        XrXirSourceResult result={0};CHECK(xir_fixture_overlay_check(&request,overlays,2,&result,NULL)!=XR_XIR_OK&&!result.checked&&!result.snapshot);
         xr_xir_compile_source_result_free(&result);xr_compile_session_free(session);xr_compile_resources_free(candidate);
     }
     xr_compile_resources_free(original);xr_compile_resources_free(root);xr_compile_resources_free(stdroot);

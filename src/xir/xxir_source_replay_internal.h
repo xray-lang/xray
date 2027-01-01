@@ -14,9 +14,6 @@
 #ifndef XXIR_SOURCE_REPLAY_INTERNAL_H
 #define XXIR_SOURCE_REPLAY_INTERNAL_H
 #include "xxir_internal.h"
-XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects(const XrXirCompileContext *context,
-    const XrXirModule *source,const XrXirConstruction *construction,
-    const XrXirEffects *effects,XrXirDiagnostic *diagnostic);
 XR_FUNC XrXirStatus xir_artifact_verify_raw_source_effects(const XrXirArtifact *artifact,
     XrXirEffects **output,XrXirDiagnostic *diagnostic,XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_effects_raw_source_terminal_input(const XrXirCompileContext *context,

@@ -31,7 +31,7 @@ static void spec_cleanup(XrModuleSpec *spec) {
     xr_compile_resources_free(spec->source_path); xr_compile_resources_free((char *)spec->authority.namespace_id);
     xr_compile_resources_free(spec->source_text);
     xr_compile_resources_free((char *)spec->authority.physical_root); xr_compile_resources_free(spec->dep_indices);
-    if (spec->ast && !spec->ast_borrowed) xr_program_destroy(spec->ast);
+    if (spec->ast) xr_program_destroy(spec->ast);
     xr_hashmap_owned_free(spec->export_symbols); *spec = (XrModuleSpec){0};
 }
 XR_FUNC void xr_compile_module_graph_free(XrModuleGraph *graph) {
@@ -227,7 +227,6 @@ typedef struct GraphSourceRoot {
     XrModuleKind kind;
     const XrModuleIdentityAuthority *authority;
     const char *source;
-    AstNode *ast;
     const XrStdlibLogicalSource *embedded;
     const XrModuleWritten *written;
 } GraphSourceRoot;
@@ -401,19 +400,6 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             if (spec->status < XR_MODSPEC_RESOLVED) graph_checked_imports(work,graph,index);
             continue;
         }
-        if (index == entry && root->ast) {
-            if(root->source) {
-                size_t length=0;char *owned=graph_source_copy(work,graph,root->source,&length);
-                if(work->status!=XR_MODULE_OK)break;
-                xr_compile_resources_free(spec->source_text);spec->source_text=owned;
-                spec->source_length=length;
-                xr_module_source_fingerprint(root->source,&spec->source_content_fingerprint);
-            }
-            spec->ast = root->ast; spec->ast_borrowed = true;
-            spec->status = XR_MODSPEC_PARSED;
-            graph_imports(work,graph,index,root->ast,&failed);
-            continue;
-        }
         const XrStdlibLogicalSource *embedded = index == entry ? root->embedded : NULL;
         const char *text = embedded ? embedded->text : root->source;
         bool supplied = index == entry && text;
@@ -516,7 +502,7 @@ static XrModuleStatus graph_include_path(XrModuleGraph *graph, const char *path,
     if (work.status == XR_MODULE_OK) module_io(&work,xr_realpath_owned(&policy,path,&absolute));
     if (work.status == XR_MODULE_OK) module_status(&work,xr_compile_module_identity_from_source(graph->resources,authority,absolute,&identity,&logical));
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL,NULL,NULL}; graph_expand(&work,graph,&root);
+        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL,NULL}; graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(absolute); xr_compile_resources_free(identity); xr_compile_resources_free(logical);
     return graph_result(&work,graph,error);
@@ -536,11 +522,10 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_build_source(XrModuleGraph *graph
     if (!authority || authority->kind != XR_MODULE_IDENTITY_MEMORY) return XR_MODULE_INVALID;
     return xr_compile_module_graph_build_logical_source(graph,authority,NULL,NULL,source,error);
 }
-typedef struct GraphLogicalInput { const char *source; AstNode *ast; } GraphLogicalInput;
 static XrModuleStatus graph_include_logical_input(XrModuleGraph *graph,
     const XrModuleIdentityAuthority *authority, const char *logical, const char *path,
-    GraphLogicalInput input, char **error) {
-    if ((!input.source && !input.ast) || !authority) return XR_MODULE_INVALID;
+    const char *source, char **error) {
+    if (!source || !authority) return XR_MODULE_INVALID;
     ModuleWork work = {graph->resources,graph->resolution_status};
     char *identity = NULL, *physical = NULL, *physical_logical = NULL;
     if (work.status == XR_MODULE_OK) module_status(&work,xr_compile_module_identity_from_logical(graph->resources,authority,logical,&identity));
@@ -552,7 +537,7 @@ static XrModuleStatus graph_include_logical_input(XrModuleGraph *graph,
         } else if (authority->kind != XR_MODULE_IDENTITY_STDLIB) module_status(&work,XR_MODULE_INVALID);
     }
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,input.source,input.ast,NULL,NULL};
+        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,source,NULL,NULL};
         graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(identity); xr_compile_resources_free(physical); xr_compile_resources_free(physical_logical);
@@ -561,33 +546,12 @@ static XrModuleStatus graph_include_logical_input(XrModuleGraph *graph,
 XR_FUNC XrModuleStatus xr_compile_module_graph_build_logical_source(XrModuleGraph *graph,
     const XrModuleIdentityAuthority *authority, const char *logical, const char *path, const char *source, char **error) {
     if (!graph || !graph->resources || graph->spec_count) return XR_MODULE_INVALID;
-    return graph_include_logical_input(graph,authority,logical,path,(GraphLogicalInput){source,NULL},error);
-}
-XR_FUNC XrCompileState *xr_module_source_ast_state(const AstNode *program) {
-    return xr_compiler_arena_compile_state(program->as.program.arena);
-}
-XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
-    const XrModuleSourceAstInput *input, char **error) {
-    if (!graph || !graph->resources || graph->spec_count || !input || !input->program ||
-        input->program->type != AST_PROGRAM || !input->program->as.program.owns_arena ||
-        input->program->as.program.count < 0 ||
-        input->program->as.program.capacity < input->program->as.program.count ||
-        (input->program->as.program.count && !input->program->as.program.statements)) return XR_MODULE_INVALID;
-    XrCompileState *state = xr_module_source_ast_state(input->program);
-    if (!state || (state != xr_compile_session_compile_state(graph->compiler_session) &&
-        xr_compile_state_has_sessions(state))) return XR_MODULE_INVALID;
-    /* The caller pins detached input syntax through this synchronous build.
-     * The graph borrows it and owns all newly resolved modules independently. */
-    XrCompileResourceStatus status = xr_compiler_arena_capture_status(input->program->as.program.arena,state);
-    if (status != XR_COMPILE_RESOURCE_OK) return graph_failure(graph,xr_module_status_from_resource(status));
-    if (graph->resolver->overlay) return XR_MODULE_INVALID;
-    return graph_include_logical_input(graph,input->authority,input->logical_path,input->source_path,
-        (GraphLogicalInput){input->source,input->program},error);
+    return graph_include_logical_input(graph,authority,logical,path,source,error);
 }
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_logical_source(XrModuleGraph *graph,
     const XrModuleIdentityAuthority *authority, const char *logical, const char *path, const char *source, char **error) {
     if (!graph || !graph->resources || graph->entry_index < 0) return XR_MODULE_INVALID;
-    return graph_include_logical_input(graph,authority,logical,path,(GraphLogicalInput){source,NULL},error);
+    return graph_include_logical_input(graph,authority,logical,path,source,error);
 }
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_written(XrModuleGraph *graph,
     const XrModuleWritten *written, int *output, char **error) {
@@ -631,7 +595,7 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGra
         module_status(&work, xr_compile_module_resolver_stdlib_source(graph->resolver, owner, logical, &id));
     if (work.status == XR_MODULE_OK) {
         const XrStdlibLogicalSource *embedded = id.source_path ? NULL : xr_get_embedded_stdlib_source(logical);
-        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, NULL, NULL, embedded, NULL};
+        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, NULL, embedded, NULL};
         if (!id.source_path && !embedded) module_status(&work, XR_MODULE_INVALID);
         else graph_expand(&work, graph, &root);
     }

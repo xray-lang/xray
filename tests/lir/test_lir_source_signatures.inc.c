@@ -7,6 +7,7 @@
  *
  * test_lir_source_signatures.inc.c - Declared signatures and the modules affected by their changes
  */
+#include "../unit/xir/xir_overlay_fixture.h"
 /* Compare caller-visible declarations, including changes that preserve
  * the representation of every value passed to the function. */
 typedef struct SignatureProbe {
@@ -355,7 +356,7 @@ static void module_generic_inputs(const XrXirSourceRequest *request, XrModuleOve
         leaf.text = source;
         leaf.length = (size_t)n;
         XrXirSourceResult accepted = {0};
-        XIR_OK(xr_xir_compile_source_check_overlay(request, &leaf, 1, &accepted, NULL, NULL));
+        XIR_OK(xir_fixture_overlay_check(request, &leaf, 1, &accepted, NULL));
         xr_xir_compile_source_result_free(&accepted);
         memcpy(out, seen[BASE], sizeof(out));
         CHECK(xir_source_module_inputs(request, &leaf, 1, order, 3, out, NULL) == XR_XIR_UNSUPPORTED);
@@ -937,7 +938,7 @@ static void module_json_inputs(const XrXirSourceRequest *request, const char *co
     edits[0].length = strlen(edits[0].text);
     XrXirSourceDiagnostic checked = {0}, diagnostic = {0};
     XrXirSourceResult result = {0};
-    CHECK(xr_xir_compile_source_check_overlay(request, edits, 3, &result, &checked, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(xir_fixture_overlay_check(request, edits, 3, &result, &checked) == XR_XIR_UNSUPPORTED);
     xr_xir_compile_source_result_free(&result);
     CHECK(!strcmp(checked.message, "E0358: this type argument does not satisfy the constraint of its parameter: "
         "JSON encoding of private fields requires @derive(JSON)"));

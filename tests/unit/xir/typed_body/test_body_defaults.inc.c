@@ -34,20 +34,20 @@ static void default_receivers(void) {
     input.kind=XR_XIR_TYPED_CALL_FINAL;input.default_function=1;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&input,NULL,&use,&action)==XR_XIR_BAD_STRUCTURE&&use.index==123);
     input.default_function=0;
-    CHECK(!xr_xir_typed_body_use_count(body)&&xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&
+    CHECK(!use_count(body)&&xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&
         after.held_bytes==before.held_bytes&&physical_live==live&&physical_bytes==bytes);
     /* The vector allocation and the following use-table growth are distinct
      * rollback boundaries, each with no published use or retained staging. */
     physical_fail=physical_attempts;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&input,NULL,&use,&action)==XR_XIR_OUT_OF_MEMORY);physical_fail=SIZE_MAX;
-    CHECK(use.owner==sentinel.owner&&use.index==sentinel.index&&!xr_xir_typed_body_use_count(body));
+    CHECK(use.owner==sentinel.owner&&use.index==sentinel.index&&!use_count(body));
     physical_fail=physical_attempts+1;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&input,NULL,&use,&action)==XR_XIR_OUT_OF_MEMORY);physical_fail=SIZE_MAX;
-    CHECK(use.index==sentinel.index&&!xr_xir_typed_body_use_count(body));
+    CHECK(use.index==sentinel.index&&!use_count(body));
     DefaultCancel cancellation={resources,before.held_bytes};XrCompileRequestOptions options={.cancel_poll=default_cancel_staged,.cancel_context=&cancellation};
     XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_typed_body_call_argument(body,signature,&input,&control,&use,&action)==XR_XIR_CANCELLED);
-    CHECK(use.index==sentinel.index&&!xr_xir_typed_body_use_count(body)&&physical_live==live&&physical_bytes==bytes);
+    CHECK(use.index==sentinel.index&&!use_count(body)&&physical_live==live&&physical_bytes==bytes);
     CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
     input.default_conversion=XR_XIR_INVALID;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&input,NULL,&use,&action)==XR_XIR_BAD_STRUCTURE);

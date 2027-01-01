@@ -98,8 +98,8 @@ static void tuple_receivers(void) {
     control=(XrCompileRequestControl){0};options=(XrCompileRequestOptions){0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_xir_typed_body_tuple_receive(other,&types,pair,&control,&output,NULL)==XR_XIR_OK);
-    uint32_t count=xr_xir_typed_body_use_count(body);xr_xir_typed_body_end(body);
-    XrXirTypedTupleView view={0};CHECK(xr_xir_typed_tuple_view(&types,pair,NULL,&view,NULL)==XR_XIR_OK&&xr_xir_typed_body_use_count(body)==count);
+    xr_xir_typed_body_end(body);
+    XrXirTypedTupleView view={0};CHECK(xr_xir_typed_tuple_view(&types,pair,NULL,&view,NULL)==XR_XIR_OK);
     CHECK(!xr_xir_typed_body_tuple_info(body,shape,&info)&&xr_xir_typed_body_tuple_receive(body,&types,pair,NULL,&output,NULL)==XR_XIR_BAD_STRUCTURE);
     xr_xir_typed_body_free(body);xr_xir_typed_body_free(other);
     CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==initial.held_bytes);

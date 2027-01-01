@@ -1,0 +1,3 @@
+// Each operation belongs to one kind of content: a number counts, a bool toggles.
+const count = Atomic(1)
+print(count.toggle())

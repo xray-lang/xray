@@ -105,11 +105,3 @@ done:
     if (diagnostic) diagnostic->status=status;
     return status;
 }
-XR_FUNC XrXirStatus xr_xir_compile_instance_literals(const XirLiteralRequest *request,
-    XirLiteralDefinitions *output,XrXirDiagnostic *diagnostic) {
-    return literal_receive(request,NULL,output,diagnostic,NULL);
-}
-XR_FUNC XrXirStatus xr_xir_compile_instance_literals_at(const XirLiteralRequest *request,
-    const XrXirComptimeSite *site,XirLiteralDefinitions *output,XrXirDiagnostic *diagnostic) {
-    return site?literal_receive(request,site,output,diagnostic,NULL):literal_status(diagnostic,XR_XIR_BAD_STRUCTURE);
-}

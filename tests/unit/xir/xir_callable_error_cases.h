@@ -19,6 +19,7 @@
 #include "xir/xxir_implementation.h"
 #include "xir_effect_input_fixture.h"
 #include "xir_callable_old35_golden.h"
+#include "xir_lower_fixture.h"
 
 static void callable_error_old_packet(const XrXirCompileContext *work,const uint8_t *bytes,size_t length,const uint8_t *expected) {
     uint8_t digest[32];xr_sha256(bytes,length,digest);CHECK(!memcmp(digest,expected,32));
@@ -59,23 +60,19 @@ static void callable_error_types(const XrXirCompileContext *work) {
     CHECK(xr_xir_compile_type_use_verify(work,&proof,formal)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_use_verify(work,&proof,actual)==XR_XIR_OK);
     bound.declared=formal;bound.actual=narrow;
-    CHECK(xir_effect_callable_bound_matches_definition(work,&module,0,&bound)==XR_XIR_OK);
     argument=XR_XIR_ERROR;
     bound.arguments=&argument;bound.argument_count=1;
     CHECK(xir_effect_callable_bound_matches(work,&bound)==XR_XIR_OK);
-    bound.arguments=NULL;bound.argument_count=0;
     bounds[0].markers=0;
     CHECK(xr_xir_compile_type_use_verify(work,&proof,formal)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_type_use_verify(work,&proof,actual)==XR_XIR_OK);
-    CHECK(xir_effect_callable_bound_matches_definition(work,&module,0,&bound)==XR_XIR_BAD_TYPE);
     nodes[0].element=XR_XIR_UNIT;
     CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_BAD_TYPE);
     nodes[0].element=XR_XIR_I64;
     CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_BAD_TYPE);
 }
 
-/* A place that names a union takes a function with some of its errors, in the
- * definition and for the types that an instance has. */
+/* A place that names a union takes a function with some of its errors. */
 static void callable_error_union_bounds(const XrXirCompileContext *work) {
     const XrXirType first=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,second=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1),
         third=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+2);
@@ -92,19 +89,11 @@ static void callable_error_union_bounds(const XrXirCompileContext *work) {
     const XrXirType one=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),other=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3),
         some=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+4),every=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5);
     CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_OK);
-    XrXirConstraint bounds[3]={{.markers=XR_XIR_CONSTRAINT_ERROR},{.markers=XR_XIR_CONSTRAINT_ERROR},
-        {.markers=XR_XIR_CONSTRAINT_ERROR}};
-    const XrXirGeneric generic={.constraints=bounds,.parameter_count=3};
-    const XrXirFunction function={0};
-    const XrXirModule module={.functions=&function,.function_count=1,.types=&types,.generics=&generic};
     const struct { XrXirType declared,actual;XrXirStatus status; } cases[]={
         {some,one,XR_XIR_OK},{every,one,XR_XIR_OK},{every,some,XR_XIR_OK},{some,some,XR_XIR_OK},
         {one,some,XR_XIR_BAD_TYPE},{some,every,XR_XIR_BAD_TYPE},{some,other,XR_XIR_BAD_TYPE}};
-    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
-        const XirEffectCallableBound bound={&types,&types,NULL,0,cases[i].declared,cases[i].actual};
-        CHECK(xir_effect_callable_bound_matches_definition(work,&module,0,&bound)==cases[i].status);
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i)
         CHECK(xr_xir_compile_callable_weakening(work,&types,cases[i].actual,cases[i].declared)==cases[i].status);
-    }
 }
 
 static void callable_error_interface(const XrXirCompileContext *work) {
@@ -280,7 +269,7 @@ static void callable_error_bad_packet(const XrXirCompileContext *work,const XrXi
 
 static void callable_error_program(const XrXirCompileContext *work,XrXirType error) {
     CallableErrorFixture *f=xr_malloc(sizeof(*f));CHECK(f);callable_error_fixture(f,error);
-    XrXirArtifact *checked=NULL,*received=NULL,*closed=NULL,*lowered=NULL;XrXirDiagnostic diagnostic={0};
+    XrXirArtifact *checked=NULL,*received=NULL,*closed=NULL;XrXirDiagnostic diagnostic={0};
     /* The Array exposes the widened callable declaration, even for a Never target. */
     f->functions[1].error_type=XR_XIR_ERROR;
     XrXirStatus status=xir_fixture_check(work,&f->module,&checked,&diagnostic);
@@ -314,19 +303,13 @@ static void callable_error_program(const XrXirCompileContext *work,XrXirType err
     xr_xir_compile_checked_packet_free(&packet);
     CHECK(xr_xir_compile_specialize(received,&closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(received);
-    CHECK(xr_xir_compile_checked_write(closed,&packet,NULL)==XR_XIR_OK);
-    uint8_t identity[32];xr_sha256(packet.bytes,packet.length,identity);
-    xr_xir_compile_checked_packet_free(&packet);
-    const XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed,&target, NULL,&lowered,NULL)==XR_XIR_OK);
+    XirFixtureEvaluation evaluation={0};
+    CHECK(xir_fixture_evaluation_new(closed,closed->module.declarations->entry_function,&evaluation)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
-    const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
-    XrXirCtfeCallRequest request={.evaluation={.artifact=lowered,.function=module->declarations->entry_function,
-        .target=target,.limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,XR_XIR_CTFE_MAX_OUTPUT_BYTES}},.call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
-    memcpy(request.evaluation.checked_identity,identity,32);
     XrXirValue output={0};
-    CHECK(xr_xir_compile_ctfe_calls(&request,&output)==XR_XIR_CTFE_OK && output.type==XR_XIR_I64 && output.payload==42);
-    xr_xir_value_drop(&output);xr_xir_compile_artifact_free(lowered);
+    CHECK(xir_fixture_evaluate(&evaluation,XR_XIR_CTFE_MAX_OUTPUT_BYTES,&output)==XR_XIR_CTFE_OK &&
+        output.type==XR_XIR_I64 && output.payload==42);
+    xr_xir_value_drop(&output);xir_fixture_evaluation_free(&evaluation);
 }
 static void callable_error_library(const XrXirCompileContext *work,bool nested) {
     char directory[XR_TEST_PATH_MAX]="xir-callable-errors-XXXXXX",absolute[XR_TEST_PATH_MAX];
@@ -382,7 +365,7 @@ static void callable_error_library(const XrXirCompileContext *work,bool nested) 
     if (initial_status!=XR_XIR_OK) fprintf(stderr,"Callable library raw %u f%u b%u i%u generic%u constraints%u declarations%u\n",
         initial_status,initial.function,initial.block,initial.instruction,
         xr_xir_compile_generics_structure_verify(work,&f->module),xr_xir_compile_declaration_constraints_verify(work,&f->module,NULL),
-        xr_xir_compile_declarations_verify(work,&f->declarations,&f->types,4,XR_XIR_LIBRARY, NULL));
+        xir_module_declarations_verify(work,&f->module,NULL));
     CHECK(initial_status==XR_XIR_OK);
     memset(f,0xa5,sizeof(*f));xr_free(f);xr_compile_resources_free(canonical);
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(checked,&packet,NULL)==XR_XIR_OK);
@@ -417,7 +400,7 @@ static void callable_error_library(const XrXirCompileContext *work,bool nested) 
     CHECK(found && xr_xir_compile_checked_write(source.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&source);checked=NULL;
     CHECK(xr_xir_compile_checked_read(work,packet.bytes,packet.length,&checked,NULL)==XR_XIR_OK);
-    xr_xir_compile_checked_packet_free(&packet);CHECK(xr_xir_compile_artifact_verify(checked,NULL)==XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);CHECK(xir_artifact_verify(checked,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);CHECK(xr_test_rmdir(directory)==0);
 }
 /* Real open value parameters, results and captures stay open even when the

@@ -51,7 +51,6 @@ typedef struct XrXirInterfaceTable {
 /* Structural validation alone grants no member lookup, conformance or execution.
  * Outputs publish only after successful complete validation; work is never refunded. */
 XR_FUNC XrXirStatus xr_xir_compile_interfaces_verify_structure(const XrXirCompileContext *compile_context, const XrXirInterfaceTable *table, const XrXirTypes *types);
-XR_FUNC XrXirStatus xr_xir_compile_interfaces_clone(const XrXirCompileContext *compile_context, const XrXirInterfaceTable *table, const XrXirTypes *types, XrXirInterfaceTable **output);
 XR_FUNC void xr_xir_compile_interfaces_free(XrXirInterfaceTable *table);
 /* Requires a previously verified table; copies no external type-pool owner.
  * Optional control is synchronously borrowed through all copied children. */

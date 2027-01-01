@@ -36,11 +36,11 @@ static XrXirValue struct_deep_value(void) {
             {i, NULL, 0, &fields[i], 1}};
     }
     XrXirNominalTable table = {NULL, DEPTH, identities}; XrXirTypes types = {nodes, DEPTH, &table, NULL};
-    XrXirDomain *domain = NULL; CHECK(xr_xir_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
+    XrXirDomain *domain = NULL; CHECK(value_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = NULL;
     XrCompileResourceLimits limits = value_compile_limits();
     CHECK(value_compile_arena(&types, 10000, limits, &arena) == XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 1000000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue child = {XR_XIR_I64, 0, 71};
     for (uint32_t i = DEPTH; i; --i) {
         XrXirValue parent = {0};
@@ -53,16 +53,14 @@ static XrXirValue struct_deep_value(void) {
 typedef struct StructGate { bool active; uint32_t releases; } StructGate;
 static void struct_gate_release(void *owner) { ++((StructGate *) owner)->releases; }
 static XrXirValueStatus struct_gate_admit(void *context, const XrXirFunctionBinding *binding,
-    XrXirType type, uint64_t *work) {
-    if (!*work) return XR_XIR_VALUE_LIMIT;
-    --*work;
+    XrXirType type) {
     return ((StructGate *) context)->active && binding->owner == context && type == (XrXirType)256 ?
         XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
 }
 static void struct_function_gate(void) {
     XrXirDomain *domain = NULL, *other = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(65536, &other) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &other) == XR_XIR_VALUE_OK);
     NominalIdentityFixture f; nominal_identity_fixture(&f);
     f.identities[0].field_count = f.identities[1].field_count = 1;
     XrXirType fields[] = {(XrXirType)256, (XrXirType)257};
@@ -77,7 +75,7 @@ static void struct_function_gate(void) {
     CHECK(value_compile_arena(&types, 100, limits, &arena) == XR_XIR_VALUE_OK);
     StructGate gate = {true, 0};
     XrXirFunctionBinding binding = {&gate, struct_gate_release, 0, NULL, 0};
-    XrXirValueAdmission admission = {arena, domain, struct_gate_admit, &gate, 100000, 65536};
+    XrXirValueAdmission admission = {arena, domain, struct_gate_admit, &gate, 65536};
     XrXirValue function = {0}, leaf = {0}, parent = {0}, rejected = {0};
     CHECK(xr_xir_function_new(domain, arena, (XrXirType)256, &binding, &admission, &function) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_struct_new((XrXirType)257, &function, 1, &admission, &leaf) == XR_XIR_VALUE_OK);
@@ -87,8 +85,6 @@ static void struct_function_gate(void) {
     admission.domain = domain; gate.active = false;
     CHECK(xr_xir_struct_get(&parent, 0, &admission, &rejected) == XR_XIR_VALUE_BAD_ARGUMENT && !rejected.type);
     CHECK(xr_xir_struct_new((XrXirType)258, &leaf, 1, &admission, &rejected) == XR_XIR_VALUE_BAD_ARGUMENT && !rejected.type);
-    admission.work = 0;
-    CHECK(xr_xir_value_admit(&parent, (XrXirType)258, &admission) == XR_XIR_VALUE_LIMIT);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); xr_xir_domain_drop(other);
     xr_xir_value_drop(&function); xr_xir_value_drop(&leaf); CHECK(!gate.releases);
     xr_xir_value_drop(&parent); CHECK(gate.releases == 1);
@@ -97,11 +93,11 @@ static void struct_value_cases(void) {
     struct_function_gate();
     XrXirValue deep = struct_deep_value(); xr_xir_value_drop(&deep);
     XrXirDomain *domain = NULL, *other = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(65536, &other) == XR_XIR_VALUE_OK);
-    uint64_t baseline = xr_xir_domain_stats(domain).live_bytes;
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &other) == XR_XIR_VALUE_OK);
+    uint64_t baseline = domain->live_bytes;
     XrXirTypeArena *arena = struct_value_arena(domain), *foreign = struct_value_arena(other);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 100000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue fields[2] = {{XR_XIR_I64, 0, 7}, {0}}, leaf = {0}, parent = {0}, copy = {0}, escaped = {0};
     CHECK(xr_xir_string_new(domain, "label", 5, &fields[1]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_struct_new((XrXirType)256, fields, 2, &admission, &leaf) == XR_XIR_VALUE_OK);
@@ -109,10 +105,19 @@ static void struct_value_cases(void) {
     CHECK(xr_xir_struct_new((XrXirType)257, outer, 2, &admission, &parent) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&parent, &copy) == XR_XIR_VALUE_OK);
     XrXirValue replacement = {XR_XIR_I64, 0, 19};
-    CHECK(xr_xir_struct_set(&(XrXirValuePlace) {(XrXirType) leaf.type, &leaf.payload, NULL}, 0, &replacement, &admission) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_struct_set(&(XrXirValuePlace) {(XrXirType) leaf.type, &leaf.payload, NULL}, 1, &fields[1], &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xr_xir_struct_set(&(XrXirValuePlace) {(XrXirType) leaf.type, &leaf.payload, NULL}, 0, &fields[1], &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xr_xir_struct_set(&(XrXirValuePlace) {(XrXirType) parent.type, &parent.payload, NULL}, 0, &leaf, &admission) == XR_XIR_VALUE_OK);
+    XrXirFaultDetail fault = {0};
+    const XrXirValuePathStep number_step = {XR_XIR_PATH_FIELD, (XrXirType)256, 0};
+    const XrXirValuePathStep text_step = {XR_XIR_PATH_FIELD, (XrXirType)256, 1};
+    const XrXirValuePathStep leaf_step = {XR_XIR_PATH_FIELD, (XrXirType)257, 0};
+    const XrXirValuePath number_path = {&number_step, 1}, text_path = {&text_step, 1}, leaf_path = {&leaf_step, 1};
+    const XrXirValuePlace leaf_place = {(XrXirType)leaf.type, &leaf.payload};
+    const XrXirValuePlace parent_place = {(XrXirType)parent.type, &parent.payload};
+    CHECK(xr_xir_value_path_write(&leaf_place, &number_path, &replacement, &admission, &fault) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_value_path_write(&leaf_place, &text_path, &fields[1], &admission, &fault) ==
+        XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_value_path_write(&leaf_place, &number_path, &fields[1], &admission, &fault) ==
+        XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_value_path_write(&parent_place, &leaf_path, &leaf, &admission, &fault) == XR_XIR_VALUE_OK);
     XrXirValue old_leaf = {0}, old_number = {0}, new_leaf = {0}, new_number = {0};
     CHECK(xr_xir_struct_get(&copy, 0, &admission, &old_leaf) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_struct_get(&old_leaf, 0, &admission, &old_number) == XR_XIR_VALUE_OK);
@@ -129,7 +134,7 @@ static void struct_value_cases(void) {
     xr_xir_value_drop(&old_number); xr_xir_value_drop(&new_number);
     xr_xir_value_drop(&parent); xr_xir_value_drop(&copy); xr_xir_value_drop(&leaf); xr_xir_value_drop(&fields[1]);
     xr_xir_compile_type_arena_drop(arena); xr_xir_compile_type_arena_drop(foreign); xr_xir_domain_drop(other);
-    CHECK(xr_xir_domain_stats(domain).live_bytes > baseline);
+    CHECK(domain->live_bytes > baseline);
     xr_xir_domain_drop(domain);
     const char *bytes = NULL; size_t length = 0;
     CHECK(xr_xir_string_view(&escaped, &bytes, &length) && length == 5 && !memcmp(bytes, "label", 5));

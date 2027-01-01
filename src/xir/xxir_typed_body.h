@@ -72,8 +72,8 @@ typedef struct XrXirTypedBindingInput {
     XrXirType annotation;
     XrXirTypedBodyStorage storage;
     XrParamMode mode;
-    uint32_t parameter,location,reader,writer;
-    bool rebindable,construction,direct_borrowed,has_annotation,is_parameter,history;
+    uint32_t parameter,location;
+    bool rebindable,construction,direct_borrowed,has_annotation,is_parameter;
     bool fixed_storage; /* An immutable fixed value lives in one local place for read borrows. */
     bool borrowed; /* given `ref place`, so there is nothing to move */
     bool lent;     /* the location is the loan of a place, a view of one logical value */
@@ -101,8 +101,7 @@ typedef struct XrXirTypedBindingAction {
     XrXirTypedBindingRoute route;
     XrXirType logical,physical;
     XrXirOp operation;
-    uint32_t location,accessor;
-    bool history;
+    uint32_t location;
 } XrXirTypedBindingAction;
 /* These views are the real surrounding construction's descriptors. They are
  * synchronous borrows and close with the type view; no numeric revision grants
@@ -270,7 +269,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_emit(XrXirTypedBody *,XrXirTypedBodyUse,Xr
 XR_FUNC XrXirStatus xr_xir_typed_body_finish(XrXirTypedBody *,XrCompileRequestControl *);
 XR_FUNC XrXirStatus xr_xir_typed_body_retire(XrXirTypedBody *,XrXirTypedBodyUse);
 XR_FUNC void xr_xir_typed_body_end(XrXirTypedBody *);
-XR_FUNC bool xr_xir_typed_body_live(const XrXirTypedBody *);
 XR_FUNC XrXirStatus xr_xir_typed_body_scope(XrXirTypedBody *,XrXirTypedBodyScope,
     XrXirTypedBodyOrigin,XrCompileRequestControl *,XrXirTypedBodyScope *);
 /* The scope that another one stands in, or one without an owner, and the
@@ -300,7 +298,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_capture_function(XrXirTypedBody *,
     XrXirTypedBodyBinding,XrXirTypedBodyUse,XrCompileRequestControl *);
 XR_FUNC bool xr_xir_typed_body_binding_function_info(const XrXirTypedBody *,XrXirTypedBodyBinding,
     uint32_t *,uint32_t *);
-XR_FUNC bool xr_xir_typed_body_binding_info(const XrXirTypedBody *,XrXirTypedBodyBinding,XrXirTypedBindingInput *);
 XR_FUNC XrXirStatus xr_xir_typed_body_binding_instance(XrXirTypedBody *,XrXirTypedBodyBinding,
     XrXirTypedBodyScope,XrCompileRequestControl *,XrXirTypedBodyBinding *);
 XR_FUNC XrXirStatus xr_xir_typed_body_binding_declare(XrXirTypedBody *,const XrXirTypedBindingInput *,
@@ -314,6 +311,4 @@ XR_FUNC XrXirStatus xr_xir_typed_body_check(XrXirTypedBody *,const XrXirTypes *,
 /* Only a real handle from this owner can supply the emitter's typed action. */
 XR_FUNC XrXirStatus xr_xir_typed_body_consume(XrXirTypedBody *,XrXirTypedBodyUse,XrXirTypedBodyAction *);
 XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *,XrXirTypedBodyUse,const XrXirTypedBodyProjection *,XrCompileRequestControl *,const char **);
-XR_FUNC uint32_t xr_xir_typed_body_use_count(const XrXirTypedBody *);
-XR_FUNC bool xr_xir_typed_body_origin(const XrXirTypedBody *,uint32_t,XrXirTypedBodyOrigin *);
 #endif // XXIR_TYPED_BODY_H

@@ -227,7 +227,7 @@ static bool source_outline_defaults(SourceContext *ctx, SourceOutline *outline, 
 static bool source_tree_outline(SourceContext *ctx, uint32_t module, const XrHirOutline **output) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];
     if (!source_owned_checked(spec)) return true;
-    const XrXirModule *library = source_owned_module_view(ctx, module);
+    const XrXirModule *library = source_library_module(ctx, module);
     SourceOutline *outline = library ? source_alloc(ctx, 1, sizeof(*outline)) : NULL;
     if (!outline) return false;
     outline->library = library;

@@ -10,16 +10,17 @@
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_source.h"
+#include "../unit/xir/xir_overlay_fixture.h"
 #include "base/xsha256.h"
 #include "xir/xxir_generic.h"
 #include "types/xty_description.h"
 #include "types/xty_pool.h"
-#include "xir/xxir_type_arena_internal.h"
 #include "xir/xxir_storage.h"
+#include "xir/xxir_type_arena.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_module_interface.h"
 #include "xir/xxir_comptime_pending_internal.h"
-#include "xir/xxir_source_comptime_instances_internal.h"
+#include "xir/xxir_ctfe_instance_internal.h"
 #include "xir/xxir_source_builtin.h"
 #include "xir/xxir_source_query_internal.h"
 #include "shared/xr_core_intrinsic.h"
@@ -27,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../unit/xir/xir_lower_fixture.h"
 
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
@@ -74,7 +76,7 @@ static XrXirSourceResult compile_text(const char *text) {
     CHECK(!result.checked->source_facts&&!result.checked->checked_packet.bytes);
 #endif
     XrXirDiagnostic verified={0};
-    XrXirStatus verification=xr_xir_compile_artifact_verify(result.checked,&verified);
+    XrXirStatus verification=xir_artifact_verify(result.checked,&verified, NULL);
     if(verification!=XR_XIR_OK)
         fprintf(stderr,"source verification status=%u function=%u block=%u instruction=%u\n%s\n",
             (unsigned)verification,verified.function,verified.block,verified.instruction,text);
@@ -222,97 +224,70 @@ static void lowered_origin_rejected(void) {
     XrXirArtifact *closed = NULL, *lowered = NULL;
     XrXirTarget target = XR_XIR_HOST_TARGET;
     XIR_OK(xr_xir_compile_specialize(result.checked, &closed, NULL, NULL));
-    XIR_OK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL));
+    XIR_OK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL));
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&result);
-    XIR_OK(xr_xir_compile_artifact_verify(lowered, NULL));
+    XIR_OK(xir_artifact_verify(lowered, NULL, NULL));
     CHECK(xr_xir_compile_artifact_module(lowered)->stage == XR_XIR_LOWERED);
     rejected_origin_stage(lowered);
     xr_xir_compile_artifact_free(lowered);
     puts("source origins reject a genuine Lowered artifact without changing output");
 }
 
+static uint32_t function_index(const XrXirModule *module, const char *name) {
+    for (uint32_t f = 0; f < module->function_count; ++f)
+        if (module->functions[f].name_length == strlen(name) &&
+            !memcmp(module->functions[f].name, name, strlen(name))) return f;
+    CHECK(false);
+    return UINT32_MAX;
+}
+
 static void evaluation_origin_rejected(void) {
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
-    XrXirCompileContext context = {0};
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
-    context.limits = xr_xir_compile_default_limits();
-    XrCompilerSession *session = NULL;
-    CHECK(xr_compile_session_new(context.resources, &session) == XR_COMPILE_RESOURCE_OK);
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "lir-evaluation-input", NULL};
-    XrXirSourceRequest source_request = {.session = session,
-                                         .authority = &authority,
-                                         .context = &context,
-                                         .linkage_kind = XR_XIR_PROGRAM, .target = XR_XIR_HOST_TARGET};
-    const char *text = "fn make<T:Copyable>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
-                       "export fn run()->i64{return make<i8>()+make<string>()-42}\n";
-    XrXirSourceText input = {NULL, text, strlen(text)};
-    XirSourceComptimeRequest request = {
-        &source_request,
-        &input,
-        NULL,
-        0,
-        XR_XIR_HOST_TARGET,
-        {XR_XIR_CTFE_MAX_STEPS, XR_XIR_CTFE_MAX_FRAME_BYTES, XR_XIR_CTFE_MAX_OUTPUT_BYTES},
-        XR_XIR_CTFE_MAX_CALL_DEPTH};
-    XirSourceComptimeInstances instances = {0};
-    XIR_OK(xr_xir_compile_source_comptime_instances(&request, &instances, NULL));
-    CHECK(instances.count == 2);
-    xr_compile_session_free(session);
-    xr_compile_resources_release(context.resources);
-    XirCtfeInstanceView views[2] = {0};
-    XirSourceComptimeBinding bindings[2] = {0};
-    CHECK(xr_xir_compile_source_comptime_instances_view(&instances, views, bindings, 2) ==
-          XR_XIR_CTFE_OK);
-    CHECK(views[0].definition == views[1].definition && views[0].checked == views[1].checked);
-    CHECK(views[0].result_types == views[1].result_types);
-    CHECK(views[0].result_target == views[1].result_target);
-    for (unsigned i = 0; i < 2; ++i) {
-        CHECK(views[i].result_target && xr_xir_target_equal(views[i].result_target, &request.target));
-#if !XR_XIR_PARANOID
-        CHECK(!views[i].checked->checked_packet.bytes && !views[i].checked->checked_packet.length);
-        CHECK(!views[i].definition->checked_packet.bytes && !views[i].definition->checked_packet.length);
-        CHECK(!views[i].checked->source_facts && !views[i].definition->source_facts);
-#endif
-        CHECK(views[i].value->type == XR_XIR_I64 && views[i].value->payload == 42);
+    XrXirSourceResult result = compile_text("fn value<T:Copyable>()->i64{const v:Array<T>=[];return len(v)+42}\n"
+        "fn make<T:Copyable>()->i64{return value<T>()}\n"
+        "export fn run()->i64{return make<i8>()+make<string>()-42}\nprint(run())\n");
+    const XrXirArtifact *checked = result.checked;
+    XrXirArtifact *closed = NULL;
+    XIR_OK(xr_xir_compile_specialize(checked, &closed, NULL, NULL));
+    /* The two instances of the function that a comptime call would name. */
+    const uint32_t helper = function_index(&checked->module, "value");
+    const uint32_t caller = function_index(&checked->module, "make");
+    uint32_t instances[2], instance_count = 0;
+    for (uint32_t i = 0; i < closed->module.function_count; ++i) {
+        uint32_t origin = UINT32_MAX;
+        XIR_OK(xr_xir_compile_specialization_origin(closed, i, &origin));
+        if (origin != helper) continue;
+        CHECK(instance_count < 2);
+        instances[instance_count++] = i;
     }
+    CHECK(instance_count == 2);
+    const XrXirTarget target = XR_XIR_HOST_TARGET;
+    const XrXirCtfeLimits limits = {XR_XIR_CTFE_MAX_STEPS, XR_XIR_CTFE_MAX_FRAME_BYTES, XR_XIR_CTFE_MAX_OUTPUT_BYTES};
 
-    const XrXirArtifact *closed = views[0].checked;
-    XrXirArtifact *lowered = NULL;
-    XIR_OK(xr_xir_compile_lower(closed, views[0].result_target, NULL, &lowered, NULL));
-    CHECK(lowered->program_final);
-    XIR_OK(xr_xir_compile_artifact_verify(lowered, NULL));
-    xr_xir_compile_artifact_free(lowered);
-
-    XirCtfeInstanceRequest single = {closed, views[1].instance_function, request.target,
-        request.limits, request.call_depth};
-    XirCtfeInstanceResult *single_owner = NULL;
-    CHECK(xr_xir_compile_ctfe_instance(&single, NULL, &single_owner) == XR_XIR_CTFE_OK);
-    XirCtfeInstanceView one = {0};
-    CHECK(xr_xir_compile_ctfe_instance_view(single_owner, &one) == XR_XIR_CTFE_OK);
-    CHECK(one.instance_function == single.function && one.definition_function == views[1].definition_function);
-    CHECK(one.result_target && xr_xir_target_equal(one.result_target, &request.target));
-    CHECK(one.value->type == XR_XIR_I64 && one.value->payload == 42);
-    xr_xir_compile_ctfe_instance_free(single_owner);
-
-    uint32_t roots[] = {views[1].instance_function, views[0].instance_function};
-    XirCtfeInstanceBatchRequest batch = {closed, roots, 2, request.target, request.limits, request.call_depth};
+    uint32_t roots[] = {instances[1], instances[0]};
+    XirCtfeInstanceBatchRequest batch = {closed, roots, 2, target, limits, XR_XIR_CTFE_MAX_CALL_DEPTH};
     XirCtfeInstanceBatch *batch_owner = NULL;
     uint32_t failed = UINT32_MAX;
     CHECK(xr_xir_compile_ctfe_instance_batch_at(&batch, NULL, &batch_owner, &failed) == XR_XIR_CTFE_OK);
     CHECK(failed == UINT32_MAX && roots[0] != roots[1]);
     XirCtfeInstanceView reversed[2] = {0};
-    reversed[1].result_target = &request.target;
+    reversed[1].result_target = &target;
     CHECK(xr_xir_compile_ctfe_instance_batch_views(batch_owner, reversed, 2, NULL) == XR_XIR_CTFE_BAD_ARGUMENT);
-    CHECK(!reversed[0].checked && !reversed[0].result_target && reversed[1].result_target == &request.target);
+    CHECK(!reversed[0].checked && !reversed[0].result_target && reversed[1].result_target == &target);
     reversed[1].result_target = NULL;
     CHECK(xr_xir_compile_ctfe_instance_batch_views(batch_owner, reversed, 2, NULL) == XR_XIR_CTFE_OK);
     CHECK(reversed[0].instance_function == roots[0] && reversed[1].instance_function == roots[1]);
+    CHECK(reversed[0].checked == reversed[1].checked && reversed[0].result_types == reversed[1].result_types);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(reversed[i].definition_function == helper);
+        CHECK(reversed[i].result_target && xr_xir_target_equal(reversed[i].result_target, &target));
+        CHECK(reversed[i].value->type == XR_XIR_I64 && reversed[i].value->payload == 42);
+    }
     xr_xir_compile_ctfe_instance_batch_free(batch_owner);
 
     XirCtfeFrameScope scope = {.roots = roots, .count = 1};
     XrXirArtifact *scoped = NULL;
-    CHECK(xir_ctfe_lower_borrow(closed, &request.target, &scope, NULL, &scoped, NULL) != XR_XIR_OK);
+    CHECK(xir_ctfe_lower_borrow(closed, &target, &scope, NULL, &scoped, NULL) != XR_XIR_OK);
     CHECK(!scoped && !scope.reachable);
     void *root_storage = NULL;
     CHECK(xr_compile_resources_alloc(closed->context.resources, sizeof(uint32_t), &root_storage) ==
@@ -320,9 +295,9 @@ static void evaluation_origin_rejected(void) {
     uint32_t *owned_root = root_storage;
     *owned_root = roots[0];
     scope.roots = owned_root;
-    XIR_OK(xir_ctfe_lower_borrow(closed, &request.target, &scope, NULL, &scoped, NULL));
+    XIR_OK(xir_ctfe_lower_borrow(closed, &target, &scope, NULL, &scoped, NULL));
     XIR_OK(xir_artifact_verify_ctfe(scoped, &scope, NULL));
-    CHECK(xr_xir_compile_artifact_verify(scoped, NULL) != XR_XIR_OK);
+    CHECK(xir_artifact_verify(scoped, NULL, NULL) != XR_XIR_OK);
     scope.reachable[roots[0]] = 0;
     CHECK(xir_artifact_verify_ctfe(scoped, &scope, NULL) != XR_XIR_OK);
 #if !XR_XIR_PARANOID
@@ -345,7 +320,7 @@ static void evaluation_origin_rejected(void) {
     XrXirStorageLayout destination = {.value = {24, 8}};
     XrXirStorageLayout before;
     memcpy(&before, &destination, sizeof(before));
-    CHECK(xr_xir_compile_storage_layouts(&closed->context, &types, &request.target, &destination, 2) ==
+    CHECK(xir_value_storage_layouts(&closed->context, &types, &destination, 2) ==
           XR_XIR_BAD_LAYOUT);
     CHECK(memcmp(&destination, &before, sizeof(before)) == 0);
 
@@ -359,16 +334,17 @@ static void evaluation_origin_rejected(void) {
     const XrXirStorageLayout *stored = xr_xir_compile_type_arena_storage(arena, union_type);
     CHECK(stored && stored->tag_bytes == 1 && stored->owned_depth == 1);
     CHECK(xr_xir_compile_type_arena_layout(arena, union_type, &layout) && layout.size == 16 && layout.alignment == 8);
-    CHECK(xr_xir_compile_layout(&closed->context, &types, union_type, &request.target, XR_XIR_LAYOUT_FRAME,
+    CHECK(xr_xir_compile_layout(&closed->context, &types, union_type, &target, XR_XIR_LAYOUT_FRAME,
               &layout) == XR_XIR_BAD_LAYOUT);
     CHECK(xr_xir_compile_type_arena_layout(arena, XR_XIR_I32, &layout) && layout.size == 4);
     xr_xir_compile_type_arena_drop(arena);
 
-    const XrXirArtifact *checked = views[0].definition;
-    XrXirComptimeSite site = {bindings[0].source_function, bindings[0].source_instruction,
-                              bindings[0].helper};
-    CHECK(bindings[1].source_function == site.caller &&
-          bindings[1].source_instruction == site.instruction && bindings[1].helper == site.helper);
+    const XrXirFunction *body = &checked->module.functions[caller];
+    uint32_t call = 0;
+    while (call < body->instruction_count && !(body->instructions[call].op == XR_XIR_CALL &&
+        body->instructions[call].immediate == helper)) ++call;
+    CHECK(call < body->instruction_count);
+    XrXirComptimeSite site = {caller, call, helper};
     XrXirComptimeTable table = {&site, 1, NULL, 0};
     /* Recheck complete Source with a missing key so the ordinary compiler
      * producer, rather than a forged purpose bit, creates evaluation input. */
@@ -377,16 +353,17 @@ static void evaluation_origin_rejected(void) {
     XrXirModule built = checked->module;
     built.stage = XR_XIR_BUILT;
     XrXirArtifact *source = NULL, *evaluation = NULL;
-    XIR_OK(xr_xir_compile_check_v2(&checked->context, &built, construction, &source, NULL));
+    XIR_OK(xir_check(&checked->context, &built, construction, &source, NULL, NULL));
     xr_xir_compile_construction_free(construction);
     XirComptimePending *pending = NULL;
     XIR_OK(xr_xir_compile_comptime_pending(source, &pending, NULL, NULL));
     CHECK(pending != NULL);
     xr_xir_compile_artifact_free(source);
-    xr_xir_compile_source_comptime_instances_free(&instances);
+    xr_xir_compile_artifact_free(closed);
+    xr_xir_compile_source_result_free(&result);
     XIR_OK(xr_xir_compile_comptime_pending_specialize(pending, &evaluation, NULL, NULL));
     xr_xir_compile_comptime_pending_free(pending);
-    XIR_OK(xr_xir_compile_artifact_verify(evaluation, NULL));
+    XIR_OK(xir_artifact_verify(evaluation, NULL, NULL));
     CHECK(evaluation->module.stage == XR_XIR_CHECKED && evaluation->evaluation_only == 1 &&
           evaluation->module.provenance->kind == XR_XIR_EVIDENCE_EVALUATION);
     rejected_origin_stage(evaluation);
@@ -427,7 +404,7 @@ static void literal_output_source_facts(void) {
     }
     CHECK(bytes && empty);
     xr_xir_compile_source_result_free(&source);
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
 }
 
@@ -1005,7 +982,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     for (size_t i = 0; i < sizeof(supported_exports) / sizeof(*supported_exports); ++i) {
         const char *text = supported_exports[i];
         XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
-        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
+        XIR_OK(xir_fixture_overlay_check(&request, &edit, 1, &accepted, NULL));
         xr_xir_compile_source_result_free(&accepted);
         XIR_OK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &direct, NULL));
         XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL));
@@ -1073,7 +1050,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         const char *text = unsupported_exports[i];
         XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
         XrXirSourceDiagnostic diagnostic = {0};
-        XrXirStatus status = xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, &diagnostic, NULL);
+        XrXirStatus status = xir_fixture_overlay_check(&request, &edit, 1, &accepted, &diagnostic);
         if (status != XR_XIR_OK)
             fprintf(stderr, "source check %zu: %u: %s\n%s", i, status, diagnostic.message, text);
         XIR_OK(status);
@@ -1115,7 +1092,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         {authority, "leaf.xr", leaf, owner, sizeof(owner) - 1},
         {authority, "unsupported.xr", unsupported, facade, sizeof(facade) - 1},
     };
-    XIR_OK(xr_xir_compile_source_check_overlay(&request, edits, 2, &accepted, NULL, NULL));
+    XIR_OK(xir_fixture_overlay_check(&request, edits, 2, &accepted, NULL));
     xr_xir_compile_source_result_free(&accepted);
     CHECK(xir_source_module_interface(&request, edits, 2, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));

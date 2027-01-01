@@ -28,7 +28,6 @@ XR_FUNC void *xr_hir_items_reexport(const XrHirItems *,uint32_t,const char *,uin
 /* Methods and private parameter scopes each have one AST-keyed parameter owner. */
 XR_FUNC bool xr_hir_items_find_scope(const XrHirItems *,uint32_t,uint32_t,uint32_t *);
 XR_FUNC bool xr_hir_items_named_function(const XrHirItems *,uint32_t,uint32_t);
-XR_FUNC bool xr_hir_items_module(const XrHirItems *,uint32_t,uint32_t *);
 /* Receiving bindings are synchronous borrows, never part of a report. */
 XR_FUNC bool xr_hir_items_bind(XrHirItems *,uint32_t,void *);
 XR_FUNC bool xr_hir_items_binding_module(const XrHirItems *,const void *,uint32_t *);

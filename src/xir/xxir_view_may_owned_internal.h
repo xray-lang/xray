@@ -30,16 +30,6 @@ typedef struct XrXirViewOwnerEvent {
 typedef XrXirStatus (*XrXirViewOwnerVisitor)(void *user,const XrXirCompileContext *context,
     const XrXirViewOwnerEvent *event);
 
-/* Requires complete ordinary and independent affine admission of the same
- * immutable module generation. Inputs meet by union; explicit END/CLEANUP
- * and Mut transfers kill owners, while Shared copies retain their sources.
- * Edges apply simultaneous Mut PHI source transfers.
- * Events visit only reachable blocks in forward instruction order. Arrays
- * expire on callback return; discard all partial observations on failure.
- * None wrappers may own an empty physical slot. No liveness, root lifetime,
- * logical availability, alias, reborrow or access permission is issued. */
-XR_FUNC XrXirStatus xir_compile_view_may_owned_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XrXirViewOwnerVisitor visitor,void *user,XrXirDiagnostic *diagnostic);
 /* Replays one function with the same independent analysis. The callback's
  * borrowed context reports remaining frame space after all live analysis
  * storage, so a receiving analysis can compose its actual scratch budget.

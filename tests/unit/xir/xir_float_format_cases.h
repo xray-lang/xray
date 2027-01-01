@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_float_format_cases.h - Exact text and atomic typed-output expectations
+ * xir_float_format_cases.h - Exact text of floating-point values
  *
  * KEY CONCEPT:
  *   Shortestness and nearest candidate bytes are independent oracle inputs.
@@ -12,34 +12,7 @@
 #ifndef XIR_FLOAT_FORMAT_CASES_H
 #define XIR_FLOAT_FORMAT_CASES_H
 #include "shared/xr_decimal_float.h"
-#include "xir/xxir_output.h"
-typedef struct FloatOutputProbe { unsigned calls; bool accept; } FloatOutputProbe;
-static XrXirOutputStatus float_output_bytes(void *context, XrXirOutputStream stream, const char *bytes, size_t length) {
-    const char expected[] = "0.1 0.1 -0.0 inf nan 1e+16\n";
-    FloatOutputProbe *probe = context;
-    CHECK(stream == XR_XIR_STDOUT && length == sizeof(expected) - 1 && !memcmp(bytes, expected, length));
-    ++probe->calls;
-    return (probe->accept) ? XR_XIR_OUTPUT_OK : XR_XIR_OUTPUT_ERROR;
-}
-static void float_output_group(void) {
-    XrXirValue values[] = {
-        {XR_XIR_F32, 0, INT64_C(0x3dcccccd)}, {XR_XIR_F64, 0, INT64_C(0x3fb999999999999a)},
-        {XR_XIR_F64, 0, INT64_MIN}, {XR_XIR_F32, 0, INT64_C(0x7f800000)},
-        {XR_XIR_F64, 0, INT64_C(0x7ff8000000000000)}, {XR_XIR_F64, 0, INT64_C(0x4341c37937e08000)}
-    };
-    FloatOutputProbe probe = {0, true};
-    XrXirOutputSink sink = {XR_XIR_OUTPUT_ABI_VERSION, 0, float_output_bytes, &probe, sizeof("0.1 0.1 -0.0 inf nan 1e+16\n") - 1};
-    XrXirOutputGroup group = {XR_XIR_STDOUT, values, 6, true};
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OK && probe.calls == 1);
-    --sink.byte_limit;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_LIMIT && probe.calls == 1);
-    ++sink.byte_limit; values[4].payload = INT64_C(0x7ff0000000000001);
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_OK && probe.calls == 2);
-    values[4].payload = INT64_C(0x7ff8000000000000); values[4].reserved = 1;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_BAD_ARGUMENT && probe.calls == 2);
-    values[4].reserved = 0; probe.accept = false;
-    CHECK(xr_xir_output_render(&sink, &group) == XR_XIR_OUTPUT_ERROR && probe.calls == 3);
-}
+#include "xir/xxir_scalar.h"
 static void float_format_cases(void) {
     static const struct { uint32_t width; uint64_t bits; const char *expected; } cases[] = {
 #define XIR_FLOAT_FORMAT(width, bits, expected) {width, bits, expected},
@@ -66,6 +39,5 @@ static void float_format_cases(void) {
     CHECK(!xr_xir_float_format(64, 0, text, 0, &length) && !length);
     CHECK(!xr_xir_float_format(64, 0, NULL, 32, &length) && !length);
     CHECK(!xr_xir_float_format(64, 0, text, sizeof(text), NULL) && !text[0]);
-    float_output_group();
 }
 #endif // XIR_FLOAT_FORMAT_CASES_H

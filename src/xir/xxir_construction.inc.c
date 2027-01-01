@@ -401,8 +401,3 @@ XR_FUNC XrXirStatus xir_construction_project(const XrXirCompileContext *context,
 failed:
     xr_xir_compile_construction_free(owned); return status;
 }
-XR_FUNC XrXirStatus xir_construction_empty(const XrXirCompileContext *context,
-    const XrXirTypes *types,XrXirConstruction **output, XrCompileRequestControl *control) {
-    const XrXirSlotFacts slots={NULL,0};
-    return xir_construction_project(context,types,&slots,output,control);
-}

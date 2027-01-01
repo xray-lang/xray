@@ -52,9 +52,8 @@ static XrXirValueStatus admission_push(ValueAdmissionStack *stack, ValueAdmissio
         ValueAdmissionFrame *frames;
         if (!stack->capacity) {
             if (!xr_xir_domain_current(admission->domain)) return XR_XIR_VALUE_BAD_ARGUMENT;
-            /* A call-local first frame still reserves the original scratch and
-             * pays the same owner's push work. Only its heap request disappears. */
-            if (!xr_xir_domain_is_compile(admission->domain) && (!xr_xir_domain_work(admission->domain, 1))) return XR_XIR_VALUE_LIMIT;
+            /* A call-local first frame still reserves the original scratch;
+             * only its heap request disappears. */
             frames = &stack->first;
         } else {
             frames = xr_xir_domain_allocate(admission->domain, bytes, &status);
@@ -72,14 +71,10 @@ static XrXirValueStatus admission_push(ValueAdmissionStack *stack, ValueAdmissio
     stack->frames[stack->depth++] = frame;
     return XR_XIR_VALUE_OK;
 }
-static XrXirValueStatus type_needs_admission(const XrXirTypes *types, XrXirType type,
-    XrXirValueAdmission *admission, bool *needed) {
+static XrXirValueStatus type_needs_admission(const XrXirTypes *types, XrXirType type, bool *needed) {
     for (;;) {
-        if (!admission_is_compile(admission) && (!admission->work)) return XR_XIR_VALUE_LIMIT;
-        if (!admission_is_compile(admission)) --admission->work;
         const XrXirTypeNode *node = xr_xir_type_node(types, type);
-        if (!node) { *needed = type == XR_XIR_ERROR ||
-            type==XR_XIR_BUFFER_STORAGE || type==XR_XIR_JSON_VALUE; return XR_XIR_VALUE_OK; }
+        if (!node) { *needed = type == XR_XIR_ERROR || type==XR_XIR_JSON_VALUE; return XR_XIR_VALUE_OK; }
         if (node->kind == XR_XIR_TYPE_CALLABLE || node->kind == XR_XIR_TYPE_NOMINAL ||
             node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_TUPLE ||
             node->kind == XR_XIR_TYPE_ATOMIC || node->kind == XR_XIR_TYPE_TASK ||
@@ -115,12 +110,6 @@ static void admission_child(ValueAdmissionFrame *frame, const XrXirTypeArena *ar
         *span = (StorageSpan){node->kind == XR_XIR_TYPE_NULLABLE ? node->element : node->nominal.fields[field],
             frame->packed.bytes ? frame->packed.bytes +
                 (node->kind == XR_XIR_TYPE_NULLABLE ? layout->value.alignment : layout->field_offsets[field]) : NULL};
-    } else if (frame->boxed.object->kind == XR_XIR_TYPE_MAP || frame->boxed.object->kind == XR_XIR_TYPE_SET) {
-        const XirHash *map = (const XirHash *)frame->boxed.object;
-        bool map_value = map->object.kind == XR_XIR_TYPE_MAP && (index & 1);
-        *span = hash_span(map, map->object.kind == XR_XIR_TYPE_MAP ? index / 2 : index, map_value);
-        *inlined = span->type != XR_XIR_UNIT;
-        if (!*inlined) { *tuple_field = true; *value = (XrXirValue){0}; }
     } else if (*inlined) {
         const XirArray *array = (const XirArray *)frame->boxed.object;
         *span = (StorageSpan){array->element, array->data ? array->data + index * array->stride : NULL};
@@ -174,8 +163,7 @@ static XrXirValueStatus admission_inline(ValueAdmissionStack *stack,
     }
     return count ? admission_push(stack, (ValueAdmissionFrame){.packed={true,span.type,span.bytes,arena,begin,0,count}}, admission) : XR_XIR_VALUE_OK;
 }
-/* Ownership summary shares the authority walk and its existing work/scratch
- * charges. Empty or pure scalar/String aggregates need no foreign detachment. */
+/* Ownership summary shares the authority walk and its scratch charges. Empty or pure scalar/String aggregates need no foreign detachment. */
 static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType type,
     XrXirValueAdmission *admission, bool *domain_sensitive) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
@@ -187,10 +175,6 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
     StorageSpan span = {0}; bool inlined = false, tuple_field=false;
     XrXirValueStatus status = XR_XIR_VALUE_OK;
     for (;;) {
-        if (!admission_is_compile(admission) && (!admission->work || (admission->domain && !xr_xir_domain_work(admission->domain, 1)))) {
-            status = XR_XIR_VALUE_LIMIT; break;
-        }
-        if (!admission_is_compile(admission)) --admission->work;
         if(inlined && xr_xir_type_is_fixed_array(xr_xir_compile_type_arena_types(arena),type)) {
             if(!span.bytes || !admission->domain) {status=XR_XIR_VALUE_BAD_ARGUMENT;break;}
         } else if (inlined && inline_nominal_type(xr_xir_compile_type_arena_types(arena), type)) {
@@ -212,9 +196,7 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
             if (owned_carrier_type(type)) {
                 XirObject *object = object_pointer(&current);
                 arena=object->arena;type=object->type;
-                if (domain_sensitive && (object->kind == XIR_OBJECT_BUFFER_STORAGE ||
-                    object->kind==XR_XIR_TYPE_PTR || object->kind==XR_XIR_TYPE_MUT_PTR ||
-                    object->kind == XIR_OBJECT_CLASS || object->kind == XIR_OBJECT_CELL ||
+                if (domain_sensitive && (object->kind == XIR_OBJECT_CLASS || object->kind == XIR_OBJECT_CELL ||
                     object->kind == XIR_OBJECT_FUNCTION))
                     *domain_sensitive = true;
                 size_t count = 0;
@@ -223,16 +205,10 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                     if (object->domain != admission->domain || !body) {
                         status=XR_XIR_VALUE_BAD_ARGUMENT;break;
                     }
-                    if (!admission_is_compile(admission) && (body->field_count > admission->work)) {status=XR_XIR_VALUE_LIMIT;break;}
-                    if (!admission_is_compile(admission)) admission->work-=body->field_count;
                     count=body->field_count;
                     /* This identity's active ancestor already schedules every
                      * child. Revalidate this handle, then stop only its back edge. */
                     for (size_t i = 0; i < stack.depth; ++i) {
-                        if (!admission_is_compile(admission) && (!admission->work || !xr_xir_domain_work(admission->domain, 1))) {
-                            status = XR_XIR_VALUE_LIMIT; break;
-                        }
-                        if (!admission_is_compile(admission)) --admission->work;
                         if (!stack.frames[i].boxed.inline_storage && stack.frames[i].boxed.object == object) {
                             count = 0; break;
                         }
@@ -250,18 +226,9 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                 } else if (object->kind == XR_XIR_TYPE_ARRAY) {
                     bool needed = false;
                     status = type_needs_admission(xr_xir_compile_type_arena_types(object->arena),
-                        object->type, admission, &needed);
+                        object->type, &needed);
                     if (status != XR_XIR_VALUE_OK) break;
                     if (needed) count = ((XirArray *) object)->length;
-                } else if (object->kind == XR_XIR_TYPE_MAP || object->kind == XR_XIR_TYPE_SET) {
-                    XirHash *map = (XirHash *)object;
-                    bool needed = false;
-                    status = type_needs_admission(xr_xir_compile_type_arena_types(object->arena),
-                        object->type, admission, &needed);
-                    if (status != XR_XIR_VALUE_OK) break;
-                    if (needed) count = map->length * (object->kind == XR_XIR_TYPE_MAP ? 2u : 1u);
-                } else if (object->kind == XR_XIR_TYPE_ATOMIC) {
-                    if (!admission->domain) { status = XR_XIR_VALUE_BAD_ARGUMENT; break; }
                 } else if (object->kind) {
                     if (object->domain != admission->domain) { status = XR_XIR_VALUE_BAD_ARGUMENT; break; }
                     if (object->kind == XIR_OBJECT_FUNCTION) {
@@ -269,16 +236,9 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                         const XrXirTypeArena *caller_arena=admission->arena;
                         admission->arena=arena;
                         status = admission->function(admission->context,
-                            &((XirFunction *) object)->binding, type, admission_is_compile(admission)?NULL:&admission->work);
+                            &((XirFunction *) object)->binding, type);
                         admission->arena=caller_arena;
                         if (status != XR_XIR_VALUE_OK) break;
-                    } else if (object->kind == XR_XIR_TYPE_ATOMIC) {
-                        /* Atomic cells have scalar payloads and no graph children. */
-                    } else if (object->kind==XR_XIR_TYPE_PTR || object->kind==XR_XIR_TYPE_MUT_PTR) {
-                        /* Pointer origins own metadata only and grant no cross-domain route. */
-                    } else if (object->kind == XIR_OBJECT_BUFFER_STORAGE && object->type == XR_XIR_BUFFER_STORAGE) {
-                        /* The exact payload header was admitted above. This same-domain
-                         * managed leaf owns its bytes and has no traversable children. */
                     } else if (object->kind == XIR_OBJECT_CELL) {
                         const XirCell *cell = (const XirCell *)object;
                         type = cell->projection_count ? (XrXirType)cell->value.type :
@@ -317,13 +277,6 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                         status=XR_XIR_VALUE_BAD_ARGUMENT;break;
                     }
                 }
-                uint64_t work=xir_type_arena_lookup_work(arena);
-                if (!admission_is_compile(admission)) {
-                    if (admission->work<work || !xr_xir_domain_work(admission->domain,work)) {
-                        status=XR_XIR_VALUE_LIMIT;break;
-                    }
-                    admission->work-=work;
-                }
                 if (!task_result_error_header(arena,outcome.error,&payload)) {
                     status=XR_XIR_VALUE_BAD_ARGUMENT;break;
                 }
@@ -340,8 +293,5 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
 XR_FUNC XrXirValueStatus xr_xir_value_admit(const XrXirValue *value, XrXirType type,
     XrXirValueAdmission *admission) {
     if (!admission_domain_current(admission)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
-    XrXirValueStatus graph_outcome = value_admit_summary(value, type, admission, NULL);
-    xr_xir_value_graph_end();
-    return graph_outcome;
+    return value_admit_summary(value, type, admission, NULL);
 }

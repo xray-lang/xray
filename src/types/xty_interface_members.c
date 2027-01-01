@@ -46,7 +46,6 @@ typedef struct MemberContext {
     bool nodes_owned;
     XrXirType *root_arguments;
     MemberMemory *memory;
-    XirReadScratch *read;
     MemberApplication *applications, *tail;
     MemberRequirement *requirements;
     uint32_t application_count, requirement_count;
@@ -56,7 +55,6 @@ typedef struct MemberContext {
 } MemberContext;
 struct XrXirInterfaceClosure {
     MemberMemory *memory;
-    XirReadScratch *read;
     XrXirTypes types;
     XrXirInterfaceApplication *applications;
     XrXirInterfaceRequirement *requirements;
@@ -71,7 +69,8 @@ static void *member_reserve(MemberContext *c, uint64_t count, size_t size, bool 
         c->status = XR_XIR_BUDGET; return NULL;
     }
     size_t bytes = sizeof(MemberMemory) + (size_t)count * size;
-    MemberMemory *memory = xir_read_scratch_alloc(&c->remaining,c->read,bytes,clear,&allocation_status);
+    MemberMemory *memory = clear ? xir_compile_calloc(&c->remaining, 1, bytes, &allocation_status) :
+        xir_compile_alloc(&c->remaining, bytes, &allocation_status);
     if (!memory) { c->status = allocation_status; return NULL; }
 
     memory->next = c->memory; c->memory = memory; return memory + 1;
@@ -80,7 +79,7 @@ static void *member_alloc(MemberContext *c, uint64_t count, size_t size) {
     return member_reserve(c, count, size, true);
 }
 static void member_dispose(MemberContext *c) {
-    while (c->memory) { MemberMemory *next = c->memory->next; xir_read_scratch_release(c->read,c->memory); c->memory = next; }
+    while (c->memory) { MemberMemory *next = c->memory->next; xr_compile_resources_free(c->memory); c->memory = next; }
 }
 static bool member_identity(MemberContext *c, uint32_t count) {
     if (count > XR_XIR_TYPE_PARAMETER_LIMIT-XR_XIR_TYPE_PARAMETER_BASE) {
@@ -99,7 +98,7 @@ static bool member_equal(MemberContext *c, XrXirType a, XrXirType b) {
     if (a == b) return true;
     XrXirTypes from = c->types;
     XrXirCompileContext match = c->remaining;
-    XirTypeMatchRead use={&from,&c->types,c->root_arguments,c->root_count,a,b,c->read,false};
+    XirTypeMatchRead use={&from,&c->types,c->root_arguments,c->root_count,a,b, false};
     XrXirStatus status = xir_type_match_read(&match,&use);
 
     if (status != XR_XIR_OK && status != XR_XIR_BAD_TYPE) c->status = status;
@@ -306,7 +305,7 @@ static void member_application(MemberContext *c, uint32_t declaration, XrXirType
 static void member_roots(MemberContext *c, const XrXirInterfaceApplication *roots, uint32_t count);
 static bool member_condition_contains(MemberContext *c, XrXirConstraint facts, XrXirConstraint required) {
     if (!((c)->status == XR_XIR_OK) || (facts.markers & required.markers) != required.markers) return false;
-    MemberContext parents = {0}; parents.read=c->read;parents.table = c->table; parents.source = c->source;
+    MemberContext parents = {0}; parents.table = c->table; parents.source = c->source;
     XrXirTypes input = c->types; parents.base = &input; parents.remaining = c->remaining;
     parents.ambient_count = c->root_count;
     member_roots(&parents,facts.interfaces,facts.interface_count);
@@ -318,7 +317,7 @@ static bool member_condition_contains(MemberContext *c, XrXirConstraint facts, X
             bool same = true;
             for (uint32_t p = 0; same && p < a->count; ++p) {
                 XrXirCompileContext match = parents.remaining;
-                XirTypeMatchRead use={&parents.types,&c->types,c->root_arguments,c->root_count,a->arguments[p],wanted->arguments[p],c->read,false};
+                XirTypeMatchRead use={&parents.types,&c->types,c->root_arguments,c->root_count,a->arguments[p],wanted->arguments[p], false};
                 XrXirStatus status = xir_type_match_read(&match,&use);
 
                 if (status != XR_XIR_OK && status != XR_XIR_BAD_TYPE) parents.status = status;
@@ -447,17 +446,17 @@ static XrXirInterfaceClosure *member_publish(MemberContext *c) {
         closure->requirements[--index] = r->value;
     if (c->status != XR_XIR_OK) return NULL;
     closure->application_count = c->application_count; closure->requirement_count = c->requirement_count;
-    closure->read=c->read;closure->memory = c->memory; c->memory = NULL;
+    closure->memory = c->memory; c->memory = NULL;
     return closure;
 }
-static XrXirStatus member_closure_build(const XrXirCompileContext *compile_context, const XrXirInterfaceClosureRoots *request, XrXirInterfaceClosure **output,XirReadScratch *read) {
+XR_FUNC XrXirStatus xr_xir_compile_interface_closure_build(const XrXirCompileContext *compile_context, const XrXirInterfaceClosureRoots *request, XrXirInterfaceClosure **output) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
 
     if (!request || !output || !budget || (!!request->roots != !!request->root_count) ||
         (request->table && (!request->table->count || !request->table->declarations))) return XR_XIR_BAD_STRUCTURE;
-    MemberContext c = {0}; c.read=read;c.table = request->table; c.source = request->types;
+    MemberContext c = {0}; c.table = request->table; c.source = request->types;
     c.base = request->types; c.remaining = *budget; c.ambient_count = request->ambient_parameter_count;
     if (!member_identity(&c,c.ambient_count)) { member_dispose(&c); return c.status; }
     member_roots(&c,request->roots,request->root_count);
@@ -468,7 +467,7 @@ static XrXirStatus member_closure_build(const XrXirCompileContext *compile_conte
     if (c.status == XR_XIR_OK) *budget = c.remaining;
     member_dispose(&c); return c.status;
 }
-static XrXirStatus member_closure_substitute(const XrXirCompileContext *compile_context, const XrXirInterfaceClosureRequest *request, XrXirInterfaceClosure **output,XirReadScratch *read) {
+XR_FUNC XrXirStatus xr_xir_compile_interface_closure_substitute(const XrXirCompileContext *compile_context, const XrXirInterfaceClosureRequest *request, XrXirInterfaceClosure **output) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
@@ -477,7 +476,7 @@ static XrXirStatus member_closure_substitute(const XrXirCompileContext *compile_
         (!!request->arguments != !!request->argument_count)) return XR_XIR_BAD_STRUCTURE;
     const XrXirInterfaceTable *table = request->source_types ? request->source_types->interfaces : NULL;
     if (request->root_count && (!table || !table->declarations)) return XR_XIR_BAD_STRUCTURE;
-    MemberContext c = {0}; c.read=read;c.table = table; c.source = request->source_types;
+    MemberContext c = {0}; c.table = table; c.source = request->source_types;
     c.base = request->actual_types; c.remaining = *budget; c.nominal_work = budget->limits.instructions;
     c.ambient_count = request->ambient_parameter_count;
     if (!member_identity(&c,c.ambient_count)) { member_dispose(&c); return c.status; }
@@ -509,18 +508,6 @@ static XrXirStatus member_closure_substitute(const XrXirCompileContext *compile_
     if (c.status == XR_XIR_OK) *budget = c.remaining;
     member_dispose(&c); return c.status;
 }
-XR_FUNC XrXirStatus xr_xir_compile_interface_closure_build(const XrXirCompileContext *context,const XrXirInterfaceClosureRoots *request,XrXirInterfaceClosure **output) {
-    return member_closure_build(context,request,output,NULL);
-}
-XR_FUNC XrXirStatus xir_interface_closure_read_build(const XrXirCompileContext *context,const XrXirInterfaceClosureRoots *request,XrXirInterfaceClosure **output,XirReadScratch *memory) {
-    return member_closure_build(context,request,output,memory);
-}
-XR_FUNC XrXirStatus xr_xir_compile_interface_closure_substitute(const XrXirCompileContext *context,const XrXirInterfaceClosureRequest *request,XrXirInterfaceClosure **output) {
-    return member_closure_substitute(context,request,output,NULL);
-}
-XR_FUNC XrXirStatus xir_interface_closure_read_substitute(const XrXirCompileContext *context,const XrXirInterfaceClosureRequest *request,XrXirInterfaceClosure **output,XirReadScratch *memory) {
-    return member_closure_substitute(context,request,output,memory);
-}
 XR_FUNC const XrXirTypes *xr_xir_interface_closure_types(const XrXirInterfaceClosure *closure) {
     return closure ? &closure->types : NULL;
 }
@@ -540,8 +527,7 @@ XR_FUNC const XrXirInterfaceRequirement *xr_xir_interface_closure_requirement(
 }
 XR_FUNC void xr_xir_compile_interface_closure_free(XrXirInterfaceClosure *closure) {
     MemberMemory *memory = closure ? closure->memory : NULL;
-    XirReadScratch *read=closure?closure->read:NULL;
-    while (memory) { MemberMemory *next = memory->next; xir_read_scratch_release(read,memory); memory = next; }
+    while (memory) { MemberMemory *next = memory->next; xr_compile_resources_free(memory); memory = next; }
 }
 XR_FUNC XrXirStatus xr_xir_compile_interfaces_verify_members_verified(const XrXirCompileContext *compile_context, const XrXirInterfaceTable *table, const XrXirTypes *types) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;

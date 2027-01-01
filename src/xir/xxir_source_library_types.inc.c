@@ -6,7 +6,6 @@ struct SourceLibraryUnit {
     const XrXirModule *library;
     const XrXirArtifact *artifact;
     const XrXirConstruction *construction;
-    const SourceHistoryUnit *history;
     uint32_t *nominals, *interfaces;
     XrXirType *types;
     uint32_t type_count;
@@ -87,7 +86,7 @@ static bool source_library_reserve(SourceContext *ctx, uint32_t module) {
     /* Primitive-only libraries still need an owner for function and slot maps. */
     SourceLibraryUnit *unit=source_alloc(ctx,1,sizeof(*unit));
     if (!unit) return false;
-    unit->library=library;unit->artifact=artifact;unit->history=spec->history;
+    unit->library=library;unit->artifact=artifact;
     unit->construction=xr_xir_compile_artifact_construction(unit->artifact);
     const XrXirNominalTable *source_nominals=library->types ? library->types->nominals : NULL;
     uint32_t source_count=source_nominals ? source_nominals->count : 0;

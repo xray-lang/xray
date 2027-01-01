@@ -26,29 +26,9 @@ static XrArenaStatus compiler_arena_status(XrCompileResourceStatus status) {
     return XR_ARENA_BAD_ARGUMENT;
 }
 
-static XrArenaStatus compiler_arena_alloc(void *context, size_t bytes, void **output) {
-    return compiler_arena_status(xr_compile_resources_alloc(context, bytes, output));
-}
-
 static void compiler_arena_free(void *context, void *memory) {
     (void) context;
     xr_compile_resources_free(memory);
-}
-
-static XrArenaStatus compiler_arena_retain(void *context) {
-    return compiler_arena_status(xr_compile_resources_retain(context));
-}
-
-static void compiler_arena_release(void *context) {
-    xr_compile_resources_release(context);
-}
-
-XR_FUNC XrArenaStatus xr_compiler_arena_backing(
-    XrCompileResources *resources, XrArenaBacking *output) {
-    if (!resources || !output) return XR_ARENA_BAD_ARGUMENT;
-    *output = (XrArenaBacking) {resources, compiler_arena_alloc, compiler_arena_free,
-        compiler_arena_retain, compiler_arena_release};
-    return XR_ARENA_OK;
 }
 
 static XrArenaStatus compiler_state_arena_alloc(void *context, size_t bytes, void **output) {

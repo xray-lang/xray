@@ -235,10 +235,10 @@ static void entry_cleanup_ownership(void) {
         if (op->op != XR_XIR_CALL || op->immediate != root_find(module,"invoke")) continue;
         XrXirInstruction original = *op;
         op->op = XR_XIR_OP_COUNT;
-        CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_fixture_verify_facts(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
         *op = original;
         op->immediate = module->function_count;
-        CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_fixture_verify_facts(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
         *op = original;
         checked = true;
     }

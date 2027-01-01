@@ -73,7 +73,7 @@ static void collection_construct_invalid(XrXirTypedBody *body,CollectionProjecti
     XrXirTypedBodyUse use={body,777};XrXirTypedCollectionError error={.kind=XR_XIR_TYPED_COLLECTION_NONVALUE};
     size_t live=physical_live,bytes=physical_bytes;
     CHECK(xr_xir_typed_body_collection_construct(body,&f->input,NULL,&use,&error)==expected);
-    CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !xr_xir_typed_body_use_count(body));
+    CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !use_count(body));
     CHECK(physical_live==live && physical_bytes==bytes);
 }
 static void collection_construct_malformed(XrXirTypedBody *body,CollectionProjectionFixture *f) {
@@ -154,7 +154,7 @@ static void collection_projection_owner(unsigned mode) {
         use=(XrXirTypedBodyUse){body,777};error=(XrXirTypedCollectionError){.kind=XR_XIR_TYPED_COLLECTION_NONVALUE};
         physical_fail=physical_attempts+point;
         CHECK(xr_xir_typed_body_collection_construct(body,&f.input,NULL,&use,&error)==XR_XIR_OUT_OF_MEMORY);
-        physical_fail=SIZE_MAX;CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !xr_xir_typed_body_use_count(body));
+        physical_fail=SIZE_MAX;CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !use_count(body));
         xr_xir_typed_body_free(body);CHECK(physical_live==live && physical_bytes==bytes);
     }
     collection_projection_fixture(&f,mode,&compile);body=collection_projection_body(&f,resources);
@@ -166,7 +166,7 @@ static void collection_projection_owner(unsigned mode) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         use=(XrXirTypedBodyUse){body,777};error=(XrXirTypedCollectionError){.kind=XR_XIR_TYPED_COLLECTION_NONVALUE};
         CHECK(xr_xir_typed_body_collection_construct(body,&f.input,&control,&use,&error)==XR_XIR_CANCELLED);
-        CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !xr_xir_typed_body_use_count(body));
+        CHECK(use.owner==body && use.index==777 && error.kind==XR_XIR_TYPED_COLLECTION_NONVALUE && !use_count(body));
         xr_xir_typed_body_free(body);CHECK(physical_live==live && physical_bytes==bytes);
     }
     for(size_t point=1;point<=project_polls;point=fault_point_next(point,project_polls+1)) {

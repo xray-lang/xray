@@ -121,7 +121,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
     case XR_HIR_NODE_FOR_IN: return source_for_in(ctx, node);
     case XR_HIR_NODE_ASSIGN: case XR_HIR_NODE_UPDATE: return source_assignment(ctx, node);
     case XR_HIR_NODE_BREAK: case XR_HIR_NODE_CONTINUE: return source_loop_exit(ctx, node);
-    case XR_HIR_NODE_FUNCTION: return top ? source_repl_function_binding(ctx,node) : source_nested_function(ctx,node);
+    case XR_HIR_NODE_FUNCTION: return top || source_nested_function(ctx,node);
     case XR_HIR_NODE_TYPE:
         if (source_item(ctx, node) == XR_HIR_DEF_ALIAS) return true;
         if (source_item(ctx, node) == XR_HIR_DEF_UNION) return source_fail_syntax(ctx, node, "statement");
@@ -135,7 +135,6 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
     case XR_HIR_NODE_EVALUATE: {
         SourceValue value; SourceNode *expr=source_only(ctx, node);
         bool spawn = source_is(expr, XR_HIR_NODE_GO) && !source_go_expr_form(ctx, expr).thread;
-        if (top && node == ctx->repl_tail) return source_repl_result(ctx,node);
         if (spawn) {
             if (!expression(ctx,expr,&value)) return false;
             const XrXirTypeNode *task = xr_xir_type_node(&ctx->types,value.type);

@@ -9,6 +9,7 @@
 #include "../fault_points.h"
 #include "base/xmalloc.h"
 #include "xir/xxir_checked.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_effects.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_source.h"
@@ -20,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "xir/xxir_internal.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 #include "xir_effect_analysis_owner.h"
 #include "xir/xxir_effects.c"
@@ -74,8 +76,8 @@ static uint32_t root_find(const XrXirModule *module,const char *name) {
 }
 static XrXirStatus root_call_snapshot_copy(const XrXirSourceSnapshot *source,XrXirSourceSnapshot **output) {
     XrXirSourceSnapshot *copy=NULL;
-    XrXirStatus status=xr_xir_compile_source_snapshot_copy_v2(&effect_context,
-        xr_xir_compile_source_snapshot_view(source),xr_xir_compile_source_snapshot_construction(source),&copy);
+    XrXirStatus status=xir_fixture_snapshot_copy(&effect_context,
+        xr_xir_compile_source_snapshot_view(source),&copy);
     if(status==XR_XIR_OK)status=xr_xir_compile_source_snapshot_syntax_copy(copy,
         xr_xir_compile_source_snapshot_syntax(source));
     if(status==XR_XIR_OK)status=xr_xir_compile_source_snapshot_calls_copy(copy,
@@ -129,8 +131,7 @@ static void root_call_receiver_owner(const XrXirSourceSnapshot *source) {
         if(probe==WRONG_ID)decls[method-1].id=0;
         if(probe==IMPLICIT_AND_EXPLICIT)decls[method-1].checked_receiver_count=1;
         XrXirSourceSnapshot *copy=NULL;
-        CHECK(xr_xir_compile_source_snapshot_copy_v2(&effect_context,&view,
-            xr_xir_compile_source_snapshot_construction(source),&copy)==XR_XIR_OK);
+        CHECK(xir_fixture_snapshot_copy(&effect_context,&view,&copy)==XR_XIR_OK);
         CHECK(xr_xir_compile_source_snapshot_syntax_copy(copy,syntax)==XR_XIR_OK);
         EffectMark mark=effect_mark();
         if(probe!=VALID) {
@@ -231,8 +232,8 @@ static void captured_cell_bound_types(void) {
     XrXirArtifact *artifact = root_source("captured_cell_bounds.xr",XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     XrXirDiagnostic diagnostic = {0};
-    XrXirStatus status = xr_xir_compile_verify_effects_v2(&effect_context,module,
-        artifact->construction,artifact->checked_effects,&diagnostic);
+    XrXirStatus status = xir_compile_verify_effects_input(&effect_context,
+        (XirEffectInput){module,artifact->construction,NULL},artifact->checked_effects,&diagnostic);
     if (status != XR_XIR_OK) fprintf(stderr,"captured Cell full verification status%u f%u b%u i%u\n",
         status,diagnostic.function,diagnostic.block,diagnostic.instruction);
     CHECK(status == XR_XIR_OK);
@@ -282,7 +283,7 @@ static XrXirStatus stored_environment_case(const XrXirArtifact *artifact, bool r
     if (status == XR_XIR_OK) {
         CHECK(opaque);
         uint32_t f = root_find(module, "transport");
-        CHECK(xr_xir_effects_read(effects, f).status == XR_XIR_OK);
+        CHECK(xir_fixture_effect_read(&effect_context, effects, f).status == XR_XIR_OK);
     }
     uint32_t *values = NULL,*instructions = NULL;
     if (status == XR_XIR_OK && relocate) {
@@ -430,6 +431,11 @@ static void direct_equations(void) {
     printf("direct equations: captures, returns, %zu allocation failures and detached numeric reads PASS\n", sites);
 }
 
+static bool effect_terms_scratch_retired(const EffectTerms *pool) {
+    return pool && !pool->remaining && !pool->stack && !pool->cache &&
+        !pool->stack_capacity && !pool->stack_claimed && !pool->intern_index &&
+        !pool->intern_capacity && !pool->match.memory && !pool->match.resources;
+}
 static XrXirStatus effect_term_index_construct(const XrXirCompileContext *context) {
     XrXirType arguments[]={XR_XIR_I64},first_fields[]={XR_XIR_I64},second_fields[]={XR_XIR_STRING};
     XrXirTypeNode seeds[4]={
@@ -1621,7 +1627,7 @@ static void scoped_task_transfer_ownership(void) {
     module.stage=XR_XIR_BUILT;module.provenance=NULL;module.functions=functions;
     XrXirArtifact *checked=NULL;
     XrXirDiagnostic diagnostic={0};
-    CHECK(xr_xir_compile_check_v2(&effect_context,&module,construction,&checked,&diagnostic)==XR_XIR_OK && checked);
+    CHECK(xir_check(&effect_context,&module,construction,&checked,&diagnostic, NULL)==XR_XIR_OK && checked);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     functions[worker].parameters=&array;
     uint32_t spawn=UINT32_MAX,empty=0;
@@ -1634,7 +1640,7 @@ static void scoped_task_transfer_ownership(void) {
     CHECK(spawn!=UINT32_MAX && empty==1);
     XirEffectInput input={&module,construction,NULL};
     CHECK(xir_compile_structure_verify_input(&effect_context,input,&diagnostic)==XR_XIR_OK);
-    CHECK(xr_xir_compile_check_v2(&effect_context,&module,construction,&checked,&diagnostic)==XR_XIR_BAD_TYPE && !checked);
+    CHECK(xir_check(&effect_context,&module,construction,&checked,&diagnostic, NULL)==XR_XIR_BAD_TYPE && !checked);
     CHECK(diagnostic.function==launch && diagnostic.instruction==spawn &&
         diagnostic.reason==XR_XIR_DIAGNOSTIC_TASK_SENDABLE);
     xr_compile_resources_free(code);xr_compile_resources_free(functions);

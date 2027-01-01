@@ -243,8 +243,6 @@ typedef struct XrXirSourceResult {
 } XrXirSourceResult;
 XR_FUNC const XrXirSourceView *xr_xir_compile_source_snapshot_view(const XrXirSourceSnapshot *snapshot);
 XR_FUNC const XrXirSourceDebugView *xr_xir_compile_source_snapshot_debug(const XrXirSourceSnapshot *snapshot);
-/* These immutable observations carry no construction or invocation authority. */
-XR_FUNC const XrXirConstruction *xr_xir_compile_source_snapshot_construction(const XrXirSourceSnapshot *snapshot);
 XR_FUNC void xr_xir_compile_source_snapshot_free(XrXirSourceSnapshot *snapshot);
 XR_FUNC void xr_xir_compile_source_result_free(XrXirSourceResult *result);
 #endif // XXIR_SOURCE_QUERY_H

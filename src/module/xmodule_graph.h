@@ -32,7 +32,6 @@ struct AstNode;
 struct XrModule;
 struct XrCompilerSession;
 struct XrVMRuntime;
-struct XrXirSourceHistoryUnit;
 /* A closed cycle needs one more path entry than the module count. */
 enum { XR_MODULE_GRAPH_MAX_MODULES = INT_MAX - 1 };
 
@@ -57,17 +56,14 @@ typedef struct XrModuleSpec {
     XrModuleKind kind;    /* stdlib / file / package */
     XrModuleRepresentation representation;
     const XrModuleResourceBinding *resource; /* Catalog outlives this graph. */
-    const struct XrXirSourceHistoryUnit *history; /* Exact owned Source record; never a Catalog binding. */
-    uint32_t history_module;
     XrModuleIdentityAuthority authority; /* Owned typed authority */
     bool embedded_source; /* source_path is a diagnostic-only embedded stdlib path */
-    XrFingerprint source_content_fingerprint; /* Source bytes; zero when only an AST was supplied. */
-    char *source_text; /* Exact controlled parse input; absent for byte-less AST/Checked input. */
+    XrFingerprint source_content_fingerprint; /* Source bytes; zero for a checked library. */
+    char *source_text; /* Exact controlled parse input; absent for a checked library. */
     size_t source_length;
     XrModSpecStatus status;
 
-    struct AstNode *ast; /* Owned unless ast_borrowed; never moved within its arena. */
-    bool ast_borrowed; /* Synchronous caller-owned entry; imports remain graph-owned. */
+    struct AstNode *ast; /* Owned; never moved within its arena. */
     /* One more than the module whose declarations the compiler wrote this one
      * for. That module is the first dependency, and the text names dependency N
      * as "module/N". */
@@ -205,24 +201,6 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_build_source(XrModuleGraph *g,
 XR_FUNC XrModuleStatus xr_compile_module_graph_build_logical_source(XrModuleGraph *g,
     const XrModuleIdentityAuthority *authority, const char *logical_path,
     const char *source_path, const char *source, char **out_err);
-
-typedef struct XrModuleSourceAstInput {
-    const XrModuleIdentityAuthority *authority;
-    const char *logical_path;
-    const char *source_path;
-    const char *source;
-    struct AstNode *program;
-} XrModuleSourceAstInput;
-/* Borrow an already-parsed entry on the exact active parser state, or a
- * detached owning AST retaining the same original ledger. The graph never
- * destroys this entry; the caller keeps its arena and source stable until graph
- * destruction. Imports still use ordinary resolution and owned parsing. Source
- * optional bytes provide diagnostic provenance; the supplied tree is the syntax input.
- * Failure leaves the tree with the caller and any partial discovery in graph. */
-XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
-    const XrModuleSourceAstInput *input, char **out_err);
-/* The compilation that owns the arena of a parsed program. */
-XR_FUNC struct XrCompileState *xr_module_source_ast_state(const struct AstNode *program);
 
 /* Include exact caller-owned logical source under the same typed authority
  * rules as build_logical_source. The original entry is preserved. Reusing a

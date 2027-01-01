@@ -12,7 +12,7 @@
 #ifndef XTY_MATCH_INTERNAL_H
 #define XTY_MATCH_INTERNAL_H
 #include "xty_pool.h"
-#include "xcompile_scratch.h"
+#include "xcompile_memory.h"
 struct TypeMatchMemory;
 typedef struct XrXirTypeMatchScratch {
     XrCompileResources *resources;
@@ -23,7 +23,6 @@ typedef struct XirTypeMatchRead {
     const XrXirType *arguments;
     uint32_t argument_count;
     XrXirType expected,actual;
-    XirReadScratch *memory;
     bool open_wait; /* the actual type may leave open whether a call of it waits */
 } XirTypeMatchRead;
 XR_FUNC XrXirStatus xir_type_match_read(const XrXirCompileContext *context,const XirTypeMatchRead *request);

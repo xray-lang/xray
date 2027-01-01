@@ -28,14 +28,6 @@ typedef struct XirViewRelocation {
     XrXirFunction *destination;
     const uint32_t *values,*boundaries;
 } XirViewRelocation;
-/* Complete ordinary type, SSA and return-origin admission are required on
- * this immutable producer generation. Input contains no BORROW_END yet.
- * Only instructions, blocks, operands and maps are owned; other fields borrow
- * the source. No Artifact, root access or complete admission is published.
- * Consumers copy all output into their receiving owner and relocate every
- * source identity. Availability and access admission still precede publication. */
-XR_FUNC XrXirStatus xir_compile_view_normalize_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XirViewNormalization **output,XrXirDiagnostic *diagnostic);
 /* Synchronous Source owner checks each copied function against this exact
  * immutable receiving generation. No caller bitset is executable authority.
  * Ordinary and origin admission precede it. This owner computes liveness and

@@ -21,13 +21,6 @@ typedef struct XrXirViewStorage {
     XrXirType element;
     int64_t offset, length;
     union { XrXirCellLoan exclusive; XrXirCellReadLoan shared; } loan;
-    /* Weak payload identity; the retained origin outlives payload retirement. */
-    XrXirValue buffer_root;
-    void *buffer_origin;
-    uint64_t buffer_generation;
-    struct XrXirViewStorage *buffer_parent;
-    uint32_t buffer_children;
-    bool buffer_linked;
 } XrXirViewStorage;
 
 typedef struct XrXirViewStorageSpec {
@@ -40,7 +33,6 @@ typedef struct XrXirViewStorageSpec {
  * origin scope and any parent loan alive. Output is zero and its address must
  * remain stable until end; moving a handle must never memcpy this storage.
  * Cell<Array<T>> and shared Cell<string> ranges retain their actual loans.
- * Readonly BufferStorage ranges instead retain only live-origin metadata.
  * All fallible COW work precedes publication; failure preserves root and output.
  * This core grants neither Source escape permission nor a public Value handle. */
 XR_FUNC XrXirValueStatus xr_xir_view_storage_begin(const XrXirValue *root,
@@ -59,11 +51,4 @@ XR_FUNC XrXirValueStatus xr_xir_view_storage_len(const XrXirViewStorage *storage
 XR_FUNC XrXirValueStatus xr_xir_view_storage_get(const XrXirViewStorage *storage,
     const XrXirCellAuthority *authority, int64_t index, XrXirValueAdmission *admission,
     XrXirValue *output, XrXirFaultDetail *fault);
-XR_FUNC XrXirValueStatus xr_xir_view_storage_set(const XrXirViewStorage *storage,
-    const XrXirCellAuthority *authority, int64_t index, const XrXirValue *value,
-    XrXirValueAdmission *admission, XrXirFaultDetail *fault);
-/* Materialization returns an owned Array while preserving element identities. */
-XR_FUNC XrXirValueStatus xr_xir_view_storage_copy(XrXirType array,
-    const XrXirViewStorage *storage, const XrXirCellAuthority *authority,
-    XrXirValueAdmission *admission, XrXirValue *output);
 #endif // XXIR_VIEW_STORAGE_INTERNAL_H

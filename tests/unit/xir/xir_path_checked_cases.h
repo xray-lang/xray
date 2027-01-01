@@ -10,6 +10,7 @@
 #define XIR_PATH_CHECKED_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir/xxir_value_place.h"
+#include "xir_lower_fixture.h"
 static void path_array_packet_attacks(XrXirCheckedPacket *packet) {
     CHECK(packet32(packet,64) == 0 && packet32(packet,68) == 1);
     CheckedPacketFunction row=packet_function(packet,0);
@@ -36,7 +37,7 @@ static void path_layout_cases(XrXirArtifact *closed,const XrXirCheckedPacket *pa
         XrXirArtifact *read=NULL,*special=NULL,*lowered=NULL;
         CHECK(xr_xir_compile_checked_read(&budget,packet->bytes,packet->length,&read,NULL)==XR_XIR_OK);
         CHECK(xr_xir_compile_specialize(read,&special,NULL, NULL)==XR_XIR_OK);
-        CHECK(xr_xir_compile_lower(special,&closed->target, NULL,&lowered,NULL)==(minus?XR_XIR_BUDGET:XR_XIR_OK));
+        CHECK(xir_fixture_lower(special,&closed->target, NULL,&lowered,NULL)==(minus?XR_XIR_BUDGET:XR_XIR_OK));
         CHECK((lowered!=NULL)==!minus);
         xr_xir_compile_artifact_free(lowered);lowered=NULL;xr_xir_compile_artifact_free(special);special=NULL;xr_xir_compile_artifact_free(read);read=NULL;
     }
@@ -87,12 +88,12 @@ static void path_array_checked_cases(void) {
             if (!mode) path_array_packet_attacks(&packet);
             CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
             CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
-            CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+            CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
             XrXirCheckedPacket closed_packet={0};
             CHECK(xr_xir_compile_checked_write(closed,&closed_packet,NULL)==XR_XIR_OK);
             XrXirArtifact *lowered = NULL;
             XrXirTarget target = XR_XIR_HOST_TARGET;
-            CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK && lowered);
+            CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK && lowered);
             path_layout_cases(lowered,&closed_packet);
             xr_xir_compile_checked_packet_free(&closed_packet);
             xr_xir_compile_artifact_free(lowered);lowered=NULL;
@@ -144,7 +145,7 @@ static void path_unwrap_checked_cases(void) {
         CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
         CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
-        CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+        CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
         xr_xir_compile_artifact_free(closed); xr_xir_compile_artifact_free(decoded);
         xr_xir_compile_checked_packet_free(&packet); xr_xir_compile_artifact_free(checked);
     }
@@ -160,23 +161,23 @@ static void path_field_checked_cases(void) {
     ops[7] = (XrXirInstruction){XR_XIR_FIELD_PLACE,XR_XIR_I64,{3},{0},0,{0}};
     ops[8] = (XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{7},{0},0,{0}};
     ops[9] = (XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{7,6},{0},0,{0}};
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
     XrXirNominalField *fields = (XrXirNominalField *)module->types->nominals->declarations[0].fields;
     uint32_t flags = fields[0].flags; XrXirDiagnostic diagnostic = {0};
     fields[0].flags = 0;
-    CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) != XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, &diagnostic, NULL) != XR_XIR_OK);
     CHECK(diagnostic.function == 1 && diagnostic.instruction == 9);
     fields[0].flags = flags | XR_XIR_FIELD_PRIVATE;
-    CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) != XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, &diagnostic, NULL) != XR_XIR_OK);
     /* This fixture constructs the type in its module initializer, so private
      * construction must already fail before its later projection is reached. */
     CHECK(diagnostic.function == 0 && diagnostic.instruction == 2);
     fields[0].flags = flags;
     ops[7].type = XR_XIR_STRING;
-    CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(checked, &diagnostic, NULL) == XR_XIR_BAD_TYPE);
     CHECK(diagnostic.function == 1 && diagnostic.instruction == 7);
     ops[7].type = XR_XIR_I64;
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
 }
 static void path_ancestor_checked_cases(void) {
@@ -225,7 +226,7 @@ static void path_ancestor_checked_cases(void) {
             CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
             CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
             const XrXirTarget target = XR_XIR_HOST_TARGET;
-            CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+            CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
             xr_xir_compile_artifact_free(lowered);lowered=NULL; xr_xir_compile_artifact_free(closed);closed=NULL; xr_xir_compile_artifact_free(decoded);decoded=NULL;
             xr_xir_compile_checked_packet_free(&packet); xr_xir_compile_artifact_free(checked);checked=NULL;
         }

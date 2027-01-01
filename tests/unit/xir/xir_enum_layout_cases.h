@@ -8,6 +8,7 @@
  */
 #ifndef XIR_ENUM_LAYOUT_CASES_H
 #define XIR_ENUM_LAYOUT_CASES_H
+#include "xir_layout_fixture.h"
 static void enum_storage_layout(void) {
     XrXirNominalVariant variants[] = {
         {{"Empty", 5}, 0, 0}, {{"Small", 5}, 0, 2}, {{"Text", 4}, 2, 1}, {{"Last", 4}, 3, 0}};
@@ -25,30 +26,29 @@ static void enum_storage_layout(void) {
         nodes[i].nominal.fields = i ? outer_types : inner_types; nodes[i].nominal.field_count = 3;
     }
     XrXirTypes types = {nodes, 2, &table, NULL};
-    XrXirTarget target = XR_XIR_HOST_TARGET;
     XrXirCompileContext budget = consumer_context_default(); XrXirLayout layout = {0};
     uint32_t offsets[3] = {99, 99, 99};
-    CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, offsets, 3) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)256, &layout, offsets) == XR_XIR_OK);
     CHECK(layout.size == 16 && layout.alignment == 8 && offsets[0] == 8 && offsets[1] == 9 && offsets[2] == 8);
     budget = consumer_context_default();
-    CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)257, &target, &layout, offsets, 3) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)257, &layout, offsets) == XR_XIR_OK);
     CHECK(layout.size == 32 && layout.alignment == 8 && offsets[0] == 0 && offsets[1] == 8 && offsets[2] == 24);
     budget = consumer_context_limits((XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE,consumer_context_stats(&budget).held_bytes,true});
     XrXirCompileContext saved = budget;
     XrXirLayout occupied=layout;
     layout=(XrXirLayout){0};offsets[0] = offsets[1] = offsets[2] = 99;
-    CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, offsets, 3) == XR_XIR_MEMORY_LIMIT);
+    CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)256, &layout, offsets) == XR_XIR_MEMORY_LIMIT);
     CHECK(!layout.size && !layout.alignment && offsets[0] == 99 && offsets[1] == 99 && offsets[2] == 99);
     CHECK(!memcmp(&budget, &saved, sizeof(budget)));
     layout=occupied;
-    CHECK(xr_xir_compile_nominal_layout(&budget,&types,(XrXirType)256,&target,&layout,offsets,3)==XR_XIR_MEMORY_LIMIT);
+    CHECK(xir_fixture_type_layout(&budget,&types, (XrXirType)256, &layout, offsets)==XR_XIR_MEMORY_LIMIT);
     CHECK(!memcmp(&layout,&occupied,sizeof(layout)) && offsets[0]==99 && offsets[1]==99 && offsets[2]==99);
     XrXirNominalField declarations[3] = {{{"a", 1}, XR_XIR_I8, 0}, {{"b", 1}, XR_XIR_BOOL, 0}, {{"text", 4}, XR_XIR_STRING, 0}};
     XrXirNominalDeclaration declaration = {{"alpha", 5}, {"Choice", 6}, 1, NULL, 0,
         declarations, 3, XR_XIR_NOMINAL_ENUM, variants, 4, 0, {0},.parent=0};
     table.declarations = &declaration; table.identities = NULL; table.count = 1; types.count = 1;
     budget = consumer_context_default();
-    CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, offsets, 3) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)256, &layout, offsets) == XR_XIR_OK);
     CHECK(layout.size == 16 && layout.alignment == 8 && offsets[0] == 8 && offsets[1] == 9 && offsets[2] == 8);
 }
 static void enum_tag_widths(void) {
@@ -63,11 +63,10 @@ static void enum_tag_widths(void) {
     XrXirTypeNode node = {0}; node.kind = XR_XIR_TYPE_NOMINAL;
     XrXirTypes types = {&node, 1, &table, NULL};
     const uint32_t counts[] = {1, 2, 256, 257}, widths[] = {0, 1, 1, 2};
-    XrXirTarget target = XR_XIR_HOST_TARGET;
     for (uint32_t i = 0; i < 4; ++i) {
         identity.variant_count = counts[i];
         XrXirCompileContext budget = consumer_context_default(); XrXirLayout layout = {0};
-        CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, NULL, 0) == XR_XIR_OK);
+        CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)256, &layout, NULL) == XR_XIR_OK);
         CHECK(layout.size == widths[i] && layout.alignment == (widths[i] ? widths[i] : 1));
     }
 }

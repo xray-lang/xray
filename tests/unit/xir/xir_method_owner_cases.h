@@ -13,6 +13,7 @@
 #define XIR_METHOD_OWNER_CASES_H
 #include "xir_construction_fixture.h"
 #include "types/xty_nominal.h"
+#include "xir/xxir_internal.h"
 static void method_owner_cases(void) {
     XrXirConstraint constraints[2] = {{0},{0}};
     XrXirNominalVariant variant = {{"Only",4},0,0};
@@ -79,13 +80,13 @@ static void method_owner_cases(void) {
         XrXirType *arguments=(XrXirType *)actual->nominal.arguments;arguments[0]=XR_XIR_BOOL;
         XrXirCompileContext role=stage_context_default();
         CHECK(xr_xir_compile_method_signature_verify(&role, closed, method)==XR_XIR_OK);
-        CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_TYPE);
+        CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_TYPE);
         XrXirCheckedPacket denied={0};CHECK(xr_xir_compile_checked_write(special, &denied, NULL)==XR_XIR_BAD_TYPE&&!denied.bytes);
-        arguments[0]=XR_XIR_I64;CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);
+        arguments[0]=XR_XIR_I64;CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);
         actual->nominal.declaration=1;role=stage_context_default();
         CHECK(xr_xir_compile_method_signature_verify(&role, closed, method)==XR_XIR_BAD_TYPE);
-        CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_TYPE);
-        actual->nominal.declaration=0;CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);
+        CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_TYPE);
+        actual->nominal.declaration=0;CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);
         xr_xir_compile_artifact_free(special);functions[0]=original_main;generic[0]=(XrXirGeneric){0};types.nodes=&node;types.count=1;
         identities[2].member_access=XR_XIR_MEMBER_PRIVATE;
         puts("ordinary receiver: same-layout wrong owner and wrong phantom prefix rejected");
@@ -124,7 +125,7 @@ static void method_owner_cases(void) {
         CHECK(xr_xir_compile_types_structure_verify(&stage_context, &types) == XR_XIR_OK);
         CHECK(xr_xir_compile_construction_new_v6(&stage_context, &types, &spec, &slots, &construction, NULL) == XR_XIR_OK);
         XrXirDiagnostic diagnostic = {0};
-        XrXirStatus status = xr_xir_compile_check_v2(&stage_context, &module, construction, &checked, &diagnostic);
+        XrXirStatus status = xir_check(&stage_context, &module, construction, &checked, &diagnostic, NULL);
         xr_xir_compile_construction_free(construction);
         if (status != (mode ? XR_XIR_BAD_TYPE : XR_XIR_OK))
             fprintf(stderr, "constructor mode%u status%u f%u b%u i%u reason%u\n",

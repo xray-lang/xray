@@ -12,11 +12,13 @@
 #ifndef XIR_DEFAULT_INVOKE_CASES_H
 #define XIR_DEFAULT_INVOKE_CASES_H
 #include "xir_construction_fixture.h"
+#include "xir_effect_fixture.h"
 #include "xir/xxir_internal.h"
 #include "types/xty_declarations.h"
 #include "xir/xxir_generic.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_effects.h"
+#include "xir_lower_fixture.h"
 static void default_invoke_case(unsigned mode,bool generic) {
     XrXirInstruction ret={XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     XrXirInstruction entry[]={
@@ -75,8 +77,8 @@ static void default_invoke_case(unsigned mode,bool generic) {
     if(status!=expected)fprintf(stderr,"invoke mode%u generic%u status%u expected%u f%u i%u\n",mode,generic,status,expected,d.function,d.instruction);
     CHECK(status==expected && ((checked!=NULL)==(expected==XR_XIR_OK)));
     if(!checked)return;
-    XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked, &effects)==XR_XIR_OK);
-    XrXirEffectFacts helper_facts=xr_xir_effects_read(effects,3),entry_facts=xr_xir_effects_read(effects,1);
+    XrXirEffects *effects=NULL;CHECK(xir_fixture_effects(checked, &effects)==XR_XIR_OK);
+    XirEffectRead helper_facts=xir_fixture_effect_read(suite_context, effects,3),entry_facts=xir_fixture_effect_read(suite_context, effects,1);
     CHECK(helper_facts.status==XR_XIR_OK && entry_facts.status==XR_XIR_OK);
     CHECK(!helper_facts.control.may_suspend && !entry_facts.control.may_suspend);
     CHECK(checked->module.functions[3].error_type==XR_XIR_CONSTRUCTED_TYPE_BASE &&
@@ -91,16 +93,16 @@ static void default_invoke_case(unsigned mode,bool generic) {
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &read, NULL)==XR_XIR_OK);
     xr_xir_compile_checked_packet_free(&packet);xr_xir_compile_artifact_free(read);read=NULL;
     XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(special, &target, NULL, &lowered, NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(lowered);lowered=NULL;
+    CHECK(xir_fixture_lower(special, &target, NULL, &lowered, NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(lowered);lowered=NULL;
     XrXirInstruction saved=*call;
-    call->args[0]=2;CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
-    call->op=XR_XIR_CALL;CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
-    call->targets[0]=2;call->targets[1]=1;CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
-    call->immediate=0;CHECK(xr_xir_compile_artifact_verify(special, NULL)!=XR_XIR_OK);*call=saved;
+    call->args[0]=2;CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
+    call->op=XR_XIR_CALL;CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
+    call->targets[0]=2;call->targets[1]=1;CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_STRUCTURE);*call=saved;
+    call->immediate=0;CHECK(xir_artifact_verify(special, NULL, NULL)!=XR_XIR_OK);*call=saved;
     if(generic){XrXirType *tuple=(XrXirType *)special->module.provenance->origins[call->immediate].arguments;
         XrXirType old=tuple[0];tuple[0]=XR_XIR_STRING;
-        CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_BAD_TYPE);tuple[0]=old;}
-    CHECK(xr_xir_compile_artifact_verify(special, NULL)==XR_XIR_OK);
+        CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_BAD_TYPE);tuple[0]=old;}
+    CHECK(xir_artifact_verify(special, NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(special);special=NULL;
 }
 static void default_invoke_cases(void){

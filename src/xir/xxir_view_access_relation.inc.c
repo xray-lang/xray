@@ -254,7 +254,7 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
 }
 static XrXirStatus view_access_storage(ViewAccess *a,uint32_t left,uint32_t right,
     uint32_t left_query,uint32_t right_query,ViewAccessDecision *output) {
-    *output=VIEW_ACCESS_UNKNOWN;ViewRootComparison l={a->resolver,NULL,false},r=l;
+    *output=VIEW_ACCESS_UNKNOWN;ViewRootComparison l={a->resolver,NULL},r=l;
     uint64_t reserved=a->resolver->check.reserved;bool left_body=false,right_body=false;
     XrXirStatus status=view_access_class_body(a,left,&left_body);
     if (status==XR_XIR_OK) status=view_access_class_body(a,right,&right_body);

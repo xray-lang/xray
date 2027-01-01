@@ -42,7 +42,6 @@
 #include "../xir/xxir_effect_contract_internal.h"
 #include "../xir/xxir_local_errors.h"
 #include "../types/xty_class_hierarchy_internal.h"
-#include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"
 #include "../xir/xxir_place_loans.h"
 #include "../xir/xxir_parallel_auth.h"

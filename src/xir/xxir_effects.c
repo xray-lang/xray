@@ -12,8 +12,8 @@
  *   recursion or assumptions about function storage order.
  */
 #include "xxir_effects.h"
+#include "../base/xchecks.h"
 #include "../types/xcompile_memory.h"
-#include "../types/xcompile_scratch.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_defaults_internal.h"
 #include "xxir_internal.h"
@@ -267,12 +267,6 @@ XR_FUNC XrXirStatus xr_xir_compile_effects_infer_verified_input(const XrXirCompi
     XirEffectInput input, XrXirEffects **output) {
     return xir_effects_infer_lifetimes_input(context, input, output, NULL);
 }
-XR_FUNC XrXirStatus xir_effects_lower_verified_input(const XrXirCompileContext *context,
-    XirEffectInput input, const XrXirEffects *checked, XrXirEffects **output) {
-    (void)checked;
-    if (!input.module || input.module->stage != XR_XIR_LOWERED) return XR_XIR_BAD_STAGE;
-    return xir_effects_infer_lifetimes_input(context, input, output, NULL);
-}
 /* The constructor checks local errors before publishing. Trusted readers use
  * that result; the paranoid build independently checks the current body. */
 static XrXirStatus effect_local_errors_current(const XrXirCompileContext *context,
@@ -316,21 +310,6 @@ static XrXirStatus effect_source_body_current(const XrXirCompileContext *context
         }
     }
     return XR_XIR_OK;
-}
-
-
-
-XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact, XrXirEffects **output) {
-    if (!artifact) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext compile_state = artifact->context;
-    XrXirCompileContext *budget = &compile_state;
-    if (!output) return XR_XIR_BAD_STRUCTURE;
-
-    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
-    if (!module || (module->stage != XR_XIR_CHECKED && module->stage != XR_XIR_LOWERED)) return XR_XIR_BAD_STAGE;
-    if (*output) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext remaining = *budget;
-    return xr_xir_compile_verify_analyzed_effects_v2(&remaining, module, artifact->construction, output, NULL);
 }
 
 #include "xxir_effect_input_entries.inc.c"

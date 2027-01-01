@@ -74,10 +74,6 @@ static XrXirCtfeStatus instance_batch_receive(const XirCtfeInstanceBatchRequest 
     if (controlled!=XR_XIR_CTFE_OK) {xr_xir_compile_ctfe_instance_batch_free(owner);return controlled;}
     *output=owner;return XR_XIR_CTFE_OK;
 }
-XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch(const XirCtfeInstanceBatchRequest *request,XrCompileRequestControl *control,
-    XirCtfeInstanceBatch **output) {
-    return instance_batch_receive(request,control,output,NULL);
-}
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch_at(const XirCtfeInstanceBatchRequest *request,XrCompileRequestControl *control,
     XirCtfeInstanceBatch **output,uint32_t *failed_index) {
     return failed_index?instance_batch_receive(request,control,output,failed_index):XR_XIR_CTFE_BAD_ARGUMENT;

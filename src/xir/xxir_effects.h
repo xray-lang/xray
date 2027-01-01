@@ -25,17 +25,6 @@ typedef struct XrXirEffectWitness {
 } XrXirEffectWitness;
 
 typedef struct XrXirEffects XrXirEffects;
-/* Construction owns temporary compiler memory and retains current input.
- * Success publishes into an empty output; every failure preserves it. */
-XR_FUNC XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact, XrXirEffects **output);
-/* Every query returns independent numeric values. Invalid queries carry an
- * explicit status; NONE witnesses have a zero cause in an admitted result. */
-typedef struct XrXirEffectFacts {
-    XrXirStatus status;
-    XrXirFunctionEffects control;
-    XrXirEffectWitness suspend_witness;
-} XrXirEffectFacts;
-XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function);
 /* Read only the published control of this Checked function. Failure
  * preserves the caller's output. */
 XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *, uint32_t function, XrXirFunctionEffects *output);

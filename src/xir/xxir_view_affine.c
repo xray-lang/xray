@@ -332,10 +332,6 @@ static XrXirStatus affine_module(const XrXirCompileContext *context,
     xir_view_loan_transport_free(transport);xr_compile_resources_free(types);
     return status==XR_XIR_OK && pending ? XR_XIR_UNRESOLVED : status;
 }
-XR_FUNC XrXirStatus xir_compile_view_affine_verified(const XrXirCompileContext *context,
-    const XrXirModule *module,XrXirDiagnostic *diagnostic) {
-    return affine_module(context,module,NULL,NULL,diagnostic);
-}
 
 XR_FUNC XrXirStatus xir_compile_view_affine_loans_verified(const XrXirCompileContext *context,
     const XrXirModule *module,const struct XrXirEffects *effects,XrCompileRequestControl *control,

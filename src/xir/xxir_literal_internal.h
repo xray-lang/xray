@@ -33,18 +33,5 @@ typedef struct XirLiteralDefinitions {
     uint32_t count;
 } XirLiteralDefinitions;
 
-/* The batch and context retain the same original finite compiler ledger.
- * The batch is immutable throughout complete current verification and receiving.
- * No caller Value, foreign type ordinal, AST or validation hint is accepted.
- * All original generic definitions and declarations survive independent checking.
- * Bindings own complete ordered arguments in the returned definition's type pool.
- * Failure preserves an entirely zero output and never refunds consumed fees. */
-XR_FUNC XrXirStatus xr_xir_compile_instance_literals(const XirLiteralRequest *request,
-    XirLiteralDefinitions *output,XrXirDiagnostic *diagnostic);
-/* A genuine compiler-only pending root supplies the exact site. Its binding
- * enters construction before complete declaration checking, so closed opaque
- * substitutions retain their proven generic origin without field authority. */
-XR_FUNC XrXirStatus xr_xir_compile_instance_literals_at(const XirLiteralRequest *request,
-    const XrXirComptimeSite *site,XirLiteralDefinitions *output,XrXirDiagnostic *diagnostic);
 XR_FUNC void xr_xir_compile_instance_literals_free(XirLiteralDefinitions *result);
 #endif // XXIR_LITERAL_INTERNAL_H

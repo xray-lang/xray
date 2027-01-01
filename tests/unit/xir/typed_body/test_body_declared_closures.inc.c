@@ -1,14 +1,14 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Function declaration labels survive capture, but values never acquire them. */
+#include "xir/xxir_internal.h"
 static XrXirTypedBodyUse declared_test_initialize(XrXirTypedBody *body,const XrXirTypes *types,
-    XrXirTypedBodyBinding binding,XrXirTypedBindingUseKind kind,uint32_t value) {
-    XrXirTypedBindingInput declaration={0};CHECK(xr_xir_typed_body_binding_info(body,binding,&declaration));
-    XrXirTypedBindingUseInput input={.types=types,.scope=declaration.scope,.origin=declaration.origin,
-        .kind=kind,.value=declaration.physical,.value_id=value};
+    XrXirTypedBodyBinding binding,const XrXirTypedBindingInput *declaration,XrXirTypedBindingUseKind kind,uint32_t value) {
+    XrXirTypedBindingUseInput input={.types=types,.scope=declaration->scope,.origin=declaration->origin,
+        .kind=kind,.value=declaration->physical,.value_id=value};
     XrXirTypedBindingAction action={0};XrXirTypedBodyAction consumed={0};
     CHECK(xr_xir_typed_body_binding_use(body,binding,&input,NULL,&action,NULL)==XR_XIR_OK);
     CHECK(xr_xir_typed_body_consume(body,action.use,&consumed)==XR_XIR_OK);
-    CHECK(xr_xir_typed_body_emit(body,action.use,declaration.physical,value)==XR_XIR_OK);
+    CHECK(xr_xir_typed_body_emit(body,action.use,declaration->physical,value)==XR_XIR_OK);
     return action.use;
 }
 static void declared_capture_projection_receivers(void) {
@@ -46,7 +46,7 @@ static void declared_capture_projection_receivers(void) {
             .origin={.function=0,.node=10+p,.binding=10+p},.name=p?"second":"first",.name_length=p?6:5,
             .logical=callable,.physical=callable,.storage=XR_XIR_TYPED_BODY_LOCAL,.mode=XR_PARAM_READ};
         CHECK(xr_xir_typed_body_binding_declare(body,&input,NULL,&sources[p],NULL)==XR_XIR_OK);
-        XrXirTypedBodyUse use=declared_test_initialize(body,&types,sources[p],XR_XIR_TYPED_BINDING_INITIALIZE,p);
+        XrXirTypedBodyUse use=declared_test_initialize(body,&types,sources[p],&input,XR_XIR_TYPED_BINDING_INITIALIZE,p);
         CHECK(xr_xir_typed_body_binding_function(body,sources[p],use,p+2,NULL)==XR_XIR_OK);
         XrXirTypedBodyProjection projection={.function=0,.instruction=p,.type=callable,.operation=XR_XIR_FUNCTION_REF,
             .immediate=p+2,.value=p,.source_value=p,.has_instruction=true,.has_value=true};
@@ -54,7 +54,7 @@ static void declared_capture_projection_receivers(void) {
         XrXirTypedBindingInput target=input;target.key.node=20;target.key.function=1;target.scope=receiver;
         target.origin.function=1;target.origin.node=20;target.location=p;
         XrXirTypedBodyBinding capture={0};CHECK(xr_xir_typed_body_binding_declare(body,&target,NULL,&capture,NULL)==XR_XIR_OK);
-        use=declared_test_initialize(body,&types,capture,XR_XIR_TYPED_BINDING_CAPTURE,p);
+        use=declared_test_initialize(body,&types,capture,&target,XR_XIR_TYPED_BINDING_CAPTURE,p);
         CHECK(xr_xir_typed_body_binding_capture_function(body,capture,(XrXirTypedBodyBinding){foreign,0},use,NULL)==XR_XIR_BAD_STRUCTURE);
         CHECK(xr_xir_typed_body_binding_capture_function(body,capture,sources[p],use,NULL)==XR_XIR_OK);
         projection=(XrXirTypedBodyProjection){.function=1,.type=callable,.value=p,.source_value=p,.has_value=true};
@@ -64,7 +64,7 @@ static void declared_capture_projection_receivers(void) {
         .origin={.function=0,.node=20,.binding=20},.name="relay",.name_length=5,
         .logical=callable,.physical=callable,.storage=XR_XIR_TYPED_BODY_LOCAL,.mode=XR_PARAM_READ};
     XrXirTypedBodyBinding binding={0};CHECK(xr_xir_typed_body_binding_declare(body,&input,NULL,&binding,NULL)==XR_XIR_OK);
-    XrXirTypedBodyUse use=declared_test_initialize(body,&types,binding,XR_XIR_TYPED_BINDING_INITIALIZE,2);
+    XrXirTypedBodyUse use=declared_test_initialize(body,&types,binding,&input,XR_XIR_TYPED_BINDING_INITIALIZE,2);
     CHECK(xr_xir_typed_body_binding_function(body,binding,use,1,NULL)==XR_XIR_OK);
     uint32_t captures[]={1,0};
     XrXirTypedBodyProjection projection={.function=0,.instruction=2,.type=callable,.operation=XR_XIR_FUNCTION_REF,
@@ -203,7 +203,7 @@ static void declared_closure_receivers(void) {
     for(size_t i=0;i<sizeof(positive)/sizeof(positive[0]);++i) {
         XrXirSourceResult result={0};
         CHECK(collection_source_receive(&compile,positive[i],NULL,&result)==XR_XIR_OK);
-        CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);collection_source_retire(&result);
+        CHECK(xir_artifact_verify(result.checked,NULL, NULL)==XR_XIR_OK);collection_source_retire(&result);
     }
     for(size_t i=0;i<sizeof(negative)/sizeof(negative[0]);++i) {
         XrXirSourceResult result={0};

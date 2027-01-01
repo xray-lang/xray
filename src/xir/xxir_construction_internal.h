@@ -38,8 +38,6 @@ XR_FUNC XrXirStatus xir_construction_compare(const XrXirCompileContext *context,
 XR_FUNC XrXirStatus xir_construction_clone(const XrXirCompileContext *context,
     const XrXirTypes *types, const XrXirConstruction *source,
     XrXirConstruction **output, XrCompileRequestControl *control);
-XR_FUNC XrXirStatus xir_construction_empty(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirConstruction **output, XrCompileRequestControl *control);
 /* Clear nominal helper bindings while preserving the actual full slot view.
  * The receiving owner still requires complete module admission. */
 XR_FUNC XrXirStatus xir_construction_project(const XrXirCompileContext *context,

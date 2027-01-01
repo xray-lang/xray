@@ -12,6 +12,7 @@
 #include "xir_checked_fixture.h"
 #include "types/xty_nominal.h"
 #include "xir/xxir_generic.h"
+#include "xir_lower_fixture.h"
 static XrXirArtifact *nominal_chain_fixture(const XrXirCompileContext *context, uint32_t depth, uint32_t field_count) {
     CHECK(depth && depth <= 160 && field_count && field_count <= 2);
     XrXirArtifact *base = checked_fixture(context), *checked = NULL;
@@ -44,7 +45,7 @@ static inline XrXirArtifact *nominal_chain_lowered(const XrXirCompileContext *co
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     return lowered;
 }

@@ -50,11 +50,6 @@ XR_FUNC XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *reques
 XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest *request,
     const struct XrNativePackagePlan *package, const XrXirWaitListener *waits, XrXirSourceResult *output,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
-/* Validate a file-backed Program without publishing the final query snapshot.
- * The checked artifact stays private to the operation. Failures retain the
- * same diagnostic ownership as a Source check. */
-XR_FUNC XrXirStatus xr_xir_compile_source_validate(const XrXirSourceRequest *request,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
 /* Borrowed only for one synchronous check; the result owns all published data. */
 typedef struct XrXirSourceText {
     const char *logical_path;
@@ -75,30 +70,5 @@ typedef struct XrXirSourceText {
 XR_FUNC XrXirStatus xr_xir_compile_source_check_text(const XrXirSourceRequest *request,
     const XrXirSourceText *text,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
-typedef struct XrXirSourceAst {
-    XrXirSourceText source;
-    struct AstNode *program;
-} XrXirSourceAst;
-/* Check the actual caller AST, without reparsing the entry or taking ownership.
- * Its active arena must belong to request->session's exact state. An owning
- * AST whose producer session has closed may retain its original ledger and
- * enter another session on that ledger. Tree, optional diagnostic bytes and
- * authority are borrowed exclusively for this call; results and diagnostics
- * own all published data. Source text supplies diagnostic provenance, not an
- * alternative syntax input. No entry file is read or synthesized, and an AST
- * has no source-byte fingerprint. Imports use the ordinary graph and checker. */
-XR_FUNC XrXirStatus xr_xir_compile_source_check_ast(const XrXirSourceRequest *request,
-    const XrXirSourceAst *input, XrXirSourceResult *output,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
 
-/* Synchronously check a rooted entry with an immutable set of unsaved sources.
- * Entries are deep copied to the request ledger before discovery. The entry
- * may itself be absent on disk. Relative imports select each .xr or /index.xr
- * candidate from the overlay before probing disk; ordinary catalog/stdlib/
- * package admission still applies. Catalog identity collisions are invalid.
- * A NULL set with count zero is the ordinary file input. Result and failure
- * publication follow source_check; all input borrows end on return. */
-XR_FUNC XrXirStatus xr_xir_compile_source_check_overlay(const XrXirSourceRequest *request,
-    const XrModuleOverlayInput *overlays, size_t count, XrXirSourceResult *output,
-    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
 #endif // XXIR_SOURCE_H

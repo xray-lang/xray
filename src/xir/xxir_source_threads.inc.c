@@ -81,17 +81,12 @@ static bool source_threads_check(SourceContext *ctx) {
     if (ctx->linkage_kind == XR_XIR_PROGRAM &&
         view->nodes[view->modules[ctx->graph->entry_index].root - 1].flags & XR_HIR_FLAG_MAIN)
         ctx->identities[ctx->entry_function].promises |= XR_XIR_FUNCTION_MAIN;
-    XrXirStatus made = XR_XIR_OK;
-    bool *scripts = xir_compile_calloc(&ctx->compile, ctx->graph->spec_count, sizeof(*scripts), &made);
-    if (made != XR_XIR_OK) return source_fail(ctx, NULL, made, "the threads of a program were not read");
-    for (uint32_t m = 0; m < (uint32_t)ctx->graph->spec_count; ++m)
-        scripts[m] = ctx->graph->specs[m].kind == XR_MOD_HISTORY ||
-            (m == (uint32_t)ctx->graph->entry_index && source_is_script(ctx));
+    const bool script = source_is_script(ctx);
     bool ok = true;
     for (uint32_t m = 0; ok && m < (uint32_t)ctx->graph->spec_count; ++m) {
         XrHirThreadFaults faults = {0};
         XrCompileResourceStatus status = xr_hir_threads_check(view, ctx->compile.resources, ctx->request, m,
-            (uint32_t)ctx->graph->entry_index, scripts, &faults);
+            (uint32_t)ctx->graph->entry_index, script, &faults);
         if (status != XR_COMPILE_RESOURCE_OK) {
             ok = source_fail(ctx, NULL, xir_compile_resource_status(status), "the threads of a file were not read");
             break;
@@ -106,6 +101,5 @@ static bool source_threads_check(SourceContext *ctx) {
         }
         xr_compile_resources_free(faults.rows);
     }
-    xr_compile_resources_free(scripts);
     return ok;
 }

@@ -31,24 +31,24 @@ static void array_expected_string(const XrXirValue *array, int64_t index,
                                   const char *text, XrXirValueAdmission *admission) {
     XrXirValue result = {0}; XrXirFaultDetail fault = {99, 1, 2, 3};
     CHECK(xr_xir_array_get(array, index, admission, &result, &fault) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_fault_empty(fault)); bytes_equal(&result, text, strlen(text));
+    CHECK(!fault.code && !fault.reserved && !fault.index && !fault.length); bytes_equal(&result, text, strlen(text));
     xr_xir_value_drop(&result);
 }
 static void array_strings_and_bounds(void) {
     XrXirDomain *domain = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = array_value_arena(domain);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 10000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue elements[3] = {{0}}, array = {0}, copy = {0}, read = {0}, empty = {0};
     CHECK(xr_xir_string_new(domain, "red", 3, &elements[0]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "blue", 4, &elements[1]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "green", 5, &elements[2]) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_new((XrXirType) 257, elements, 2, &admission, &array) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&array, &copy) == XR_XIR_VALUE_OK);
-    XrXirValuePlace place = {(XrXirType) 257, &array.payload, NULL};
+    XrXirValuePlace place = {(XrXirType) 257, &array.payload};
     XrXirFaultDetail fault = {0};
     CHECK(xr_xir_array_set(&place, 1, elements + 2, &admission, &fault) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_fault_empty(fault) && array.payload != copy.payload);
+    CHECK(!fault.code && array.payload != copy.payload);
     CHECK(xr_xir_array_get(&array, 0, &admission, &read, &fault) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_push(&place, &read, &admission) == XR_XIR_VALUE_OK);
     array_expected_string(&array, 0, "red", &admission);
@@ -70,9 +70,6 @@ static void array_strings_and_bounds(void) {
     XrXirValue rejected = {0};
     CHECK(xr_xir_array_get(&empty, 0, &admission, &rejected, &fault) == XR_XIR_VALUE_BOUNDS);
     CHECK(!fault.index && !fault.length && fault.code == 430 && !rejected.type);
-    admission.work = 0;
-    CHECK(xr_xir_array_get(&array, 0, &admission, &rejected, &fault) == XR_XIR_VALUE_LIMIT);
-    CHECK(xr_xir_fault_empty(fault) && !rejected.type);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain);
     for (size_t i = 0; i < 3; ++i) xr_xir_value_drop(&elements[i]);
     xr_xir_value_drop(&array); xr_xir_value_drop(&copy); xr_xir_value_drop(&empty);
@@ -80,25 +77,27 @@ static void array_strings_and_bounds(void) {
 }
 static void array_arena_domain_and_cell(void) {
     XrXirDomain *origin = NULL, *receiver = NULL;
-    CHECK(xr_xir_domain_new(65536, &origin) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(65536, &receiver) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &origin) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &receiver) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = array_value_arena(origin), *foreign = array_value_arena(receiver);
-    XrXirValueAdmission admission = {arena, origin, NULL, NULL, 10000, 65536};
+    XrXirValueAdmission admission = {arena, origin, NULL, NULL, 65536};
     XrXirValue string = {0}, array = {0}, copy = {0}, cell = {0}, nested = {0};
     CHECK(xr_xir_string_new(origin, "survives", 8, &string) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_new((XrXirType) 257, &string, 1, &admission, &array) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_new((XrXirType) 258, &array, 1, &admission, &nested) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_cell_new(origin, arena, (XrXirType) 261, &array, &admission, &cell) == XR_XIR_VALUE_OK);
-    XrXirValuePlace place = {0};
-    CHECK(xr_xir_cell_value_place(&cell, &admission, &place) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_cell_authorized_read(&cell, NULL, &copy) == XR_XIR_VALUE_OK && copy.payload == array.payload);
+    XrXirValuePlace place = {(XrXirType) 257, &copy.payload};
     CHECK(xr_xir_array_push(&place, &string, &admission) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_cell_read(&cell, &copy) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_cell_authorized_write(&cell, NULL, &copy, &admission) == XR_XIR_VALUE_OK);
+    xr_xir_value_drop(&copy);
+    CHECK(xr_xir_cell_authorized_read(&cell, NULL, &copy) == XR_XIR_VALUE_OK);
     int64_t length = -1;
     CHECK(xr_xir_array_len(&copy, &admission, &length) == XR_XIR_VALUE_OK && length == 2);
     CHECK(xr_xir_array_len(&array, &admission, &length) == XR_XIR_VALUE_OK && length == 1);
     admission.domain = receiver;
     CHECK(xr_xir_value_admit(&array, (XrXirType) 257, &admission) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_cell_value_place(&cell, &admission, &place) == XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_cell_authorized_write(&cell, NULL, &copy, &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
     admission.arena = foreign;
     CHECK(xr_xir_value_admit(&array, (XrXirType) 257, &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
     admission.arena = arena; admission.domain = NULL;
@@ -114,12 +113,12 @@ static void array_arena_domain_and_cell(void) {
 }
 static void array_function_gates(void) {
     XrXirDomain *domain = NULL, *receiver = NULL;
-    CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
-    CHECK(xr_xir_domain_new(65536, &receiver) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
+    CHECK(value_domain_new(65536, &receiver) == XR_XIR_VALUE_OK);
     XrXirTypeArena *arena = array_value_arena(domain);
     ValueGate gate = {true, 0, 0};
     XrXirFunctionBinding binding = {&gate, value_gate_release, 3, NULL, 0};
-    XrXirValueAdmission admission = {arena, domain, value_gate_admit, &gate, 10000, 65536};
+    XrXirValueAdmission admission = {arena, domain, value_gate_admit, &gate, 65536};
     XrXirValue function = {0}, array = {0}, nested = {0}, empty = {0}, output = {0}, received = {0};
     CHECK(xr_xir_function_new(domain, arena, (XrXirType) 256, &binding, &admission, &function) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_array_new((XrXirType) 259, &function, 1, &admission, &array) == XR_XIR_VALUE_OK);
@@ -135,7 +134,7 @@ static void array_function_gates(void) {
     admission.context = &receiving_gate;
     CHECK(xr_xir_function_new(receiver, arena, (XrXirType) 256, &receiving_binding,
         &admission, &received) == XR_XIR_VALUE_OK);
-    XrXirValuePlace place = {(XrXirType) 259, &empty.payload, NULL};
+    XrXirValuePlace place = {(XrXirType) 259, &empty.payload};
     CHECK(xr_xir_array_push(&place, &received, &admission) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_admit(&empty, (XrXirType) 259, &admission) == XR_XIR_VALUE_OK);
     admission.domain = domain; admission.context = &gate;
@@ -143,12 +142,11 @@ static void array_function_gates(void) {
     admission.domain = domain; gate.active = false;
     CHECK(xr_xir_value_admit(&nested, (XrXirType) 260, &admission) == XR_XIR_VALUE_BAD_ARGUMENT);
     uint32_t admitted = gate.admissions;
-    XrXirDomainStats before = xr_xir_domain_stats(domain);
-    admission.domain = NULL; admission.work = 1; admission.scratch_bytes = 0;
+    const size_t calls = value_compile_calls;
+    admission.domain = NULL; admission.scratch_bytes = 0;
     int64_t length = -1;
     CHECK(xr_xir_array_len(&nested, &admission, &length) == XR_XIR_VALUE_OK && length == 1);
-    CHECK(!admission.work && gate.admissions == admitted);
-    CHECK(xr_xir_domain_stats(domain).allocations == before.allocations);
+    CHECK(gate.admissions == admitted && value_compile_calls == calls);
     CHECK(xr_xir_value_copy(&nested, &output) == XR_XIR_VALUE_OK);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); xr_xir_domain_drop(receiver);
     xr_xir_value_drop(&function); xr_xir_value_drop(&array); xr_xir_value_drop(&nested);

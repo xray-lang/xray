@@ -38,34 +38,19 @@ static XrXirValueStatus compile_domain_sequence(XrCompileResources *resources, X
     XrXirCompileContext context = {.resources = resources, .limits = xr_xir_compile_default_limits()};
     TRY_VALUE(xr_xir_compile_domain_new(resources, 65536, &domain));
     CHECK(domain->compile_resources == resources);
-    XrXirDomainBudgetControls controls = {65536, 65536, 1048576, 65536, 65536};
-    /* Compiler storage cannot acquire execution budgets or activation blocks. */
-    XrCompileResourceStats before_rejection = compile_domain_stats(resources);
-    size_t compiler_calls = value_compile_calls, runtime_calls = value_allocation_calls;
-    CHECK(xr_xir_domain_budget_bind(domain, &controls) == XR_XIR_VALUE_BAD_ARGUMENT);
-    XrXirValueStatus rejected = XR_XIR_VALUE_OK;
-    CHECK(!xr_xir_domain_metadata_allocate(domain, 17, &rejected) && rejected == XR_XIR_VALUE_BAD_ARGUMENT);
-    rejected = XR_XIR_VALUE_OK;
-    CHECK(!xr_xir_domain_call_allocate(domain, 31, &rejected) && rejected == XR_XIR_VALUE_BAD_ARGUMENT);
-    XrCompileResourceStats after_rejection = compile_domain_stats(resources);
-    CHECK(value_compile_calls == compiler_calls && value_allocation_calls == runtime_calls &&
-        !xr_xir_domain_budget_stats(domain).bound && after_rejection.held_bytes == before_rejection.held_bytes &&
-        after_rejection.peak_bytes == before_rejection.peak_bytes &&
-        after_rejection.allocated_bytes == before_rejection.allocated_bytes &&
-        after_rejection.allocation_count == before_rejection.allocation_count);
     TRY_VALUE(xr_xir_compile_type_arena_new(&context, &types, &arena));
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 100000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue scalar = {XR_XIR_I64, 0, 37}, read = {0};
     TRY_VALUE(xr_xir_cell_new(domain, arena, (XrXirType)256, &scalar, &admission, &values[0]));
-    TRY_VALUE(xr_xir_cell_read(&values[0], &read)); CHECK(read.type == XR_XIR_I64 && read.payload == 37);
+    TRY_VALUE(xr_xir_cell_authorized_read(&values[0], NULL, &read)); CHECK(read.type == XR_XIR_I64 && read.payload == 37);
     scalar.payload = 91;
-    TRY_VALUE(xr_xir_cell_write(&values[0], &scalar, &admission));
-    read = (XrXirValue){0}; TRY_VALUE(xr_xir_cell_read(&values[0], &read)); CHECK(read.payload == 91);
+    TRY_VALUE(xr_xir_cell_authorized_write(&values[0], NULL, &scalar, &admission));
+    read = (XrXirValue){0}; TRY_VALUE(xr_xir_cell_authorized_read(&values[0], NULL, &read)); CHECK(read.payload == 91);
     TRY_VALUE(xr_xir_string_new(domain, "a", 1, &values[1]));
     TRY_VALUE(xr_xir_string_new(domain, "bcdefghijklmnopqrstuvwxyz", 25, &values[2]));
-    uint64_t before_resize = xr_xir_domain_stats(domain).reallocations;
+    size_t before_resize = value_compile_calls;
     TRY_VALUE(xr_xir_string_append(&values[1], &values[2]));
-    CHECK(xr_xir_domain_stats(domain).reallocations > before_resize);
+    CHECK(value_compile_calls > before_resize);
     const char *text = NULL; size_t length = 0;
     CHECK(xr_xir_string_view(&values[1], &text, &length) && length == 26 &&
         !memcmp(text, "abcdefghijklmnopqrstuvwxyz", 26));
@@ -73,10 +58,10 @@ static XrXirValueStatus compile_domain_sequence(XrCompileResources *resources, X
         {XR_XIR_I64, 0, 3}, {XR_XIR_I64, 0, 4}};
     XrXirValue integer = {XR_XIR_I64, 0, 5};
     TRY_VALUE(xr_xir_array_new((XrXirType)259, integers, 4, &admission, &values[3]));
-    XrXirValuePlace place = {(XrXirType)259, &values[3].payload, NULL};
-    before_resize = xr_xir_domain_stats(domain).reallocations;
+    XrXirValuePlace place = {(XrXirType)259, &values[3].payload};
+    before_resize = value_compile_calls;
     TRY_VALUE(xr_xir_array_push(&place, &integer, &admission));
-    CHECK(xr_xir_domain_stats(domain).reallocations > before_resize);
+    CHECK(value_compile_calls > before_resize);
     TRY_VALUE(xr_xir_array_new((XrXirType)257, &values[1], 1, &admission, &values[4]));
     XrXirValue tuple_fields[] = {values[1], values[4]};
     TRY_VALUE(xr_xir_tuple_new((XrXirType)258, tuple_fields, 2, &admission, &values[5]));
@@ -85,7 +70,6 @@ static XrXirValueStatus compile_domain_sequence(XrCompileResources *resources, X
 done:
     for (unsigned n = 7; n > 0; --n) xr_xir_value_drop(&values[n - 1]);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain);
-    CHECK(!live);
     return status;
 }
 static void compile_domain_read(const XrXirValue *value) {
@@ -96,7 +80,7 @@ static void compile_domain_read(const XrXirValue *value) {
     CHECK(xr_xir_string_view(&text, &bytes, &length) && length == 26 &&
         !memcmp(bytes, "abcdefghijklmnopqrstuvwxyz", 26));
     XrXirValueAdmission admission = {xr_xir_value_arena(&array), object_pointer(&array)->domain,
-        NULL, NULL, 100000, 65536};
+        NULL, NULL, 65536};
     XrXirFaultDetail fault = {0};
     CHECK(xr_xir_array_get(&array, 0, &admission, &element, &fault) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_view(&element, &bytes, &length) && length == 26 &&
@@ -126,7 +110,7 @@ static XrCompileResourceStats compile_domain_baseline(size_t *sites) {
     XrCompileResourceStats released = compile_domain_stats(resources);
     CHECK(released.held_bytes == initial_live && released.allocated_bytes == baseline.allocated_bytes);
     xr_compile_resources_release(resources);
-    CHECK(!value_compile_live && !value_compile_bytes && !live);
+    CHECK(!value_compile_live && !value_compile_bytes);
     return baseline;
 }
 static void compile_domain_faults(size_t sites) {
@@ -149,7 +133,7 @@ static void compile_domain_faults(size_t sites) {
             CHECK(compile_domain_stats(resources).held_bytes == sizeof(*resources));
         }
         xr_compile_resources_release(resources);
-        CHECK(!value_compile_live && !value_compile_bytes && !live);
+        CHECK(!value_compile_live && !value_compile_bytes);
     }
     printf("compile Domain physical OOM sites=%zu; same-owner retry, reported allocations, physical=0/0\n", sites);
 }
@@ -186,7 +170,7 @@ static void compile_domain_late_owner(void) {
     compile_domain_read(&value);
     size_t before = value_compile_calls; value_compile_fail_at = before;
     xr_xir_value_drop(&value); value_compile_fail_at = SIZE_MAX;
-    CHECK(value_compile_calls == before && !value_compile_live && !value_compile_bytes && !live);
+    CHECK(value_compile_calls == before && !value_compile_live && !value_compile_bytes);
     puts("compile Domain owns ledger after producer/arena/Domain release; last drop allocates nothing physical=0/0");
 }
 static void compile_domain_failed_growth(void) {
@@ -198,7 +182,7 @@ static void compile_domain_failed_growth(void) {
     XrXirTypes types = {&node, 1, NULL, NULL};
     XrXirCompileContext context = {.resources = resources, .limits = xr_xir_compile_default_limits()};
     CHECK(xr_xir_compile_type_arena_new(&context, &types, &arena) == XR_XIR_VALUE_OK);
-    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 100000, 65536};
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 65536};
     XrXirValue text = {0}, suffix = {0}, array = {0};
     CHECK(xr_xir_string_new(domain, "a", 1, &text) == XR_XIR_VALUE_OK);
     CHECK(xr_xir_string_new(domain, "bcdefghijklmnopqrstuvwxyz", 25, &suffix) == XR_XIR_VALUE_OK);
@@ -209,7 +193,7 @@ static void compile_domain_failed_growth(void) {
         int64_t payload = operation ? array.payload : text.payload;
         XrCompileResourceStats before = compile_domain_stats(resources);
         value_compile_injected = false; value_compile_fail_at = value_compile_calls;
-        XrXirValuePlace place = {(XrXirType)256, &array.payload, NULL};
+        XrXirValuePlace place = {(XrXirType)256, &array.payload};
         XrXirValue integer = {XR_XIR_I64, 0, 5};
         XrXirValueStatus status = operation ? xr_xir_array_push(&place, &integer, &admission) :
             xr_xir_string_append(&text, &suffix);
@@ -236,14 +220,14 @@ static void compile_domain_failed_growth(void) {
     xr_xir_value_drop(&array); xr_xir_value_drop(&suffix); xr_xir_value_drop(&text);
     xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain);
     CHECK(compile_domain_stats(resources).held_bytes == sizeof(*resources));
-    xr_compile_resources_release(resources); CHECK(!value_compile_live && !value_compile_bytes && !live);
+    xr_compile_resources_release(resources); CHECK(!value_compile_live && !value_compile_bytes);
     puts("compile Domain failed string/Array growth preserves owned input; same-ledger retry physical=0/0");
 }
 static void compile_domain_cases(void) {
-    value_allocation_calls = 0;
     size_t sites = 0; XrCompileResourceStats baseline = compile_domain_baseline(&sites);
-    CHECK(sites > 2 && value_allocation_calls == 0);
+    CHECK(sites > 2);
     compile_domain_faults(sites); compile_domain_axes(&baseline); compile_domain_late_owner();
     compile_domain_failed_growth();
-    CHECK(value_allocation_calls == 0 && !live);
-    puts("compile Domain Cell/string/Array/Tuple/resize; execution-only APIs rejected PASS");}
+    CHECK(!value_compile_live);
+    puts("compile Domain Cell/string/Array/Tuple/resize PASS");
+}

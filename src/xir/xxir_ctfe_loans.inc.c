@@ -49,7 +49,7 @@ static XrXirCtfeStatus ctfe_call_loans_prepare(CtfeCallExecution *execution,Ctfe
         XrXirCtfeStatus paid=ctfe_value_type_admit(&frame->run,state,body->parameters[p]);if (paid!=XR_XIR_CTFE_OK) return paid;
         XrXirValue value=ctfe_nominal_operand(&frame->run,p);
         XrXirCellProofRole role=xr_xir_cell_provenance_role(state->cells,frame->function,p);
-        if (!xr_xir_cell_in_domain(&value,state->domain) || xr_xir_cell_module_storage(&value)) return XR_XIR_CTFE_NOT_SUPPORTED;
+        if (!xr_xir_cell_in_domain(&value,state->domain)) return XR_XIR_CTFE_NOT_SUPPORTED;
         bool projected=xr_xir_cell_is_projection(&value);
         if (role==XR_XIR_CELL_PROOF_OWNED_CAPTURE) {
             if (p>=captures || projected || !xr_xir_cell_unborrowed(&value)) return XR_XIR_CTFE_NOT_SUPPORTED;

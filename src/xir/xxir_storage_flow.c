@@ -476,10 +476,6 @@ static uint32_t storage_point(XirStorageFlow *flow, uint32_t function, uint32_t 
     return value;
 }
 
-static uint32_t storage_state(XirStorageFlow *flow, uint32_t function, uint32_t point, uint32_t handle) {
-    return storage_point(flow, function, point, handle, 0, 0);
-}
-
 static uint32_t storage_bank_state(XirStorageFlow *flow, uint32_t function, uint32_t point,
     uint32_t handle, XirStorageFlowBank bank) {
     return storage_point(flow, function, point, handle, storage_kind(0, bank), 0);
@@ -557,14 +553,6 @@ static bool storage_observe_identity(XirStorageFlow *flow, uint32_t function, ui
             if (!storage_identity(flow, function, body->operands[op->args[0] + p], value)) return false;
     }
     return flow->status == XR_XIR_OK;
-}
-
-static uint32_t storage_contents(XirStorageFlow *flow, uint32_t function, uint32_t point, uint32_t handle) {
-    StorageAddress address;
-    if (!storage_address(flow, function, handle, &address)) return UINT32_MAX;
-    if (address.count == 1)
-        return storage_state(flow, function, point, flow->rows[function].address_values[address.first]);
-    return storage_state(flow, function, point, handle);
 }
 
 static uint32_t storage_contents_point(XirStorageFlow *flow, uint32_t function, uint32_t point,
@@ -671,7 +659,6 @@ static bool storage_index_events(XirStorageFlow *flow, uint32_t function,
     *offsets_output = offsets; *points_output = points;
     return true;
 }
-
 
 static bool storage_index_writes(XirStorageFlow *flow, uint32_t function) {
     StorageFunction *row = &flow->rows[function];
@@ -2007,18 +1994,6 @@ XR_FUNC XrXirStatus xir_storage_flow_finish_local(XirStorageFlow *flow) {
     if (!storage_drain(flow)) return flow->status;
     flow->local_finished = true;
     return XR_XIR_OK;
-}
-
-XR_FUNC XrXirStatus xir_storage_flow_contents(XirStorageFlow *flow, uint32_t function,
-    uint32_t instruction, uint32_t handle, uint32_t *value) {
-    if (!flow || flow->sealed || !flow->local_finished || !value || function >= flow->view.function_count ||
-        instruction >= flow->rows[function].body->instruction_count ||
-        handle >= flow->view.functions[function].physical_values ||
-        !storage_is_handle(flow, function, handle)) return XR_XIR_BAD_STRUCTURE;
-    if (flow->status != XR_XIR_OK) return flow->status;
-    uint32_t contents = storage_contents(flow, function, instruction, handle);
-    if (contents != UINT32_MAX && storage_drain(flow)) *value = contents;
-    return flow->status;
 }
 
 static bool storage_valid_observation(const XirStorageFlow *flow, uint32_t function,

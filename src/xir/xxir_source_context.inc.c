@@ -14,49 +14,10 @@ typedef struct SourceReexport {
     SourceNode *node;
     uint32_t *items;
 } SourceReexport;
-typedef struct SourceFunctionValue {
-    struct SourceFunctionValue *next;
-    SourceName *function, *value;
-} SourceFunctionValue;
-typedef struct SourceHistoryCorrespondence {
-    const struct XrXirSourceHistoryUnit *unit;
-    uint32_t *modules, *functions, *slots;
-    XrXirType *types;
-    uint32_t module_count, function_count, slot_count, type_count;
-} SourceHistoryCorrespondence;
-struct SourceSemanticEnvironment {
-    XrModuleGraph *graph;
-    SourceName **names, *symbols, **latest;
-    SourceName *implicit_result;
-    uint32_t module_count, symbol_count, latest_count;
-    uint32_t *binding_reads, *binding_writes, *binding_pushes;
-    uint32_t slot_count;
-    SourceHistoryCorrespondence history;
-};
-typedef struct XrXirSourceHistoryUnit {
-    const struct XrXirSourceGenerations *owner;
-    uint64_t serial;
-    const SourceSemanticEnvironment *semantic;
-    const XrXirArtifact *checked;
-    uint32_t entry_module;
-    bool published;
-    bool interactive;
-} SourceHistoryUnit;
-typedef struct SourceHistoryEdge { uint32_t from,to; } SourceHistoryEdge;
-
 typedef struct SourceGeneratedDebug {
     struct SourceGeneratedDebug *next;
     XrXirSourceDebugFunction function;
 } SourceGeneratedDebug;
-typedef struct SourceHistoryReceive {
-    const SourceHistoryUnit *unit;
-    struct SourceLibraryMap *map;
-    SourceName **symbols, **latest;
-    SourceName *implicit_result;
-    uint32_t latest_count;
-    SourceHistoryEdge *edges;
-    uint32_t edge_count, edge_capacity;
-} SourceHistoryReceive;
 typedef struct SourceImportedParameterNames {
     XrXirParameterNames row;
     bool present;
@@ -91,7 +52,7 @@ struct SourceContext {
     XrXirLinkageKind linkage_kind;
     XrXirCompileContext compile;
     XrXirTarget target;
-    /* Borrowed only by this synchronous construction, never semantic history. */
+    /* Borrowed only by this synchronous construction. */
     XrCompileRequestControl *request;
     const XrXirWaitListener *waits;
     uint32_t remaining_blocks, remaining_instructions;
@@ -111,9 +72,6 @@ struct SourceContext {
     uint8_t name_used, name_capacity;
     XrXirConstruction *construction;
     bool view_normalized;
-    SourceSemanticEnvironment **semantic_output;
-    const struct XrXirSourceHistoryUnit *history_input, *self_unit;
-    struct SourceHistoryReceive *history;
     SourceLibraryUnit *library_units;
     SourceGeneratedDebug *generated_debug;
     uint32_t generated_debug_count;
@@ -171,22 +129,15 @@ struct SourceContext {
     const char *recursive_name;
     uint32_t recursive_declaration;
     uint32_t function_count, slot_count, literal_count, literal_capacity;
-    uint32_t slot_capacity, function_value_capacity;
+    uint32_t slot_capacity;
     uint32_t *slot_projection; /* Allocated only when a script constant needs no slot. */
     uint32_t module_count, entry_function;
-    bool core_factory, binding_readers;
-    bool interactive, type_query;
-    const char *module_scope;
-    SourceNode *repl_tail;
-    SourceName *repl_result;
-    SourceFunctionValue *function_values;
-    uint32_t *binding_reads, *binding_writes, *binding_pushes;
+    bool core_factory;
     SourceName *assertion, *expect, *expect_equal, *expect_throws;
     uint32_t first_closure, next_closure, closure_limit, function_capacity;
     uint32_t next_nested_default,nested_default_count;
     uint32_t function, module, depth;
     SourceComptimeSite *comptime_sites;
-    const SourceInstanceBatch *instance_constants;
     const XrXirModule *literal_definition;
     const SourceComptimeSite *comptime_input;
     const XrXirTypes *comptime_input_types;

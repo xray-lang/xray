@@ -43,7 +43,7 @@ static XrXirStatus source(const XrXirCompileContext *compile,const char *logical
 static void facts(const XrXirCompileContext *compile,const XrXirArtifact *artifact,bool closed) {
     const XrXirModule *m=xr_xir_compile_artifact_module(artifact);
     CHECK(m && m->declarations && m->declarations->hashable_witness_count);
-    XrXirDiagnostic diagnostic={0};XrXirStatus verified=xr_xir_compile_artifact_verify(artifact,&diagnostic);
+    XrXirDiagnostic diagnostic={0};XrXirStatus verified=xir_artifact_verify(artifact,&diagnostic, NULL);
     if(verified!=XR_XIR_OK)fprintf(stderr,"Hashable artifact verify closed=%u status=%u f=%u block=%u instruction=%u\n",
         closed?1u:0u,(unsigned)verified,diagnostic.function,diagnostic.block,diagnostic.instruction);
     CHECK(verified==XR_XIR_OK);
@@ -56,11 +56,11 @@ static void facts(const XrXirCompileContext *compile,const XrXirArtifact *artifa
         XirMetadataDomain domain=xir_metadata_domain_from_module(m);
         XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_NOMINAL,node->nominal.declaration,0}};
         XirHashableTargets targets={0};
-        CHECK(xir_hashable_witness_targets(compile,&proof,row.nominal_type,NULL,NULL,&targets)==XR_XIR_OK);
+        CHECK(xir_hashable_witness_targets(compile,&proof,row.nominal_type,NULL,&targets)==XR_XIR_OK);
         CHECK(targets.functions[0]==row.equals_function && targets.functions[1]==row.hash_function);
         CHECK(targets.argument_count==(node->parameter_span?node->nominal.argument_count:0));
         domain.signature=NULL;
-        CHECK(xir_hashable_witness_read(compile,&proof,row.nominal_type,NULL,NULL)==XR_XIR_BAD_TYPE);
+        CHECK(xir_hashable_witness_read(compile,&proof,row.nominal_type,NULL)==XR_XIR_BAD_TYPE);
     }
 }
 static void forged(const XrXirCompileContext *compile,const XrXirArtifact *artifact) {
@@ -101,7 +101,7 @@ static void forged(const XrXirCompileContext *compile,const XrXirArtifact *artif
         XirMetadataDomain domain=xir_metadata_domain_from_module(&altered);
         XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_NOMINAL,node->nominal.declaration,0}};
         XirHashableTargets untouched={{UINT32_MAX,UINT32_MAX},NULL,999},output=untouched;
-        XrXirStatus status=xir_hashable_witness_targets(compile,&proof,saved.nominal_type,NULL,NULL,&output);
+        XrXirStatus status=xir_hashable_witness_targets(compile,&proof,saved.nominal_type,NULL,&output);
         CHECK(status==XR_XIR_BAD_TYPE || status==XR_XIR_BAD_STRUCTURE);
         CHECK(!memcmp(&output,&untouched,sizeof(output)));
         CHECK(xir_hashable_witnesses_verify(compile,&altered,NULL)!=XR_XIR_OK);
@@ -126,7 +126,7 @@ static void conditional_refusal(const XrXirCompileContext *compile,const XrXirAr
     XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_NOMINAL,owner,0}};
     /* All IDs and method signatures remain real. Their stronger Hashable<T>
      * requirements cannot become facts after the nominal bound is removed. */
-    CHECK(xir_hashable_witness_read(compile,&proof,row.nominal_type,NULL,NULL)==XR_XIR_OK);
+    CHECK(xir_hashable_witness_read(compile,&proof,row.nominal_type,NULL)==XR_XIR_OK);
     CHECK(xir_hashable_witnesses_verify(compile,&altered,NULL)==XR_XIR_BAD_TYPE);
     free(declarations);
 }
@@ -186,7 +186,7 @@ static void no_nominal_specialization(const XrXirCompileContext *compile) {
     CHECK(module->types && module->types->count && !module->types->nominals);
     XrXirArtifact *closed=NULL;
     CHECK(xr_xir_compile_specialize(result.checked,&closed,NULL,NULL)==XR_XIR_OK && closed);
-    CHECK(xr_xir_compile_artifact_verify(closed,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);xr_xir_compile_source_result_free(&result);
 }
 static void closed_origin_refusal(const XrXirCompileContext *compile,const XrXirArtifact *artifact) {
@@ -205,7 +205,7 @@ static void closed_origin_refusal(const XrXirCompileContext *compile,const XrXir
         else if(bad==1)origins[row.equals_function].function=origins[row.hash_function].function;
         else {CHECK(origins[row.equals_function].argument_count==1);origins[row.equals_function].arguments=&incorrect;}
         XirMetadataFunctionSignature result={0};
-        XrXirStatus status=xir_metadata_module_signature(&altered,compile,row.equals_function,NULL,NULL,&result);
+        XrXirStatus status=xir_metadata_module_signature(&altered,compile,row.equals_function,NULL,&result);
         CHECK(status==XR_XIR_BAD_STRUCTURE || status==XR_XIR_BAD_TYPE);
         CHECK(!result.name && !result.parameters);
         CHECK(xir_hashable_witnesses_verify(compile,&altered,NULL)!=XR_XIR_OK);
@@ -273,7 +273,7 @@ static void derived_library(const XrXirCompileContext *compile) {
     xr_xir_compile_library_catalog_free(catalog);
     XrXirArtifact *closed=NULL;
     CHECK(xr_xir_compile_specialize(result.checked,&closed,NULL,NULL)==XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(closed,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);xr_xir_compile_source_result_free(&result);
 }
 int main(void) {

@@ -8,6 +8,8 @@
  */
 #ifndef XIR_INTERFACE_EFFECT_CASES_H
 #define XIR_INTERFACE_EFFECT_CASES_H
+#include "xir/xxir_internal.h"
+#include "xir_effect_fixture.h"
 /* The fields that FUNCTION lends while it runs a callback. */
 static uint32_t interface_path_count(const EffectCheckedRoots *roots, uint32_t function) {
     uint32_t count = 0;
@@ -31,7 +33,7 @@ static void interface_effects(const XrXirArtifact *artifact) {
     CHECK(xir_effects_interface_contract(artifact, functions, UINT32_MAX, NULL, &preserved) == XR_XIR_BAD_VALUE &&
         preserved == XIR_INTERFACE_BY_CALLBACK);
     for (uint32_t f = 0; f < functions; ++f) {
-        XrXirEffectFacts facts = xr_xir_effects_read(artifact->checked_effects, f);
+        XirEffectRead facts = xir_fixture_effect_read(&artifact->context, artifact->checked_effects, f);
         CHECK(facts.status == XR_XIR_OK);
         XirInterfaceSuspension expected = facts.control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
             !facts.control.may_suspend ? XIR_INTERFACE_SYNC : XIR_INTERFACE_MAY_SUSPEND;
@@ -64,7 +66,7 @@ static void interface_damaged_rows(void) {
     ModuleBorrowFixture fixture; module_borrow_fixture(&fixture, false);
     XrXirConstruction *construction = NULL; XrXirArtifact *artifact = NULL;
     CHECK(xir_fixture_module_construction(&context, &fixture.module, &construction) == XR_XIR_OK);
-    CHECK(xr_xir_compile_check_v2(&context, &fixture.module, construction, &artifact, NULL) == XR_XIR_OK);
+    CHECK(xir_check(&context, &fixture.module, construction, &artifact, NULL, NULL) == XR_XIR_OK);
     interface_effects(artifact);
     EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
     XirModuleBorrowConflict conflict = {0};

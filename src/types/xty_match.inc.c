@@ -29,21 +29,18 @@ typedef struct TypeMatchMemory {
     uint32_t capacity;
     bool claimed;
 } TypeMatchMemory;
-static void type_match_scratch_free(XrXirTypeMatchScratch *scratch,XirReadScratch *read) {
+XR_FUNC void xr_xir_type_match_scratch_free(XrXirTypeMatchScratch *scratch) {
     if (!scratch) return;
     TypeMatchMemory *memory = scratch->memory;
     while (memory) {
         TypeMatchMemory *next = memory->next;
-        xir_read_scratch_release(read,memory);
+        xr_compile_resources_free(memory);
         memory = next;
     }
     *scratch = (XrXirTypeMatchScratch) {0};
 }
-XR_FUNC void xr_xir_type_match_scratch_free(XrXirTypeMatchScratch *scratch) {
-    type_match_scratch_free(scratch,NULL);
-}
 static XrXirStatus type_match_stack_claim(const XrXirCompileContext *context,
-    XrXirTypeMatchScratch *scratch, uint32_t count, TypeMatchMemory **output,XirReadScratch *read) {
+    XrXirTypeMatchScratch *scratch, uint32_t count, TypeMatchMemory **output) {
     for (TypeMatchMemory *memory = scratch->memory; memory; memory = memory->next) {
 
         if (!memory->claimed && memory->capacity >= count) {
@@ -55,7 +52,7 @@ static XrXirStatus type_match_stack_claim(const XrXirCompileContext *context,
     uint64_t bytes = sizeof(TypeMatchMemory) + (uint64_t) count * sizeof(TypeMatchFrame);
     if (!count || bytes > SIZE_MAX) return XR_XIR_BUDGET;
     XrXirStatus status = XR_XIR_OK;
-    TypeMatchMemory *memory = xir_read_scratch_alloc(context,read,(size_t)bytes,false,&status);
+    TypeMatchMemory *memory = xir_compile_alloc(context, (size_t)bytes, &status);
     if (!memory) return status;
     *memory = (TypeMatchMemory) {scratch->memory, (TypeMatchFrame *) (memory + 1), count, true};
     scratch->memory = memory;
@@ -66,9 +63,9 @@ static XrXirStatus type_match_stack_claim(const XrXirCompileContext *context,
  * separate blocks; no live frame may alias a reused scratch reservation. */
 static XrXirStatus type_match_stack_grow(const XrXirCompileContext *context,
     XrXirTypeMatchScratch *scratch, TypeMatchMemory **current, uint32_t capacity,
-    uint32_t used,XirReadScratch *read) {
+    uint32_t used) {
     TypeMatchMemory *next = NULL;
-    XrXirStatus status = type_match_stack_claim(context, scratch, capacity, &next,read);
+    XrXirStatus status = type_match_stack_claim(context, scratch, capacity, &next);
     if (status != XR_XIR_OK) return status;
     uint64_t bytes = (uint64_t)used * sizeof(*next->frames);
 
@@ -86,7 +83,6 @@ typedef struct TypeMatchContext {
     uint32_t count;
     XrXirCompileContext *remaining;
     XrXirTypeMatchScratch *scratch;
-    XirReadScratch *read;
     void *owner;
     XrXirNominalMatch nominal_match;
     TypeMatchControl *control;
@@ -146,13 +142,13 @@ static XrXirStatus type_match_union(TypeMatchContext *c,XrXirType expected,
     if (subset && !counts[1]) return XR_XIR_OK;
     uint64_t bytes=sizeof(TypeMatchUnion)+((uint64_t)counts[0]+counts[1])*sizeof(TypeMatchTerm);
     if (bytes>SIZE_MAX) return XR_XIR_OVERFLOW;
-    TypeMatchUnion *memory=xir_read_scratch_alloc(c->remaining,c->read,(size_t)bytes,true,&status);
+    TypeMatchUnion *memory=xir_compile_calloc(c->remaining, 1, (size_t)bytes, &status);
     if (!memory) return status;
     *memory=(TypeMatchUnion){.terms={(TypeMatchTerm *)(memory+1),(TypeMatchTerm *)(memory+1)+counts[0]},
         .count={counts[0],counts[1]},.subset=subset};
     status=type_match_terms(c,expected,true,memory->terms[0],&memory->count[0],&memory->erased[0]);
     if (status==XR_XIR_OK) status=type_match_terms(c,actual,false,memory->terms[1],&memory->count[1],&memory->erased[1]);
-    if (status!=XR_XIR_OK) {xir_read_scratch_release(c->read,memory);return status;}
+    if (status!=XR_XIR_OK) {xr_compile_resources_free(memory);return status;}
     *frame=(TypeMatchFrame){.source_types=c->source_types,.arguments=c->arguments,.argument_count=c->count,
         .side=subset?1u:0u,.errors=memory};
     return XR_XIR_OK;
@@ -194,9 +190,9 @@ static XrXirStatus type_match_pair(TypeMatchContext *c,XrXirType expected,
         .arguments=c->arguments,.argument_count=c->count};
     return XR_XIR_OK;
 }
-static void type_match_pop(TypeMatchFrame *stack,uint32_t *depth,XirReadScratch *read,bool success) {
+static void type_match_pop(TypeMatchFrame *stack,uint32_t *depth,bool success) {
     TypeMatchFrame *frame=&stack[--*depth];
-    xir_read_scratch_release(read,frame->errors);*frame=(TypeMatchFrame){0};
+    xr_compile_resources_free(frame->errors);*frame=(TypeMatchFrame){0};
     if (success && *depth) {
         TypeMatchFrame *parent=&stack[*depth-1];
         if (parent->errors && parent->awaiting) {
@@ -259,7 +255,7 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
         (request->argument_count && !request->arguments)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext remaining=*context;
     TypeMatchContext c={request->source_types,request->actual_types,request->arguments,
-        request->argument_count,&remaining,scratch,request->memory,owner,nominal_match,control,request->open_wait};
+        request->argument_count,&remaining,scratch,owner,nominal_match,control,request->open_wait};
     TypeMatchFrame root={0};
     XrXirStatus status=subset ? type_match_union(&c,request->expected,request->actual,true,&root) :
         type_match_pair(&c,request->expected,request->actual,&root);
@@ -267,16 +263,16 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
     c.open_wait=c.open_wait && root.from && root.from->kind==XR_XIR_TYPE_NULLABLE;
     if (status!=XR_XIR_OK || (!root.from && !root.errors)) return status;
     uint64_t maximum=(uint64_t)(c.source_types?c.source_types->count:0)+(c.types?c.types->count:0)+2;
-    if (maximum>UINT32_MAX) {xir_read_scratch_release(c.read,root.errors);return XR_XIR_OVERFLOW;}
+    if (maximum>UINT32_MAX) {xr_compile_resources_free(root.errors);return XR_XIR_OVERFLOW;}
     TypeMatchMemory *claimed=NULL;
-    status=type_match_stack_claim(&remaining,scratch,maximum<8?(uint32_t)maximum:8,&claimed,c.read);
-    if (status!=XR_XIR_OK) {xir_read_scratch_release(c.read,root.errors);return status;}
+    status=type_match_stack_claim(&remaining,scratch,maximum<8?(uint32_t)maximum:8,&claimed);
+    if (status!=XR_XIR_OK) {xr_compile_resources_free(root.errors);return status;}
     TypeMatchFrame *stack=claimed->frames;uint32_t depth=1;stack[0]=root;
     while (depth) {
         XrXirStatus charged=type_match_charge(&c);if(charged!=XR_XIR_OK){status=charged;break;}
         if (status==XR_XIR_BAD_TYPE) {
             while (depth && !(stack[depth-1].errors && stack[depth-1].awaiting))
-                type_match_pop(stack,&depth,c.read,false);
+                type_match_pop(stack,&depth,false);
             if (!depth) break;
             stack[depth-1].awaiting=false;++stack[depth-1].candidate;status=XR_XIR_OK;
         }
@@ -285,18 +281,18 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
         status=type_match_next(&c,&stack[depth-1],&child,&done);
         c.open_wait=false;
         if (status!=XR_XIR_OK) continue;
-        if (done) {type_match_pop(stack,&depth,c.read,true);continue;}
+        if (done) {type_match_pop(stack,&depth,true);continue;}
         if (!child.from && !child.errors) continue;
-        if (depth>=maximum) {xir_read_scratch_release(c.read,child.errors);status=XR_XIR_BAD_TYPE;continue;}
+        if (depth>=maximum) {xr_compile_resources_free(child.errors);status=XR_XIR_BAD_TYPE;continue;}
         if (depth==claimed->capacity) {
             uint32_t capacity=claimed->capacity>maximum/2?(uint32_t)maximum:claimed->capacity*2;
-            status=type_match_stack_grow(&remaining,scratch,&claimed,capacity,depth,c.read);
-            if (status!=XR_XIR_OK) {xir_read_scratch_release(c.read,child.errors);break;}
+            status=type_match_stack_grow(&remaining,scratch,&claimed,capacity,depth);
+            if (status!=XR_XIR_OK) {xr_compile_resources_free(child.errors);break;}
             stack=claimed->frames;
         }
         stack[depth++]=child;
     }
-    while (depth) type_match_pop(stack,&depth,c.read,false);
+    while (depth) type_match_pop(stack,&depth,false);
     claimed->claimed=false;return status;
 }
 static XrXirStatus type_match_run(const XrXirCompileContext *context,
@@ -307,13 +303,13 @@ XR_FUNC XrXirStatus xr_xir_compile_error_substitution_accepts(const XrXirCompile
     const XrXirErrorMatch *match) {
     if (!xir_compile_context_valid(context) || !match) return XR_XIR_BAD_STRUCTURE;
     XirTypeMatchRead request={match->source_types,match->actual_types,match->arguments,
-        match->argument_count,match->bound,match->actual,NULL,false};
+        match->argument_count,match->bound,match->actual, false};
     XrXirTypeMatchScratch scratch={context->resources,NULL};
-    XrXirStatus status=type_match_run_mode(context,&request,&scratch,true,match->owner,match->nominal_match,NULL);
-    type_match_scratch_free(&scratch,NULL);return status;
+    XrXirStatus status=type_match_run_mode(context,&request,&scratch,true,NULL,NULL,NULL);
+    xr_xir_type_match_scratch_free(&scratch);return status;
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between_scratch(const XrXirCompileContext *context,const XrXirTypes *source,const XrXirTypes *actual,const XrXirType *arguments,uint32_t count,XrXirType expected,XrXirType value,XrXirTypeMatchScratch *scratch) {
-    XirTypeMatchRead request={source,actual,arguments,count,expected,value,NULL,false};
+    XirTypeMatchRead request={source,actual,arguments,count,expected,value, false};
     return type_match_run(context,&request,scratch);
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between(const XrXirCompileContext *compile_context, const XrXirTypes *source_types, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual) {
@@ -328,7 +324,7 @@ XR_FUNC XrXirStatus xir_type_match_read(const XrXirCompileContext *context,const
     if(!xir_compile_context_valid(context) || !request) return XR_XIR_BAD_STRUCTURE;
     XrXirTypeMatchScratch scratch={context->resources,NULL};
     XrXirStatus status=type_match_run(context,request,&scratch);
-    type_match_scratch_free(&scratch,request->memory);return status;
+    xr_xir_type_match_scratch_free(&scratch);return status;
 }
 XR_FUNC XrXirStatus xir_type_match_read_metered(const XrXirCompileContext *context,
     const XirTypeMatchRead *request,XrCompileRequestControl *control,
@@ -339,7 +335,7 @@ XR_FUNC XrXirStatus xir_type_match_read_metered(const XrXirCompileContext *conte
     XrXirStatus status=xir_receive_poll(control);
     if(status==XR_XIR_OK)status=type_match_run_mode(context,request,&scratch,false,owner,nominal_match,&receiving);
     *remaining=receiving.remaining;
-    type_match_scratch_free(&scratch,request->memory);return status;
+    xr_xir_type_match_scratch_free(&scratch);return status;
 }
 XR_FUNC XrXirStatus xir_type_match_read_controlled(const XrXirCompileContext *context,
     const XirTypeMatchRead *request,XrCompileRequestControl *control,

@@ -87,7 +87,6 @@ static bool source_hir_current_scope(SourceContext *ctx,XrXirTypedBodyScope *out
     if(!source_hir_scope_root(ctx))return false;
     *output=function->typed_scope;return true;
 }
-static bool source_history_binding_lookup(SourceContext *,const SourceName *,SourceBindingAccessor,uint32_t *);
 static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,XrXirTypedBodyBinding *out) {
     if(!symbol||!ctx->bodies||ctx->function>=ctx->function_count)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding has no declaration owner");
     uint32_t parent=symbol->declaration&&symbol->declaration<=ctx->query.declaration_count?
@@ -128,13 +127,6 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
             !symbol->lent && !symbol->borrowed && !symbol->is_parameter && xr_xir_type_is_fixed_array(&ctx->types, symbol->type),
         .rebindable=symbol->mutable,.construction=symbol->construction,.direct_borrowed=symbol->direct_borrowed,
         .borrowed=symbol->borrowed,.lent=symbol->lent,.is_parameter=symbol->is_parameter,.parameter=symbol->index,.location=symbol->index};
-    input.history=ctx->history!=NULL;
-    if(binding_function==UINT32_MAX&&ctx->history) {
-        uint32_t accessor=0;
-        if(source_history_binding_lookup(ctx,symbol,SOURCE_ACCESS_READ,&accessor))input.reader=accessor+1;
-        if(symbol->mutable&&source_history_binding_lookup(ctx,symbol,SOURCE_ACCESS_WRITE,&accessor))input.writer=accessor+1;
-        if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    }
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_binding_declare(ctx->typed_body,&input,ctx->request,out,&reason);
     if(status==XR_XIR_OK){symbol->binding_function=binding_function;symbol->typed_binding=*out;}
     return status==XR_XIR_OK||source_fail(ctx,symbol->node,status,reason?reason:"typed binding receive failed");

@@ -1,5 +1,6 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_layout_input_internal.h"
+#include "xir_lower_fixture.h"
 
 /* Read the actual lowered program through the synchronous scratch interface.
  * Return the caller's temporary copy instead of a stable module pointer. */
@@ -61,7 +62,7 @@ static void text_layout_reads(const XrXirSourceRequest *request) {
     XrXirArtifact *closed=NULL,*lowered=NULL;
     const XrXirTarget target=XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_specialize(result.checked,&closed,NULL,NULL)==XR_XIR_OK);
-    CHECK(xr_xir_compile_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&result);
     LayoutReads reads={0};
@@ -97,7 +98,7 @@ static void text_layout_reads(const XrXirSourceRequest *request) {
     CHECK(xir_layout_input_match(context,&input,&target,lowered->layouts)==XR_XIR_BAD_LAYOUT);
     reader.parameter=false;
     CHECK(xir_layout_input_match(context,&input,&target,lowered->layouts)==XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);
     text_physical_zero();
 }

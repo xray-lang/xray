@@ -9,6 +9,7 @@
 #ifndef XIR_TASK_SCOPE_EXIT_CASES_H
 #define XIR_TASK_SCOPE_EXIT_CASES_H
 #include "xir_construction_fixture.h"
+#include "xir_lower_fixture.h"
 typedef enum TaskScopeExit {
     TASK_SCOPE_JOINED, TASK_SCOPE_JOIN_WAITS, TASK_SCOPE_RETURNS_OPEN, TASK_SCOPE_REPEATS_OPEN,
     TASK_SCOPE_JOINS_TWICE, TASK_SCOPE_WAITS_WITHOUT_TREE, TASK_SCOPE_JOINS_WITHOUT_TREE,
@@ -98,9 +99,9 @@ static void task_scope_exit_cases(void) {
     CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);
     puts("Task scope exits: joined on every path, never open at an end or a wait and never joined twice passed");
 }

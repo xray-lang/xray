@@ -14,6 +14,4 @@
 #define XR_XIR_TRY_ASSERT_MESSAGE "try! failed: "
 /* Enough for the bounds text with two full-width i64 operands. */
 #define XR_XIR_PANIC_MESSAGE_CAPACITY 96u
-/* Returns the message length, or zero for an invalid detail or buffer. */
-XR_FUNC size_t xr_xir_panic_message_format(XrXirFaultDetail detail, char *buffer, size_t capacity);
 #endif // XXIR_PANIC_H

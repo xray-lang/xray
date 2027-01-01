@@ -10,6 +10,7 @@
  *   A valid digest does not confer declaration or execution authority.
  */
 #include "xir/xxir_type_layout.h"
+#include "xir_effect_fixture.h"
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
@@ -23,6 +24,7 @@
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include "xir_lower_fixture.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #include "xir_consumer_context_owner.h"
 #include "xir_checked_fixture.h"
@@ -284,7 +286,7 @@ static void byte_order(void) {
     memset(packet.bytes,0xcc,packet.length);xr_xir_compile_checked_packet_free(&packet);
     const XrXirFunction *owned=xr_xir_compile_artifact_module(decoded)->functions;
     CHECK(owned->error_type==XR_XIR_NEVER && owned->instructions[0].immediate==INT64_MIN);
-    CHECK(xr_xir_compile_artifact_verify(decoded,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
 }
 static void callable_contracts(void) {
@@ -309,8 +311,8 @@ static void callable_contracts(void) {
     XrXirCompileContext sendable_budget = consumer_context_default();
     CHECK(xr_xir_compile_type_satisfies(&sendable_budget, &module, 0, (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE, (XrXirConstraint){.markers = XR_XIR_CONSTRAINT_SENDABLE}) == XR_XIR_BAD_TYPE);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK && lowered);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK && lowered);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);lowered=NULL;
     XrXirTypeNode signatures[3]; memcpy(signatures, module.types->nodes, sizeof(signatures));
     XrXirCallableParameter parameter = signatures[0].parameters[0]; signatures[0].parameters = &parameter;
@@ -367,7 +369,7 @@ static void function_ir_rejections(void) {
     CHECK(specialized->functions[1].instructions[0].op == XR_XIR_FUNCTION_REF);
     CHECK(specialized->functions[2].parameters[0] == XR_XIR_I64);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);lowered=NULL; xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(checked);checked=NULL;
 }
@@ -440,7 +442,7 @@ static void generic_callable_contracts(void) {
     CHECK(m->functions[0].parameters[0] == 256 && m->functions[1].parameters[0] == 256);
     CHECK(m->functions[1].instructions[0].op == XR_XIR_CALL_INDIRECT && m->functions[1].instructions[0].type == XR_XIR_STRING);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);lowered=NULL; xr_xir_compile_artifact_free(closed);closed=NULL;
 }
 #include "xir_capture_fixture.h"
@@ -465,7 +467,7 @@ static void capture_rejections(void) {
             make->operand_count = 1; ((uint32_t *) make->operands)[0] = 1; break;
         case 7: ((XrXirTypeNode *) m->types->nodes)[0].result = XR_XIR_I64; break;
         }
-        XrXirStatus status = xr_xir_compile_artifact_verify(checked, NULL);
+        XrXirStatus status = xir_artifact_verify(checked, NULL, NULL);
         CHECK(status != XR_XIR_OK);
         if (mode == 3 || mode == 4 || mode == 7) CHECK(status == XR_XIR_BAD_TYPE);
         if (mode == 2) CHECK(status == XR_XIR_BAD_DOMINANCE);
@@ -676,13 +678,6 @@ static void nonescape_cell_capture_contract(void) {
         CHECK(xr_xir_compile_cell_provenance_verified(suite_context,&built,&proof,NULL)==XR_XIR_OK && proof);
         CHECK(xr_xir_cell_provenance_role(proof,2,0)==XR_XIR_CELL_PROOF_SCOPED_CAPTURE);
         CHECK(xr_xir_cell_provenance_origin(proof,2,0)==XR_XIR_CELL_ORIGIN_SCOPED);
-        XrXirCellOriginView view={0};
-        CHECK(xr_xir_compile_cell_origin_view(suite_context,proof,2,0,&view)==XR_XIR_OK);
-        CHECK(!view.intrinsic_mask && view.parameter_count==1 && view.parameters[0]==0 &&
-            view.word_count==1 && view.dependencies[0]==UINT64_C(1));
-        uint8_t owners[]={XR_XIR_CELL_ACCESS_ROOT};uint32_t access=0;
-        CHECK(xr_xir_compile_cell_access(suite_context,proof,&(XrXirCellAccessRequest){2,0,owners,1},&access)==XR_XIR_OK &&
-            access==XR_XIR_CELL_ACCESS_ROOT);
         xr_xir_compile_cell_provenance_free(proof);
         XrXirArtifact *checked=NULL,*decoded=NULL;XrXirDiagnostic diagnostic={0};
         nodes[1].flags = XR_XIR_CALLABLE_SENDABLE;
@@ -923,10 +918,10 @@ static void constructed_contracts(void) {
     for (uint32_t n = 0; n < module->types->count; ++n) CHECK(!module->types->nodes[n].parameter_span);
     CHECK(module->functions[1].parameters[1] != module->functions[2].parameters[1]);
     XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     CHECK(xr_xir_compile_artifact_module(lowered)->functions[1].instructions[0].op == XR_XIR_OWNED_RETAIN);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);lowered=NULL;
 }
 #include "xir_array_checked_cases.h"
@@ -984,10 +979,10 @@ static void nominal_packet_cases(void) {
             xr_xir_compile_checked_packet_free(&closed_packet);
             XrXirType *fields = (XrXirType *) types->nodes[first].nominal.fields;
             XrXirType saved_field = fields[0]; fields[0] = XR_XIR_BOOL;
-            CHECK(xr_xir_compile_artifact_verify(specialized, NULL) == XR_XIR_BAD_TYPE);
+            CHECK(xir_artifact_verify(specialized, NULL, NULL) == XR_XIR_BAD_TYPE);
             fields[0] = saved_field;
             xr_xir_compile_artifact_free(specialized); specialized = NULL;
-            CHECK(xr_xir_compile_artifact_verify(closed_read, NULL) == XR_XIR_OK);
+            CHECK(xir_artifact_verify(closed_read, NULL, NULL) == XR_XIR_OK);
             xr_xir_compile_artifact_free(closed_read);closed_read=NULL;
         }
         xr_xir_compile_artifact_free(specialized);specialized=NULL;
@@ -1032,7 +1027,7 @@ static void nominal_packet_cases(void) {
         xr_xir_compile_artifact_free(source);source=NULL;
         memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
         xr_xir_compile_checked_packet_free(&again);
-        CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+        CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
         const XrXirNominalDeclaration *d = xr_xir_compile_artifact_module(decoded)->types->nominals->declarations;
         CHECK(d[0].module.bytes[d[0].module.length] == 0 && d[0].fields[0].name.bytes[5] == 0);
         CHECK(!memcmp(d[0].fields[0].name.bytes, "value", 5));
@@ -1063,7 +1058,7 @@ static void deep_nominal_fields(void) {
     XrXirCompileContext deep=consumer_context_default();
     CHECK(xir_fixture_check(&deep, &built, &checked, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(base);base=NULL; memset(nodes, 0xCC, sizeof(nodes)); memset(fields, 0xCC, sizeof(fields));
-    CHECK(xr_xir_compile_artifact_verify(checked,NULL)==XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked,NULL, NULL)==XR_XIR_OK);
     CHECK(xr_xir_compile_specialize(checked,&closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const XrXirTypes *result = xr_xir_compile_artifact_module(closed)->types;
@@ -1080,11 +1075,12 @@ static void deep_nominal_fields(void) {
         CHECK(field == (n == 1 ? XR_XIR_STRING : XR_XIR_I64));
     }
     CHECK(result->nodes[DEPTH].nominal.fields[0] == result->nodes[DEPTH + 2].nominal.fields[0]);
-    CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
 }
 
 #include "xir_nominal_chain_fixture.h"
+#include "xir_layout_fixture.h"
 static void nominal_storage_layout(void) {
     XrXirArtifact *checked = nominal_chain_fixture(suite_context, 2, 2), *closed = NULL, *lowered = NULL;
     XrXirNominalDeclaration *d = (XrXirNominalDeclaration *) xr_xir_compile_artifact_module(checked)->types->nominals->declarations;
@@ -1093,42 +1089,39 @@ static void nominal_storage_layout(void) {
     XrXirTarget target = XR_XIR_HOST_TARGET;
     XrXirLayout layout = {0}; uint32_t offsets[2] = {99, 99};
     XrXirCompileContext budget = consumer_context_default(), original = budget;
-    CHECK(xr_xir_compile_nominal_layout(&budget, xr_xir_compile_artifact_module(checked)->types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_BAD_LAYOUT);
+    CHECK(xir_fixture_type_layout(&budget, xr_xir_compile_artifact_module(checked)->types, (XrXirType)256, &layout, offsets) == XR_XIR_BAD_LAYOUT);
     CHECK(!layout.size && !layout.alignment && offsets[0] == 99 && !memcmp(&budget, &original, sizeof(budget)));
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     for (unsigned mode = 0; mode < 2; ++mode) {
         const XrXirTypes *types = xr_xir_compile_artifact_module(mode ? lowered : closed)->types;
         budget = original;
-        CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_OK);
+        CHECK(xir_fixture_type_layout(&budget, types, (XrXirType)256, &layout, offsets) == XR_XIR_OK);
         CHECK(layout.size == 24 && layout.alignment == 8 && offsets[0] == 0 && offsets[1] == 8);
         budget = original;
-        CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)257, &target, &layout, offsets, 2) == XR_XIR_OK);
+        CHECK(xir_fixture_type_layout(&budget, types, (XrXirType)257, &layout, offsets) == XR_XIR_OK);
         CHECK(layout.size == 16 && layout.alignment == 8 && offsets[0] == 0 && offsets[1] == 8);
-        target.abi_version--;
-        CHECK(xr_xir_compile_nominal_layout(&budget, types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_BAD_LAYOUT);
-        target.abi_version++;
     }
     xr_xir_compile_artifact_free(closed);closed=NULL; xr_xir_compile_artifact_free(lowered);lowered=NULL;
     checked = nominal_chain_fixture(suite_context, 160, 2); closed = NULL;
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; budget = original; layout=(XrXirLayout){0};offsets[0] = offsets[1] = 99;
-    CHECK(xr_xir_compile_nominal_layout(&budget, xr_xir_compile_artifact_module(closed)->types, (XrXirType)256, &target, &layout, offsets, 2) == XR_XIR_BAD_LAYOUT);
+    CHECK(xir_fixture_type_layout(&budget, xr_xir_compile_artifact_module(closed)->types, (XrXirType)256, &layout, offsets) == XR_XIR_BAD_LAYOUT);
     CHECK(!layout.size && !layout.alignment && offsets[0] == 99 && offsets[1] == 99 &&
         !memcmp(&budget, &original, sizeof(budget)));
     xr_xir_compile_artifact_free(closed);closed=NULL;
     checked = nominal_chain_fixture(suite_context, 160, 1); closed = NULL;
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; budget = original;
-    CHECK(xr_xir_compile_nominal_layout(&budget, xr_xir_compile_artifact_module(closed)->types, (XrXirType)256, &target, &layout, offsets, 1) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, xr_xir_compile_artifact_module(closed)->types, (XrXirType)256, &layout, offsets) == XR_XIR_OK);
     CHECK(layout.size == 8 && layout.alignment == 8 && offsets[0] == 0);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     NominalIdentityFixture empty; nominal_identity_fixture(&empty);
     empty.identities[0].fields = NULL; empty.identities[0].field_count = 0;
     XrXirTypeNode node = {XR_XIR_TYPE_NOMINAL, XR_XIR_UNIT, NULL, 0, XR_XIR_UNIT, 0, 0, {0}};
     XrXirTypes types = {&node, 1, &empty.table, NULL}; budget = original;
-    CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, NULL, 0) == XR_XIR_OK);
+    CHECK(xir_fixture_type_layout(&budget, &types, (XrXirType)256, &layout, NULL) == XR_XIR_OK);
     CHECK(!layout.size && layout.alignment == 1);
 }
 static void fixed_record_field_graph(void) {
@@ -1171,31 +1164,31 @@ static void nominal_field_graph(void) {
     XrXirNominalDeclaration *declarations = (XrXirNominalDeclaration *) xr_xir_compile_artifact_module(checked)->types->nominals->declarations;
     XrXirNominalField *last = (XrXirNominalField *) declarations[159].fields;
     last[0].type = (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE;
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_BAD_TYPE);
 #if XR_XIR_PARANOID
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_BAD_TYPE && !closed);
 #endif
     last[0].type = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + 159);
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_BAD_TYPE);
     last[0].type = XR_XIR_STRING;
     const XrXirLiteral original = declarations[159].module;
     declarations[159].module = (XrXirLiteral) {"beta", 4};
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_BAD_TYPE);
     declarations[159].exported = 1;
     /* An exported type may be held without an import edge to its module. */
-    CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_OK);
     declarations[159].module = original; declarations[159].exported = 0;
     CHECK(xr_xir_compile_specialize(checked, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL;
     XrXirTypes *types = (XrXirTypes *) xr_xir_compile_artifact_module(lowered)->types;
     CHECK(types->count == 161 && xr_xir_type_is_atomic(types, (XrXirType)416) && xr_xir_atomic_element(types, (XrXirType)416) == XR_XIR_I64 && types->nodes[0].nominal.fields[0] == (XrXirType)257);
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_OK);
     XrXirType *end = (XrXirType *) types->nodes[159].nominal.fields;
     end[0] = (XrXirType)256;
-    CHECK(xr_xir_compile_artifact_verify(lowered, NULL) == XR_XIR_BAD_TYPE);
+    CHECK(xir_artifact_verify(lowered, NULL, NULL) == XR_XIR_BAD_TYPE);
     end[0] = XR_XIR_STRING;
     xr_xir_compile_artifact_free(lowered);lowered=NULL;
 }
@@ -1224,7 +1217,7 @@ static void nominal_projection_cases(void) {
     }
     XrXirArtifact *checked = nominal_checked_fixture(suite_context, 3), *lowered = NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(checked, &target, NULL, &lowered, NULL) == XR_XIR_BAD_STAGE && !lowered);
+    CHECK(xir_fixture_lower(checked, &target, NULL, &lowered, NULL) == XR_XIR_BAD_STAGE && !lowered);
     xr_xir_compile_artifact_free(checked);checked=NULL;
 }
 
@@ -1302,7 +1295,7 @@ static void nominal_member_authority(void) {
     const uint32_t invalid_functions[] = {7, 5, 2, 3};
     for (unsigned i = 0; i < 4; ++i) {
         ids[invalid_functions[i]].nominal_owner = i ? 1 : 3;
-        CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xir_artifact_verify(checked, NULL, NULL) == XR_XIR_BAD_STRUCTURE);
         ids[invalid_functions[i]].nominal_owner = 0;
     }
     XrXirCheckedPacket packet = {0};
@@ -1313,7 +1306,7 @@ static void nominal_member_authority(void) {
     CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL; module = xr_xir_compile_artifact_module(lowered); access=consumer_context_default();
     instance=nominal_authority_instance(module);
     CHECK(module->declarations->functions[4].nominal_owner == 1);
@@ -1437,7 +1430,7 @@ static void string_query_contracts(void) {
     xr_xir_compile_artifact_free(checked); checked=NULL;
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     memset(packet.bytes,0xCC,packet.length); xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     for (unsigned i = 0; i < 2; ++i) {
         parameters[i] = XR_XIR_I64;
@@ -1478,7 +1471,7 @@ static void string_search_packets(void) {
     xr_xir_compile_artifact_free(checked); checked=NULL;
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_checked_packet_free(&packet);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK); xr_xir_compile_artifact_free(decoded);decoded=NULL;
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK); xr_xir_compile_artifact_free(decoded);decoded=NULL;
     for (unsigned i = 0; i < 3; ++i) {
         XrXirType saved = parameters[i]; parameters[i] = i==2 ? XR_XIR_STRING : XR_XIR_I64;
         CHECK(xir_fixture_check(suite_context, &built, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
@@ -1498,7 +1491,7 @@ static void enum_packet_cases(void) {
     xr_xir_compile_artifact_free(source);source=NULL;
     CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
     const XrXirTarget target = XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
+    CHECK(xir_fixture_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL; xr_xir_compile_artifact_free(closed);closed=NULL;
     const XrXirNominalIdentity *identity = xr_xir_compile_artifact_module(lowered)->types->nominals->identities;
     CHECK(identity->kind == XR_XIR_NOMINAL_ENUM && identity->variant_count == 3);
@@ -1643,7 +1636,7 @@ int main(void) {
     CHECK(control.may_suspend && control.suspend_conditional);
     CHECK(xr_xir_checked_control(checked, last, &control) == XR_XIR_OK);
     CHECK(xr_xir_checked_control(checked, 3, &control) == XR_XIR_OK);
-    const XrXirEffectFacts original = xr_xir_effects_read(checked->checked_effects, 3);
+    const XirEffectRead original = xir_fixture_effect_read(&checked->context, checked->checked_effects, 3);
     CHECK(original.status == XR_XIR_OK);
     {
         XrXirArtifact unavailable = *checked;
@@ -1686,7 +1679,7 @@ int main(void) {
     xr_xir_compile_artifact_free(checked);checked=NULL;
     memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
     xr_xir_compile_checked_packet_free(&second);
-    CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
+    CHECK(xir_artifact_verify(decoded, NULL, NULL) == XR_XIR_OK);
     /* The copied facts outlive their producer. */
     CHECK(!original.control.may_suspend);
     CHECK(control.may_suspend == original.control.may_suspend &&

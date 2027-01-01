@@ -67,10 +67,4 @@ XR_FUNC XrXirStatus xir_compile_view_root_resolver_scope(const XirViewRootResolv
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *resolver,
     const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,
     XrCompileRequestControl *control);
-/* Recomputes both requests from actual producers. False includes unresolved
- * overlap; true is only a storage-path fact, never a loan, lifetime, unique
- * object, parameter-disjointness or logical availability grant. All partial
- * results are discarded on failure. Requests name the same function. */
-XR_FUNC XrXirStatus xir_compile_view_roots_disjoint(XirViewRootResolver *resolver,
-    const XirViewRootRequest *left,const XirViewRootRequest *right,bool *output,XrXirDiagnostic *diagnostic);
 #endif // XXIR_VIEW_ROOTS_INTERNAL_H

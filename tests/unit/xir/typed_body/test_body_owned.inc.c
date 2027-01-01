@@ -45,7 +45,6 @@ static void declaration_owners(void) {
     CHECK(xr_xir_typed_body_binding_declare(body,&invalid,NULL,&out,NULL)==XR_XIR_BAD_STRUCTURE);
     CHECK(xr_xir_typed_body_binding_declare(body,&declaration,NULL,&binding,NULL)==XR_XIR_OK);
     memset(caller_name,0xa5,8);body_release(caller_name);
-    XrXirTypedBindingInput received={0};CHECK(xr_xir_typed_body_binding_info(body,binding,&received)&&!strcmp(received.name,"counter")&&!received.types);
     XrXirTypedBindingUseInput use={.types=&types,.scope=scope,.origin={.function=0},.kind=XR_XIR_TYPED_BINDING_INITIALIZE,.value=XR_XIR_I64};
     XrXirTypedBindingAction initialization;
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&initialization,NULL)==XR_XIR_OK);
@@ -112,7 +111,6 @@ static void declaration_owners(void) {
     CHECK(physical_live==count&&physical_bytes==bytes);
     CHECK(xr_xir_typed_body_binding_declare(body,&declaration,NULL,&out,NULL)==XR_XIR_OK);
     xr_xir_typed_body_end(body);memset(&types,0xa5,sizeof(types));
-    CHECK(xr_xir_typed_body_binding_info(body,binding,&received)&&!strcmp(received.name,"counter"));
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&read,NULL)==XR_XIR_BAD_STRUCTURE);
     xr_xir_typed_body_free(body);xr_xir_typed_body_free(other);xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);

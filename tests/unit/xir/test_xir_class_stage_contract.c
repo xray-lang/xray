@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "xir_lower_fixture.h"
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"stage contract %d: %s\n",__LINE__,#c);exit(1);}} while(0)
 #include "xir_construction_fixture.h"
 enum {STAGE_BASE=XR_XIR_CONSTRUCTED_TYPE_BASE,STAGE_CHILD,STAGE_BASE_TUPLE,STAGE_CHILD_TUPLE};
@@ -334,7 +335,7 @@ static void stage_transition(StageFixture *f) {
     CHECK(stage_verify(xr_xir_compile_artifact_module(checked),NULL)==XR_XIR_OK);
     CHECK(xr_xir_compile_specialize(checked,&closed,NULL,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(checked);
     XrXirTarget target=XR_XIR_HOST_TARGET;
-    CHECK(xr_xir_compile_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(closed);
+    CHECK(xir_fixture_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(closed);
     CHECK(xr_xir_compile_artifact_module(lowered)->stage==XR_XIR_LOWERED);
     const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
     CHECK(stage_verify(module,NULL)==XR_XIR_OK);

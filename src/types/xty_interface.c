@@ -244,15 +244,3 @@ XR_FUNC XrXirStatus xr_xir_compile_interfaces_copy_verified(const XrXirCompileCo
     if(allocation_status!=XR_XIR_OK) {xr_xir_compile_interfaces_free(copy);return allocation_status;}
     *output = copy; return XR_XIR_OK;
 }
-XrXirStatus xr_xir_compile_interfaces_clone(const XrXirCompileContext *compile_context, const XrXirInterfaceTable *table, const XrXirTypes *types, XrXirInterfaceTable **output) {
-    if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext compile_state = *compile_context;
-    XrXirCompileContext *budget = &compile_state;
-
-    if (!output || !budget) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext remaining = *budget;
-    XrXirStatus status = interface_structure(table, types, &remaining);
-    if (status == XR_XIR_OK) status = xr_xir_compile_interfaces_copy_verified(compile_context, table, NULL, output);
-    if (status == XR_XIR_OK) *budget = remaining;
-    return status;
-}

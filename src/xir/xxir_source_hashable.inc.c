@@ -87,7 +87,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         declarations.hashable_witnesses=&candidate;declarations.hashable_witness_count=1;
         XirMetadataDomain domain=xir_metadata_domain_from_module(&module);
         XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_NOMINAL,d,0}};
-        XrXirStatus status=xir_hashable_witness_read(&ctx->compile,&proof,owner->type,NULL,ctx->request);
+        XrXirStatus status=xir_hashable_witness_read(&ctx->compile,&proof,owner->type,ctx->request);
         if(status==XR_XIR_OK)status=xr_xir_compile_method_signature_verify(&ctx->compile,&module,equals->index);
         if(status==XR_XIR_OK)status=xr_xir_compile_method_signature_verify(&ctx->compile,&module,hash->index);
         if(status==XR_XIR_OK)rows[count++]=candidate;

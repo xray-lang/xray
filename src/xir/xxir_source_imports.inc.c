@@ -185,9 +185,6 @@ static bool declare_import(SourceContext *ctx, SourceNode *node) {
 static bool source_import_selectors(SourceContext *ctx,SourceName *binding) {
     SourceName *target=imported_declaration(ctx,binding,binding->imported);
     if(!target)return false;
-    /* History imports retain the binding and its target. Their parser ranges
-     * belong to the original generation, which already recorded the selector. */
-    if (ctx->graph->specs[ctx->module].representation == XR_MODULE_CHECKED_HISTORY) return true;
     if (!binding->node || !source_is(binding->node, XR_HIR_NODE_IMPORT))
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source import has no parser declaration");
     SourceImportStmtForm decl = source_import_stmt_form(ctx, binding->node);

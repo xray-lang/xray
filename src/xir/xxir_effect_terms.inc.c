@@ -395,8 +395,3 @@ static XrXirStatus effect_terms_substitute(EffectTerms *pool,XrXirType type,
     pool->cache_count=0;pool->stack_claimed=false;return pool->status;
 }
 
-static inline bool effect_terms_scratch_retired(const EffectTerms *pool) {
-    return pool && !pool->remaining && !pool->stack && !pool->cache &&
-        !pool->stack_capacity && !pool->stack_claimed && !pool->intern_index &&
-        !pool->intern_capacity && !pool->match.memory && !pool->match.resources;
-}

@@ -5,29 +5,17 @@ static void closed_reader_failures(const XrXirCompileContext *compile,const XrXi
     size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     XirMetadataFunctionSignature output={0};
     XrXirCompileContext tiny=*compile;tiny.limits.instructions=0;
-    CHECK(xir_metadata_module_signature(module,&tiny,function,NULL,NULL,&output)==XR_XIR_BUDGET);
+    CHECK(xir_metadata_module_signature(module,&tiny,function,NULL,&output)==XR_XIR_BUDGET);
     CHECK(!output.name && !output.parameters);
-    XirReadScratch scratch={compile->resources,NULL,0};
-    for(unsigned tries=0;;++tries) {
-        CHECK(tries<8);CHECK(xir_read_scratch_begin(compile,&scratch)==XR_XIR_OK);
-        size_t attempts=source_fixture_compile_attempts;
-        XrXirStatus status=xir_metadata_module_signature(module,compile,function,&scratch,NULL,&output);
-        CHECK(source_fixture_compile_attempts==attempts);
-        if(status==XR_XIR_OK)break;
-        CHECK(status==XR_XIR_BUDGET && scratch.required && !output.name && !output.parameters);
-        CHECK(xir_read_scratch_grow(compile,&scratch)==XR_XIR_OK);
-    }
+    source_fixture_compile_attempts=0;output=(XirMetadataFunctionSignature){0};
+    CHECK(xir_metadata_module_signature(module,compile,function,NULL,&output)==XR_XIR_OK);
     CHECK(output.name_length==2 && !memcmp(output.name,"==",2));
     CHECK(output.parameters==module->functions[function].parameters);
-    xir_read_scratch_free(&scratch);
-    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
-    source_fixture_compile_attempts=0;output=(XirMetadataFunctionSignature){0};
-    CHECK(xir_metadata_module_signature(module,compile,function,NULL,NULL,&output)==XR_XIR_OK);
     size_t sites=source_fixture_compile_attempts;CHECK(sites);
     for(size_t point=0;point<sites;point=fault_point_next(point,sites)) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=point;source_fixture_compile_injected=false;
         output=(XirMetadataFunctionSignature){0};
-        CHECK(xir_metadata_module_signature(module,compile,function,NULL,NULL,&output)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(xir_metadata_module_signature(module,compile,function,NULL,&output)==XR_XIR_OUT_OF_MEMORY);
         CHECK(source_fixture_compile_injected && !output.name && !output.parameters);
         CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     }
@@ -35,12 +23,12 @@ static void closed_reader_failures(const XrXirCompileContext *compile,const XrXi
     Cancel cancellation={0,SIZE_MAX};XrCompileRequestControl control={0};
     XrCompileRequestOptions options={.cancel_poll=cancelled,.cancel_context=&cancellation};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-    CHECK(xir_metadata_module_signature(module,compile,function,NULL,&control,&output)==XR_XIR_OK);
+    CHECK(xir_metadata_module_signature(module,compile,function,&control,&output)==XR_XIR_OK);
     size_t polls=cancellation.polls;CHECK(polls);
     for(size_t point=1;point<=polls;point=fault_point_next(point,polls+1)) {
         cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};output=(XirMetadataFunctionSignature){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-        CHECK(xir_metadata_module_signature(module,compile,function,NULL,&control,&output)==XR_XIR_CANCELLED);
+        CHECK(xir_metadata_module_signature(module,compile,function,&control,&output)==XR_XIR_CANCELLED);
         CHECK(!output.name && !output.parameters && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     }
     printf("Hashable closed signature FI=%zu cancel-prefixes=%zu\n",sites,polls);
@@ -58,7 +46,7 @@ static void closed_module_refusal(const XrXirCompileContext *compile,const XrXir
     XrXirDeclarations declarations=*m->declarations;declarations.modules=modules;
     XrXirModule altered=*m;altered.declarations=&declarations;
     XirMetadataFunctionSignature output={0};
-    CHECK(xir_metadata_module_signature(&altered,compile,function,NULL,NULL,&output)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_metadata_module_signature(&altered,compile,function,NULL,&output)==XR_XIR_BAD_STRUCTURE);
     CHECK(!output.name && !output.parameters);
     free(different);free(modules);
 }
@@ -75,7 +63,7 @@ static void closed_nominal_refusal(const XrXirCompileContext *compile,const XrXi
     XrXirTypes types=*m->types;types.nominals=&table;
     XrXirModule altered=*m;altered.types=&types;
     XirMetadataFunctionSignature output={0};
-    CHECK(xir_metadata_module_signature(&altered,compile,row.equals_function,NULL,NULL,&output)==XR_XIR_BAD_TYPE);
+    CHECK(xir_metadata_module_signature(&altered,compile,row.equals_function,NULL,&output)==XR_XIR_BAD_TYPE);
     CHECK(!output.name && !output.parameters);
     free(different);free(declarations);
 }
@@ -99,7 +87,7 @@ static void unused_origin_argument_refusal(const XrXirCompileContext *compile) {
     XrXirProvenance provenance=*m->provenance;provenance.origins=origins;
     XrXirModule altered=*m;altered.provenance=&provenance;
     XirMetadataFunctionSignature output={0};
-    CHECK(xir_metadata_module_signature(&altered,compile,target,NULL,NULL,&output)==XR_XIR_BAD_TYPE);
+    CHECK(xir_metadata_module_signature(&altered,compile,target,NULL,&output)==XR_XIR_BAD_TYPE);
     CHECK(!output.name && !output.parameters);
     free(origins);xr_xir_compile_artifact_free(closed);
 }

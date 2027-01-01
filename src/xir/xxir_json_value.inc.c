@@ -17,10 +17,6 @@ static XrXirValueStatus json_value_construct(const XrXirValue *member,
         status = xr_xir_value_admit(member, type, admission);
         if (status != XR_XIR_VALUE_OK) return status;
     }
-    if (!admission_is_compile(admission)) {
-        if (!admission->work || !xr_xir_domain_work(admission->domain, 1)) return XR_XIR_VALUE_LIMIT;
-        --admission->work;
-    }
     size_t bytes = sizeof(XirNominalValue) + (member ? sizeof(XrXirValue) : 0);
     XirNominalValue *box = (XirNominalValue *)value_allocate(admission->domain, arena, XR_XIR_JSON_VALUE,
         XIR_OBJECT_JSON_VALUE, bytes, &status);
@@ -36,7 +32,6 @@ static XrXirValueStatus json_value_construct(const XrXirValue *member,
             return status;
         }
     }
-    xr_xir_value_object_publish(&box->object);
     XrXirValue result = {XR_XIR_JSON_VALUE, 0, 0};
     memcpy(&result.payload, &box, sizeof(box));
     *output = result;
@@ -45,19 +40,14 @@ static XrXirValueStatus json_value_construct(const XrXirValue *member,
 
 XR_FUNC XrXirValueStatus xr_xir_json_value_new(const XrXirValue *member,
     XrXirValueAdmission *admission, XrXirValue *output) {
-    xr_xir_value_graph_begin();
-    XrXirValueStatus status = json_value_construct(member, admission, output);
-    xr_xir_value_graph_end();
-    return status;
+    return json_value_construct(member, admission, output);
 }
 
 XR_FUNC XrXirValueStatus xr_xir_json_value_arm(const XrXirValue *value,
     const XrXirTypeArena *arena, XrXirJsonArm *arm) {
     if (!arm) return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
     bool valid = xr_xir_value_argument(value, arena, XR_XIR_JSON_VALUE);
     if (valid) *arm = (XrXirJsonArm)((const XirNominalValue *)object_pointer(value))->variant;
-    xr_xir_value_graph_end();
     return valid ? XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
 }
 
@@ -65,13 +55,11 @@ XR_FUNC XrXirValueStatus xr_xir_json_value_scalar(const XrXirValue *value,
     const XrXirTypeArena *arena, XrXirType family, XrXirValue *output) {
     if (!xr_xir_json_implicit_scalar(family) || !unit_value(output))
         return XR_XIR_VALUE_BAD_ARGUMENT;
-    xr_xir_value_graph_begin();
     XrXirValueStatus status = XR_XIR_VALUE_BAD_ARGUMENT;
     if (xr_xir_value_argument(value, arena, XR_XIR_JSON_VALUE)) {
         const XirNominalValue *box = (const XirNominalValue *)object_pointer(value);
         if (box->count == 1 && box->fields[0].type == (uint32_t)family)
             status = xr_xir_value_copy(&box->fields[0], output);
     }
-    xr_xir_value_graph_end();
     return status;
 }

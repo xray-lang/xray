@@ -339,7 +339,7 @@ static void constraint_proof_scalar_slot_sharing(void) {
         slot.type = type == 0 ? XR_XIR_ERROR : type == 1 ? XR_XIR_RUNE : XR_XIR_STRING;
         slot.module = owner;
         XrXirCompileContext budget = interface_context_default();
-        CHECK(xr_xir_compile_declarations_verify(&budget, &declarations, NULL, 3, module.linkage_kind, NULL)==XR_XIR_OK);
+        CHECK(xir_module_declarations_verify(&budget, &module, NULL)==XR_XIR_OK);
         for (uint32_t f = 0; f < 3; ++f)
             CHECK(xr_xir_compile_type_expression_shape(&budget, NULL, functions[f].result, 0)==XR_XIR_OK);
         CHECK(xr_xir_compile_module_constraints_verify(&budget, &module)==
