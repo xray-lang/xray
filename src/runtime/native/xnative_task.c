@@ -206,6 +206,16 @@ XRAY_API int64_t xrt_sync_task_number(uint32_t source_id) {
     const XrtTask *t = s ? task_here(s) : NULL;
     return t && !t->root_continuation ? (int64_t)t->id : -1;
 }
+/* A caller that blocks its thread until others come keeps a runner from them.
+ * The root, a Thread and a pinned task have a thread of their own. A lane of a
+ * batch may run on any thread, so it has none, whoever started the batch. */
+XRAY_API bool xrt_sys_owns_thread(uint32_t source_id) {
+    (void)source_id;
+    const XrtScheduler *s = xrt_execution_tasks();
+    if (lane_here) return false;
+    const XrtTask *t = s ? xrt_task_current(s) : NULL;
+    return !t || t->pinned || t->root_continuation;
+}
 
 /* Creates and queues the record; the caller holds the scheduler lock for a
  * promise, a scoped or a main child. */

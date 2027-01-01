@@ -1138,6 +1138,8 @@ static const XrNativeEntry native_entries[] = {
         .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_UNIT, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_sys_swap_held_lock", .module="stdlib-module-v1:module=3:sys:path=10:sys/sys.xr", .name="__swapHeldLock",
         .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_I64, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
+    {.symbol="xrt_sys_owns_thread", .module="stdlib-module-v1:module=3:sys:path=10:sys/sys.xr", .name="__ownsThread",
+        .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_BOOL},
     {.symbol="xrt_sys_pin_to_cpu", .module="stdlib-module-v1:module=3:sys:path=10:sys/sys.xr", .name="__pinToCpu",
         .flags=XR_NATIVE_ENTRY_UNIMPLEMENTED, .result=XR_NATIVE_VALUE_BOOL, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_sys_thread_local_id", .module="stdlib-module-v1:module=3:sys:path=10:sys/sys.xr", .name="__threadLocalId",

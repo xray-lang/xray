@@ -7577,6 +7577,8 @@ MoveExpr ::= 'move' Identifier
 
 `tryWithLock` 不等待，任何时候都可以调用。`OsCondvar.wait` 和 `waitFor` 在等待期间放开参数中的 mutex，因此要求它是当前线程持有的唯一一把 OS 锁，否则触发同样的 panic。
 
+`OsBarrier.wait`、`OsCondvar.wait` 和 `waitFor` 要等别的调用者做完一件事才能继续，等待时占住 OS 线程。普通任务共用少数几个 OS 线程，都这样等下去，要做那件事的任务就可能没有线程可用。因此只有独占 OS 线程的代码可以调用它们：主程序、`sys.Thread` 和 `go(pinned)` 任务。在普通 `go` 任务和 `parallel` 的回调里调用时触发 panic（`E0445`）；任务之间的等待使用 `sync.Barrier` 和 `sync.Condvar`。其他 OS 锁只等待已经在运行、又不能挂起的回调，任务可以使用。
+
 #### `Atomic<T>` — 无锁原子类型
 
 `Atomic<T>` 包装 `i64`、`f64` 或 `bool`，在系统堆上分配，底层使用 C11 原子指令，无需锁即可跨协程安全读写。

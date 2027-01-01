@@ -1,0 +1,5 @@
+// The state of an OS lock is out of reach for its users.
+import sys
+
+const x = sys.OsMutex()
+x._locked.store(false)

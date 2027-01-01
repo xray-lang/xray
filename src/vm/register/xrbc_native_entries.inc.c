@@ -523,23 +523,27 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_sys_swap_held_lock(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1193:
+    case 1185:
         if (window[1].bits > locations) return false;
-        window[0].bits = (uint64_t)xrt_clock_realtime_nanos((uint32_t)window[1].bits);
+        window[0].bits = xrt_sys_owns_thread((uint32_t)window[1].bits);
         return true;
     case 1194:
         if (window[1].bits > locations) return false;
-        window[0].bits = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)window[1].bits);
+        window[0].bits = (uint64_t)xrt_clock_realtime_nanos((uint32_t)window[1].bits);
         return true;
     case 1195:
         if (window[1].bits > locations) return false;
-        window[0].bits = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)window[1].bits);
+        window[0].bits = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)window[1].bits);
         return true;
     case 1196:
+        if (window[1].bits > locations) return false;
+        window[0].bits = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)window[1].bits);
+        return true;
+    case 1197:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1197:
+    case 1198:
         if (window[2].bits > locations) return false;
         xrt_time_sleep(wait, xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;

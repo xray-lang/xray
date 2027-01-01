@@ -1,6 +1,8 @@
-// A thread that holds an OS lock is refused every wait for another thread.
+// A thread that holds an OS lock is refused every wait for another thread, and
+// a task without a thread of its own those that only another caller can end.
 // OS_LOCK_CASE names the one that this run tries.
 import os
+import parallel
 import sys
 
 const a = sys.OsMutex()
@@ -13,6 +15,11 @@ const cv = sys.OsCondvar()
 @strict(suspend)
 fn nothing() {}
 fn lockAfterTry() { a.tryWithLock(() => { b.withLock(nothing) }) }
+
+fn meet() { barrier.wait() }
+fn waitChange() { a.withLock(() => { cv.wait(a) }) }
+fn waitBriefly() { a.withLock(() => { cv.waitFor(a, 1) }) }
+fn meetInLanes() { try! parallel.forEach(0..2, (i) => { barrier.wait() }, parallel.Options(2)) }
 
 fn attempt(name: string) {
     match (name) {
@@ -39,6 +46,11 @@ fn attempt(name: string) {
         "wait_without_lock" => { cv.wait(a) },
         "wait_for_other_lock" => { a.withLock(() => { cv.waitFor(b, 1) }) },
         "wait_with_two_locks" => { a.withLock(() => { b.tryWithLock(() => { cv.waitFor(a, 1) }) }) },
+        "barrier_in_task" => { await go meet() },
+        "wait_in_task" => { await go waitChange() },
+        "wait_for_in_task" => { await go waitBriefly() },
+        "barrier_in_lane" => { meetInLanes() },
+        "barrier_in_lane_of_pinned" => { await go(pinned) meetInLanes() },
         _ => { print("unknown case", name) },
     }
 }

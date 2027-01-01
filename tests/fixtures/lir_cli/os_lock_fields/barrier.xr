@@ -1,0 +1,5 @@
+// The state of an OS lock is out of reach for its users.
+import sys
+
+const x = try! sys.OsBarrier(2)
+x._arrivals.store(0)

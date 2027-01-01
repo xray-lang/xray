@@ -157,7 +157,7 @@
     "set_env": {
       "XRAY_WORKERS": "1"
     },
-    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n",
+    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n3\n1\n",
     "stderr_utf8": ""
   },
   "allowed_w4": {
@@ -165,7 +165,52 @@
     "set_env": {
       "XRAY_WORKERS": "4"
     },
-    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n",
+    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\n72\n4 76\n3\n1\n",
     "stderr_utf8": ""
+  },
+  "barrier_in_task": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "barrier_in_task"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsBarrier.wait blocks its OS thread, which a task shares with others; use sync.Barrier\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_in_task": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_in_task"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.wait blocks its OS thread, which a task shares with others; use sync.Condvar\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_for_in_task": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_for_in_task"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.waitFor blocks its OS thread, which a task shares with others; use sync.Condvar\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "barrier_in_lane": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "barrier_in_lane"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsBarrier.wait blocks its OS thread, which a task shares with others; use sync.Barrier\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "barrier_in_lane_of_pinned": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "barrier_in_lane_of_pinned"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsBarrier.wait blocks its OS thread, which a task shares with others; use sync.Barrier\n    at {stdlib}/sys/sys.xr\n"
   }
 }

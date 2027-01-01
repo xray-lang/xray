@@ -1,12 +1,19 @@
-// The body of one parallel call waits at a barrier for a thread that is still
-// inside another call. That thread reaches the barrier after its own call, so
-// it must not run the waiting body while it waits for its own lanes.
+// The body of one parallel call keeps its OS thread until a task that is still
+// inside another call comes as well. That task comes after its own call, so its
+// thread must not run the waiting body while it waits for its own lanes.
 import parallel
 import sys
 
-const gate = try! sys.OsBarrier(2)
+const arrivals = Atomic<i64>(0)
 const met = Atomic<i64>(0)
 const sink = Atomic<i64>(0)
+
+// Two callers go on together.
+fn meet() {
+    const before = arrivals.fetchAdd(1, Ordering.AcquireRelease)
+    const complete = before - before % 2 + 2
+    while (arrivals.load(Ordering.Acquire) < complete) { sys.threadYield() }
+}
 
 fn spin(rounds: i64) -> i64 {
     var x = rounds
@@ -17,7 +24,7 @@ fn spin(rounds: i64) -> i64 {
 fn first(rounds: i64) -> i64 {
     for (_ in 0..rounds) {
         try! parallel.forEach(0..2, (i) => { sink.fetchAdd(spin(200 + i * 2000) & 1) }, parallel.Options(2))
-        gate.wait()
+        meet()
         met.fetchAdd(1)
     }
     return rounds
@@ -25,7 +32,7 @@ fn first(rounds: i64) -> i64 {
 
 fn second(rounds: i64) -> i64 {
     for (_ in 0..rounds) {
-        try! parallel.forEach(0..2, (i) => { if (i == 0) { gate.wait() } }, parallel.Options(2))
+        try! parallel.forEach(0..2, (i) => { if (i == 0) { meet() } }, parallel.Options(2))
     }
     return rounds
 }

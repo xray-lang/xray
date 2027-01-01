@@ -1,0 +1,20 @@
+{
+  "mutex": {
+    "source_error": ":5:3: error: E0377: field '_locked' is private: only 'OsMutex' itself can use it"
+  },
+  "rwlock": {
+    "source_error": ":5:3: error: E0377: field '_state' is private: only 'OsRwLock' itself can use it"
+  },
+  "condvar": {
+    "source_error": ":5:3: error: E0377: field '_epoch' is private: only 'OsCondvar' itself can use it"
+  },
+  "barrier": {
+    "source_error": ":5:3: error: E0377: field '_arrivals' is private: only 'OsBarrier' itself can use it"
+  },
+  "once": {
+    "source_error": ":5:3: error: E0377: field '_state' is private: only 'OsOnce' itself can use it"
+  },
+  "thread_local": {
+    "source_error": ":5:3: error: E0377: field '_values' is private: only 'ThreadLocal' itself can use it"
+  }
+}

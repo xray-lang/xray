@@ -51,3 +51,23 @@ a.withLock(() => {
 var done = 0
 for (t in later) { done = done + await t }
 print(done, ran.load())
+
+// The main program, a Thread and a pinned task each keep a thread of their own
+// and may wait there for each other.
+const trio = try! sys.OsBarrier(3)
+const ready = Atomic<bool>(false)
+fn meet() -> i64 {
+    trio.wait()
+    return 1
+}
+fn waitReady() -> i64 {
+    a.withLock(() => { while (!ready.load()) { cv.waitFor(a, 1000) } })
+    return 1
+}
+const thread = sys.Thread.spawn(meet())
+const pinned = go(pinned) meet()
+print(meet() + thread.join() + await pinned)
+const waiter = go(pinned) waitReady()
+a.withLock(() => { ready.store(true) })
+cv.wake()
+print(await waiter)

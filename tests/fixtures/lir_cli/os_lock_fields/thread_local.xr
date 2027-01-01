@@ -1,0 +1,5 @@
+// The state of an OS lock is out of reach for its users.
+import sys
+
+const x = sys.ThreadLocal<i64, Never>(() => 1)
+x._values.clear()

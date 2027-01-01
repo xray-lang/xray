@@ -7630,6 +7630,8 @@ A thread that holds an OS lock must not wait for another thread, because the two
 
 `tryWithLock` does not wait and is allowed anywhere. `OsCondvar.wait` and `waitFor` let go of the mutex they name while they wait. That mutex must therefore be the only OS lock the thread holds, and they panic in the same way when it is not.
 
+`OsBarrier.wait`, `OsCondvar.wait` and `waitFor` go on only when another caller has done something, and they keep their OS thread until then. Ordinary tasks share a few OS threads. If they all waited like this, the task that should do it could be left without a thread. Only code with an OS thread of its own may therefore call them: the main program, a `sys.Thread` and a `go(pinned)` task. In an ordinary `go` task and in a callback of `parallel` they panic (`E0445`); tasks wait for each other with `sync.Barrier` and `sync.Condvar`. The other OS locks wait only for a callback that is already running and cannot suspend, so tasks may use them.
+
 #### `Atomic<T>` — lock-free atomic type
 
 `Atomic<T>` wraps `i64`, `f64`, or `bool`, allocated on the system heap, using C11 atomic instructions for lock-free cross-coroutine reads and writes.
