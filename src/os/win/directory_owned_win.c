@@ -22,7 +22,7 @@ typedef struct DirectoryOwned {
     size_t capacity,offset;
     XrOsIoStatus status;
     int64_t refusal;
-    bool started,buffered,ended,closing;
+    bool started,buffered,ended,closing,borrowed;
 } DirectoryOwned;
 typedef struct DirectoryQuery {
     const XrOsIoPolicy *policy;
@@ -48,7 +48,8 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_close(XrOsDirectoryOwner *owner) {
     if(!owner)return XR_OS_IO_BAD_ARGUMENT;
     DirectoryOwned *state=owner->state;if(!state)return XR_OS_IO_OK;
     state->closing=true;
-    if(state->handle!=INVALID_HANDLE_VALUE && !CloseHandle(state->handle))return io_windows_status(GetLastError());
+    if(!state->borrowed && state->handle!=INVALID_HANDLE_VALUE && !CloseHandle(state->handle))
+        return io_windows_status(GetLastError());
     XrOsIoPolicy policy=state->policy;
     if(state->batch)policy.free(policy.context,state->batch);
     policy.free(policy.context,state);owner->state=NULL;return XR_OS_IO_OK;
@@ -105,6 +106,16 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_open(const XrOsDirectoryRequest *request
     }
     if(status==XR_OS_IO_OK)*opened=!refused;
     return status;
+}
+XR_FUNC XrOsIoStatus xr_os_io_directory_borrow(const XrOsIoPolicy *policy,intptr_t handle,XrOsDirectoryOwner *owner) {
+    if(!io_policy_valid(policy) || !handle || (HANDLE)handle==INVALID_HANDLE_VALUE || !owner || owner->state)
+        return XR_OS_IO_BAD_ARGUMENT;
+    XrOsIoStatus status=XR_OS_IO_OK;
+    DirectoryOwned *state=directory_memory(policy,sizeof(*state),&status);
+    if(!state)return status;
+    if((uintptr_t)state%_Alignof(DirectoryOwned)){policy->free(policy->context,state);return XR_OS_IO_BAD_ARGUMENT;}
+    memset(state,0,sizeof(*state));state->policy=*policy;state->handle=(HANDLE)handle;state->borrowed=true;
+    owner->state=state;return XR_OS_IO_OK;
 }
 static XrOsIoStatus directory_resize(DirectoryOwned *state) {
     const size_t maximum=(size_t)UINT32_MAX&~(size_t)7;

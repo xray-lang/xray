@@ -43,4 +43,18 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_next(XrOsDirectoryOwner *owner,
  * never FindFirst search handles.
  * Linux and Darwin close errors can consume the descriptor. */
 XR_FUNC XrOsIoStatus xr_os_io_directory_close(XrOsDirectoryOwner *owner);
+/* A cursor over a directory that the caller holds open and closes itself,
+ * after the cursor. The handle is a descriptor or a Windows HANDLE. */
+XR_FUNC XrOsIoStatus xr_os_io_directory_borrow(const XrOsIoPolicy *policy,
+    intptr_t handle,XrOsDirectoryOwner *owner);
+/* Removes everything below a directory and keeps the directory. Each entry is
+ * named relative to its open directory and no link is followed, neither path
+ * itself nor one that takes the place of a directory meanwhile, so nothing
+ * outside is reached. It goes on past an entry that cannot be removed.
+ * Current borrows policy.context. OK publishes the first refusal in
+ * xr_io_refusal, or XR_IO_DONE when nothing is left, and the refused entry
+ * relative to path in left, which stays empty for the directory itself. The
+ * caller frees left.bytes with the policy. */
+XR_FUNC XrOsIoStatus xr_os_io_directory_clear(const XrOsIoPolicy *policy,
+    XrOsPathSpan path,bool (*current)(void *context),XrOsDirectoryText *left);
 #endif // XR_OS_DIRECTORY_OWNED_H

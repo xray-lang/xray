@@ -209,18 +209,25 @@ def without_permission(guest: Guest) -> None:
     closed = cwd / "tree/closed"
     closed.mkdir(parents=True)
     (closed / "inner").write_bytes(b"inner")
+    locked = cwd / "kept/locked"
+    locked.mkdir(parents=True)
+    (cwd / "kept/zone").mkdir()
+    for name in ("locked/inner", "other", "zone/inner"):
+        (cwd / "kept" / name).write_bytes(b"inner")
     for name in ("closed.txt", "readonly.txt", "target.txt"):
         (cwd / name).write_bytes(name.encode())
     (cwd / "closed.txt").chmod(0)
     (cwd / "readonly.txt").chmod(0o400)
     closed.chmod(0o100)
+    locked.chmod(0o500)
     try:
         same(guest.run(cwd=cwd), (0, lines(
             "permission denied: closed.txt", "permission denied: readonly.txt", "permission denied: closed.txt",
             "permission denied: tree/closed", "permission denied: tree/closed", "permission denied: tree/closed",
-            "true"), ""))
+            "true", "permission denied: kept/locked/inner", "true false false"), ""))
     finally:
         closed.chmod(0o700)
+        locked.chmod(0o700)
     same([(cwd / name).read_bytes() for name in ("target.txt", "readonly.txt")], [b"target.txt", b"readonly.txt"])
 
 

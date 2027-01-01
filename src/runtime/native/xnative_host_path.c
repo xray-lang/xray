@@ -10,10 +10,12 @@
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_host_io.h"
+#include "xnative_blocking.h"
 #include "xnative_backing_types.h"
 #include "xnative_string_backing.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
+#include "os/os_directory_owned.h"
 #include "os/os_file_links.h"
 #include "os/os_file_mutation.h"
 #include "os/os_fs.h"
@@ -246,6 +248,22 @@ static bool host_path_mutate(HostPathMutation mutate, const XrtStringBacking *pa
 
 XRAY_API bool xrt_io_remove(const XrtStringBacking *path, uint32_t source_id) {
     return host_path_mutate(xr_os_io_path_remove, path, source_id);
+}
+
+/* The entry that stayed, relative to the path, or NULL: then the refusal is
+ * about the directory itself, and there is none when nothing stayed. */
+XRAY_API XrtManagedHeader *xrt_io_clear(const XrtStringBacking *path, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, path, NULL, source_id)) return NULL;
+    const XrtHostValues values = xrt_host_values(source_id);
+    XrOsDirectoryText left = {0};
+    XrtBlockingCall blocking = {.operation="io.removeAll", .source_id=source_id};
+    xrt_blocking_enter(&blocking);
+    const XrOsIoStatus status = xr_os_io_directory_clear(&call.policy, host_path_span(path),
+        host_path_request_current, &left);
+    xrt_blocking_leave(&blocking);
+    (void)host_path_end(status, false, source_id);
+    return left.bytes ? xrt_host_text(&values, status, left.bytes, source_id) : NULL;
 }
 
 XRAY_API bool xrt_io_utime_now(const XrtStringBacking *path, uint32_t source_id) {

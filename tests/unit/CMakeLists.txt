@@ -430,6 +430,16 @@ xray_c_test(test_os_directory_owned base/test_directory_owned.c
 if(NOT WIN32)
     target_compile_definitions(test_os_directory_owned PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 endif()
+set(directory_platform unix)
+if(WIN32)
+    set(directory_platform win)
+endif()
+xray_c_test(test_os_directory_clear base/test_directory_clear.c
+    "${PROJECT_SOURCE_DIR}/src/os/${directory_platform}/directory_owned_${directory_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c" NAME os_directory_clear TIMEOUT 120)
+if(NOT WIN32)
+    target_compile_definitions(test_os_directory_clear PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
+endif()
 xray_c_test(test_os_pipe_owned base/test_pipe_owned.c NAME os_pipe_owned
     LABELS "concurrency" TIMEOUT 120 SERIAL)
 if(NOT WIN32)

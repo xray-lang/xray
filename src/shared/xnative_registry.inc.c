@@ -868,6 +868,8 @@ static const XrNativeEntry native_entries[] = {
         .result=XR_NATIVE_VALUE_BOOL, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_io_remove", .module="stdlib-module-v1:module=2:io:path=8:io/io.xr", .name="__remove",
         .result=XR_NATIVE_VALUE_BOOL, .parameter_count=1, .parameters={XR_NATIVE_VALUE_STRING}},
+    {.symbol="xrt_io_clear", .module="stdlib-module-v1:module=2:io:path=8:io/io.xr", .name="__clear",
+        .result=XR_NATIVE_VALUE_STRING, .nullable=true, .parameter_count=1, .parameters={XR_NATIVE_VALUE_STRING}},
     {.symbol="xrt_io_write_standard", .module="stdlib-module-v1:module=2:io:path=12:io/output.xr", .name="__writeStandard",
         .result=XR_NATIVE_VALUE_BOOL, .parameter_count=2, .parameters={XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BOOL}},
     {.symbol="json_of_array", .module="stdlib-module-v1:module=4:json:path=13:json/value.xr", .name="jsonOfArray",

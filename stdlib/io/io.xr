@@ -617,30 +617,23 @@ export fn remove(path: Path) throws(Failure) {
     if (!__remove(path.toString())) { throw _refused(path.toString(), "remove") }
 }
 
+// Removes what is below a directory and answers the first entry that stayed,
+// relative to it. Null is about the directory itself, if anything was refused.
+@native("xrt_io_clear")
+fn __clear(path: string) -> string?
+
 // Removes a directory with its content. It goes on past an entry that cannot
-// be removed and then throws the first error.
+// be removed and then throws the first error. No link is followed, also none
+// that takes the place of a directory meanwhile.
 export fn removeAll(path: Path) throws(Failure) {
-    if (!_isTree(path)) {
-        remove(path)
-        return
-    }
     var first: Failure? = null
-    var directories: Array<Path> = [path]
-    for (var i = 0; i < len(directories); i++) {
-        const directory = directories[i]
-        try {
-            for (name in _names(directory)) {
-                const child = directory.join(Path(name))
-                if (_isTree(child)) { directories.push(child) }
-                else if (!__remove(child.toString()) && first == null) { first = _refused(child.toString(), "remove") }
-            }
-        } catch (e: Failure) {
-            if (first == null) { first = e }
+    if (_isTree(path)) {
+        const left = __clear(path.toString())
+        if (host.refusal() != 0) {
+            const entry = left == null ? path : path.join(Path(left!))
+            first = _refused(entry.toString(), "remove")
         }
     }
-    while (len(directories) > 0) {
-        const directory = directories.pop()!
-        if (!__remove(directory.toString()) && first == null) { first = _refused(directory.toString(), "remove") }
-    }
+    if (!__remove(path.toString()) && first == null) { first = _refused(path.toString(), "remove") }
     if (first != null) { throw first! }
 }

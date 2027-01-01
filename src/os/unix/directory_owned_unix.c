@@ -35,6 +35,7 @@ typedef struct DirectoryOwned {
     int64_t refusal;
     bool ended;
     bool busy;
+    bool borrowed;
 } DirectoryOwned;
 
 typedef struct DirectoryQuery {
@@ -72,7 +73,7 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_close(XrOsDirectoryOwner *owner) {
     if (state->busy) return XR_OS_IO_BAD_ARGUMENT;
 
     /* On Linux and Darwin the close error can follow descriptor retirement. */
-    XrOsIoStatus status = close(state->descriptor) == 0 ? XR_OS_IO_OK : directory_refused(errno);
+    XrOsIoStatus status = state->borrowed || close(state->descriptor) == 0 ? XR_OS_IO_OK : directory_refused(errno);
     XrOsIoPolicy policy = state->policy;
     owner->state = NULL;
     if (state->batch) policy.free(policy.context, state->batch);
@@ -120,6 +121,22 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_open(const XrOsDirectoryRequest *request
     if (io.status == XR_OS_IO_OK) *opened = descriptor >= 0;
     else (void)xr_os_io_directory_close(owner);
     return io.status;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_directory_borrow(const XrOsIoPolicy *policy, intptr_t handle,
+    XrOsDirectoryOwner *owner) {
+    if (!io_policy_valid(policy) || handle < 0 || handle > INT_MAX || !owner || owner->state)
+        return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    DirectoryOwned *state = io_alloc(&io, sizeof(*state));
+    if (!state || (uintptr_t)state % _Alignof(DirectoryOwned)) {
+        io_free(&io, state);
+        io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+        return io.status;
+    }
+    *state = (DirectoryOwned){.policy=*policy, .descriptor=(int)handle, .borrowed=true};
+    owner->state = state;
+    return XR_OS_IO_OK;
 }
 
 static XrOsIoStatus directory_resize(DirectoryOwned *state) {
@@ -338,6 +355,11 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_open(const XrOsDirectoryRequest *request
     if (!request || !owner || owner->state || !opened || !request->path.text || !io_policy_valid(request->policy))
         return XR_OS_IO_BAD_ARGUMENT;
     return XR_OS_IO_UNSUPPORTED;
+}
+XR_FUNC XrOsIoStatus xr_os_io_directory_borrow(const XrOsIoPolicy *policy, intptr_t handle,
+    XrOsDirectoryOwner *owner) {
+    (void)handle;
+    return !io_policy_valid(policy) || !owner || owner->state ? XR_OS_IO_BAD_ARGUMENT : XR_OS_IO_UNSUPPORTED;
 }
 XR_FUNC XrOsIoStatus xr_os_io_directory_next(XrOsDirectoryOwner *owner,
     void *context, bool (*current)(void *), XrOsDirectoryText *output) {

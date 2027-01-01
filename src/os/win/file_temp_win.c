@@ -14,12 +14,8 @@
 #include "../os_random.h"
 #include "../file_metadata_path.inc.h"
 #include "../../base/xwindows_utf8.h"
-#include <winternl.h>
+#include "relative_open_win.inc.h"
 
-typedef NTSTATUS (NTAPI *FileTempCreate)(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,
-    PIO_STATUS_BLOCK,PLARGE_INTEGER,ULONG,ULONG,ULONG,ULONG,PVOID,ULONG);
-typedef ULONG (NTAPI *FileTempError)(NTSTATUS);
-typedef struct FileTempApi { FileTempCreate create; FileTempError error; } FileTempApi;
 typedef struct FileTempState {
     XrOsIoPolicy allocation;
     char *candidate;
@@ -45,15 +41,6 @@ static XrOsIoStatus file_temp_allocate(void *context,size_t bytes,void **output)
 static void file_temp_free(void *context,void *memory) {
     FileTempWork *work=context;const XrOsIoPolicy *policy=work->request->policy;
     if(memory)policy->free(policy->context,memory);
-}
-static bool file_temp_api(FileTempApi *api) {
-    HMODULE module=GetModuleHandleW(L"ntdll.dll");
-    if(!module)return false;
-    FARPROC create=GetProcAddress(module,"NtCreateFile"),error=GetProcAddress(module,"RtlNtStatusToDosError");
-    _Static_assert(sizeof(create)==sizeof(api->create),"Windows function address size");
-    _Static_assert(sizeof(error)==sizeof(api->error),"Windows function address size");
-    memcpy(&api->create,&create,sizeof(create));memcpy(&api->error,&error,sizeof(error));
-    return api->create && api->error;
 }
 static XrOsIoStatus file_temp_close(HANDLE *handle) {
     if(!*handle)return XR_OS_IO_OK;
@@ -91,7 +78,7 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
     XrOsFileTempOwner *owner,bool *output,bool directory) {
     if(!request || !owner || owner->state || !output || !request->prepare ||
         !io_policy_valid(request->policy) || !request->root.text)return XR_OS_IO_BAD_ARGUMENT;
-    FileTempApi api={0};if(!file_temp_api(&api))return XR_OS_IO_UNSUPPORTED;
+    RelativeOpenApi api={0};if(!relative_open_api(&api))return XR_OS_IO_UNSUPPORTED;
     FileTempWork work={request,XR_OS_IO_OK};XrOsIoPolicy proxy={&work,file_temp_allocate,file_temp_free};
     XrIoContext io={&proxy,XR_OS_IO_OK};char *root=NULL;wchar_t *locator=NULL;bool refused=false;
     XrOsIoStatus status=metadata_path_owned(&proxy,request->root.text,request->root.length,file_temp_current,&root);
@@ -166,8 +153,8 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
 }
 XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory) {
     (void)directory;
-    FileTempApi api={0};
-    return file_temp_api(&api) ? XR_OS_TEMP_OWNED : XR_OS_TEMP_UNAVAILABLE;
+    RelativeOpenApi api={0};
+    return relative_open_api(&api) ? XR_OS_TEMP_OWNED : XR_OS_TEMP_UNAVAILABLE;
 }
 XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,XrOsFileTempOwner *owner,bool *created) {
     return file_temp_create(request,owner,created,true);

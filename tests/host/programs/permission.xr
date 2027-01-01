@@ -14,3 +14,6 @@ attempt(() => { io.readDir(path.Path("tree/closed")) })
 attempt(() => { io.readDirRecursive(path.Path("tree")) })
 attempt(() => io.removeAll(path.Path("tree/closed")))
 print(io.exists(path.Path("tree/closed/inner")))
+// What can go is gone, and the error names the entry that stayed.
+attempt(() => io.removeAll(path.Path("kept")))
+print(io.exists(path.Path("kept/locked/inner")), io.exists(path.Path("kept/other")), io.exists(path.Path("kept/zone")))
