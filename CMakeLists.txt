@@ -1335,6 +1335,8 @@ if(XRAY_PRODUCT_NET_TLS)
         PATHS "${_native_tls_provider_dir}/.." "${_native_tls_provider_dir}/../share/openssl"
               "${_native_tls_provider_dir}/../../share/openssl"
               "${_native_tls_provider_dir}/../../share/doc/libssl-dev" NO_DEFAULT_PATH NO_CACHE REQUIRED)
+    # Debian links this file to the folder of another package. A package needs the text.
+    file(REAL_PATH "${XRAY_NATIVE_TLS_LICENSE}" XRAY_NATIVE_TLS_LICENSE)
     set(_native_sdk_dir "${CMAKE_CURRENT_BINARY_DIR}/native-sdk")
     set(_native_link_archive "${_native_sdk_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}xray_native_runtime${CMAKE_STATIC_LIBRARY_SUFFIX}")
     if(MSVC)
