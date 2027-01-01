@@ -600,7 +600,6 @@ fn _pump(src: NetConn, dst: NetConn, bufferSize: i64, halfCloseOnEof: bool) -> i
         if (sent < n) { return total + (sent > 0 ? sent : 0) }
         total = total + n
     }
-    return total
 }
 
 // Copy src to dst until EOF. Returns bytes copied; a mid-stream error stops

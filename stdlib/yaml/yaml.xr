@@ -1330,7 +1330,6 @@ fn _parseStream(src: Array<u8>, p: Parser, single: bool) -> Array<Value> {
         }
         p.pos = _lineEnd(src, end)
     }
-    return documents
 }
 
 // Give each fault its line and its column in characters, both from 1.

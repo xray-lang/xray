@@ -211,7 +211,6 @@ export class BufReader {
             if (end > start && buffer[end - 1] == 13) { end-- }
             return _text(buffer[start:end], this._name)
         }
-        return null
     }
 
     // Closing again does nothing.
@@ -302,7 +301,6 @@ fn _readAll(file: File) throws(Failure) -> Array<u8> {
         }
         out.appendFrom(chunk[:])
     }
-    return out
 }
 
 export fn readFileBytes(path: Path) throws(Failure) -> Array<u8> {
@@ -333,7 +331,6 @@ export fn readLines(path: Path) throws(Failure) -> Array<string> {
         if (line == null) { return out }
         out.push(line!)
     }
-    return out
 }
 
 export fn readStdinBytes() throws(Failure) -> Array<u8> { return _readAll(File.stdin()) }

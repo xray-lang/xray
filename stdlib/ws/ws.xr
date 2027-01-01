@@ -961,7 +961,6 @@ export class WsConn {
             }
             return _received(move payload, binary)
         }
-        return null
     }
 
     sendText(data: string) -> bool {

@@ -525,7 +525,6 @@ fn _parseKeyPath(src: Slice<u8>, parser: Parser) throws(TomlError) -> Array<stri
         if (_byteAt(src, parser.pos) != 46) { return keys }
         parser.pos = parser.pos + 1
     }
-    return keys
 }
 
 fn _named(parser: Parser, parent: i64, key: string) -> i64? {

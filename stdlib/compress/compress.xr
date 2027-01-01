@@ -961,7 +961,6 @@ class Inflater {
             }
             if (isFinal == 1) { return out }
         }
-        return out
     }
 }
 

@@ -153,7 +153,6 @@ export class CountdownLatch implements Sendable {
                 return next
             }
         }
-        return 0
     }
 
     tryWait() -> bool { return this._state.load(Ordering.Acquire) == 0 }
@@ -165,7 +164,6 @@ export class CountdownLatch implements Sendable {
             if (state <= 0) { return state == 0 }
             this._ended.wait(ended)
         }
-        return false
     }
 
     close() {
@@ -506,7 +504,6 @@ export class Barrier implements Sendable {
             if (arrivals >= complete) { return true }
             this._ended.wait(ended)
         }
-        return false
     }
 
     // Only a cancelled party leaves before its round is complete or broken.

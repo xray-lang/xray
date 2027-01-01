@@ -1968,7 +1968,6 @@ class _ChunkDecoder {
             this.remaining = size!
             this.phase = _ChunkPhase.Data
         }
-        return _BodyState.Invalid
     }
 }
 
@@ -2211,7 +2210,6 @@ export fn request(
         if (next!.dropBody) { bodyDropped = true }
         redirects = redirects + 1
     }
-    throw HttpError.InvalidUrl { url: url }
 }
 
 // get performs a GET request for the given URL and returns the response.

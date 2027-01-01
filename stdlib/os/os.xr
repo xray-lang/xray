@@ -317,7 +317,6 @@ export class PipeReader implements Sendable {
             if (len(chunk) == 0) { return out }
             out.appendFrom(chunk[:])
         }
-        return out
     }
 
     close() { __pipeClose(this._handle) }
@@ -530,7 +529,6 @@ fn _drain(handle: i64, limit: i64) -> Array<u8>? {
         if (take > len(bytes)) { take = len(bytes) }
         if (take > 0) { out.appendFrom(bytes[:take]) }
     }
-    return null
 }
 
 fn _abandon(id: i64, output: i64, errors: i64) {
