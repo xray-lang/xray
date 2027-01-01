@@ -108,7 +108,7 @@
     "stdout": "7\n7\n2\n53\n"
   },
   "captured_enum_cycle": {
-    "lowering_error": ":6:11: captured variable that a function value in it could keep alive is not supported by LIR lowering yet"
+    "stdout": "4\n"
   },
   "captured_function_changed_by_called_closure": {
     "source_error": "error: what this runs is not known well enough to check the borrows around it"
@@ -123,7 +123,7 @@
     "source_error": "error: what this runs is not known well enough to check the borrows around it"
   },
   "captured_function_variable_cycle": {
-    "lowering_error": ":5:5: captured variable that a function value in it could keep alive is not supported by LIR lowering yet"
+    "stdout": "1\n7\n"
   },
   "captured_lent_object": {
     "stdout": "b\n"
@@ -311,7 +311,7 @@
     "source_error": ":7:23: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."
   },
   "null_narrowing": {
-    "lowering_error": ":78:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+    "stdout": "3\n-1\n5\n0\ntrue\nfalse\nfalse\n6\n4\n6\n-1\n42\n2\n10\n20\n7\n8\n0\n101\n0\n"
   },
   "null_unnarrowed_member": {
     "source_error": ":6:14: error: E0379: this value may be null: check it for null, unwrap it with !, or use ?."

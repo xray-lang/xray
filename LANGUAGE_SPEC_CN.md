@@ -10459,8 +10459,6 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0388` | `XR_ERR_ANALYZE_MONO_BUDGET` | 程序超出单态化实例预算（广度）；每个实例克隆一份完整声明。未实现——见 §9.4 |
 | `E0389` | `XR_ERR_ANALYZE_MONO_DEPTH` | 单态化嵌套超出深度预算；多态递归（`f<T>` 请求 `f<Box<T>>`）没有有限特化，必然触发——见 §9.4 |
 | `E0392` | `XR_ERR_ANALYZE_DEFER_SUSPEND` | 生成器的 defer 体可能挂起或创建任务；普通函数的 defer 体不受此限——见 §4.9 / §8.3 |
-| `E0393` | `XR_ERR_ANALYZE_CLOSURE_CYCLE` | 闭包与捕获对象形成引用环 |
-| `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | weak 字段类型或执行域约束违规 |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | defer 体以 `return` 退出所在函数，或以 `break` / `continue` 跳出 cleanup 边界 |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | 读取已移动或可能已移动的绑定 |
 | `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足；或已有的容器、类型参数的值留在原处又要放进另一处，没有写 `move` 或 `copy`；不可复制的值只能写 `move`，或用 `exchange` 换出 |

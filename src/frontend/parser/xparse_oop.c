@@ -915,7 +915,6 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
     bool is_static = false;
     bool is_const = false;
     bool is_flexible = false;
-    bool is_weak = false;
     bool is_unsafe = false;
     bool is_override = false;
     XrParamMode receiver_mode = XR_PARAM_READ;
@@ -1013,20 +1012,9 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         is_const = true;
     }
 
-    /* `weak parent: Node?` — contextual like `flex`, so it does not reserve
-     * the identifier globally and existing code using `weak` as a name keeps
-     * working. Only a field can carry it (W3: no [weak self], no contagion). */
-    if (xr_parser_check_name(parser, "weak")) {
-        is_weak = true;
-        do {
-            xr_parser_advance(parser);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-    }
-
     if (xr_parser_check(parser, TK_OPERATOR)) {
         *is_method_out = true;
-        bool modified = is_private || is_protected || is_static || is_const || is_weak || is_override ||
+        bool modified = is_private || is_protected || is_static || is_const || is_override ||
                         receiver_mode != XR_PARAM_READ || attr_count != 0;
         return xr_parse_operator_declaration(parser, modified, current_can_start_class_member_after_recovery);
     }
@@ -1203,7 +1191,6 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
             field->as.field_decl.is_flexible = is_flexible;
             field->as.field_decl.is_protected = is_protected;
             field->as.field_decl.is_const = is_const;
-            field->as.field_decl.is_weak = is_weak;
             field->as.field_decl.is_unsafe = is_unsafe;
             field->column = name_column;
             // End span: to end of initializer if present, else just the name.

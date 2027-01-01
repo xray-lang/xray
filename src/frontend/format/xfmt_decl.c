@@ -312,8 +312,6 @@ static int field_prefix_width(XrFmtContext *ctx, const FieldDeclNode *field) {
         width += 7;  // "static "
     if (field->is_const)
         width += 6;  // "const "
-    if (field->is_weak)
-        width += 5;  // "weak "
     if (field->is_unsafe)
         width += 7;  // "unsafe "
     return width;
@@ -331,8 +329,6 @@ static void emit_field(XrFmtContext *ctx, const FieldDeclNode *f, int align_widt
         xfmt_write_str(ctx, "static ");
     if (f->is_const)
         xfmt_write_str(ctx, "const ");
-    if (f->is_weak)
-        xfmt_write_str(ctx, "weak ");
     if (f->is_unsafe)
         xfmt_write_str(ctx, "unsafe ");
     xfmt_write_str(ctx, f->name);

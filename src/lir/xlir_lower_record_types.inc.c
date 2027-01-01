@@ -80,25 +80,8 @@ static bool lower_class_base(Lower *c, XrXirType type, XrXirType *base) {
     *base = 0;
     return !parent || lower_class_parent_type(c, parent - 1, base);
 }
-/* Whether nothing that OWNER holds can lead back to it. OWNER is a class or the
- * Cell of a captured variable. */
-static bool lower_acyclic(Lower *c, XrXirType owner, const char *refusal) {
-    const XrXirArtifact *artifact = c->request->closed;
-    if (!c->class_cycles) {
-        XrXirStatus status = xr_xir_class_cycles_build(artifact, &c->class_cycles, NULL);
-        if (status != XR_XIR_OK) {
-            lower_error(c, status == XR_XIR_OUT_OF_MEMORY ? XR_LIR_OUT_OF_MEMORY : XR_LIR_VERIFY_ERROR,
-                "class lowering requires Checked allocation-cycle facts");
-            return false;
-        }
-    }
-    XrXirClassCycleKind cycle;
-    return (xr_xir_class_cycles_query(c->class_cycles, artifact, owner, &cycle) == XR_XIR_OK &&
-        cycle == XR_XIR_CLASS_CYCLE_ACYCLIC) || lower_unsupported(c, refusal);
-}
 static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescription *description, XrXirType *base) {
     const XrXirArtifact *artifact = c->request->closed;
-    if (!lower_acyclic(c, type, "class without a proven acyclic allocation layout")) return false;
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(artifact), c->source->types,
         type, description) != XR_XIR_OK || description->nominal_kind != XR_XIR_NOMINAL_CLASS)
         return lower_unsupported(c, "class with unresolved Checked field types");

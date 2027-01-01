@@ -74,9 +74,6 @@
   "coroutine_throws_unit_variant_payload": {
     "stdout": "failed: payload variant\n"
   },
-  "cycle_leak_bounded_by_coroutine_heap": {
-    "lowering_error": ":29:9: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
-  },
   "defer": {
     "stdout": "start\nwork done\ncleanup 3\ncleanup 2\ncleanup 1\nend\nstart\nwork done\ncleanup 3\ncleanup 2\ncleanup 1\n"
   },

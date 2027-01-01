@@ -34,7 +34,7 @@
     }
   },
   "recursive_array_class_backedge": {
-    "lowering_error": ":10:7: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+    "stdout": "0\n"
   },
   "recursive_enum_array": {
     "stdout": "27\n52\n",

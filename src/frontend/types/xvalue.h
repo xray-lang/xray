@@ -13,7 +13,7 @@
  *
  * MEMORY LAYOUT (16 bytes, struct-of-union):
  *   [0]    tag       uint8_t   - XrValueTag, determines value interpretation
- *   [1]    flags     uint8_t   - XR_FLAG_* bits (weak/frozen/interned/cow)
+ *   [1]    flags     uint8_t   - reserved (= 0)
  *   [2-3]  heap_type uint16_t  - heap object type (valid only when tag==PTR)
  *   [4-7]  ext       uint32_t  - reserved for future extensions (= 0 now)
  *   [8-15] payload   union     - int64 / double / pointer

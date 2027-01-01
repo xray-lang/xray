@@ -1,5 +1,3 @@
 {
-  "peer_cycle": {
-    "lowering_error": ":6:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
-  }
+  "peer_cycle": {}
 }

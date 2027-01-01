@@ -1,0 +1,80 @@
+// An object can also hold itself through a function that it keeps or an
+// iterator that stands at a yield. Each of them lets go at the end.
+import runtime
+
+class Own {
+    n: i64
+    run: fn() -> i64
+    init(n: i64) { this.n = n; this.run = () => 0 }
+    get() -> i64 { return this.n }
+}
+fn ask(own: Own) -> i64 {
+    const answer = own.run()
+    own.run = () => 0
+    return answer
+}
+fn closure() -> i64 {
+    const own = Own(1)
+    own.run = () => own.n
+    return ask(own)
+}
+fn bound_method() -> i64 {
+    const own = Own(2)
+    own.run = own.get
+    return ask(own)
+}
+fn made(make: fn(Own) -> fn() -> i64) -> i64 {
+    const own = Own(3)
+    own.run = make(own)
+    return ask(own)
+}
+fn kept(keep: fn(Own, escaping fn() -> i64)) -> i64 {
+    const own = Own(4)
+    keep(own, () => own.n)
+    return ask(own)
+}
+fn put(slot: ref fn() -> i64, own: Own) { slot = () => own.n }
+fn through_ref() -> i64 {
+    const own = Own(5)
+    var run: fn() -> i64 = () => 1
+    put(ref run, own)
+    own.run = run
+    return ask(own)
+}
+
+class Walked {
+    steps: Iterator<i64>?
+    init() { this.steps = null }
+}
+fn walk(own: Walked) -> Iterator<i64> {
+    yield 6
+    if (own.steps == null) { yield 7 }
+}
+fn iterator() -> i64? {
+    const own = Walked()
+    own.steps = walk(own)
+    const first = own.steps!.next()
+    own.steps = null
+    return first
+}
+
+class Loop {
+    links: Array<Link>
+    init() { this.links = [] }
+}
+struct Link { target: Loop? }
+fn struct_in_array() -> i64 {
+    const own = Loop()
+    own.links.push(Link{target: own})
+    const count = len(own.links[0].target!.links)
+    own.links.clear()
+    return count
+}
+
+const before = runtime.liveObjects()
+var sum = 0
+for (i in 0..50) {
+    sum += closure() + bound_method() + made((own) => () => own.n) + kept((own, run) => { own.run = run })
+    sum += through_ref() + (iterator() ?? 0) + struct_in_array()
+}
+print(sum, runtime.liveObjects() - before)

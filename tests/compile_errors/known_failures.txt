@@ -8,10 +8,6 @@
 # The list may only shrink. A case that starts to pass loses its line in the same
 # change (`run_compile_error_tests.py --update`). A line whose reason changes also
 # fails, so a wrong diagnostic cannot turn into an accepted program unseen.
-accepted cycles/247_closure_cycle_direct.xr
-wrong-diagnostic cycles/247_weak_exec_local_only.xr
-wrong-diagnostic cycles/247_weak_must_be_nullable.xr
-wrong-diagnostic cycles/247_weak_needs_reference_type.xr
 wrong-diagnostic error_syntax/never_unimplemented.xr
 wrong-diagnostic ffi/001_extern_call_requires_unsafe.xr
 wrong-diagnostic ffi/006_extern_plain_fn_param_rejected.xr

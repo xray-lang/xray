@@ -37,7 +37,6 @@
 #include "../xir/xxir_defaults_internal.h"
 #include "../types/xty_description.h"
 #include "../xir/xxir_constraint_proof.h"
-#include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
 #include "../types/xcompile_memory.h"
 #include "../xir/xxir_effect_contract_internal.h"
@@ -161,7 +160,6 @@ typedef struct Lower {
     uint32_t constructed_depth;
     LowerCatchUnion *catch_unions;
     uint32_t catch_union_count, catch_union_capacity;
-    XrXirClassCycles *class_cycles;
     XirClassMethodIndex class_methods;
     LowerClassCallPlan *class_calls;
     LowerClassFamily *class_families;

@@ -153,7 +153,7 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
         SourceNode *node=syntax->fields[own];uint32_t f=build->prefix+own;
         if(source_item(ctx, node) != XR_HIR_DEF_FIELD)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"field declaration is missing");
         SourceFieldDeclForm field = source_field_decl_form(ctx, node);
-        if(!field.field_type || field.is_static || field.is_flexible || field.is_weak)
+        if(!field.field_type || field.is_static || field.is_flexible)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of field declaration is not supported");
         if(!source_stored_type(ctx,field.field_type,&build->types[f]) || build->types[f]==XR_XIR_UNIT)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field cannot have this type");

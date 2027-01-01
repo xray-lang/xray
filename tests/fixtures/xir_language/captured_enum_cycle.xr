@@ -1,4 +1,4 @@
-// The closure in the payload would own the variable that holds the payload.
+// The closure in the payload owns the variable that holds the payload.
 enum Step { Call { f: fn() -> i64 }, Stop }
 fn run() {
     var step = Step.Stop

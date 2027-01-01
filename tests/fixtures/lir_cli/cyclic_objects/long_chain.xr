@@ -1,0 +1,20 @@
+// The end of a long chain does not need a deep stack, with or without a cycle.
+import runtime
+
+class Node {
+    next: Node?
+    n: i64
+    init(n: i64, next: Node?) { this.next = next; this.n = n }
+}
+fn chain(n: i64, closed: bool) -> i64 {
+    const last = Node(0, null)
+    var head = last
+    for (i in 1..n) { head = Node(i, head) }
+    if (closed) { last.next = head }
+    const first = head.n
+    last.next = null
+    return first
+}
+const before = runtime.liveObjects()
+print(chain(200000, false), runtime.liveObjects() - before)
+print(chain(200000, true), runtime.liveObjects() - before)

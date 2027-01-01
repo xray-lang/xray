@@ -42,10 +42,10 @@ typedef struct XrObjHeader {
                                 * codegen to a plain int on x86/arm64) and the
                                 * shared band uses stronger orders. */
     uint32_t objsize;          /* [8-11] allocation size */
-    uint32_t _rsv;             /* [12-15] runtime-domain auxiliary word. VM uses
-                                * it for weak/cycle state; AOT uses disjoint
-                                * tagged domains for builtin destruction and
-                                * compilation-local class identity. */
+    uint32_t _rsv;             /* [12-15] runtime-domain auxiliary word. AOT uses
+                                * disjoint tagged domains for builtin
+                                * destruction and compilation-local class
+                                * identity. */
 } XrObjHeader;
 
 _Static_assert(sizeof(XrObjHeader) == 16, "XrObjHeader must be 16 bytes");
@@ -161,9 +161,6 @@ typedef enum {
     XR_TENUM_CTOR,          /* Internal payload variant constructor metadata */
     XR_TENUM_DESCRIPTOR,    /* Erased enum-domain descriptor {layout, kind, scalar}. */
     XR_TENUM_SCALAR_LAYOUT, /* Static unit-enum layout used by compact AOT scalar boxes. */
-    XR_TWEAK_HANDLE,        /* Shared indirection cell for `weak` fields; holds a
-                             * non-owning target pointer that is cleared when the
-                             * target's last strong reference goes. */
     XR_TENUM_BOX,           /* Boxed enum member (XrAotEnumBox): static immortal for
                              * no-payload members, refcounted heap object when a
                              * payload-carrying construction crosses a tagged

@@ -45,8 +45,7 @@ static bool lower_receive_box(Lower *c, XrXirType cell) {
     static const char module[] = "builtin:closure", name[] = "Variable", field[] = "value";
     XrXirType contents = xr_xir_cell_element(c->source->types, cell);
     if (lower_box_type(c, contents)) return true;
-    if (!lower_acyclic(c, cell, "captured variable that a function value in it could keep alive") ||
-        !lower_receive_type(c, contents)) return false;
+    if (!lower_receive_type(c, contents)) return false;
     XrLirType type = lower_type(c, contents);
     const XrLirRecordArgument argument = {.type=type,
         .array_element=type == XR_LIR_ARRAY ? lower_array_element(c, contents) : XR_LIR_TYPE_INVALID};

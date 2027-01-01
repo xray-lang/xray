@@ -1,0 +1,35 @@
+// A cycle keeps its objects until the program breaks it. What is left behind
+// stays, and what is broken goes at once.
+import runtime
+
+class Node {
+    peer: Node?
+    tag: i64
+    init(tag: i64) { this.peer = null; this.tag = tag }
+}
+fn pair(tag: i64) -> Node {
+    const left = Node(tag)
+    const right = Node(tag + 1)
+    left.peer = right
+    right.peer = left
+    return left
+}
+fn closed(n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) {
+        const left = pair(i)
+        sum += left.peer!.tag - left.peer!.peer!.tag
+        left.peer = null
+    }
+    return sum
+}
+fn kept(n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) { sum += pair(i).peer!.tag }
+    return sum
+}
+
+closed(1)
+const before = runtime.liveObjects()
+print(closed(100), runtime.liveObjects() - before)
+print(kept(100), runtime.liveObjects() - before)

@@ -1,0 +1,105 @@
+// A way back can lead through a field, an array, a map, a struct, an enum, a
+// class that extends the other one, and the variables of a closure.
+class Node {
+    peer: Node?
+    tag: i64
+    init(tag: i64) { this.peer = null; this.tag = tag }
+}
+fn ring(n: i64) -> i64 {
+    const first = Node(0)
+    var last = first
+    for (i in 1..n) {
+        const next = Node(i)
+        last.peer = next
+        last = next
+    }
+    last.peer = first
+    var sum = 0
+    var at = first
+    for (i in 0..(2 * n)) { sum += at.tag; at = at.peer! }
+    return sum
+}
+
+class Tree {
+    parent: Tree?
+    children: Array<Tree>
+    name: string
+    init(name: string) { this.parent = null; this.children = []; this.name = name }
+    add(child: Tree) { child.parent = this; this.children.push(child) }
+    path() -> string {
+        const above = this.parent
+        return above == null ? this.name : above!.path() + "/" + this.name
+    }
+}
+fn tree() -> string {
+    const root = Tree("root")
+    const middle = Tree("middle")
+    const leaf = Tree("leaf")
+    root.add(middle)
+    middle.add(leaf)
+    return leaf.path()
+}
+
+class Hub {
+    all: Map<string, Hub>
+    n: i64
+    init(n: i64) { this.all = {}; this.n = n }
+}
+fn hub() -> i64 {
+    const own = Hub(1)
+    own.all["other"] = Hub(5)
+    own.all["own"] = own
+    return own.all["own"]!.all["other"]!.n
+}
+
+struct Link { to: Part? }
+enum Edge { None, To { part: Part } }
+class Part {
+    link: Link
+    edge: Edge
+    n: i64
+    init(n: i64) { this.link = Link{to: null}; this.edge = Edge.None; this.n = n }
+}
+fn parts() -> i64 {
+    const left = Part(1)
+    const right = Part(2)
+    left.link = Link{to: right}
+    right.edge = Edge.To{part: left}
+    return match (right.edge) { Edge.To { part } => part.link.to!.n, Edge.None => -1 }
+}
+
+class Base {
+    n: i64
+    init() { this.n = 1 }
+    get() -> i64 { return this.n }
+}
+class Derived extends Base {
+    other: Base?
+    init() { super(); this.other = null }
+    override get() -> i64 { return this.other == null ? 10 : 100 }
+}
+fn derived() -> i64 {
+    const own = Derived()
+    own.other = own
+    return own.get() + own.other!.get()
+}
+
+class Button {
+    press: (fn(Button) -> i64)?
+    n: i64
+    init(n: i64) { this.press = null; this.n = n }
+}
+fn button() -> i64 {
+    const own = Button(2)
+    own.press = (other) => other.n + own.n
+    const press = own.press!
+    return press(Button(40))
+}
+fn factorial() -> fn(i64) -> i64 {
+    var own: fn(i64) -> i64 = (n) => n
+    own = (n) => n <= 1 ? 1 : n * own(n - 1)
+    return own
+}
+
+print(ring(5), ring(1))
+print(tree(), hub(), parts(), derived(), button(), factorial()(10))

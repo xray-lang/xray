@@ -262,7 +262,6 @@ enum {
     XR_HIR_DEF_PRIVATE = 1u << 5,
     XR_HIR_DEF_PROTECTED = 1u << 6,
     XR_HIR_DEF_OPEN = 1u << 7,
-    XR_HIR_DEF_WEAK = 1u << 8,
     XR_HIR_DEF_FLEXIBLE = 1u << 9, /* FIELD */
     XR_HIR_DEF_SUSPENDS = 1u << 9, /* METHOD: written `suspend fn`, so its callers expect a wait */
     XR_HIR_DEF_PACKED = 1u << 10,

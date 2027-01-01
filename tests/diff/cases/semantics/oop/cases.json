@@ -83,7 +83,7 @@
     "stdout": "99\nhi\n7\n8\nx\nx\n"
   },
   "generic_instance_in_declared_member_types": {
-    "lowering_error": ":86:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+    "stdout": "40\n42\n7\n42\n0\n5\n42\n"
   },
   "hashable_contract": {
     "lowering_error": ":24:5: Map key type is not supported by LIR lowering yet"
@@ -118,7 +118,7 @@
     "stdout": "6111 -4005 105\n41 -41\n14 6\n42 43\n712\n31 32\n8 9\n3503\n"
   },
   "optional_chain_class_field": {
-    "lowering_error": ":77:9: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+    "stdout": "3\nhi\nnull\nnull\n3\n-1\nhi\nfallback\n103\n9\n7\nnull\nnull\n7\n1\n2\nnull\n-5\n3\nnull\n42\n11\nnull\n22\n"
   },
   "override_checked_valid": {
     "stdout": "auto-override-ok\n"

@@ -342,42 +342,9 @@ static void unsupported(void) {
              "const shared:Slice<i64> = data[:]\nconst local:Slice<i64> = a[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
              "the Slice of the module variable `data` conflicts with the call of a function value");
-    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
-             "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
-             "proven acyclic allocation layout");
-    /* An object that extends the class of its own field can own itself. */
-    rejected("class Base{n:i64; init(){this.n=1}}\n"
-             "class Child extends Base{next:Base; init(next:Base){super()\nthis.next=next}}\n"
-             "print(Child(Base()).next.n)\n", "proven acyclic allocation layout");
-    rejected("class Base{n:i64; init(){this.n=1}}\n"
-             "class Left extends Base{other:Right?; init(){super()\nthis.other=null}}\n"
-             "class Right extends Base{other:Left?; init(){super()\nthis.other=null}}\n"
-             "const left=Left()\nconst right=Right()\nleft.other=right\nright.other=left\nprint(left.n)\n",
-             "proven acyclic allocation layout");
-    rejected("class Base{n:i64; init(){this.n=1} get()->i64{return this.n}}\n"
-             "class Child extends Base{step:fn()->i64; init(step:escaping fn()->i64){super()\nthis.step=step}}\n"
-             "fn tie(base:Base)->Child{return Child(base.get)}\nprint(tie(tie(Base())).step())\n",
-             "proven acyclic allocation layout");
-    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
-             "fn tie(make:fn(Own)->fn()->i64, own:Own){own.run=make(own)}\n"
-             "tie(fn(own:Own)->fn()->i64{return fn()->i64{return own.n}}, Own(fn()->i64{return 0}))\n",
-             "proven acyclic allocation layout");
-    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
-             "fn tie(keep:fn(Own, escaping fn()->i64), own:Own){keep(own, fn()->i64{return own.n})}\n"
-             "tie(fn(own:Own, run:escaping fn()->i64){own.run=run}, Own(fn()->i64{return 0}))\n",
-             "proven acyclic allocation layout");
-    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
-             "fn put(slot:ref fn()->i64, own:Own){slot=fn()->i64{return own.n}}\n"
-             "fn tie(){const own=Own(fn()->i64{return 0})\nvar run=fn()->i64{return 1}\nput(ref run, own)\nown.run=run}\ntie()\n",
-             "proven acyclic allocation layout");
-    rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
-             "const root=Loop()\n", "proven acyclic allocation layout");
-    /* A body that stands at a yield holds its arguments and its values. */
-    rejected("class Own{next:Iterator<i64>?; init(){this.next=null}}\n"
-             "fn walk(own: Own)->Iterator<i64>{yield 1\nif(own.next==null){yield 2}}\n"
-             "fn tie(){const own=Own()\nown.next=walk(own)}\ntie()\n", "proven acyclic allocation layout");
-    rejected("class Own{next:Array<Iterator<Own>>; init(){this.next=[]}}\nconst root=Own()\n",
-             "proven acyclic allocation layout");
+    rejected("class Key implements Hashable{n:i64; init(n:i64){this.n=n}\n"
+             "operator ==(a:Key, b:Key)->bool{return a.n==b.n}\nhash()->i64{return this.n}}\n"
+             "const all:Map<Key, i64> = {}\nprint(len(all))\n", "Map key type is not supported");
 }
 
 static void class_parent_views(const char *programs) {

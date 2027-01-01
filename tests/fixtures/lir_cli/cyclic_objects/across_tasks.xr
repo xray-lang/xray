@@ -1,0 +1,30 @@
+// A task can be given objects that name each other, and can name them itself.
+class Node implements Sendable {
+    const n: i64
+    const peer: Node?
+    init(n: i64, peer: Node?) { this.n = n; this.peer = peer }
+}
+class Ring implements Sendable {
+    const first: Node
+    const all: Array<Node>
+    init(n: i64) {
+        this.first = Node(n, null)
+        this.all = [this.first, Node(n + 1, this.first)]
+    }
+}
+class Local {
+    next: Local?
+    n: i64
+    init(n: i64) { this.next = null; this.n = n }
+}
+fn walk(ring: Ring) -> i64 {
+    const own = Local(ring.all[1].n)
+    own.next = own
+    return own.next!.next!.n + ring.all[1].peer!.n
+}
+const ring = Ring(3)
+var tasks: Array<Task<i64>> = []
+for (i in 0..4) { tasks.push(go walk(ring)) }
+var sum = 0
+for (i in 0..4) { sum += await tasks[i] }
+print(sum, ring.all[1].peer!.n)

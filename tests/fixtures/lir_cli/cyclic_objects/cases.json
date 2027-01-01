@@ -1,0 +1,17 @@
+{
+  "across_tasks": {
+    "stdout": "28 3\n"
+  },
+  "broken_by_hand": {
+    "stdout": "100 0\n5050 200\n"
+  },
+  "functions_and_iterators": {
+    "stdout": "1100 0\n"
+  },
+  "long_chain": {
+    "stdout": "199999 0\n199999 0\n"
+  },
+  "shapes": {
+    "stdout": "20 0\nroot/middle/leaf 5 2 200 42 3628800\n"
+  }
+}

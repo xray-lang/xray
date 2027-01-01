@@ -20,7 +20,6 @@ static void lower_modules_free(Lower *c) {
     lower_class_calls_free(c);
     xr_free(c->error_types);
     xr_free(c->error_parts);
-    xr_xir_class_cycles_free(c->class_cycles);
     xr_free(c->class_types);
     xr_free(c->task_workers);
     xr_compile_resources_free(c->iterators.waits);

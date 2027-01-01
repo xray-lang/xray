@@ -1,4 +1,4 @@
-// Two objects that own each other could never be released.
+// Two objects that own each other stay until the program ends.
 class Node {
     peer: Node?
     init() { this.peer = null }

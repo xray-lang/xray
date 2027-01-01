@@ -980,11 +980,11 @@
   "reject_fixed_signed_lane": {
     "source_error": ":2:29: error: E0352: this value has another type than this place needs: `u64` instead of `i64`"
   },
-  "reject_function_alias": {
-    "lowering_error": ":3:11: captured variable that a function value in it could keep alive is not supported by LIR lowering yet"
+  "function_alias": {
+    "stdout": "42\n"
   },
-  "reject_function_owns_its_class": {
-    "lowering_error": ":7:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  "function_owns_its_class": {
+    "stdout": "1\n"
   },
   "reject_function_written_by_forwarded_closure": {
     "lowering_error": ":22:27: captured variable that holds a function of a caller is not supported by LIR lowering yet"
@@ -1088,8 +1088,8 @@
   "reject_repeat_zero": {
     "source_error": ":1:25: error: E0352: fixed array length must be a constant integer from 1 to 65535"
   },
-  "reject_returned_function_owns_its_class": {
-    "lowering_error": ":9:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  "returned_function_owns_its_class": {
+    "stdout": "1\n"
   },
   "reject_rune_order": {
     "source_error": ":1:11: error: E0324: this operator does not take values of these types: `rune` and `rune`"

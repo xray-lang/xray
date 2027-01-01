@@ -16,7 +16,7 @@
  *   [2-3]   flags    (2B) - XR_OBJ_* (REGION/ATOMIC/HAS_DTOR) + storage/mmap
  *   [4-7]   refcount (4B) - 0-based sign-tagged RC (see "Signed RC Encoding")
  *   [8-11]  objsize  (4B) - allocation size (region sweep / munmap)
- *   [12-15] _rsv     (4B) - reserved (weak table slot / cycle-report id)
+ *   [12-15] _rsv     (4B) - reserved
  */
 
 #ifndef XOBJ_HEADER_H
@@ -79,10 +79,6 @@ typedef struct XrClass XrClass;
 #define XR_OBJ_REGION 0x0002 /* extra bit 1 */
 #define XR_OBJ_ATOMIC 0x0004 /* extra bit 2 */
 /* XR_OBJ_HAS_DTOR (bit 3) is defined in src/shared/xr_obj_header.h */
-/* At least one weak field points at this object, so its destroy path must
- * clear the shared handle. The common object pays
- * one bit test on the way out and nothing else. */
-#define XR_OBJ_HAS_WEAK 0x0010 /* extra bit 4 */
 #define XR_OBJ_DEAD                                                                                \
     0x0020 /* extra bit 5: RC-freed (on freelist); skip                                            \
             * destructor at coroutine teardown to avoid                                            \
@@ -95,14 +91,7 @@ typedef struct XrClass XrClass;
             * no-ops so a compiler-inserted drop can never free an object                          \
             * the executor still holds. */
 
-/* extra bit 7 and bits 8-9 are FREE.
- *
- * They held XR_OBJ_CYCLE_CANDIDATE and the trial-deletion color while the
- * Bacon-Rajan collector existed. It was removed: cycles are prevented
- * statically, broken with `weak`, and bounded by the coroutine heap, so no
- * per-object cycle state is carried on the hot path any more. The development
- * detector works off the class-level XR_CLASS_CYCLE_CANDIDATE plus its own
- * side table, which is exactly why these bits could go. */
+/* Extra bits 4 and 7 to 9 are free. */
 
 #define XR_OBJ_TRANSIT                                                                             \
     0x0400 /* extra bit 10: channel-transit copy. The object graph is a                            \
@@ -316,7 +305,6 @@ static inline const char *xr_obj_type_name(XrObjType type) {
                                   "enum_ctor",
                                   "enum_descriptor",
                                   "enum_scalar_layout",
-                                  "weak_handle",
                                   "enum_box"};
     _Static_assert(sizeof(names) / sizeof(names[0]) == XR_OBJ_TYPE_BUILTIN_COUNT,
                    "xr_obj_type_name: names array out of sync with XrObjType enum");
