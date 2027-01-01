@@ -286,12 +286,6 @@ static XrOsIoStatus process_poll_claimed(XrtHostProcesses *list, XrtHostProcess 
     return status;
 }
 
-XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {
-    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
-    XrtHostProcess *entry = output ? process_claim(list, token) : NULL;
-    return entry ? process_poll_claimed(list, entry, token, output) : XR_OS_IO_BAD_ARGUMENT;
-}
-
 static XrOsIoStatus process_leave(int64_t token, XrtHostProcessRetirement retire, bool *closed, uint32_t source) {
     XrtBillingOwner *billing = NULL;
     XrtHostProcesses *list = xrt_native_values_processes(process_root(source), &billing);
@@ -365,10 +359,6 @@ XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *
     if (!control || control->current(control->context)) status = xr_os_io_process_kill(&entry->child, signal, sent);
     process_release(list, entry, token);
     return status;
-}
-
-XR_FUNC XrOsIoStatus xrt_host_process_close(int64_t token, bool *closed, uint32_t source) {
-    return process_leave(token, xr_os_io_process_close, closed, source);
 }
 
 XR_FUNC XrOsIoStatus xrt_host_processes_drain(XrtHostProcesses *list, XrtBillingOwner *billing) {

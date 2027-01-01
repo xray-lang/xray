@@ -44,7 +44,7 @@ static void json_array_allocation(void *context, void *memory, bool allocating) 
     if (allocating) {
         JsonArrayAllocation *watch = context;
         ++watch->callbacks;
-        OK(xrt_managed_root_drain(watch->source));
+        OK(xrt_managed_frame_unwind(watch->source, NULL));
     }
 }
 

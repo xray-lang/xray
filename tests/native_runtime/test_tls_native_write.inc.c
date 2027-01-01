@@ -107,10 +107,10 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner, Xrt
     check_busy_tls_read(poller, owner);
     CHECK(xrt_tls_write_task_finish(&probe.operation, &probe.result) == XRT_MANAGED_ARGUMENT);
     XrtScheduler *scheduler = xrt_execution_tasks();
-    CHECK(xrt_sched_spawn(scheduler, start_tls_write, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_tls_write, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
     XrtTaskHandle controller = NULL;
     if (close || cancel)
-        CHECK(xrt_sched_spawn(scheduler, start_tls_write_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_tls_write_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, probe.consumer, &result) == XRT_MANAGED_OK &&
         result.kind == (cancel ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));

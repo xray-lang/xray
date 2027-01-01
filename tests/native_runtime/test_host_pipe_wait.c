@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "pipe wait %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
 typedef struct PipeWaitProbe {
@@ -182,7 +183,7 @@ static void cancel(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle task = 0;
     CHECK(xrt_sched_promise(scheduler, &probe->started) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_spawn(scheduler, worker, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, worker, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, probe->started, &result) == XRT_MANAGED_OK);
     CHECK(xrt_sched_release(scheduler, probe->started) == XRT_MANAGED_OK);
@@ -284,7 +285,7 @@ static void abandon(void *context) {
     CHECK(xrt_sched_promise(scheduler, &probe->never) == XRT_MANAGED_OK);
     XrtTaskHandle task = NULL;
     if (probe->kind == ABANDONED_WOKEN) {
-        CHECK(xrt_sched_spawn(scheduler, start_woken, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_woken, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     } else {
         (void)arm_abandoned(probe);
         xrt_sched_external_forget_receiver(&probe->wait);
@@ -306,7 +307,7 @@ static void check_abandoned(XrtLocationOwner *locations, AbandonedCase kind) {
     AbandonedWait probe = {.kind=kind};
     atomic_init(&probe.noticed, false);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, abandon, &probe) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, abandon, &probe) == XRT_EXECUTION_COMPLETED);
     CHECK(atomic_load_explicit(&probe.noticed, memory_order_relaxed) && !probe.wait.scheduler);
 }
 
@@ -317,20 +318,20 @@ int main(int argc, char **argv) {
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     PipeWaitProbe success = {0}, eof = {.end_of_file=true}, failed = {.fail=true}, unopened = {0}, stopped = {0};
     XrtExecutionFailure failure = {0};
-    VM_FATAL(xrt_run_embedded(locations, &failure, exercise, &failed), VM_DIV_ZERO);
+    VM_FATAL(run_embedded(locations, &failure, exercise, &failed), VM_DIV_ZERO);
     if (child) return 2;
-    CHECK(xrt_run_embedded(locations, &failure, exercise, &success) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, exercise, &success) == XRT_EXECUTION_COMPLETED);
     CHECK(success.retired == 1 && atomic_load(&success.notifications) == 1);
-    CHECK(xrt_run_embedded(locations, &failure, exercise, &eof) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, exercise, &eof) == XRT_EXECUTION_COMPLETED);
     CHECK(eof.retired == 1 && atomic_load(&eof.notifications) == 1);
-    CHECK(xrt_run_embedded(locations, &failure, exercise, &failed) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded(locations, &failure, exercise, &failed) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id == 1);
     CHECK(failed.retired == 1 && atomic_load(&failed.notifications) == 1 && !failed.wait.scheduler);
     xrt_execution_failure_drop(&failure);
-    CHECK(xrt_run_embedded(locations, &failure, withdraw, &unopened) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, withdraw, &unopened) == XRT_EXECUTION_COMPLETED);
     CHECK(!unopened.retired && !atomic_load(&unopened.notifications));
-    CHECK(xrt_run_embedded(locations, &failure, cancel, &stopped) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, cancel, &stopped) == XRT_EXECUTION_COMPLETED);
     CHECK(stopped.retired == 1 && atomic_load(&stopped.notifications) == 1 && !stopped.wait.scheduler);
     for (unsigned kind = 0; kind < ABANDONED_CASES; ++kind) check_abandoned(locations, (AbandonedCase)kind);
     xrt_locations_release(locations);

@@ -136,16 +136,6 @@ XR_FUNCDEF XrtManagedStatus xrt_hash_ops_bind(XrtBillingOwner *billing, const Xr
     return status;
 }
 
-XR_FUNCDEF uint64_t xrt_hash_key_load(const XrtValuePlan *key, const void *bytes) {
-    XrtValuePlanSpec spec;
-    (void)xrt_value_plan_view(key, &spec);
-    uint64_t word = 0;
-    if (spec.size) memcpy(&word, bytes, spec.size);
-    if (spec.kind == XRT_VALUE_I8) return (uint64_t)(int64_t)(int8_t)word;
-    if (spec.kind == XRT_VALUE_I16) return (uint64_t)(int64_t)(int16_t)word;
-    if (spec.kind == XRT_VALUE_I32) return (uint64_t)(int64_t)(int32_t)word;
-    return word;
-}
 XR_FUNCDEF void xrt_hash_key_store(const XrtValuePlan *key, uint64_t word, void *bytes) {
     XrtValuePlanSpec spec;
     (void)xrt_value_plan_view(key, &spec);

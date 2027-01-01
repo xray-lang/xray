@@ -156,8 +156,8 @@ XR_FUNC XrtManagedHeader *xrt_net_tcp_read(XrtNativeWait *wait, const XrtManaged
         XrtNetIo io;
         if (!xrt_net_io_begin(connection, source, &io)) return NULL;
         transfer = transfer_create(&io, NET_TCP_READ, xrt_net_receive_storage(maximum, source), source);
-        if (!transfer_start(wait, transfer, xrt_tcp_read_begin_billed(&transfer->io.read, io.poller,
-                (XrtManagedHeader *)connection, 0, io.billing))) return NULL;
+        if (!transfer_start(wait, transfer, xrt_tcp_read_begin(&transfer->io.read, io.poller,
+                (XrtManagedHeader *)connection, io.billing))) return NULL;
     }
     XrtTcpReadResult result = {0};
     xrt_net_check(xrt_tcp_read_finish(&transfer->io.read, &result), source);
@@ -173,8 +173,8 @@ XR_FUNC int64_t xrt_net_tcp_write(XrtNativeWait *wait, const XrtManagedHeader *c
         XrtNetIo io;
         if (!xrt_net_io_begin(connection, source, &io)) return -1;
         transfer = transfer_create(&io, NET_TCP_WRITE, xrt_net_send_bytes(&io, data, source), source);
-        if (!transfer_start(wait, transfer, xrt_tcp_write_begin_billed(&transfer->io.write, io.poller,
-                (XrtManagedHeader *)connection, ((const XrtArrayBacking *)data)->length, 0, io.billing))) return -1;
+        if (!transfer_start(wait, transfer, xrt_tcp_write_begin(&transfer->io.write, io.poller,
+                (XrtManagedHeader *)connection, ((const XrtArrayBacking *)data)->length, io.billing))) return -1;
     }
     XrtTcpWriteResult result = {0};
     xrt_net_check(xrt_tcp_write_finish(&transfer->io.write, &result), source);

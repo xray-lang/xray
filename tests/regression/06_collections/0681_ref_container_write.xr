@@ -1,7 +1,7 @@
 // 0681_gc_container_write.xr
 // Regression: Array push/set must mark pointer-bearing ANY arrays.
-// Bug: XR_ELEM_ANY fast path in Array.push stored raw value without
-// calling XR_ARRAY_MARK_REFS, so RC/cycle bookkeeping missed live objects.
+// Bug: a fast path in Array.push stored the raw value without
+// marking the Array, so RC/cycle bookkeeping missed live objects.
 
 struct NamedItem {
     id: i64

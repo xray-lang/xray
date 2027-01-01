@@ -165,7 +165,6 @@ static void unsupported_and_absent(void) {
     xr_lir_state_projection_destroy(projection); projection=NULL;
     xr_lir_value_image_destroy(image); xr_lir_value_layouts_destroy(set); xr_lir_module_destroy(f.module);
     XrLirModule *empty = NULL; LIR(xr_lir_module_create(NULL,&empty)); LIR(xr_lir_module_finish(empty,NULL));
-    xrt_billing_owner_close(billing);
     LAYOUT(xr_lir_state_projection_create(empty,NULL,NULL,billing,&projection)); CHECK(!projection);
     CHECK(!xr_lir_state_projection_view(NULL)); xr_lir_module_destroy(empty);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);

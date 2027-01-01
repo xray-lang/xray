@@ -4,12 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_float.c - Hardware binary64 operations with checked integer conversion
+ * xnative_float.c - Host mathematics and checked integer conversion of binary64
  *
  * KEY CONCEPT:
- *   Callers provide nearest-even rounding with gradual underflow. Arithmetic
- *   leaves control modes untouched; hardware exception flags and NaN payloads
- *   are not preserved. Integer range failures keep their execution location.
+ *   Callers provide nearest-even rounding with gradual underflow. Integer range
+ *   failures keep their execution location.
  */
 #include "xray_native_runtime.h"
 #include "base/xchecks.h"
@@ -38,22 +37,6 @@ static uint64_t native_float_bits(double value) {
     uint64_t bits;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
-}
-XRAY_API uint64_t xrt_f64_add(uint64_t left, uint64_t right) {
-    return native_float_bits(native_float_value(left) + native_float_value(right));
-}
-XRAY_API uint64_t xrt_f64_subtract(uint64_t left, uint64_t right) {
-    return native_float_bits(native_float_value(left) - native_float_value(right));
-}
-XRAY_API uint64_t xrt_f64_multiply(uint64_t left, uint64_t right) {
-    return native_float_bits(native_float_value(left) * native_float_value(right));
-}
-XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right) {
-    return native_float_bits(native_float_value(left) / native_float_value(right));
-}
-XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right) {
-    double a = native_float_value(left), b = native_float_value(right);
-    return a < b ? -1 : a > b ? 1 : a == b ? 0 : 2;
 }
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value) {
     return native_float_bits((double)value);

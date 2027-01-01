@@ -2,7 +2,7 @@
 // 116 boundary: `move` bound to an intermediate local inside a function body.
 // Regression for AOT identity codegen, which emitted a rep-mismatched
 // initializer when a native-local PTR array was moved into a TAGGED-declared
-// local (`XrValue t = <xrt_array_t*>`). Top-level move and `return move x`
+// local. Top-level move and `return move x`
 // were unaffected, so this exercises the in-function bind-to-local path.
 // Must agree on both backends.
 fn take_owned() -> Array<i64> {

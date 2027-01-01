@@ -31,8 +31,6 @@ XR_FUNC const XrtValuePlan *xrt_hash_ops_type(const XrtManagedOps *);
 XR_FUNC bool xrt_hash_types_match(const XrtValuePlan *, const XrtValuePlan *);
 XR_FUNC bool xrt_hash_matches(const XrtManagedHeader *, const XrtValuePlan *type);
 
-/* The key word of a value stored as the plan lays it out, and its bytes. */
-XR_FUNC uint64_t xrt_hash_key_load(const XrtValuePlan *key, const void *bytes);
 XR_FUNC void xrt_hash_key_store(const XrtValuePlan *key, uint64_t word, void *bytes);
 
 /* The value stored under the key, borrowed from its row, or NULL when the key

@@ -47,7 +47,6 @@ struct XrtBillingOwner {
     xr_lock_t lock;
     _Atomic(size_t) bytes, blocks, allocations, fail_after;
     bool tracks_live_values; /* Fixed before the first allocation. */
-    _Atomic(bool) closed;
     size_t limit;
     XrtManagedAllocator allocator;
     _Atomic(size_t) finalizers;
@@ -116,7 +115,6 @@ XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input
     atomic_init(&owner->blocks, 1);
     atomic_init(&owner->allocations, 1);
     atomic_init(&owner->fail_after, SIZE_MAX);
-    atomic_init(&owner->closed, false);
     owner->limit = limit; owner->allocator = allocator; owner->weak_ops = NULL;
     atomic_init(&owner->finalizers, 0);
     atomic_init(&owner->live_bytes, 0);
@@ -137,11 +135,6 @@ XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *owner) {
     XrtManagedAllocator allocator = owner->allocator;
     allocator.deallocate(allocator.context, owner, sizeof(*owner));
     lease_drop(allocator.lease);
-}
-XRAY_API void xrt_billing_owner_close(XrtBillingOwner *owner) {
-    billing_lock(owner);
-    atomic_store_explicit(&owner->closed, true, memory_order_release);
-    billing_unlock(owner);
 }
 XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *owner, size_t count) {
     billing_lock(owner);
@@ -168,7 +161,7 @@ XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
     XrtBillingLedger *ledger = ledger_for(owner);
     if (ledger) xrt_billing_ledger_settle(ledger);
     return (XrtBillingStats){atomic_load(&owner->bytes), atomic_load(&owner->blocks),
-        atomic_load(&owner->allocations), atomic_load(&owner->fail_after), atomic_load(&owner->closed)};
+        atomic_load(&owner->allocations), atomic_load(&owner->fail_after)};
 }
 
 XR_FUNCDEF void xrt_billing_track_live_values(XrtBillingOwner *owner) {
@@ -233,7 +226,6 @@ static XrtManagedStatus billing_charge(XrtBillingOwner *owner, size_t bytes) {
 static XrtManagedStatus ledger_reserve(XrtBillingLedger *ledger, size_t bytes);
 static XrtManagedStatus billing_reserve(XrtBillingOwner *owner, size_t bytes) {
     if (XR_LIKELY(atomic_load_explicit(&owner->fail_after, memory_order_relaxed) == SIZE_MAX)) {
-        if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
         XrtBillingLedger *ledger = bytes < LEDGER_BATCH ? ledger_for(owner) : NULL;
         if (XR_LIKELY(ledger != NULL)) return ledger_reserve(ledger, bytes);
         XrtManagedStatus status = billing_charge(owner, bytes);
@@ -245,8 +237,7 @@ static XrtManagedStatus billing_reserve(XrtBillingOwner *owner, size_t bytes) {
     }
     billing_lock(owner);
     size_t budget = atomic_load(&owner->fail_after);
-    XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
-        atomic_load(&owner->allocations) == SIZE_MAX ? XRT_MANAGED_LIMIT :
+    XrtManagedStatus status = atomic_load(&owner->allocations) == SIZE_MAX ? XRT_MANAGED_LIMIT :
         !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add(&owner->blocks, 1);
@@ -269,8 +260,7 @@ XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *owner, size_t 
     XRT_PROVEN(owner && bytes && taken, "a credit take names its owner, size and output");
     if (batch > bytes && xrt_billing_credit_batched(owner)) {
         size_t held = atomic_load_explicit(&owner->bytes, memory_order_relaxed);
-        while (!atomic_load_explicit(&owner->closed, memory_order_acquire) && held <= owner->limit &&
-            (owner->limit - held) / 64u >= batch) {
+        while (held <= owner->limit && (owner->limit - held) / 64u >= batch) {
             if (atomic_compare_exchange_weak_explicit(&owner->bytes, &held, held + batch, memory_order_relaxed,
                     memory_order_relaxed)) {
                 *taken = batch;
@@ -280,8 +270,7 @@ XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *owner, size_t 
     }
     billing_lock(owner);
     size_t budget = atomic_load(&owner->fail_after);
-    XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
-        !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
+    XrtManagedStatus status = !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
     if (status == XRT_MANAGED_OK) {
         if (budget != SIZE_MAX) atomic_store(&owner->fail_after, budget - 1);
         *taken = bytes;
@@ -308,8 +297,8 @@ static XrtManagedStatus ledger_reserve(XrtBillingLedger *ledger, size_t bytes) {
     return XRT_MANAGED_OK;
 }
 /* The ledger a release or a failed reservation goes back through: the
- * same rule a reservation used, minus the closed check, which only gates
- * new charges. An armed failure budget makes every charge exact. */
+ * same rule a reservation used. An armed failure budget makes every charge
+ * exact. */
 static XrtBillingLedger *ledger_back(XrtBillingOwner *owner, size_t bytes) {
     return bytes < LEDGER_BATCH && xrt_billing_credit_batched(owner) ? ledger_for(owner) : NULL;
 }
@@ -475,7 +464,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, X
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
             slot->plan.payload_owners = owners;
-            slot->plan.publication.share_payload = NULL;
+            slot->plan.producer = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.weak_offset = 0;
             slot->plan.synchronized = false;
@@ -530,8 +519,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
     plan->payload_owners = payload_owners;
-    if (synchronized) plan->publication.producer = NULL;
-    else plan->publication.share_payload = NULL;
+    plan->producer = NULL;
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->weak_offset = 0;
@@ -550,11 +538,6 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, NULL, output);
-}
-XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
-    const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
-    XRT_PROVEN(length_offset != SIZE_MAX, "an owned prefix names its length field");
-    return runtime_type_plan_new(owner, spec, length_offset, false, false, NULL, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
@@ -587,14 +570,6 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_weak(XrtBillingOwner *owne
     if (status == XRT_MANAGED_OK) (*output)->weak_offset = (uint32_t)target_offset;
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
-    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
-    XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
-    XRT_PROVEN(share_payload, "a shared payload type names its share callback");
-    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
-    if (status == XRT_MANAGED_OK) (*output)->publication.share_payload = share_payload;
-    return status;
-}
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(spec && child_active && (spec->child_count || spec->tail_child_count) &&
@@ -610,7 +585,7 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_identified(XrtBillingOwner
     const XrtRuntimeTypeSpec *spec, const void *producer, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(producer, "an identified synchronized plan has a private producer key");
     XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(owner, spec, output);
-    if (status == XRT_MANAGED_OK) (*output)->publication.producer = producer;
+    if (status == XRT_MANAGED_OK) (*output)->producer = producer;
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_resident(XrtBillingOwner *owner,
@@ -650,7 +625,7 @@ XRAY_API XrtManagedStatus xrt_managed_ops_bind(XrtBillingOwner *owner,
     XRT_PROVEN(owner && plan && output && !*output, "Ops are bound into an empty home");
     billing_lock(owner);
     XrtManagedOps *existing = ops_find(owner, plan);
-    XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
+    XrtManagedStatus status =
         existing && !xr_signed_rc_retain(&existing->references) ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
     billing_unlock(owner);
     if (status != XRT_MANAGED_OK || existing) {
@@ -670,8 +645,7 @@ XRAY_API XrtManagedStatus xrt_managed_ops_bind(XrtBillingOwner *owner,
     candidate->billing = owner; candidate->plan = plan;
     billing_lock(owner);
     existing = ops_find(owner, plan);
-    status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
-        existing && !xr_signed_rc_retain(&existing->references) ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
+    status = existing && !xr_signed_rc_retain(&existing->references) ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
     if (status == XRT_MANAGED_OK && !existing) {
         candidate->next = owner->weak_ops; owner->weak_ops = candidate;
     }
@@ -1126,7 +1100,6 @@ XR_FUNCDEF XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *owner, size_t b
 }
 XR_FUNCDEF XrtManagedStatus xrt_metadata_parked_allocate(XrtBillingOwner *owner, size_t bytes, void **empty) {
     XRT_PROVEN(owner && bytes && empty && !*empty, "metadata is allocated into an empty home");
-    if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
     void *memory = owner->allocator.allocate(owner->allocator.context, bytes);
     if (!memory) return XRT_MANAGED_OOM;
     *empty = memory;
@@ -1141,23 +1114,6 @@ XR_FUNCDEF void xrt_metadata_parked_free_aligned(XrtBillingOwner *owner, void *m
     size_t physical;
     XR_CHECK(aligned_allocation_bytes(bytes, alignment, &physical), "a parked block mirrors its admitted allocation");
     owner->allocator.deallocate(owner->allocator.context, ((void **)memory)[-1], physical);
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *owner, XrtMetadataPool *pool, size_t bytes) {
-    XR_CHECK(bytes >= sizeof(void *) && (!pool->bytes || pool->bytes == bytes), "each metadata pool has one fixed size");
-    void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(owner, bytes, &block);
-    if (status != XRT_MANAGED_OK) return status;
-    pool->bytes = bytes;
-    *(void **)block = pool->head;
-    pool->head = block;
-    ++pool->count;
-    return XRT_MANAGED_OK;
-}
-XR_FUNCDEF void xrt_metadata_pool_dispose(XrtBillingOwner *owner, XrtMetadataPool *pool) {
-    void *block;
-    while ((block = xrt_metadata_pool_pop(pool))) xrt_managed_metadata_free(owner, block, pool->bytes);
-    *pool = (XrtMetadataPool){0};
 }
 
 XR_FUNCDEF void xrt_managed_park(XrtManagedHeader *value, size_t bytes) {

@@ -92,7 +92,7 @@ XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *task,
 static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResult wake, uint32_t source) {
     if (task->completed) return NULL;
     tls_task_cancellation(wake, source, &task->cancellation);
-    const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
+    const bool cancelled = task->cancellation.kind == XRT_TASK_CANCELLED;
     if (cancelled) xrt_net_ready_cancel(task->waiting);
     XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
     if (task->waiting) {
@@ -110,7 +110,7 @@ static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResul
         xr_lock_release(&task->hold);
         const XrOsTlsStatus verified = xrt_tls_connect_advance(&task->pending);
         xr_lock_acquire(&task->hold);
-        task->outcome = task->closing ? XR_OS_TLS_CANCELLED : verified;
+        task->outcome = verified;
         if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
             XrtManagedStatus armed = tls_ready_arm(task->poller, task->wait_billing, task->pending.stream,
                 xrt_tls_connect_poll_socket(&task->pending),
@@ -143,19 +143,6 @@ XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *task, Xrt
     XrtTaskHandle wait = handshake_task_step(task, wake, source);
     xr_lock_release(&task->hold);
     return wait;
-}
-
-XR_FUNC bool xrt_tls_handshake_task_request_close(XrtTlsHandshakeTask *task) {
-    XR_CHECK(task && task->poller, "close through an owned TLS handshake");
-    xr_lock_acquire(&task->hold);
-    const bool accepted = !task->completed;
-    if (accepted && !task->closing) {
-        task->closing = true;
-        xrt_net_conn_close(task->pending.upgrade.connection, 0);
-        xrt_net_ready_cancel(task->waiting);
-    }
-    xr_lock_release(&task->hold);
-    return accepted;
 }
 
 XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *task, XrtManagedStatus *status,
@@ -265,7 +252,7 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult
         return NULL;
     }
     tls_task_cancellation(wake, source, &task->cancellation);
-    const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
+    const bool cancelled = task->cancellation.kind == XRT_TASK_CANCELLED;
     XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
     if (task->waiting) {
         xrt_connect_secure_io_unwatch(task->connection, task->waiting);
@@ -297,16 +284,6 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult
     if (task->completed) tls_read_record_outcome(task);
     xr_lock_release(&task->hold);
     return wait;
-}
-
-XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *task) {
-    XR_CHECK(task && task->connection, "request close through the live TLS operation");
-    xr_lock_acquire(&task->hold);
-    task->closing = true;
-    xrt_net_conn_close(task->connection, 0);
-    if (task->completed) xrt_tls_stream_close_transport(task->stream);
-    else xrt_net_ready_cancel(task->waiting);
-    xr_lock_release(&task->hold);
 }
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *task, uint8_t *destination,

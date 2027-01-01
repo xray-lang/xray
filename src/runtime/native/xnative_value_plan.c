@@ -29,7 +29,7 @@
 #include "xnative_map_backing.h"
 #include "xnative_array_backing.h"
 #include "xnative_capture_backing.h"
-#include "xray_native_array_slice.h"
+#include "xray_native_window.h"
 #include "xray_native_function.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
@@ -615,7 +615,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_SLICE_RECORD && (!spec->element || spec->element->class_payload_only ||
         !spec->element->view.size || spec->element->view.kind != XRT_VALUE_RECORD)) return false;
     if (xrt_value_kind_is_window(spec->kind))
-        return spec->size == sizeof(XrtReadonlyArraySlice) && spec->alignment == alignof(XrtReadonlyArraySlice);
+        return spec->size == sizeof(XrtReadonlyWindow) && spec->alignment == alignof(XrtReadonlyWindow);
     if (spec->kind == XRT_VALUE_FIXED_INT) return fixed_int_valid(spec);
     size_t size = 0, alignment = 0;
     return scalar_layout(spec->kind, &size, &alignment) && spec->size == size && spec->alignment == alignment;
@@ -897,11 +897,6 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtVal
 XR_FUNCDEF const XrtValuePlan *xrt_value_plan_group(const XrtValuePlan *plan) {
     if (!plan) return NULL;
     return plan->group_owner ? plan->group_owner : plan->group_next ? plan : NULL;
-}
-XR_FUNCDEF bool xrt_value_plan_fixed_record(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
-    return xrt_value_plan_view(plan, view) == XRT_MANAGED_OK && view->kind == XRT_VALUE_RECORD &&
-        !plan->class_payload_only && !view->dynamic_owners && view->alignment &&
-        sizeof(XrtManagedHeader) % view->alignment == 0 && view->size <= SIZE_MAX - sizeof(XrtManagedHeader);
 }
 static bool plan_lease_retain(void *plan) { return xrt_value_plan_retain(plan); }
 static void plan_lease_drop(void *plan) { xrt_value_plan_drop(plan); }
@@ -1555,13 +1550,6 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
         if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;
     }
     return true;
-}
-XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, void *payload,
-    XrtValueOwnerVisit visit, void *context) {
-    XRT_PROVEN(payload_valid(plan, payload) && visit && owner_tags_valid(plan, payload, OWNER_CHECK_TAGS),
-        "a visited payload is a valid value");
-    owner_walk(plan, payload, visit, context);
-    return XRT_MANAGED_OK;
 }
 typedef struct ManagedOwnerTraverse {
     XrtManagedOwnerVisitor visit;

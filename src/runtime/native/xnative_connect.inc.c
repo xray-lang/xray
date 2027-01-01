@@ -121,7 +121,6 @@ typedef struct XrtConnectSocket {
     XrtNetDescriptor *shared_descriptor;
     XrOsUdpPeer last_peer;
     XrtNetReadiness *secure_io_wait;
-    XrOsConnectStatus status;
     /* The public descriptor snapshot survives an upgrade that transfers the handle to TLS. */
     int64_t socket_id;
     XrNetErrorKind last_code;
@@ -269,7 +268,6 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
         socket->execution_id = xrt_net_actor_execution(binding.ops->billing);
         xr_lock_init(&socket->transport_lock);
         socket->descriptor = XR_INVALID_SOCKET;
-        socket->status = XR_OS_CONNECT_OK;
         connect_record(socket, XR_NETERR_NONE, 0);
         socket->transport = CONNECT_CLOSED;
         socket->deadlines = (XrtConnectDeadlines){0};
@@ -285,7 +283,6 @@ static void connect_socket_attach(XrtManagedHeader *header, xr_socket_t *owned, 
     xr_lock_acquire(&socket->transport_lock);
     XR_CHECK(*owned != XR_INVALID_SOCKET && socket->transport == CONNECT_CLOSED &&
         socket->descriptor == XR_INVALID_SOCKET, "a fresh connection receives one live socket");
-    socket->status = XR_OS_CONNECT_OK;
     xrt_billing_finalizer_register(header->ops->billing);
     socket->descriptor = *owned;
     socket->socket_id = (int64_t)*owned;
@@ -426,22 +423,6 @@ XRAY_API bool xrt_net_conn_set_deadline(const XrtManagedHeader *header, int64_t 
     if (live && direction != 0) owner->deadlines.write_ms = (uint64_t)deadline;
     xr_lock_release(&owner->transport_lock);
     return live;
-}
-
-XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *header, XrtConnectDeadlines *snapshot) {
-    XRT_PROVEN(snapshot && connect_is_socket(header), "a connection reports its deadlines");
-    XrtConnectSocket *owner = (XrtConnectSocket *)header;
-    xr_lock_acquire(&owner->transport_lock);
-    const bool live = owner->transport != CONNECT_CLOSED;
-    if (live) *snapshot = owner->deadlines;
-    xr_lock_release(&owner->transport_lock);
-    return live ? XRT_MANAGED_OK : XRT_MANAGED_CLOSED;
-}
-
-XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, XrOsConnectStatus *status) {
-    if (!status || !connect_is_socket(header)) return false;
-    *status = ((const XrtConnectSocket *)header)->status;
-    return true;
 }
 
 static XrNetErrorKind connect_last_code(XrOsConnectStatus status) {
@@ -1041,9 +1022,7 @@ XR_FUNC XrtManagedStatus xrt_connect_begin(XrtNativeWait *wait, XrtBoundClass bi
     else if (deadline_ms <= 0 || (uint64_t)deadline_ms <= xr_time_monotonic_ms())
         immediate = XR_OS_CONNECT_TIMEOUT;
     if (immediate != XR_OS_CONNECT_PENDING) {
-        XrtConnectSocket *socket = (XrtConnectSocket *)payload;
-        socket->status = immediate;
-        connect_record(socket, connect_last_code(immediate), 0);
+        connect_record((XrtConnectSocket *)payload, connect_last_code(immediate), 0);
         *empty = payload;
         return XRT_MANAGED_OK;
     }
@@ -1072,11 +1051,7 @@ XR_FUNC XrtManagedStatus xrt_connect_finish(XrtNativeWait *wait, XrtManagedHeade
     const XrtManagedStatus managed = request->managed;
     if (managed == XRT_MANAGED_OK) {
         if (request->status == XR_OS_CONNECT_OK) xrt_connect_socket_attach(request->connection, &request->descriptor);
-        else {
-            XrtConnectSocket *socket = (XrtConnectSocket *)request->connection;
-            socket->status = request->status;
-            connect_record(socket, connect_last_code(request->status), 0);
-        }
+        else connect_record((XrtConnectSocket *)request->connection, connect_last_code(request->status), 0);
         *empty = request->connection;
         request->connection = NULL;
     }

@@ -59,22 +59,7 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender,
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver,
     const XrtValuePlan *element, void *empty, XrtChannelResult *);
 typedef struct XrtChannelWait XrtChannelWait;
-typedef struct XrtChannelWake {
-    void (*ready)(void *context);
-    XrtManagedLease lease;
-} XrtChannelWake;
 
-/* Owner-domain blocking operation. A pending wait owns its endpoint and
- * message and never refers to a suspended frame. Wake runs outside queue
- * locks after terminal publication. It may resolve a scheduler promise.
- * Cancellation races delivery; exactly one terminal outcome is retained.
- * The caller owns the returned token even when completion was immediate. */
-XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const XrtValuePlan *,
-    const void *message, XrtChannelWake, XrtChannelWait **empty);
-XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *,
-    XrtChannelWake, XrtChannelWait **empty);
-XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
-    void *empty, bool *ready, XrtChannelResult *);
 typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
@@ -161,18 +146,14 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *,
     XrtChannelWinner, XrtChannelArmKind *, XrtChannelI64SelectResult *received);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
-/* Register a one-shot wake after a pending poll. All queues are checked
- * together with registration, so a producer arriving between poll and park
- * cannot be lost. On an unbuffered channel, send and receive arms offer
- * a rendezvous to ordinary peers or another selection. Matching one offer
- * commits both participants and invalidates its siblings; a selection
- * cannot rendezvous with itself. The owner polls again after the wake to
- * receive the winning tag.
- * Dropping the watch revokes its registrations. A ready callback claimed
- * before revocation can run after drop returns and holds the wake lease. */
+/* One wait of a pending selection. All queues are checked together with
+ * registration, so a producer arriving between poll and park cannot be lost.
+ * On an unbuffered channel, send and receive arms offer a rendezvous to
+ * ordinary peers or another selection. Matching one offer commits both
+ * participants and invalidates its siblings; a selection cannot rendezvous
+ * with itself. The owner polls again after the wake to receive the winning
+ * tag. Dropping the watch revokes its registrations. */
 typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
-XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
-    XrtChannelSelectWatch **empty);
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
 
 /* A select's deadline: one timer, armed without the scheduler lock and kept

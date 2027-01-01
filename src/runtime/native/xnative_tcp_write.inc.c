@@ -11,8 +11,8 @@ static void tcp_write_release(XrtTcpWrite *write) {
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, size_t length, uint64_t deadline, XrtBillingOwner *billing) {
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *poller,
+    XrtManagedHeader *header, size_t length, XrtBillingOwner *billing) {
     XRT_PROVEN(empty && !*empty && connect_is_socket(header),
         "a TCP write starts with an empty output and a verified socket");
     if (!xrt_connect_io_billing(header, billing)) return XRT_MANAGED_ARGUMENT;
@@ -26,7 +26,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
     }
     XrtTcpWrite *write = memory;
     *write = (XrtTcpWrite){.billing = billing, .poller = poller, .connection = header,
-        .deadline = deadline ? deadline : UINT64_MAX, .length = length};
+        .deadline = UINT64_MAX, .length = length};
     if (!xrt_managed_retain(header)) {
         tcp_write_release(write);
         return XRT_MANAGED_REFCOUNT;
@@ -67,12 +67,6 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
         tcp_write_release(write);
     }
     return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, size_t length, uint64_t deadline) {
-    return xrt_tcp_write_begin_billed(empty, poller, header, length, deadline,
-        header ? header->ops->billing : NULL);
 }
 
 static void tcp_write_watch(XrtConnectSocket *owner, XrtTcpWrite *write, XrtNetReadiness *waiting) {

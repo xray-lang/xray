@@ -113,7 +113,6 @@ static size_t frame_bytes(const XrtManagedFrame *frame) {
 static void root_dispose(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtManagedRoot *root = (XrtManagedRoot *)value;
-    XR_CHECK(!root->detached, "every stopped stack retires before the Root");
     frame_chain_clear(&root->top, NULL);
     while (root->parked_count) {
         XrtManagedFrame *frame = root->parked[--root->parked_count];
@@ -139,7 +138,6 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedRoot *root = (XrtManagedRoot *)pending.value;
     root->top = NULL;
-    root->detached = NULL;
     root->parked_count = 0;
     root->frame_ops = xrt_billing_kind_ops(billing, XRT_OWNER_KIND_FRAME, &frame_spec);
     XrtManagedHeader *committed = NULL;
@@ -148,55 +146,12 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     xrt_managed_abort(&pending);
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *root) {
-    XRT_PROVEN(root && !root->detached, "only a Root with every strand attached drains");
-    frame_chain_clear(&root->top, NULL);
-    return XRT_MANAGED_OK;
-}
 XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **owned) {
     XRT_PROVEN(owned, "a Root is destroyed through its owner");
     if (!*owned) return XRT_MANAGED_OK;
     XrtManagedRoot *root = *owned;
-    XRT_PROVEN(!root->detached, "only a Root with every strand attached is destroyed");
     *owned = NULL;
     xrt_managed_drop(&root->header);
-    return XRT_MANAGED_OK;
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_managed_strand_detach(XrtManagedRoot *root, XrtManagedStrand *strand) {
-    XRT_PROVEN(root && strand && !strand->root && !strand->top && !strand->next,
-        "a stack detaches into an empty strand token");
-    *strand = (XrtManagedStrand){.root=root,.top=root->top,.next=root->detached};
-    root->detached = strand;
-    root->top = NULL;
-    return XRT_MANAGED_OK;
-}
-
-static XrtManagedStrand **root_strand_link(XrtManagedRoot *root, XrtManagedStrand *strand) {
-    XrtManagedStrand **link = &root->detached;
-    while (*link && *link != strand) link = &(*link)->next;
-    return *link ? link : NULL;
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *strand) {
-    XrtManagedRoot *root = strand ? strand->root : NULL;
-    XRT_PROVEN(root && !root->top, "a strand reattaches to its Root with no active stack");
-    XrtManagedStrand **link = root_strand_link(root, strand);
-    XRT_PROVEN(link, "a reattached strand is registered on its Root");
-    *link = strand->next;
-    root->top = strand->top;
-    *strand = (XrtManagedStrand){0};
-    return XRT_MANAGED_OK;
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *strand) {
-    XrtManagedRoot *root = strand ? strand->root : NULL;
-    XRT_PROVEN(root, "only a detached strand is discarded");
-    XrtManagedStrand **link = root_strand_link(root, strand);
-    XRT_PROVEN(link, "a discarded strand is registered on its Root");
-    frame_chain_clear(&strand->top, NULL);
-    *link = strand->next;
-    *strand = (XrtManagedStrand){0};
     return XRT_MANAGED_OK;
 }
 
@@ -400,13 +355,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
     xrt_managed_abort(&pending);
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_frame_enter(XrtManagedRoot *root, size_t count,
-    XrtManagedFrame **output) {
-    XRT_PROVEN(count, "a slots-only frame has a slot");
-    if (count > (SIZE_MAX - sizeof(XrtManagedFrame)) / sizeof(XrtManagedSlot)) return XRT_MANAGED_OVERFLOW;
-    XrtManagedFrameSpec spec = {.slot_count=count, .payload_alignment=1};
-    return xrt_managed_frame_enter_layout(root, &spec, output);
-}
 XRAY_API XrtManagedStatus xrt_managed_frame_payload(XrtManagedFrame *frame,
     void **output, size_t *bytes) {
     XRT_PROVEN(frame && frame->root && output && !*output && bytes, "an active frame lends its payload");
@@ -504,14 +452,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
     } else xrt_managed_drop(&frame->header);
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t index,
-    XrtManagedHeader **owned) {
-    XRT_PROVEN(owned && *owned && SLOT_ACTIVE(frame, index), "an owned value is adopted into a slot of an active frame");
-    XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];
-    XRT_PROVEN(!*frame_owner(frame, slot), "adoption fills an empty slot");
-    *frame_owner(frame, slot) = *owned; *owned = NULL;
-    return XRT_MANAGED_OK;
-}
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *frame, size_t index,
     XrtManagedHeader **output) {
     XRT_PROVEN(output && !*output && SLOT_ACTIVE(frame, index), "a slot of an active frame lends its owner");
@@ -583,4 +523,3 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *frame, 
     if (!owner) return XRT_MANAGED_OK;
     return edit(owner, context);
 }
-

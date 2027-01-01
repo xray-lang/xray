@@ -477,13 +477,6 @@ XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *exec, XrtExecutionFailure *owne
     *owned = (XrtExecutionFailure){0};
     return xrt_fail_publish(exec, failure);
 }
-XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original,
-    XrtExecutionFailure *cleanup) {
-    execution_cleanup_pair(original, cleanup);
-    XrtExecutionFailure pair = *original;
-    *original = (XrtExecutionFailure){0};
-    execution_fatal(xrt_exec_current(), pair);
-}
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;
@@ -1834,17 +1827,6 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
 }
 
-XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context) {
-    XrtValueRoot strings = {.implicit=true};
-    XrtExecutionStatus status = xrt_run_embedded_owned(locations, failure, root, context, &strings);
-    XR_CHECK(xrt_value_root_empty(&strings), "a local execution cannot retain a host handle past its lifetime");
-    return status;
-}
-XR_FUNC XrtExecutionStatus xrt_run_embedded_owned(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings) {
-    return xrt_run_embedded_owned_controlled(locations, failure, root, context, strings, NULL);
-}
 static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtExecutionHooks hooks) {
@@ -2140,26 +2122,6 @@ static int error_snapshot_child(const void *context,XrValueFormatNode node,uint3
     return 1;
 }
 
-XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *failure,XrtTryAssertValue *output) {
-    if (!failure || !output) return false;
-    *output=(XrtTryAssertValue){failure->metadata,failure->metadata_size,failure->selected,failure->fields};
-    return true;
-}
-
-XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *failure,uint32_t field,uint32_t *scalar,uint64_t *bits) {
-    if (!failure || field>=failure->fields || !scalar || !bits ||
-        failure->values[field].type==XR_POD_SCALAR_COUNT || failure->values[field].rendered) return false;
-    *scalar=(uint32_t)failure->values[field].type;
-    *bits=failure->values[field].bits;
-    return true;
-}
-
-XR_FUNC XrtManagedStatus xrt_try_assert_message_create(const XrtBackingTypes *types,
-    const XrtTryAssertFailure *failure, XrtManagedHeader **empty) {
-    XrValueFormatReader reader = {failure,error_snapshot_read,error_snapshot_child};
-    return xrt_string_backing_format_prefixed_create(types, reader, (XrValueFormatNode){failure,0},
-        XR_XIR_TRY_ASSERT_MESSAGE, empty);
-}
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *failure, const XrValueFormatSink *sink) {
     XrValueFormatReader reader={failure,error_snapshot_read,error_snapshot_child};
     return failure && sink && xr_value_format_try_assert(reader,(XrValueFormatNode){failure,0},*sink);
@@ -2172,9 +2134,6 @@ XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *error, const XrVa
     XrValueFormatReader reader={error,error_snapshot_read,error_snapshot_child};
     return error && sink && xr_value_format_text(*sink,"[Replaced Error] ") &&
         xr_value_format_value(reader,(XrValueFormatNode){error,0},*sink,0) && xr_value_format_text(*sink,"\n");
-}
-XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *failure) {
-    return xrt_try_assert_format(failure,&(XrValueFormatSink){NULL,panic_write});
 }
 XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *failure) {
     return xrt_uncaught_error_format(failure,&(XrValueFormatSink){NULL,panic_write});
@@ -2195,10 +2154,6 @@ XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *panic, const XrVal
         (const uint8_t *)message, message ? strlen(message) : 0, 0);
 }
 
-XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *message, size_t length,
-    const XrtSourceLocation *source) {
-    return xrt_message_panic_format(code, message, length, source, &(XrValueFormatSink){NULL, panic_write});
-}
 /* Reports a panic that no recovery boundary takes, on standard error. */
 static const XrtSourceLocation *panic_source(const XrtSourceMap *map, uint32_t id) {
     return id && id <= map->count ? &map->locations[id - 1] : NULL;

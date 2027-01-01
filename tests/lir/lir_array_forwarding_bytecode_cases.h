@@ -11,6 +11,7 @@
 #include "lir_array_forwarding_fixture.h"
 #include "lir_module_fixture.h"
 #include "../vm/rbc_support.h"
+#include "../native_runtime/runtime_entries.h"
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 #include "../native_runtime/slot_support.h"
 #endif
@@ -309,7 +310,7 @@ static void array_forwarding_live_fallbacks(void) {
                 probe.pc=pc; probe.index=word>>16; break; } }
         CHECK(probe.pc!=SIZE_MAX && xr_rbc_program_prepare(program,NULL,0,&probe.execution)==XR_RBC_OK);
         xr_rbc_program_destroy(program); XrtExecutionFailure failure={0};
-        CHECK(xrt_run_embedded_owned(probe.execution->pending->locations,&failure,array_forwarding_probe_root,&probe,
+        CHECK(run_embedded_with(probe.execution->pending->locations,&failure,array_forwarding_probe_root,&probe,
             &probe.execution->values)==XRT_EXECUTION_COMPLETED && probe.checked && xrt_value_root_empty(&probe.execution->values));
         xr_rbc_execution_free(&probe.execution); CHECK(!live_allocations);
     }

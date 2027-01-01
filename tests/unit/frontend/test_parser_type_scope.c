@@ -32,10 +32,10 @@
  *        be patched by mutating entry->type, and the patch is
  *        observable through subsequent lookups.
  *
- *   The test does NOT exercise XrType internals -- it only stores
+ *   The test does NOT look inside a type -- it only stores
  *   pointers and compares them. We can therefore use opaque dummy
- *   structs as type values, decoupling the test from any future
- *   XrType layout change.
+ *   structs as type values, decoupling the test from the layout of
+ *   a type.
  */
 
 #include "../test_framework.h"

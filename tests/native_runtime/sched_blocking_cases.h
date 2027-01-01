@@ -89,11 +89,11 @@ static void long_call_compensation(void *unused) {
     xr_cond_init(&probe.changed);
     XrtTaskHandle waiters[2] = {0}, releaser = 0;
     for (uint32_t i = 0; i < 2; ++i)
-        CHECK(xrt_sched_spawn(s,long_call_waiter,&probe,i,NULL,0,&waiters[i]) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s,long_call_waiter,&probe,i,NULL,0,&waiters[i]) == XRT_MANAGED_OK);
     xr_mutex_lock(&probe.lock);
     while (probe.waiting != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(60000000000)));
     xr_mutex_unlock(&probe.lock);
-    CHECK(xrt_sched_spawn(s,long_call_releaser,&probe,0,NULL,0,&releaser) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s,long_call_releaser,&probe,0,NULL,0,&releaser) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,releaser,&result) == XRT_MANAGED_OK && result.value == 7);
     for (uint32_t i = 0; i < 2; ++i) {
@@ -115,7 +115,7 @@ static void blocking_compensates_scalar(void *unused) {
     atomic_store(&blocked_scalar_started, false);
     XrtTaskHandle task = xrt_native_task_spawn_scalar_status(blocked_scalar, arguments, 2, 1,NULL,0);
     wait_for_blocking_compensation(scheduler);
-    CHECK(xrt_native_task_await(task, 1).value == 42);
+    CHECK(task_await(task, 1).value == 42);
     xrt_native_task_release(task, 1);
 }
 
@@ -186,7 +186,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     CHECK(probe->mode != BLOCKING_EXHAUSTION || role != BLOCKING_RELEASE);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
@@ -258,7 +258,7 @@ static void nested_blocking_handoff(void *context) {
     xr_cond_init(&probe.ready);
     uint64_t driver = xr_thread_current_id();
     for (uint32_t role = 0; role < BLOCKING_PARTICIPANTS; ++role)
-        CHECK(xrt_sched_spawn(scheduler, blocking_probe_task, &probe, role, NULL, 0,
+        CHECK(sched_spawn(scheduler, blocking_probe_task, &probe, role, NULL, 0,
             &probe.tasks[role]) == XRT_MANAGED_OK);
     xr_thread_t observer = {0};
     if (mode == BLOCKING_BACKPRESSURE)
@@ -346,7 +346,7 @@ static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int6
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
@@ -397,7 +397,7 @@ static void scaled_blocking_growth(void *unused) {
     xr_cond_init(&probe.change);
     uint64_t driver = xr_thread_current_id();
     for (uint32_t role = 0; role < BLOCKING_SCALED_EXECUTORS; ++role)
-        CHECK(xrt_sched_spawn(scheduler, blocking_scaled_task, &probe, role, NULL, 0, &tasks[role]) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, blocking_scaled_task, &probe, role, NULL, 0, &tasks[role]) == XRT_MANAGED_OK);
     for (uint32_t role = 0; role < BLOCKING_SCALED_EXECUTORS; ++role) {
         XrtTaskResult result = {0};
         CHECK(xrt_sched_await(scheduler, tasks[role], &result) == XRT_MANAGED_OK);

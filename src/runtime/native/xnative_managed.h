@@ -112,11 +112,6 @@ struct XrtManagedOps {
     _Atomic(const XrtRuntimeTypeSpec *) verified;
 };
 
-/* Trusted contiguous-tail producers publish their initialized row count after
- * installing each row, even on pending objects. Only this prefix owns child
- * fields. The remaining bytes are raw capacity and are never visited. */
-XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *,
-    const XrtRuntimeTypeSpec *, size_t length_offset, XrtRuntimeTypePlan **);
 /* A synchronized handle publishes its private contents at their own
  * synchronization boundary. Its physical header has no declared children. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *,
@@ -134,9 +129,6 @@ XR_FUNC XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *, XrtOwnerK
 XR_FUNC bool xrt_managed_owner_kind(const XrtManagedHeader *, XrtOwnerKind);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
-/* This infallible callback makes a local payload safe for foreign retirement.
- * It runs at publication commit, before its reference count is shared. */
-typedef void (*XrtManagedSharePayload)(void *);
 /* The destructor retires a resource outside the managed graph, such as a host
  * file, and owns no managed object. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_handle(XrtBillingOwner *,
@@ -152,8 +144,6 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_weak(XrtBillingOwner *,
 XR_FUNC bool xrt_managed_weak_retain(XrtManagedHeader *);
 XR_FUNC void xrt_managed_weak_drop(XrtManagedHeader *);
 XR_FUNC XrtManagedStatus xrt_managed_weak_upgrade(XrtManagedHeader *, bool *alive);
-XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *,
-    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtManagedSharePayload, XrtRuntimeTypePlan **);
 /* Potential pointer lanes occupy the ordinary physical slots. The predicate
  * reads only a separate, initialized discriminator at a trusted layout
  * offset. Inactive lanes may contain scalar bits and never own a reference.
@@ -234,14 +224,6 @@ XR_FUNC XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *, size_t bytes);
  * in use, through unpark and park. */
 XR_FUNC XrtManagedStatus xrt_metadata_parked_allocate(XrtBillingOwner *, size_t bytes, void **);
 XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t bytes, size_t alignment);
-/* A SINGLE owner's free list of equal-sized metadata blocks. A block is
- * charged when grown and stays charged while pooled, so popping never bills
- * or fails. Pushing beyond the pool's limit releases the block instead. */
-typedef struct XrtMetadataPool {
-    void *head;
-    size_t bytes;
-    uint32_t count;
-} XrtMetadataPool;
 /* xrt_managed_drop for a hot path: a positive count above one, held by this
  * execution alone, is decremented in place. */
 static inline void xrt_managed_release(XrtManagedHeader *value) {
@@ -252,28 +234,6 @@ static inline void xrt_managed_release(XrtManagedHeader *value) {
     }
     xrt_managed_drop(value);
 }
-/* Bounded so that a burst of simultaneous waits does not pin its peak
- * metadata for the rest of the owner's life. */
-enum { XRT_METADATA_POOL_LIMIT = 64 };
-XR_FUNC XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *, XrtMetadataPool *, size_t bytes);
-static inline void *xrt_metadata_pool_pop(XrtMetadataPool *pool) {
-    void *block = pool->head;
-    if (block) {
-        pool->head = *(void **)block;
-        --pool->count;
-    }
-    return block;
-}
-static inline void xrt_metadata_pool_push(XrtBillingOwner *owner, XrtMetadataPool *pool, void *block) {
-    if (XR_UNLIKELY(pool->count >= XRT_METADATA_POOL_LIMIT)) {
-        xrt_managed_metadata_free(owner, block, pool->bytes);
-        return;
-    }
-    *(void **)block = pool->head;
-    pool->head = block;
-    ++pool->count;
-}
-XR_FUNC void xrt_metadata_pool_dispose(XrtBillingOwner *, XrtMetadataPool *);
 
 /* Visits each owner that the object holds, in the place that holds it. */
 XR_FUNC XrtManagedStatus xrt_managed_owners_traverse(XrtManagedHeader *, XrtManagedOwnerVisitor, void *context);

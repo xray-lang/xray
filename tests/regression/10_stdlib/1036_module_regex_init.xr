@@ -1,11 +1,11 @@
 // Regression: module-level Regex() in an imported (non-entry)
 // module must succeed.
 //
-// Before the fix the C wrapper of the engine passed an
-// XrCoroutine* where xr_instance_new expects XrVMRuntime*. During
-// multi-module preload (no worker thread running yet), this caused
-// xr_current_coro to dereference garbage and xr_alloc to FATAL on
-// the coroutine type check.
+// Before the fix the C wrapper of the engine passed a task
+// where the runtime was expected. During multi-module preload
+// (no worker thread running yet), the allocation of the object
+// therefore read garbage and ended the program.
+//
 
 import "./modules/regex_compile_mod" as rx
 

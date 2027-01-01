@@ -21,6 +21,7 @@
 #include "slot_support.h"
 #include "proven_rejection.h"
 #include "receive_within.h"
+#include "runtime_entries.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,43 +134,12 @@ static void check_batch_peers(xr_socket_t listener_fd) {
     }
 }
 
-typedef struct DeadlineUpdate {
-    XrtManagedHeader *socket;
-    _Atomic bool started;
-} DeadlineUpdate;
-
-static void *write_deadlines(void *context) {
-    DeadlineUpdate *update = context;
-    atomic_store_explicit(&update->started, true, memory_order_release);
-    for (int64_t deadline = 1; deadline <= 256; ++deadline) {
-        CHECK(xrt_net_conn_set_deadline(update->socket, deadline, 2, 1));
-    }
-    return NULL;
-}
-
 static void check_deadlines(XrtManagedHeader *socket) {
-    XrtConnectDeadlines snapshot = {.read_ms=1234,.write_ms=5678};
-    CHECK(xrt_connect_socket_deadlines(socket, &snapshot) == XRT_MANAGED_OK &&
-        !snapshot.read_ms && !snapshot.write_ms);
     CHECK(xrt_net_conn_set_deadline(socket, INT64_MAX, 0, 1));
     CHECK(xrt_net_conn_set_deadline(socket, 42, 1, 1));
     CHECK(!xrt_net_conn_set_deadline(socket, -1, 2, 1));
     CHECK(!xrt_net_conn_set_deadline(socket, 0, 3, 1));
-    CHECK(xrt_connect_socket_deadlines(socket, &snapshot) == XRT_MANAGED_OK &&
-        snapshot.read_ms == INT64_MAX && snapshot.write_ms == 42);
     CHECK(xrt_net_conn_set_deadline(socket, 0, 2, 1));
-
-    DeadlineUpdate update = {.socket=socket};
-    atomic_init(&update.started, false);
-    xr_thread_t writer;
-    CHECK(xr_thread_create(&writer, write_deadlines, &update));
-    while (!atomic_load_explicit(&update.started, memory_order_acquire)) xr_thread_yield();
-    for (unsigned n = 0; n < 256; ++n)
-        CHECK(xrt_connect_socket_deadlines(socket, &snapshot) == XRT_MANAGED_OK &&
-            snapshot.read_ms == snapshot.write_ms);
-    CHECK(xr_thread_join(writer, NULL) == 0);
-    CHECK(xrt_connect_socket_deadlines(socket, &snapshot) == XRT_MANAGED_OK &&
-        snapshot.read_ms == 256 && snapshot.write_ms == 256);
 }
 
 static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
@@ -201,16 +171,15 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         return (XrtTaskStep){.result=ready};
     }
     CHECK(ready.kind == XRT_TASK_VALUE);
-    XrOsConnectStatus status;
     XrtBillingOwner *billing = xrt_execution_tasks()->billing;
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, 0);
     CHECK(SLOT_INTO(probe->frame, 1, xrt_connect_finish(&probe->wait, &slot_out)) == XRT_MANAGED_OK);
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
-    CHECK(xrt_connect_socket_status(owner, &status));
+    const int64_t code = xrt_net_conn_last_code(owner, 1);
     if (probe->mode == ACCEPT) {
         xr_socket_t fd = XR_INVALID_SOCKET;
-        CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, &fd));
+        CHECK(code == XR_NETERR_NONE && xrt_connect_socket_borrow(owner, &fd));
         if (probe->batch_gate) {
             struct sockaddr_in address = {0};
             SocketLength size = (SocketLength)sizeof(address);
@@ -227,7 +196,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         }
         CHECK(xrt_managed_retain(owner));
         XrtManagedHeader *alias = owner;
-        CHECK(xrt_managed_slot_adopt(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
+        CHECK(xrt_managed_slot_replace(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
         CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK);
         if (probe->batch_gate) {
             CHECK(xrt_managed_slot_borrow(probe->frame, 2, &alias) == XRT_MANAGED_OK &&
@@ -238,12 +207,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
                 CHECK(finalizers);
                 xrt_net_conn_close(alias, 1);
                 CHECK(!xrt_connect_socket_borrow(alias, &fd));
-                if (!probe->batch_index) {
-                    XrtConnectDeadlines unused = {.read_ms=1234,.write_ms=5678};
-                    CHECK(!xrt_net_conn_set_deadline(alias, 0, 2, 1));
-                    CHECK(xrt_connect_socket_deadlines(alias, &unused) == XRT_MANAGED_CLOSED &&
-                        unused.read_ms == 1234 && unused.write_ms == 5678);
-                }
+                if (!probe->batch_index) CHECK(!xrt_net_conn_set_deadline(alias, 0, 2, 1));
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
                 xrt_net_conn_close(alias, 1);
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
@@ -261,7 +225,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         CHECK(!xrt_billing_finalizer_count(billing));
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(!xrt_connect_socket_borrow(owner, &fd) &&
-            status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
+            code == (probe->mode == REFUSE ? XR_NETERR_REFUSED : XR_NETERR_TIMEOUT));
         xrt_net_conn_close(owner, 1);
         CHECK(!xrt_billing_finalizer_count(billing));
     }
@@ -273,7 +237,7 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
     Probe *probe = context;
     CHECK(!count);
     probe->root = xrt_native_managed_root(1);
-    CHECK(xrt_managed_frame_enter(probe->root, 3, &probe->frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(probe->root, 3, &probe->frame) == XRT_MANAGED_OK);
     slot_keep(probe->frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &address) == XRT_MANAGED_OK && address);
@@ -301,7 +265,7 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
         xr_mutex_unlock(&gate->lock);
     }
     if (probe->mode == CANCEL)
-        CHECK(xrt_sched_spawn(xrt_execution_tasks(), cancel_connect, probe, 0, NULL, 0, &probe->peer) ==
+        CHECK(sched_spawn(xrt_execution_tasks(), cancel_connect, probe, 0, NULL, 0, &probe->peer) ==
             XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->wait.ready,.resume=finish_connect,.frame=probe,
         .drop_frame=drop_receiver,.wait_source=1};
@@ -337,7 +301,7 @@ static void connect_run(void *context) {
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtValueImagePlans *plans = socket_binding(&probe->binding);
-    CHECK(xrt_sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
     XrtTaskResult ready;
     CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && !probe->frame &&
         !probe->wait.request);
@@ -365,7 +329,7 @@ static void connect_batch(void *context) {
     XrtValueImagePlans *plans = socket_binding(&binding);
     for (size_t i = 0; i < CONNECT_BATCH; ++i) {
         probes[i].binding = binding;
-        CHECK(xrt_sched_spawn(s, begin_connect, &probes[i], 0, NULL, 0, &probes[i].child) ==
+        CHECK(sched_spawn(s, begin_connect, &probes[i], 0, NULL, 0, &probes[i].child) ==
             XRT_MANAGED_OK);
     }
     for (size_t i = 0; i < CONNECT_BATCH; ++i) {
@@ -406,7 +370,7 @@ int main(int argc, char **argv) {
             xrt_udp_receive_begin(NULL, NULL, NULL, 1, 1));
         REJECT_PROVEN("a datagram is finished once after it completed", xrt_datagram_finish(NULL, NULL));
         REJECT_PROVEN("a TCP read starts with an empty output and a verified socket",
-            xrt_tcp_read_begin_billed(NULL, NULL, NULL, 1, NULL));
+            xrt_tcp_read_begin(NULL, NULL, NULL, NULL));
         REJECT_PROVEN("a TCP write is finished once after it completed", xrt_tcp_write_finish(NULL, NULL));
         REJECT_PROVEN("a resolve starts from an empty wait into an empty output", xrt_resolve_begin(&idle, NULL, NULL));
         REJECT_PROVEN("a resolve finishes a wait of its own execution", xrt_resolve_finish(&idle, NULL));
@@ -482,7 +446,7 @@ int main(int argc, char **argv) {
     atomic_store_explicit(&gated, &gate, memory_order_release);
     XrtValueRoot values = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, connect_batch, probes, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, connect_batch, probes, &values) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values) && gate.entered);
     atomic_store_explicit(&gated, NULL, memory_order_release);
     xr_cond_destroy(&gate.changed);

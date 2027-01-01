@@ -110,7 +110,7 @@ static void read_tcp_loopback(void *context) {
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     XrtBoundClass binding = {0};
     XrtValueImagePlans *plans = socket_binding(&binding);
     probe->connection = open_connection(frame, 0, binding, probe->port);
@@ -133,26 +133,27 @@ static void read_tcp_loopback(void *context) {
 
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
     const uint64_t deadline = probe->mode == READ_LOCAL_SHUT ? 0 : xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 60000u);
+    CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)deadline, 0, 1));
     if (probe->mode == READ_DATA) {
         /* The read allocation succeeds and the first shared descriptor allocation fails. */
         xrt_billing_owner_fail_after(billing,1);
-        CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,deadline) == XRT_MANAGED_OOM);
+        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing,SIZE_MAX);
         xr_socket_t restored = XR_INVALID_SOCKET;
         CHECK(!probe->operation && xrt_connect_socket_borrow(probe->connection,&restored) &&
             restored == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
     }
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, deadline) == XRT_MANAGED_OOM);
+    CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(!probe->operation && socket_is_open(probe->descriptor) && xrt_billing_finalizer_count(billing) == 1);
-    CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, deadline) == XRT_MANAGED_OK);
+    CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OK);
 
     XrtTcpRead *conflict = NULL;
     XrtConnectUpgrade upgrade = {0};
     xr_socket_t borrowed = XR_INVALID_SOCKET;
     XrtTcpReadResult refused_read = {0};
-    CHECK(xrt_tcp_read_begin(&conflict, poller, probe->connection, deadline) == XRT_MANAGED_OK && conflict);
+    CHECK(xrt_tcp_read_begin(&conflict, poller, probe->connection, billing) == XRT_MANAGED_OK && conflict);
     CHECK(!xrt_tcp_read_step(conflict, probe->bytes, sizeof(probe->bytes), (XrtTaskResult){0}, 1));
     CHECK(xrt_tcp_read_finish(&conflict, &refused_read) == XRT_MANAGED_OK && !conflict);
     CHECK(refused_read.outcome == XRT_TCP_READ_INVALID && !refused_read.count &&
@@ -170,12 +171,12 @@ static void read_tcp_loopback(void *context) {
         CHECK(untouched.outcome == XRT_TCP_READ_CLOSED && untouched.count == 100 &&
             !memcmp(probe->bytes, read_sentinel, sizeof(probe->bytes)));
         CHECK(xrt_connect_socket_borrow(probe->connection, &borrowed) && borrowed == probe->descriptor);
-        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, deadline) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OK);
     }
-    CHECK(xrt_sched_spawn(scheduler, start_tcp_reader, probe, 0, NULL, 0, &probe->consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_tcp_reader, probe, 0, NULL, 0, &probe->consumer) == XRT_MANAGED_OK);
     XrtTaskHandle controller = NULL;
     if (probe->mode != READ_DEADLINE)
-        CHECK(xrt_sched_spawn(scheduler, start_read_control, probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_read_control, probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
 
     CHECK(xrt_sched_await(scheduler, probe->consumer, &ready) == XRT_MANAGED_OK && !probe->operation);
     CHECK(xrt_sched_release(scheduler, probe->consumer) == XRT_MANAGED_OK);
@@ -204,7 +205,7 @@ static void read_tcp_loopback(void *context) {
             total += bytes;
             if (probe->result.outcome == XRT_TCP_READ_EOF) break;
             CHECK(probe->result.outcome == XRT_TCP_READ_BYTES && bytes);
-            CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, deadline) == XRT_MANAGED_OK);
+            CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OK);
             XrtTaskResult wake = {0};
             for (XrtTaskHandle wait; (wait = xrt_tcp_read_step(probe->operation, probe->bytes, sizeof(probe->bytes), wake, 1));)
                 CHECK(xrt_sched_await(scheduler, wait, &wake) == XRT_MANAGED_OK);
@@ -217,7 +218,7 @@ static void read_tcp_loopback(void *context) {
     else CHECK(xrt_connect_socket_borrow(probe->connection, &borrowed) && borrowed == probe->descriptor);
     if (probe->mode == READ_DATA) {
         /* EOF has settled, but its result has not left the pending read. */
-        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, 0) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_read_step(probe->operation, probe->bytes, sizeof(probe->bytes), (XrtTaskResult){0}, 1));
         xrt_net_conn_close(probe->connection, 1);
         CHECK(xrt_tcp_read_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
@@ -226,13 +227,13 @@ static void read_tcp_loopback(void *context) {
         CHECK(code == 2);
     }
     if (probe->mode == READ_LOCAL_SHUT) {
-        CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,0) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, billing) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_read_step(probe->operation,probe->bytes,sizeof(probe->bytes),(XrtTaskResult){0},1));
         CHECK(xrt_tcp_read_finish(&probe->operation,&probe->result) == XRT_MANAGED_OK &&
             probe->result.outcome == XRT_TCP_READ_CLOSED && !probe->result.count);
         XrtTcpWrite *writer = NULL;
         XrtTcpWriteResult written = {0};
-        CHECK(xrt_tcp_write_begin(&writer,poller,probe->connection,1,0) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_write_begin(&writer, poller, probe->connection, 1, billing) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_write_step(writer,read_payload,1,(XrtTaskResult){0},1));
         CHECK(xrt_tcp_write_finish(&writer,&written) == XRT_MANAGED_OK && written.written == 1 && written.code == XR_NETERR_NONE);
         uint8_t marker;
@@ -263,7 +264,7 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
         atomic_init(&probe.armed, false);
         XrtValueRoot values = {0};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded_owned(locations, &failure, read_tcp_loopback, &probe, &values) == XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded_with(locations, &failure, read_tcp_loopback, &probe, &values) == XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&values) && !probe.operation);
         CHECK(xr_closesocket(probe.listener) == 0);
     }

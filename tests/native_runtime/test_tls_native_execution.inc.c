@@ -72,9 +72,7 @@ static XrtTaskStep control_tls_read(void *context, XrtTaskResult wake) {
     if (!atomic_load_explicit(&probe->armed, memory_order_acquire))
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=control_tls_read,.frame=probe,
             .drop_frame=drop_tls_read,.wait_source=1};
-    if (!strcmp(probe->mode, "managed-async-close")) xrt_tls_read_task_request_close(&probe->operation);
-    else if (!strcmp(probe->mode, "managed-async-alias-close"))
-        xrt_net_conn_close(probe->operation.connection, 1);
+    if (!strcmp(probe->mode, "managed-async-close")) xrt_net_conn_close(probe->operation.connection, 1);
     else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
@@ -134,11 +132,11 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, XrtB
     atomic_init(&probe.armed, false);
     memcpy(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes));
     const bool timeout = !strcmp(mode, "managed-async-timeout");
-    const bool alias_close = !strcmp(mode, "managed-async-alias-close");
+    const bool closes = !strcmp(mode, "managed-async-close");
     const bool fail_registration = !strcmp(mode, "managed-async-register-oom");
     uint64_t deadline = operation_deadline();
     if (timeout) deadline = xr_time_monotonic_ms() + 350;
-    if (alias_close) deadline = UINT64_MAX;
+    if (closes) deadline = UINT64_MAX;
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, sizeof(probe.bytes), deadline) == XRT_MANAGED_OK);
     check_busy_tls_read(poller, owner);
     if (!strcmp(mode, "managed-async-abandon-read")) {
@@ -148,12 +146,11 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, XrtB
         return;
     }
     XrtScheduler *scheduler = xrt_execution_tasks();
-    CHECK(xrt_sched_spawn(scheduler, start_tls_read, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_tls_read, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
     const bool replies = tls_read_peer_replies(mode);
-    const bool close_requested = !strcmp(mode, "managed-async-close");
     XrtTaskHandle controller = NULL;
     if (!replies && !timeout && !fail_registration)
-        CHECK(xrt_sched_spawn(scheduler, start_tls_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_tls_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, probe.consumer, &result) == XRT_MANAGED_OK);
     CHECK(atomic_load_explicit(&probe.armed, memory_order_acquire) == !fail_registration);
@@ -162,39 +159,38 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, XrtB
         CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_READ);
         check_reused_tls_read(&probe, poller, owner, scheduler);
         CHECK(xrt_billing_finalizer_count(billing) == 1);
-        xrt_tls_read_task_request_close(&probe.operation);
+        xrt_net_conn_close(owner, 1);
     } else {
         CHECK(!probe.result.count && !memcmp(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes)));
         if (!strcmp(mode, "managed-async-eof")) {
             CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_EOF);
             CHECK(xrt_billing_finalizer_count(billing) == 1);
-            xrt_tls_read_task_request_close(&probe.operation);
+            xrt_net_conn_close(owner, 1);
         } else if (!strcmp(mode, "managed-async-truncated")) {
             CHECK(result.kind == XRT_TASK_VALUE && (status == XR_OS_TLS_PROTOCOL || status == XR_OS_TLS_IO));
         } else if (timeout) {
             CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_TIMEOUT && xr_time_monotonic_ms() >= deadline);
         } else if (fail_registration) {
             CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_OOM);
-        } else if (alias_close) {
+        } else if (closes) {
             CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_CLOSED);
             CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK);
             CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
         } else {
             CHECK(status == XR_OS_TLS_CANCELLED);
-            CHECK(result.kind == (close_requested ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
-            if (!close_requested) CHECK(result.source_id == 1 && probe.result.cancellation.source_id == 1);
+            CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1 &&
+                probe.result.cancellation.source_id == 1);
             CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK);
             CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
         }
     }
-    CHECK(xrt_tls_stream_poll_socket(probe.operation.stream) == XR_INVALID_SOCKET);
-    CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_sched_release(scheduler, probe.consumer) == XRT_MANAGED_OK);
     xrt_tls_read_task_drop(&probe.operation);
-    if (alias_close || fail_registration) check_closed_tls_read(poller, owner, deadline);
+    CHECK(!xrt_billing_finalizer_count(billing));
+    if (closes || fail_registration) check_closed_tls_read(poller, owner, deadline);
 }
 
-typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CLOSE_HANDSHAKE_ALIAS, CANCEL_HANDSHAKE } TlsHandshakeAction;
+typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CANCEL_HANDSHAKE } TlsHandshakeAction;
 
 typedef struct TlsHandshakeProbe {
     XrtTlsHandshakeTask operation;
@@ -230,6 +226,19 @@ static XrtTaskStep resume_tls_handshake(void *context, XrtTaskResult wake) {
     return (XrtTaskStep){.result={.value=outcome}};
 }
 
+/* A blocking handshake: one step, and the end of the preparation after the last one. */
+static XrOsTlsStatus step_tls_connect(XrtTlsConnect *pending) {
+    XrOsTlsStatus status = xrt_tls_connect_advance(pending);
+    if (waiting(status)) return status;
+    if (status == XR_OS_TLS_CONNECTED) {
+        const XrtManagedStatus published = xrt_tls_connect_publish(pending);
+        CHECK(published == XRT_MANAGED_OK || published == XRT_MANAGED_CLOSED);
+        if (published == XRT_MANAGED_CLOSED) status = XR_OS_TLS_CANCELLED;
+    }
+    xrt_tls_connect_fail(pending, status);
+    return status;
+}
+
 static XrtTaskStep start_tls_handshake(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     CHECK(!count);
@@ -246,8 +255,7 @@ static XrtTaskStep control_tls_handshake(void *context, XrtTaskResult wake) {
     XrtManagedHeader *secure = NULL;
     CHECK(!xrt_connect_socket_borrow(probe->connection, &forbidden));
     CHECK(xrt_connect_secure_acquire(probe->connection, &secure) == XRT_MANAGED_CLOSED && !secure);
-    if (probe->action == CLOSE_HANDSHAKE) CHECK(xrt_tls_handshake_task_request_close(&probe->operation));
-    else if (probe->action == CLOSE_HANDSHAKE_ALIAS) {
+    if (probe->action == CLOSE_HANDSHAKE) {
         xrt_net_conn_close(probe->connection, 1);
         xrt_net_conn_close(probe->connection, 1);
     } else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
@@ -267,10 +275,10 @@ static XrOsTlsStatus consume_tls_handshake(XrtNetPoller *poller, XrtTlsConnect *
     XrtScheduler *scheduler = xrt_execution_tasks();
     CHECK(xrt_tls_handshake_task_adopt(&probe.operation, poller, pending) == XRT_MANAGED_OK);
     CHECK(!pending->stream && !pending->upgrade.connection);
-    CHECK(xrt_sched_spawn(scheduler, start_tls_handshake, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_tls_handshake, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
     XrtTaskHandle controller = NULL;
     if (action != KEEP_HANDSHAKE)
-        CHECK(xrt_sched_spawn(scheduler, start_tls_handshake_control, &probe, 0, NULL, 0, &controller) ==
+        CHECK(sched_spawn(scheduler, start_tls_handshake_control, &probe, 0, NULL, 0, &controller) ==
             XRT_MANAGED_OK);
     XrtManagedStatus managed;
     XrOsTlsStatus outcome;
@@ -383,7 +391,7 @@ static void managed_execution(void *userdata) {
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 4, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 4, &frame) == XRT_MANAGED_OK);
     XrOsTlsClientContextOptions policy = {.ca_file="missing.pem"};
     XrOsTlsStatus tls_status = XR_OS_TLS_INVALID;
     XrtManagedHeader *owner = NULL, *policy_owner = NULL;
@@ -400,14 +408,13 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_borrow(frame, 2, &policy_owner) == XRT_MANAGED_OK && policy_owner);
     CHECK(xrt_managed_retain(policy_owner));
     XrtManagedHeader *alias = policy_owner;
-    CHECK(xrt_managed_slot_adopt(frame, 3, &alias) == XRT_MANAGED_OK && !alias);
+    CHECK(xrt_managed_slot_replace(frame, 3, &alias) == XRT_MANAGED_OK && !alias);
 
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (!probe->ordinary_workers) scheduler->requested_workers = 1;
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     owner = open_connection(frame, 0, connection, probe->port);
-    XrOsConnectStatus tcp;
-    CHECK(xrt_connect_socket_status(owner, &tcp) && tcp == XR_OS_CONNECT_OK);
+    CHECK(xrt_net_conn_last_code(owner, 1) == XR_NETERR_NONE);
     CHECK(xrt_managed_retain(owner));
     CHECK(xrt_billing_finalizer_count(billing) == 2);
     const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
@@ -441,7 +448,7 @@ static void managed_execution(void *userdata) {
         xrt_net_conn_close(owner, 1);
     if (poller) tls_status = consume_tls_handshake(poller, &pending, KEEP_HANDSHAKE, NULL);
     else do {
-        CHECK(xrt_tls_connect_step(&pending, &tls_status) == XRT_MANAGED_OK);
+        tls_status = step_tls_connect(&pending);
         if (waiting(tls_status)) wait_ready(xrt_tls_connect_poll_socket(&pending), tls_status, deadline);
     } while (waiting(tls_status));
     CHECK(!pending.upgrade.connection && !pending.stream);
@@ -494,7 +501,7 @@ static void run_managed(uint16_t port, const char *host, const char *ca, const c
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     XrtValueRoot values = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, managed_execution, &probe, &values) ==
+    CHECK(run_embedded_with(locations, &failure, managed_execution, &probe, &values) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values));
     xrt_locations_release(locations);

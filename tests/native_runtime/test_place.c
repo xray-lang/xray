@@ -8,6 +8,7 @@
  */
 #include "runtime/native/xnative_place.h"
 #include "base/xmalloc.h"
+#include "runtime_entries.h"
 #include <limits.h>
 #include <stdalign.h>
 #include <stdio.h>
@@ -84,7 +85,7 @@ static void fixture_init_slots(Fixture *fixture, size_t slots) {
     OK(xrt_runtime_type_plan_new(fixture->billing, &spec, &fixture->plan));
     OK(xrt_managed_ops_bind(fixture->billing, fixture->plan, &fixture->ops));
     OK(xrt_managed_root_new(fixture->billing, &fixture->root));
-    OK(xrt_managed_frame_enter(fixture->root, slots, &fixture->frame));
+    OK(frame_enter(fixture->root, slots, &fixture->frame));
 }
 static void fixture_init(Fixture *fixture) { fixture_init_slots(fixture, 16); }
 static XrtPlace slot(Fixture *fixture, size_t index) { return (XrtPlace){fixture->frame, index, NULL, XRT_PLACE_NONNULL}; }
@@ -143,7 +144,7 @@ static void root_transfers(void) {
     OK(xrt_place_copy_replace(nullable_to, nullable, NULL));
     borrowed = one; OK(xrt_place_borrow(nullable_to, &borrowed)); CHECK(!borrowed);
     size_t allocations = atomic_load(&fixture.audit.allocations);
-    xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_place_copy_replace(slot(&fixture, 3), slot(&fixture, 2), NULL));
     OK(xrt_place_move_replace(slot(&fixture, 4), slot(&fixture, 3), NULL));
     CHECK(atomic_load(&fixture.audit.allocations) == allocations);
@@ -173,7 +174,7 @@ static void frame_move_transfers(void) {
         xr_signed_rc_read(&one->references)==1 && atomic_load(&fixture.audit.retired)==1);
     XrtManagedHeader *three=make(&fixture,3,3);
     size_t allocations=atomic_load(&fixture.audit.allocations);
-    xrt_billing_owner_fail_after(fixture.billing,0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing,0);
     xrt_managed_home_store(owner_field(&fixture,4), xrt_managed_home_take(owner_field(&fixture,2)));
     CHECK(*owner_field(&fixture,4)==one && !*owner_field(&fixture,2) &&
         *owner_field(&fixture,3)==three && xr_signed_rc_read(&one->references)==1 &&
@@ -333,7 +334,7 @@ static void edge_guards_and_retirement(void) {
     fixture.audit.observed_other = &outside; fixture.audit.expected_other = two;
     fixture.audit.watch = true;
     size_t allocations = atomic_load(&fixture.audit.allocations);
-    xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_place_edge_transfer(edges, 2, NULL));
     fixture.audit.watch = false;
     CHECK(atomic_load(&fixture.audit.retired) == 2 && atomic_load(&fixture.audit.allocations) == allocations);
@@ -434,7 +435,7 @@ static void duplicate_copy_publication(void) {
     fixture.audit.byte_count = 2; fixture.audit.observed_publications = &bytes.calls;
     fixture.audit.watch = true;
     size_t allocations = atomic_load(&fixture.audit.allocations);
-    xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_place_edge_transfer(edges, 2, &publication));
     fixture.audit.watch = false;
     CHECK(*owner_field(&fixture, 0) == one && *owner_field(&fixture, 1) == one && *owner_field(&fixture, 2) == one);
@@ -463,7 +464,7 @@ static void copy_overflow_rollback(void) {
     XrtPlacePublication publication = {publish_bytes, &bytes};
     size_t allocations = atomic_load(&fixture.audit.allocations);
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
-    xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
     const int32_t limits[] = {INT32_MAX, INT32_MAX - 1, -INT32_MAX, -INT32_MAX + 1};
     for (size_t i = 0; i < sizeof(limits) / sizeof(*limits); ++i) {
         atomic_store(&one->references, limits[i]);
@@ -536,7 +537,7 @@ static void external_edge_copies(void) {
     CHECK(xrt_place_edge_transfer(edges, 2, NULL) == XRT_MANAGED_CLOSED);
     guard.readable = true;
     size_t calls = guard.calls, allocations = atomic_load(&fixture.audit.allocations);
-    xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_place_edge_transfer(edges, 2, NULL));
     CHECK(guard.calls == calls + 2 && outside == one && !busy && xr_signed_rc_read(&one->references) == 3);
     CHECK(*owner_field(&fixture, 1) == one && *owner_field(&fixture, 2) == one);

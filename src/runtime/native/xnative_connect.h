@@ -38,8 +38,6 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, xr_socket_t *de
 typedef struct XrtConnectDeadlines {
     uint64_t read_ms, write_ms;
 } XrtConnectDeadlines;
-XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, XrtConnectDeadlines *);
-XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, XrOsConnectStatus *);
 XR_FUNC void xrt_connect_socket_record_invalid(const XrtManagedHeader *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
@@ -92,11 +90,7 @@ typedef struct XrtTcpReadResult {
     XrtTaskResult cancellation;
 } XrtTcpReadResult;
 
-/* This operation keeps the authentic transport until finish or drop. The
- * caller's exclusively owned scratch span is used only during one recv, and
- * no destination pointer is retained by the task or readiness owner. */
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *, uint64_t absolute_deadline);
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *, uint64_t absolute_deadline, XrtBillingOwner *actor);
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *, XrtBillingOwner *actor);
 XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *, uint8_t *scratch, size_t capacity,
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **, XrtTcpReadResult *);
@@ -110,10 +104,8 @@ typedef struct XrtTcpWriteResult {
     XrtTaskResult cancellation;
 } XrtTcpWriteResult;
 
-/* The caller keeps the same byte contents and length live for every step.
- * The task owns the socket but keeps no caller or byte pointer when parked. */
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *, size_t length, uint64_t absolute_deadline);
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *, size_t length, uint64_t absolute_deadline, XrtBillingOwner *actor);
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *, size_t length,
+    XrtBillingOwner *actor);
 XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, size_t length,
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);

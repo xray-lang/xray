@@ -375,8 +375,6 @@ typedef struct XrtBatchRequest {
 XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, XrtBatchRequest *);
 /* How many lanes a batch with this worker count may have. */
 XR_FUNC int64_t xrt_sched_lanes(XrtScheduler *, int64_t requested);
-XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see
  * it; a closed scope or one of another scheduler fails with ARGUMENT. name
  * is the worker's static name for diagnostics, NULL with length 0 when it

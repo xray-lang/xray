@@ -113,14 +113,14 @@ static int string_format_write(void *context, const void *bytes, size_t count) {
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix, XrtManagedHeader **empty) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, XrtManagedHeader **empty) {
     XRT_PROVEN(types && types->string, "formatting receives bound backing types");
     StringFormatBuffer buffer = {0};
     XrValueFormatSink sink = {&buffer, string_format_write};
     /* Readers only see admitted values and nesting past the display depth
      * prints an ellipsis, so measuring fails only when the length overflows. */
-    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0)) {
+    if (!xr_value_format_value(reader, root, sink, 0)) {
         XRT_PROVEN(buffer.overflow, "measuring an admitted value fails only by overflow");
         return XRT_MANAGED_OVERFLOW;
     }
@@ -133,8 +133,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "format pending storage covers the measured text");
     buffer = (StringFormatBuffer){.bytes = string->bytes, .capacity = length};
-    bool written = (!prefix || xr_value_format_text(sink, prefix)) && xr_value_format_value(reader, root, sink, 0) &&
-        buffer.length == length;
+    bool written = xr_value_format_value(reader, root, sink, 0) && buffer.length == length;
     XRT_PROVEN(written, "a stable value writes exactly its measured text");
     (void)written;
     XrUtf8ScanResult scan = xr_utf8_core_scan_strict((const uint8_t *)string->bytes, length);
@@ -143,9 +142,4 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(
     string->length = length;
     string->runes = scan.rune_count;
     return xrt_string_backing_publish(&pending, empty);
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, XrtManagedHeader **empty) {
-    return xrt_string_backing_format_prefixed_create(types, reader, root, NULL, empty);
 }

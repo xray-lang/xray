@@ -89,7 +89,6 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *, uint32_t slot,
     const void *value, XrtModuleRef **);
 XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *);
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, const void *value);
-XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);
 /* A worker may test immutable reference readiness while the owner initializes
  * other bindings. A successful check acquires the member. Mutable
  * references remain exclusive to the state owner. */

@@ -18,6 +18,7 @@
 #include "shared/xnet_error.h"
 #include "xray_native_values.h"
 #include "slot_support.h"
+#include "runtime_entries.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -643,7 +644,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         XrtManagedHeader *sentinel = NULL;
         CHECK(xrt_connect_socket_prepare(batch->connection, &sentinel) == XRT_MANAGED_OK);
         probe->sentinel = sentinel;
-        CHECK(xrt_managed_slot_adopt(probe->frame, 0, &sentinel) == XRT_MANAGED_OK && !sentinel);
+        CHECK(xrt_managed_slot_replace(probe->frame, 0, &sentinel) == XRT_MANAGED_OK && !sentinel);
         ((XrtHostNullableOwner *)accept_task_row(probe->frame))->present = 1;
     }
     if (probe == batch->tasks) {
@@ -758,7 +759,7 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6, 
         AcceptTaskProbe *probe = &batch.tasks[i];
         probe->batch = &batch;
         probe->mode = mode == ACCEPT_TASK_CANCEL && i ? ACCEPT_TASK_CLOSE : mode;
-        CHECK(xrt_sched_spawn(batch.scheduler, accept_task_begin, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(batch.scheduler, accept_task_begin, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
     }
     xr_thread_t controller = {0};
     bool control = mode == ACCEPT_TASK_PEER || mode == ACCEPT_TASK_CANCEL;
@@ -880,7 +881,7 @@ static void published_resources_stay_in_execution(void *context) {
     CHECK(xrt_managed_publish(billing, resources.connection) == XRT_MANAGED_OK);
     XrtValueRoot other = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
+    CHECK(run_embedded_with(locations, &failure, reject_foreign_net_input, &resources,
         &other) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&other));
     CHECK(resources.other_bytes && resources.other_bytes->ops->billing != billing);
     CHECK(xrt_connect_io_billing(resources.connection, billing));
@@ -889,7 +890,7 @@ static void published_resources_stay_in_execution(void *context) {
     resources.shared_billing = true;
     XrtValueRoot shared = {0};
     CHECK(xrt_native_values_prepare_shared_billing(&shared, billing) == XRT_MANAGED_OK);
-    CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
+    CHECK(run_embedded_with(locations, &failure, reject_foreign_net_input, &resources,
         &shared) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&shared));
     CHECK(xrt_billing_finalizer_count(billing) == 2);
 
@@ -931,12 +932,12 @@ XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
     (void)xrt_value_root_bind(previous);
     XrtValueRoot resources = {0};
     XrtExecutionFailure outer = {0};
-    CHECK(xrt_run_embedded_owned(locations, &outer, published_resources_stay_in_execution, (void *)locations,
+    CHECK(run_embedded_with(locations, &outer, published_resources_stay_in_execution, (void *)locations,
         &resources) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&resources));
     for (uint8_t workers = 1; workers <= 2; ++workers) {
         XrtExecutionFailure failure = {0};
         XrtValueRoot values = {0};
-        CHECK(xrt_run_embedded_owned(locations, &failure, accept_published_alias, &workers, &values) ==
+        CHECK(run_embedded_with(locations, &failure, accept_published_alias, &workers, &values) ==
             XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&values));
     }
@@ -952,8 +953,8 @@ XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {
     for (unsigned stop_at = 0; stop_at <= 1; ++stop_at)
         listener_run_probe(locations, stop_at);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, accept_run, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, accept_run, NULL) == XRT_EXECUTION_COMPLETED);
     XrtValueRoot values = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, accept_scheduler_run, NULL, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, accept_scheduler_run, NULL, &values) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values));
 }

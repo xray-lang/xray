@@ -27,6 +27,7 @@ XR_FUNC uint64_t observed_cpu(void);
 XR_FUNC uint64_t observed_monotonic(void);
 XR_FUNC bool observed_offset(int64_t seconds, int64_t *offset);
 #include "runtime/native/xnative_execution.c"
+#include "runtime_entries.h"
 #undef xr_time_realtime_ns
 #undef xr_time_process_cpu_ns
 #undef xr_time_monotonic_ns
@@ -85,7 +86,7 @@ static void embedded(void) {
     for (uint32_t kind=1; kind<=3; ++kind) {
         ClockCall call = {.kind=kind, .source=1};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
         CHECK(call.after && call.result == (int64_t)readings[kind-1]);
         for (uint32_t attack=0; attack<2; ++attack) {
             if (kind == 2 && !attack) continue; // CPU zero is a real successful reading.
@@ -97,9 +98,9 @@ static void embedded(void) {
             int length = snprintf(expected, sizeof(expected), "xray: host clock %s %s at clock.xr:7:9-7:12\n",
                 clock, attack ? "out of range" : "read failed");
             CHECK(length > 0 && (size_t)length < sizeof(expected));
-            VM_FATAL(xrt_run_embedded(owner, &failure, invoke, &call), expected);
+            VM_FATAL(run_embedded(owner, &failure, invoke, &call), expected);
             readings[kind-1] = saved;
-            CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
+            CHECK(run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
             CHECK(call.after);
         }
     }
@@ -114,7 +115,7 @@ static void embedded_offset(void) {
         CHECK(xr_time_utc_offset_at(timestamps[i], &expected));
         ClockCall call = {.kind=4, .source=1, .result=INT64_MIN, .seconds=timestamps[i]};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
         CHECK(call.after && call.result == expected && last_seconds == timestamps[i]);
     }
     int64_t untouched = 91;
@@ -122,11 +123,11 @@ static void embedded_offset(void) {
     ClockCall call = {.kind=4, .source=1, .result=91, .seconds=INT64_MAX};
     XrtExecutionFailure failure = {0};
     expect_range = true;
-    VM_FATAL(xrt_run_embedded(owner, &failure, invoke, &call),
+    VM_FATAL(run_embedded(owner, &failure, invoke, &call),
         VM_OUT_OF_RANGE);
     expect_range = false;
     call.seconds = 1700000000;
-    CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED && call.after);
+    CHECK(run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED && call.after);
     xrt_locations_release(owner);
 }
 static void nested_root(void *opaque) {
@@ -136,17 +137,17 @@ static void nested_root(void *opaque) {
     ClockCall call = {.kind=3, .source=1};
     readings[2] = 0;
     CHECK(xrt_locations_count(outer) == 2);
-    (void)xrt_run_embedded(inner, &failure, invoke, &call);
+    (void)run_embedded(inner, &failure, invoke, &call);
     exit(2);
 }
 static void nested(void) {
     XrtLocationOwner *owner = NULL;
     XrtExecutionFailure failure = {0};
     CHECK(xrt_locations_create(points, 2, &owner) == XRT_LOCATION_OK);
-    VM_FATAL(xrt_run_embedded(owner, &failure, nested_root, owner),
+    VM_FATAL(run_embedded(owner, &failure, nested_root, owner),
         "xray: host clock monotonic read failed at clock.xr:7:9-7:12\n");
     ClockCall call = {.kind=3, .source=2};
-    CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
     CHECK(call.after && call.result == 2000000);
     xrt_locations_release(owner);
 }

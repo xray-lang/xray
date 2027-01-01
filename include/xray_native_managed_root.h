@@ -46,10 +46,7 @@ typedef struct XrtManagedFrameLocations {
  * One executor mutates a Root; concurrent use is unsupported. Cleanup
  * callbacks must return normally and never use the Root they retire from. */
 XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *, XrtManagedRoot **);
-XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *);
 XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **);
-XRAY_API XrtManagedStatus xrt_managed_frame_enter(XrtManagedRoot *, size_t slots,
-    XrtManagedFrame **);
 /* An inline value whose owners only its value plan can find, such as a sum
  * whose variants own different things. A slot holds one pointer, so such a
  * value cannot live in slots; the Frame keeps the plan beside the bytes. */

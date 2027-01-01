@@ -7,6 +7,7 @@
  * test_managed_kernel.c - Dynamic allocator, schema and physical-owner retirement
  */
 #include "runtime/native/xnative_managed.h"
+#include "runtime/native/xnative_managed_root.h"
 #include "xray_native_managed_root.h"
 #include "base/xmalloc.h"
 #include "os/os_thread.h"
@@ -110,7 +111,7 @@ static void default_payload_callback(XrtManagedHeader *value, void *context) {
     ++default_callbacks;
     if (payload->length == 1) {
         XrtBillingStats stats = xrt_billing_owner_stats(default_owner_borrow);
-        CHECK(default_callbacks == 2 && stats.closed);
+        CHECK(default_callbacks == 2);
         CHECK(stats.bytes == default_baseline.bytes + sizeof(Payload) + 129 &&
             stats.blocks == default_baseline.blocks + 1);
         default_owner_borrow = NULL;
@@ -140,10 +141,9 @@ static void default_provider_retirement(void) {
     OK(xrt_managed_commit(&parent, &root));
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
-    xrt_billing_owner_close(owner);
     default_owner_borrow = owner;
     xrt_billing_owner_drop(owner);
-    CHECK(!default_callbacks && xrt_billing_owner_stats(default_owner_borrow).closed);
+    CHECK(!default_callbacks);
     xrt_managed_drop(root);
     CHECK(default_callbacks == 2 && !default_owner_borrow);
 }
@@ -174,11 +174,9 @@ static void dynamic_retirement(void) {
     CHECK(((Payload *)root)->capacity == 129);
     xrt_managed_ops_drop(a); xrt_managed_ops_drop(b);
     xrt_runtime_type_plan_drop(plan);
-    xrt_billing_owner_close(left); xrt_billing_owner_close(right);
     xrt_billing_owner_drop(left); xrt_billing_owner_drop(right);
     provider_drop(provider);
     CHECK(!atomic_load(&audit.finalized) && atomic_load(&audit.callbacks) == 0);
-    CHECK(xrt_billing_owner_stats(left).closed && xrt_billing_owner_stats(right).closed);
     xr_thread_t retire;
     CHECK(xr_thread_create(&retire, retire_worker, root));
     CHECK(xr_thread_join(retire, NULL) == 0);
@@ -228,9 +226,7 @@ static void failure_atomicity(void) {
     xrt_managed_abort(&pending);
     CHECK(!pending.value && xrt_billing_owner_stats(owner).bytes == baseline.bytes);
     OK(xrt_managed_prepare(ops, sizeof(Payload) + 2, &pending));
-    xrt_billing_owner_close(owner);
     OK(xrt_managed_commit(&pending, &result));
-    CHECK(xrt_managed_prepare(ops, sizeof(Payload), &pending) == XRT_MANAGED_CLOSED && !pending.value);
     xrt_managed_drop(result);
     xrt_managed_ops_drop(ops); xrt_runtime_type_plan_drop(plan);
     xrt_billing_owner_drop(owner); provider_drop(provider);
@@ -324,7 +320,6 @@ static void deep_chain_retirement(void) {
         xrt_billing_owner_stats(owner).bytes == baseline.bytes + count * sizeof(Node));
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
-    xrt_billing_owner_close(owner);
     xrt_billing_owner_drop(owner);
     puts("built and verified 100000 single-owner nodes");
     CHECK(fflush(stdout) == 0);
@@ -369,7 +364,7 @@ static void retirement_callback(XrtManagedHeader *value, void *context) {
     }
     if (value == audit->shared) audit->shared = NULL;
     XrtBillingStats stats = xrt_billing_owner_stats(audit->owner);
-    CHECK(stats.closed && !stats.fail_after && stats.allocations == audit->allocations);
+    CHECK(!stats.fail_after && stats.allocations == audit->allocations);
     CHECK(atomic_load(&audit->provider.allocation_calls) == audit->provider_allocations);
     CHECK(stats.bytes == audit->metadata.bytes + audit->bytes &&
         stats.blocks == audit->metadata.blocks + audit->blocks);
@@ -418,7 +413,6 @@ static void retirement_begin(RetirementAudit *audit, size_t count) {
     CHECK(audit->blocks == count && stats.allocations == audit->metadata.allocations + count);
     xrt_billing_owner_fail_after(audit->owner, 0);
     atomic_store(&audit->provider.fail_after, 0);
-    xrt_billing_owner_close(audit->owner);
 }
 
 /* Two different parents consume the shared leaf's two real references. The
@@ -551,7 +545,7 @@ static void tail_callback(XrtManagedHeader *header, void *context) {
     size_t bytes = sizeof(*provider), blocks = 1;
     for (size_t i = 0; i < 2; ++i) if (audit->owners[i]) {
         XrtBillingStats stats = xrt_billing_owner_stats(audit->owners[i]);
-        CHECK(stats.closed && !stats.fail_after && stats.allocations == audit->allocations[i]);
+        CHECK(!stats.fail_after && stats.allocations == audit->allocations[i]);
         CHECK(stats.bytes == audit->metadata[i].bytes + audit->bytes[i] &&
             stats.blocks == audit->metadata[i].blocks + audit->blocks[i]);
         bytes += stats.bytes; blocks += stats.blocks;
@@ -604,7 +598,6 @@ static void tail_begin(TailAudit *audit, size_t count) {
         CHECK(stats.allocations == audit->metadata[i].allocations + audit->blocks[i]);
         blocks += audit->blocks[i];
         xrt_billing_owner_fail_after(audit->owners[i], 0);
-        xrt_billing_owner_close(audit->owners[i]);
     }
     CHECK(blocks == count);
     audit->provider_allocations = atomic_load(&audit->provider.allocation_calls);
@@ -1040,7 +1033,7 @@ static void published_value_counts(void) {
     xrt_managed_ops_drop(leaf_ops);
     xrt_runtime_type_plan_drop(leaf_plan);
     xrt_managed_metadata_free(owner, metadata, 91);
-    OK(xrt_managed_root_drain(root));
+    OK(xrt_managed_frame_unwind(root, NULL));
     xrt_managed_drop((XrtManagedHeader *)root);
     xrt_billing_owner_drop(owner);
 }

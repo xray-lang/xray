@@ -1694,13 +1694,6 @@ XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint3
     native_status_failure(status, source_id);
     return made;
 }
-XRAY_API bool xrt_native_map_get(const XrtManagedHeader *map, const XrtStringBacking *key,
-    int64_t *value, uint32_t source_id) {
-    bool found = false;
-    XrtManagedStatus status = xrt_map_backing_get((const XrtMapBacking *)map, key, value, &found);
-    native_status_failure(status, source_id);
-    return found;
-}
 XRAY_API XrtManagedHeader *xrt_native_map_project(const XrtManagedHeader *map,
     XrtMapProjection projection, uint32_t source_id) {
     XRT_PROVEN(map && (projection == XRT_MAP_KEYS || projection == XRT_MAP_VALUES || projection == XRT_MAP_DISPLAY),
@@ -1722,12 +1715,6 @@ XRAY_API XrtManagedHeader *xrt_native_map_project(const XrtManagedHeader *map,
 }
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *text) {
     return xrt_string_backing_hash(text);
-}
-XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *map, const XrtStringBacking *key, uint32_t source_id) {
-    int64_t value = 0;
-    if (!xrt_native_map_get(map, key, &value, source_id))
-        xrt_fatal_typed(xrt_exec_current(), 431, source_id);
-    return value;
 }
 XRAY_API void xrt_native_map_update_place(XrtPlace binding,
     const XrtMapUpdate *update, bool *removed, uint32_t source_id) {

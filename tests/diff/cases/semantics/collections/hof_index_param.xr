@@ -8,7 +8,7 @@
 // as a FATAL abort, and the AOT callback reads the index as null.
 //
 // The one-argument form must keep working: it is what the fewer-parameter
-// tolerance in xr_type_assignable exists to admit, and the fix is expected to
+// tolerance for callbacks exists to admit, and the fix is expected to
 // make that tolerance explicit (min_params) rather than implicit.
 //
 // forEach uses a block body so this case does not also depend on D1.

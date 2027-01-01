@@ -69,7 +69,7 @@ static void task_array_owners(void *context) {
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtScheduler *s=xrt_execution_tasks();
     XrtManagedFrame *frame=NULL;
-    CHECK(xrt_managed_frame_enter(root,4,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(root,4,&frame)==XRT_MANAGED_OK);
     XrtPlace binding={.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     XrtPlace snapshot={.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL};
     int64_t arg=42;
@@ -114,7 +114,7 @@ static void task_array_owners(void *context) {
     CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK);
     CHECK(task_array_length(grown)==5 && task_array_length(old)==2);
     XrtTaskHandle last=read_task_array(grown,4);
-    CHECK(xrt_native_task_await(last,1).value==7);
+    CHECK(task_await(last,1).value==7);
     xrt_native_task_release(last,1);
     /* Grow again with an item already owned by multiple transferred rows. */
     for (size_t i=0;i<4;++i) CHECK(push_task(binding,id) == XRT_MANAGED_OK);
@@ -126,9 +126,9 @@ static void task_array_owners(void *context) {
     XrtTaskHandle a=read_task_array(old,1), b=read_task_array(grown,3);
     xrt_native_task_release(id,1);
     CHECK(xrt_managed_slot_drop(frame,0)==XRT_MANAGED_OK && xrt_managed_slot_drop(frame,1)==XRT_MANAGED_OK);
-    CHECK(a==b && xrt_native_task_await(a,1).value==42);
+    CHECK(a==b && task_await(a,1).value==42);
     xrt_native_task_release(a,1);
-    CHECK(xrt_native_task_await(b,1).value==42);
+    CHECK(task_await(b,1).value==42);
     xrt_native_task_release(b,1);
     CHECK(!xrt_sched_live(s));
     id=xrt_native_task_spawn_status(scalar,&arg,1,1,NULL,0);
@@ -144,9 +144,9 @@ static void task_array_owners(void *context) {
 static void task_array_deaths(const XrtLocationOwner *locations) {
     XrtExecutionFailure failure = {0};
     XrtManagedHeader *survivor = NULL;
-    VM_FATAL_ARG(xrt_run_embedded(locations, &failure, task_array_owners, &survivor),
+    VM_FATAL_ARG(run_embedded(locations, &failure, task_array_owners, &survivor),
         VM_VALUE_FAILURE(6,"task.xr:4:2"), "lower");
-    VM_FATAL_ARG(xrt_run_embedded(locations, &failure, task_array_owners, &survivor),
+    VM_FATAL_ARG(run_embedded(locations, &failure, task_array_owners, &survivor),
         VM_VALUE_FAILURE(6,"task.xr:4:2"), "upper");
 }
 
@@ -159,11 +159,11 @@ static void task_array_publication(void *context) {
     TaskArrayPublication *test = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     int64_t value = 45;
     XrtTaskHandle task = xrt_native_task_spawn_status(scalar, &value, 1, 1, NULL, 0);
     slot_keep(frame, 0, make_task_array(TASKS_I64, &task, 1));
-    CHECK(xrt_native_task_await(task, 1).value == value);
+    CHECK(task_await(task, 1).value == value);
     CHECK(xrt_managed_slot_take(frame, 0, &test->array) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 
@@ -171,7 +171,7 @@ static void task_array_publication(void *context) {
     CHECK(xrt_managed_publish(xrt_execution_tasks()->billing, test->array) == XRT_MANAGED_OK);
     CHECK(xr_signed_rc_read(&test->array->references) == -1);
     task = read_task_array(test->array, 0);
-    CHECK(xrt_native_task_await(task, 1).value == value);
+    CHECK(task_await(task, 1).value == value);
     xrt_native_task_release(task, 1);
 }
 
@@ -202,7 +202,7 @@ static void task_array_published_release(void *context) {
     } else {
         XrtManagedRoot *root = xrt_native_managed_root(1);
         XrtManagedFrame *frame = NULL;
-        CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+        CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
         slot_keep(frame, 0, make_task_array(TASKS_I64, &release.task, 1));
         CHECK(xrt_managed_slot_take(frame, 0, &release.owner) == XRT_MANAGED_OK);
         CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -237,7 +237,7 @@ static void task_array_deep_chain(void *context) {
     s->requested_workers = 1;
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     int64_t seed = 1;
     XrtTaskHandle task = xrt_native_task_spawn_status(scalar, &seed, 1, 1, NULL, 0);
     for (unsigned i = 0; i < DEPTH; ++i) {
@@ -247,7 +247,7 @@ static void task_array_deep_chain(void *context) {
         xrt_native_task_release(task, 1);
         const int64_t word = (int64_t)(intptr_t)owner;
         task = xrt_native_task_spawn_status(complete_with_task, &word, 1, 1, NULL, 0);
-        CHECK(xrt_native_task_await(task, 1).kind == XRT_TASK_ARRAY);
+        CHECK(task_await(task, 1).kind == XRT_TASK_ARRAY);
     }
     CHECK(xrt_sched_live(s) == DEPTH + 1);
     xrt_native_task_release(task, 1);
@@ -263,13 +263,13 @@ static void task_array_release_local_result(void *context) {
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && xrt_sched_solo(s));
 
     TaskForeignRelease release = {.task=xrt_native_task_spawn_status(complete_string, NULL, 0, 1, NULL, 0)};
-    XrtTaskResult result = xrt_native_task_await(release.task, 1);
+    XrtTaskResult result = task_await(release.task, 1);
     CHECK(result.kind == XRT_TASK_STRING && xrt_managed_retain(result.string));
     CHECK(xr_signed_rc_read(&result.string->references) == -2);
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, make_task_array(TASKS_STRING, &release.task, 1));
     CHECK(xrt_managed_slot_take(frame, 0, &release.owner) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -306,7 +306,7 @@ static void task_array_handles_survive(void *context) {
             break;
         }
         XrtTaskHandle task = xrt_native_task_spawn_status(scalar, &value, 1, 1, NULL, 0);
-        CHECK(xrt_native_task_await(task, 1).value == value);
+        CHECK(task_await(task, 1).value == value);
         test->release[i] = (TaskForeignRelease){.owner=task, .task=task};
     }
     test->billing = s->billing;
@@ -331,7 +331,7 @@ static void task_array_retired_handle_releases(const XrtLocationOwner *locations
     XrtManagedHeader marker;
     if (apart) test.release[1].owner = &marker;
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, task_array_handles_survive, &test) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, task_array_handles_survive, &test) == XRT_EXECUTION_COMPLETED);
     /* The storage of the tasks waits for the last handle. */
     CHECK(xrt_billing_owner_stats(test.billing).blocks > 1);
     RetiredTaskHandleWorker workers[] = {{&test, 0}, {&test, 1}};
@@ -403,7 +403,7 @@ static void task_array_open_retiring_handle(void *context) {
 static void task_array_handle_release_during_retirement(const XrtLocationOwner *locations) {
     TaskHandleDuringRetirement test = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, task_array_open_retiring_handle, &test) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded(locations, &failure, task_array_open_retiring_handle, &test) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id == 1);
     CHECK(xr_thread_join(test.thread, NULL) == 0 && atomic_load_explicit(&test.released, memory_order_acquire));
@@ -420,7 +420,7 @@ static void task_array_other_execution(void *context) {
     int64_t arg=0;
     XrtTaskHandle id=xrt_native_task_spawn_status(scalar,&arg,1,1,NULL,0);
     xrt_managed_drop(owner);
-    CHECK(xrt_native_task_await(id,1).value==0);
+    CHECK(task_await(id,1).value==0);
     xrt_native_task_release(id,1);
 }
 
@@ -430,13 +430,13 @@ static void task_array_drop_slot(void *frame) {
 static void task_array_unobserved(void) {
     XrtManagedFrame *frame=NULL;
     XrtManagedRoot *root=xrt_native_managed_root(1);
-    CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     XrtTaskHandle failed=xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0);
     slot_keep(frame, 0, make_task_array(TASKS_I64,&failed,1));
     xrt_native_task_release(failed,1);
     int64_t arg=42;
     XrtTaskHandle next=xrt_native_task_spawn_status(scalar,&arg,1,1,NULL,0);
-    CHECK(xrt_native_task_await(next,1).value==42);
+    CHECK(task_await(next,1).value==42);
     xrt_native_task_release(next,1);
     XrtExecutionFailure failure={0};
     CHECK(xrt_execution_task_guard(task_array_drop_slot,frame,&failure));

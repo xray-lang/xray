@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "channel timeout %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define MS UINT64_C(1000000)
@@ -378,7 +379,7 @@ static void real_wait(void *context) {
     f->scheduler = xrt_execution_tasks(); pair_new(f, 0);
     uint64_t start = xr_time_monotonic_ns();
     XrtTaskHandle task = 0;
-    OK(xrt_sched_spawn(f->scheduler, timed_worker, f, 1, NULL, 0, &task));
+    OK(sched_spawn(f->scheduler, timed_worker, f, 1, NULL, 0, &task));
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, task, &value));
     CHECK(value.kind == XRT_TASK_VALUE && value.value == 27 && xrt_sched_suspensions(f->scheduler) == 1);
@@ -393,8 +394,8 @@ void channel_timeout_cases(const XrtChannelTypes *types, XrtValuePlan *element, 
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&location, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, virtual_cases, &fixture) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, virtual_cases, &fixture) == XRT_EXECUTION_COMPLETED);
     CHECK(!vm_death_name);
-    CHECK(xrt_run_embedded(locations, &failure, real_wait, &fixture) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, real_wait, &fixture) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
 }

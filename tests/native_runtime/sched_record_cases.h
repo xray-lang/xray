@@ -19,8 +19,8 @@ bool xr_thread_create_ex(xr_thread_t *thread, xr_thread_fn run, void *context, s
 static void run_ready_tasks(XrtScheduler *s) {
     OrdinaryAllocationProbe barrier = {0};
     XrtTaskHandle last = 0;
-    CHECK(xrt_sched_spawn(s, ordinary_allocation_task, &barrier, 0, NULL, 0, &last) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(last, 1).value == 42 && barrier.ran);
+    CHECK(sched_spawn(s, ordinary_allocation_task, &barrier, 0, NULL, 0, &last) == XRT_MANAGED_OK);
+    CHECK(task_await(last, 1).value == 42 && barrier.ran);
     xrt_native_task_release(last, 1);
 }
 
@@ -34,14 +34,14 @@ static void late_wakeup_of_reused_record(void *context) {
     OrdinaryAllocationProbe first = {0}, second = {0};
     XrtTaskHandle task = 0, reused = 0;
     XrtTaskResult result = {0};
-    CHECK(xrt_sched_spawn(s, blocking_peer_park, &first, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, blocking_peer_park, &first, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     run_ready_tasks(s);
     XrtTaskPark late = first.sleeper.park;
     CHECK(late.task == record_of(task) && xrt_sched_unpark(s, late) && !xrt_sched_unpark(s, late));
     CHECK(xrt_sched_await(s, task, &result) == XRT_MANAGED_OK && first.ran);
     xrt_native_task_release(task, 1);
 
-    CHECK(xrt_sched_spawn(s, blocking_peer_park, &second, 0, NULL, 0, &reused) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, blocking_peer_park, &second, 0, NULL, 0, &reused) == XRT_MANAGED_OK);
     CHECK(record_of(reused) == late.task);
     run_ready_tasks(s);
     CHECK(xrt_park_phase(atomic_load(&record_of(reused)->park)) == XRT_PARK_PARKED);

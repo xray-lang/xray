@@ -35,7 +35,6 @@ static XrLirValueLayoutStatus state_memory(XrtManagedStatus status) {
     case XRT_MANAGED_OK: return XR_LIR_VALUE_LAYOUT_OK;
     case XRT_MANAGED_OOM: return XR_LIR_VALUE_LAYOUT_OOM;
     case XRT_MANAGED_LIMIT: return XR_LIR_VALUE_LAYOUT_LIMIT;
-    case XRT_MANAGED_CLOSED: return XR_LIR_VALUE_LAYOUT_CLOSED;
     case XRT_MANAGED_REFCOUNT: return XR_LIR_VALUE_LAYOUT_REFCOUNT;
     case XRT_MANAGED_OVERFLOW: return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     default: return XR_LIR_VALUE_LAYOUT_ARGUMENT;

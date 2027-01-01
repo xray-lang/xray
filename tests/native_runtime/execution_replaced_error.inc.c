@@ -339,7 +339,7 @@ static void managed_replaced_error(void) {
         OrdinalProbe probe = {.allowance=n};
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &probe.base.billing) == XRT_MANAGED_OK);
-        VM_FATAL(xrt_run_embedded_owned(map, &probe.base.failure, constructed_ordinal, &probe, &root),
+        VM_FATAL(run_embedded_with(map, &probe.base.failure, constructed_ordinal, &probe, &root),
             VALUE_AT(3, "replaced.xr"));
         CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
     }
@@ -349,7 +349,8 @@ static void managed_replaced_error(void) {
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &probe.base.billing) == XRT_MANAGED_OK &&
             xrt_billing_owner_retain(probe.base.billing));
-        CHECK(xrt_run_embedded_owned(map, &probe.base.failure, constructed_ordinal, &probe, &root) == XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded_with(map, &probe.base.failure, constructed_ordinal, &probe, &root) ==
+            XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&root) && xrt_billing_owner_stats(probe.base.billing).blocks == 1);
         xrt_billing_owner_drop(probe.base.billing);
     }
@@ -358,14 +359,14 @@ static void managed_replaced_error(void) {
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &probe.billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(probe.billing));
         if (probe.saturated) {
-            VM_FATAL(xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root),
+            VM_FATAL(run_embedded_with(map, &probe.failure, replaced_producer, &probe, &root),
                 VM_VALUE_FAILURE(5,"unknown source"));
         } else {
             static const char expected[] = "[Uncaught Panic] E0434: cleanup\n[Replaced Error] E.V("
                 "\"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", "
                 "\"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"key\xc3\xa9\")\n";
             if (vm_death_enter_bytes(__func__, __LINE__, 1, "-", expected, sizeof(expected) - 1)) {
-                (void)xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root);
+                (void)run_embedded_with(map, &probe.failure, replaced_producer, &probe, &root);
                 exit(2);
             }
         }
@@ -377,10 +378,10 @@ static void managed_replaced_error(void) {
         ReplacedProbe probe = {.source=(enum WorkerSource)n};
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &probe.billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(probe.billing));
-        CHECK(xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root) == XRT_EXECUTION_FAILURE);
+        CHECK(run_embedded_with(map, &probe.failure, replaced_producer, &probe, &root) == XRT_EXECUTION_FAILURE);
         CHECK(probe.failure.kind == XRT_FAILURE_UNCAUGHT_ERROR && xrt_value_root_empty(&root));
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded(map, &failure, replaced_receiver, &probe) == XRT_EXECUTION_COMPLETED && probe.received);
+        CHECK(run_embedded(map, &failure, replaced_receiver, &probe) == XRT_EXECUTION_COMPLETED && probe.received);
         CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
         xrt_billing_owner_drop(probe.billing);
     }
@@ -389,10 +390,10 @@ static void managed_replaced_error(void) {
         ReplacedProbe *base = &probe.base;
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &base->billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(base->billing));
-        CHECK(xrt_run_embedded_owned(map, &base->failure, worker_class_producer, &probe, &root) == XRT_EXECUTION_FAILURE);
+        CHECK(run_embedded_with(map, &base->failure, worker_class_producer, &probe, &root) == XRT_EXECUTION_FAILURE);
         CHECK(base->failure.kind == XRT_FAILURE_UNCAUGHT_ERROR && xrt_value_root_empty(&root));
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded(map, &failure, worker_class_receiver, &probe) == XRT_EXECUTION_COMPLETED && base->received);
+        CHECK(run_embedded(map, &failure, worker_class_receiver, &probe) == XRT_EXECUTION_COMPLETED && base->received);
         CHECK(xrt_billing_owner_stats(base->billing).blocks == 1);
         xrt_billing_owner_drop(base->billing);
     }
@@ -401,7 +402,7 @@ static void managed_replaced_error(void) {
         ReplacedProbe *base = &probe.base;
         XrtValueRoot root = {0};
         CHECK(xrt_native_values_prepare(&root, &base->billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(base->billing));
-        CHECK(xrt_run_embedded_owned(map, &base->failure, worker_class_producer, &probe, &root) == XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded_with(map, &base->failure, worker_class_producer, &probe, &root) == XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&root));
         xr_thread_t receiver;
         CHECK(xr_thread_create(&receiver, constructed_class_receiver, &probe));

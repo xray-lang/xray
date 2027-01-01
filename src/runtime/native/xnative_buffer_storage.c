@@ -214,17 +214,6 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *owner,
-    const uint8_t **bytes, size_t *length) {
-    XrtBufferStorage *storage = buffer_storage(owner);
-    XRT_PROVEN(bytes && length, "a byte read names its outputs");
-    if (!buffer_access_begin(storage, false)) return XRT_MANAGED_ARGUMENT;
-    *bytes = buffer_storage_data(storage);
-    *length = storage->length;
-    buffer_access_end(storage, false);
-    return XRT_MANAGED_OK;
-}
-
 XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *owner, int64_t length) {
     XrtBufferStorage *storage = buffer_storage(owner);
     XRT_PROVEN(length >= 0 && (uint64_t)length <= SIZE_MAX, "a resize names a checked length");
@@ -437,16 +426,6 @@ static XrtManagedStatus buffer_pointer_range(const XrtManagedHeader *value,
         return XRT_MANAGED_BOUNDS;
     *offset = pointer->offset;
     return XRT_MANAGED_OK;
-}
-
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *value,
-    const XrtManagedHeader *owner, int64_t count, size_t *offset) {
-    XrtBufferStorage *storage = buffer_storage(owner);
-    XRT_PROVEN(offset, "a pointer range names an output");
-    if (!buffer_access_begin(storage, false)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = buffer_pointer_range(value, storage, count, offset);
-    buffer_access_end(storage, false);
-    return status;
 }
 
 static void window_loan_drop(XrtManagedHeader *header, void *context) {

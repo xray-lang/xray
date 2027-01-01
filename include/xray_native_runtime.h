@@ -112,24 +112,12 @@ XRAY_API XrtStatus xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void
  * terminates the process and identifies the callback. */
 XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, void *context);
 
-// Binary64 leaves consume and return object bits without allocation or an active
-// execution. The caller supplies nearest-even rounding and gradual underflow.
-// Control modes stay unchanged; exception flags and arithmetic NaN sign/payload
-// are unspecified. Observable text/bit-string/hash/atomic boundaries normalize
-// NaNs, without changing ordinary copies, storage or floating comparisons.
-// Division by zero follows IEEE rules without an integer panic.
-XRAY_API uint64_t xrt_f64_add(uint64_t left, uint64_t right);
-XRAY_API uint64_t xrt_f64_subtract(uint64_t left, uint64_t right);
-XRAY_API uint64_t xrt_f64_multiply(uint64_t left, uint64_t right);
-XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right);
-// Return -1/0/1 for less/equal/greater and 2 for unordered. Both zeros compare
-// equal; any quiet or signaling NaN operand is unordered.
-XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
-// Integer conversion uses that same default environment. Conversion to binary64
-// rounds to nearest with ties to even. Conversion to an integer of 8, 16, 32 or
-// 64 bits truncates toward zero, and the result has the bits of an unsigned
-// value of 64 bits. NaN, infinity and out-of-range inputs terminate the active
-// execution with numeric conversion panic 422.
+// Binary64 operations take and return the bits of the value. The caller supplies
+// nearest-even rounding and gradual underflow. Conversion to binary64 rounds to
+// nearest with ties to even. Conversion to an integer of 8, 16, 32 or 64 bits
+// truncates toward zero, and the result has the bits of an unsigned value of 64
+// bits. NaN, infinity and out-of-range inputs terminate the active execution
+// with numeric conversion panic 422.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
 XRAY_API int64_t xrt_f64_to_integer(XrtExec *exec, uint64_t bits, uint32_t width, bool is_signed, uint32_t source_id);
 

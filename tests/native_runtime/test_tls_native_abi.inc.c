@@ -110,7 +110,7 @@ static void tls_abi_execution(void *userdata) {
     CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 4, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 4, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 2, xrt_native_string_create(peer->host, strlen(peer->host), 1));
     const XrtBackingTypes *backings = NULL;
     CHECK(xrt_native_values_backings(xrt_value_root_active(), &backings) == XRT_MANAGED_OK);
@@ -157,11 +157,11 @@ static void tls_abi_execution(void *userdata) {
         probe.context = context;
     }
 
-    CHECK(xrt_sched_spawn(scheduler, start_tls_abi, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_tls_abi, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
     const bool cancel = !strcmp(peer->mode, "abi-cancel");
     XrtTaskHandle controller = NULL;
     if (cancel)
-        CHECK(xrt_sched_spawn(scheduler, start_tls_abi_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_tls_abi_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(scheduler, probe.task, &result) == XRT_MANAGED_OK);
     CHECK(xrt_sched_release(scheduler, probe.task) == XRT_MANAGED_OK);
     if (probe.context) CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
@@ -206,7 +206,7 @@ static void run_tls_abi(uint16_t port, const char *host, const char *mode, bool 
     CHECK(xrt_locations_create(locations, 2, &owner) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     XrtValueRoot values = {0};
-    CHECK(xrt_run_embedded_owned(owner, &failure, tls_abi_execution, &probe, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(owner, &failure, tls_abi_execution, &probe, &values) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values));
     xrt_locations_release(owner);
     puts(mode);

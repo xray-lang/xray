@@ -449,8 +449,7 @@ int main(int argc, char **argv) {
     Ternary blend = xray_stdlib_math_lerp;
 #endif
     if (check_abs(absolute)) return 1;
-    uint64_t one = UINT64_C(0x3ff0000000000000);
-    if (xrt_f64_add(one, one) != UINT64_C(0x4000000000000000)) return 1;
+    if (xrt_i64_to_f64(2) != UINT64_C(0x4000000000000000)) return 1;
     double a = blend(2.0, 10.0, 0.25);
     double b = blend(5.0, -3.0, 1.5);
     return printf("%.1f\n%.1f\n", a, b) < 0;

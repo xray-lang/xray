@@ -122,10 +122,6 @@ XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *source, const XrVal
         diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n");
 }
 
-XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *source) {
-    (void)xrt_null_unwrap_format(source, &stderr_sink);
-}
-
 XR_FUNC bool xrt_output_failure_format(const XrtSourceMap *map, XrtOutputFailure output, const XrValueFormatSink *sink) {
     XrtIoResult failure = output.io;
     if (failure.broken_pipe) return true;

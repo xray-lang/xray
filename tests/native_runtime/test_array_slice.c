@@ -16,6 +16,7 @@
 #include "xray_native_state.h"
 #include "xray_native_values.h"
 #include "base/xmalloc.h"
+#include "runtime_entries.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 
-typedef struct SliceStorage { XrtArraySliceBundle value, child; } SliceStorage;
+typedef struct SliceStorage { XrtReadonlyWindowBundle value, child; } SliceStorage;
 static XrtInlineValueHome home(XrtManagedFrame *frame, SliceStorage *storage, bool child) {
     return (XrtInlineValueHome){frame, child ? &storage->child : &storage->value, child ? 1u : 0u};
 }
@@ -50,30 +51,30 @@ static void kernel(XrtBackingArrayKind kind) {
     XrtInlineValueHome primary = home(frame, storage, false), child = home(frame, storage, true);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    OK(xrt_array_slice_bind(&primary, kind, (const XrtArrayBacking *)header, 1, 2));
-    CHECK(storage->value.hold == header && storage->value.value.backing == (const XrtArrayBacking *)header &&
-        storage->value.value.backing->length == 3);
+    OK(xrt_window_range_bind(&primary, kind, header, 1, 3));
+    CHECK(storage->value.hold == header && storage->value.value.owner == header &&
+        ((const XrtArrayBacking *)header)->length == 3);
     int64_t length = -1; uint64_t bits = 0;
-    OK(xrt_array_slice_length(&storage->value.value, &length)); CHECK(length == 2);
-    OK(xrt_array_slice_read_bits(&storage->value.value, kind, 0, &bits)); CHECK(bits == 22);
+    OK(xrt_window_length(&storage->value.value, &length)); CHECK(length == 2);
+    OK(xrt_window_read_bits(&storage->value.value, kind, 0, &bits)); CHECK(bits == 22);
     bits = 99;
-    CHECK(xrt_array_slice_read_bits(&storage->value.value, kind, -1, &bits) == XRT_MANAGED_BOUNDS && bits == 99);
-    CHECK(xrt_array_slice_read_bits(&storage->value.value, kind, 2, &bits) == XRT_MANAGED_BOUNDS && bits == 99);
-    XrtArraySliceBundle saved = storage->value;
-    CHECK(xrt_array_slice_bind(&primary, kind, (const XrtArrayBacking *)header, 4, 0) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_window_read_bits(&storage->value.value, kind, -1, &bits) == XRT_MANAGED_BOUNDS && bits == 99);
+    CHECK(xrt_window_read_bits(&storage->value.value, kind, 2, &bits) == XRT_MANAGED_BOUNDS && bits == 99);
+    XrtReadonlyWindowBundle saved = storage->value;
+    CHECK(xrt_window_range_bind(&primary, kind, header, 4, 4) == XRT_MANAGED_BOUNDS);
     CHECK(!memcmp(&saved, &storage->value, sizeof(saved)));
-    CHECK(xrt_array_slice_range_bind(&primary, kind, (const XrtArrayBacking *)header, -1, 2) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_array_slice_range_reborrow(&child, kind, &storage->value.value, 1, 0, false) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_window_range_bind(&primary, kind, header, -1, 2) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_window_range_reborrow(&child, kind, &storage->value.value, 1, 0, false) == XRT_MANAGED_BOUNDS);
     int32_t references = atomic_load(&header->references);
     atomic_store(&header->references, -INT32_MAX);
-    CHECK(xrt_array_slice_bind(&primary, kind, (const XrtArrayBacking *)header, 0, 1) == XRT_MANAGED_REFCOUNT);
+    CHECK(xrt_window_range_bind(&primary, kind, header, 0, 1) == XRT_MANAGED_REFCOUNT);
     CHECK(!memcmp(&saved, &storage->value, sizeof(saved)));
     atomic_store(&header->references, references);
-    OK(xrt_array_slice_reborrow(&primary, kind, &storage->value.value, 0, 2));
+    OK(xrt_window_range_reborrow(&primary, kind, &storage->value.value, 0, 2, false));
     CHECK(!memcmp(&saved, &storage->value, sizeof(saved)));
     CHECK(atomic_load(&header->references) == references);
-    OK(xrt_array_slice_range_reborrow(&child, kind, &storage->value.value, 1, 0, true));
-    CHECK(xrt_array_slice_reborrow(&child, kind, &storage->value.value, 2, 1) == XRT_MANAGED_BOUNDS);
+    OK(xrt_window_range_reborrow(&child, kind, &storage->value.value, 1, 0, true));
+    CHECK(xrt_window_range_reborrow(&child, kind, &storage->value.value, 2, 3, false) == XRT_MANAGED_BOUNDS);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(before.allocations == after.allocations && before.bytes == after.bytes && before.blocks == after.blocks);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -82,20 +83,19 @@ static void kernel(XrtBackingArrayKind kind) {
     XrtBillingStats clear_before=xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing,0);
     OK(xrt_array_slice_clear(primary.frame,primary.value,primary.first_owner));
-    CHECK(!storage->value.hold && !storage->value.value.backing);
+    CHECK(!storage->value.hold && !storage->value.value.owner);
     OK(xrt_array_slice_clear(primary.frame,primary.value,primary.first_owner));
     XrtBillingStats clear_after=xrt_billing_owner_stats(billing);
     CHECK(clear_after.allocations==clear_before.allocations && clear_after.bytes==clear_before.bytes &&
         clear_after.blocks==clear_before.blocks);
     xrt_billing_owner_fail_after(billing,SIZE_MAX);
-    OK(xrt_array_slice_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
-    OK(SLOT_INTO(frame, 3, xrt_array_slice_copy_create(&types, kind, &storage->child.value, &slot_out)));
+    OK(xrt_window_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
+    OK(SLOT_INTO(frame, 3, xrt_window_copy_create(&types, kind, &storage->child.value, &slot_out)));
     XrtManagedHeader *copy = NULL; OK(xrt_managed_slot_borrow(frame, 3, &copy)); CHECK(copy && copy != header);
-    uint64_t copied = 0; OK(xrt_array_backing_read_bits((const XrtArrayBacking *)copy, kind, 0, &copied)); CHECK(copied == 33);
+    CHECK(array_bits(copy, kind, 0) == 33);
     xrt_backing_types_drop(&types);
-    xrt_billing_owner_close(billing);
-    OK(xrt_array_slice_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
-    OK(xrt_array_slice_reborrow(&primary, kind, &storage->child.value, 0, 1));
+    OK(xrt_window_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
+    OK(xrt_window_range_reborrow(&primary, kind, &storage->child.value, 0, 1, false));
     OK(xrt_array_slice_clear(child.frame,child.value,child.first_owner));
     CHECK(storage->value.hold == header);
     OK(xrt_managed_root_destroy(&root));
@@ -290,8 +290,7 @@ static void string_window(void) {
     OK(xrt_managed_slot_borrow(frame, 3, &copy));
     CHECK(copy && copy != owner);
     OK(xrt_array_slice_clear(child.frame, child.value, child.first_owner));
-    OK(xrt_array_backing_read_bits((const XrtArrayBacking *)copy, XRT_BACKING_ARRAY_U8, 0, &bits));
-    CHECK(bits == 195);
+    CHECK(array_bits(copy, XRT_BACKING_ARRAY_U8, 0) == 195);
     OK(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&types);
     const XrtBillingStats final = xrt_billing_owner_stats(billing);
@@ -303,7 +302,7 @@ typedef struct SliceFrameProbe {
     size_t leases, calls, bytes, blocks, cleared;
     bool armed;
 } SliceFrameProbe;
-typedef struct SliceReceiving { XrtArraySliceBundle value; } SliceReceiving;
+typedef struct SliceReceiving { XrtReadonlyWindowBundle value; } SliceReceiving;
 static bool slice_provider_retain(void *context) { ++((SliceFrameProbe *)context)->leases; return true; }
 static void slice_provider_drop(void *context) {
     SliceFrameProbe *probe = context; CHECK(probe->leases); --probe->leases;
@@ -337,7 +336,7 @@ static XrtModuleLayout *slice_state_layout(XrtBillingOwner *billing, XrtBackingA
 }
 static XrtModuleRef *slice_ready_state(XrtModuleState *state, XrtManagedRoot *root,
     const XrtBackingTypes *types, XrtBackingArrayKind kind) {
-    XrtManagedFrame *seed = NULL; OK(xrt_managed_frame_enter(root, 1, &seed));
+    XrtManagedFrame *seed = NULL; OK(frame_enter(root, 1, &seed));
     int64_t integers[] = {41,42,43}; uint8_t octets[] = {41,42,43};
     if (kind == XRT_BACKING_ARRAY_I64) OK(SLOT_INTO(seed, 0, xrt_array_backing_i64_create(types, integers, 3, 3, &slot_out)));
     else OK(SLOT_INTO(seed, 0, xrt_array_backing_u8_create(types, octets, 3, 3, &slot_out)));
@@ -374,7 +373,7 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
         xrt_billing_owner_fail_after(frames, 0); xrt_billing_owner_fail_after(data, 0);
         OK(xrt_module_borrow(reference, &value));
         XrtManagedHeader *backing = *(XrtManagedHeader *const *)value;
-        OK(xrt_array_slice_bind(&receiving, kind, (const XrtArrayBacking *)backing, 1, 2));
+        OK(xrt_window_range_bind(&receiving, kind, backing, 1, 3));
         CHECK(storage->value.hold == backing);
         CHECK(xrt_billing_owner_stats(frames).allocations == before_frames.allocations &&
             xrt_billing_owner_stats(data).allocations == before_data.allocations);
@@ -384,10 +383,10 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
     } else CHECK(!storage->value.hold);
     CHECK(probe.cleared == 1 && !probe.armed);
     xrt_module_state_drop(&probe.state); CHECK(!probe.state);
-    xrt_backing_types_drop(&types); OK(xrt_managed_root_destroy(&seed_root)); xrt_billing_owner_close(data);
+    xrt_backing_types_drop(&types); OK(xrt_managed_root_destroy(&seed_root));
     if (published_hold) {
-        uint64_t bits = 0; OK(xrt_array_slice_read_bits(&storage->value.value, kind, 0, &bits)); CHECK(bits == 42);
-        OK(xrt_array_slice_read_bits(&storage->value.value, kind, 1, &bits)); CHECK(bits == 43);
+        uint64_t bits = 0; OK(xrt_window_read_bits(&storage->value.value, kind, 0, &bits)); CHECK(bits == 42);
+        OK(xrt_window_read_bits(&storage->value.value, kind, 1, &bits)); CHECK(bits == 43);
     }
     OK(xrt_managed_root_destroy(&root));
     XrtBillingStats final_data = xrt_billing_owner_stats(data), final_frames = xrt_billing_owner_stats(frames);
@@ -400,9 +399,9 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
 typedef struct StrictUtf8Storage { XrtHostNullableOwner result; } StrictUtf8Storage;
 
 /* Like generated code: only a successful call stores the String or None. */
-static XrtManagedStatus strict_utf8(StrictUtf8Storage *storage, const XrtReadonlyArraySlice *slice) {
+static XrtManagedStatus strict_utf8(StrictUtf8Storage *storage, const XrtReadonlyWindow *slice) {
     XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_array_slice_strict_utf8(slice, 0, &made);
+    XrtManagedStatus status = xrt_window_strict_utf8(slice, 0, &made);
     CHECK(status == XRT_MANAGED_OK || !made);
     if (status == XRT_MANAGED_OK) {
         xrt_managed_home_replace(&storage->result.owner, made);
@@ -432,9 +431,9 @@ static void strict_utf8_transaction(void *context) {
     XrtManagedHeader *old = storage->result.owner;
     XrtManagedHeader *bytes = NULL;
     OK(xrt_managed_slot_borrow(frame, 2, &bytes));
-    const XrtReadonlyArraySlice valid = {(const XrtArrayBacking *)bytes, 1, 4};
-    const XrtReadonlyArraySlice invalid = {(const XrtArrayBacking *)bytes, 0, 1};
-    CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
+    const XrtReadonlyWindow valid = {bytes, 1, 4};
+    const XrtReadonlyWindow invalid = {bytes, 0, 1};
+    CHECK(strict_utf8(storage, &(XrtReadonlyWindow){bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
     XrtManagedHeader *copy = NULL;
     const XrtReadonlyWindow window = {bytes, 1, 4};
     const XrtReadonlyWindow overflow = {bytes, 2, SIZE_MAX};
@@ -464,7 +463,7 @@ static void strict_utf8_output(void) {
     XrtExecutionFailure failure = {0};
     XrtValueRoot root = {0};
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
-    CHECK(xrt_run_embedded_owned(locations, &failure, strict_utf8_transaction, &root, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, strict_utf8_transaction, &root, &root) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&root));
     xrt_execution_failure_drop(&failure);
     xrt_locations_release(locations);
@@ -593,8 +592,6 @@ static void lossy_utf8_transaction(void *context) {
     const XrtMutableWindow writable = {storage->input.hold, 1, 5};
     CHECK(xrt_mutable_window_write_bits(&writable, XRT_BACKING_ARRAY_U8, 0, 0) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_window_range_bind(&home, XRT_BACKING_ARRAY_U8, window->owner, 1, 2) == XRT_MANAGED_ARGUMENT);
-    const XrtReadonlyArraySlice fake = {(const XrtArrayBacking *)window->owner, 1, 5};
-    CHECK(xrt_array_slice_reborrow(&home, XRT_BACKING_ARRAY_U8, &fake, 0, 1) == XRT_MANAGED_ARGUMENT);
     OK(SLOT_INTO(frame, copy, xrt_native_window_copy(XRT_BACKING_ARRAY_U8, window, 0, &slot_out)));
     const XrtArrayBacking *array = (const XrtArrayBacking *)lossy_slot(frame, copy);
     CHECK(array->length == 5 && !memcmp(array->elements, content + 1, 5));
@@ -610,7 +607,7 @@ static void lossy_utf8_output(void) {
     XrtExecutionFailure failure = {0};
     XrtValueRoot root = {.byte_limit=65536};
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
-    CHECK(xrt_run_embedded_owned(locations, &failure, lossy_utf8_transaction, &root, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, lossy_utf8_transaction, &root, &root) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&root));
     xrt_execution_failure_drop(&failure);
     xrt_locations_release(locations);
@@ -622,8 +619,8 @@ int main(void) {
     fixed_record_window();
     string_window();
     XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();
-    CHECK(spec.size == sizeof(XrtArraySliceBundle) && spec.owned_count == 1 &&
-        spec.owned_offsets[0] == offsetof(XrtArraySliceBundle, hold));
+    CHECK(spec.size == sizeof(XrtReadonlyWindowBundle) && spec.owned_count == 1 &&
+        spec.owned_offsets[0] == offsetof(XrtReadonlyWindowBundle, hold));
     kernel(XRT_BACKING_ARRAY_I64); kernel(XRT_BACKING_ARRAY_U8);
     slice_provider_state_probe(XRT_BACKING_ARRAY_I64, false); slice_provider_state_probe(XRT_BACKING_ARRAY_I64, true);
     slice_provider_state_probe(XRT_BACKING_ARRAY_U8, false); slice_provider_state_probe(XRT_BACKING_ARRAY_U8, true);

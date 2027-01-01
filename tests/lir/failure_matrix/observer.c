@@ -212,7 +212,7 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locatio
     if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings);
     const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close,
                                       .owns_process=true};
-    return run_embedded_owned(locations, failure, root, context, strings, hooks);
+    return run_embedded_with(locations, failure, root, context, strings, hooks);
 }
 
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOwner *locations,

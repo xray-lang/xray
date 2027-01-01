@@ -45,23 +45,14 @@ XRAY_API void xrt_native_task_poll_into_status(XrtTaskHandle, const struct XrtVa
  * pass it to the operations that park the running task. */
 typedef struct XrtScheduler XrtScheduler;
 XRAY_API XrtScheduler *xrt_native_task_scheduler(void);
-/* A positive sleep owns its timer until finish or unwind. The generic
- * waiter exposes a promise. A suspending activation parks directly and
- * passes ready to its continuation. Zero leaves the token empty. Begin,
- * yield and finish return true when they failed, with the failure pending
+/* Whether the running step gives up its turn: it then returns with wait_for
+ * XRT_TASK_YIELD. Both return true when they failed, with the failure pending
  * on the running execution. */
-typedef struct XrtSleepWait {
-    struct XrtSleepOperation *operation;
-    XrtTaskHandle ready;
-} XrtSleepWait;
-XRAY_API bool xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
-XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source_id);
+XRAY_API bool xrt_native_yield_begin(bool *yields, uint32_t source_id);
 /* Delivers a cancellation that is due, the task's own or its host's, and
  * otherwise yields only once the running step has used up its turn. */
-XRAY_API bool xrt_native_checkpoint_begin(XrtSleepWait *empty, uint32_t source_id);
-XRAY_API bool xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
-XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
-XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
+XRAY_API bool xrt_native_checkpoint_begin(bool *yields, uint32_t source_id);
+XRAY_API void *xrt_native_yield_spill(size_t frame_size, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_CANCELLED, XRT_TASK_STRING,
@@ -463,9 +454,6 @@ XRAY_API void xrt_native_task_root_unpin(void);
 /* Called by a program root that did: the root is the main domain, may start
  * tasks there and never leaves the entry thread. */
 XRAY_API void xrt_native_task_root_main(void);
-/* Only the outermost root drives an await. On failure the execution
- * carries the original payload and source, and the result is empty. */
-XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle, int64_t milliseconds, uint32_t source_id,
     void *fresh_frame, XrtTaskFrameDrop drop);
 /* Releases a settled wait and tells whether its time ran out. Otherwise the

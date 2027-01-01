@@ -3,7 +3,7 @@
 //
 // A rune constant is emitted in the storage representation its plan assigns.
 // The constant emitter used to ignore that and always emit the tagged
-// `XR_FROM_RUNE(...)` form, so a use site that boxed an unboxed rune tagged an
+// form, so a use site that boxed an unboxed rune tagged an
 // already-tagged value and produced C that does not compile. Nothing here is
 // exotic -- a rune local, a rune literal, a rune parameter, a rune array
 // element -- but every one of those constants reaches C through that emitter.

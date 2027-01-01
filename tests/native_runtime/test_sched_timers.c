@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 #define SLEEP_OOM VM_VALUE_FAILURE(3,"sleep.xr:1:1")
 #define SLEEP_CLOCK "xray: host clock monotonic read failed at sleep.xr:1:1\n"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
@@ -156,76 +157,75 @@ static void failures_and_shutdown(XrtScheduler *s, Clock *clock) {
     CHECK(o.calls == 4 && o.event == XRT_TIMER_SHUTDOWN && !e.wheel);
 }
 static void start_sleep(void *context) {
-    xrt_native_sleep_begin(8, context, 1);
+    sleep_begin_wait(context, 8);
 }
 static void finish_sleep(void *context) {
-    xrt_native_sleep_finish(context, 1);
+    xrt_time_sleep(context, 0, 1);
 }
 static void spill_sleep(void *context) {
-    (void)xrt_native_sleep_spill(64, context, 1);
+    (void)xrt_native_wait_spill(64, context, 1);
+}
+/* Waits as the root until the sleep wakes it. The caller ends the sleep. */
+static void await_sleep(XrtScheduler *scheduler, XrtNativeWait *wait) {
+    XrtTaskResult wake = {0};
+    OK(xrt_sched_await(scheduler, wait->ready, &wake));
+    xrt_native_wait_resume(wait, wake);
 }
 typedef struct SleepWinnerProbe {
     Clock *clock;
     XrtTaskHandle task;
+    XrtNativeWait wait;
 } SleepWinnerProbe;
-static XrtTaskStep late_cancel_worker(void *context,uint32_t worker,const int64_t *arguments,uint32_t count) {
-    (void)worker;
-    (void)arguments;
-    CHECK(!count);
-    SleepWinnerProbe *probe=context;
-    XrtScheduler *scheduler=xrt_execution_tasks();
-    XrtSleepWait token={0};
-    CHECK(!xrt_native_sleep_begin(2,&token,1) && token.ready);
-    probe->clock->now+=2*MS;
-    xrt_sched_timer_step(scheduler,false);
-    bool ready=false;
-    XrtTaskResult result={0};
-    OK(xrt_sched_poll(scheduler,token.ready,&ready,&result));
-    CHECK(ready && result.kind==XRT_TASK_VALUE);
-    OK(xrt_sched_cancel(scheduler,probe->task,1));
-    CHECK(!xrt_native_sleep_finish(&token,1) && !token.operation);
+static void keep_winner(void *context) { (void)context; }
+static XrtTaskStep late_cancel_resume(void *context, XrtTaskResult wake) {
+    SleepWinnerProbe *probe = context;
+    CHECK(wake.kind == XRT_TASK_VALUE);
+    sleep_end_wait(&probe->wait, wake);
+    CHECK(!probe->wait.request && xrt_exec_current()->status == XRT_STATUS_OK);
     /* The winning timer leaves a later request for the next unmasked check. */
-    bool mask=xrt_native_task_mask_cleanup();
+    bool mask = xrt_native_task_mask_cleanup();
     CHECK(!xrt_native_task_checkpoint_status(1));
     xrt_native_task_restore_cleanup_mask(mask);
-    CHECK(xrt_native_task_checkpoint_status(1)==XRT_STATUS_CANCEL);
-    XrtExecutionFailure failure={0};
-    xrt_exec_take(xrt_exec_current(),&failure);
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_CANCELLED &&
-        failure.detail.value.source_id==1);
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);
     return (XrtTaskStep){.result={.value=42}};
 }
+static XrtTaskStep late_cancel_worker(void *context, uint32_t worker, const int64_t *arguments, uint32_t count) {
+    (void)worker;
+    (void)arguments;
+    CHECK(!count);
+    SleepWinnerProbe *probe = context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    sleep_begin_wait(&probe->wait, 2);
+    CHECK(probe->wait.ready == XRT_TASK_PARKED);
+    probe->clock->now += 2 * MS;
+    xrt_sched_timer_step(scheduler, false);
+    CHECK(!xrt_sched_timer_pending(scheduler));
+    OK(xrt_sched_cancel(scheduler, probe->task, 1));
+    return (XrtTaskStep){.wait_for=probe->wait.ready, .resume=late_cancel_resume, .frame=probe,
+        .drop_frame=keep_winner, .wait_source=1};
+}
 
-static void sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
-    const XrtBillingStats before=xrt_billing_owner_stats(scheduler->billing);
-    const size_t cached=xrt_sched_meta_held(scheduler);
-    XrtSleepWait token={0};
-    XrtTaskResult result={0};
-    CHECK(!xrt_native_sleep_begin(0,&token,1) && !token.ready);
-    CHECK(!xrt_native_sleep_begin(-1,&token,1) && !token.ready);
-
-    CHECK(!xrt_native_sleep_begin(8,&token,1) && token.ready);
-    xrt_billing_owner_fail_after(scheduler->billing,0);
-    VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
-    xrt_native_sleep_drop(&token);
-    xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
-    CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
-
-    CHECK(!xrt_native_sleep_begin(8,&token,1) && token.ready);
-    clock->stopped=true;
-    OK(xrt_sched_await(scheduler,token.ready,&result));
-    VM_FATAL(xrt_native_sleep_finish(&token,1), SLEEP_CLOCK);
-    xrt_native_sleep_drop(&token);
-    clock->stopped=false;
-    CHECK(!token.ready && !xrt_sched_live(scheduler) && !xrt_sched_timer_pending(scheduler));
-    SleepWinnerProbe probe={.clock=clock};
-    OK(xrt_sched_spawn(scheduler,late_cancel_worker,&probe,0,NULL,0,&probe.task));
-    OK(xrt_sched_await(scheduler,probe.task,&result));
-    CHECK(result.kind==XRT_TASK_VALUE && result.value==42);
-    OK(xrt_sched_release(scheduler,probe.task));
-    const XrtBillingStats after=xrt_billing_owner_stats(scheduler->billing);
-    CHECK(after.bytes-xrt_sched_meta_held(scheduler)==before.bytes-cached && after.blocks==before.blocks);
+static void sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
+    const XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
+    const size_t cached = xrt_sched_meta_held(scheduler);
+    XrtNativeWait token = {0};
+    sleep_begin_wait(&token, 0);
+    CHECK(!token.ready);
+    sleep_begin_wait(&token, -1);
+    CHECK(!token.ready);
+    SleepWinnerProbe probe = {.clock=clock};
+    OK(sched_spawn(scheduler, late_cancel_worker, &probe, 0, NULL, 0, &probe.task));
+    XrtTaskResult result = {0};
+    OK(xrt_sched_await(scheduler, probe.task, &result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 42);
+    OK(xrt_sched_release(scheduler, probe.task));
+    const XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
+    CHECK(after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached && after.blocks == before.blocks);
 }
 
 static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
@@ -233,7 +233,6 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     size_t cached = xrt_sched_meta_held(scheduler);
     size_t live = xrt_sched_live(scheduler);
     XrtNativeWait token = {0};
-    XrtTaskResult result = {0};
     uint64_t start = clock->now;
     CHECK(!xrt_sched_has_runnable(scheduler));
     xrt_time_sleep(&token, 2, 1);
@@ -251,10 +250,9 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     /* The clock callback can inspect the still-pending timer without taking
      * the idle lock recursively from the entry's quiescence check. */
     clock->pending_during_sleep = scheduler;
-    OK(xrt_sched_await(scheduler, token.ready, &result));
+    await_sleep(scheduler, &token);
     clock->pending_during_sleep = NULL;
-    xrt_native_wait_resume(&token, result);
-    xrt_time_sleep(&token, 0, 1);
+    finish_sleep(&token);
     CHECK(!token.ready && clock->now == start + 2 * MS && !xrt_sched_has_runnable(scheduler));
 
     xrt_time_sleep(&token, 8, 1);
@@ -269,9 +267,8 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     VM_FATAL(xrt_time_sleep(&token, 8, 1), SLEEP_CLOCK);
     clock->now = start + 2 * MS;
     xrt_time_sleep(&token, 2, 1);
-    OK(xrt_sched_await(scheduler, token.ready, &result));
-    xrt_native_wait_resume(&token, result);
-    xrt_time_sleep(&token, 0, 1);
+    await_sleep(scheduler, &token);
+    finish_sleep(&token);
     CHECK(clock->now == start + 4 * MS);
     XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
     CHECK(xrt_sched_live(scheduler) == live && after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
@@ -282,14 +279,13 @@ static void sleep_contract(void *context) {
     Clock *clock = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
     OK(xrt_sched_timer_clock(scheduler, (XrtTimerClock){read_time, sleep_time, clock}));
-    XrtSleepWait token = {0};
-    xrt_native_sleep_begin(0, &token, 1);
-    CHECK(!token.ready && !token.operation && !clock->reads && !xrt_sched_live(scheduler));
+    XrtNativeWait token = {0};
+    sleep_begin_wait(&token, 0);
+    CHECK(!token.ready && !token.request && !clock->reads && !xrt_sched_live(scheduler));
     uint64_t start = clock->now;
     start_sleep(&token);
     CHECK(token.ready && xrt_sched_timer_pending(scheduler));
-    XrtTaskResult result = {0};
-    OK(xrt_sched_await(scheduler, token.ready, &result));
+    await_sleep(scheduler, &token);
     finish_sleep(&token);
     CHECK(!token.ready && !xrt_sched_live(scheduler) && clock->now == start + 8 * MS);
 
@@ -316,7 +312,7 @@ static void sleep_contract(void *context) {
     }
     xrt_billing_owner_fail_after(scheduler->billing, 0);
     VM_FATAL(xrt_execution_task_guard(spill_sleep, &token, &failure), SLEEP_OOM);
-    xrt_native_sleep_drop(&token);
+    xrt_native_wait_drop(&token);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
     CHECK(!xrt_sched_live(scheduler) && !token.ready && !xrt_sched_timer_pending(scheduler));
@@ -326,12 +322,13 @@ static void sleep_contract(void *context) {
     parked_sleep_outcomes(clock,scheduler);
     start_sleep(&token);
     clock->stopped = true;
-    OK(xrt_sched_await(scheduler, token.ready, &result));
+    await_sleep(scheduler, &token);
     VM_FATAL(xrt_execution_task_guard(finish_sleep, &token, &failure), SLEEP_CLOCK);
-    xrt_native_sleep_drop(&token);
+    xrt_native_wait_drop(&token);
     clock->stopped = false;
     start_sleep(&token);
     xrt_sched_timer_dispose(scheduler);
+    await_sleep(scheduler, &token);
     CHECK(!xrt_execution_task_guard(finish_sleep, &token, &failure));
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
@@ -344,7 +341,7 @@ static void sleep_contract_test(void) {
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     Clock clock = {.now=10 * MS};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, sleep_contract, &clock) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, sleep_contract, &clock) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
 }
 static XrtTaskStep timeout_value(void *context) {
@@ -444,7 +441,7 @@ static void timeout_contract(void *context) {
     XrtTaskResult result = {0};
     XrtTaskHandle task = 0, observation = 0;
     bool ready = false;
-    OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
     OK(xrt_sched_await(s,task,&result));
     uint64_t start = clock->now;
     OK(xrt_sched_task_timeout(s,task,0,1,&observation));
@@ -454,7 +451,7 @@ static void timeout_contract(void *context) {
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start);
 
     task = 0; observation = 0;
-    OK(xrt_sched_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
+    OK(sched_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
     OK(xrt_sched_task_timeout(s,task,0,1,&observation));
     result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_ERROR && result.value == 0);
@@ -464,7 +461,7 @@ static void timeout_contract(void *context) {
         task = 0; observation = 0;
         TimeoutInput input = {.clock=clock};
         start = clock->now;
-        OK(xrt_sched_spawn(s,timeout_start_queued_input,&input,0,NULL,0,&task));
+        OK(sched_spawn(s,timeout_start_queued_input,&input,0,NULL,0,&task));
         OK(xrt_sched_task_timeout(s,task,delays[i],1,&observation));
         result = timeout_outcome(s,task,observation,i != 2);
         CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
@@ -473,7 +470,7 @@ static void timeout_contract(void *context) {
     }
 
     task = 0; observation = 0;
-    OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
     OK(xrt_sched_cancel(s,task,6));
     OK(xrt_sched_task_timeout(s,task,100,1,&observation));
     result = timeout_outcome(s,task,observation,0);
@@ -481,7 +478,7 @@ static void timeout_contract(void *context) {
 
     task = 0;
     bool fresh_dropped = false;
-    OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
     OK(xrt_sched_retain(s,task));
     void *storage = NULL;
     CHECK(xrt_native_task_frame_allocate_checked(sizeof(TimeoutStartFrame), &storage) == XRT_MANAGED_OK);
@@ -502,7 +499,7 @@ static void timeout_contract(void *context) {
 
     for (size_t budget = 0; budget < 5; ++budget) {
         task = 0; observation = 0;
-        OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+        OK(sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
         xrt_billing_owner_fail_after(s->billing,budget);
         XrtManagedStatus status = xrt_sched_task_timeout(s,task,20,1,&observation);
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
@@ -524,7 +521,7 @@ static void task_timeout_contract_test(void) {
     CHECK(xrt_locations_create(&source,1,&locations) == XRT_LOCATION_OK);
     Clock clock = {.now=10 * MS};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations,&failure,timeout_contract,&clock) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations,&failure,timeout_contract,&clock) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
 }
 
@@ -560,7 +557,7 @@ int main(int argc, char **argv) {
     OK(xrt_sched_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
     due_after_cascade(&scheduler,&clock);
     XrtTaskHandle input = 0, pending = 0;
-    OK(xrt_sched_spawn(&scheduler,timeout_start_queued_value,&clock,0,NULL,0,&input));
+    OK(sched_spawn(&scheduler,timeout_start_queued_value,&clock,0,NULL,0,&input));
     OK(xrt_sched_task_timeout(&scheduler,input,100,1,&pending));
     CHECK(pending);
     xrt_sched_dispose(&scheduler);

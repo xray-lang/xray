@@ -92,7 +92,7 @@ static void udp_receive_again(UdpReadProbe *probe, XrtNetPoller *poller) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskResult wake = {0};
     XrtTaskHandle consumer = NULL;
-    CHECK(xrt_sched_spawn(scheduler, start_udp_receive, probe, 0, NULL, 0, &consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_udp_receive, probe, 0, NULL, 0, &consumer) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(scheduler, consumer, &wake) == XRT_MANAGED_OK && wake.kind == XRT_TASK_VALUE);
     CHECK(xrt_sched_release(scheduler, consumer) == XRT_MANAGED_OK);
 }
@@ -123,7 +123,7 @@ static void udp_read_loopback(void *context) {
     XrtBoundClass binding = {0};
     XrtValueImagePlans *plans = socket_binding(&binding);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 1, xrt_native_string_create(probe->literal, strlen(probe->literal), 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &address) == XRT_MANAGED_OK);
@@ -146,7 +146,7 @@ static void udp_read_loopback(void *context) {
     xrt_billing_owner_drop(foreign);
     XrtTcpRead *wrong_kind = NULL;
     XrtTcpReadResult refused = {0};
-    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, 0) == XRT_MANAGED_OK && wrong_kind);
+    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, binding.ops->billing) == XRT_MANAGED_OK && wrong_kind);
     CHECK(xrt_tcp_read_finish(&wrong_kind, &refused) == XRT_MANAGED_OK && !wrong_kind &&
         refused.outcome == XRT_TCP_READ_INVALID && !refused.count);
     xrt_billing_owner_fail_after(binding.ops->billing, 0);
@@ -163,10 +163,10 @@ static void udp_read_loopback(void *context) {
     CHECK(xrt_udp_receive_begin(&conflict, poller, probe->connection, sizeof(probe->bytes), 0) == XRT_MANAGED_OK);
     CHECK(xrt_datagram_finish(&conflict, &rejected) == XRT_MANAGED_OK && rejected.count == -1);
     CHECK(!conflict && !rejected.peer.host[0]);
-    CHECK(xrt_sched_spawn(scheduler, start_udp_receive, probe, 0, NULL, 0, &probe->consumer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_udp_receive, probe, 0, NULL, 0, &probe->consumer) == XRT_MANAGED_OK);
     XrtTaskHandle controller = NULL;
     if (probe->mode != UDP_TIMEOUT)
-        CHECK(xrt_sched_spawn(scheduler, start_udp_control, probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(scheduler, start_udp_control, probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
     XrtTaskResult task = {0};
     CHECK(xrt_sched_await(scheduler, probe->consumer, &task) == XRT_MANAGED_OK);
     CHECK((task.kind == XRT_TASK_CANCELLED) == (probe->mode == UDP_CANCEL));
@@ -230,7 +230,8 @@ static int test_udp_read(const XrtLocationOwner *locations, bool ipv6) {
             CHECK(xr_os_udp_bind(0, probe.literal, &probe.other_peer));
             XrtValueRoot values = {0};
             XrtExecutionFailure failure = {0};
-            CHECK(xrt_run_embedded_owned(locations, &failure, udp_read_loopback, &probe, &values) == XRT_EXECUTION_COMPLETED);
+            CHECK(run_embedded_with(locations, &failure, udp_read_loopback, &probe, &values) ==
+                XRT_EXECUTION_COMPLETED);
             CHECK(xrt_value_root_empty(&values) && !probe.read);
             xr_os_connect_close(&probe.other_peer);
             xr_os_connect_close(&probe.peer);

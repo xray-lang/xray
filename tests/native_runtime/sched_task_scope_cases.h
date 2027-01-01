@@ -94,7 +94,7 @@ static void scope_parked_panic(XrtScheduler *s, unsigned which) {
 static void scope_owned_body_failure(XrtScheduler *s, bool saturate) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("scope error",11,1));
     XrtManagedHeader *payload = NULL;
     CHECK(xrt_managed_slot_take(frame,0,&payload) == XRT_MANAGED_OK);
@@ -156,22 +156,6 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     CHECK(runs == started);
     (void)xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1,NULL,0);
     CHECK(false);
-}
-
-/* A double fault belongs to the execution. It must not start another
- * join or transfer the first continuation away from an abandoned scope. */
-static void scope_fatal_pending(XrtScheduler *s) {
-    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s) && !s->scopes);
-    XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
-    const int64_t argument = 12;
-    unsigned started = runs;
-    XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1,NULL,0);
-    CHECK(child);
-    xrt_native_task_release(child,1);
-    CHECK(runs == started);
-    XrtExecutionFailure body = {.kind=XRT_FAILURE_VALUE,.detail.value={.status=XR_XIR_VALUE_CANCELLED,.source_id=1}};
-    XrtExecutionFailure cleanup = {.kind=XRT_FAILURE_VALUE, .detail.value={.status=XR_XIR_VALUE_IO, .source_id=2}};
-    xrt_fatal_cleanup_take(&body, &cleanup);
 }
 
 /* The warmed registry needs a promise, a group and a continuation. */
@@ -381,7 +365,7 @@ static void scope_unwinding_task(void *parent) {
     XrtTaskHandle *inputs[] = {&body.awaited.input,&body.failing.input,&body.slow.input,&body.slow.cleanup};
     for (unsigned i = 0; i < 4; ++i) CHECK(xrt_sched_promise(s,inputs[i]) == XRT_MANAGED_OK);
     XrtTaskHandle task = 0;
-    CHECK(xrt_sched_spawn(s,scope_body_start,&body,0,NULL,0,&task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s,scope_body_start,&body,0,NULL,0,&task) == XRT_MANAGED_OK);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && body.slow.starts == 1 && !body.slow.resumes);
     if (!body.cancelled) {
         CHECK(xrt_sched_resolve(s,body.failing.input,(XrtTaskResult){.value=1}) == XRT_MANAGED_OK);
@@ -499,7 +483,6 @@ static void scope_death_trial(void *context) {
     else if (trial < 5) scope_open_oom(s,trial - 2u);
     else if (trial < 7) scope_parked_panic(s,trial - 5u);
     else if (trial == 7) scope_owned_body_failure(s,true);
-    else if (trial == 8) scope_fatal_pending(s);
     else {
         XrtTaskScope *scope = xrt_native_scope_open_reserved(0,1);
         XrtTaskHandle member = xrt_native_scope_submit(scope,fail,NULL,NULL,0,1,NULL,0);
@@ -511,31 +494,19 @@ static void scope_death_trial(void *context) {
 
 static void scope_deaths(const XrtLocationOwner *locations) {
     XrtExecutionFailure failure = {0};
-    for (unsigned trial=0; trial<10; ++trial) {
-        if (trial == 8) continue;
+    for (unsigned trial=0; trial<9; ++trial) {
         const char *expected = trial < 5 ? VM_VALUE_FAILURE(3,"task.xr:4:2") :
             trial < 7 ? "[Fatal Cleanup] E0421: modulo by zero\n[Prior Cancellation]\n" :
             trial == 7 ? VM_VALUE_FAILURE(5,"unknown source") : VM_DIV_ZERO;
         if (vm_death_enter_report(__func__, __LINE__, trial+1, "-", expected, strlen(expected),
             trial == 5 || trial == 6 ? 70 : 1, "")) {
-            (void)xrt_run_embedded(locations,&failure,scope_death_trial,&trial);
+            (void)run_embedded(locations,&failure,scope_death_trial,&trial);
             exit(2);
         }
     }
     const char *cancelled = "[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n";
     if (vm_death_enter_report(__func__, __LINE__, 1, "-", cancelled, strlen(cancelled), 70, "")) {
-        (void)xrt_run_embedded(locations,&failure,scope_kernel,&failure);
+        (void)run_embedded(locations,&failure,scope_kernel,&failure);
         exit(2);
     }
-    const XrtSourceLocation source[] = {{"wait.xr",7,1,1,1,1},{"close.xr",8,2,1,2,1}};
-    XrtLocationOwner *where = NULL;
-    CHECK(xrt_locations_create(source,2,&where) == XRT_LOCATION_OK);
-    const char *double_fault = "xray: double fault in cleanup\nOriginal failure:\n"
-        "[Uncaught Cancellation] at wait.xr:1:1-1:1\nCleanup failure:\n" VM_VALUE_FAILURE(10,"close.xr:2:1-2:1");
-    if (vm_death_enter_report(__func__, __LINE__, 1, "-", double_fault, strlen(double_fault), 70, "")) {
-        unsigned trial = 8;
-        (void)xrt_run_embedded(where,&failure,scope_death_trial,&trial);
-        exit(2);
-    }
-    xrt_locations_release(where);
 }

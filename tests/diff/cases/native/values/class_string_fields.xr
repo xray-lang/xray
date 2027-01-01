@@ -1,5 +1,5 @@
 // AOT test: class instances with string and mixed-type fields.
-// Verifies that tagged (16-byte XrValue) field store/load round-trips
+// Verifies that the store and load of a field round-trips
 // correctly for non-numeric types (strings, objects).
 
 class Animal {

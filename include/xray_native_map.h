@@ -118,8 +118,6 @@ XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *, uint32_t s
  * the construction before creating the full owned E0434 message. */
 XRAY_API XrtManagedHeader *xrt_native_map_literal_create(
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
-XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBacking *,
-    int64_t *value, uint32_t source_id);
 /* A Map or Set of the type that the image names. A duplicate explicit key
  * panics with both source positions. */
 XRAY_API XrtManagedHeader *xrt_native_hash_literal_create(const XrtValueImage *, uint32_t type,
@@ -164,7 +162,6 @@ typedef enum XrtMapProjection {
 } XrtMapProjection;
 XRAY_API XrtManagedHeader *xrt_native_map_project(
     const XrtManagedHeader *, XrtMapProjection, uint32_t source_id);
-XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
 /* The String's content hash, computed and cached on first use. Zero is a
  * valid hash and is simply recomputed. */
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *);

@@ -8,12 +8,13 @@
  */
 #ifndef XRAY_NATIVE_WINDOW_H
 #define XRAY_NATIVE_WINDOW_H
-#include "xray_native_array_slice.h"
+#include "xray_native_array.h"
 #include "xray_native_place.h"
+#include "xray_native_value_image.h"
 
 /* The compiler and runtime agree on one natural window for all producers.
- * It never grants loan permission. Only the separate Frame hold owns a ref.
- * The installed Array API retains its actual Array pointer and its own type. */
+ * It never grants loan permission. Only the separate Frame hold owns a ref:
+ * the natural Slice plan has no owned leaf. */
 typedef struct XrtReadonlyWindow {
     const XrtManagedHeader *owner;
     size_t start, count;
@@ -42,17 +43,12 @@ static inline XrtBackingArrayKind xrt_window_backing_kind(XrtValueKind kind) {
     }
 }
 #ifndef __cplusplus
-_Static_assert(sizeof(XrtReadonlyWindow) == sizeof(XrtReadonlyArraySlice) &&
-    _Alignof(XrtReadonlyWindow) == _Alignof(XrtReadonlyArraySlice) &&
-    offsetof(XrtReadonlyWindow, owner) == offsetof(XrtReadonlyArraySlice, backing) &&
-    offsetof(XrtReadonlyWindow, start) == offsetof(XrtReadonlyArraySlice, start) &&
-    offsetof(XrtReadonlyWindow, count) == offsetof(XrtReadonlyArraySlice, count),
-    "both natural windows agree on the Frame layout");
-_Static_assert(sizeof(XrtReadonlyWindowBundle) == sizeof(XrtArraySliceBundle) &&
-    _Alignof(XrtReadonlyWindowBundle) == _Alignof(XrtArraySliceBundle) &&
-    offsetof(XrtReadonlyWindowBundle, value) == offsetof(XrtArraySliceBundle, value) &&
-    offsetof(XrtReadonlyWindowBundle, hold) == offsetof(XrtArraySliceBundle, hold),
-    "both receivers use the same real keeper coordinates");
+_Static_assert(sizeof(XrtReadonlyWindow) == 24 && _Alignof(XrtReadonlyWindow) == 8 &&
+    offsetof(XrtReadonlyWindow, owner) == 0 && offsetof(XrtReadonlyWindow, start) == 8 &&
+    offsetof(XrtReadonlyWindow, count) == 16, "a readonly window has one natural layout");
+_Static_assert(sizeof(XrtReadonlyWindowBundle) == 32 && _Alignof(XrtReadonlyWindowBundle) == 8 &&
+    offsetof(XrtReadonlyWindowBundle, value) == 0 && offsetof(XrtReadonlyWindowBundle, hold) == 24,
+    "the keeper is outside the window's own bytes");
 _Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
     _Alignof(XrtMutableWindow) == _Alignof(XrtReadonlyWindow) &&
     offsetof(XrtMutableWindow, owner) == offsetof(XrtReadonlyWindow, owner) &&
@@ -66,6 +62,11 @@ _Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
 #ifdef __cplusplus
 extern "C" {
 #endif
+/* The layout of a bundle in a Frame and its one owned leaf. */
+XRAY_API XrtInlineValueSpec xrt_array_slice_bundle_spec(void);
+/* Ends the view that VALUE holds in its receiving home and retires the keeper
+ * before it returns. Zero bytes are not another readable view. */
+XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, size_t first_owner);
 XRAY_API XrtManagedStatus xrt_window_range_bind(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtManagedHeader *, int64_t start, int64_t limit);
 /* The caller keeps the whole fixed array alive, immobile and read-only until

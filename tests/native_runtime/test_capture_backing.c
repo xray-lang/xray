@@ -21,6 +21,7 @@
 #include "shared/xnative_declaration.h"
 #include "shared/xr_value_format_core.h"
 #include "os/os_thread.h"
+#include "runtime_entries.h"
 #include <limits.h>
 #include <stdalign.h>
 #include <stdio.h>
@@ -107,7 +108,7 @@ static void fixture_init(Fixture *f,size_t limit,bool storage) {
     OK(xrt_billing_owner_new(&allocator,limit,&f->billing));
     if (storage) {
         OK(xrt_backing_types_init(f->billing,&f->types)); OK(xrt_managed_root_new(f->billing,&f->root));
-        OK(xrt_managed_frame_enter(f->root,16,&f->frame));
+        OK(frame_enter(f->root,16,&f->frame));
     }
 }
 static void fixture_retire(Fixture *f) {
@@ -162,6 +163,11 @@ static XrtValuePlan *mixed_plan(Fixture *f,XrtManagedLease code) {
 static XrtCaptureType *type_new(Fixture *f,const XrtValuePlan *plan) {
     XrtCaptureType *type=NULL; OK(xrt_capture_type_new(f->billing,plan,&type)); return type;
 }
+/* The bytes of one capture in a live environment. */
+static const void *capture_at(const XrtEnvironmentBorrow *environment,size_t index) {
+    XrtValuePlanSpec shape; OK(xrt_value_plan_view(environment->plan,&shape)); CHECK(index<shape.capture_count);
+    return (const unsigned char *)environment->payload+shape.captures[index].offset;
+}
 static XrtMapBacking *make_map(Fixture *f,size_t slot,int64_t value) {
     OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types,"key",3,0, &slot_out)));
     XrtStringBacking *keys[]={(XrtStringBacking *)borrow(f,0)};
@@ -188,7 +194,7 @@ static void identity_cells(void) {
     OK(xrt_managed_slot_drop(f.frame,1));
     XrtBillingStats before=xrt_billing_owner_stats(f.billing); size_t calls=atomic_load(&f.audit.calls);
     OK(xrt_map_cell_write_exclusive(cell,second)); CHECK(cell->value==&second->managed&&map_value((XrtMapBacking *)borrow(&f,7))==10);
-    const XrtMapBacking *borrowed=NULL; OK(xrt_map_cell_borrow((XrtMapCell *)borrow(&f,6),&borrowed)); CHECK(borrowed==second);
+    CHECK(((XrtMapCell *)borrow(&f,6))->value==&second->managed);
     OK(xrt_map_cell_write_exclusive(cell,second)); CHECK(xr_signed_rc_read(&second->managed.references)==2);
     CHECK(atomic_load(&f.audit.calls)==calls); same_bill(&f,before);
     f.audit.watched=first; f.audit.cell=cell; f.audit.published=second;
@@ -218,7 +224,7 @@ static void cross_root_cell_guard(void) {
     OK(SLOT_INTO(f.frame, 3, xrt_map_cell_create(type,first, &slot_out)));
     XrtMapCell *cell = (XrtMapCell *)borrow(&f,3);
     XrtManagedRoot *other = NULL; XrtManagedFrame *other_frame = NULL;
-    OK(xrt_managed_root_new(f.billing,&other)); OK(xrt_managed_frame_enter(other,8,&other_frame));
+    OK(xrt_managed_root_new(f.billing,&other)); OK(frame_enter(other,8,&other_frame));
     OK(xrt_place_copy_borrowed((XrtPlace){.frame=other_frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &cell->managed));
     xrt_capture_type_drop(&type); xrt_value_plan_drop(plan); xrt_value_plan_drop(map);
     OK(xrt_managed_slot_drop(f.frame,1));
@@ -251,9 +257,8 @@ static void cross_root_cell_guard(void) {
     f.audit.guard_retiring=NULL;
     CHECK(!removed && !borrow(&f,6) && f.audit.allocation_probes>=3 && f.audit.retirement_probes>=2 && f.audit.guard_publications==1);
     CHECK(atomic_load(&cell->managed.flags)==UINT32_C(0x1000) && xr_signed_rc_read(&cell->managed.references)==2);
-    const XrtMapBacking *current = NULL; OK(xrt_map_cell_borrow(cell,&current));
-    int64_t answer = 0; bool found = false;
-    OK(xrt_map_backing_get(current,key,&answer,&found)); CHECK(found && answer==42 && current->length==2);
+    int64_t answer = 0;
+    CHECK(xrt_map_lookup_i64(cell->value,key,&answer) && answer==42 && ((const XrtMapBacking *)cell->value)->length==2);
     XrtExternalOwner external = {0}; OK(xrt_map_cell_external(cell,&external));
     CHECK(!external.busy && external.cell_domain==&cell->managed && external.owner==&cell->value);
     XrtPlace binding = {.external=&external,.nulls=XRT_PLACE_NONNULL};
@@ -267,12 +272,8 @@ static void cross_root_cell_guard(void) {
     OK(xrt_place_edge_transfer(copies,1,NULL));
     CHECK(xr_signed_rc_read(&cell->managed.references)==2 && atomic_load(&cell->managed.flags)==UINT32_C(0x1000));
     same_bill(&f,single_before);
-    atomic_store(&cell->managed.references,-2);
-    current=NULL; OK(xrt_map_cell_borrow(cell,&current));
-    CHECK(!borrow(&f,6)); atomic_store(&cell->managed.references,INT32_MAX);
-    current=NULL; STATUS(xrt_map_cell_borrow(cell,&current),XRT_MANAGED_REFCOUNT); CHECK(!current);
-    atomic_store(&cell->managed.references,2);
-    OK(xrt_map_cell_write_exclusive(cell,second)); current=NULL; OK(xrt_map_cell_borrow(cell,&current)); CHECK(current==second);
+    CHECK(!borrow(&f,6));
+    OK(xrt_map_cell_write_exclusive(cell,second)); CHECK(cell->value==&second->managed);
     CHECK(atomic_load(&cell->managed.flags)==UINT32_C(0x1000));
     /* A function that is lent the Map empties the Cell while it works. */
     OK(SLOT_INTO(f.frame, 5, xrt_map_cell_read_copy(cell, &slot_out)));
@@ -331,16 +332,15 @@ static void creator_retirement(void) {
     CHECK(environment.owner==escaped&&environment.plan==plan&&environment.payload==(const void *)(escaped+1));
     XrtValuePlanSpec recovered; OK(xrt_value_plan_view(environment.plan,&recovered));
     CHECK(recovered.entry.ordinal==3&&recovered.entry.signature&&recovered.code.context==code);
-    const XrtValuePlan *capture_type=NULL; const void *payload=NULL;
-    OK(xrt_environment_capture_borrow(&environment,0,&capture_type,&payload)); int64_t seed=0; memcpy(&seed,payload,8); CHECK(seed==42);
-    capture_type=NULL; payload=NULL; OK(xrt_environment_capture_borrow(&environment,1,&capture_type,&payload));
+    const void *payload=capture_at(&environment,0); int64_t seed=0; memcpy(&seed,payload,8); CHECK(seed==42);
+    payload=capture_at(&environment,1);
     XrtMapBacking *saved_map=NULL; memcpy(&saved_map,payload,sizeof(saved_map)); CHECK(map_value(saved_map)==95);
-    capture_type=NULL; payload=NULL; OK(xrt_environment_capture_borrow(&environment,2,&capture_type,&payload));
+    payload=capture_at(&environment,2);
     XrtI64Cell *number=NULL; memcpy(&number,payload,sizeof(number)); OK(xrt_i64_cell_read(number,&seed)); CHECK(seed==7);
     OK(xrt_i64_cell_write_exclusive(number,8));
-    capture_type=NULL; payload=NULL; OK(xrt_environment_capture_borrow(&environment,3,&capture_type,&payload));
+    payload=capture_at(&environment,3);
     XrtMapCell *saved_cell=NULL; memcpy(&saved_cell,payload,sizeof(saved_cell)); CHECK(saved_cell->value==&saved_map->managed);
-    capture_type=NULL; payload=NULL; STATUS(xrt_environment_capture_borrow(&environment,4,&capture_type,&payload),XRT_MANAGED_BOUNDS); CHECK(!capture_type&&!payload);
+    CHECK(recovered.capture_count==4);
     CHECK(atomic_load(&metadata.audit.calls)==metadata_calls&&atomic_load(&objects.audit.calls)==object_calls&&atomic_load(&data.audit.calls)==data_calls);
     CHECK(atomic_load(&code_audit.retains)==code_retains&&atomic_load(&code_audit.drops)==code_drops);
     xrt_managed_drop(escaped);
@@ -374,12 +374,10 @@ static void owned_environment_context(void) {
     xrt_value_plan_drop(plan); xrt_value_plan_drop(cell); xrt_value_plan_drop(signature); xrt_value_plan_drop(integer);
     XrtBillingStats before=xrt_billing_owner_stats(f.billing); size_t calls=atomic_load(&f.audit.calls);
     XrtManagedHeader *owner=borrow(&f,0); int32_t references=xr_signed_rc_read(&owner->references);
-    atomic_store(&f.audit.remaining,0); xrt_billing_owner_fail_after(f.billing,0); xrt_billing_owner_close(f.billing);
+    atomic_store(&f.audit.remaining,0); xrt_billing_owner_fail_after(f.billing,0);
     XrtEnvironmentBorrow view={0}; OK(xrt_environment_borrow_owned(owner,&view));
     CHECK(view.owner==owner&&view.plan==plan&&view.payload==(const void *)(owner+1));
-    const XrtValuePlan *capture_type=NULL; const void *payload=NULL;
-    OK(xrt_environment_capture_borrow(&view,0,&capture_type,&payload));
-    int64_t answer=0; memcpy(&answer,payload,8); CHECK(answer==42);
+    int64_t answer=0; memcpy(&answer,capture_at(&view,0),8); CHECK(answer==42);
     CHECK(!xrt_managed_producer_spec(foreign,provider_retain,ordinary.drop));
     const XrtRuntimeTypeSpec *borrowed=xrt_managed_producer_spec(foreign,ordinary.retain,ordinary.drop);
     CHECK(borrowed);
@@ -425,8 +423,6 @@ static void failures_and_pending(void) {
     text->length=text->runes=1; memcpy(text->bytes,"p",2);
     OK(xrt_managed_commit(&staged,&foreign)); XrtManagedHeader *published=foreign;
     OK(xrt_managed_slot_replace(f.frame,4,&foreign)); CHECK(borrow(&f,4)==published); foreign=published;
-    xrt_billing_owner_close(f.billing);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_CLOSED);
     OK(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out))); CHECK(borrow(&f,4)==&map->managed);
     xrt_capture_type_drop(&env_type); xrt_capture_type_drop(&i64_type); xrt_capture_type_drop(&map_type); xrt_value_plan_drop(plan); fixture_done(&f);
     puts("typed setup failures, partial retains and foreign owner publication passed");
@@ -456,8 +452,6 @@ static void empty_and_deep_environments(void) {
     XrtBillingStats base=xrt_billing_owner_stats(f.billing); OK(SLOT_INTO(f.frame, 1, xrt_environment_create(empty_type,NULL, &slot_out)));
     CHECK(xrt_billing_owner_stats(f.billing).bytes==base.bytes+16);
     XrtEnvironmentBorrow view={0}; OK(xrt_environment_borrow(empty_type,borrow(&f,1),&view));
-    const XrtValuePlan *payload_type=NULL; const void *payload=NULL;
-    STATUS(xrt_environment_capture_borrow(&view,0,&payload_type,&payload),XRT_MANAGED_BOUNDS);
     XrtValueSlotSpec capture={signature,0,"previous",8,0}; size_t owned=offsetof(FnBits,owner);
     XrtValuePlan *chain=plan_new(&f,(XrtValuePlanSpec){.kind=XRT_VALUE_ENVIRONMENT,.size=sizeof(FnBits),.alignment=alignof(FnBits),
         .owned_offsets=&owned,.owned_count=1,.captures=&capture,.capture_count=1,.entry={0,signature}});
@@ -472,9 +466,8 @@ static void empty_and_deep_environments(void) {
     size_t calls=atomic_load(&f.audit.calls); atomic_store(&f.audit.remaining,0); xrt_billing_owner_fail_after(f.billing,0);
     view=(XrtEnvironmentBorrow){0}; OK(xrt_environment_borrow_owned(borrow(&f,1),&view));
     XrtValuePlanSpec shape; OK(xrt_value_plan_view(view.plan,&shape)); CHECK(!shape.size&&!shape.capture_count&&!shape.owned_count);
-    payload_type=NULL; payload=NULL; STATUS(xrt_environment_capture_borrow(&view,0,&payload_type,&payload),XRT_MANAGED_BOUNDS);
-    CHECK(!payload_type&&!payload&&atomic_load(&f.audit.calls)==calls);
-    OK(xrt_managed_root_drain(f.root)); f.frame=NULL; CHECK(atomic_load(&f.audit.calls)==calls);
+    CHECK(atomic_load(&f.audit.calls)==calls);
+    OK(xrt_managed_frame_unwind(f.root, NULL)); f.frame=NULL; CHECK(atomic_load(&f.audit.calls)==calls);
     fixture_done(&f);
     puts("empty environment and 100000 escaping capture links retire on the default stack");
 }
@@ -628,7 +621,7 @@ static void captured_error_owners(void) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, make_message_error, &f, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, make_message_error, &f, &root) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
     CHECK(xrt_value_root_empty(&root));
 

@@ -5,6 +5,7 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_execution.h"
 #include "os/os_thread.h"
+#include "../native_runtime/runtime_entries.h"
 
 typedef struct ScalarSourceRun {
     XrtLocationOwner *locations;
@@ -22,7 +23,7 @@ static void scalar_reenter_vm(void *context) {
     XrtTaskHandle sentinel=xrt_native_task_spawn_status(scalar_outer_sentinel,&argument,1,0,NULL,0);
     XrRbcOutcome *outcome=xr_rbc_execution_run(run->execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-    CHECK(xrt_execution_tasks()==outer && xrt_native_task_await(sentinel,0).value==73);
+    CHECK(xrt_execution_tasks()==outer && task_await(sentinel,0).value==73);
     xrt_native_task_release(sentinel,0);
     xr_rbc_outcome_free(&outcome);
     CHECK(xr_rbc_execution_free(&run->execution)==XR_OS_IO_OK);
@@ -30,7 +31,7 @@ static void scalar_reenter_vm(void *context) {
 static void *scalar_source_host_thread(void *context) {
     ScalarSourceRun *run=context;
     XrtExecutionFailure failure={0};
-    CHECK(xrt_run_embedded(run->locations,&failure,scalar_reenter_vm,run)==XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(run->locations,&failure,scalar_reenter_vm,run)==XRT_EXECUTION_COMPLETED);
     return NULL;
 }
 static void scalar_lease_rollback(XrRbcProgram *program) {

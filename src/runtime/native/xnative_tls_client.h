@@ -41,7 +41,6 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *,
  * taking the second step. Only a verified provider can be published. */
 XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *);
 XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *);
-XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *, XrOsTlsStatus *);
 XR_FUNC xr_socket_t xrt_tls_connect_poll_socket(const XrtTlsConnect *);
 XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *);
 XR_FUNC void xrt_tls_connect_fail(XrtTlsConnect *, XrOsTlsStatus);

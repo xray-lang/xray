@@ -81,7 +81,7 @@ static XrtTaskStep start_udp_send_test(void *context, uint32_t role, const int64
 static void check_udp_send_result(XrtScheduler *scheduler, UdpSendProbe *probe, int64_t expected) {
     XrtTaskHandle task = NULL;
     XrtTaskResult ready = {0};
-    CHECK(xrt_sched_spawn(scheduler, start_udp_send_test, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_udp_send_test, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(scheduler, task, &ready) == XRT_MANAGED_OK);
     CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK);
     const XrtTaskResultKind kind = probe->wake_case == UDP_WAIT_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE;
@@ -200,7 +200,7 @@ static void test_udp_send(const XrtLocationOwner *locations) {
         CHECK(test.port > 0);
         XrtValueRoot values = {0};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_run_embedded_owned(locations, &failure, send_udp_loopback, &test, &values) ==
+        CHECK(run_embedded_with(locations, &failure, send_udp_loopback, &test, &values) ==
             XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&values));
         xr_os_connect_close(&test.receiver);

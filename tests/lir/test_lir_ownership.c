@@ -77,7 +77,6 @@ static XrLirOwnershipPlan *constructed_plan(const XrLirModule *m,
     }
     XrLirOwnershipPlan *plan=NULL;
     OK(lir_ownership_plan(&(XrLirOwnershipRequest){m,types,type_count},&plan,NULL));
-    xrt_billing_owner_close(billing);
     xr_lir_value_layouts_destroy(layouts);
     CHECK(xrt_billing_owner_stats(billing).bytes==baseline && xrt_billing_owner_stats(billing).blocks==1);
     xrt_billing_owner_drop(billing);

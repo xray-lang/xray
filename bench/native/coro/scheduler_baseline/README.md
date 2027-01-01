@@ -185,7 +185,7 @@ The archived `archive/carrier-final` tree (4db048c39b) contains the bounded
 Chase–Lev ring in `src/coro/xsteal_queue.c` and the old scheduling policy in
 `xworker_runq.c`. That policy keeps oldest-first durable work, spills local
 bursts to global injection and supports stealing a batch from a victim.
-Its entries are old `XrCoroutine *` shells. The overflow list mutates the
+Its entries are the task shells of that time. The overflow list mutates the
 shell's `sched_link`, and the LIFO and injection paths depend on the old
 worker/runtime fields, scheduler clock, wakeup policy and statistics.
 

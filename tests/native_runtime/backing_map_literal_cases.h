@@ -78,10 +78,6 @@ static void map_literal_rejections(void) {
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_OVERFLOW);
     literal.count = SIZE_MAX / sizeof(*inputs);
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_OVERFLOW);
-    literal.count = 2;
-    CHECK(duplicate.first == 19 && duplicate.second == 23);
-    xrt_billing_owner_close(f.billing);
-    CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_CLOSED);
     CHECK(borrow(&f, 2) == old && duplicate.first == 19 && duplicate.second == 23);
     fixture_done(&f);
     Fixture limited; fixture_init(&limited, 16384);
@@ -118,7 +114,7 @@ static void map_literal_observe(void *context, void *memory, bool allocating) {
         ++watch->allocations;
         CHECK(*watch->slot.owner == watch->old && !slot_out && !watch->cleared);
         watch->cleared = true;
-        OK(xrt_managed_root_drain(watch->source->root));
+        OK(xrt_managed_frame_unwind(watch->source->root, NULL));
     } else {
         ++watch->retirements;
         if (memory == watch->old) {

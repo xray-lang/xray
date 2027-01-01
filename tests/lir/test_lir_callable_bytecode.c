@@ -59,6 +59,7 @@ static void ca_return(CArrayFixture *c, XrLirBlock block, XrLirValue value) {
 #include "lir_callable_bytecode_cases.h"
 #include "lir_callable_construction_fixture.h"
 #include "lir_result_caller_fixture.h"
+#include "../native_runtime/runtime_entries.h"
 
 static XrRbcProgram *compile(XrLirModule *module, XrLirFunction root) {
     XrRbcProgram *program = NULL;
@@ -1279,7 +1280,7 @@ static void class_owners_outlive_programs(void) {
 
     XrtManagedRoot *managed_root=NULL; XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_root_new(billing,&managed_root)==XRT_MANAGED_OK);
-    CHECK(xrt_managed_frame_enter(managed_root,1,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(managed_root,1,&frame)==XRT_MANAGED_OK);
     int64_t stored=73;
     CHECK(class_into(frame,0,bound.ops,&stored)==XRT_MANAGED_OK);
     XrtManagedHeader *owned=NULL;

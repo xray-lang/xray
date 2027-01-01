@@ -14,6 +14,7 @@
 #include "lir/xlir_builder.h"
 #include "lir/xlir_lower.h"
 #include "vm/register/xrbc_lir.h"
+#include "../native_runtime/runtime_entries.h"
 #include <fcntl.h>
 #if defined(XR_OS_WINDOWS)
 #include <io.h>
@@ -223,7 +224,7 @@ static void nested_execution(const char *path, bool string_output, unsigned kind
         CHECK(xrt_locations_get(owner, 1)->line == 33);
         Nested nested = {.execution=prepare(program), .outer_panic=kind >= 3};
         XrtExecutionFailure failure = {0};
-        (void)xrt_run_embedded(owner, &failure, nested_root, &nested);
+        (void)run_embedded(owner, &failure, nested_root, &nested);
         exit(2);
     }
 }
@@ -245,7 +246,7 @@ static int embedded_cleanup(const char *kind) {
     CHECK(xrt_locations_create(sites, 2, &owner) == XRT_LOCATION_OK);
     if (strcmp(kind, "ok")) prepare_output(kind);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(owner, &failure, cleanup_print, NULL) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded(owner, &failure, cleanup_print, NULL) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);

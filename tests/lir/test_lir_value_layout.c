@@ -22,10 +22,11 @@
 #include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
-#include "xray_native_array_slice.h"
+#include "xray_native_window.h"
 #include "base/xmax_align.h"
 #include "base/xmalloc.h"
 #include "lir_module_fixture.h"
+#include "../native_runtime/runtime_entries.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,7 +225,7 @@ static void fixed_row_owners(Owner *owner, const XrtValuePlan *plan) {
     XrtBackingTypes types = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner->billing, &types));
     MANAGED(xrt_managed_root_new(owner->billing, &root));
-    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
+    MANAGED(frame_enter(root, 1, &frame));
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "held", 4, 0, &slot_out)));
     XrtManagedHeader *title = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &title));
@@ -344,7 +345,7 @@ static void creator_retirement(void) {
     XrtValuePlan *plan = (XrtValuePlan *)get(set, t.outer); CHECK(xrt_value_plan_retain(plan));
     XrtBackingTypes types = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner.billing, &types)); MANAGED(xrt_managed_root_new(owner.billing, &root));
-    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
+    MANAGED(frame_enter(root, 1, &frame));
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "live", 4, 0, &slot_out)));
     XrtManagedHeader *header = NULL; MANAGED(xrt_managed_slot_borrow(frame, 0, &header));
     CHECK(xrt_managed_retain(header) && xrt_managed_retain(header));
@@ -398,8 +399,6 @@ static void failures_and_boundaries(void) {
     CHECK(xr_lir_value_layouts_at(set, SIZE_MAX, &key, &unchanged) == XR_LIR_VALUE_LAYOUT_ARGUMENT);
     CHECK(key.type == unchanged_key.type && unchanged == get(set, XR_LIR_I64));
     xr_lir_value_layouts_destroy(set); set = NULL;
-    xrt_billing_owner_close(owner.billing);
-    CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_CLOSED && !set);
     owner_drop(&owner); CHECK(atomic_load(&owner.audit.final) == 1);
     owner_new(&owner, 1024);
     CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_LIMIT && !set);
@@ -670,8 +669,8 @@ static void slice_layouts(void) {
     size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before;
     const XrtValuePlan *plan = get(set, slices[0]);
     XrtValuePlanSpec spec = view(plan);
-    CHECK(spec.kind == XRT_VALUE_SLICE_I64 && spec.size == sizeof(XrtReadonlyArraySlice) &&
-        spec.alignment == alignof(XrtReadonlyArraySlice) && !spec.owned_count && !spec.element);
+    CHECK(spec.kind == XRT_VALUE_SLICE_I64 && spec.size == sizeof(XrtReadonlyWindow) &&
+        spec.alignment == alignof(XrtReadonlyWindow) && !spec.owned_count && !spec.element);
     CHECK(view(get(set, slices[1])).kind == XRT_VALUE_SLICE_U8);
     CHECK(xrt_value_plan_retain((XrtValuePlan *)plan));
     xr_lir_value_layouts_destroy(set); set = NULL;
@@ -685,7 +684,7 @@ static void slice_layouts(void) {
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
     xr_lir_module_destroy(module);
     owner_drop(&owner); CHECK(!atomic_load(&owner.audit.final));
-    CHECK(view(plan).size == sizeof(XrtReadonlyArraySlice) && !view(plan).owned_count);
+    CHECK(view(plan).size == sizeof(XrtReadonlyWindow) && !view(plan).owned_count);
     xrt_value_plan_drop((XrtValuePlan *)plan); CHECK(atomic_load(&owner.audit.final) == 1);
 }
 static void error_cell_layout(void) {
@@ -1061,7 +1060,7 @@ static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtV
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *maps[2] = {0};
     MANAGED(xrt_managed_root_new(owner->billing, &root));
-    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    MANAGED(frame_enter(root, 2, &frame));
     const XrtMapLiteral literal = {0};
     XrtMapLiteralDuplicate duplicate = {0};
     for (size_t i = 0; i < 2; ++i) {

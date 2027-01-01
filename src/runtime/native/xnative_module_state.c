@@ -612,18 +612,6 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
     module_commit_slot(state, slot, spec->module);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {
-    if (xrt_module_state_read_only(state)) {
-        XRT_PROVEN(module_worker_slot(state, slot), "a worker only reaches immutable members");
-        state = state->owner;
-    }
-    XRT_PROVEN(state && state->owner == state && out && !*out && slot < state->layout->view.slot_count &&
-        (!module_slot_mutable(state, slot) || !state->busy), "a reference names a State slot outside any operation");
-    XrtModuleRef *reference = &state->published[slot];
-    XRT_PROVEN(xrt_module_reference_ready(reference), "a published reference is ready");
-    *out = reference;
-    return XRT_MANAGED_OK;
-}
 /* Both backends check readiness before any borrow, so an initializer that
  * reaches a later member reports the uninitialized-read panic instead. */
 XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *reference, const void **out) {

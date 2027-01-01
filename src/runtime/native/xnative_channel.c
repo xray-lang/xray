@@ -58,39 +58,33 @@ typedef struct ChannelEndpoint {
     bool sender;
 } ChannelEndpoint;
 
-typedef enum ChannelWaitState { WAIT_NEW, WAIT_LINKED, WAIT_DONE, WAIT_TAKEN } ChannelWaitState;
-/* What a wait calls once it is done. The lease was retained when the wait
- * was made, so only its context and drop remain. */
-typedef struct ChannelWaitWake {
-    void (*ready)(void *context);
-    void *context;
-    void (*drop)(void *context);
-} ChannelWaitWake;
+typedef enum ChannelWaitState { WAIT_NEW, WAIT_LINKED, WAIT_DONE } ChannelWaitState;
+/* A parked operation's held waiter, or one node of a parked select. */
 struct XrtChannelWait {
     ChannelEndpoint *endpoint;
-    ChannelWaitWake wake;
+    /* The select whose node this is; a held waiter has none. */
+    XrtChannelSelectWatch *watch;
     XrtChannelWait *prev, *next;
     void *value;
-    XrtChannelSelectWatch *offer;
-    /* A parked select's node: the scheduler whose processor caches it
-     * returns to. */
-    XrtScheduler *cache;
-    _Atomic(unsigned) refs;
+    _Atomic(unsigned) refs; /* a select node's: its watch's and its queue's */
     uint32_t ordinal;
     uint8_t state;  /* ChannelWaitState */
     uint8_t result; /* XrtChannelResult */
-    /* A held waiter belongs to a parked operation, not to the queue. */
-    bool owns_value, watching, held;
-    /* A held waiter's direction, and whether its operation armed a deadline. */
-    bool sending, timed;
+    /* A select node that only watches its queue and offers nothing to it. */
+    bool watching;
+    /* A held waiter's: its word is an owned one, its direction, and whether
+     * its operation armed a deadline. */
+    bool owns_value, sending, timed;
 };
-_Static_assert(WAIT_TAKEN <= UINT8_MAX && XRT_CHANNEL_BAD_CLOCK <= UINT8_MAX, "wait state and result fit a byte");
+_Static_assert(WAIT_DONE <= UINT8_MAX && XRT_CHANNEL_BAD_CLOCK <= UINT8_MAX, "wait state and result fit a byte");
 
 static XrtChannelWait *channel_peer(ChannelWaitList *, XrtChannelSelection *exclude, bool claim);
 static void offer_delivery(XrtChannelWait *, XrtChannelResult);
 static void offer_reject(XrtChannelWait *);
 static void wait_complete_all_locked(ChannelWaitList *, XrtChannelResult, XrtChannelWait **);
 static void wait_notify(XrtChannelWait *);
+static void watch_fire(XrtChannelSelectWatch *);
+static void watch_node_release(XrtChannelWait *);
 
 static void channel_lock(ChannelQueue *q) {
     xr_lock_acquire(&q->locked);
@@ -393,7 +387,7 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
         if (q->stride) {
             XrtManagedStatus status = send_value(q, value, peer->value, publication, moved);
             if (status != XRT_MANAGED_OK) {
-                if (peer->offer) {
+                if (peer->watch) {
                     offer_reject(peer);
                     wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_EMPTY, notify);
                 }
@@ -401,7 +395,7 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
             }
         }
         peer->owns_value = true;
-        if (peer->offer) offer_delivery(peer, XRT_CHANNEL_VALUE);
+        if (peer->watch) offer_delivery(peer, XRT_CHANNEL_VALUE);
         wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_VALUE, notify);
         *result = XRT_CHANNEL_SENT;
     } else if (q->ring.count == q->ring.capacity) *result = XRT_CHANNEL_FULL;
@@ -440,7 +434,7 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
     } else if ((peer = channel_peer(&q->senders, exclude, true))) {
         if (q->stride) queue_move(q, peer->value, empty);
         peer->owns_value = false;
-        if (peer->offer) offer_delivery(peer, XRT_CHANNEL_SENT);
+        if (peer->watch) offer_delivery(peer, XRT_CHANNEL_SENT);
         wait_finish_locked(&q->senders, peer, XRT_CHANNEL_SENT, notify);
         *result = XRT_CHANNEL_VALUE;
     } else {
@@ -452,21 +446,20 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
 
 /* The common one-word cases, an i64 or a counted reference the caller owns,
  * decided exactly as the general operations decide them, on an open queue
- * without watchers: a plain peer (not a select offer) first in line gives or
+ * without watchers: a held peer (not a select offer) first in line gives or
  * takes the word, a free row takes it, a filled row gives it while no sender
- * waits, and no peer with no room or no row blocks. With held_only, only a
- * held peer completes. Any other case changes nothing and needs the general
- * operation. A sent word is consumed and a received one belongs to the
- * caller. A completed peer is returned for waking outside the lock; a row
- * completes none. */
+ * waits, and no peer with no room or no row blocks. Any other case changes
+ * nothing and needs the general operation. A sent word is consumed and a
+ * received one belongs to the caller. A completed peer is returned for waking
+ * outside the lock; a row completes none. */
 typedef enum ChannelWordStep { CHANNEL_WORD_GENERAL, CHANNEL_WORD_DONE, CHANNEL_WORD_BLOCKED } ChannelWordStep;
-static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool sending, bool held_only,
+static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool sending,
     int64_t *value, XrtChannelWait **completed) {
     XR_DCHECK(q->stride == sizeof(int64_t), "a word queue holds one word per row");
     if (q->sender_closed || q->receiver_closed || q->watchers.head) return CHANNEL_WORD_GENERAL;
     ChannelWaitList *peers = sending ? &q->receivers : &q->senders;
     XrtChannelWait *peer = peers->head;
-    if (peer && (peer->offer || (held_only && !peer->held))) return CHANNEL_WORD_GENERAL;
+    if (peer && peer->watch) return CHANNEL_WORD_GENERAL;
     XrChannelBufferState next = q->ring;
     uint32_t slot;
     if (sending) {
@@ -509,7 +502,7 @@ static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool
 static XrtManagedStatus channel_word_locked(ChannelQueue *q, bool sending, int64_t *value,
     XrtChannelResult *result, XrtChannelWait **notify) {
     XrtChannelWait *peer = NULL;
-    switch (channel_word_fast_locked(q, sending, false, value, &peer)) {
+    switch (channel_word_fast_locked(q, sending, value, &peer)) {
     case CHANNEL_WORD_DONE:
         if (peer) {
             peer->next = *notify;

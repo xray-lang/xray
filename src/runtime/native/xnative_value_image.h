@@ -345,7 +345,6 @@ XR_FUNC XrtManagedStatus xrt_value_image_admit(XrtBillingOwner *, const XrtValue
 XR_FUNC XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *, const XrtValueImage *,
     XrtManagedLease code, XrtValueImagePlans **empty);
 XR_FUNC void xrt_value_image_drop(XrtValueImagePlans **owned);
-XR_FUNC uint32_t xrt_value_image_count(const XrtValueImagePlans *);
 /* A returned plan borrows the live set. Retain it before retiring that set.
  * The one-based id belongs to this exact image, not another module's pool. */
 XR_FUNC XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *, uint32_t id,

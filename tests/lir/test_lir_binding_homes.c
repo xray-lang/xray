@@ -66,6 +66,7 @@ static XrLirValue ca_text(CArrayFixture *c,XrLirBlock block,const char *bytes,si
 #include "lir_callable_fixture.h"
 #include "lir_callable_factory_fixture.h"
 #include "lir_string_fixture.h"
+#include "../native_runtime/runtime_entries.h"
 static XrLirValue string_role(CArrayFixture *c,XrLirBlock block,XrLirStringOperation operation,
     XrLirType result,const XrLirValue *arguments,uint32_t count) {
     uint32_t id=0; OK(xr_lir_string_operation(c->module,operation,&id));
@@ -642,7 +643,7 @@ static void callable_projection(bool owned) {
     if (!owned) {
         XrtCaptureType *type=NULL; MANAGED(xrt_capture_type_new(billing,environment,&type));
         XrtManagedRoot *root_owner=NULL; XrtManagedFrame *frame=NULL;
-        MANAGED(xrt_managed_root_new(billing,&root_owner)); MANAGED(xrt_managed_frame_enter(root_owner,1,&frame));
+        MANAGED(xrt_managed_root_new(billing,&root_owner)); MANAGED(frame_enter(root_owner,1,&frame));
         MANAGED(SLOT_INTO(frame, 0, xrt_environment_create(type,NULL, &slot_out)));
         XrtManagedHeader *owner=NULL; MANAGED(xrt_managed_slot_borrow(frame,0,&owner));
         static const unsigned char entry=0;

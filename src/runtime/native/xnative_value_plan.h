@@ -195,8 +195,6 @@ XR_FUNC bool xrt_value_plan_holds_storage(const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
 /* The row layout of a Map or Set type. */
 XR_FUNC const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *);
-/* Ordinary record plans with fixed ownership may back an immutable row box. */
-XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
 /* A fixed integer array or a tuple of identical contiguous records. */
 XR_FUNC const XrtValuePlan *xrt_value_plan_fixed_element(const XrtValuePlan *, size_t *count);
 
@@ -286,10 +284,6 @@ static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape
         xrt_value_plan_nested_array_element(&item);
 }
 
-static inline bool xrt_value_array_sum_field(XrtValueKind kind) {
-    return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_STRING) ||
-        xrt_value_kind_is_scalar_array(kind);
-}
 /* A C function is an entry without an owner, so no other value keeps one. */
 static inline bool xrt_value_spec_function(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_FUNCTION && !(shape->signature.flags & XRT_VALUE_C_ABI);
@@ -384,13 +378,6 @@ XR_FUNC bool xrt_sum_tag_valid(const XrtValuePlanSpec *, const void *);
 enum { XRT_VALUE_OWNER_DEPTH_LIMIT = 64 };
 /* Visit one live, non-NULL owner slot. Returning false stops the walk. */
 typedef bool (*XrtValueOwnerVisit)(void *context, XrtManagedHeader **owner);
-/* The one owner walk. A static plan visits owned_offsets in order. A dynamic
- * sum reads its tag (a zero-width tag is variant zero) and walks only the
- * active variant's fields, each through its own plan. Every tag on the path
- * is checked before the first visit, so an out-of-range tag returns ARGUMENT
- * without visiting anything. All-zero bytes own nothing at any depth. */
-XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payload,
-    XrtValueOwnerVisit, void *context);
 XR_FUNC XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *, void *payload,
     XrtManagedOwnerVisitor, void *context);
 /* Excludes the invariant slots already described by owned_offsets. */

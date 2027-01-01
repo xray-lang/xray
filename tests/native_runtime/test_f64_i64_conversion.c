@@ -6,12 +6,12 @@
  *
  * test_f64_i64_conversion.c - Independent signed64 and binary64 witnesses
  */
+#include "runtime_entries.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_c.h"
 #include "lir/xlir_verify.h"
 #include "runtime/native/xnative_execution.h"
 #include "vm/register/xrbc_lir.h"
-#include "../vm/f64_family_vectors.h"
 #include "../vm/vm_death.h"
 #include "../vm/rbc_support.h"
 #include <fenv.h>
@@ -130,10 +130,10 @@ static void native_result(XrtLocationOwner *locations,uint64_t input,uint64_t ex
     XrtExecutionFailure failure; memset(&failure,0xa5,sizeof(failure));
     unsigned char original[sizeof(failure)]; memcpy(original,&failure,sizeof(failure));
     if (range) {
-        VM_FATAL(xrt_run_embedded(locations,&failure,native_integer,&context), VM_OUT_OF_RANGE);
+        VM_FATAL(run_embedded(locations,&failure,native_integer,&context), VM_OUT_OF_RANGE);
         return;
     }
-    XrtExecutionStatus status=xrt_run_embedded(locations,&failure,native_integer,&context);
+    XrtExecutionStatus status=run_embedded(locations,&failure,native_integer,&context);
     CHECK(status==XRT_EXECUTION_COMPLETED && context.after &&
         (uint64_t)context.output==expected && !memcmp(&failure,original,sizeof(failure)));
 }
@@ -284,29 +284,6 @@ static void raw_initialization(XrtLocationOwner *locations) {
         CHECK(rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
     }
 }
-/* The public operations of the native runtime against the exact results. */
-static void public_arithmetic(void) {
-    unsigned results=0;
-    for (size_t i=0;i<sizeof(float_arithmetic_witnesses)/sizeof(*float_arithmetic_witnesses);++i) {
-        if (float_arithmetic_witnesses[i].width!=64) continue;
-        uint64_t left=float_arithmetic_witnesses[i].left, right=float_arithmetic_witnesses[i].right, result=0;
-        switch (float_arithmetic_witnesses[i].operation) {
-            case XR_XIR_FLOAT_ADD: result=xrt_f64_add(left,right); break;
-            case XR_XIR_FLOAT_SUBTRACT: result=xrt_f64_subtract(left,right); break;
-            case XR_XIR_FLOAT_MULTIPLY: result=xrt_f64_multiply(left,right); break;
-            case XR_XIR_FLOAT_DIVIDE: result=xrt_f64_divide(left,right); break;
-        }
-        CHECK(float_runtime_equal(result,float_arithmetic_witnesses[i].expected)); ++results;
-    }
-    CHECK(results==3216);
-    /* The relation masks of a pair that is unordered, equal, less and greater. */
-    const unsigned count=sizeof(float_order_witnesses)/sizeof(*float_order_witnesses);
-    for (unsigned a=0;a<count;++a) for (unsigned b=0;b<count;++b) {
-        uint64_t mask=float_relation_mask(a,b);
-        int32_t order=mask==2u?2:mask==41u?0:mask==14u?-1:1;
-        CHECK(xrt_f64_compare(float_order_witnesses[a].bits,float_order_witnesses[b].bits)==order);
-    }
-}
 /* A conversion that cannot fail is one C cast. It needs no runtime call and no managed entry. */
 static void pure_integer_c(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
@@ -349,7 +326,7 @@ int main(int argc,char **argv) {
     XrtSourceLocation location={"convert.xr",10,7,9,7,19}; XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(&location,1,&locations)==XRT_LOCATION_OK);
     invalid_types();
-    if (!child) { public_arithmetic(); pure_integer_c(); raw_admission(locations); raw_initialization(locations); }
+    if (!child) { pure_integer_c(); raw_admission(locations); raw_initialization(locations); }
     environment_cases(locations); retired_failure();
     xrt_locations_release(locations);
     if (child) return 2;

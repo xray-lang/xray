@@ -300,23 +300,6 @@ XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *connectio
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
-    XRT_PROVEN(pending && pending->stream && pending->upgrade.connection && outcome,
-        "a TLS handshake steps a live preparation");
-    *outcome = xrt_tls_connect_advance(pending);
-    if (*outcome == XR_OS_TLS_WANT_READ || *outcome == XR_OS_TLS_WANT_WRITE) return XRT_MANAGED_OK;
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    if (*outcome == XR_OS_TLS_CONNECTED) {
-        status = xrt_tls_connect_publish(pending);
-        if (status == XRT_MANAGED_CLOSED) {
-            *outcome = XR_OS_TLS_CANCELLED;
-            status = XRT_MANAGED_OK;
-        }
-    }
-    xrt_tls_connect_fail(pending, *outcome);
-    return status;
-}
-
 XR_FUNC xr_socket_t xrt_tls_connect_poll_socket(const XrtTlsConnect *pending) {
     return pending ? xrt_tls_stream_poll_socket((const XrtTlsStream *)pending->stream) : XR_INVALID_SOCKET;
 }

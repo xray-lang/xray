@@ -140,7 +140,7 @@ typedef struct RbcStack {
     uint32_t worker_error_type, worker_error_ordinal;
     XrtChannelI64Wait channel_wait;
     XrtChannelI64Select selection;
-    XrtSleepWait sleep;
+    bool yielded;
     XrtNativeWait native_wait;
     RbcTaskGroup *group;
     const XrRbcLiteral *spawn_name; // Of the next spawn, when the program gives one.
@@ -821,7 +821,7 @@ static XrRbcRegister *xr_rbc_cell(XrRbcStack *stack, const XrRbcModule *module,
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
-    xrt_native_sleep_drop(&stack->sleep);
+    stack->yielded = false;
     xrt_native_wait_drop(&stack->native_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);

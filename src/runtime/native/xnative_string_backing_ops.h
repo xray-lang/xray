@@ -24,15 +24,10 @@ typedef struct XrtStringReplacement {
     bool all;
 } XrtStringReplacement;
 
-/* Inputs are admitted live borrows, never arbitrary handles. Scalar outputs
- * stay unchanged on failure. Byte spans include embedded NULs, excluding the
- * final storage terminator; cached counts do not scan or allocate. */
-XR_FUNC XrtManagedStatus xrt_string_backing_counts(const XrtStringBacking *, size_t *bytes, size_t *runes);
 XR_FUNC XrtManagedStatus xrt_string_backing_compare(const XrtStringBacking *, const XrtStringBacking *, int *order);
 XR_FUNC XrtManagedStatus xrt_string_backing_test(const XrtStringBacking *, const XrtStringBacking *, XrtStringTest, bool *);
 XR_FUNC XrtManagedStatus xrt_string_backing_index_of(const XrtStringBacking *, const XrtStringBacking *, int64_t start, int64_t *);
 XR_FUNC XrtManagedStatus xrt_string_backing_last_index_of(const XrtStringBacking *, const XrtStringBacking *, int64_t *);
-XR_FUNC XrtManagedStatus xrt_string_backing_rune_at(const XrtStringBacking *, int64_t, uint32_t *);
 /* Start at byte_cursor=0 and reuse each returned cursor. End returns has=false
  * without changing rune. The owning String must outlive this borrowed cursor. */
 XR_FUNC XrtManagedStatus xrt_string_backing_rune_next(const XrtStringBacking *, size_t *byte_cursor, uint32_t *rune, bool *has);

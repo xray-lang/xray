@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "slot_support.h"
+#include "runtime_entries.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "byte receive %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
@@ -183,7 +184,7 @@ static void run_probes(void *context) {
     XrtManagedHeader *message = NULL;
     OK(xrt_backing_types_init(scheduler->billing, &types));
     OK(xrt_managed_root_new(scheduler->billing, &root));
-    OK(xrt_managed_frame_enter(root, 3, &frame));
+    OK(frame_enter(root, 3, &frame));
     OK(SLOT_INTO(frame, 2, xrt_array_backing_u8_create(&types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)));
     OK(xrt_managed_slot_take(frame, 2, &message));
     const size_t owned = 0;
@@ -196,8 +197,8 @@ static void run_probes(void *context) {
         make_endpoints(frame, 0, &probe);
         uint64_t prior = xrt_sched_suspensions(scheduler);
         XrtTaskHandle provider = 0;
-        OK(xrt_sched_spawn(scheduler, run_task, &probe, 1, NULL, 0, &probe.task));
-        if (mode != BYTE_EARLY) OK(xrt_sched_spawn(scheduler, run_task, &probe, 2, NULL, 0, &provider));
+        OK(sched_spawn(scheduler, run_task, &probe, 1, NULL, 0, &probe.task));
+        if (mode != BYTE_EARLY) OK(sched_spawn(scheduler, run_task, &probe, 2, NULL, 0, &provider));
         XrtTaskResult task_result;
         OK(xrt_sched_await(scheduler, probe.task, &task_result));
         CHECK(task_result.kind == (mode == BYTE_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
@@ -223,7 +224,7 @@ void channel_byte_suspend_cases(void) {
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     XrtValueRoot owner = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, run_probes, NULL, &owner) ==
+    CHECK(run_embedded_with(locations, &failure, run_probes, NULL, &owner) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&owner));
     xrt_locations_release(locations);

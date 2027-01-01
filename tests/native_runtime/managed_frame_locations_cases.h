@@ -49,7 +49,7 @@ static void canonical_locations_live(void) {
         CHECK((const void *)location.owner==owner && !*location.owner);
     }
     XrtManagedHeader *owned=make_value(&fixture,60),*original=owned;
-    OK(xrt_managed_slot_adopt(view.frame,0,&owned));
+    OK(xrt_managed_slot_replace(view.frame,0,&owned));
     CHECK(!owned && homes->first==original && !view.slots[0].committed);
     fixture.audit.locations_watch=&view; fixture.audit.locations_root=root;
     XrtManagedFrameLocations saved=view,child={0};
@@ -69,7 +69,7 @@ static void canonical_locations_live(void) {
     XrtPlaceEdge edge={.destination={.frame=view.frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
         .source={.frame=view.frame,.slot=0,.nulls=XRT_PLACE_NONNULL},.transfer=XRT_PLACE_TRANSFER_MOVE};
     owned=make_value(&fixture,64); original=homes->first;
-    OK(xrt_managed_slot_adopt(view.frame,2,&owned));
+    OK(xrt_managed_slot_replace(view.frame,2,&owned));
     CHECK(!owned && view.slots[2].committed && ((Payload *)view.slots[2].committed)->id==64);
     fixture.audit.locations_drop=true;
     OK(xrt_managed_slot_drop(view.frame,2));
@@ -125,15 +125,15 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_frame_enter_locations(first,&spec,&view));
     *(uint64_t *)view.payload=42;
     XrtManagedHeader *value=make_value(&fixture,70), *original=value, *borrow=NULL;
-    OK(xrt_managed_slot_adopt(view.frame,0,&value));
+    OK(xrt_managed_slot_replace(view.frame,0,&value));
     XrtManagedFrame *owned=NULL,*above=NULL;
-    OK(xrt_managed_frame_enter(first,1,&above));
+    OK(frame_enter(first,1,&above));
     OK(xrt_managed_frame_leave(first,above));
     CHECK(!owned && !fixture.audit.count);
     xrt_billing_owner_fail_after(fixture.billing,0);
     OK(xrt_managed_frame_park(first,view.frame,&owned));
     CHECK(owned==view.frame);
-    OK(xrt_managed_root_drain(first));
+    OK(xrt_managed_frame_unwind(first, NULL));
     xrt_managed_frame_resume(second,&owned,&resumed);
     CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
         resumed.slots==view.slots && *(uint64_t *)resumed.payload==42);
@@ -159,9 +159,9 @@ static void park_frame_locations(void) {
     OK(xrt_managed_frame_enter_locations(root,&spec,&view));
     *(uint64_t *)view.payload=43;
     XrtManagedHeader *value=make_value(&fixture,72), *original=value, *borrow=NULL;
-    OK(xrt_managed_slot_adopt(view.frame,0,&value));
+    OK(xrt_managed_slot_replace(view.frame,0,&value));
     XrtManagedFrame *owned=NULL,*above=NULL;
-    OK(xrt_managed_frame_enter(root,1,&above));
+    OK(frame_enter(root,1,&above));
     CHECK(!owned);
     OK(xrt_managed_frame_leave(root,above));
     xrt_billing_owner_fail_after(fixture.billing,0);
@@ -194,7 +194,7 @@ static void park_capture_rollback(void) {
     OK(xrt_managed_frame_enter_locations(root, &spec, &view));
     *(uint64_t *)view.payload = 44;
     XrtManagedHeader *value = make_value(&fixture, 73), *original = value;
-    OK(xrt_managed_slot_adopt(view.frame, 0, &value));
+    OK(xrt_managed_slot_replace(view.frame, 0, &value));
     XrtManagedHeader *replacement = make_value(&fixture, 74);
     XrtManagedFrame *parked = NULL;
     const XrtManagedFrameCapture initial[] = {{NULL, original}, {NULL, original}, {NULL, original}};

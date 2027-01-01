@@ -240,7 +240,8 @@ int main(int argc, char **argv) {
         Observation observation={0}; XrtExecutionFailure failure={0};
         REQUIRE(xrt_native_values_prepare(&observation.values,&probe.billing)==XRT_MANAGED_OK);
         REQUIRE(xrt_billing_owner_retain(probe.billing));
-        XrtExecutionStatus status=xrt_run_embedded_owned(locations,&failure,observe,&observation,&observation.values);
+        XrtExecutionStatus status=xrt_run_embedded_owned_controlled(locations,&failure,observe,&observation,
+            &observation.values, NULL);
         REQUIRE(probe.returned && xrt_value_root_empty(&observation.values));
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
         XrtBillingStats final=xrt_billing_owner_stats(probe.billing);

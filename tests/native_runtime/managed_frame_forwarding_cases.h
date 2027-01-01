@@ -57,7 +57,7 @@ static void managed_forwarding_success(void) {
     XrtManagedFrameLocations view=forwarding_frame(root); InlineHomes *homes=view.payload;
     homes->tag=91; homes->scalar=2.5;
     XrtManagedHeader *owned=make_value(&fixture,90), *value=owned;
-    OK(xrt_managed_slot_adopt(view.frame,0,&owned)); CHECK(!owned);
+    OK(xrt_managed_slot_replace(view.frame,0,&owned)); CHECK(!owned);
     xrt_billing_owner_fail_after(fixture.billing,0);
     XrtBillingStats before=xrt_billing_owner_stats(fixture.billing);
     CHECK(forwarding_try(forwarding_call(&view)) && !homes->first && homes->second==value &&
@@ -104,7 +104,7 @@ static void forwarding_geometry(Fixture *fixture, const XrtManagedFrameLocations
     XrtManagedFrameLocations foreign=forwarding_frame(xrt_managed_frame_root(view->frame));
     InlineHomes *other=foreign.payload;
     XrtManagedHeader *owned=make_value(fixture,91), *value=owned;
-    OK(xrt_managed_slot_adopt(foreign.frame,0,&owned)); CHECK(!owned);
+    OK(xrt_managed_slot_replace(foreign.frame,0,&owned)); CHECK(!owned);
     FrameForwardCall call=valid; call.locations=&foreign; forwarding_rejected(fixture,view,call);
     call=valid; call.payload=foreign.payload; forwarding_rejected(fixture,view,call);
     call=valid; call.frame=foreign.frame; forwarding_rejected(fixture,view,call);
@@ -119,7 +119,7 @@ static void managed_forwarding_refusals(void) {
     XrtManagedFrameLocations view=forwarding_frame(root); InlineHomes *homes=view.payload;
     homes->tag=92; homes->scalar=3.5;
     XrtManagedHeader *owned=make_value(&fixture,92), *source=owned;
-    OK(xrt_managed_slot_adopt(view.frame,0,&owned)); CHECK(!owned);
+    OK(xrt_managed_slot_replace(view.frame,0,&owned)); CHECK(!owned);
     FrameForwardCall call=forwarding_call(&view);
     forwarding_geometry(&fixture,&view);
     /* Counter-only fault injection: real owned storage remains live, and its
@@ -131,20 +131,20 @@ static void managed_forwarding_refusals(void) {
         CHECK(atomic_load_explicit(&source->references,memory_order_relaxed)==faults[n]);
         atomic_store_explicit(&source->references,1,memory_order_relaxed);
     }
-    owned=make_value(&fixture,95); OK(xrt_managed_slot_adopt(view.frame,1,&owned));
+    owned=make_value(&fixture,95); OK(xrt_managed_slot_replace(view.frame,1,&owned));
     CHECK(!owned && homes->second); forwarding_rejected(&fixture,&view,call);
     OK(xrt_managed_slot_drop(view.frame,1));
-    owned=source; CHECK(xrt_managed_retain(owned)); OK(xrt_managed_slot_adopt(view.frame,1,&owned));
+    owned=source; CHECK(xrt_managed_retain(owned)); OK(xrt_managed_slot_replace(view.frame,1,&owned));
     CHECK(!owned && homes->second==source); forwarding_rejected(&fixture,&view,call);
     OK(xrt_managed_slot_drop(view.frame,1));
-    owned=make_value(&fixture,96); OK(xrt_managed_slot_adopt(view.frame,2,&owned)); CHECK(!owned);
+    owned=make_value(&fixture,96); OK(xrt_managed_slot_replace(view.frame,2,&owned)); CHECK(!owned);
     FrameForwardCall ordinary=call; ordinary.source=2; ordinary.source_offset=SIZE_MAX;
     forwarding_rejected(&fixture,&view,ordinary);
     ordinary=call; ordinary.destination=2; ordinary.destination_offset=SIZE_MAX;
     forwarding_rejected(&fixture,&view,ordinary); OK(xrt_managed_slot_drop(view.frame,2));
     OK(xrt_managed_slot_take(view.frame,0,&owned)); CHECK(owned==source && !homes->first);
     forwarding_rejected(&fixture,&view,call);
-    OK(xrt_managed_slot_adopt(view.frame,0,&owned)); CHECK(!owned && homes->first==source);
+    OK(xrt_managed_slot_replace(view.frame,0,&owned)); CHECK(!owned && homes->first==source);
     OK(xrt_managed_frame_leave(root,view.frame));
     same_storage(root_only,xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_root_destroy(&root)); fixture_finish(&fixture);

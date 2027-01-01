@@ -185,9 +185,8 @@ cleanup:
 static int verify_new_files(const char *root) {
     XrOsIoPolicy policy = xr_os_io_system_policy();
     bool changed = false;
-    char first[4096], final[4096], current[4096], saved[4096];
-    if (snprintf(first,sizeof(first),"%s/tmp-\xf0\x9f\x98\x80",root)<=0 ||
-        snprintf(final,sizeof(final),"%s/final-\xe4\xb8\xad",root)<=0) return 0;
+    char first[4096], current[4096], saved[4096];
+    if (snprintf(first,sizeof(first),"%s/tmp-\xf0\x9f\x98\x80",root)<=0) return 0;
     static const uint8_t data[]={1,2,3,4};
     if (xr_os_io_write_new_file_sync(&policy,first,data,sizeof(data)) != XR_OS_IO_OK ||
         xr_os_io_write_new_file_sync(&policy,first,data,sizeof(data)) != XR_OS_IO_EXISTS) return 0;
@@ -195,11 +194,10 @@ static int verify_new_files(const char *root) {
     if (xr_os_io_read_regular_file(&policy,first,3,&read,&size) != XR_OS_IO_OVERFLOW || read || size) return 0;
     if (xr_os_io_read_regular_file(&policy,first,4,&read,&size) != XR_OS_IO_OK || size!=4 || memcmp(read,data,4)) return 0;
     xr_free(read);
-    if (xr_os_io_rename(&policy,first,final) != XR_OS_IO_OK) return 0;
     if (xr_os_io_getcwd(&policy,saved,sizeof(saved))!=XR_OS_IO_OK || xr_os_io_chdir(&policy,root,NULL, &changed)!=XR_OS_IO_OK || !changed) return 0;
     int same=xr_os_io_getcwd(&policy,current,sizeof(current))==XR_OS_IO_OK && !strcmp(current,root);
     if (xr_os_io_chdir(&policy,saved,NULL, &changed)!=XR_OS_IO_OK || !changed || !same) return 0;
-    if (xr_os_io_remove(&policy,final)!=XR_OS_IO_OK) return 0;
+    if (xr_os_io_remove(&policy,first)!=XR_OS_IO_OK) return 0;
     return 1;
 }
 int main(int argc, char **argv) {

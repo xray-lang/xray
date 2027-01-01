@@ -346,7 +346,6 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const
     XrtManagedLease code, XrtValueImagePlans **output) {
     return image_bind(billing, image, code, false, output);
 }
-XR_FUNCDEF uint32_t xrt_value_image_count(const XrtValueImagePlans *set) { return set ? set->count : 0; }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *set, uint32_t id,
     const XrtValuePlan **output) {
     XRT_PROVEN(set && id && id <= set->count && output && !*output, "an image id names one of its plans");

@@ -65,8 +65,6 @@ XR_FUNC XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *,
 XR_FUNC XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader *, XrtEnvironmentBorrow *empty);
 /* A function value that a slot may keep: it owns its environment, or none. */
 XR_FUNC bool xrt_function_value_valid(const XrtValuePlanSpec *, const void *value);
-XR_FUNC XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *, size_t,
-    const XrtValuePlan **empty_type, const void **empty_payload);
 
 XR_FUNC XrtManagedStatus xrt_i64_cell_create(
     const XrtCaptureType *, int64_t initial, XrtManagedHeader **empty);
@@ -79,7 +77,6 @@ XR_FUNC XrtManagedStatus xrt_map_cell_create(
  * use read_copy before callbacks or later mutations can retire that child. read_copy
  * first retains the Map and then publishes it into the stable destination. */
 XR_FUNC XrtManagedStatus xrt_i64_cell_read(const XrtI64Cell *, int64_t *);
-XR_FUNC XrtManagedStatus xrt_map_cell_borrow(const XrtMapCell *, const XrtMapBacking **empty);
 XR_FUNC XrtManagedStatus xrt_map_cell_read_copy(const XrtMapCell *, XrtManagedHeader **empty);
 /* The caller already owns exclusive access to the actual Cell identity.
  * References/borrows and the reentry guard do not grant write authority.

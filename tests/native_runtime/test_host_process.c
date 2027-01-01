@@ -26,6 +26,7 @@
 #include <wchar.h>
 #include <windows.h>
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "process %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 #define PROCESS_TEXT(value) {(value), sizeof(value) - 1}
 
@@ -141,21 +142,11 @@ static void check_pipe(XrtManagedFrame *frame, int64_t token, const void *expect
     CHECK(xrt_os_pipe_close(token, 1));
 }
 
+/* Waits for the child to end. The observed exit retires the token. */
 static void await_exit(int64_t token, int64_t expected) {
     for (unsigned retry = 0; retry < 3000; ++retry) {
-        XrOsProcessProgress progress = {0};
-        CHECK(xrt_host_process_poll(token, &progress, 1) == XR_OS_IO_OK);
-        if (progress.exited) { CHECK(progress.code == expected); return; }
-        xr_time_sleep_ms(1);
-    }
-    CHECK(false);
-}
-
-static void close_process(int64_t token) {
-    for (unsigned retry = 0; retry < 3000; ++retry) {
-        bool closed = false;
-        CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_OK);
-        if (closed) return;
+        const int64_t outcome = xrt_os_process_poll(token, 1);
+        if (outcome != -2) { CHECK(outcome == expected); return; }
         xr_time_sleep_ms(1);
     }
     CHECK(false);
@@ -163,12 +154,10 @@ static void close_process(int64_t token) {
 
 static void invalid_process(void *context) {
     const int64_t token = *(const int64_t *)context;
-    XrOsProcessProgress sentinel = {.exited = true, .code = 99, .signal = 7};
-    CHECK(xrt_host_process_poll(token, &sentinel, 1) == XR_OS_IO_BAD_ARGUMENT);
-    CHECK(sentinel.exited && sentinel.code == 99 && sentinel.signal == 7);
-    bool closed = false;
-    CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_BAD_ARGUMENT && !closed);
+    bool sent = false;
+    CHECK(xrt_host_process_kill(token, 15, &sent, 1) == XR_OS_IO_BAD_ARGUMENT && !sent);
     CHECK(xrt_os_process_poll(token, 1) == -1);
+    CHECK(!xrt_os_process_abandon(token, 1));
 }
 
 static XrtManagedHeader *borrow_argument(XrtManagedFrame *frame, size_t slot) {
@@ -187,7 +176,7 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     const XrtBackingTypes *types = NULL;
-    CHECK(xrt_managed_frame_enter(root, SLOTS, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, SLOTS, &frame) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
     slot_keep(frame, PROGRAM, xrt_native_string_create(probe->executable.text, probe->executable.length, 1));
     wchar_t windows[4096];
@@ -238,7 +227,7 @@ static void argv_stdio(void *context) {
     invalid_process(&output[0]);
     XrtValueRoot foreign = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, invalid_process, &token, &foreign) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, invalid_process, &token, &foreign) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&foreign));
     CHECK(xrt_os_pipe_close(input[0], 1) && xrt_os_pipe_close(output[1], 1) && xrt_os_pipe_close(error[1], 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
@@ -248,7 +237,6 @@ static void argv_stdio(void *context) {
     await_exit(token, 23);
     check_pipe(frame, output[0], output_bytes, sizeof(output_bytes));
     check_pipe(frame, error[0], error_bytes, sizeof(error_bytes));
-    close_process(token);
     invalid_process(&token);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
@@ -262,7 +250,7 @@ static void system_shell(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
     slot_keep(frame, 1, xrt_native_string_create(command, sizeof(command) - 1, 1));
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_string_create(types, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
@@ -274,8 +262,6 @@ static void system_shell(void *context) {
         xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
     CHECK(xrt_os_pipe_close(output[1], 1) && xrt_os_pipe_close(error[1], 1));
     await_exit(token, 17);
-    CHECK(xrt_os_process_poll(token, 1) == 17);
-    /* An observed exit retires the token. */
     invalid_process(&token);
     check_pipe(frame, output[0], "shell-out\r\n", sizeof("shell-out\r\n") - 1);
     check_pipe(frame, error[0], "shell-err\r\n", sizeof("shell-err\r\n") - 1);
@@ -321,8 +307,8 @@ static void held_child(void *context) {
         if (probe->kill) {
             bool sent = false;
             CHECK(xrt_host_process_kill(child.token, 15, &sent, 1) == XR_OS_IO_OK && sent);
-            await_exit(child.token, -1);
-            close_process(child.token);
+            /* The signal in the upper half and no exit code in the lower one. */
+            await_exit(child.token, INT64_C(15) << 32 | UINT32_MAX);
         }
     }
     CHECK(xrt_os_pipe_close(output[0], 1));
@@ -371,7 +357,6 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
     CHECK(child.status == XR_OS_IO_OK && child.token > 0);
     await_exit(child.token, 19);
-    CHECK(xrt_os_process_poll(child.token, 1) == 19);
     int64_t retired = child.token;
     invalid_process(&retired);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
@@ -382,7 +367,7 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
 static void task_cancellation(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle worker = NULL;
-    CHECK(xrt_sched_spawn(scheduler, cancel_spawn, context, 0, NULL, 0, &worker) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, cancel_spawn, context, 0, NULL, 0, &worker) == XRT_MANAGED_OK);
     XrtTaskResult terminal = {0};
     CHECK(xrt_sched_await(scheduler, worker, &terminal) == XRT_MANAGED_OK);
     CHECK(terminal.kind == XRT_TASK_CANCELLED && terminal.source_id == 1);

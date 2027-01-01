@@ -17,7 +17,7 @@ static void task_all_allocation_failure(void *deny_result) {
     XrtScheduler *s=xrt_execution_tasks();
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     int64_t number=41;
     XrtTaskHandle input=xrt_native_task_spawn_status(scalar,&number,1,1,NULL,0);
     const XrtTaskHandle rows[]={input,input};
@@ -61,14 +61,14 @@ static void task_all_ready_failures(void *unused) {
     XrtScheduler *s=xrt_execution_tasks();
     XrtTaskHandle gate=0, slow=0;
     CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
-    CHECK(xrt_sched_spawn(s,wait_on_gate,&gate,0,NULL,0,&slow)==XRT_MANAGED_OK);
+    CHECK(sched_spawn(s,wait_on_gate,&gate,0,NULL,0,&slow)==XRT_MANAGED_OK);
     XrtTaskHandle first=xrt_native_task_spawn_status(error,NULL,0,1,NULL,0);
     XrtTaskHandle second=xrt_native_task_spawn_status(later_error,NULL,0,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,second,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_ERROR && result.value==789);
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     XrtTaskHandle ids[]={second,slow,first,first};
     slot_keep(frame, 0, make_task_array(TASKS_I64,ids,4));
     XrtManagedHeader *array=NULL;

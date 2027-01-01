@@ -24,12 +24,6 @@
 XR_FUNC XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *,
     const XrtArrayUpdate *, bool *applied);
 
-/* Build the complete edited candidate before publishing once. The source may
- * be the destination's current committed body, another field or a snapshot.
- * Any failure retires only this call's pending body and preserves the binding;
- * discarded source elements are never copied or needlessly retained. */
-XR_FUNC XrtManagedStatus xrt_array_backing_update_create(
-    const XrtBackingTypes *, const XrtArrayBacking *, const XrtArrayUpdate *, XrtManagedHeader **empty);
 /* The receiving boundary has already admitted a real Array owner in binding.
  * binding_kind comes from that binding's exact payload descriptor,
  * independently of the RHS item. A mismatch rejects before payload access.

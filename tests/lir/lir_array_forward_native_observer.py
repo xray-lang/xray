@@ -186,7 +186,7 @@ static void execute_pair(void *unused) {
     }
     if (observation.mode==SAME_TARGET) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));
-        REQUIRE(xrt_managed_slot_adopt(observation.view.frame,g[2],&owned)==XRT_MANAGED_OK && !owned);
+        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[2],&owned)==XRT_MANAGED_OK && !owned);
     }
     /* Counter-only faults retain real allocated storage; restore before drain. */
     if (observation.mode==COUNT_MAX || observation.mode==COUNT_ZERO ||
@@ -225,7 +225,8 @@ int main(int argc,char **argv) {
         REQUIRE(xrt_native_values_prepare(&observation.values,&observation.billing)==XRT_MANAGED_OK);
         REQUIRE(xrt_billing_owner_retain(observation.billing));
         XrtExecutionFailure failure={0};
-        XrtExecutionStatus status=xrt_run_embedded_owned(locations,&failure,execute_pair,NULL,&observation.values);
+        XrtExecutionStatus status=xrt_run_embedded_owned_controlled(locations,&failure,execute_pair,NULL,
+            &observation.values, NULL);
         REQUIRE(!fatal_probe && status==XRT_EXECUTION_COMPLETED && !failure.kind);
         REQUIRE(xrt_value_root_empty(&observation.values));
         if (observation.snapshot) { REQUIRE(atomic_load_explicit(&observation.snapshot->references,memory_order_relaxed)==1);

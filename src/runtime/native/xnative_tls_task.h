@@ -19,7 +19,7 @@ typedef struct XrtTlsHandshakeTask {
     XrtTaskResult cancellation;
     XrtManagedStatus status;
     XrOsTlsStatus outcome;
-    bool closing, completed;
+    bool completed;
 } XrtTlsHandshakeTask;
 
 /* This moves the exclusive client or server handshake to the task only
@@ -27,9 +27,6 @@ typedef struct XrtTlsHandshakeTask {
 XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *, XrtNetPoller *,
     XrtTlsConnect *);
 XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *, XrtTaskResult wake, uint32_t source);
-/* A true request revokes the original alias. Readiness and transport retire
- * before task result acknowledges the aborted handshake. */
-XR_FUNC bool xrt_tls_handshake_task_request_close(XrtTlsHandshakeTask *);
 XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *, XrtManagedStatus *, XrOsTlsStatus *, XrtTaskResult *);
 XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *);
 
@@ -45,7 +42,7 @@ typedef struct XrtTlsReadTask {
     XrtTaskResult cancellation;
     uint64_t deadline;
     XrOsTlsStatus outcome;
-    bool closing, completed, delivered;
+    bool completed, delivered;
 } XrtTlsReadTask;
 
 typedef struct XrtTlsReadResult {
@@ -58,9 +55,6 @@ XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtNetPoller 
 /* Returns PARKED for a genuine descriptor registration, YIELD while its
  * provider is leaving delivery, or NULL after terminal acknowledgement. */
 XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *, XrtTaskResult wake, uint32_t source);
-/* Request abort through the original connection. The reading task's
- * terminal acknowledgement retires the transport and all readiness. */
-XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *);
 /* Synchronously copy a terminal read into the caller's reserved writable span.
  * The provider holds no destination pointer during suspension. Failure preserves
  * the span and result, and an undersized span may retry the same record. */

@@ -88,7 +88,8 @@ int main(int argc, char **argv) {
                                                 &owner) != XRT_LOCATION_OK)
         return 2;
     @STATE@
-    (void)xrt_run_embedded(owner, &failure, embedded, &call);
+    XrtValueRoot values = {.implicit = true};
+    (void)xrt_run_embedded_owned_controlled(owner, &failure, embedded, &call, &values, NULL);
     return 3;
 }
 """

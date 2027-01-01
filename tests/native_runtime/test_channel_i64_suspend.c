@@ -8,6 +8,7 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 #define WAIT_OOM VM_VALUE_FAILURE(3,"wait.xr:1:1")
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,8 +83,8 @@ static void rendezvous(Fixture *f, bool park_send) {
     f->park_send = park_send; f->stage = 0;
     uint64_t before = xrt_sched_suspensions(f->scheduler);
     XrtTaskHandle first = 0, second = 0;
-    OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
-    OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
+    OK(sched_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
+    OK(sched_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, first, &value));
     CHECK(value.kind == XRT_TASK_VALUE && value.value == 77 && f->stage == 3);
@@ -412,7 +413,7 @@ void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *eleme
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&loc, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, execution_cases, &fixture) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, execution_cases, &fixture) == XRT_EXECUTION_COMPLETED);
     CHECK(!vm_death_name);
     xrt_locations_release(locations);
 }

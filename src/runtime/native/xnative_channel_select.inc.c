@@ -300,16 +300,13 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
     return xrt_channel_select_take(s, plan, &received->owner);
 }
 
-/* A watch is one wait of a selection. A callback watch wakes through its
- * wake; a parked watch belongs to the running task or the root, takes its
- * blocks from the scheduler's processor caches and unparks its parker, which
- * it names in park, armed before any node is linked. */
+/* A watch is one wait of a selection by the running task or the root. Its
+ * blocks come from the scheduler's processor caches. It unparks its parker,
+ * which it names in park, armed before any node is linked. */
 struct XrtChannelSelectWatch {
-    XrtBillingOwner *billing;
     XrtScheduler *scheduler;
     XrtTaskPark park;
     XrtChannelDeadline *deadline;
-    XrtChannelWake wake;
     XrtChannelSelection *selection;
     size_t bytes;
     uint32_t count;
@@ -320,26 +317,24 @@ _Static_assert(sizeof(XrtChannelSelectWatch) % alignof(XrtChannelWait *) == 0, "
 static XrtChannelWait **watch_nodes(XrtChannelSelectWatch *watch) {
     return (XrtChannelWait **)(watch + 1);
 }
-static void watch_release(void *context) {
-    XrtChannelSelectWatch *watch = context;
+static void watch_release(XrtChannelSelectWatch *watch) {
     if (atomic_fetch_sub_explicit(&watch->refs, 1, memory_order_acq_rel) != 1) return;
     XrtChannelSelection *selection = watch->selection;
-    if (watch->scheduler) {
-        xrt_sched_meta_free(watch->scheduler, watch, watch->bytes);
-    } else {
-        XrtBillingOwner *billing = watch->billing;
-        if (watch->wake.lease.drop) watch->wake.lease.drop(watch->wake.lease.context);
-        xrt_managed_metadata_free(billing, watch, watch->bytes);
-        xrt_billing_owner_drop(billing);
-    }
+    xrt_sched_meta_free(watch->scheduler, watch, watch->bytes);
     xrt_channel_select_drop(selection);
 }
+static void watch_node_release(XrtChannelWait *w) {
+    if (atomic_fetch_sub_explicit(&w->refs, 1, memory_order_acq_rel) != 1) return;
+    ChannelEndpoint *end = w->endpoint;
+    XrtChannelSelectWatch *watch = w->watch;
+    xrt_sched_meta_free(watch->scheduler, w, sizeof(*w));
+    watch_release(watch);
+    xrt_managed_drop(&end->header);
+}
 /* The first fire wakes the owner; every later one changes nothing. */
-static void watch_fire(void *context) {
-    XrtChannelSelectWatch *watch = context;
-    if (atomic_exchange_explicit(&watch->fired, true, memory_order_acq_rel)) return;
-    if (watch->scheduler) xrt_sched_unpark(watch->scheduler, watch->park);
-    else if (watch->wake.ready) watch->wake.ready(watch->wake.lease.context);
+static void watch_fire(XrtChannelSelectWatch *watch) {
+    if (!atomic_exchange_explicit(&watch->fired, true, memory_order_acq_rel))
+        xrt_sched_unpark(watch->scheduler, watch->park);
 }
 
 static bool watch_eligible(const XrtChannelSelectWatch *watch) {
@@ -348,10 +343,10 @@ static bool watch_eligible(const XrtChannelSelectWatch *watch) {
 }
 
 /* Different queues can offer the same selection at the same time. Claim at
- * the selection before writing any arm, even if each offer has its own watch. */
+ * the selection before writing any arm. */
 static XrtChannelWait *channel_peer(ChannelWaitList *list, XrtChannelSelection *exclude, bool claim) {
     for (XrtChannelWait *peer = list->head; peer; peer = peer->next) {
-        XrtChannelSelectWatch *watch = peer->offer;
+        XrtChannelSelectWatch *watch = peer->watch;
         if (!watch) return peer;
         XrtChannelSelection *s = watch->selection;
         if (s == exclude || selection_phase(s) != SELECT_OPEN || !watch_eligible(watch)) continue;
@@ -368,7 +363,7 @@ static XrtChannelWait *channel_peer(ChannelWaitList *list, XrtChannelSelection *
     return NULL;
 }
 static void offer_delivery(XrtChannelWait *peer, XrtChannelResult result) {
-    XrtChannelSelection *s = peer->offer->selection;
+    XrtChannelSelection *s = peer->watch->selection;
     OwnedArm *arm = selection_arms(s) + peer->ordinal;
     arm->initialized = result == XRT_CHANNEL_VALUE;
     if (arm->initialized) s->received = peer->ordinal;
@@ -376,7 +371,7 @@ static void offer_delivery(XrtChannelWait *peer, XrtChannelResult result) {
     atomic_store_explicit(&s->phase, SELECT_FOREIGN, memory_order_release);
 }
 static void offer_reject(XrtChannelWait *peer) {
-    atomic_store_explicit(&peer->offer->selection->phase, SELECT_OPEN, memory_order_release);
+    atomic_store_explicit(&peer->watch->selection->phase, SELECT_OPEN, memory_order_release);
 }
 /* ---- a select's deadline ------------------------------------------ */
 
@@ -477,56 +472,41 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *sele
 /* ---- waiting ------------------------------------------------------- */
 
 /* The watch and one node per queue to watch and per rendezvous offer, all
- * unlinked. A parked watch's blocks come from the scheduler's caches. */
-static XrtManagedStatus watch_make(XrtChannelSelection *s, XrtScheduler *cache, XrtChannelWake wake,
-    XrtChannelSelectWatch **empty) {
+ * unlinked. */
+static XrtManagedStatus watch_make(XrtChannelSelection *s, XrtScheduler *sched, XrtChannelSelectWatch **empty) {
     uint32_t offers = 0;
     for (uint32_t i = 0; i < s->count; ++i) {
         OwnedArm *arm = selection_arms(s) + i;
         if (!arm->endpoint->queue->capacity && arm->kind != XRT_CHANNEL_ARM_CLOSED) ++offers;
     }
     size_t bytes = sizeof(XrtChannelSelectWatch) + sizeof(XrtChannelWait *) * (s->unique + offers);
-    if (!cache && !xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;
-    XrtManagedStatus status = cache ? xrt_sched_meta_allocate(cache, bytes, &block) :
-        xrt_managed_metadata_allocate(s->billing, bytes, &block);
-    if (status == XRT_MANAGED_OK && !selection_retain(s)) {
-        if (cache) xrt_sched_meta_free(cache, block, bytes);
-        else xrt_managed_metadata_free(s->billing, block, bytes);
-        status = XRT_MANAGED_REFCOUNT;
-    }
-    if (status != XRT_MANAGED_OK) {
-        if (!cache) xrt_billing_owner_drop(s->billing);
-        return status;
+    XrtManagedStatus status = xrt_sched_meta_allocate(sched, bytes, &block);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!selection_retain(s)) {
+        xrt_sched_meta_free(sched, block, bytes);
+        return XRT_MANAGED_REFCOUNT;
     }
     XrtChannelSelectWatch *watch = block;
-    *watch = (XrtChannelSelectWatch){.billing=s->billing, .scheduler=cache, .bytes=bytes, .selection=s};
+    *watch = (XrtChannelSelectWatch){.scheduler=sched, .bytes=bytes, .selection=s};
     atomic_init(&watch->refs, 1);
     atomic_init(&watch->fired, false);
     atomic_init(&watch->claimed, false);
-    if (wake.lease.retain && !wake.lease.retain(wake.lease.context)) {
-        watch_release(watch);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    watch->wake = wake;
     for (uint32_t i = 0; i < s->unique + s->count; ++i) {
         OwnedArm *arm = i >= s->unique ? selection_arms(s) + (i - s->unique) : NULL;
         if (arm && (arm->endpoint->queue->capacity || arm->kind == XRT_CHANNEL_ARM_CLOSED)) continue;
         ChannelEndpoint *end = arm ? arm->endpoint : selection_order(s)[i];
         void *node = NULL;
-        status = cache ? xrt_sched_meta_allocate(cache, sizeof(XrtChannelWait), &node) :
-            xrt_managed_metadata_allocate(end->queue->billing, sizeof(XrtChannelWait), &node);
+        status = xrt_sched_meta_allocate(sched, sizeof(XrtChannelWait), &node);
         if (status != XRT_MANAGED_OK) break;
         if (!xrt_managed_retain(&end->header)) {
-            if (cache) xrt_sched_meta_free(cache, node, sizeof(XrtChannelWait));
-            else xrt_managed_metadata_free(end->queue->billing, node, sizeof(XrtChannelWait));
+            xrt_sched_meta_free(sched, node, sizeof(XrtChannelWait));
             status = XRT_MANAGED_REFCOUNT; break;
         }
         XrtChannelWait *w = node;
-        *w = (XrtChannelWait){.endpoint=end, .watching=!arm, .cache=cache,
-            .wake={.ready=watch_fire, .context=watch, .drop=watch_release}};
+        *w = (XrtChannelWait){.endpoint=end, .watch=watch, .watching=!arm};
         if (arm) {
-            w->offer = watch; w->ordinal = i - s->unique; w->value = arm->value;
+            w->ordinal = i - s->unique; w->value = arm->value;
         }
         atomic_init(&w->refs, 1);
         atomic_fetch_add_explicit(&watch->refs, 1, memory_order_relaxed);
@@ -586,7 +566,11 @@ XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *watch) {
     if (!watch) return;
     if (watch->deadline) deadline_unsubscribe(watch->deadline, watch);
     atomic_store_explicit(&watch->fired, true, memory_order_release);
-    for (uint32_t i = 0; i < watch->count; ++i) xrt_channel_wait_drop(watch_nodes(watch)[i]);
+    for (uint32_t i = 0; i < watch->count; ++i) {
+        XrtChannelWait *w = watch_nodes(watch)[i];
+        xrt_channel_wait_cancel(w);
+        watch_node_release(w);
+    }
     watch_release(watch);
 }
 
@@ -598,20 +582,6 @@ XR_FUNC bool xrt_channel_select_committed(XrtChannelSelection *s) {
     bool committed = selection_phase(s) != SELECT_OPEN;
     selection_unlock(s);
     return committed;
-}
-
-XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtChannelWake wake,
-    XrtChannelSelectWatch **empty) {
-    XRT_PROVEN(s && selection_phase(s) != SELECT_DONE && s->polled && empty && !*empty && wake.ready &&
-        (wake.lease.retain != NULL) == (wake.lease.drop != NULL),
-        "a polled open select is watched once with a complete wakeup");
-    XrtChannelSelectWatch *watch = NULL;
-    XrtManagedStatus status = watch_make(s, NULL, wake, &watch);
-    if (status != XRT_MANAGED_OK) return status;
-    bool ready = watch_link(watch, false);
-    *empty = watch;
-    if (ready) watch_fire(watch);
-    return XRT_MANAGED_OK;
 }
 
 /* Under the scheduler lock, for a cancellation of the parked owner. With
@@ -678,7 +648,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannel
         expired = atomic_load_explicit(&deadline->state, memory_order_acquire) != XRT_CHANNEL_DEADLINE_WAITING;
     }
     XrtChannelSelectWatch *watch = NULL;
-    XrtManagedStatus status = watch_make(s, sched, (XrtChannelWake){0}, &watch);
+    XrtManagedStatus status = watch_make(s, sched, &watch);
     if (status != XRT_MANAGED_OK) return status;
     bool root = !xrt_task_current(sched);
     if (root) xrt_sched_lock(sched);

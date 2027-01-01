@@ -4,9 +4,9 @@
 // getprop, dynamic Array<enum> index load, nested recursion) and using it as a
 // typed enum aggregate must round-trip identically on VM and native AOT. The
 // unified native class representation exposed a cgen defect where the boxed enum
-// XrValue produced by getprop / index load was assigned straight into the enum
-// aggregate struct without <Enum>_from_base(xrt_value_to_enum_aggregate(...)),
-// failing AOT C compilation ("initializing '...enum...' with XrValue"). This
+// value produced by a field or index load was assigned straight into the enum
+// aggregate struct without a conversion,
+// so the generated C did not compile. This
 // blocked the stdlib XmlNode / YamlValue ADTs whose parsers store nodes in class
 // fields and Array<Node> payloads.
 

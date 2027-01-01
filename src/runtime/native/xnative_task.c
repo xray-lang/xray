@@ -344,10 +344,6 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     }
     return XRT_MANAGED_OK;
 }
-XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty) {
-    return xrt_sched_spawn_at(s,worker,context,worker_id,arguments,count,0,NULL,0,NULL,empty);
-}
 XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *s, XrtTaskEntry worker, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, const char *name,
     uint32_t name_length, XrtTaskScope *scope, XrtTaskHandle *empty) {
@@ -2352,17 +2348,6 @@ XRAY_API uint8_t xrt_native_task_timeout_finish(XrtTaskHandle observation, XrtTa
     return result.value != 0;
 }
 
-XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle id,uint32_t source) {
-    XrtTaskResult result={0};
-    XrtManagedStatus status=xrt_sched_await(xrt_execution_tasks(),id,&result);
-    XrtExec *exec=xrt_exec_current();
-    if (exec->status!=XRT_STATUS_OK) return (XrtTaskResult){0};
-    if (status!=XRT_MANAGED_OK) {
-        xrt_fatal_managed(exec,status,source);
-    }
-    if (xrt_task_result_fail(exec,result,source)!=XRT_STATUS_OK) return (XrtTaskResult){0};
-    return result;
-}
 /* The root's whole resume loop shares one landing pad. Its progress lives
  * here, so after a task failure is settled the loop picks up where it was. */
 typedef struct RootLoop {

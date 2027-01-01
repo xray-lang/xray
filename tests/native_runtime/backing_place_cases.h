@@ -310,8 +310,7 @@ static void array_place_guards(void) {
     xrt_billing_owner_fail_after(destination.billing,0);
     OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit)); CHECK(field.owner==borrowed);
     edit.operation=XRT_ARRAY_UPDATE_PUSH; OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit));
-    xrt_billing_owner_close(destination.billing);
-    CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit)==XRT_MANAGED_CLOSED);
+    CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit)==XRT_MANAGED_OOM);
     CHECK(field.owner==borrowed && !field.busy && !borrow(&destination,1));
     edit.operation=XRT_ARRAY_UPDATE_SET;
     OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit));

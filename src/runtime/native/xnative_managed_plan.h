@@ -14,12 +14,8 @@ struct XrtRuntimeTypePlan {
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
     XrtManagedPayloadOwners payload_owners;
-    /* Synchronized payloads publish their own edges and cannot have a
-     * share callback. Their producer key is immutable for the plan's life. */
-    union {
-        XrtManagedSharePayload share_payload;
-        const void *producer;
-    } publication;
+    /* The key of an identified synchronized plan, immutable for its life. */
+    const void *producer;
     XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
     /* Where an object names another one without owning it, or zero. */
@@ -45,6 +41,6 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_resident(XrtBillingOwner *,
 static inline bool xrt_managed_synchronized_matches(const XrtManagedHeader *owner, const void *producer) {
     if (!owner || !owner->ops || !producer) return false;
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
-    return plan->synchronized && plan->publication.producer == producer;
+    return plan->synchronized && plan->producer == producer;
 }
 #endif // XNATIVE_MANAGED_PLAN_H

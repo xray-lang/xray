@@ -78,8 +78,8 @@ static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArr
 }
 
 XRAY_API XrtInlineValueSpec xrt_array_slice_bundle_spec(void) {
-    static const size_t owned[] = {offsetof(XrtArraySliceBundle, hold)};
-    return (XrtInlineValueSpec){sizeof(XrtArraySliceBundle), _Alignof(XrtArraySliceBundle), owned, 1};
+    static const size_t owned[] = {offsetof(XrtReadonlyWindowBundle, hold)};
+    return (XrtInlineValueSpec){sizeof(XrtReadonlyWindowBundle), _Alignof(XrtReadonlyWindowBundle), owned, 1};
 }
 /* The home lies in its frame's payload and its hold is that frame's slot. */
 static bool slice_home_valid(const XrtInlineValueHome *home) {
@@ -87,13 +87,14 @@ static bool slice_home_valid(const XrtInlineValueHome *home) {
     size_t extent = 0;
     XrtManagedSlotLocation slot = {0};
     if (!home || !home->frame || !home->frame->root || home->first_owner >= home->frame->slot_count ||
-        !home->value || (uintptr_t)home->value % _Alignof(XrtArraySliceBundle) ||
+        !home->value || (uintptr_t)home->value % _Alignof(XrtReadonlyWindowBundle) ||
         xrt_managed_frame_payload(home->frame, &payload, &extent) != XRT_MANAGED_OK ||
         xrt_managed_slot_location(home->frame, home->first_owner, &slot) != XRT_MANAGED_OK) return false;
     uintptr_t begin = (uintptr_t)payload, address = (uintptr_t)home->value;
-    return address >= begin && extent >= sizeof(XrtArraySliceBundle) &&
-        address - begin <= extent - sizeof(XrtArraySliceBundle) &&
-        (const unsigned char *)slot.owner == (const unsigned char *)home->value + offsetof(XrtArraySliceBundle, hold);
+    return address >= begin && extent >= sizeof(XrtReadonlyWindowBundle) &&
+        address - begin <= extent - sizeof(XrtReadonlyWindowBundle) &&
+        (const unsigned char *)slot.owner ==
+            (const unsigned char *)home->value + offsetof(XrtReadonlyWindowBundle, hold);
 }
 /* Every bundle is three words and the owner it holds. A loop binds and clears
  * one view in each round, so this writes the one known shape directly. */
@@ -101,10 +102,10 @@ static XrtManagedStatus slice_publish(const XrtInlineValueHome *home, const void
     XRT_PROVEN(bundle && slice_home_valid(home), "a view is published into its own keeper");
     unsigned char *place = home->value;
     XrtManagedHeader *held, *old;
-    memcpy(&held, (const unsigned char *)bundle + offsetof(XrtArraySliceBundle, hold), sizeof(held));
+    memcpy(&held, (const unsigned char *)bundle + offsetof(XrtReadonlyWindowBundle, hold), sizeof(held));
     if (!xrt_managed_retain(held)) return XRT_MANAGED_REFCOUNT;
-    memcpy(&old, place + offsetof(XrtArraySliceBundle, hold), sizeof(old));
-    memcpy(place, bundle, sizeof(XrtArraySliceBundle));
+    memcpy(&old, place + offsetof(XrtReadonlyWindowBundle, hold), sizeof(old));
+    memcpy(place, bundle, sizeof(XrtReadonlyWindowBundle));
     if (old) xrt_managed_release(old);
     return XRT_MANAGED_OK;
 }
@@ -154,17 +155,6 @@ XRAY_API XrtManagedStatus xrt_window_read_record(const XrtReadonlyWindow *slice,
     if (!fixed_bounds(loan, slice) || index < 0 || (uint64_t)index >= slice->count) return XRT_MANAGED_BOUNDS;
     *out = loan->data + (slice->start + (size_t)index) * loan->stride;
     return XRT_MANAGED_OK;
-}
-static XrtManagedStatus array_publish(const XrtInlineValueHome *home, XrtReadonlyWindow window) {
-    /* Only the Array API constructs this installed Array-specific C value. */
-    const XrtArraySliceBundle bundle = {
-        .value={(const XrtArrayBacking *)window.owner, window.start, window.count},
-        .hold=(XrtManagedHeader *)window.owner};
-    return slice_publish(home, &bundle);
-}
-static XrtReadonlyWindow array_window(const XrtReadonlyArraySlice *slice) {
-    return slice ? (XrtReadonlyWindow){(const XrtManagedHeader *)slice->backing, slice->start, slice->count} :
-        (XrtReadonlyWindow){0};
 }
 static XrtManagedStatus slice_subwindow(const XrtReadonlyWindow *parent, size_t start, size_t count,
     XrtReadonlyWindow *output) {
@@ -377,66 +367,14 @@ XRAY_API XrtManagedStatus xrt_window_lossy_utf8(const XrtReadonlyWindow *bytes, 
     return xrt_string_backing_lossy_create(types, data, bytes->count, empty);
 }
 
-XRAY_API XrtManagedStatus xrt_array_slice_bind(const XrtInlineValueHome *home,
-    XrtBackingArrayKind kind, const XrtArrayBacking *array, size_t start, size_t count) {
-    const XrtReadonlyWindow window = {(const XrtManagedHeader *)array, start, count};
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = slice_span(&window, kind, NULL);
-    return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
-}
-XRAY_API XrtManagedStatus xrt_array_slice_range_bind(const XrtInlineValueHome *home,
-    XrtBackingArrayKind kind, const XrtArrayBacking *array, int64_t start, int64_t limit) {
-    if (start < 0 || limit < start) return XRT_MANAGED_BOUNDS;
-    return xrt_array_slice_bind(home, kind, array, (size_t)start, (size_t)(limit - start));
-}
-XRAY_API XrtManagedStatus xrt_array_slice_reborrow(const XrtInlineValueHome *home,
-    XrtBackingArrayKind kind, const XrtReadonlyArraySlice *parent, size_t start, size_t count) {
-    const XrtReadonlyWindow source = array_window(parent);
-    if (!xrt_backing_array_matches(source.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = slice_span(&source, kind, NULL);
-    XrtReadonlyWindow window = {0};
-    if (status == XRT_MANAGED_OK) status = slice_subwindow(&source, start, count, &window);
-    return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
-}
-XRAY_API XrtManagedStatus xrt_array_slice_range_reborrow(const XrtInlineValueHome *home,
-    XrtBackingArrayKind kind, const XrtReadonlyArraySlice *parent, int64_t start, int64_t limit, bool open) {
-    const XrtReadonlyWindow source = array_window(parent);
-    if (!xrt_backing_array_matches(source.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    XrtReadonlyWindow window = {0};
-    XrtManagedStatus status = slice_range_reborrow(&source, kind, start, limit, open, &window);
-    return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
-}
 XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *frame, void *value, size_t first_owner) {
     const XrtInlineValueHome home = {frame, value, first_owner};
     XRT_PROVEN(slice_home_valid(&home), "a view is retired from its own keeper");
     (void)home;
     XrtManagedHeader *held;
-    memcpy(&held, (unsigned char *)value + offsetof(XrtArraySliceBundle, hold), sizeof(held));
+    memcpy(&held, (unsigned char *)value + offsetof(XrtReadonlyWindowBundle, hold), sizeof(held));
     if (!held) return XRT_MANAGED_OK;
-    memset(value, 0, sizeof(XrtArraySliceBundle));
+    memset(value, 0, sizeof(XrtReadonlyWindowBundle));
     xrt_managed_release(held);
     return XRT_MANAGED_OK;
-}
-XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *slice, int64_t *output) {
-    const XrtReadonlyWindow window = array_window(slice);
-    if (fixed_loan(window.owner)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_length(&window, output);
-}
-XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice *slice,
-    XrtBackingArrayKind kind, int64_t index, uint64_t *output) {
-    const XrtReadonlyWindow window = array_window(slice);
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_read_bits(&window, kind, index, output);
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice, XrtManagedHeader **empty) {
-    const XrtReadonlyWindow window = array_window(slice);
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_copy_create(types, kind, &window, empty);
-}
-XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(const XrtReadonlyArraySlice *bytes, uint32_t source,
-    XrtManagedHeader **empty) {
-    const XrtReadonlyWindow window = array_window(bytes);
-    if (!xrt_backing_array_matches(window.owner, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_strict_utf8(&window, source, empty);
 }

@@ -88,7 +88,7 @@ static void direct_calls(void *context) {
     {
         NestedCalls calls = {.throws=context != NULL};
         XrtTaskHandle task = 0;
-        CHECK(xrt_sched_spawn(s, nested_start, &calls, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s, nested_start, &calls, 0, NULL, 0, &task) == XRT_MANAGED_OK);
         XrtTaskResult result = {0};
         CHECK(xrt_sched_await(s, task, &result) == XRT_MANAGED_OK);
         CHECK(result.kind == XRT_TASK_VALUE && result.value == 20);
@@ -187,13 +187,13 @@ typedef struct StagedCall {
 } StagedCall;
 
 typedef struct StagedTimer {
-    XrtSleepWait wait;
+    XrtNativeWait wait;
     unsigned *releases;
 } StagedTimer;
 
 static void staged_timer_drop(void *context) {
     StagedTimer *timer = context;
-    xrt_native_sleep_drop(&timer->wait);
+    xrt_native_wait_drop(&timer->wait);
     ++*timer->releases;
     xrt_native_task_frame_free(timer);
 }
@@ -201,7 +201,7 @@ static void staged_timer_drop(void *context) {
 static XrtTaskStep staged_timer_finish(void *context, XrtTaskResult dependency) {
     StagedTimer *timer = context;
     CHECK(dependency.kind == XRT_TASK_VALUE);
-    xrt_native_sleep_finish(&timer->wait, 1);
+    sleep_end_wait(&timer->wait, dependency);
     return (XrtTaskStep){.result.value=81};
 }
 
@@ -211,7 +211,7 @@ static XrtTaskStep staged_timer_start(void *context) {
     CHECK(xrt_native_task_frame_allocate_checked(sizeof(StagedTimer), &storage) == XRT_MANAGED_OK);
     StagedTimer *timer = storage;
     timer->releases = &probe->leaf_releases;
-    xrt_native_sleep_begin(probe->panic || probe->refuse ? 3600000 : 1, &timer->wait, 1);
+    sleep_begin_wait(&timer->wait, probe->panic || probe->refuse ? 3600000 : 1);
     CHECK(timer->wait.ready);
     return (XrtTaskStep){.wait_for=timer->wait.ready, .resume=staged_timer_finish,
         .frame=timer, .drop_frame=staged_timer_drop};
@@ -307,7 +307,7 @@ static XrtTaskStep park_probe_start(void *context, uint32_t worker, const int64_
     (void)worker; (void)args; (void)count;
     ParkProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
-    CHECK(xrt_sched_spawn(s, park_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, park_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
     CHECK(xrt_sched_park(s, park_probe_revoke, probe, &probe->park) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=XRT_TASK_PARKED, .resume=park_probe_resume, .frame=probe,
         .drop_frame=park_probe_drop};
@@ -317,7 +317,7 @@ static void park_cancel_after_completion(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     for (unsigned pass = 0; pass < 2; ++pass) {
         ParkProbe probe = {.completed=pass == 0};
-        CHECK(xrt_sched_spawn(s, park_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s, park_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
         XrtTaskResult result = {0};
         CHECK(xrt_sched_await(s, probe.task, &result) == XRT_MANAGED_OK);
         CHECK(result.kind == XRT_TASK_VALUE && probe.revokes == 1);
@@ -381,7 +381,7 @@ static XrtTaskStep dependency_probe_start(void *context, uint32_t worker, const 
     if (probe->race == DEPENDENCY_CANCELLED_FIRST)
         CHECK(xrt_sched_cancel(s, (XrtTaskHandle)probe->waiting, 1) == XRT_MANAGED_OK);
     else
-        CHECK(xrt_sched_spawn(s, dependency_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s, dependency_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->promise, .resume=dependency_probe_resume, .frame=probe,
         .drop_frame=park_probe_drop};
 }
@@ -392,7 +392,7 @@ static void dependency_cancel_races(void *context) {
         DependencyProbe probe = {.race=(DependencyRace)race};
         CHECK(xrt_sched_promise(s, &probe.promise) == XRT_MANAGED_OK);
         xrt_sched_on_wait_cancel(s, probe.promise, dependency_probe_revoke, &probe);
-        CHECK(xrt_sched_spawn(s, dependency_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s, dependency_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
         XrtTaskResult result = {0};
         CHECK(xrt_sched_await(s, probe.task, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
         if (probe.race == DEPENDENCY_COMPLETED)

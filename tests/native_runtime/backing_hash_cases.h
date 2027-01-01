@@ -228,7 +228,8 @@ static void hash_columns(HashCase *test, const HashModel *model) {
     XrtValuePlanSpec value = {0};
     if (test->value_plan) OK(xrt_value_plan_view(test->value_plan, &value));
     for (size_t i = 0; i < model->count; ++i) {
-        uint64_t word = xrt_hash_key_load(test->key_plan, ((const XrtArrayBacking *)key_array)->elements + i * key_size);
+        uint64_t word = 0;
+        memcpy(&word, ((const XrtArrayBacking *)key_array)->elements + i * key_size, key_size);
         CHECK(hash_key_index(test, word) == model->key[i]);
         CHECK(!value_array || hash_value_is(test,
             ((const XrtArrayBacking *)value_array)->elements + i * value.size, model->value[i]));
@@ -336,7 +337,7 @@ static void hash_watch(void *context, void *memory, bool allocating) {
     if (allocating) {
         CHECK(current == watch->old);
         ++watch->allocations;
-        OK(xrt_managed_root_drain(watch->source));
+        OK(xrt_managed_frame_unwind(watch->source, NULL));
     } else if (memory == watch->old) {
         CHECK(current != watch->old);
         ++watch->retirements;

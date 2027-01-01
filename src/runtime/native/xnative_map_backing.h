@@ -33,9 +33,6 @@ XR_FUNC XrtManagedStatus xrt_map_backing_literal_create(
 XR_FUNC XrtManagedStatus xrt_map_literal_inputs_retain(const XrtMapLiteral *,
     const XrtMapLiteralInput *, size_t *capacity);
 XR_FUNC void xrt_map_literal_inputs_drop(const XrtMapLiteral *, const XrtMapLiteralInput *);
-/* A miss publishes value=0 and found=false; a failure leaves both unchanged. */
-XR_FUNC XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *,
-    const XrtStringBacking *, int64_t *value, bool *found);
 /* The caller holds an independent Map pin before preparing backing types and
  * until the Array commits or aborts. Keys retain their own String references. */
 XR_FUNC XrtManagedStatus xrt_map_backing_snapshot_held(

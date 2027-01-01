@@ -188,7 +188,6 @@ XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 XR_FUNC XrtExec **xrt_exec_slot(void);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
-XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 /* Runs code whose failures an interpreter lands itself. A failure returns
  * false with the current execution still holding it and every other part of
@@ -235,23 +234,6 @@ typedef enum XrtExecutionStatus {
     XRT_EXECUTION_INVALID
 } XrtExecutionStatus;
 
-// All inputs are borrowed through this active synchronous C call only. The
-// caller holds a location reference and owns failure/context, including the
-// sole mutable VM stack. INVALID invokes no guest. COMPLETED and INVALID
-// preserve every byte of failure. COMPLETED means the root ran and retired normally;
-// it does not reinterpret VM statuses.
-// FAILURE writes tagged captured facts only. The previous binding/target is
-// restored on either return. No target crosses yield, thread handoff or FFI.
-// The local wrapper cannot borrow metadata owners that could outlive the call.
-XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context);
-/* An outer owner is either empty or contains constructor-produced cold billing
- * setup only. An active ancestor's owner cannot be reused by a nested execution.
- * Both successful and failed execution drain the supplied outer owner. If a
- * close fails, the first execution failure is preserved. Any remaining
- * handle stays in the owner for close-only retry via xrt_value_root_drain. */
-XR_FUNC XrtExecutionStatus xrt_run_embedded_owned(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings);
 /* As above, for the one execution that owns the process. */
 XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *);
@@ -370,21 +352,7 @@ XR_FUNC XR_NORET void xrt_fatal_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);
-XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
-/* Both hosted backends render the same exact message bytes, with the source
- * presented separately for assertions rather than embedded in the message. */
-XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *, size_t, const XrtSourceLocation *);
 XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *);
-typedef struct XrtTryAssertValue {
-    const uint8_t *metadata;
-    size_t metadata_size;
-    uint32_t variant, field_count;
-} XrtTryAssertValue;
-/* Both the field data and the borrowed name/key bytes remain valid until the
- * failure is dropped, even after the original execution and code retire. */
-XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue *);
-/* A scalar field's type and bits; a String field reports false. */
-XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
 XR_FUNC bool xrt_output_failure_format(const XrtSourceMap *, XrtOutputFailure, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_clock_failure_format(const XrtSourceMap *, XrtHostClockFailure, const struct XrValueFormatSink *);
@@ -395,8 +363,6 @@ XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *, const struct XrV
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 struct XrtBackingTypes;
-XR_FUNC XrtManagedStatus xrt_try_assert_message_create(const struct XrtBackingTypes *,
-    const XrtTryAssertFailure *, XrtManagedHeader **empty);
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *, const struct XrValueFormatSink *);
@@ -423,7 +389,6 @@ static inline void xrt_cleanup_move(XrtExec *to, XrtExec *from) {
     from->replaced = NULL;
     from->unwinding = NULL;
 }
-XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *);
 XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
 /* The current execution's location for a source id, NULL for none. */
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);

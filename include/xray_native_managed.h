@@ -77,16 +77,14 @@ typedef struct XrtManagedAllocator {
 } XrtManagedAllocator;
 typedef struct XrtBillingStats {
     size_t bytes, blocks, allocations, fail_after;
-    bool closed;
 } XrtBillingStats;
 
-/* Handles are real owned references, not validation of arbitrary pointers. Stats are exact at quiescence.
- * Closing prevents new reservations; already prepared allocations remain owned. */
+/* Handles are real owned references, not validation of arbitrary pointers. Stats
+ * are exact at quiescence. */
 XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *, size_t limit,
     XrtBillingOwner **);
 XRAY_API bool xrt_billing_owner_retain(XrtBillingOwner *);
 XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *);
-XRAY_API void xrt_billing_owner_close(XrtBillingOwner *);
 XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *, size_t);
 XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *);
 

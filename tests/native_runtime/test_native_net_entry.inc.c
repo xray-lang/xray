@@ -68,7 +68,7 @@ static XrtManagedHeader *run_net_read(NetReadEntry read, const XrtManagedHeader 
     XrtTaskHandle task = NULL;
     XrtTaskResult completion = {0};
     XrtScheduler *scheduler = xrt_execution_tasks();
-    CHECK(xrt_sched_spawn(scheduler, start_net_read, &probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(scheduler, start_net_read, &probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(scheduler, task, &completion) == XRT_MANAGED_OK && completion.kind == XRT_TASK_VALUE);
     CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK);
     CHECK(!probe.wait.request && !probe.wait.ready && (!armed || probe.parked));

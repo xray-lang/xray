@@ -403,7 +403,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     if (shape.kind == XR_LIR_TYPE_SLICE) {
         if (shape.count > 1 || (!xr_lir_array_window_element(shape.element) &&
             (shape.count || !lir_fixed_record_element(m, shape.element, ordinal)))) return false;
-        *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
+        *output = (XrLirTypeLayout){sizeof(XrtReadonlyWindow), _Alignof(XrtReadonlyWindow), 0, false};
         return true;
     }
     if (lir_fixed_integer_shape(shape)) {

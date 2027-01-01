@@ -12,6 +12,7 @@
 #include "runtime/native/xnative_value.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
+#include "runtime_entries.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -265,30 +266,28 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     xrt_sched_dispose(&scheduler);
 }
 
-static void count_select_wake(void *context) {
-    ++*(unsigned *)context;
-}
-
 static void select_send_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
     XrtChannelPair pair = make_pair(f, plan, 0);
     XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, pair.sender, plan, &text};
     XrtChannelSelection *selection = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
     CHECK(fixture_select_poll(selection, 0, false).choice == XRT_CHANNEL_PENDING);
+    XrtValueRoot values = {0};
+    XrtScheduler scheduler = {.values=&values, .billing=f->billing};
+    OK(xrt_sched_init(&scheduler));
     XrtChannelSelectWatch *watch = NULL;
-    unsigned wakes = 0;
-    XrtChannelWake wake = {.ready=count_select_wake, .lease={.context=&wakes}};
-    OK(xrt_channel_select_watch(selection, wake, &watch));
+    OK(xrt_channel_select_park(&scheduler, selection, NULL, &watch));
 
     XrtManagedHeader *received = NULL;
     XrtChannelResult result;
     OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
-    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 1);
+    CHECK(result == XRT_CHANNEL_VALUE && received == text && scheduler.root_woken);
     XrtChannelWinner winner = fixture_select_poll(selection, 0, false);
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.result == XRT_CHANNEL_SENT);
     xrt_managed_drop(received);
     xrt_channel_select_watch_drop(watch);
     xrt_channel_select_drop(selection);
+    xrt_sched_dispose(&scheduler);
     drop_pair(pair);
     check_usage(f, before);
 }
@@ -305,7 +304,7 @@ static void owned_payload(Fixture *f) {
     OK(xrt_value_plan_new(f->billing, &spec, &plan));
     OK(xrt_backing_types_init(f->billing, &types));
     OK(xrt_managed_root_new(f->billing, &root));
-    OK(xrt_managed_frame_enter(root, 1, &frame));
+    OK(frame_enter(root, 1, &frame));
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "owned", 5, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     ready_string_exchange(f, plan, text);
@@ -335,9 +334,7 @@ static void owned_payload(Fixture *f) {
     OK(xrt_channel_select_take(s, plan, &text));
     xrt_channel_select_drop(s);
     CHECK(xr_signed_rc_read(&text->references) == -1);
-    size_t bytes = 0, runes = 0;
-    OK(xrt_string_backing_counts((XrtStringBacking *)text, &bytes, &runes));
-    CHECK(bytes == 5 && runes == 5);
+    CHECK(((const XrtStringBacking *)text)->length == 5 && ((const XrtStringBacking *)text)->runes == 5);
     xrt_managed_drop(text);
     xrt_backing_types_drop(&types);
     xrt_value_plan_drop(plan);
@@ -355,7 +352,7 @@ static void full_channel_skips_publication(Fixture *f) {
     OK(xrt_value_plan_new(f->billing,&spec,&plan));
     OK(xrt_backing_types_init(f->billing,&types));
     OK(xrt_managed_root_new(f->billing,&root));
-    OK(xrt_managed_frame_enter(root,ITEMS+2,&frame));
+    OK(frame_enter(root,ITEMS+2,&frame));
     XrtStringBacking *strings[ITEMS];
     for (size_t i = 0; i < ITEMS; ++i) {
         XrtManagedHeader *string = NULL;
@@ -452,7 +449,7 @@ static void checked_channel_constructor(XrtValueKind kind) {
     XrtManagedFrame *frame = NULL;
     OK(xrt_native_values_prepare(&values, &billing));
     OK(xrt_native_managed_root_checked(&root));
-    OK(xrt_managed_frame_enter(root, 2, &frame));
+    OK(frame_enter(root, 2, &frame));
     XrtManagedHeader *ends[2] = {0};
     /* A message that no builtin channel carries comes with its plan. */
     XrtValuePlan *element = NULL;

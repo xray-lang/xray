@@ -21,6 +21,7 @@
 #include "xray_native_string_value.h"
 #include "../lir/lir_module_fixture.h"
 #include "rbc_support.h"
+#include "../native_runtime/runtime_entries.h"
 
 
 // The sole guest result is owned; this test helper consumes it after inspection.
@@ -143,6 +144,21 @@ static void native_error_root(void *context) {
 
 static void native_error_reenter(void *context) { ++*(unsigned *)context; }
 
+typedef struct SnapshotText { char bytes[128]; size_t size; } SnapshotText;
+static int snapshot_write(void *context, const void *bytes, size_t size) {
+    SnapshotText *text = context;
+    if (size > sizeof(text->bytes) - text->size) return 0;
+    memcpy(text->bytes + text->size, bytes, size);
+    text->size += size;
+    return 1;
+}
+static bool snapshot_reads(const XrtErrorSnapshot *snapshot, const char *expected) {
+    SnapshotText text = {0};
+    const XrValueFormatSink sink = {&text, snapshot_write};
+    return xrt_uncaught_error_format(snapshot, &sink) && text.size == strlen(expected) &&
+        !memcmp(text.bytes, expected, text.size);
+}
+
 static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLiteral *metadata, bool uncaught) {
     const XrtSourceLocation location={"native-try.xr",13,15,12,15,23};
     size_t baseline=0;
@@ -159,9 +175,9 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
         if (mode == 1 || !uncaught) {
             const char *expected = mode == 2 ? VM_PROBE_BAD : uncaught ?
                 VM_VALUE_FAILURE(3, "unknown source") : VM_VALUE_FAILURE(3, "native-try.xr:15:12-15:23");
-            VM_FATAL(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root), expected);
+            VM_FATAL(run_embedded_with(map,&failure,native_error_root,&error,&root), expected);
             unsigned entered = 0;
-            CHECK(xrt_run_embedded_owned(map,&failure,native_error_reenter,&entered,&root)==XRT_EXECUTION_COMPLETED);
+            CHECK(run_embedded_with(map,&failure,native_error_reenter,&entered,&root)==XRT_EXECUTION_COMPLETED);
             CHECK(entered==1 && xrt_value_root_empty(&root) && !xrt_value_root_active());
             CHECK(xrt_billing_owner_stats(billing).blocks == 1);
             baseline = xrt_billing_owner_stats(billing).bytes;
@@ -169,21 +185,16 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
             xrt_billing_owner_drop(billing);
             continue;
         }
-        CHECK(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root)==XRT_EXECUTION_FAILURE);
+        CHECK(run_embedded_with(map,&failure,native_error_root,&error,&root)==XRT_EXECUTION_FAILURE);
         CHECK(xrt_value_root_empty(&root) && !xrt_value_root_active());
         unsigned again=0;
         XrtExecutionFailure unused={0};
-        CHECK(xrt_run_embedded(map,&unused,native_error_reenter,&again)==XRT_EXECUTION_COMPLETED && again==1);
+        CHECK(run_embedded(map,&unused,native_error_reenter,&again)==XRT_EXECUTION_COMPLETED && again==1);
         xrt_locations_release(map);
         {
             CHECK(uncaught && failure.kind==XRT_FAILURE_UNCAUGHT_ERROR && xrt_billing_owner_stats(billing).blocks==2);
             const XrtErrorSnapshot *snapshot=failure.detail.error;
-            XrtTryAssertValue value={0};
-            uint32_t scalar=0;
-            uint64_t bits=0;
-            CHECK(xrt_try_assert_value(snapshot,&value) && value.variant==1 && value.field_count==1 &&
-                value.metadata_size==metadata->length && !memcmp(value.metadata,metadata->bytes,metadata->length));
-            CHECK(xrt_try_assert_field(snapshot,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
+            CHECK(snapshot_reads(snapshot,"[Uncaught Error] ProbeErr.Bad(23)\n"));
         }
         xrt_execution_failure_drop(&failure);
         xrt_execution_failure_drop(&failure);
@@ -209,11 +220,6 @@ static size_t probe_name_offset(const uint8_t *metadata, size_t size) {
         memcmp(metadata+name_offset,"ProbeErr",sizeof("ProbeErr")-1))
         return 0;
     return name_offset;
-}
-
-static bool probe_metadata(const uint8_t *metadata, size_t size, uint32_t type) {
-    return probe_name_offset(metadata,size) &&
-        xr_error_metadata_u32(metadata+XR_ERROR_METADATA_HEADER_BYTES)==type;
 }
 
 static XrLirType test_nominal_error(XrLirModule *m, XrLirLiteral *metadata) {
@@ -776,13 +782,7 @@ static void test_owned_startup_error(void) {
     xr_rbc_execution_free(&execution);
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_UNCAUGHT_ERROR);
     const XrtErrorSnapshot *failure=xr_rbc_outcome_uncaught_error(outcome);
-    CHECK(failure);
-    XrtTryAssertValue owned={0};
-    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 &&
-        probe_metadata(owned.metadata,owned.metadata_size,type));
-    uint32_t scalar=0;
-    uint64_t bits=0;
-    CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
+    CHECK(failure && snapshot_reads(failure,"[Uncaught Error] ProbeErr.Bad(23)\n"));
     xr_rbc_outcome_free(&outcome);
     CHECK(!outcome);
 }

@@ -189,9 +189,10 @@ static void slice_homes(void) {
         for (size_t n = 0; n < homes->workspace_count; ++n) {
             XrLirHomeWorkspace workspace = homes->workspaces[n]; const XrLirValueHome *home = &homes->values[workspace.value];
             CHECK(workspace.kind == XR_LIR_HOME_WORKSPACE_VIEW_HOLD && home->view_workspace == n + 1);
-            CHECK(home->size == sizeof(XrtReadonlyArraySlice) && !home->owner_count && home->first_owner == SIZE_MAX &&
+            CHECK(home->size == sizeof(XrtReadonlyWindow) && !home->owner_count && home->first_owner == SIZE_MAX &&
                 home->offset == workspace.offset);
-            CHECK(homes->frame.owned_offsets[workspace.first_owner] == workspace.offset + offsetof(XrtArraySliceBundle,hold));
+            CHECK(homes->frame.owned_offsets[workspace.first_owner] ==
+                workspace.offset + offsetof(XrtReadonlyWindowBundle,hold));
         }
         CHECK(homes->transfers[0].source == homes->transfers[1].source && homes->transfers[0].target != homes->transfers[1].target);
         for (size_t n = 0; n < homes->transfer_count; ++n) CHECK(homes->transfers[n].transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_BORROW &&

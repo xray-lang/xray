@@ -47,8 +47,7 @@ int xray_header_values(void) {
     const XrtManagedHeader *map = homes[5];
     int64_t value = 0;
     if (removed || ((const XrtMapBacking *)map)->length != 1 ||
-        !xrt_native_map_get(map, key_value, &value, 0) || value != 42 ||
-        xrt_native_map_index(map, key_value, 0) != 42) return 0;
+        !xrt_map_lookup_i64(map, key_value, &value) || value != 42) return 0;
     REQUIRE(xrt_managed_frame_leave(root, frame));
     return 1;
 }

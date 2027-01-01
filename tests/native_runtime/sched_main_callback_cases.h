@@ -66,7 +66,7 @@ static void main_widget_handler(void *context) {
     CHECK(xrt_managed_frame_boundary(probe->root) == probe->driver);
     if (call->event->value == -1) {
         XrtManagedFrame *owned = NULL;
-        CHECK(xrt_managed_frame_enter(probe->root,2,&owned) == XRT_MANAGED_OK);
+        CHECK(frame_enter(probe->root,2,&owned) == XRT_MANAGED_OK);
         slot_keep(owned, 0, xrt_native_string_create("temporary",9,1));
         slot_keep(owned, 1, xrt_native_string_create("callback panic",14,1));
         XrtManagedHeader *message = NULL;
@@ -106,7 +106,7 @@ static void main_callback_probe_begin(MainCallbackProbe *probe) {
     main_host_probe_init(&probe->loop);
     probe->widget = (FakeWidget){.on_change=main_widget_trampoline,.context=probe};
     probe->root = xrt_native_managed_root(1);
-    CHECK(xrt_managed_frame_enter(probe->root,1,&probe->driver) == XRT_MANAGED_OK);
+    CHECK(frame_enter(probe->root,1,&probe->driver) == XRT_MANAGED_OK);
     slot_keep(probe->driver, 0, xrt_native_string_create("driver",6,1));
     CHECK(xrt_managed_slot_borrow(probe->driver,0,&probe->driver_value) == XRT_MANAGED_OK && probe->driver_value);
 }
@@ -191,7 +191,7 @@ static void main_callback_hosted(void *unused) {
     MainCallbackProbe probe = {.hosted=true};
     main_callback_probe_begin(&probe);
     XrtTaskHandle worker = 0;
-    CHECK(xrt_sched_spawn(xrt_execution_tasks(),main_callback_worker,&probe,0,NULL,0,&worker) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(xrt_execution_tasks(),main_callback_worker,&probe,0,NULL,0,&worker) == XRT_MANAGED_OK);
     main_host_probe_install(&probe.loop);
     fake_widget_loop(&probe);
     main_callback_release_worker(&probe);
@@ -199,7 +199,7 @@ static void main_callback_hosted(void *unused) {
     CHECK(!xrt_execution_task_guard(main_callback_uninstall,NULL,&failure));
     CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.loop.quits == 1);
     /* The worker may still be inside its wait on the loop's lock. */
-    CHECK(xrt_native_task_await(worker,1).value == 42);
+    CHECK(task_await(worker,1).value == 42);
     xrt_native_task_release(worker,1);
     main_callback_probe_finish(&probe,&failure);
 }
@@ -222,7 +222,7 @@ static void main_callback_hosted_guest(void *unused) {
     main_host_probe_posts(&loop,1);
     CHECK(!xrt_main_drain(UINT64_MAX) && !loop.quits);
     CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
-    CHECK(xrt_native_task_await(task,1).value == 42);
+    CHECK(task_await(task,1).value == 42);
     xrt_native_task_release(task,1);
     main_host_probe_destroy(&loop);
 }
@@ -230,9 +230,9 @@ static void main_callback_hosted_guest(void *unused) {
 static void main_callback_deaths(const XrtLocationOwner *locations) {
     XrtExecutionFailure failure = {0};
     const char *expected = "[Uncaught Panic] E0445: callback panic\n    at task.xr:4:2\n";
-    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_reentrant, NULL), expected);
-    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_hosted_guest, NULL), expected);
-    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_hosted, NULL), expected);
+    VM_FATAL(run_embedded(locations, &failure, main_callback_reentrant, NULL), expected);
+    VM_FATAL(run_embedded(locations, &failure, main_callback_hosted_guest, NULL), expected);
+    VM_FATAL(run_embedded(locations, &failure, main_callback_hosted, NULL), expected);
 }
 static void *main_callback_wrong_thread(void *context) {
     (void)fake_widget_emit(context,5);

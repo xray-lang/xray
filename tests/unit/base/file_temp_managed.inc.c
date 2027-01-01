@@ -12,6 +12,7 @@
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
+#include "../../native_runtime/runtime_entries.h"
 
 typedef enum TempManagedCase {
     TEMP_MANAGED_CREATE, TEMP_MANAGED_MISSING, TEMP_MANAGED_COLLISION, TEMP_MANAGED_NUL, TEMP_MANAGED_OOM,
@@ -163,7 +164,7 @@ static int temp_managed_run(TempManagedWitness *witness) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&location, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
-    XrtExecutionStatus outcome = xrt_run_embedded(locations, &failure, temp_managed_execution, witness);
+    XrtExecutionStatus outcome = run_embedded(locations, &failure, temp_managed_execution, witness);
     xrt_locations_release(locations);
     CHECK(witness->checked);
     if (witness->retry) {

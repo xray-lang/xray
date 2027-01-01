@@ -13,7 +13,7 @@
 #include "xlir_state.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
-#include "xray_native_array_slice.h"
+#include "xray_native_window.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -181,8 +181,8 @@ static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t val
     }
     if (b->workspaces.count >= UINT32_MAX)
         return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_OVERFLOW, "Slice workspace ordinal overflows");
-    size_t leaf = offsetof(XrtArraySliceBundle, hold);
-    XrtValuePlanSpec spec = {.size=sizeof(XrtArraySliceBundle),.alignment=_Alignof(XrtArraySliceBundle),
+    size_t leaf = offsetof(XrtReadonlyWindowBundle, hold);
+    XrtValuePlanSpec spec = {.size=sizeof(XrtReadonlyWindowBundle),.alignment=_Alignof(XrtReadonlyWindowBundle),
         .owned_offsets=&leaf,.owned_count=1};
     XrLirHomeWorkspace workspace = {.kind=XR_LIR_HOME_WORKSPACE_VIEW_HOLD,.type=home->type,.value=value};
     if (!lir_home_reserve(b, &spec, &workspace.offset, &workspace.first_owner) ||
@@ -190,8 +190,8 @@ static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t val
     if (!lir_home_append(b, &b->workspaces, &workspace)) return false;
     home->view_workspace = (uint32_t)b->workspaces.count;
     home->view_storage = XR_LIR_SLICE_STORAGE_LOCAL_KEEPER;
-    home->offset = workspace.offset + offsetof(XrtArraySliceBundle, value);
-    home->temporary_offset = workspace.temporary_offset + offsetof(XrtArraySliceBundle, value);
+    home->offset = workspace.offset + offsetof(XrtReadonlyWindowBundle, value);
+    home->temporary_offset = workspace.temporary_offset + offsetof(XrtReadonlyWindowBundle, value);
     home->first_owner = home->temporary_first_owner = SIZE_MAX;
     return true;
 }

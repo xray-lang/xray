@@ -80,9 +80,7 @@ typedef struct MapLiteralConstruction {
 
 static XrtManagedStatus map_literal_entry(XrtMapBacking *map, const XrtStringBacking *key,
     int64_t value, bool explicit_entry, size_t ordinal, MapLiteralConstruction *construction) {
-    MapProbe probe;
-    XrtManagedStatus status = map_probe(map, key, &probe);
-    if (status != XRT_MANAGED_OK) return status;
+    const MapProbe probe = map_probe(map, key);
     size_t entry = probe.entry_id ? probe.entry_id - 1 : map->length;
     XR_CHECK(entry < map->capacity / 2, "literal input extent reserves every possible distinct key");
     /* Dense owners occupy at most half the rows. Their unused upper-half
@@ -93,6 +91,7 @@ static XrtManagedStatus map_literal_entry(XrtMapBacking *map, const XrtStringBac
         construction->duplicate = (XrtMapLiteralDuplicate){*first - 1, ordinal};
         return XRT_MANAGED_DUPLICATE_KEY;
     }
+    XrtManagedStatus status = XRT_MANAGED_OK;
     if (probe.entry_id) map->rows[entry].value = value;
     else status = map_append(map, key, value, probe.hash);
     if (status == XRT_MANAGED_OK && explicit_entry) *first = ordinal + 1;

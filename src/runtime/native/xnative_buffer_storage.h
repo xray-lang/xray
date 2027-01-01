@@ -23,15 +23,9 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *, const
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(const XrtManagedHeader *, int64_t, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtBoundClass, const XrtManagedHeader *,
     XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *, const XrtManagedHeader *,
-    int64_t count, size_t *offset);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass, int64_t length,
     int64_t alignment /* or zero */, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, int64_t *);
-
-/* Quiescent inspection requires an authenticated storage owner. Published
- * Slice bytes use an owning loan. */
-XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *, const uint8_t **, size_t *);
 
 /* One metered loan descriptor serves both producers. Only a Buffer loan
  * owns storage and an access claim. A fixed loan owns the element plan and

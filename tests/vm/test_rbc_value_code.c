@@ -15,7 +15,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_locations.h"
 #include "runtime/native/xnative_map_backing.h"
-#include "xray_native_array_slice.h"
+#include "xray_native_window.h"
 #include "base/xmalloc.h"
 #include "../lir/lir_module_fixture.h"
 #include "rbc_support.h"
@@ -473,8 +473,7 @@ static void map_outcome_lifetime(void) {
     CHECK(answer->length==1 && answer->capacity>=1 && answer->rows[0].key);
     const XrtStringBacking *key=answer->rows[0].key;
     CHECK(key->length==sizeof(bytes) && key->runes==4 && !memcmp(key->bytes,bytes,sizeof(bytes)));
-    int64_t found_value=0; bool found=false;
-    CHECK(xrt_map_backing_get(answer,key,&found_value,&found)==XRT_MANAGED_OK && found && found_value==84);
+    int64_t found_value=0; CHECK(xrt_map_lookup_i64(header,key,&found_value) && found_value==84);
     XrtManagedHeader *owned=(XrtManagedHeader *)header; CHECK(xrt_managed_retain(owned));
     xr_rbc_outcome_free(&outcome); CHECK(!compiler_live_allocations);
     CHECK(key->length==sizeof(bytes) && !memcmp(key->bytes,bytes,sizeof(bytes))); xrt_managed_drop(owned);

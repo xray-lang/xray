@@ -40,11 +40,6 @@ static void record_entry(void) {
     ++entered;
     if (++active_frames > peak_frames) peak_frames = active_frames;
 }
-static XrtManagedStatus observed_enter(XrtManagedRoot *root, size_t slots, XrtManagedFrame **output) {
-    XrtManagedStatus status = xrt_managed_frame_enter(root, slots, output);
-    if (status == XRT_MANAGED_OK) record_entry();
-    return status;
-}
 static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedFrameSpec *spec,
                                          XrtManagedFrame **output, void **payload) {
     XrtManagedStatus status = xrt_managed_frame_enter_payload(root, spec, output, payload);
@@ -89,7 +84,6 @@ static XrtManagedHeader *observed_f64(XrtExec *exec, uint64_t bits, uint32_t sou
     ++f64_created;
     return header;
 }
-#define xrt_managed_frame_enter(root, slots, out) observed_enter((root), (slots), (out))
 #define xrt_managed_frame_enter_payload(root, spec, out, payload) observed_payload((root), (spec), (out), (payload))
 #define xrt_managed_frame_enter_locations(root, spec, out) observed_locations((root), (spec), (out))
 #define xrt_managed_frame_leave(root, frame) observed_leave((root), (frame))
@@ -97,7 +91,6 @@ static XrtManagedHeader *observed_f64(XrtExec *exec, uint64_t bits, uint32_t sou
 """
 # INVOKE, FRAME_COUNT and FLOAT_TEXTS differ per program.
 FRAMES_CLIENT = r"""
-#undef xrt_managed_frame_enter
 #undef xrt_managed_frame_enter_payload
 #undef xrt_managed_frame_enter_locations
 #undef xrt_managed_frame_leave
@@ -138,7 +131,6 @@ int main(int argc, char **argv) {
     Observation o = {0};
     XrtLocationOwner *locations = NULL;
     XrtExecutionFailure failure = {0};
-    (void)&observed_enter;
     (void)&observed_payload;
     (void)&observed_locations;
     (void)&observed_leave;
@@ -150,7 +142,8 @@ int main(int argc, char **argv) {
         CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK);
         XrtBillingStats control = xrt_billing_owner_stats(billing);
         NEW_STATE
-        CHECK(xrt_run_embedded_owned(locations, &failure, observe, &o, &o.values) == XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, observe, &o, &o.values, NULL) ==
+              XRT_EXECUTION_COMPLETED);
         CHECK(o.visits == run + 1 && xrt_value_root_empty(&o.values) && !o.state);
         XrtBillingStats retired = xrt_billing_owner_stats(billing);
         CHECK(retired.bytes == control.bytes && retired.blocks == control.blocks);
@@ -302,7 +295,8 @@ int main(int argc, char **argv) {
           XRT_LOCATION_OK);
     uint64_t limit = strtoull(argv[1], NULL, 10);
     owner.byte_limit = limit;
-    CHECK(xrt_run_embedded_owned(locations, &failure, run_limited, &call, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, run_limited, &call, &owner, NULL) ==
+        XRT_EXECUTION_COMPLETED);
     CHECK(call.returned == 1 && !failure.kind && xrt_value_root_empty(&owner) && owner.byte_limit == limit);
     xrt_locations_release(locations);
     return 0;
@@ -374,7 +368,8 @@ int main(int argc, char **argv) {
     fatal_probe = argc == 3;
     reject = (unsigned)strtoul(argv[1], NULL, 10);
     CHECK(reject == 1 || reject == 2);
-    CHECK(xrt_run_embedded_owned(locations, &failure, run_held, &result, &owner) == XRT_EXECUTION_COMPLETED &&
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, run_held, &result, &owner, NULL) ==
+        XRT_EXECUTION_COMPLETED &&
           xrt_value_root_empty(&owner) && !failure.kind && cleaned == 1 && !fatal_probe);
     xrt_execution_failure_drop(&failure);
     xrt_locations_release(locations);
@@ -426,7 +421,8 @@ int main(int argc, char **argv) {
     if (status == XRT_MANAGED_OK) {
         xrt_native_values_use_state(&owner, call.state, xrl_state_spec.values);
         if (mode) xrt_billing_owner_fail_after(billing, point);
-        CHECK(xrt_run_embedded_owned(locations, &failure, run_state, &call, &owner) == XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, run_state, &call, &owner, NULL) ==
+            XRT_EXECUTION_COMPLETED);
         CHECK(call.returned == 1 && xrt_value_root_empty(&owner) && !failure.kind);
     } else {
         CHECK(!mode && status == XRT_MANAGED_LIMIT);
@@ -486,13 +482,14 @@ ADOPTED_CLIENT = r"""
 int main(int argc, char **argv) {
     XrtLocationOwner *locations = NULL;
     int64_t result = 0;
+    XrtValueRoot owner = {.implicit = true};
     XrtExecutionFailure failure = {0};
     CHECK(argc == 2);
     adopt_mode = (unsigned)strtoul(argv[1], NULL, 10);
     CHECK(xrt_locations_create(xrt_standalone_source_map.locations, xrt_standalone_source_map.count, &locations) ==
           XRT_LOCATION_OK);
-    CHECK(xrt_run_embedded(locations, &failure, xrl_invoke, &result) == XRT_EXECUTION_COMPLETED && adopt_mode == 3 &&
-          adopt_verified == 1);
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, xrl_invoke, &result, &owner, NULL) ==
+          XRT_EXECUTION_COMPLETED && adopt_mode == 3 && adopt_verified == 1);
     xrt_locations_release(locations);
     return 0;
 }

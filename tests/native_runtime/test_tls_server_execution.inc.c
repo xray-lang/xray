@@ -61,7 +61,7 @@ static void managed_server_execution(void *userdata) {
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     uint8_t alpn[] = {8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
     XrOsTlsServerContextOptions options = {.cert_file="server.pem",.key_file="key.pem",.ca_file="ca.pem",
         .alpn=alpn,.alpn_length=sizeof(alpn),.require_client_certificate=true};
@@ -91,7 +91,6 @@ static void managed_server_execution(void *userdata) {
     XrtNetPoller *poller = NULL;
     CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     const TlsHandshakeAction action = !strcmp(probe->mode, "server-close") ? CLOSE_HANDSHAKE :
-        !strcmp(probe->mode, "server-alias-close") ? CLOSE_HANDSHAKE_ALIAS :
         !strcmp(probe->mode, "server-cancel") ? CANCEL_HANDSHAKE : KEEP_HANDSHAKE;
     status = consume_tls_handshake(poller, &pending, action, "server-armed");
     CHECK(!xrt_connect_socket_borrow(owner, &raw));
@@ -123,14 +122,14 @@ static void managed_server_execution(void *userdata) {
 
 static void run_managed_server(const char *mode, bool ordinary_workers) {
     CHECK(!strcmp(mode, "server-exchange") || !strcmp(mode, "server-reject") ||
-        !strcmp(mode, "server-close") || !strcmp(mode, "server-alias-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
+        !strcmp(mode, "server-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
     TlsExecutionProbe probe = {.mode=mode,.ordinary_workers=ordinary_workers};
     const XrtSourceLocation source = {.path="test-tls-server",.path_length=15,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     XrtValueRoot values = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, managed_server_execution, &probe, &values) ==
+    CHECK(run_embedded_with(locations, &failure, managed_server_execution, &probe, &values) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values));
     xrt_locations_release(locations);

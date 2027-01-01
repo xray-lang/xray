@@ -9,6 +9,7 @@
 #include "xir/xxir_channel_select_arm.h"
 #include "xir/xxir_generic.h"
 #include "xir_channel_select_fixture.h"
+#include "../../native_runtime/runtime_entries.h"
 
 static void endpoint_types(void) {
     const XrXirType rx_i64 = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -47,7 +48,7 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *text = NULL;
     OK(xrt_managed_root_new(f->billing, &root));
-    OK(xrt_managed_frame_enter(root, 1, &frame));
+    OK(frame_enter(root, 1, &frame));
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&f->strings, "nine", 4, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     XrtManagedHeader *identity = text;
@@ -96,9 +97,7 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
     CHECK(result == XRT_CHANNEL_VALUE && integer == 7 && text == identity);
     xrt_channel_select_drop(selection);
-    size_t bytes = 0, runes = 0;
-    OK(xrt_string_backing_counts((const XrtStringBacking *)text, &bytes, &runes));
-    CHECK(bytes == 4 && runes == 4);
+    CHECK(((const XrtStringBacking *)text)->length == 4 && ((const XrtStringBacking *)text)->runes == 4);
     xrt_managed_drop(text);
 }
 

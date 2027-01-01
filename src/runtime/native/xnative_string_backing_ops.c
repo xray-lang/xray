@@ -106,12 +106,6 @@ static size_t scalar_offset_near(const XrtStringBacking *text, size_t index, Sca
 static size_t scalar_offset(const XrtStringBacking *text, size_t index) {
     return scalar_offset_near(text, index, (ScalarBoundary){0, 0});
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_counts(const XrtStringBacking *text, size_t *bytes, size_t *runes) {
-    XRT_PROVEN(text && bytes && runes, "String counts have a source and destinations");
-    *bytes = text->length;
-    *runes = text->runes;
-    return XRT_MANAGED_OK;
-}
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_compare(const XrtStringBacking *left, const XrtStringBacking *right, int *order) {
     XRT_PROVEN(left && right && order, "String comparison has two sources and a destination");
     *order = xr_text_compare((const uint8_t *)left->bytes, left->length, (const uint8_t *)right->bytes, right->length);
@@ -156,16 +150,6 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_last_index_of(const XrtStringBack
     if (status != XRT_MANAGED_OK) return status;
     ptrdiff_t found = xr_string_core_last_index_of(text->bytes, text->length, search->bytes, search->length);
     *output = found < 0 ? -1 : (int64_t)xr_text_scalar_count((const uint8_t *)text->bytes, (size_t)found);
-    return XRT_MANAGED_OK;
-}
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_at(const XrtStringBacking *text, int64_t index, uint32_t *output) {
-    XRT_PROVEN(text && output, "a rune read has a source and destination");
-    if (index < 0 || (uint64_t)index >= text->runes) return XRT_MANAGED_BOUNDS;
-    uint32_t rune = 0;
-    size_t offset = scalar_offset(text, (size_t)index);
-    XR_CHECK(offset < text->length, "an admitted scalar index has a byte boundary");
-    (void)xr_string_core_utf8_decode(text->bytes + offset, text->length - offset, &rune);
-    *output = rune;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_next(const XrtStringBacking *text, size_t *cursor,

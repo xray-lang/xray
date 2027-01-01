@@ -18,9 +18,9 @@ static XrtTaskStep observed_caller(XrtTaskStep step, size_t bytes, XrtTaskResume
 }
 /* The kernels use none of these. Generated code that started to would
  * allocate a frame the two counts above do not see. */
-static void *observed_yield_spill(size_t bytes, XrtSleepWait *wait, uint32_t source) {
+static void *observed_yield_spill(size_t bytes, uint32_t source) {
     ++frames;
-    return xrt_native_sleep_spill(bytes, wait, source);
+    return xrt_native_yield_spill(bytes, source);
 }
 static XrtTaskStep observed_start_caller(XrtTaskStep (*start)(void *), void *context, size_t bytes,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source) {
@@ -43,7 +43,7 @@ static void observed_print_line(const XrtPrintPiece *pieces, uint32_t count, uin
 
 #define xrt_native_wait_spill observed_wait_spill
 #define xrt_native_task_spill_caller observed_caller
-#define xrt_native_sleep_spill observed_yield_spill
+#define xrt_native_yield_spill observed_yield_spill
 #define xrt_native_task_start_caller observed_start_caller
 #define xrt_native_task_frame_allocate_checked observed_frame
 #define xrt_print_line observed_print_line

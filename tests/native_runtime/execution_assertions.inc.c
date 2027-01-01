@@ -18,7 +18,7 @@ static void assertion_root(void *context) {
     XrtManagedRoot *root = test_root();
     if (!root) return;
     XrtManagedFrame *frame=NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root,1,&frame))) return;
+    if (!managed_ok(frame_enter(root,1,&frame))) return;
     if (!slot_text(frame, 0, call->bytes,call->length)) return;
     XrtManagedHeader *message=NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame,0,&message))) return;
@@ -60,7 +60,7 @@ static void managed_assertion_owner(void) {
             (void)allowance;
 #endif
             AssertionCall call={.billing=billing,.bytes=messages[sample],.length=lengths[sample],.condition=condition};
-            XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,assertion_root,&call,&owner);
+            XrtExecutionStatus status=run_embedded_with(map,&failure,assertion_root,&call,&owner);
             CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
             CHECK(call.ready && condition && status==XRT_EXECUTION_COMPLETED && call.after);
             CHECK(xrt_billing_owner_stats(billing).allocations==call.allocations);
@@ -74,7 +74,7 @@ static void managed_assertion_owner(void) {
     XrtValueRoot owner={0}; XrtBillingOwner *billing=NULL; XrtExecutionFailure failure={0};
     CHECK(xrt_native_values_prepare(&owner,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
     AssertionCall overflow={.billing=billing,.bytes=binary,.length=sizeof(binary)-1,.overflow=true};
-    VM_FATAL(xrt_run_embedded_owned(map,&failure,assertion_root,&overflow,&owner),
+    VM_FATAL(run_embedded_with(map,&failure,assertion_root,&overflow,&owner),
         VALUE_AT(5,"assertion-owner.xr"));
     CHECK(xrt_value_root_drain(&owner) == XR_OS_IO_OK);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks==1);

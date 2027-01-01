@@ -162,10 +162,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
     xrt_managed_drop(old);
     return XRT_MANAGED_OK;
 }
-/* A replacement for a binding leaves its unused scalar tail uninitialized; a
- * constructed value clears it. */
+/* A replacement leaves its unused scalar tail uninitialized. */
 static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const XrtArrayBacking *source,
-    const XrtArrayUpdate *update, bool scalar_tail, XrtManagedHeader **empty) {
+    const XrtArrayUpdate *update, XrtManagedHeader **empty) {
     size_t length = 0, capacity = 0;
     XrtManagedStatus status = array_update_check(source, update, &length);
     if (status != XRT_MANAGED_OK) return status;
@@ -178,7 +177,7 @@ static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const 
     size_t bytes=sizeof(XrtArrayBacking)+capacity*stride;
     XrtManagedOps *ops = types->arrays[update->item.kind];
     bool scalar = update->item.kind != XRT_BACKING_ARRAY_STRING;
-    status = scalar && scalar_tail ? xrt_managed_prepare_scalar_tail(ops, bytes, &pending) :
+    status = scalar ? xrt_managed_prepare_scalar_tail(ops, bytes, &pending) :
         xrt_managed_prepare(ops, bytes, &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
@@ -202,10 +201,6 @@ static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const 
     }
     if (status == XRT_MANAGED_OK) array->length = length;
     return array_finish(&pending,status,empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_update_create(
-    const XrtBackingTypes *types, const XrtArrayBacking *source, const XrtArrayUpdate *update, XrtManagedHeader **empty) {
-    return array_update_create(types,source,update,false,empty);
 }
 typedef struct ArrayBindingUpdate {
     const XrtArrayUpdate *update;
@@ -244,7 +239,7 @@ static XrtManagedStatus array_update_prepare(XrtArrayBacking *source, XrtManaged
     if (status == XRT_MANAGED_OK && !edit.applied && growable && source->length == source->capacity)
         status = array_grow_local_scalar(growable, kind, types, &edit);
     if (status == XRT_MANAGED_OK && !edit.applied)
-        return array_update_create(types, edit.source, update, true, replacement);
+        return array_update_create(types, edit.source, update, replacement);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_update_place(XrtPlace binding, XrtBackingArrayKind kind,

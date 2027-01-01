@@ -151,15 +151,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(
     const XrtBackingTypes *types, const double *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_F64, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_bool_create(
-    const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
-    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_BOOL, values, NULL, count, capacity}, empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_create(
-    const XrtBackingTypes *types, const uint32_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
-    if (count > SIZE_MAX / sizeof(*values)) return XRT_MANAGED_OVERFLOW;
-    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_RUNE, values, NULL, count, capacity}, empty);
-}
 
 /* These callbacks identify the Array producer, even when another physical
  * object independently owns a lease on the same inline plan. */
@@ -454,53 +445,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_reserve_create(XrtManagedOp
     }
     return xrt_array_backing_inline_create(ops, (const unsigned char *)array + spec->fixed_size, array->length,
         (size_t)capacity, empty);
-}
-
-typedef struct JsonArrayConstruction {
-    XrtJsonArrayProjection projection;
-    const XrtRuntimeTypeSpec *layout;
-} JsonArrayConstruction;
-
-static XrtManagedStatus array_json_project_initialize(XrtManagedHeader *pending, void *context) {
-    const JsonArrayConstruction *construction = context;
-    const XrtJsonArrayProjection *projection = &construction->projection;
-    XrtArrayBacking *array = (XrtArrayBacking *)pending;
-    XR_CHECK(array->capacity == projection->count, "the pending JSON Array has its exact projection capacity");
-    const XrtRuntimeTypeSpec *layout = construction->layout;
-    for (size_t i = 0; i < projection->count; ++i) {
-        const void *row = NULL;
-        XrtManagedStatus status = projection->next(projection->context,&row);
-        if (status != XRT_MANAGED_OK) return status;
-        XRT_PROVEN(row, "a JSON projection yields a row for each counted element");
-        status = xrt_value_copy_empty(projection->element,row,
-            (unsigned char *)array + layout->fixed_size + i * layout->stride);
-        if (status != XRT_MANAGED_OK) return status;
-        array->length = i + 1;
-    }
-    const void *row = NULL;
-    XrtManagedStatus status = projection->next(projection->context,&row);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(!row, "a JSON projection yields no rows beyond its count");
-    return XRT_MANAGED_OK;
-}
-
-static void array_json_project_finish(void *context) {
-    (void)context;
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_project(const XrtJsonArrayProjection *projection,
-    XrtManagedHeader **empty) {
-    XRT_PROVEN(projection && projection->next && empty && !*empty,
-        "a JSON projection names its source iterator and a true-empty output");
-    XrtValuePlanSpec element;
-    const XrtRuntimeTypeSpec *spec = array_inline_type(projection->ops, &element);
-    XRT_PROVEN(spec->code.context == projection->element && element.json_scalar && !element.owned_count,
-        "a JSON projection uses the Ops of its exact element");
-    size_t bytes = array_bytes(spec->fixed_size,spec->stride,projection->count);
-    if (!bytes) return XRT_MANAGED_OVERFLOW;
-    JsonArrayConstruction state = {*projection,spec};
-    const XrtManagedSlotConstruction construction = {array_json_project_initialize,array_json_project_finish,&state};
-    return xrt_managed_construct(projection->ops,bytes,&construction,empty);
 }
 
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
@@ -851,25 +795,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *arr
     memcpy(&rune, array->elements + index * sizeof(rune), sizeof(rune));
     XRT_PROVEN(xr_text_rune_is_scalar(rune), "a rune Array holds scalar values");
     *output = rune;
-    return XRT_MANAGED_OK;
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *array,
-    XrtBackingArrayKind kind, size_t index, uint64_t *output) {
-    size_t stride = xrt_backing_array_stride(kind);
-    XRT_PROVEN(array && output && stride && kind != XRT_BACKING_ARRAY_STRING &&
-        array->length <= array->capacity && index < array->length &&
-        (kind != XRT_BACKING_ARRAY_BOOL || xrt_backing_array_matches(&array->managed, kind)),
-        "a scalar read names a live row");
-    uint64_t bits = 0;
-    if (stride == sizeof(bits)) memcpy(&bits, array->elements + index * stride, sizeof(bits));
-    else {
-        XrtArrayItem item = {.kind = kind};
-        memcpy(&item.value, array->elements + index * stride, stride);
-        bits = xrt_array_item_lane(&item);
-    }
-    XRT_PROVEN(kind != XRT_BACKING_ARRAY_BOOL || bits <= 1, "a Bool Array holds Bool values");
-    XRT_PROVEN(kind != XRT_BACKING_ARRAY_RUNE || xr_text_rune_is_scalar((uint32_t)bits), "a rune Array holds scalar values");
-    *output = bits;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_at(const XrtArrayBacking *array,

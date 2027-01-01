@@ -11,7 +11,8 @@ static void tcp_read_release(XrtTcpRead *read) {
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header, uint64_t deadline, XrtBillingOwner *billing) {
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
+    XrtBillingOwner *billing) {
     XRT_PROVEN(empty && !*empty && connect_is_socket(header),
         "a TCP read starts with an empty output and a verified socket");
     if (!xrt_connect_io_billing(header, billing)) return XRT_MANAGED_ARGUMENT;
@@ -25,7 +26,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
     }
     XrtTcpRead *read = memory;
     *read = (XrtTcpRead){.billing=billing,.poller=poller,
-        .deadline=deadline ? deadline : UINT64_MAX};
+        .deadline=UINT64_MAX};
     if (!xrt_managed_retain(header)) {
         tcp_read_release(read);
         return XRT_MANAGED_REFCOUNT;
@@ -64,11 +65,6 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
         tcp_read_release(read);
     }
     return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header, uint64_t deadline) {
-    return xrt_tcp_read_begin_billed(empty, poller, header, deadline,
-        header ? header->ops->billing : NULL);
 }
 
 static void tcp_read_set_wait(XrtConnectSocket *owner, XrtTcpRead *read, XrtNetReadiness *waiting) {

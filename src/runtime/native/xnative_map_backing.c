@@ -98,14 +98,11 @@ static inline bool map_key_equal(const XrtStringBacking *left, const XrtStringBa
     return left == right || (left->length == right->length &&
         (!right->length || !memcmp(left->bytes, right->bytes, right->length)));
 }
-/* Readers need the matched row, while an edit also needs the insertion
- * bucket and hash. Inline the common walk to specialize its output. */
-static XR_AINLINE XrtManagedStatus map_find(const XrtMapBacking *map, const XrtStringBacking *key,
-    MapProbe *edit, const XrtMapBackingRow **read) {
+/* The key's entry, or the bucket where an insertion would put it. */
+static MapProbe map_probe(const XrtMapBacking *map, const XrtStringBacking *key) {
     XRT_PROVEN(key, "a Map key is a live String");
     uint64_t hash = xrt_string_backing_hash(key);
     size_t capacity = map->capacity, bucket = 0, found = 0;
-    const XrtMapBackingRow *match = NULL;
     if (capacity) {
         size_t mask = capacity - 1;
         bucket = (size_t)hash & mask;
@@ -117,18 +114,12 @@ static XR_AINLINE XrtManagedStatus map_find(const XrtMapBacking *map, const XrtS
             XRT_PROVEN(index <= map->length && entry->key, "a bucket names a live entry");
             if (entry->hash == hash && map_key_equal(entry->key, key)) {
                 found = index;
-                match = entry;
                 break;
             }
         }
         XRT_PROVEN(remaining, "half load leaves an empty bucket on every probe path");
     }
-    if (read) *read = match;
-    if (edit) *edit = (MapProbe){.hash=hash, .bucket=bucket, .entry_id=found};
-    return XRT_MANAGED_OK;
-}
-static XrtManagedStatus map_probe(const XrtMapBacking *map, const XrtStringBacking *key, MapProbe *output) {
-    return map_find(map, key, output, NULL);
+    return (MapProbe){.hash=hash, .bucket=bucket, .entry_id=found};
 }
 static size_t map_order_entry(const XrtMapBacking *map, size_t ordinal) {
     size_t position = 0;
@@ -265,8 +256,7 @@ static XR_AINLINE XrtManagedStatus map_edit(const XrtMapBacking *map, const XrtM
     }
     XRT_PROVEN(operation == XRT_MAP_UPDATE_SET || operation == XRT_MAP_UPDATE_REMOVE,
         "an edit is a set, a remove or a clear");
-    XrtManagedStatus status = map_find(map, update->key, &edit->probe, NULL);
-    if (status != XRT_MANAGED_OK) return status;
+    edit->probe = map_probe(map, update->key);
     edit->noop = operation == XRT_MAP_UPDATE_REMOVE && !edit->probe.entry_id;
     if (operation == XRT_MAP_UPDATE_SET)
         return map_capacity(map->capacity, map->length + !edit->probe.entry_id, &edit->capacity);
@@ -368,9 +358,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_create(
     status = map_prepare(&destination, types, capacity, &map);
     if (status != XRT_MANAGED_OK) return status;
     for (size_t i = 0; i < count; ++i) {
-        MapProbe probe;
-        status = map_probe(map, keys[i], &probe);
-        if (status != XRT_MANAGED_OK) break;
+        MapProbe probe = map_probe(map, keys[i]);
         if (probe.entry_id) map->rows[probe.entry_id - 1].value = values[i];
         else status = map_append(map, keys[i], values[i], probe.hash);
         if (status != XRT_MANAGED_OK) break;
@@ -378,25 +366,6 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_create(
     return map_finish(&destination, status);
 }
 #include "xnative_map_literal.inc.c"
-XR_FUNCDEF XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *map,
-    const XrtStringBacking *key, int64_t *value, bool *found) {
-    XRT_PROVEN(map_scalar_shape(map) && key && value && found, "a read names a whole Map and a key");
-    const XrtMapBackingRow *match = NULL;
-    if (map->length == 1) {
-        /* Publish appends dense entries; removal fills a hole with the last.
-         * The sole live key is therefore in row zero, regardless of its bucket. */
-        const XrtMapBackingRow *only = map->rows;
-        XRT_PROVEN(only->key, "the sole live entry holds its key");
-        if (only->hash == xrt_string_backing_hash(key) && map_key_equal(only->key, key))
-            match = only;
-    } else {
-        XrtManagedStatus status = map_find(map, key, NULL, &match);
-        if (status != XRT_MANAGED_OK) return status;
-    }
-    *value = match ? match->value : 0;
-    *found = match != NULL;
-    return XRT_MANAGED_OK;
-}
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_try_update(XrtMapBacking *map,
     const XrtMapUpdate *update, bool *applied, bool *removed) {
     XRT_PROVEN(applied && removed, "an update names its outputs");

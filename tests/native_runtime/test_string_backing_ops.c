@@ -15,6 +15,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "xray_native_values.h"
 #include "base/xmalloc.h"
+#include "runtime_entries.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,7 +104,7 @@ static void fixture_init(Fixture *fixture, size_t limit) {
     OK(xrt_billing_owner_new(&allocator, limit, &fixture->billing));
     OK(xrt_backing_types_init(fixture->billing, &fixture->types));
     OK(xrt_managed_root_new(fixture->billing, &fixture->root));
-    OK(xrt_managed_frame_enter(fixture->root, 24, &fixture->frame));
+    OK(frame_enter(fixture->root, 24, &fixture->frame));
 }
 static void fixture_retire(Fixture *fixture) {
     OK(xrt_managed_root_destroy(&fixture->root));
@@ -161,9 +162,9 @@ static void read_unicode(void) {
     XrtStringBacking *long_pattern = make(&f, 6, "abcdefghij");
     const char binary_pattern[] = "\0\xc3\xa9";
     OK(SLOT_INTO(f.frame, 7, xrt_string_backing_create(&f.types, binary_pattern, 3, 0, &slot_out)));
-    size_t calls = atomic_load(&f.audit.calls), length = SIZE_MAX, runes = SIZE_MAX;
+    size_t calls = atomic_load(&f.audit.calls);
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
-    OK(xrt_string_backing_counts(text, &length, &runes)); CHECK(length == 11 && runes == 6);
+    CHECK(text->length == 11 && text->runes == 6);
     int64_t found = 99;
     OK(xrt_string_backing_index_of(text, accent, 0, &found)); CHECK(found == 1);
     OK(xrt_string_backing_index_of(text, accent, 2, &found)); CHECK(found == 4);
@@ -190,12 +191,9 @@ static void read_unicode(void) {
     uint32_t expected[] = {'A', 0xe9, 0x1f600, 0, 0xe9, 'Z'}, rune = 99;
     size_t cursor = 0;
     for (size_t i = 0; i < sizeof(expected) / sizeof(*expected); ++i) {
-        OK(xrt_string_backing_rune_at(text, (int64_t)i, &rune)); CHECK(rune == expected[i]);
         OK(xrt_string_backing_rune_next(text, &cursor, &rune, &yes)); CHECK(yes && rune == expected[i]);
     }
     OK(xrt_string_backing_rune_next(text, &cursor, &rune, &yes)); CHECK(!yes && rune == 'Z' && cursor == 11);
-    STATUS(xrt_string_backing_rune_at(text, 6, &rune), XRT_MANAGED_BOUNDS); CHECK(rune == 'Z');
-    STATUS(xrt_string_backing_rune_at(text, -1, &rune), XRT_MANAGED_BOUNDS);
     cursor = 2; yes = true;
     STATUS(xrt_string_backing_rune_next(text, &cursor, &rune, &yes), XRT_MANAGED_BOUNDS);
     CHECK(cursor == 2 && rune == 'Z' && yes);
@@ -242,12 +240,11 @@ static void derived_alias_chain(void) {
     CHECK(array->length == 18 && array->capacity == 18 && !memcmp(array->elements, text->bytes, 18));
     CHECK(xr_signed_rc_read(&text->managed.references) == 1);
     fixture_done(&f);
-    puts("String slice, repeat, replacement and aliased publication passed");
+    puts("String slice, replacement and aliased publication passed");
 }
 /* A long mixed-width text is read in several orders. Every read records or
  * uses a boundary, and an append in place keeps the recorded one. */
 static void recorded_boundaries(void) {
-    static const uint32_t runes[] = {'a', 0xe9, 0x4e2d, 0x1f642};
     static const char *const encoded[] = {"a", "\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x99\x82"};
     enum { TEXT_RUNES = 600 };
     Fixture f; fixture_init(&f, SIZE_MAX);
@@ -269,8 +266,6 @@ static void recorded_boundaries(void) {
         size_t index = step / TEXT_RUNES == 0 ? step : step / TEXT_RUNES == 1 ? 2 * TEXT_RUNES - 1 - step :
             (position = (position + (step / TEXT_RUNES == 2 ? 37 : 311)) % TEXT_RUNES);
         size_t end = index + step % 40 > TEXT_RUNES ? TEXT_RUNES : index + step % 40;
-        uint32_t rune = 0;
-        OK(xrt_string_backing_rune_at(text, (int64_t)index, &rune)); CHECK(rune == runes[index % 4]);
         OK(SLOT_INTO(f.frame, 2, xrt_string_backing_slice_create(&f.types, text, (int64_t)index, (int64_t)end, &slot_out)));
         const XrtStringBacking *part = string(&f, 2);
         CHECK(part->runes == end - index && part->length == offsets[end] - offsets[index]);
@@ -423,8 +418,6 @@ static void failures_and_refunds(void) {
     atomic_store(&text->managed.references, INT32_MAX);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out)), XRT_MANAGED_REFCOUNT);
     CHECK(borrow(&f, 3) == old); atomic_store(&text->managed.references, 1); same_bill(&f, baseline);
-    xrt_billing_owner_close(f.billing);
-    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_CLOSED);
     OK(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out))); CHECK(borrow(&f, 3) == &text->managed);
     fixture_done(&f);
     puts("String UTF8, quota and provider OOM refunds passed");
@@ -527,7 +520,7 @@ static void owned_append_default_growth(void) {
     XrtBillingStats initial = xrt_billing_owner_stats(f.billing);
     OK(xrt_backing_types_init(f.billing, &f.types));
     OK(xrt_managed_root_new(f.billing, &f.root));
-    OK(xrt_managed_frame_enter(f.root, 5, &f.frame));
+    OK(frame_enter(f.root, 5, &f.frame));
     XrtStringBacking *left = make(&f, 0, "\xc3\xa9");
     uint64_t left_hash = cache_string_hash(left);
     XrtStringBacking *old = make(&f, 1, "old"), *suffix = make(&f, 3, "z");
@@ -613,10 +606,6 @@ static void binding_append_preflight(void) {
     STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_OVERFLOW);
     suffix->length = length; suffix->capacity = capacity; suffix->runes = runes;
     CHECK(string(&f, 0) == left && !borrow(&f, 2)); slot_is(&f, 0, "a");
-    /* The live fixture checks provider OOM separately from a closed budget. */
-    xrt_billing_owner_close(f.billing);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_CLOSED);
-    CHECK(string(&f, 0) == left && !borrow(&f, 2)); slot_is(&f, 0, "a");
     fixture_done(&f);
 }
 typedef struct BindingAppendProbe {
@@ -642,7 +631,7 @@ static void binding_append_observe(void *context, void *memory, bool retiring) {
         ++probe->allocations;
         if (!probe->drained) {
             probe->drained = true;
-            OK(xrt_managed_root_drain(probe->suffix_owner->root));
+            OK(xrt_managed_frame_unwind(probe->suffix_owner->root, NULL));
             probe->suffix_owner->frame = NULL;
         }
     }

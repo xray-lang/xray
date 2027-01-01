@@ -13,7 +13,7 @@
 #include "xlir_value_layout.h"
 #include "xlir_internal.h"
 #include "xray_native_function.h"
-#include "xray_native_array_slice.h"
+#include "xray_native_window.h"
 #include "shared/xr_value_format_core.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
@@ -58,7 +58,6 @@ static XrLirValueLayoutStatus memory_status(XrtManagedStatus status) {
     case XRT_MANAGED_OK: return XR_LIR_VALUE_LAYOUT_OK;
     case XRT_MANAGED_OOM: return XR_LIR_VALUE_LAYOUT_OOM;
     case XRT_MANAGED_LIMIT: return XR_LIR_VALUE_LAYOUT_LIMIT;
-    case XRT_MANAGED_CLOSED: return XR_LIR_VALUE_LAYOUT_CLOSED;
     case XRT_MANAGED_REFCOUNT: return XR_LIR_VALUE_LAYOUT_REFCOUNT;
     case XRT_MANAGED_OVERFLOW: return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     default: return XR_LIR_VALUE_LAYOUT_ARGUMENT;
@@ -443,7 +442,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
             break;
         }
         }
-        spec->size = sizeof(XrtReadonlyArraySlice); spec->alignment = alignof(XrtReadonlyArraySlice);
+        spec->size = sizeof(XrtReadonlyWindow); spec->alignment = alignof(XrtReadonlyWindow);
         return XR_LIR_VALUE_LAYOUT_OK;
     }
     if (shape.kind == XR_LIR_TYPE_CALLABLE) {

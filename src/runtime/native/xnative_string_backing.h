@@ -64,8 +64,6 @@ XR_FUNC XrtManagedStatus xrt_string_backing_lossy_create(
 XR_FUNC XrtManagedStatus xrt_string_backing_concat_create(
     const XrtBackingTypes *, const XrtStringBacking *, const XrtStringBacking *, size_t reserve, XrtManagedHeader **empty);
 /* The adapter must keep every formatted borrow stable through allocation. */
-XR_FUNC XrtManagedStatus xrt_string_backing_format_prefixed_create(
-    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, const char *prefix, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_format_create(
     const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, XrtManagedHeader **empty);
 #endif // XNATIVE_STRING_BACKING_H

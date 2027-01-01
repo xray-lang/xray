@@ -7,6 +7,7 @@
  * test_f64_text.c - Independent decimal witnesses through native and RBC owners
  */
 #include "lir/xlir_builder.h"
+#include "runtime_entries.h"
 #include "slot_support.h"
 #include "lir/xlir_verify.h"
 #include "base/xchecks.h"
@@ -56,7 +57,7 @@ static void native_text(void *data) {
     NativeText *context=data;
     XrtManagedRoot *root=xrt_native_managed_root(0); XrtManagedFrame *frame=NULL;
     CHECK(root);
-    require_text(xrt_managed_frame_enter(root,1,&frame));
+    require_text(frame_enter(root,1,&frame));
     /* The operation that generated C calls. */
     require_text(SLOT_INTO(frame, 0, (slot_out = xrt_native_string_f64_create(xrt_exec_current(),
         witnesses[context->index].bits, 0), XRT_MANAGED_OK)));
@@ -137,7 +138,7 @@ static void retired_results(XrtLocationOwner *locations) {
         xr_rbc_outcome_free(&outcome);text_equal(escaped,witnesses[1].text);
         retire_text(&escaped);CHECK(!escaped);
         NativeText context={.index=1,.take=true};XrtExecutionFailure failure={0};
-        CHECK(xrt_run_embedded_owned(locations,&failure,native_text,&context,&context.strings)==XRT_EXECUTION_COMPLETED);
+        CHECK(run_embedded_with(locations,&failure,native_text,&context,&context.strings)==XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&context.strings) && context.escaped);
         text_equal(context.escaped,witnesses[1].text);
         retire_text(&context.escaped);CHECK(!context.escaped);
@@ -173,7 +174,7 @@ static void environment_cases(XrtLocationOwner *locations) {
         int round=fegetround();
         for(unsigned i=0;i<sizeof(witnesses)/sizeof(witnesses[0]);++i) {
             NativeText context={.index=i};XrtExecutionFailure failure={0};
-            CHECK(xrt_run_embedded_owned(locations,&failure,native_text,&context,&context.strings)==XRT_EXECUTION_COMPLETED);
+            CHECK(run_embedded_with(locations,&failure,native_text,&context,&context.strings)==XRT_EXECUTION_COMPLETED);
             environment_check(round,csr);
             CHECK(xrt_value_root_empty(&context.strings));
             XrRbcOutcome *outcome=rbc_text(program,i);XrtManagedHeader *escaped=NULL;

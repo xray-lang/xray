@@ -51,7 +51,7 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     if (probe->active) {
         XrtExecutionFailure inner_failure;
         unsigned nested = 0;
-        CHECK(xrt_run_embedded_owned(probe->locations, &inner_failure, temp_transport_visit,
+        CHECK(run_embedded_with(probe->locations, &inner_failure, temp_transport_visit,
             &nested, probe->active) == XRT_EXECUTION_INVALID && !nested);
     }
     enum { RESULT, STAGE, NAME, COUNT };
@@ -141,7 +141,7 @@ static int temp_transport_keep(const char *root, const XrtLocationOwner *locatio
     TempTransportProbe probe = {.root=root,.success=true};
     unsigned calls = temp_create_calls;
     temp_created_fixture = temp_transport_capture;
-    XrtExecutionStatus status = xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values);
+    XrtExecutionStatus status = run_embedded_with(locations, &failure, temp_transport_entry, &probe, &values);
     temp_created_fixture = NULL;
     CHECK(status == XRT_EXECUTION_COMPLETED && probe.returned == 1 && temp_create_calls == calls + 1);
     CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
@@ -167,7 +167,7 @@ static int temp_transport_embedded(const char *root) {
 
     XrtValueRoot values = {0};
     TempTransportProbe probe = {.root=root,.locations=locations,.active=&values,.low_level=true};
-    CHECK(xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values) ==
+    CHECK(run_embedded_with(locations, &failure, temp_transport_entry, &probe, &values) ==
         XRT_EXECUTION_FAILURE);
     CHECK(xrt_value_root_empty(&values) && failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1);
     CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
@@ -176,7 +176,7 @@ static int temp_transport_embedded(const char *root) {
     xrt_execution_failure_drop(&failure);
     /* Overwriting the ordinary outcome cannot retire a separately held OS retry. */
     unsigned another = 0;
-    CHECK(xrt_run_embedded(locations, &failure, temp_transport_ordinary_failure, &another) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded(locations, &failure, temp_transport_ordinary_failure, &another) == XRT_EXECUTION_FAILURE);
     CHECK(another == 1 && failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
     CHECK(probe.retry == owner && temp_transport_retry(&probe, attempts));
@@ -289,9 +289,9 @@ static int temp_transport_child(void) {
         CHECK(xrt_locations_create(&transport_location, 1, &locations) == XRT_LOCATION_OK);
         if (!strcmp(vm_death_name, "bounds")) {
             unsigned entered = 0;
-            (void)xrt_run_embedded(locations, &failure, temp_transport_ordinary_failure, &entered);
+            (void)run_embedded(locations, &failure, temp_transport_ordinary_failure, &entered);
         } else {
-            (void)xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values);
+            (void)run_embedded_with(locations, &failure, temp_transport_entry, &probe, &values);
         }
     }
     return 0;

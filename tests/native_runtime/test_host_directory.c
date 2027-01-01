@@ -31,6 +31,7 @@ static bool empty_name(const XrtHostDirectoryName *name) {
 
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
 #include "../vm/vm_death.h"
+#include "runtime_entries.h"
 enum { NEXT_SOURCE = 1, CLOSE_SOURCE };
 
 static size_t directory_finalizers(void) {
@@ -42,7 +43,7 @@ static size_t directory_finalizers(void) {
 /* The name lives in a Frame so execution retirement releases it. */
 static XrtManagedFrame *receiving_frame(void) {
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(xrt_native_managed_root(NEXT_SOURCE), 1, &frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(xrt_native_managed_root(NEXT_SOURCE), 1, &frame) == XRT_MANAGED_OK);
     return frame;
 }
 
@@ -102,7 +103,7 @@ static void fatal_directory_calls(void) {
     for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
         XrtValueRoot values = {0};
         XrtExecutionFailure failure = {0};
-        VM_FATAL(xrt_run_embedded_owned(locations, &failure, cases[n].invoke, NULL, &values), cases[n].report);
+        VM_FATAL(run_embedded_with(locations, &failure, cases[n].invoke, NULL, &values), cases[n].report);
     }
 }
 
@@ -251,7 +252,7 @@ static void generation(void *context) {
 
     XrtValueRoot nested = {0};
     XrtExecutionFailure nested_failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &nested_failure, foreign_root, &first, &nested) ==
+    CHECK(run_embedded_with(locations, &nested_failure, foreign_root, &first, &nested) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&nested) && live_handles == 1);
     CHECK(directory_finalizers() == 1);
@@ -480,7 +481,7 @@ static void exercise_next(void) {
 
     XrtValueRoot values = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, read_names, &names, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, read_names, &names, &values) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values) && !live_handles);
     for (unsigned index = 0; index <= directory_file_count; ++index) {
         XrtHostDirectoryName *name = &names.retained[index];
@@ -495,7 +496,7 @@ static void exercise_next(void) {
     CHECK(xrt_run_embedded_owned_controlled(locations, &failure, cancel_next, &names, &values, &control) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values) && !live_handles);
-    CHECK(xrt_run_embedded_owned(locations, &failure, next_allocation_failure, &names, &values) ==
+    CHECK(run_embedded_with(locations, &failure, next_allocation_failure, &names, &values) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values) && !live_handles);
     directory_files(root, unicode, false);
@@ -511,22 +512,22 @@ static void exercises(void) {
     XrtExecutionFailure failure = {0};
     int64_t previous = 0;
     for (unsigned run = 0; run < 2; ++run) {
-        CHECK(xrt_run_embedded_owned(locations, &failure, generation, &previous, &root) ==
+        CHECK(run_embedded_with(locations, &failure, generation, &previous, &root) ==
             XRT_EXECUTION_COMPLETED);
         CHECK(xrt_value_root_empty(&root));
     }
 
-    CHECK(xrt_run_embedded_owned(locations, &failure, open_refusal, NULL, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, open_refusal, NULL, &root) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&root));
 
     XrtValueRoot limited = {.byte_limit=1};
-    CHECK(xrt_run_embedded_owned(locations, &failure, quota, NULL, &limited) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, quota, NULL, &limited) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&limited));
 
-    CHECK(xrt_run_embedded_owned(locations, &failure, fail_retirement, NULL, &root) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded_with(locations, &failure, fail_retirement, NULL, &root) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_IO);
     CHECK(!xrt_value_root_empty(&root) && live_handles == 2 && failed_handle);
-    CHECK(xrt_run_embedded_owned(locations, &failure, open_refusal, NULL, &root) == XRT_EXECUTION_INVALID);
+    CHECK(run_embedded_with(locations, &failure, open_refusal, NULL, &root) == XRT_EXECUTION_INVALID);
     unsigned before = opened_handles;
     CHECK(xrt_value_root_drain(&root) == XR_OS_IO_IO && live_handles == 2 && failed_handle);
     CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK && !live_handles && !failed_handle);
@@ -637,7 +638,7 @@ int main(int argc, char **argv) {
     XrtValueRoot root = {0};
     XrtExecutionFailure failure = {0};
     UnixDirectoryCase test = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, unix_directory, &test, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, unix_directory, &test, &root) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&root));
     CHECK(!strcmp(test.received.text.bytes, test.expected));
     xrt_host_directory_name_drop(&test.received);
@@ -648,7 +649,7 @@ int main(int argc, char **argv) {
     (void)argv;
     XrtValueRoot root = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, unsupported, NULL, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded_with(locations, &failure, unsupported, NULL, &root) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&root));
     puts("Directory tokens: unsupported Unix open creates no owner");
 #endif

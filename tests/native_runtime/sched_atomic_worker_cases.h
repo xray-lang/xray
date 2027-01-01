@@ -18,7 +18,7 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     atomic_worker_roots[role] = (uintptr_t)root;
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("atomic step",11,1));
     CHECK(xr_signed_rc_read(&phase->references)<0);
     if (!role) xrt_native_atomic_i64_store(phase,1,XR_ORDER_RELEASE,1);
@@ -45,9 +45,9 @@ static void ordinary_atomic_roundtrip(void *context) {
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtManagedRoot *entry = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(entry,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(entry,1,&frame) == XRT_MANAGED_OK);
     XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
-    CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
+    CHECK(phase && xrt_managed_slot_replace(frame,0,&adopted) == XRT_MANAGED_OK);
     int32_t references = xr_signed_rc_read(&phase->references);
     XrtTaskArgument first[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase},
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=fail}};
@@ -59,7 +59,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK);
     CHECK(!fail && result.kind == XRT_TASK_VALUE && result.value == 40);
-    CHECK(xrt_native_task_await(publisher,1).value == 2);
+    CHECK(task_await(publisher,1).value == 2);
     CHECK(atomic_worker_threads[0] != atomic_worker_threads[1] &&
         atomic_worker_threads[0] != xr_thread_current_id() && atomic_worker_threads[1] != xr_thread_current_id());
     CHECK(atomic_worker_roots[0] != atomic_worker_roots[1] && atomic_worker_roots[0] != (uintptr_t)entry &&
@@ -87,9 +87,9 @@ static void ordinary_atomic_cancelled_unclaimed(void *unused) {
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
-    CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
+    CHECK(phase && xrt_managed_slot_replace(frame,0,&adopted) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
     int32_t refs = xr_signed_rc_read(&phase->references);
     XrtTaskArgument args[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase}};

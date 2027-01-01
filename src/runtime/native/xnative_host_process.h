@@ -36,11 +36,7 @@ typedef struct XrtHostProcessStart {
  * streams; raw launch handles must be zero. A shell request uses the exact
  * system shell transport. An ordinary refusal returns OK with its reason. */
 XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *, uint32_t source);
-XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *, uint32_t source);
 XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source);
-/* Close is nonblocking and may be retried with the same token. Shutdown
- * also retires unpublished owners, without guest allocations or callbacks. */
-XR_FUNC XrOsIoStatus xrt_host_process_close(int64_t token, bool *closed, uint32_t source);
 XR_FUNC XrtHostProcesses *xrt_native_values_processes(struct XrtValueRoot *, XrtBillingOwner **);
 XR_FUNC XrOsIoStatus xrt_host_processes_drain(XrtHostProcesses *, XrtBillingOwner *);
 

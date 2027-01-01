@@ -25,6 +25,7 @@
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
+#include "runtime_entries.h"
 #include <limits.h>
 #include <stdalign.h>
 #include <stdio.h>
@@ -104,7 +105,7 @@ static void fixture_init(Fixture *f, size_t limit, bool storage) {
     if (storage) {
         OK(xrt_backing_types_init(f->billing, &f->types));
         OK(xrt_managed_root_new(f->billing, &f->root));
-        OK(xrt_managed_frame_enter(f->root, 4, &f->frame));
+        OK(frame_enter(f->root, 4, &f->frame));
     }
 }
 static void fixture_retire(Fixture *f) {
@@ -379,7 +380,6 @@ static void typed_metadata_and_code(void) {
     CHECK(atomic_load(&audit.retains)==1);
     xrt_value_plan_drop(env); CHECK(!atomic_load(&audit.finalized));
     audit.final_bytes=owner_bytes;
-    xrt_billing_owner_close(f.billing);
     fixture_retire(&f); CHECK(!atomic_load(&f.audit.finalized));
     xrt_runtime_type_plan_drop(physical);
     CHECK(atomic_load(&audit.finalized)==1 && atomic_load(&audit.drops)==2 && atomic_load(&f.audit.finalized)==1);
@@ -457,8 +457,6 @@ static void failures_and_admission(void) {
     overflow=record; fields[0].name_length=SIZE_MAX;
     STATUS(xrt_value_plan_new(f.billing,&overflow,&empty),XRT_MANAGED_OVERFLOW); fields[0].name_length=5;
     same_bill(&f,before);
-    plain=(XrtValuePlanSpec){.kind=XRT_VALUE_FIXED_INT,.size=16000,.alignment=1,.count=16000,
-        .element=octet,.code={code,code_retain,code_drop}};
     /* Names consume actual metadata bytes; the inline payload itself is not allocated. */
     char *large_name=xr_malloc(16000); CHECK(large_name); memset(large_name,'a',16000);
     fields[0]=(XrtValueSlotSpec){text,0,large_name,16000,0}; record.code=(XrtManagedLease){code,code_retain,code_drop};
@@ -466,8 +464,6 @@ static void failures_and_admission(void) {
     void *memory=NULL;
     OK(xrt_managed_metadata_allocate(f.billing,31,&memory)); CHECK(memory);
     xrt_managed_metadata_free(f.billing,memory,31); same_bill(&f,before);
-    xrt_billing_owner_close(f.billing);
-    STATUS(xrt_value_plan_new(f.billing,&plain,&empty),XRT_MANAGED_CLOSED); CHECK(!empty); same_bill(&f,before);
     code_drop(code); CHECK(atomic_load(&audit.finalized)==1);
     xrt_value_plan_drop(array); xrt_value_plan_drop(text); xrt_value_plan_drop(integer);
     xrt_value_plan_drop(octet); fixture_done(&f);
@@ -647,7 +643,7 @@ static void raw_image_retirement(void) {
     metadata.audit.deferred_drop=code_drop; metadata.audit.deferred_context=code;
     XrtValueImagePlans *set=NULL;
     OK(xrt_value_image_bind(metadata.billing,&raw.image,(XrtManagedLease){code,code_retain,code_drop},&set));
-    CHECK(xrt_value_image_count(set)==7 && !metadata.audit.deferred_drop && !atomic_load(&audit.finalized));
+    CHECK(!metadata.audit.deferred_drop && !atomic_load(&audit.finalized));
     const XrtValuePlan *record=NULL,*nullable=NULL,*environment=NULL;
     OK(xrt_value_image_get(set,3,&record)); OK(xrt_value_image_get(set,4,&nullable));
     OK(xrt_value_image_get(set,7,&environment));
@@ -711,7 +707,7 @@ static void raw_image_failures(void) {
     size_t calls=atomic_load(&f.audit.calls);
     xrt_billing_owner_fail_after(f.billing,0);
     OK(xrt_value_image_bind(f.billing,&empty,(XrtManagedLease){0},&set));
-    CHECK(!set && !xrt_value_image_count(set) && atomic_load(&f.audit.calls)==calls);
+    CHECK(!set && atomic_load(&f.audit.calls)==calls);
     xrt_billing_owner_fail_after(f.billing,SIZE_MAX);
     code_drop(code); CHECK(atomic_load(&audit.finalized)==1); fixture_done(&f);
     printf("raw value image: malformed spans/forward references, %zu OOM sites and quota refunds passed\n",sites);
@@ -847,16 +843,16 @@ static XrtValuePlan *sum_plan(Fixture *f, size_t tag, size_t payload, size_t siz
     return xrt_value_plan_new(f->billing, &spec, &plan) == XRT_MANAGED_OK ? plan : NULL;
 }
 typedef struct OwnerAudit { size_t count, stop_after; XrtManagedHeader *seen[4]; } OwnerAudit;
-static bool audit_owner(void *context, XrtManagedHeader **owner) {
+static XrtManagedStatus audit_owner(void *context, XrtManagedHeader **owner) {
     OwnerAudit *audit = context;
     XrtManagedHeader *seen = NULL; memcpy(&seen, owner, sizeof(seen));
     CHECK(seen);
     if (audit->count < 4) audit->seen[audit->count] = seen;
-    return ++audit->count != audit->stop_after;
+    return ++audit->count != audit->stop_after ? XRT_MANAGED_OK : XRT_MANAGED_LIMIT;
 }
-static size_t owners_seen(const XrtValuePlan *plan, void *payload, XrtManagedStatus expected) {
+static size_t owners_seen(const XrtValuePlan *plan, void *payload) {
     OwnerAudit audit = {0};
-    STATUS(xrt_value_owners_visit(plan, payload, audit_owner, &audit), expected);
+    OK(xrt_value_owners_traverse(plan, payload, audit_owner, &audit));
     return audit.count;
 }
 static void put_owner(unsigned char *payload, size_t offset, XrtManagedHeader *owner) {
@@ -909,20 +905,20 @@ static void dynamic_sum_values(void) {
     XrtValuePlan *choice = choice_plan(&f, text, number, true);
     alignas(8) unsigned char value[16], copy[16], moved[16];
     memset(value, 0xa5, sizeof(value)); OK(xrt_value_zero(choice, value));
-    CHECK(all_zero(value, 16) && owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    CHECK(all_zero(value, 16) && owners_seen(choice, value) == 0);
     OK(xrt_value_zero(choice, copy)); OK(xrt_value_zero(choice, moved));
     /* B's integer is never read as an owner, whatever its bits. */
     value[0] = 1; put_owner(value, 8, (XrtManagedHeader *)(uintptr_t)0x1234);
-    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    CHECK(owners_seen(choice, value) == 0);
     OK(xrt_value_copy_empty(choice, value, copy)); CHECK(!memcmp(value, copy, 16));
     xrt_value_drop(choice, copy); xrt_value_drop(choice, value); CHECK(all_zero(copy, 16) && all_zero(value, 16));
     /* C has no fields; its payload bytes are unconstrained scratch. */
     memset(value, 0xa5, sizeof(value)); value[0] = 2;
-    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    CHECK(owners_seen(choice, value) == 0);
     xrt_value_drop(choice, value); CHECK(all_zero(value, 16));
     XrtManagedHeader *string = owned_string(&f, "left");
     value[0] = 0; put_owner(value, 8, string);
-    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 1);
+    CHECK(owners_seen(choice, value) == 1);
     OK(xrt_value_copy_empty(choice, value, copy));
     CHECK(!memcmp(value, copy, 16) && xr_signed_rc_read(&string->references) == 2);
     OK(xrt_value_move_empty(choice, copy, moved));
@@ -972,10 +968,10 @@ static void nested_dynamic_sums(void) {
     alignas(8) unsigned char value[32] = {0}, copy[32] = {0};
     put_owner(value, 16, inner); put_owner(value, 24, outer);
     OwnerAudit audit = {0};
-    OK(xrt_value_owners_visit(pair, value, audit_owner, &audit));
+    OK(xrt_value_owners_traverse(pair, value, audit_owner, &audit));
     CHECK(audit.count == 2 && audit.seen[0] == inner && audit.seen[1] == outer);
     audit = (OwnerAudit){.stop_after=1};
-    OK(xrt_value_owners_visit(pair, value, audit_owner, &audit)); CHECK(audit.count == 1);
+    STATUS(xrt_value_owners_traverse(pair, value, audit_owner, &audit), XRT_MANAGED_LIMIT); CHECK(audit.count == 1);
     /* A failed retain releases exactly the owners it already retained. */
     atomic_store(&outer->references, INT32_MAX);
     STATUS(xrt_value_copy_empty(pair, value, copy), XRT_MANAGED_REFCOUNT);
@@ -987,7 +983,7 @@ static void nested_dynamic_sums(void) {
     CHECK(all_zero(copy, 32) && all_zero(value, 32));
     XrtManagedHeader *only_owner = owned_string(&f, "wrapped");
     put_owner(value, 8, only_owner);
-    CHECK(owners_seen(wrapper, value, XRT_MANAGED_OK) == 1);
+    CHECK(owners_seen(wrapper, value) == 1);
     xrt_value_drop(wrapper, value); CHECK(all_zero(value, 16));
     xrt_value_plan_drop(wrapper); xrt_value_plan_drop(pair); xrt_value_plan_drop(choice);
     xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
@@ -1048,8 +1044,7 @@ static void record_with_callback_enum(void) {
         OK(xrt_value_plan_new(f.billing, &row, &record));
         alignas(8) unsigned char bytes[16+sizeof(XrtFunction)] = {2};
         CHECK(size <= sizeof(bytes));
-        REJECT_PROVEN("a visited payload is a valid value",
-            owners_seen(record, bytes, XRT_MANAGED_ARGUMENT));
+        REJECT_PROVEN("a traversed payload is a valid value", owners_seen(record, bytes));
         xrt_value_plan_drop(record);
         same_bill(&f, before);
         xrt_value_plan_drop(choice);
@@ -1080,9 +1075,9 @@ static void record_with_string_array_enum(void) {
     put_owner(source, 16, label);
     put_owner(source, 8, strings);
     source[0] = 0;
-    CHECK(owners_seen(record, source, XRT_MANAGED_OK) == 1);
+    CHECK(owners_seen(record, source) == 1);
     source[0] = 1;
-    CHECK(owners_seen(record, source, XRT_MANAGED_OK) == 2);
+    CHECK(owners_seen(record, source) == 2);
     source[0] = 1;
     atomic_store(&label->references, INT32_MAX);
     STATUS(xrt_value_copy_empty(record, source, copy), XRT_MANAGED_REFCOUNT);
@@ -1743,7 +1738,8 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     } else if (kind == XRT_VALUE_ARRAY_U8) {
         OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_u8_create(&fixture.types, &bit, 1, 1, &slot_out)));
     } else if (kind == XRT_VALUE_ARRAY_BOOL) {
-        OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_bool_create(&fixture.types, &bit, 1, 1, &slot_out)));
+        OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_values_create(&fixture.types, XRT_BACKING_ARRAY_BOOL, &bit, 1,
+            &slot_out)));
     } else {
         OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_f64_create(&fixture.types, &value, 1, 1, &slot_out)));
     }

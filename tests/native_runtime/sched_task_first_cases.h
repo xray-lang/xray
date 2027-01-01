@@ -8,7 +8,7 @@ static void task_array_first(void *context) {
     XrtScheduler *s=xrt_execution_tasks();
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     int64_t a=17,b=29;
     XrtTaskHandle first=xrt_native_task_spawn_status(scalar,&a,1,1,NULL,0);
     XrtTaskHandle later=xrt_native_task_spawn_status(scalar,&b,1,1,NULL,0);
@@ -59,7 +59,7 @@ static void first_copy_failure(void *ready) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle inputs[] = {xrt_native_task_spawn_status(complete_saturated_string,NULL,0,1,NULL,0),0};
     inputs[1] = xrt_native_task_spawn_status(complete_string,NULL,0,1,NULL,0);
     slot_keep(frame, 0, make_task_array(TASKS_STRING,inputs,2));
@@ -88,20 +88,20 @@ static void first_cancel_waiter(void *second_waiter) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle gates[2] = {0}, inputs[2] = {0};
     for (size_t i=0; i<2; ++i) {
         CHECK(xrt_sched_promise(s,&gates[i]) == XRT_MANAGED_OK);
-        CHECK(xrt_sched_spawn(s,wait_on_gate,&gates[i],0,NULL,0,&inputs[i]) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s,wait_on_gate,&gates[i],0,NULL,0,&inputs[i]) == XRT_MANAGED_OK);
     }
     slot_keep(frame, 0, make_task_array(TASKS_I64,inputs,2));
     XrtManagedHeader *array = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array) == XRT_MANAGED_OK);
     XrtTaskHandle race=0, waiter=0, survivor=0;
     CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&race) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_spawn(s,wait_on_gate,&race,0,NULL,0,&waiter) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s,wait_on_gate,&race,0,NULL,0,&waiter) == XRT_MANAGED_OK);
     if (second_waiter)
-        CHECK(xrt_sched_spawn(s,wait_on_gate,&race,0,NULL,0,&survivor) == XRT_MANAGED_OK);
+        CHECK(sched_spawn(s,wait_on_gate,&race,0,NULL,0,&survivor) == XRT_MANAGED_OK);
     /* Ready-queue FIFO puts both inputs and all observers on their wait lists
      * before the marker completes. Neither input gate is ready yet. */
     int64_t marker_value=77;

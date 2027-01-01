@@ -22,9 +22,9 @@ static void managed_frame_local_transactions(void) {
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtManagedFrameLocations view = forwarding_frame(root); InlineHomes *homes = view.payload;
     XrtManagedHeader *owned = make_value(&fixture, 1), *first = owned;
-    OK(xrt_managed_slot_adopt(view.frame, 0, &owned));
+    OK(xrt_managed_slot_replace(view.frame, 0, &owned));
     owned = make_value(&fixture, 2);
-    OK(xrt_managed_slot_adopt(view.frame, 1, &owned));
+    OK(xrt_managed_slot_replace(view.frame, 1, &owned));
     fixture.audit.locations_watch = &view; fixture.audit.locations_root = root; fixture.audit.locations_drop = true;
 
     OK(xrt_managed_frame_local_replace(&view, 1, 0, true));
@@ -53,7 +53,7 @@ static void managed_frame_local_transactions(void) {
     local_unchanged(homes, first, NULL, 1, &fixture, 1);
 
     owned = make_value(&fixture, 3);
-    OK(xrt_managed_slot_adopt(view.frame, 1, &owned));
+    OK(xrt_managed_slot_replace(view.frame, 1, &owned));
     OK(xrt_managed_frame_local_store(&view, 1, first));
     CHECK(homes->second == first && local_references(first) == 2 && fixture.audit.count == 2 &&
         fixture.audit.events[1] == 3);

@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "slot_support.h"
+#include "runtime_entries.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -115,14 +116,14 @@ static XrtTaskStep resolver_start(void *context, uint32_t role, const int64_t *a
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(!count);
     probe->root = xrt_native_managed_root(1);
-    CHECK(xrt_managed_frame_enter(probe->root, 2, &probe->frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(probe->root, 2, &probe->frame) == XRT_MANAGED_OK);
     slot_keep(probe->frame, 0, xrt_native_string_create("localhost", sizeof("localhost") - 1, 1));
     XrtManagedHeader *host = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &host) == XRT_MANAGED_OK && host);
     CHECK(SLOT_INTO(probe->frame, 1, xrt_resolve_begin(&probe->lookup, (const XrtStringBacking *)host,
         &slot_out)) == XRT_MANAGED_OK);
     CHECK(probe->lookup.request && probe->lookup.ready == XRT_TASK_PARKED);
-    CHECK(xrt_sched_spawn(s, resolver_peer, probe, 0, NULL, 0, &probe->peer) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, resolver_peer, probe, 0, NULL, 0, &probe->peer) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->lookup.ready,.resume=resolver_resume,.frame=probe,
         .drop_frame=resolver_drop,.wait_source=1};
 }
@@ -132,7 +133,7 @@ static void resolver_run(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_spawn(s, resolver_start, probe, 0, NULL, 0, &probe->waiter) == XRT_MANAGED_OK);
+    CHECK(sched_spawn(s, resolver_start, probe, 0, NULL, 0, &probe->waiter) == XRT_MANAGED_OK);
     XrtTaskResult ready = {0};
     CHECK(xrt_sched_await(s, probe->waiter, &ready) == XRT_MANAGED_OK);
     CHECK(ready.kind == (probe->cancel ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));

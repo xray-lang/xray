@@ -14,7 +14,7 @@ typedef struct MainHostProbe {
     xr_cond_t change;
     uint64_t owner;
     XrtTaskHandle promise, ordinary;
-    XrtSleepWait timer;
+    XrtNativeWait timer;
     XrtManagedHeader *result, *witness;
     unsigned tasks, posts, quits, started, resumed;
     bool hold_post, release_post, start_uninstall, uninstalled, host_returned;
@@ -80,7 +80,7 @@ static void main_host_install_from_root_step(void *context) {
     CHECK(!xrt_task_dispatch && !xrt_main_drain(0));
     CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
     CHECK(!xrt_task_dispatch);
-    CHECK(xrt_native_task_await(probe.promise,1).value == 11);
+    CHECK(task_await(probe.promise,1).value == 11);
     xrt_native_task_release(probe.promise,1);
     main_host_probe_destroy(&probe);
 }
@@ -151,7 +151,7 @@ static XrtTaskStep main_host_probe_start(void *context, uint32_t role, const int
     MainHostProbe *probe = context;
     CHECK(!count && xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
     if (++probe->started == probe->tasks)
-        CHECK(xrt_sched_spawn(xrt_execution_tasks(),main_host_probe_worker,probe,0,NULL,0,&probe->ordinary) ==
+        CHECK(sched_spawn(xrt_execution_tasks(),main_host_probe_worker,probe,0,NULL,0,&probe->ordinary) ==
             XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->promise,.resume=main_host_probe_resume,
         .frame=probe,.drop_frame=keep_main_probe};
@@ -188,10 +188,10 @@ static void main_host_probe_busy(MainHostProbe *probe) {
 
 static void main_host_probe_finish(MainHostProbe *probe, const XrtTaskHandle *tasks) {
     for (unsigned i = 0; i < probe->tasks; ++i) {
-        CHECK(xrt_native_task_await(tasks[i],1).value == 42);
+        CHECK(task_await(tasks[i],1).value == 42);
         xrt_native_task_release(tasks[i],1);
     }
-    CHECK(xrt_native_task_await(probe->ordinary,1).value == 1);
+    CHECK(task_await(probe->ordinary,1).value == 1);
     xrt_native_task_release(probe->ordinary,1);
     xrt_native_task_release(probe->promise,1);
     CHECK(probe->resumed == probe->tasks && !probe->quits);
@@ -208,7 +208,7 @@ static void main_host_wakes(void *unused) {
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    CHECK(frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("driver",6,1));
     XrtManagedHeader *driver = NULL, *restored = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&driver) == XRT_MANAGED_OK && driver);
@@ -269,7 +269,7 @@ static XrtTaskStep main_host_timer_resume(void *context, XrtTaskResult result) {
     MainHostProbe *probe = context;
     CHECK(xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
     CHECK(result.kind == XRT_TASK_VALUE && probe->resumed++ == 0);
-    xrt_native_sleep_finish(&probe->timer,1);
+    sleep_end_wait(&probe->timer, result);
     return (XrtTaskStep){.result.value=43};
 }
 
@@ -277,7 +277,7 @@ static XrtTaskStep main_host_timer_start(void *context, uint32_t role, const int
     (void)role; (void)args;
     MainHostProbe *probe = context;
     CHECK(!count && xr_thread_current_id() == probe->owner);
-    xrt_native_sleep_begin(2,&probe->timer,1);
+    sleep_begin_wait(&probe->timer, 2);
     return (XrtTaskStep){.wait_for=probe->timer.ready,.resume=main_host_timer_resume,
         .frame=probe,.drop_frame=keep_main_probe};
 }
@@ -294,7 +294,7 @@ static void main_host_timer(void *unused) {
     main_host_probe_posts(&probe,2);
     CHECK(!xrt_main_drain(UINT64_MAX));
     CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
-    CHECK(probe.resumed == 1 && xrt_native_task_await(task,1).value == 43);
+    CHECK(probe.resumed == 1 && task_await(task,1).value == 43);
     xrt_native_task_release(task,1);
     main_host_probe_destroy(&probe);
 }
@@ -333,7 +333,7 @@ static void main_host_keeps_cleanup(void *unused) {
     CHECK(cancelled.kind == XRT_FAILURE_VALUE && cancelled.detail.value.source_id == 1);
     xrt_execution_failure_drop(&cancelled);
     CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
-    CHECK(xrt_native_task_await(tasks[0],1).value == 44);
+    CHECK(task_await(tasks[0],1).value == 44);
     for (uint32_t role = 0; role < 2; ++role) xrt_native_task_release(tasks[role],1);
     main_host_probe_destroy(&probe);
 }
@@ -371,12 +371,12 @@ static void main_host_deaths(const XrtLocationOwner *locations) {
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);
     XrtExecutionFailure failure = {0};
-    VM_FATAL(xrt_run_embedded(locations, &failure, main_host_failure, &probe), VM_DIV_ZERO);
+    VM_FATAL(run_embedded(locations, &failure, main_host_failure, &probe), VM_DIV_ZERO);
     if (vm_death_name) {
         main_host_probe_destroy(&probe);
         return;
     }
-    CHECK(xrt_run_embedded(locations,&failure,main_host_failure,&probe) == XRT_EXECUTION_FAILURE);
+    CHECK(run_embedded(locations,&failure,main_host_failure,&probe) == XRT_EXECUTION_FAILURE);
     CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_VALUE);
     CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED && failure.detail.value.source_id == 1);
     CHECK(!probe.result && xr_signed_rc_read(&probe.witness->references) == 1);

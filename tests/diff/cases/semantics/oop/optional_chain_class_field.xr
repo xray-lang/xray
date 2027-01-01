@@ -1,12 +1,12 @@
 // anchor: optional-chain-class-field
 // VM/AOT differential coverage for `?.` field access on a class instance.
 //
-// A `Box?` receiver is still XR_KIND_INSTANCE with is_nullable set, and a
+// A `Box?` receiver is still a class type that is nullable, and a
 // PTR-rep `T?` carries null as the NULL pointer rather than a tagged value.
 // Two AOT-only regressions lived here: the optional-chain lowering skipped the
 // class-field-id binding that plain `obj.f` performs (AOT then rejected the
 // load with "stale class field plan ... missing_field_id"), and the null test
-// emitted `.tag == XR_TAG_NULL` against storage declared `void *`. Both paths
+// compared a value tag against storage declared `void *`. Both paths
 // must agree with the VM, and with the absolute values in the .expected file.
 
 class Box {

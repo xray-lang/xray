@@ -10,7 +10,7 @@ static void map_literal_root(void *context) {
     XrtManagedRoot *root = test_root();
     if (!root) return;
     XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 4, &frame))) return;
+    if (!managed_ok(frame_enter(root, 4, &frame))) return;
     if (!slot_text(frame, 0, call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1)) return;
     if (!slot_text(frame, 1, "y", 1)) return;
     XrtManagedHeader *x = NULL, *y = NULL, *spread = NULL;
@@ -39,8 +39,8 @@ static void map_literal_root(void *context) {
     if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &result))) return;
     int64_t value = 0;
     CHECK(((const XrtMapBacking *)result)->length == 2 &&
-        xrt_native_map_get(result, (const XrtStringBacking *)x, &value, 1) && value == (call->mode == 1 ? 8 : 1));
-    CHECK(xrt_native_map_get(result, (const XrtStringBacking *)y, &value, 1) && value == (call->mode == 1 ? 3 : 2));
+        xrt_map_lookup_i64(result, (const XrtStringBacking *)x, &value) && value == (call->mode == 1 ? 8 : 1));
+    CHECK(xrt_map_lookup_i64(result, (const XrtStringBacking *)y, &value) && value == (call->mode == 1 ? 3 : 2));
     if (call->mode == 0) {
         /* Detaching must leave the original owner unchanged. */
         XrtManagedHeader *projection = xrt_native_map_project(result, XRT_MAP_KEYS, 1);
@@ -107,7 +107,7 @@ static void managed_map_literals(void) {
 #else
             (void)allowance;
 #endif
-            XrtExecutionStatus status = xrt_run_embedded_owned(map, &failure, map_literal_root, &call, &owner);
+            XrtExecutionStatus status = run_embedded_with(map, &failure, map_literal_root, &call, &owner);
             CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
             CHECK(mode < 2 && status == XRT_EXECUTION_COMPLETED && call.completed);
             xrt_execution_failure_drop(&failure);

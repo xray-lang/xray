@@ -29,9 +29,7 @@
 
 /* Forward declarations */
 struct AstNode;
-struct XrModule;
 struct XrCompilerSession;
-struct XrVMRuntime;
 /* A closed cycle needs one more path entry than the module count. */
 enum { XR_MODULE_GRAPH_MAX_MODULES = INT_MAX - 1 };
 
@@ -144,9 +142,6 @@ typedef struct XrModuleGraph {
 
     /* Compiler session used for parsing graph sources. */
     struct XrCompilerSession *compiler_session;
-
-    /* Optional VM host association; compiler-only graphs leave this NULL. */
-    struct XrVMRuntime *X;
 
     /* Entry module index */
     int entry_index;

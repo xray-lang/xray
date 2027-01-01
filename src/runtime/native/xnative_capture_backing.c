@@ -196,19 +196,6 @@ XR_FUNCDEF bool xrt_function_value_valid(const XrtValuePlanSpec *spec, const voi
         xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
         signature.kind == XRT_VALUE_FUNCTION;
 }
-XR_FUNCDEF XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *environment,
-    size_t index, const XrtValuePlan **empty_type, const void **empty_payload) {
-    XRT_PROVEN(environment && environment->owner && environment->plan && environment->payload &&
-        empty_type && !*empty_type && empty_payload && !*empty_payload, "a capture borrow has a live view and empty outputs");
-    XrtValuePlanSpec shape;
-    XrtManagedStatus status = xrt_value_plan_view(environment->plan, &shape);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(shape.kind == XRT_VALUE_ENVIRONMENT, "a capture borrow views an environment");
-    if (index >= shape.capture_count) return XRT_MANAGED_BOUNDS;
-    *empty_type = shape.captures[index].type;
-    *empty_payload = (const unsigned char *)environment->payload + shape.captures[index].offset;
-    return XRT_MANAGED_OK;
-}
 XR_UNUSED static bool cell_type(const XrtCaptureType *type, XrtValueKind kind) {
     return type && type->shape.kind == XRT_VALUE_CELL && type->payload.kind == kind;
 }
@@ -238,16 +225,6 @@ XR_FUNCDEF XrtManagedStatus xrt_i64_cell_read(const XrtI64Cell *cell, int64_t *o
     XrtManagedStatus status = xrt_managed_domain_enter(domain);
     if (status != XRT_MANAGED_OK) return status;
     *output = cell->value;
-    xrt_managed_domain_leave(domain);
-    return XRT_MANAGED_OK;
-}
-XR_FUNCDEF XrtManagedStatus xrt_map_cell_borrow(const XrtMapCell *cell, const XrtMapBacking **empty) {
-    XRT_PROVEN(cell && empty && !*empty, "a Cell borrow has a Cell and an empty destination");
-    XrtManagedSlotLocation domain = {.cell_domain=(XrtManagedHeader *)&cell->managed};
-    XrtManagedStatus status = xrt_managed_domain_enter(domain);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(cell->value, "a Map Cell always holds a Map");
-    *empty = (const XrtMapBacking *)cell->value;
     xrt_managed_domain_leave(domain);
     return XRT_MANAGED_OK;
 }

@@ -22,6 +22,7 @@
 #include "xray_native_values.h"
 #include "slot_support.h"
 #include "proven_rejection.h"
+#include "runtime_entries.h"
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 #include <stdio.h>

@@ -559,14 +559,14 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
     if (rbc_cancel_point(stack, source)) return rbc_failure_pending;
-    if (stack->sleep.ready) {
-        if (xrt_native_sleep_finish(&stack->sleep, source)) return rbc_failure_pending;
+    if (stack->yielded) {
+        stack->yielded = false;
     } else {
-        if (XR_RBC_C() ? xrt_native_checkpoint_begin(&stack->sleep, source) :
-                xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
-        if (stack->sleep.ready) {
+        if (XR_RBC_C() ? xrt_native_checkpoint_begin(&stack->yielded, source) :
+                xrt_native_yield_begin(&stack->yielded, source)) return rbc_failure_pending;
+        if (stack->yielded) {
             stack->scheduler = xrt_execution_tasks();
-            stack->task_wait = stack->sleep.ready;
+            stack->task_wait = XRT_TASK_YIELD;
             stack->task_wait_source = source;
             frame->pc = pc - 1;
             return XR_RBC_OK;

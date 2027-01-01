@@ -57,9 +57,10 @@ static int managed_frame(void) {
     XrtBillingOwner *billing = NULL;
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
+    const XrtManagedFrameSpec spec = {1, 0, 1, NULL, NULL, 0, NULL};
     if (xrt_billing_owner_new(NULL, SIZE_MAX, &billing) != XRT_MANAGED_OK) return 2;
     if (xrt_managed_root_new(billing, &root) != XRT_MANAGED_OK) return 3;
-    if (xrt_managed_frame_enter(root, 1, &frame) != XRT_MANAGED_OK) return 4;
+    if (xrt_managed_frame_enter_layout(root, &spec, &frame) != XRT_MANAGED_OK) return 4;
     XrtPlace place = {frame, 0, NULL, XRT_PLACE_NULLABLE};
     const XrtManagedHeader *borrowed = NULL;
     if (xrt_place_borrow(place, &borrowed) != XRT_MANAGED_OK || borrowed) return 5;
