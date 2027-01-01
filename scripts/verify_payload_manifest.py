@@ -99,7 +99,7 @@ def verify(root: Path, binary: Path | None) -> None:
     if not isinstance(components, list) or components != sorted(set(components)):
         fail("components must be a sorted unique array")
     if not components or any(
-        item not in {"core", "sdk", "toolchain-integration", "zig"}
+        item not in {"core", "sdk", "toolchain-integration"}
         for item in components
     ):
         fail("payload contains an unknown or empty component set")
@@ -114,7 +114,7 @@ def verify(root: Path, binary: Path | None) -> None:
         if not isinstance(entry, dict):
             fail("file inventory entry must be an object")
         component = entry.get("component")
-        if component not in {"core", "sdk", "toolchain-integration", "zig"}:
+        if component not in {"core", "sdk", "toolchain-integration"}:
             fail(f"invalid component for payload entry: {entry.get('path')!r}")
         if component not in components:
             fail(f"payload entry references undeclared component: {entry.get('path')!r}")

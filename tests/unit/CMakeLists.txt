@@ -102,7 +102,7 @@ add_test(NAME lir_counters
     COMMAND ${XRAY_PYTHON} -B ${PROJECT_SOURCE_DIR}/scripts/check_lir_counters.py
         --report ${CMAKE_BINARY_DIR}/lir-counters.json)
 set_tests_properties(lir_counters PROPERTIES LABELS "lir" TIMEOUT 120)
-foreach(XRAY_SCRIPT_TEST test_path_prelude_projection release/test_stage_windows_gnu_runtime
+foreach(XRAY_SCRIPT_TEST test_path_prelude_projection
         stdlib/test_stdlib_source_provider_bridge)
     get_filename_component(XRAY_SCRIPT_TEST_NAME ${XRAY_SCRIPT_TEST} NAME)
     add_test(NAME ${XRAY_SCRIPT_TEST_NAME}

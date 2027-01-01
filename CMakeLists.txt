@@ -131,6 +131,8 @@ find_package(Git QUIET)
 include("${CMAKE_SOURCE_DIR}/cmake/XrayBuildIdentity.cmake")
 xray_capture_build_identity("${CMAKE_SOURCE_DIR}" "${GIT_EXECUTABLE}")
 
+# The installer requires both fields in every payload manifest. Nothing in this
+# repository uses Zig.
 set(XRAY_PREFERRED_ZIG_VERSION "0.16.0" CACHE STRING
     "Preferred managed Zig version for the current toolchain protocol")
 set(XRAY_REQUIRED_ZIG_RANGE ">=0.16.0 <0.17.0" CACHE STRING
@@ -165,7 +167,6 @@ if(APPLE)
         set(XRAY_HOST_TARGET_ABI "x86_64-apple-darwin")
     endif()
     set(XRAY_RUNTIME_OBJECT_FORMAT "macho")
-    set(XRAY_RUNTIME_PROVIDERS_JSON "\\\"apple-clang\\\",\\\"llvm-clang\\\",\\\"zig\\\"")
     set(XRAY_RUNTIME_SYSTEM_LIBRARIES_JSON "\\\"m\\\",\\\"pthread\\\"")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(XRAY_RELEASE_TARGET "linux-${_XRAY_RELEASE_ARCH}")
@@ -175,7 +176,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(XRAY_HOST_TARGET_ABI "x86_64-linux-gnu")
     endif()
     set(XRAY_RUNTIME_OBJECT_FORMAT "elf")
-    set(XRAY_RUNTIME_PROVIDERS_JSON "\\\"llvm-clang\\\",\\\"gcc\\\",\\\"zig\\\"")
     set(XRAY_RUNTIME_SYSTEM_LIBRARIES_JSON "\\\"m\\\",\\\"pthread\\\"")
 elseif(WIN32)
     set(XRAY_RELEASE_TARGET "windows-${_XRAY_RELEASE_ARCH}")
@@ -185,10 +185,6 @@ elseif(WIN32)
         set(XRAY_HOST_TARGET_ABI "x86_64-windows-msvc")
     endif()
     set(XRAY_RUNTIME_OBJECT_FORMAT "coff")
-    # Both cl.exe and Zig's Clang frontend can consume the installed MSVC-ABI
-    # COFF archives. Zig is the managed fallback for generated C that uses
-    # GNU/Clang expression extensions unavailable in cl.exe.
-    set(XRAY_RUNTIME_PROVIDERS_JSON "\\\"msvc\\\",\\\"zig\\\"")
     set(XRAY_RUNTIME_SYSTEM_LIBRARIES_JSON
         "\\\"ws2_32\\\",\\\"api-ms-win-core-synch-l1-2-0\\\"")
 else()
@@ -514,8 +510,6 @@ option(XR_USE_MIMALLOC "Use mimalloc high-performance allocator" OFF)
 
 # Modular build options
 option(XR_BUILD_MCP "Build MCP server for AI assistants" ON)
-option(XRAY_BUNDLE_ZIG "Install a Zig executable with Xray for AOT cross targets" OFF)
-set(XRAY_BUNDLED_ZIG "" CACHE FILEPATH "Zig executable to install when XRAY_BUNDLE_ZIG=ON")
 option(XRAY_SOURCE_TREE_STDLIB
     "Let an uninstalled build fall back to this checkout's stdlib; release packages turn it OFF" ON)
 
@@ -536,9 +530,9 @@ if(ENABLE_ASAN)
         # is required by the Windows ASan runtime and /Oy- preserves frames.
         add_compile_options(/fsanitize=address /Oy-)
         add_link_options(/INCREMENTAL:NO)
-        # A generated-C fallback may be compiled by Zig while consuming the
-        # MSVC-instrumented build-tree archives.  Zig does not auto-link the
-        # Visual C++ ASan import library or its dynamic-runtime thunk, so make
+        # clang-cl may compile generated C that links the MSVC-instrumented
+        # build-tree archives.  It does not auto-link the Visual C++ ASan
+        # import library or its dynamic-runtime thunk, so make
         # those exact developer-toolchain artifacts available to the verified
         # probe and AOT link plan.  Release payloads never define these paths.
         if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
@@ -1417,7 +1411,6 @@ message(STATUS "  Version: ${PROJECT_VERSION}")
 message(STATUS "  Build Type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "  C Compiler: ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
 message(STATUS "  Build Tests: ${BUILD_TESTS}")
-message(STATUS "  Bundle Zig: ${XRAY_BUNDLE_ZIG}")
 message(STATUS "  Sanitizers:")
 message(STATUS "    ASan:  ${ENABLE_ASAN}")
 message(STATUS "    UBSan: ${ENABLE_UBSAN}")
@@ -1567,34 +1560,6 @@ install(FILES "${_XRAY_INSTALL_METADATA_DIR}/install-marker.json"
     COMPONENT XrayCore
 )
 
-if(XRAY_BUNDLE_ZIG)
-    set(_XRAY_ZIG_TO_INSTALL "${XRAY_BUNDLED_ZIG}")
-    if(NOT _XRAY_ZIG_TO_INSTALL)
-        find_program(_XRAY_ZIG_TO_INSTALL NAMES zig)
-    endif()
-    if(NOT _XRAY_ZIG_TO_INSTALL OR NOT EXISTS "${_XRAY_ZIG_TO_INSTALL}")
-        message(FATAL_ERROR
-            "XRAY_BUNDLE_ZIG=ON requires XRAY_BUNDLED_ZIG=/path/to/zig or zig in PATH")
-    endif()
-    get_filename_component(_XRAY_ZIG_REALPATH "${_XRAY_ZIG_TO_INSTALL}" REALPATH)
-    get_filename_component(_XRAY_ZIG_ROOT "${_XRAY_ZIG_REALPATH}" DIRECTORY)
-    if(EXISTS "${_XRAY_ZIG_ROOT}/lib")
-        install(DIRECTORY "${_XRAY_ZIG_ROOT}/"
-            DESTINATION libexec/xray/zig
-            USE_SOURCE_PERMISSIONS
-            COMPONENT XrayBundledZig
-        )
-    else()
-        message(WARNING
-            "Bundled Zig root '${_XRAY_ZIG_ROOT}' has no lib directory; installing executable only")
-        install(PROGRAMS "${_XRAY_ZIG_REALPATH}"
-            DESTINATION libexec/xray/zig
-            RENAME "zig${CMAKE_EXECUTABLE_SUFFIX}"
-            COMPONENT XrayBundledZig
-        )
-    endif()
-endif()
-
 # Run after component payload rules so staged installs record their actual files.
 install(SCRIPT "${_XRAY_INSTALL_METADATA_DIR}/GeneratePayloadManifest.cmake"
     ALL_COMPONENTS
@@ -1610,9 +1575,6 @@ set(CPACK_PACKAGE_VENDOR "Xray Language")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Xray Programming Language")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://xray-lang.org")
 set(CPACK_COMPONENTS_ALL XrayCore XrayRuntime XrayToolchainIntegration)
-if(XRAY_BUNDLE_ZIG)
-    list(APPEND CPACK_COMPONENTS_ALL XrayBundledZig)
-endif()
 set(CPACK_COMPONENTS_GROUPING ALL_COMPONENTS_IN_ONE)
 set(CPACK_ARCHIVE_COMPONENT_INSTALL OFF)
 

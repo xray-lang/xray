@@ -130,8 +130,6 @@ setup_env() {
 # Xray Language
 export XRAY_HOME="/usr/local/xray"
 export PATH="$XRAY_HOME/bin:$PATH"
-export XRAY_INCLUDE="$XRAY_HOME/include"
-export XRAY_LIB="$XRAY_HOME/lib"
 EOF
 
     success "已添加到 $shell_rc"
@@ -148,11 +146,11 @@ verify_install() {
         echo ""
         "${XRAY_INSTALL_DIR}/bin/xray" --version
         echo ""
-        if "${XRAY_INSTALL_DIR}/bin/xray" toolchain doctor >/dev/null 2>&1; then
-            success "AOT cross-target toolchain 可用"
+        if "${XRAY_INSTALL_DIR}/bin/xray" toolchain probe >/dev/null 2>&1; then
+            success "本机 C 编译器可用，xray build 可以生成可执行文件"
         else
-            warn "AOT cross-target toolchain 不可用；可安装或随包携带 Zig"
-            echo "  ${XRAY_INSTALL_DIR}/bin/xray toolchain doctor"
+            warn "本机 C 编译器不可用，xray build 需要它"
+            echo "  ${XRAY_INSTALL_DIR}/bin/xray toolchain probe"
         fi
         success "Xray 安装成功！"
     else
@@ -184,7 +182,7 @@ main() {
     echo "  xray --help              # 查看帮助"
     echo "  xray app.xr              # 运行脚本"
     echo "  xray build app.xr        # 编译为可执行文件"
-    echo "  xray toolchain doctor    # 检查 AOT 跨平台工具链"
+    echo "  xray toolchain probe     # 检查本机 C 编译器"
     echo ""
 }
 

@@ -205,8 +205,7 @@ def main() -> int:
         runtime_binary = work / ("runtime_time.exe" if os.name == "nt" else "runtime_time")
         shutil.copyfile(root / "tests/diff/cases/native/values/runtime_time.xr", runtime_source)
         isolated_env = os.environ.copy()
-        for name in ("XRAY_STDLIB_PATH", "XRAY_ZIG"):
-            isolated_env.pop(name, None)
+        isolated_env.pop("XRAY_STDLIB_PATH", None)
         isolated_env["LOCALAPPDATA"] = str(work / "localappdata")
         isolated_env["XDG_CONFIG_HOME"] = str(work / "config")
         isolated_env["XDG_CACHE_HOME"] = str(work / "cache")
