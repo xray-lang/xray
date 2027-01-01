@@ -54,6 +54,7 @@ static void retire_code(XrRbcCodeOwner *code) {
     TestProgram *program = (TestProgram *)code;
     xr_rbc_package_i64_bindings_free(code->package_i64);
     xrt_locations_release(code->locations);
+    xr_rbc_entries_free(code->function_entries);
     xr_free(program);
 }
 
@@ -80,6 +81,7 @@ static TestProgram *package_program(XrRbcCodeLease provider, uint32_t binding, b
     program->owner.package_i64 = table;
     program->owner.retire = retire_code;
     atomic_init(&program->owner.references, 1);
+    CHECK(xr_rbc_entries_new(&program->module, &program->owner.function_entries) == XR_RBC_OK);
     return program;
 }
 

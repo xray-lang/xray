@@ -17,6 +17,7 @@
 
 typedef struct XrRbcCodeOwner XrRbcCodeOwner;
 typedef struct XrRbcPackageI64Bindings XrRbcPackageI64Bindings;
+typedef struct XrRbcEntry XrRbcEntry; /* What entering one function takes. */
 typedef struct XrRbcPackageI64Entry {
     int64_t (*bridge)(int64_t);
     /* Runs only on the root thread, or there or on a pinned task's thread. */
@@ -55,11 +56,19 @@ struct XrRbcCodeOwner {
     const XrRbcCallableEntry *entries;
     size_t entry_count;
     const uint32_t *type_callables; /* Image type -> one-based RBC signature, zero for non-Fn. */
+    /* One row per function, from xr_rbc_entries_new after admission. Every
+     * execution of this code reads the same rows, on any thread. */
+    const XrRbcEntry *function_entries;
     /* The enclosing allocation owns every borrowed asset above. Retire runs
      * exactly once at zero actual references and must return normally. The
      * producer keeps its callback code live through this final retirement. */
     void (*retire)(XrRbcCodeOwner *);
 };
+
+/* Derives the rows of an admitted module. They borrow the value places that
+ * its own code has, and have places of their own for a raw description. */
+XR_FUNC XrRbcStatus xr_rbc_entries_new(const XrRbcModule *, const XrRbcEntry **);
+XR_FUNC void xr_rbc_entries_free(const XrRbcEntry *);
 
 /* Only the receiving producer initializes this owner, before publishing any
  * lease. Fields other than the real reference count are immutable thereafter.

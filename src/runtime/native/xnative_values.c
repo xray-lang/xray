@@ -1320,6 +1320,15 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     *output = string;
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF XrtManagedStatus xrt_native_literal_rows(XrtValueRoot *owner, const void *key, uint32_t count,
+    _Atomic(XrtManagedHeader *) **rows) {
+    struct XrtNativeValues *values = NULL;
+    NativeLiteralTable *table = NULL;
+    XrtManagedStatus status = native_values_prepare_root(owner, &values);
+    if (status == XRT_MANAGED_OK) status = native_literal_table(native_literal_registry(values), key, count, &table);
+    if (status == XRT_MANAGED_OK) *rows = table->strings;
+    return status;
+}
 XR_FUNCDEF XrtManagedStatus xrt_native_literal_find(XrtValueRoot *owner, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed) {
     XRT_PROVEN(key && ordinal && ordinal <= count && (!length || bytes) && borrowed,

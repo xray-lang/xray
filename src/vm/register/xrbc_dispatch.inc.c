@@ -681,7 +681,7 @@ XR_RBC_CASE(CALL) {
 #ifdef XR_RBC_CTFE_METERED
     rbc_ctfe_clear(registers, callee);
 #else
-    xr_rbc_entry_clear(registers, &entries[target]);
+    xr_rbc_entry_clear(registers, &stack->entries[target]);
 #endif
     // Outgoing spill arguments sit at the callee's spill base. Move them past
     // its reference prefix before that prefix is cleared.

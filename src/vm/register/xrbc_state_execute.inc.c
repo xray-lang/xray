@@ -24,11 +24,26 @@ static XrtManagedStatus xr_rbc_state_caches(const XrtModuleLayout *layout, XrtMo
     return XRT_MANAGED_OK;
 }
 
+/* Binds every slot of a root, so that the work inside its execution can read
+ * the same rows on any thread. An immutable member has one access, which the
+ * state and the view of it for workers share. */
+static XrtManagedStatus rbc_state_accesses_bind(XrRbcStack *stack, XrtModuleState *state) {
+    XrtModuleLayoutView view = {0};
+    XrtManagedStatus status = xrt_module_layout_view(stack->layout,&view);
+    if (status == XRT_MANAGED_OK && !stack->module_accesses)
+        status = xr_rbc_state_caches(stack->layout,state,&stack->module_accesses);
+    for (uint32_t slot = 0; status == XRT_MANAGED_OK && slot < view.slot_count; ++slot)
+        if (!stack->module_accesses[slot].reference)
+            status = xrt_module_access(state,slot,&stack->module_accesses[slot]);
+    return status;
+}
+
 /* Bind a published slot on its first instruction in this execution. A read
  * of a slot that is not ready still passes through the State guard. */
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
     XrtModuleAccess *access = &accesses[slot];
+    XR_DCHECK(!access->is_mutable || !xrt_module_state_read_only(state), "a worker only reaches immutable members");
     if (!access->reference) xrt_module_status(xrt_module_access(state, slot, access), source);
     return access;
 }

@@ -34,18 +34,20 @@ static XrRbcStatus execute(XrRbcProgram *program, const uint64_t *arguments,
     return status;
 }
 
-static size_t attempts, fail_at = SIZE_MAX, live_allocations;
+static size_t attempts, fail_at = SIZE_MAX, live_allocations, requested_bytes;
 static bool in_compile_admission;
 static unsigned admission_attempts,admission_failure;
 static unsigned compile_admission_calls, admission_source_map_passes;
 static size_t fail_allocation_size;
 static enum {LITERAL_NO_FAULT,LITERAL_MAP_FAULT,LITERAL_PAYLOAD_FAULT,LITERAL_TABLE_FAULT,LITERAL_TABLE_INITIAL_FAULT} literal_fault;
 static size_t literal_payload_count, literal_payload_failure, literal_table_requests;
-static struct { void *pointer; size_t size; } buffers[32];
+enum { LIVE_BUFFERS = 128 };
+static struct { void *pointer; size_t size; } buffers[LIVE_BUFFERS];
 
 static void *allocate(size_t size) {
     if(in_compile_admission && ++admission_attempts==admission_failure) return NULL;
     if (++attempts == fail_at) return NULL;
+    requested_bytes += size;
     if (fail_allocation_size && size == fail_allocation_size) {
         fail_allocation_size = 0;
         return NULL;
@@ -58,6 +60,7 @@ static void *allocate(size_t size) {
 static void *allocate_zero(size_t count, size_t size) {
     if(in_compile_admission && ++admission_attempts==admission_failure) return NULL;
     if (++attempts == fail_at) return NULL;
+    requested_bytes += count * size;
     if (literal_fault == LITERAL_MAP_FAULT && count == 20 && size == sizeof(uint32_t)) {
         literal_fault=LITERAL_NO_FAULT;return NULL;
     }
@@ -66,7 +69,7 @@ static void *allocate_zero(size_t count, size_t size) {
 
 static void release(void *pointer) {
     if(pointer){CHECK(live_allocations);--live_allocations;}
-    for (size_t i = 0; i < 32; ++i)
+    for (size_t i = 0; i < LIVE_BUFFERS; ++i)
         if (buffers[i].pointer == pointer) {
             buffers[i].pointer = NULL;
             buffers[i].size = 0;
@@ -76,6 +79,7 @@ static void release(void *pointer) {
 
 static void *relocate(void *old, size_t size) {
     if (++attempts == fail_at) return NULL;
+    requested_bytes += size;
     // The first equal-sized initial buffer is the branch-patch table; the
     // second is the real literal table; production decides the error status.
     if(literal_fault == LITERAL_TABLE_INITIAL_FAULT && !old &&
@@ -86,8 +90,8 @@ static void *relocate(void *old, size_t size) {
         literal_fault=LITERAL_NO_FAULT;return NULL;
     }
     size_t i = 0;
-    while (i < 32 && buffers[i].pointer != old) ++i;
-    CHECK(i < 32);
+    while (i < LIVE_BUFFERS && buffers[i].pointer != old) ++i;
+    CHECK(i < LIVE_BUFFERS);
     void *fresh = xr_malloc(size);
     CHECK(fresh);
     if(!old)++live_allocations;
@@ -140,6 +144,7 @@ static XR_NORET void slice_observe_failure(XrtExec *,XrtManagedStatus,uint32_t);
 static size_t metadata_allocations;
 static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_t bytes,void **empty) {
     ++metadata_allocations;
+    requested_bytes += bytes;
     return xrt_managed_metadata_allocate(billing,bytes,empty);
 }
 #define xrt_managed_metadata_allocate counted_metadata_allocate
@@ -945,10 +950,9 @@ static void tuple_outcome_buffer_failure(void) {
         entry->homes->result_type <= code->values->type_count);
     const XrtValueImageType *type = &code->values->types[entry->homes->result_type - 1];
     CHECK(type->kind == XRT_VALUE_TUPLE && type->size == 2 * sizeof(int64_t) && !type->owned_count);
-    /* For this admitted single entry without State, the other malloc sites
-     * during prepare are its entry table and branch targets. */
+    /* This single entry without State and closures has no other malloc site
+     * during prepare. */
     CHECK(module->function_count == 1 && !module->state_spec && !module->functions[0].aggregate_result_type);
-    CHECK(type->size != sizeof(XrRbcEntry) && type->size != module->functions[0].code_count);
     const size_t live_before = live_allocations;
     const uint32_t references = atomic_load(&code->references);
     XrRbcExecution *execution = NULL;
@@ -1259,21 +1263,64 @@ static void repeated_calls_reuse_activations(void) {
     CHECK(few==many);
 }
 
-/* The run allocations of a program that waits once or twice for one task. The
- * task belongs to the main thread, so all of them are counted there. */
-static size_t awaited_task_attempts(bool again) {
+/* A function that owns one String and returns its length. */
+static XrLirFunction text_length_function(XrLirModule *m,const char *name,const char *text,size_t length) {
+    XrLirFunction function=test_function(m,name,NULL,0,XR_LIR_I64);
+    XrLirBlock body=test_block(m,function,NULL,0);OK(xr_lir_set_entry(m,function,body));
+    XrLirLiteral literal={0};OK(xr_lir_add_literal(m,text,length,&literal));
+    XrLirValue value={0},result={0};
+    OK(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id},&value));
+    OK(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=&value,.operand_count=1},&result));
+    OK(xr_lir_emit_effect(m,body,&(XrLirInstruction){.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&value,.operand_count=1}));
+    test_return(m,body,result);
+    return function;
+}
+typedef struct AwaitedTask {
+    bool again;       /* Waits twice. */
+    bool text;        /* The task makes a String. */
+    unsigned unused;  /* Functions with a literal each, called only on a path that is not taken. */
+} AwaitedTask;
+/* The run allocations of a program that waits once or twice for one task, and
+ * their bytes. The task belongs to the main thread, so all of them are counted
+ * there. */
+static size_t awaited_task_attempts(AwaitedTask shape,size_t *bytes) {
     XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));
     XrLirType handle=test_task_type(m,XR_LIR_I64,0);
-    XrLirFunction worker=test_function(m,"answer",NULL,0,XR_LIR_I64),root={0};
-    XrLirBlock body=test_block(m,worker,NULL,0);OK(xr_lir_set_entry(m,worker,body));
-    test_return(m,body,test_constant(m,body,XR_LIR_I64,42));
+    XrLirFunction worker={0},root={0};
+    if (shape.text) worker=text_length_function(m,"answer","abc",3);
+    else {
+        worker=test_function(m,"answer",NULL,0,XR_LIR_I64);
+        XrLirBlock body=test_block(m,worker,NULL,0);OK(xr_lir_set_entry(m,worker,body));
+        test_return(m,body,test_constant(m,body,XR_LIR_I64,3));
+    }
+    XrLirFunction unused[12]={{0}};
+    CHECK(shape.unused<=sizeof(unused)/sizeof(*unused));
+    for (unsigned n=0;n<shape.unused;++n) {
+        char name[32];const int length=snprintf(name,sizeof(name),"unused_%u",n);
+        CHECK(length>0 && (size_t)length<sizeof(name));
+        unused[n]=text_length_function(m,name,name,(size_t)length);
+    }
     OK(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="awaited",.name_length=7,.result=XR_LIR_I64,
         .may_suspend=true},&root));
     OK(xr_lir_define_function(m,root));
     XrLirBlock at=test_block(m,root,NULL,0);OK(xr_lir_set_entry(m,root,at));
+    if (shape.unused) {
+        XrLirBlock calls=test_block(m,root,NULL,0),start=test_block(m,root,NULL,0);
+        XrLirValue one=test_constant(m,at,XR_LIR_I64,1),two=test_constant(m,at,XR_LIR_I64,2);
+        XrLirValue never=test_binary(m,at,XR_LIR_ICMP,two,one,XR_LIR_LT),total=test_constant(m,calls,XR_LIR_I64,0);
+        OK(xr_lir_set_terminator(m,at,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&never,
+            .operand_count=1,.edges={{.target=calls},{.target=start}},.edge_count=2}));
+        for (unsigned n=0;n<shape.unused;++n) {
+            XrLirValue length={0};
+            OK(xr_lir_emit_value(m,calls,&(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=unused[n]},&length));
+            total=test_binary(m,calls,XR_LIR_ADD,total,length,XR_LIR_PREDICATE_NONE);
+        }
+        test_return(m,calls,total);
+        at=start;
+    }
     XrLirValue task={0},result={0};
     OK(xr_lir_emit_value(m,at,&(XrLirInstruction){.op=XR_LIR_GO,.type=handle,.callee=worker,.bits=XR_LIR_GO_MAIN},&task));
-    for (unsigned waits=again?2:1;waits;--waits) {
+    for (unsigned waits=shape.again?2:1;waits;--waits) {
         XrLirBlock next=test_block(m,root,(XrLirType[]){XR_LIR_I64,handle},2);
         OK(xr_lir_set_terminator(m,at,&(XrLirInstruction){.op=XR_LIR_TASK_AWAIT,.type=XR_LIR_I64,.operands=&task,
             .operand_count=1,.edges={{.target=next,.arguments=&task,.argument_count=1}},.edge_count=1}));
@@ -1284,22 +1331,36 @@ static size_t awaited_task_attempts(bool again) {
     test_return(m,at,result);OK(xr_lir_module_finish(m,NULL));
     XrRbcProgram *program=NULL;
     CHECK(xr_rbc_compile(m,root,&program,NULL)==XR_RBC_COMPILE_OK);
+    CHECK(xr_rbc_program_view(program)->function_count>=2u+shape.unused);
     xr_lir_module_destroy(m);
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    attempts=0;metadata_allocations=0;
+    attempts=0;metadata_allocations=0;requested_bytes=0;
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     size_t used=attempts+metadata_allocations;
+    *bytes=requested_bytes;
     uint64_t bits=0;
-    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==42);
+    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==3);
     xr_rbc_execution_free(&execution);xr_rbc_outcome_free(&outcome);
     xr_rbc_program_destroy(program);CHECK(!live_allocations);
     return used;
 }
 static void ready_wait_allocates_nothing(void) {
-    size_t once=awaited_task_attempts(false),twice=awaited_task_attempts(true);
+    size_t bytes=0;
+    size_t once=awaited_task_attempts((AwaitedTask){0},&bytes),twice=awaited_task_attempts((AwaitedTask){.again=true},&bytes);
     printf("Waits for one task: %zu run allocations for one wait, %zu for two\n",once,twice);
     CHECK(once && once==twice);
+}
+/* What starting a task takes depends on the task, not on the program around it. */
+static void task_start_ignores_program_size(void) {
+    for (unsigned text=0;text<2;++text) {
+        size_t few_bytes=0,many_bytes=0;
+        size_t few=awaited_task_attempts((AwaitedTask){.text=text!=0,.unused=2},&few_bytes);
+        size_t many=awaited_task_attempts((AwaitedTask){.text=text!=0,.unused=12},&many_bytes);
+        printf("Starts one %s task: %zu allocations with %zu bytes beside 2 functions, %zu with %zu beside 12\n",
+            text ? "String" : "word",few,few_bytes,many,many_bytes);
+        CHECK(few && few==many && few_bytes==many_bytes);
+    }
 }
 
 XrRbcProgram *rbc_task_argument_fixture(void);
@@ -1408,6 +1469,7 @@ int main(int argc, char **argv) {
     compacted_frame_scalar_cells();
     repeated_calls_reuse_activations();
     ready_wait_allocates_nothing();
+    task_start_ignores_program_size();
     set_new_admission();
     owned_program_admission();
     record_compiler_failures();

@@ -120,6 +120,12 @@ XR_FUNC void xrt_native_values_borrow_literals(XrtValueRoot *, XrtLiteralRegistr
  * value root or of the State sharing its bill. count is the set's size. */
 XR_FUNC XrtManagedStatus xrt_native_literal_find(XrtValueRoot *, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed);
+/* The Strings of one literal set by zero-based ordinal, NULL until the first
+ * xrt_native_literal_find of each. The rows have a fixed address as long as the
+ * registry, and every thread of the execution reads them. A String stays in
+ * its row, so whoever has found it there can read the row without an order. */
+XR_FUNC XrtManagedStatus xrt_native_literal_rows(XrtValueRoot *, const void *key, uint32_t count,
+    _Atomic(XrtManagedHeader *) **rows);
 /* Acquire one more real reference to the literal for a true-empty owner. */
 XR_FUNC XrtManagedStatus xrt_native_literal_acquire(XrtValueRoot *, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **empty);

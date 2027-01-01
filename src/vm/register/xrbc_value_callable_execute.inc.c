@@ -29,10 +29,8 @@ static XrtManagedStatus rbc_value_function_target(const XrRbcModule *module,XrRb
     const XrRbcCallableEntry *entries=xr_rbc_module_callable_entries(module);
     size_t count=xr_rbc_module_callable_entry_count(module);
     if (!entries || !binding->entry || count>SIZE_MAX/sizeof(*entries)) return XRT_MANAGED_ARGUMENT;
-    uintptr_t first=(uintptr_t)entries,address=(uintptr_t)binding->entry;
-    if (address<first || address-first>=count*sizeof(*entries) ||
-        (address-first)%sizeof(*entries)) return XRT_MANAGED_ARGUMENT;
-    size_t index=(address-first)/sizeof(*entries);
+    size_t index=0;
+    if (!rbc_callable_entry_index(entries,count,binding->entry,&index)) return XRT_MANAGED_ARGUMENT;
     const XrRbcCallableEntry *entry=&entries[index];
     bool assertion=entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION;
     const XrRbcCodeOwner *producer=xr_rbc_module_code_owner(module);

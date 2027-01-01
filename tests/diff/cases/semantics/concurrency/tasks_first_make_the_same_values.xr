@@ -1,0 +1,53 @@
+// Tasks that run at the same time and each make the first closures of a type
+// and the first Strings of a literal. What an execution shares between its
+// tasks is made only once, and each task sees whole values.
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn adder(a: i64) -> fn(i64) -> i64 {
+    return (b: i64) => a + b
+}
+
+fn mover(a: i64) -> fn(i64) -> i64 {
+    const p = Point{ x: a, y: 2 }
+    return (b: i64) => p.x * p.y + b
+}
+
+fn namer(a: string) -> fn(i64) -> string {
+    return (b: i64) => a + " number " + b.toString()
+}
+
+fn counter() -> fn() -> i64 {
+    var n = 0
+    return () => {
+        n += 1
+        return n
+    }
+}
+
+fn work(seed: i64) -> string {
+    const count = counter()
+    _ = count()
+    const text = namer(seed % 2 == 0 ? "even" : "odd")(seed)
+    return text + ":" + (adder(seed)(1) + mover(seed)(3) + count()).toString()
+}
+
+fn steps(seed: i64) -> Iterator<string> {
+    const name = namer("step")
+    yield name(seed)
+    yield work(seed)
+}
+
+fn length(seed: i64) -> i64 {
+    var total = 0
+    for (text in steps(seed)) { total += len(text) }
+    return total
+}
+
+const texts = [go work(0), go work(1), go work(2), go work(3), go work(4), go work(5), go work(6), go work(7)]
+// The bodies of these generators run while the tasks do.
+const lengths = [length(0), length(1), length(2), length(3)]
+for (task in texts) { print(await task) }
+for (total in lengths) { print(total) }

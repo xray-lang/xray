@@ -72,8 +72,7 @@ struct RbcValueActivation {
     size_t edge_capacity, publication_capacity, snapshot_capacity, publication_count;
     bool owned_code; /* Only a genuine immutable code owner supplies sealed plans. */
     bool receiving_call;
-    /* The execution's borrowed literal Strings by module literal index. */
-    XrtManagedHeader **literals;
+    _Atomic(XrtManagedHeader *) *literals; /* As in the value runtime. */
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
 };
@@ -107,39 +106,39 @@ static XrtManagedStatus rbc_value_store_nullable(RbcValueActivation *activation,
     xrt_managed_home_replace(owner, made);
     return XRT_MANAGED_OK;
 }
-/* An activation's metadata layout depends only on its immutable value code,
- * value image and code owner, so an execution computes it once per function. */
-typedef struct RbcValueLayout {
-    size_t bytes, leaves, rows, snapshots, snapshot_alignment, payload_alignment;
-} RbcValueLayout;
-/* Per function of the running module: its activation layout, the places of its
- * values, the module facts every activation records, and one retired
- * activation, still billed, that its next call reuses. Deeper recursion
- * allocates. */
-typedef struct RbcValueFunctionCache {
-    RbcValueLayout layout;
-    RbcValueActivation *spare;
-    const XrtValueImage *image;
-    const XrRbcValuePlace *places;
-    /* The rows derived here for code that no compiler of this process sealed. */
-    XrRbcValuePlace *own_places;
-    size_t own_place_count;
-    bool ready, owned_code;
-} RbcValueFunctionCache;
+/* One retired activation of FUNCTION, still billed, that its next call reuses.
+ * Deeper recursion allocates. A row without a function is free, and one that
+ * has a function keeps it, also while the activation is in use. */
+typedef struct RbcValueSpare {
+    RbcValueActivation *activation;
+    uint32_t function;
+} RbcValueSpare;
+enum { RBC_VALUE_SPARES = 8 }; /* A power of two. Most tasks enter fewer functions. */
+#define RBC_VALUE_NO_FUNCTION UINT32_MAX
 struct XrRbcValueRuntime {
     XrtBillingOwner *billing;
     XrtManagedRoot *root;
-    /* The module's literals borrowed from the execution's literal table, by
-     * module literal index, empty until first use; the table outlives them. */
-    XrtManagedHeader **literals;
-    uint32_t literal_count;
+    const XrtValueImage *image;
+    /* The Strings of the module's literals, by literal index, empty until
+     * first use. All tasks of the execution share these rows, and the registry
+     * that owns them outlives every stack. */
+    _Atomic(XrtManagedHeader *) *literals;
     RbcValueActivation *top;
     uint64_t indirect_calls;
-    RbcValueFunctionCache *functions;
-    uint32_t function_count;
-    XrtCaptureType **environments;
-    uint32_t environment_count;
+    /* Found by function with open addressing. It has room for the functions
+     * that this stack has entered, not for those of the program. */
+    RbcValueSpare *spares;
+    uint32_t spare_mask, spare_count;
+    bool owned_code;
+    RbcValueSpare first_spares[RBC_VALUE_SPARES];
 };
+/* The row of FUNCTION, or the free row where it would go. */
+static XR_AINLINE RbcValueSpare *rbc_value_spare(const XrRbcValueRuntime *runtime, uint32_t function) {
+    uint32_t at = function & runtime->spare_mask;
+    while (runtime->spares[at].function != function && runtime->spares[at].function != RBC_VALUE_NO_FUNCTION)
+        at = (at + 1) & runtime->spare_mask;
+    return &runtime->spares[at];
+}
 /* An activation's backing setup is complete, and no callable whose external
  * lifetime is not assumed has been called since, by it or by its callees. */
 static inline bool rbc_backings_ready(const XrRbcStack *stack, const RbcValueActivation *activation) {
@@ -147,12 +146,6 @@ static inline bool rbc_backings_ready(const XrRbcStack *stack, const RbcValueAct
 }
 static inline void rbc_backings_set(const XrRbcStack *stack, RbcValueActivation *activation) {
     activation->backings_at = stack->values->indirect_calls + 1;
-}
-static void rbc_value_environment_set_drop(XrRbcValueRuntime *runtime) {
-    for (uint32_t n=0;n<runtime->environment_count;++n) xrt_capture_type_drop(&runtime->environments[n]);
-    if (runtime->environments) xrt_managed_metadata_free(runtime->billing,runtime->environments,
-        (size_t)runtime->environment_count*sizeof(*runtime->environments));
-    runtime->environments=NULL; runtime->environment_count=0;
 }
 /* Every child shares its execution's nominal plans. Rebinding the same
  * image for a child would create a distinct class identity for its arguments. */
@@ -182,18 +175,48 @@ static XR_AINLINE XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module,
     stack->plans_bound = status == XRT_MANAGED_OK;
     return status;
 }
+/* Makes the empty rows for capture types of a stack that will have plans of
+ * its own. A program without closures and shared variables has none. */
+static bool rbc_value_capture_rows(const XrRbcModule *module, XrRbcStack *stack) {
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    if (!image || !xr_rbc_module_code_owner(module)) return true;
+    const size_t count = image->type_count;
+    size_t first = 0;
+    while (first < count && image->types[first].kind != XRT_VALUE_ENVIRONMENT && image->types[first].kind != XRT_VALUE_CELL)
+        ++first;
+    if (first == count) return true;
+    if (count > SIZE_MAX / sizeof(*stack->capture_types)) return false;
+    _Atomic(XrtCaptureType *) *rows = xr_malloc(count * sizeof(*rows));
+    if (!rows) return false;
+    for (size_t n = 0; n < count; ++n) atomic_init(&rows[n], NULL);
+    stack->capture_types = rows;
+    stack->capture_type_count = count;
+    return true;
+}
+static void rbc_value_capture_types_drop(XrRbcStack *stack) {
+    for (size_t n = 0; n < stack->capture_type_count; ++n) {
+        XrtCaptureType *type = atomic_load_explicit(&stack->capture_types[n], memory_order_acquire);
+        xrt_capture_type_drop(&type);
+    }
+    xr_free((void *)stack->capture_types);
+    stack->capture_types = NULL;
+    stack->capture_type_count = 0;
+}
 /* Publish once on the root before any task, generator body or lane of a batch
- * can run. They only read the set, including when one of them is the first user
- * of a nominal value. */
+ * can run. They only read what the root then has: its plans, including when one
+ * of them is the first user of a nominal value, and the access of every State
+ * slot. */
 static XrtManagedStatus rbc_value_publish_worker_plans(const XrRbcModule *module,XrRbcStack *stack) {
     XrRbcStack *owner=rbc_value_plan_owner(stack);
     if (owner->worker_plans_ready) return XRT_MANAGED_OK;
     if (owner!=stack) return XRT_MANAGED_ARGUMENT;
     const XrtValueImage *image=xr_rbc_module_value_image(module);
-    if (!owner->layout && image && image->type_count && xr_rbc_module_code_owner(module)) {
-        XrtManagedStatus status=rbc_value_plan_set(module,owner);
-        if (status!=XRT_MANAGED_OK) return status;
-    }
+    XrtManagedStatus status=XRT_MANAGED_OK;
+    if (!owner->layout && image && image->type_count && xr_rbc_module_code_owner(module))
+        status=rbc_value_plan_set(module,owner);
+    XrtModuleState *state=owner->task_owner ? owner->task_owner->task_state : NULL;
+    if (status==XRT_MANAGED_OK && state) status=rbc_state_accesses_bind(owner,state);
+    if (status!=XRT_MANAGED_OK) return status;
     owner->worker_plans_ready=true;
     return XRT_MANAGED_OK;
 }
@@ -206,6 +229,15 @@ static XrtManagedStatus rbc_value_image_plan(const XrRbcModule *module, XrRbcSta
     if (status!=XRT_MANAGED_OK) return status;
     return stack->layout ? xrt_module_layout_plan(stack->layout,type,plan) :
         xrt_value_image_get(rbc_value_plan_owner(stack)->plans,type,plan);
+}
+/* Whether PLAN is the one that this execution derived from the row TYPE of CODE. */
+static bool rbc_value_own_plan(const XrRbcCodeOwner *code, XrRbcStack *stack, uint32_t type, const XrtValuePlan *plan) {
+    const XrtValueImagePlans *plans = rbc_value_plan_owner(stack)->plans;
+    const XrtValuePlan *own = NULL;
+    if (!stack->task_owner || xr_rbc_module_code_owner(stack->task_owner->module) != code ||
+        (!stack->layout && !plans)) return false;
+    return (stack->layout ? xrt_module_layout_plan(stack->layout,type,&own) :
+        xrt_value_image_get(plans,type,&own)) == XRT_MANAGED_OK && own == plan;
 }
 enum { RBC_VALUE_HOMES_INLINE = 16 };
 /* Enter a frame whose value homes retire through the execution's plans. */
@@ -234,30 +266,29 @@ static XrtManagedStatus rbc_value_frame_enter(const XrRbcModule *module, XrRbcSt
     if (rows!=inline_rows) xr_free(rows);
     return status;
 }
-static XrtManagedStatus rbc_value_environments(const XrRbcModule *module, XrRbcStack *stack) {
-    XrRbcValueRuntime *runtime=stack->values;
-    if (runtime->environments) return XRT_MANAGED_OK;
-    const XrtValueImage *image=xr_rbc_module_value_image(module);
-    /* Functions that are only called directly share variables without an entry for a value. */
-    if (!xr_rbc_module_code_owner(module) || !image || !image->type_count) return XRT_MANAGED_ARGUMENT;
-    size_t count=image->type_count;
-    if (count>SIZE_MAX/sizeof(*runtime->environments)) return XRT_MANAGED_OVERFLOW;
-    XrtManagedStatus status = rbc_value_plan_set(module,stack);
-    void *storage=NULL;
-    if (status==XRT_MANAGED_OK) status=xrt_managed_metadata_allocate(runtime->billing,
-        (size_t)image->type_count*sizeof(*runtime->environments),&storage);
-    if (status==XRT_MANAGED_OK) {
-        runtime->environments=storage; runtime->environment_count=image->type_count;
-        for (uint32_t n=0;n<image->type_count;++n) runtime->environments[n]=NULL;
+/* The type that makes the environments or Cells of one image type. Every task
+ * of the execution shares it, and the first one that needs it makes it. */
+static XrtManagedStatus rbc_value_capture_type(const XrRbcModule *module, XrRbcStack *stack, uint32_t type,
+    const XrtCaptureType **output) {
+    /* A stack with a State layout of its own has plans and rows of its own. */
+    XrRbcStack *owner = rbc_value_plan_owner(stack);
+    if (owner->layout != stack->layout) owner = stack;
+    if (!type || type > owner->capture_type_count) return XRT_MANAGED_ARGUMENT;
+    _Atomic(XrtCaptureType *) *row = &owner->capture_types[type - 1];
+    XrtCaptureType *made = atomic_load_explicit(row, memory_order_acquire);
+    if (!made) {
+        const XrtValuePlan *plan = NULL;
+        XrtManagedStatus status = rbc_value_image_plan(module, stack, type, &plan);
+        if (status == XRT_MANAGED_OK) status = xrt_capture_type_new(stack->values->billing, plan, &made);
+        if (status != XRT_MANAGED_OK) return status;
+        XrtCaptureType *first = NULL;
+        if (!atomic_compare_exchange_strong_explicit(row, &first, made, memory_order_acq_rel, memory_order_acquire)) {
+            xrt_capture_type_drop(&made);
+            made = first;
+        }
     }
-    for (uint32_t n=0;status==XRT_MANAGED_OK && n<image->type_count;++n) {
-        if (image->types[n].kind!=XRT_VALUE_ENVIRONMENT && image->types[n].kind!=XRT_VALUE_CELL) continue;
-        const XrtValuePlan *plan=NULL;
-        status=stack->layout ? xrt_module_layout_plan(stack->layout,n+1,&plan) : xrt_value_image_get(rbc_value_plan_owner(stack)->plans,n+1,&plan);
-        if (status==XRT_MANAGED_OK) status=xrt_capture_type_new(runtime->billing,plan,&runtime->environments[n]);
-    }
-    if (status!=XRT_MANAGED_OK) rbc_value_environment_set_drop(runtime);
-    return status;
+    *output = made;
+    return XRT_MANAGED_OK;
 }
 static bool rbc_value_extent(size_t *bytes, size_t count, size_t stride) {
     if (*bytes > SIZE_MAX - 7u) return false;
@@ -266,17 +297,23 @@ static bool rbc_value_extent(size_t *bytes, size_t count, size_t stride) {
     *bytes += count * stride;
     return true;
 }
-static XrtManagedStatus rbc_value_runtime(XrRbcStack *stack, uint32_t source) {
+static XrtManagedStatus rbc_value_runtime(const XrRbcModule *module, XrRbcStack *stack, uint32_t source) {
     if (stack->values) return XRT_MANAGED_OK;
+    XrtValueRoot *values = xrt_value_root_current(source);
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_current(source),&billing);
+    _Atomic(XrtManagedHeader *) *literals = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(values,&billing);
+    if (status == XRT_MANAGED_OK && module->literal_count)
+        status = xrt_native_literal_rows(values,module->literals,(uint32_t)module->literal_count,&literals);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing,sizeof(XrRbcValueRuntime),&memory);
     if (status != XRT_MANAGED_OK) { xrt_billing_owner_drop(billing); return status; }
     XrRbcValueRuntime *runtime = memory;
-    *runtime = (XrRbcValueRuntime){.billing=billing};
+    *runtime = (XrRbcValueRuntime){.billing=billing, .image=xr_rbc_module_value_image(module), .literals=literals,
+        .spares=runtime->first_spares, .spare_mask=RBC_VALUE_SPARES - 1, .owned_code=xr_rbc_module_code_owner(module) != NULL};
+    for (uint32_t n = 0; n < RBC_VALUE_SPARES; ++n) runtime->first_spares[n].function = RBC_VALUE_NO_FUNCTION;
     stack->values = runtime;
     return XRT_MANAGED_OK;
 }
@@ -402,18 +439,18 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
     return true;
 }
 
-static XrtManagedStatus rbc_value_layout(const XrRbcValueCode *code,
+static bool rbc_value_layout(const XrRbcValueCode *code,
     const XrtValueImage *image, RbcValueLayout *output) {
     RbcValueLayout layout = {.bytes = sizeof(RbcValueActivation)};
     /* An inline record home keeps its declared alignment, so the one payload
      * region reserves the padding its own rounding may consume. */
     layout.payload_alignment = code->homes && code->homes->frame.payload_alignment ?
         code->homes->frame.payload_alignment : 1;
-    if (layout.payload_alignment & (layout.payload_alignment - 1)) return XRT_MANAGED_OVERFLOW;
+    if (layout.payload_alignment & (layout.payload_alignment - 1)) return false;
     size_t payload_bytes = code->homes && !code->homes->owned_frame_needed ?
         code->homes->frame.payload_size : 0;
     if (payload_bytes && !rbc_value_extent(&payload_bytes,layout.payload_alignment - 1,1))
-        return XRT_MANAGED_OVERFLOW;
+        return false;
     if (!rbc_value_capacities(code,image,&layout.leaves,&layout.rows,&layout.snapshots,&layout.snapshot_alignment) ||
         layout.snapshots > SIZE_MAX - (layout.snapshot_alignment - 8) ||
         !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(RbcFormal)) ||
@@ -421,51 +458,42 @@ static XrtManagedStatus rbc_value_layout(const XrRbcValueCode *code,
         !rbc_value_extent(&layout.bytes,layout.rows,sizeof(RbcValuePublication)) ||
         !rbc_value_extent(&layout.bytes,layout.snapshots + layout.snapshot_alignment - 8,1) ||
         !rbc_value_extent(&layout.bytes,payload_bytes,1))
-        return XRT_MANAGED_OVERFLOW;
+        return false;
     *output = layout;
-    return XRT_MANAGED_OK;
+    return true;
 }
-static XrtManagedStatus rbc_value_function_cache(XrRbcValueRuntime *runtime, const XrRbcModule *module,
-    uint32_t function, RbcValueFunctionCache **output) {
-    if (!runtime->functions) {
-        if (!module->function_count || module->function_count > UINT32_MAX ||
-            module->function_count > SIZE_MAX / sizeof(*runtime->functions)) return XRT_MANAGED_OVERFLOW;
+/* Keeps the first retired activation of a function, which has no row yet. */
+static XR_NOINLINE void rbc_value_spare_add(XrRbcValueRuntime *runtime, RbcValueActivation *activation) {
+    const size_t rows = (size_t)runtime->spare_mask + 1;
+    if (runtime->spare_count >= rows - rows / 4) {
+        /* Without memory for more rows the next call allocates again. */
         void *memory = NULL;
-        XrtManagedStatus status = xrt_managed_metadata_allocate(runtime->billing,
-            module->function_count * sizeof(*runtime->functions),&memory);
-        if (status != XRT_MANAGED_OK) return status;
-        memset(memory,0,module->function_count * sizeof(*runtime->functions));
-        runtime->functions = memory;
-        runtime->function_count = (uint32_t)module->function_count;
-        /* Activations keep this array's address, so it is made once, before any. */
-        if (module->literal_count) {
-            if (module->literal_count > UINT32_MAX || module->literal_count > SIZE_MAX / sizeof(*runtime->literals))
-                return XRT_MANAGED_OVERFLOW;
-            void *literals = NULL;
-            status = xrt_managed_metadata_allocate(runtime->billing,
-                module->literal_count * sizeof(*runtime->literals),&literals);
-            if (status != XRT_MANAGED_OK) return status;
-            memset(literals,0,module->literal_count * sizeof(*runtime->literals));
-            runtime->literals = literals;
-            runtime->literal_count = (uint32_t)module->literal_count;
+        if (rows > UINT32_MAX / 2 || rows > SIZE_MAX / 2 / sizeof(RbcValueSpare) || xrt_managed_metadata_allocate(
+                runtime->billing, 2 * rows * sizeof(RbcValueSpare), &memory) != XRT_MANAGED_OK) {
+            xrt_managed_metadata_free(runtime->billing, activation, activation->bytes);
+            return;
         }
+        RbcValueSpare *former = runtime->spares;
+        runtime->spares = memory;
+        runtime->spare_mask = (uint32_t)(2 * rows - 1);
+        for (size_t n = 0; n < 2 * rows; ++n)
+            runtime->spares[n] = (RbcValueSpare){.function = RBC_VALUE_NO_FUNCTION};
+        for (size_t n = 0; n < rows; ++n)
+            if (former[n].function != RBC_VALUE_NO_FUNCTION) *rbc_value_spare(runtime, former[n].function) = former[n];
+        if (former != runtime->first_spares) xrt_managed_metadata_free(runtime->billing, former, rows * sizeof(*former));
     }
-    if (function >= runtime->function_count) return XRT_MANAGED_ARGUMENT;
-    *output = &runtime->functions[function];
-    return XRT_MANAGED_OK;
+    ++runtime->spare_count;
+    *rbc_value_spare(runtime, activation->function) = (RbcValueSpare){activation, activation->function};
 }
 static XR_AINLINE void rbc_value_retire_activation(XrRbcValueRuntime *runtime, RbcValueActivation *activation) {
     if (activation->awaited_owner) {
         xrt_managed_drop(activation->awaited_owner);
         activation->awaited_owner = NULL;
     }
-    RbcValueFunctionCache *cache = runtime->functions && activation->function < runtime->function_count ?
-        &runtime->functions[activation->function] : NULL;
-    if (cache && cache->ready && !cache->spare && cache->layout.bytes == activation->bytes) {
-        cache->spare = activation;
-        return;
-    }
-    xrt_managed_metadata_free(runtime->billing,activation,activation->bytes);
+    RbcValueSpare *spare = rbc_value_spare(runtime, activation->function);
+    if (XR_UNLIKELY(spare->function != activation->function)) rbc_value_spare_add(runtime, activation);
+    else if (!spare->activation) spare->activation = activation;
+    else xrt_managed_metadata_free(runtime->billing, activation, activation->bytes);
 }
 /* A retired activation of the same function keeps its layout and the
  * addresses of all its parts; reusing it restarts only per-call state, an
@@ -491,46 +519,6 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     for (uint32_t p = 0; formals && p < activation->code->parameter_count; ++p)
         activation->formals[p] = (RbcFormal){0};
 }
-/* Prepares the facts of one function that every activation of it uses. Only
- * the compiler of this process seals a table with its code; rows that came
- * with any other description are ignored and derived again here. */
-static XR_NOINLINE XrtManagedStatus rbc_value_function_prepare(const XrRbcModule *module, XrRbcValueRuntime *runtime,
-    uint32_t function, RbcValueFunctionCache **output) {
-    RbcValueFunctionCache *cache = NULL;
-    XrtManagedStatus status = rbc_value_function_cache(runtime,module,function,&cache);
-    if (status != XRT_MANAGED_OK) return status;
-    const XrRbcValueCode *code = xr_rbc_module_value_code(module,function);
-    cache->image = xr_rbc_module_value_image(module);
-    cache->owned_code = xr_rbc_module_code_owner(module) != NULL;
-    status = rbc_value_layout(code,cache->image,&cache->layout);
-    if (status != XRT_MANAGED_OK) return status;
-    if (cache->owned_code && code->places) {
-        cache->places = code->places;
-    } else {
-        size_t count = (size_t)code->value_count + 1;
-        void *memory = NULL;
-        if (count > SIZE_MAX / sizeof(*cache->own_places)) return XRT_MANAGED_OVERFLOW;
-        status = xrt_managed_metadata_allocate(runtime->billing,count * sizeof(*cache->own_places),&memory);
-        if (status != XRT_MANAGED_OK) return status;
-        if (!xr_rbc_value_places(module,function,memory)) {
-            xrt_managed_metadata_free(runtime->billing,memory,count * sizeof(*cache->own_places));
-            return XRT_MANAGED_OVERFLOW;
-        }
-        cache->places = cache->own_places = memory;
-        cache->own_place_count = count;
-    }
-    cache->ready = true;
-    *output = cache;
-    return XRT_MANAGED_OK;
-}
-static XR_AINLINE XrtManagedStatus rbc_value_function_ready(const XrRbcModule *module, XrRbcValueRuntime *runtime,
-    uint32_t function, RbcValueFunctionCache **output) {
-    if (XR_LIKELY(function < runtime->function_count && runtime->functions[function].ready)) {
-        *output = &runtime->functions[function];
-        return XRT_MANAGED_OK;
-    }
-    return rbc_value_function_prepare(module, runtime, function, output);
-}
 static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *, XrRbcStack *, XrRbcValueRuntime *,
     const XrRbcValueCode *, RbcValueActivation *, uint32_t, uint32_t);
 static XrRbcStatus xr_rbc_values_begin(const XrRbcModule *module, XrRbcStack *stack,
@@ -539,20 +527,13 @@ static XrRbcStatus xr_rbc_values_begin(const XrRbcModule *module, XrRbcStack *st
     if (!code) return XR_RBC_OK;
     if (!stack->depth || function >= module->function_count || stack->frames[stack->depth - 1].function != function)
         return XR_RBC_INVALID;
-    XrtManagedStatus status = rbc_value_runtime(stack,source);
+    XrtManagedStatus status = rbc_value_runtime(module,stack,source);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     XrRbcValueRuntime *runtime = stack->values;
     if (runtime->top && runtime->top->depth == stack->depth) return XR_RBC_INVALID;
-    RbcValueFunctionCache *cache = NULL;
-    status = rbc_value_function_ready(module,runtime,function,&cache);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    const XrtValueImage *image = cache->image;
-    const RbcValueLayout layout = cache->layout;
-    size_t bytes = layout.bytes, leaves = layout.leaves, rows = layout.rows, snapshots = layout.snapshots;
-    size_t snapshot_alignment = layout.snapshot_alignment;
-    size_t payload_alignment = layout.payload_alignment;
-    void *memory = cache->spare;
-    cache->spare = NULL;
+    RbcValueSpare *spare = rbc_value_spare(runtime,function);
+    void *memory = spare->activation;
+    spare->activation = NULL;
     RbcValueActivation *activation = memory;
     if (activation) {
         /* An inline payload keeps its address and restarts empty. */
@@ -564,13 +545,18 @@ static XrRbcStatus xr_rbc_values_begin(const XrRbcModule *module, XrRbcStack *st
         }
         return rbc_values_enter_frame(module,stack,runtime,code,activation,function,source);
     }
+    const XrRbcEntry *entry = &stack->entries[function];
+    const RbcValueLayout layout = entry->layout;
+    size_t bytes = layout.bytes, leaves = layout.leaves, rows = layout.rows, snapshots = layout.snapshots;
+    size_t snapshot_alignment = layout.snapshot_alignment;
+    size_t payload_alignment = layout.payload_alignment;
     status = xrt_managed_metadata_allocate(runtime->billing,bytes,&memory);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     activation = memory;
-    *activation = (RbcValueActivation){.previous=runtime->top,.code=code,.image=image,
+    *activation = (RbcValueActivation){.previous=runtime->top,.code=code,.image=runtime->image,
         .function=function,.depth=stack->depth,
         .bytes=bytes,.edge_capacity=leaves,.publication_capacity=rows,.snapshot_capacity=snapshots,
-        .owned_code=cache->owned_code,.literals=runtime->literals,.places=cache->places};
+        .owned_code=runtime->owned_code,.literals=runtime->literals,.places=entry->places};
     size_t offset = sizeof(*activation);
 #define RBC_VALUE_PART(field,n,t) do { offset=(offset+7u)&~(size_t)7u; \
     activation->field=(t *)((uint8_t *)memory+offset); offset+=(n)*sizeof(t); } while(0)
@@ -628,17 +614,12 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
         if (activation->awaited_owner) xrt_managed_drop(activation->awaited_owner);
         xrt_managed_metadata_free(billing,activation,activation->bytes);
     }
-    for (uint32_t n = 0; runtime->functions && n < runtime->function_count; ++n) {
-        RbcValueFunctionCache *cache = &runtime->functions[n];
-        if (cache->own_places)
-            xrt_managed_metadata_free(billing,cache->own_places,cache->own_place_count * sizeof(*cache->own_places));
-        if (cache->spare) xrt_managed_metadata_free(billing,cache->spare,cache->layout.bytes);
+    for (uint32_t n = 0; n <= runtime->spare_mask; ++n) {
+        RbcValueActivation *spare = runtime->spares[n].activation;
+        if (spare) xrt_managed_metadata_free(billing,spare,spare->bytes);
     }
-    if (runtime->functions)
-        xrt_managed_metadata_free(billing,runtime->functions,(size_t)runtime->function_count * sizeof(*runtime->functions));
-    if (runtime->literals)
-        xrt_managed_metadata_free(billing,runtime->literals,(size_t)runtime->literal_count * sizeof(*runtime->literals));
-    rbc_value_environment_set_drop(runtime);
+    if (runtime->spares != runtime->first_spares)
+        xrt_managed_metadata_free(billing,runtime->spares,((size_t)runtime->spare_mask + 1) * sizeof(*runtime->spares));
     xrt_managed_metadata_free(billing,runtime,sizeof(*runtime));
     xrt_billing_owner_drop(billing);
 }
@@ -678,7 +659,9 @@ static XR_AINLINE const XrtManagedHeader *rbc_value_read_header(const RbcValueAc
     XR_DCHECK(!bytes || at->size == sizeof(XrtManagedHeader *),
         "only a value that is one owner reference is read as a Header");
     if (XR_LIKELY(bytes != NULL)) return *(XrtManagedHeader *const *)(const void *)bytes;
-    return at->kind == XR_RBC_PLACE_LITERAL && activation->literals ? activation->literals[at->at] : NULL;
+    /* Another task may have made this String, so its bytes come with it. */
+    return at->kind == XR_RBC_PLACE_LITERAL && activation->literals ?
+        atomic_load_explicit(&activation->literals[at->at], memory_order_acquire) : NULL;
 }
 static XR_AINLINE XrtManagedStatus rbc_value_header(const RbcValueActivation *activation, uint32_t value,
     const XrtManagedHeader **output) {
@@ -721,20 +704,19 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, size_t leaf, XrtP
 #endif
     return XRT_MANAGED_OK;
 }
-/* A borrowed literal's String: the execution's literal table keeps it, and
- * the value runtime remembers it by module literal index after first use. */
+/* A borrowed literal's String, which the execution's literal table keeps. */
 static XrtManagedStatus rbc_value_literal_find(const XrRbcModule *module, RbcValueActivation *activation,
     uint32_t value, uint32_t source, const XrtManagedHeader **out) {
     uint32_t literal = rbc_value_literal_index(activation->code, value);
     if (!literal || literal > module->literal_count || !activation->literals) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader **cached = &activation->literals[literal - 1];
-    if (!*cached) {
+    XrtManagedHeader *string = atomic_load_explicit(&activation->literals[literal - 1], memory_order_acquire);
+    if (!string) {
         XrRbcLiteral bytes = module->literals[literal - 1];
         XrtManagedStatus status = xrt_native_literal_find(xrt_value_root_current(source), module->literals,
-            (uint32_t)module->literal_count, literal, bytes.bytes, bytes.length, cached);
+            (uint32_t)module->literal_count, literal, bytes.bytes, bytes.length, &string);
         if (status != XRT_MANAGED_OK) return status;
     }
-    *out = *cached;
+    *out = string;
     return XRT_MANAGED_OK;
 }
 static XR_AINLINE XrtManagedStatus rbc_value_string_borrow(const RbcValueActivation *activation, uint32_t value,
@@ -1318,8 +1300,8 @@ static XrRbcStatus rbc_value_enter(const XrRbcModule *module, XrRbcStack *stack,
 static XR_AINLINE XrRbcStatus rbc_value_owner_enter(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t function, size_t base, uint32_t destination, size_t pc, uint32_t source, RbcValueActivation **child) {
     XrRbcValueRuntime *runtime = stack->values;
-    RbcValueFunctionCache *cache = function < runtime->function_count ? &runtime->functions[function] : NULL;
-    RbcValueActivation *activation = cache ? cache->spare : NULL;
+    RbcValueSpare *spare = rbc_value_spare(runtime, function);
+    RbcValueActivation *activation = spare->activation;
     const XrRbcFunction *callee = &module->functions[function];
     const XrRbcValueCode *code = activation ? activation->code : NULL;
     const XrLirValueHomes *homes = code ? code->homes : NULL;
@@ -1339,7 +1321,7 @@ static XR_AINLINE XrRbcStatus rbc_value_owner_enter(const XrRbcModule *module, X
     xr_rbc_cells_begin(stack, cell_base, callee->cell_count);
     xr_rbc_entry_clear(stack->slots + base, &stack->entries[function]);
     stack->cell_count += callee->cell_count; stack->spill_count += callee->spill_count;
-    cache->spare = NULL;
+    spare->activation = NULL;
     /* The owner call writes every formal part itself. */
     rbc_value_activation_restart(activation, runtime->top, stack->depth, false);
     activation->receiving_call = true;
@@ -1403,6 +1385,7 @@ static XR_AINLINE void rbc_value_lend(XrRbcStack *stack, RbcValueActivation *chi
     } else if (at && at->kind == XR_RBC_PLACE_FIELD) {
         bytes = (uint8_t *)(uintptr_t)rbc_value_register(stack, from, origin.value)->bits;
     } else if (at && at->kind == XR_RBC_PLACE_LITERAL && from->literals) {
+        XR_STATIC_ASSERT(sizeof(*from->literals) == sizeof(XrtManagedHeader *), "a literal row is read as a reference");
         bytes = (uint8_t *)(void *)&from->literals[at->at];
     }
     child->formals[p] = (RbcFormal){.bytes = bytes, .lender = origin};
@@ -1450,14 +1433,10 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     const XrRbcValueCode *receiving=xr_rbc_module_value_code(module,access.index);
     if (indirect_invoke && (!receiving || receiving->error_type!=expected_error)) return XR_RBC_INVALID;
     uint32_t captures=indirect ? callee->capture_count : 0;
-    RbcValueFunctionCache *target=NULL;
-    if (receiving) {
-        XrtManagedStatus ready=rbc_value_function_ready(module,stack->values,access.index,&target);
-        if (ready!=XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), ready,source);
-    }
+    const XrRbcValuePlace *places=stack->entries[access.index].places;
     for (uint32_t p=0;receiving && p<access.count;++p) {
         uint32_t to=receiving->parameters[captures+p];
-        if (!(target->places[to].flags & XR_RBC_PLACE_FUNCTION)) continue;
+        if (!(places[to].flags & XR_RBC_PLACE_FUNCTION)) continue;
         XrtFunction binding; RbcFunctionCall argument;
         XrtManagedStatus status=rbc_value_function_read(module,stack,caller,caller->code->arguments[access.first+p],&binding);
         if (status==XRT_MANAGED_OK) status=rbc_value_function_target(module,stack,&binding,
@@ -1529,7 +1508,7 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
             uint32_t to=receiving->parameters[parameter];
             const XrLirValueHome *formal=rbc_value_home(receiving,to);
             const XrLirHomeBinding *binding=rbc_value_binding(receiving,to);
-            const uint16_t flags=target->places[to].flags;
+            const uint16_t flags=places[to].flags;
             if (flags & XR_RBC_PLACE_I64_REF) {
                 RbcValueOrigin origin=rbc_value_origin(caller,from);
                 if (!origin.activation || binding->parameter!=parameter+1) return XR_RBC_INVALID;

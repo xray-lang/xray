@@ -106,7 +106,17 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
     xr_free(rows);
     return valid ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
-static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, RbcOwnedFunction *output) {
+/* Whether ENTRY is a row of ENTRIES, and which. */
+static XR_AINLINE bool rbc_callable_entry_index(const XrRbcCallableEntry *entries, size_t count, const void *entry,
+    size_t *index) {
+    const uintptr_t first=(uintptr_t)entries,address=(uintptr_t)entry;
+    if (address<first || address-first>=count*sizeof(*entries) || (address-first)%sizeof(*entries)) return false;
+    *index=(address-first)/sizeof(*entries);
+    return true;
+}
+static bool rbc_value_own_plan(const XrRbcCodeOwner *, XrRbcStack *, uint32_t type, const XrtValuePlan *);
+static XrtManagedStatus rbc_owned_function_borrow(XrRbcStack *stack, const XrtFunction *binding,
+    RbcOwnedFunction *output) {
     if (!binding || !binding->entry || !binding->owner || !output) return XRT_MANAGED_ARGUMENT;
     XrtEnvironmentBorrow environment={0};
     XrtManagedStatus status=xrt_environment_borrow_owned(binding->owner,&environment);
@@ -117,19 +127,20 @@ static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, Rb
     if (status!=XRT_MANAGED_OK) return status;
     const XrRbcCodeOwner *code=xr_rbc_code_owner_borrow(shape.code);
     if (!code || !code->values) return XRT_MANAGED_ARGUMENT;
-    for (size_t n=0;n<code->entry_count;++n) {
-        const XrRbcCallableEntry *entry=&code->entries[n];
-        if (binding->entry!=entry) continue;
-        if (entry->source_function!=shape.entry.ordinal || !entry->environment_type ||
-            entry->producer!=code || !entry->signature_type) return XRT_MANAGED_ARGUMENT;
-        if (entry->kind==XR_RBC_CALLABLE_ENTRY_CODE) {
-            if (entry->physical_function!=n || n>=code->function_count) return XRT_MANAGED_ARGUMENT;
-        } else if (entry->kind!=XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION ||
-            entry->physical_function!=UINT32_MAX || !entry->callable) return XRT_MANAGED_ARGUMENT;
+    size_t n=0;
+    if (!rbc_callable_entry_index(code->entries,code->entry_count,binding->entry,&n)) return XRT_MANAGED_ARGUMENT;
+    const XrRbcCallableEntry *entry=&code->entries[n];
+    if (entry->source_function!=shape.entry.ordinal || !entry->environment_type ||
+        entry->producer!=code || !entry->signature_type) return XRT_MANAGED_ARGUMENT;
+    if (entry->kind==XR_RBC_CALLABLE_ENTRY_CODE) {
+        if (entry->physical_function!=n || n>=code->function_count) return XRT_MANAGED_ARGUMENT;
+    } else if (entry->kind!=XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION ||
+        entry->physical_function!=UINT32_MAX || !entry->callable) return XRT_MANAGED_ARGUMENT;
+    /* An environment that this execution made needs no comparison with the image. */
+    if (!rbc_value_own_plan(code,stack,entry->environment_type,environment.plan)) {
         status=rbc_owned_plan_matches(code,environment.plan,entry->environment_type);
         if (status!=XRT_MANAGED_OK) return status;
-        *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry};
-        return XRT_MANAGED_OK;
     }
-    return XRT_MANAGED_ARGUMENT;
+    *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry};
+    return XRT_MANAGED_OK;
 }

@@ -13,14 +13,22 @@
  *   this prepared register list and never scans bytecode.
  */
 
-typedef struct {
-    uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
-    uint8_t count;
-    uint8_t words;        /* A RbcEntryWords, found out by the first spawn. */
+/* The sizes of one typed activation and of its parts. */
+typedef struct RbcValueLayout {
+    size_t bytes, leaves, rows, snapshots, snapshot_alignment, payload_alignment;
+} RbcValueLayout;
+/* What entering one function takes. All of it follows from the admitted
+ * module, so one table, indexed by physical function, serves every execution
+ * of the module and never changes. */
+struct XrRbcEntry {
+    uint8_t count;        /* Of the registers to clear. */
+    bool word_task;       /* A task of it takes and returns nothing but words. */
     bool isolated_scalar; /* A task of it runs without a runtime of its own. */
-} XrRbcEntry;
-/* Whether a task of a function takes and returns nothing but words. */
-typedef enum { RBC_ENTRY_UNKNOWN, RBC_ENTRY_WORDS, RBC_ENTRY_VALUES } RbcEntryWords;
+    /* Only for a function with typed code: its activation, and one row per value. */
+    RbcValueLayout layout;
+    const XrRbcValuePlace *places;
+    uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
+};
 
 typedef struct {
     uint8_t clear[XR_RBC_REGISTER_COUNT_MAX];
@@ -168,7 +176,7 @@ static bool rbc_private_scalar_op(XrRbcOp op) {
     default: return false;
     }
 }
-static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
+static bool rbc_entry_registers(const XrRbcModule *module, XrRbcEntry *entries) {
     const XrRbcCodeOwner *sealed=xr_rbc_module_code_owner(module);
     size_t maximum = 0;
     for (size_t f = 0; f < module->function_count; ++f)
@@ -204,7 +212,6 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
             if (targets[pc]) state.stamp = pc + 1;
             xr_rbc_entry_instruction(module, function, function->code[pc], &state);
         }
-        entries[f].words=RBC_ENTRY_UNKNOWN;
         entries[f].isolated_scalar=scalar;
         entries[f].count = 0;
         for (uint32_t r = function->parameter_count; r < function->register_count; ++r)

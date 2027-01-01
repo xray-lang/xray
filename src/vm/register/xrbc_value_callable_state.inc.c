@@ -21,7 +21,7 @@ static XrtManagedStatus rbc_value_function_receive(const XrRbcModule *module,XrR
         return status!=XRT_MANAGED_OK || !call.frame ? status : XRT_MANAGED_ARGUMENT;
     }
     RbcOwnedFunction received={0};
-    XrtManagedStatus status=rbc_owned_function_borrow(binding,&received);
+    XrtManagedStatus status=rbc_owned_function_borrow(stack,binding,&received);
     if (status!=XRT_MANAGED_OK) return status;
     return received.code==code && rbc_callable_accepts(module,types[expected-1],
         received.entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION ? received.entry->callable :

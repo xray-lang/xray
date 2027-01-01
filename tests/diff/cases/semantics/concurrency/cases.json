@@ -52,5 +52,8 @@
   },
   "declared_suspension_in_classes": {
     "stdout": "plain 21 22\n0\n1\n2\nwaited 0\nwaited 1\n5 6 7 8\n0\n1\nwaited 0\nwaited 1\n9\nslow 42 23\n0\n10\n20\nwaited 0\nwaited 10\n10 7 14 9\n0\n10\nwaited 0\nwaited 10\n37\n221\n444\n"
+  },
+  "tasks_first_make_the_same_values": {
+    "stdout": "even number 0:6\nodd number 1:9\neven number 2:12\nodd number 3:15\neven number 4:18\nodd number 5:21\neven number 6:24\nodd number 7:27\n28\n27\n29\n28\n"
   }
 }

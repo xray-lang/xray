@@ -89,7 +89,8 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
         }
         return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},&binding);
     }
-    XrtManagedStatus status=rbc_value_environments(module,stack);
+    const XrtCaptureType *type=NULL;
+    XrtManagedStatus status=rbc_value_capture_type(module,stack,home->environment_type,&type);
     if (status!=XRT_MANAGED_OK) return status;
     const XrtValueImageType *environment=&activation->image->types[home->environment_type-1];
     if (environment->size>activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
@@ -110,7 +111,6 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
         }
     }
     XrtManagedHeader *owner=NULL;XrtEnvironmentBorrow view={0};
-    const XrtCaptureType *type=stack->values->environments[home->environment_type-1];
     status=xrt_environment_create(type,environment->size ? activation->snapshots : NULL,&owner);
     if (status==XRT_MANAGED_OK) status=xrt_environment_borrow(type,owner,&view);
     if (status!=XRT_MANAGED_OK) {

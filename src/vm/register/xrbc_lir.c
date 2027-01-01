@@ -2493,6 +2493,7 @@ static void rbc_code_retire(XrRbcCodeOwner *owner) {
     rbc_code_clear(image->module, image->locations);
     xr_free(image->callable_entries);
     xr_free(image->type_callables);
+    xr_rbc_entries_free(owner->function_entries);
     xr_free(image->uncaught_error_roots);
     xr_free(image->deadline_roots);
     xr_rbc_package_i64_bindings_free(owner->package_i64);
@@ -3133,6 +3134,12 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
         }
         status = rbc_lir_value_places(p, d);
         if (status != XR_RBC_COMPILE_OK) goto done;
+        const XrRbcStatus entered = xr_rbc_entries_new(&p->image->module, &p->image->code.function_entries);
+        if (entered != XR_RBC_OK) {
+            status = rbc_lir_error(d, entered == XR_RBC_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_LIMIT,
+                "cannot prepare the entry of every function", (XrLirSource){0});
+            goto done;
+        }
         *output = p;
         p = NULL;
         *d = (XrRbcCompileDiagnostic) {0};

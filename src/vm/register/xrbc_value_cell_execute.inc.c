@@ -15,7 +15,8 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
     const XrLirValueHome *home=rbc_value_home(activation->code,value);
     bool integer=activation->image->types[home->cell_payload_type-1].kind==XRT_VALUE_I64;
     XrtManagedHeader *cell=NULL;
-    XrtManagedStatus status=create ? rbc_value_environments(module,stack) :
+    const XrtCaptureType *type=NULL;
+    XrtManagedStatus status=create ? rbc_value_capture_type(module,stack,home->type,&type) :
         rbc_value_cell_borrow(module,stack,activation,value,&cell);
     if (status!=XRT_MANAGED_OK) return status;
     bool read=event->cell_operation==XR_LIR_CELL_OP_READ;
@@ -27,7 +28,7 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         if (!read) memcpy(&bits,&scalar->bits,sizeof(bits));
         if (create) {
             XrtManagedHeader *made=NULL;
-            status=xrt_i64_cell_create(stack->values->environments[home->type-1],bits,&made);
+            status=xrt_i64_cell_create(type,bits,&made);
             status=rbc_value_store_owner(activation,home->first_owner,status,made);
         }
         else if (read) {
@@ -44,7 +45,7 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         status=rbc_value_map_borrow(activation,payload,&map);
         if (status==XRT_MANAGED_OK && create) {
             XrtManagedHeader *made=NULL;
-            status=xrt_map_cell_create(stack->values->environments[home->type-1],map,&made);
+            status=xrt_map_cell_create(type,map,&made);
             status=rbc_value_store_owner(activation,home->first_owner,status,made);
         } else if (status==XRT_MANAGED_OK)
             status=xrt_map_cell_write_exclusive((XrtMapCell *)cell,map);
