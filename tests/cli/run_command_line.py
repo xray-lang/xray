@@ -29,7 +29,9 @@ COMMANDS = ("run", "test", "check", "fmt", "build", "lsp", "mcp-server", "deps",
 
 class CommandLine(unittest.TestCase):
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory(prefix="xray-command-line-")
+        # Windows may keep a program open for a moment after it ended, and the
+        # programs in this folder have just run.
+        folder = tempfile.TemporaryDirectory(prefix="xray-command-line-", ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name).resolve()
         self.scratch = self.work / "scratch"
