@@ -271,8 +271,12 @@ def public_request(run):
                     finish_response(tls)
                 else:
                     tls.sendall(frame(0, 0, 1, b"Q") + frame(0, 1, 1, b"\0\xff"))
-                while tls.recv(65536):
-                    pass
+                try:
+                    while tls.recv(65536):
+                        pass
+                except ConnectionError:
+                    # The cancelled request leaves without a closing alert.
+                    assert body is None
 
     head = "200\n2\nx-proof\nx-proof\none\ntwo\n"
     with listener() as (peer, port), listener() as (control, control_port):

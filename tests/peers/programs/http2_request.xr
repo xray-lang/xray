@@ -1,5 +1,6 @@
 // Public requests over TLS, one of them cancelled while its answer is due. The
 // arguments are the port of the peer and the port where it says that it waits.
+@entry(main)
 import http2
 import net
 import os
