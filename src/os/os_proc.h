@@ -206,9 +206,6 @@ XR_FUNC XrOsIoStatus xr_os_io_program_arguments(const XrOsIoPolicy *policy,
  * and writers outside this pair require separate coordination with mutation. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     const char *name, const char *value, bool (*current)(void *context), bool *output);
-/* Terminates this process using C exit cleanup. Status is the low 32 bits of
- * code interpreted as signed; host wait/status representation stays native. */
-XR_FUNC_NORET void xr_proc_self_exit(int64_t code);
 
 // Returns true if a debugger (lldb / gdb / Visual Studio) is
 // attached to the current process at the time of the call. Best

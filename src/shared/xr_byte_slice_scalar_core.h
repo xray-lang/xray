@@ -13,7 +13,6 @@
 
 #if !defined(XR_BYTE_SLICE_SCALAR_C90)
 #include "xr_elem_type.h"
-#include "xr_semantic_owner_ids_gen.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -57,146 +56,8 @@ typedef enum XrEndianCore {
 #define XR_ARRAY_CORE_HOST_ENDIAN_KNOWN 0
 #endif
 
-#define XR_BYTE_SLICE_SCALAR_OWNER_GUARD(owner_hi, owner_lo)                                      \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_scalar                                   \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_SCALAR_HI &&          \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_SCALAR_LO)             \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_SCALAR_CONSUMER_GUARD(consumer_bit)                                         \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_scalar                      \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_SCALAR_CONSUMERS &                             \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_SCALAR_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)            \
-    (XR_BYTE_SLICE_SCALAR_OWNER_GUARD((owner_hi), (owner_lo)),                                    \
-     XR_BYTE_SLICE_SCALAR_CONSUMER_GUARD((consumer_bit)), (expression))
-
 #if !defined(XR_BYTE_SLICE_SCALAR_C90)
-#define XR_BYTE_SLICE_COMPARE_OWNER_GUARD(owner_hi, owner_lo)                                     \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_compare                                  \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMPARE_HI &&         \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMPARE_LO)            \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
 
-#define XR_BYTE_SLICE_COMPARE_CONSUMER_GUARD(consumer_bit)                                        \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_compare                     \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMPARE_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_COMPARE_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)           \
-    (XR_BYTE_SLICE_COMPARE_OWNER_GUARD((owner_hi), (owner_lo)),                                   \
-     XR_BYTE_SLICE_COMPARE_CONSUMER_GUARD((consumer_bit)), (expression))
-
-#define XR_BYTE_SLICE_COMMON_PREFIX_OWNER_GUARD(owner_hi, owner_lo)                               \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_common_prefix                            \
-            : (((uint64_t) (owner_hi) ==                                                         \
-                XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMMON_PREFIX_HI &&                            \
-                (uint64_t) (owner_lo) ==                                                         \
-                    XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMMON_PREFIX_LO)                           \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_COMMON_PREFIX_CONSUMER_GUARD(consumer_bit)                                  \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_common_prefix               \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COMMON_PREFIX_CONSUMERS &                      \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_COMMON_PREFIX_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)     \
-    (XR_BYTE_SLICE_COMMON_PREFIX_OWNER_GUARD((owner_hi), (owner_lo)),                             \
-     XR_BYTE_SLICE_COMMON_PREFIX_CONSUMER_GUARD((consumer_bit)), (expression))
-
-#define XR_BYTE_SLICE_FILL_OWNER_GUARD(owner_hi, owner_lo)                                       \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_fill                                    \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_FILL_HI &&           \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_FILL_LO)              \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_FILL_CONSUMER_GUARD(consumer_bit)                                          \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_fill                       \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_FILL_CONSUMERS &                              \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_FILL_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)             \
-    (XR_BYTE_SLICE_FILL_OWNER_GUARD((owner_hi), (owner_lo)),                                     \
-     XR_BYTE_SLICE_FILL_CONSUMER_GUARD((consumer_bit)), (expression))
-
-#define XR_BYTE_SLICE_COPY_OWNER_GUARD(owner_hi, owner_lo)                                       \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_copy                                    \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COPY_HI &&           \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COPY_LO)              \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_COPY_CONSUMER_GUARD(consumer_bit)                                          \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_copy                       \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_COPY_CONSUMERS &                              \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_COPY_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)             \
-    (XR_BYTE_SLICE_COPY_OWNER_GUARD((owner_hi), (owner_lo)),                                     \
-     XR_BYTE_SLICE_COPY_CONSUMER_GUARD((consumer_bit)), (expression))
-
-#define XR_BYTE_SLICE_REPEAT_OWNER_GUARD(owner_hi, owner_lo)                                     \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_byte_slice_repeat                                  \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_REPEAT_HI &&         \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_REPEAT_LO)            \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_REPEAT_CONSUMER_GUARD(consumer_bit)                                        \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_byte_slice_repeat                     \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_SLICE_REPEAT_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BYTE_SLICE_REPEAT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)           \
-    (XR_BYTE_SLICE_REPEAT_OWNER_GUARD((owner_hi), (owner_lo)),                                   \
-     XR_BYTE_SLICE_REPEAT_CONSUMER_GUARD((consumer_bit)), (expression))
 #endif
 
 XR_BYTE_SLICE_SCALAR_INLINE bool xr_byte_slice_fill_core(void *data, int64_t length,

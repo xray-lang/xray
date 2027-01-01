@@ -22,7 +22,6 @@
 #include "xr_atomic_compat.h"
 #endif
 #ifndef XR_SEMANTIC_OWNER_IDS_GEN_H
-#include "xr_semantic_owner_ids_gen.h"
 #endif
 #include <stdint.h>
 #include <string.h>
@@ -138,54 +137,6 @@ XR_SYNC_CORE_FUNCTION memory_order xr_atomic_store_plan_c11_order_core(XrAtomicS
             return memory_order_seq_cst;
     }
 }
-
-#define XR_ATOMIC_LOAD_OWNER_GUARD(owner_hi, owner_lo)                                          \
-    ((void) sizeof(struct {                                                                      \
-        unsigned int owner_id_must_be_shared_atomic_load                                        \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_ATOMIC_LOAD_HI &&               \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_ATOMIC_LOAD_LO)                 \
-                   ? 1                                                                          \
-                   : -1);                                                                       \
-    }))
-
-#define XR_ATOMIC_LOAD_CONSUMER_GUARD(consumer_bit)                                             \
-    ((void) sizeof(struct {                                                                      \
-        unsigned int consumer_must_be_declared_for_shared_atomic_load                           \
-            : (((uint32_t) (consumer_bit) != 0 &&                                               \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&         \
-                (XR_SEM_OWNER_ID_SHARED_ATOMIC_LOAD_CONSUMERS & (uint32_t) (consumer_bit)) != 0)\
-                   ? 1                                                                          \
-                   : -1);                                                                       \
-    }))
-
-#define XR_ATOMIC_LOAD_OWNER_PLAN(owner_hi, owner_lo, consumer_bit, ordering)                   \
-    (XR_ATOMIC_LOAD_OWNER_GUARD((owner_hi), (owner_lo)),                                        \
-     XR_ATOMIC_LOAD_CONSUMER_GUARD((consumer_bit)),                                             \
-     xr_atomic_load_plan_core((ordering)))
-
-#define XR_ATOMIC_STORE_OWNER_GUARD(owner_hi, owner_lo)                                         \
-    ((void) sizeof(struct {                                                                      \
-        unsigned int owner_id_must_be_shared_atomic_store                                       \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_ATOMIC_STORE_HI &&              \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_ATOMIC_STORE_LO)                \
-                   ? 1                                                                          \
-                   : -1);                                                                       \
-    }))
-
-#define XR_ATOMIC_STORE_CONSUMER_GUARD(consumer_bit)                                            \
-    ((void) sizeof(struct {                                                                      \
-        unsigned int consumer_must_be_declared_for_shared_atomic_store                          \
-            : (((uint32_t) (consumer_bit) != 0 &&                                               \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&         \
-                (XR_SEM_OWNER_ID_SHARED_ATOMIC_STORE_CONSUMERS & (uint32_t) (consumer_bit)) != 0)\
-                   ? 1                                                                          \
-                   : -1);                                                                       \
-    }))
-
-#define XR_ATOMIC_STORE_OWNER_PLAN(owner_hi, owner_lo, consumer_bit, ordering)                  \
-    (XR_ATOMIC_STORE_OWNER_GUARD((owner_hi), (owner_lo)),                                       \
-     XR_ATOMIC_STORE_CONSUMER_GUARD((consumer_bit)),                                            \
-     xr_atomic_store_plan_core((ordering)))
 
 XR_SYNC_CORE_FUNCTION memory_order xr_sync_core_memorder(int64_t ordering) {
     switch (ordering) {

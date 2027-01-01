@@ -7,7 +7,7 @@ import argparse
 from collections.abc import Iterable
 from pathlib import Path
 
-from gen_unicode_grapheme_tables import parse_code_point_range, verify_inputs
+from unicode_database import parse_code_point_range, verify_inputs
 
 
 ROOT = Path(__file__).resolve().parents[1]

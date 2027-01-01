@@ -12,7 +12,6 @@
  */
 
 #include "../../base/xchecks.h"
-#include "../../base/xlog.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>

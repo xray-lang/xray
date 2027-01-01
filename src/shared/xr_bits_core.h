@@ -20,7 +20,6 @@
 #ifndef XRAY_SHARED_XR_BITS_CORE_H
 #define XRAY_SHARED_XR_BITS_CORE_H
 
-#include "xr_semantic_owner_ids_gen.h"
 #include <stdint.h>
 #include "xr_native_type_core.h"
 
@@ -411,101 +410,5 @@ static inline int64_t xr_bits_exact_kernel_mul_high(int64_t lhs, int64_t rhs,
                                                     uint8_t native_type) {
     return xr_bits_exact_mul_high(lhs, rhs, native_type);
 }
-
-#define XR_BITS_EXACT_OWNER_GUARD(owner_hi, owner_lo)                                             \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_bits                                                 \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BITS_HI &&                        \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BITS_LO)                          \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITS_EXACT_CONSUMER_GUARD(consumer_bit)                                                \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_bits                                    \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_BITS_CONSUMERS & (uint32_t) (consumer_bit)) != 0)         \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITS_EXACT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kernel, lhs, rhs, native_type) \
-    (XR_BITS_EXACT_OWNER_GUARD((owner_hi), (owner_lo)),                                            \
-     XR_BITS_EXACT_CONSUMER_GUARD((consumer_bit)),                                                 \
-     (kernel)((int64_t) (lhs), (int64_t) (rhs), (uint8_t) (native_type)))
-
-#define XR_BITS_NOT_OWNER_GUARD(owner_hi, owner_lo)                                                \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_bits_not                                             \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BITS_NOT_HI &&                    \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BITS_NOT_LO)                      \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITS_NOT_CONSUMER_GUARD(consumer_bit)                                                  \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_bits_not                                \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_BITS_NOT_CONSUMERS & (uint32_t) (consumer_bit)) != 0)     \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITS_NOT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, value)                           \
-    (XR_BITS_NOT_OWNER_GUARD((owner_hi), (owner_lo)),                                              \
-     XR_BITS_NOT_CONSUMER_GUARD((consumer_bit)), xr_bits_not_i64((int64_t) (value)))
-
-#define XR_BITWISE_BINARY_OWNER_GUARD(owner_hi, owner_lo)                                         \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_bitwise_binary                                      \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BITWISE_BINARY_HI &&              \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BITWISE_BINARY_LO)                \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITWISE_BINARY_CONSUMER_GUARD(consumer_bit)                                            \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_bitwise_binary                          \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_BITWISE_BINARY_CONSUMERS &                                \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_BITWISE_BINARY_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kind, lhs, rhs)            \
-    (XR_BITWISE_BINARY_OWNER_GUARD((owner_hi), (owner_lo)),                                       \
-     XR_BITWISE_BINARY_CONSUMER_GUARD((consumer_bit)),                                            \
-     xr_bitwise_binary_i64((XrBitwiseBinaryKind) (kind), (int64_t) (lhs), (int64_t) (rhs)))
-
-#define XR_SHIFT_OWNER_GUARD(owner_hi, owner_lo)                                                   \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_shift                                                \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_SHIFT_HI &&                       \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_SHIFT_LO)                         \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_SHIFT_CONSUMER_GUARD(consumer_bit)                                                     \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_shift                                   \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_SHIFT_CONSUMERS & (uint32_t) (consumer_bit)) != 0)        \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_SHIFT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kind, value, count)                 \
-    (XR_SHIFT_OWNER_GUARD((owner_hi), (owner_lo)),                                                 \
-     XR_SHIFT_CONSUMER_GUARD((consumer_bit)),                                                      \
-     xr_shift_i64((XrShiftKind) (kind), (int64_t) (value), (int64_t) (count)))
 
 #endif  // XRAY_SHARED_XR_BITS_CORE_H

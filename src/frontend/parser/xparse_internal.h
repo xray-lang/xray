@@ -153,7 +153,6 @@ XR_FUNC void xr_parser_consume(Parser *parser, XrTokenType type, const char *mes
 XR_FUNC int xr_parser_match_arrow(Parser *parser, bool value_arrow);
 XR_FUNC bool xr_parser_check_value_arrow(Parser *parser);
 XR_FUNC void xr_parser_arrow_error(Parser *parser, Token *token, bool value_arrow);
-XR_FUNC void xr_parser_observe_arrow(Parser *parser, const Token *token, bool value_arrow);
 
 // Soft-keyword helpers: TK_NAME tokens whose lexeme equals the given string.
 XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);

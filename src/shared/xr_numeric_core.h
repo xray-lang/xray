@@ -12,7 +12,6 @@
 #define XR_NUMERIC_CORE_H
 
 #include "../base/xconstants.h"
-#include "xr_semantic_owner_ids_gen.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -47,37 +46,6 @@ static inline XrNumericNegResult xr_numeric_neg_eval(XrNumericNegKind kind, int6
     }
     return result;
 }
-
-#define XR_NUMERIC_NEG_OWNER_GUARD(owner_hi, owner_lo)                                            \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_numeric_neg                                          \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_HI &&                 \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_LO)                   \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_NUMERIC_NEG_CONSUMER_GUARD(consumer_bit)                                               \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_numeric_neg                             \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_CONSUMERS & (uint32_t) (consumer_bit)) != 0) \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_NUMERIC_NEG_KIND_GUARD(kind)                                                           \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int kind_must_be_numeric_neg_i64_or_f64                                         \
-            : (((kind) == XR_NUMERIC_NEG_I64 || (kind) == XR_NUMERIC_NEG_F64) ? 1 : -1);         \
-    }))
-
-#define XR_NUMERIC_NEG_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kind, i64, f64)              \
-    (XR_NUMERIC_NEG_OWNER_GUARD((owner_hi), (owner_lo)),                                           \
-     XR_NUMERIC_NEG_CONSUMER_GUARD((consumer_bit)),                                                \
-     XR_NUMERIC_NEG_KIND_GUARD((kind)),                                                            \
-     xr_numeric_neg_eval((XrNumericNegKind) (kind), (int64_t) (i64), (double) (f64)))
 
 static inline uint64_t xr_numeric_core_i64_abs_magnitude(int64_t value) {
     if (value >= 0)

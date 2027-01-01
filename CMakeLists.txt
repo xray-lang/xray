@@ -282,24 +282,16 @@ configure_file(
 include_directories("${CMAKE_BINARY_DIR}/include")
 
 # ============================================================================
-# Semantic Owner Generation (Python xisagen: .def → generated header)
+# Generated sources
 # ============================================================================
-# The checked-in header is regenerated when its definitions change, and is
-# rewritten only when its bytes differ.
+# The checked-in files are regenerated when their definitions change, and are
+# rewritten only when their bytes differ.
 
-set(XISAGEN ${CMAKE_SOURCE_DIR}/tools/xisagen/xisagen.py)
-set(CORESPECGEN ${CMAKE_SOURCE_DIR}/tools/corespecgen/corespecgen.py)
 set(TARGETQUERYGEN ${CMAKE_SOURCE_DIR}/tools/targetquerygen/targetquerygen.py)
 set(STDLIBGEN ${CMAKE_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py)
 set(GEN_STDLIB_TYPES ${CMAKE_SOURCE_DIR}/scripts/gen_stdlib_types.py)
 file(GLOB XRAY_STDLIB_DEF_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/defs/*.def")
 file(GLOB_RECURSE XRAY_STDLIB_METADATA_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/*/*.xr")
-add_custom_command(OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_gen.h
-    COMMAND ${XRAY_PYTHON} ${XISAGEN} semantic-ops
-        ${CMAKE_SOURCE_DIR}/xisa/xi/ops.def ${CMAKE_SOURCE_DIR}
-    DEPENDS ${XISAGEN} ${CMAKE_SOURCE_DIR}/xisa/xi/ops.def
-    COMMENT "Projecting shared semantic owner identifiers")
-add_custom_target(gen-semantic-owners DEPENDS ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_gen.h)
 set(XRAY_GEN_STDLIB_METADATA_DEPS
     ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib_generated.inc.c)
 add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
@@ -338,30 +330,6 @@ add_custom_target(gen-native-type-defs DEPENDS
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_operations_gen.h
     ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
     ${CMAKE_SOURCE_DIR}/src/vm/register/xrbc_native_entries.inc.c)
-# CoreSpec is the target-neutral semantic registry introduced by Task 295.
-# Checked-in projections make reviews explicit; this build edge only verifies
-# that the registry, KAT oracle and C metadata are an exact deterministic set.
-set(XRAY_CORE_SPEC_CHECK_STAMP
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/checks/core-spec.check.stamp")
-add_custom_command(
-    OUTPUT ${XRAY_CORE_SPEC_CHECK_STAMP}
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-            "${CMAKE_CURRENT_BINARY_DIR}/generated/checks"
-    COMMAND ${XRAY_PYTHON} ${CORESPECGEN}
-            --root ${CMAKE_SOURCE_DIR}
-            --check
-    COMMAND ${CMAKE_COMMAND} -E touch ${XRAY_CORE_SPEC_CHECK_STAMP}
-    DEPENDS ${CORESPECGEN}
-            ${CMAKE_SOURCE_DIR}/xisa/core/schema.json
-            ${CMAKE_SOURCE_DIR}/xisa/core/registry.json
-            ${CMAKE_SOURCE_DIR}/xisa/core/kats.json
-            ${CMAKE_SOURCE_DIR}/src/core/xr_core_spec_gen.h
-            ${CMAKE_SOURCE_DIR}/src/core/xr_core_spec_gen.c
-    COMMENT "corespecgen: verifying canonical CoreSpec projections"
-    VERBATIM
-)
-add_custom_target(gen-core-spec DEPENDS ${XRAY_CORE_SPEC_CHECK_STAMP})
-
 # Compiler-facing TargetOs/TargetArch/TargetAbi/TargetEndian declarations and
 # the lightweight runtime ABI values are two projections of one registry.
 # This read-only edge rejects either stale projection before compilation.
@@ -565,7 +533,6 @@ option(XR_STDLIB_FULL       "Full stdlib (ignores group options below)" ON)
 option(XR_STDLIB_FILESYSTEM "Filesystem modules (io, os)" ON)
 option(XR_STDLIB_NET        "Network modules (net, http, http2, cluster)" ON)
 option(XR_STDLIB_DATA       "Data format modules (csv, toml, yaml, xml)" ON)
-option(XR_STDLIB_COMPRESS  "Compression standard-library module" ON)
 option(XR_STDLIB_WS        "WebSocket standard-library module" ON)
 
 # AddressSanitizer configuration

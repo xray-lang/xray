@@ -9,7 +9,6 @@
 #ifndef XR_NUMERIC_CONVERSION_CORE_H
 #define XR_NUMERIC_CONVERSION_CORE_H
 
-#include "xr_semantic_owner_ids_gen.h"
 #include "xr_native_type_core.h"
 #include "xr_integer_conversion_core.h"
 #include <stdbool.h>
@@ -351,30 +350,6 @@ static inline int64_t xr_numeric_widen_u32(int64_t value) {
 static inline double xr_numeric_widen_f32(double value) {
     return xr_numeric_f64_to_f32(value);
 }
-
-#define XR_NUMERIC_WIDTH_OWNER_GUARD(owner_hi, owner_lo)                                          \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_numeric_conversion                                  \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_NUMERIC_CONVERSION_HI &&         \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_NUMERIC_CONVERSION_LO)           \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_NUMERIC_WIDTH_CONSUMER_GUARD(consumer_bit)                                             \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_numeric_conversion                     \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                 \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&           \
-                (XR_SEM_OWNER_ID_SHARED_NUMERIC_CONVERSION_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                 \
-                   ? 1                                                                            \
-                   : -1);                                                                         \
-    }))
-
-#define XR_NUMERIC_WIDTH_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kernel, value)             \
-    (XR_NUMERIC_WIDTH_OWNER_GUARD((owner_hi), (owner_lo)),                                        \
-     XR_NUMERIC_WIDTH_CONSUMER_GUARD((consumer_bit)), (kernel)(value))
 
 static inline double xr_numeric_float_convert(double source, uint8_t target_rep) {
     return target_rep == XR_NATIVE_F32 ? xr_numeric_f64_to_f32(source) : source;

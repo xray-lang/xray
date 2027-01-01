@@ -1015,7 +1015,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                 return NULL;
             }
             if (xr_parser_check(parser, TK_ARROW)) {
-                xr_parser_observe_arrow(parser, &parser->current, false);
                 do {
                     xr_parser_error(parser,
                                 "function types are written `fn(...) -> R` (add the `fn` prefix)");
@@ -1088,7 +1087,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                 return NULL;
             }
             if (xr_parser_check(parser, TK_ARROW)) {
-                xr_parser_observe_arrow(parser, &parser->current, false);
             do {
                 xr_parser_error(parser,
                             "function types are written `fn(...) -> R` (add the `fn` prefix)");

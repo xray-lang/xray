@@ -13,7 +13,6 @@
 
 #include "xr_byte_slice_scalar_core.h"
 #include "xr_elem_type.h"
-#include "xr_semantic_owner_ids_gen.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -42,30 +41,6 @@ typedef struct XrByteArrayRepeatResult {
     int64_t new_length;
     bool changed;
 } XrByteArrayRepeatResult;
-
-#define XR_BYTE_ARRAY_REPEAT_OWNER_GUARD(owner_hi, owner_lo)                                    \
-    ((void) sizeof(struct {                                                                       \
-        unsigned int owner_id_must_be_shared_byte_array_repeat                                  \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_REPEAT_HI &&          \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_REPEAT_LO)             \
-                   ? 1                                                                           \
-                   : -1);                                                                        \
-    }))
-
-#define XR_BYTE_ARRAY_REPEAT_CONSUMER_GUARD(consumer_bit)                                       \
-    ((void) sizeof(struct {                                                                       \
-        unsigned int consumer_must_be_declared_for_shared_byte_array_repeat                     \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&          \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_REPEAT_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                \
-                   ? 1                                                                           \
-                   : -1);                                                                        \
-    }))
-
-#define XR_BYTE_ARRAY_REPEAT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)           \
-    (XR_BYTE_ARRAY_REPEAT_OWNER_GUARD((owner_hi), (owner_lo)),                                   \
-     XR_BYTE_ARRAY_REPEAT_CONSUMER_GUARD((consumer_bit)), (expression))
 
 static inline XrByteArrayRepeatResult xr_byte_array_repeat_tail_core(
     XrByteArrayRepeatView *view, int64_t distance, int64_t count,

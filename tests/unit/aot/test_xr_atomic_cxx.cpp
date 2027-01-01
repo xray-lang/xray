@@ -1,6 +1,5 @@
 /* C++11 compile-and-run contract for the C-layout AOT atomic bridge. */
 
-#include "shared/xr_array_abi.h"
 #include "shared/xr_obj_header.h"
 #include "shared/xr_sync_core.h"
 

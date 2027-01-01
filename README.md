@@ -32,7 +32,6 @@ Xray is designed for scripts, services, and command-line programs that benefit f
 - **Structured error handling** — typed enum errors use the value-return `throw` / `try` / `catch` channel; runtime faults are fatal panics that report their code and end the process; `defer` provides deterministic cleanup.
 - **Two execution paths** — scripts run on the register VM, and `xray build` translates the same checked program to C and compiles it with the C compiler of the host.
 - **Integrated tooling** — `xray` contains a checker, a formatter, a test runner, a dependency report, an MCP server, and a probe of the C toolchain.
-- **C embedding API** — [`include/xray_vm.h`](include/xray_vm.h) exposes the VM API for host applications.
 
 ## Install and Try Xray
 

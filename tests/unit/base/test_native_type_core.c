@@ -71,16 +71,10 @@ TEST(target_layout_query_owner_covers_width_and_failure_edges) {
     ASSERT_TRUE(xr_target_data_layout_init_ilp32(&ilp32));
     ASSERT_TRUE(xr_target_data_layout_init_lp64(&lp64));
 
-    XrTargetLayoutQueryResult result = XR_TARGET_LAYOUT_QUERY_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_TARGET_LAYOUT_QUERY_HI,
-        XR_SEM_OWNER_ID_SHARED_TARGET_LAYOUT_QUERY_LO, XR_SEM_CONSUMER_VM,
-        xr_target_layout_query_core(XR_TARGET_LAYOUT_QUERY_SIZE, &ilp32, XR_NATIVE_USIZE));
+    XrTargetLayoutQueryResult result = xr_target_layout_query_core(XR_TARGET_LAYOUT_QUERY_SIZE, &ilp32, XR_NATIVE_USIZE);
     ASSERT_EQ_INT(result.status, XR_TARGET_LAYOUT_QUERY_OK);
     ASSERT_EQ_INT(result.value, 4);
-    result = XR_TARGET_LAYOUT_QUERY_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_TARGET_LAYOUT_QUERY_HI,
-        XR_SEM_OWNER_ID_SHARED_TARGET_LAYOUT_QUERY_LO, XR_SEM_CONSUMER_CGEN,
-        xr_target_layout_query_core(XR_TARGET_LAYOUT_QUERY_ALIGN, &lp64, XR_NATIVE_ISIZE));
+    result = xr_target_layout_query_core(XR_TARGET_LAYOUT_QUERY_ALIGN, &lp64, XR_NATIVE_ISIZE);
     ASSERT_EQ_INT(result.status, XR_TARGET_LAYOUT_QUERY_OK);
     ASSERT_EQ_INT(result.value, 8);
 

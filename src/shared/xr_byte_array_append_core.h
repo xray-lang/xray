@@ -12,7 +12,6 @@
 #define XR_BYTE_ARRAY_APPEND_CORE_H
 
 #include "xr_elem_type.h"
-#include "xr_semantic_owner_ids_gen.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -43,30 +42,6 @@ typedef struct XrByteArrayAppendResult {
     int64_t new_length;
     bool changed;
 } XrByteArrayAppendResult;
-
-#define XR_BYTE_ARRAY_APPEND_OWNER_GUARD(owner_hi, owner_lo)                                    \
-    ((void) sizeof(struct {                                                                       \
-        unsigned int owner_id_must_be_shared_byte_array_append                                  \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_APPEND_HI &&          \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_APPEND_LO)             \
-                   ? 1                                                                           \
-                   : -1);                                                                        \
-    }))
-
-#define XR_BYTE_ARRAY_APPEND_CONSUMER_GUARD(consumer_bit)                                       \
-    ((void) sizeof(struct {                                                                       \
-        unsigned int consumer_must_be_declared_for_shared_byte_array_append                     \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&          \
-                (XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_APPEND_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                \
-                   ? 1                                                                           \
-                   : -1);                                                                        \
-    }))
-
-#define XR_BYTE_ARRAY_APPEND_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, expression)           \
-    (XR_BYTE_ARRAY_APPEND_OWNER_GUARD((owner_hi), (owner_lo)),                                   \
-     XR_BYTE_ARRAY_APPEND_CONSUMER_GUARD((consumer_bit)), (expression))
 
 static inline XrByteArrayAppendResult xr_byte_array_append_core(
     XrByteArrayAppendView *dst, const void *src_data, int64_t src_length, uint8_t src_elem_type,

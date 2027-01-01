@@ -11,7 +11,6 @@
 #ifndef XR_INT_ARITH_CORE_H
 #define XR_INT_ARITH_CORE_H
 
-#include "xr_semantic_owner_ids_gen.h"
 #include "xr_integer_division_core.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,29 +44,6 @@ static inline int64_t xr_i64_mul_wrap(int64_t a, int64_t b) {
  * once, here; every consumer reaches them through XR_INT_WRAP_OWNER_APPLY and
  * names both the owner ID and its own consumer bit, so a second implementation
  * or an undeclared consumer fails to compile rather than diverging quietly. */
-#define XR_INT_WRAP_OWNER_GUARD(owner_hi, owner_lo)                                                \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_primitive_integer_wrapping                                   \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_PRIMITIVE_INTEGER_WRAPPING_HI &&          \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_PRIMITIVE_INTEGER_WRAPPING_LO)            \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_WRAP_CONSUMER_GUARD(consumer_bit)                                                   \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_primitive_integer_wrapping                      \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                  \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&            \
-                (XR_SEM_OWNER_ID_PRIMITIVE_INTEGER_WRAPPING_CONSUMERS &                            \
-                 (uint32_t) (consumer_bit)) != 0)                                                  \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_WRAP_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kernel, lhs, rhs)                \
-    (XR_INT_WRAP_OWNER_GUARD((owner_hi), (owner_lo)), XR_INT_WRAP_CONSUMER_GUARD((consumer_bit)),  \
-     (kernel) ((int64_t) (lhs), (int64_t) (rhs)))
 
 /* High half of a full-width unsigned 64 x 64 product.  This is the semantic
  * truth shared by VM and AOT for uint64.mulHigh().  Native AOT compilers lower
@@ -200,69 +176,6 @@ static inline XrIntDivModResult xr_int_div_mod_eval(XrIntDivModKind kind, XrIntD
     result.value = xr_int_div_mod_apply(kind, proof, a, b);
     return result;
 }
-
-#define XR_INT_DIV_MOD_OWNER_GUARD(owner_hi, owner_lo)                                             \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int owner_id_must_be_shared_int_div_mod                                           \
-            : (((uint64_t) (owner_hi) == XR_SEM_OWNER_ID_SHARED_INT_DIV_MOD_HI &&                  \
-                (uint64_t) (owner_lo) == XR_SEM_OWNER_ID_SHARED_INT_DIV_MOD_LO)                    \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_DIV_MOD_CONSUMER_GUARD(consumer_bit)                                                \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int consumer_must_be_declared_for_shared_int_div_mod                              \
-            : (((uint32_t) (consumer_bit) != 0 &&                                                  \
-                (((uint32_t) (consumer_bit) & ((uint32_t) (consumer_bit) - 1)) == 0) &&            \
-                (XR_SEM_OWNER_ID_SHARED_INT_DIV_MOD_CONSUMERS & (uint32_t) (consumer_bit)) != 0)   \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_DIV_MOD_KIND_GUARD(kind)                                                            \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int kind_must_be_a_declared_int_div_mod_kind                                      \
-            : (((kind) == XR_INT_DIV_MOD_DIV || (kind) == XR_INT_DIV_MOD_MOD ||                    \
-                (kind) == XR_INT_DIV_MOD_DIV_U || (kind) == XR_INT_DIV_MOD_MOD_U)                  \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_DIV_MOD_PROOF_GUARD(proof)                                                          \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int proof_must_be_a_declared_int_div_mod_proof                                    \
-            : (((proof) == XR_INT_DIV_MOD_PROOF_NONE || (proof) == XR_INT_DIV_MOD_PROOF_NONZERO || \
-                (proof) == XR_INT_DIV_MOD_PROOF_POSITIVE)                                          \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-/* A proven divisor skips the kernel's zero probe, so the proof itself must be
- * one the plan discharged. Emitting a "proven" division without a proof is a
- * compile-time failure rather than a silent unchecked divide. */
-#define XR_INT_DIV_MOD_PROVEN_GUARD(proof)                                                         \
-    ((void) sizeof(struct {                                                                        \
-        unsigned int divisor_proof_must_be_discharged                                              \
-            : (((proof) == XR_INT_DIV_MOD_PROOF_NONZERO ||                                         \
-                (proof) == XR_INT_DIV_MOD_PROOF_POSITIVE)                                          \
-                   ? 1                                                                             \
-                   : -1);                                                                          \
-    }))
-
-#define XR_INT_DIV_MOD_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, kind, proof, a, b)            \
-    (XR_INT_DIV_MOD_OWNER_GUARD((owner_hi), (owner_lo)),                                           \
-     XR_INT_DIV_MOD_CONSUMER_GUARD((consumer_bit)), XR_INT_DIV_MOD_KIND_GUARD((kind)),             \
-     XR_INT_DIV_MOD_PROOF_GUARD((proof)),                                                          \
-     xr_int_div_mod_eval((XrIntDivModKind) (kind), (XrIntDivModProof) (proof), (int64_t) (a),      \
-                         (int64_t) (b)))
-
-#define XR_INT_DIV_MOD_OWNER_APPLY_PROVEN(owner_hi, owner_lo, consumer_bit, kind, proof, a, b)     \
-    (XR_INT_DIV_MOD_OWNER_GUARD((owner_hi), (owner_lo)),                                           \
-     XR_INT_DIV_MOD_CONSUMER_GUARD((consumer_bit)), XR_INT_DIV_MOD_KIND_GUARD((kind)),             \
-     XR_INT_DIV_MOD_PROVEN_GUARD((proof)),                                                         \
-     xr_int_div_mod_apply((XrIntDivModKind) (kind), (XrIntDivModProof) (proof), (int64_t) (a),     \
-                          (int64_t) (b)))
 
 static inline bool xr_i64_checked_add(int64_t a, int64_t b, int64_t *out) {
 #if XR_HAS_BUILTIN(__builtin_add_overflow) || defined(__GNUC__) || defined(__clang__)

@@ -77,9 +77,7 @@ TEST(range_core_index_rejects_negative_indices) {
 }
 
 TEST(range_owner_apply_covers_boundaries) {
-    XrRangeCore half_open = XR_RANGE_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_RANGE_HI, XR_SEM_OWNER_ID_SHARED_RANGE_LO,
-        XR_SEM_CONSUMER_VM, INT64_MIN, INT64_MAX, false);
+    XrRangeCore half_open = xr_range_core_make_with_bound(INT64_MIN, INT64_MAX, 1, false);
     ASSERT_EQ_INT(half_open.start, INT64_MIN);
     ASSERT_EQ_INT(half_open.end, INT64_MAX);
     ASSERT_EQ_INT(half_open.step, 1);
@@ -88,9 +86,7 @@ TEST(range_owner_apply_covers_boundaries) {
     ASSERT_TRUE(xr_range_core_contains(half_open, INT64_MAX - 1));
     ASSERT_FALSE(xr_range_core_contains(half_open, INT64_MAX));
 
-    XrRangeCore inclusive = XR_RANGE_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_RANGE_HI, XR_SEM_OWNER_ID_SHARED_RANGE_LO,
-        XR_SEM_CONSUMER_AOT_HOSTED, INT64_MAX - 1, INT64_MAX, true);
+    XrRangeCore inclusive = xr_range_core_make_with_bound(INT64_MAX - 1, INT64_MAX, 1, true);
     ASSERT_EQ_INT(xr_range_core_length(inclusive), 2);
     ASSERT_TRUE(xr_range_core_contains(inclusive, INT64_MAX));
 }

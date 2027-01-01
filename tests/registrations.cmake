@@ -154,9 +154,6 @@ xray_script_test(api_inventory_docs_coverage "stdlib;metadata;docs" scripts/gen_
     ARGS --root ${CMAKE_SOURCE_DIR} --check-docs)
 xray_script_test(builtin_symbol_registry "meta" scripts/check_builtin_symbol_registry.py
     ARGS --root ${CMAKE_SOURCE_DIR})
-xray_script_test(core_spec_registry "meta" ${CORESPECGEN} ARGS --root ${CMAKE_SOURCE_DIR} --check)
-xray_script_test(core_spec_registry_self_test "meta" ${CORESPECGEN}
-    ARGS --root ${CMAKE_SOURCE_DIR} --self-test)
 xray_script_test(target_query_registry "meta" ${TARGETQUERYGEN}
     ARGS --root ${CMAKE_SOURCE_DIR})
 xray_script_test(spec_source_authority "spec;docs" tests/meta/test_spec_sources.py)

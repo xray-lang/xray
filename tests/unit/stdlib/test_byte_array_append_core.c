@@ -27,10 +27,7 @@ TEST(byte_array_append_owner_appends_external_span) {
     uint8_t bytes[6] = {1, 2, 0, 0, 0, 0};
     uint8_t source[3] = {3, 4, 5};
     XrByteArrayAppendView view = {bytes, 2, 6, XR_ELEM_U8, true, bytes};
-    XrByteArrayAppendResult result = XR_BYTE_ARRAY_APPEND_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_APPEND_HI,
-        XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_APPEND_LO, XR_SEM_CONSUMER_VM,
-        xr_byte_array_append_core(&view, source, 3, XR_ELEM_U8, source, NULL, NULL));
+    XrByteArrayAppendResult result = xr_byte_array_append_core(&view, source, 3, XR_ELEM_U8, source, NULL, NULL);
     ASSERT_EQ_INT(result.status, XR_BYTE_ARRAY_APPEND_OK);
     ASSERT(result.changed);
     ASSERT_EQ_INT(result.old_length, 2);

@@ -24,10 +24,7 @@ TEST(byte_array_repeat_owner_grows_and_repeats_overlap) {
     uint8_t bytes[9] = {65, 66, 67, 0, 0, 0, 0, 0, 0};
     TestRepeatStorage storage = {bytes, 9, 0, false};
     XrByteArrayRepeatView view = {bytes, 3, 3, XR_ELEM_U8, true};
-    XrByteArrayRepeatResult result = XR_BYTE_ARRAY_REPEAT_OWNER_APPLY(
-        XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_REPEAT_HI,
-        XR_SEM_OWNER_ID_SHARED_BYTE_ARRAY_REPEAT_LO, XR_SEM_CONSUMER_VM,
-        xr_byte_array_repeat_tail_core(&view, 3, 6, test_repeat_reserve, &storage));
+    XrByteArrayRepeatResult result = xr_byte_array_repeat_tail_core(&view, 3, 6, test_repeat_reserve, &storage);
     ASSERT_EQ_INT(result.status, XR_BYTE_ARRAY_REPEAT_OK);
     ASSERT(result.changed);
     ASSERT_EQ_INT(result.old_length, 3);

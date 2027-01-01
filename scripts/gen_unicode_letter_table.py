@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from gen_unicode_grapheme_tables import (
+from unicode_database import (
     CODE_POINT_COUNT, PAGE_SIZE, UNICODE_VERSION, deduplicate_pages, format_values, verify_inputs,
 )
 

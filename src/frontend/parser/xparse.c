@@ -18,7 +18,6 @@
 #include "xparse_internal.h"
 #include "../../base/xarena.h"
 #include "../../base/xchecks.h"
-#include "../../base/xlog.h"
 #include "xtype_scope.h"
 #include "xstring_pool.h"
 #include "../xdiag_fmt.h"
@@ -541,23 +540,6 @@ int xr_parser_match(Parser *parser, XrTokenType type) {
     return 1;
 }
 
-void xr_parser_observe_arrow(Parser *parser, const Token *token, bool value_arrow) {
-    if (parser->arrow_syntax_callback)
-        parser->arrow_syntax_callback(parser->arrow_syntax_data, token, value_arrow);
-}
-
-void xr_parser_set_arrow_syntax_callback(Parser *parser, XrParseArrowSyntaxFn callback, void *data) {
-    if (!parser) return;
-    parser->arrow_syntax_callback = callback;
-    parser->arrow_syntax_data = data;
-}
-
-void xr_parser_set_match_arm_syntax_callback(Parser *parser, XrParseMatchArmSyntaxFn callback, void *data) {
-    if (!parser) return;
-    parser->match_arm_syntax_callback = callback;
-    parser->match_arm_syntax_data = data;
-}
-
 bool xr_parser_check_value_arrow(Parser *parser) {
     return xr_parser_check(parser, TK_FAT_ARROW) || xr_parser_check(parser, TK_ARROW);
 }
@@ -609,7 +591,6 @@ int xr_parser_match_arrow(Parser *parser, bool value_arrow) {
         if (xr_parser_check(parser, wrong)) xr_parser_arrow_error(parser, &parser->current, value_arrow);
         return 0;
     }
-    xr_parser_observe_arrow(parser, &parser->current, value_arrow);
     xr_parser_advance(parser);
     return xr_parser_healthy(parser);
 }

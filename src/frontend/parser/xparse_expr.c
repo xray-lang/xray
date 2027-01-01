@@ -150,7 +150,6 @@ static XrArrowHeadLookahead xr_scan_arrow_head(Parser *parser) {
         while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF)) {
             XrTokenType type = parser->current.type;
             if ((type == TK_FAT_ARROW || type == TK_ARROW) && nested == 0) {
-                xr_parser_observe_arrow(parser, &parser->current, true);
                 result.has_return_type_position = true;
                 break;
             }
@@ -168,7 +167,6 @@ static XrArrowHeadLookahead xr_scan_arrow_head(Parser *parser) {
     } else {
         do {
             result.is_arrow_head = xr_parser_check_value_arrow(parser);
-            if (result.is_arrow_head) xr_parser_observe_arrow(parser, &parser->current, true);
             if (!xr_parser_healthy(parser)) return (XrArrowHeadLookahead){0};
         } while (0);
         if (result.is_arrow_head) {
@@ -815,20 +813,6 @@ static void template_arrow_error(void *data, const Token *token, bool value_arro
         xr_parser_arrow_error(map->parent, &original, value_arrow);
 }
 
-static void template_arrow_source(void *data, const Token *token, bool value_arrow) {
-    XrTemplateArrowSource *map = data;
-    Token original;
-    if (template_source_token(map, token, &original))
-        xr_parser_observe_arrow(map->parent, &original, value_arrow);
-}
-
-static void template_arm_source(void *data, const Token *token) {
-    XrTemplateArrowSource *map = data;
-    Token original;
-    if (template_source_token(map, token, &original))
-        map->parent->match_arm_syntax_callback(map->parent->match_arm_syntax_data, &original);
-}
-
 /* Columns the block form removes from each line of its text: the indentation
  * of the line that closes it. The inline form removes none. */
 static int template_margin(Parser *parser, const Token *literal) {
@@ -980,14 +964,6 @@ AstNode *xr_parse_template_string(Parser *parser) {
             };
             expr_parser.arrow_error_callback = template_arrow_error;
             expr_parser.arrow_error_data = &arrow_source;
-            if (parser->arrow_syntax_callback) {
-                expr_parser.arrow_syntax_callback = template_arrow_source;
-                expr_parser.arrow_syntax_data = &arrow_source;
-            }
-            if (parser->match_arm_syntax_callback) {
-                expr_parser.match_arm_syntax_callback = template_arm_source;
-                expr_parser.match_arm_syntax_data = &arrow_source;
-            }
             if (xr_compile_state_zero(parser->state, &expr_parser.current, sizeof(Token)) != XR_COMPILE_RESOURCE_OK ||
                 xr_compile_state_zero(parser->state, &expr_parser.previous, sizeof(Token)) != XR_COMPILE_RESOURCE_OK) return NULL;
 
@@ -1302,7 +1278,6 @@ AstNode *xr_parse_bare_lambda(Parser *parser, AstNode *parameter) {
         xr_parser_arrow_error(parser, &parser->previous, true);
         return NULL;
     }
-    xr_parser_observe_arrow(parser, &parser->previous, true);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!parameter || parameter->type != AST_VARIABLE) {
         do {

@@ -15,10 +15,10 @@
 #include "../test_framework.h"
 #include "base/xmalloc.h"
 #include "os/os_fs.h"
-#include "os/os_temp.h"
 #include "os/os_time.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(XR_OS_WINDOWS)
@@ -38,6 +38,20 @@ static char test_root[XR_PATH_MAX];
 static bool test_path(char *out, size_t out_size, const char *name) {
     int written = snprintf(out, out_size, "%s/%s", test_root, name);
     return written >= 0 && (size_t) written < out_size;
+}
+
+static bool create_test_root(void) {
+#if defined(XR_OS_WINDOWS)
+    /* GetTempFileName makes a file of a free name; the directory takes its place. */
+    char base[MAX_PATH + 1];
+    DWORD length = GetTempPathA(sizeof(base), base);
+    return length && length < sizeof(base) && GetTempFileNameA(base, "xrf", 0, test_root) &&
+        DeleteFileA(test_root) && CreateDirectoryA(test_root, NULL);
+#else
+    const char *base = getenv("TMPDIR");
+    int length = snprintf(test_root, sizeof(test_root), "%s/xray-fs-atomic-XXXXXX", base && base[0] ? base : "/tmp");
+    return length > 0 && (size_t) length < sizeof(test_root) && mkdtemp(test_root);
+#endif
 }
 
 static bool create_file_symlink(const char *link_path, const char *target_path) {
@@ -103,7 +117,7 @@ static bool fs_query(XrOsIoStatus (*query)(const XrOsIoPolicy *, const char *, b
 
 TEST(fs_private_root) {
     fs_policy = xr_os_io_system_policy();
-    ASSERT_EQ_INT(xr_temp_dir_create("xray-fs-atomic", test_root, sizeof(test_root)), 0);
+    ASSERT_TRUE(create_test_root());
     ASSERT_TRUE(fs_query(xr_os_io_is_dir, test_root));
 }
 

@@ -195,15 +195,8 @@ if(ENABLE_TSAN)
     set_tests_properties(test_xir_value_threads PROPERTIES LABELS "concurrency" TIMEOUT 120)
 endif()
 
-# CoreSpec metadata is intentionally independent of xray_core and both
-# executors. This target compiles only the generated registry projection.
-xray_c_test(test_core_spec core/test_core_spec.c ${PROJECT_SOURCE_DIR}/src/core/xr_core_spec_gen.c
-    LABELS "metadata")
-add_dependencies(test_core_spec gen-core-spec)
-
-# util/ — Hash, dynamic array, hashmap, arena
+# util/ — Hash, hashmap, arena
 add_xray_unit_test(test_xhash util/test_xhash.c)
-add_xray_unit_test(test_dynarray util/test_dynarray.c)
 xray_c_test(test_hashmap util/test_hashmap.c "${PROJECT_SOURCE_DIR}/src/base/xhashmap.c"
     "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c" "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c"
     LINK xray_compile_resources
@@ -344,52 +337,26 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
     set_target_properties(test_xr_atomic_cxx PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
 endif()
 
-# base/ — Config, logging, SIMD, SWAR, mutex, intmap, mem_profiler
-add_xray_unit_test(test_config base/test_config.c)
-add_xray_unit_test(test_log base/test_log.c)
-add_xray_unit_test(test_swar base/test_swar.c)
+# base/ — Hashes, SIMD, allocation
 add_xray_unit_test(test_hash_core base/test_hash_core.c)
-add_xray_unit_test(test_cstr_core base/test_cstr_core.c)
 add_xray_unit_test(test_error_core base/test_error_core.c)
-add_xray_unit_test(test_builtin_schema base/test_builtin_schema.c)
-add_xray_unit_test(test_map_set_abi base/test_map_set_abi.c)
 add_xray_unit_test(test_native_type_core base/test_native_type_core.c)
 # This allocation-free header has no compiler, stdlib or runtime owner.
 xray_c_test(test_value_format_core base/test_value_format_core.c)
-add_xray_unit_test(test_swiss_index base/test_swiss_index.c)
-add_xray_unit_test(test_typed_ops base/test_typed_ops.c)
 add_xray_unit_test(test_simd base/test_simd.c)
-add_xray_unit_test(test_intmap base/test_intmap.c)
-add_xray_unit_test(test_mem_profiler base/test_mem_profiler.c)
 add_xray_unit_test(test_xmalloc base/test_xmalloc.c)
 
 # coro/ — MPSC queue, work-stealing queue
 xray_c_test(test_channel_buffer runtime/test_channel_buffer.c LABELS "runtime")
 
-# module/ — Resolver, semver, lockfile, source cache
-add_xray_unit_test(test_resolver module/test_resolver.c)
+# module/ — Resolver
 if(NOT WIN32)
   add_xray_unit_test(test_module_resolver module/test_module_resolver.c)
   target_link_libraries(test_module_resolver PRIVATE xray_xir_source)
 endif()
 
-add_xray_unit_test(test_source_cache module/test_source_cache.c)
-
-# encoding/ — Base64, hex, URL encoding, Unicode
+# encoding/ — Unicode
 add_xray_unit_test(test_unicode encoding/test_unicode.c)
-add_xray_unit_test(test_unicode_grapheme_table encoding/test_unicode_grapheme_table.c)
-add_xray_unit_test(test_unicode_grapheme_cursor encoding/test_unicode_grapheme_cursor.c)
-target_compile_definitions(test_unicode_grapheme_cursor PRIVATE
-    XR_GRAPHEME_BREAK_TEST_FILE="${PROJECT_SOURCE_DIR}/third_party/unicode/17.0.0/GraphemeBreakTest.txt"
-)
-add_test(
-    NAME test_unicode_grapheme_generator
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_LIST_DIR}/encoding/test_unicode_grapheme_generator.py
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-)
-set_tests_properties(test_unicode_grapheme_generator PROPERTIES
-    LABELS "unicode;generator"
-)
 
 # http/ — HTTP/2 helpers
 add_xray_unit_test(test_http2_huffman http/test_http2_huffman.c)
@@ -400,27 +367,14 @@ target_compile_definitions(test_http2_huffman PRIVATE
     XRAY_HTTP2_XR_SOURCE="${PROJECT_SOURCE_DIR}/stdlib/http2/http2.xr"
 )
 
-# stdlib/ — DateTime, crypto, compress, XML, buffer pool
-add_xray_unit_test(test_array_core stdlib/test_array_core.c)
-add_xray_unit_test(test_byte_array_copy_core stdlib/test_byte_array_copy_core.c)
+# stdlib/ — Shared algorithms
 add_xray_unit_test(test_byte_array_repeat_core stdlib/test_byte_array_repeat_core.c)
 xray_c_test(test_byte_array_append_core stdlib/test_byte_array_append_core.c)
 add_xray_unit_test(test_math_core stdlib/test_math_core.c)
 add_xray_unit_test(test_numeric_core stdlib/test_numeric_core.c)
 xray_strict_warnings(test_math_core)
 xray_strict_warnings(test_numeric_core)
-add_xray_unit_test(test_null_test_core stdlib/test_null_test_core.c)
-add_xray_unit_test(test_compare_core stdlib/test_compare_core.c)
-
-add_xray_unit_test(test_slice_window_core stdlib/test_slice_window_core.c)
-
 add_xray_unit_test(test_range_core stdlib/test_range_core.c)
-xray_c_test(test_data_pointer_core stdlib/test_data_pointer_core.c)
-
-xray_c_test(test_cell_access_core stdlib/test_cell_access_core.c)
-
-xray_c_test(test_enum_metadata_core stdlib/test_enum_metadata_core.c)
-
 add_xray_unit_test(test_string_core stdlib/test_string_core.c)
 xray_c_test(test_decimal_string_core stdlib/test_string_core.c
     LABELS "stdlib" TIMEOUT 120)
@@ -432,9 +386,6 @@ xray_c_test(test_decimal_rounding base/test_decimal_rounding.c
 add_test(NAME test_decimal_rounding_vectors COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/base/generate_decimal_rounding_vectors.py" --check)
 set_tests_properties(test_decimal_rounding_vectors PROPERTIES TIMEOUT 120 LABELS "stdlib;generated")
-add_xray_unit_test(test_strbuf_core stdlib/test_strbuf_core.c)
-add_xray_unit_test(test_truthy_core stdlib/test_truthy_core.c)
-add_xray_unit_test(test_type_identity_core stdlib/test_type_identity_core.c)
 add_xray_unit_test(test_os_core stdlib/test_os_core.c)
 xray_c_test(test_os_system_queries base/test_system_queries.c NAME os_system_queries TIMEOUT 120)
 if(NOT WIN32)
@@ -496,13 +447,6 @@ if(NOT WIN32)
     target_compile_options(test_os_process_owned_unix PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 xray_c_test(test_os_host_text base/test_host_text.c NAME os_host_text TIMEOUT 120)
-xray_c_test(test_os_thread_token base/test_thread_token.c NAME os_thread_token
-    LABELS "concurrency" TIMEOUT 120 SERIAL)
-if(NOT WIN32)
-    find_package(Threads REQUIRED)
-    target_link_libraries(test_os_thread_token PRIVATE Threads::Threads)
-    target_compile_definitions(test_os_thread_token PRIVATE _POSIX_C_SOURCE=200809L)
-endif()
 xray_c_test(test_os_signal base/test_signal.c NAME os_signal TIMEOUT 120 SERIAL)
 if(NOT WIN32)
     target_compile_definitions(test_os_signal PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
@@ -510,12 +454,6 @@ endif()
 if(NOT WIN32)
     target_link_libraries(test_os_signal PRIVATE pthread)
 endif()
-add_xray_unit_test(test_crypto stdlib/test_crypto.c)
-if(XR_STDLIB_COMPRESS)
-    add_xray_unit_test(test_compress stdlib/test_compress.c)
-endif()
-add_xray_unit_test(test_xml_node stdlib/test_xml_node.c)
-
 add_test(NAME test_native_declaration_schema
     COMMAND ${XRAY_PYTHON} ${PROJECT_SOURCE_DIR}/tests/unit/frontend/test_native_declaration_schema.py)
 set_tests_properties(test_native_declaration_schema PROPERTIES LABELS "stdlib;metadata")

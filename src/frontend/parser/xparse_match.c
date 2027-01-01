@@ -563,8 +563,6 @@ static AstNode *parse_match_arm(Parser *parser) {
         return NULL;
     }
 
-    if (parser->match_arm_syntax_callback && !xr_parser_check(parser, TK_COMMA))
-        parser->match_arm_syntax_callback(parser->match_arm_syntax_data, &parser->previous);
     return xr_parser_place_node(xr_ast_match_arm(parser->compiler_session, pattern, guard, body, start.line), &start);
 }
 
