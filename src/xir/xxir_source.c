@@ -173,7 +173,7 @@ typedef struct SourceExpression {
 typedef enum SourceLent {
     SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE,
     SOURCE_LENT_TURN, /* A capture only: the variable of a `for` head, which each turn changes. */
-    SOURCE_LENT_MOVED /* A capture only: a variable that some `move` empties. */
+    SOURCE_LENT_MOVED /* A capture only: a name whose value some `move` gives away. */
 } SourceLent;
 /* The object that a method value takes along. The method does not know it, so
  * the instruction that makes the value tells what it is. */
@@ -3761,13 +3761,12 @@ static bool capture_bind(SourceCaptureScan *scan, const char *name, SourceNode *
     return true;
 }
 /* What keeps a closure from taking the variable that PLACE names along,
- * whatever its value is. A closure has its own value of a constant. */
+ * whatever its value is. */
 static SourceLent source_variable_lent(const SourceContext *ctx, const SourceNode *place) {
     if (!source_is(place, XR_HIR_NODE_REFERENCE) || !place->row.data) return SOURCE_LENT_NOT;
     const XrHirDefinition *name = &ctx->tree->view.definitions[place->row.data - 1];
-    if (name->kind != XR_HIR_DEF_BINDING || !(name->flags & XR_HIR_DEF_MUTABLE)) return SOURCE_LENT_NOT;
-    return name->flags & XR_HIR_DEF_LOOP_HEAD ? SOURCE_LENT_TURN :
-        name->flags & XR_HIR_DEF_MOVED ? SOURCE_LENT_MOVED : SOURCE_LENT_NOT;
+    return name->kind == XR_HIR_DEF_BINDING && name->flags & XR_HIR_DEF_LOOP_HEAD && name->flags & XR_HIR_DEF_MUTABLE ?
+        SOURCE_LENT_TURN : name->flags & XR_HIR_DEF_MOVED ? SOURCE_LENT_MOVED : SOURCE_LENT_NOT;
 }
 static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *node) {
     SourceContext *ctx = scan->ctx;

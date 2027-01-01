@@ -15,7 +15,7 @@ typedef enum XrXirEscapeCapture {
     XR_XIR_ESCAPE_CAPTURE_FREE, /* the closure can have a copy of it */
     XR_XIR_ESCAPE_CAPTURE_LENT, /* it belongs to a caller of the function around the closure */
     XR_XIR_ESCAPE_CAPTURE_ONCE, /* nothing says that there may be two of it */
-    XR_XIR_ESCAPE_CAPTURE_MOVED, /* a variable that the function around the closure empties with `move` */
+    XR_XIR_ESCAPE_CAPTURE_MOVED, /* a name whose value the function around the closure gives away */
     XR_XIR_ESCAPE_CAPTURE_TURN   /* the head of a `for` declares it and the next turn changes it */
 } XrXirEscapeCapture;
 /* The object that a method value takes along as its first capture. The same

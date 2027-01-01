@@ -1,0 +1,12 @@
+// The function owns its parameter, and gives it away as well.
+class Box {
+    v: i64
+    init(v: i64) { this.v = v }
+}
+fn take(box: move Box) -> i64 { return box.v }
+fn reader(box: move Box) -> fn() -> i64 {
+    fn read() -> i64 { return box.v }
+    print(take(move box))
+    return read
+}
+print(reader(Box(1))())

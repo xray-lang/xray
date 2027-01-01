@@ -1,0 +1,51 @@
+// A value can be given away once no function that uses it runs any more.
+move struct Ticket { id: i64 }
+
+fn take(ticket: move Ticket) -> i64 { return ticket.id }
+fn eat(items: move Array<i64>) -> i64 { items.push(0); return len(items) }
+fn twice(read: fn() -> i64) -> Array<i64> { return [read(), read()] }
+
+fn called_before() -> i64 {
+    const ticket = Ticket{id: 7}
+    fn id() -> i64 { return ticket.id }
+    const seen = id()
+    return take(move ticket) * 10 + seen
+}
+
+// What the call gives back is no function, so it uses nothing of `items`.
+fn result_used_after() -> i64 {
+    var items = [1, 2]
+    const sizes = twice(() => len(items))
+    return eat(move items) * 100 + sizes[0] * 10 + len(sizes)
+}
+
+fn new_value_each_turn() -> i64 {
+    var sum = 0
+    for (i in 0..3) {
+        const items = [i]
+        const size = () => len(items)
+        sum += size() + eat(move items)
+    }
+    return sum
+}
+
+fn one_way_each(give: bool) -> i64 {
+    const items = [1, 2, 3]
+    const size = () => len(items)
+    if (give) { return eat(move items) }
+    return size()
+}
+
+// A started function has a value of its own.
+fn task_keeps_its_value() -> i64 {
+    const items = [1, 2, 3]
+    const task = go fn() -> i64 { return len(items) }()
+    const given = eat(move items)
+    return await task * 10 + given
+}
+
+print(called_before())
+print(result_used_after())
+print(new_value_each_turn())
+print(one_way_each(true), one_way_each(false))
+print(task_keeps_its_value())

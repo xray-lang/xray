@@ -1,0 +1,15 @@
+// The function of one turn runs in the next one.
+move struct Ticket { id: i64 }
+fn take(ticket: move Ticket) -> i64 { return ticket.id }
+fn run() -> i64 {
+    var last: fn() -> i64 = () => 1
+    var sum = 0
+    for (i in 0..3) {
+        sum += last()
+        const ticket = Ticket{id: i}
+        last = () => ticket.id
+        sum += take(move ticket)
+    }
+    return sum
+}
+print(run())

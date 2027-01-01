@@ -1,0 +1,10 @@
+// The function is called after the value that it uses was given away.
+move struct Ticket { id: i64 }
+fn take(ticket: move Ticket) -> i64 { return ticket.id }
+fn run() -> i64 {
+    const ticket = Ticket{id: 7}
+    fn id() -> i64 { return ticket.id }
+    print(take(move ticket))
+    return id()
+}
+print(run())

@@ -1,0 +1,2 @@
+--> 6:5 E0382
+cannot move 'ticket': a live closure capture still uses it at line 6

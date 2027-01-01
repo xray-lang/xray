@@ -5860,7 +5860,7 @@ print(c())      // 2
   value follow ordinary strong-reference transfers and releases, with no hidden
   keepalive rule.
 - The `var` of a C-style `for` head is one variable for all turns, so a closure that may outlive its turn cannot use it (`E0341`, §4.4).
-- Once `move` has given the value of a variable away, a closure that uses the variable can no longer run. So where a function has `move x`, a closure that uses the `var x` cannot leave that function: returning it, storing it, or passing it to an `escaping` parameter reports `E0382`. Let the closure use a `copy`, or give a `copy` away.
+- Once `move` has given the value of `x` away, a closure that uses `x` can no longer run, whether `x` is a `var`, a `const` or a `move` parameter: if it can still be called after the move, the move reports `E0382`. So where a function has `move x`, a closure that uses `x` cannot leave that function: returning it, storing it, or passing it to an `escaping` parameter reports `E0382` too. Let the closure use a `copy`, or give a `copy` away. A closure that `go` starts has a value of its own from the start, so this does not concern it.
 
 #### Closure optimization
 

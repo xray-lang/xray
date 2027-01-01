@@ -1,0 +1,9 @@
+// A constant is no different from a variable: its value was given away.
+fn take(names: move Array<string>) -> i64 { return len(names) }
+fn counter() -> fn() -> i64 {
+    const names = ["a", "b"]
+    const count = () => len(names)
+    print(take(move names))
+    return count
+}
+print(counter()())

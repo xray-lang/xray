@@ -1,0 +1,8 @@
+// One call takes the value over and runs a function that uses it.
+move struct Ticket { id: i64 }
+fn both(id: fn() -> i64, ticket: move Ticket) -> i64 { return ticket.id + id() }
+fn run() -> i64 {
+    const ticket = Ticket{id: 7}
+    return both(() => ticket.id, move ticket)
+}
+print(run())

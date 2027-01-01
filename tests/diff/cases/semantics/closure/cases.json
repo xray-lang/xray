@@ -179,6 +179,9 @@
   "loop_variable_per_round": {
     "stdout": "captured 0 13\ncaptured 1 113\ncaptured 2 213\ncallback 5\ncallback 103\ncallback 9\nwait 2\nwait 3\nwait 4\nnested 11 22\nnested 32 43\nnested 21 32\nnested 42 53\nhanded 3 12 12\nhanded 3 12 12\nstill 12 48\nhanded 5 13 13\nstill 13 52\nstill 12 48\nhanded 7 14 14\nhanded 3 12 12\nstill 12 48\nhanded 5 13 13\nstill 13 52\nstill 14 56\n"
   },
+  "moved_after_last_use": {
+    "stdout": "77\n322\n9\n4 3\n34\n"
+  },
   "nested_closure_transitive_capture": {
     "stdout": "21\n"
   },
