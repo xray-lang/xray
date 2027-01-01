@@ -1,0 +1,54 @@
+// The delimiter is neither the quote nor the escape, as a reader could not
+// tell them apart, and line breaks in quotes say nothing about the records.
+import csv
+import { CsvDelimiter, CsvDocument, CsvError } from csv
+
+fn reason(e: CsvError) -> string {
+    return match (e) {
+        CsvError.InvalidOption { message } => message,
+        CsvError.InputLimitExceeded { limit } => "more than ${limit} bytes",
+        _ => "another error",
+    }
+}
+
+fn read(text: string, delimiter: rune, quote: rune, escape: rune) {
+    try {
+        print(csv.parse(text, delimiter: CsvDelimiter.Exact { delimiter: delimiter }, quoteChar: quote, escapeChar: escape).rows)
+    } catch (e: CsvError) { print(reason(e)) }
+}
+read("a;b\n", ';', '"', '\\')
+read("a\\b\n", '\\', '"', '\\')
+read("a,b\n", ',', ',', '"')
+
+const document = CsvDocument()
+document.rows = [["\\", "\""]]
+try { print(csv.stringify(document, delimiter: '\\', escapeChar: '\\')) } catch (e: CsvError) { print(reason(e)) }
+try { print(csv.stringify(document, delimiter: ';', escapeChar: '\\').trim()) } catch (e: CsvError) { print(reason(e)) }
+
+// A detected delimiter is another character too, also in a text without any.
+fn detect(text: string, quote: rune, escape: rune) {
+    const report = try! csv.parseReport(text, delimiter: CsvDelimiter.Auto, quoteChar: quote, escapeChar: escape)
+    print("${report.delimiter}" == "\t" ? "tab" : "${report.delimiter}", report.document.rows)
+}
+detect("abc\n", '"', '"')
+detect("abc\n", '"', ',')
+detect("abc\n", ',', '\t')
+detect("a,b;c\nd,e;f\n", '"', ',')
+
+fn ends(text: string) {
+    const report = try! csv.parseReport(text)
+    print("'" + report.linebreak.replaceAll("\r", "CR").replaceAll("\n", "LF") + "'", len(report.document.rows))
+}
+ends("a,\"x\ny\"\r\nb,c\r\n")
+ends("a,\"x\r\ny\"\nb,c\n")
+ends("a,\"x\ry\"")
+ends("a\r\nb\nc")
+
+// Lines still count in quotes.
+const late = try! csv.parseReport("a,\"x\r\ny\nz\"\nb\n")
+print(late.diagnostics[0].line, late.diagnostics[0].record)
+
+// The limit counts bytes.
+for (limit in [5, 6]) {
+    try { print(csv.parse("é,ü\n", maxInputBytes: limit).rows) } catch (e: CsvError) { print(reason(e)) }
+}

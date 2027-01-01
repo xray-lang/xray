@@ -56,6 +56,9 @@
   "csv_quoted_empty_field": {
     "stdout": "3\n1:a\n1:\n1:b\na\n\"\"\nb\n\n3\n"
   },
+  "csv_dialect_and_line_breaks": {
+    "stdout": "[[\"a\", \"b\"]]\ndelimiter and escapeChar must differ\ndelimiter and quoteChar must differ\ndelimiter and escapeChar must differ\n\"\\\\\";\"\\\"\"\n, [[\"abc\"]]\ntab [[\"abc\"]]\n; [[\"abc\"]]\n; [[\"a,b\", \"c\"], [\"d,e\", \"f\"]]\n'CRLF' 2\n'LF' 2\n'' 1\n'mixed' 3\n4 1\nmore than 5 bytes\n[[\"é\", \"ü\"]]\n"
+  },
   "datetime_core_direct": {
     "stdout": "2024\n2\n29\n23\n45\n6\n0\n4\n60\n1709250306\n2024-02-29T23:45:06.000Z\n2024/02/29 23:45:06 000\n2024-02-29 23:45:06\n1970-01-01T00:00:00.000Z\n1970\n-1\n999\n1969-12-31T23:59:59.999Z\n-2\n999\n2024\n1\n15\n10\n30\n45\n123\n2024-01-15T10:30:45.123Z\n2024\n1\n15\n3\n1\n2\n29\n-86400\n-24\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n29\n2024\n6\n1\n0\n0\n0\n"
   },

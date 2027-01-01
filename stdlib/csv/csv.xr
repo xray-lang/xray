@@ -93,6 +93,8 @@ export class CsvParseReport {
     document: CsvDocument
     diagnostics: Array<CsvDiagnostic>
     delimiter: rune
+    // What ends the lines: LF, CRLF or CR, "mixed" for more than one of them,
+    // and empty for a text of one line. A line break in quotes is data.
     linebreak: string
     truncated: bool
 
@@ -116,6 +118,9 @@ fn _validateParseOptions(options: _CsvParseConfig) throws(CsvError) {
 fn _validateDialect(delimiter: rune, quoteChar: rune, escapeChar: rune) throws(CsvError) {
     if (delimiter == quoteChar) {
         throw CsvError.InvalidOption { message: "delimiter and quoteChar must differ" }
+    }
+    if (delimiter == escapeChar) {
+        throw CsvError.InvalidOption { message: "delimiter and escapeChar must differ" }
     }
     if (_isNewline(delimiter) || _isNewline(quoteChar) || _isNewline(escapeChar) ||
         delimiter == '\u{FEFF}' || quoteChar == '\u{FEFF}' || escapeChar == '\u{FEFF}') {
@@ -215,7 +220,7 @@ fn _fault(p: _CsvParser, kind: CsvErrorKind, at: i64, message: string) throws(Cs
     p.diagnostics.push(diagnostic)
 }
 
-// Step over the line break at the position, if there is one.
+// Step over the line break at the position, if there is one. It ends a line.
 fn _crossBreak(src: Array<u8>, p: _CsvParser) {
     const width = _breakWidth(src, p.pos)
     if (width == 0) { return }
@@ -269,8 +274,10 @@ fn _parseQuoted(src: Array<u8>, p: _CsvParser) throws(CsvError) -> string {
             _fault(p, CsvErrorKind.UnterminatedQuote, at, "Unterminated quoted field")
             break
         }
-        if (_breakWidth(src, at) > 0) {
-            _crossBreak(src, p)
+        const width = _breakWidth(src, at)
+        if (width > 0) {
+            p.pos = at + width
+            p.line = p.line + 1
             continue
         }
         if (_startsAt(src, at, p.escape)) {
@@ -435,6 +442,10 @@ fn _countCandidates(src: Array<u8>, p: _CsvParser, end: i64, candidates: Array<u
     return counts
 }
 
+fn _mayDelimit(c: rune, options: _CsvParseConfig) -> bool {
+    return c != options.quoteChar && c != options.escapeChar
+}
+
 // The candidate that divides the most records into the same number of fields;
 // of equal ones, the one with more fields. Its total does not count: text may
 // hold another candidate more often than the table holds its delimiter.
@@ -460,11 +471,14 @@ fn _detectDelimiter(src: Array<u8>, options: _CsvParseConfig, start: i64) -> run
         else { records.push(move counts) }
     }
 
-    var best = options.quoteChar == ',' ? '\t' : ','
+    // Without a candidate in the text it is the first one that may be used.
+    var first = 0
+    while (!_mayDelimit(runes[first], options)) { first++ }
+    var best = runes[first]
     var bestHits = 0
     var bestCount = 0
     for (var i = 0; i < len(candidates); i++) {
-        if (runes[i] == options.quoteChar || runes[i] == options.escapeChar) { continue }
+        if (!_mayDelimit(runes[i], options)) { continue }
         for (record in records) {
             const count = record[i]
             var hits = 0
@@ -483,10 +497,10 @@ fn _detectDelimiter(src: Array<u8>, options: _CsvParseConfig, start: i64) -> run
 
 fn _parseImpl(data: string, options: _CsvParseConfig, strict: bool) throws(CsvError) -> CsvParseReport {
     _validateParseOptions(options)
-    const src = data.copyBytes()
-    if (options.maxInputBytes > 0 && len(src) > options.maxInputBytes) {
+    if (options.maxInputBytes > 0 && len(data.bytes()) > options.maxInputBytes) {
         throw CsvError.InputLimitExceeded { limit: options.maxInputBytes }
     }
+    const src = data.copyBytes()
     // A byte order mark belongs to the encoding, not to the first field.
     const start = _startsAt(src, 0, [0xEF, 0xBB, 0xBF]) ? 3 : 0
     const delimiter = match (options.delimiter) {
