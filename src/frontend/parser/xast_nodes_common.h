@@ -113,6 +113,12 @@ static inline uint32_t xr_word_order_take(XrWordOrder *order) {
     return code ? 1u << (code - 1) : 0;
 }
 
+// What @strict promises about a function and all that it calls.
+typedef enum XrStrictFlags {
+    XR_STRICT_SUSPEND = 1u, // It never waits.
+    XR_STRICT_ALLOC = 2u,   // It never allocates memory.
+} XrStrictFlags;
+
 // Public attribute node.
 typedef struct XrAttribute {
     AttributeKind kind;
@@ -120,13 +126,12 @@ typedef struct XrAttribute {
     // Optional @deprecated message, the C function of @native, or the function
     // that @by_type implements. Arena-allocated, NUL-terminated; NULL when absent.
     const char *str_arg;
-    // Bitmask of XR_DERIVE_* for ATTR_DERIVE; 0 otherwise.
-    uint32_t derive_flags;
+    // The words in the parentheses: XR_DERIVE_* of @derive, XrNativeEntryFlags
+    // of @native and XrStrictFlags of @strict; 0 for any other attribute.
+    uint32_t flags;
     // Numeric part of the expected fatal diagnostic, or zero for other attributes.
     uint32_t panic_code;
-    // XrNativeEntryFlags of @native; 0 otherwise.
-    uint32_t native_flags;
-    // The words of derive_flags or native_flags as the source wrote them.
+    // The same words as the source wrote them.
     XrWordOrder order;
     // The type arguments that @by_type implements a function for.
     XrTypeRef **types;

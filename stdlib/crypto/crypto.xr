@@ -372,7 +372,7 @@ const MAX_RANDOM_BYTES: i64 = 1024
 @native("xrt_crypto_random_bytes")
 fn __randomBytes(count: i64) -> Array<u8>
 // Whether both hold the same bytes, in time that depends on their lengths only.
-@native("xrt_crypto_timing_equal")
+@native("xrt_crypto_timing_equal", never_allocates)
 fn __timingSafeEqualBytes(a: Array<u8>, b: Array<u8>) -> bool
 
 // n random bytes, hex encoded. The hex form is what this module has always

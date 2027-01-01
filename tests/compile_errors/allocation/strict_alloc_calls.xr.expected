@@ -1,0 +1,23 @@
+--> 11:35 E0339
+`through_calls` must never allocate: `through_calls` -> `label` -> `name`, which makes a string at line 7
+
+--> 15:11 E0339
+`by_itself` must never allocate: `by_itself`, which makes a string
+
+--> 20:28 E0339
+`object` must never allocate: `object` -> `Point`, which makes an object
+
+--> 24:11 E0339
+`array` must never allocate: `array`, which makes or grows a container
+
+--> 30:11 E0339
+`copies` must never allocate: `copies`, which copies a container
+
+--> 36:34 E0339
+`element` must never allocate: `element`, which writes to a container, which may copy it first
+
+--> 39:32 E0339
+`grows` must never allocate: `grows`, which makes or grows a container
+
+--> 42:29 E0339
+`prints` must never allocate: `prints`, which makes a string

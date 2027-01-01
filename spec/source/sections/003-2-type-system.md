@@ -835,7 +835,7 @@ var f: Mapper2<i64, string> = (n) => string(n)
 - 不逃逸值不能进入字段、数组、Map、Set、聚合或模块存储，不能从函数返回，不能被逃逸闭包捕获，不能传给 `escaping` 参数，不能写入 `ref` 所指变量。局部变量自身的保存与赋值保留不逃逸限制。
 - 不逃逸值不能作为普通泛型 `T` 的值，也不能作为 `go`、Task 或生成器的实参或捕获。即使一次结构化调用会等待任务结束，这个边界仍成立。单态化保留原 `T` 值的可保存合同。
 - 字段、普通局部存储、集合元素和返回值上的函数类型保持可逃逸规则。`ref fn(...)` 所指变量里的函数值保持原有可保存规则。
-- 函数的挂起摘要由函数体得出：自身是否挂起，以及它调用了哪些不逃逸函数参数。每个调用点代入实参，递归转交保留对参数的依赖。`@strict(suspend)`（§5.2.11）的承诺须对签名允许的全部实参成立。
+- 函数的挂起摘要由函数体得出：自身是否挂起，以及它调用了哪些不逃逸函数参数。每个调用点代入实参，递归转交保留对参数的依赖。是否分配内存的摘要用同一种形式得出。`@strict(suspend)` 与 `@strict(alloc)`（§5.2.11）的承诺须对签名允许的全部实参成立。
 - 不逃逸闭包可以捕获 Slice、`ref` 等借用。捕获借用的闭包不能逃逸，违反时报告 `E0383`。其它借用来源、存活和独占访问要求继续适用。
 - 覆写方法、接口实现和函数类型比较要求每个函数参数的 `escaping` 标志精确相等。
 - 不逃逸参数越过期限时在违规使用处报告 `E0398`，指出参数名和去向，并提示相应参数改为 `escaping fn(...)`。`throws` 继续由签名陈述，错误类型不按 callback 实参推导。
@@ -2257,7 +2257,7 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
 - Non-escaping values cannot be ordinary generic `T` values, or arguments or captures of `go`, Task or generators. Structured joining preserves this boundary. Monomorphization preserves the storable contract of an original `T` parameter.
 - Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules.
-- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. The promise of `@strict(suspend)` (§5.2.11) must hold for every argument that the signature allows.
+- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. Whether a function allocates has a summary of the same form. The promises of `@strict(suspend)` and `@strict(alloc)` (§5.2.11) must hold for every argument that the signature allows.
 - A non-escaping closure may capture loans such as Slice and `ref`. A closure retaining a loan cannot escape, and violations report `E0383`. Borrow origin, lifetime and exclusive-access checks continue to apply.
 - Overrides, interface implementations and function-type matching require exact equality of each function parameter's `escaping` flag.
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.

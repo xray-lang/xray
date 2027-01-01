@@ -100,6 +100,8 @@ typedef struct XrXirFunctionIdentity {
 #define XR_XIR_FUNCTION_PACKAGE_C_BLOCKS 256u
 /* Every caller has to stay on one thread; never together with MAIN. */
 #define XR_XIR_FUNCTION_PINNED 512u
+/* No call of the function may allocate memory. The effects of the program prove it. */
+#define XR_XIR_FUNCTION_NO_ALLOC 1024u
 #define XR_XIR_FUNCTION_THREAD_FLAGS (XR_XIR_FUNCTION_MAIN | XR_XIR_FUNCTION_PINNED)
 /* The flags of a function type for the thread that a function asks for. */
 static inline uint32_t xir_thread_flags(uint32_t promises) {

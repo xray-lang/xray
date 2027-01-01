@@ -1,0 +1,29 @@
+// A slice of a fixed array records where the elements are. A slice of an Array is that Array.
+struct Row { id: i64; weight: f64 }
+
+fn sum(xs: Slice<i64>) -> i64 {
+    var total = 0
+    for (i in 0..len(xs)) { total = total + xs[i] }
+    return total
+}
+fn ids(rows: Slice<Row>) -> i64 { return rows[0].id }
+
+@strict(alloc)
+fn of_array(xs: Array<i64>, n: i64) -> i64 {
+    const first: Slice<i64> = xs[0:n]
+    return sum(first) + sum(first[1:])
+}
+
+@strict(alloc)
+fn of_fixed(n: i64) -> i64 {
+    const xs: [i64; 4] = [1, 2, 3, n]
+    return xs[0] + xs[3] + sum(xs[1:n])
+}
+
+@strict(alloc)
+fn of_rows(n: i64) -> i64 {
+    const rows: [Row; 2] = [Row{id: n, weight: 1.5}, Row{id: 2, weight: 0.5}]
+    return ids(rows[0:2])
+}
+
+print(of_array([1, 2, 3], 2), of_fixed(2), of_rows(3))

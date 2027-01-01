@@ -1,0 +1,53 @@
+// A function that must never allocate answers for all that it calls.
+class Point {
+    x: i64
+    init(x: i64) { this.x = x }
+}
+
+fn name(n: i64) -> string { return n.toString() }
+fn label(n: i64) -> string { return name(n) }
+
+@strict(alloc)
+fn through_calls(n: i64) -> i64 { return len(label(n)) }
+
+@strict(alloc)
+fn by_itself(n: i64) -> i64 {
+    const text = "n = ${n}"
+    return len(text)
+}
+
+@strict(alloc)
+fn object(n: i64) -> i64 { return Point(n).x }
+
+@strict(alloc)
+fn array(n: i64) -> i64 {
+    const xs = [n, n]
+    return xs[0]
+}
+
+@strict(alloc)
+fn copies(xs: Array<i64>) -> i64 {
+    const ys = copy xs
+    return ys[0]
+}
+
+// Another name can share the storage, which a write then copies first.
+@strict(alloc)
+fn element(xs: ref Array<i64>) { xs[0] = 1 }
+
+@strict(alloc)
+fn grows(xs: ref Array<i64>) { xs.push(1) }
+
+@strict(alloc)
+fn prints(xs: Array<i64>) { print(xs) }
+
+// What needs no storage of its own is accepted.
+@strict(alloc)
+fn quiet(xs: Slice<i64>, text: string) -> i64 {
+    const pair = (len(text), xs[0])
+    print(text, pair[0])
+    return pair[0] + pair[1]
+}
+
+const row = [1, 2]
+print(through_calls(1), by_itself(1), object(1), array(1), copies([1]), quiet(row[0:1], "a"))

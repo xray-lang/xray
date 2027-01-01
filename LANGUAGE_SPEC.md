@@ -1582,7 +1582,7 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
 - Non-escaping values cannot be ordinary generic `T` values, or arguments or captures of `go`, Task or generators. Structured joining preserves this boundary. Monomorphization preserves the storable contract of an original `T` parameter.
 - Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules.
-- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. The promise of `@strict(suspend)` (§5.2.11) must hold for every argument that the signature allows.
+- The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. Whether a function allocates has a summary of the same form. The promises of `@strict(suspend)` and `@strict(alloc)` (§5.2.11) must hold for every argument that the signature allows.
 - A non-escaping closure may capture loans such as Slice and `ref`. A closure retaining a loan cannot escape, and violations report `E0383`. Borrow origin, lifetime and exclusive-access checks continue to apply.
 - Overrides, interface implementations and function-type matching require exact equality of each function parameter's `escaping` flag.
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
@@ -4254,6 +4254,63 @@ sum 12
 - `@strict(suspend)` on a named function or method requires that it never suspends, whatever arguments it is given. The check covers the whole chain of calls; a violation is reported as `E0385` with that chain. On a method that can be overridden, every override has to keep to it. It does not change the function type and is not part of the module interface.
 - `yield` in a generator body is not a suspension: `@strict(suspend)` on a generator checks the other operations of the body.
 - `CFn` callbacks, the body of a dedicated thread, comparison operators and the `defer` bodies of generators must never suspend anyway and need no mark.
+
+#### `@strict(alloc)`: never taking memory
+
+`@strict(alloc)` on a named function or method requires that no call of it takes memory from the allocator, whatever arguments it is given. Both requirements can be written together: `@strict(suspend, alloc)`. A suspension allocates, so a function with `@strict(alloc)` never suspends either.
+
+<!-- xr-source:example decl-never-allocates -->
+```xray @run @id=decl-never-allocates
+enum Fault { empty }
+
+@strict(alloc)
+fn peak(samples: Slice<i64>) throws(Fault) -> i64 {
+    if (len(samples) == 0) { throw Fault.empty }
+    var best = samples[0]
+    for (i in 1..len(samples)) {
+        if (samples[i] > best) { best = samples[i] }
+    }
+    return best
+}
+
+@strict(alloc)
+fn each(samples: Slice<i64>, visit: fn(i64)) {
+    for (i in 0..len(samples)) { visit(samples[i]) }
+}
+
+@strict(alloc)
+fn total(samples: Slice<i64>) -> i64 {
+    var sum = 0
+    each(samples, (n) => { sum += n })
+    return sum
+}
+
+const samples = [3, 9, 4]
+print(peak(samples[0:2]), total(samples[0:3]))
+```
+```output
+9 16
+```
+<!-- /xr-source -->
+
+The check covers the whole chain of calls. A violation is reported as `E0339` with the chain down to the allocation:
+
+<!-- xr-source:example decl-never-allocates-chain -->
+```xray @error=E0339
+fn label(n: i64) -> string { return "n = ${n}" }
+
+@strict(alloc)
+fn width(n: i64) -> i64 { return len(label(n)) }   // error: width -> label
+```
+<!-- /xr-source -->
+
+- These allocate: creating a class object, an Array, a Map, a Set or a string (interpolation, concatenation and `toString()` included), `copy` of a container, taking a slice of a fixed-size array, keeping a closure that has captures, giving a function value whose function is not known at compile time a type with more errors, creating or advancing an iterator, using a Task, and turning an error into an `Error`. Writing an element of an Array, a Map or a Set counts as well: another value can share the storage, which is then copied first. An error that passes a `defer` is recorded by the runtime, which also allocates.
+- These do not: structs, tuples, enums, nullable values and fixed-length arrays, reading a container, writing a view, a field or a variable, calling a method of a class, throwing and catching errors of a concrete type, and a closure that is used only during one call and captures parameters, values that are plain bytes, or `i64` variables.
+- Panics, the growth of a stack and giving memory back are not covered.
+- A non-escaping function parameter is the responsibility of the caller: when the body calls it, the function passed at each call must never allocate either, or `E0339` is reported at that call. A function with such a parameter can therefore only be called by name and not be used as a function value.
+- Calling a stored function value or an interface method is always an error, because the compiler does not know what it runs. The requirement of a generic function has to hold for all type arguments.
+- The error type of the signature has to be concrete: `throws(Error)` is reported as `E0333`, and a constrained generic error clause remains legal.
+- On a method that can be overridden, every override has to keep to it. It does not change the function type.
 
 #### `unsafe fn`: the caller keeps the promise
 
@@ -10478,7 +10535,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 
 #### Error-signature diagnostics
 
-The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freestanding target exists, and the number is reserved for them. It reports all the others.
+There is no freestanding target yet, so `E0333` is reported only for a function with `@strict(alloc)`. All the others are reported everywhere.
 
 | Code | C name | Trigger |
 |--|--|--|
@@ -10495,6 +10552,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | Code | C name | Reported when |
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
+| `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | A function that may allocate stands where one must never allocate: a function with `@strict(alloc)`, an override of it, or a callback that it calls. The diagnostic lists the calls down to the allocation (see §5.2.11) |
 
 #### Analyzer
 

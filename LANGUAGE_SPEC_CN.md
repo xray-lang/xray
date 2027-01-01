@@ -1556,7 +1556,7 @@ var f: Mapper2<i64, string> = (n) => string(n)
 - 不逃逸值不能进入字段、数组、Map、Set、聚合或模块存储，不能从函数返回，不能被逃逸闭包捕获，不能传给 `escaping` 参数，不能写入 `ref` 所指变量。局部变量自身的保存与赋值保留不逃逸限制。
 - 不逃逸值不能作为普通泛型 `T` 的值，也不能作为 `go`、Task 或生成器的实参或捕获。即使一次结构化调用会等待任务结束，这个边界仍成立。单态化保留原 `T` 值的可保存合同。
 - 字段、普通局部存储、集合元素和返回值上的函数类型保持可逃逸规则。`ref fn(...)` 所指变量里的函数值保持原有可保存规则。
-- 函数的挂起摘要由函数体得出：自身是否挂起，以及它调用了哪些不逃逸函数参数。每个调用点代入实参，递归转交保留对参数的依赖。`@strict(suspend)`（§5.2.11）的承诺须对签名允许的全部实参成立。
+- 函数的挂起摘要由函数体得出：自身是否挂起，以及它调用了哪些不逃逸函数参数。每个调用点代入实参，递归转交保留对参数的依赖。是否分配内存的摘要用同一种形式得出。`@strict(suspend)` 与 `@strict(alloc)`（§5.2.11）的承诺须对签名允许的全部实参成立。
 - 不逃逸闭包可以捕获 Slice、`ref` 等借用。捕获借用的闭包不能逃逸，违反时报告 `E0383`。其它借用来源、存活和独占访问要求继续适用。
 - 覆写方法、接口实现和函数类型比较要求每个函数参数的 `escaping` 标志精确相等。
 - 不逃逸参数越过期限时在违规使用处报告 `E0398`，指出参数名和去向，并提示相应参数改为 `escaping fn(...)`。`throws` 继续由签名陈述，错误类型不按 callback 实参推导。
@@ -4234,6 +4234,63 @@ sum 12
 - `@strict(suspend)` 写在具名函数或方法上，要求它从不挂起，不论传入什么实参。检查覆盖整条调用链，违反时报 `E0385` 并列出这条链。写在可以覆写的方法上时，所有覆写都要遵守。它不改变函数类型，也不是模块接口的一部分。
 - 生成器体内的 `yield` 不是挂起：`@strict(suspend)` 用在生成器上时，检查的是体内的其它操作。
 - `CFn` 回调、dedicated thread 的函数体、比较运算符和生成器的 `defer` 体本来就要求从不挂起，不用再写。
+
+#### `@strict(alloc)`：从不分配内存
+
+`@strict(alloc)` 写在具名函数或方法上，要求它的任何一次调用都不向分配器要内存，不论传入什么实参。两项要求可以写在一起：`@strict(suspend, alloc)`。挂起本身要分配内存，所以 `@strict(alloc)` 的函数也从不挂起。
+
+<!-- xr-source:example decl-never-allocates -->
+```xray @run @id=decl-never-allocates
+enum Fault { empty }
+
+@strict(alloc)
+fn peak(samples: Slice<i64>) throws(Fault) -> i64 {
+    if (len(samples) == 0) { throw Fault.empty }
+    var best = samples[0]
+    for (i in 1..len(samples)) {
+        if (samples[i] > best) { best = samples[i] }
+    }
+    return best
+}
+
+@strict(alloc)
+fn each(samples: Slice<i64>, visit: fn(i64)) {
+    for (i in 0..len(samples)) { visit(samples[i]) }
+}
+
+@strict(alloc)
+fn total(samples: Slice<i64>) -> i64 {
+    var sum = 0
+    each(samples, (n) => { sum += n })
+    return sum
+}
+
+const samples = [3, 9, 4]
+print(peak(samples[0:2]), total(samples[0:3]))
+```
+```output
+9 16
+```
+<!-- /xr-source -->
+
+检查覆盖整条调用链，违反时报 `E0339`，并列出到分配处为止的调用链：
+
+<!-- xr-source:example decl-never-allocates-chain -->
+```xray @error=E0339
+fn label(n: i64) -> string { return "n = ${n}" }
+
+@strict(alloc)
+fn width(n: i64) -> i64 { return len(label(n)) }   // error: width -> label
+```
+<!-- /xr-source -->
+
+- 算作分配：创建 class 对象、Array、Map、Set 与字符串（包括插值、拼接和 `toString()`），`copy` 一个容器，取固定长度数组的切片，保存一个有捕获的闭包，把编译时不能确定是哪个函数的函数值换成错误更多的类型，创建或推进迭代器，使用 Task，把错误变成 `Error`。写入 Array、Map、Set 的元素也算：存储可能与另一个值共享，写入前要先复制一份。有错误经过 `defer` 时，运行时要先记下这个错误，也算分配。
+- 不算分配：struct、元组、enum、可空值与固定长度数组，读取容器，写入视图、字段和变量，调用类的方法，抛出和捕获类型具体的错误，以及只在一次调用期间使用、捕获的是形参、纯字节的值或 `i64` 变量的闭包。
+- panic、栈的增长和释放内存不在要求之内。
+- 不逃逸的函数参数由调用者负责：函数体会调用它时，每个调用点传入的函数也必须从不分配，否则在调用点报 `E0339`。因此有这种参数的函数只能按名字调用，不能再作为函数值使用。
+- 调用保存下来的函数值和接口方法一律报错，因为编译器不知道会运行什么。泛型函数的要求须对所有类型实参成立。
+- 签名里的错误类型必须具体：`throws(Error)` 报 `E0333`，带约束的泛型错误子句仍合法。
+- 写在可以覆写的方法上时，所有覆写都要遵守。它不改变函数类型。
 
 #### `unsafe fn`：由调用者保证前提的函数
 
@@ -10265,7 +10322,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 
 #### 错误签名诊断
 
-编译器目前还不发出 `E0333`：`@strict(alloc)` 与 freestanding 目标都尚未实现，编号先为它们保留。其余各条都已发出。
+freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(alloc)` 的函数上发出。其余各条都已发出。
 
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
@@ -10282,6 +10339,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
+| `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | 可能分配内存的函数放在了必须从不分配的位置：`@strict(alloc)` 函数本身、它的覆写，以及它会调用的回调参数。诊断列出到分配处为止的调用链（见 §5.2.11） |
 
 #### Analyzer
 

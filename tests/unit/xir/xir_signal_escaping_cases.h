@@ -29,7 +29,7 @@ static void signal_escaping_contracts(void) {
 #define SIGNAL_DECLARATION "@native(\"xrt_sys_on_signal\", main, unimplemented)\n" \
         "main fn __onSignal(signal: i64, handler: escaping fn()) -> bool\n"
     static const char accepted[] =
-        "@native(\"xrt_sys_thread_pause\")\nfn __threadPause(microseconds: i64)\n" SIGNAL_DECLARATION
+        "@native(\"xrt_sys_thread_pause\", never_allocates)\nfn __threadPause(microseconds: i64)\n" SIGNAL_DECLARATION
         "export main fn transfer(handler: escaping fn())->bool{return __onSignal(2,handler)}\n";
     XrXirSourceResult source = {0};
     XrXirSourceDiagnostic diagnostic = {0};

@@ -32,17 +32,26 @@ typedef enum XrXirStage {
 
 typedef enum XrXirOp {
     XR_XIR_INVALID,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) XR_XIR_##name,
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal, memory) XR_XIR_##name,
 #include "xxir_ops.def"
 #undef XR_XIR_OP
     XR_XIR_OP_COUNT
 } XrXirOp;
+
+/* What an operation asks the allocator for. The classes from TEXT on depend on
+ * the types of the operands, on what a place leads through or on the callee. */
+typedef enum XrXirOpMemory {
+    XR_XIR_MEMORY_NONE, XR_XIR_MEMORY_STRING, XR_XIR_MEMORY_CONTAINER, XR_XIR_MEMORY_OBJECT, XR_XIR_MEMORY_ERROR,
+    XR_XIR_MEMORY_ITERATOR, XR_XIR_MEMORY_TASK, XR_XIR_MEMORY_TEXT, XR_XIR_MEMORY_COPY, XR_XIR_MEMORY_SEND,
+    XR_XIR_MEMORY_WRITE, XR_XIR_MEMORY_KEY, XR_XIR_MEMORY_CLOSURE, XR_XIR_MEMORY_CALL, XR_XIR_MEMORY_INTRINSIC
+} XrXirOpMemory;
 
 /* What the table of the operations says of one: the stages that may hold it, how
  * many of its arguments name values and how many of its targets name blocks. */
 typedef struct XrXirOpShape {
     uint8_t stages, operands, edges;
     bool terminal;
+    uint8_t memory; /* XrXirOpMemory */
 } XrXirOpShape;
 XR_DATA const XrXirOpShape xr_xir_op_shapes[XR_XIR_OP_COUNT];
 
@@ -197,7 +206,7 @@ typedef struct XrXirModule {
 typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_NONE, XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND,
     XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ, XR_XIR_DIAGNOSTIC_READONLY_WRITE,
-    XR_XIR_DIAGNOSTIC_NO_SUSPEND,
+    XR_XIR_DIAGNOSTIC_NO_SUSPEND, XR_XIR_DIAGNOSTIC_NO_ALLOC,
     XR_XIR_DIAGNOSTIC_TASK_SENDABLE, XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE,
     XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS, XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN,
     XR_XIR_DIAGNOSTIC_FIELD_BORROW, XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY,

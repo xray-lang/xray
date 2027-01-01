@@ -1234,7 +1234,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         for (uint32_t a = 0; a < op->args[1]; ++a) {
             XrXirType type = xr_xir_operand_type(f, f->operands[op->args[0] + a]);
             if (!lower_receive_type(c, type)) return false;
-            if (lower_print_direct(type) || lower_widen_for_text(type)) continue;
+            if (xr_xir_type_prints_directly(type)) continue;
             if (!lower_display_type(c, type))
                 return lower_unsupported(c, "print of a value without display text");
             c->displays = true;

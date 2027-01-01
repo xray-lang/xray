@@ -1,0 +1,15 @@
+// The guarantees of @strict are suspend and alloc, each at most once.
+@strict(suspend, alloc)
+fn both() {}
+
+@strict()
+fn none() {}
+
+@strict(alloc, alloc)
+fn twice() {}
+
+@strict(memory)
+fn unknown() {}
+
+@strict
+fn bare() {}

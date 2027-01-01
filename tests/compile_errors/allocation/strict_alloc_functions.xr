@@ -1,0 +1,59 @@
+// A call of a function value, and a closure that is kept.
+class Button {
+    action: fn(i64) -> i64
+    init(action: escaping fn(i64) -> i64) { this.action = action }
+}
+
+fn apply(f: fn(i64) -> i64, n: i64) -> i64 { return f(n) }
+fn digits(n: i64) -> i64 { return len(n.toString()) }
+fn twice(n: i64) -> i64 { return n * 2 }
+
+@strict(alloc)
+fn stored(button: Button, n: i64) -> i64 { return button.action(n) }
+
+@strict(alloc)
+fn escaping_parameter(f: escaping fn(i64) -> i64, n: i64) -> i64 { return f(n) }
+
+@strict(alloc)
+fn given(n: i64) -> i64 { return apply(digits, n) }
+
+@strict(alloc)
+fn given_closure(n: i64) -> i64 { return apply((x) => len(x.toString()), n) }
+
+@strict(alloc)
+fn kept(n: i64) -> i64 {
+    var f = (x: i64) => x + n
+    if (n > 3) { f = (x: i64) => x * n }
+    return f(1)
+}
+
+// A function that is known gets another type with no storage. One of two functions does not.
+enum Fault { bad }
+
+@strict(alloc)
+fn converted(n: i64) -> i64 {
+    const known: fn(i64) throws(Fault) -> i64 = twice
+    const either = n > 3 ? twice : digits
+    const wider: fn(i64) throws(Fault) -> i64 = either
+    return n
+}
+
+// The caller answers for the functions that it passes on.
+@strict(alloc)
+fn callback(f: fn(i64) -> i64, n: i64) -> i64 { return apply(f, n) }
+
+fn outside(n: i64) -> i64 { return callback(digits, n) }
+fn forwards(f: fn(i64) -> i64, n: i64) -> i64 { return callback(f, n) }
+fn through(n: i64) -> i64 { return forwards(digits, n) }
+const named = callback
+fn by_name(n: i64) -> i64 { return named(digits, n) }
+
+// Where the callee is not known, nothing answers for what it passes on.
+fn take(f: fn(fn(i64) -> i64, i64) -> i64, n: i64) -> i64 { return f(digits, n) }
+fn as_value(n: i64) -> i64 { return take(callback, n) }
+
+// A callback that stays in the frame is accepted.
+@strict(alloc)
+fn quiet(n: i64) -> i64 { return apply(twice, n) + callback((x) => x + n, n) }
+
+print(quiet(1), outside(1), through(1), by_name(1), as_value(1))

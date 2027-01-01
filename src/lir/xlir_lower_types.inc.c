@@ -125,12 +125,6 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
 static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
 }
-/* XIR types whose text PRINT formats itself; their LIR types are exactly
- * the ones xr_lir_print_operand admits. */
-static bool lower_print_direct(XrXirType type) {
-    return type == XR_XIR_I64 || type == XR_XIR_U8 || type == XR_XIR_F64 || type == XR_XIR_RUNE ||
-        type == XR_XIR_BOOL || type == XR_XIR_STRING;
-}
 /* These scalar values have no direct text operation, but their entire
  * mathematical range fits the existing signed decimal formatter. */
 static bool lower_widen_for_text(XrXirType type) {

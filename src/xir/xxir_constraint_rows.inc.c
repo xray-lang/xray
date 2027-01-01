@@ -100,7 +100,7 @@ static XrXirStatus proof_comparison_rows(ConstraintProof *proof, const Constrain
             generic->constraints[0].interface_count) continue;
         const XrXirFunctionIdentity *identity = &declarations->functions[row->function];
         if (identity->nominal_owner || identity->capture_owner || !identity->exported ||
-            identity->promises != XR_XIR_FUNCTION_NO_SUSPEND)
+            (identity->promises & ~XR_XIR_FUNCTION_NO_ALLOC) != XR_XIR_FUNCTION_NO_SUSPEND)
             continue;
         XirMetadataFunctionSignature signature = {0};
         status = domain->signature(domain->signature_owner, proof->budget, row->function, proof->read,

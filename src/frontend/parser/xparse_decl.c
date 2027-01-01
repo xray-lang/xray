@@ -318,18 +318,38 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
             xr_parser_check_name(parser, "target") ? XR_NATIVE_ENTRY_TARGET :
             xr_parser_check_name(parser, "main") ? XR_NATIVE_ENTRY_MAIN :
             xr_parser_check_name(parser, "unimplemented") ? XR_NATIVE_ENTRY_UNIMPLEMENTED :
-            xr_parser_check_name(parser, "builtin") ? XR_NATIVE_ENTRY_BUILTIN : 0;
-        if (!flag || (attr->native_flags & flag))
+            xr_parser_check_name(parser, "builtin") ? XR_NATIVE_ENTRY_BUILTIN :
+            xr_parser_check_name(parser, "never_allocates") ? XR_NATIVE_ENTRY_NEVER_ALLOCATES : 0;
+        if (!flag || (attr->flags & flag))
             xr_parser_error_at_current(parser,
-                "@native options are ctfe, counts_values, suspends, target, main, unimplemented and builtin, "
-                "each at most once");
+                "@native options are ctfe, counts_values, suspends, target, main, unimplemented, builtin and "
+                "never_allocates, each at most once");
         else {
             xr_word_order_add(&attr->order, flag);
             xr_parser_advance(parser);
         }
-        attr->native_flags |= flag;
+        attr->flags |= flag;
     }
     if (xr_parser_healthy(parser)) xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @native");
+    return xr_parser_healthy(parser);
+}
+
+/* The guarantees of @strict(guarantee...). */
+static bool strict_attribute_arguments(Parser *parser, XrAttribute *attr) {
+    xr_parser_consume(parser, TK_LPAREN, "expected '(' after @strict");
+    do {
+        const uint32_t flag = xr_parser_check_name(parser, "suspend") ? XR_STRICT_SUSPEND :
+            xr_parser_check_name(parser, "alloc") ? XR_STRICT_ALLOC : 0;
+        if (!xr_parser_healthy(parser)) return false;
+        if (!flag || (attr->flags & flag)) {
+            xr_parser_error_at_current(parser, "@strict takes the guarantees suspend and alloc, each at most once");
+            return false;
+        }
+        attr->flags |= flag;
+        xr_word_order_add(&attr->order, flag);
+        xr_parser_advance(parser);
+    } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
+    if (xr_parser_healthy(parser)) xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @strict");
     return xr_parser_healthy(parser);
 }
 
@@ -374,8 +394,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     attr->timeout = 0;
     attr->panic_code = 0;
     attr->str_arg = NULL;
-    attr->derive_flags = 0;
-    attr->native_flags = 0;
+    attr->flags = 0;
     attr->types = NULL;
     attr->type_count = attr->type_capacity = 0;
     if (name_token.length == 7 && xr_parser_compare_bytes(parser, name_token.start, "by_type", 7) == 0) {
@@ -449,14 +468,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
             } while (0);
         }
     } else if (attr->kind == ATTR_STRICT) {
-        xr_parser_consume(parser, TK_LPAREN, "expected '(' after @strict");
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (!xr_parser_match_name(parser, "suspend")) {
-            xr_parser_error_at_current(parser, "@strict takes one guarantee: suspend");
-            return NULL;
-        }
-        xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @strict");
-        if (!xr_parser_healthy(parser)) return NULL;
+        if (!strict_attribute_arguments(parser, attr)) return NULL;
     } else if (attr->kind == ATTR_DEPRECATED) {
         // Optional message: @deprecated("use X instead")
         if (xr_parser_match(parser, TK_LPAREN)) {
@@ -525,7 +537,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                     } while (0);
                 } else {
                     seen_flags |= bit;
-                    attr->derive_flags |= bit;
+                    attr->flags |= bit;
                     xr_word_order_add(&attr->order, bit);
                 }
             } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA) && !xr_parser_check(parser, TK_RPAREN));
@@ -543,7 +555,7 @@ static uint32_t attrs_derive_flags(Parser *parser, XrAttribute **attrs, int coun
     uint32_t flags = 0;
     for (int i = 0; xr_parser_healthy(parser) && i < count; i++) {
         if (attrs[i] && attrs[i]->kind == ATTR_DERIVE)
-            flags |= attrs[i]->derive_flags;
+            flags |= attrs[i]->flags;
     }
     return flags;
 }

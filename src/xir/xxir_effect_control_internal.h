@@ -23,12 +23,29 @@ typedef enum XirWaitCause {
     XIR_WAIT_FUNCTION,  /* it calls a function whose type allows a wait */
     XIR_WAIT_ITERATOR   /* it takes from an iterator whose producer is not known */
 } XirWaitCause;
+/* What a function that takes memory by itself does. */
+typedef enum XirMemoryCause {
+    XIR_MEMORY_FREE, /* nothing that takes memory */
+    XIR_MEMORY_STRING, XIR_MEMORY_CONTAINER, XIR_MEMORY_OBJECT, XIR_MEMORY_ERROR, XIR_MEMORY_ITERATOR, XIR_MEMORY_TASK,
+    XIR_MEMORY_COPY,
+    XIR_MEMORY_REPLACED,  /* it records an error that a `defer` can still replace with a panic */
+    XIR_MEMORY_WRITE,     /* it writes to a container whose storage another value can share */
+    XIR_MEMORY_KEY,       /* it finds a key with functions that are not known */
+    XIR_MEMORY_CLOSURE,   /* it makes a function value that keeps what it captures */
+    XIR_MEMORY_SLICE,     /* it takes a slice of a fixed array */
+    XIR_MEMORY_FUNCTION,  /* it calls a function value of which nothing is known */
+    XIR_MEMORY_INTERFACE, /* it calls a method of an interface */
+    XIR_MEMORY_NATIVE,    /* the runtime implements it, and does not say that it takes none */
+    XIR_MEMORY_FOREIGN    /* it is a function of C */
+} XirMemoryCause;
 typedef struct XirSuspendCauseStep {
     uint32_t function, instruction, callee, parameter;
     bool terminal, parameter_dependency;
     XirWaitCause cause; /* of the last step */
+    XirMemoryCause memory; /* of the last step, if the promise is about memory */
 } XirSuspendCauseStep;
-/* A promise that a call does not wait, and what breaks it. */
+/* A promise that a call does not wait or takes no memory, and what breaks it.
+ * The names below are those of a wait. */
 typedef enum XirSyncFailureKind {
     XIR_SYNC_KEPT,
     XIR_SYNC_PROMISE,  /* FUNCTION promises never to wait */
@@ -45,6 +62,7 @@ typedef struct XirSyncFailure {
     uint32_t cause;  /* private to the effects; see xir_effects_sync_trace */
     uint32_t origin; /* the instruction of CALLEE that asks for a callback that never waits, or UINT32_MAX */
     bool contents;   /* PARAMETER is a captured variable, and what it holds is meant */
+    bool memory;     /* The promise is that a call takes no memory. */
 } XirSyncFailure;
 /* The first broken promise in the program. Its kind is KEPT if there is none. */
 XR_FUNC XrXirStatus xir_effects_sync_failure(const struct XrXirEffects *effects, XirSyncFailure *output);
@@ -56,8 +74,8 @@ typedef XrXirStatus (*XirSuspendCauseVisitor)(void *, const XirSuspendCauseStep 
 XR_FUNC XrXirStatus xir_effects_suspend_trace(const struct XrXirEffects *effects,
     uint32_t function, uint32_t instruction, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control);
 
-/* Explains why the function of the broken promise waits. Nothing is visited if
- * only a type says so. */
+/* Explains why the function of the broken promise waits, or takes memory.
+ * Nothing is visited if only a type says so. */
 XR_FUNC XrXirStatus xir_effects_sync_trace(const struct XrXirEffects *effects, XirSuspendCauseVisitor visit,
     void *context, XrCompileRequestControl *control);
 

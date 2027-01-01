@@ -1284,7 +1284,7 @@ TEST(parser_reads_native_declarations) {
     const FunctionDeclNode *count = &program->as.program.statements[0]->as.function_decl;
     ASSERT_TRUE(count->is_extern && count->native && !count->body);
     ASSERT_STR_EQ(count->native->str_arg, "xrt_count");
-    ASSERT_EQ(count->native->native_flags, XR_NATIVE_ENTRY_CTFE);
+    ASSERT_EQ(count->native->flags, XR_NATIVE_ENTRY_CTFE);
     const FunctionDeclNode *next = &program->as.program.statements[1]->as.function_decl;
     ASSERT_TRUE(!next->is_extern && !next->native && next->body);
 

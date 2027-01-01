@@ -12,6 +12,7 @@
 #include "../types/xty_inline_bytes.h"
 #include "../types/xty_comparison.h"
 #include "../types/xty_move_only.h"
+#include "../types/xty_container.h"
 #include "xxir_type_layout.h"
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
@@ -953,7 +954,7 @@ static bool source_substitute(SourceContext *ctx, const SourceSubstitution *sub,
     return source_intern_type(ctx, node, output);
 }
 static bool source_error_clause_type(SourceContext *ctx,
-    const SourceThrowsClause *clause, XrXirType *output);
+    const SourceThrowsClause *clause, uint32_t guarantees, XrXirType *output);
 static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     if (!source_type_ref_form(ctx, ref).nchildren || !source_type_ref_form(ctx, ref).children || source_type_ref_form(ctx, ref).lends)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this promise is not supported on this function");
@@ -976,7 +977,7 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
     XrXirType result, error;
     const SourceThrowsClause throws = source_type_ref_form(ctx, ref).throws_clause;
     if (!source_type(ctx, source_type_ref_form(ctx, ref).children[count], &result) ||
-        !source_error_clause_type(ctx, &throws, &error)) return false;
+        !source_error_clause_type(ctx, &throws, 0, &error)) return false;
     --ctx->depth;
     if (!source_signature(ctx, parameters, count, result, error, type)) return false;
     XrXirTypeNode qualified = *xr_xir_callable_signature(&ctx->types, *type);
@@ -3392,11 +3393,11 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     if (ctx->graph->specs[ctx->module].authority.kind != XR_MODULE_IDENTITY_STDLIB)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@native declares only functions of the standard library");
     /* A builtin declaration stands for an instruction and names no runtime entry. */
-    if ((source_is_exported(ctx, node) && !(decl.native->native & XR_NATIVE_ENTRY_BUILTIN)) ||
+    if ((source_is_exported(ctx, node) && !(decl.native->flags & XR_NATIVE_ENTRY_BUILTIN)) ||
         decl.attr_count != 1 || decl.type_param_count ||
         source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.type ||
         decl.is_unsafe ||
-        (decl.thread == XR_XIR_FUNCTION_MAIN) != !!(decl.native->native & XR_NATIVE_ENTRY_MAIN) ||
+        (decl.thread == XR_XIR_FUNCTION_MAIN) != !!(decl.native->flags & XR_NATIVE_ENTRY_MAIN) ||
         decl.thread == XR_XIR_FUNCTION_PINNED)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "a @native function is private and has no other attribute, modifier or default value");
@@ -3404,7 +3405,7 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     identity->native_callable = xr_native_entry_declaration(module->name, module->name_length, decl.name);
     if (!xir_native_suspends(identity->native_callable)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
-    return (entry && entry->flags == decl.native->native && source_native_lender(ctx, &decl, entry) &&
+    return (entry && entry->flags == decl.native->flags && source_native_lender(ctx, &decl, entry) &&
         source_text_same(ctx, node, source_tree_text(ctx, decl.native->text), entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
         "@native declaration differs from the generated native registry");
 }
@@ -3415,7 +3416,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
         (!decl.is_extern && !decl.body) || decl.param_count > 65536 || decl.param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = source_is_exported(ctx, node)};
-    if (decl.never_waits) identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+    identity.promises |= decl.guarantees;
     if (decl.is_unsafe) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
     if (!decl.is_extern) identity.promises |= decl.thread;
     if (decl.is_extern && !(decl.native ? source_native_declaration(ctx, node, &identity) :
@@ -3465,7 +3466,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     *function = (XrXirFunction) {decl.name, (uint32_t) source_text_size(ctx, decl.name), body->parameters,
         (uint32_t) decl.param_count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
     if (!source_type(ctx, decl.return_type, &function->result) ||
-        !source_error_clause_type(ctx, &decl.throws_clause, &function->error_type)) return false;
+        !source_error_clause_type(ctx, &decl.throws_clause, decl.guarantees, &function->error_type)) return false;
     if (identity.test_role) {
         const SourceName *failure=source_prelude_name(ctx,XIR_TEST_FAILURE_NAME);
         if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
@@ -4129,7 +4130,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     ctx->identities[index].capture_owner = outer + 1;
     ctx->identities[index].nominal_owner = ctx->identities[outer].nominal_owner;
     ctx->identities[index].method_kind = ctx->identities[index].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;
-    ctx->identities[index].promises = (decl.never_waits ? XR_XIR_FUNCTION_NO_SUSPEND : 0) | decl.thread;
+    ctx->identities[index].promises = decl.guarantees | decl.thread;
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
@@ -4145,7 +4146,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     }
     ok = ok && closure_parameters(ctx, node, &scan, parameters, context ? context : known);
     if (ok && decl.throws_clause.type)
-        ok = source_error_clause_type(ctx, &decl.throws_clause, &ctx->functions[index].error_type);
+        ok = source_error_clause_type(ctx, &decl.throws_clause, decl.guarantees, &ctx->functions[index].error_type);
     else if (ok && source_is(node, XR_HIR_NODE_CLOSURE))
         ctx->functions[index].error_type = context ? context->element : known ? known->element :
             source_yields(ctx, node) ? XR_XIR_NEVER : XR_XIR_ERROR;

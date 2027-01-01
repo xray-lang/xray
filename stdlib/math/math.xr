@@ -21,51 +21,51 @@ export const MAX_F64: f64 = 1.79769313486231570815e+308
 export const INF: f64 = 1.0 / 0.0
 export const NAN: f64 = 0.0 / 0.0
 
-@native("xrt_f64_sqrt", ctfe)
+@native("xrt_f64_sqrt", ctfe, never_allocates)
 fn __sqrt(x: f64) -> f64
-@native("xrt_f64_pow", ctfe)
+@native("xrt_f64_pow", ctfe, never_allocates)
 fn __pow(base: f64, exp: f64) -> f64
-@native("xrt_f64_sin", ctfe)
+@native("xrt_f64_sin", ctfe, never_allocates)
 fn __sin(x: f64) -> f64
-@native("xrt_f64_cos", ctfe)
+@native("xrt_f64_cos", ctfe, never_allocates)
 fn __cos(x: f64) -> f64
-@native("xrt_f64_tan", ctfe)
+@native("xrt_f64_tan", ctfe, never_allocates)
 fn __tan(x: f64) -> f64
-@native("xrt_f64_asin", ctfe)
+@native("xrt_f64_asin", ctfe, never_allocates)
 fn __asin(x: f64) -> f64
-@native("xrt_f64_acos", ctfe)
+@native("xrt_f64_acos", ctfe, never_allocates)
 fn __acos(x: f64) -> f64
-@native("xrt_f64_atan", ctfe)
+@native("xrt_f64_atan", ctfe, never_allocates)
 fn __atan(x: f64) -> f64
-@native("xrt_f64_atan2", ctfe)
+@native("xrt_f64_atan2", ctfe, never_allocates)
 fn __atan2(y: f64, x: f64) -> f64
-@native("xrt_f64_log", ctfe)
+@native("xrt_f64_log", ctfe, never_allocates)
 fn __log(x: f64) -> f64
-@native("xrt_f64_log10", ctfe)
+@native("xrt_f64_log10", ctfe, never_allocates)
 fn __log10(x: f64) -> f64
-@native("xrt_f64_log2", ctfe)
+@native("xrt_f64_log2", ctfe, never_allocates)
 fn __log2(x: f64) -> f64
-@native("xrt_f64_exp", ctfe)
+@native("xrt_f64_exp", ctfe, never_allocates)
 fn __exp(x: f64) -> f64
-@native("xrt_f64_sinh", ctfe)
+@native("xrt_f64_sinh", ctfe, never_allocates)
 fn __sinh(x: f64) -> f64
-@native("xrt_f64_cosh", ctfe)
+@native("xrt_f64_cosh", ctfe, never_allocates)
 fn __cosh(x: f64) -> f64
-@native("xrt_f64_tanh", ctfe)
+@native("xrt_f64_tanh", ctfe, never_allocates)
 fn __tanh(x: f64) -> f64
-@native("xrt_f64_hypot", ctfe)
+@native("xrt_f64_hypot", ctfe, never_allocates)
 fn __hypot(x: f64, y: f64) -> f64
-@native("xrt_f64_cbrt", ctfe)
+@native("xrt_f64_cbrt", ctfe, never_allocates)
 fn __cbrt(x: f64) -> f64
-@native("xrt_f64_fmod", ctfe)
+@native("xrt_f64_fmod", ctfe, never_allocates)
 fn __fmod(x: f64, y: f64) -> f64
-@native("xrt_f64_log1p", ctfe)
+@native("xrt_f64_log1p", ctfe, never_allocates)
 fn __log1p(x: f64) -> f64
-@native("xrt_f64_expm1", ctfe)
+@native("xrt_f64_expm1", ctfe, never_allocates)
 fn __expm1(x: f64) -> f64
-@native("xrt_math_random")
+@native("xrt_math_random", never_allocates)
 fn __random() -> f64
-@native("xrt_math_random_int")
+@native("xrt_math_random_int", never_allocates)
 fn __randomInt(min: i64, max: i64) -> i64
 
 export fn sqrt(x: f64) -> f64 {

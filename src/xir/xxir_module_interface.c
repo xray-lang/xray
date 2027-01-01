@@ -473,8 +473,8 @@ static bool interface_exported(const XrHirTreeView *tree, const XrHirNode *node)
         tree->definitions[node->data - 1].flags & XR_HIR_DEF_EXPORTED;
 }
 
-/* `@strict(suspend)` checks the body that it stands on. What another module can
- * learn, whether a call can wait, is in the effects already. */
+/* `@strict` checks the body that it stands on. What another module can learn is
+ * in the effects and in the promises of the function already. */
 static bool interface_attributes_silent(const XrHirTreeView *tree, const XrHirSignature *signature) {
     for (uint32_t i = 0; i < signature->attribute_count; ++i)
         if (tree->attributes[signature->first_attribute + i].kind != ATTR_STRICT) return false;
@@ -648,7 +648,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     const XrXirFunctionIdentity *identity = &interface->declarations->functions[index];
     const XrXirFunction *function = &interface->checked->module.functions[index];
     const uint32_t declared = XR_XIR_FUNCTION_SUSPENDS | XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST |
-        XR_XIR_FUNCTION_THREAD_FLAGS;
+        XR_XIR_FUNCTION_NO_ALLOC | XR_XIR_FUNCTION_THREAD_FLAGS;
     if (identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->native_callable || identity->capture_count ||
         identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | declared))) return XR_XIR_UNSUPPORTED;
 

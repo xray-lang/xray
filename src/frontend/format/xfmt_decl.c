@@ -31,6 +31,7 @@ static const char *native_word(uint32_t flag) {
         case XR_NATIVE_ENTRY_MAIN: return "main";
         case XR_NATIVE_ENTRY_UNIMPLEMENTED: return "unimplemented";
         case XR_NATIVE_ENTRY_BUILTIN: return "builtin";
+        case XR_NATIVE_ENTRY_NEVER_ALLOCATES: return "never_allocates";
         default: return NULL;
     }
 }
@@ -74,7 +75,12 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             break;
         }
         case ATTR_STRICT:
-            xfmt_write_str(ctx, "@strict(suspend)");
+            xfmt_write_str(ctx, "@strict(");
+            for (uint32_t flag, first = 1; (flag = xr_word_order_take(&order)) != 0; first = 0) {
+                if (!first) xfmt_write_str(ctx, ", ");
+                xfmt_write_str(ctx, flag == XR_STRICT_SUSPEND ? "suspend" : "alloc");
+            }
+            xfmt_write_char(ctx, ')');
             break;
         case ATTR_DEPRECATED:
             xfmt_write_str(ctx, "@deprecated");

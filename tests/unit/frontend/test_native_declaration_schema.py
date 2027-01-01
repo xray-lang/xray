@@ -394,6 +394,14 @@ class NativeEntryDeclarations(unittest.TestCase):
                       outputs['include/xray_native_entries.h'])
         self.assertIn('xrt_a(wait, window[1].bits != 0, ', outputs['src/vm/register/xrbc_native_entries.inc.c'])
 
+    def test_an_operation_says_that_it_never_allocates(self):
+        text = '@native("xrt_a", never_allocates)\nfn __a(on: bool) -> f64\n'
+        self.assertIn('.flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_F64',
+                      schema.render_registry(self.library(text))['src/shared/xnative_registry.inc.c'])
+        for wrong in (text.replace('f64', 'string'), text.replace('"xrt_a"', '"xrt_a", suspends')):
+            with self.subTest(text=wrong), self.assertRaises(ValueError):
+                schema.native_declarations(self.library(wrong))
+
     def test_a_target_fact_has_a_row_and_no_function(self):
         root = self.library('@native("arch.Aarch64", target)\nfn __arm() -> bool\n')
         registry = root / 'src/shared/xr_target_query_registry_gen.h'

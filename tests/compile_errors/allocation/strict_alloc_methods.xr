@@ -1,0 +1,32 @@
+// A method that overrides one keeps its promise, and an interface makes none.
+interface Shown {
+    show() -> i64
+}
+
+class Shape {
+    init() {}
+    @strict(alloc)
+    area() -> i64 { return 0 }
+    name() -> i64 { return 1 }
+}
+
+class Square extends Shape {
+    side: i64
+    init(side: i64) {
+        super()
+        this.side = side
+    }
+    override area() -> i64 { return len(this.side.toString()) }
+    override name() -> i64 { return len(this.side.toString()) }
+}
+
+@strict(alloc)
+fn promised(shape: Shape) -> i64 { return shape.area() }
+
+@strict(alloc)
+fn open_method(shape: Shape) -> i64 { return shape.name() }
+
+@strict(alloc)
+fn any<T: Shown>(value: T) -> i64 { return value.show() }
+
+print(promised(Square(2)), open_method(Square(2)))

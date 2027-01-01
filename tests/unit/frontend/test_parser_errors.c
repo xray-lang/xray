@@ -197,6 +197,8 @@ int main(void) {
         "var r = re\"中😀+\\p{L}\"",
         "@native(\"xrt_scale\")\nfn scale(value: f64, by: i64) -> f64\nfn next() {}",
         "@native(\"xrt_count\", ctfe, counts_values)\nfn count()",
+        "@native(\"xrt_half\", ctfe, never_allocates)\nfn half(value: f64) -> f64",
+        "@strict(suspend, alloc)\nfn both() {}\n@strict(alloc)\nfn one() {}",
         "@native(\"xrt_wait\", suspends)\nfn wait(milliseconds: i64)",
         "@native(\"xrt_watch\", main, unimplemented)\nfn watch(handler: escaping fn()) -> bool",
         "@native(\"view\", builtin)\nfn view(owner: ref Buffer) -> MutSlice<u8> from owner",

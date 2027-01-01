@@ -1,0 +1,8 @@
+--> 19:30 E0339
+`area` must never allocate: `area`, which makes a string
+
+--> 27:39 E0339
+`open_method` must never allocate: `open_method` -> `name`, which makes a string at line 20
+
+--> 30:37 E0339
+`any` must never allocate: `any`, which calls a method of an interface

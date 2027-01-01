@@ -1,0 +1,27 @@
+// A generic function is checked with the types that a call gives it.
+interface Sized { size() -> i64 }
+
+struct Small implements Sized { n: i64; size() -> i64 { return this.n } }
+struct Named implements Sized { name: string; size() -> i64 { return len(this.name) } }
+
+fn measure<T: Sized>(value: T) -> i64 { return value.size() }
+fn first<T>(a: move T, b: move T) -> T { return a }
+fn larger<T>(a: T, b: T, less: fn(T, T) -> bool) -> i64 {
+    if (less(a, b)) { return 2 }
+    return 1
+}
+
+@strict(alloc)
+fn work(n: i64) -> i64 {
+    const small = measure(Small{n: n})
+    const named = measure(Named{name: "abc"})
+    return small + named + first(n, 2) + len(first("ab", "c")) + larger(n, 7, (a, b) => a < b)
+}
+
+@strict(alloc)
+fn pick<T>(a: move T, b: move T, left: bool) -> T {
+    if (left) { return a }
+    return b
+}
+
+print(work(3), pick("x", "y", true), pick(1, 2, false))

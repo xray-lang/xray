@@ -11,11 +11,20 @@
  *   interface each say that a call does not wait. The closed formulas are
  *   compared with them here. If only a parameter stands in the way, the
  *   parameter must never wait either, and each caller has to keep to that.
+ *   The promise to take no memory spreads the same way, over formulas of its
+ *   own. It includes the one not to wait, because a wait takes memory.
  */
+
+struct EffectMemory;
+struct EffectSyncScan;
+static const uint64_t *effect_memory_row(struct EffectMemory *memory, uint32_t node);
+static uint64_t *effect_memory_required(struct EffectMemory *memory, uint32_t f);
+static void effect_memory_scan(struct EffectSyncScan *scan);
 
 /* What one place asks of a function value, and of the calls around it. */
 typedef struct EffectSyncScan {
     EffectCheckBuild *build;
+    struct EffectMemory *memory; /* NULL if the formulas are those of waits. */
     uint32_t function;
     uint64_t *formula; /* STRIDE words of the function */
     uint32_t cause;    /* the value or function whose own wait is in FORMULA */
@@ -38,7 +47,8 @@ static void effect_sync_wait(EffectSyncScan *scan, uint32_t cause) {
 /* Adds what a value of the function itself may do. */
 static void effect_sync_value(EffectSyncScan *scan, uint32_t node) {
     const EffectCheckedRoots *roots = scan->build->roots;
-    const uint64_t *bits = effect_check_suspend_bits(roots, node);
+    const uint64_t *bits = scan->memory ? effect_memory_row(scan->memory, node) : effect_check_suspend_bits(roots, node);
+    if (!bits) return;
     if (bits[0] & EFFECT_SUSPENDS) effect_sync_wait(scan, node);
     for (uint32_t w = 0; w < effect_suspend_words(roots->function[scan->function].parameters); ++w)
         scan->formula[w] |= bits[w];
@@ -62,7 +72,9 @@ static void effect_sync_call(EffectSyncScan *scan, const EffectCheckCall *call, 
 
 /* FORMULA must be empty at the place that FAILURE names. */
 static void effect_sync_require(EffectSyncScan *scan, XirSyncFailure failure) {
-    EffectCheckFunction *row = &scan->build->roots->function[scan->function];
+    const EffectCheckFunction *row = &scan->build->roots->function[scan->function];
+    uint64_t *requires = scan->memory ? effect_memory_required(scan->memory, scan->function) : row->requires;
+    if (!requires) return;
     if (scan->formula[0] & EFFECT_SUSPENDS) scan->broken = true;
     if (scan->found && effect_suspend_has(scan->formula, scan->wanted) &&
         (scan->found->kind == XIR_SYNC_KEPT || failure.instruction < scan->found->instruction)) {
@@ -71,9 +83,9 @@ static void effect_sync_require(EffectSyncScan *scan, XirSyncFailure failure) {
         *scan->found = failure;
     }
     for (uint32_t w = 0; w < row->stride; ++w) {
-        uint64_t terms = scan->formula[w] & ~(w ? 0 : EFFECT_SUSPENDS) & ~row->requires[w];
+        uint64_t terms = scan->formula[w] & ~(w ? 0 : EFFECT_SUSPENDS) & ~requires[w];
         scan->changed |= terms != 0;
-        row->requires[w] |= terms;
+        requires[w] |= terms;
     }
 }
 
@@ -147,7 +159,8 @@ static bool effect_sync_promised(const EffectCheckBuild *build, uint32_t declara
 static void effect_sync_scan(EffectSyncScan *scan) {
     const EffectCheckedRoots *roots = scan->build->roots;
     const EffectCheckFunction *row = &roots->function[scan->function];
-    if (effect_sync_promised(scan->build, row->declaration, XR_XIR_FUNCTION_NO_SUSPEND)) {
+    if (scan->memory) { effect_memory_scan(scan); return; }
+    if (effect_sync_promised(scan->build, row->declaration, XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_NO_ALLOC)) {
         effect_sync_begin(scan);
         effect_sync_value(scan, row->root);
         effect_sync_require(scan, (XirSyncFailure){.kind = XIR_SYNC_PROMISE, .callee = UINT32_MAX,
@@ -243,12 +256,80 @@ static bool effect_sync_methods(EffectSyncScan *scan, XirSyncFailure *failure) {
 }
 
 /* Finds the first place in FUNCTION that asks for the bit WANTED. */
-static bool effect_sync_find(EffectCheckBuild *build, uint32_t function, uint32_t wanted, XirSyncFailure *failure) {
-    EffectSyncScan scan = {.build = build, .function = function, .wanted = wanted, .found = failure};
-    scan.formula = xir_compile_calloc(build->memory, build->roots->function[function].stride, sizeof(*scan.formula), &build->status);
-    if (scan.formula) effect_sync_scan(&scan);
-    xr_compile_resources_free(scan.formula);
+static void effect_sync_find(EffectSyncScan *scan, uint32_t function, uint32_t wanted, XirSyncFailure *failure) {
+    scan->function = function;
+    scan->wanted = wanted;
+    scan->found = failure;
+    effect_sync_scan(scan);
+    scan->found = NULL;
+}
+
+enum { EFFECT_SYNC_QUEUED = 1, EFFECT_SYNC_BROKEN = 2 };
+/* The functions that a scan has still to look at. */
+typedef struct EffectSyncQueue {
+    uint32_t *functions, head, waiting;
+    uint8_t *state; /* For each function. */
+} EffectSyncQueue;
+
+static bool effect_sync_queue_new(EffectSyncScan *scan, EffectSyncQueue *queue) {
+    EffectCheckBuild *build = scan->build;
+    const EffectCheckedRoots *roots = build->roots;
+    uint32_t stride = 1;
+    for (uint32_t f = 0; f < roots->functions; ++f)
+        if (roots->function[f].stride > stride) stride = roots->function[f].stride;
+    scan->formula = xir_compile_calloc(build->memory, stride, sizeof(*scan->formula), &build->status);
+    if (scan->formula)
+        queue->functions = xir_compile_alloc(build->memory, (size_t)roots->functions * sizeof(*queue->functions), &build->status);
+    if (queue->functions) queue->state = xir_compile_calloc(build->memory, roots->functions, sizeof(*queue->state), &build->status);
     return build->status == XR_XIR_OK;
+}
+
+static void effect_sync_queue_free(EffectSyncScan *scan, EffectSyncQueue *queue) {
+    xr_compile_resources_free(scan->formula);
+    xr_compile_resources_free(queue->state);
+    xr_compile_resources_free(queue->functions);
+}
+
+static void effect_sync_queue_add(const EffectSyncScan *scan, EffectSyncQueue *queue, uint32_t f) {
+    if (queue->state[f] & EFFECT_SYNC_QUEUED) return;
+    queue->state[f] |= EFFECT_SYNC_QUEUED;
+    queue->functions[(uint32_t)(((uint64_t)queue->head + queue->waiting++) % scan->build->roots->functions)] = f;
+}
+
+/* Until no function asks anything new of its callers. */
+static void effect_sync_settle(EffectSyncScan *scan, EffectSyncQueue *queue) {
+    const EffectCheckedRoots *roots = scan->build->roots;
+    while (queue->waiting && effect_check_poll(scan->build)) {
+        const uint32_t f = scan->function = queue->functions[queue->head];
+        queue->head = queue->head + 1 == roots->functions ? 0 : queue->head + 1;
+        --queue->waiting;
+        queue->state[f] &= (uint8_t)~EFFECT_SYNC_QUEUED;
+        scan->changed = scan->broken = false;
+        effect_sync_scan(scan);
+        if (scan->broken) queue->state[f] |= EFFECT_SYNC_BROKEN;
+        if (!scan->changed) continue;
+        for (uint32_t d = roots->node[roots->function[f].root].consumers; d != UINT32_MAX; d = roots->dependency[d].next_source)
+            effect_sync_queue_add(scan, queue, roots->node[roots->dependency[d].target].function);
+    }
+}
+
+/* Names the first broken place. If a callee is what asks for a callback that
+ * never waits, the place inside of it that says so belongs to the report. */
+static void effect_sync_failed(EffectSyncScan *scan, const EffectSyncQueue *queue) {
+    EffectCheckedRoots *roots = scan->build->roots;
+    XirSyncFailure *failure = &roots->sync_failure;
+    *failure = (XirSyncFailure){.kind = XIR_SYNC_KEPT};
+    for (uint32_t f = 0; scan->build->status == XR_XIR_OK && failure->kind == XIR_SYNC_KEPT && f < roots->functions; ++f)
+        if (queue->state[f] & EFFECT_SYNC_BROKEN) effect_sync_find(scan, f, 0, failure);
+    if (scan->build->status != XR_XIR_OK || failure->kind != XIR_SYNC_ARGUMENT || failure->callee >= roots->templates) return;
+    failure->origin = UINT32_MAX;
+    XirSyncFailure origin = {.kind = XIR_SYNC_KEPT};
+    const EffectCheckFunction *callee = &roots->function[failure->callee];
+    const uint64_t *requires = scan->memory ? effect_memory_required(scan->memory, failure->callee) : callee->requires;
+    const uint32_t bit = effect_suspend_bit(failure->parameter + (failure->contents ? callee->parameters : 0));
+    if (!requires || !effect_suspend_has(requires, bit)) return;
+    effect_sync_find(scan, failure->callee, bit, &origin);
+    failure->origin = origin.instruction;
 }
 
 /* The values that reach a place that never waits, back to the functions that
@@ -337,55 +418,20 @@ static void effect_sync_reaches(EffectCheckBuild *build) {
 /* Runs once, after the formulas have closed. */
 static XrXirStatus effect_sync_close(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
-    uint32_t stride = 1;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         EffectCheckFunction *row = &roots->function[f];
-        if (row->stride > stride) stride = row->stride;
         xr_compile_resources_free(row->requires);
         row->requires = xir_compile_calloc(build->memory, row->stride, sizeof(*row->requires), &build->status);
         if (!row->requires) return build->status;
     }
-    uint32_t *queue = xir_compile_alloc(build->memory, (size_t)roots->functions * sizeof(*queue), &build->status);
-    uint8_t *state = xir_compile_calloc(build->memory, roots->functions, sizeof(*state), &build->status);
-    enum { SYNC_QUEUED = 1, SYNC_BROKEN = 2 };
     EffectSyncScan scan = {.build = build};
-    scan.formula = xir_compile_calloc(build->memory, stride, sizeof(*scan.formula), &build->status);
-    uint32_t head = 0, waiting = 0;
-    for (uint32_t f = 0; build->status == XR_XIR_OK && f < roots->functions; ++f) {
-        queue[waiting++] = f;
-        state[f] = SYNC_QUEUED;
+    EffectSyncQueue queue = {0};
+    if (effect_sync_queue_new(&scan, &queue)) {
+        for (uint32_t f = 0; f < roots->functions; ++f) effect_sync_queue_add(&scan, &queue, f);
+        effect_sync_settle(&scan, &queue);
+        effect_sync_failed(&scan, &queue);
     }
-    while (waiting && build->status == XR_XIR_OK) {
-        scan.function = queue[head];
-        head = head + 1 == roots->functions ? 0 : head + 1;
-        --waiting;
-        state[scan.function] &= (uint8_t)~SYNC_QUEUED;
-        scan.changed = scan.broken = false;
-        effect_sync_scan(&scan);
-        if (scan.broken) state[scan.function] |= SYNC_BROKEN;
-        if (!scan.changed) continue;
-        for (uint32_t d = roots->node[roots->function[scan.function].root].consumers; d != UINT32_MAX;
-            d = roots->dependency[d].next_source) {
-            uint32_t caller = roots->node[roots->dependency[d].target].function;
-            if (state[caller] & SYNC_QUEUED) continue;
-            state[caller] |= SYNC_QUEUED;
-            queue[(uint32_t)(((uint64_t)head + waiting++) % roots->functions)] = caller;
-        }
-    }
-    roots->sync_failure = (XirSyncFailure){.kind = XIR_SYNC_KEPT};
-    for (uint32_t f = 0; build->status == XR_XIR_OK && roots->sync_failure.kind == XIR_SYNC_KEPT && f < roots->functions; ++f)
-        if (state[f] & SYNC_BROKEN) effect_sync_find(build, f, 0, &roots->sync_failure);
     if (build->status == XR_XIR_OK) effect_sync_methods(&scan, &roots->sync_failure);
-    /* A callee that cannot wait here names the place inside it that says so. */
-    if (build->status == XR_XIR_OK && roots->sync_failure.kind == XIR_SYNC_ARGUMENT &&
-        roots->sync_failure.callee < roots->templates) {
-        XirSyncFailure origin = {.kind = XIR_SYNC_KEPT};
-        const EffectCheckFunction *callee = &roots->function[roots->sync_failure.callee];
-        const uint32_t bit = effect_suspend_bit(roots->sync_failure.parameter +
-            (roots->sync_failure.contents ? callee->parameters : 0));
-        roots->sync_failure.origin = effect_suspend_has(callee->requires, bit) &&
-            effect_sync_find(build, roots->sync_failure.callee, bit, &origin) ? origin.instruction : UINT32_MAX;
-    }
     if (build->status == XR_XIR_OK && roots->sync_failure.kind == XIR_SYNC_KEPT) effect_sync_reaches(build);
 #if XR_XIR_PARANOID
     /* Each place kept to all of that before its functions learned of it. */
@@ -402,8 +448,6 @@ static XrXirStatus effect_sync_close(EffectCheckBuild *build) {
         for (uint32_t n = row->first; n <= row->last; ++n)
             for (uint32_t w = 0; w < row->stride; ++w) effect_check_suspend_bits(roots, n)[w] &= ~row->requires[w];
     }
-    xr_compile_resources_free(scan.formula);
-    xr_compile_resources_free(state);
-    xr_compile_resources_free(queue);
+    effect_sync_queue_free(&scan, &queue);
     return build->status;
 }

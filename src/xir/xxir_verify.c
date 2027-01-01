@@ -57,7 +57,7 @@ typedef enum ResultRule {
 } ResultRule;
 static const uint8_t op_results[XR_XIR_OP_COUNT] = {
     RULE_UNIT,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) RULE_##rule,
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal, memory) RULE_##rule,
 #include "xxir_ops.def"
 #undef XR_XIR_OP
 };

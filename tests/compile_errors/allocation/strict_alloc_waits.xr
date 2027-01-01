@@ -1,0 +1,22 @@
+// A wait allocates as well.
+import time
+
+fn slow(n: i64) -> i64 {
+    time.sleep(1)
+    return n
+}
+
+@strict(alloc)
+fn waits(n: i64) -> i64 { return slow(n) }
+
+@strict(alloc)
+fn numbers() -> Iterator<i64> { yield 1 }
+
+@strict(alloc)
+fn takes(source: Iterator<i64>) -> i64 {
+    var total = 0
+    for (n in source) { total = total + n }
+    return total
+}
+
+print(waits(1), takes(numbers()))

@@ -9,13 +9,13 @@
 // counters, so every execution mode reads the same storage. Each reading is
 // independent: work on another task may run between two of them.
 
-@native("xrt_runtime_live_bytes", counts_values)
+@native("xrt_runtime_live_bytes", counts_values, never_allocates)
 fn __liveBytes() -> i64
-@native("xrt_runtime_live_objects", counts_values)
+@native("xrt_runtime_live_objects", counts_values, never_allocates)
 fn __liveObjects() -> i64
-@native("xrt_runtime_live_handles")
+@native("xrt_runtime_live_handles", never_allocates)
 fn __liveHandles() -> i64
-@native("xrt_runtime_shared_bytes")
+@native("xrt_runtime_shared_bytes", never_allocates)
 fn __sharedLiveBytes() -> i64
 
 // Bytes held by the live values of this execution, all of its tasks included.

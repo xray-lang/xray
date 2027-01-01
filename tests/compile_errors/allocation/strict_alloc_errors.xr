@@ -1,0 +1,32 @@
+// An `Error` can be any error, so it has storage of its own.
+enum Bad { empty, big { at: i64 } }
+
+var steps = 0
+
+fn fails(n: i64) throws(Bad) -> i64 {
+    if (n > 1) { throw Bad.big{at: n} }
+    return n
+}
+fn erased(n: i64) throws(Error) -> i64 { return fails(n) }
+
+@strict(alloc)
+fn by_signature(n: i64) throws(Error) -> i64 { return n }
+
+@strict(alloc)
+fn by_call(n: i64) -> i64 {
+    try { return erased(n) } catch (e) { return 0 }
+}
+
+// A panic in the `defer` names the error that it replaces.
+@strict(alloc)
+fn cleanup(n: i64) throws(Bad) -> i64 {
+    defer { steps = steps + 1 }
+    return fails(n)
+}
+
+@strict(alloc)
+fn quiet(n: i64) -> i64 {
+    try { return fails(n) } catch (e) { return 0 }
+}
+
+print(quiet(2), by_call(2))

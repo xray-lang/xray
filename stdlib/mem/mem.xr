@@ -36,7 +36,7 @@ export const PROT_EXEC: i64 = 4
 fn __allocZeroed(size: i64) -> __BufferStorage
 @native("xrt_mem_alloc_aligned")
 fn __allocAligned(size: i64, align: i64) -> __BufferStorage
-@native("xrt_mem_buffer_length")
+@native("xrt_mem_buffer_length", never_allocates)
 fn __bufferLength(storage: __BufferStorage) -> i64
 @native("xrt_mem_buffer_resize")
 fn __bufferResize(storage: __BufferStorage, size: i64)
@@ -48,7 +48,7 @@ fn __bufferBorrowPtr(storage: __BufferStorage) -> MutPtr<u8> from storage
 fn __bufferAsBytes(storage: __BufferStorage) -> Slice<u8> from storage
 @native("buffer_window", builtin)
 fn __bufferSliceMutBegin(ptr: MutPtr<u8>, size: i64, owner: ref Buffer) -> MutSlice<u8> from owner
-@native("xrt_mem_move")
+@native("xrt_mem_move", never_allocates)
 fn __move(dst: MutPtr<u8>, src: Ptr<u8>, count: i64)
 @native("xrt_mem_prefetch", unimplemented)
 fn __prefetch(ptr: Ptr<u8>, rw: i64)

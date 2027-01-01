@@ -522,7 +522,7 @@ export class Condvar implements Sendable {
     broadcast() { this._signals.advance() }
 }
 
-@native("xrt_sync_fence")
+@native("xrt_sync_fence", never_allocates)
 fn __fence(order: i64)
 
 // Orders the memory accesses around it like an atomic operation with this

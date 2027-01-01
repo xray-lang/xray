@@ -403,6 +403,7 @@ typedef struct SourceSuspendExplanation {
     size_t used, capacity;
     uint32_t parameter_source;
     bool truncated;
+    uint32_t function; /* The one that the report stands in. */
 } SourceSuspendExplanation;
 
 static const char *source_physical_name(SourceContext *ctx, uint32_t function, uint32_t parameter) {
@@ -465,7 +466,35 @@ static SourceFunctionLabel source_function_label(const SourceContext *ctx, uint3
     if (size >= (int)sizeof(label.text)) source_shorten_label(&label, sizeof(label.text));
     return label;
 }
+/* Whether MODULE belongs to the program, so that its author can change it. An
+ * installed package does not; the package of the entry does. */
+static bool source_own_module(const SourceContext *ctx, uint32_t module) {
+    const XrModuleGraph *graph = ctx->graph;
+    if (module >= (uint32_t)graph->spec_count) return false;
+    const XrModuleSpec *spec = &graph->specs[module];
+    if (spec->kind == XR_MOD_STDLIB || spec->host || !spec->source_path) return false;
+    if (spec->kind != XR_MOD_PACKAGE || (int)module == graph->entry_index) return true;
+    if (graph->entry_index < 0 || graph->entry_index >= graph->spec_count) return false;
+    const char *own = graph->specs[graph->entry_index].authority.namespace_id, *name = spec->authority.namespace_id;
+    return own && name && !strcmp(own, name);
+}
+
 #include "xxir_source_generic_growth.inc.c"
+/* The end of the text about what takes memory. WHERE holds " at line N" or nothing. */
+static void source_memory_tail(char *text, size_t size, XirMemoryCause cause, const char *where) {
+    static const char *const does[] = {
+        [XIR_MEMORY_STRING] = "makes a string", [XIR_MEMORY_CONTAINER] = "makes or grows a container",
+        [XIR_MEMORY_OBJECT] = "makes an object", [XIR_MEMORY_ERROR] = "turns an error into an `Error`",
+        [XIR_MEMORY_ITERATOR] = "makes or runs an iterator", [XIR_MEMORY_TASK] = "uses a task or a channel",
+        [XIR_MEMORY_REPLACED] = "records an error while a `defer` runs",
+        [XIR_MEMORY_COPY] = "copies a container", [XIR_MEMORY_WRITE] = "writes to a container, which may copy it first",
+        [XIR_MEMORY_KEY] = "looks up a key that may allocate", [XIR_MEMORY_CLOSURE] = "makes a function value that keeps what it captures",
+        [XIR_MEMORY_SLICE] = "takes a slice of a fixed array",
+        [XIR_MEMORY_FUNCTION] = "calls a stored function value", [XIR_MEMORY_INTERFACE] = "calls a method of an interface",
+        [XIR_MEMORY_NATIVE] = "may allocate", [XIR_MEMORY_FOREIGN] = "is a C function"};
+    (void)snprintf(text, size, ", which %s%s", does[cause], where);
+}
+
 static XrXirStatus source_suspend_explain_step(void *context, const XirSuspendCauseStep *step) {
     SourceSuspendExplanation *walk = context;
     SourceContext *ctx = walk->source;
@@ -486,7 +515,15 @@ static XrXirStatus source_suspend_explain_step(void *context, const XirSuspendCa
     static const char *const causes[] = {
         [XIR_WAIT_OPERATION] = ", which may suspend", [XIR_WAIT_FUNCTION] = ", which calls a `suspend fn`",
         [XIR_WAIT_ITERATOR] = ", which takes from an iterator that may suspend"};
-    const char *tail = !step->terminal ? " -> " :
+    char memory[128], where[32] = "";
+    if (step->memory) {
+        const SourceFunction *end = &ctx->bodies[step->function];
+        const int line = step->function != walk->function && step->instruction < ctx->functions[step->function].instruction_count &&
+            end->debug_points && source_own_module(ctx, end->module) ? end->debug_points[step->instruction].range.line : 0;
+        if (line > 0) (void)snprintf(where, sizeof(where), " at line %d", line);
+        source_memory_tail(memory, sizeof(memory), step->memory, where);
+    }
+    const char *tail = !step->terminal ? " -> " : step->memory ? memory :
         step->parameter_dependency ? ", which calls a function value that may suspend" : causes[step->cause];
     if (step->parameter_dependency && step->callee < walk->module->function_count) {
         const SourceFunctionLabel callee = source_function_label(ctx, step->callee);
@@ -565,26 +602,15 @@ static XrXirSourceRange source_instruction_position(SourceContext *ctx, uint32_t
     return found;
 }
 
-/* Whether MODULE belongs to the program, so that its author can change it. An
- * installed package does not; the package of the entry does. */
-static bool source_own_module(const SourceContext *ctx, uint32_t module) {
-    const XrModuleGraph *graph = ctx->graph;
-    if (module >= (uint32_t)graph->spec_count) return false;
-    const XrModuleSpec *spec = &graph->specs[module];
-    if (spec->kind == XR_MOD_STDLIB || spec->host || !spec->source_path) return false;
-    if (spec->kind != XR_MOD_PACKAGE || (int)module == graph->entry_index) return true;
-    if (graph->entry_index < 0 || graph->entry_index >= graph->spec_count) return false;
-    const char *own = graph->specs[graph->entry_index].authority.namespace_id, *name = spec->authority.namespace_id;
-    return own && name && !strcmp(own, name);
-}
-
-/* What a function that may wait breaks. The caller of this adds why it waits,
+/* What a function that may wait or allocate breaks. The caller of this adds why,
  * so a text ends with a colon if FAILURE has a cause of its own. */
-static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure *failure, char *text, size_t size) {
+static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure *failure, uint32_t promises,
+    char *text, size_t size) {
     const char *end = failure->cause == UINT32_MAX ? "" : ": ";
     const SourceFunctionLabel own = source_function_label(ctx, failure->function);
     const SourceFunctionLabel callee = source_function_label(ctx, failure->callee);
-    const uint32_t described = failure->kind == XIR_SYNC_ARGUMENT ? failure->callee : failure->function;
+    const uint32_t described = failure->kind == XIR_SYNC_ARGUMENT || (failure->memory && failure->kind == XIR_SYNC_VALUE) ?
+        failure->callee : failure->function;
     const char *parameter = failure->parameter == UINT32_MAX || described >= ctx->function_count ? NULL :
         source_physical_name(ctx, described, failure->parameter);
     const char *name = parameter ? parameter : "a callback";
@@ -596,6 +622,11 @@ static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure 
         failure->callee < ctx->function_count && source_own_module(ctx, ctx->bodies[failure->callee].module) :
         interface && source_own_module(ctx, ctx->interface_sources[failure->interface]->module);
     const char *advice = changeable ? "Write `suspend fn` there, or remove the wait" : "Remove the wait";
+    /* A wait allocates. FUNCTION may have promised no more than never to allocate. */
+    const bool allocates = failure->memory || (!(promises & XR_XIR_FUNCTION_NO_SUSPEND) && (promises & XR_XIR_FUNCTION_NO_ALLOC) &&
+        (failure->kind == XIR_SYNC_PROMISE || failure->kind == XIR_SYNC_OVERRIDE_PARAMETER ||
+            failure->kind == XIR_SYNC_IMPLEMENTATION_PARAMETER));
+    const char *code = allocates ? "E0339" : "E0385", *never = allocates ? "allocates" : "suspends";
     int line = 0;
     if (failure->kind == XIR_SYNC_ARGUMENT && described < ctx->function_count &&
         failure->origin < ctx->functions[described].instruction_count && ctx->bodies[described].debug_points)
@@ -603,6 +634,11 @@ static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure 
     XrDiagStatus status = XR_DIAG_OK;
     switch (failure->kind) {
     case XIR_SYNC_VALUE: {
+        if (failure->memory) {
+            status = source_format(ctx, text, size, "E0339: %s needs a function that never allocates for `%s`. "
+                "Only a call that names it can keep to that, so it cannot be a function value here", callee.text, name);
+            break;
+        }
         uint32_t taker = UINT32_MAX;
         const char *taken = source_sync_taker(ctx, failure, &taker);
         status = taken ? source_format(ctx, text, size, "E0385: `%s` of %s takes a function that never suspends%s", taken,
@@ -613,10 +649,10 @@ static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure 
     }
     case XIR_SYNC_ARGUMENT:
         status = line > 0 ? source_format(ctx, text, size,
-                "E0385: %s needs a function that never suspends for `%s`, see line %d there%s", callee.text, name, line, end) :
+                "%s: %s needs a function that never %s for `%s`, see line %d there%s", code, callee.text, never, name, line, end) :
             parameter ? source_format(ctx, text, size,
-                "E0385: `%s` of %s takes a function that never suspends%s", name, callee.text, end) :
-            source_format(ctx, text, size, "E0385: this call takes a function that never suspends%s", end);
+                "%s: `%s` of %s takes a function that never %s%s", code, name, callee.text, never, end) :
+            source_format(ctx, text, size, "%s: this call takes a function that never %s%s", code, never, end);
         break;
     case XIR_SYNC_OVERRIDE:
         status = parameter ? source_format(ctx, text, size,
@@ -629,7 +665,7 @@ static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure 
         break;
     case XIR_SYNC_OVERRIDE_PARAMETER:
         status = source_format(ctx, text, size,
-            "E0385: this override needs a function that never suspends for `%s`, and the method that it overrides takes any", name);
+            "%s: this override needs a function that never %s for `%s`, and the method that it overrides takes any", code, never, name);
         break;
     case XIR_SYNC_IMPLEMENTATION:
         status = parameter ? source_format(ctx, text, size,
@@ -639,16 +675,23 @@ static const char *source_sync_message(SourceContext *ctx, const XirSyncFailure 
                 interface ? (int)interface->name.length : 1, interface ? interface->name.bytes : "?", own.text, advice, end);
         break;
     case XIR_SYNC_IMPLEMENTATION_PARAMETER:
-        status = source_format(ctx, text, size,
-            "E0385: this method needs a function that never suspends for `%s`, and the interface takes a `suspend fn`", name);
+        status = allocates ? source_format(ctx, text, size,
+                "E0339: this method needs a function that never allocates for `%s`, and the interface takes any", name) :
+            source_format(ctx, text, size,
+                "E0385: this method needs a function that never suspends for `%s`, and the interface takes a `suspend fn`", name);
         break;
     default:
-        status = source_operator_body(ctx, failure->function) ?
+        status = allocates ? source_format(ctx, text, size,
+                failure->memory ? "E0339: %s must never allocate%s" : "E0339: %s must never allocate, and so never suspend%s",
+                own.text, end) :
+            source_operator_body(ctx, failure->function) ?
             source_format(ctx, text, size, "E0212: an operator cannot suspend%s", end) :
             source_format(ctx, text, size, "E0385: %s must never suspend%s", own.text, end);
         break;
     }
-    return status == XR_DIAG_OK ? text : "E0385: a function that may suspend stands where a call must never suspend";
+    return status == XR_DIAG_OK ? text : allocates ?
+        "E0339: a function that may allocate stands where a call must never allocate" :
+        "E0385: a function that may suspend stands where a call must never suspend";
 }
 
 static XrXirStatus source_suspend_has_parameter(void *context, const XirSuspendCauseStep *step) {
@@ -704,7 +747,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     const bool cleanup = location->reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
     const bool thread = location->reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
     if (ctx->diagnostic.status != XR_XIR_OK ||
-        (location->reason != XR_XIR_DIAGNOSTIC_NO_SUSPEND && !cleanup && !thread) ||
+        (location->reason != XR_XIR_DIAGNOSTIC_NO_SUSPEND && location->reason != XR_XIR_DIAGNOSTIC_NO_ALLOC && !cleanup && !thread) ||
         location->function >= module->function_count) return;
     uint32_t function = location->function, instruction = cleanup ? location->related - 1 : UINT32_MAX;
     XirSyncFailure failure = {.kind = XIR_SYNC_KEPT};
@@ -719,7 +762,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     source_fail(ctx, ctx->bodies[function].node, location->status, cleanup ?
         "E0392: a deferred call must not suspend or start a task: " :
         thread ? "E0385: the body of a thread must not suspend: " :
-        source_sync_message(ctx, &failure, message, sizeof(message)));
+        source_sync_message(ctx, &failure, module->declarations->functions[function].promises, message, sizeof(message)));
     /* What waits inside a cleanup is found at the entry of the cleanup. */
     uint32_t entered = failure.kind == XIR_SYNC_PROMISE && location->related ? location->related - 1 : location->instruction;
     if (entered < ctx->functions[function].instruction_count && ctx->bodies[function].debug_points) {
@@ -732,7 +775,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         }
     }
     SourceSuspendExplanation walk = {ctx, module, ctx->diagnostic.message, strlen(ctx->diagnostic.message),
-        sizeof(ctx->diagnostic.message), UINT32_MAX, false};
+        sizeof(ctx->diagnostic.message), UINT32_MAX, false, function};
     if (thread) function = (uint32_t)ctx->functions[function].instructions[location->instruction].immediate;
     XrXirStatus status = failure.kind != XIR_SYNC_KEPT ?
         xir_effects_sync_trace(effects, source_suspend_explain_step, &walk, ctx->request) :

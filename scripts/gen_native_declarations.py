@@ -786,7 +786,7 @@ NATIVE_VALUES = {
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET',
                 'main': 'XR_NATIVE_ENTRY_MAIN', 'unimplemented': 'XR_NATIVE_ENTRY_UNIMPLEMENTED',
-                'builtin': 'XR_NATIVE_ENTRY_BUILTIN'}
+                'builtin': 'XR_NATIVE_ENTRY_BUILTIN', 'never_allocates': 'XR_NATIVE_ENTRY_NEVER_ALLOCATES'}
 # What a declaration has instead of a C function.
 NATIVE_WITHOUT_FUNCTION = {'target', 'unimplemented', 'builtin'}
 NATIVE_FIRST = 1024
@@ -831,6 +831,8 @@ def native_declarations(root):
                 raise ValueError(where + ': unknown or repeated @native option')
             if 'ctfe' in flags and {'suspends', 'main', 'unimplemented', 'builtin'} & set(flags):
                 raise ValueError(where + ': a constant expression cannot call it')
+            if 'never_allocates' in flags and ('suspends' in flags or row['result'] not in (None, 'bool', 'i64', 'f64')):
+                raise ValueError(where + ': a wait and a result with storage of its own allocate')
             if len(NATIVE_WITHOUT_FUNCTION & set(flags)) > 1:
                 raise ValueError(where + ': target, unimplemented and builtin exclude each other')
             if row['export'] and 'builtin' not in flags:

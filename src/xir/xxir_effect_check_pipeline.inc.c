@@ -180,6 +180,7 @@ static bool effect_checked_waits(const EffectCheckedRoots *roots, uint32_t node)
 #include "xxir_effect_instruction.inc.c"
 #include "xxir_effect_shared_loan_suspend.inc.c"
 #include "xxir_effect_sync.inc.c"
+#include "xxir_effect_memory.inc.c"
 
 static XrXirStatus effect_checked_control_project(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, EffectControlSummary **output) {
@@ -307,7 +308,7 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                         uint32_t source = effect_suspend_actual(roots, &call, input);
                         if (!effect_suspend_has(effect_check_suspend_bits(roots, source), effect_suspend_bit(term))) continue;
                         XirSuspendCauseStep step = {walk->emitted ? function.declaration : walk->creator, call.instruction,
-                            callee.declaration, input.parameter, false, true, XIR_WAIT_FUNCTION};
+                            callee.declaration, input.parameter, false, true, XIR_WAIT_FUNCTION, XIR_MEMORY_FREE};
                         status = walk->visit(walk->context, &step);
                         walk->emitted = true;
                         next_node = call.target;
@@ -352,6 +353,12 @@ XR_FUNC XrXirStatus xir_effects_sync_trace(const XrXirEffects *effects, XirSuspe
     const EffectCheckedRoots *roots = effects->checked_roots;
     uint32_t node = roots->sync_failure.cause;
     if (roots->sync_failure.kind == XIR_SYNC_KEPT || node == UINT32_MAX) return XR_XIR_OK;
+    if (roots->sync_failure.memory) {
+        XrXirStatus status = XR_XIR_OK;
+        for (uint32_t s = 0; status == XR_XIR_OK && s < roots->memory_step_count; ++s)
+            status = visit(context, &roots->memory_steps[s]);
+        return status;
+    }
     return node < roots->nodes ? effect_suspend_trace_from(roots, node, UINT32_MAX,
         (EffectCallCause){node, UINT32_MAX}, visit, context, control) : XR_XIR_BAD_STRUCTURE;
 }
@@ -394,7 +401,7 @@ static XrXirStatus effect_suspend_trace_from(const EffectCheckedRoots *roots, ui
         if (!terms) continue;
         uint32_t function = roots->function[roots->node[node].function].declaration;
         XirSuspendCauseStep step = {function, UINT32_MAX, function,
-            effect_suspend_take(contract, w, &terms).parameter, true, true, XIR_WAIT_FUNCTION};
+            effect_suspend_take(contract, w, &terms).parameter, true, true, XIR_WAIT_FUNCTION, XIR_MEMORY_FREE};
         return visit(context, &step);
     }
     for (uint32_t count = 0; count < roots->nodes; ++count) {
@@ -417,7 +424,7 @@ static XrXirStatus effect_suspend_trace_from(const EffectCheckedRoots *roots, ui
             const EffectCheckCall *call = &roots->call[call_index];
             uint32_t callee = roots->function[roots->node[call->target].function].declaration;
             XirSuspendCauseStep step = {current, call->instruction, callee,
-                parameter, next == node, parameter != UINT32_MAX, XIR_WAIT_FUNCTION};
+                parameter, next == node, parameter != UINT32_MAX, XIR_WAIT_FUNCTION, XIR_MEMORY_FREE};
             EffectSuspendParameterTrace walk = {visit, context, current, false};
             XrXirStatus status = XR_XIR_OK;
             if (call->protocol == 4 && next != node && step.parameter_dependency && step.parameter < call->count) {
@@ -433,7 +440,7 @@ static XrXirStatus effect_suspend_trace_from(const EffectCheckedRoots *roots, ui
             if (status != XR_XIR_OK || next == node) return status;
         } else if (next == node) {
             XirSuspendCauseStep step = {current, reason->suspend_instruction, UINT32_MAX,
-                UINT32_MAX, true, false, (XirWaitCause)reason->suspend_cause};
+                UINT32_MAX, true, false, (XirWaitCause)reason->suspend_cause, XIR_MEMORY_FREE};
             return visit(context, &step);
         }
         if (next >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
@@ -570,6 +577,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
     if (status == XR_XIR_OK) status = effect_sync_close(&build);
+    if (status == XR_XIR_OK) status = effect_memory_close(&build);
     xir_compile_class_method_index_free(&build.class_methods);
     if (status == XR_XIR_OK) {
         status = effect_shared_loans_suspend(&build, input, diagnostic);

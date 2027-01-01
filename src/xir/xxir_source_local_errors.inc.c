@@ -72,8 +72,9 @@ static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *type,XrXirTy
     ctx->type_reference=outside;
     return proved;
 }
+/* The error type of a declaration with the promises GUARANTEES. */
 static bool source_error_clause_type(SourceContext *ctx,
-    const SourceThrowsClause *clause, XrXirType *output) {
+    const SourceThrowsClause *clause, uint32_t guarantees, XrXirType *output) {
     XrXirType error=XR_XIR_NEVER;
     SourceTypeRef *type=clause->type;
     if (type && !source_error_type_ref(ctx,type,&error)) {
@@ -84,6 +85,13 @@ static bool source_error_clause_type(SourceContext *ctx,
         return false;
     }
     if (!source_error_prove(ctx,error)) return false;
+    if (error == XR_XIR_ERROR && (guarantees & XR_XIR_FUNCTION_NO_ALLOC)) {
+        source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0333: an `Error` takes storage of its own when it is thrown, "
+            "and this function must never allocate; name the errors that it throws");
+        ctx->diagnostic.line = clause->line;
+        ctx->diagnostic.column = clause->column;
+        return false;
+    }
     *output=error;return true;
 }
 static SourceTryRegion *source_try_region_begin(SourceContext *ctx,SourceNode *node) {

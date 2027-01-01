@@ -18,11 +18,11 @@ const NANOS_PER_MICRO: i64 = 1000
 const MICROS_PER_MILLI: i64 = 1000
 const MILLIS_PER_SECOND: i64 = 1000
 
-@native("xrt_clock_realtime_nanos")
+@native("xrt_clock_realtime_nanos", never_allocates)
 fn __realtimeNanos() -> i64
-@native("xrt_clock_monotonic_nanos")
+@native("xrt_clock_monotonic_nanos", never_allocates)
 fn __monotonicNanos() -> i64
-@native("xrt_clock_process_cpu_nanos")
+@native("xrt_clock_process_cpu_nanos", never_allocates)
 fn __cpuNanos() -> i64
 // Seconds east of UTC at this Unix timestamp in seconds.
 @native("xrt_clock_utc_offset_at")

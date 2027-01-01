@@ -1,0 +1,5 @@
+--> 3:39 E0339
+`twin` must never allocate: `twin`, which copies a container
+
+--> 6:43 E0339
+`text` must never allocate: `text`, which calls a method of an interface

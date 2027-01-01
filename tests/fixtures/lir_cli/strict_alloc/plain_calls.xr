@@ -1,0 +1,84 @@
+// What code that must not allocate can do: work on values, on variables that
+// it is lent, on objects that exist, and through functions that keep to it.
+import math
+import time
+
+struct Point { x: i64; y: i64; name: string }
+enum Shape { dot, box { width: i64, height: i64 } }
+enum Bad { empty, big { at: i64 } }
+
+class Counter {
+    count: i64
+    init() { this.count = 0 }
+    bump(by: i64) { this.count = this.count + by }
+    get() -> i64 { return this.count }
+}
+
+class Loud extends Counter {
+    init() { super() }
+    override get() -> i64 { return this.count * 10 }
+}
+
+fn half(n: i64) throws(Bad) -> i64 {
+    if (n == 0) { throw Bad.empty }
+    if (n > 100) { throw Bad.big{at: n} }
+    return n / 2
+}
+
+@strict(alloc)
+fn values(n: i64) -> i64 {
+    const p = Point{x: n, y: n + 1, name: "p"}
+    const pair = (p.x, p.name)
+    const shape = Shape.box{width: p.y, height: 2}
+    const area = match (shape) { Shape.dot => 0, Shape.box{width, height} => width * height }
+    var wide: i64? = null
+    if (n > 2) { wide = area }
+    const root = math.sqrt(16.0) as i64
+    return pair[0] + len(pair[1]) + (wide ?? 0) + root
+}
+
+@strict(alloc)
+fn fixed(n: i64) -> i64 {
+    var cells: [i64; 8] = [0; 8]
+    for (i in 0..8) { cells[i] = i * n }
+    return cells[3] + cells[7]
+}
+
+@strict(alloc)
+fn errors(n: i64) -> i64 {
+    try { return half(n) } catch (e) {
+        return match (e) { Bad.empty => -1, Bad.big{at} => -at }
+    }
+}
+
+@strict(alloc)
+fn total(xs: Slice<i64>) -> i64 {
+    var sum = 0
+    for (i in 0..len(xs)) { sum = sum + xs[i] }
+    return sum
+}
+
+@strict(alloc)
+fn objects(c: Counter, by: i64) -> i64 {
+    c.bump(by)
+    return c.get()
+}
+
+@strict(alloc)
+fn lookup(m: Map<string, i64>, key: string) -> i64 { return m.get(key) ?? -1 }
+
+@strict(alloc)
+fn swap(p: ref Point, x: i64) { p.x = x; p.name = "swapped" }
+
+@strict(suspend, alloc)
+fn later(start: i64) -> bool { return time.monotonic() >= start }
+
+print(values(5), fixed(3), errors(0), errors(8), errors(200))
+const xs = [1, 2, 3, 4]
+print(total(xs[1:3]))
+print(objects(Counter(), 4), objects(Loud(), 4))
+print(lookup({"a": 7}, "a"), lookup({"a": 7}, "b"))
+var p = Point{x: 1, y: 2, name: "p"}
+swap(ref p, 9)
+print(p.x, p.name)
+print(later(time.monotonic()))

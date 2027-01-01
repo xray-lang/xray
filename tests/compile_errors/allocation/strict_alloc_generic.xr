@@ -1,0 +1,11 @@
+// The promise of a generic function holds for every type that it can take.
+@strict(alloc)
+fn twin<T: Copyable>(value: T) -> T { return copy value }
+
+@strict(alloc)
+fn text<T: Stringable>(value: T) -> i64 { return len(value.toString()) }
+
+@strict(alloc)
+fn first<T>(values: Array<T>) -> i64 { return len(values) }
+
+print(twin(1), text(1), first([1]))

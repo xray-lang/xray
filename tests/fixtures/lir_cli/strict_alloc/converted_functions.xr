@@ -1,0 +1,63 @@
+// A function without captures becomes a value with more errors, or one that
+// may wait, with no storage of its own. One with captures keeps them.
+enum Fault { bad { at: i64 } }
+enum Other { late }
+
+var base = 40
+
+fn answer() -> i64 { return 42 }
+fn second() -> i64 { return base + 1 }
+fn broken() throws(Fault) -> i64 { throw Fault.bad { at: base } }
+fn late() throws(Other) -> i64 { throw Other.late }
+
+struct Holder { run: fn() throws(Fault) -> i64; id: i64 }
+class Button {
+    action: fn() throws(Error) -> i64
+    init(action: escaping fn() throws(Error) -> i64) { this.action = action }
+}
+
+@strict(alloc)
+fn apply(f: fn() throws(Fault) -> i64 = true ? answer : second) -> i64 {
+    try { return f() } catch (e: Fault) { return match (e) { Fault.bad { at } => -at } }
+}
+
+@strict(alloc)
+fn chosen(n: i64) -> i64 {
+    const f: fn() throws(Fault) -> i64 = match (n) { 1 => answer, 2 => second, _ => broken }
+    return apply(f)
+}
+
+@strict(alloc)
+fn replaced(n: i64) -> i64 {
+    var f: fn() throws(Fault | Other) -> i64 = answer
+    if (n == 1) { f = broken }
+    if (n == 2) { f = late }
+    try { return f() } catch (e: Fault) { return -1 } catch (e: Other) { return -2 }
+}
+
+@strict(alloc)
+fn holder(n: i64) -> Holder {
+    if (n > 1) { return Holder{run: second, id: n} }
+    return Holder{run: answer, id: n}
+}
+
+fn pick(first: bool) -> fn() throws(Fault) -> i64 { return first ? second : broken }
+fn run(f: fn() throws(Error) -> i64) -> i64 { try { return f() } catch (e) { return -9 } }
+fn call(f: fn() throws(Fault) -> i64) -> i64 { return (try? f()) ?? -7 }
+
+print(apply(), apply(broken), apply(second))
+print(chosen(1), chosen(2), chosen(3))
+print(replaced(0), replaced(1), replaced(2))
+const h = holder(1)
+print(call(h.run), h.id, call(holder(2).run))
+base = 50
+const kept = pick(true)
+print(call(kept), call(pick(false)), run(kept))
+const button = Button(second)
+const plain = answer
+const wide: fn() throws(Error) -> i64 = plain
+base = 60
+print(run(button.action), run(wide), run(late))
+const n = len("four")
+const bound: fn() throws(Fault) -> i64 = () => n + base
+print(call(bound))

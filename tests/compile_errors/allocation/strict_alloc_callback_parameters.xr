@@ -1,0 +1,30 @@
+// A caller that only knows the interface or the base class can pass any function.
+interface Runs {
+    run(f: fn(i64) -> i64) -> i64
+    each(f: fn(i64) -> i64) -> i64
+}
+
+struct Quick implements Runs {
+    n: i64
+    @strict(alloc)
+    run(f: fn(i64) -> i64) -> i64 { return f(this.n) }
+    each(f: fn(i64) -> i64) -> i64 { return f(this.n) }
+}
+
+class Base {
+    init() {}
+    run(f: fn(i64) -> i64) -> i64 { return f(1) }
+    @strict(alloc)
+    each(f: fn(i64) -> i64) -> i64 { return f(1) }
+}
+
+class Derived extends Base {
+    init() { super() }
+    @strict(alloc)
+    override run(f: fn(i64) -> i64) -> i64 { return f(2) }
+    override each(f: fn(i64) -> i64) -> i64 { return f(2) }
+}
+
+fn start<T: Runs>(value: T) -> i64 { return value.run((x) => x) + value.each((x) => x) }
+
+print(start(Quick{n: 1}), Derived().run((x) => x), Base().each((x) => x))

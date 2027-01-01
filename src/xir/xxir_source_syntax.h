@@ -95,7 +95,8 @@ typedef struct SourceFunctionDeclForm {
     const XrHirBorrowOrigin *borrow_origins;
     int borrow_origin_count;
     SourceNode *body;
-    bool is_extern, is_unsafe, never_waits;
+    bool is_extern, is_unsafe;
+    uint32_t guarantees; /* XR_XIR_FUNCTION_NO_* that the declaration was written with */
     uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
     const XrHirAttribute *native, *attributes;
     int attr_count;
@@ -194,7 +195,8 @@ typedef struct SourceMethodDeclForm {
     int param_count, borrow_origin_count, attr_count, base_arg_count, type_param_count, condition_count;
     const XrHirAttribute *attributes;
     bool is_constructor, is_override, is_static, is_private, is_protected, is_getter, is_setter;
-    bool is_variadic, is_static_constructor, is_unsafe, never_waits, may_suspend;
+    bool is_variadic, is_static_constructor, is_unsafe, may_suspend;
+    uint32_t guarantees; /* XR_XIR_FUNCTION_NO_* that the declaration was written with */
     uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
 } SourceMethodDeclForm;
 typedef SourceMethodDeclForm SourceInterfaceMethodForm;

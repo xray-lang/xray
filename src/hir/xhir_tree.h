@@ -281,6 +281,7 @@ enum {
     XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
+    XR_HIR_DEF_NO_ALLOC = 1u << 23,     /* FUNCTION, METHOD: `@strict(alloc)` */
     XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
     XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
@@ -353,7 +354,7 @@ static inline const char *xr_hir_class_open_refusal(bool generic, bool sendable,
 }
 
 typedef struct XrHirAttribute {
-    uint32_t kind, timeout, derive, panic_code, native; /* AttributeKind and its fields */
+    uint32_t kind, timeout, flags, panic_code; /* AttributeKind and its fields */
     XrHirTextId text;
     XrHirSyntaxId types; /* list; BY_TYPE: the type arguments that the function is for */
     XrHirDefId target;   /* BY_TYPE: the function that it implements; zero while unknown */

@@ -42,7 +42,7 @@ static int source_wait_order(const void *a, const void *b) {
 static XrXirStatus source_report_wait(SourceContext *ctx, const XrXirModule *module, const XrXirEffects *effects,
     const SourceWaitRow *row) {
     char chain[768] = {0}, reason[1024];
-    SourceWaitReport report = {{ctx, module, chain, 0, sizeof(chain), UINT32_MAX, false}, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+    SourceWaitReport report = {{ctx, module, chain, 0, sizeof(chain), UINT32_MAX, false, row->function}, UINT32_MAX, UINT32_MAX, UINT32_MAX};
     const XrXirStatus status = xir_effects_suspend_trace(effects, row->function, UINT32_MAX, source_wait_step, &report, ctx->request);
     if (status != XR_XIR_OK) return status;
     XrDiagStatus written = XR_DIAG_OK;

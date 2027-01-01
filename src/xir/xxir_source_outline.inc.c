@@ -19,6 +19,7 @@ typedef struct SourceOutline {
 
 static uint32_t source_outline_promises(uint32_t promises) {
     return (promises & XR_XIR_FUNCTION_NO_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u) |
+        (promises & XR_XIR_FUNCTION_NO_ALLOC ? XR_HIR_DEF_NO_ALLOC : 0u) |
         (promises & XR_XIR_FUNCTION_SUSPENDS ? XR_HIR_DEF_SUSPENDS : 0u) |
         (promises & XR_XIR_FUNCTION_GENERATOR ? XR_HIR_DEF_GENERATOR : 0u) |
         (promises & XR_XIR_FUNCTION_OVERRIDE ? XR_HIR_DEF_OVERRIDE : 0u) |
@@ -102,7 +103,7 @@ static bool source_outline_function(SourceContext *ctx, SourceOutline *outline, 
             operand->nominal.declaration + 1 != identity->nominal_owner || operand->nominal.argument_count != outer ||
             function->parameters[1] != function->parameters[0] || function->result != XR_XIR_BOOL ||
             function->error_type != XR_XIR_NEVER || generic != outer || identity->member_access != XR_XIR_MEMBER_PUBLIC ||
-            identity->promises != XR_XIR_FUNCTION_NO_SUSPEND ||
+            (identity->promises & ~XR_XIR_FUNCTION_NO_ALLOC) != XR_XIR_FUNCTION_NO_SUSPEND ||
             identity->native_callable || function->consume_parameter_count || function->escaping_parameter_count ||
             parameters[0].optional || parameters[1].optional)
             return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "invalid comparison in library");

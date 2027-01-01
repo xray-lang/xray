@@ -18,9 +18,9 @@
 // parameter are writable, so the parser stores its mutable state in arrays.
 
 // The number of a property name, or -1 when it is unknown.
-@native("xrt_unicode_property_id", ctfe)
+@native("xrt_unicode_property_id", ctfe, never_allocates)
 fn __unicodePropId(name: string) -> i64
-@native("xrt_unicode_has_property", ctfe)
+@native("xrt_unicode_has_property", ctfe, never_allocates)
 fn __unicodeHasProp(cp: i64, propId: i64) -> bool
 
 // BEGIN GENERATED UNICODE TABLES

@@ -1,0 +1,59 @@
+// An error with a type of its own travels without storage: to a handler, past
+// others that meet it there, through a call that passes it on, and out of a
+// function that is generic over it. Only an `Error` has storage.
+
+enum Bad { empty, big { at: i64 } }
+enum Odd { one, other }
+
+fn bad(n: i64) throws(Bad) -> i64 {
+    if (n > 10) { throw Bad.big{at: n} }
+    return n
+}
+fn odd(n: i64) throws(Odd) -> i64 {
+    if (n % 2 == 1) { throw n == 1 ? Odd.one : Odd.other }
+    return n
+}
+
+@strict(alloc)
+fn local(n: i64) -> i64 {
+    try {
+        if (n > 10) { throw Bad.big{at: n} }
+        if (n > 5) { throw Odd.other }
+        return n
+    } catch (e: Odd) { return -1 } catch (e) { return -2 }
+}
+
+@strict(alloc)
+fn either(n: i64) throws(Bad | Odd) -> i64 { return bad(n) + odd(n) }
+
+@strict(alloc)
+fn meets(n: i64) -> i64 {
+    try { return either(n) + bad(n) } catch (e: Odd) { return -1 } catch (e) { return -2 }
+}
+
+@strict(alloc)
+fn again(n: i64) throws(Bad) -> i64 {
+    try { return bad(n) } catch (e) { throw e }
+}
+
+@strict(alloc)
+fn run<E: Error>(f: fn(i64) throws(E) -> i64, n: i64) throws(E) -> i64 { return f(n) }
+
+@strict(alloc)
+fn whole(n: i64) -> i64 {
+    var sum = (try? again(n)) ?? 100
+    try { sum = sum + run(odd, n) } catch (e) { sum = sum + 1000 }
+    return sum
+}
+
+// A callback with an `Error` of its own is the business of who passes it.
+@strict(alloc)
+fn guarded(f: fn(i64) throws(Error) -> i64, n: i64) -> i64 {
+    try { return f(n) } catch (e) { return -9 }
+}
+fn plain(n: i64) throws(Error) -> i64 { return n + 1 }
+
+print(local(1), local(7), local(70))
+print(meets(4), meets(3), meets(40))
+print(whole(2), whole(3), whole(20), whole(21))
+print(guarded(plain, 1), guarded((n) => n * 2, 4))

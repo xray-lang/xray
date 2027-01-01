@@ -595,7 +595,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 .exported = access ? 0 : ctx->nominals.declarations[d].exported, .nominal_owner = d + 1, .member_access = access,
                 .promises = method.is_override ? XR_XIR_FUNCTION_OVERRIDE : 0,
                 .method_kind = method.is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD};
-            if (method.never_waits) ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+            ctx->identities[index].promises |= method.guarantees;
             if (method.may_suspend) ctx->identities[index].promises |= XR_XIR_FUNCTION_SUSPENDS;
             if (method.is_unsafe) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
             ctx->identities[index].promises |= method.thread;
@@ -623,7 +623,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             *function = (XrXirFunction) {method.name, (uint32_t)source_text_size(ctx, method.name), body->parameters,
                 count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
             if (!source_type(ctx, method.return_type, &function->result) ||
-                !source_error_clause_type(ctx, &method.throws_clause,&function->error_type)) return false;
+                !source_error_clause_type(ctx, &method.throws_clause, method.guarantees, &function->error_type)) return false;
             for (int i = 0; i < method.param_count; ++i) {
                 SourceParameter *param = method.params[i];
                 bool parameter_reference = source_parameter_form(ctx, param).passing_mode == XR_PARAM_REF;

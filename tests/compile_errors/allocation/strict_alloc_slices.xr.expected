@@ -1,0 +1,5 @@
+--> 20:5 E0339
+`of_fixed` must never allocate: `of_fixed`, which takes a slice of a fixed array
+
+--> 26:5 E0339
+`of_rows` must never allocate: `of_rows`, which takes a slice of a fixed array

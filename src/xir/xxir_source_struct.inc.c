@@ -314,7 +314,7 @@ static bool source_nominal_derives(const SourceContext *ctx, const SourceNode *n
     const XrHirSignature *signature = source_item_signature(ctx, node);
     const XrHirAttribute *attribute = source_attributes(ctx, signature);
     return signature->attribute_count == 1 && attribute && attribute->kind == ATTR_DERIVE &&
-        attribute->derive && !(attribute->derive & ~allowed);
+        attribute->flags && !(attribute->flags & ~allowed);
 }
 static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);

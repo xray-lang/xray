@@ -58,7 +58,9 @@ typedef enum XrNativeEntryFlags {
     XR_NATIVE_ENTRY_UNIMPLEMENTED = 32u,
     /* The compiler expands it itself and the symbol names the expansion; no C
      * function exists. */
-    XR_NATIVE_ENTRY_BUILTIN = 64u
+    XR_NATIVE_ENTRY_BUILTIN = 64u,
+    /* A call takes no memory from the allocator, whatever its arguments are. */
+    XR_NATIVE_ENTRY_NEVER_ALLOCATES = 128u
 } XrNativeEntryFlags;
 
 enum {

@@ -1,0 +1,8 @@
+--> 13:25 E0333
+an `Error` takes storage of its own when it is thrown, and this function must never allocate; name the errors that it throws
+
+--> 17:11 E0339
+`by_call` must never allocate: `by_call` -> `erased`, which turns an error into an `Error` at line 10
+
+--> 23:5 E0339
+`cleanup` must never allocate: `cleanup`, which records an error while a `defer` runs

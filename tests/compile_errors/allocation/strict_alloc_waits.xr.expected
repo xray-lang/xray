@@ -1,0 +1,8 @@
+--> 10:27 E0339
+`waits` must never allocate, and so never suspend: `waits` -> `slow` -> `sleep` -> `__sleep`, which may suspend
+
+--> 13:33 E0339
+`numbers` must never allocate: `numbers`, which makes or runs an iterator
+
+--> 16:4 E0339
+`takes` must never allocate, and so never suspend: `takes`, which takes from an iterator that may suspend

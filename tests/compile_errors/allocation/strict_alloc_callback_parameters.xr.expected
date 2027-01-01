@@ -1,0 +1,5 @@
+--> 10:5 E0339
+this method needs a function that never allocates for `f`, and the interface takes any
+
+--> 24:14 E0339
+this override needs a function that never allocates for `f`, and the method that it overrides takes any

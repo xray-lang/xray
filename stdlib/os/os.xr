@@ -30,14 +30,14 @@ fn __totalMemory() -> i64
 fn __freeMemory() -> i64
 @native("xrt_os_uptime")
 fn __uptime() -> f64
-@native("xrt_os_getpid")
+@native("xrt_os_getpid", never_allocates)
 fn __getpid() -> i64
 @native("xrt_os_ppid")
 fn __ppid() -> i64
 // -1 on a host that has no such number.
-@native("xrt_os_uid")
+@native("xrt_os_uid", never_allocates)
 fn __uid() -> i64
-@native("xrt_os_gid")
+@native("xrt_os_gid", never_allocates)
 fn __gid() -> i64
 // One, five and fifteen minutes.
 @native("xrt_os_load_average")

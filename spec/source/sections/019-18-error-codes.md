@@ -66,7 +66,7 @@ order: 019
 
 #### 错误签名诊断
 
-编译器目前还不发出 `E0333`：`@strict(alloc)` 与 freestanding 目标都尚未实现，编号先为它们保留。其余各条都已发出。
+freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(alloc)` 的函数上发出。其余各条都已发出。
 
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
@@ -83,6 +83,7 @@ order: 019
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
+| `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | 可能分配内存的函数放在了必须从不分配的位置：`@strict(alloc)` 函数本身、它的覆写，以及它会调用的回调参数。诊断列出到分配处为止的调用链（见 §5.2.11） |
 
 #### Analyzer
 
@@ -293,7 +294,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 
 #### Error-signature diagnostics
 
-The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freestanding target exists, and the number is reserved for them. It reports all the others.
+There is no freestanding target yet, so `E0333` is reported only for a function with `@strict(alloc)`. All the others are reported everywhere.
 
 | Code | C name | Trigger |
 |--|--|--|
@@ -310,6 +311,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | Code | C name | Reported when |
 |--|--|--|
 | `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
+| `E0339` | `XR_ERR_ANALYZE_MUST_NOT_ALLOCATE` | A function that may allocate stands where one must never allocate: a function with `@strict(alloc)`, an override of it, or a callback that it calls. The diagnostic lists the calls down to the allocation (see §5.2.11) |
 
 #### Analyzer
 

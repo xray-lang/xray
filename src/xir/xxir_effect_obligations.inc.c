@@ -36,7 +36,7 @@ static XrXirStatus declaration_cleanups_read(XirEffectInput input, const XrXirCo
     return task_exit_walk(&input.module->functions[f], walk, &context);
 }
 
-/* Names the first promise not to wait that the program breaks. A cause inside a
+/* Names the first promise not to wait or to take memory that the program breaks. A cause inside a
  * cleanup is related to the entry of its innermost copy, which has the position
  * of the defer statement. */
 static XrXirStatus declaration_waits_verify(XirEffectInput input, const XrXirCompileContext *remaining,
@@ -46,8 +46,8 @@ static XrXirStatus declaration_waits_verify(XirEffectInput input, const XrXirCom
     if (status != XR_XIR_OK || failure.kind == XIR_SYNC_KEPT) return status;
     if (failure.function >= input.module->function_count) return XR_XIR_BAD_STRUCTURE;
     *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, failure.function, UINT32_MAX, failure.instruction,
-        XR_XIR_DIAGNOSTIC_NO_SUSPEND, 0};
-    if (failure.kind == XIR_SYNC_PROMISE) {
+        failure.memory ? XR_XIR_DIAGNOSTIC_NO_ALLOC : XR_XIR_DIAGNOSTIC_NO_SUSPEND, 0};
+    if (failure.kind == XIR_SYNC_PROMISE && !failure.memory) {
         XrXirFunctionEffects control;
         XrXirEffectWitness witness;
         status = xir_effects_declaration_read(remaining, facts, failure.function, &control, &witness);
@@ -102,7 +102,7 @@ static bool declaration_effects_present(const XrXirModule *module) {
     if (!module->declarations) return false;
     if (module->declarations->implementations) return true;
     for (uint32_t f = 0; f < module->function_count; ++f) {
-        if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR))
+        if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_NO_ALLOC | XR_XIR_FUNCTION_GENERATOR))
             return true;
         for (uint32_t p = 0; p < module->functions[f].parameter_count; ++p)
             if (xr_xir_type_is_callable(module->types, module->functions[f].parameters[p])) return true;

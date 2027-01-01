@@ -1,0 +1,11 @@
+--> 5:9
+@strict takes the guarantees suspend and alloc, each at most once
+
+--> 8:16
+@strict takes the guarantees suspend and alloc, each at most once
+
+--> 11:9
+@strict takes the guarantees suspend and alloc, each at most once
+
+--> 15:1
+expected '(' after @strict

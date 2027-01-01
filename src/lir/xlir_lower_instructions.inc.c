@@ -97,7 +97,7 @@ static bool lower_print(LowerFunction *f, uint32_t b, const XrXirInstruction *op
         if (!good) break;
         XrXirType type = xr_xir_operand_type(f->source, value);
         if (lower_widen_for_text(type)) good = lower_widen_integer(f, b, &operands[a]);
-        else if (!lower_print_direct(type)) {
+        else if (!xr_xir_type_prints_directly(type)) {
             XrLirValue text = {0};
             good = lower_display(f, b, operands[a], &text);
             operands[a] = text;

@@ -507,6 +507,10 @@ static bool lower_lent_numbers(Lower *c) {
     return true;
 }
 
+static inline bool lower_never_allocates(const Lower *c, uint32_t function) {
+    return c->source->declarations && (c->source->declarations->functions[function].promises & XR_XIR_FUNCTION_NO_ALLOC);
+}
+
 static bool lower_closures(Lower *c) {
     LowerClosure *closures = NULL;
     uint32_t count = 0;
@@ -516,6 +520,9 @@ static bool lower_closures(Lower *c) {
     for (uint32_t n = 0; good && n < count; ++n)
         if (!n || closures[n - 1].function != closures[n].function)
             good = lower_waiting_cells(c, closures, count, n);
+    for (uint32_t n = 0; good && n < count; ++n)
+        XR_DCHECK(!lower_heap_closure(c, closures[n].function, closures[n].instruction) ||
+            !lower_never_allocates(c, closures[n].function), "a function that never allocates keeps its closures in its frame");
     for (changed = good && count; good && changed;) {
         changed = false;
         for (uint32_t f = 0; good && f < c->source->function_count; ++f)

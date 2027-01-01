@@ -12,9 +12,9 @@ export enum BarrierError {
     InvalidBarrierParties
 }
 
-@native("xrt_sys_thread_pause")
+@native("xrt_sys_thread_pause", never_allocates)
 fn __threadPause(microseconds: i64)
-@native("xrt_sys_swap_held_lock")
+@native("xrt_sys_swap_held_lock", never_allocates)
 fn __swapHeldLock(lock: i64) -> i64
 @native("xrt_sys_pin_to_cpu", unimplemented)
 fn __pinToCpu(cpu: i64) -> bool

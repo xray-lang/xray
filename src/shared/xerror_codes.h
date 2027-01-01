@@ -88,6 +88,11 @@
  * asks for the main thread or for one that stays the same. */
 #define XR_ERR_ANALYZE_THREAD 338
 
+/* ---- Guarantees (E03xx, 339) ---- */
+/* A function written with `@strict(alloc)`, or one that has to keep to the same
+ * for it, can allocate memory. */
+#define XR_ERR_ANALYZE_MUST_NOT_ALLOCATE 339
+
 /* ---- Static analysis errors (E03xx, 350-399) ---- */
 #define XR_ERR_ANALYZE 350
 #define XR_ERR_ANALYZE_UNDEFINED_VAR 351

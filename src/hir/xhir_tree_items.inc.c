@@ -336,7 +336,7 @@ static uint32_t attribute_row(HirBuilder *b, const XrAttribute *attribute) {
     XrHirAttribute *row = xr_hir_tree_append(b->tree, XR_HIR_TABLE_ATTRIBUTES, 1);
     if (row && attribute)
         *row = (XrHirAttribute){attribute->kind, attribute->timeout > 0 ? (uint32_t)attribute->timeout : 0,
-            attribute->derive_flags, attribute->panic_code, attribute->native_flags, text, types, target};
+            attribute->flags, attribute->panic_code, text, types, target};
     return row ? row_count(b, XR_HIR_TABLE_ATTRIBUTES) : 0;
 }
 
@@ -352,7 +352,7 @@ static void type_attributes(HirBuilder *b, XrHirDefId owner, XrAttribute *const 
     attribute_rows(b, attributes, count, signature);
     for (int i = 0; attributes && i < count && healthy(b); ++i) {
         if (!attributes[i] || attributes[i]->kind != ATTR_DERIVE) continue;
-        uint32_t flags = attributes[i]->derive_flags;
+        uint32_t flags = attributes[i]->flags;
         XrHirDefinition *row = def_at(b, owner);
         if ((flags & XR_DERIVE_JSON) && row->kind != XR_HIR_DEF_ENUM)
             row->flags |= XR_HIR_DEF_DERIVES_JSON;
@@ -475,7 +475,7 @@ static HirCallable callable_of(const AstNode *syntax) {
 /* The thread that a declaration asks its callers for. */
 static uint32_t thread_flags(const HirCallable *callable) {
     if (xr_function_is_main(callable->modifiers) || callable->extern_flags & XR_EXTERN_MAIN ||
-        (callable->native && callable->native->native_flags & XR_NATIVE_ENTRY_MAIN))
+        (callable->native && callable->native->flags & XR_NATIVE_ENTRY_MAIN))
         return XR_HIR_DEF_MAIN;
     return xr_function_is_pinned(callable->modifiers) || callable->extern_flags & XR_EXTERN_PINNED ?
         XR_HIR_DEF_PINNED : 0u;
@@ -491,15 +491,19 @@ static bool is_test(const HirCallable *callable) {
     return false;
 }
 
-/* Whether the declaration itself forbids a wait. The operators do as well; a
- * library function chosen by its type arguments stands in for one of them. */
-static bool never_waits(const HirCallable *callable) {
+/* What the declaration itself forbids: to wait, or to allocate memory. The
+ * operators never wait either, and a library function chosen by its type
+ * arguments stands in for one of them. */
+static uint32_t strict_flags(const HirCallable *callable) {
+    uint32_t flags = 0;
     for (int i = 0; i < callable->attribute_count; ++i) {
         const XrAttribute *attribute = callable->attributes ? callable->attributes[i] : NULL;
-        if (attribute && (attribute->kind == ATTR_STRICT || attribute->kind == ATTR_BY_TYPE))
-            return true;
+        const uint32_t words = !attribute ? 0 : attribute->kind == ATTR_BY_TYPE ? XR_STRICT_SUSPEND :
+            attribute->kind == ATTR_STRICT ? attribute->flags : 0;
+        flags |= (words & XR_STRICT_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u) |
+            (words & XR_STRICT_ALLOC ? XR_HIR_DEF_NO_ALLOC : 0u);
     }
-    return false;
+    return flags;
 }
 
 /* A default sees the parameters before it and not the ones after. The node
@@ -553,7 +557,7 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     row->node = node;
     row->flags |= callable.flags | (xr_function_is_unsafe(callable.modifiers) ? XR_HIR_DEF_UNSAFE : 0u) |
         (xr_function_is_suspend(callable.modifiers) ? XR_HIR_DEF_SUSPENDS : 0u) |
-        (never_waits(&callable) ? XR_HIR_DEF_NO_SUSPEND : 0u) | thread_flags(&callable);
+        strict_flags(&callable) | thread_flags(&callable);
     XrHirDefId outer_function = b->function, outer_receiver = b->receiver;
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);

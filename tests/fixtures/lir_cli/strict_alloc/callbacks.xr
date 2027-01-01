@@ -1,0 +1,46 @@
+// A callback parameter of code that must not allocate gets the same condition,
+// and each caller passes a function that keeps to it.
+class Sum {
+    total: i64
+    init() { this.total = 0 }
+
+    @strict(alloc)
+    addAll(xs: Slice<i64>, pick: fn(i64) -> bool) {
+        for (i in 0..len(xs)) { if (pick(xs[i])) { this.total = this.total + xs[i] } }
+    }
+}
+
+@strict(alloc)
+fn each(xs: Slice<i64>, f: fn(i64)) { for (i in 0..len(xs)) { f(xs[i]) } }
+
+fn twice(f: fn(i64) -> i64, n: i64) -> i64 { return f(f(n)) }
+
+// Passes the condition on to its own callers.
+fn forward(xs: Slice<i64>, f: fn(i64)) { each(xs, f) }
+
+fn odd(n: i64) -> bool { return n % 2 == 1 }
+fn double(n: i64) -> i64 { return n * 2 }
+
+@strict(alloc)
+fn local(n: i64) -> i64 {
+    const add = (x: i64) => x + n
+    return twice(add, 1) + twice(double, n)
+}
+
+@strict(alloc)
+fn counted(xs: Slice<i64>) -> i64 {
+    var sum = 0
+    each(xs, (x) => { sum = sum + x })
+    return sum
+}
+
+const xs = [1, 2, 3, 4, 5]
+var seen = 0
+each(xs[0:3], (x) => { seen = seen + x })
+forward(xs[2:5], (x) => { seen = seen * 10 + x })
+print(seen)
+const sum = Sum()
+sum.addAll(xs[0:5], odd)
+sum.addAll(xs[0:5], (x) => x > 3)
+print(sum.total)
+print(local(5), counted(xs[1:4]))

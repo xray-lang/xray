@@ -1,0 +1,29 @@
+--> 12:44 E0339
+`stored` must never allocate: `stored`, which calls a stored function value
+
+--> 15:68 E0339
+`escaping_parameter` must never allocate: `escaping_parameter`, which calls a stored function value
+
+--> 18:27 E0339
+`given` must never allocate: `given` -> parameter `f` of `apply` -> `digits`, which makes a string at line 8
+
+--> 21:35 E0339
+`given_closure` must never allocate: `given_closure` -> parameter `f` of `apply` -> the closure at line 21, which makes a string at line 21
+
+--> 25:9 E0339
+`kept` must never allocate: `kept`, which makes a function value that keeps what it captures
+
+--> 37:11 E0339
+`converted` must never allocate: `converted`, which makes a function value that keeps what it captures
+
+--> 45:36 E0339
+`f` of `callback` takes a function that never allocates: `outside` -> `digits`, which makes a string at line 8
+
+--> 47:36 E0339
+`forwards` needs a function that never allocates for `f`, see line 46 there: `through` -> `digits`, which makes a string at line 8
+
+--> 48:15 E0339
+`callback` needs a function that never allocates for `f`. Only a call that names it can keep to that, so it cannot be a function value here
+
+--> 53:42 E0339
+`callback` needs a function that never allocates for `f`. Only a call that names it can keep to that, so it cannot be a function value here

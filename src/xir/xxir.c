@@ -28,15 +28,16 @@
 #include <stdatomic.h>
 
 XR_DATADEF const XrXirOpShape xr_xir_op_shapes[XR_XIR_OP_COUNT] = {
-    {0, 0, 0, false},
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) {stages, operands, edges, terminal != 0},
+    {0, 0, 0, false, XR_XIR_MEMORY_NONE},
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal, memory) \
+    {stages, operands, edges, terminal != 0, XR_XIR_MEMORY_##memory},
 #include "xxir_ops.def"
 #undef XR_XIR_OP
 };
 
 const char *xr_xir_op_name(XrXirOp op) {
     switch (op) {
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) \
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal, memory) \
     case XR_XIR_##name: return #name;
 #include "xxir_ops.def"
 #undef XR_XIR_OP

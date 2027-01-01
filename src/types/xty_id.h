@@ -65,6 +65,12 @@ static inline uint32_t xr_xir_float_bits(XrXirType type) {
 static inline bool xr_xir_type_is_number(XrXirType type) {
     return xr_xir_type_is_integer(type) || xr_xir_float_bits(type) != 0;
 }
+/* PRINT writes these values itself. Any other value becomes a string first. */
+static inline bool xr_xir_type_prints_directly(XrXirType type) {
+    return type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || type == XR_XIR_F64 ||
+        type == XR_XIR_I64 || type == XR_XIR_U8 || type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
+        type == XR_XIR_U16;
+}
 static inline bool xr_xir_float_constant_payload_valid(XrXirType type, int64_t payload) {
     uint64_t bits = (uint64_t) payload;
     if (type == XR_XIR_F32) {

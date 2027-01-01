@@ -137,6 +137,7 @@ add_executable(test_xir_checked_allocations xir/test_xir_checked_allocations.c
     ${PROJECT_SOURCE_DIR}/src/shared/xnative_registry.c
     ${PROJECT_SOURCE_DIR}/src/types/xty_inline_bytes.c
     ${PROJECT_SOURCE_DIR}/src/types/xty_move_only.c
+    ${PROJECT_SOURCE_DIR}/src/types/xty_container.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_escape.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_storage_flow.c
     ${PROJECT_SOURCE_DIR}/src/xir/xxir_owner_type.c

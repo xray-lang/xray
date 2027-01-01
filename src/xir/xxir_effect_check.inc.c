@@ -17,6 +17,7 @@
 #include "xxir_implementation_verify.h"
 #include "xxir_type_selection.h"
 #include "xxir_view_types_internal.h"
+#include "../types/xty_container.h"
 
 #ifndef XXIR_EFFECT_CHECK_IMPLEMENTATION
 #define XXIR_EFFECT_CHECK_IMPLEMENTATION
@@ -224,6 +225,8 @@ typedef struct EffectCheckedRoots {
     bool module_access;
     bool liveness_checked;
     XirSyncFailure sync_failure;
+    XirSuspendCauseStep *memory_steps; /* Why the function of SYNC_FAILURE takes memory. */
+    uint32_t memory_step_count;
 } EffectCheckedRoots;
 
 typedef struct EffectCheckBuild {
@@ -310,6 +313,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->reach);
     xr_compile_resources_free(roots->callback_loan);
     xr_compile_resources_free(roots->callback_loan_index);
+    xr_compile_resources_free(roots->memory_steps);
     if (roots->terms) effect_terms_free(roots->terms);
     xr_compile_resources_free(roots->terms);
     xr_compile_resources_free(roots);
