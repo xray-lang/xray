@@ -6,12 +6,13 @@
  *
  * lir_array_unsigned_frontier_cases.h - Exact shapes cannot fall into an implemented family
  */
+#include "lir_module_fixture.h"
 static void array_unsigned_frontier(void) {
     for (unsigned scenario = 0; scenario < 4; ++scenario) {
         XrLirType element = scenario & 1 ? XR_LIR_U64 : XR_LIR_U8;
         bool stateful = scenario >= 2;
         XrLirModule *m = NULL;
-        OK(xr_lir_array_module_create(NULL, &m));
+        OK(lir_array_module(&m));
         XrLirStateModule state_module = {0};
         XrLirStateSlot slot = {.payload=XR_LIR_ARRAY, .mutable=true, .size=8, .alignment=8,
             .array_element=element};
@@ -79,7 +80,7 @@ static void array_unsigned_spans(void) {
     for (unsigned family = 0; family < 2; ++family) {
         XrLirType element = family ? XR_LIR_U64 : XR_LIR_U8;
         XrLirModule *m = NULL;
-        OK(xr_lir_array_module_create(NULL, &m));
+        OK(lir_array_module(&m));
         XrLirFunction f = {0};
         XrLirFunctionSpec spec = {.name="unsigned_span", .name_length=13, .result=XR_LIR_ARRAY};
         OK(xr_lir_declare_function(m, &spec, &f));
@@ -105,7 +106,7 @@ static void array_unsigned_spans(void) {
         OK(xr_lir_set_terminator(m, block, &ret));
         OK(xr_lir_module_finish(m, NULL));
         XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(m, &copy));
+        OK(xr_lir_internal_copy(m, &copy, NULL));
         xr_lir_module_destroy(m);
         XrLirInstructionView value = {0}, constructor = {0};
         XrLirBlock received = {copy, f.id, block.id};

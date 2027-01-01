@@ -60,7 +60,7 @@ static void view_cold_checked_sources(const char *programs) {
         XrLirLowered output = {0};
         XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
         XrLirLowerFailure failure = {0};
-        XrLirStatus status=xr_lir_lower_program_checked(&request,&output,&failure);
+        XrLirStatus status=xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output,&failure);
         if (status!=XR_LIR_OK)
             fprintf(stderr,"cold view case %s status%u f%u b%u i%u %u:%u: %s\n",names[n],(unsigned)status,
                 failure.diagnostic.function,failure.diagnostic.block,failure.diagnostic.instruction,

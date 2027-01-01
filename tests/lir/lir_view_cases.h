@@ -26,7 +26,7 @@ static void view_lir_rejections(XrLirModule *module) {
 }
 static void view_receiving_owners(void) {
     XrLirModule *source = NULL, *copy = NULL; OK(view_fixture_create(&source)); view_lir_rejections(source);
-    OK(xr_lir_rebuild(source, &copy)); XrLirIntrinsic before, after; uint32_t id = 0;
+    OK(xr_lir_internal_copy(source, &copy, NULL)); XrLirIntrinsic before, after; uint32_t id = 0;
     OK(xr_lir_slice_operation(source, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, XR_LIR_ARRAY_CELL, &id));
     OK(xr_lir_intrinsic_view(source, id, &before)); OK(xr_lir_intrinsic_view(copy, id, &after));
     CHECK(before.parameters != after.parameters && before.operation == after.operation);

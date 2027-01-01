@@ -76,20 +76,6 @@ set_tests_properties(lir_vm_json_owned_capture PROPERTIES TIMEOUT 120 LABELS "vm
 add_test(NAME lir_vm_json_taken COMMAND test_lir_bytecode_source --json-taken
     ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 set_tests_properties(lir_vm_json_taken PROPERTIES TIMEOUT 120 LABELS "vm;lir")
-set(lir_native_json_dir "${CMAKE_CURRENT_BINARY_DIR}/lir-native-json")
-set(lir_native_json_value "${lir_native_json_dir}/value.c")
-set(lir_native_json_panic "${lir_native_json_dir}/panic.c")
-add_custom_command(OUTPUT "${lir_native_json_value}" "${lir_native_json_panic}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${lir_native_json_dir}"
-    COMMAND $<TARGET_FILE:test_lir_bytecode_source> --native-json-result
-        "${CMAKE_CURRENT_SOURCE_DIR}/stdlib" "${lir_native_json_value}" "${lir_native_json_panic}"
-    DEPENDS test_lir_bytecode_source ${XRAY_STDLIB_METADATA_SOURCES}
-    VERBATIM)
-set_source_files_properties("${lir_native_json_panic}" PROPERTIES COMPILE_DEFINITIONS
-    "xrt_standalone_source_map=xrt_alternate_source_map;xray_lir_take_json=xray_lir_take_other_json;xray_lir_receive_json=xray_lir_receive_other_json")
-xray_c_test(test_lir_native_json_result ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_native_json_host.c
-    "${lir_native_json_value}" "${lir_native_json_panic}" NAME lir_native_json_result
-    INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/src" LINK xray_native_runtime LABELS "native;lir" TIMEOUT 120)
 add_test(NAME lir_vm_source COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_vm_run.py
     --driver $<TARGET_FILE:lir_vm_run> --scratch ${CMAKE_CURRENT_BINARY_DIR}/lir-vm-source)
@@ -109,7 +95,7 @@ if(WIN32)
     target_include_directories(vm_test_process PRIVATE "${PROJECT_SOURCE_DIR}/src")
     foreach(target test_register_vm test_register_vm_alloc test_lir_bytecode_alloc test_rbc_code_owner test_rbc_value_code test_lir_bytecode
             test_lir_bytecode_source test_lir_array test_lir_carriers test_lir_callable_bytecode test_lir_assertion
-            test_lir_native_json_result test_lir_core)
+            test_lir_core)
         target_link_libraries(${target} PRIVATE vm_test_process)
     endforeach()
 endif()

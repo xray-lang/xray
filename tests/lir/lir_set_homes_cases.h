@@ -10,6 +10,7 @@
 #include "lir/xlir_verify.h"
 #include "lir_set_header_edge_fixture.h"
 #include "lir_set_block_cell_fixture.h"
+#include "lir_module_fixture.h"
 /* Mode 2 releases the Cell a second time, which releases nothing. */
 static void set_block_cells(void) {
     for (unsigned mode=0;mode<4;++mode) {
@@ -46,7 +47,7 @@ static void set_borrowed_edges(void) {
         XrLirValueLayouts *layouts=NULL; HOME(xr_lir_value_layouts_create(c.module,roots,2,billing,&layouts));
         XrLirOwnershipPlan *plan=NULL;
         const XrLirOwnershipTypeFact owned={c.set,true};
-        OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module,&owned,1},&plan,NULL));
+        OK(lir_ownership_plan(&(XrLirOwnershipRequest){c.module,&owned,1},&plan,NULL));
         XrLirValueHomesRequest request={c.module,c.read,layouts,plan}; XrLirValueHomes *homes=NULL;
         size_t baseline=live,baseline_bytes=home_live_bytes(); attempts=0;
         HOME(xr_lir_value_homes_create(&request,&homes)); size_t sites=attempts;
@@ -110,7 +111,7 @@ static void set_homes(void) {
         CHECK(spec.kind==XRT_VALUE_SET && spec.size==8 && spec.alignment==8 && spec.owned_count==1 && !spec.owned_offsets[0]);
         XrLirOwnershipPlan *ownership=NULL;
         const XrLirOwnershipTypeFact owned={c.set,true};
-        OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module,&owned,1},&ownership,NULL));
+        OK(lir_ownership_plan(&(XrLirOwnershipRequest){c.module,&owned,1},&ownership,NULL));
         XrLirFunction functions[]={c.make,c.read,c.write,c.entry};
         for (size_t f=0;f<4;++f) {
             XrLirValueHomesRequest request={c.module,functions[f],layouts,ownership}; XrLirValueHomes *homes=NULL;

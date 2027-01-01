@@ -7,7 +7,6 @@ executable, and each native run has to write the same report and the same output
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -33,9 +32,7 @@ fn imported_test() {
     assert(false, "the imported case entered the guest")
 }
 '''
-# The report has the function numbers after the generic function and the
-# declarations that `expect` uses were added.
-ENTRIES = [("z_first_test", 3, 1, 0), ("skipped_test", 4, 2, 0), ("a_second_test", 5, 1, 0)]
+ENTRIES = [("z_first_test", 1, 0), ("skipped_test", 2, 0), ("a_second_test", 1, 0)]
 NULLABLE = b'''fn xrt_nullable_string_equal(left: string?, right: string?) -> bool {
     return false
 }
@@ -146,7 +143,7 @@ METADATA = ", UINT32_C(2), UINT32_C(0), UINT32_C(4294967295)}"
 class Suite:
     root: Path
     source: str
-    entries: list          # (name, role, timeout), or (name, function, role, timeout).
+    entries: list          # (name, role, timeout).
     counts: tuple          # Passed, skipped, failed.
     stdout: bytes | None = None
     stderr: object = b""   # All of stderr, or a check of it.
@@ -177,15 +174,12 @@ class Catalogue:
         assert status == (suite.counts[2] != 0), (name, suite.vm)
         assert stderr == suite.stderr if isinstance(suite.stderr, bytes) else suite.stderr(stderr), (name, suite.vm)
         assert suite.stdout is None or stdout == suite.stdout, (name, suite.vm)
-        raw = (suite.root / suite.source).read_bytes()
         table = json.loads(report.read_bytes())
         rows = table.pop("entries")
-        assert table == {"schema": 1, "source": suite.source, "sourceSha256": hashlib.sha256(raw).hexdigest(),
-                         "passed": suite.counts[0], "skipped": suite.counts[1], "failed": suite.counts[2]}, (name, table)
-        assert all(list(row) == ["name", "function", "role", "timeout"] for row in rows), (name, rows)
-        assert len({row["function"] for row in rows}) == len(rows), (name, rows)
-        wide = len(suite.entries[0]) == 4
-        seen = [tuple(row.values()) if wide else (row["name"], row["role"], row["timeout"]) for row in rows]
+        assert table == {"schema": 1, "source": suite.source, "passed": suite.counts[0], "skipped": suite.counts[1],
+                         "failed": suite.counts[2]}, (name, table)
+        assert all(list(row) == ["name", "role", "timeout"] for row in rows), (name, rows)
+        seen = [tuple(row.values()) for row in rows]
         assert seen == suite.entries, (name, seen, suite.entries)
         suite.text = generated.read_text(encoding="ascii")
         assert "({" not in suite.text, name

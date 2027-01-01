@@ -21,7 +21,7 @@ static XrRbcProgram *grow_program(const char *text) {
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &lowered, &failure));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure));
     source_fixture_free(&source);
     XrLirFunction grow = {0};
     for (uint32_t i = 0; i < xr_lir_function_count(lowered.module); ++i) {

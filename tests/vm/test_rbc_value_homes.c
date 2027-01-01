@@ -14,6 +14,7 @@
 #include "runtime/native/xnative_string_backing.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
+#include "../lir/lir_module_fixture.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -231,7 +232,7 @@ static void selected_edge_sources(void) {
     CHECK(xr_lir_value_layouts_create(module, roots, 3, billing, &layouts) == XR_LIR_VALUE_LAYOUT_OK);
     const XrLirOwnershipTypeFact *facts = NULL; uint32_t count = 0;
     CHECK(xr_lir_value_layouts_ownership(layouts, &facts, &count) == XR_LIR_VALUE_LAYOUT_OK);
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, facts, count}, &ownership, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){module, facts, count}, &ownership, NULL));
     XrLirValueHomes *homes = NULL;
     CHECK(xr_lir_value_homes_create(&(XrLirValueHomesRequest){module, function, layouts, ownership}, &homes) == XR_LIR_VALUE_LAYOUT_OK);
     xr_lir_module_destroy(module); xr_lir_ownership_plan_destroy(ownership); xr_lir_value_layouts_destroy(layouts);
@@ -273,7 +274,7 @@ static void common_home_allocation_failures(void) {
     CHECK(xr_lir_value_layouts_create(module, roots, 2, billing, &layouts) == XR_LIR_VALUE_LAYOUT_OK);
     const XrLirOwnershipTypeFact *types = NULL; uint32_t count = 0;
     CHECK(xr_lir_value_layouts_ownership(layouts, &types, &count) == XR_LIR_VALUE_LAYOUT_OK);
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, types, count}, &ownership, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){module, types, count}, &ownership, NULL));
     XrLirValueHomesRequest request = {module, function, layouts, ownership}; XrLirValueHomes *homes = NULL;
     home_attempts = 0;
     CHECK(xr_lir_value_homes_create(&request, &homes) == XR_LIR_VALUE_LAYOUT_OK && homes);

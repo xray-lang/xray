@@ -6,6 +6,7 @@
  *
  * lir_field_homes_cases.h - An edited field value needs no home of its own
  */
+#include "lir_module_fixture.h"
 enum FieldHomesMode {
     FIELD_HOMES_ARRAY,          /* one push to the Array of a field */
     FIELD_HOMES_ARRAY_CALL,     /* another call runs while the field is empty */
@@ -33,7 +34,7 @@ static void field_homes_call(CArrayFixture *c, XrLirBlock block, XrLirFunction c
 }
 static void field_homes_case(enum FieldHomesMode mode) {
     CArrayFixture c = {.element=XR_LIR_I64};
-    OK(xr_lir_array_module_create(NULL, &c.module));
+    OK(lir_array_module(&c.module));
     const XrLirRecordIdentity identity = {.module="fixture",.module_length=7,.name="Holder",.name_length=6};
     const XrLirRecordField fields[] = {
         {.name="items",.name_length=5,.type=XR_LIR_ARRAY,.array_element=XR_LIR_I64,.flags=XR_LIR_RECORD_MUTABLE},
@@ -87,7 +88,7 @@ static void field_homes_case(enum FieldHomesMode mode) {
     const XrLirOwnershipTypeFact *types = NULL; uint32_t type_count = 0;
     HOME(xr_lir_value_layouts_ownership(set, &types, &type_count));
     XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module, types, type_count}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){c.module, types, type_count}, &plan, NULL));
     const XrLirValueHomesRequest request = {c.module, edit, set, plan};
     XrLirValueHomes *copied = NULL, *edited = NULL;
     HOME(xr_lir_value_homes_create(&request, &copied));

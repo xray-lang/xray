@@ -19,7 +19,6 @@
 typedef XiCgenVerifyStatus (*VerifyPrototype)(XrCompileResources *, const char *, size_t, XiCgenVerifyResult *);
 typedef XiCgenVerifyStatus (*IcePrototype)(XrCompileResources *, const char *, size_t, const char *);
 _Static_assert(_Generic(&xr_compile_cgen_verify_output, VerifyPrototype: 1, default: 0), "Structural verifier takes caller resources");
-_Static_assert(_Generic(&xr_compile_cgen_verify_c90_output, VerifyPrototype: 1, default: 0), "C90 verifier preserves typed failures");
 _Static_assert(_Generic(&xr_compile_cgen_verify_output_or_ice, IcePrototype: 1, default: 0), "Fatal verifier takes caller resources");
 
 typedef struct Allocation { void *pointer; size_t bytes; } Allocation;
@@ -89,9 +88,8 @@ static XiCgenVerifyStatus memory_edges(VerifyPrototype verify, const char *sourc
     }
     return status;
 }
-static void formula(bool c90, const char *source, size_t length) {
-    CHECK(memory_edges(c90 ? xr_compile_cgen_verify_c90_output : xr_compile_cgen_verify_output,
-        source, length) == XI_CGEN_VERIFY_PASSED);
+static void formula(const char *source, size_t length) {
+    CHECK(memory_edges(xr_compile_cgen_verify_output, source, length) == XI_CGEN_VERIFY_PASSED);
 }
 
 static void categories(void) {
@@ -111,19 +109,6 @@ static void categories(void) {
         CHECK(!live && !physical); CHECK(result.category == cases[i].category && result.line == cases[i].line);
         CHECK(!strcmp(result.message, cases[i].message));
     }
-    XrCompileResources *resources = ledger(unlimited); XiCgenVerifyResult result = poisoned();
-    const char input[] = "int f(void) {\n // prohibited\n}\n";
-    CHECK(xr_compile_cgen_verify_c90_output(resources, input, sizeof(input) - 1, &result) == XI_CGEN_VERIFY_MALFORMED);
-    CHECK(result.category == XI_CGEN_VERIFY_C90_RESTRICTED && result.line == 2 && !strcmp(result.message, "C++ line-comment residue"));
-    release(resources);
-}
-
-static void comparison_formula(void) {
-    CHECK(memory_edges(xr_compile_cgen_verify_c90_output, "_Atomic", 7) == XI_CGEN_VERIFY_MALFORMED);
-    XrCompileResources *resources = ledger(unlimited); XiCgenVerifyResult result;
-    CHECK(xr_compile_cgen_verify_c90_output(resources, "_Atomic", 7, &result) == XI_CGEN_VERIFY_MALFORMED);
-    CHECK(result.category == XI_CGEN_VERIFY_C90_RESTRICTED && result.line == 1);
-    CHECK(!strcmp(result.message, "C11 _Atomic residue")); release(resources);
 }
 
 static void scan_semantics(void) {
@@ -149,18 +134,6 @@ static void scan_semantics(void) {
         CHECK(xr_compile_cgen_verify_output(resources, priority[i].source, strlen(priority[i].source), &result) == XI_CGEN_VERIFY_MALFORMED);
         CHECK(result.category == priority[i].category); release(resources);
     }
-    static const char *forbidden[] = {"_Atomic", "_Thread_local", "_Alignof", "long long", "({", "){", "{ .", "...",
-        "union {", "[];", "for (int ", "for (size_t ", "xrt_shared_", "xrt_builtins", "xrt_global_ctx", "xrt_map_",
-        "xrt_set_", "xrt_thread", "xrt_coro", "xrt_task", "xrt_channel", "inline", "//"};
-    for (unsigned i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); ++i) {
-        XrCompileResources *resources = ledger(unlimited); XiCgenVerifyResult result;
-        CHECK(xr_compile_cgen_verify_c90_output(resources, forbidden[i], strlen(forbidden[i]), &result) == XI_CGEN_VERIFY_MALFORMED);
-        CHECK(result.category == XI_CGEN_VERIFY_C90_RESTRICTED && result.line == 1); release(resources);
-    }
-    const char masked[] = "/* _Atomic // ({ */ const char *s = \"_Atomic // \\\"\"; int inlined = 1; char c = '(';";
-    XrCompileResources *resources = ledger(unlimited);
-    CHECK(xr_compile_cgen_verify_c90_output(resources, masked, sizeof(masked) - 1, NULL) == XI_CGEN_VERIFY_PASSED);
-    release(resources);
 }
 
 static void allocation_failures(void) {
@@ -176,10 +149,7 @@ static void allocation_failures(void) {
         CHECK(status == XI_CGEN_VERIFY_OUT_OF_MEMORY); CHECK(!memcmp(&result, &saved, sizeof(result)));
         fail_at = SIZE_MAX; release(resources);
     }
-    resources = ledger(unlimited); result = poisoned(); XiCgenVerifyResult saved = result;
-    fail_at = calls; CHECK(xr_compile_cgen_verify_c90_output(resources, "\"x\"", 3, &result) == XI_CGEN_VERIFY_OUT_OF_MEMORY);
-    CHECK(!memcmp(&result, &saved, sizeof(result))); fail_at = SIZE_MAX; release(resources);
-    puts("verifier allocator failures: seven real W1-W4 points and one C90 point, physical zero");
+    puts("verifier allocator failures: seven real W1-W4 points, physical zero");
 }
 
 static void growth_formula(void) {
@@ -227,7 +197,7 @@ static void line_scratch_boundaries(void) {
         (void)memory_edges(xr_compile_cgen_verify_output, cases[i].source, length);
     }
     static char many_lines[4096]; memset(many_lines, '\n', sizeof(many_lines));
-    formula(false, many_lines, sizeof(many_lines));
+    formula(many_lines, sizeof(many_lines));
     puts("cross-line lexical priority, held-memory boundaries, OOM and physical scratch passed");
 }
 
@@ -321,7 +291,6 @@ static void arguments_and_cumulative(void) {
     XrCompileResources *resources = ledger(unlimited); XiCgenVerifyResult result = poisoned(), saved = result;
     CHECK(xr_compile_cgen_verify_output(NULL, NULL, 0, &result) == XI_CGEN_VERIFY_BAD_ARGUMENT);
     CHECK(xr_compile_cgen_verify_output(resources, NULL, 1, &result) == XI_CGEN_VERIFY_BAD_ARGUMENT);
-    CHECK(xr_compile_cgen_verify_c90_output(resources, NULL, 1, &result) == XI_CGEN_VERIFY_BAD_ARGUMENT);
     CHECK(xr_compile_cgen_verify_output(resources, "", SIZE_MAX, &result) == XI_CGEN_VERIFY_BUDGET);
     CHECK(!memcmp(&result, &saved, sizeof(result)));
     CHECK(xr_compile_cgen_verify_output(resources, NULL, 0, &result) == XI_CGEN_VERIFY_PASSED);
@@ -334,11 +303,9 @@ static void arguments_and_cumulative(void) {
     resources = ledger(limits); result = poisoned(); saved = result;
     size_t before = calls;
     CHECK(xr_compile_cgen_verify_output_or_ice(resources, "\n", 1, "memory") == XI_CGEN_VERIFY_MEMORY_LIMIT);
-    CHECK(xr_compile_cgen_verify_c90_output(resources, "\"x\"", 3, &result) == XI_CGEN_VERIFY_MEMORY_LIMIT);
     CHECK(calls == before && !memcmp(&result, &saved, sizeof(result))); release(resources);
     resources = ledger(unlimited);
     for (unsigned repeat = 0; repeat < 3; ++repeat) {
-        CHECK(xr_compile_cgen_verify_c90_output(resources, "\"x\"", 3, &result) == XI_CGEN_VERIFY_PASSED);
         CHECK(xr_compile_cgen_verify_output(resources, "\n", 1, &result) == XI_CGEN_VERIFY_PASSED);
         XrCompileResourceStats current;
         CHECK(xr_compile_resources_stats(resources, &current) == XR_COMPILE_RESOURCE_OK);
@@ -359,11 +326,9 @@ int main(int argc, char **argv) {
         return 86;
     }
     CHECK(argc == 1);
-    formula(true, "\"abc\"", 5); formula(true, "\"abcdefgh\"", 10);
-    formula(false, "\n", 1); formula(false, "\n\n\n\n\n\n\n", 7);
-    comparison_formula(); categories(); scan_semantics(); allocation_failures(); growth_formula();
+    formula("\n", 1); formula("\n\n\n\n\n\n\n", 7);
+    categories(); scan_semantics(); allocation_failures(); growth_formula();
     failed_memory_preserves_diagnostic(xr_compile_cgen_verify_output, "void f(void) {\n return v31;\n}\n");
-    failed_memory_preserves_diagnostic(xr_compile_cgen_verify_c90_output, "_Atomic");
     line_scratch_boundaries(); w4_token_boundaries(); uses_growth_formula(); fused_line_vectors(); arguments_and_cumulative();
     puts("compiler verifier held memory and physical failure ownership passed"); return 0;
 }

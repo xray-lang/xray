@@ -33,7 +33,7 @@ XrRbcProgram *rbc_task_argument_fixture(void) {
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &lowered, &failure));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure));
     source_fixture_free(&source);
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);

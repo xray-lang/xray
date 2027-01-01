@@ -27,7 +27,7 @@ static XrLirStatus view_fixture_call(XrLirModule *m, XrLirBlock block,
 }
 static XrLirStatus view_fixture_create(XrLirModule **output) {
     XrLirModule *m = NULL; XrLirStatus status;
-    VIEW_TRY(xr_lir_module_create(NULL, &m)); VIEW_TRY(xr_lir_slice_catalog_install(m));
+    VIEW_TRY(xr_lir_module_create(NULL, &m)); VIEW_TRY(xr_lir_slice_library_catalog_install(m, 0));
     XrLirFunction function = {0}; XrLirBlock block = {0};
     XrLirFunctionSpec signature = {.name="view",.name_length=4,.result=XR_LIR_I64};
     VIEW_TRY(xr_lir_declare_function(m, &signature, &function)); VIEW_TRY(xr_lir_define_function(m, function));

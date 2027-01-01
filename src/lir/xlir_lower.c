@@ -138,8 +138,8 @@ typedef struct LowerSettled LowerSettled;
  * or the body of a function whose closures capture what a caller lent. */
 typedef enum LowerForm { LOWER_ENTRY, LOWER_CONSUMING, LOWER_BODY } LowerForm;
 enum {
-    LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4, LOWER_ADOPTS = 8,
-    LOWER_HAS_CONTROL = 16, LOWER_MAY_SUSPEND = 32, LOWER_CONDITIONAL = 64, LOWER_TEST_DEADLINE = 128
+    LOWER_ACTIVE = 1, LOWER_TASK_WORKER = 2, LOWER_ADOPTS = 4,
+    LOWER_HAS_CONTROL = 8, LOWER_MAY_SUSPEND = 16, LOWER_CONDITIONAL = 32, LOWER_TEST_DEADLINE = 64
 };
 typedef struct Lower {
     const XrLirLowerRequest *request;
@@ -558,48 +558,6 @@ static uint32_t lower_capture_prefix(const Lower *, uint32_t);
 
 #include "xlir_lower_module_state.inc.c"
 
-/* Reuse the bounded function worklist without changing the retained root set.
- * The second visit bit belongs only to this structural local-call walk. */
-static bool lower_local_pure(Lower *c, uint32_t selected) {
-    c->function = selected < c->source->function_count ? selected : c->function;
-    c->block = 0;
-    c->instruction = UINT32_MAX;
-    if (selected >= c->source->function_count || !lower_active(c, selected))
-        return lower_unsupported(c, "local function outside the retained program closure");
-    c->queued = 1;
-    c->queue[0] = selected;
-    c->function_flags[selected] |= LOWER_LOCAL_VISIT;
-    for (uint32_t at = 0; at < c->queued; ++at) {
-        c->function = c->queue[at];
-        const XrXirFunction *f = &c->source->functions[c->function];
-        for (uint32_t b = 0; b < f->block_count; ++b) {
-            c->block = b;
-            for (uint32_t i = f->blocks[b].first; i < f->blocks[b].first + f->blocks[b].count;
-                 ++i) {
-                c->instruction = i;
-                const XrXirInstruction *op = &f->instructions[i];
-                const XrNativeEntry *native = op->op == XR_XIR_CALL && op->immediate >= 0 &&
-                    (uint64_t) op->immediate < c->source->function_count ?
-                    xr_native_entry(c->source->declarations->functions[op->immediate].native_callable) : NULL;
-                if (op->op == XR_XIR_PRINT || op->op == XR_XIR_ASSERT_CONDITION ||
-                    op->op == XR_XIR_INVOKE || op->op == XR_XIR_PANIC_ERROR || op->op == XR_XIR_THROW ||
-                    (native && !(native->flags & XR_NATIVE_ENTRY_CTFE)) || !lower_known(op))
-                    return lower_unsupported(c, "effect in local function closure");
-                if (op->op != XR_XIR_CALL)
-                    continue;
-                if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count ||
-                    !lower_active(c, (uint32_t)op->immediate))
-                    return lower_unsupported(c, "local call outside the retained program closure");
-                uint32_t callee = (uint32_t) op->immediate;
-                if (!(c->function_flags[callee] & LOWER_LOCAL_VISIT)) {
-                    c->function_flags[callee] |= LOWER_LOCAL_VISIT;
-                    c->queue[c->queued++] = callee;
-                }
-            }
-        }
-    }
-    return true;
-}
 /* A take is the same access to its binding. It differs only in that the owner
  * goes with the value instead of being shared. */
 static bool lower_state_read(const XrXirFunction *f, const XrXirInstruction *op) {
@@ -1418,7 +1376,6 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
 
 #include "xlir_lower_declarations.inc.c"
 
-
 #include "xlir_lower_blocks.inc.c"
 
 #include "xlir_lower_scalar.inc.c"
@@ -1568,8 +1525,6 @@ XR_FUNC void xr_lir_lower_failure_free(XrLirLowerFailure *failure) {
 
 typedef enum LowerRootKind {
     LOWER_ROOT_PROGRAM,
-    LOWER_ROOT_LOCAL,
-    LOWER_ROOT_TEST,
     LOWER_ROOT_TEST_PLAN,
     LOWER_ROOT_STDLIB_EXPORT
 } LowerRootKind;
@@ -1609,23 +1564,22 @@ static bool lower_test_timer(const Lower *c, const XrXirFunction *test) {
     return timer;
 }
 
-static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool session, bool automatic_deadline) {
+static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool automatic_deadline) {
     const XrXirDeclarations *d = c->source->declarations;
     if (function >= c->source->function_count || !d->functions ||
-        role < XR_XIR_TEST_ROLE_TEST || role > XR_XIR_TEST_ROLE_AFTER_EACH ||
+        role < XR_XIR_TEST_ROLE_TEST || role > XR_XIR_TEST_ROLE_AFTER_EACH || role == XR_XIR_TEST_ROLE_SKIP ||
         d->functions[function].module != d->root_module ||
         d->functions[function].test_role != (uint32_t)role) {
         lower_error(c, XR_LIR_INVALID_ARGUMENT, "expected a root-module @test declaration");
         return false;
     }
-    if (role == XR_XIR_TEST_ROLE_SKIP) return true;
     c->function = function;
     const XrXirFunction *test = &c->source->functions[function];
     if (d->functions[function].test_timeout_milliseconds && !automatic_deadline)
         return lower_unsupported(c, "test-role startup with a deadline");
     if (automatic_deadline) {
         XrXirFunctionEffects control;
-        if (!session || role != XR_XIR_TEST_ROLE_TEST ||
+        if (role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
             xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
             (control.may_suspend && !lower_test_timer(c, test)) ||
@@ -1633,28 +1587,23 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
             return lower_unsupported(c, "test deadline requires a synchronous action throwing only TestFailure");
     }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
-        !(session ? lower_test_session_error(c, test->error_type) :
-            xir_test_failure_type(c->source->types, test->error_type)))
+        !lower_test_session_error(c, test->error_type))
         return lower_unsupported(c, "test-role startup signature or typed errors");
     return true;
 }
 
 #include "xlir_lower_settle_loans.inc.c"
-/* The tests that a program is lowered for, and the function that it then
- * starts with, which a plan of several tests does not have. */
-static bool lower_test_roots(Lower *c, uint32_t selected, LowerRootKind root_kind, const XrLirTestBinding *roles,
+/* The tests that a program is lowered for. Its start then runs only the
+ * initializers. */
+static bool lower_test_roots(Lower *c, LowerRootKind root_kind, const XrLirTestBinding *roles,
     uint32_t role_count, uint32_t *program_entry) {
-    if (root_kind == LOWER_ROOT_TEST) {
-        *program_entry = selected;
-        return lower_test_role(c, selected, XR_XIR_TEST_ROLE_TEST, false, false);
-    }
     if (root_kind != LOWER_ROOT_TEST_PLAN) return true;
     if (role_count > c->source->function_count || (role_count && !roles)) {
         lower_error(c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
         return false;
     }
     for (uint32_t i = 0; i < role_count; ++i)
-        if (!lower_test_role(c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return false;
+        if (!lower_test_role(c, roles[i].function, roles[i].role, roles[i].automatic_deadline)) return false;
     c->function = c->source->declarations->modules[0].initializer;
     *program_entry = UINT32_MAX;
     return true;
@@ -1679,14 +1628,11 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
                            "source-backed Closed Checked program required");
     if (library.symbol && library.function >= source->function_count)
         return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid compiled library function");
-    bool local = root_kind == LOWER_ROOT_LOCAL;
     bool exporting = root_kind == LOWER_ROOT_STDLIB_EXPORT;
-    c.allow_class_calls = !local && !exporting && xir_effect_evidence_is_instance(source);
+    c.allow_class_calls = !exporting && xir_effect_evidence_is_instance(source);
     const XrXirDeclarations *d = source->declarations;
     c.function = d->modules && d->module_count ? d->modules[0].initializer : d->entry_function;
-    if (!d->module_count || !d->modules || d->root_module >= d->module_count ||
-        (local && (d->module_count != 1 || d->root_module != 0 || d->slot_count ||
-                   d->modules[0].dependency_count)))
+    if (!d->module_count || !d->modules || d->root_module >= d->module_count)
         return lower_unsupported(&c, "module imports, slots or receiving storage"), c.status;
     if (d->entry_function >= source->function_count ||
         d->modules[0].initializer >= source->function_count)
@@ -1700,7 +1646,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         return lower_unsupported(&c, "standard library export root"), c.status;
     uint32_t program_entry = d->entry_function;
     if (!lower_error_questions(&c) ||
-        !lower_test_roots(&c, selected, root_kind, roles, role_count, &program_entry) ||
+        !lower_test_roots(&c, root_kind, roles, role_count, &program_entry) ||
         !lower_build(&c, xr_lir_module_create(NULL, &c.module))) {
         lower_modules_free(&c);
         return c.status;
@@ -1712,7 +1658,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (!settled || !lower_map_literals(&c) ||
         !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
         (!exporting && !lower_initializer_errors(&c)) ||
-        (local && c.initializer_errors && !lower_unsupported(&c,"typed module startup in local evaluation")) ||
         !lower_error_types(&c) ||
         (!exporting && (!lower_state_layout(&c) || !lower_state_publications(&c)))) {
         lower_free_error_plans(&c);
@@ -1734,7 +1679,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             good = lower_mark(&c, d->modules[c.module_order[m]].initializer);
         if (good && program_entry != UINT32_MAX) good = lower_mark(&c, program_entry);
         for (uint32_t i = 0; i < role_count && good; ++i) {
-            if (roles[i].role == XR_XIR_TEST_ROLE_SKIP) continue;
             good = lower_mark(&c, roles[i].function);
             if (good && roles[i].automatic_deadline)
                 c.function_flags[roles[i].function] |= LOWER_TEST_DEADLINE;
@@ -1745,8 +1689,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (good) good = lower_iterator_plan(&c) && lower_closures(&c);
     if (good) good = lower_consumed_inventory(&c, direct);
     xr_free(direct);
-    if (good && local)
-        good = lower_local_pure(&c, selected);
     for (uint32_t s = 0; s < c.state_layout.slot_count; ++s) {
         c.arrays |= c.state_layout.slots[s].payload == XR_LIR_ARRAY;
         const XrLirType payload = c.state_layout.slots[s].payload;
@@ -1803,8 +1745,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         test_actions = lower_alloc(&c, role_count, sizeof(*test_actions));
         good = test_actions != NULL;
         for (uint32_t i = 0; i < role_count && good; ++i)
-            if (roles[i].role != XR_XIR_TEST_ROLE_SKIP)
-                good = lower_test_action(&c, roles[i].function, &test_actions[i]);
+            good = lower_test_action(&c, roles[i].function, &test_actions[i]);
     }
     for (uint32_t f = 0; good && f < source->function_count; ++f) {
         if (!lower_active(&c, f)) continue;
@@ -1821,7 +1762,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (lower_active(&c, f) && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);
-    if (good && (local || exporting))
+    if (good && exporting)
         entry = c.functions[selected];
     else if (good && !entry.id)
         good = lower_wrapper(&c, program_entry, &entry);
@@ -1852,8 +1793,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (good) {
         /* String elision retains function ordinals in the new module. */
         for (uint32_t i = 0; i < role_count; ++i)
-            roles[i].function = roles[i].role == XR_XIR_TEST_ROLE_SKIP ? UINT32_MAX :
-                test_actions[i].id - 1;
+            roles[i].function = test_actions[i].id - 1;
         *output = (XrLirLowered) {c.module, entry};
         c.module = NULL;
     }
@@ -1890,29 +1830,14 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     return good ? XR_LIR_OK : (c.status == XR_LIR_OK ? XR_LIR_VERIFY_ERROR : c.status);
 }
 
-XR_FUNC XrLirStatus xr_lir_lower_program_checked(const XrLirLowerRequest *request,
-                                                 XrLirLowered *output, XrLirLowerFailure *failure) {
-    return xr_lir_lower_program_with_archive(request, (XrLirLibraryEntry){0}, output, failure);
-}
-
 XR_FUNC XrLirStatus xr_lir_lower_program_with_archive(const XrLirLowerRequest *request,
     XrLirLibraryEntry library, XrLirLowered *output, XrLirLowerFailure *failure) {
     return lower_checked(request, 0, LOWER_ROOT_PROGRAM, NULL, 0, library, output, failure);
 }
 
-XR_FUNC XrLirStatus xr_lir_lower_test_checked(const XrLirLowerRequest *request, uint32_t selected,
-                                              XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, selected, LOWER_ROOT_TEST, NULL, 0, (XrLirLibraryEntry){0}, output, failure);
-}
-
 XR_FUNC XrLirStatus xr_lir_lower_test_plan_checked(const XrLirLowerRequest *request,
     XrLirTestBinding *roles, uint32_t count, XrLirLowered *output, XrLirLowerFailure *failure) {
     return lower_checked(request, 0, LOWER_ROOT_TEST_PLAN, roles, count, (XrLirLibraryEntry){0}, output, failure);
-}
-
-XR_FUNC XrLirStatus xr_lir_lower_local_checked(const XrLirLowerRequest *request, uint32_t selected,
-                                               XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, selected, LOWER_ROOT_LOCAL, NULL, 0, (XrLirLibraryEntry){0}, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_stdlib_export_checked(const XrLirLowerRequest *request,

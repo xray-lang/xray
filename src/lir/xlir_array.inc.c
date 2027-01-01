@@ -537,16 +537,6 @@ XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *m) {
     return status == XR_LIR_OK ? status : lir_fail(m, status);
 }
 
-XR_FUNC XrLirStatus xr_lir_array_module_create(const XrLirRegistry *extra, XrLirModule **output) {
-    if (!output || *output) return XR_LIR_INVALID_ARGUMENT;
-    XrLirModule *m = NULL;
-    XrLirStatus status = xr_lir_module_create(NULL, &m);
-    if (status == XR_LIR_OK) status = lir_array_catalog(m, extra);
-    if (status != XR_LIR_OK) { xr_lir_module_destroy(m); return status; }
-    *output = m;
-    return XR_LIR_OK;
-}
-
 XR_FUNC XrLirStatus xr_lir_array_shape_view(const XrLirModule *m, XrLirValue value,
     XrLirArrayShape *output) {
     if (output) *output = (XrLirArrayShape){0};

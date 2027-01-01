@@ -84,7 +84,7 @@ static void fixed_array_operations(void) {
     const uint32_t counts[] = {1, 11, 256};
     for (size_t n = 0; n < sizeof(counts) / sizeof(*counts); ++n) {
         XrLirModule *source = fixed_ops_module(counts[n], n == 1), *copies[4] = {0};
-        OK(xr_lir_rebuild(source, &copies[0]));
+        OK(xr_lir_internal_copy(source, &copies[0], NULL));
         OK(xr_lir_inline(source, &copies[1]));
         OK(xr_lir_sccp(source, &copies[2]));
         OK(xr_lir_owner_elide(source, &copies[3]));

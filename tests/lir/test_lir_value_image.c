@@ -25,6 +25,7 @@
 #include "xray_native_values.h"
 #include "base/xmax_align.h"
 #include "base/xmalloc.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,7 +162,7 @@ static Fixture fixture_new(void) {
             .name="PodRecord", .name_length=sizeof("PodRecord")-1},
         &field, 1, &pod));
     LIR(xr_lir_nullable_type(module, pod, &optional_pod));
-    LIR(xr_lir_fixed_array_type(module, XR_LIR_U8, 13, &fixed)); LIR(xr_lir_tuple_i64_type(module, 3, &tuple));
+    LIR(xr_lir_fixed_array_type(module, XR_LIR_U8, 13, &fixed)); LIR(lir_tuple_i64(module, 3, &tuple));
     LIR(xr_lir_nullable_type(module, fixed, &optional_fixed)); LIR(xr_lir_nullable_type(module, tuple, &optional_tuple));
     LIR(xr_lir_nullable_type(module, XR_LIR_UNIT, &optional_unit)); LIR(xr_lir_module_finish(module, NULL));
     XrLirValueLayoutKey roots[] = {{f.optional_record,0,0},{optional_empty,0,0},{optional_pod,0,0},{optional_fixed,0,0},{optional_tuple,0,0},
@@ -1336,32 +1337,23 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void recursive_sum_import_rebinds_its_array_keys(void) {
+static void recursive_sum_binds_its_array_keys(void) {
     typedef struct Node { uint8_t tag; XrtManagedHeader *payload; } Node;
-    XrLirModule *source = NULL, *target = NULL;
-    LIR(xr_lir_module_create(NULL, &source));
+    XrLirModule *target = NULL;
     LIR(xr_lir_module_create(NULL, &target));
     XrLirRecordIdentity identity = {.module="image.test",.module_length=10,.name="Attribute",.name_length=9};
     const XrLirRecordField class_field = {.name="amount",.name_length=6,.type=XR_LIR_I64};
     XrLirType attribute = XR_LIR_TYPE_INVALID;
-    LIR(xr_lir_internal_named_class_type(source, &identity, &class_field, 1, XR_LIR_TYPE_INVALID, &attribute));
-    LIR(xr_lir_require_inline_array_element(source, attribute));
+    LIR(xr_lir_internal_named_class_type(target, &identity, &class_field, 1, XR_LIR_TYPE_INVALID, &attribute));
+    LIR(xr_lir_require_inline_array_element(target, attribute));
     identity.name = "Node";
     identity.name_length = 4;
     XrLirRecordField fields[] = {{.name="attributes",.name_length=10,.type=XR_LIR_ARRAY,.array_element=attribute},
         {.name="children",.name_length=8,.type=XR_LIR_ARRAY}};
     const XrLirSumVariant variants[] = {{.name="Leaf",.name_length=4,.field_count=1},
         {.name="Branch",.name_length=6,.field_begin=1,.field_count=1}};
-    XrLirType original = XR_LIR_TYPE_INVALID, shift = XR_LIR_TYPE_INVALID;
-    LIR(recursive_array_type(source, &identity, fields, 2, variants, 2, &original));
-    LIR(xr_lir_array_catalog_install(source));
-    LIR(xr_lir_module_finish(source, NULL));
-    LIR(xr_lir_tuple_i64_type(target, 2, &shift));
-    XrLirType received = XR_LIR_TYPE_INVALID, duplicate = XR_LIR_TYPE_INVALID;
-    LIR(xr_lir_import_type(target, source, original, &received));
-    LIR(xr_lir_import_type(target, source, original, &duplicate));
-    CHECK(received != original && received == duplicate);
-    xr_lir_module_destroy(source);
+    XrLirType received = XR_LIR_TYPE_INVALID;
+    LIR(recursive_array_type(target, &identity, fields, 2, variants, 2, &received));
     LIR(xr_lir_array_catalog_install(target));
     LIR(xr_lir_module_finish(target, NULL));
     const XrLirRecordField *received_fields = NULL;
@@ -1369,8 +1361,8 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     uint32_t field_count = 0, variant_count = 0;
     CHECK(xr_lir_sum_variants(target, received, &received_fields, &field_count, &received_variants, &variant_count));
     CHECK(field_count == 2 && variant_count == 2 && received_fields[1].array_element == received);
-    XrLirType received_attribute = received_fields[0].array_element;
-    CHECK(received_attribute != attribute && xr_lir_class_reference_array_element(target, received_attribute));
+    CHECK(received_fields[0].array_element == attribute && xr_lir_inline_array_ordinal(target, attribute) &&
+        xr_lir_class_payload(target, attribute, NULL) && !xr_lir_class_storage(target, attribute));
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     const XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
@@ -1382,9 +1374,9 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     uint32_t sum_id = 0, array_id = 0, class_array_id = 0, class_id = 0;
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){received,0,0}, &plan, &sum_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,received,0}, &plan, &array_id));
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,received_attribute,0},
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,attribute,0},
         &plan, &class_array_id));
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){received_attribute,0,0}, &plan, &class_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){attribute,0,0}, &plan, &class_id));
     const XrtValueImage *raw = xr_lir_value_image_view(image);
     CHECK(class_id < class_array_id && class_array_id < array_id && array_id + 1 == sum_id &&
         raw->types[array_id - 1].group_last == sum_id && raw->types[sum_id - 1].group_last == sum_id);
@@ -2393,7 +2385,7 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
     typedef struct Row { OptionalArray bytes, items, texts; } Row;
-    XrLirModule *module = NULL, *imported = NULL;
+    XrLirModule *module = NULL;
     XrLirType bytes, items, texts, flags, scalar, again, row_type, holder_type;
     LIR(xr_lir_module_create(NULL, &module));
     CHECK(xr_lir_nullable_type(module, XR_LIR_ARRAY, &bytes) == XR_LIR_INVALID_ARGUMENT);
@@ -2429,17 +2421,6 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     LIR(xr_lir_record_type(module, &record, fields, 3, &row_type));
     LIR(xr_lir_internal_class_type(module, row_type, XR_LIR_TYPE_INVALID, &holder_type));
     LIR(xr_lir_module_finish(module, NULL));
-    LIR(xr_lir_module_create(NULL, &imported));
-    LIR(xr_lir_import_type(imported, module, items, &again));
-    CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_I64);
-    LIR(xr_lir_import_type(imported, module, bytes, &again));
-    CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_U8);
-    LIR(xr_lir_import_type(imported, module, texts, &again));
-    CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_STRING);
-    LIR(xr_lir_import_type(imported, module, flags, &again));
-    CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_I1);
-    xr_lir_module_destroy(imported);
-
     Owner owner; owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL; XrLirValueImage *image = NULL;
     const XrLirValueLayoutKey roots[] = {{holder_type,0,0},{scalar,0,0},{flags,0,0}};
@@ -2612,44 +2593,6 @@ static void class_array_elements_keep_their_exact_backing(void) {
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final == 1);
 }
-static void imported_nullable_array_elements_are_remapped(void) {
-    const XrLirRecordField member = {"count",5,XR_LIR_I64,0,0};
-    XrLirRecordIdentity identity = {.module="tests.lir.value_image",.module_length=sizeof("tests.lir.value_image")-1,
-        .name="Row",.name_length=3};
-    XrLirModule *source = NULL;
-    XrLirType other, element, optional;
-    LIR(xr_lir_module_create(NULL, &source));
-    LIR(xr_lir_internal_named_class_type(source, &identity, &member, 1, XR_LIR_TYPE_INVALID, &element));
-    LIR(xr_lir_require_inline_array_element(source, element));
-    LIR(xr_lir_nullable_array_type(source, element, &optional));
-    LIR(xr_lir_array_catalog_install(source));
-    LIR(xr_lir_module_finish(source, NULL));
-    for (unsigned selective = 0; selective < 2; ++selective) {
-        XrLirModule *target = NULL;
-        XrLirType received = optional;
-        LIR(xr_lir_module_create(NULL, &target));
-        if (selective) {
-            identity.name = "Alt";
-            LIR(xr_lir_internal_named_class_type(target, &identity, &member, 1, XR_LIR_TYPE_INVALID, &other));
-            LIR(xr_lir_require_inline_array_element(target, other));
-            LIR(xr_lir_import_type(target, source, optional, &received));
-            CHECK(received != optional && xr_lir_nullable_array_element(target, received) != other);
-        } else {
-            LIR(xr_lir_copy_types(target, source));
-        }
-        LIR(xr_lir_array_catalog_install(target));
-        LIR(xr_lir_module_finish(target, NULL));
-        XrLirType received_element = xr_lir_nullable_array_element(target, received);
-        XrLirType payload;
-        XrLirRecordIdentity received_identity;
-        CHECK(xr_lir_class_payload(target, received_element, &payload));
-        CHECK(xr_lir_record_identity(target, payload, &received_identity) == XR_LIR_OK &&
-            received_identity.name_length == 3 && !memcmp(received_identity.name, "Row", 3));
-        CHECK(xr_lir_inline_array_ordinal(target, received_element) == selective + 1);
-        xr_lir_module_destroy(target);
-    }
-    xr_lir_module_destroy(source);
-}
 static void class_optional_i64_fields_keep_their_inline_layout(void) {
     typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
     typedef struct Row { OptionalI64 uid; int64_t size; OptionalI64 gid; } Row;
@@ -2667,24 +2610,17 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     derived.name_length = sizeof("DerivedMetadata") - 1;
     LIR(xr_lir_internal_named_class_type(module, &derived, fields, 3, class_type, &derived_type));
     LIR(xr_lir_module_finish(module, NULL));
-    for (unsigned selective = 0; selective < 2; ++selective) {
+    for (unsigned rows = 0; rows < 2; ++rows) {
         XrLirModule *receiving = NULL;
-        XrLirType received = derived_type, row;
+        XrLirType row;
         LIR(xr_lir_module_create(NULL, &receiving));
-        if (selective) {
-            XrLirType extra;
-            LIR(xr_lir_nullable_type(receiving, XR_LIR_I1, &extra));
-            LIR(xr_lir_import_type(receiving, module, derived_type, &received));
-            CHECK(received != derived_type);
-        } else {
-            LIR(xr_lir_copy_types(receiving, module));
-        }
-        CHECK(xr_lir_class_payload(receiving, xr_lir_class_parent(receiving, received), &row));
+        LIR(xr_lir_copy_types(receiving, module));
+        CHECK(xr_lir_class_payload(receiving, xr_lir_class_parent(receiving, derived_type), &row));
         CHECK(!xr_lir_internal_type_valid(receiving, row, true) && !xr_lir_inline_aggregate_type(receiving, row));
         CHECK(xr_lir_internal_types_valid(receiving));
-        if (selective) {
-            LIR(xr_lir_require_inline_array_element(receiving, received));
-            CHECK(xr_lir_internal_array_element(receiving, received));
+        if (rows) {
+            LIR(xr_lir_require_inline_array_element(receiving, derived_type));
+            CHECK(xr_lir_internal_array_element(receiving, derived_type));
             CHECK(xr_lir_require_inline_array_element(receiving, row) == XR_LIR_UNSUPPORTED);
         } else {
             const XrLirRecordField tuple_member = {.type=row};
@@ -3246,7 +3182,7 @@ static void check_value_owners(void) {
     nullable_map_keeps_its_backing_plan(XR_LIR_F64);
     record_arrays_keep_their_exact_backing();
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
-    recursive_sum_import_rebinds_its_array_keys();
+    recursive_sum_binds_its_array_keys();
     recursive_array_sum_keeps_its_finite_backing_groups();
     class_optional_i64_fields_keep_their_inline_layout();
     array_sum_keeps_exact_class_leaves(true);
@@ -3282,7 +3218,6 @@ int main(int argc, char **argv) {
     unit_task_result_array_requires_exact_arms();
     class_string_array_set_preserves_owners();
     derived_classes_keep_concrete_identity();
-    imported_nullable_array_elements_are_remapped();
     payloadless_enums_keep_their_tuple_field_identity();
     inline_json_fields_keep_class_payloads_separate();
     inline_enum_tag_fields_keep_class_payloads_separate();

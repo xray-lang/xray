@@ -35,7 +35,7 @@ static Text held_program(const char *text) {
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
     if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(status == XR_LIR_OK);
     Text printed = {0};
@@ -280,7 +280,7 @@ static uint32_t calls_after_inlining(const char *text, const char *name) {
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
     if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(status == XR_LIR_OK);
     uint32_t calls = UINT32_MAX;
@@ -367,7 +367,7 @@ static uint32_t landing_of(const char *text, const char *name) {
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    CHECK(xr_lir_lower_program_checked(&request, &lowered, &failure) == XR_LIR_OK);
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure) == XR_LIR_OK);
     uint32_t landing = UINT32_MAX;
     for (uint32_t f = 1; f <= xr_lir_function_count(lowered.module); ++f) {
         XrLirFunctionView view;

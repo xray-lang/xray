@@ -73,12 +73,10 @@ static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic
         shape->parameter_elements[0];
 }
 
-/* Creation owns the closed element catalog and copies any extra registry.
- * Operation IDs are module-local. Query them before emitting calls instead of
- * assigning numeric meanings in a lowering or backend. Output must be empty. */
-XR_FUNC XrLirStatus xr_lir_array_module_create(const XrLirRegistry *, XrLirModule **);
-/* Install the same closed catalog in an existing receiving owner before
- * function declarations. The module must have no intrinsic registry yet. */
+/* Install the closed element catalog in MODULE before function declarations. The
+ * module must have no intrinsic registry yet. Operation IDs are module-local:
+ * query them before emitting calls instead of assigning numeric meanings in a
+ * lowering or backend. */
 XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *);
 /* A nonzero index names a required exact inline element in this module. */
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType element);

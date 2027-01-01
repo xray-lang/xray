@@ -243,7 +243,7 @@ static void callable_code_lease_cases(const XrRbcProgram *program) {
 
 static void callable_transforms(XrLirModule *module, XrLirFunction root) {
     XrLirModule *rebuilt = NULL, *inlined = NULL, *folded = NULL;
-    OK(xr_lir_rebuild(module, &rebuilt));
+    OK(xr_lir_internal_copy(module, &rebuilt, NULL));
     OK(xr_lir_inline(rebuilt, &inlined));
     OK(xr_lir_sccp(inlined, &folded));
     xr_lir_module_destroy(rebuilt);
@@ -275,7 +275,7 @@ static void callable_escaping_contract(void) {
         helper->callable_parameters[0].contract.escaping = true;
         CHECK((xr_lir_verify(module, NULL) == XR_LIR_OK) == (owned != 0));
         if (owned) {
-            OK(xr_lir_rebuild(module, &copy));
+            OK(xr_lir_internal_copy(module, &copy, NULL));
             CHECK(copy->functions[1].callable_parameters != helper->callable_parameters);
             CHECK(copy->functions[1].callable_parameters[0].contract.escaping);
             callable_rbc_i64(copy, (XrLirFunction){copy,root.id}, 42);

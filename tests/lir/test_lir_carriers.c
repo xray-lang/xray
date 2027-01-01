@@ -564,7 +564,7 @@ static void record_metadata(void) {
     XrLirRecordIdentity chain = {.module="test", .module_length=4, .name="Chain", .name_length=5, .arguments=&argument, .argument_count=1};
     char name[] = "name";
     XrLirRecordField field = {name, 4, XR_LIR_STRING, 0, 0};
-    XrLirType type, unused, received;
+    XrLirType type;
     OK(xr_lir_record_type(source, &leaf, &field, 1, &type));
     memset(name, 'x', sizeof(name));
     for (unsigned n = 0; n < 512; ++n) {
@@ -573,12 +573,12 @@ static void record_metadata(void) {
         OK(xr_lir_record_type(source, &chain, &field, 1, &type));
     }
     OK(xr_lir_nullable_type(source, type, &type));
-    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 3, &unused));
-    OK(xr_lir_import_type(target, source, type, &received));
-    CHECK(type != received && xr_lir_boxed_type(target, received));
+    OK(xr_lir_module_finish(source, NULL));
+    OK(xr_lir_copy_types(target, source));
+    CHECK(xr_lir_boxed_type(target, type));
     xr_lir_module_destroy(source);
     XrLirTypeView view;
-    OK(xr_lir_type_view(target, received, &view));
+    OK(xr_lir_type_view(target, type, &view));
     CHECK(view.kind == XR_LIR_TYPE_NULLABLE);
     type = view.element;
     for (unsigned n = 0; n < 513; ++n) {

@@ -395,7 +395,6 @@ static void c_admit(LirC *c) {
     c->seen = seen;
     c->direct_step_calls = true;
     c_visit(c, c->request->entry.id);
-    if (c->json_host_reader) c_visit(c, c->json_host_reader->id);
     for (uint32_t i = 0; i < c->test_action_count; ++i)
         c_visit(c, c->test_actions[i].id);
     for (uint32_t cursor = 0; cursor < c->closure_count && c->status == XR_LIR_C_OK; ++cursor) {

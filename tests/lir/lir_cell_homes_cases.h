@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "lir/xlir_verify.h"
+#include "lir_module_fixture.h"
 
 /* A Cell is an owner in its block, and a captured one is only lent to the
  * function that reads it. */
@@ -89,7 +90,7 @@ static void cell_homes_projection(bool map) {
     const XrLirOwnershipTypeFact *types = NULL; uint32_t type_count = 0;
     HOME(xr_lir_value_layouts_ownership(set,&types,&type_count)); CHECK(type_count == 1 && types[0].has_owned);
     XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){f.c.module,types,type_count},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){f.c.module,types,type_count},&plan,NULL));
     XrLirValueHomes *homes = NULL, *formals = NULL;
     XrLirValueHomesRequest request = {f.c.module,f.function,set,plan};
     attempts = 0; HOME(xr_lir_value_homes_create(&request,&homes)); size_t total = attempts;

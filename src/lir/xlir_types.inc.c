@@ -1020,17 +1020,6 @@ XR_FUNC XrLirStatus xr_lir_tuple_type(XrLirModule *m, const XrLirRecordField *fi
     uint32_t count, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_TUPLE, 0, count}, NULL, 0, 0, fields, (LirNominalType){0}, NULL, output);
 }
-XR_FUNC XrLirStatus xr_lir_tuple_i64_type(XrLirModule *m, uint32_t count, XrLirType *output) {
-    XrLirStatus status = lir_writable(m);
-    if (status != XR_LIR_OK) return status;
-    if (!count || count > 65535 || !output) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    XrLirRecordField *fields = lir_allocate(m, count, sizeof(*fields));
-    if (!fields) return m->failure;
-    for (uint32_t f = 0; f < count; ++f) fields[f] = (XrLirRecordField){.type=XR_LIR_I64};
-    status = xr_lir_tuple_type(m, fields, count, output);
-    xr_free(fields);
-    return status;
-}
 
 static XrLirStatus lir_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity, const XrLirRecordField *fields,
     uint32_t field_count, const XrLirSumVariant *variants, uint32_t variant_count, XrLirType *output) {
@@ -1554,46 +1543,6 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         }
     }
     *output = layout;
-    return XR_LIR_OK;
-}
-
-XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *m, XrLirType type,
-    uint32_t ordinal, XrLirScalarPart *output) {
-    XrLirTypeLayout layout;
-    XrLirStatus status = xr_lir_type_layout(m, type, &layout);
-    if (status != XR_LIR_OK) return status;
-    if (!output || ordinal >= layout.scalar_count) return XR_LIR_INVALID_ARGUMENT;
-    uint64_t offset = 0;
-    while (type >= XR_LIR_TYPE_COUNT) {
-        XrLirTypeView shape = m->types[type - XR_LIR_TYPE_COUNT].shape;
-        if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
-            *output = (XrLirScalarPart){shape.element,
-                offset + (uint64_t)ordinal * xr_lir_fixed_element_size(shape.element)};
-            return XR_LIR_OK;
-        }
-        if (!ordinal) { *output = (XrLirScalarPart){XR_LIR_U8, offset}; return XR_LIR_OK; }
-        --ordinal;
-        XrLirTypeLayout payload;
-        status = xr_lir_type_layout(m, shape.element, &payload);
-        if (status != XR_LIR_OK) return status;
-        offset += payload.alignment;
-        type = shape.element;
-    }
-    *output = (XrLirScalarPart){type, offset};
-    return XR_LIR_OK;
-}
-
-#include "xlir_callable_import.inc.c"
-
-XR_FUNC XrLirStatus xr_lir_import_type(XrLirModule *target, const XrLirModule *source,
-    XrLirType type, XrLirType *output) {
-    XrLirStatus status = lir_writable(target);
-    if (status != XR_LIR_OK) return status;
-    XrLirTypeView view;
-    if (!output || xr_lir_type_view(source, type, &view) != XR_LIR_OK)
-        return lir_fail(target, XR_LIR_INVALID_ARGUMENT);
-    if (type >= XR_LIR_TYPE_COUNT) return lir_import_dependencies(target, source, type, output);
-    *output = type;
     return XR_LIR_OK;
 }
 

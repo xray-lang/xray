@@ -45,13 +45,11 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     xr_test_suppress_dialogs();
 #endif
-    bool optimize = false, test_plan = false, hosted = false, valid = argc >= 3 && argc <= 8;
-    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *hosted_root = NULL;
+    bool optimize = false, hosted = false, valid = argc >= 3 && argc <= 8;
+    const char *stdlib = NULL, *session_name = NULL, *hosted_root = NULL;
     for (int i = 3; i < argc; ++i) {
         if (!strcmp(argv[i], "--optimize") && !optimize) optimize = true;
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
-        else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
-        else if (!strcmp(argv[i], "--test-plan") && !test_plan) test_plan = true;
         else if (!strcmp(argv[i], "--hosted") && !hosted) hosted = true;
         else if (!strcmp(argv[i], "--hosted-root") && !hosted && i + 1 < argc) {
             hosted = true;
@@ -61,11 +59,10 @@ int main(int argc, char **argv) {
             session_name = argv[++i];
         else valid = false;
     }
-    if (!valid || (test_plan && test_name) || (session_name && (test_plan || test_name)) ||
-        (hosted && (session_name || test_plan || test_name))) {
+    if (!valid || (hosted && session_name)) {
         fputs("usage: lir_c_run <absolute-source.xr> <output.c> [--optimize] "
-              "[--stdlib <directory>] [--test NAME | --test-plan | --test-session NAME | "
-              "--hosted | --hosted-root <fixture-function>]\n", stderr);
+              "[--stdlib <directory>] [--test-session NAME | --hosted | "
+              "--hosted-root <fixture-function>]\n", stderr);
         return 2;
     }
     int result = 1;
@@ -83,12 +80,11 @@ int main(int argc, char **argv) {
     }
     XrLirSourceRequest input = {resources, argv[1], stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirSourceStatus status;
-    if (test_plan || session_name)
-        status = xr_lir_compile_test_plan(&input, &plan, &failure);
-    else if (test_name)
-        status = xr_lir_compile_test_source(&input, test_name, &lowered, &failure);
+    if (session_name)
+        status = xr_lir_compile_test_plan_selected(&input, (XrLirTestSelection){.substring=session_name},
+            &plan, &failure);
     else
-        status = xr_lir_compile_source(&input, &lowered, &failure);
+        status = xr_lir_compile_project_source(&input, NULL, NULL, NULL, &lowered, &failure);
     if (status == XR_LIR_SOURCE_OK && session_name &&
         !select_session_actions(plan, session_name, &actions, &action_count))
         status = XR_LIR_SOURCE_TEST_SELECTION_FAILED;
@@ -109,9 +105,7 @@ int main(int argc, char **argv) {
         XrLirCDiagnostic diagnostic = {0};
         XrLirCStatus emission;
         if (session_name)
-            emission = xr_lir_emit_c_test_session(&request, actions, action_count, &output, &diagnostic);
-        else if (test_name || test_plan)
-            emission = xr_lir_emit_c_standalone(&request, &output, &diagnostic);
+            emission = xr_lir_emit_c_test_session_plan(&request, plan, actions, action_count, &output, &diagnostic);
         else if (hosted) {
             if (hosted_root) request.entry = fixture_root(lowered.module, hosted_root);
             emission = xr_lir_emit_c_hosted(&request, &output, &diagnostic);

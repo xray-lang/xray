@@ -7,11 +7,12 @@
  * lir_slice_boundary_cases.h - Slotless formals and atomic receiving geometry
  */
 #include "lir_slice_boundary_fixture.h"
+#include "lir_module_fixture.h"
 static void slice_boundary_projection(SliceBoundaryFixture *c) {
     XrtBillingOwner *billing = NULL; MANAGED(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
     XrLirValueLayoutKey roots[] = {{c->slice,0,0},{XR_LIR_I64,0,0}};
     XrLirValueLayouts *set = NULL; HOME(xr_lir_value_layouts_create(c->module,roots,2,billing,&set));
-    XrLirOwnershipPlan *plan = NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=c->module},&plan,NULL));
+    XrLirOwnershipPlan *plan = NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=c->module},&plan,NULL));
     XrLirFunction functions[] = {c->read,c->fanout,c->relay};
     for (size_t f = 0; f < 3; ++f) {
         XrLirValueHomesRequest request = {c->module,functions[f],set,plan}; XrLirValueHomes *homes = NULL;
@@ -94,7 +95,8 @@ static void slice_boundaries(void) {
         XrLirType element = family ? XR_LIR_U8 : XR_LIR_I64;
         SliceBoundaryFixture c = slice_boundary_fixture(element,false); OK(xr_lir_module_finish(c.module,NULL));
         slice_boundary_projection(&c);
-        XrLirModule *copy = NULL; OK(xr_lir_rebuild(c.module,&copy)); xr_lir_module_destroy(c.module); c.module = copy;
+        XrLirModule *copy = NULL; OK(xr_lir_internal_copy(c.module, &copy, NULL));
+        xr_lir_module_destroy(c.module); c.module = copy;
         copy = NULL; OK(xr_lir_inline(c.module,&copy)); xr_lir_module_destroy(c.module); c.module = copy;
         /* Both actual CALLs keep their independent formal death boundary. */
         size_t calls = 0;

@@ -110,7 +110,7 @@ static void fixed_c_state(bool unpublished, bool returns_fixed, bool window) {
     OK(xr_lir_fixed_array_type(module, XR_LIR_U8, 17, &fixed));
     if (window) {
         OK(xr_lir_slice_type(module, XR_LIR_U8, &slice));
-        OK(xr_lir_slice_catalog_install(module));
+        OK(xr_lir_slice_library_catalog_install(module, 0));
     }
     XrLirStateModule owner = {0};
     XrLirStateSlot slot = {.payload = fixed, .mutable = true, .size = 17, .alignment = 1};
@@ -211,7 +211,7 @@ static void fixed_c_records(int panic, bool window) {
     if (window) {
         OK(xr_lir_value_ref_type(module, fixed, &reference));
         OK(xr_lir_slice_type(module, row, &slice));
-        OK(xr_lir_slice_catalog_install(module));
+        OK(xr_lir_slice_library_catalog_install(module, 0));
     }
     XrLirBlock b = root_block();
     XrLirValue rows[] = {fixed_c_row(b, row, 1, 7), fixed_c_row(b, row, 22, 13)};

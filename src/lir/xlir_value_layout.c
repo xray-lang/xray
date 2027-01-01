@@ -892,11 +892,6 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_ownership(const XrLirValu
     *count = set->type_count;
     return XR_LIR_VALUE_LAYOUT_OK;
 }
-XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_get(const XrLirValueLayouts *set,
-    XrLirValueLayoutKey key, const XrtValuePlan **output) {
-    uint32_t id;
-    return xr_lir_value_layouts_lookup(set, key, output, &id);
-}
 XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLayouts *set,
     XrLirValueLayoutKey key, const XrtValuePlan **output, uint32_t *id) {
     if (!set || !output || !id) return XR_LIR_VALUE_LAYOUT_ARGUMENT;

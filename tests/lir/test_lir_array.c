@@ -11,7 +11,7 @@
 #include "vm/register/xrbc_code_owner.h"
 #include "shared/xerror_codes.h"
 #include "lir/xlir_inline.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_c.h"
@@ -22,6 +22,7 @@
 #include "base/xmalloc.h"
 #include "lir_array_fixture.h"
 #include "lir_array_repeat_fixture.h"
+#include "lir_module_fixture.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,7 +123,7 @@ static void inline_array_callable_reachability(void) {
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType unused_element = 0, unused_callable = 0;
-    OK(xr_lir_tuple_i64_type(c.module, 1, &c.element));
+    OK(lir_tuple_i64(c.module, 1, &c.element));
     XrLirRecordField other = {.type=XR_LIR_STRING};
     OK(xr_lir_tuple_type(c.module, &other, 1, &unused_element));
     OK(xr_lir_require_inline_array_element(c.module, c.element));
@@ -247,7 +248,7 @@ static void array_receiving_owners(XrLirType element) {
     array_shapes(source, element);
     XrLirArrayIntrinsic before, after;
     OK(xr_lir_array_intrinsic_view(source, 13, &before));
-    OK(xr_lir_rebuild(source, &receiver));
+    OK(xr_lir_internal_copy(source, &receiver, NULL));
     OK(xr_lir_array_intrinsic_view(receiver, 13, &after));
     CHECK(before.parameter_elements != after.parameter_elements);
     xr_lir_module_destroy(source);
@@ -340,23 +341,19 @@ static void compact_array_catalog(void) {
 }
 
 static void array_catalog(void) {
-    XrLirType scalar = XR_LIR_I64;
-    XrLirIntrinsic extra = {1, &scalar, 1, scalar, true, 0};
-    XrLirRegistry registry = {&extra, 1};
     XrLirModule *m = NULL;
-    OK(xr_lir_array_module_create(&registry, &m));
+    OK(lir_array_module(&m));
     const XrLirType elements[] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64};
     enum { families = sizeof(elements) / sizeof(*elements), basic_ops = XR_LIR_ARRAY_OP_REPEAT,
-        display_id = 2 + families * (basic_ops + 2), capacity_id_base = display_id + families,
+        display_id = 1 + families * (basic_ops + 2), capacity_id_base = display_id + families,
         reserve_init_id = capacity_id_base + 2 * families };
     for (uint32_t family = 0; family < families; ++family) {
         XrLirType element = elements[family];
         for (uint32_t op = XR_LIR_ARRAY_OP_NEW; op <= XR_LIR_ARRAY_OP_RESERVE; ++op) {
             uint32_t id = 0;
             OK(xr_lir_array_operation(m, element, (XrLirArrayOperation)op, &id));
-            CHECK(id && id != extra.id);
-            CHECK(id == m->array_operations[family][op - 1]);
-            if (op <= XR_LIR_ARRAY_OP_REPEAT) CHECK(id == 2 + family * basic_ops + op - 1);
+            CHECK(id && id == m->array_operations[family][op - 1]);
+            if (op <= XR_LIR_ARRAY_OP_REPEAT) CHECK(id == family * basic_ops + op);
             else if (op == XR_LIR_ARRAY_OP_DISPLAY) CHECK(id == display_id + family);
             else CHECK(id == capacity_id_base + family * 2 + op - XR_LIR_ARRAY_OP_CAPACITY);
         }
@@ -381,7 +378,7 @@ static void array_catalog(void) {
     }
     OK(xr_lir_module_finish(m, NULL));
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_internal_copy(m, &copy, NULL));
     xr_lir_module_destroy(m);
     uint32_t id = 99;
     OK(xr_lir_array_operation(copy, XR_LIR_STRING, XR_LIR_ARRAY_OP_NEW, &id));
@@ -422,7 +419,7 @@ static void array_repeat_owners(void) {
         CHECK(!before.variadic && before.parameter_count == 2 && before.result_element == element);
         CHECK(!before.parameter_elements[0] && !before.parameter_elements[1]);
         XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(m, &copy));
+        OK(xr_lir_internal_copy(m, &copy, NULL));
         XrLirArrayIntrinsic after = {0};
         OK(xr_lir_array_intrinsic_view(copy, id, &after));
         CHECK(before.parameter_elements != after.parameter_elements);
@@ -626,7 +623,7 @@ static void array_cell_loop(void) {
     OK(xr_lir_module_finish(m, NULL));
     array_backend_frontier(m, f);
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_internal_copy(m, &copy, NULL));
     xr_lir_module_destroy(m);
     OK(xr_lir_verify(copy, NULL));
     xr_lir_module_destroy(copy);
@@ -692,7 +689,7 @@ static void array_state_shapes(XrLirType element) {
     OK(xr_lir_array_shape_view(m, read, &array_shape));
     CHECK(array_shape.element == element);
     XrLirModule *copy = NULL, *inlined = NULL;
-    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_internal_copy(m, &copy, NULL));
     xr_lir_module_destroy(m);
     OK(xr_lir_inline(copy, &inlined));
     xr_lir_module_destroy(copy);
@@ -812,7 +809,7 @@ static void slice_c_unfinished_result_rejection(XrLirType element, uint32_t lend
     XrLirModule *module = NULL; OK(xr_lir_module_create(NULL, &module));
     XrLirType result = XR_LIR_SLICE_I64;
     if (element != XR_LIR_TYPE_INVALID) {
-        OK(xr_lir_slice_type(module, element, &result)); OK(xr_lir_slice_catalog_install(module));
+        OK(xr_lir_slice_type(module, element, &result)); OK(xr_lir_slice_library_catalog_install(module, 0));
     }
     const XrLirType parameter = element == XR_LIR_TYPE_INVALID ? XR_LIR_I64 : result;
     XrLirFunction entry = {0};
@@ -929,9 +926,9 @@ static void scalar_edge_structure(const char *text,XrLirModule *module,XrLirFunc
 }
 static XrLirSliceCleanupMode cleanup_proof_mode(SliceCleanupFixture c) {
     XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module,NULL,0},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){c.module,NULL,0},&plan,NULL));
     bool found=false;uint32_t formal=0;XrLirSliceCleanupMode mode=XR_LIR_SLICE_CLEANUP_CLEAR;
-    for (uint32_t n=0;n<xr_lir_ownership_fact_count(plan);++n) {
+    for (uint32_t n=0;n<lir_ownership_fact_count(plan);++n) {
         XrLirOwnershipFact fact;OK(xr_lir_ownership_fact_at(plan,n,&fact));
         if (fact.kind==XR_LIR_OWNERSHIP_VIEW_END && fact.view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
             CHECK(fact.function==c.reader.id &&
@@ -956,7 +953,7 @@ static void slice_cleanup_proofs(void) {
             uint32_t saved_instruction=f->values[c.target.id-1].instruction;
             f->values[c.target.id-1].instruction=UINT32_MAX;
             XrLirOwnershipPlan *invalid=NULL;
-            CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module,NULL,0},&invalid,NULL)!=XR_LIR_OK && !invalid);
+            CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){c.module,NULL,0},&invalid,NULL)!=XR_LIR_OK && !invalid);
             f->values[c.target.id-1].instruction=saved_instruction;
         }
         xr_lir_module_destroy(c.module);
@@ -967,7 +964,7 @@ typedef enum NullableArrayCase { NULLABLE_ARRAY_VALID, NULLABLE_ARRAY_WRONG_SOME
 static XrLirModule *nullable_array_fixture(XrLirType element, NullableArrayCase scenario, XrLirFunction *root) {
     XrLirType other = element == XR_LIR_U8 ? XR_LIR_I64 : XR_LIR_U8;
     CArrayFixture c = {.element=scenario == NULLABLE_ARRAY_WRONG_SOME ? other : element};
-    OK(xr_lir_array_module_create(NULL, &c.module));
+    OK(lir_array_module(&c.module));
     XrLirType optional;
     OK(xr_lir_nullable_array_type(c.module, element, &optional));
     OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="nullable_array", .name_length=14,

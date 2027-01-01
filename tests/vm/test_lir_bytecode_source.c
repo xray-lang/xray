@@ -23,6 +23,7 @@
 #include "runtime/native/xnative_value.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_value_image.h"
+#include "../lir/lir_module_fixture.h"
 #include <fenv.h>
 #if defined(XR_ARCH_X86_64)
 #include <xmmintrin.h>
@@ -58,7 +59,7 @@ static XrRbcStatus execute(XrRbcProgram *program, const uint64_t *arguments,
     return status;
 }
 
-// Select the actual original callee before construction; never inspect an erased module.
+/* The one function that the top level of the source calls. */
 static uint32_t source_callee(const XrXirModule *module) {
     const XrXirFunction *initializer =
         &module->functions[module->declarations->modules[0].initializer];
@@ -74,44 +75,8 @@ static uint32_t source_callee(const XrXirModule *module) {
     return selected;
 }
 
-static XrLirLowered lower_with(const char *text, bool local, bool inline_calls) {
-    SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls};
-    XrLirLowered result = {0};
-    XrLirLowerFailure failure = {0};
-    XrLirStatus status = local
-        ? xr_lir_lower_local_checked(&request,
-            source_callee(xr_xir_compile_artifact_module(source.closed)), &result, &failure)
-        : xr_lir_lower_program_checked(&request, &result, &failure);
-    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
-    CHECK(status == XR_LIR_OK);
-    source_fixture_free(&source);
-    xr_lir_lower_failure_free(&failure);
-    OK(xr_lir_verify(result.module, NULL));
-    return result;
-}
-
-static XrLirLowered lower(const char *text, bool local) {
-    return lower_with(text, local, false);
-}
-
-static XrRbcProgram *callable_lowered(XrLirLowered lowered) {
-    XrRbcProgram *program = NULL;
-    XrRbcCompileDiagnostic diagnostic = {0};
-    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program,
-        &diagnostic) == XR_RBC_COMPILE_OK && program);
-    // Neither Source nor LIR remains alive during any execution below.
-    xr_lir_lowered_free(&lowered);
-    return program;
-}
-
-static XrRbcProgram *callable(const char *text) {
-    return callable_lowered(lower(text, true));
-}
-
-static XrLirFunction source_named_function(const XrLirModule *module, const char *expected) {
+static XrLirFunction source_named_function(const XrLirModule *module, const char *expected, size_t expected_length) {
     XrLirFunction selected = {0};
-    size_t expected_length = strlen(expected);
     for (uint32_t i = 0; i < xr_lir_function_count(module); ++i) {
         XrLirFunction function = {0};
         XrLirFunctionView view = {0};
@@ -127,6 +92,45 @@ static XrLirFunction source_named_function(const XrLirModule *module, const char
     }
     CHECK(selected.module);
     return selected;
+}
+
+/* The whole program. Its entry is the one function that the top level calls
+ * if CALLEE is set. */
+static XrLirLowered lower_with(const char *text, bool callee, bool inline_calls) {
+    SourceFixture source = source_fixture(text);
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls};
+    XrLirLowered result = {0};
+    XrLirLowerFailure failure = {0};
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &result, &failure);
+    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
+    CHECK(status == XR_LIR_OK);
+    if (callee) {
+        const XrXirModule *module = xr_xir_compile_artifact_module(source.closed);
+        const XrXirFunction *function = &module->functions[source_callee(module)];
+        result.entry = source_named_function(result.module, function->name, function->name_length);
+    }
+    source_fixture_free(&source);
+    xr_lir_lower_failure_free(&failure);
+    OK(xr_lir_verify(result.module, NULL));
+    return result;
+}
+
+static XrLirLowered lower(const char *text, bool callee) {
+    return lower_with(text, callee, false);
+}
+
+static XrRbcProgram *callable_lowered(XrLirLowered lowered) {
+    XrRbcProgram *program = NULL;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program,
+        &diagnostic) == XR_RBC_COMPILE_OK && program);
+    // Neither Source nor LIR remains alive during any execution below.
+    xr_lir_lowered_free(&lowered);
+    return program;
+}
+
+static XrRbcProgram *callable(const char *text) {
+    return callable_lowered(lower(text, true));
 }
 
 static XrtFunction take_json_reader(const char *stdlib) {
@@ -145,12 +149,12 @@ static XrtFunction take_json_reader(const char *stdlib) {
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
     if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(status == XR_LIR_OK);
     xr_lir_lower_failure_free(&failure);
     source_fixture_free(&source);
-    lowered.entry = source_named_function(lowered.module, "makeDocumentReader");
+    lowered.entry = source_named_function(lowered.module, "makeDocumentReader", sizeof("makeDocumentReader") - 1);
     XrRbcProgram *program = callable_lowered(lowered);
 
     XrRbcExecution *producer = NULL;
@@ -235,16 +239,16 @@ static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, &failure);
     if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(status == XR_LIR_OK);
     xr_lir_lower_failure_free(&failure);
     source_fixture_free(&source);
     const uint32_t consumers[] = {
-        source_named_function(lowered.module, "acceptTaken19").id,
-        source_named_function(lowered.module, "acceptTaken23").id,
+        source_named_function(lowered.module, "acceptTaken19", sizeof("acceptTaken19") - 1).id,
+        source_named_function(lowered.module, "acceptTaken23", sizeof("acceptTaken23") - 1).id,
     };
-    lowered.entry = source_named_function(lowered.module, "produceTaken");
+    lowered.entry = source_named_function(lowered.module, "produceTaken", sizeof("produceTaken") - 1);
     XrRbcProgram *program = callable_lowered(lowered);
     const XrRbcModule *module = xr_rbc_program_view(program);
     receivers[0] = receivers[1] = UINT32_MAX;
@@ -350,62 +354,6 @@ static void json_taken_lifetime(const char *stdlib) {
     CHECK(xr_rbc_execution_free(&second) == XR_OS_IO_OK && !second);
     CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome, &raw) && raw == 723);
     CHECK(xr_rbc_outcome_free(&outcome));
-}
-
-static void emit_native_json_results(const char *stdlib, const char *success, const char *panic) {
-    SourceFixture source = source_fixture_stdlib(
-        "fn produceValue() -> JSON.Value {\n"
-        "    var value = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7},null]}\")\n"
-        "    try! JSON.set(value, [\"items\", 0, \"label\"], \"persistent literal\")\n"
-        "    return value\n"
-        "}\n"
-        "fn produceFailure() -> JSON.Value {\n"
-        "    return try! JSON.parseValue(\"{\")\n"
-        "}\n"
-        "fn consumeValue(initial: JSON.Value) -> i64 {\n"
-        "    var changed = copy initial\n"
-        "    try! JSON.set(changed, [\"items\", 0, \"n\"], 19)\n"
-        "    const label = try! JSON.require<string>(initial, [\"items\", 0, \"label\"])\n"
-        "    if (label != \"persistent literal\") { return -1 }\n"
-        "    const before = try! JSON.require<i64>(initial, [\"items\", 0, \"n\"])\n"
-        "    const after = try! JSON.require<i64>(changed, [\"items\", 0, \"n\"])\n"
-        "    return before * 100 + after\n"
-        "}\n"
-        "consumeValue(produceValue())\n"
-        "produceFailure()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    XrLirLowered lowered = {0};
-    XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
-    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
-    CHECK(status == XR_LIR_OK);
-    xr_lir_lower_failure_free(&failure);
-    source_fixture_free(&source);
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
-    XrCompileResources *resources = NULL;
-    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
-    const char *const paths[] = {success, panic};
-    const char *const entries[] = {"produceValue", "produceFailure"};
-    XrLirFunction reader = source_named_function(lowered.module, "consumeValue");
-    XrLirCOutput outputs[2] = {0};
-    for (size_t i = 0; i < 2; ++i) {
-        XrLirFunction entry = source_named_function(lowered.module, entries[i]);
-        XrLirCRequest emit = {lowered.module, entry, resources, paths[i], NULL};
-        XrLirCDiagnostic diagnostic = {0};
-        CHECK(xr_lir_emit_c_json_host(&emit, entry, &outputs[i], &diagnostic) ==
-            XR_LIR_C_UNSUPPORTED && !outputs[i].bytes);
-        XrLirCStatus emitted = xr_lir_emit_c_json_host(&emit, reader, &outputs[i], &diagnostic);
-        if (emitted != XR_LIR_C_OK) fprintf(stderr, "native JSON root: %s\n", diagnostic.message);
-        CHECK(emitted == XR_LIR_C_OK && outputs[i].entry_layout.managed);
-    }
-    xr_lir_lowered_free(&lowered);
-    xr_compile_resources_release(resources);
-    for (size_t i = 0; i < 2; ++i) {
-        FILE *file = fopen(paths[i], "wb");
-        CHECK(file && fwrite(outputs[i].bytes, 1, outputs[i].length, file) == outputs[i].length);
-        CHECK(fclose(file) == 0);
-        xr_lir_c_output_free(&outputs[i]);
-    }
 }
 
 /* The product request: small direct calls expand into their callers. */
@@ -997,7 +945,7 @@ static void held_view_parallel_copy(void) {
     XrLirModule *lir = NULL;
     XrLirFunction function;
     XrLirBlock block;
-    OK(xr_lir_array_module_create(NULL, &lir));
+    OK(lir_array_module(&lir));
     OK(xr_lir_declare_function(lir,
         &(XrLirFunctionSpec){.name="swap",.name_length=4,.result=XR_LIR_UNIT}, &function));
     OK(xr_lir_define_function(lir, function));
@@ -2391,10 +2339,6 @@ int main(int argc, char **argv) {
         if (!strcmp(vm_death_name, "scalar_lease_rollback")) { scalar_execution_lifetime(); return 2; }
         VM_REPLAY(json_taken_lifetime(vm_death_argument));
         return 2;
-    }
-    if (argc == 5 && !strcmp(argv[1], "--native-json-result")) {
-        emit_native_json_results(argv[2], argv[3], argv[4]);
-        return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "--json-taken")) {
         json_taken_lifetime(argv[2]);

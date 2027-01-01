@@ -8,6 +8,7 @@
  */
 #include "base/xmalloc.h"
 #include "lir/xlir_verify.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,13 +86,14 @@ static void borrowed_metadata_sweep(bool strings) {
     size_t baseline = live, bytes = live_bytes;
     for (unsigned transform = 0; transform < 2; ++transform) {
         attempt = 0;
-        OK(transform ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output));
+        OK(transform ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL));
         size_t count = attempt;
         xr_lir_module_destroy(output); output = NULL;
         CHECK(live == baseline && live_bytes == bytes);
         for (size_t point = 0; point < count; ++point) {
             attempt = 0; fail_at = point;
-            CHECK((transform ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output)) == XR_LIR_OUT_OF_MEMORY);
+            CHECK((transform ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL)) ==
+                XR_LIR_OUT_OF_MEMORY);
             CHECK(!output && attempt > point && live == baseline && live_bytes == bytes);
             OK(xr_lir_verify(input, NULL));
         }
@@ -121,14 +123,14 @@ static void array_construction_sweep(XrLirType element) {
 static void array_catalog_sweep(void) {
     XrLirModule *m = NULL;
     attempt = 0; fail_at = SIZE_MAX;
-    OK(xr_lir_array_module_create(NULL, &m));
+    OK(lir_array_module(&m));
     size_t count = attempt;
     OK(xr_lir_module_finish(m, NULL));
     xr_lir_module_destroy(m);
     CHECK(!live && !live_bytes);
     for (size_t point = 0; point < count; ++point) {
         m = NULL; attempt = 0; fail_at = point;
-        CHECK(xr_lir_array_module_create(NULL, &m) == XR_LIR_OUT_OF_MEMORY);
+        CHECK(lir_array_module(&m) == XR_LIR_OUT_OF_MEMORY);
         CHECK(!m && attempt > point && !live && !live_bytes);
     }
     fail_at = SIZE_MAX;
@@ -156,13 +158,13 @@ static void array_reference_transform_sweep(bool inlining) {
     OK(array_ref_fixture(XR_LIR_STRING, &input));
     size_t baseline = live, bytes = live_bytes;
     attempt = 0;
-    OK(inlining ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output));
+    OK(inlining ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL));
     size_t count = attempt;
     xr_lir_module_destroy(output);
     CHECK(live == baseline && live_bytes == bytes);
     for (size_t point = 0; point < count; ++point) {
         output = NULL; attempt = 0; fail_at = point;
-        XrLirStatus status = inlining ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output);
+        XrLirStatus status = inlining ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL);
         CHECK(status == XR_LIR_OUT_OF_MEMORY && !output && attempt > point);
         CHECK(live == baseline && live_bytes == bytes);
         OK(xr_lir_verify(input, NULL));
@@ -194,13 +196,13 @@ static void array_transform_sweep(bool inlining, bool repeating) {
     OK(repeating ? array_repeat_fixture(XR_LIR_STRING, &input) : array_fixture_create(XR_LIR_STRING, &input));
     size_t baseline = live, bytes = live_bytes;
     attempt = 0;
-    OK(inlining ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output));
+    OK(inlining ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL));
     size_t count = attempt;
     xr_lir_module_destroy(output);
     CHECK(live == baseline && live_bytes == bytes);
     for (size_t point = 0; point < count; ++point) {
         output = NULL; attempt = 0; fail_at = point;
-        XrLirStatus status = inlining ? xr_lir_inline(input, &output) : xr_lir_rebuild(input, &output);
+        XrLirStatus status = inlining ? xr_lir_inline(input, &output) : xr_lir_internal_copy(input, &output, NULL);
         CHECK(status == XR_LIR_OUT_OF_MEMORY && !output && attempt > point);
         CHECK(live == baseline && live_bytes == bytes);
         CHECK(xr_lir_module_is_readable(input));

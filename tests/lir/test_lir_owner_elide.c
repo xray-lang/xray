@@ -12,6 +12,7 @@
 #include "lir/xlir_map.h"
 #include "lir/xlir_verify.h"
 #include "vm/register/xrbc_lir.h"
+#include "lir_module_fixture.h"
 
 static XrLirValue emit(XrLirModule *m, XrLirBlock block, XrLirOp op, XrLirType type,
     const XrLirValue *operands, uint32_t count) {
@@ -268,7 +269,7 @@ static void rejected_arguments(void) {
  * copy that outlives its source carries the source's reference. A copy that
  * the program asks for keeps its own, for it has storage of its own. */
 static void array_copies(XrLirType element, bool separate) {
-    XrLirModule *m = NULL; OK(xr_lir_array_module_create(NULL, &m));
+    XrLirModule *m = NULL; OK(lir_array_module(&m));
     XrLirFunction f = test_function(m, "array_copies", NULL, 0, XR_LIR_I64);
     XrLirBlock b = entry_block(m, f);
     uint32_t repeat = 0, length = 0;
@@ -338,7 +339,7 @@ static void map_copies(XrLirType value, bool shared) {
 
 /* Text never changes, so only a value with a container in it is separated. */
 static void separated_type(XrLirOp op, uint64_t bits, bool accepted) {
-    XrLirModule *m = NULL; OK(xr_lir_array_module_create(NULL, &m));
+    XrLirModule *m = NULL; OK(lir_array_module(&m));
     const XrLirRecordField fields[] = {{.type = XR_LIR_STRING}, {.type = XR_LIR_I64}};
     XrLirType type = XR_LIR_STRING;
     if (op == XR_LIR_VALUE_RETAIN) OK(xr_lir_tuple_type(m, fields, 2, &type));

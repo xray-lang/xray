@@ -9,8 +9,9 @@
 #include "lir/xlir_array.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_print.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_verify.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,7 +102,7 @@ static XrLirStatus hold_build(HoldMode mode, XrLirModule **output, char reason[1
     Hold h = {0};
     XrLirType element = mode == HOLD_STRING_ELEMENT ? XR_LIR_STRING : XR_LIR_I64;
     bool landing = mode == HOLD_VALID_DISCARD || mode == HOLD_DOUBLE_DISCARD || mode == HOLD_AFTER_DISCARD;
-    OK(xr_lir_array_module_create(NULL, &h.m));
+    OK(lir_array_module(&h.m));
     const XrLirType parameters[] = {XR_LIR_I64};
     OK(xr_lir_declare_function(h.m, &(XrLirFunctionSpec){.name="held",.name_length=4,.parameters=parameters,
         .parameter_count=1,.result=XR_LIR_I64,.may_suspend=landing}, &h.f));
@@ -185,7 +186,7 @@ typedef enum TextMode {
  * exit: held length, unhold, drop. */
 static XrLirStatus text_build(TextMode mode, XrLirModule **output, char reason[192]) {
     Hold h = {0};
-    OK(xr_lir_array_module_create(NULL, &h.m));
+    OK(lir_array_module(&h.m));
     const XrLirType parameters[] = {XR_LIR_STRING, XR_LIR_I64};
     OK(xr_lir_declare_function(h.m, &(XrLirFunctionSpec){.name="text",.name_length=4,.parameters=parameters,
         .parameter_count=2,.result=XR_LIR_I64,.may_suspend=mode == TEXT_VALID_DISCARD}, &h.f));
@@ -271,7 +272,7 @@ int main(void) {
     CHECK(strstr(printed.bytes, "array_hold") && strstr(printed.bytes, "^b1(%4: array held, %5: i64)") &&
         strstr(printed.bytes, "array_held_push") && strstr(printed.bytes, "array_unhold"));
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(module, &copy));
+    OK(xr_lir_internal_copy(module, &copy, NULL));
     Text again = {0};
     OK(xr_lir_print(copy, text_write, &again));
     CHECK(!strcmp(printed.bytes, again.bytes));
@@ -284,7 +285,7 @@ int main(void) {
         if (status != XR_LIR_OK) fprintf(stderr, "failure landing: %s\n", reason);
         OK(status);
         copy = NULL;
-        OK(xr_lir_rebuild(module, &copy));
+        OK(xr_lir_internal_copy(module, &copy, NULL));
         Text landing = {0};
         OK(xr_lir_print(copy, text_write, &landing));
         CHECK(strstr(landing.bytes, "held_drop unit "));
@@ -320,7 +321,7 @@ int main(void) {
         strstr(text.bytes, "string_held_append") && strstr(text.bytes, "string_held_len") &&
         strstr(text.bytes, "string_unhold"));
     copy = NULL;
-    OK(xr_lir_rebuild(module, &copy));
+    OK(xr_lir_internal_copy(module, &copy, NULL));
     Text rebuilt = {0};
     OK(xr_lir_print(copy, text_write, &rebuilt));
     CHECK(!strcmp(text.bytes, rebuilt.bytes));

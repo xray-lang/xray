@@ -6,7 +6,7 @@
  *
  * lir_fixed_lower_cases.h - Exact byte values retain evaluation and state traps
  */
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_types.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_sccp.h"
@@ -56,7 +56,7 @@ static void fixed_slot_diagnostic(void) {
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure) == XR_LIR_UNSUPPORTED);
     source_fixture_free(&fixture);
     CHECK(!output.module && !output.entry.id);
     CHECK(failure.diagnostic.source.path == failure.owned_path && failure.owned_path);
@@ -88,7 +88,7 @@ static void fixed_sources(void) {
         CHECK(xr_lir_constructed_type_count(output.module) == 1);
         CHECK(!xr_lir_intrinsic_count(output.module));
         XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(output.module, &copy));
+        OK(xr_lir_internal_copy(output.module, &copy, NULL));
         xr_lir_lowered_free(&output);
         OK(xr_lir_verify(copy, NULL));
         XrLirTypeView shape;
@@ -101,7 +101,7 @@ static void fixed_sources(void) {
         "fn inspect()->i64{return len(bytes)}\nconst bytes=b\"abc\"\n"
         "const measured=inspect()\nprint(measured)\n");
     XrLirModule *copies[4] = {0};
-    OK(xr_lir_rebuild(output.module, &copies[0]));
+    OK(xr_lir_internal_copy(output.module, &copies[0], NULL));
     OK(xr_lir_inline(output.module, &copies[1]));
     OK(xr_lir_sccp(output.module, &copies[2]));
     OK(xr_lir_owner_elide(output.module, &copies[3]));

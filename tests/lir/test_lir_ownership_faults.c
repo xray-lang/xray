@@ -9,6 +9,7 @@
 #include "base/xmalloc.h"
 #include "lir/xlir_ownership.h"
 #include "lir/xlir_value_layout.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +68,7 @@ static void sweep(XrLirModule *input, const XrLirOwnershipTypeFact *types, uint3
     size_t verification = attempt;
     CHECK(live_allocations == input_count && live_bytes == input_bytes);
     attempt = 0;
-    OK(xr_lir_ownership_plan_create(&request, &output, NULL));
+    OK(lir_ownership_plan(&request, &output, NULL));
     size_t count = attempt;
     CHECK(count > verification && live_allocations > input_count && live_bytes > input_bytes);
     xr_lir_ownership_plan_destroy(output); output = NULL;
@@ -75,19 +76,19 @@ static void sweep(XrLirModule *input, const XrLirOwnershipTypeFact *types, uint3
     for (size_t point = 0; point < count; ++point) {
         attempt = 0; fail_at = point;
         XrLirDiagnostic diagnostic;
-        CHECK(xr_lir_ownership_plan_create(&request, &output, &diagnostic) == XR_LIR_OUT_OF_MEMORY);
+        CHECK(lir_ownership_plan(&request, &output, &diagnostic) == XR_LIR_OUT_OF_MEMORY);
         CHECK(!output && diagnostic.status == XR_LIR_OUT_OF_MEMORY && attempt > point &&
             live_allocations == input_count && live_bytes == input_bytes);
         fail_at = SIZE_MAX;
         OK(xr_lir_verify(input, NULL));
         CHECK(live_allocations == input_count && live_bytes == input_bytes);
     }
-    OK(xr_lir_ownership_plan_create(&request, &output, NULL));
+    OK(lir_ownership_plan(&request, &output, NULL));
     size_t occupied_count = live_allocations, occupied_bytes = live_bytes;
     CHECK(occupied_count > input_count && occupied_bytes > input_bytes);
     XrLirOwnershipPlan *saved = output;
     attempt = 0; fail_at = 0;
-    CHECK(xr_lir_ownership_plan_create(&request, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
+    CHECK(xr_lir_internal_ownership_collect(&request, NULL, 0, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
         output == saved && !attempt && live_allocations == occupied_count && live_bytes == occupied_bytes);
     fail_at = SIZE_MAX;
     xr_lir_module_destroy(input);
@@ -111,7 +112,7 @@ static void rejected_after_collection(void) {
     *operand = m->functions[0].parameters[0];
     XrLirOwnershipPlan *plan = NULL;
     XrLirDiagnostic diagnostic;
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, &diagnostic) == XR_LIR_VERIFY_ERROR &&
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, &diagnostic) == XR_LIR_VERIFY_ERROR &&
         !plan && live_allocations == input_count && live_bytes == input_bytes);
     *operand = saved;
     OK(xr_lir_verify(m, NULL));

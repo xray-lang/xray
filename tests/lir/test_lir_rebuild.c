@@ -7,7 +7,7 @@
  * test_lir_rebuild.c - Retired-input ownership and executable graph copies
  */
 #include "lir_test_programs.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_print.h"
 #include "lir/xlir_c.h"
@@ -23,7 +23,7 @@ static bool print_count(void *context, const char *bytes, size_t length) {
 
 static XrLirModule *copy_and_retire(XrLirModule *source) {
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(source, &copy));
+    OK(xr_lir_internal_copy(source, &copy, NULL));
     CHECK(copy && copy != source && xr_lir_module_is_readable(copy));
     xr_lir_module_destroy(source);
     OK(xr_lir_verify(copy, NULL));
@@ -132,16 +132,16 @@ static XrLirModule *make_unit(void) {
 static void test_readability(void) {
     XrLirModule *input = NULL, *copy = NULL;
     CHECK(!xr_lir_module_is_readable(NULL));
-    CHECK(xr_lir_rebuild(NULL, &copy) == XR_LIR_INVALID_ARGUMENT && !copy);
+    CHECK(xr_lir_internal_copy(NULL, &copy, NULL) == XR_LIR_INVALID_ARGUMENT && !copy);
     OK(xr_lir_module_create(NULL, &input));
     CHECK(!xr_lir_module_is_readable(input));
-    CHECK(xr_lir_rebuild(input, &copy) == XR_LIR_INVALID_ARGUMENT && !copy);
+    CHECK(xr_lir_internal_copy(input, &copy, NULL) == XR_LIR_INVALID_ARGUMENT && !copy);
     OK(xr_lir_module_finish(input, NULL));
     CHECK(xr_lir_module_is_readable(input));
-    CHECK(xr_lir_rebuild(input, NULL) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(xr_lir_internal_copy(input, NULL, NULL) == XR_LIR_INVALID_ARGUMENT);
     XrLirModule *occupied = input;
-    CHECK(xr_lir_rebuild(input, &occupied) == XR_LIR_INVALID_ARGUMENT && occupied == input);
-    OK(xr_lir_rebuild(input, &copy));
+    CHECK(xr_lir_internal_copy(input, &occupied, NULL) == XR_LIR_INVALID_ARGUMENT && occupied == input);
+    OK(xr_lir_internal_copy(input, &copy, NULL));
     xr_lir_module_destroy(input);
     CHECK(xr_lir_module_is_readable(copy) && !xr_lir_function_count(copy));
     OK(xr_lir_verify(copy, NULL));
@@ -157,7 +157,7 @@ static void test_readability(void) {
     OK(xr_lir_module_create(NULL, &input));
     CHECK(xr_lir_set_entry(input, (XrLirFunction){0}, (XrLirBlock){0}) == XR_LIR_INVALID_ARGUMENT);
     CHECK(!xr_lir_module_is_readable(input));
-    CHECK(xr_lir_rebuild(input, &copy) == XR_LIR_INVALID_ARGUMENT && !copy);
+    CHECK(xr_lir_internal_copy(input, &copy, NULL) == XR_LIR_INVALID_ARGUMENT && !copy);
     xr_lir_module_destroy(input);
 }
 
@@ -172,7 +172,7 @@ static void test_invalid_graph(void) {
     test_return(module, dead, (XrLirValue){0});
     XrLirStatus finish = xr_lir_module_finish(module, NULL);
     CHECK(finish == XR_LIR_VERIFY_ERROR && !xr_lir_module_is_readable(module));
-    CHECK(xr_lir_rebuild(module, &copy) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(xr_lir_internal_copy(module, &copy, NULL) == XR_LIR_INVALID_ARGUMENT);
     CHECK(!copy);
     xr_lir_module_destroy(module);
 }

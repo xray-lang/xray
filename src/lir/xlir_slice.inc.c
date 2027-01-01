@@ -239,6 +239,3 @@ XR_FUNC XrLirStatus xr_lir_slice_library_catalog_install(XrLirModule *m, uint32_
     if (flags & XR_LIR_SLICE_LIBRARY_LOSSY_UTF8) catalog |= LIR_LIBRARY_LOSSY_UTF8;
     return lir_library_catalog(m, catalog);
 }
-XR_FUNC XrLirStatus xr_lir_slice_catalog_install(XrLirModule *m) {
-    return xr_lir_slice_library_catalog_install(m, 0);
-}

@@ -32,7 +32,7 @@ static void slice_state_read_effect(SliceStateReadFixture *c, XrLirInstruction o
 static SliceStateReadFixture slice_state_read_fixture_phase(XrLirType element, bool mutable,
     SliceStateReadPhase phase) {
     SliceStateReadFixture c = {0}; OK(xr_lir_module_create(NULL,&c.module));
-    OK(xr_lir_slice_catalog_install(c.module)); XrLirType slice = 0;
+    OK(xr_lir_slice_library_catalog_install(c.module, 0)); XrLirType slice = 0;
     OK(xr_lir_slice_type(c.module,element,&slice));
     XrLirStateModule module = {0};
     XrLirStateSlot slot = {.payload=XR_LIR_ARRAY,.mutable=mutable,.size=8,.alignment=8,.array_element=element};

@@ -29,10 +29,6 @@ xray_c_test(test_lir_rebuild test_lir_rebuild.c LINK xray_lir_c xray_lir_bytecod
 xray_c_test(test_lir_rebuild_faults test_lir_rebuild_faults.c LINK xray_lir)
 xray_c_test(test_lir_owner_elide test_lir_owner_elide.c LINK xray_lir xray_lir_bytecode)
 xray_c_test(test_lir_c test_lir_c.c LINK xray_lir_c)
-xray_c_test(test_lir_c_value_types test_lir_c_value_types.c NAME lir_c_value_types LINK xray_lir_c
-    LABELS "lir" TIMEOUT 120)
-xray_c_test(test_lir_c_value_transfers test_lir_c_value_transfers.c NAME lir_c_value_transfers
-    LINK xray_lir_c LABELS "lir" TIMEOUT 120)
 add_dependencies(test_lir_c xray_native_runtime)
 add_executable(lir_c_run lir_c_run.c)
 target_link_libraries(lir_c_run PRIVATE xray_lir_c xray_lir_lower)
@@ -99,8 +95,7 @@ function(add_generated_c_test name script)
 endfunction()
 add_generated_c_test(test_lir_c_native test_lir_c_native
     --driver $<TARGET_FILE:test_lir_c> --sccp $<TARGET_FILE:test_lir_sccp> --inline $<TARGET_FILE:test_lir_inline>
-    --rebuild $<TARGET_FILE:test_lir_rebuild> --value-types $<TARGET_FILE:test_lir_c_value_types>
-    --value-transfers $<TARGET_FILE:test_lir_c_value_transfers> --faults $<TARGET_FILE:test_lir_c_faults>)
+    --rebuild $<TARGET_FILE:test_lir_rebuild> --faults $<TARGET_FILE:test_lir_c_faults>)
 add_generated_c_test(test_lir_array_native test_lir_array_native --driver $<TARGET_FILE:test_lir_array>)
 add_generated_c_test(test_lir_carriers_native test_lir_carriers_native
     --driver $<TARGET_FILE:test_lir_carriers> --source-driver $<TARGET_FILE:test_lir_bytecode_source>)

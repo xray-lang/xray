@@ -267,7 +267,7 @@ static XrLirLowered source_lower(const char *path, const char *stdlib, XrCompile
     XrLirLowered lowered = {0};
     XrLirLowerFailure lower_failure = {0};
     XrLirLowerRequest lower = {closed, source.snapshot, false, false};
-    XrLirStatus done = xr_lir_lower_program_checked(&lower, &lowered, &lower_failure);
+    XrLirStatus done = xr_lir_lower_program_with_archive(&lower, (XrLirLibraryEntry){0}, &lowered, &lower_failure);
     if (done != XR_LIR_OK) fprintf(stderr, "lower: %s\n", lower_failure.diagnostic.message);
     CHECK(done == XR_LIR_OK);
     check_initialization(closed, &lowered);

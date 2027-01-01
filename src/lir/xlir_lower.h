@@ -51,17 +51,6 @@ typedef struct XrLirTestBinding {
     bool synchronous, automatic_deadline;
 } XrLirTestBinding;
 
-/* Output and optional failure must initially be empty. The snapshot must
- * correspond to the source of the supplied specialization. An unsupported
- * operation never publishes a partial module or selects another executor.
- * Published modules have passed String reference elision, so a copy binding
- * that would only be dropped shares its source's reference instead. */
-/* Each complete execution owns fresh typed module storage. Initializers run
- * in dependency order, and functions receive one trailing state capability
- * only when their direct-call closure accesses module slots. Publication and
- * actual reads retain their original control-flow positions. */
-XR_FUNC XrLirStatus xr_lir_lower_program_checked(const XrLirLowerRequest *, XrLirLowered *,
-                                                 XrLirLowerFailure *);
 /* A Closed function whose compiled code the program links under SYMBOL; no
  * symbol means none. The source compiler proves the match. Function values
  * retain their ordinary callable identity and forward to the linked code
@@ -70,22 +59,22 @@ typedef struct XrLirLibraryEntry {
     uint32_t function;
     const char *symbol;
 } XrLirLibraryEntry;
+/* Output and optional failure must initially be empty. The snapshot must
+ * correspond to the source of the supplied specialization. An unsupported
+ * operation never publishes a partial module or selects another executor.
+ * Published modules have passed String reference elision, so a copy binding
+ * that would only be dropped shares its source's reference instead.
+ * Each complete execution owns fresh typed module storage. Initializers run
+ * in dependency order, and functions receive one trailing state capability
+ * only when their direct-call closure accesses module slots. Publication and
+ * actual reads retain their original control-flow positions. */
 XR_FUNC XrLirStatus xr_lir_lower_program_with_archive(const XrLirLowerRequest *,
     XrLirLibraryEntry, XrLirLowered *, XrLirLowerFailure *);
-/* Run the ordinary module initializers before one verified root @test. The
- * selected ordinal is from this Closed artifact. Each startup owns fresh state. */
-XR_FUNC XrLirStatus xr_lir_lower_test_checked(const XrLirLowerRequest *, uint32_t closed_function,
-                                              XrLirLowered *, XrLirLowerFailure *);
 /* Lower ordinary initializers and the given root roles into one module. The
  * entry runs only the initializers. On success each row's Closed ordinal is
- * replaced by its LIR ordinal, or UINT32_MAX for a skipped row. */
+ * replaced by its LIR ordinal. */
 XR_FUNC XrLirStatus xr_lir_lower_test_plan_checked(const XrLirLowerRequest *,
     XrLirTestBinding *, uint32_t count, XrLirLowered *, XrLirLowerFailure *);
-/* A local numerical observation skips initialization. The original program
- * must have no slots, and the retained selected function's transitive direct
- * calls must be scalar and effect-free. This is not a complete execution. */
-XR_FUNC XrLirStatus xr_lir_lower_local_checked(const XrLirLowerRequest *, uint32_t closed_function,
-                                               XrLirLowered *, XrLirLowerFailure *);
 /* Lower the ordinary, nongeneric export already selected by the build
  * producer from its canonical Checked standard library root. Retain the
  * selected direct-call closure without constructing module storage or an

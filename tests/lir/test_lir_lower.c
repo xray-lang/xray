@@ -20,7 +20,7 @@
 #include "lir/xlir_test_plan.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_print.h"
@@ -94,7 +94,7 @@ static XrLirLowered lower_checked_text(const char *text) {
                     ++phis;
         CHECK(phis > 0);
     }
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure);
     source_fixture_free(&fixture);
     if (status != XR_LIR_OK)
         fprintf(stderr, "lower %u %u:%u: %s\n%s\n", (unsigned) status,
@@ -210,7 +210,7 @@ static void rejected(const char *text, const char *message) {
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, XR_OVERFLOW_CHECKS_OFF, false};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure);
     source_fixture_free(&fixture);
     if (status != XR_LIR_UNSUPPORTED || !strstr(failure.diagnostic.message, message))
         fprintf(stderr, "rejection %u: %s; expected %s\n", (unsigned) status,
@@ -289,7 +289,7 @@ static void floating_conversion_source(void) {
     CHECK(source_conversions == 1 && expected.line == 1 && expected.column > 0);
     XrLirLowered output = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(output.module, NULL));
     unsigned conversions = 0;
@@ -379,7 +379,7 @@ static void unsupported_terminators(const char *programs) {
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure);
     *terminator = saved;
     CHECK(status == XR_LIR_UNSUPPORTED && failure.diagnostic.status == status);
     CHECK(!output.module && !output.entry.id &&
@@ -496,7 +496,7 @@ static void inherited_class_layout_sources(void) {
     CHECK(creates == 2 && derived == 1);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     source_fixture_free(&fixture);
     XrLirStateLayout state = {0};
     OK(xr_lir_state_layout_view(output.module, &state));
@@ -764,6 +764,11 @@ static void invoke_dispatches(const char *text, unsigned expected, unsigned expe
     CHECK(invokes == expected && owners == expected_owners);
     xr_lir_lowered_free(&output);
 }
+/* The handler behind the block that only reads the status of an INVOKE. */
+static uint32_t invoke_handler(const XrLirFunctionData *f, uint32_t block) {
+    return xr_lir_invoke_dispatch(f, block) ? f->blocks[block - 1].instructions[1].view.edges[0].target : block;
+}
+
 static void await_assertion_dispatch(void) {
     SourceFixture fixture = source_fixture(
         "enum Failure { Bad }\n"
@@ -773,7 +778,7 @@ static void await_assertion_dispatch(void) {
         "print(try! await task)\n");
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered out = {0};
-    OK(xr_lir_lower_program_checked(&request, &out, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out, NULL));
     source_fixture_free(&fixture);
     unsigned found = 0;
     for (uint32_t i = 0; i < out.module->function_count; ++i) {
@@ -800,7 +805,7 @@ static void await_assertion_dispatch(void) {
                 landing->instructions[0].view.operands[0] == landing->parameters[1] &&
                 landing->instructions[1].view.op == XR_LIR_FAIL_RETURN &&
                 landing->instructions[1].view.operands[0] == landing->parameters[0]);
-            XrLirBlockData *handler = &f->blocks[xr_lir_invoke_handler(f, term->edges[1].target) - 1];
+            XrLirBlockData *handler = &f->blocks[invoke_handler(f, term->edges[1].target) - 1];
             /* The way to the panic ends the handle first and hands on the error. */
             CHECK(handler->instruction_count == 2 && handler->parameter_count == 2 &&
                 handler->instructions[0].view.op == XR_LIR_VALUE_DROP &&
@@ -870,7 +875,7 @@ static void floating_negation_source(void) {
     CHECK(source_ops == 1 && path);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0}; XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure);
     source_fixture_free(&fixture);
     CHECK(status == XR_LIR_OK && output.module && !failure.owned_path);
     OK(xr_lir_verify(output.module, NULL));
@@ -964,7 +969,7 @@ static void inlining_keeps_startup_shape(void) {
         "}\n");
     XrLirLowered output = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     XrLirModule *inlined = NULL;
     OK(xr_lir_inline_managed(output.module, &inlined));
     CHECK(inlined);
@@ -981,7 +986,7 @@ static void inlining_keeps_startup_shape(void) {
     xr_lir_lowered_free(&output);
     /* The product request expands calls during lowering and must verify. */
     request.inline_calls = true;
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     OK(xr_lir_verify(output.module, NULL));
     xr_lir_lowered_free(&output);
     source_fixture_free(&fixture);
@@ -1013,7 +1018,7 @@ static void inlining_keeps_scalar_ref_callees(void) {
         "print(local() + peek() + sum)\n");
     XrLirLowered output = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     XrLirModule *inlined = NULL;
     OK(xr_lir_inline_managed(output.module, &inlined));
     CHECK(inlined);
@@ -1024,7 +1029,7 @@ static void inlining_keeps_scalar_ref_callees(void) {
     xr_lir_module_destroy(inlined);
     xr_lir_lowered_free(&output);
     request.inline_calls = true;
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     OK(xr_lir_verify(output.module, NULL));
     xr_lir_lowered_free(&output);
     source_fixture_free(&fixture);
@@ -1060,7 +1065,7 @@ static void inlining_follows_callback_suspension(void) {
         SourceFixture fixture = source_fixture(text);
         XrLirLowered output = {0};
         XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-        OK(xr_lir_lower_program_checked(&request, &output, NULL));
+        OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
         XrLirModule *inlined = NULL;
         OK(xr_lir_inline_managed(output.module, &inlined));
         CHECK(inlined);
@@ -1106,13 +1111,13 @@ static void swapped_backedge(void) {
 }
 static void argument_validation(void) {
     XrLirLowered output = {0};
-    CHECK(xr_lir_lower_program_checked(NULL, &output, NULL) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(xr_lir_lower_program_with_archive(NULL, (XrLirLibraryEntry){0}, &output, NULL) == XR_LIR_INVALID_ARGUMENT);
     SourceFixture fixture = source_fixture("print(1)\n");
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    CHECK(xr_lir_lower_program_checked(&request, NULL, NULL) == XR_LIR_INVALID_ARGUMENT);
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, NULL, NULL) == XR_LIR_INVALID_ARGUMENT);
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     XrLirModule *module = output.module;
-    CHECK(xr_lir_lower_program_checked(&request, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL) == XR_LIR_INVALID_ARGUMENT &&
           output.module == module);
     xr_lir_lowered_free(&output);
     source_fixture_free(&fixture);
@@ -1127,7 +1132,8 @@ static void argument_validation(void) {
     XrLirSourceRequest input = {resources, "unopened.xr", NULL, false, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirSourceFailure source_failure = {0};
     output.entry.id = 1;
-    CHECK(xr_lir_compile_source(&input, &output, &source_failure) == XR_LIR_SOURCE_BAD_ARGUMENT);
+    CHECK(xr_lir_compile_project_source(&input, NULL, NULL, NULL, &output, &source_failure) ==
+        XR_LIR_SOURCE_BAD_ARGUMENT);
     CHECK(!output.module && !output.entry.module && output.entry.id == 1);
     CHECK(source_failure.stage == XR_LIR_SOURCE_OK &&
         xr_xir_compile_source_failure_empty(&source_failure.source_failure));
@@ -1169,7 +1175,7 @@ static void literal_sources(void) {
     CHECK(loads == 2 && inits == 1);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     CHECK(original->declarations->slot_count == 1);
     source_fixture_free(&fixture);
     unsigned found[4] = {0};
@@ -1235,7 +1241,7 @@ static void module_binding_source(const char *directory) {
     CHECK(d->functions[d->modules[0].initializer].module == 0);
     XrLirLowerRequest request = {fixture.closed,fixture.source.snapshot,false, false};
     XrLirLowered out = {0};
-    OK(xr_lir_lower_program_checked(&request,&out,NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out,NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(out.module,NULL));
     XrLirFunctionView root;
@@ -1317,7 +1323,7 @@ static void module_binding_source(const char *directory) {
     xr_lir_lowered_free(&out);
     fixture = source_fixture("var s=\"owned\"\nprint(7)\n");
     request = (XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false};
-    OK(xr_lir_lower_program_checked(&request,&out,NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out,NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(out.module,NULL));
     xr_lir_lowered_free(&out);
@@ -1342,7 +1348,7 @@ static void module_call_closure(const char *text) {
     hidden[init] = true;
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered out = {0};
-    OK(xr_lir_lower_program_checked(&request, &out, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out, NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(out.module, NULL));
     unsigned selected = 0;
@@ -1419,7 +1425,7 @@ static void frame_cells_source(const char *directory) {
     char *text=read_file(directory,"../../diff/cases/semantics/string_owning_parameter","xr");
     SourceFixture fixture=source_fixture(text);xr_free(text);
     XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false};
-    XrLirLowered out={0};OK(xr_lir_lower_program_checked(&request,&out,NULL));
+    XrLirLowered out={0};OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out,NULL));
     source_fixture_free(&fixture);OK(xr_lir_verify(out.module,NULL));
     XrLirStateLayout layout;
     OK(xr_lir_state_layout_view(out.module, &layout));
@@ -1463,47 +1469,12 @@ static void frame_cells_source(const char *directory) {
     };
     for(size_t i=0;i<sizeof(programs)/sizeof(programs[0]);++i) {
         fixture=source_fixture(programs[i]);request=(XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false};
-        OK(xr_lir_lower_program_checked(&request,&out,NULL));source_fixture_free(&fixture);
+        OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &out,NULL));source_fixture_free(&fixture);
         OK(xr_lir_verify(out.module,NULL));xr_lir_lowered_free(&out);
     }
     puts("original String module Cells belong to the execution independently of CFG frames");
 }
 
-static void local_boundaries(void) {
-    static const char *texts[] = {
-        "fn selected(x:i64)->i64{return x+1}\nprint(selected(7))\n",
-        "fn selected(x:i64)->i64{print(x)\nreturn x}\nprint(selected(7))\n",
-        ("fn leaf(x:i64)->i64{print(x)\nreturn x}\n"
-         "fn selected(x:i64)->i64{return leaf(x)}\nprint(selected(7))\n"),
-        "var n=7\nfn other()->i64{return n}\nfn selected(x:i64)->i64{return x+1}\nprint(selected(n))\n",
-        "fn selected(x:i64)->i64{return x+1}\nprint(7)\n",
-    };
-    for (size_t t = 0; t < sizeof(texts) / sizeof(texts[0]); ++t) {
-        SourceFixture fixture = source_fixture(texts[t]);
-        const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
-        uint32_t selected = UINT32_MAX;
-        for (uint32_t f = 0; f < source->function_count; ++f)
-            if (source->functions[f].name_length == 8 &&
-                !memcmp(source->functions[f].name, "selected", 8)) selected = f;
-        CHECK(selected != UINT32_MAX);
-        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-        XrLirLowered output = {0};
-        XrLirLowerFailure failure = {0};
-        OK(xr_lir_lower_program_checked(&request, &output, NULL));
-        xr_lir_lowered_free(&output);
-        XrLirStatus status = xr_lir_lower_local_checked(&request, selected, &output, &failure);
-        source_fixture_free(&fixture);
-        if (!t) CHECK(status == XR_LIR_OK && output.module && output.entry.id);
-        else {
-            CHECK(status == XR_LIR_UNSUPPORTED && !output.module && !output.entry.id);
-            if (!failure.owned_path || !failure.diagnostic.source.line)
-                fprintf(stderr, "local refusal %zu: %s\n", t, failure.diagnostic.message);
-            CHECK(failure.owned_path && failure.diagnostic.source.line);
-        }
-        xr_lir_lowered_free(&output);
-        xr_lir_lower_failure_free(&failure);
-    }
-}
 static void imported_time(const char *programs) {
     char stdlib[2048];
     int count = snprintf(stdlib, sizeof(stdlib), "%s/../../../stdlib", programs);
@@ -1513,7 +1484,7 @@ static void imported_time(const char *programs) {
     CHECK(source->declarations->module_count == 2 && source->declarations->slot_count == 4);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(output.module, NULL));
     XrLirBlock block;
@@ -1543,7 +1514,8 @@ static void clock_sources(const char *programs) {
         "print(time.monotonic())\nprint(time.now())\nprint(time.cpuNanos())\n", stdlib);
     XrLirLowered output={0};
     XrLirLowerRequest request={fixture.closed, fixture.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &output, NULL)); source_fixture_free(&fixture);
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
+    source_fixture_free(&fixture);
     unsigned clocks=0;
     for (uint32_t i=0; i<xr_lir_function_count(output.module); ++i) {
         XrLirFunction f; XrLirFunctionView v;
@@ -1563,7 +1535,7 @@ static void clock_sources(const char *programs) {
 static void offset_sources(void) {
     SourceFixture fixture=source_fixture("import time\nprint(time.localOffset(1700000000000))\n");
     XrLirLowered output={0};XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false};
-    OK(xr_lir_lower_program_checked(&request,&output,NULL));source_fixture_free(&fixture);
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output,NULL));source_fixture_free(&fixture);
     unsigned offsets=0;
     for(uint32_t i=0;i<xr_lir_function_count(output.module);++i) {
         XrLirFunction f;XrLirFunctionView v;
@@ -1724,14 +1696,6 @@ static void cleanup_runs_on_every_exit(void) {
     xr_lir_lowered_free(&output);
 }
 
-static uint32_t class_method_checked_function(const XrXirModule *module, const char *name) {
-    for (uint32_t f=0; f<module->function_count; ++f)
-        if (module->functions[f].name_length==strlen(name) &&
-            !memcmp(module->functions[f].name,name,strlen(name))) return f;
-    CHECK(false);
-    return 0;
-}
-
 static uint32_t class_method_site_count(const XrXirModule *module) {
     uint32_t sites = 0;
     for (uint32_t f=0; f<module->function_count; ++f)
@@ -1744,24 +1708,6 @@ static bool class_method_lir_name(const XrLirFunctionView *view, const char *suf
     size_t length = strlen(suffix);
     return length < view->name_length && view->name[view->name_length - length - 1] == '_' &&
         !memcmp(view->name + view->name_length - length,suffix,length);
-}
-
-static void class_method_local_control(void) {
-    SourceFixture f = source_fixture("export open class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
-        "fn read(v:Probe)->i64{return v.method()}\nprint(read(Probe(42)))\n");
-    XrLirLowerRequest request = {f.closed, f.source.snapshot, false, false};
-    XrLirLowered output = {0};
-    XrLirLowerFailure failure = {0};
-    const XrXirModule *module = xr_xir_compile_artifact_module(f.closed);
-    uint32_t function = class_method_checked_function(module,"read");
-    CHECK(class_method_site_count(module) == 1);
-    OK(xr_lir_lower_program_checked(&request,&output,NULL));
-    xr_lir_lowered_free(&output);
-    XrLirStatus status = xr_lir_lower_local_checked(&request,function,&output,&failure);
-    CHECK(status==XR_LIR_UNSUPPORTED && !output.module && !output.entry.id);
-    CHECK(strstr(failure.diagnostic.message,"CLASS_METHOD_REF"));
-    xr_free(failure.owned_path);
-    source_fixture_free(&f);
 }
 
 static void class_method_evaluation_control(void) {
@@ -1795,7 +1741,7 @@ static void class_method_evaluation_control(void) {
     XrLirLowerRequest request = {evaluation,f.source.snapshot,false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request,&output,&failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output,&failure);
     CHECK(status==XR_LIR_VERIFY_ERROR && !output.module && !output.entry.id);
     xr_free(failure.owned_path);
     xr_xir_compile_artifact_free(evaluation);
@@ -1815,7 +1761,7 @@ static void class_method_state_control(void) {
     CHECK(class_method_site_count(xr_xir_compile_artifact_module(f.closed)) == 0);
     XrLirLowerRequest request = {f.closed,f.source.snapshot,false, false};
     XrLirLowered output = {0};
-    OK(xr_lir_lower_program_checked(&request,&output,NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output,NULL));
     unsigned calls = 0;
     for (uint32_t d=0; d<xr_lir_function_count(output.module); ++d) {
         XrLirFunction function = {0};
@@ -1868,7 +1814,7 @@ static void direct_empty_array_contract(void) {
     for (unsigned optimize = 0; optimize < 2; ++optimize) {
         XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, optimize != 0};
         XrLirLowered lowered = {0};
-        OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
+        OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered, NULL));
         XrLirModule *module = lowered.module;
         uint32_t family = 0, wrong = 0;
         OK(xr_lir_array_operation(module, XR_LIR_STRING, XR_LIR_ARRAY_OP_NEW, &family));
@@ -1922,7 +1868,7 @@ static void direct_empty_array_contract(void) {
         CHECK(found == 1);
         OK(xr_lir_verify(module, NULL));
         XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(module, &copy));
+        OK(xr_lir_internal_copy(module, &copy, NULL));
         OK(xr_lir_verify(copy, NULL));
         xr_lir_module_destroy(copy);
         xr_lir_lowered_free(&lowered);
@@ -1937,12 +1883,14 @@ static XrLirTestPlan *compile_test_plan(const char *path, bool optimize) {
     XrLirSourceRequest request = {resources, path, NULL, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirTestPlan *plan = NULL;
     XrLirSourceFailure failure = {0};
-    XrLirSourceStatus status = xr_lir_compile_test_plan(&request, &plan, &failure);
+    XrLirSourceStatus status = xr_lir_compile_test_plan_selected(&request, (XrLirTestSelection){0},
+        &plan, &failure);
     if (status != XR_LIR_SOURCE_OK)
         fprintf(stderr, "test plan: %u: %s %s\n", (unsigned)status, failure.source.message,
             failure.lower.diagnostic.message);
     CHECK(status == XR_LIR_SOURCE_OK && plan);
-    CHECK(xr_lir_compile_test_plan(&request, &plan, &failure) == XR_LIR_SOURCE_BAD_ARGUMENT);
+    CHECK(xr_lir_compile_test_plan_selected(&request, (XrLirTestSelection){0}, &plan, &failure) ==
+        XR_LIR_SOURCE_BAD_ARGUMENT);
     xr_lir_source_failure_free(&failure);
     xr_compile_resources_release(resources);
     return plan;
@@ -2291,7 +2239,7 @@ static void cold_task_scope(void) {
     XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
     XrLirLowerFailure failure = {0};
     XrLirLowered output = {0};
-    OK(xr_lir_lower_program_checked(&request, &output, &failure));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure));
     OK(xr_lir_verify(output.module, NULL));
     Text printed = {0};
     OK(xr_lir_print(output.module, write_text, &printed));
@@ -2433,7 +2381,6 @@ int main(int argc, char **argv) {
     assertion_declaration_and_scope_sources(argv[1]);
     class_field_ref_admission();
     class_layout_sources();
-    class_method_local_control();
     class_method_evaluation_control();
     class_method_state_control();
     test_role_inventory(argv[1]);
@@ -2466,7 +2413,6 @@ int main(int argc, char **argv) {
     module_binding_source(argv[1]);
     module_call_closures();
     frame_cells_source(argv[1]);
-    local_boundaries();
     golden(argv[3], "fib", argv[2], "source-fib");
     golden(argv[3], "sum", argv[2], "source-sum");
     puts("source-backed scalar LIR lowering passed");

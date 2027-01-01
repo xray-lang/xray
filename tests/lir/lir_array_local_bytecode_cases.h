@@ -8,6 +8,7 @@
  */
 #ifndef LIR_ARRAY_LOCAL_BYTECODE_CASES_H
 #define LIR_ARRAY_LOCAL_BYTECODE_CASES_H
+#include "lir_module_fixture.h"
 
 static XrLirValue array_local_const(ArrayForwardFixture c,uint64_t bits) {
     return array_forward_value(c.module,c.block,(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64,.bits=bits});
@@ -18,7 +19,7 @@ static XrLirValue array_local_get(ArrayForwardFixture c,uint32_t operation,XrLir
         .intrinsic=operation,.operands=args,.operand_count=2});
 }
 static ArrayForwardFixture array_local_fixture(bool snapshot,bool call) {
-    ArrayForwardFixture c={0}; OK(xr_lir_array_module_create(NULL,&c.module));
+    ArrayForwardFixture c={0}; OK(lir_array_module(&c.module));
     XrLirFunction observe={0};
     if (call) {
         OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="observe_local",.name_length=13,

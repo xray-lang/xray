@@ -17,6 +17,7 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "xray_native_array_slice.h"
 #include "base/xmalloc.h"
+#include "../lir/lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -333,7 +334,7 @@ static void array_binding_calls(void) {
 }
 static void array_outcome_lifetime(void) {
     static const uint8_t bytes[]={'A',0xc3,0xa9,0,0xe4,0xb8,0xad};
-    XrLirModule *module=NULL; OK(xr_lir_array_module_create(NULL,&module));
+    XrLirModule *module=NULL; OK(lir_array_module(&module));
     XrLirFunction root={0}; XrLirFunctionSpec spec={.name="array_result",.name_length=12,.result=XR_LIR_ARRAY};
     OK(xr_lir_declare_function(module,&spec,&root));
     OK(xr_lir_set_array_result(module,root,&(XrLirArrayShape){XR_LIR_STRING}));

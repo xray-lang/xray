@@ -7,7 +7,7 @@
  * lir_lower_array_cases.h - Authentic closed Array lowering and owner retirement
  */
 #include "lir/xlir_array.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_ownership.h"
 
 /* Operations of one kind in the function lowered from the source function
@@ -176,7 +176,7 @@ static void array_sources(void) {
         /* Five byte-only rows: string copy, then one repeat and one append per receiver. */
         CHECK(xr_lir_intrinsic_count(output.module) == 5 * (XR_LIR_ARRAY_OP_RESERVE + 3) + 5);
         XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(output.module, &copy));
+        OK(xr_lir_internal_copy(output.module, &copy, NULL));
         xr_lir_lowered_free(&output);
         OK(xr_lir_verify(copy, NULL));
         xr_lir_module_destroy(copy);
@@ -211,7 +211,7 @@ static void array_sources(void) {
         "fn both(){var rows=[Row{names:[],id:1}]\nrows[0].names.push(\"b\")\nadd(ref rows[0].names)\n"
         "rows[0].id=2\nprint(len(rows[0].names))}\nboth()\n");
     XrLirModule *again = NULL;
-    OK(xr_lir_rebuild(flow.module, &again));
+    OK(xr_lir_internal_copy(flow.module, &again, NULL));
     xr_lir_lowered_free(&flow);
     OK(xr_lir_verify(again, NULL));
     uint32_t vacates = 0;
@@ -244,7 +244,7 @@ static void array_sources(void) {
     XrLirLowered letters = lower_text("var letters:Array<rune>=['a']\n"
         "fn append(){letters.push('b')}\nappend()\nprint(len(letters))\n");
     XrLirModule *rebuilt = NULL;
-    OK(xr_lir_rebuild(letters.module, &rebuilt));
+    OK(xr_lir_internal_copy(letters.module, &rebuilt, NULL));
     xr_lir_lowered_free(&letters);
     OK(xr_lir_verify(rebuilt, NULL));
     OK(xr_lir_state_layout_view(rebuilt, &slots));

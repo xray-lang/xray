@@ -40,33 +40,15 @@ static void type_pool_queries_and_receivers(void) {
         CHECK(type == again && type >= XR_LIR_TYPE_COUNT);
         XrLirTypeView view;
         XrLirTypeLayout layout;
-        XrLirScalarPart leaf;
         OK(xr_lir_type_view(m, type, &view));
         OK(xr_lir_type_layout(m, type, &layout));
-        OK(xr_lir_type_scalar(m, type, counts[n] - 1, &leaf));
         CHECK(view.kind == XR_LIR_TYPE_FIXED_ARRAY && view.element == XR_LIR_U8 && view.count == counts[n]);
         CHECK(layout.size == counts[n] && layout.alignment == 1 && layout.scalar_count == counts[n] && !layout.managed);
-        CHECK(leaf.type == XR_LIR_U8 && leaf.offset == counts[n] - 1);
-        leaf = (XrLirScalarPart){XR_LIR_I64, 77};
-        CHECK(xr_lir_type_scalar(m, type, counts[n], &leaf) == XR_LIR_INVALID_ARGUMENT &&
-            leaf.type == XR_LIR_I64 && leaf.offset == 77);
     }
-    XrLirModule *receiver = NULL;
-    OK(xr_lir_module_create(NULL, &receiver));
-    XrLirType first = 0, imported = 0;
-    OK(xr_lir_fixed_array_type(receiver, XR_LIR_U8, 11, &first));
-    OK(xr_lir_import_type(receiver, m, XR_LIR_TYPE_COUNT, &imported));
-    CHECK(imported != first);
     xr_lir_module_destroy(m);
-    XrLirTypeView view;
-    OK(xr_lir_type_view(receiver, imported, &view));
-    CHECK(view.count == 1);
-    OK(xr_lir_type_view(receiver, first, &view));
-    CHECK(view.count == 11);
-    xr_lir_module_destroy(receiver);
 
     XrLirModule *source = type_pool_identity(), *copies[3] = {0};
-    OK(xr_lir_rebuild(source, &copies[0]));
+    OK(xr_lir_internal_copy(source, &copies[0], NULL));
     OK(xr_lir_inline(source, &copies[1]));
     OK(xr_lir_sccp(source, &copies[2]));
     xr_lir_module_destroy(source);
@@ -77,6 +59,7 @@ static void type_pool_queries_and_receivers(void) {
         XrLirFunctionView function;
         OK(xr_lir_function_at(copies[n], 0, &f));
         OK(xr_lir_function_view(copies[n], f, &function));
+        XrLirTypeView view;
         OK(xr_lir_type_view(copies[n], function.result, &view));
         CHECK(view.count == 11 && function.parameter_types[0] == function.result);
         XrLirIntrinsic intrinsic;
@@ -102,9 +85,7 @@ static void type_pool_rejections(void) {
     XrLirType signed_words, unsigned_words;
     OK(xr_lir_fixed_array_type(m, XR_LIR_I64, 11, &signed_words));
     OK(xr_lir_fixed_array_type(m, XR_LIR_U64, 11, &unsigned_words));
-    XrLirScalarPart last;
-    OK(xr_lir_type_scalar(m, signed_words, 10, &last));
-    CHECK(signed_words != unsigned_words && last.type == XR_LIR_I64 && last.offset == 80);
+    CHECK(signed_words != unsigned_words);
     CHECK(xr_lir_fixed_array_type(m, XR_LIR_I32, 11, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
     xr_lir_module_destroy(m);
     m = NULL;
@@ -143,7 +124,7 @@ static XrLirStatus folder_define(XrLirModule *m, FolderRows rows, XrLirType size
     return status == XR_LIR_OK ? xr_lir_internal_define_recursive_type(m, rows.entry, parts) : status;
 }
 static void type_pool_recursive_types(void) {
-    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    XrLirModule *source = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &source));
     const FolderRows rows = folder_declare(source), again = folder_declare(source);
     CHECK(rows.folder != rows.entry && again.folder == rows.folder && again.entry == rows.entry);
@@ -153,27 +134,17 @@ static void type_pool_recursive_types(void) {
     OK(xr_lir_module_finish(source, NULL));
     OK(xr_lir_verify(source, NULL));
 
-    /* The rows of a receiver lie elsewhere, and a second import finds them. */
-    OK(xr_lir_module_create(NULL, &target));
-    XrLirType shift = 0, received = 0, duplicate = 0;
-    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 11, &shift));
-    OK(xr_lir_import_type(target, source, rows.entry, &received));
-    OK(xr_lir_import_type(target, source, rows.entry, &duplicate));
-    OK(xr_lir_array_catalog_install(target));
-    OK(xr_lir_module_finish(target, NULL));
-    CHECK(received == duplicate && received != rows.entry && xr_lir_constructed_type_count(target) == 3);
+    OK(xr_lir_internal_copy(source, &copy, NULL));
+    xr_lir_module_destroy(source);
+    OK(xr_lir_verify(copy, NULL));
     const XrLirRecordField *fields = NULL;
     const XrLirSumVariant *variants = NULL;
     uint32_t count = 0, variant_count = 0;
-    CHECK(xr_lir_sum_variants(target, received, &fields, &count, &variants, &variant_count) && count == 2);
-    const XrLirType folder = fields[1].type;
-    OK(xr_lir_aggregate_fields(target, folder, &fields, &count));
-    CHECK(count == 1 && fields[0].type == XR_LIR_ARRAY && fields[0].array_element == received &&
+    CHECK(xr_lir_sum_variants(copy, rows.entry, &fields, &count, &variants, &variant_count) && count == 2);
+    CHECK(fields[1].type == rows.folder);
+    OK(xr_lir_aggregate_fields(copy, rows.folder, &fields, &count));
+    CHECK(count == 1 && fields[0].type == XR_LIR_ARRAY && fields[0].array_element == rows.entry &&
         fields[0].name_length == 7 && !memcmp(fields[0].name, "entries", 7));
-    xr_lir_module_destroy(target);
-    OK(xr_lir_rebuild(source, &copy));
-    xr_lir_module_destroy(source);
-    OK(xr_lir_verify(copy, NULL));
     xr_lir_module_destroy(copy);
 
     /* A second definition must agree, and no definition may leave out the type. */
@@ -253,7 +224,7 @@ static void button_check(const XrLirModule *m, ButtonRows rows) {
     CHECK(press.result == rows.button && press.parameters[0].type == rows.wide && more.parameters[0].type == rows.wide);
 }
 static void type_pool_recursive_classes(void) {
-    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    XrLirModule *source = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &source));
     const ButtonRows rows = button_declare(source), again = button_declare(source);
     CHECK(rows.button != rows.wide && again.button == rows.button && again.wide == rows.wide);
@@ -263,18 +234,7 @@ static void type_pool_recursive_classes(void) {
     OK(xr_lir_module_finish(source, NULL));
     OK(xr_lir_verify(source, NULL));
 
-    OK(xr_lir_module_create(NULL, &target));
-    XrLirType shift = 0;
-    ButtonRows received = {0};
-    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 11, &shift));
-    OK(xr_lir_import_type(target, source, rows.button, &received.button));
-    OK(xr_lir_import_type(target, source, rows.wide, &received.wide));
-    OK(xr_lir_module_finish(target, NULL));
-    CHECK(received.button != rows.button &&
-        xr_lir_constructed_type_count(target) == xr_lir_constructed_type_count(source) + 1);
-    button_check(target, received);
-    xr_lir_module_destroy(target);
-    OK(xr_lir_rebuild(source, &copy));
+    OK(xr_lir_internal_copy(source, &copy, NULL));
     xr_lir_module_destroy(source);
     OK(xr_lir_verify(copy, NULL));
     button_check(copy, rows);
@@ -372,7 +332,7 @@ static void type_pool_calls_and_state(void) {
     test_return(m, block, result);
     OK(xr_lir_module_finish(m, NULL));
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_internal_copy(m, &copy, NULL));
     xr_lir_module_destroy(m);
     OK(xr_lir_state_layout_view(copy, &layout));
     XrLirTypeView shape;

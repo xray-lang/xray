@@ -7,6 +7,7 @@
  * retirement and raw admission
  */
 #include "lir_tuple_fixture.h"
+#include "lir_module_fixture.h"
 
 static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueOperation operation,
     uint32_t invalid_index) {
@@ -53,7 +54,7 @@ static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueO
 
 static void tuple_receiving_owners(void) {
     XrLirModule *source = tuple_fixture(TUPLE_PROJECT), *copies[3] = {0};
-    OK(xr_lir_rebuild(source, &copies[0]));
+    OK(xr_lir_internal_copy(source, &copies[0], NULL));
     OK(xr_lir_inline(source, &copies[1]));
     OK(xr_lir_sccp(source, &copies[2]));
     xr_lir_module_destroy(source);
@@ -185,7 +186,7 @@ static void plain_values_are_not_counted(void) {
         CArrayFixture c = {0};
         OK(xr_lir_module_create(NULL, &c.module));
         XrLirType tuple = 0;
-        OK(xr_lir_tuple_i64_type(c.module, 2, &tuple));
+        OK(lir_tuple_i64(c.module, 2, &tuple));
         XrLirFunction root = {0};
         OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="plain", .name_length=5,
             .result=XR_LIR_UNIT}, &root));

@@ -96,7 +96,8 @@ static int execute_source_observed(XrXirSourceResult *source, XrCompileResources
     XrLirLowerRequest request = {closed, source->snapshot, false, true};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus lowered_status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    XrLirStatus lowered_status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lowered,
+        &failure);
     if (lowered_status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(lowered_status == XR_LIR_OK);
     xr_lir_lower_failure_free(&failure);

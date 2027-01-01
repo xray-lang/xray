@@ -14,6 +14,7 @@
 #include "xray_native_values.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
+#include "lir_module_fixture.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +62,7 @@ static Fixture fixture_new(bool unsupported) {
             .name="EmptyRecord", .name_length=sizeof("EmptyRecord")-1},
         NULL,0,&empty));
     LIR(xr_lir_nullable_type(f.module,empty,&optional_empty));
-    LIR(xr_lir_fixed_array_type(f.module,XR_LIR_U8,3,&fixed)); LIR(xr_lir_tuple_i64_type(f.module,2,&tuple));
+    LIR(xr_lir_fixed_array_type(f.module,XR_LIR_U8,3,&fixed)); LIR(lir_tuple_i64(f.module,2,&tuple));
     XrLirValueLayoutKey roots[SLOTS] = {{record,0,0},{maybe,0,0},{XR_LIR_ARRAY,XR_LIR_I64,0},
         {XR_LIR_ARRAY,XR_LIR_STRING,0},{XR_LIR_ARRAY,XR_LIR_U8,0},{XR_LIR_ARRAY,XR_LIR_U64,0},
         {XR_LIR_MAP_STRING_I64,0,0},{string,0,0},{empty,0,0},{optional_empty,0,0},{fixed,0,0},{tuple,0,0}};

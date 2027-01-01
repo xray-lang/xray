@@ -3253,20 +3253,6 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile(const XrLirModule *input,
         xr_os_io_file_metadata_close, output, diagnostic);
 }
 
-XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_deadline(const XrLirTestPlan *plan, uint32_t ordinal,
-    const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrRbcTestSession **output,
-    XrRbcCompileDiagnostic *diagnostic) {
-    XrRbcCompileDiagnostic local = {0};
-    if (!diagnostic) diagnostic = &local;
-    *diagnostic = (XrRbcCompileDiagnostic){0};
-    XrLirTestDeadline deadline;
-    const char *error = xr_lir_test_plan_select_deadline(plan, ordinal, actions, count, milliseconds, &deadline);
-    if (error) return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, error, (XrLirSource){0});
-    XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
-    return rbc_test_session_compile(initializer.module, initializer, actions, count, xr_os_io_file_metadata_close,
-        (XrLirTestDeadlines){&deadline, 1}, output, diagnostic);
-}
-
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_plan(const XrLirTestPlan *plan,
     const XrLirFunction *actions, uint32_t count, XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
     XrRbcCompileDiagnostic local = {0};

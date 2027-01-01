@@ -7,10 +7,11 @@
  * lir_array_ref_cases.h - Borrowed binding shapes and live-owner enforcement
  */
 #include "lir_array_ref_fixture.h"
+#include "lir_module_fixture.h"
 
 static void array_bool_formal_rejected(bool finish_plan) {
     XrLirModule *m = NULL;
-    OK(xr_lir_array_module_create(NULL, &m));
+    OK(lir_array_module(&m));
     XrLirType ref = XR_LIR_ARRAY_REF;
     XrLirFunction function = {0};
     XrLirFunctionSpec spec = {.name="formal", .name_length=6, .parameters=&ref,
@@ -81,7 +82,7 @@ static void array_compact_borrow(XrLirType element) {
 
 static void array_reference_readonly(void) {
     XrLirModule *m = NULL;
-    OK(xr_lir_array_module_create(NULL, &m));
+    OK(lir_array_module(&m));
     XrLirStateModule module = {0};
     XrLirStateSlot slot = {.payload=XR_LIR_ARRAY, .size=8, .alignment=8,
         .array_element=XR_LIR_U8};
@@ -120,7 +121,7 @@ static void array_reference_owners(void) {
     for (size_t i = 0; i < sizeof(elements) / sizeof(*elements); ++i) {
         XrLirModule *input = NULL, *copy = NULL, *inlined = NULL;
         OK(array_ref_fixture(elements[i], &input));
-        OK(xr_lir_rebuild(input, &copy));
+        OK(xr_lir_internal_copy(input, &copy, NULL));
         OK(xr_lir_inline(input, &inlined));
         xr_lir_module_destroy(input);
         OK(xr_lir_verify(copy, NULL));

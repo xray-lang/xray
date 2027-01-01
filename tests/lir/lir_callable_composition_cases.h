@@ -4,7 +4,7 @@ static void callable_composition_receiving(void) {
     XrLirModule *module = NULL, *rebuilt = NULL, *inlined = NULL, *folded = NULL;
     XrLirFunction root = {0};
     callable_composition_fixture(&module, &root);
-    OK(xr_lir_rebuild(module, &rebuilt));
+    OK(xr_lir_internal_copy(module, &rebuilt, NULL));
     OK(xr_lir_inline(rebuilt, &inlined));
     OK(xr_lir_sccp(inlined, &folded));
     xr_lir_module_destroy(module); xr_lir_module_destroy(rebuilt); xr_lir_module_destroy(inlined);

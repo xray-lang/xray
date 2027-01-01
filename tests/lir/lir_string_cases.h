@@ -10,7 +10,7 @@
 static void string_catalog_owners(void) {
     XrLirModule *module = NULL, *copies[3] = {0};
     OK(string_ref_fixture(&module));
-    OK(xr_lir_rebuild(module,&copies[0]));
+    OK(xr_lir_internal_copy(module, &copies[0], NULL));
     OK(xr_lir_sccp(module,&copies[1]));
     OK(xr_lir_inline(module,&copies[2]));
     module->intrinsics[0].operation=XR_LIR_STRING_OP_END;

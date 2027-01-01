@@ -11,7 +11,7 @@
  *   Source ownership remains live when receiver construction cannot publish.
  */
 #include "lir/xlir_builder.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_verify.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
@@ -69,10 +69,10 @@ int main(void) {
     for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
         fault = failures[i];
         XrLirModule *copy = NULL;
-        CHECK(xr_lir_rebuild(input, &copy) == XR_LIR_OUT_OF_MEMORY);
+        CHECK(xr_lir_internal_copy(input, &copy, NULL) == XR_LIR_OUT_OF_MEMORY);
         CHECK(fault == NONE && !copy && xr_lir_module_is_readable(input));
         CHECK(xr_lir_verify(input, NULL) == XR_LIR_OK);
-        CHECK(xr_lir_rebuild(input, &copy) == XR_LIR_OK);
+        CHECK(xr_lir_internal_copy(input, &copy, NULL) == XR_LIR_OK);
         CHECK(copy && xr_lir_verify(copy, NULL) == XR_LIR_OK);
         xr_lir_module_destroy(copy);
     }

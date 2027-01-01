@@ -23,6 +23,7 @@
 #include "runtime/native/xnative_value_image.h"
 #include "shared/xerror_codes.h"
 #include "base/xmalloc.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -412,7 +413,7 @@ static void nullable_scalar_callback(XrLirType type, uint64_t bits, bool forward
  * adopting its lent argument would release what the caller still owns. */
 static void moved_array_callback(void) {
     CArrayFixture c = {0};
-    OK(xr_lir_array_module_create(NULL, &c.module));
+    OK(lir_array_module(&c.module));
     uint32_t create = 0, length = 0;
     OK(xr_lir_array_operation(c.module, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
     OK(xr_lir_array_operation(c.module, XR_LIR_I64, XR_LIR_ARRAY_OP_LEN, &length));

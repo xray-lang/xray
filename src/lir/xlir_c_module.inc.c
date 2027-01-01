@@ -189,8 +189,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_preamble(c);
     if (c->test_action_count)
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
-    if (c->json_host_result)
-        c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks || c->test_deadlines.count) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->direct_step_results) {
@@ -452,7 +450,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
-        else if (c->json_host_result) c_values_json_host_result(c);
         else if (c->runtime) c_standalone_root(c, root_result);
     }
     c_value_helpers_splice(c);

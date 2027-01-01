@@ -7,13 +7,14 @@
  * lir_array_block_cell_cases.h - Temporary Array Cells retain block-local ownership
  */
 #include "lir/xlir_array.h"
+#include "lir_module_fixture.h"
 
 /* Releasing a Cell that is already empty releases nothing, so a second
  * release is valid; reading or passing on an empty one is not. */
 static void array_block_cells(void) {
     for (unsigned scenario = 0; scenario < 8; ++scenario) {
         XrLirModule *module = NULL;
-        OK(xr_lir_array_module_create(NULL, &module));
+        OK(lir_array_module(&module));
         XrLirFunction function = {0};
         XrLirFunctionSpec spec = {.name = "temporary", .name_length = 9, .result = XR_LIR_UNIT};
         OK(xr_lir_declare_function(module, &spec, &function));

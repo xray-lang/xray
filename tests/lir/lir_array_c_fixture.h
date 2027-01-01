@@ -8,6 +8,7 @@
  */
 #ifndef LIR_ARRAY_C_FIXTURE_H
 #define LIR_ARRAY_C_FIXTURE_H
+#include "lir_module_fixture.h"
 typedef struct CArrayFixture { XrLirModule *module; XrLirType element; } CArrayFixture;
 
 static XrLirSource ca_source(void) { return (XrLirSource){"array-c.xr", 10, 3, 1, 3, 9}; }
@@ -272,7 +273,7 @@ static void ca_unsigned(CArrayFixture *c, XrLirBlock entry, const char *name, Xr
  * exchange in parallel. Pointer and POD controls keep legacy publication. */
 static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock entry, unsigned mode, bool bound) {
     bool mixed=mode!=0; XrLirType extra=XR_LIR_PTR;
-    if (mode==2) OK(xr_lir_tuple_i64_type(c->module,1,&extra));
+    if (mode==2) OK(lir_tuple_i64(c->module,1,&extra));
     XrLirType types[] = {XR_LIR_ARRAY,XR_LIR_I64,XR_LIR_I64,XR_LIR_I64,extra};
     XrLirBlock loop={0},done={0};
     OK(xr_lir_add_block(c->module,root,types,mixed ? 5 : 4,&loop));
@@ -368,7 +369,7 @@ static inline void array_c_fixture(const char *name, XrLirModule **output, XrLir
     CArrayFixture c = {.element=string ? XR_LIR_STRING : XR_LIR_I64};
     if (strstr(name, "u8")) c.element = XR_LIR_U8;
     if (strstr(name, "u64")) c.element = XR_LIR_U64;
-    OK(xr_lir_array_module_create(NULL, &c.module));
+    OK(lir_array_module(&c.module));
     if (state) ca_module(&c);
     XrLirType state_type = XR_LIR_STATE;
     XrLirFunctionSpec spec = {.name="array_root", .name_length=10, .result=returned ? XR_LIR_ARRAY : XR_LIR_I64,

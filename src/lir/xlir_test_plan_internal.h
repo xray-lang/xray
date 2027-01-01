@@ -16,13 +16,9 @@ struct XrLirTestPlan {
     XrLirLowered lowered;
     uint32_t role_count;
     XrLirTestBinding *roles;
-    XrLirTestCatalogEntry *catalog;
-    XrFingerprint source_sha256;
 };
 
 _Static_assert(_Alignof(XrLirTestPlan) >= _Alignof(XrLirTestBinding),
     "test role records follow their plan at natural alignment");
-_Static_assert(_Alignof(XrLirTestBinding) >= _Alignof(XrLirTestCatalogEntry),
-    "catalog entries follow role records at natural alignment");
 
 #endif // XLIR_TEST_PLAN_INTERNAL_H

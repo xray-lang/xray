@@ -60,6 +60,11 @@ XR_FUNC XrLirStatus xr_lir_copy_make(XrLirCopyEmitter *, XrLirOp, XrLirType, uin
     XrLirValue *result);
 XR_FUNC void xr_lir_copy_bind(XrLirCopyEmitter *, uint32_t source, XrLirValue value);
 
+/* Verify a readable input once and copy its entire module through the public
+ * builder, with the changes of PLAN if there is one. Function, block and edge
+ * ordinals and all registry entries are preserved; value IDs may change. Output
+ * must be empty and is published only on success. Failure preserves input and
+ * any occupied output. No input storage is retained. */
 XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *, XrLirModule **,
     const XrLirCopyPlan *);
 #endif // XLIR_REBUILD_INTERNAL_H

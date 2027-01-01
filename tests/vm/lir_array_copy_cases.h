@@ -6,9 +6,10 @@
  *
  * lir_array_copy_cases.h - Selected-edge parallel copies retain one real owner
  */
+#include "../lir/lir_module_fixture.h"
 static void compiled_array_edge_owners(bool stationary) {
     CArrayFixture builder={.element=XR_LIR_I64};
-    OK(xr_lir_array_module_create(NULL,&builder.module));
+    OK(lir_array_module(&builder.module));
     XrLirModule *m=builder.module;
     XrLirFunction f=test_function(m,"array_copy",NULL,0,XR_LIR_I64);
     XrLirType types[]={XR_LIR_ARRAY,XR_LIR_ARRAY};

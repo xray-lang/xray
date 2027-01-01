@@ -8,6 +8,7 @@
  */
 #include "lir_array_forwarding_fixture.h"
 #include "lir/xlir_value_homes.h"
+#include "lir_module_fixture.h"
 
 static uint64_t array_forwarding_home_digest(const XrLirValueHomes *homes) {
     uint64_t hash=0;
@@ -21,10 +22,10 @@ static uint64_t array_forwarding_home_digest(const XrLirValueHomes *homes) {
 static void array_forwarding_case(XrLirType element, enum ArrayForwardMode mode, uint32_t expected) {
     bool carried=mode!=ARRAY_FORWARD_NEW_CALL && mode!=ARRAY_FORWARD_READ_CALL;
     ArrayForwardFixture c=array_forward_fixture(element,mode); XrLirOwnershipPlan *plan=NULL;
-    XrLirOwnershipRequest request={.module=c.module}; OK(xr_lir_ownership_plan_create(&request,&plan,NULL));
-    compare_internal(&request,plan);
+    XrLirOwnershipRequest request={.module=c.module}; OK(lir_ownership_plan(&request,&plan,NULL));
+    transfer_modes(plan);
     uint32_t prepared=0,initial_drop=0,cell_drop=0,snapshot_owner=0;
-    for (uint32_t n=0;n<xr_lir_ownership_fact_count(plan);++n) {
+    for (uint32_t n=0;n<lir_ownership_fact_count(plan);++n) {
         XrLirOwnershipFact fact; OK(xr_lir_ownership_fact_at(plan,n,&fact));
         initial_drop+=fact.kind==XR_LIR_OWNERSHIP_RELEASE && fact.value==c.initial.id && fact.function==c.function.id;
         cell_drop+=fact.kind==XR_LIR_OWNERSHIP_BINDING_RELEASE && fact.value==c.cell.id && fact.function==c.function.id;
@@ -94,7 +95,7 @@ static void array_forwarding_case(XrLirType element, enum ArrayForwardMode mode,
 /* A fresh Array carried into the next block keeps its one home for every
  * identity-free element kind: the edge moves nothing. */
 static void array_stationary_edge(XrLirType element) {
-    XrLirModule *m=NULL; OK(xr_lir_array_module_create(NULL,&m));
+    XrLirModule *m=NULL; OK(lir_array_module(&m));
     XrLirFunction f={0}; XrLirFunctionSpec spec={.name="carry_array",.name_length=11,.result=XR_LIR_I64};
     OK(xr_lir_declare_function(m,&spec,&f)); OK(xr_lir_define_function(m,f));
     XrLirType carried=XR_LIR_ARRAY; XrLirBlock entry={0},join={0};
@@ -110,7 +111,7 @@ static void array_stationary_edge(XrLirType element) {
     array_forward_effect(m,join,(XrLirInstruction){.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,.operands=&parameter,.operand_count=1});
     array_forward_return(m,join,length); OK(xr_lir_module_finish(m,NULL));
     XrLirOwnershipPlan *plan=NULL; XrLirOwnershipRequest request={.module=m};
-    OK(xr_lir_ownership_plan_create(&request,&plan,NULL));
+    OK(lir_ownership_plan(&request,&plan,NULL));
     XrtBillingOwner *billing=NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&billing)==XRT_MANAGED_OK);
     XrLirValueLayoutKey roots[4]={{XR_LIR_UNIT,0,0},{XR_LIR_I64,0,0},{XR_LIR_ARRAY,element,0}};
     size_t root_count=3;

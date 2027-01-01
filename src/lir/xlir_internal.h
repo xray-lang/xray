@@ -227,11 +227,6 @@ XR_FUNC bool xr_lir_internal_slice_intrinsic_valid(const XrLirModule *, const Xr
 /* The receiving catalog exists before function construction. This borrowed
  * entry stays with its module; copy the needed signature fields before emit. */
 XR_FUNC const XrLirIntrinsic *xr_lir_internal_slice_intrinsic(const XrLirModule *, uint32_t);
-/* Insert a fully resolved non-reading cleanup after ordinary SSA construction.
- * The standard emitter owns its source and validates its target; this helper
- * preserves all existing definitions while restoring the intended position. */
-XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_insert(XrLirModule *, XrLirBlock,
-    uint32_t ordinal, XrLirValue target, const XrLirSource *);
 typedef struct XrLirCleanupInsertion {
     XrLirBlock block;
     uint32_t ordinal;
@@ -340,73 +335,7 @@ static inline bool xr_lir_internal_cell_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP ||
         op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
 }
-/* Constant branches have one executable edge. Return UINT32_MAX for
- * terminators whose successor is not known from the verified instruction. */
-static inline uint32_t xr_lir_internal_known_edge(const XrLirFunctionData *f,
-    const XrLirInstructionView *term) {
-    if (term->op == XR_LIR_BR) return 0;
-    if (term->op != XR_LIR_CONDBR) return UINT32_MAX;
-    const XrLirInstructionView *test = xr_lir_internal_value_definition(f, term->operands[0]);
-    if (!test || test->op != XR_LIR_CONST || test->type != XR_LIR_I1 || test->bits > 1) return UINT32_MAX;
-    return test->bits ? 0 : 1;
-}
 
-/* A forwarding block may define scalar constants, but does no work whose
- * result or observable behavior can change between iterations. The caller
- * must separately prove the behavior of every argument on its selected edge. */
-static inline uint32_t xr_lir_internal_forward_edge(const XrLirFunctionData *f, const XrLirBlockData *block) {
-    const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-    uint32_t selected = xr_lir_internal_known_edge(f, term);
-    if (selected == UINT32_MAX) return selected;
-    for (uint32_t n = 0; n + 1 < block->instruction_count; ++n) {
-        const XrLirInstructionView *op = &block->instructions[n].view;
-        if (op->op != XR_LIR_CONST || (op->type != XR_LIR_I64 && op->type != XR_LIR_I1)) return UINT32_MAX;
-    }
-    return selected;
-}
-
-/* Return the signed strict order implied by a selected conditional edge.
- * This describes operand identities only. It does not prove a recurrence or
- * grant permission to skip any of the original control flow. */
-static inline const XrLirInstructionView *xr_lir_internal_branch_i64_lt(
-    const XrLirFunctionData *f, const XrLirInstructionView *branch, uint32_t edge, uint32_t order[2]) {
-    if (branch->op != XR_LIR_CONDBR || branch->operand_count != 1 || branch->edge_count != 2 || edge >= 2)
-        return NULL;
-    const XrLirInstructionView *compare;
-    uint32_t condition = branch->operands[0], left, right, block = 0;
-    for (;;) {
-        compare = xr_lir_internal_value_definition(f, condition);
-        if (!compare || compare->op != XR_LIR_ICMP || compare->type != XR_LIR_I1 || compare->operand_count != 2)
-            return NULL;
-        uint32_t current_block = f->values[condition - 1].block;
-        if (block && block != current_block) return NULL;
-        block = current_block;
-        left = compare->operands[0]; right = compare->operands[1];
-        if (!left || left > f->value_count || !right || right > f->value_count) return NULL;
-        XrLirType type = f->values[left - 1].type;
-        if (type != f->values[right - 1].type) return NULL;
-        if (type == XR_LIR_I64) break;
-        /* An equality of a boolean and a known bit only changes the polarity
-         * of its SSA operand. Admission already proves acyclic definitions. */
-        if (type != XR_LIR_I1 || (compare->predicate != XR_LIR_EQ && compare->predicate != XR_LIR_NE)) return NULL;
-        const XrLirInstructionView *bit = xr_lir_internal_value_definition(f, right);
-        condition = left;
-        if (!bit || bit->op != XR_LIR_CONST) {
-            bit = xr_lir_internal_value_definition(f, left);
-            condition = right;
-        }
-        if (!bit || bit->op != XR_LIR_CONST || bit->type != XR_LIR_I1 || bit->bits > 1) return NULL;
-        edge ^= (compare->predicate == XR_LIR_EQ) != (bit->bits != 0);
-    }
-    if (compare->predicate == (edge ? XR_LIR_GE : XR_LIR_LT)) {
-        order[0] = left;
-        order[1] = right;
-    } else if (compare->predicate == (edge ? XR_LIR_LE : XR_LIR_GT)) {
-        order[0] = right;
-        order[1] = left;
-    } else return NULL;
-    return compare;
-}
 static inline const XrLirTypeData *xr_lir_internal_constructed_data(const XrLirModule *m, XrLirType type) {
     if (!m || type < XR_LIR_TYPE_COUNT || !m->types || m->type_count > m->type_capacity ||
         type - XR_LIR_TYPE_COUNT >= m->type_count) return NULL;
@@ -506,10 +435,6 @@ static inline bool xr_lir_nullable_array_row(const XrLirModule *m, XrLirType ele
     XrLirType payload = row->shape.element;
     return payload == XR_LIR_STRING || payload == XR_LIR_RUNE || lir_inline_scalar(payload);
 }
-static inline bool xr_lir_class_reference_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_inline_array_ordinal(m, element) && xr_lir_class_payload(m, element, NULL) &&
-        !xr_lir_class_storage(m, element);
-}
 static inline bool xr_lir_class_reference_field_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type) &&
         !xr_lir_task_key_argument(m, type);
@@ -587,11 +512,6 @@ static inline bool xr_lir_invoke_dispatch(const XrLirFunctionData *f, uint32_t b
     const XrLirBlockData *data = &f->blocks[block - 1];
     return data->instruction_count == 2 && data->instructions[0].view.op == XR_LIR_FAIL_STATUS &&
         data->instructions[1].view.op == XR_LIR_FAIL_BR;
-}
-/* The handler an INVOKE's error edge reaches through its dispatch block, if
- * any. Both are one-based. */
-static inline uint32_t xr_lir_invoke_handler(const XrLirFunctionData *f, uint32_t block) {
-    return xr_lir_invoke_dispatch(f, block) ? f->blocks[block - 1].instructions[1].view.edges[0].target : block;
 }
 
 /* Only anonymous single-payload ordinals can use the checked union ABI. */
@@ -673,8 +593,9 @@ static inline bool xr_lir_internal_separates(const XrLirInstructionView *v) {
         v->bits == XR_LIR_RETAIN_SEPARATE;
 }
 /* Cold backend collection immediately follows successful verification of this
- * exact unchanged finished module. Public plan_create still revalidates all IR.
- * This internal entry copies events only; it grants no admission or trust flag.
+ * exact unchanged finished module, after all rebuilding transforms. It copies
+ * events only; it grants no admission or trust flag. The plan owns every byte
+ * and survives module retirement. A consumer must bind its IDs to that module.
  * The supplied constructed facts still come from the common value producer.
  * Pass the same verified function IDs used to produce those physical layouts,
  * or NULL when every function in the module has been included. */

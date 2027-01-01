@@ -151,7 +151,7 @@ static void record_array_arguments(void) {
     XrLirModule *m = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &m));
     XrLirRecordField scalar = {.name="n", .name_length=1, .type=XR_LIR_I64};
-    XrLirType rows[2], slots[4], again, received;
+    XrLirType rows[2], slots[4], again;
     for (unsigned r = 0; r < 2; ++r) {
         XrLirRecordIdentity row = {.module="test", .module_length=4, .name=row_names[r],
             .name_length=(uint32_t)strlen(row_names[r])};
@@ -180,20 +180,19 @@ static void record_array_arguments(void) {
     OK(xr_lir_module_finish(m, NULL));
     OK(xr_lir_verify(m, NULL));
 
-    /* Another numbering of the receiving pool keeps the names of the rows. */
+    /* A copy keeps the names of the rows. */
     OK(xr_lir_module_create(NULL, &copy));
-    OK(xr_lir_nullable_type(copy, XR_LIR_I64, &again));
+    OK(xr_lir_copy_types(copy, m));
     const XrLirType wanted[] = {slots[3], slots[0], slots[2]};
     for (unsigned n = 0; n < 3; ++n) {
         const unsigned row = n != 1;
         XrLirRecordIdentity identity;
-        OK(xr_lir_import_type(copy, m, wanted[n], &received));
-        OK(xr_lir_record_identity(copy, received, &identity));
-        CHECK(received != wanted[n] && identity.argument_count == 1 && identity.arguments[0].type == XR_LIR_ARRAY);
+        OK(xr_lir_record_identity(copy, wanted[n], &identity));
+        CHECK(identity.argument_count == 1 && identity.arguments[0].type == XR_LIR_ARRAY);
         XrLirType element = identity.arguments[0].array_element;
         CHECK(xr_lir_inline_array_ordinal(copy, element) && identity.arguments[0].source_type == (row ? 71u : 70u));
         const XrLirRecordField *fields; uint32_t count;
-        OK(xr_lir_aggregate_fields(copy, received, &fields, &count));
+        OK(xr_lir_aggregate_fields(copy, wanted[n], &fields, &count));
         CHECK(count == 1 && (n ? fields[0].type == XR_LIR_ARRAY && fields[0].array_element == element :
             fields[0].type == XR_LIR_I64));
         OK(xr_lir_record_identity(copy, element, &identity));
@@ -236,7 +235,7 @@ static void record_identity_cases(void) {
     XrLirRecordArgument actual = {.type=XR_LIR_ARRAY,.array_element=XR_LIR_I64};
     XrLirRecordIdentity identity = {.module=module,.module_length=5,.name=name,.name_length=5,
         .arguments=&actual,.argument_count=1,.exported=1,.flags=XR_LIR_RECORD_MODULE_LITERAL};
-    XrLirType a, b, c, d, again, received;
+    XrLirType a, b, c, d, again;
     OK(xr_lir_record_type(m,&identity,fields,2,&a));
     OK(xr_lir_record_type(m,&identity,fields,2,&again)); CHECK(a==again);
     actual.array_element=XR_LIR_STRING;
@@ -249,15 +248,14 @@ static void record_identity_cases(void) {
     actual=(XrLirRecordArgument){.type=XR_LIR_PTR};
     OK(xr_lir_module_finish(m,NULL));
     OK(xr_lir_copy_types(copy,m));
-    OK(xr_lir_import_type(copy,m,a,&received)); CHECK(a==received);
     xr_lir_module_destroy(m); m=NULL;
-    OK(xr_lir_record_identity(copy,received,&identity));
+    OK(xr_lir_record_identity(copy,a,&identity));
     CHECK(identity.module_length==5 && !memcmp(identity.module,"alpha",5) &&
         identity.name_length==5 && !memcmp(identity.name,"Value",5) && identity.exported==1 &&
         identity.flags==XR_LIR_RECORD_MODULE_LITERAL && identity.argument_count==1 &&
         identity.arguments[0].type==XR_LIR_ARRAY && identity.arguments[0].array_element==XR_LIR_I64);
     const XrLirRecordField *owned; uint32_t count;
-    OK(xr_lir_aggregate_fields(copy,received,&owned,&count));
+    OK(xr_lir_aggregate_fields(copy,a,&owned,&count));
     CHECK(count==2 && owned[0].name[0]=='z' && owned[1].name[0]=='a' &&
         owned[0].flags==XR_LIR_RECORD_MUTABLE && owned[1].flags==XR_LIR_RECORD_PRIVATE);
     OK(xr_lir_module_finish(copy,NULL)); OK(xr_lir_verify(copy,NULL)); xr_lir_module_destroy(copy);

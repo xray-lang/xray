@@ -7,6 +7,7 @@
  * lir_array_cell_cfg_cases.h - Physical Array Cell instances survive selected CFG edges
  */
 #include "lir/xlir_internal.h"
+#include "lir_module_fixture.h"
 
 /* Each edge of a call retires a Cell of its caller, whatever it holds. A
  * retired Cell is empty: retiring it again does nothing, and reading it is an
@@ -15,7 +16,7 @@ static void array_cell_invoke_landing(void) {
     enum { BYTES, INTEGERS, RETIRE_AGAIN, READ_RETIRED, MODES };
     for (unsigned mode = BYTES; mode < MODES; ++mode) {
         XrLirModule *m = NULL;
-        OK(xr_lir_array_module_create(NULL, &m));
+        OK(lir_array_module(&m));
         XrLirType error = XR_LIR_TYPE_INVALID;
         const XrLirRecordIdentity identity = {.module = "fixture", .module_length = 7,
             .name = "Failure", .name_length = 7};
@@ -87,7 +88,7 @@ static void array_cell_cfg(void) {
     array_cell_invoke_landing();
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         XrLirModule *module = NULL;
-        OK(xr_lir_array_module_create(NULL, &module));
+        OK(lir_array_module(&module));
         XrLirFunction function = {0};
         XrLirFunctionSpec spec = {.name = "cell_cfg", .name_length = 8, .result = XR_LIR_UNIT};
         OK(xr_lir_declare_function(module, &spec, &function));

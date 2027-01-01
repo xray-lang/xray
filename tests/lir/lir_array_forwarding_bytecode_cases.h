@@ -9,6 +9,7 @@
 #ifndef LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #define LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #include "lir_array_forwarding_fixture.h"
+#include "lir_module_fixture.h"
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 #include "../native_runtime/slot_support.h"
 #endif
@@ -173,7 +174,7 @@ static void array_forwarding_raw_fields(void) {
     xrt_locations_release(source);
 }
 static ArrayForwardFixture array_forwarding_branch_fixture(void) {
-    ArrayForwardFixture c={0}; OK(xr_lir_array_module_create(NULL,&c.module));
+    ArrayForwardFixture c={0}; OK(lir_array_module(&c.module));
     XrLirType flag_type=XR_LIR_I1, array_type=XR_LIR_ARRAY;
     OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="branch_drop",.name_length=11,
         .parameters=&flag_type,.parameter_count=1,.result=XR_LIR_I64},&c.function));

@@ -9,11 +9,12 @@
 #ifndef LIR_ARRAY_REPEAT_FIXTURE_H
 #define LIR_ARRAY_REPEAT_FIXTURE_H
 #include "lir/xlir_array.h"
+#include "lir_module_fixture.h"
 
 #define REPEAT_TRY(expression) do { status = (expression); if (status != XR_LIR_OK) goto failed; } while (0)
 static XrLirStatus array_repeat_fixture(XrLirType element, XrLirModule **output) {
     XrLirModule *m = NULL;
-    XrLirStatus status = xr_lir_array_module_create(NULL, &m);
+    XrLirStatus status = lir_array_module(&m);
     if (status != XR_LIR_OK) return status;
     XrLirType parameters[] = {XR_LIR_I64, element};
     XrLirFunctionSpec spec = {.name = "repeat", .name_length = 6, .parameters = parameters,

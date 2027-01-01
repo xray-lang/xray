@@ -40,9 +40,24 @@ static XrLirValue cleanup_role(XrLirBlock block,XrLirType element,XrLirSliceOper
     return cleanup_value(block,op);
 }
 static void cleanup_end(XrLirBlock block,XrLirValue target) { OK(lir_view_end(block,target)); }
+/* End TARGET before the instruction ORDINAL of a block that is already built. */
+static void cleanup_insert(XrLirBlock handle,uint32_t ordinal,XrLirValue target) {
+    XrLirFunctionData *f=&((XrLirModule *)handle.module)->functions[handle.function-1];
+    XrLirBlockData *block=&f->blocks[handle.id-1];
+    const uint32_t count=block->instruction_count; const bool terminated=block->terminated;
+    block->terminated=false;
+    cleanup_effect(handle,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=target.id});
+    block=&f->blocks[handle.id-1]; block->terminated=terminated;
+    const XrLirInstructionData inserted=block->instructions[count];
+    memmove(block->instructions+ordinal+1,block->instructions+ordinal,(count-ordinal)*sizeof(*block->instructions));
+    block->instructions[ordinal]=inserted;
+    for (uint32_t n=0;n<f->value_count;++n)
+        if (!f->values[n].parameter && f->values[n].block==handle.id && f->values[n].instruction>=ordinal)
+            ++f->values[n].instruction;
+}
 static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupCase shape,bool take_definition) {
     SliceCleanupFixture c={0};XrLirModule *m=NULL;XrLirType slice=0;
-    OK(xr_lir_module_create(NULL,&m));c.module=m;OK(xr_lir_slice_catalog_install(m));
+    OK(xr_lir_module_create(NULL,&m));c.module=m;OK(xr_lir_slice_library_catalog_install(m, 0));
     OK(xr_lir_slice_type(m,element,&slice));
     XrLirType cell_type=XR_LIR_ARRAY_CELL;
     OK(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="cleanup_root",.name_length=12,.result=XR_LIR_I64},&c.root));
@@ -131,7 +146,7 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
     if (shape==SLICE_CLEANUP_LOOP_HELD) cleanup_end(done,c.target);
     if (shape==SLICE_CLEANUP_SAME_BEFORE || shape==SLICE_CLEANUP_LOOP || shape==SLICE_CLEANUP_LOOP_HELD || derived || shape==SLICE_CLEANUP_CALL_BEFORE) {
         uint32_t ordinal=derived || call?1u:0u;
-        OK(xr_lir_internal_slice_cleanup_insert(m,c.definition,ordinal,c.target,NULL));
+        cleanup_insert(c.definition,ordinal,c.target);
         c.cleanup=c.definition;c.cleanup_instruction=ordinal+1;
     }
     XrLirValue forty=cleanup_constant(done,XR_LIR_I64,40),sum_args[]={result,forty};

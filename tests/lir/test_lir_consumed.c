@@ -11,9 +11,10 @@
 #include "lir/xlir_callable.h"
 #include "lir/xlir_owner_elide.h"
 #include "lir/xlir_print.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_types.h"
 #include "lir/xlir_verify.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,7 +71,7 @@ static XrLirValue formal(Build *b, XrLirFunction f, uint32_t p, bool array) {
  * take and, by mode, reuses or aliases it. */
 static XrLirStatus consumed_build(ConsumedMode mode, XrLirModule **output, char reason[192]) {
     Build b = {0};
-    OK(xr_lir_array_module_create(NULL, &b.m));
+    OK(lir_array_module(&b.m));
     uint32_t create = 0, length = 0;
     OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
     OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_LEN, &length));
@@ -148,7 +149,7 @@ static XrLirStatus finish(Build *b, char reason[192]) {
 /* One Cell goes through STEPS: new, take, read, write and drop, by initial. */
 static XrLirStatus cell_steps(const char *steps, char reason[192]) {
     Build b = {0};
-    OK(xr_lir_array_module_create(NULL, &b.m));
+    OK(lir_array_module(&b.m));
     uint32_t create = 0;
     OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
     XrLirFunction run = {0};
@@ -182,7 +183,7 @@ static XrLirStatus cell_steps(const char *steps, char reason[192]) {
 /* A throwing callee takes its argument on both edges, so neither may carry it. */
 static XrLirStatus consuming_invoke(bool carried, char reason[192]) {
     Build b = {0};
-    OK(xr_lir_array_module_create(NULL, &b.m));
+    OK(lir_array_module(&b.m));
     uint32_t create = 0;
     OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
     XrLirType error = XR_LIR_TYPE_INVALID;
@@ -229,7 +230,7 @@ static XrLirStatus consuming_invoke(bool carried, char reason[192]) {
  * MOVES is no target. RELEASED drops the owner in the caller after the call. */
 static XrLirStatus indirect_call(bool moves, bool adopts, bool released, char reason[192]) {
     Build b = {0};
-    OK(xr_lir_array_module_create(NULL, &b.m));
+    OK(lir_array_module(&b.m));
     uint32_t create = 0;
     OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
     XrLirCallableParameter parameter = {.type=XR_LIR_ARRAY,.array_element=XR_LIR_I64,
@@ -294,7 +295,7 @@ int main(void) {
     OK(xr_lir_print(module, text_write, &printed));
     CHECK(strstr(printed.bytes, "%0: array consumed, %1: array") && strstr(printed.bytes, "adopt array %0"));
     XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(module, &copy));
+    OK(xr_lir_internal_copy(module, &copy, NULL));
     Text again = {0};
     OK(xr_lir_print(copy, text_write, &again));
     CHECK(!strcmp(printed.bytes, again.bytes));

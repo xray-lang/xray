@@ -31,7 +31,7 @@ static XrLirValue slice_bytecode_array(SliceBytecodeFixture *c,XrLirArrayOperati
 }
 static XrLirModule *slice_bytecode_fixture(XrLirType element,bool edges,bool stateful,XrLirFunction *root) {
     SliceBytecodeFixture c={.element=element};
-    OK(xr_lir_module_create(NULL,&c.module)); OK(xr_lir_slice_catalog_install(c.module));
+    OK(xr_lir_module_create(NULL,&c.module)); OK(xr_lir_slice_library_catalog_install(c.module, 0));
     OK(xr_lir_slice_type(c.module,element,&c.slice));
     XrLirType state_type=XR_LIR_STATE;
     if (stateful) {

@@ -9,7 +9,7 @@
 #include "lir_test_programs.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_verify.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_owner_elide.h"
@@ -18,6 +18,7 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include "vm/register/xrbc_lir.h"
+#include "lir_module_fixture.h"
 
 /* Build each error through the type interner. The type must be valid as an
  * ordinary error even when it cannot authorize a test call from startup. */
@@ -418,7 +419,7 @@ static void string_decode_shape(void) {
     for (unsigned mode = 0; mode < MODES; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        OK(xr_lir_slice_catalog_install(m));
+        OK(xr_lir_slice_library_catalog_install(m, 0));
         XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Decode", .name_length=6};
         const XrLirSumVariant variants[] = {{.name="Invalid", .name_length=7}, {.name="Other", .name_length=5}};
         const XrLirRecordField field = {.name="at", .name_length=2, .type=XR_LIR_I64};
@@ -1260,7 +1261,7 @@ static void startup_error_requires_an_initialized_origin(void) {
         if (mode==VALID) {
             CHECK(status==XR_LIR_OK);
             XrLirModule *copy=NULL;
-            OK(xr_lir_rebuild(m,&copy));
+            OK(xr_lir_internal_copy(m, &copy, NULL));
             uint32_t count=0;
             XrLirFunction entry_role={0};
             OK(xr_lir_startup_entry(copy,&entry_role,&count));
@@ -1907,7 +1908,7 @@ static XrLirModule *literal_program(uint32_t attack) {
 }
 static void literal_ownership(void) {
     XrLirModule *m = literal_program(0), *copies[3] = {0};
-    OK(xr_lir_rebuild(m, &copies[0]));OK(xr_lir_inline(m, &copies[1]));OK(xr_lir_sccp(m, &copies[2]));
+    OK(xr_lir_internal_copy(m, &copies[0], NULL));OK(xr_lir_inline(m, &copies[1]));OK(xr_lir_sccp(m, &copies[2]));
     XrLirLiteral original = {0};const uint8_t *bytes = NULL;size_t length = 0;
     OK(xr_lir_literal_at(m, 0, &original));OK(xr_lir_literal_view(m, original, &bytes, &length));
     CHECK(length == 4 && xr_lir_literal_count(m) == 1);
@@ -2213,7 +2214,7 @@ static void frame_string_cells(void) {
         CHECK(status == (valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         if (valid) {
             OK(xr_lir_module_finish(m,NULL));
-            XrLirModule *copy=NULL;OK(xr_lir_rebuild(m,&copy));OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
+            XrLirModule *copy=NULL;OK(xr_lir_internal_copy(m, &copy, NULL));OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
         }
         xr_lir_module_destroy(m);
     }
@@ -2565,7 +2566,7 @@ static void task_groups_are_joined_once(void) {
         if (variant < ACCEPTED) {
             CHECK(status == XR_LIR_OK);
             XrLirModule *copy = NULL;
-            OK(xr_lir_rebuild(m, &copy));
+            OK(xr_lir_internal_copy(m, &copy, NULL));
             OK(xr_lir_verify(copy, NULL));
             xr_lir_module_destroy(copy);
         } else CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == root.id &&
@@ -2685,7 +2686,7 @@ static void task_group_error_union(void) {
                 .type=XR_LIR_UNIT, .operands=&received, .operand_count=1}));
             OK(xr_lir_module_finish(m, NULL));
             XrLirModule *copy = NULL;
-            OK(xr_lir_rebuild(m, &copy));
+            OK(xr_lir_internal_copy(m, &copy, NULL));
             OK(xr_lir_verify(copy, NULL));
             xr_lir_module_destroy(copy);
         }
@@ -3074,7 +3075,7 @@ static void failure_edges(void) {
             CHECK(finished == XR_LIR_OK && fail_fact(m, f));
             /* Every module transform keeps the failure edge and the facts. */
             XrLirStatus (*const transforms[])(const XrLirModule *, XrLirModule **) = {
-                xr_lir_rebuild, xr_lir_inline, xr_lir_inline_managed, xr_lir_sccp, xr_lir_owner_elide};
+                lir_module_copy, xr_lir_inline, xr_lir_inline_managed, xr_lir_sccp, xr_lir_owner_elide};
             for (unsigned t = 0; t < sizeof(transforms) / sizeof(*transforms); ++t) {
                 XrLirModule *copy = NULL;
                 XrLirStatus copied = transforms[t](m, &copy);

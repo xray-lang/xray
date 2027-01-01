@@ -12,7 +12,7 @@
 #define SLICE_OWN_TRY(expression) do { status = (expression); if (status != XR_LIR_OK) goto failed; } while (0)
 static XrLirStatus slice_ownership_fixture(XrLirType element, XrLirModule **output) {
     XrLirModule *m = NULL; XrLirStatus status; XrLirType slice = 0, parameter = XR_LIR_ARRAY_CELL;
-    SLICE_OWN_TRY(xr_lir_module_create(NULL, &m)); SLICE_OWN_TRY(xr_lir_slice_catalog_install(m));
+    SLICE_OWN_TRY(xr_lir_module_create(NULL, &m)); SLICE_OWN_TRY(xr_lir_slice_library_catalog_install(m, 0));
     SLICE_OWN_TRY(xr_lir_slice_type(m, element, &slice)); XrLirFunction function = {0};
     XrLirFunctionSpec signature = {.name="local_slice",.name_length=11,.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64};
     SLICE_OWN_TRY(xr_lir_declare_function(m, &signature, &function)); SLICE_OWN_TRY(xr_lir_define_function(m, function));

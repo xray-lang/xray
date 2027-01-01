@@ -17,6 +17,7 @@
 #include "lir_array_repeat_fixture.h"
 #include "lir_array_ref_fixture.h"
 #include "lir_ownership_fixture.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,46 +28,27 @@
 
 static uint32_t count_kind(const XrLirOwnershipPlan *plan, XrLirOwnershipFactKind kind) {
     uint32_t count = 0;
-    for (uint32_t i = 0; i < xr_lir_ownership_fact_count(plan); ++i) {
+    for (uint32_t i = 0; i < lir_ownership_fact_count(plan); ++i) {
         XrLirOwnershipFact fact;
         OK(xr_lir_ownership_fact_at(plan, i, &fact));
         count += fact.kind == kind;
     }
     return count;
 }
-static void compare_internal(const XrLirOwnershipRequest *request, const XrLirOwnershipPlan *public_plan) {
-    XrLirOwnershipPlan *internal = NULL;
-    OK(xr_lir_internal_ownership_collect(request, NULL, 0, &internal, NULL));
-    CHECK(xr_lir_ownership_function_count(internal) == xr_lir_ownership_function_count(public_plan));
-    CHECK(xr_lir_ownership_fact_count(internal) == xr_lir_ownership_fact_count(public_plan));
-    for (uint32_t i = 1; i <= xr_lir_ownership_function_count(internal); ++i) {
-        XrLirOwnershipFunction a, b;
-        OK(xr_lir_ownership_function_at(internal,i,&a)); OK(xr_lir_ownership_function_at(public_plan,i,&b));
-        CHECK(a.fact_offset == b.fact_offset && a.fact_count == b.fact_count &&
-            a.unmodeled == b.unmodeled && a.external == b.external);
+static void transfer_modes(const XrLirOwnershipPlan *plan) {
+    for (uint32_t i = 0; i < lir_ownership_fact_count(plan); ++i) {
+        XrLirOwnershipFact fact;
+        OK(xr_lir_ownership_fact_at(plan, i, &fact));
+        if (fact.kind == XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER || fact.kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER ||
+            fact.kind == XR_LIR_OWNERSHIP_APPEND_TRANSFER) CHECK(fact.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE);
+        if (fact.kind == XR_LIR_OWNERSHIP_PARAMETER_BORROW || fact.kind == XR_LIR_OWNERSHIP_OPERAND_BORROW)
+            CHECK(fact.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_BORROW);
     }
-    for (uint32_t i = 0; i < xr_lir_ownership_fact_count(internal); ++i) {
-        XrLirOwnershipFact a, b;
-        OK(xr_lir_ownership_fact_at(internal,i,&a)); OK(xr_lir_ownership_fact_at(public_plan,i,&b));
-        CHECK(a.kind == b.kind && a.function == b.function && a.block == b.block && a.instruction == b.instruction &&
-            a.value == b.value && a.argument == b.argument && a.edge == b.edge && a.target_block == b.target_block &&
-            a.target_value == b.target_value && a.type == b.type && a.array_element == b.array_element &&
-            a.array_operation == b.array_operation && a.map_operation == b.map_operation &&
-            a.transfer_mode==b.transfer_mode &&
-            a.string_operation==b.string_operation && a.forwarding_mode==b.forwarding_mode &&
-            a.forwarding_drop==b.forwarding_drop && a.array_result==b.array_result &&
-            a.array_index==b.array_index && a.array_item==b.array_item);
-        if (a.kind==XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER || a.kind==XR_LIR_OWNERSHIP_RETURN_TRANSFER ||
-            a.kind==XR_LIR_OWNERSHIP_APPEND_TRANSFER) CHECK(a.transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE);
-        if (a.kind==XR_LIR_OWNERSHIP_PARAMETER_BORROW || a.kind==XR_LIR_OWNERSHIP_OPERAND_BORROW)
-            CHECK(a.transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW);
-    }
-    xr_lir_ownership_plan_destroy(internal);
 }
 
 static uint64_t digest(const XrLirOwnershipPlan *plan) {
     uint64_t hash = 0;
-    for (uint32_t i = 0; i < xr_lir_ownership_fact_count(plan); ++i) {
+    for (uint32_t i = 0; i < lir_ownership_fact_count(plan); ++i) {
         XrLirOwnershipFact f;
         OK(xr_lir_ownership_fact_at(plan, i, &f));
         uint32_t fields[] = {(uint32_t)f.kind, f.function, f.block, f.instruction,
@@ -89,12 +71,12 @@ static XrLirOwnershipPlan *constructed_plan(const XrLirModule *m,
     const XrLirOwnershipTypeFact *types=NULL; uint32_t type_count=0;
     CHECK(xr_lir_value_layouts_ownership(layouts,&types,&type_count)==XR_LIR_VALUE_LAYOUT_OK);
     for (uint32_t i=0;i<type_count;++i) {
-        const XrtValuePlan *received=NULL; XrtValuePlanSpec view;
-        CHECK(xr_lir_value_layouts_get(layouts,(XrLirValueLayoutKey){types[i].type,0,0},&received)==XR_LIR_VALUE_LAYOUT_OK);
+        const XrtValuePlan *received=NULL; XrtValuePlanSpec view; uint32_t id;
+        CHECK(xr_lir_value_layouts_lookup(layouts,(XrLirValueLayoutKey){types[i].type,0,0},&received,&id)==XR_LIR_VALUE_LAYOUT_OK);
         CHECK(xrt_value_plan_view(received,&view)==XRT_MANAGED_OK && types[i].has_owned==(view.owned_count!=0));
     }
     XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){m,types,type_count},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){m,types,type_count},&plan,NULL));
     xrt_billing_owner_close(billing);
     xr_lir_value_layouts_destroy(layouts);
     CHECK(xrt_billing_owner_stats(billing).bytes==baseline && xrt_billing_owner_stats(billing).blocks==1);
@@ -104,7 +86,7 @@ static XrLirOwnershipPlan *constructed_plan(const XrLirModule *m,
 
 static uint32_t typed_count(const XrLirOwnershipPlan *plan,XrLirOwnershipFactKind kind,XrLirType type) {
     uint32_t count=0;
-    for (uint32_t i=0;i<xr_lir_ownership_fact_count(plan);++i) {
+    for (uint32_t i=0;i<lir_ownership_fact_count(plan);++i) {
         XrLirOwnershipFact fact; OK(xr_lir_ownership_fact_at(plan,i,&fact));
         count+=fact.kind==kind&&fact.type==type;
     }
@@ -115,10 +97,10 @@ static void arrays(XrLirType element) {
     XrLirModule *m = NULL;
     XrLirOwnershipPlan *plan = NULL;
     OK(array_fixture_create(element, &m));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
     XrLirType forbidden = 0;
     CHECK(xr_lir_nullable_type(m,XR_LIR_I64,&forbidden) == XR_LIR_INVALID_STATE && !forbidden);
-    compare_internal(&(XrLirOwnershipRequest){.module=m},plan);
+    transfer_modes(plan);
     CHECK(xr_lir_ownership_function_count(plan) == 3);
     CHECK(count_kind(plan, XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER) == 2);
     CHECK(count_kind(plan, XR_LIR_OWNERSHIP_RETURN_TRANSFER) == 1);
@@ -132,7 +114,7 @@ static void arrays(XrLirType element) {
         next += view.fact_count;
         CHECK(view.unmodeled == (function == 2 ? 0u : XR_LIR_OWNERSHIP_UNMODELED_CELL));
     }
-    CHECK(next == xr_lir_ownership_fact_count(plan));
+    CHECK(next == lir_ownership_fact_count(plan));
     for (uint32_t i = 0; i < next; ++i) {
         XrLirOwnershipFact fact;
         OK(xr_lir_ownership_fact_at(plan, i, &fact));
@@ -148,7 +130,8 @@ static void arrays(XrLirType element) {
         edges[0].block == 1 && edges[0].target_block == 2);
     uint64_t before = digest(plan);
     XrLirOwnershipPlan *saved = plan;
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL) == XR_LIR_INVALID_ARGUMENT && plan == saved);
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL) == XR_LIR_INVALID_ARGUMENT &&
+        plan == saved);
     xr_lir_module_destroy(m);
     CHECK(digest(plan) == before);
     XrLirOwnershipFact fact;
@@ -165,8 +148,8 @@ static void copies(void) {
         XrLirModule *m = NULL;
         XrLirOwnershipPlan *plan = NULL;
         OK(ownership_fixture(types[t], false, 2, &m));
-        OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
-        compare_internal(&(XrLirOwnershipRequest){.module=m},plan);
+        OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+        transfer_modes(plan);
         CHECK(count_kind(plan, XR_LIR_OWNERSHIP_PARAMETER_BORROW) == 2 &&
             count_kind(plan, XR_LIR_OWNERSHIP_RESULT_OWNER) == 2 &&
             count_kind(plan, XR_LIR_OWNERSHIP_RELEASE) == 1 &&
@@ -175,7 +158,7 @@ static void copies(void) {
             XrLirModule *elided = NULL;
             XrLirOwnershipPlan *final = NULL;
             OK(xr_lir_owner_elide(m, &elided));
-            OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=elided}, &final, NULL));
+            OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=elided}, &final, NULL));
             CHECK(count_kind(final, XR_LIR_OWNERSHIP_RESULT_OWNER) == 1 &&
                 count_kind(final, XR_LIR_OWNERSHIP_RETURN_TRANSFER) == 1 &&
                 !count_kind(final, XR_LIR_OWNERSHIP_RELEASE));
@@ -190,7 +173,7 @@ static void copies(void) {
     XrLirModule *m = NULL;
     XrLirOwnershipPlan *plan = NULL;
     OK(ownership_fixture(XR_LIR_STRING, true, 2, &m));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
     CHECK(count_kind(plan, XR_LIR_OWNERSHIP_APPEND_TRANSFER) == 1 &&
         count_kind(plan, XR_LIR_OWNERSHIP_OPERAND_BORROW) == 2 &&
         !count_kind(plan, XR_LIR_OWNERSHIP_RELEASE));
@@ -198,7 +181,7 @@ static void copies(void) {
     xr_lir_ownership_plan_destroy(plan);
     m = NULL; plan = NULL;
     OK(ownership_fixture(XR_LIR_STRING, false, 24, &m));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
     CHECK(count_kind(plan, XR_LIR_OWNERSHIP_RESULT_OWNER) == 24 &&
         count_kind(plan, XR_LIR_OWNERSHIP_RELEASE) == 23);
     uint64_t before = digest(plan);
@@ -211,7 +194,7 @@ static void other_shapes(void) {
     XrLirModule *m = NULL;
     XrLirOwnershipPlan *plan = NULL;
     OK(array_ref_fixture(XR_LIR_U8, &m));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
     XrLirOwnershipFunction view;
     OK(xr_lir_ownership_function_at(plan, 2, &view));
     CHECK(view.unmodeled == XR_LIR_OWNERSHIP_UNMODELED_REFERENCE);
@@ -219,9 +202,9 @@ static void other_shapes(void) {
     xr_lir_ownership_plan_destroy(plan);
     m = NULL; plan = NULL;
     OK(array_repeat_fixture(XR_LIR_U64, &m));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
     CHECK(count_kind(plan, XR_LIR_OWNERSHIP_ARRAY_OPERATION) == 1);
-    for (uint32_t i = 0; i < xr_lir_ownership_fact_count(plan); ++i) {
+    for (uint32_t i = 0; i < lir_ownership_fact_count(plan); ++i) {
         XrLirOwnershipFact fact;
         OK(xr_lir_ownership_fact_at(plan, i, &fact));
         if (fact.kind == XR_LIR_OWNERSHIP_ARRAY_OPERATION)
@@ -266,7 +249,7 @@ static void rebuilt_fact_identity(void) {
         OK(xr_lir_set_terminator(input, blocks[i], &instruction));
     }
     OK(xr_lir_module_finish(input, NULL));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=input}, &old, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=input}, &old, NULL));
     CHECK(count_kind(old, XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER) == 2 &&
         count_kind(old, XR_LIR_OWNERSHIP_RETURN_TRANSFER) == 2);
     uint32_t old_owner = owned.id, old_return = parameters[1].id;
@@ -275,7 +258,7 @@ static void rebuilt_fact_identity(void) {
     CHECK(rebuilt && rebuilt != input);
     xr_lir_module_destroy(input);
     CHECK(digest(old) == old_digest);
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=rebuilt}, &final, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=rebuilt}, &final, NULL));
     OK(xr_lir_function_at(rebuilt, 0, &function));
     XrLirFunctionView shape;
     OK(xr_lir_function_view(rebuilt, function, &shape));
@@ -283,7 +266,7 @@ static void rebuilt_fact_identity(void) {
         count_kind(final, XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER) == 1 &&
         count_kind(final, XR_LIR_OWNERSHIP_RETURN_TRANSFER) == 1);
     uint32_t final_owner = 0, final_return = 0, edge_source = 0, edge_target = 0;
-    for (uint32_t i = 0; i < xr_lir_ownership_fact_count(final); ++i) {
+    for (uint32_t i = 0; i < lir_ownership_fact_count(final); ++i) {
         XrLirOwnershipFact fact;
         OK(xr_lir_ownership_fact_at(final, i, &fact));
         CHECK(fact.function == function.id && fact.type == type);
@@ -328,7 +311,7 @@ static void reject(const XrLirModule *m) {
     XrLirOwnershipPlan *plan = NULL;
     XrLirDiagnostic direct, captured;
     CHECK(xr_lir_verify(m, &direct) == XR_LIR_VERIFY_ERROR);
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, &captured) == XR_LIR_VERIFY_ERROR && !plan);
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, &captured) == XR_LIR_VERIFY_ERROR && !plan);
     CHECK(direct.function == captured.function && direct.block == captured.block &&
         direct.instruction == captured.instruction && !strcmp(direct.message, captured.message));
 }
@@ -337,13 +320,13 @@ static void malformed(void) {
     XrLirModule *m = NULL;
     XrLirOwnershipPlan *plan = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL) == XR_LIR_INVALID_ARGUMENT && !plan);
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL) == XR_LIR_INVALID_ARGUMENT && !plan);
     xr_lir_module_destroy(m);
     m = NULL;
     OK(xr_lir_module_create(NULL, &m));
     OK(xr_lir_module_finish(m, NULL));
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
-    CHECK(!xr_lir_ownership_function_count(plan) && !xr_lir_ownership_fact_count(plan));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m}, &plan, NULL));
+    CHECK(!xr_lir_ownership_function_count(plan) && !lir_ownership_fact_count(plan));
     XrLirOwnershipFunction view;
     CHECK(xr_lir_ownership_function_at(plan, 1, &view) == XR_LIR_INVALID_ARGUMENT && !view.fact_count);
     CHECK(xr_lir_ownership_function_at(plan, 0, &view) == XR_LIR_INVALID_ARGUMENT);
@@ -389,7 +372,7 @@ static void malformed(void) {
     }
     m->functions[0].values[0].type=original; OK(xr_lir_verify(m,NULL)); xr_lir_module_destroy(m);
     puts("invalid constructed value ordinals reject before ownership metadata lookup");
-    CHECK(!xr_lir_ownership_function_count(NULL) && !xr_lir_ownership_fact_count(NULL));
+    CHECK(!xr_lir_ownership_function_count(NULL) && !lir_ownership_fact_count(NULL));
     xr_lir_ownership_plan_destroy(NULL);
 }
 
@@ -413,7 +396,7 @@ static void boxed_lifetimes(void) {
         strstr(diagnostic.message,"Managed transfer requires an owned reference"));
     *operand=saved; OK(xr_lir_verify(m,NULL));
     XrLirOwnershipPlan *plan=NULL;
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m},&plan,&diagnostic)==XR_LIR_INVALID_ARGUMENT &&
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m},&plan,&diagnostic)==XR_LIR_INVALID_ARGUMENT &&
         !plan && strstr(diagnostic.message,"constructed ownership facts are missing"));
     xr_lir_module_destroy(m);
     puts("boxed use-after-release and borrowed return reject in the common verifier");
@@ -460,7 +443,7 @@ static void boxed_selected_edges(void) {
         typed_count(plan,XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER,type)==4 &&
         typed_count(plan,XR_LIR_OWNERSHIP_RELEASE,type)==2 &&
         typed_count(plan,XR_LIR_OWNERSHIP_RETURN_TRANSFER,type)==2);
-    for (uint32_t i=0;i<xr_lir_ownership_fact_count(plan);++i) {
+    for (uint32_t i=0;i<lir_ownership_fact_count(plan);++i) {
         XrLirOwnershipFact fact; OK(xr_lir_ownership_fact_at(plan,i,&fact)); CHECK(fact.type==type&&!fact.array_element);
         if (fact.kind!=XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER) continue;
         CHECK(fact.block==1&&fact.instruction==3&&fact.edge>=1&&fact.edge<=2&&fact.argument<2);
@@ -510,14 +493,14 @@ static void constructed_requests(void) {
     CHECK(xr_lir_value_layouts_ownership(layouts,&types,&count)==XR_LIR_VALUE_LAYOUT_OK&&count==2);
     XrLirOwnershipTypeFact changed[2]={types[0],types[1]};
     XrLirOwnershipRequest request={m,changed,2}; XrLirOwnershipPlan *plan=NULL;
-    changed[1]=changed[0]; CHECK(xr_lir_ownership_plan_create(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
+    changed[1]=changed[0]; CHECK(lir_ownership_plan(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
     changed[1]=types[1]; changed[0].type=XR_LIR_I64;
-    CHECK(xr_lir_ownership_plan_create(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
+    CHECK(lir_ownership_plan(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
     changed[0]=types[0]; changed[1].type=XR_LIR_TYPE_COUNT+xr_lir_constructed_type_count(m);
-    CHECK(xr_lir_ownership_plan_create(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
+    CHECK(lir_ownership_plan(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
     changed[1]=types[1]; request.type_count=1;
-    CHECK(xr_lir_ownership_plan_create(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
-    request.type_count=2; OK(xr_lir_ownership_plan_create(&request,&plan,NULL));
+    CHECK(lir_ownership_plan(&request,&plan,NULL)==XR_LIR_INVALID_ARGUMENT&&!plan);
+    request.type_count=2; OK(lir_ownership_plan(&request,&plan,NULL));
     uint64_t before=digest(plan); memset(changed,0xa5,sizeof(changed));
     xr_lir_value_layouts_destroy(layouts); xrt_billing_owner_drop(billing); xr_lir_module_destroy(m);
     CHECK(digest(plan)==before); xr_lir_ownership_plan_destroy(plan);
@@ -550,13 +533,13 @@ static void pod_facts(void) {
     pod_function(m,record,"pod_record"); pod_function(m,optional,"pod_record_optional"); pod_function(m,integer_optional,"pod_i64_optional");
     OK(xr_lir_module_finish(m,NULL));
     XrLirValueLayoutKey keys[]={{record,0,0},{optional,0,0},{integer_optional,0,0}};
-    XrLirOwnershipPlan *plan=constructed_plan(m,keys,3); CHECK(!xr_lir_ownership_fact_count(plan));
+    XrLirOwnershipPlan *plan=constructed_plan(m,keys,3); CHECK(!lir_ownership_fact_count(plan));
     for (uint32_t i=1;i<=3;++i) {
         XrLirOwnershipFunction view; OK(xr_lir_ownership_function_at(plan,i,&view)); CHECK(!view.unmodeled&&!view.fact_count);
     }
     CHECK(!xr_lir_block_owner_type(m,record)&&!xr_lir_block_owner_type(m,optional)&&!xr_lir_block_owner_type(m,integer_optional));
     xr_lir_module_destroy(m);
-    CHECK(!xr_lir_ownership_fact_count(plan)); xr_lir_ownership_plan_destroy(plan);
+    CHECK(!lir_ownership_fact_count(plan)); xr_lir_ownership_plan_destroy(plan);
     puts("POD Record and Nullable own nothing and emit no RC events");
 }
 
@@ -570,7 +553,7 @@ static void unmodeled_constructed(void) {
     OK(xr_lir_declare_function(m,&spec,&function)); OK(xr_lir_define_function(m,function));
     XrLirBlock block={0}; OK(xr_lir_add_block(m,function,NULL,0,&block)); OK(xr_lir_set_entry(m,function,block));
     XrLirInstruction ret={.op=XR_LIR_RET,.type=XR_LIR_UNIT}; OK(xr_lir_set_terminator(m,block,&ret)); OK(xr_lir_module_finish(m,NULL));
-    XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m},&plan,NULL));
+    XrLirOwnershipPlan *plan=NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=m},&plan,NULL));
     XrLirOwnershipFunction view; OK(xr_lir_ownership_function_at(plan,1,&view));
     CHECK(view.unmodeled==(XR_LIR_OWNERSHIP_UNMODELED_CELL|XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED));
     xr_lir_module_destroy(m); xr_lir_ownership_plan_destroy(plan);
@@ -578,7 +561,7 @@ static void unmodeled_constructed(void) {
 static void string_bindings(void) {
     XrLirModule *module=NULL; OK(string_ref_fixture(&module));
     XrLirOwnershipRequest request={.module=module}; XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&request,&plan,NULL)); compare_internal(&request,plan);
+    OK(lir_ownership_plan(&request,&plan,NULL)); transfer_modes(plan);
     CHECK(count_kind(plan,XR_LIR_OWNERSHIP_STRING_OPERATION)==1 &&
         count_kind(plan,XR_LIR_OWNERSHIP_BINDING_NEW)==1 &&
         count_kind(plan,XR_LIR_OWNERSHIP_BINDING_BORROW)==2 &&
@@ -586,7 +569,7 @@ static void string_bindings(void) {
         count_kind(plan,XR_LIR_OWNERSHIP_BINDING_RELEASE)==1);
     XrLirOwnershipFunction helper; OK(xr_lir_ownership_function_at(plan,2,&helper)); CHECK(!helper.unmodeled);
     bool parameter=false,append=false;
-    for (uint32_t n=0;n<xr_lir_ownership_fact_count(plan);++n) {
+    for (uint32_t n=0;n<lir_ownership_fact_count(plan);++n) {
         XrLirOwnershipFact fact; OK(xr_lir_ownership_fact_at(plan,n,&fact));
         if (fact.function!=2) continue;
         if (fact.kind==XR_LIR_OWNERSHIP_PARAMETER_BORROW) {

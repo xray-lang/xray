@@ -65,13 +65,6 @@ typedef struct XrLirSliceIntrinsic {
     XrLirType binding_type; /* the source of a new window: a binding, or an owner that is read as a value */
     bool state_string, part, state_fixed;
 } XrLirSliceIntrinsic;
-/* NEW(binding,start,limit) receives Source-normalized Array bounds.
- * NEW(String Cell) borrows the complete code-unit window.
- * REBORROW(parent,start,limit,open) keeps strict View-window semantics.
- * BIND(parent), LEN(view), GET(view,index) and COPY(view) have their natural
- * typed signatures. No explicit slot is a language operand, and no role ends a
- * loan: SLICE_CLEANUP does. */
-XR_FUNC XrLirStatus xr_lir_slice_catalog_install(XrLirModule *);
 enum XrLirSliceLibraryFlags {
     XR_LIR_SLICE_LIBRARY_DISPLAY = 1u, XR_LIR_SLICE_LIBRARY_STRING = 2u,
     XR_LIR_SLICE_LIBRARY_RANGE = 4u, XR_LIR_SLICE_LIBRARY_MAP = 8u,

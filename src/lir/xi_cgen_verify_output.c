@@ -51,7 +51,6 @@ static bool verify_resource(VerifyContext *ctx, XrCompileResourceStatus status) 
     return ctx->status == XI_CGEN_VERIFY_PASSED;
 }
 
-
 static unsigned char verify_read(VerifyContext *ctx, const char *source, size_t at) {
     return ((ctx)->status == XI_CGEN_VERIFY_PASSED) ? (unsigned char) source[at] : 0;
 }
@@ -196,11 +195,6 @@ static bool ident_char(int c) {
     return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
-static bool ident_start(int c) {
-    return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-}
-
-
 XR_FUNC const char *xi_cgen_verify_category_name(XiCgenVerifyCategory category) {
     switch (category) {
         case XI_CGEN_VERIFY_OK:
@@ -213,8 +207,6 @@ XR_FUNC const char *xi_cgen_verify_category_name(XiCgenVerifyCategory category) 
             return "W3_SCOPE";
         case XI_CGEN_VERIFY_W4_FORWARD_REF:
             return "W4_FORWARD_REF";
-        case XI_CGEN_VERIFY_C90_RESTRICTED:
-            return "C90_RESTRICTED";
     }
     return "UNKNOWN";
 }
@@ -848,114 +840,6 @@ XR_FUNC XiCgenVerifyStatus xr_compile_cgen_verify_output(XrCompileResources *res
     xr_compile_resources_free(first.line_ends);
     xr_compile_resources_free(mask);
     xr_compile_resources_free(scratch);
-    return status;
-}
-
-/* ---- Restricted C90 dialect policy. */
-
-typedef struct C90ForbiddenToken {
-    const char *token;  /* owned: static string literal */
-    const char *detail; /* owned: static string literal */
-    size_t length;
-} C90ForbiddenToken;
-
-XR_FUNC XiCgenVerifyStatus xr_compile_cgen_verify_c90_output(XrCompileResources *resources, const char *c_src, size_t len, XiCgenVerifyResult *out) {
-    static const C90ForbiddenToken forbidden[] = {
-        {"_Atomic", "C11 _Atomic residue", sizeof("_Atomic") - 1},
-        {"_Thread_local", "C11 _Thread_local residue", sizeof("_Thread_local") - 1},
-        {"_Alignof", "C11 _Alignof residue", sizeof("_Alignof") - 1},
-        {"long long", "long long residue", sizeof("long long") - 1},
-        {"({", "GNU statement-expression residue", sizeof("({") - 1},
-        {"){", "C99 compound-literal residue", sizeof("){") - 1},
-        {"{ .", "C99 designated-initializer residue", sizeof("{ .") - 1},
-        {"...", "variadic residue", sizeof("...") - 1},
-        {"union {", "anonymous-union residue", sizeof("union {") - 1},
-        {"[];", "flexible-array residue", sizeof("[];") - 1},
-        {"for (int ", "C99 loop-declaration residue", sizeof("for (int ") - 1},
-        {"for (size_t ", "C99 loop-declaration residue", sizeof("for (size_t ") - 1},
-        {"xrt_shared_", "module shared-slot residue", sizeof("xrt_shared_") - 1},
-        {"xrt_builtins", "dynamic builtin-table residue", sizeof("xrt_builtins") - 1},
-        {"xrt_global_ctx", "hosted runtime-context residue", sizeof("xrt_global_ctx") - 1},
-        {"xrt_map_", "dynamic Map runtime residue", sizeof("xrt_map_") - 1},
-        {"xrt_set_", "dynamic Set runtime residue", sizeof("xrt_set_") - 1},
-        {"xrt_thread", "thread runtime residue", sizeof("xrt_thread") - 1},
-        {"xrt_coro", "coroutine runtime residue", sizeof("xrt_coro") - 1},
-        {"xrt_task", "task runtime residue", sizeof("xrt_task") - 1},
-        {"xrt_channel", "channel runtime residue", sizeof("xrt_channel") - 1},
-    };
-    enum {
-        C90_SCAN_CODE = 0,
-        C90_SCAN_BLOCK_COMMENT,
-        C90_SCAN_STRING,
-        C90_SCAN_CHAR
-    } state = C90_SCAN_CODE;
-    int line = 1;
-
-    if (!resources || (!c_src && len)) return XI_CGEN_VERIFY_BAD_ARGUMENT;
-    if (len > (size_t)INT_MAX - 1) return XI_CGEN_VERIFY_BUDGET;
-    VerifyContext context = {resources, XI_CGEN_VERIFY_PASSED}; VerifyContext *ctx = &context;
-    if (!len) return verify_publish(ctx, XI_CGEN_VERIFY_PASSED, NULL, out);
-    XiCgenVerifyResult *result = verify_allocate(ctx, sizeof(*result), false);
-    if (!result) return ctx->status;
-    XiCgenVerifyStatus status = XI_CGEN_VERIFY_PASSED;
-
-    for (size_t i = 0; ctx->status == XI_CGEN_VERIFY_PASSED && (i < len) && ((ctx)->status == XI_CGEN_VERIFY_PASSED); i++) {
-        unsigned char c = (unsigned char) verify_read(ctx, c_src, i);
-        unsigned char next = i + 1 < len ? (unsigned char) verify_read(ctx, c_src, i + 1) : 0;
-        if (c == '\n')
-            line++;
-        if (state == C90_SCAN_BLOCK_COMMENT) {
-            if (c == '*' && next == '/') {
-                state = C90_SCAN_CODE;
-                i++;
-            }
-            continue;
-        }
-        if (state == C90_SCAN_STRING || state == C90_SCAN_CHAR) {
-            if (c == '\\' && i + 1 < len) {
-                if (verify_read(ctx, c_src, i + 1) == '\n')
-                    line++;
-                i++;
-                continue;
-            }
-            if ((state == C90_SCAN_STRING && c == '"') || (state == C90_SCAN_CHAR && c == '\''))
-                state = C90_SCAN_CODE;
-            continue;
-        }
-        if (c == '/' && next == '*') {
-            state = C90_SCAN_BLOCK_COMMENT;
-            i++;
-            continue;
-        }
-        if (c == '/' && next == '/') {
-            set_result(ctx, result, XI_CGEN_VERIFY_C90_RESTRICTED, line, "C++ line-comment residue");
-            status = XI_CGEN_VERIFY_MALFORMED; goto finish;
-        }
-        if (c == '"') {
-            state = C90_SCAN_STRING;
-            continue;
-        }
-        if (c == '\'') {
-            state = C90_SCAN_CHAR;
-            continue;
-        }
-        if (ident_start(c) && i + 6 <= len && verify_compare(ctx, c_src + i, "inline", 6) == 0 &&
-            (i == 0 || !ident_char((unsigned char) verify_read(ctx, c_src, i - 1))) &&
-            (i + 6 == len || !ident_char((unsigned char) verify_read(ctx, c_src, i + 6)))) {
-            set_result(ctx, result, XI_CGEN_VERIFY_C90_RESTRICTED, line, "C99 inline residue");
-            status = XI_CGEN_VERIFY_MALFORMED; goto finish;
-        }
-        for (size_t t = 0; ctx->status == XI_CGEN_VERIFY_PASSED && (t < sizeof(forbidden) / sizeof(forbidden[0])) && ((ctx)->status == XI_CGEN_VERIFY_PASSED); t++) {
-            size_t token_len = forbidden[t].length;
-            if (i + token_len <= len && verify_compare(ctx, c_src + i, forbidden[t].token, token_len) == 0) {
-                set_result(ctx, result, XI_CGEN_VERIFY_C90_RESTRICTED, line, "%s", forbidden[t].detail);
-                status = XI_CGEN_VERIFY_MALFORMED; goto finish;
-            }
-        }
-    }
-finish:
-    status = verify_publish(ctx, status, result, out);
-    xr_compile_resources_free(result);
     return status;
 }
 

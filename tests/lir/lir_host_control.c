@@ -22,7 +22,7 @@ static XrXirValueStatus run_bytecode(const char *path, const char *stdlib_path,
     const XrLirSourceRequest source = {resources, path, stdlib_path, false, &authority, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirSourceFailure failure = {0};
     XrLirLowered lowered = {0};
-    CHECK(xr_lir_compile_source(&source, &lowered, &failure) == XR_LIR_SOURCE_OK);
+    CHECK(xr_lir_compile_project_source(&source, NULL, NULL, NULL, &lowered, &failure) == XR_LIR_SOURCE_OK);
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);
     xr_lir_source_failure_free(&failure);

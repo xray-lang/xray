@@ -7,7 +7,7 @@
  * test_lir_state.c - Owned layouts and nonforgeable reference shapes
  */
 #include "lir/xlir_internal.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_verify.h"
@@ -76,7 +76,7 @@ static void state_ownership(void) {
     StateFixture f = state_fixture(true,false,false);
     state_finish(&f);
     XrLirModule *copies[3] = {0};
-    OK(xr_lir_rebuild(f.module, &copies[0]));
+    OK(xr_lir_internal_copy(f.module, &copies[0], NULL));
     OK(xr_lir_inline(f.module, &copies[1]));
     OK(xr_lir_sccp(f.module, &copies[2]));
     xr_lir_module_destroy(f.module);

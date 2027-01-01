@@ -156,7 +156,7 @@ static void source_failure(bool offset) {
         "import time\nprint(time.nanos())\nprint(99)\n");
     XrLirLowered lir = {0};
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &lir, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lir, NULL));
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
     CHECK(xr_rbc_compile(lir.module, lir.entry, &program, &diagnostic) == XR_RBC_COMPILE_OK);
@@ -201,7 +201,7 @@ static void schedule(void) {
         "scheduled(1000)\nrepeated(1000)\n");
     XrLirLowered lir = {0};
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
-    OK(xr_lir_lower_program_checked(&request, &lir, NULL));
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lir, NULL));
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(lir.module, lir.entry, &program, NULL) == XR_RBC_COMPILE_OK);
     source_fixture_free(&source); xr_lir_lowered_free(&lir);
@@ -221,7 +221,7 @@ static void discarded_offset(unsigned mode) {
     SourceFixture source=source_fixture("import time\nfn invalid(){\n"
         "time.localOffset(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
     XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false};
-    OK(xr_lir_lower_program_checked(&request,&lir,NULL));source_fixture_free(&source);
+    OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &lir,NULL));source_fixture_free(&source);
     unsigned passes=mode==0?0:mode==3?4:1;
     for(unsigned p=0;p<passes;++p) {
         XrLirModule *next=NULL;uint32_t ordinal=lir.entry.id-1;

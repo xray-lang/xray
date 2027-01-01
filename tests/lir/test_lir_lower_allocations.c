@@ -74,7 +74,7 @@ static XrLirStatus run(const SourceFixture *fixture) {
     XrLirLowerRequest request = {fixture->closed, fixture->source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
+    XrLirStatus status = xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure);
     if (status == XR_LIR_OK) {
         CHECK(output.module && output.entry.id && output.entry.module == output.module);
         OK(xr_lir_verify(output.module, NULL));
@@ -266,7 +266,8 @@ static void diagnostic_copy_failure(void) {
     XrLirLowerFailure failure = {0};
     attempts = 0;
     fail_at = SIZE_MAX;
-    CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure) ==
+            XR_LIR_UNSUPPORTED);
     CHECK(strstr(failure.diagnostic.message, "block terminator CONST_INT"));
     CHECK(!output.module && failure.owned_path && failure.diagnostic.source.path == failure.owned_path);
     CHECK(attempts > 0);
@@ -274,7 +275,8 @@ static void diagnostic_copy_failure(void) {
     xr_lir_lower_failure_free(&failure);
     attempts = 0;
     fail_at = path_point;
-    CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_OUT_OF_MEMORY);
+    CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure) ==
+        XR_LIR_OUT_OF_MEMORY);
     CHECK(!output.module && !output.entry.id && failure.diagnostic.status == XR_LIR_OUT_OF_MEMORY);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
     xr_lir_lower_failure_free(&failure);
@@ -299,7 +301,8 @@ static void error_field_refusals(void) {
         XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
         XrLirLowered output = {0};
         XrLirLowerFailure failure = {0};
-        CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
+        CHECK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, &failure) ==
+            XR_LIR_UNSUPPORTED);
         CHECK(strstr(failure.diagnostic.message, "error enum field of a type that a report cannot show"));
         CHECK(failure.diagnostic.source.line == cases[i].line && failure.diagnostic.source.column == cases[i].column);
         CHECK(!output.module && !output.entry.id);

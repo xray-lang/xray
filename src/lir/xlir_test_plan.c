@@ -10,12 +10,6 @@
 #include "xlir_test_plan_internal.h"
 #include "xlir_internal.h"
 
-XR_FUNC bool xr_lir_test_plan_catalog(const XrLirTestPlan *plan, XrLirTestCatalogView *output) {
-    if (!plan || !plan->catalog || !output) return false;
-    *output = (XrLirTestCatalogView){plan->source_sha256, plan->catalog, plan->role_count};
-    return true;
-}
-
 XR_FUNC XrLirFunction xr_lir_test_plan_initializer(const XrLirTestPlan *plan) {
     return plan ? plan->lowered.entry : (XrLirFunction){0};
 }

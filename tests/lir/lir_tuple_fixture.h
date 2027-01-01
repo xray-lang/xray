@@ -1,10 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
+#include "lir_module_fixture.h"
 typedef enum TupleFixtureResult { TUPLE_PROJECT, TUPLE_RETURN, TUPLE_RETURN_NULLABLE } TupleFixtureResult;
 static XrLirModule *tuple_fixture(TupleFixtureResult shape) {
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType tuple = 0;
-    OK(xr_lir_tuple_i64_type(c.module, 2, &tuple));
+    OK(lir_tuple_i64(c.module, 2, &tuple));
     XrLirType result = shape == TUPLE_PROJECT ? XR_LIR_I64 : tuple;
     if (shape == TUPLE_RETURN_NULLABLE) OK(xr_lir_nullable_type(c.module, tuple, &result));
     XrLirFunction root = {0};
@@ -34,7 +35,7 @@ static inline void tuple_frame_c_fixture(XrLirModule **module, XrLirFunction *ro
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType tuple = 0, callable = 0;
-    OK(xr_lir_tuple_i64_type(c.module, 2, &tuple));
+    OK(lir_tuple_i64(c.module, 2, &tuple));
     OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=XR_LIR_I64}, &callable));
     XrLirFunction leaf = {0};
     XrLirFunctionSpec spec = {.name="capture", .name_length=7, .parameters=&tuple,

@@ -6,10 +6,11 @@
  *
  * lir_array_loop_owner_cases.h - Selected loop edges transfer one real Array owner
  */
+#include "lir_module_fixture.h"
 static void array_loop_owners(void) {
     for (unsigned missing_drop = 0; missing_drop < 2; ++missing_drop) {
         XrLirModule *module = NULL;
-        OK(xr_lir_array_module_create(NULL, &module));
+        OK(lir_array_module(&module));
         XrLirFunction function = {0};
         XrLirFunctionSpec spec = {.name = "loop", .name_length = 4, .result = XR_LIR_UNIT};
         OK(xr_lir_declare_function(module, &spec, &function));

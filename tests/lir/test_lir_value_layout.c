@@ -25,6 +25,7 @@
 #include "xray_native_array_slice.h"
 #include "base/xmax_align.h"
 #include "base/xmalloc.h"
+#include "lir_module_fixture.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,7 +100,7 @@ static Types types_new(void) {
         pod, sizeof(pod) / sizeof(*pod), &t.pod));
     LIR(xr_lir_nullable_type(t.module, t.pod, &t.optional_pod));
     LIR(xr_lir_fixed_array_type(t.module, XR_LIR_U8, 17, &t.fixed));
-    LIR(xr_lir_tuple_i64_type(t.module, 3, &t.tuple));
+    LIR(lir_tuple_i64(t.module, 3, &t.tuple));
     LIR(xr_lir_nullable_type(t.module, t.fixed, &t.optional_fixed));
     LIR(xr_lir_nullable_type(t.module, t.tuple, &t.optional_tuple));
     LIR(xr_lir_nullable_type(t.module, XR_LIR_UNIT, &t.optional_unit));
@@ -131,7 +132,8 @@ typedef struct Empty { uint8_t storage; } Empty;
 typedef struct OptionalEmpty { uint8_t tag; Empty payload; } OptionalEmpty;
 static const XrtValuePlan *get(const XrLirValueLayouts *set, XrLirType type) {
     const XrtValuePlan *plan = NULL;
-    LAYOUT(xr_lir_value_layouts_get(set, (XrLirValueLayoutKey){type, 0,0}, &plan));
+    uint32_t id;
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, 0,0}, &plan, &id));
     return plan;
 }
 static XrtValuePlanSpec view(const XrtValuePlan *plan) {
@@ -260,10 +262,6 @@ static void fixed_record_layouts(void) {
     CHECK(again == fixed && longer != fixed && xr_lir_inline_aggregate_type(module, fixed));
     CHECK(xr_lir_block_owner_type(module, fixed) && !xr_lir_block_owner_type(module, integers));
     CHECK(!xr_lir_inline_aggregate_type(module, integers));
-    XrLirScalarPart part;
-    CHECK(xr_lir_type_scalar(module, fixed, 0, &part) == XR_LIR_INVALID_ARGUMENT);
-    LIR(xr_lir_type_scalar(module, integers, 1, &part));
-    CHECK(part.type == XR_LIR_I64 && part.offset == sizeof(int64_t));
     Owner owner; owner_new(&owner, SIZE_MAX);
     const XrLirValueLayoutKey roots[] = {{fixed,0,0}, {integers,0,0}, {longer,0,0}, {slice,0,0}};
     XrLirValueLayouts *set = NULL;
@@ -290,9 +288,9 @@ static void fixed_record_layouts(void) {
     CHECK(owned);
     XrLirOwnershipPlan *ownership = NULL;
     const XrLirOwnershipTypeFact invalid = {.type=integers, .has_owned=true};
-    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, &invalid, 1}, &ownership, NULL) ==
+    CHECK(lir_ownership_plan(&(XrLirOwnershipRequest){module, &invalid, 1}, &ownership, NULL) ==
         XR_LIR_INVALID_ARGUMENT && !ownership);
-    LIR(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, facts, count}, &ownership, NULL));
+    LIR(lir_ownership_plan(&(XrLirOwnershipRequest){module, facts, count}, &ownership, NULL));
     xr_lir_ownership_plan_destroy(ownership);
     XrLirValueImage *image = NULL;
     LAYOUT(xr_lir_value_image_create(set, owner.billing, &image));
@@ -319,7 +317,7 @@ static void fixed_record_boundaries(void) {
         LIR(xr_lir_module_create(NULL, &module));
         XrLirType element = 0, result = XR_LIR_UNIT;
         if (i == 0) LIR(xr_lir_record_type(module, &generic, &field, 1, &element));
-        else if (i == 1) LIR(xr_lir_tuple_i64_type(module, 2, &element));
+        else if (i == 1) LIR(lir_tuple_i64(module, 2, &element));
         else if (i == 2) {
             XrLirType object = 0;
             LIR(xr_lir_internal_named_class_type(module, &plain, &field, 1, 0, &object));
@@ -606,7 +604,8 @@ static void cell_layouts(void) {
     LAYOUT(xr_lir_value_layouts_ownership(set,&facts,&count));
     CHECK(count == 2 && facts[0].type == cells[0] && facts[1].type == cells[1] && facts[0].has_owned && facts[1].has_owned);
     const XrtValuePlan *environment = NULL;
-    LAYOUT(xr_lir_value_layouts_get(set,roots[2],&environment));
+    uint32_t environment_id;
+    LAYOUT(xr_lir_value_layouts_lookup(set,roots[2],&environment,&environment_id));
     XrtValuePlanSpec env = view(environment);
     CHECK(env.kind == XRT_VALUE_ENVIRONMENT && env.capture_count == 2 && env.owned_count == 2 &&
         env.captures[0].type == get(set,cells[0]) && env.captures[1].type == get(set,cells[1]) &&
@@ -630,18 +629,14 @@ static void cell_layouts(void) {
     xrt_value_plan_drop((XrtValuePlan *)environment); CHECK(atomic_load(&owner.audit.final) == 1);
 }
 static void slice_layouts(void) {
-    XrLirModule *module = NULL, *received = NULL;
+    XrLirModule *module = NULL;
     LIR(xr_lir_module_create(NULL, &module));
-    XrLirType slices[2] = {0}, imported = 0;
+    XrLirType slices[2] = {0};
     LIR(xr_lir_slice_type(module, XR_LIR_I64, &slices[0]));
     LIR(xr_lir_slice_type(module, XR_LIR_U8, &slices[1]));
-    LIR(xr_lir_module_create(NULL, &received));
-    LIR(xr_lir_import_type(received, module, slices[1], &imported));
-    XrLirTypeView shape; LIR(xr_lir_type_view(received, imported, &shape));
+    XrLirTypeView shape; LIR(xr_lir_type_view(module, slices[1], &shape));
     CHECK(shape.kind == XR_LIR_TYPE_SLICE && shape.element == XR_LIR_U8 && !shape.count);
-    XrLirType rejected_optional = 0;
-    CHECK(xr_lir_nullable_type(received, imported, &rejected_optional) == XR_LIR_INVALID_ARGUMENT && !rejected_optional);
-    LIR(xr_lir_slice_catalog_install(module));
+    LIR(xr_lir_slice_library_catalog_install(module, 0));
     for (uint32_t family = 0; family < 2; ++family) {
         XrLirType element = family ? XR_LIR_U8 : XR_LIR_I64;
         for (uint32_t role = XR_LIR_SLICE_OP_NEW; role < XR_LIR_SLICE_OP_CLEANUP; ++role) {
@@ -688,7 +683,7 @@ static void slice_layouts(void) {
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
     }
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
-    xr_lir_module_destroy(module); xr_lir_module_destroy(received);
+    xr_lir_module_destroy(module);
     owner_drop(&owner); CHECK(!atomic_load(&owner.audit.final));
     CHECK(view(plan).size == sizeof(XrtReadonlyArraySlice) && !view(plan).owned_count);
     xrt_value_plan_drop((XrtValuePlan *)plan); CHECK(atomic_load(&owner.audit.final) == 1);

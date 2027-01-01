@@ -24,7 +24,7 @@
 #include <string.h>
 
 static void compile_file(const char *path, bool optimize, const char *stdlib,
-    const char *test_name, bool test_plan, const char *session_name, bool defer_close,
+    const char *session_name, bool defer_close,
     XrRbcProgram **program, XrRbcTestSession **session, uint32_t *action_count) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
@@ -38,12 +38,11 @@ static void compile_file(const char *path, bool optimize, const char *stdlib,
     }
     XrLirSourceRequest request = {resources, path, stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirSourceStatus status;
-    if (test_plan || session_name)
-        status = xr_lir_compile_test_plan(&request, &plan, &failure);
-    else if (test_name)
-        status = xr_lir_compile_test_source(&request, test_name, &lowered, &failure);
+    if (session_name)
+        status = xr_lir_compile_test_plan_selected(&request, (XrLirTestSelection){.substring=session_name},
+            &plan, &failure);
     else
-        status = xr_lir_compile_source(&request, &lowered, &failure);
+        status = xr_lir_compile_project_source(&request, NULL, NULL, NULL, &lowered, &failure);
     if (status == XR_LIR_SOURCE_OK && session_name &&
         !select_session_actions(plan, session_name, &actions, action_count))
         status = XR_LIR_SOURCE_TEST_SELECTION_FAILED;
@@ -72,7 +71,7 @@ static void compile_file(const char *path, bool optimize, const char *stdlib,
             compiled = xr_rbc_test_session_compile_with_metadata_close(entry.module, entry, actions,
                 *action_count, session_close_attempt, session, &diagnostic);
         else if (session_name)
-            compiled = xr_rbc_test_session_compile(entry.module, entry, actions, *action_count, session, &diagnostic);
+            compiled = xr_rbc_test_session_compile_plan(plan, actions, *action_count, session, &diagnostic);
         else
             compiled = xr_rbc_compile(entry.module, entry, program, &diagnostic);
         if (compiled != XR_RBC_COMPILE_OK) {
@@ -192,19 +191,17 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     xr_test_suppress_dialogs();
 #endif
-    bool twice = false, optimize = false, test_plan = false, retry_first = false, defer_close = false;
+    bool twice = false, optimize = false, retry_first = false, defer_close = false;
     bool hosted = false;
     SessionRequestMode mode = SESSION_REQUEST_NONE;
     bool valid = argc >= 2 && argc <= 8;
-    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *roams = NULL;
+    const char *stdlib = NULL, *session_name = NULL, *roams = NULL;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--twice") && !twice) twice = true;
         else if (!strcmp(argv[i], "--root-roams") && !roams && i + 1 < argc &&
             (!strcmp(argv[i + 1], "0") || !strcmp(argv[i + 1], "1"))) roams = argv[++i];
         else if (!strcmp(argv[i], "--optimize") && !optimize) optimize = true;
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
-        else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
-        else if (!strcmp(argv[i], "--test-plan") && !test_plan) test_plan = true;
         else if (!strcmp(argv[i], "--hosted") && !hosted) hosted = true;
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
@@ -216,21 +213,20 @@ int main(int argc, char **argv) {
         } else valid = false;
     }
     if (!valid ||
-        (roams && (twice || hosted || test_name || test_plan || session_name)) ||
-        (test_plan && test_name) || (session_name && (test_plan || test_name || twice)) ||
-        (hosted && (test_plan || test_name || session_name || twice)) ||
+        (roams && (twice || hosted || session_name)) || (session_name && twice) ||
+        (hosted && (session_name || twice)) ||
         ((retry_first || defer_close || mode != SESSION_REQUEST_NONE) && !session_name) ||
         (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
-            "[--root-roams 0|1 | --hosted | --test NAME | --test-plan | --test-session NAME "
+            "[--root-roams 0|1 | --hosted | --test-session NAME "
             "[--retry-first | --defer-close | --allow-action | --cancel-action | --withdraw-action]]\n", stderr);
         return 2;
     }
     XrRbcProgram *program = NULL;
     XrRbcTestSession *session = NULL;
     uint32_t action_count = 0;
-    compile_file(argv[1], optimize, stdlib, test_name, test_plan, session_name, defer_close,
-        &program, &session, &action_count);
+    compile_file(argv[1], optimize, stdlib, session_name, defer_close, &program,
+        &session, &action_count);
     if (session && mode != SESSION_REQUEST_NONE) return run_controlled_action(session, action_count, mode);
     if (session) return run_test_session(session, action_count, retry_first, defer_close);
     if (!program) return 1;
@@ -261,7 +257,7 @@ int main(int argc, char **argv) {
             xr_rbc_program_destroy(program);
             program = NULL;
         }
-        result = (test_name || test_plan || hosted) && report_test_failure(outcome) ? 1 :
+        result = hosted && report_test_failure(outcome) ? 1 :
             lir_vm_result_report(outcome, status);
         xr_rbc_outcome_free(&outcome);
         if (hosted && retired != XR_OS_IO_OK) {

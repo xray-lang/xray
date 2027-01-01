@@ -57,52 +57,6 @@ typedef struct XrLirCDiagnostic {
 
 typedef struct XrLirValueLayouts XrLirValueLayouts;
 typedef struct XrLirValueHomes XrLirValueHomes;
-typedef struct XrLirCValueTypesRequest {
-    const XrLirValueLayouts *layouts;
-    XrCompileResources *resources;
-    const char *translation_unit;
-    XrCompileRequestControl *control;
-} XrLirCValueTypesRequest;
-
-/* Emit the receiving value plans as portable typed C declarations, without
- * consulting a compiler type pool. XrlValue_N names the set's one-based
- * dependency type ID; Record fields use fN and Nullable uses tag/payload.
- * Every owning leaf is an actual XrtManagedHeader* field. The fragment contains
- * only standard headers and an incomplete managed Header declaration, never
- * private runtime includes or an executable binding. It grants no ownership or
- * mutation permission. The borrowed set remains live throughout emission.
- * Output is empty on entry; successful text owns its receiving resource block
- * and survives set retirement. Entry facts stay zero. W1-W4 runs before text
- * publication, including for a declaration-only translation unit. */
-XR_FUNC XrLirCStatus xr_lir_emit_c_value_types(const XrLirCValueTypesRequest *,
-    XrLirCOutput *, XrLirCDiagnostic *);
-
-typedef struct XrLirCValueTransfersRequest {
-    const XrLirValueLayouts *layouts;
-    const XrLirValueHomes *homes;
-    XrCompileResources *resources;
-    const char *translation_unit;
-    XrCompileRequestControl *control;
-} XrLirCValueTransfersRequest;
-/* Emit the same typed declarations and callable function-specific stable-frame
- * and selected-edge helpers. Both borrowed inputs are the unchanged receiving
- * products for the exact final module. Home positions and owner events come
- * only from that common producer; this emitter computes no value layout or
- * lifetime analysis. Scalar/tag staging occurs inside the guarded publication
- * interval, before any replaced owner retires. POD-only edges use ordinary C
- * values and create no Root. Managed edge helpers accept an optional scalar
- * publication descriptor: its caller first protects every ordinary C scalar
- * source, and its callback writes only the corresponding non-owner destinations
- * in this same interval. It follows the public Place publication restrictions.
- * It returns normally, allocates nothing, calls no Root/Place or guest function,
- * and never writes an owner field. A rejected transfer never invokes it.
- * Return helpers require the real top callee frame and a distinct stable caller
- * landing of the exact result type; successful publication precedes callee leave.
- * This is executor preparation, not a second product
- * execution path or new guest mutation authority. Output follows the same
- * empty/publication/resource contract as the declaration emitter. */
-XR_FUNC XrLirCStatus xr_lir_emit_c_value_transfers(const XrLirCValueTransfersRequest *,
-    XrLirCOutput *, XrLirCDiagnostic *);
 
 /* The public consumption boundary validates the finished module, then admits
  * only the selected direct-call closure. Inputs are borrowed synchronously.
@@ -134,10 +88,6 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *, XrLirCOutpu
  * before the normal runtime drain. It uses the standalone failure boundary.
  * Both entries pass W1-W4. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
-/* Private static host transfer between one exact no-argument JSON.Value root
- * and a same-module synchronous reader with one JSON.Value formal. */
-XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *, XrLirFunction reader,
-    XrLirCOutput *, XrLirCDiagnostic *);
 /* Private test file. The caller selects authorized roles from the same plan.
  * Emission owns a single initializer and a table of typed action callbacks. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrLirFunction *actions,
@@ -145,8 +95,6 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrL
 /* Emit the exact synchronous qualification action and its bound private session entry. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_plan(const XrLirCRequest *, const XrLirTestPlan *,
     const XrLirFunction *actions, uint32_t count, XrLirCOutput *, XrLirCDiagnostic *);
-XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCRequest *, const XrLirTestPlan *,
-    uint32_t role, const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirCOutput *, XrLirCDiagnostic *);
 /* Build-time export for a definition already selected by the caller's
  * module authority. The borrowed symbol supplies only C linkage and has the
  * xray_stdlib_ prefix. The closed scalar call graph keeps its typed parameters

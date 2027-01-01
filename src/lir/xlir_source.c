@@ -63,11 +63,6 @@ static uint32_t source_find_test(const XrXirArtifact *checked, const char *name)
     return selected;
 }
 
-typedef struct SourceTestSelection {
-    uint32_t source_function;
-    uint32_t closed_function;
-} SourceTestSelection;
-
 static XrXirStatus source_map_function(const XrXirSpecializationMapView *map, uint32_t source,
     uint32_t *output) {
     if (source >= map->function_count || (!map->identity && !map->functions))
@@ -82,30 +77,24 @@ static XrXirStatus source_map_function(const XrXirSpecializationMapView *map, ui
     return XR_XIR_OK;
 }
 
-static XrXirStatus source_receive_test(void *context, const XrXirSpecializationMapView *map) {
-    SourceTestSelection *selection = context;
-    return source_map_function(map, selection->source_function, &selection->closed_function);
-}
-
 static bool source_root_role(const XrXirDeclarations *declarations, uint32_t function) {
     const XrXirFunctionIdentity *identity = &declarations->functions[function];
     return identity->module == declarations->root_module &&
         identity->test_role != XR_XIR_TEST_ROLE_NONE;
 }
 
-static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileResources *resources,
-    const XrFingerprint *source_sha256) {
+static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileResources *resources) {
     const XrXirModule *module = xr_xir_compile_artifact_module(checked);
     if (!module || !module->declarations || !module->declarations->functions) return NULL;
     const XrXirDeclarations *declarations = module->declarations;
     uint32_t count = 0;
     size_t size = sizeof(XrLirTestPlan);
-    size_t row_size = sizeof(XrLirTestBinding) + (source_sha256 ? sizeof(XrLirTestCatalogEntry) : 0);
     for (uint32_t f = 0; f < module->function_count; ++f) {
         if (!source_root_role(declarations, f)) continue;
         size_t length = module->functions[f].name_length;
-        if (SIZE_MAX - size < row_size || SIZE_MAX - size - row_size <= length) return NULL;
-        size += row_size + length + 1;
+        if (SIZE_MAX - size < sizeof(XrLirTestBinding) ||
+            SIZE_MAX - size - sizeof(XrLirTestBinding) <= length) return NULL;
+        size += sizeof(XrLirTestBinding) + length + 1;
         ++count;
     }
     XrLirTestPlan *plan = NULL;
@@ -113,11 +102,6 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
         return NULL;
     *plan = (XrLirTestPlan){.role_count = count, .roles = (void *)(plan + 1)};
     char *name = (char *)(plan->roles + count);
-    if (source_sha256) {
-        plan->catalog = (void *)name;
-        plan->source_sha256 = *source_sha256;
-        name = (char *)(plan->catalog + count);
-    }
     uint32_t row = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         if (!source_root_role(declarations, f)) continue;
@@ -129,9 +113,6 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
         plan->roles[row] = (XrLirTestBinding){.role = (XrXirTestRole)identity->test_role, .function = f,
             .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds,
             .panic_code = identity->test_panic_code};
-        if (plan->catalog) plan->catalog[row] = (XrLirTestCatalogEntry){.closed_function = UINT32_MAX,
-            .timeout_milliseconds = plan->roles[row].timeout_milliseconds,
-            .panic_code = plan->roles[row].panic_code};
         ++row;
         name += length + 1;
     }
@@ -161,7 +142,6 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
         role->synchronous = role->role != XR_XIR_TEST_ROLE_SKIP &&
             xr_xir_compile_specialization_control(map->closed, role->function, &control) == XR_XIR_OK &&
             !control.may_suspend;
-        if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
     return XR_XIR_OK;
 }
@@ -348,10 +328,11 @@ static void source_report_refusal(const char *entry, const XrXirArtifact *closed
 }
 #endif
 
-static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
+/* Compile a program into OUTPUT, or the tests that SELECTION names into PLAN_OUTPUT. */
+static XrLirSourceStatus source_compile(const XrLirSourceRequest *request,
     const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
-    XrLirLowered *output, XrLirTestPlan **plan_output, const XrLirTestSelection *filter,
-    bool catalog, XrLirSuspendReport *report, XrLirSourceFailure *failure) {
+    XrLirLowered *output, XrLirTestPlan **plan_output, XrLirTestSelection selection,
+    XrLirSuspendReport *report, XrLirSourceFailure *failure) {
     if (!request || !request->resources || !request->entry_path || !request->entry_path[0] ||
         (plan_output ? *plan_output != NULL :
             !output || output->module || output->entry.module || output->entry.id) || !failure ||
@@ -383,50 +364,31 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         .context = &context, .stdlib_path = request->stdlib_path, .lockfile = request->lockfile,
         .linkage_kind = XR_XIR_PROGRAM, .target = request->target};
     status = XR_LIR_SOURCE_CHECK_FAILED;
-    XrFingerprint source_sha256;
-    XrXirStatus checked = catalog
-        ? xr_xir_compile_source_check_entry_sha256(&input, &source, &failure->source,
-            &failure->source_failure, &source_sha256)
-        : xr_xir_compile_source_project_file(&input, package,
+    if (xr_xir_compile_source_project_file(&input, package,
             report && report->listener.waits ? &report->listener : NULL, &source, &failure->source,
-            &failure->source_failure);
-    if (checked != XR_XIR_OK)
+            &failure->source_failure) != XR_XIR_OK)
         goto cleanup;
 
-    SourceTestSelection test = {UINT32_MAX, UINT32_MAX};
-    if (test_name) {
-        status = XR_LIR_SOURCE_TEST_SELECTION_FAILED;
-        test.source_function = source_find_test(source.checked, test_name);
-        if (test.source_function == UINT32_MAX) goto cleanup;
-    }
     if (plan_output) {
         status = XR_LIR_SOURCE_PREPARATION_FAILED;
-        plan = source_test_plan(source.checked, request->resources, catalog ? &source_sha256 : NULL);
+        plan = source_test_plan(source.checked, request->resources);
         if (!plan) goto cleanup;
-        if (filter) {
-            active_count = source_select_roles(plan, source.checked, *filter);
-            if (!active_count) {
-                status = filter->panic_name ? XR_LIR_SOURCE_TEST_SELECTION_FAILED : XR_LIR_SOURCE_OK;
-                goto cleanup;
-            }
-            if (xr_compile_resources_calloc(request->resources, active_count, sizeof(*active),
-                    (void **)&active) != XR_COMPILE_RESOURCE_OK) goto cleanup;
+        active_count = source_select_roles(plan, source.checked, selection);
+        if (!active_count) {
+            status = selection.panic_name ? XR_LIR_SOURCE_TEST_SELECTION_FAILED : XR_LIR_SOURCE_OK;
+            goto cleanup;
         }
-        if (catalog || filter) {
-            for (uint32_t i = 0; i < plan->role_count; ++i) {
-                XrLirTestBinding *role = &plan->roles[i];
-                role->automatic_deadline = role->function != UINT32_MAX &&
-                    role->role == XR_XIR_TEST_ROLE_TEST && role->timeout_milliseconds != 0;
-            }
+        if (xr_compile_resources_calloc(request->resources, active_count, sizeof(*active),
+                (void **)&active) != XR_COMPILE_RESOURCE_OK) goto cleanup;
+        for (uint32_t i = 0; i < plan->role_count; ++i) {
+            XrLirTestBinding *role = &plan->roles[i];
+            role->automatic_deadline = role->function != UINT32_MAX &&
+                role->role == XR_XIR_TEST_ROLE_TEST && role->timeout_milliseconds != 0;
         }
     }
     status = XR_LIR_SOURCE_SPECIALIZATION_FAILED;
     XrXirDiagnostic specialization = {0};
-    if (test_name) {
-        XrXirSpecializationReceiver receiver = {&test, source_receive_test};
-        failure->specialization_status = xr_xir_compile_specialize_receive(source.checked, &receiver,
-            &closed, &specialization, NULL);
-    } else if (plan) {
+    if (plan) {
         XrXirSpecializationReceiver receiver = {plan, source_receive_test_plan};
         failure->specialization_status = xr_xir_compile_specialize_receive(source.checked, &receiver,
             &closed, &specialization, NULL);
@@ -440,15 +402,9 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     status = XR_LIR_SOURCE_LOWER_FAILED;
     XrLirLowerRequest lower_request = {closed, source.snapshot, request->overflow_checks, request->inline_calls};
     XrLirStatus lower_status;
-    if (active)
+    if (plan) {
         lower_status = source_lower_selected(&lower_request, plan, active, active_count, &lowered, &failure->lower);
-    else if (plan)
-        lower_status = xr_lir_lower_test_plan_checked(&lower_request, plan->roles, plan->role_count,
-            &lowered, &failure->lower);
-    else if (test_name)
-        lower_status = xr_lir_lower_test_checked(&lower_request, test.closed_function, &lowered, &failure->lower);
-    else
-    {
+    } else {
         XrLirLibraryEntry entry = {0};
         /* The archive was compiled without checks. */
         entry.symbol = source_library_entry(&source, closed, request->overflow_checks ? NULL : archive, &entry.function);
@@ -486,51 +442,17 @@ cleanup:
     return status;
 }
 
-XR_FUNC XrLirSourceStatus xr_lir_compile_source(const XrLirSourceRequest *request,
-    XrLirLowered *output, XrLirSourceFailure *failure) {
-    return xr_lir_compile_source_with_archive(request, NULL, output, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRequest *request,
-    const XrXirBuiltinStdlibModule *archive, XrLirLowered *output, XrLirSourceFailure *failure) {
-    return source_compile(request, NULL, archive, NULL, output, NULL, NULL, false, NULL, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *request,
-    const XrXirBuiltinStdlibModule *archive, XrLirSuspendReport *report,
-    XrLirLowered *output, XrLirSourceFailure *failure) {
-    return xr_lir_compile_project_source(request, archive, NULL, report, output, failure);
-}
-
 XR_FUNC XrLirSourceStatus xr_lir_compile_project_source(const XrLirSourceRequest *request,
     const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
     XrLirSuspendReport *report, XrLirLowered *output, XrLirSourceFailure *failure) {
-    return source_compile(request, NULL, archive, package, output, NULL, NULL, false, report, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
-    const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure) {
-    if (!test_name || !test_name[0]) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, test_name, NULL, NULL, output, NULL, NULL, false, NULL, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *request,
-    XrLirTestPlan **output, XrLirSourceFailure *failure) {
-    if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, NULL, NULL, NULL, NULL, output, NULL, false, NULL, failure);
+    return source_compile(request, archive, package, output, NULL, (XrLirTestSelection){0}, report, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *request,
     XrLirTestSelection selection, XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output || (selection.panic_name && (selection.substring || !*selection.panic_name)))
         return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_catalog(const XrLirSourceRequest *request,
-    XrLirTestPlan **output, XrLirSourceFailure *failure) {
-    if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, NULL, NULL, NULL, NULL, output, NULL, true, NULL, failure);
+    return source_compile(request, NULL, NULL, NULL, output, selection, NULL, failure);
 }
 
 XR_FUNC void xr_lir_test_plan_free(XrLirTestPlan *plan) {

@@ -11,6 +11,7 @@
 #include "lir/xlir_verify.h"
 #include "lir_slice_state_read_fixture.h"
 #include "lir_view_end.h"
+#include "lir_module_fixture.h"
 static XrLirValue slice_role(CArrayFixture *c, XrLirBlock block, XrLirSliceOperation role,
     XrLirType result, const XrLirValue *args, uint32_t count) {
     uint32_t id = 0;
@@ -32,7 +33,7 @@ static void slice_write(CArrayFixture *c, XrLirBlock block, XrLirValue binding, 
 }
 static XrLirModule *slice_fixture(XrLirType element, uint32_t invalid) {
     CArrayFixture c = {.element=element}; OK(xr_lir_module_create(NULL, &c.module));
-    OK(xr_lir_slice_catalog_install(c.module)); XrLirType slice = 0;
+    OK(xr_lir_slice_library_catalog_install(c.module, 0)); XrLirType slice = 0;
     OK(xr_lir_slice_type(c.module, element, &slice));
     XrLirType parameter = XR_LIR_ARRAY_CELL; XrLirFunction fn = {0};
     XrLirFunctionSpec signature = {.name="slice",.name_length=5,.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64};
@@ -66,7 +67,7 @@ static XrLirModule *slice_fixture(XrLirType element, uint32_t invalid) {
 }
 static void slice_conditional_cleanup(XrLirType element, bool malformed) {
     CArrayFixture c = {.element=element}; OK(xr_lir_module_create(NULL, &c.module));
-    OK(xr_lir_slice_catalog_install(c.module)); XrLirType slice = 0;
+    OK(xr_lir_slice_library_catalog_install(c.module, 0)); XrLirType slice = 0;
     OK(xr_lir_slice_type(c.module, element, &slice)); XrLirFunction fn = {0};
     XrLirType parameter = XR_LIR_ARRAY_CELL;
     XrLirFunctionSpec signature = {.name="cleanup",.name_length=7,.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64};
@@ -125,7 +126,7 @@ static void slice_state_read_cases(XrLirType element, bool mutable) {
         {XR_LIR_I64,0,0},{element,0,0}};
     XrLirValueLayouts *set = NULL; HOME(xr_lir_value_layouts_create(c.module,roots,4,billing,&set));
     XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
     XrLirValueHomesRequest request = {c.module,c.root,set,plan}; XrLirValueHomes *homes = NULL;
     XrLirValueLayoutStatus status = xr_lir_value_homes_create(&request,&homes);
     if (status != XR_LIR_VALUE_LAYOUT_OK)
@@ -180,7 +181,7 @@ static void slice_homes(void) {
         }
         CHECK(slice); XrLirValueLayoutKey roots[] = {{XR_LIR_ARRAY,elements[family],0},{slice,0,0},{XR_LIR_I64,0,0}};
         XrLirValueLayouts *set = NULL; HOME(xr_lir_value_layouts_create(module, roots, 3, billing, &set));
-        XrLirOwnershipPlan *plan = NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=module}, &plan, NULL));
+        XrLirOwnershipPlan *plan = NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=module}, &plan, NULL));
         XrLirValueHomesRequest request = {module,{module,1},set,plan}; XrLirValueHomes *homes = NULL;
         attempts = 0; HOME(xr_lir_value_homes_create(&request, &homes)); size_t allocations = attempts;
         CHECK(homes && homes->workspace_count == 4 && homes->frame.slot_count == 8 && homes->transfer_count == 2);

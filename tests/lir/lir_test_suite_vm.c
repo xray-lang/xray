@@ -19,10 +19,9 @@
 
 _Static_assert(XR_XIR_TEST_ROLE_TEST == (XrXirTestRole)SUITE_TEST &&
     XR_XIR_TEST_ROLE_SKIP == (XrXirTestRole)SUITE_SKIP, "suite report preserves Source roles");
-_Static_assert(XR_FINGERPRINT_BYTES == SUITE_DIGEST_SIZE, "suite report carries the full source digest");
 
 static bool catalog_roots(const XrLirTestPlan *plan, SuiteRow *rows, XrLirFunction *roots, uint32_t count,
-    const XrLirTestCatalogView *metadata, uint32_t *actions) {
+    uint32_t *actions) {
     for (uint32_t i = 0; i < count; ++i) {
         XrLirTestPlanRole role;
         if (xr_lir_test_plan_role_at(plan, i, &role) != XR_LIR_OK) return false;
@@ -34,8 +33,7 @@ static bool catalog_roots(const XrLirTestPlan *plan, SuiteRow *rows, XrLirFuncti
         } else if (role.role != XR_XIR_TEST_ROLE_SKIP || role.function.id) {
             return false;
         }
-        rows[i] = (SuiteRow){role.name, metadata->entries[i].closed_function, (uint32_t)role.role,
-            metadata->entries[i].timeout_milliseconds, action};
+        rows[i] = (SuiteRow){role.name, (uint32_t)role.role, role.timeout_milliseconds, action};
     }
     return true;
 }
@@ -53,14 +51,11 @@ static bool write_metadata(FILE *output, const SuiteCatalog *catalog) {
     for (uint32_t i = 0; i < catalog->count; ++i) {
         const SuiteRow *row = &catalog->rows[i];
         if (fputs("    {", output) < 0 || !write_c_string(output, row->name)) return false;
-        if (fprintf(output, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "), "
-                "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")},\n",
-                row->function, row->role, row->timeout, row->action) < 0) return false;
+        if (fprintf(output, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")},\n",
+                row->role, row->timeout, row->action) < 0) return false;
     }
-    if (fputs("};\nconst SuiteCatalog xrl_suite_catalog = {{", output) < 0) return false;
-    for (size_t i = 0; i < SUITE_DIGEST_SIZE; ++i)
-        if (fprintf(output, "0x%02x,", (unsigned)catalog->source_sha256[i]) < 0) return false;
-    return fprintf(output, "}, xrl_suite_rows, UINT32_C(%" PRIu32 "), ", catalog->count) >= 0 &&
+    return fprintf(output, "};\nconst SuiteCatalog xrl_suite_catalog = {xrl_suite_rows, UINT32_C(%" PRIu32 "), ",
+            catalog->count) >= 0 &&
         write_c_string(output, catalog->source) && fputs("};\n", output) >= 0;
 }
 
@@ -133,7 +128,7 @@ int main(int argc, char **argv) {
     memcpy(path + root_length + 1, source, source_length + 1);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, argv[1]};
     XrLirSourceRequest request = {resources, path, argv[2], false, &authority, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
-    if (xr_lir_compile_test_catalog(&request, &plan, &failure) != XR_LIR_SOURCE_OK) {
+    if (xr_lir_compile_test_plan_selected(&request, (XrLirTestSelection){0}, &plan, &failure) != XR_LIR_SOURCE_OK) {
         const char *message = failure.stage == XR_LIR_SOURCE_LOWER_FAILED ?
             failure.lower.diagnostic.message : failure.source.message;
         fprintf(stderr, "%s: suite compilation failed at stage %u: %s\n",
@@ -141,17 +136,15 @@ int main(int argc, char **argv) {
         goto done;
     }
 
-    XrLirTestCatalogView metadata;
-    if (!xr_lir_test_plan_catalog(plan, &metadata) || !metadata.count ||
-        xr_compile_resources_calloc(resources, metadata.count, sizeof(*rows), (void **)&rows) !=
-            XR_COMPILE_RESOURCE_OK ||
-        xr_compile_resources_calloc(resources, metadata.count, sizeof(*roots), (void **)&roots) !=
-            XR_COMPILE_RESOURCE_OK) goto done;
+    const uint32_t count = xr_lir_test_plan_role_count(plan);
+    if (count &&
+        (xr_compile_resources_calloc(resources, count, sizeof(*rows), (void **)&rows) != XR_COMPILE_RESOURCE_OK ||
+         xr_compile_resources_calloc(resources, count, sizeof(*roots), (void **)&roots) != XR_COMPILE_RESOURCE_OK))
+        goto done;
 
     uint32_t actions = 0;
-    SuiteCatalog catalog = {.rows = rows, .count = metadata.count, .source = source};
-    memcpy(catalog.source_sha256, metadata.source_sha256.bytes, sizeof(catalog.source_sha256));
-    if (!catalog_roots(plan, rows, roots, metadata.count, &metadata, &actions) ||
+    const SuiteCatalog catalog = {.rows = rows, .count = count, .source = source};
+    if (!catalog_roots(plan, rows, roots, count, &actions) ||
         !suite_catalog_valid(&catalog, actions)) {
         fputs("suite requires a runnable root catalog of test and skip rows\n", stderr);
         goto done;

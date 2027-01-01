@@ -92,7 +92,7 @@ static XrRbcProgram *compile_parser(unsigned parser) {
     XrLirSourceFailure failure = {0};
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
-    const XrLirSourceStatus status = xr_lir_compile_source(&request, &lowered, &failure);
+    const XrLirSourceStatus status = xr_lir_compile_project_source(&request, NULL, NULL, NULL, &lowered, &failure);
     if (status != XR_LIR_SOURCE_OK) {
         fprintf(stderr, "%s", source);
         fprintf(stderr, "%d:%d: %s\n", failure.source.line, failure.source.column,

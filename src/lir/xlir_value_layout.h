@@ -58,8 +58,6 @@ XR_FUNC size_t xr_lir_value_layouts_count(const XrLirValueLayouts *);
  * rejection; a numeric key does not authorize reuse with a rebuilt module. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_at(const XrLirValueLayouts *, size_t,
     XrLirValueLayoutKey *, const XrtValuePlan **);
-XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_get(const XrLirValueLayouts *,
-    XrLirValueLayoutKey, const XrtValuePlan **);
 /* What a `ref` formal names, or invalid for a formal that takes a value. */
 XR_FUNC XrLirType xr_lir_lent_payload(const XrLirModule *, XrLirType);
 /* The same primary row supplies its one-based image id in constant time. Both

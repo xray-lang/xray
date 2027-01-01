@@ -11,7 +11,7 @@
 #include "lir/xlir_state.h"
 #include "lir/xlir_cell.h"
 #include "lir/xlir_value_image.h"
-#include "lir/xlir_rebuild.h"
+#include "lir/xlir_rebuild_internal.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_owner_elide.h"
@@ -21,6 +21,7 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "base/xmalloc.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -216,7 +217,7 @@ static XrLirModule *roles_fixture(XrLirType element,bool map) {
     if (map) {
         OK(xr_lir_module_create(NULL,&c.module)); OK(xr_lir_map_catalog_install(c.module,false,false,false,false,false));
         OK(xr_lir_nullable_type(c.module,XR_LIR_I64,&optional));
-    } else OK(xr_lir_array_module_create(NULL,&c.module));
+    } else OK(lir_array_module(&c.module));
     XrLirType value_type=map ? XR_LIR_MAP_STRING_I64 : XR_LIR_ARRAY;
     XrLirType parameters[]={map ? XR_LIR_MAP_STRING_I64_CELL : XR_LIR_ARRAY_CELL,
         map ? XR_LIR_MAP_STRING_I64_REF : XR_LIR_ARRAY_REF};
@@ -269,7 +270,7 @@ static XrLirModule *roles_fixture(XrLirType element,bool map) {
 }
 
 static XrLirModule *loop_fixture(void) {
-    CArrayFixture c={.element=XR_LIR_I64}; OK(xr_lir_array_module_create(NULL,&c.module));
+    CArrayFixture c={.element=XR_LIR_I64}; OK(lir_array_module(&c.module));
     XrLirFunction function={0}; XrLirFunctionSpec spec={.name="loop",.name_length=4,.result=XR_LIR_UNIT};
     OK(xr_lir_declare_function(c.module,&spec,&function)); OK(xr_lir_define_function(c.module,function));
     XrLirBlock entry={0},body={0},exit={0};
@@ -341,7 +342,7 @@ static void borrowed_map_copies(void) {
         MANAGED(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
         XrLirValueLayoutKey roots[]={{XR_LIR_MAP_STRING_I64,0,0},{XR_LIR_I64,0,0}};
         XrLirValueLayouts *set=NULL; HOME(xr_lir_value_layouts_create(module,roots,2,billing,&set));
-        XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
+        XrLirOwnershipPlan *plan=NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
         XrLirValueHomes *homes=NULL; XrLirValueHomesRequest request={module,{module,1},set,plan};
         attempts=0; HOME(xr_lir_value_homes_create(&request,&homes)); size_t sites=attempts;
         uint32_t incoming=writes ? 3u : 1u;
@@ -502,7 +503,7 @@ static void project(XrLirModule *module,bool faults) {
     const XrtValuePlan *string_plan=NULL; uint32_t string_type=0;
     HOME(xr_lir_value_layouts_lookup(set,(XrLirValueLayoutKey){XR_LIR_STRING,0,0},&string_plan,&string_type));
     HOME(xr_lir_value_layouts_ownership(set,&facts,&count));
-    XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module,facts,count},&plan,NULL));
+    XrLirOwnershipPlan *plan=NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){module,facts,count},&plan,NULL));
     size_t functions=xr_lir_function_count(module); CHECK(functions<=8); XrLirValueHomes *homes[8]={0};
     size_t owned_blocks[8]={0},owned_bytes[8]={0};
     XrtValueKind local_kinds[8][8]={{0}};
@@ -559,7 +560,7 @@ static void string_borrow_only(XrLirType type) {
     XrLirValue parameter={0}; OK(xr_lir_function_parameter(module,function,0,&parameter));
     CArrayFixture fixture={.module=module}; ca_return(&fixture,block,(XrLirValue){0}); OK(xr_lir_module_finish(module,NULL));
     CHECK(xr_lir_string_binding(module,parameter) && !xr_lir_string_binding(NULL,parameter));
-    XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
+    XrLirOwnershipPlan *plan=NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
     XrtBillingOwner *billing=NULL; MANAGED(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
     XrLirValueLayoutKey root={XR_LIR_UNIT,0,0}; XrLirValueLayouts *missing=NULL;
     HOME(xr_lir_value_layouts_create(module,&root,1,billing,&missing));
@@ -577,7 +578,7 @@ static void string_borrow_only(XrLirType type) {
 }
 static void string_projections(void) {
     string_borrow_only(XR_LIR_STRING_CELL); string_borrow_only(XR_LIR_STRING_REF);
-    XrLirStatus (*transforms[])(const XrLirModule *,XrLirModule **)={xr_lir_rebuild,xr_lir_inline,xr_lir_sccp,xr_lir_owner_elide};
+    XrLirStatus (*transforms[])(const XrLirModule *,XrLirModule **)={lir_module_copy,xr_lir_inline,xr_lir_sccp,xr_lir_owner_elide};
     XrLirModule *module=string_roles_fixture(false),*copies[4]={0};
     for (size_t i=0;i<4;++i) OK(transforms[i](module,&copies[i]));
     project(module,true);
@@ -607,7 +608,7 @@ static void callable_projection(bool owned) {
     const XrtValueImage *raw=xr_lir_value_image_view(image);
     CHECK(raw->types[environment_id-1].kind==XRT_VALUE_ENVIRONMENT && raw->types[environment_id-1].entry_signature==signature_id);
     XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=module},&plan,NULL));
     XrLirValueHomes *homes[3]={0}; size_t owners=0,borrows=0,releases=0,returns=0;
     for (uint32_t f=0;f<3;++f) {
         HOME(xr_lir_value_homes_create(&(XrLirValueHomesRequest){module,{module,f+1},layouts,plan},&homes[f]));
@@ -756,14 +757,15 @@ static void callable_targets_and_join(unsigned shape) {
     HOME(xr_lir_value_layouts_lookup(layouts,keys[2],&second,&second_id));
     HOME(xr_lir_value_layouts_lookup(layouts,keys[3],&duplicate,&id));
     CHECK(first!=second && first_id!=second_id && duplicate==first && id==first_id);
-    CHECK(xr_lir_value_layouts_get(layouts,(XrLirValueLayoutKey){XR_LIR_I64,0,1},&duplicate)==XR_LIR_VALUE_LAYOUT_ARGUMENT && duplicate==first);
+    uint32_t duplicate_id;
+    CHECK(xr_lir_value_layouts_lookup(layouts,(XrLirValueLayoutKey){XR_LIR_I64,0,1},&duplicate,&duplicate_id)==XR_LIR_VALUE_LAYOUT_ARGUMENT && duplicate==first);
     XrLirValueImage *image=NULL; HOME(xr_lir_value_image_create(layouts,billing,&image));
     const XrtValueImage *raw=xr_lir_value_image_view(image);
     CHECK(raw->types[first_id-1].entry_ordinal==1 && raw->types[second_id-1].entry_ordinal==2 &&
         raw->types[first_id-1].entry_signature==raw->types[second_id-1].entry_signature);
-    XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
+    XrLirOwnershipPlan *plan=NULL; OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
     size_t received=0,moved=0;
-    for (uint32_t n=0;n<xr_lir_ownership_fact_count(plan);++n) {
+    for (uint32_t n=0;n<lir_ownership_fact_count(plan);++n) {
         XrLirOwnershipFact fact; OK(xr_lir_ownership_fact_at(plan,n,&fact));
         received+=fact.kind==XR_LIR_OWNERSHIP_BLOCK_OWNER;
         if (fact.kind!=XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER) continue;
@@ -872,7 +874,7 @@ static void string_forwarding_routes(uint32_t blocks, bool side_entry) {
     XrLirValueLayoutKey roots[]={{XR_LIR_UNIT,0,0},{XR_LIR_I1,0,0},{XR_LIR_I64,0,0},{XR_LIR_STRING,0,0}};
     XrLirValueLayouts *layouts=NULL; HOME(xr_lir_value_layouts_create(c.module,roots,4,billing,&layouts));
     XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){.module=c.module},&plan,NULL));
     XrLirValueHomesRequest request={c.module,f,layouts,plan};
     XrLirValueHomes *homes=NULL;
     size_t baseline=live, bytes=home_live_bytes(); attempts=0;

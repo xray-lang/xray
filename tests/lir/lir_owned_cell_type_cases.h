@@ -2,9 +2,8 @@
 #include "lir/xlir_cell.h"
 
 static void owned_cell_type_receivers(void) {
-    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    XrLirModule *source = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &source));
-    OK(xr_lir_module_create(NULL, &target));
     OK(xr_lir_module_create(NULL, &copy));
     XrLirType callback = 0;
     XrLirCallableType signature = {.result=XR_LIR_I64};
@@ -20,13 +19,6 @@ static void owned_cell_type_receivers(void) {
         CHECK(duplicate == cells[n]);
         for (unsigned p = 0; p < n; ++p) CHECK(cells[p] != cells[n]);
     }
-    XrLirType distraction = 0;
-    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 3, &distraction));
-    XrLirType imported = 0;
-    OK(xr_lir_import_type(target, source, cells[2], &imported));
-    XrLirCellType received = {0};
-    OK(xr_lir_cell_type_view(target, imported, &received));
-    CHECK(received.payload != callback && received.array_element == 0);
     XrLirFunction root = test_function(source, "root", NULL, 0, XR_LIR_UNIT);
     XrLirBlock entry = test_block(source, root, NULL, 0);
     OK(xr_lir_set_entry(source, root, entry));
@@ -34,10 +26,9 @@ static void owned_cell_type_receivers(void) {
     OK(xr_lir_module_finish(source, NULL));
     OK(xr_lir_copy_types(copy, source));
     XrLirModule *rebuilt = NULL;
-    OK(xr_lir_rebuild(source, &rebuilt));
+    OK(xr_lir_internal_copy(source, &rebuilt, NULL));
     xr_lir_module_destroy(source);
-    OK(xr_lir_callable_type_view(target, received.payload, &signature));
-    CHECK(signature.result == XR_LIR_I64 && signature.parameter_count == 0);
+    XrLirCellType received = {0};
     for (unsigned n = 0; n < sizeof(cells) / sizeof(*cells); ++n) {
         OK(xr_lir_cell_type_view(copy, cells[n], &received));
         CHECK(received.payload == shapes[n].payload && received.array_element == shapes[n].array_element);
@@ -52,7 +43,6 @@ static void owned_cell_type_receivers(void) {
     OK(xr_lir_verify(rebuilt, NULL));
     xr_lir_module_destroy(rebuilt);
     xr_lir_module_destroy(copy);
-    xr_lir_module_destroy(target);
 }
 
 static void owned_cell_type_rejections(void) {

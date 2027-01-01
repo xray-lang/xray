@@ -7,9 +7,8 @@
  * lir_callable_type_cases.h - Exact signature identity and owner retirement
  */
 static void callable_type_owners(void) {
-    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    XrLirModule *source = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &source));
-    OK(xr_lir_module_create(NULL, &target));
     OK(xr_lir_module_create(NULL, &copy));
     XrLirCallableParameter parameter = {.type=XR_LIR_I64, .mode=XR_PARAM_READ};
     XrLirCallableType shape = {.parameters=&parameter, .parameter_count=1, .result=XR_LIR_I64};
@@ -65,16 +64,6 @@ static void callable_type_owners(void) {
     XrLirCallableType view = {0};
     OK(xr_lir_callable_type_view(source, ordinary, &view));
     CHECK(view.parameters[0].type == XR_LIR_I64 && !view.parameters[0].escaping);
-    XrLirType different = 0;
-    shape.result = XR_LIR_U64;
-    OK(xr_lir_callable_type(target, &shape, &different));
-    CHECK(different == ordinary);
-    XrLirType imported = 0;
-    OK(xr_lir_import_type(target, source, nested, &imported));
-    CHECK(imported != different);
-    OK(xr_lir_callable_type_view(target, imported, &view));
-    XrLirType received_parameter = view.parameters[0].type, received_result = view.result;
-    CHECK(view.parameters[0].escaping);
     XrLirFunction f = test_function(source, "entry", NULL, 0, XR_LIR_UNIT);
     XrLirBlock block = test_block(source, f, NULL, 0);
     OK(xr_lir_set_entry(source, f, block));
@@ -86,7 +75,7 @@ static void callable_type_owners(void) {
     OK(xr_lir_module_finish(source, NULL));
     OK(xr_lir_copy_types(copy, source));
     XrLirModule *rebuilt = NULL, *inlined = NULL, *propagated = NULL;
-    OK(xr_lir_rebuild(source, &rebuilt));
+    OK(xr_lir_internal_copy(source, &rebuilt, NULL));
     OK(xr_lir_inline(source, &inlined));
     OK(xr_lir_sccp(source, &propagated));
     xr_lir_module_destroy(source);
@@ -97,17 +86,15 @@ static void callable_type_owners(void) {
         CHECK(view.parameters[0].type == ordinary && view.result == restricted);
         xr_lir_module_destroy(transforms[i]);
     }
-    OK(xr_lir_callable_type_view(target, received_parameter, &view));
-    CHECK(view.parameters[0].type == XR_LIR_I64 && !view.flags);
-    OK(xr_lir_callable_type_view(target, received_result, &view));
-    CHECK(view.flags == XR_LIR_CALLABLE_SENDABLE);
     OK(xr_lir_callable_type_view(copy, nested, &view));
     CHECK(view.parameters[0].type == ordinary && view.result == restricted);
     XrLirTypeLayout layout = {.size=123};
     CHECK(xr_lir_type_layout(copy, nested, &layout) == XR_LIR_UNSUPPORTED && layout.size == 123);
-    xr_lir_module_destroy(target);
+    CHECK(view.parameters[0].escaping);
     OK(xr_lir_callable_type_view(copy, ordinary, &view));
-    CHECK(view.parameters[0].type == XR_LIR_I64);
+    CHECK(view.parameters[0].type == XR_LIR_I64 && !view.flags);
+    OK(xr_lir_callable_type_view(copy, restricted, &view));
+    CHECK(view.flags == XR_LIR_CALLABLE_SENDABLE);
     xr_lir_module_destroy(copy);
 }
 
@@ -121,9 +108,8 @@ static XrLirType callable_fieldless_error(XrLirModule *m, const char *name) {
 }
 
 static void throwing_callable_type_identity(void) {
-    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    XrLirModule *source = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &source));
-    OK(xr_lir_module_create(NULL, &target));
     OK(xr_lir_module_create(NULL, &copy));
     XrLirType parse_error = callable_fieldless_error(source, "ParseError");
     XrLirType other_error = callable_fieldless_error(source, "OtherError");
@@ -150,11 +136,6 @@ static void throwing_callable_type_identity(void) {
     OK(xr_lir_callable_type(source, &signature, &plain));
     CHECK(!xr_lir_callable_accepts(source, reader, plain) && !xr_lir_callable_accepts(source, plain, reader));
 
-    /* Put a different, same-shaped Error at the source's ordinal in the receiver. */
-    XrLirType unrelated = callable_fieldless_error(target, "UnrelatedError");
-    CHECK(unrelated == parse_error);
-    XrLirType imported = 0;
-    OK(xr_lir_import_type(target, source, quiet, &imported));
     XrLirFunction f = test_function(source, "entry", NULL, 0, XR_LIR_UNIT);
     XrLirBlock body = test_block(source, f, NULL, 0);
     OK(xr_lir_set_entry(source, f, body));
@@ -165,16 +146,15 @@ static void throwing_callable_type_identity(void) {
 
     OK(xr_lir_callable_type_view(copy, reader, &signature));
     CHECK(signature.throws && signature.result == item && signature.error_type == parse_error);
-    OK(xr_lir_callable_type_view(target, imported, &signature));
-    CHECK(signature.throws && signature.error_type != unrelated && signature.parameters[0].type == XR_LIR_STRING);
+    OK(xr_lir_callable_type_view(copy, quiet, &signature));
+    CHECK(signature.throws && signature.parameters[0].type == XR_LIR_STRING);
     XrLirRecordIdentity identity = {0};
-    CHECK(xr_lir_error_sum_identity(target, signature.error_type, &identity));
+    CHECK(xr_lir_error_sum_identity(copy, signature.error_type, &identity));
     CHECK(identity.name_length == 10 && !memcmp(identity.name, "ParseError", 10));
-    CHECK(xr_lir_record_identity(target, signature.result, &identity) == XR_LIR_OK);
+    CHECK(xr_lir_record_identity(copy, signature.result, &identity) == XR_LIR_OK);
     CHECK(identity.name_length == 4 && !memcmp(identity.name, "Item", 4));
-    CHECK(xr_lir_internal_type_valid(target, imported, false));
+    CHECK(xr_lir_internal_type_valid(copy, quiet, false));
     xr_lir_module_destroy(copy);
-    xr_lir_module_destroy(target);
 }
 
 /* A signature names one error, with or without fields, or a union of them. */
@@ -311,7 +291,7 @@ static void callable_parameter_contracts(void) {
         data->callable_parameter_count = 2;
     }
     XrLirModule *copies[3] = {0};
-    OK(xr_lir_rebuild(module, &copies[0]));
+    OK(xr_lir_internal_copy(module, &copies[0], NULL));
     OK(xr_lir_inline(module, &copies[1]));
     OK(xr_lir_sccp(module, &copies[2]));
     for (unsigned i = 0; i < 3; ++i) CHECK(copies[i]->functions[0].callable_parameters != owned);

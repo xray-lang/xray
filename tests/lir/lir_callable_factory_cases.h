@@ -73,7 +73,7 @@ static void callable_owner_verification(void) {
         CHECK(status == (valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         if (valid) {
             XrLirModule *rebuilt = NULL, *inlined = NULL, *folded = NULL;
-            OK(xr_lir_rebuild(module, &rebuilt));
+            OK(xr_lir_internal_copy(module, &rebuilt, NULL));
             OK(xr_lir_inline(rebuilt, &inlined));
             OK(xr_lir_sccp(inlined, &folded));
             OK(xr_lir_verify(folded, NULL));

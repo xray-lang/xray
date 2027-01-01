@@ -529,20 +529,9 @@ XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipReques
     const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     return lir_plan_receive(request, functions, function_count, output, d);
 }
-XR_FUNC XrLirStatus xr_lir_ownership_plan_create(const XrLirOwnershipRequest *request,
-    XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
-    if (d) memset(d,0,sizeof(*d));
-    if (!request || !output || *output || !xr_lir_module_is_readable(request->module))
-        return lir_status_error(d,XR_LIR_INVALID_ARGUMENT,"invalid ownership plan request");
-    XrLirStatus status = lir_verify(request->module,d,NULL);
-    return status == XR_LIR_OK ? lir_plan_receive(request,NULL,0,output,d) : status;
-}
 
 XR_FUNC uint32_t xr_lir_ownership_function_count(const XrLirOwnershipPlan *plan) {
     return plan ? plan->function_count : 0;
-}
-XR_FUNC uint32_t xr_lir_ownership_fact_count(const XrLirOwnershipPlan *plan) {
-    return plan ? plan->fact_count : 0;
 }
 XR_FUNC XrLirStatus xr_lir_ownership_function_at(const XrLirOwnershipPlan *plan,
     uint32_t function, XrLirOwnershipFunction *out) {

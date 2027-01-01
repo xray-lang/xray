@@ -11,7 +11,6 @@
  *   in entry-rooted discovery order. Dominators precede uses even when their
  *   storage ordinals do not; successor ordinals keep parallel edges distinct.
  */
-#include "xlir_rebuild.h"
 #include "xlir_rebuild_internal.h"
 #include "xlir_builder.h"
 #include "xlir_verify.h"
@@ -469,8 +468,4 @@ XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *input, XrLirModule *
     if (status == XR_LIR_OK) *output = c.output;
     else xr_lir_module_destroy(c.output);
     return status;
-}
-
-XR_FUNC XrLirStatus xr_lir_rebuild(const XrLirModule *input, XrLirModule **output) {
-    return xr_lir_internal_copy(input, output, NULL);
 }

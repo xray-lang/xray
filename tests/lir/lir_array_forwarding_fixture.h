@@ -9,6 +9,7 @@
 #ifndef LIR_ARRAY_FORWARDING_FIXTURE_H
 #define LIR_ARRAY_FORWARDING_FIXTURE_H
 #include "lir/xlir_array.h"
+#include "lir_module_fixture.h"
 enum ArrayForwardMode { ARRAY_FORWARD_LOCAL, ARRAY_FORWARD_NEW_CALL, ARRAY_FORWARD_READ_CALL,
     ARRAY_FORWARD_CELL_CALL, ARRAY_FORWARD_REF, ARRAY_FORWARD_WRITE, ARRAY_FORWARD_SNAPSHOT };
 typedef struct ArrayForwardFixture {
@@ -28,7 +29,7 @@ static void array_forward_return(XrLirModule *module, XrLirBlock block, XrLirVal
         .operands=value.id?&value:NULL,.operand_count=value.id?1u:0u}));
 }
 static ArrayForwardFixture array_forward_fixture(XrLirType element, enum ArrayForwardMode mode) {
-    ArrayForwardFixture c={0}; OK(xr_lir_array_module_create(NULL,&c.module));
+    ArrayForwardFixture c={0}; OK(lir_array_module(&c.module));
     XrLirFunction observe={0}; XrLirBlock block={0};
     if (mode==ARRAY_FORWARD_NEW_CALL || mode==ARRAY_FORWARD_READ_CALL || mode==ARRAY_FORWARD_CELL_CALL) {
         XrLirType type=XR_LIR_ARRAY_CELL;

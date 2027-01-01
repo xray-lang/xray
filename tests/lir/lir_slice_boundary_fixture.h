@@ -50,7 +50,7 @@ static XrLirValue slice_boundary_parameter(SliceBoundaryFixture *c, XrLirFunctio
 }
 static SliceBoundaryFixture slice_boundary_fixture(XrLirType element, bool read_after_cleanup) {
     SliceBoundaryFixture c = {.element=element}; OK(xr_lir_module_create(NULL,&c.module));
-    OK(xr_lir_slice_catalog_install(c.module)); OK(xr_lir_slice_type(c.module,element,&c.slice));
+    OK(xr_lir_slice_library_catalog_install(c.module, 0)); OK(xr_lir_slice_type(c.module,element,&c.slice));
     XrLirBlock block = slice_boundary_function(&c,&c.leaf,&c.slice,1,c.slice,1);
     XrLirValue formal = slice_boundary_parameter(&c,c.leaf,0);
     XrLirValue kept = slice_boundary_role(&c,block,XR_LIR_SLICE_OP_BIND,c.slice,formal);

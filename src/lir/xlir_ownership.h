@@ -164,27 +164,8 @@ typedef struct XrLirOwnershipRequest {
     uint32_t type_count;
 } XrLirOwnershipRequest;
 
-/* Direct String, Array, Map and described Record/Nullable owners are modeled.
- * Known POD values emit no RC events. The current boxed IR's explicit value
- * lifetime is still verified even for a target inline POD representation.
- * Other lifetime
- * verifiers still run, and their presence is reported per function. Facts do
- * not establish owner origins, runtime slots, coalescing, disjoint parameters,
- * mutation invalidation or cross-function summaries. An operand borrow is an
- * instruction-local use, not permission to extend a borrow or remove a copy.
- *
- * Creation requires a finished module and revalidates the complete final IR.
- * Call after all rebuilding transforms, including String elision. The plan
- * owns every byte, survives module retirement and has no executor dependency.
- * A later consumer must bind these IDs to that exact final module; this API
- * does not authorize applying a plan to another or rebuilt module.
- * Output must be NULL. Failure publishes nothing and preserves input/output.
- * Diagnostics borrow the input's source paths, as in xr_lir_verify. */
-XR_FUNC XrLirStatus xr_lir_ownership_plan_create(const XrLirOwnershipRequest *,
-    XrLirOwnershipPlan **, XrLirDiagnostic *);
 XR_FUNC void xr_lir_ownership_plan_destroy(XrLirOwnershipPlan *);
 XR_FUNC uint32_t xr_lir_ownership_function_count(const XrLirOwnershipPlan *);
-XR_FUNC uint32_t xr_lir_ownership_fact_count(const XrLirOwnershipPlan *);
 XR_FUNC XrLirStatus xr_lir_ownership_function_at(const XrLirOwnershipPlan *,
     uint32_t function, XrLirOwnershipFunction *);
 XR_FUNC XrLirStatus xr_lir_ownership_fact_at(const XrLirOwnershipPlan *,

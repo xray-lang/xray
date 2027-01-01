@@ -63,11 +63,6 @@ typedef struct XrLirTypeLayout {
     bool managed;
 } XrLirTypeLayout;
 
-typedef struct XrLirScalarPart {
-    XrLirType type;
-    uint64_t offset;
-} XrLirScalarPart;
-
 typedef struct XrLirRecordField {
     const char *name;
     uint32_t name_length;
@@ -190,8 +185,6 @@ XR_FUNC bool xr_lir_sum_widen_variant(const XrLirModule *, XrLirType from, XrLir
 XR_FUNC bool xr_lir_sum_variants(const XrLirModule *, XrLirType,
     const XrLirRecordField **fields, uint32_t *field_count,
     const XrLirSumVariant **variants, uint32_t *variant_count);
-/* The State preparation pack is a Tuple with one I64 field per target slot. */
-XR_FUNC XrLirStatus xr_lir_tuple_i64_type(XrLirModule *, uint32_t count, XrLirType *output);
 /* Fields retain declaration order. A real nominal identity is mandatory.
  * The receiving module owns every name and exact dependency; no frontend metadata is borrowed.
  * String, I64, Bool, F64 and earlier inline aggregates have complete transports. */
@@ -227,16 +220,6 @@ XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);
 
-/* Recv<String> has one owned value arm and three empty status arms. */
-static inline bool xr_lir_string_receive_layout(const XrLirModule *module, XrLirType type) {
-    const XrLirRecordField *fields;
-    const XrLirSumVariant *variants;
-    uint32_t field_count, variant_count;
-    return xr_lir_sum_variants(module, type, &fields, &field_count, &variants, &variant_count) &&
-        field_count == 1 && variant_count == 4 && fields[0].type == XR_LIR_STRING &&
-        variants[0].field_count == 1 && !variants[1].field_count &&
-        !variants[2].field_count && !variants[3].field_count;
-}
 /* Values of these types follow the block-local consuming edge protocol: an
  * owned value is released or passed as an edge argument on every successor.
  * A transformation that splits a block must treat each such value it finds
@@ -348,11 +331,6 @@ static inline bool xr_lir_iterator_view(const XrLirModule *module, XrLirType typ
 static inline bool xr_lir_iterator_handle(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
     return xr_lir_iterator_view(module, type, &shape);
-}
-/* What a pull of an Iterator transports, or no type for any other value. */
-static inline XrLirType xr_lir_iterator_element(const XrLirModule *module, XrLirType type) {
-    XrLirTypeView shape;
-    return xr_lir_iterator_view(module, type, &shape) ? shape.element : XR_LIR_TYPE_INVALID;
 }
 static inline XrLirType xr_lir_iterator_error(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
@@ -470,12 +448,6 @@ static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type
     return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
-XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,
-    XrLirScalarPart *);
-/* Cross-owner transport imports structure into the receiving pool. A numeric
- * ordinal alone does not establish correspondence between two modules. */
-XR_FUNC XrLirStatus xr_lir_import_type(XrLirModule *target, const XrLirModule *source,
-    XrLirType type, XrLirType *output);
 /* Copy a finished module's complete pool into an empty receiving pool before
  * copying registry entries or signatures. The copied ordinals remain exact. */
 XR_FUNC XrLirStatus xr_lir_copy_types(XrLirModule *target, const XrLirModule *source);

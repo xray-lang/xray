@@ -10,11 +10,12 @@
 #define LIR_ARRAY_REF_FIXTURE_H
 #include "lir/xlir_array.h"
 #include "lir/xlir_state.h"
+#include "lir_module_fixture.h"
 
 #define ARRAY_REF_TRY(expression) do { status = (expression); if (status != XR_LIR_OK) goto failed; } while (0)
 static XrLirStatus array_ref_fixture(XrLirType element, XrLirModule **output) {
     XrLirModule *m = NULL;
-    XrLirStatus status = xr_lir_array_module_create(NULL, &m);
+    XrLirStatus status = lir_array_module(&m);
     if (status != XR_LIR_OK) return status;
     XrLirStateModule module = {0};
     XrLirStateSlot slot = {.module=0, .payload=XR_LIR_ARRAY, .mutable=true,

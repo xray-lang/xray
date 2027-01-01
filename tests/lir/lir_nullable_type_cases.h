@@ -12,30 +12,20 @@ static void nullable_type_owners(void) {
     const XrLirType leaves[] = {XR_LIR_UNIT, XR_LIR_I64};
     for (uint32_t n = 0; n < 2; ++n) {
         XrLirFunction root;
-        XrLirModule *source = nullable_none_module(128, leaves[n], &root), *copies[3] = {0}, *target = NULL;
+        XrLirModule *source = nullable_none_module(128, leaves[n], &root), *copies[3] = {0};
         XrLirFunctionView function;
         OK(xr_lir_function_view(source, root, &function));
-        OK(xr_lir_module_create(NULL, &target));
-        XrLirType fixed = 0, imported = 0;
-        OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 17, &fixed));
-        OK(xr_lir_import_type(target, source, function.result, &imported));
-        CHECK(imported != function.result);
-        OK(xr_lir_rebuild(source, &copies[0]));
+        OK(xr_lir_internal_copy(source, &copies[0], NULL));
         OK(xr_lir_inline(source, &copies[1]));
         OK(xr_lir_sccp(source, &copies[2]));
         xr_lir_module_destroy(source);
-        XrLirTypeLayout layout;
-        OK(xr_lir_type_layout(target, imported, &layout));
-        CHECK(layout.size == (n ? 1032u : 128u) && layout.alignment == (n ? 8u : 1u) &&
-            layout.scalar_count == (n ? 129u : 128u) && !layout.managed);
-        XrLirScalarPart scalar;
-        OK(xr_lir_type_scalar(target, imported, layout.scalar_count - 1, &scalar));
-        XrLirType expected_scalar = n ? XR_LIR_I64 : XR_LIR_U8;
-        CHECK(scalar.type == expected_scalar && scalar.offset == (n ? 1024u : 127u));
-        xr_lir_module_destroy(target);
         for (uint32_t c = 0; c < 3; ++c) {
             OK(xr_lir_verify(copies[c], NULL));
             CHECK(xr_lir_constructed_type_count(copies[c]) == 128);
+            XrLirTypeLayout layout;
+            OK(xr_lir_type_layout(copies[c], function.result, &layout));
+            CHECK(layout.size == (n ? 1032u : 128u) && layout.alignment == (n ? 8u : 1u) &&
+                layout.scalar_count == (n ? 129u : 128u) && !layout.managed);
             xr_lir_module_destroy(copies[c]);
         }
     }
@@ -48,9 +38,6 @@ static void nullable_type_owners(void) {
     XrLirTypeLayout layout;
     OK(xr_lir_type_layout(module, twice, &layout));
     CHECK(layout.size == 19 && layout.alignment == 1 && layout.scalar_count == 19);
-    XrLirScalarPart part;
-    OK(xr_lir_type_scalar(module, twice, 18, &part));
-    CHECK(part.type == XR_LIR_U8 && part.offset == 18);
     OK(xr_lir_nullable_type(module, XR_LIR_STRING, &nullable));
     OK(xr_lir_nullable_type(module, nullable, &twice));
     OK(xr_lir_type_layout(module, twice, &layout));

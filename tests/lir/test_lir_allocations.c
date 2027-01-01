@@ -9,6 +9,7 @@
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_builder.h"
+#include "lir_module_fixture.h"
 #include <stdio.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -47,7 +48,6 @@ static void injected_free(void *memory) {
 #undef xr_free
 #define xr_free(memory) injected_free(memory)
 #include "lir/xlir.c"
-#include "lir_recursive_type_fixture.h"
 
 static void creation_failure(size_t point) {
     XrLirType type = XR_LIR_I64;
@@ -224,7 +224,7 @@ static XrLirStatus type_pool_build(XrLirModule **module) {
         }
         if (status == XR_LIR_OK) {
             XrLirType tuple = XR_LIR_I64;
-            status = xr_lir_tuple_i64_type(*module, n, &tuple);
+            status = lir_tuple_i64(*module, n, &tuple);
             if (status != XR_LIR_OK) REQUIRE(tuple == XR_LIR_I64);
         }
         if (status == XR_LIR_OK) {
@@ -243,67 +243,6 @@ static XrLirStatus type_pool_build(XrLirModule **module) {
         }
     }
     return status;
-}
-
-typedef enum ImportRows { IMPORT_FN, IMPORT_FN_AND_REF, IMPORT_RECORD, IMPORT_RECURSIVE, IMPORT_COUNT } ImportRows;
-static void callable_import_failures(ImportRows rows) {
-    static const char *const titles[IMPORT_COUNT] = {"Fn", "Fn/reference", "Record/Nullable", "Recursive struct and enum"};
-    const bool lent = rows == IMPORT_FN_AND_REF, records = rows == IMPORT_RECORD;
-    fail_at = SIZE_MAX;
-    XrLirModule *source = NULL;
-    REQUIRE(xr_lir_module_create(NULL, &source) == XR_LIR_OK);
-    XrLirType type = XR_LIR_I64;
-    if (rows == IMPORT_RECURSIVE) {
-        const XrLirRecordIdentity identity = {.module="test", .module_length=4, .name="Folder", .name_length=6};
-        const XrLirRecordIdentity entry = {.module="test", .module_length=4, .name="Entry", .name_length=5};
-        const XrLirSumVariant arms[] = {{.name="File", .name_length=4}, {.name="Sub", .name_length=3, .field_count=1}};
-        XrLirRecordField fields[] = {{"kids", 4, XR_LIR_ARRAY, 0, 0}, {"name", 4, XR_LIR_STRING, 0, 0}};
-        REQUIRE(recursive_array_type(source, &identity, fields, 2, NULL, 0, &type) == XR_LIR_OK);
-        XrLirRecordField part = {"inside", 6, type, 0, 0};
-        REQUIRE(xr_lir_error_sum_type(source, &entry, &part, 1, arms, 2, &type) == XR_LIR_OK);
-        REQUIRE(xr_lir_array_catalog_install(source) == XR_LIR_OK);
-    } else for (uint32_t i = 0; i < 16; ++i) {
-        if (records) {
-            XrLirRecordField field = {"child", 5, type, 0, 0};
-            XrLirRecordArgument argument = {.type=type};
-            XrLirRecordIdentity identity = {.module="test", .module_length=4, .name="Chain", .name_length=5, .arguments=&argument, .argument_count=1};
-            REQUIRE(xr_lir_record_type(source, &identity, &field, 1, &type) == XR_LIR_OK);
-            REQUIRE(xr_lir_nullable_type(source, type, &type) == XR_LIR_OK);
-            continue;
-        }
-        XrLirCallableParameter parameter = {.type=type, .mode=lent ? XR_PARAM_REF : XR_PARAM_READ};
-        /* A function value is inline storage, a plain integer has a reference of its own. */
-        if (lent && !i) parameter.type = XR_LIR_I64_REF;
-        else if (lent) REQUIRE(xr_lir_value_ref_type(source, type, &parameter.type) == XR_LIR_OK);
-        XrLirCallableType signature = {.parameters=&parameter, .parameter_count=1, .result=type};
-        REQUIRE(xr_lir_callable_type(source, &signature, &type) == XR_LIR_OK);
-    }
-    REQUIRE(xr_lir_module_finish(source, NULL) == XR_LIR_OK);
-    size_t retained_count = live_allocations, retained_bytes = live_bytes;
-    allocation_index = 0;
-    XrLirModule *target = NULL;
-    XrLirType imported = 0;
-    REQUIRE(xr_lir_module_create(NULL, &target) == XR_LIR_OK);
-    REQUIRE(xr_lir_import_type(target, source, type, &imported) == XR_LIR_OK);
-    size_t sites = allocation_index;
-    xr_lir_module_destroy(target);
-    for (size_t point = 0; point < sites; ++point) {
-        fail_at = point;
-        allocation_index = 0;
-        target = NULL;
-        imported = 0;
-        XrLirStatus status = xr_lir_module_create(NULL, &target);
-        if (status == XR_LIR_OK) status = xr_lir_import_type(target, source, type, &imported);
-        REQUIRE(status == XR_LIR_OUT_OF_MEMORY && !imported);
-        xr_lir_module_destroy(target);
-        REQUIRE(live_allocations == retained_count && live_bytes == retained_bytes);
-    }
-    fail_at = SIZE_MAX;
-    REQUIRE(xr_lir_verify(source, NULL) == XR_LIR_OK);
-    xr_lir_module_destroy(source);
-    REQUIRE(!live_allocations && !live_bytes);
-    printf("%s cross-owner import failures covered %zu allocation sites\n",
-        titles[rows], sites);
 }
 
 static void type_pool_failures(void) {
@@ -532,7 +471,6 @@ int main(void) {
     map_catalog_failures();
     callable_parameter_failures(false);
     callable_parameter_failures(true);
-    for (int rows = 0; rows < IMPORT_COUNT; ++rows) callable_import_failures((ImportRows)rows);
     type_pool_failures();
     creation_failure(0);
     creation_failure(2);

@@ -19,6 +19,7 @@
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_value_code.h"
 #include "xray_native_string_value.h"
+#include "../lir/lir_module_fixture.h"
 
 
 // The sole guest result is owned; this test helper consumes it after inspection.
@@ -625,7 +626,7 @@ static void test_array_invoke_receivers(const XrRbcProgram *program) {
 
 static void test_owned_array_invoke(bool wrong_element) {
     XrLirModule *m=NULL;
-    OK(xr_lir_array_module_create(NULL,&m));
+    OK(lir_array_module(&m));
     XrLirLiteral metadata={0};
     XrLirType error_type=test_nominal_error(m,&metadata),flag=XR_LIR_I1,array=XR_LIR_ARRAY;
     XrLirType element=wrong_element ? XR_LIR_I64 : XR_LIR_U8;

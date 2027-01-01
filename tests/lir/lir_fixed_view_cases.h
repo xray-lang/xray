@@ -9,6 +9,7 @@
 #ifndef LIR_FIXED_VIEW_CASES_H
 #define LIR_FIXED_VIEW_CASES_H
 #include "lir/xlir_value_homes.h"
+#include "lir_module_fixture.h"
 static XrLirType fixed_view_row(XrLirModule *m, const char *name) {
     const XrLirRecordField fields[] = {{"id",2,XR_LIR_I64,0,0}, {"title",5,XR_LIR_STRING,0,0},
         {"views",5,XR_LIR_I64,0,0}};
@@ -30,9 +31,9 @@ static void fixed_view_catalog(void) {
         OK(xr_lir_value_ref_type(m, fixed, &refs[i]));
         OK(xr_lir_slice_type(m, elements[i], &slices[i]));
     }
-    OK(xr_lir_slice_catalog_install(m));
+    OK(xr_lir_slice_library_catalog_install(m, 0));
     OK(xr_lir_module_finish(m, NULL));
-    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_internal_copy(m, &copy, NULL));
     xr_lir_module_destroy(m);
     OK(xr_lir_verify(copy, NULL));
     for (unsigned i = 0; i < count; ++i) {
@@ -85,7 +86,7 @@ static void fixed_view_homes(SliceStateReadFixture *c, XrLirType fixed, XrLirTyp
     uint32_t count = 0;
     CHECK(xr_lir_value_layouts_ownership(set, &facts, &count) == XR_LIR_VALUE_LAYOUT_OK);
     XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c->module,facts,count}, &plan, NULL));
+    OK(lir_ownership_plan(&(XrLirOwnershipRequest){c->module,facts,count}, &plan, NULL));
     XrLirValueHomes *homes = NULL;
     CHECK(xr_lir_value_homes_create(&(XrLirValueHomesRequest){c->module,c->root,set,plan}, &homes) ==
         XR_LIR_VALUE_LAYOUT_OK);
@@ -109,7 +110,7 @@ static void fixed_view_local(void) {
     OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, 1, &fixed));
     OK(xr_lir_value_ref_type(c.module, fixed, &ref));
     OK(xr_lir_slice_type(c.module, XR_LIR_I64, &slice));
-    OK(xr_lir_slice_catalog_install(c.module));
+    OK(xr_lir_slice_library_catalog_install(c.module, 0));
     XrLirFunctionSpec spec = {.name="local",.name_length=5,.result=XR_LIR_UNIT};
     OK(xr_lir_declare_function(c.module, &spec, &c.root));
     OK(xr_lir_define_function(c.module, c.root));
@@ -148,7 +149,7 @@ static void fixed_view_formal(void) {
     OK(xr_lir_fixed_array_type(c.module, row, 2, &fixed));
     OK(xr_lir_value_ref_type(c.module, fixed, &ref));
     OK(xr_lir_slice_type(c.module, row, &slice));
-    OK(xr_lir_slice_catalog_install(c.module));
+    OK(xr_lir_slice_library_catalog_install(c.module, 0));
     XrLirFunctionSpec spec = {.name="first",.name_length=5,.result=XR_LIR_UNIT,.parameters=&ref,.parameter_count=1};
     OK(xr_lir_declare_function(c.module, &spec, &c.root));
     OK(xr_lir_define_function(c.module, c.root));
@@ -190,7 +191,7 @@ static void fixed_view_state(FixedViewSlot mode) {
     OK(xr_lir_fixed_array_type(c.module, XR_LIR_I64, 1, &fixed));
     OK(xr_lir_value_ref_type(c.module, fixed, &ref));
     OK(xr_lir_slice_type(c.module, XR_LIR_I64, &slice));
-    OK(xr_lir_slice_catalog_install(c.module));
+    OK(xr_lir_slice_library_catalog_install(c.module, 0));
     XrLirStateModule module = {0};
     XrLirStateSlot slots[] = {
         {.payload=fixed,.mutable=mode != FIXED_STATE_READ,.size=8,.alignment=8},

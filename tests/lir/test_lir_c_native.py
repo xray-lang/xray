@@ -1,9 +1,8 @@
 """Compile the C of small LIR functions that no source program can give so exactly.
 
 They are arithmetic, control flow and fixed values, the same functions before and
-after constant propagation, inlining and rebuilding, divisions with a known operand,
-the C types of values, and the transfers of owners between blocks. Each one is
-compared with an answer that is written here.
+after constant propagation, inlining and rebuilding, and divisions with a known operand.
+Each one is compared with an answer that is written here.
 """
 
 from __future__ import annotations
@@ -114,159 +113,6 @@ int main(int argc, char **argv) {
     (void)xray_lir_entry();
     if (argc > 1) fputs("AFTER_ENTRY", stderr);
     return 0;
-}
-"""
-
-# Moves of whole records with two nullable owners, between the blocks of one
-# function and out of it into the frame of its caller.
-STRINGS = r"""
-#include "runtime/native/xnative_string_backing.h"
-static XrtBackingTypes strings;
-static XrtManagedStatus strings_init(XrtBillingOwner *billing) { return xrt_backing_types_init(billing, &strings); }
-static void strings_drop(void) { xrt_backing_types_drop(&strings); }
-static XrtManagedHeader *string_make(int identifier) {
-    char byte = (char)('a' + identifier % 26);
-    XrtManagedHeader *made = NULL;
-    return xrt_string_backing_create(&strings, &byte, 1, 0, &made) == XRT_MANAGED_OK ? made : NULL;
-}
-static bool string_matches(const XrtManagedHeader *header, int identifier) {
-    const XrtStringBacking *string = (const XrtStringBacking *)header;
-    return string && string->length == 1 && string->runes == 1 && string->capacity == 2 &&
-        string->bytes[0] == (char)('a' + identifier % 26) && !string->bytes[1];
-}
-"""
-MANAGED = r"""
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
-#define OK(c) CHECK((c) == XRT_MANAGED_OK)
-typedef XrlValue_@TYPE@ Value;
-typedef XrlValue_@PODTYPE@ PodValue;
-static PodValue pod_input = {5};
-static PodValue pod_loop = {0};
-static PodValue pod_exit = {37};
-static int64_t pod_expected;
-typedef struct Node { XrtManagedHeader header; int identifier; } Node;
-static int64_t phi_left;
-static int64_t phi_right;
-static size_t scalar_publications;
-static size_t retirements;
-typedef struct Scalars { int64_t left, right; } Scalars;
-static void publish_scalars(void *context) {
-    Scalars *values = context;
-    phi_left = values->right; phi_right = values->left; ++scalar_publications;
-}
-static void retired(XrtManagedHeader *node, void *context) { (void)node; (void)context; ++retirements; }
-/* A made owner lands in its home field, the way generated code publishes. */
-static XrtManagedHeader *make_node(XrtManagedHeader **home, XrtManagedOps *ops, int id) {
-    XrtManagedHeader *node = NULL;
-    if (REAL_STRINGS) node = string_make(id);
-    else {
-        XrtManagedPending pending = {0};
-        OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
-        ((Node *)pending.value)->identifier = id;
-        OK(xrt_managed_commit(&pending, &node));
-    }
-    CHECK(node);
-    xrt_managed_home_store(home, node);
-    return node;
-}
-static Value *at(void *payload, size_t offset) { return (void *)((unsigned char *)payload + offset); }
-static void fill(Value *value, XrtManagedOps *ops, int id) {
-    (void)make_node(&value->f0.payload, ops, id);
-    (void)make_node(&value->f2.payload, ops, id + 1);
-    value->f0.tag = value->f2.tag = 1; value->f1 = id;
-}
-static void check_empty(const Value *value) {
-    CHECK(!value->f0.tag && !value->f0.payload && !value->f1 && !value->f2.tag && !value->f2.payload);
-}
-/* The verified plan hands every edge and return empty targets and owned
- * sources: moves leave their sources empty, copies retain, and nothing is
- * allocated or released on the way. */
-int main(int argc, char **argv) {
-    (void)argc; (void)argv;
-    XrtBillingOwner *billing = NULL; XrtRuntimeTypePlan *plan = NULL; XrtManagedOps *ops = NULL;
-    XrtManagedRoot *root = NULL; XrtManagedFrame *caller = NULL; void *caller_payload = NULL;
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
-    XrtBillingStats baseline = xrt_billing_owner_stats(billing);
-    if (REAL_STRINGS) OK(strings_init(billing));
-    XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(Node), .alignment=_Alignof(Node),
-        .capacity_offset=SIZE_MAX, .drop_payload=retired};
-    OK(xrt_runtime_type_plan_new(billing, &spec, &plan)); OK(xrt_managed_ops_bind(billing, plan, &ops));
-    OK(xrt_managed_root_new(billing, &root));
-    OK(xrt_managed_frame_enter_payload(root, &xrl_frame_1, &caller, &caller_payload));
-    Value *landing_value = at(caller_payload, COPY0_OFFSET);
-    XrlLanding_1 landing = {caller, COPY0_FIRST, landing_value};
-    for (unsigned iteration = 0; iteration < 2; ++iteration) {
-        pod_input.f0 = pod_expected = 5 + iteration; pod_loop.f0 = 0; pod_exit.f0 = 37;
-        XrtManagedFrame *callee = NULL; void *payload = NULL;
-        OK(xrt_managed_frame_enter_payload(root, &xrl_frame_1, &callee, &payload));
-        Value *copy0 = at(payload, COPY0_OFFSET), *copy1 = at(payload, COPY1_OFFSET);
-        fill(copy0, ops, 1 + (int)iteration * 10);
-        fill(copy1, ops, 3 + (int)iteration * 10);
-        OK(xrl_edge_1_1_1(callee, payload, NULL, &pod_loop, &pod_input)); CHECK(pod_loop.f0 == pod_expected);
-        Value *left = at(payload, LOOP0_OFFSET), *right = at(payload, LOOP1_OFFSET);
-        int64_t left_score = left->f1, right_score = right->f1;
-        XrtManagedHeader *left_owner = left->f0.payload, *right_owner = right->f0.payload;
-        CHECK(left_owner && right_owner && left_owner != right_owner);
-        OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(left->f1 == right_score && right->f1 == left_score);
-        CHECK(left->f0.payload == right_owner && right->f0.payload == left_owner);
-        OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(left->f1 == left_score && right->f1 == right_score);
-        CHECK(left->f0.payload == left_owner && right->f0.payload == right_owner);
-        if (!iteration) {
-            /* An empty nullable leaf moves as an empty leaf. */
-            xrt_managed_home_clear(&right->f2.payload); right->f2.tag = 0;
-            OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(!left->f2.tag && !left->f2.payload);
-            OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(!right->f2.tag && !right->f2.payload);
-        }
-        phi_left = 10; phi_right = 20; scalar_publications = 0;
-        Scalars scalars = {phi_left, phi_right}; XrtPlacePublication scalar_hook = {publish_scalars, &scalars};
-        Value *exit0 = at(payload, EXIT0_OFFSET), *exit1 = at(payload, EXIT1_OFFSET);
-        check_empty(exit0); check_empty(exit1);
-        Value expected_left = *left, expected_right = *right;
-        size_t retired_before = retirements;
-        OK(xrl_edge_1_2_2(callee, payload, &scalar_hook, &pod_exit, &pod_loop));
-        CHECK(phi_left == 20 && phi_right == 10 && scalar_publications == 1 && pod_exit.f0 == pod_expected);
-        CHECK(!memcmp(exit0, &expected_left, sizeof(Value)) && !memcmp(exit1, &expected_right, sizeof(Value)));
-        check_empty(left); check_empty(right);
-        CHECK(retirements == retired_before);
-        xrt_managed_home_clear(&exit1->f0.payload); xrt_managed_home_clear(&exit1->f2.payload);
-        /* The caller's landing is empty before each call. */
-        if (iteration) { xrt_managed_home_clear(&landing_value->f0.payload); xrt_managed_home_clear(&landing_value->f2.payload); }
-        *landing_value = (Value){0};
-        Value result = *exit0;
-        retired_before = retirements;
-        xrt_billing_owner_fail_after(billing, 0);
-        OK(xrl_return_1_3_2(root, callee, payload, landing));
-        xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        CHECK(!memcmp(landing_value, &result, sizeof(Value)));
-        if (REAL_STRINGS) {
-            CHECK(string_matches(landing_value->f0.payload, (int)landing_value->f1));
-            if (landing_value->f2.payload)
-                CHECK(string_matches(landing_value->f2.payload, (int)landing_value->f1 + 1));
-        } else CHECK(retirements == retired_before);
-    }
-    if (REAL_STRINGS) {
-        strings_drop();
-        CHECK(string_matches(landing_value->f0.payload, (int)landing_value->f1));
-    }
-    OK(xrt_managed_frame_leave(root, caller)); OK(xrt_managed_root_destroy(&root));
-    xrt_managed_ops_drop(ops); xrt_runtime_type_plan_drop(plan);
-    XrtBillingStats after = xrt_billing_owner_stats(billing);
-    CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks); xrt_billing_owner_drop(billing);
-    return 0;
-}
-"""
-
-POD = r"""
-typedef XrlValue_@TYPE@ Value;
-int main(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    Value left = {11}, right = {22};
-    xrl_edge_1_1_1(&left, &left, &right, &right);
-    xrl_edge_1_2_1(&left, &right, &right, &left);
-    if (left.f0 != 22 || right.f0 != 11) return 1;
-    xrl_edge_1_2_2(&left, &left, &right, &right);
-    return left.f0 != 22 || right.f0 != 11;
 }
 """
 
@@ -443,30 +289,6 @@ class Cases:
         assert body and body.group(1).count("xrl_f1(") == 1 and "xrt_exec_leave" not in root
         assert "xray_lir_entry" not in body.group(1) and "xrt_" not in body.group(1)
 
-    def value_types(self) -> None:
-        path = self.work / "value-types.c"
-        done = execute([self.args.value_types, path], self.work)
-        assert (done.returncode, done.stderr) == (0, b""), done
-        self.add("value-types", path.read_text(encoding="ascii"), "")
-
-    def transfers(self) -> None:
-        for kind in ("managed", "pod"):
-            path = self.work / f"transfers-{kind}.c"
-            done = execute([self.args.value_transfers, kind, path], self.work)
-            assert (done.returncode, done.stderr) == (0, b""), done
-            facts = json.loads(Path(f"{path}.json").read_text(encoding="ascii"))
-            text = path.read_text(encoding="ascii")
-            if kind == "pod":
-                self.add("transfers-pod", text, filled(POD, TYPE=facts["type"]))
-                continue
-            homes = "".join(f"#define {prefix}{number}_{key.upper()} ((size_t)UINT64_C({home[key]}))\n"
-                            for prefix, group in (("COPY", "copies"), ("LOOP", "loop"), ("EXIT", "exit"))
-                            for number, home in enumerate(facts[group]) for key in ("offset", "first"))
-            for strings in (0, 1):
-                self.add(f"transfers-{('nodes', 'strings')[strings]}", text,
-                         f"#define REAL_STRINGS {strings}\n{homes}{STRINGS}"
-                         + filled(MANAGED, TYPE=facts["type"], PODTYPE=facts["pod_type"]))
-
     def check_panics(self) -> None:
         for name, message in self.panics.items():
             self.image.expect(name, status=1, stdout=b"POINT_VERIFIED", stderr=message)
@@ -511,14 +333,13 @@ def refused_function(args, work: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("driver", "sccp", "inline", "rebuild", "value-types", "value-transfers", "faults"):
+    for name in ("driver", "sccp", "inline", "rebuild", "faults"):
         parser.add_argument("--" + name, type=Path, required=True)
     add_arguments(parser)
     args = parser.parse_args()
     work = work_folder(args)
     cases = Cases(args, work)
-    for group in (cases.scalars, cases.passes, cases.fixed_values, cases.divisions, cases.outputs, cases.value_types,
-                  cases.transfers):
+    for group in (cases.scalars, cases.passes, cases.fixed_values, cases.divisions, cases.outputs):
         group()
     cases.image.build()
     cases.image.run_all(cases.printed)

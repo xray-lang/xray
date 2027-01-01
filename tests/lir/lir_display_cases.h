@@ -31,7 +31,7 @@ static void display_catalog_owners(void) {
     test_return(module, block, text);
     OK(xr_lir_module_finish(module, NULL));
     XrLirModule *copies[3] = {0};
-    OK(xr_lir_rebuild(module, &copies[0]));
+    OK(xr_lir_internal_copy(module, &copies[0], NULL));
     OK(xr_lir_sccp(module, &copies[1]));
     OK(xr_lir_inline(module, &copies[2]));
     CHECK(copies[0]->intrinsics[0].operation == XR_LIR_INTRINSIC_DISPLAY);

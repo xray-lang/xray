@@ -63,27 +63,15 @@ typedef struct XrLirSourceFailure {
  * empty. Success owns its LIR independently of the request, parser, checked
  * artifact and caller's memory-owner reference. Failure preserves output and
  * owns any diagnostic path/report until failure_free. The explicit stdlib path
- * is forwarded unchanged to module resolution. No executor is selected here. */
-XR_FUNC XrLirSourceStatus xr_lir_compile_source(const XrLirSourceRequest *request,
-    XrLirLowered *output, XrLirSourceFailure *failure);
-/* Compile one explicitly selected root @test with no explicit deadline
- * through the same Source and Closed path. The caller owns scheduling. */
-/* Optional producer archive borrowed for this same source compilation. */
-XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRequest *,
-    const XrXirBuiltinStdlibModule *, XrLirLowered *, XrLirSourceFailure *);
-
-/* Collect Checked suspend counts for Closed instances before backend reachability.
- * The report remains available if a later backend stage rejects the program. */
-XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *,
-    const XrXirBuiltinStdlibModule *, XrLirSuspendReport *, XrLirLowered *, XrLirSourceFailure *);
-
-/* Borrow the entry project's exact native package through source admission. */
+ * is forwarded unchanged to module resolution. No executor is selected here.
+ * The producer archive, the entry project's exact native package and the report
+ * are optional and borrowed for this compilation. The report collects Checked
+ * suspend counts for Closed instances before backend reachability, and remains
+ * available if a later backend stage rejects the program. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_project_source(const XrLirSourceRequest *,
     const XrXirBuiltinStdlibModule *, const struct XrNativePackagePlan *, XrLirSuspendReport *,
     XrLirLowered *, XrLirSourceFailure *);
 
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
-    const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure);
 XR_FUNC void xr_lir_source_failure_free(XrLirSourceFailure *failure);
 
 #endif // XLIR_SOURCE_H

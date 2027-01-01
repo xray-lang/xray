@@ -41,7 +41,7 @@ static void map_cell_declaration_and_scalar_cells(XrtLocationOwner *locations) {
 }
 static void map_receiving_owners(void) {
     XrLirModule *source = map_fixture(1), *copies[3] = {0};
-    OK(xr_lir_rebuild(source, &copies[0]));
+    OK(xr_lir_internal_copy(source, &copies[0], NULL));
     OK(xr_lir_inline(source, &copies[1]));
     OK(xr_lir_sccp(source, &copies[2]));
     xr_lir_module_destroy(source);

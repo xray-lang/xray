@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
+#include "../lir/lir_module_fixture.h"
 static XrLirModule *edge_spill_fixture(XrLirFunction *root) {
     CArrayFixture fixture = {.element=XR_LIR_I64};
-    OK(xr_lir_array_module_create(NULL, &fixture.module));
+    OK(lir_array_module(&fixture.module));
     XrLirModule *m = fixture.module;
     XrLirType type = XR_LIR_I64, carried[] = {XR_LIR_ARRAY, XR_LIR_ARRAY, XR_LIR_STRING, XR_LIR_STRING, XR_LIR_I64};
     *root = test_function(m, "typed_edge_spill_cycle", &type, 1, type);
