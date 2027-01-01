@@ -450,7 +450,7 @@ jobs:
             print(resp.status)
         PY
 
-  # Deploy the freshly built linux-x64 xray binary to the playground server
+  # Deploy the freshly built linux-x64 package to the playground server
   # so that www.xray-lang.org/playground always runs the latest release.
   # Skips silently if SERVER_HOST is not configured (e.g. forks).
   deploy-runtime:
@@ -479,30 +479,31 @@ jobs:
         name: xray-linux-x64
         path: artifact
 
-    - name: Extract xray binary
+    # The playground starts "xray run" with a file, from the installed tree.
+    - name: Run a program with the package
       if: steps.gate.outputs.skip != 'true'
       run: |
-        cd artifact
-        tar -xzf xray-linux-x64.tar.gz
-        file bin/xray
-        ./bin/xray --version
-        # The playground has only this file and starts it with -e. A program
-        # that cannot answer so must not replace the one on the server.
-        cp bin/xray "$RUNNER_TEMP/xray"
-        test "$("$RUNNER_TEMP/xray" -e 'print(1)')" = 1
+        mkdir tree
+        tar -xzf artifact/xray-linux-x64.tar.gz -C tree
+        tree/bin/xray --version
+        echo 'print(1)' > main.xr
+        test "$(tree/bin/xray run main.xr)" = 1
 
-    - name: Upload xray binary to server
+    - name: Upload the package to the server
       if: steps.gate.outputs.skip != 'true'
       uses: appleboy/scp-action@v1.0.0
       with:
         host: ${{ secrets.SERVER_HOST }}
         username: ${{ secrets.SERVER_USER }}
         key: ${{ secrets.SSH_PRIVATE_KEY }}
-        source: "artifact/bin/xray"
+        source: "artifact/xray-linux-x64.tar.gz"
         target: "/tmp"
-        strip_components: 2
+        strip_components: 1
 
-    - name: Install + restart xray-server
+    # xray-server follows the link /usr/local/bin/xray for every request and
+    # shows the whole tree behind it to its sandbox, so every release has a
+    # folder of its own. The website reaches xray-server on port 8081.
+    - name: Install the package and ask the playground
       if: steps.gate.outputs.skip != 'true'
       uses: appleboy/ssh-action@v1.2.2
       with:
@@ -512,13 +513,24 @@ jobs:
         script: |
           set -e
           ts=$(date +%Y%m%d-%H%M%S)
-          if [ -f /usr/local/bin/xray ]; then
-              cp -v /usr/local/bin/xray "/usr/local/bin/xray.bak.$ts"
+          tree="/opt/xray/$ts"
+          mkdir -p "$tree"
+          tar -xzf /tmp/xray-linux-x64.tar.gz --no-same-owner -C "$tree"
+          rm /tmp/xray-linux-x64.tar.gz
+          "$tree/bin/xray" --version
+          if [ -e /usr/local/bin/xray ]; then
+              cp -av /usr/local/bin/xray "/usr/local/bin/xray.bak.$ts"
           fi
-          chmod 0755 /tmp/xray
-          chown root:root /tmp/xray
-          mv -v /tmp/xray /usr/local/bin/xray
-          /usr/local/bin/xray --version
-          systemctl restart xray-server
-          sleep 1
-          systemctl is-active xray-server
+          ln -sf "$tree/bin/xray" /usr/local/bin/xray.new
+          mv -vT /usr/local/bin/xray.new /usr/local/bin/xray
+          answer=$(curl -sS --max-time 10 -H 'Content-Type: application/json' \
+              -d '{"code":"print(1)"}' http://127.0.0.1:8081/api/playground/run || true)
+          printf 'The playground answered: %s\n' "$answer"
+          case "$answer" in
+          *'"stdout":"1\n","stderr":"","exit_code":0'*) ;;
+          *)
+              mv -vT "/usr/local/bin/xray.bak.$ts" /usr/local/bin/xray
+              rm -rf "$tree"
+              exit 1
+              ;;
+          esac
