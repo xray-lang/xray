@@ -30,25 +30,20 @@
  *   include it repeatedly with different definitions.
  *
  * CATEGORIES:
- *   XR_BUILTIN_PRELUDE_TYPE(name, arity, native_type, prelude_kind)
- *       User-visible type carried in the process-wide prelude symbol table.
- *       native_type   XrObjType GC type id (XR_TARRAY etc.), or 0 if none.
- *       prelude_kind  XrPreludeKind suffix (SIMPLE / GENERIC_1 / GENERIC_2 /
- *                     SINGLETON) selecting the parser/constructor path.
+ *   XR_BUILTIN_PRELUDE_TYPE(name, arity)
+ *       User-visible type of the prelude.
  *
  *   XR_BUILTIN_TYPE(name, arity)
- *       User-visible type head the resolver knows but that is not constructed
- *       through the prelude symbol table.
+ *       User-visible type head the resolver knows that is not a type of the
+ *       prelude.
  *
  *   XR_BUILTIN_NAMESPACE_TYPE(namespace_name, member_name, arity)
  *       User-visible type head qualified by a built-in namespace. The two
  *       spelling components stay separate so C consumers can form the
  *       canonical `namespace.member` spelling through adjacent literals.
  *
- *   XR_BUILTIN_ENUM(name, arity, vm_slot, variants)
+ *   XR_BUILTIN_ENUM(name, arity, variants)
  *       Prelude enum.
- *       vm_slot   XR_GLOBAL_VAR_* suffix naming the VM builtin slot that holds
- *                 the canonical XrEnumType. Every declared enum has a fixed slot.
  *       variants  a parenthesis-free sequence of
  *                 XR_BUILTIN_ENUM_VARIANT(name, payload) with payload one of:
  *                   NONE          no payload
@@ -85,7 +80,7 @@
  */
 
 #ifndef XR_BUILTIN_PRELUDE_TYPE
-#define XR_BUILTIN_PRELUDE_TYPE(name, arity, native_type, prelude_kind)
+#define XR_BUILTIN_PRELUDE_TYPE(name, arity)
 #endif
 #ifndef XR_BUILTIN_TYPE
 #define XR_BUILTIN_TYPE(name, arity)
@@ -94,7 +89,7 @@
 #define XR_BUILTIN_NAMESPACE_TYPE(namespace_name, member_name, arity)
 #endif
 #ifndef XR_BUILTIN_ENUM
-#define XR_BUILTIN_ENUM(name, arity, vm_slot, variants)
+#define XR_BUILTIN_ENUM(name, arity, variants)
 #endif
 #ifndef XR_BUILTIN_ENUM_VARIANT
 #define XR_BUILTIN_ENUM_VARIANT(name, payload)
@@ -115,32 +110,29 @@
 #define XR_BUILTIN_UNDEFINED_HINT(name, hint)
 #endif
 
-/* ========== Prelude types ==========
- *            name             arity  native_type    prelude_kind */
-XR_BUILTIN_PRELUDE_TYPE("Array",         1, XR_TARRAY,    GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("Atomic",        1, XR_TATOMIC,   GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("Context",       0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("ContextKey",    1, XR_TINSTANCE, GENERIC_1)
-/* Iterator<T> is instance-backed (XR_BK_ITERATOR), so it carries no dedicated
- * heap tag. It belongs here rather than in the constraint-interface list: it is
+/* ========== Prelude types ========== */
+XR_BUILTIN_PRELUDE_TYPE("Array",         1)
+XR_BUILTIN_PRELUDE_TYPE("Atomic",        1)
+XR_BUILTIN_PRELUDE_TYPE("Context",       0)
+XR_BUILTIN_PRELUDE_TYPE("ContextKey",    1)
+/* Iterator<T> belongs here rather than in the constraint-interface list: it is
  * a concrete sealed class declared in stdlib/types/iterator.xr, and annotations
  * such as `var it: Iterator<int>` must resolve to that class. */
-XR_BUILTIN_PRELUDE_TYPE("Iterator",      2, XR_TINSTANCE, GENERIC_2)
-XR_BUILTIN_PRELUDE_TYPE("Map",           2, XR_TMAP,      GENERIC_2)
-XR_BUILTIN_PRELUDE_TYPE("OsBarrier",     0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("OsCondvar",     0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("OsMutex",       0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("OsOnce",        0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("OsRwLock",      0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("Path",          0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("Range",         1, XR_TINSTANCE, GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("Set",           1, XR_TSET,      GENERIC_1)
-/* Slice<T> is a borrowed view, not a heap object: a slice value is a tagged
- * XR_IS_SLICE_REF fat reference, so it has no GC type id. Its element storage
- * is owned by the Array / [T; N] / string it borrows from. */
-XR_BUILTIN_PRELUDE_TYPE("Slice",         1, 0,            GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("Thread",        1, XR_TTHREAD,   GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("Weak",          1, XR_TINSTANCE, GENERIC_1)
+XR_BUILTIN_PRELUDE_TYPE("Iterator",      2)
+XR_BUILTIN_PRELUDE_TYPE("Map",           2)
+XR_BUILTIN_PRELUDE_TYPE("OsBarrier",     0)
+XR_BUILTIN_PRELUDE_TYPE("OsCondvar",     0)
+XR_BUILTIN_PRELUDE_TYPE("OsMutex",       0)
+XR_BUILTIN_PRELUDE_TYPE("OsOnce",        0)
+XR_BUILTIN_PRELUDE_TYPE("OsRwLock",      0)
+XR_BUILTIN_PRELUDE_TYPE("Path",          0)
+XR_BUILTIN_PRELUDE_TYPE("Range",         1)
+XR_BUILTIN_PRELUDE_TYPE("Set",           1)
+/* Slice<T> is a borrowed view, not an object: its elements belong to the Array,
+ * [T; N] or string that it borrows from. */
+XR_BUILTIN_PRELUDE_TYPE("Slice",         1)
+XR_BUILTIN_PRELUDE_TYPE("Thread",        1)
+XR_BUILTIN_PRELUDE_TYPE("Weak",          1)
 
 /* ========== Prelude types declared in the standard library ==========
  * A prelude name whose declaration lives in a standard library module: the
@@ -161,7 +153,7 @@ XR_BUILTIN_PRELUDE_DECLARATION("Path",      "path")
 XR_BUILTIN_PRELUDE_FUNCTION("exchange")
 
 /* ========== Resolver-known type heads ==========
- * Constructed by the analyzer rather than through the prelude symbol table. */
+ * Made by the compiler, without a declaration in the prelude. */
 XR_BUILTIN_TYPE("CFn",       1)
 XR_BUILTIN_TYPE("CoroLocal", 1)
 XR_BUILTIN_TYPE("MutPtr",    1)
@@ -190,59 +182,59 @@ XR_BUILTIN_TYPE("EnumPayloads",     1)
 XR_BUILTIN_TYPE("EnumPayloadField", 1)
 
 /* ========== Prelude enums ========== */
-XR_BUILTIN_ENUM("Ordering", 0, ORDERING,
+XR_BUILTIN_ENUM("Ordering", 0,
                 XR_BUILTIN_ENUM_VARIANT("Relaxed", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Acquire", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Release", NONE)
                 XR_BUILTIN_ENUM_VARIANT("AcquireRelease", NONE)
                 XR_BUILTIN_ENUM_VARIANT("SeqCst", NONE))
 
-XR_BUILTIN_ENUM("Utf8Error", 0, UTF8_ERROR,
+XR_BUILTIN_ENUM("Utf8Error", 0,
                 XR_BUILTIN_ENUM_VARIANT("InvalidUtf8", NONE))
 
-XR_BUILTIN_ENUM("Cancelled", 0, CANCELLED,
+XR_BUILTIN_ENUM("Cancelled", 0,
                 XR_BUILTIN_ENUM_VARIANT("Cancelled", NONE))
 
-XR_BUILTIN_ENUM("Timeout", 0, TASK_TIMEOUT,
+XR_BUILTIN_ENUM("Timeout", 0,
                 XR_BUILTIN_ENUM_VARIANT("Timeout", NONE))
 
-XR_BUILTIN_ENUM("NumberParseError", 0, NUMBER_PARSE_ERROR,
+XR_BUILTIN_ENUM("NumberParseError", 0,
                 XR_BUILTIN_ENUM_VARIANT("InvalidSyntax", NONE)
                 XR_BUILTIN_ENUM_VARIANT("OutOfRange", NONE))
 
-XR_BUILTIN_ENUM("StringSliceError", 0, STRING_SLICE_ERROR,
+XR_BUILTIN_ENUM("StringSliceError", 0,
                 XR_BUILTIN_ENUM_VARIANT("InvalidByteRange", NONE))
 
-XR_BUILTIN_ENUM("CompressionError", 0, COMPRESSION_ERROR,
+XR_BUILTIN_ENUM("CompressionError", 0,
                 XR_BUILTIN_ENUM_VARIANT("InvalidData", NONE)
                 XR_BUILTIN_ENUM_VARIANT("OutputLimitExceeded", NONE))
 
-XR_BUILTIN_ENUM("CryptoError", 0, CRYPTO_ERROR,
+XR_BUILTIN_ENUM("CryptoError", 0,
                 XR_BUILTIN_ENUM_VARIANT("InvalidLength", NONE))
 
-XR_BUILTIN_ENUM("Recv", 1, RECV,
+XR_BUILTIN_ENUM("Recv", 1,
                 XR_BUILTIN_ENUM_VARIANT("Value", TYPE_PARAM_0)
                 XR_BUILTIN_ENUM_VARIANT("Empty", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Timeout", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Closed", NONE))
 
-XR_BUILTIN_ENUM("SendResult", 1, SEND_RESULT,
+XR_BUILTIN_ENUM("SendResult", 1,
                 XR_BUILTIN_ENUM_VARIANT("Sent", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Closed", TYPE_PARAM_0))
 
-XR_BUILTIN_ENUM("TrySendResult", 1, TRY_SEND_RESULT,
+XR_BUILTIN_ENUM("TrySendResult", 1,
                 XR_BUILTIN_ENUM_VARIANT("Sent", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Closed", TYPE_PARAM_0)
                 XR_BUILTIN_ENUM_VARIANT("Full", TYPE_PARAM_0))
 
-XR_BUILTIN_ENUM("TaskResult", 2, TASK_RESULT,
+XR_BUILTIN_ENUM("TaskResult", 2,
                 XR_BUILTIN_ENUM_VARIANT("Success", TYPE_PARAM_0)
                 XR_BUILTIN_ENUM_VARIANT("Error", ERROR)
                 XR_BUILTIN_ENUM_VARIANT("Cancelled", NONE))
 
 /* ========== Built-in constraint interfaces ==========
- * Method signatures live in xanalyzer_builtin_interfaces.c; the name and arity
- * that the parser, resolver and generic-constraint checker agree on live here. */
+ * The name and arity that the parser, the resolver and the check of generic
+ * constraints agree on. */
 XR_BUILTIN_IFACE("Callable",   1)
 XR_BUILTIN_IFACE("Closeable",  0)
 XR_BUILTIN_PREDICATE("Comparable", 0, COMPARABLE)

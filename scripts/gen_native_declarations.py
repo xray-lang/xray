@@ -532,20 +532,20 @@ def variant_member(number, raw, name, parameters=()):
 
 def channel_result_rows(root):
     prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8').replace('\r\n', '\n')
-    rows = [('Utf8Error', 'UTF8_ERROR', [('InvalidUtf8','NONE')], 17, 0),
-            ('Ordering', 'ORDERING', [('Relaxed','NONE'),('Acquire','NONE'),('Release','NONE'),('AcquireRelease','NONE'),('SeqCst','NONE')], 4, 0),
-            ('CryptoError', 'CRYPTO_ERROR', [('InvalidLength','NONE')], 0, 0),
-            ('Recv', 'RECV', [('Value','TYPE_PARAM_0'),('Empty','NONE'),('Timeout','NONE'),('Closed','NONE')], 7, 1),
-            ('SendResult', 'SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0')], 8, 1),
-            ('TrySendResult', 'TRY_SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 31, 1),
-            ('Cancelled', 'CANCELLED', [('Cancelled','NONE')], 18, 0),
-            ('Timeout', 'TASK_TIMEOUT', [('Timeout','NONE')], 0, 0),
-            ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
-            ('CompressionError', 'COMPRESSION_ERROR', [('InvalidData','NONE'),('OutputLimitExceeded','NONE')], 0, 0),
-            ('NumberParseError', 'NUMBER_PARSE_ERROR', [('InvalidSyntax','NONE'),('OutOfRange','NONE')], 0, 0)]
-    for name, kind, variants, _, arity in rows:
+    rows = [('Utf8Error', [('InvalidUtf8','NONE')], 17, 0),
+            ('Ordering', [('Relaxed','NONE'),('Acquire','NONE'),('Release','NONE'),('AcquireRelease','NONE'),('SeqCst','NONE')], 4, 0),
+            ('CryptoError', [('InvalidLength','NONE')], 0, 0),
+            ('Recv', [('Value','TYPE_PARAM_0'),('Empty','NONE'),('Timeout','NONE'),('Closed','NONE')], 7, 1),
+            ('SendResult', [('Sent','NONE'),('Closed','TYPE_PARAM_0')], 8, 1),
+            ('TrySendResult', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 31, 1),
+            ('Cancelled', [('Cancelled','NONE')], 18, 0),
+            ('Timeout', [('Timeout','NONE')], 0, 0),
+            ('TaskResult', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
+            ('CompressionError', [('InvalidData','NONE'),('OutputLimitExceeded','NONE')], 0, 0),
+            ('NumberParseError', [('InvalidSyntax','NONE'),('OutOfRange','NONE')], 0, 0)]
+    for name, variants, _, arity in rows:
         registrations = re.findall(r'^\s*XR_BUILTIN_ENUM\(\s*"'+name+r'"', prelude, re.M)
-        matches = list(re.finditer(r'XR_BUILTIN_ENUM\("'+name+r'",\s*'+str(arity)+r',\s*'+kind+r',', prelude))
+        matches = list(re.finditer(r'XR_BUILTIN_ENUM\("'+name+r'",\s*'+str(arity)+r',', prelude))
         if len(registrations)!=1 or len(matches)!=1: raise ValueError('prelude needs one exact enum binding: '+name)
         tail=prelude[matches[0].end():];depth=1;end=0
         for end,ch in enumerate(tail):
@@ -564,7 +564,7 @@ def prelude_enums(root):
     source, found = prelude.splitlines(), []
     fields = {'TYPE_PARAM_0': [('value', ('name', 'T', ()), False, False)],
               'ERROR': [('error', ('name', 'E', ()), False, False)], 'NONE': []}
-    for name, _, variants, number, arity in rows:
+    for name, variants, number, arity in rows:
         if not number:
             continue
         line = next(at for at, raw in enumerate(source, 1) if f'XR_BUILTIN_ENUM("{name}",' in raw)
@@ -616,7 +616,7 @@ def test_failure_declaration(root):
     if normalized not in core.splitlines():
         raise ValueError('isolated assertion factory disagrees with the TestFailure prelude declaration')
     line = declaration.count('\n', 0, declaration.index('export')) + 1
-    return failure, line, ('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0)
+    return failure, line, ('TestFailure', [('Failed', 'TEST_FAILURE')], 0, 0)
 
 
 TASK_FAILURES_SOURCE = 'stdlib/prelude/task_failures.xr'
@@ -647,7 +647,7 @@ def render_prelude_source(root):
     """Project complete governed enum definitions through ordinary Source checking."""
     prelude,rows=channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest()
     text='// builtin_symbols.def sha256 '+digest.hex()+'\n'
-    for name, _, variants, _, arity in rows:
+    for name, variants, _, arity in rows:
         payloads={'TYPE_PARAM_0':' { value: T }', 'ERROR':' { error: E }', 'NONE':''}
         values=[variant+payloads[payload] for variant,payload in variants]
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
@@ -702,10 +702,10 @@ def render_prelude_source(root):
         lines.append(f'    {{.name={c_string(name)}, .variant_count={len(variants)}, ' +
                      f'.variants=xir_json_{name}_variants}},')
     lines.append('};')
-    for index, (_, _, variants, _, _) in enumerate(rows):
+    for index, (_, variants, _, _) in enumerate(rows):
         lines.append('static const char *const xir_prelude_variants_'+str(index)+'[] = {'+', '.join(c_string(v) for v,_ in variants)+'};')
     lines.append('static const XirPreludeEnum xir_prelude_enums[] = {')
-    for index,(name,_,variants,native_id,arity) in enumerate(rows):
+    for index,(name,variants,native_id,arity) in enumerate(rows):
         field_count=sum(3 if payload == 'TEST_FAILURE' else int(payload != 'NONE') for _,payload in variants)
         lines.append('    {'+c_string(name)+', '+str(native_id)+', '+str(len(variants))+', '+str(arity)+', '+str(field_count)+', xir_prelude_variants_'+str(index)+'},')
     lines += ['};','static const XirPreludeSource xir_prelude_source = {','    '+c_string(text)+',',

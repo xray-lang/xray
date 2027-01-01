@@ -826,7 +826,7 @@ typedef struct HirAmbient {
 } HirAmbient;
 
 static const HirAmbient ambient_names[] = {
-#define XR_BUILTIN_PRELUDE_TYPE(name, arity, native_type, prelude_kind) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
+#define XR_BUILTIN_PRELUDE_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
 #define XR_BUILTIN_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
 #define XR_BUILTIN_IFACE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
 #define XR_BUILTIN_PREDICATE(name, arity, identity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},

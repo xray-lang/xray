@@ -1155,8 +1155,8 @@ def collect_prelude(root: Path) -> list[dict[str, Any]]:
                 namespace="prelude",
                 name=symbol.name,
                 kind="type",
-                signature=symbol.prelude_kind or "",
-                summary=f"Visible without import; native type {symbol.native_type}",
+                signature="",
+                summary="Visible without import",
                 source=symbol.source,
                 line=symbol.line,
             )

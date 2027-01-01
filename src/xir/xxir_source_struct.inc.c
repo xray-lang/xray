@@ -84,7 +84,7 @@ static const char *source_builtin_type_refused(SourceContext *ctx, const char *n
     static const struct { const char *name; uint32_t arity; bool constraint; } builtins[] = {
         {"MutPtr", 1, false}, {"MutSlice", 1, false}, {"Ptr", 1, false}, {"Receiver", 1, false},
         {"Sender", 1, false}, {"Task", 2, false}, {"Sendable", 0, true},
-#define XR_BUILTIN_PRELUDE_TYPE(spelling, count, native, prelude) {spelling, count, false},
+#define XR_BUILTIN_PRELUDE_TYPE(spelling, count) {spelling, count, false},
 #define XR_BUILTIN_IFACE(spelling, count) {spelling, count, true},
 #define XR_BUILTIN_PREDICATE(spelling, count, identity) {spelling, count, true},
 #include "../../stdlib/prelude/builtin_symbols.def"

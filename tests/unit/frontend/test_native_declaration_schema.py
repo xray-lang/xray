@@ -301,35 +301,31 @@ class NativeDeclarations(unittest.TestCase):
             target.write_text(self.prelude, encoding='utf-8')
             _, rows = schema.channel_result_rows(root)
             self.assertEqual(rows[3:], [
-                ('Recv', 'RECV', [('Value', 'TYPE_PARAM_0'), ('Empty', 'NONE'),
-                                  ('Timeout', 'NONE'), ('Closed', 'NONE')], 7, 1),
-                ('SendResult', 'SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0')], 8, 1),
-                ('TrySendResult', 'TRY_SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0'),
-                                                      ('Full', 'TYPE_PARAM_0')], 31, 1),
-                ('Cancelled', 'CANCELLED', [('Cancelled', 'NONE')], 18, 0),
-                ('Timeout', 'TASK_TIMEOUT', [('Timeout', 'NONE')], 0, 0),
-                ('TaskResult', 'TASK_RESULT', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'),
-                                            ('Cancelled', 'NONE')], 19, 2),
-                ('CompressionError', 'COMPRESSION_ERROR', [('InvalidData', 'NONE'),
-                                                            ('OutputLimitExceeded', 'NONE')], 0, 0),
-                ('NumberParseError', 'NUMBER_PARSE_ERROR', [('InvalidSyntax', 'NONE'),
-                                                             ('OutOfRange', 'NONE')], 0, 0)])
+                ('Recv', [('Value', 'TYPE_PARAM_0'), ('Empty', 'NONE'),
+                          ('Timeout', 'NONE'), ('Closed', 'NONE')], 7, 1),
+                ('SendResult', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0')], 8, 1),
+                ('TrySendResult', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0'),
+                                   ('Full', 'TYPE_PARAM_0')], 31, 1),
+                ('Cancelled', [('Cancelled', 'NONE')], 18, 0),
+                ('Timeout', [('Timeout', 'NONE')], 0, 0),
+                ('TaskResult', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'), ('Cancelled', 'NONE')], 19, 2),
+                ('CompressionError', [('InvalidData', 'NONE'), ('OutputLimitExceeded', 'NONE')], 0, 0),
+                ('NumberParseError', [('InvalidSyntax', 'NONE'), ('OutOfRange', 'NONE')], 0, 0)])
             for before, after in [('XR_BUILTIN_ENUM_VARIANT("OutOfRange", NONE)',
                                    'XR_BUILTIN_ENUM_VARIANT("OutOfRange", TYPE_PARAM_0)'),
-                                  ('"Recv", 1, RECV', '"Recv", 0, RECV'),
-                                  ('"Recv", 1, RECV', '"Recv", 1, SEND_RESULT'),
+                                  ('"Recv", 1,', '"Recv", 0,'),
                                   ('"Value", TYPE_PARAM_0', '"Value", NONE'),
                                   ('"Value", TYPE_PARAM_0', '"Other", TYPE_PARAM_0'),
                                   ('"Sent", NONE', '"Sent", TYPE_PARAM_0'),
-                                  ('"SendResult", 1, SEND_RESULT', '"SendResult", 0, SEND_RESULT'),
-                                  ('"TrySendResult", 1, TRY_SEND_RESULT', '"TrySendResult", 0, TRY_SEND_RESULT'),
+                                  ('"SendResult", 1,', '"SendResult", 0,'),
+                                  ('"TrySendResult", 1,', '"TrySendResult", 0,'),
                                   ('"Full", TYPE_PARAM_0', '"Full", NONE'),
-                                  ('"Cancelled", 0, CANCELLED', '"Cancelled", 1, CANCELLED'),
-                                  ('"TaskResult", 2, TASK_RESULT', '"TaskResult", 1, TASK_RESULT'),
+                                  ('"Cancelled", 0,', '"Cancelled", 1,'),
+                                  ('"TaskResult", 2,', '"TaskResult", 1,'),
                                   ('"Error", ERROR', '"Error", NONE'),
                                   ('XR_BUILTIN_ENUM_VARIANT("Error", ERROR)',
                                    'XR_BUILTIN_ENUM_VARIANT("Error", ERROR) XR_BUILTIN_ENUM_VARIANT("Panic", PANIC_INFO)'),
-                                  ('"CompressionError", 0, COMPRESSION_ERROR', '"CompressionError", 1, COMPRESSION_ERROR'),
+                                  ('"CompressionError", 0,', '"CompressionError", 1,'),
                                   ('"InvalidData", NONE', '"InvalidData", TYPE_PARAM_0')]:
                 with self.subTest(before=before):
                     mutated = self.prelude.replace(before, after)
@@ -337,7 +333,7 @@ class NativeDeclarations(unittest.TestCase):
                     target.write_text(mutated, encoding='utf-8')
                     with self.assertRaises(ValueError):
                         schema.channel_result_rows(root)
-            target.write_text(self.prelude + '\nXR_BUILTIN_ENUM("Recv", 1, RECV,)\n', encoding='utf-8')
+            target.write_text(self.prelude + '\nXR_BUILTIN_ENUM("Recv", 1,)\n', encoding='utf-8')
             with self.assertRaises(ValueError):
                 schema.channel_result_rows(root)
 

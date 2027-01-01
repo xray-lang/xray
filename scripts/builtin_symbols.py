@@ -14,8 +14,7 @@ from pathlib import Path
 DEF_RELPATH = "stdlib/prelude/builtin_symbols.def"
 
 _PRELUDE_TYPE_RE = re.compile(
-    r'XR_BUILTIN_PRELUDE_TYPE\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>\d+)\s*,'
-    r'\s*(?P<native>[^,]+?)\s*,\s*(?P<kind>[A-Z0-9_]+)\s*\)'
+    r'XR_BUILTIN_PRELUDE_TYPE\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>\d+)\s*\)'
 )
 _TYPE_RE = re.compile(r'XR_BUILTIN_TYPE\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>\d+)\s*\)')
 _NAMESPACE_TYPE_RE = re.compile(
@@ -26,7 +25,7 @@ _IFACE_RE = re.compile(r'XR_BUILTIN_IFACE\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>
 _PREDICATE_RE = re.compile(r'XR_BUILTIN_PREDICATE\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>\d+)\s*,\s*(?P<identity>[A-Z0-9_]+)\s*\)')
 _ENUM_RE = re.compile(
     r'XR_BUILTIN_ENUM\(\s*"(?P<name>[^"]+)"\s*,\s*(?P<arity>\d+)\s*,'
-    r'\s*(?P<slot>\w+)\s*,(?P<variants>.*?)\)\s*\n\s*\n',
+    r'(?P<variants>.*?)\)\s*\n\s*\n',
     re.S,
 )
 _VARIANT_RE = re.compile(
@@ -46,8 +45,6 @@ class Symbol:
     name: str
     category: str  # prelude_type | type | namespace_type | enum | interface | predicate | hint
     arity: int = 0
-    native_type: str | None = None
-    prelude_kind: str | None = None
     predicate_identity: str | None = None
     variants: tuple[tuple[str, str], ...] = ()
     hint: str | None = None
@@ -148,8 +145,6 @@ def load(root: Path | str = ".") -> Registry:
                 name=match.group("name"),
                 category="prelude_type",
                 arity=int(match.group("arity")),
-                native_type=match.group("native").strip(),
-                prelude_kind=match.group("kind"),
                 line=_line_of(body, match.start()),
             )
         )
@@ -215,7 +210,7 @@ def load_prelude(root: Path) -> Registry:
     import gen_native_declarations as native
 
     registry = load(root)
-    _, line, (name, _, variants, _, arity) = native.test_failure_declaration(root)
+    _, line, (name, variants, _, arity) = native.test_failure_declaration(root)
     if name in registry.names():
         raise ValueError(f"{name} must have a single source declaration")
     registry.symbols.append(Symbol(name=name, category="enum", arity=arity, variants=tuple(variants),
