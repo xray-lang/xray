@@ -9,14 +9,8 @@
 #ifndef XTY_TASK_RESULT_H
 #define XTY_TASK_RESULT_H
 #include "xty_id.h"
+#include "../shared/xr_task_result_variant.h"
 typedef struct XrXirTypes XrXirTypes;
-
-typedef enum XrXirTaskResultVariant {
-    XR_XIR_TASK_RESULT_SUCCESS,
-    XR_XIR_TASK_RESULT_ERROR,
-    XR_XIR_TASK_RESULT_CANCELLED,
-    XR_XIR_TASK_RESULT_COUNT
-} XrXirTaskResultVariant;
 
 typedef struct XrXirTaskResultType {
     XrXirType type,element,error;

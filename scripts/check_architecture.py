@@ -45,11 +45,6 @@ LAYERS = {
 }
 # A checker reads the program tree and never what the parser produced.
 FORBIDDEN_HEADERS = {"xir": "src/frontend/parser/"}
-# These files share a value layout with the compiler.
-LAYER_EXCEPTIONS = {
-    ("src/runtime/native/xnative_task.c", "src/types/xty_task_result.h"),
-    ("src/runtime/native/xnative_value_plan.h", "src/types/xty_task_result.h"),
-}
 OVERSIZE = {
     "src/vm/register/xrbc_lir.c",
     "src/xir/xxir_source.c",
@@ -115,7 +110,7 @@ def check(root: Path) -> list[str]:
     files, by_name = set(texts), {}
     for name in texts:
         by_name.setdefault(os.path.basename(name), []).append(name)
-    problems, used = [], set()
+    problems = []
     for path, text in texts.items():
         layer = layer_of(path)
         if layer not in LAYERS:
@@ -127,11 +122,7 @@ def check(root: Path) -> list[str]:
                 problems.append(f"{path}: {layer} must not include {target}")
             if target is None or layer_of(target) in (layer, *LAYERS[layer]):
                 continue
-            edge = (path, target)
-            if edge in LAYER_EXCEPTIONS:
-                used.add(edge)
-            else:
-                problems.append(f"{path}: {layer} must not include {layer_of(target)} ({match.group(1)})")
+            problems.append(f"{path}: {layer} must not include {layer_of(target)} ({match.group(1)})")
         if layer == "include" and (found := SYSTEM_HEADERS.search(text)):
             problems.append(f"{path}: public header includes a system header ({found.group(1)})")
         if path.endswith(".inc"):
@@ -152,7 +143,6 @@ def check(root: Path) -> list[str]:
                 problems.append(f"{path}: {lines} lines, over the limit of {limit}")
             elif lines <= limit and path in OVERSIZE:
                 problems.append(f"{path}: back under the limit; delete its OVERSIZE row")
-    problems += [f"{a}: no longer includes {b}; delete its exception" for a, b in sorted(LAYER_EXCEPTIONS - used)]
     problems += [f"{path}: OVERSIZE names a missing file" for path in sorted(OVERSIZE - files)]
     return problems + missing_platform_sources(root)
 

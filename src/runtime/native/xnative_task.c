@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include "types/xty_task_result.h"
+#include "shared/xr_task_result_variant.h"
 #include "xnative_host_io.h"
 #include "xnative_task_record.h"
 #include "xnative_status.h"
