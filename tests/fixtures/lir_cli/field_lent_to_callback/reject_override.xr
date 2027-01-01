@@ -1,0 +1,11 @@
+// A call through the base class would not look at what it passes.
+class Source {
+    @strict(suspend)
+    each(f: fn(ref i64)) { var none = 0; f(ref none) }
+}
+class Bag extends Source {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    override each(f: fn(ref i64)) { f(ref this.items[0]) }
+}
+Bag().each(fn(x: ref i64) { x += 1 })

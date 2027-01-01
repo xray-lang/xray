@@ -1,0 +1,21 @@
+// Whoever lends the view checks the function that runs meanwhile, also one that is kept.
+var values = [1, 2, 3]
+fn invoke(part: Slice<i64>, callback: fn() -> i64) -> i64 {
+    return callback() + part[0]
+}
+fn relay(callback: escaping fn() -> i64, part: Slice<i64>) -> i64 {
+    return invoke(part, callback)
+}
+class Hook {
+    run: fn() -> i64
+    init(run: escaping fn() -> i64) { this.run = run }
+}
+fn change() -> i64 {
+    values[0] = 9
+    return 10
+}
+fn local(hook: Hook) -> i64 {
+    const own = [7, 8]
+    return relay(hook.run, own[0:2])
+}
+print(local(Hook(change)), values[0])

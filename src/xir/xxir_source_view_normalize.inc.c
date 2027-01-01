@@ -160,8 +160,6 @@ static XrXirStatus source_view_failure(SourceContext *ctx,const XrXirDiagnostic 
         source_loan_cause(ctx,diagnostic,borrowed,sizeof(borrowed)) : NULL;
     source_fail(ctx,site,status,status==XR_XIR_BUDGET ? "the program is too large to check" :
         lent ? lent :
-        diagnostic->reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED && status==XR_XIR_UNRESOLVED ?
-        "a callback that takes a Slice must be known to only read it" :
         status==XR_XIR_BAD_STRUCTURE ? "internal compiler error: the loans of this function cannot be read" :
         refused ? refused : SOURCE_LOAN_CONFLICT);
     if (range.line>0) {ctx->diagnostic.module=range.module;ctx->diagnostic.line=range.line;ctx->diagnostic.column=range.column;}

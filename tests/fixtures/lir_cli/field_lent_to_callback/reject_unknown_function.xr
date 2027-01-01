@@ -1,0 +1,12 @@
+// Any function can be in the variable.
+class Bag {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) { for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) } }
+}
+class Hook {
+    run: fn(ref i64)
+    init(run: escaping fn(ref i64)) { this.run = run }
+}
+fn use(bag: Bag, hook: Hook) { bag.each(hook.run) }
+use(Bag(), Hook(fn(x: ref i64) { x = 0 }))

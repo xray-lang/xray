@@ -23,7 +23,6 @@ typedef struct EffectModuleProjection {
     const XrXirArtifact *actual, *producer;
     const XrXirProvenance *instance;
     const EffectCheckedRoots *roots;
-    size_t callback_loan_limit;
     uint32_t slot_count;
 } EffectModuleProjection;
 
@@ -92,70 +91,25 @@ static XrXirStatus effect_module_origin_count(const EffectModuleProjection *proj
     }
     return XR_XIR_OK;
 }
-static XrXirStatus effect_module_export_loans(const EffectModuleProjection *projection, uint32_t declaration,
-    size_t *loans, XirModuleCallbackLoan *destination) {
-    const EffectCheckedRoots *roots = projection->roots;
-    const EffectCheckFunction *source = &roots->function[declaration];
-    uint32_t visited = 0;
-    for (uint32_t link = source->callback_loans; link;) {
-        if (link > roots->callback_loans || visited++ >= roots->callback_loans || *loans == SIZE_MAX)
-            return XR_XIR_BAD_STRUCTURE;
-        EffectCheckCallbackLoan from = roots->callback_loan[link - 1];
-        XirModuleCallbackLoan relation = from.relation;
-        link = from.next;
-        if (from.function != declaration || relation.callback_parameter >= source->parameters)
-            return XR_XIR_BAD_STRUCTURE;
-        if (relation.loan_kind == XIR_MODULE_EFFECT_UNKNOWN) {
-            if (relation.loan_parameter >= source->values) return XR_XIR_BAD_STRUCTURE;
-            continue;
-        }
-        if (relation.loan_parameter >= source->parameters ||
-            (relation.loan_kind != XIR_MODULE_EFFECT_PARAMETER && relation.loan_kind != XIR_MODULE_EFFECT_CAPTURE))
-            return XR_XIR_BAD_STRUCTURE;
-        if (!effect_module_witness_valid(projection, from.witness.function)) return XR_XIR_BAD_STRUCTURE;
-        if (destination) {
-            if (*loans >= projection->callback_loan_limit) return XR_XIR_BAD_STRUCTURE;
-            destination[*loans] = relation;
-        }
-        ++*loans;
-    }
+/* What FUNCTION asks of the callbacks that it runs, as its callers see it. */
+static XrXirStatus effect_interface_paths(const XrXirArtifact *artifact, uint32_t function, XirInterfacePaths *output) {
+    const EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < roots->callback_paths; ++i) count += roots->callback_path[i].function == function;
+    if (!count) return XR_XIR_OK;
+    if (!output || roots->function[function].capture_count) return XR_XIR_UNSUPPORTED;
+    XrXirStatus status = XR_XIR_OK;
+    XirCallbackPath *items = xir_compile_calloc(&artifact->context, count, sizeof(*items), &status);
+    if (!items) return status;
+    *output = (XirInterfacePaths){items, 0};
+    for (uint32_t i = 0; i < roots->callback_paths; ++i)
+        if (roots->callback_path[i].function == function) items[output->count++] = roots->callback_path[i];
     return XR_XIR_OK;
 }
 
-/* A public signature names the callback and lender by parameter ordinal. What
- * the callback does to a wait of this function is part of the same signature,
- * and only the caller's own task can write what a Slice parameter shows. */
-static XrXirStatus effect_interface_loans(const XrXirArtifact *artifact, uint32_t function,
-    EffectModuleProjection projection, size_t count, XirInterfaceLoans *output) {
-    const EffectCheckFunction *row = &projection.roots->function[function];
-    const XrXirFunction *body = &artifact->module.functions[function];
-    if (!output || !projection.roots->callback_loans_closed || row->capture_count) return XR_XIR_UNSUPPORTED;
-    if (row->parameters != body->parameter_count || !body->parameters) return XR_XIR_BAD_STRUCTURE;
-    if (count > UINT32_MAX) return XR_XIR_OVERFLOW;
-    XrXirStatus status = XR_XIR_OK;
-    XirModuleCallbackLoan *items = xir_compile_calloc(&artifact->context, count, sizeof(*items), &status);
-    if (!items) return status;
-    projection.callback_loan_limit = count;
-    size_t copied = 0;
-    status = effect_module_export_loans(&projection, function, &copied, items);
-    if (status == XR_XIR_OK && copied != count) status = XR_XIR_BAD_STRUCTURE;
-    const XrXirTypes *types = artifact->module.types;
-    for (uint32_t i = 0; status == XR_XIR_OK && i < count; ++i) {
-        const XirModuleCallbackLoan *loan = &items[i];
-        uint32_t p = loan->callback_parameter;
-        const XrXirTypeNode *callback = xr_xir_callable_signature(types, body->parameters[p]);
-        const XrXirTypeNode *slice = xr_xir_type_node(types, body->parameters[loan->loan_parameter]);
-        if (loan->loan_kind != XIR_MODULE_EFFECT_PARAMETER || !slice || slice->kind != XR_XIR_TYPE_SLICE ||
-            !callback || xr_xir_function_parameter_escaping(body, p)) status = XR_XIR_UNSUPPORTED;
-    }
-    if (status == XR_XIR_OK) *output = (XirInterfaceLoans){items, (uint32_t)count};
-    else xr_compile_resources_free(items);
-    return status;
-}
-
 XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact, uint32_t function,
-    uint32_t slice_lender, XirInterfaceLoans *terms, XirInterfaceSuspension *output) {
-    if (!output || (terms && (terms->items || terms->count))) return XR_XIR_BAD_STRUCTURE;
+    uint32_t slice_lender, XirInterfacePaths *paths, XirInterfaceSuspension *output) {
+    if (!output || (paths && (paths->items || paths->count))) return XR_XIR_BAD_STRUCTURE;
     XrXirFunctionEffects control;
     XrXirStatus status = xr_xir_checked_control(artifact, function, &control);
     if (status != XR_XIR_OK) return status;
@@ -167,9 +121,8 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
      * witnesses have to cross an owner boundary to answer this question. */
     const EffectModuleProjection projection = {.roots = roots, .slot_count = artifact->module.declarations->slot_count};
     const EffectCheckFunction *row = &roots->function[function];
-    size_t origins = 0, loans = 0;
+    size_t origins = 0;
     status = effect_module_origin_count(&projection, row->result, &origins);
-    if (status == XR_XIR_OK) status = effect_module_export_loans(&projection, function, &loans, NULL);
     if (status != XR_XIR_OK) return status;
     if (origins != (slice_lender == UINT32_MAX ? 0u : 1u)) return XR_XIR_UNSUPPORTED;
     if (slice_lender != UINT32_MAX) {
@@ -177,15 +130,13 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
             row->result != row->last || roots->node[row->result].function != function)
             return XR_XIR_BAD_STRUCTURE;
         const EffectModuleMember *origin = &roots->module_member[roots->node[row->result].module_sets[EFFECT_MODULE_ORIGIN]];
-        if (row->capture_count || !roots->callback_loans_closed || origin->kind != EFFECT_MODULE_PARAMETER ||
+        if (row->capture_count || origin->kind != EFFECT_MODULE_PARAMETER ||
             origin->identity != slice_lender || artifact->module.functions[function].parameters[slice_lender] !=
                 artifact->module.functions[function].result)
             return XR_XIR_UNSUPPORTED;
     }
-    if (loans) {
-        status = effect_interface_loans(artifact, function, projection, loans, terms);
-        if (status != XR_XIR_OK) return status;
-    }
+    status = effect_interface_paths(artifact, function, paths);
+    if (status != XR_XIR_OK) return status;
     *output = control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
         control.may_suspend ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
     return XR_XIR_OK;
@@ -250,11 +201,13 @@ static XirReachTarget effect_module_object(EffectModuleTarget target) {
 /* What the questions about one function of the finished module go by. */
 typedef struct EffectModuleQuery {
     const XrXirCompileContext *context;
-    const EffectCheckedRoots *roots;
+    EffectCheckedRoots *roots;
     const XrXirModule *module;
-    uint32_t function;
+    uint32_t function, instruction;
     XrXirStatus status;
 } EffectModuleQuery;
+static bool effect_callback_checkable(const EffectModuleQuery *q, uint32_t parameter);
+static void effect_callback_path_add(EffectModuleQuery *q, uint32_t parameter, uint32_t field);
 
 static bool effect_module_target_type(EffectModuleTarget target, XrXirType type) {
     return xir_type_reaches(target.reach, effect_module_object(target), type);
@@ -275,7 +228,7 @@ static void effect_module_conflict_target(EffectModuleTarget target, XirModuleBo
     else conflict->variable = target.identity;
 }
 
-static bool effect_module_conflict_member(const EffectModuleQuery *q, EffectModuleMember member,
+static bool effect_module_conflict_member(EffectModuleQuery *q, EffectModuleMember member,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     const EffectCheckedRoots *roots = q->roots;
     if (member.kind == EFFECT_MODULE_CALLBACK) {
@@ -289,6 +242,10 @@ static bool effect_module_conflict_member(const EffectModuleQuery *q, EffectModu
         }
         if (!effect_iterator_type(q->module->types, roots->node[row.first + member.identity].type) &&
             !effect_module_unknown(roots, q->module->types, row.first + member.identity)) return false;
+        if (target.kind == EFFECT_MODULE_FIELD && effect_callback_checkable(q, member.identity)) {
+            effect_callback_path_add(q, member.identity, target.identity);
+            return false;
+        }
         conflict->unknown = true;
     } else if (member.kind == EFFECT_MODULE_UNKNOWN) {
         conflict->unknown = true;
@@ -301,14 +258,14 @@ static bool effect_module_conflict_member(const EffectModuleQuery *q, EffectModu
     return true;
 }
 
-static bool effect_module_conflict_set(const EffectModuleQuery *q, uint32_t node, uint8_t property,
+static bool effect_module_conflict_set(EffectModuleQuery *q, uint32_t node, uint8_t property,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     for (uint32_t m = q->roots->node[node].module_sets[property]; m != UINT32_MAX; m = q->roots->module_member[m].next)
         if (effect_module_conflict_member(q, q->roots->module_member[m], target, conflict)) return true;
     return false;
 }
 
-static bool effect_module_conflict_call(const EffectModuleQuery *q, EffectCheckCall call,
+static bool effect_module_conflict_call(EffectModuleQuery *q, EffectCheckCall call,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (call.fixed_effects) return false;
     const EffectCheckedRoots *roots = q->roots;
@@ -333,7 +290,7 @@ static bool effect_module_conflict_call(const EffectModuleQuery *q, EffectCheckC
 
 /* Checks the objects that the function value NODE holds. The terms of a known
  * function leave them out, because each value holds its own. */
-static bool effect_module_conflict_held(const EffectModuleQuery *q, uint32_t node, EffectModuleTarget target,
+static bool effect_module_conflict_held(EffectModuleQuery *q, uint32_t node, EffectModuleTarget target,
     XirModuleBorrowConflict *conflict) {
     for (uint32_t m = q->roots->node[node].module_sets[EFFECT_MODULE_ACCESS]; m != UINT32_MAX; m = q->roots->module_member[m].next)
         if (q->roots->module_member[m].kind == EFFECT_MODULE_OBJECT &&
@@ -342,7 +299,7 @@ static bool effect_module_conflict_held(const EffectModuleQuery *q, uint32_t nod
 }
 
 /* Checks the function that NODE stands for. */
-static bool effect_module_conflict_run(const EffectModuleQuery *q, uint32_t node,
+static bool effect_module_conflict_run(EffectModuleQuery *q, uint32_t node,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     const EffectCheckNode *run = &q->roots->node[node];
     if (!xr_xir_type_is_callable(q->module->types, run->type)) return false;
@@ -391,6 +348,7 @@ static bool effect_module_borrow_conflict(EffectModuleQuery *q, const XrXirInstr
     uint32_t argument, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     const EffectCheckedRoots *roots = q->roots;
     const EffectCheckFunction row = roots->function[q->function];
+    q->instruction = instruction;
     /* The template of an instance has the answer. There a type parameter hides
      * the objects behind it, which the types of the instance would show. */
     if (target.kind == EFFECT_MODULE_FIELD && xir_effect_evidence_is_closed(q->module)) return false;
@@ -495,7 +453,7 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
     XrXirOp op = body->instructions[instruction].op;
     bool defaulted = op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
     if (!view || !roots->module_access) return defaulted ? XR_XIR_UNRESOLVED : XR_XIR_OK;
-    EffectModuleQuery query = {.context = context, .roots = roots, .module = module, .function = function};
+    EffectModuleQuery query = {.context = context, .roots = effects->checked_roots, .module = module, .function = function};
     for (uint32_t m = roots->node[row.first + value].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;
         m = roots->module_member[m].next) {
         EffectModuleMember origin = roots->module_member[m];
@@ -531,7 +489,7 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
     if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0])
         return XR_XIR_BAD_STRUCTURE;
     EffectCheckFunction row = roots->function[function];
-    EffectModuleQuery query = {.context = context, .roots = roots, .module = module, .function = function};
+    EffectModuleQuery query = {.context = context, .roots = effects->checked_roots, .module = module, .function = function};
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t operand = body->operands[op->args[0] + a];
         if (operand >= row.values) return XR_XIR_BAD_STRUCTURE;

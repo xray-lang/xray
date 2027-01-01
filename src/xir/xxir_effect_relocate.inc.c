@@ -264,26 +264,7 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
         while (roots->module_index[at]) at = (at + 1) & mask;
         roots->module_index[at] = m + 1;
     }
-    for (uint32_t n=0;n<roots->callback_loans;++n) {
-        XirModuleCallbackLoan *relation=&roots->callback_loan[n].relation;
-        if (relation->loan_kind == XIR_MODULE_EFFECT_UNKNOWN) {
-            uint32_t function=roots->callback_loan[n].function;
-            if (function>=roots->templates || relation->loan_parameter>=roots->function[function].values)
-                return XR_XIR_BAD_STRUCTURE;
-            uint32_t target=effect_relocation_node(relocation,
-                roots->function[function].first+relation->loan_parameter);
-            EffectCheckFunction next=relocation->functions[function];
-            if (relocation->status!=XR_XIR_OK || target<next.first || target-next.first>=next.values)
-                return XR_XIR_BAD_STRUCTURE;
-            relation->loan_parameter=target-next.first;
-        }
-        EffectLoanWitness *witness = &roots->callback_loan[n].witness;
-        if (witness->function == UINT32_MAX) continue;
-        if (witness->function >= roots->templates) return XR_XIR_BAD_STRUCTURE;
-        witness->instruction = effect_relocation_instruction(relocation, witness->function, witness->instruction);
-    }
-    effect_callback_loans_reindex(roots);
-    roots->callback_loans_closed=false;
+    roots->callback_paths = 0; /* The checks of the new instructions find them again. */
     for (uint32_t d = 0; d < roots->dependencies; ++d) {
         roots->dependency[d].source = effect_relocation_node(relocation, roots->dependency[d].source);
         roots->dependency[d].target = effect_relocation_node(relocation, roots->dependency[d].target);

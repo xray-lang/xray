@@ -145,6 +145,44 @@ static void source_borrow_explain(SourceContext *ctx, const XrXirModule *module,
     if (made && !conflict.view && !field) source_mistake_ref_call(ctx, conflict.callee);
 }
 
+/* A function lends a field while it runs a callback. Either the function that LOCATION passes may
+ * change the field, or nobody who uses the first function that way can check what it passes. */
+static void source_callback_path_explain(SourceContext *ctx, const XrXirModule *module, const XrXirEffects *effects,
+    const XrXirDiagnostic *location) {
+    XirCallbackPathFailure failure = {0};
+    XrXirStatus status = xir_effects_callback_path_failure(effects, &failure);
+    if (status != XR_XIR_OK || failure.use == XIR_CALLBACK_PATH_KEPT || failure.path.function >= module->function_count) {
+        source_fail(ctx, NULL, status != XR_XIR_OK ? status : XR_XIR_BAD_STRUCTURE, "invalid callback cause");
+        return;
+    }
+    const SourceFunctionLabel runs = source_function_label(ctx, failure.path.function);
+    const char *written = source_physical_name(ctx, failure.path.function, failure.path.parameter);
+    const char *parameter = written ? written : "a callback";
+    XrXirLiteral owner = {0}, name = {0};
+    char field[160], message[512];
+    const bool named = source_field_name(module, failure.path.field, &owner, &name);
+    XrDiagStatus made = named ? source_format(ctx, field, sizeof(field), "the class field `%.*s.%.*s`", (int)owner.length,
+        (const char *)owner.bytes, (int)name.length, (const char *)name.bytes) : source_format(ctx, field, sizeof(field), "a class field");
+    static const char *const places[] = {
+        [XIR_CALLBACK_PATH_VALUE] = "so it cannot be a function value",
+        [XIR_CALLBACK_PATH_OVERRIDE] = "so it cannot override a method that does not do the same",
+        [XIR_CALLBACK_PATH_IMPLEMENTATION] = "so it cannot stand for a method of an interface"};
+    if (made == XR_DIAG_OK && failure.use == XIR_CALLBACK_PATH_CALL)
+        made = source_format(ctx, message, sizeof(message), "E0382: %s runs `%s` while %s is borrowed, and the function that it "
+            "gets here may use that field", runs.text, parameter, field);
+    else if (made == XR_DIAG_OK)
+        made = source_format(ctx, message, sizeof(message), "E0382: %s runs `%s` while %s is borrowed. Only a call that names it "
+            "can check what it passes, %s", runs.text, parameter, field, places[failure.use]);
+    source_fail_location(ctx, location, made == XR_DIAG_OK ? XR_XIR_BAD_TYPE : XR_XIR_BUDGET,
+        made == XR_DIAG_OK ? message : "callback diagnostic exhausted");
+    if (location->instruction >= ctx->functions[location->function].instruction_count ||
+        !ctx->bodies[location->function].debug_points) return;
+    const XrXirSourceRange range = source_instruction_position(ctx, location->function, location->instruction);
+    if (range.line <= 0) return;
+    ctx->diagnostic.line = range.line;
+    ctx->diagnostic.column = range.column;
+}
+
 /* A use, or a wait, that a loan of the same function does not allow. */
 static const char *source_loan_cause(SourceContext *ctx, const XrXirDiagnostic *location, char *text, size_t size) {
     XrXirDeclarations declarations;

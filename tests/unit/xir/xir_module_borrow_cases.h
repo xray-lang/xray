@@ -322,7 +322,7 @@ static void module_borrow_recursive_writes(void) {
         for (uint32_t f = 1; f <= 2; ++f) for (uint32_t s = 0; s < 2; ++s) {
             CHECK(roots->node[roots->function[f].root].access_denied == EFFECT_ACCESS_SLOT);
             XirModuleBorrowConflict conflict = {0};
-            const EffectModuleQuery query = {.context=&effect_context, .roots=roots, .module=&fixture.module, .function=f};
+            EffectModuleQuery query = {.context=&effect_context, .roots=roots, .module=&fixture.module, .function=f};
             CHECK(effect_module_conflict_set(&query, roots->function[f].root, EFFECT_MODULE_WRITE,
                 (EffectModuleTarget){EFFECT_MODULE_SLOT, EFFECT_MODULE_WRITE, s}, &conflict));
             CHECK(conflict.slot == s && conflict.access_function == s + 1 && conflict.access_instruction == 2);

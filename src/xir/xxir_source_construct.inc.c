@@ -744,6 +744,11 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         source_borrow_explain(ctx, module, effects, location);
         return;
     }
+    if (ctx->diagnostic.status == XR_XIR_OK && location->function < module->function_count &&
+        location->reason == XR_XIR_DIAGNOSTIC_CALLBACK_PATH) {
+        source_callback_path_explain(ctx, module, effects, location);
+        return;
+    }
     const bool cleanup = location->reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
     const bool thread = location->reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
     if (ctx->diagnostic.status != XR_XIR_OK ||

@@ -23,14 +23,12 @@
 #define XXIR_EFFECT_CHECK_IMPLEMENTATION
 
 #include "xxir_effect_module_export_internal.h"
+#include "xxir_effect_callback_paths_internal.h"
 
 typedef struct EffectCheckFunction {
     uint32_t first, values, contents, parameters, stride, root, result, result_contents, last, module, generic_parameters;
     uint32_t declaration, type_first, type_count, pending_first, pending_count;
     uint32_t native_callable, capture_count;
-    /* One-based links in the same owner; zero means no relation. */
-    uint32_t callback_loans;
-    uint32_t callback_loan_revision, callback_loan_seen;
     /* One row of STRIDE words for each node: whether it can wait whatever its
      * caller passes, then one bit for each parameter and one for what each
      * parameter holds. */
@@ -39,18 +37,6 @@ typedef struct EffectCheckFunction {
     uint64_t *requires;
     bool default_callback;
 } EffectCheckFunction;
-
-typedef struct EffectLoanWitness {
-    uint32_t function, instruction;
-} EffectLoanWitness;
-
-typedef struct EffectCheckCallbackLoan {
-    /* UNKNOWN names a live Slice value. The origin equations turn it
-     * into PARAMETER or CAPTURE pairs. Only those pairs can be granted. */
-    XirModuleCallbackLoan relation;
-    EffectLoanWitness witness;
-    uint32_t function, next;
-} EffectCheckCallbackLoan;
 
 /* What the type of a function value says of a call. The type of a callback
  * parameter and of a local without a written type leaves it to the functions
@@ -218,10 +204,9 @@ typedef struct EffectCheckedRoots {
     uint8_t *view_flags; /* What the types say about the views in them, for VIEW_TYPES of them. */
     uint32_t view_types;
     XirTypeReach **reach; /* The relations of types that the questions about finished effects share. */
-    EffectCheckCallbackLoan *callback_loan;
-    uint32_t callback_loans, callback_loan_capacity;
-    uint32_t *callback_loan_index, callback_loan_index_capacity;
-    bool callback_loans_observed, callback_loans_closed, callback_loans_scheduled;
+    XirCallbackPath *callback_path;
+    uint32_t callback_paths, callback_path_capacity;
+    XirCallbackPathFailure callback_path_failure;
     bool module_access;
     bool liveness_checked;
     XirSyncFailure sync_failure;
@@ -250,10 +235,6 @@ typedef struct EffectCheckBuild {
     /* The body being collected has a variable of its own that holds an Iterator. */
     bool iterator_bindings;
 } EffectCheckBuild;
-
-static bool effect_callback_loans_evaluate(EffectCheckBuild *,uint32_t);
-static bool effect_callback_loans_schedule(EffectCheckBuild *);
-static void effect_callback_loans_reindex(EffectCheckedRoots *);
 
 /* A successful scan position is never a failure witness. Record only the
  * actual operation that returned a non-success status. Linking reads headers,
@@ -311,8 +292,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->view_flags);
     if (roots->reach) xir_type_reach_free(*roots->reach);
     xr_compile_resources_free(roots->reach);
-    xr_compile_resources_free(roots->callback_loan);
-    xr_compile_resources_free(roots->callback_loan_index);
+    xr_compile_resources_free(roots->callback_path);
     xr_compile_resources_free(roots->memory_steps);
     if (roots->terms) effect_terms_free(roots->terms);
     xr_compile_resources_free(roots->terms);

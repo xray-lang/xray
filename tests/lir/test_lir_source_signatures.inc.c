@@ -27,9 +27,9 @@ typedef struct SignatureProbe {
         PAYLOAD_DECLARATION, PAYLOAD_MEMBER, PAYLOAD_THROW, PAYLOAD_TASK, PAYLOAD_NESTED_CALLBACK,
         METHOD_READ, METHOD_STATIC, METHOD_REF, METHOD_RENAME, METHOD_MOVE, METHOD_PARAMETER, METHOD_LABEL,
         METHOD_THROWS, METHOD_SELF, METHOD_OWNER_A, METHOD_OWNER_B, METHOD_CALLBACK, METHOD_WAIT,
-        METHOD_LOAN, METHOD_NO_LOAN, METHOD_LENDER_A, METHOD_LENDER_B, METHOD_UNSAFE, METHOD_REST,
+        METHOD_LOAN, METHOD_LENDER_A, METHOD_LENDER_B, METHOD_UNSAFE, METHOD_REST,
         METHOD_CALLBACK_LEFT, METHOD_CALLBACK_RIGHT, METHOD_INSTANCE_A, METHOD_INSTANCE_B,
-        METHOD_CALLBACK_PAIR, METHOD_LOAN_LEFT, METHOD_LOAN_RIGHT,
+        METHOD_CALLBACK_PAIR, METHOD_LOAN_PAIR,
         RECORD, RECORD_CONST, RECORD_PRIVATE, RECORD_PROTECTED, RECORD_MOVE, RECORD_ALIGN, RECORD_TYPE,
         RECORD_FIELDS, RECORD_ORDER, RECORD_LABEL, RECORD_READ, RECORD_REF, RECORD_STATIC, RECORD_WAIT,
         RECORD_INIT, RECORD_INIT_LABEL, RECORD_INIT_PRIVATE, RECORD_INIT_WAIT, RECORD_INIT_EMPTY,
@@ -41,7 +41,7 @@ typedef struct SignatureProbe {
         FIELD_ERROR_A, FIELD_ERROR_B, FIELD_WAIT_BOTH, FIELD_ZERO,
         GENERIC_NONE, GENERIC_ONE, GENERIC_TWO, GENERIC_ID, GENERIC_COPY, GENERIC_BOTH, GENERIC_LABEL,
         GENERIC_FIRST, GENERIC_SECOND, GENERIC_SWAP, GENERIC_BOUND_FIRST, GENERIC_BOUND_SECOND,
-        LOAN_NONE, LOAN_X, LOAN_Y, LOAN_A, LOAN_B, LOAN_ALL } signature;
+        LOAN, PATH_NONE, PATH_ITEMS, PATH_MORE, PATH_BOTH, PATH_SECOND } signature;
     const char *source;
 } SignatureProbe;
 
@@ -63,20 +63,31 @@ static const SignatureProbe signature_probes[] = {
         {GENERIC_SWAP, "export fn keep<U,T>(x:move T,y:move U)->T{return x}"},
         {GENERIC_BOUND_FIRST, "export fn keep<T:Copyable,U>(x:move T,y:move U)->T{return x}"},
         {GENERIC_BOUND_SECOND, "export fn keep<T,U:Copyable>(x:move T,y:move U)->T{return x}"},
-        /* Same signature and calls. Only the set of loans live at each call changes. */
+        /* A caller checks what it lends against every function that it passes
+         * along, so which loan is in use at which call stays private. */
 #define LOAN_PROBE(expr) "export fn probe(x:Slice<i64>,y:Slice<i64>,a:fn()->i64," \
                          "b:fn()->i64)->i64{return " expr "}"
-        {LOAN_NONE, LOAN_PROBE("x[0]+y[0]+a()+b()")},
-        {LOAN_X, LOAN_PROBE("y[0]+a()+b()+x[0]")},
-        {LOAN_X, LOAN_PROBE("y[0]+b()+a()+x[0]")},
-        {LOAN_Y, LOAN_PROBE("x[0]+a()+b()+y[0]")},
-        {LOAN_A, LOAN_PROBE("a()+x[0]+y[0]+b()")},
-        {LOAN_B, LOAN_PROBE("b()+x[0]+y[0]+a()")},
-        {LOAN_ALL, LOAN_PROBE("a()+b()+x[0]+y[0]")},
-        {LOAN_ALL, LOAN_PROBE("b()+a()+y[0]+x[0]")},
-        {LOAN_X, "fn relay(p:fn()->i64,q:fn()->i64,s:Slice<i64>)->i64{return p()+q()+s[0]}\n"
+        {LOAN, LOAN_PROBE("x[0]+y[0]+a()+b()")},
+        {LOAN, LOAN_PROBE("y[0]+a()+b()+x[0]")},
+        {LOAN, LOAN_PROBE("a()+x[0]+y[0]+b()")},
+        {LOAN, LOAN_PROBE("b()+a()+y[0]+x[0]")},
+        {LOAN, "fn relay(p:fn()->i64,q:fn()->i64,s:Slice<i64>)->i64{return p()+q()+s[0]}\n"
             LOAN_PROBE("y[0]+relay(a,b,x)")},
 #undef LOAN_PROBE
+        /* The fields that a callback has to leave alone are public, wherever
+         * and how often the body lends them. */
+#define PATH_PROBE(body) "class Box { items: Array<i64> = [1]; more: Array<i64> = [2] }\n" \
+                         "fn lend(x:ref i64,f:fn()){f();x+=1}\n@strict(suspend)\n" \
+                         "export fn probe(a:fn(),b:fn()){const box=Box();" body "}"
+        {PATH_NONE, PATH_PROBE("a();b();lend(ref box.items[0],fn(){})")},
+        {PATH_NONE, PATH_PROBE("lend(ref box.items[0],fn(){});b();a()")},
+        {PATH_ITEMS, PATH_PROBE("lend(ref box.items[0],a);b()")},
+        {PATH_ITEMS, PATH_PROBE("b();lend(ref box.items[0],a);lend(ref box.items[1],a)")},
+        {PATH_MORE, PATH_PROBE("lend(ref box.more[0],a);b()")},
+        {PATH_BOTH, PATH_PROBE("lend(ref box.more[0],a);lend(ref box.items[0],a);b()")},
+        {PATH_BOTH, PATH_PROBE("lend(ref box.items[0],a);b();lend(ref box.more[0],a)")},
+        {PATH_SECOND, PATH_PROBE("lend(ref box.items[0],b);a()")},
+#undef PATH_PROBE
         /* Every public tag has an ordinal, even without a function mentioning the enum. */
         {TAGS, "export enum Failure { Bad, Empty }"},
         {TAGS, "enum Private { Empty }\nexport enum Failure { Bad, Empty }"},
@@ -148,10 +159,10 @@ static const SignatureProbe signature_probes[] = {
         {METHOD_CALLBACK_PAIR, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return y()+x()} }"},
         {METHOD_WAIT, "export enum A { Empty\ncall(cb:fn()->i64)->i64{Task.yieldNow()\nreturn cb()} }"},
         {METHOD_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:fn()->i64)->i64{return cb()+x[0]} }"},
-        {METHOD_NO_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:fn()->i64)->i64{return x[0]+cb()} }"},
-        {METHOD_LOAN_LEFT, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
+        {METHOD_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:fn()->i64)->i64{return x[0]+cb()} }"},
+        {METHOD_LOAN_PAIR, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
             "->i64{return a()+x[0]+b()} }"},
-        {METHOD_LOAN_RIGHT, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
+        {METHOD_LOAN_PAIR, "export enum A { Empty\nuse(x:Slice<i64>,a:fn()->i64,b:fn()->i64)"
             "->i64{return b()+x[0]+a()} }"},
         {METHOD_LENDER_A, "export enum A { Empty\ntail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
         {METHOD_LENDER_B, "export enum A { Empty\nstatic tail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
@@ -381,7 +392,7 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
             probes[i].signature == RECORD_INIT_WAIT || probes[i].signature == RECORD_DERIVE_PRIVATE ||
             probes[i].signature == RECORD_PRIVATE ||
             probes[i].signature == FIELD_WAIT_BOTH || probes[i].signature == FIELD_ERROR_A ||
-            probes[i].signature == LOAN_ALL)
+            probes[i].signature == PATH_BOTH)
             module_input_cancellation(*request, order, seen[i], &leaf);
         for (size_t j = 0; j < i; ++j) {
             bool same = probes[i].signature == probes[j].signature;

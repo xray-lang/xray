@@ -1,0 +1,15 @@
+// What a generic function hands to a callback, its caller knows.
+class Bag { items: Array<i64> = [1, 2] }
+@strict(suspend)
+fn lend<T>(bag: Bag, value: T, f: fn(ref i64, T)) { f(ref bag.items[0], value) }
+@strict(suspend)
+fn pass<T>(bag: Bag, value: T, f: fn(ref i64, T)) { lend<T>(bag, value, f) }
+@strict(suspend)
+fn made<T>(bag: Bag, make: fn() -> T, f: fn(ref i64, T)) { f(ref bag.items[0], make()) }
+const bag = Bag()
+lend<string>(bag, "abc", fn(x: ref i64, s: string) { x += len(s) })
+pass<Array<i64>>(bag, [5, 6], fn(x: ref i64, xs: Array<i64>) { x += xs[1] })
+print(bag.items)
+// The new array is there before the element is lent.
+made<i64>(bag, fn() -> i64 { bag.items = [7]; return 1 }, fn(x: ref i64, n: i64) { x += n })
+print(bag.items)

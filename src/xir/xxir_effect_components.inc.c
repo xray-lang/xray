@@ -127,7 +127,6 @@ typedef struct EffectCheckSearch {
 static bool effect_check_evaluate_node(EffectCheckBuild *build, uint32_t node, bool initial) {
     bool changed = effect_check_evaluate(build->roots, node);
     changed |= effect_module_evaluate(build, node, initial);
-    if (build->status == XR_XIR_OK) changed |= effect_callback_loans_evaluate(build, node);
     return changed;
 }
 
@@ -299,7 +298,6 @@ static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
 
 static XrXirStatus effect_check_close(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
-    if (!effect_callback_loans_schedule(build)) return build->status;
     build->status = effect_check_prepare_components(build);
     if (build->status != XR_XIR_OK) return build->status;
     effect_module_reset(roots);

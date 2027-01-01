@@ -1,0 +1,4 @@
+import { Bag, walk } from "./_bag"
+const bag = Bag()
+bag.add(1)
+walk(bag, fn(x: ref i64) { bag.items = [] })

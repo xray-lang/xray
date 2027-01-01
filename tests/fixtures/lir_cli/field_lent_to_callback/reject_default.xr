@@ -1,0 +1,7 @@
+// What a call leaves out is not known to it.
+class Bag {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    first(f: fn(ref i64) = fn(x: ref i64) { x += 1 }) { f(ref this.items[0]) }
+}
+Bag().first()

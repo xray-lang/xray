@@ -15,7 +15,10 @@
     "stdout": "4\n"
   },
   "callable_field_called": {
-    "source_error": ":7:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "stdout": "4\n"
+  },
+  "callable_field_conflict": {
+    "source_error": ":12:5: error: E0382: the Slice of the variable `values` conflicts with the call of `use`, which may change it too"
   },
   "composite_1": {
     "stdout": "8\n"

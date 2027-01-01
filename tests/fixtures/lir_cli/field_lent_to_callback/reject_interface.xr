@@ -1,0 +1,8 @@
+// A call through the interface would not look at what it passes.
+interface Source { each(f: fn(ref i64)) }
+class Bag implements Source {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) { f(ref this.items[0]) }
+}
+Bag().each(fn(x: ref i64) { x += 1 })

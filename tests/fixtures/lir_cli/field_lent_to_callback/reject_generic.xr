@@ -1,0 +1,10 @@
+// Only this call says that the callback gets an object of the class.
+class Bag {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) { for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) } }
+}
+@strict(suspend)
+fn lend<T>(bag: Bag, value: T, f: fn(ref i64, T)) { f(ref bag.items[0], value) }
+const bag = Bag()
+lend<Bag>(bag, bag, fn(x: ref i64, same: Bag) { same.items = [] })

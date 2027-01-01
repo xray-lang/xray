@@ -1,0 +1,14 @@
+// The call that lends the view also passes an object whose function changes the array.
+class Hook {
+    run: fn() -> i64
+    init(run: escaping fn() -> i64) { this.run = run }
+}
+fn use(part: Slice<i64>, hook: Hook) -> i64 {
+    const more = hook.run()
+    return more + part[0]
+}
+fn start() -> i64 {
+    var values = [1, 2, 3]
+    return use(values[0:2], Hook(fn() -> i64 { values = []; return 0 }))
+}
+print(start())

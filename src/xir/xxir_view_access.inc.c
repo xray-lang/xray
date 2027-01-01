@@ -7,7 +7,6 @@
  * xxir_view_access.inc.c - Independent view, Cell and retained-place decisions
  */
 #include "xxir_view_access_graph.inc.c"
-#include "xxir_effect_callback_loan_internal.h"
 #include "xxir_view_access_entry.inc.c"
 #include "xxir_view_access_epoch.inc.c"
 static XrXirStatus view_access_class_fresh_input(ViewAccess *,const XrXirViewRootEvent *,
@@ -514,8 +513,10 @@ static bool view_access_scalar_storage(XrXirType type) {
 }
 #include "xxir_view_access_class_candidate.inc.c"
 #include "xxir_view_access_uncaptured.inc.c"
-static XrXirStatus view_access_callback_origin(ViewAccess *a,uint32_t value,uint32_t *parameter,bool *complete) {
-    *complete=false;ViewRootCheck *c=&a->resolver->check;
+/* Whether VIEW borrows only from what the caller lent to a parameter. Every
+ * function value that the caller passed was checked against that. */
+static XrXirStatus view_access_lent_by_caller(ViewAccess *a,uint32_t value,bool *lent) {
+    *lent=false;ViewRootCheck *c=&a->resolver->check;
     uint64_t total=(uint64_t)a->body->parameter_count+a->body->instruction_count;
     for (uint64_t depth=0;depth<total;++depth) {
         ViewAccessOrigin *origins=NULL;XrXirStatus status=view_access_origins(a,value,&origins);
@@ -529,46 +530,16 @@ static XrXirStatus view_access_callback_origin(ViewAccess *a,uint32_t value,uint
         if (origin.kind==XR_XIR_VIEW_LOAN_INPUT) {
             bool entry=false;status=view_access_entry_origin(a,&origin,&entry);
             if (status!=XR_XIR_OK || !entry) return status;
-            uint32_t capture=c->module->declarations->functions[a->function].capture_count;
-            if (origin.value<capture || origin.value>=a->body->parameter_count) return XR_XIR_OK;
-            *parameter=origin.value;*complete=true;return XR_XIR_OK;
+            *lent=origin.value<a->body->parameter_count && c->module->declarations && c->module->declarations->functions &&
+                origin.value>=c->module->declarations->functions[a->function].capture_count;
+            return XR_XIR_OK;
         }
         if ((origin.kind!=XR_XIR_VIEW_LOAN_REBORROW && origin.kind!=XR_XIR_VIEW_LOAN_CALL) ||
-            origin.source>=value) return XR_XIR_OK;
-        const XrXirTypeNode *source=xr_xir_type_node(c->module->types,xr_xir_operand_type(a->body,origin.source));
-        if (!source || source->kind!=XR_XIR_TYPE_SLICE ||
-            (source->element!=XR_XIR_I64 && source->element!=XR_XIR_U8)) return XR_XIR_OK;
+            origin.source>=value || !xr_xir_type_is_view(c->module->types,xr_xir_operand_type(a->body,origin.source)))
+            return XR_XIR_OK;
         value=origin.source;
     }
     return XR_XIR_OK;
-}
-/* Conditional entry grants cover every actual live origin, not merely one
- * pair found in a module summary. Unknown, captured and mixed roots retain
- * their independent unresolved obligation. */
-static XrXirStatus view_access_callback_entry(ViewAccess *a,const XrXirViewOwnerEvent *event,
-    uint32_t receiver,bool *granted) {
-    *granted=false;
-    if (!a->cells || !a->cells->effects) return XR_XIR_OK;
-    ViewRootCheck *c=&a->resolver->check;uint32_t callback=0;bool formal=false;
-    XrXirStatus status=xir_effects_callback_loan_receiver(c->context,c->module,a->cells->effects,
-        a->function,receiver,&callback,&formal);
-    if (status!=XR_XIR_OK || !formal) return status;
-    for (uint32_t p=0;p<event->before.count;++p) {
-        if (!(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))) continue;
-        uint32_t value=event->before.values[p];
-        const XrXirTypeNode *type=xr_xir_type_node(c->module->types,xr_xir_operand_type(a->body,value));
-        if (!type || type->kind!=XR_XIR_TYPE_SLICE ||
-            (type->element!=XR_XIR_I64 && type->element!=XR_XIR_U8)) return XR_XIR_OK;
-        uint32_t loan=0;bool complete=false;status=view_access_callback_origin(a,value,&loan,&complete);
-        if (status!=XR_XIR_OK || !complete) return status;
-        const XrXirTypeNode *parameter=xr_xir_type_node(c->module->types,a->body->parameters[loan]);
-        if (!parameter || parameter->kind!=XR_XIR_TYPE_SLICE || parameter->element!=type->element) return XR_XIR_OK;
-        bool paired=false;
-        status=xir_effects_callback_loan_contract(c->context,c->module,a->cells->effects,a->function,
-            callback,XIR_MODULE_EFFECT_PARAMETER,loan,&paired);
-        if (status!=XR_XIR_OK || !paired) return status;
-    }
-    *granted=true;return XR_XIR_OK;
 }
 /* Whether a closure of BODY captures the variable BINDING. */
 static bool view_access_shared_variable(const XrXirFunction *body,uint32_t binding) {
@@ -586,8 +557,9 @@ static bool view_access_shared_variable(const XrXirFunction *body,uint32_t bindi
  * effects of the call decide about module variables, class fields and the
  * variables that closures share. */
 static XrXirStatus view_access_beyond_functions(ViewAccess *a,uint32_t view,bool *beyond) {
-    *beyond=false;const XrXirFunction *body=a->body;const XrXirModule *module=a->resolver->check.module;
-    if (view<body->parameter_count) return XR_XIR_OK;
+    const XrXirFunction *body=a->body;const XrXirModule *module=a->resolver->check.module;
+    XrXirStatus lent=view_access_lent_by_caller(a,view,beyond);
+    if (lent!=XR_XIR_OK || *beyond || view<body->parameter_count) return lent;
     const XrXirInstruction *op=&body->instructions[view-body->parameter_count];
     if (op->op!=XR_XIR_PLACE_LOAN && (op->op!=XR_XIR_RANGE_BORROW || xr_xir_range_of_view(module->types,body,op)))
         return XR_XIR_OK;
@@ -625,8 +597,6 @@ static XrXirStatus view_access_callable_captures(ViewAccess *a,const XrXirViewOw
     if(producer==UINT32_MAX) {
         bool empty=false;status=view_access_uncaptured_result(a,receiver,&empty);
         if(status!=XR_XIR_OK || empty)return status;
-        bool conditional=false;status=view_access_callback_entry(a,event,receiver,&conditional);
-        if (status!=XR_XIR_OK || conditional) return status;
         /* The type of an unknown function does not describe its captures. */
         return view_access_unknown_code(a,event);
     }
@@ -660,26 +630,6 @@ static XrXirStatus view_access_callable_captures(ViewAccess *a,const XrXirViewOw
 static XrXirStatus view_access_indirect_captures(ViewAccess *a,const XrXirViewOwnerEvent *event) {
     const XrXirInstruction *call=&a->body->instructions[event->instruction];
     return view_access_callable_captures(a,event,(uint32_t)call->immediate);
-}
-typedef struct ViewCallbackApplication {
-    ViewAccess *access;
-    const XrXirViewOwnerEvent *event;
-} ViewCallbackApplication;
-static XrXirStatus view_access_callback_actual(void *context,const XirCallbackLoanApplication *actual) {
-    ViewCallbackApplication *walk=context;ViewAccess *a=walk->access;
-    if (actual->function!=a->function || actual->instruction!=walk->event->instruction ||
-        actual->callback>=(uint64_t)a->body->parameter_count+a->body->instruction_count ||
-        actual->loan>=(uint64_t)a->body->parameter_count+a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
-    bool loan_live=false;
-    for (uint32_t p=0;p<walk->event->before.count;++p)
-        if (walk->event->before.values[p]==actual->loan &&
-            (walk->event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))) {loan_live=true;break;}
-    if (!loan_live || !xr_xir_callable_signature(a->resolver->check.module->types,
-        xr_xir_operand_type(a->body,actual->callback))) return XR_XIR_UNRESOLVED;
-    const XrXirTypeNode *loan=xr_xir_type_node(a->resolver->check.module->types,xr_xir_operand_type(a->body,actual->loan));
-    if (!loan || loan->kind!=XR_XIR_TYPE_SLICE ||
-        (loan->element!=XR_XIR_I64 && loan->element!=XR_XIR_U8)) return XR_XIR_UNRESOLVED;
-    return view_access_callable_captures(a,walk->event,actual->callback);
 }
 /* Another task may use the object while a view of one of its fields is in use. */
 static bool view_access_hands_over(XrXirOp op) {
@@ -731,15 +681,6 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;
     if (live_call && (call || step)) {
         XrXirStatus status=view_access_call(a,&event->before,op);if (status!=XR_XIR_OK) return status;
-    }
-    if (live_call && !step && a->cells && a->cells->effects) {
-        ViewCallbackApplication application={a,event};
-        XrXirStatus status=xir_effects_callback_loan_applications(a->resolver->check.context,
-            a->resolver->check.module,a->cells->effects,a->function,event->instruction,
-            view_access_callback_actual,&application);
-        if (status==XR_XIR_UNRESOLVED && a->resolver->check.location.reason==XR_XIR_DIAGNOSTIC_NONE)
-            a->resolver->check.location.reason=XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED;
-        if (status!=XR_XIR_OK) return status;
     }
     if(op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
         XrXirStatus status=view_access_indirect_captures(a,event);
@@ -893,9 +834,6 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
         view_access_function_free(&access);if (status!=XR_XIR_OK) break;
     }
     xir_type_reach_free(access.reach);
-    if (status==XR_XIR_UNRESOLVED && diagnostic &&
-        c->location.reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED)
-        diagnostic->reason=c->location.reason;
     if (status==XR_XIR_BAD_VALUE && diagnostic && (c->location.reason==XR_XIR_DIAGNOSTIC_FIELD_BORROW ||
         c->location.reason==XR_XIR_DIAGNOSTIC_LOAN_IN_USE || c->location.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS || c->location.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN)) {
         diagnostic->reason=c->location.reason;

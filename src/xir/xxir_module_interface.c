@@ -534,35 +534,43 @@ static XrXirStatus interface_declared_nominal(ModuleInterface *context, const Xr
     return XR_XIR_OK;
 }
 
-/* Checked discovers each pair once, in worklist order. That order and
- * the first witness of a loan are private to its producer. */
-static int interface_loan_compare(const void *left, const void *right) {
-    const XirModuleCallbackLoan *a = left, *b = right;
-    if (a->callback_parameter != b->callback_parameter)
-        return a->callback_parameter < b->callback_parameter ? -1 : 1;
-    return (a->loan_parameter > b->loan_parameter) - (a->loan_parameter < b->loan_parameter);
+/* A field that stays lent while a callback runs goes by the names of its class
+ * and of itself. The caller may know neither, and still it can pass a function
+ * that gets there through another function of the same module. */
+static XrXirStatus interface_callback_path(const ModuleInterface *context, XirCallbackPath path, XrFingerprint *entry) {
+    const XrXirNominalTable *table = context->checked->module.types->nominals;
+    const uint32_t owner = path.field >> XIR_CLASS_FIELD_BITS, ordinal = path.field & ((1u << XIR_CLASS_FIELD_BITS) - 1u);
+    if (path.field == XIR_CLASS_FIELD_ANY || !table || !table->declarations || owner >= table->count ||
+        ordinal >= table->declarations[owner].field_count) return XR_XIR_UNSUPPORTED;
+    XrSHA256Context hash;
+    xr_sha256_init(&hash);
+    interface_integer(&hash, path.parameter);
+    interface_nominal_name(&hash, &table->declarations[owner]);
+    const XrXirLiteral name = table->declarations[owner].fields[ordinal].name;
+    interface_text(&hash, name.bytes, name.length);
+    xr_sha256_final(&hash, entry->bytes);
+    return XR_XIR_OK;
 }
 
 static XrXirStatus interface_effects(ModuleInterface *context, uint32_t function,
     uint32_t slice_lender, XrSHA256Context *hash) {
     XirInterfaceSuspension suspends;
-    XirInterfaceLoans loans = {0};
-    XrXirStatus status = xir_effects_interface_contract(context->checked, function, slice_lender, &loans, &suspends);
+    XirInterfacePaths paths = {0};
+    XrXirStatus status = xir_effects_interface_contract(context->checked, function, slice_lender, &paths, &suspends);
     if (status != XR_XIR_OK) return status;
     if (slice_lender != UINT32_MAX) interface_integer(hash, slice_lender);
     interface_integer(hash, suspends);
     for (uint32_t p = 0; p < context->checked->module.functions[function].parameter_count; ++p)
         if (xir_drains_parameter(&context->drains, function, p)) interface_integer(hash, p);
     interface_integer(hash, UINT32_MAX);
-    interface_integer(hash, loans.count);
-    if (loans.count > 1) qsort(loans.items, loans.count, sizeof(*loans.items), interface_loan_compare);
-    for (uint32_t i = 0; i < loans.count; ++i) {
-        status = interface_step(context);
-        if (status != XR_XIR_OK) break;
-        interface_integer(hash, loans.items[i].callback_parameter);
-        interface_integer(hash, loans.items[i].loan_parameter);
-    }
-    xr_compile_resources_free(loans.items);
+    /* Checked finds the paths in the order of the bodies, which is private. */
+    XrFingerprint *entries = paths.count ?
+        xir_compile_calloc(&context->checked->context, paths.count, sizeof(*entries), &status) : NULL;
+    for (uint32_t i = 0; status == XR_XIR_OK && i < paths.count; ++i)
+        status = interface_callback_path(context, paths.items[i], &entries[i]);
+    if (status == XR_XIR_OK) status = interface_set(context, hash, entries, paths.count);
+    xr_compile_resources_free(entries);
+    xr_compile_resources_free(paths.items);
     return status;
 }
 
@@ -881,7 +889,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v21";
+    static const uint8_t domain[] = "xray-source-interface-v22";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

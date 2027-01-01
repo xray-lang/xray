@@ -1,0 +1,9 @@
+// What a function of another module asks of its callback is checked here.
+import { Bag, walk } from "./_bag"
+const bag = Bag()
+bag.add(1)
+bag.add(2)
+var sum = 0
+bag.each(fn(x: ref i64) { x += 1; sum += x })
+walk(bag, fn(x: ref i64) { x *= 2; sum += x })
+print(bag.items, sum)

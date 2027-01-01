@@ -1112,8 +1112,8 @@
   "reject_unsigned_family": {
     "source_error": ":2:12: error: E0352: this value has another type than this place needs: `Array<u64>` instead of `Array<u8>`"
   },
-  "reject_view_callback_opaque": {
-    "source_error": ":5:5: error: a callback that takes a Slice must be known to only read it"
+  "reject_view_callback_stored": {
+    "source_error": ":12:32: error: E0382: the Slice of the module variable `values` conflicts with the call of `relay`, which may change it too"
   },
   "reject_view_callback_relay_write": {
     "source_error": ":14:1: error: E0382: the Slice of the module variable `values` conflicts with the call of `relay`, which changes it in `change`"
@@ -1315,6 +1315,9 @@
   },
   "view_callback_scalar_context": {
     "stdout": "62\n"
+  },
+  "view_callback_stored": {
+    "stdout": "17 9\n"
   },
   "view_conditional_cleanup": {
     "stdout": "7\n0\n"

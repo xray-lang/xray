@@ -1,0 +1,18 @@
+class Bag {
+    items: Array<i64> = [1, 2]
+    names: Array<string> = ["a"]
+    @strict(suspend)
+    each(f: fn(ref i64)) { f(ref this.items[0]) }
+    @strict(suspend)
+    both(f: fn(ref i64), g: fn(ref string)) {
+        this.each(f)
+        g(ref this.names[0])
+    }
+    plain(f: fn()) { f(); this.items.push(3) }
+}
+fn relay(f: fn(ref i64), bag: Bag) { bag.both(f, fn(s: ref string) { s += "b" }) }
+const bag = Bag()
+var total = 0
+relay(fn(x: ref i64) { x += 1; total += x }, bag)
+bag.plain(fn() { bag.items = [] })
+print(total, bag.names[0], len(bag.items))

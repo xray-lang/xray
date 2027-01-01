@@ -11,6 +11,7 @@
  */
 #include "../types/xty_constraints.h"
 #include "xxir_class_method_internal.h"
+#include "xxir_effect_callback_paths_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_reduce_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
@@ -221,6 +222,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input, XrXirCompile
         status = xir_effects_module_borrows_verify_input(remaining, input, facts, diagnostic);
     if (status == XR_XIR_OK && access)
         status = xir_compile_view_cell_access_verified_input(remaining, input, facts, diagnostic);
+    if (status == XR_XIR_OK && module->declarations)
+        status = xir_effects_callback_paths_verify_input(remaining, input, facts, diagnostic);
     if (status == XR_XIR_OK && module->declarations)
         status = declaration_calls_verify(input, remaining, diagnostic, facts);
     xr_xir_compile_effects_free(owned);

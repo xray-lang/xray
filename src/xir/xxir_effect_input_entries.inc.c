@@ -81,3 +81,9 @@ XR_FUNC XrXirStatus xir_effects_module_borrows_verify_input(const XrXirCompileCo
     if (status == XR_XIR_OK) status = effect_input_facts_match(context, input, effects->input_facts);
     return status;
 }
+
+XR_FUNC XrXirStatus xir_effects_callback_paths_verify_input(const XrXirCompileContext *context,
+    XirEffectInput input, const XrXirEffects *effects, XrXirDiagnostic *diagnostic) {
+    XrXirStatus status = effect_input_facts_match(context, input, effects ? effects->input_facts : NULL);
+    return status == XR_XIR_OK ? effect_callback_paths_verify(context, input.module, effects, input.control, diagnostic) : status;
+}

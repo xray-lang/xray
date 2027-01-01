@@ -1020,9 +1020,7 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:Slice<u8>)->bool{return true}",
         "export fn probe(arg:Slice<i64>, b:Slice<u8>)->bool{return true}",
         "export fn probe(arg:Slice<u8>, b:Slice<i64>)->bool{return true}",
-        /* The view is live while the callback runs, before it, or no callback runs. */
         "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return cb() && arg[0]==1}",
-        "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return arg[0]==1 && cb()}",
         "export fn probe(arg:Slice<i64>, cb:fn()->bool)->bool{return arg[0]==1}",
         "export fn probe(arg:fn(Slice<i64>)->bool)->bool{return true}",
         "export fn probe(arg:fn(Slice<u8>)->bool)->bool{return true}",

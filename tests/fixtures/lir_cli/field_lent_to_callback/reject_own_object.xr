@@ -1,0 +1,7 @@
+// The function itself hands the object to the callback.
+class Node {
+    items: Array<i64> = [1]
+    @strict(suspend)
+    each(f: fn(Node, ref i64)) { f(this, ref this.items[0]) }
+}
+Node().each(fn(node: Node, x: ref i64) { x += 1 })

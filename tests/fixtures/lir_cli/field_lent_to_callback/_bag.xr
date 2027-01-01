@@ -1,0 +1,8 @@
+export class Bag {
+    items: Array<i64> = []
+    add(x: i64) { this.items.push(x) }
+    @strict(suspend)
+    each(f: fn(ref i64)) { for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) } }
+}
+@strict(suspend)
+export fn walk(bag: Bag, f: fn(ref i64)) { bag.each(f) }

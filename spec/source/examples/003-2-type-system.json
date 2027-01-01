@@ -69,6 +69,10 @@
     },
     "output": "5\n2 3\n5\n"
   },
+  "types-field-lent-to-callback": {
+    "fence": "xray @id=types-field-lent-to-callback @error=E0382",
+    "code": "class Bag {\n    private items: Array<i64> = [1, 2]\n    @strict(suspend)\n    each(f: fn(ref i64)) {\n        for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) }\n    }\n    clear() { this.items = [] }\n}\n\nconst bag = Bag()\nbag.each(fn(x: ref i64) { x += 1 })\nbag.each(fn(x: ref i64) { bag.clear() })   // error: E0382"
+  },
   "types-map": {
     "fence": "xray @id=types-map @check",
     "code": "var m: Map<string, i64> = {\"a\": 1, \"b\": 2}\nvar m2 = {\"a\": 1, \"b\": 2}\nvar empty: Map<string, i64> = {}\nm[\"c\"] = 3\nvar v = m[\"a\"]\nvar maybe = m.get(\"missing\")"

@@ -563,13 +563,11 @@ XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *c
         (XirEffectInput){built,construction,control},refiner,&prepared,&effects,diagnostic);
     xr_xir_compile_effects_free(prepared);
     if (status == XR_XIR_OK) {
-#if XR_XIR_PARANOID
-        status = xir_compile_verify_effects_input(context,(XirEffectInput){built,construction,control},effects,diagnostic);
-#else
-        status = refiner->admit ?
-            xir_compile_check_effect_declarations(context,(XirEffectInput){built,construction,control},effects,diagnostic) :
-            xir_compile_verify_effects_input(context,(XirEffectInput){built,construction,control},effects,diagnostic);
-#endif
+        /* What refuses the program is found in EFFECTS, which explain it. */
+        const bool admitted = refiner->admit != NULL;
+        if (admitted) status = xir_compile_check_effect_declarations(context,(XirEffectInput){built,construction,control},effects,diagnostic);
+        if (status == XR_XIR_OK && (!admitted || XR_XIR_PARANOID))
+            status = xir_compile_verify_effects_input(context,(XirEffectInput){built,construction,control},effects,diagnostic);
     }
     if (status == XR_XIR_OK) status = xir_compile_drains_check(context, built, control, diagnostic);
     if (status == XR_XIR_BAD_TYPE && effects && diagnostic && refiner->explain)

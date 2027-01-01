@@ -1300,6 +1300,25 @@ main()
 
 `ref` 参数和 `var` 名字的 `ref` 初值（§5.1.4）是独占可写 place 借用；`const` 名字的 `ref` 初值是只读共享借用。调用先按 E2 求值 receiver 和全部实参，再在进入被调方前建立 `ref` 借用；存活期间不得通过其他路径冲突访问借出的 place。只读形参借用容器的规则相同，只是从求值该实参起就算。借出模块级 `var`、被闭包捕获的变量或其一部分时，被调方以及它会调用、创建、派发或迭代的函数，和它收到并可能调用的函数值，都不得按名字读写该绑定；无法确定调用会执行的全部代码时同样拒绝。赋值仍按 E5 求值位置子表达式、索引、右值，再存储，不因 COW 实现更改顺序。
 
+借出 class 字段期间可以运行收到的函数值，或把它交给会运行它的函数。这样的函数对传入的函数有一项要求：不访问该 class 的这个字段。要求由编译器从函数体推出，是函数公开约定的一部分；每个调用处都按它检查传入的函数，可能访问该字段的，以及无法确定是哪个函数的，都拒绝（`E0382`）。是不是同一个对象不作区分，默认实参算作无法确定。只有写明被调函数的调用才能检查，所以有这项要求的函数不能用作函数值，不能实现接口的方法，也不能覆盖没有同样要求的方法。借出模块变量期间不得运行收到的函数值。§2.4.2 第 6 条同样适用，所以下例的 `each` 标了 `@strict(suspend)`。
+
+<!-- xr-source:example types-field-lent-to-callback -->
+```xray @id=types-field-lent-to-callback @error=E0382
+class Bag {
+    private items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) {
+        for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) }
+    }
+    clear() { this.items = [] }
+}
+
+const bag = Bag()
+bag.each(fn(x: ref i64) { x += 1 })
+bag.each(fn(x: ref i64) { bag.clear() })   // error: E0382
+```
+<!-- /xr-source -->
+
 同一次调用的全部 `ref` 实参与 `ref` receiver 必须两两不重叠。同根路径在同一层分叉到不同 struct 或 class 字段时不相交，路径相等或一条是另一条前缀时重叠。下标不能证明不相交，包括不同的常量下标：只在下标处不同的同根路径视为重叠，数组交换使用 `swap(i, j)`；下标之后又分叉到不同字段的路径不相交，例如 `items[0].a` 与 `items[1].b`。不同根经 class 字段到达同一个 class 的同一个字段时，编译期不能证明它们是不同对象，按重叠拒绝；不同字段不相交。其余不同根视为不相交。同一次调用里，只读形参从原位置借用的值也不得与 `ref` 实参重叠，例如 `f(box, ref box)`、`JSON.set(root, path, root)`；先把要读的值存进 `const`。
 
 `for (ref …)` 在整个循环期间独占借用容器，循环体不得经其他路径访问容器或改变其长度。普通 `for-in` 保持快照语义。重叠及冲突访问使用 `E0382`，引用迭代的实现资格见 §17。
@@ -2724,6 +2743,25 @@ A copy must acquire independently releasable result ownership; failure must not 
 #### 2.14.4 Place borrows and captures
 
 A `ref` parameter, and a `var` name declared with `ref` (§5.1.4), is an exclusive writable place borrow; a `const` name declared with `ref` is a shared read-only one. E2 evaluates the receiver and all arguments before establishing the `ref` borrow and entering the callee. Conflicting access through another path is forbidden while it is live. The same rules hold for a container that a reading parameter borrows, from the evaluation of that argument on. When a call lends a module-level `var`, a variable that a closure captures, or part of one, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
+
+While a class field is lent, a function may run a function value that it received, or pass it to a function that runs it. Such a function asks something of the function that it is given: to leave this field of this class alone. The compiler derives this from the body, and it is part of the public contract of the function. Each call checks the function that it passes, and rejects one that may access the field and one that is not known (`E0382`). Objects of one class are not told apart, and a default argument counts as not known. Only a call that names the callee can check this, so a function that asks for it cannot be a function value, implement a method of an interface, or override a method that does not ask for the same. While a module variable is lent, no received function value may run. Rule 6 of §2.4.2 applies as well, which is why `each` below is marked `@strict(suspend)`.
+
+<!-- xr-source:example types-field-lent-to-callback -->
+```xray @id=types-field-lent-to-callback @error=E0382
+class Bag {
+    private items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) {
+        for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) }
+    }
+    clear() { this.items = [] }
+}
+
+const bag = Bag()
+bag.each(fn(x: ref i64) { x += 1 })
+bag.each(fn(x: ref i64) { bag.clear() })   // error: E0382
+```
+<!-- /xr-source -->
 
 Every `ref` argument and `ref` receiver in one call must be pairwise non-overlapping. Same-root paths diverging into different struct or class fields at the same level are disjoint. Equal paths and prefix paths overlap. An index never proves disjointness, even between different constants: same-root paths that differ only at indices overlap, so array exchange uses `swap(i, j)`; paths that split into different fields after an index are disjoint, such as `items[0].a` and `items[1].b`. Different roots that reach the same field of one class are rejected as overlapping, because nothing proves at compile time that the objects differ; different fields are disjoint. Other different roots are disjoint. A value that a reading parameter of the same call borrows where it is may not overlap a `ref` argument either, as in `f(box, ref box)` or `JSON.set(root, path, root)`; store what is read in a `const` first.
 

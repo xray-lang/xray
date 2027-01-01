@@ -1,0 +1,8 @@
+// Reading the field while a view of it is in use counts too.
+class Bag {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    look(f: fn(Slice<i64>)) { f(this.items[0:1]) }
+}
+const bag = Bag()
+bag.look(fn(head: Slice<i64>) { print(head[0], len(bag.items)) })

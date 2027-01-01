@@ -1,0 +1,53 @@
+// A method may lend a field of its object to a callback. Each call then says
+// which functions it takes: one that cannot reach that field.
+class Bag {
+    private items: Array<i64> = []
+    add(x: i64) { this.items.push(x) }
+    @strict(suspend)
+    each(f: fn(ref i64)) {
+        for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) }
+    }
+    @strict(suspend)
+    edit(f: fn(ref Array<i64>)) { f(ref this.items) }
+    @strict(suspend)
+    size(f: fn(Array<i64>) -> i64) -> i64 { return f(this.items) }
+    @strict(suspend)
+    head(f: fn(Slice<i64>) -> i64) -> i64 { return f(this.items[0:1]) }
+    @strict(suspend)
+    around(f: fn()) -> i64 {
+        const first = ref this.items[0]
+        f()
+        return first
+    }
+    @strict(suspend)
+    twice(f: fn(ref i64)) { this.each(f); this.each(f) }
+}
+fn through(bag: Bag, f: fn(ref i64)) { bag.twice(f) }
+// A closure that runs the callback asks for the same.
+fn captured(bag: Bag, f: fn(ref i64)) {
+    const run = fn() { bag.each(f) }
+    run()
+}
+fn with<T>(bag: Bag, value: T, f: fn(ref i64, T)) {
+    bag.each(fn(x: ref i64) { f(ref x, value) })
+}
+var sum = 0
+fn count(x: ref i64) { sum += x }
+fn start() {
+    const bag = Bag()
+    bag.add(1)
+    bag.add(2)
+    var calls = 0
+    bag.each(fn(x: ref i64) { x += 10; calls += 1 })
+    bag.edit(fn(xs: ref Array<i64>) { xs.push(3) })
+    bag.twice(fn(x: ref i64) { calls += 1 })
+    through(bag, fn(x: ref i64) { x += 1 })
+    captured(bag, fn(x: ref i64) { x *= 2 })
+    bag.each(count)
+    print(calls, sum, bag.size(fn(xs: Array<i64>) -> i64 { return len(xs) }))
+    print(bag.head(fn(xs: Slice<i64>) -> i64 { return xs[0] }))
+    print(bag.around(fn() { calls = 100 }), calls)
+    with<string>(bag, "ab", fn(x: ref i64, s: string) { x += len(s) })
+    bag.each(fn(x: ref i64) { print(x) })
+}
+start()

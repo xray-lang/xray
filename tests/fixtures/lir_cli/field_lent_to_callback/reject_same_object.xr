@@ -1,0 +1,10 @@
+// The closure holds the object whose field is lent.
+class Bag {
+    items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) { for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) } }
+}
+fn clear(bag: Bag) {
+    bag.each(fn(x: ref i64) { bag.items = [] })
+}
+clear(Bag())

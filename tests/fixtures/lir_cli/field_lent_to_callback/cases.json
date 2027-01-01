@@ -1,0 +1,62 @@
+{
+  "classes": {
+    "stdout": "[11, 12]\n[11, 12]\n[1, 2]\n[1, 2, 2, 1, 0]\n"
+  },
+  "generic": {
+    "stdout": "[10, 2]\n[8]\n"
+  },
+  "methods": {
+    "stdout": "8 64 3\n26\n26 100\n28\n30\n12\n"
+  },
+  "modules": {
+    "stdout": "[4, 6] 15\n"
+  },
+  "reject_base_class": {
+    "source_error": ":12:5: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_captured": {
+    "source_error": ":12:5: error: E0382: `first` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_default": {
+    "source_error": ":7:7: error: E0382: `first` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_function_value": {
+    "source_error": ":9:5: error: E0382: `lend` runs `f` while the class field `Bag.items` is borrowed. Only a call that names it can check what it passes, so it cannot be a function value"
+  },
+  "reject_generic": {
+    "source_error": ":10:1: error: E0382: `lend` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_interface": {
+    "source_error": ":6:28: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed. Only a call that names it can check what it passes, so it cannot stand for a method of an interface"
+  },
+  "reject_method_value": {
+    "source_error": ":8:7: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed. Only a call that names it can check what it passes, so it cannot be a function value"
+  },
+  "reject_module_object": {
+    "source_error": ":9:18: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_modules": {
+    "source_error": ":4:1: error: E0382: `walk` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_other_object": {
+    "source_error": ":8:12: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_override": {
+    "source_error": ":9:37: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed. Only a call that names it can check what it passes, so it cannot override a method that does not do the same"
+  },
+  "reject_own_object": {
+    "source_error": ":5:34: error: E0382: the ref to the class field `Node.items` conflicts with the call of a function value, which may use that field of the same object"
+  },
+  "reject_same_object": {
+    "source_error": ":8:9: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_through_calls": {
+    "source_error": ":10:5: error: E0382: `second` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_unknown_function": {
+    "source_error": ":11:36: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_view": {
+    "source_error": ":8:5: error: E0382: `look` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  }
+}

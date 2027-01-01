@@ -2047,6 +2047,25 @@ A copy must acquire independently releasable result ownership; failure must not 
 
 A `ref` parameter, and a `var` name declared with `ref` (§5.1.4), is an exclusive writable place borrow; a `const` name declared with `ref` is a shared read-only one. E2 evaluates the receiver and all arguments before establishing the `ref` borrow and entering the callee. Conflicting access through another path is forbidden while it is live. The same rules hold for a container that a reading parameter borrows, from the evaluation of that argument on. When a call lends a module-level `var`, a variable that a closure captures, or part of one, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
 
+While a class field is lent, a function may run a function value that it received, or pass it to a function that runs it. Such a function asks something of the function that it is given: to leave this field of this class alone. The compiler derives this from the body, and it is part of the public contract of the function. Each call checks the function that it passes, and rejects one that may access the field and one that is not known (`E0382`). Objects of one class are not told apart, and a default argument counts as not known. Only a call that names the callee can check this, so a function that asks for it cannot be a function value, implement a method of an interface, or override a method that does not ask for the same. While a module variable is lent, no received function value may run. Rule 6 of §2.4.2 applies as well, which is why `each` below is marked `@strict(suspend)`.
+
+<!-- xr-source:example types-field-lent-to-callback -->
+```xray @error=E0382
+class Bag {
+    private items: Array<i64> = [1, 2]
+    @strict(suspend)
+    each(f: fn(ref i64)) {
+        for (var i = 0; i < len(this.items); i++) { f(ref this.items[i]) }
+    }
+    clear() { this.items = [] }
+}
+
+const bag = Bag()
+bag.each(fn(x: ref i64) { x += 1 })
+bag.each(fn(x: ref i64) { bag.clear() })   // error: E0382
+```
+<!-- /xr-source -->
+
 Every `ref` argument and `ref` receiver in one call must be pairwise non-overlapping. Same-root paths diverging into different struct or class fields at the same level are disjoint. Equal paths and prefix paths overlap. An index never proves disjointness, even between different constants: same-root paths that differ only at indices overlap, so array exchange uses `swap(i, j)`; paths that split into different fields after an index are disjoint, such as `items[0].a` and `items[1].b`. Different roots that reach the same field of one class are rejected as overlapping, because nothing proves at compile time that the objects differ; different fields are disjoint. Other different roots are disjoint. A value that a reading parameter of the same call borrows where it is may not overlap a `ref` argument either, as in `f(box, ref box)` or `JSON.set(root, path, root)`; store what is read in a `const` first.
 
 `for (ref …)` exclusively borrows its container for the entire loop. The body cannot access the container through another path or change its length. Ordinary `for-in` preserves snapshot semantics. Overlap and conflicting access use `E0382`. Qualification of reference iteration is specified in §17.
@@ -10605,7 +10624,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0379` | `XR_ERR_ANALYZE_POSSIBLY_NULL` | unsafe use of a possibly-null value (trigger rules in §2.13 N-12) |
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | reading or setting a field / member the type does not declare |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | aggregate literal omits a required field |
-| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a change of the place of an argument that is only read before the call returns, a callee reaching a lent variable or field, a borrow of a shared place that stays live across suspension, and container access through another path during reference iteration, with qualification of reference iteration in §17 |
+| `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a change of the place of an argument that is only read before the call returns, a callee reaching a lent variable or field, a function passed to a callee that may reach a field that the callee lends, a borrow of a shared place that stays live across suspension, and container access through another path during reference iteration, with qualification of reference iteration in §17 |
 | `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy`, or a borrowed value that cannot be copied is given away (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_MUST_NOT_SUSPEND` | A function that may suspend stands where one must never suspend: a place whose type is a plain `fn`, a callback parameter that has to be synchronous, a method for an interface or parent method without `suspend fn`, or a `@strict(suspend)` function. The diagnostic lists the calls down to the cause |
