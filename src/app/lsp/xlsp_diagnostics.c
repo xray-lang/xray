@@ -9,6 +9,8 @@
 #include "xlsp_diagnostics.h"
 #include "xlsp_index_json.h"
 #include "xlsp_open_texts.h"
+#include "xlsp_protocol_output.h"
+#include "xlsp_query_params.h"
 #include "xlsp_server.h"
 #include "xlsp_source_check.h"
 #include "../../api/xsource_compile.h"
@@ -46,6 +48,7 @@ static void published_free(XlspPublishedDiagnostics *entry) {
     xr_free(entry);
 }
 XR_FUNC void xlsp_diagnostics_free(XlspDiagnostics *diagnostics) {
+    xlsp_source_fixes_free(&diagnostics->fixes);
     while (diagnostics->published) {
         XlspPublishedDiagnostics *entry = diagnostics->published;
         diagnostics->published = entry->next;
@@ -79,6 +82,7 @@ static void published_retract(XrLspServer *server, XlspPublishedDiagnostics **li
     published_free(entry);
 }
 XR_FUNC void xlsp_diagnostics_clear(XrLspServer *server) {
+    xlsp_source_fixes_free(&server->diagnostics.fixes);
     while (server->diagnostics.published) published_retract(server, &server->diagnostics.published);
 }
 static bool published_remember(XlspDiagnostics *diagnostics, const XlspFileDiagnostics *file, char *text) {
@@ -134,6 +138,25 @@ static void diagnostics_publish(XrLspServer *server, XlspSourceCheck *check) {
         if ((*link)->seen || check->unfinished) link = &(*link)->next;
         else published_retract(server, link);
     }
+    xlsp_source_fixes_free(&diagnostics->fixes);
+    diagnostics->fixes = check->fixes;
+    check->fixes = (XlspSourceFixes){0};
+    diagnostics->fixed_revision = server->source_revision;
+}
+XR_FUNC void xlsp_diagnostics_actions(XrLspServer *server, const XlspRequestId *id, const XrJsonValue *params) {
+    static const XlspSourceFixes none = {0};
+    const XlspDiagnostics *diagnostics = &server->diagnostics;
+    XlspQueryParams read = {0};
+    bool fixes = false;
+    if (!xlsp_code_action_params_decode(params, &read, &fixes)) {
+        xlsp_send_refusal(server, id, XLSP_ERROR_INVALID_PARAMS, "textDocument/codeAction: the parameters are not valid");
+        return;
+    }
+    const bool current = fixes && diagnostics->fixed_revision == server->source_revision;
+    XrJsonValue *list = NULL;
+    const XrXirStatus status = xlsp_source_fixes_json(current ? &diagnostics->fixes : &none, read.uri, read.range, &list);
+    if (status == XR_XIR_OK) xlsp_send_reply(server, id, list);
+    else xlsp_server_fail(server, "no memory for code actions", (unsigned)status);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,8 +192,9 @@ static void check_execute(void *data) {
 static void check_complete(void *data, void *result) {
     DiagnosticCheck *check = data;
     XrLspServer *server = check->server;
-    if (server->diagnostics.task_id == check->task->task_id) server->diagnostics.task_id = 0;
-    if (!result || server->exit_received || check->revision != server->source_revision) {
+    const bool wanted = server->diagnostics.task_id == check->task->task_id;
+    if (wanted) server->diagnostics.task_id = 0;
+    if (!wanted || !result || server->exit_received || check->revision != server->source_revision) {
         check_free(check);
         return;
     }
@@ -179,6 +203,7 @@ static void check_complete(void *data, void *result) {
         if (check->result.unfinished)
             lsp_log("%zu documents have no diagnostics (status %u)", check->result.unfinished, (unsigned)check->result.reason);
         diagnostics_publish(server, &check->result);
+        xlsp_server_refresh_views(server);
     }
     check_free(check);
 }
@@ -209,7 +234,6 @@ XR_FUNC void xlsp_diagnostics_schedule(XrLspServer *server, XlspCheckTime when) 
         (void)xlsp_async_cancel_task(server->async, diagnostics->task_id);
         diagnostics->task_id = 0;
     }
-    if (!server->config.diagnostics_enabled) return;
     uint64_t pause = when == XLSP_CHECK_NOW ? 0 : (uint64_t)server->config.diagnostic_debounce_ms;
     diagnostics->deadline = xr_time_monotonic_ms() + pause;
     diagnostics->due = true;
@@ -224,7 +248,11 @@ XR_FUNC void xlsp_diagnostics_start_due(XrLspServer *server) {
     XlspDiagnostics *diagnostics = &server->diagnostics;
     if (!diagnostics->due || xr_time_monotonic_ms() < diagnostics->deadline) return;
     diagnostics->due = false;
-    if (server->shutdown_received || server->exit_received || !server->config.diagnostics_enabled) return;
+    if (server->shutdown_received || server->exit_received) return;
+    if (!server->config.diagnostics_enabled) {
+        xlsp_server_refresh_views(server); // No check will say that the texts are settled
+        return;
+    }
     if (!server->doc_table->doc_count) {
         xlsp_diagnostics_clear(server);
         return;

@@ -86,6 +86,7 @@ XR_FUNC XrXirStatus xlsp_document_apply_changes(XrLspDocument *doc, const XrJson
 XR_FUNC bool xlsp_document_close(XrLspServer *server, const char *uri) {
     if (!xlsp_document_get(server, uri)) return false;
     xlsp_document_store_remove(server->doc_table, uri);
+    server->views_old = true; // The file counts again, which can have another text
     xlsp_server_sources_changed(server, XLSP_CHECK_NOW);
     return true;
 }

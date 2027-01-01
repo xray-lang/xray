@@ -310,7 +310,7 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     if (!source_call_spread_events(ctx,node,call,plan,solution,a)) return false;
     uint32_t parameter=source_call_argument_parameter(plan,a);
     XrXirType formal=source_call_argument_type(plan,a);
-    SourceNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
+    SourceNode *access_site=source_call_argument_syntax(call,a);
     const char *access_failure=references[a]?"E0356: a ref parameter requires a ref argument":requirement?
         "interface method arguments must use their declared modes":"E0356: this parameter only reads its argument: pass it without `ref` or `move`";
     XrXirTypedBodyAction access={0},taking={0};

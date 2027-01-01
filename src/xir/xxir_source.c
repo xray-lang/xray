@@ -23,6 +23,7 @@
 #include "xxir_format.h"
 #include "xxir_stringable_internal.h"
 #include "../frontend/lexer/xlex.h"
+#include "../module/xstdlib_embedded.h"
 #include "../hir/xhir_comparison.h"
 #include "../hir/xhir_items.h"
 #include "xxir_typed_body.h"
@@ -502,6 +503,7 @@ static void source_fail_text(SourceContext *ctx, const SourceNode *node, const X
     const char *name = member || !strncmp(message, "E0351: ", 7) ? source_unknown_name(ctx, node, written, member) : NULL;
     snprintf(text, sizeof(ctx->diagnostic.message), "%s%s%.80s%s", message, name ? ": `" : "", name ? name : "", name ? "`" : "");
 }
+#include "xxir_source_fixes.inc.c"
 /* The report names the module that NODE is written in. A check of the whole
  * program meets nodes of every module and need not enter one to refuse it. */
 static bool source_fail(SourceContext *ctx, SourceNode *node, XrXirStatus status, const char *message) {
@@ -517,6 +519,7 @@ static bool source_fail(SourceContext *ctx, SourceNode *node, XrXirStatus status
         ctx->diagnostic.line = written ? (int) written->line : node ? source_span(ctx, node).line : 0;
         ctx->diagnostic.column = written ? (int) written->column : node ? source_span(ctx, node).column : 0;
         if (message) source_fail_text(ctx, node, written, message);
+        if (message) ctx->diagnostic.fix = source_fix_find(ctx, node, written, message);
     }
     return false;
 }
@@ -1352,8 +1355,10 @@ static bool source_declaration_exported(SourceContext *ctx, const SourceName *na
 /* An import names what is missing where it is written; `module.name` does so where it is used. */
 static void source_export_missing(SourceContext *ctx, const SourceName *symbol, const char *name) {
     const bool imported = symbol->kind == SOURCE_IMPORT;
+    if (ctx->diagnostic.status != XR_XIR_OK) return;
     source_fail_named(ctx, imported ? symbol->node : NULL, XR_XIR_BAD_STRUCTURE,
         "E0503: the module exports nothing with the name `%s`", name);
+    ctx->diagnostic.fix = source_fix_export(ctx, symbol->module, name);
     if (!imported || !symbol->node || !source_is(symbol->node, XR_HIR_NODE_IMPORT)) return;
     const SourceImportStmtForm written = source_import_stmt_form(ctx, symbol->node);
     for (int p = 0; p < written.member_count; ++p) {
@@ -2996,7 +3001,7 @@ static bool source_if(SourceContext *ctx, SourceNode *node) {
 static bool source_increment(SourceContext *ctx, SourceNode *node) {
     const char *name = source_inc_form(ctx, node).name;
     SourceName *symbol = visible_name(ctx, name);
-    if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"increment requires a mutable integer binding");
+    if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
     XrXirTypedBindingAction qualification;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_INCREMENT,(SourceValue){0},&qualification)||
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;

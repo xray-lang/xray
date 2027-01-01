@@ -406,7 +406,7 @@
     "source_error": ":5:7: error: E0356: a ref parameter requires a ref argument"
   },
   "ref_marker_on_read_parameter": {
-    "source_error": ":4:5: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+    "source_error": ":4:11: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
   },
   "ref_needs_marker": {
     "source_error": ":4:7: error: E0356: a ref parameter requires a ref argument"

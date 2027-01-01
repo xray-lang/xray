@@ -8319,7 +8319,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 `xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) is planned and not available yet.
 
-`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts and formatting. Completion, code actions and inlay hints are not available yet. While a program has a mistake, requests about its meaning have no result until the mistake is gone.
+`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts, formatting, completion, inlay hints and code actions. While a program has a mistake, the parts that it does not touch still answer requests and completion. A mistake with one certain correction comes with a fix for the editor to apply.
 
 ---
 

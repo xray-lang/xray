@@ -1,0 +1,8 @@
+--> 2:1 E0352
+only an integer can be counted up or down
+
+--> 4:1 E0353
+only a `var` can be assigned to
+
+--> 5:1 E0351
+there is no value with this name here: `missing`

@@ -30,6 +30,7 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_buffer.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_call_hierarchy.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_check.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_fixes.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_completion.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_config.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_file.c
@@ -46,7 +47,6 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_names.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_navigation.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_on_type.c
-    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_parameter_json.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_params.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_query.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_references.c
@@ -58,7 +58,6 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_signature.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_syntax.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_type_hierarchy.c
-    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_type_json.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_watch.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_workspace.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_token_update.c

@@ -42,13 +42,17 @@ static bool source_mistake_resource(SourceContext *ctx, XrCompileResourceStatus 
     return false;
 }
 
+static XrXirFailureText source_text_of(const SourceContext *ctx, uint32_t module) {
+    if (!ctx->graph || module >= (uint32_t)ctx->graph->spec_count) return (XrXirFailureText){0};
+    const XrModuleSpec *spec = &ctx->graph->specs[module];
+    return (XrXirFailureText){spec->source_path, spec->source_text, spec->source_length};
+}
 /* A failure that has its own report is richer than the bare fact. */
 static bool source_mistake_record(SourceContext *ctx, SourceMistakes *mistakes, XrXirSourceFailure *single) {
     const XrXirSourceDiagnostic fact = ctx->diagnostic;
-    const XrModuleSpec *spec = &ctx->graph->specs[fact.module];
+    const XrXirFailureText at = source_text_of(ctx, fact.module), fixed = source_text_of(ctx, fact.fix.module);
     XrCompileResources *resources = ctx->compile.resources;
-    XrCompileResourceStatus status = xr_xir_compile_source_failure_record(resources, single, &fact, spec->source_path,
-        spec->source_text, spec->source_length);
+    XrCompileResourceStatus status = xr_xir_compile_source_failure_record(resources, single, &fact, &at, &fixed);
     if (status == XR_COMPILE_RESOURCE_OK && !mistakes->report)
         status = xr_frontend_report_new(resources, &mistakes->report);
     if (status == XR_COMPILE_RESOURCE_OK)

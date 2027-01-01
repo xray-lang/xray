@@ -1,0 +1,8 @@
+// Classes that no other file can extend, each for another reason.
+export enum Failure { Empty }
+export class Plain { size: i64 = 0 }
+export class Holder<T> { size: i64 = 0 }
+export class Single { private init() {} }
+export class Careful {
+    init(size: i64) throws(Failure) { if (size == 0) { throw Failure.Empty } }
+}

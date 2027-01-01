@@ -36,6 +36,7 @@ XR_FUNC void xlsp_source_check_free(XlspSourceCheck *check) {
         xjson_free(check->files[i].list);
     }
     xr_free(check->files);
+    xlsp_source_fixes_free(&check->fixes);
     *check = (XlspSourceCheck){0};
 }
 static XlspFileDiagnostics *check_add_file(XlspSourceCheck *check, const char *uri, size_t length) {
@@ -68,16 +69,8 @@ static bool check_list_has(const XrJsonValue *list, XrLspPosition start, const c
     return false;
 }
 static bool check_add_mistake(XrJsonValue *list, XrLspRange range, const char *message) {
-    if (check_list_has(list, range.start, message)) return true;
-    XrJsonValue *item = xjson_new_object();
-    if (!item) return false;
-    int count = list->as.array.count;
-    if (index_json_member(item, "range", index_json_range(range)) &&
-        index_json_member(item, "severity", xjson_new_number(1)) &&
-        index_json_member(item, "source", xjson_new_string("xray")) &&
-        index_json_member(item, "message", xjson_new_string(message)))
-        xjson_array_push(list, item);
-    if (list->as.array.count == count + 1) return true;
+    XrJsonValue *item = xlsp_source_mistake_json(range, message);
+    if (item && xjson_array_push(list, item)) return true;
     xjson_free(item);
     return false;
 }
@@ -86,18 +79,19 @@ static bool check_add_mistake(XrJsonValue *list, XrLspRange range, const char *m
 // Files of a report
 // ---------------------------------------------------------------------------
 
-/* An open document is known by its path; any other file gets its own list. */
-static XrXirStatus check_file_of(SourceCheckRun *run, const char *path, size_t entry, size_t *output) {
+/* An open document is known by its path. */
+static size_t check_document_of(const SourceCheckRun *run, const char *path) {
     const XlspSourceWorkspace *w = run->workspace;
-    *output = run->admitted[entry];
-    if (!path) return XR_XIR_OK;
-    for (size_t i = 0; i < w->count; ++i) {
-        if (!xlsp_source_path_equal(w->entries[i].binding->source_path, path)) continue;
-        *output = run->admitted[i];
-        return XR_XIR_OK;
-    }
+    for (size_t i = 0; i < w->count; ++i)
+        if (xlsp_source_path_equal(w->entries[i].binding->source_path, path)) return run->admitted[i];
+    return run->document_count;
+}
+/* Any other file gets its own list. */
+static XrXirStatus check_file_of(SourceCheckRun *run, const char *path, size_t entry, size_t *output) {
+    *output = path ? check_document_of(run, path) : run->admitted[entry];
+    if (*output < run->document_count) return XR_XIR_OK;
     char *uri = NULL;
-    XrXirStatus status = xlsp_index_file_uri(w->context.resources, path, &uri);
+    XrXirStatus status = xlsp_index_file_uri(run->workspace->context.resources, path, &uri);
     if (status != XR_XIR_OK) return status;
     size_t found = run->document_count;
     while (found < run->result.count && strcmp(run->result.files[found].uri, uri)) ++found;
@@ -114,6 +108,23 @@ static XrLspRange check_range(const XrFrontendLocation *at) {
     uint32_t line = at->flags & XR_FRONTEND_LOCATION_LINE ? (uint32_t)at->line - 1 : 0;
     return (XrLspRange){{line, 0}, {line, 0}};
 }
+static XrXirStatus check_add_fix(SourceCheckRun *run, size_t file, const XrFrontendRoot *root) {
+    const char *path = root->fix->location.path;
+    const size_t document = path ? check_document_of(run, path) : file;
+    const bool open = document < run->document_count;
+    XlspSourceFix fix = {.uri = run->result.files[file].uri, .message = (char *)root->message, .range = check_range(&root->primary),
+        .title = (char *)root->fix->title, .text = (char *)root->fix->text, .place = check_range(&root->fix->location), .open = open};
+    char *uri = NULL;
+    XrXirStatus status = XR_XIR_OK;
+    if (open) {
+        fix.target = run->result.files[document].uri;
+        fix.version = run->result.files[document].version;
+    } else status = xlsp_index_file_uri(run->workspace->context.resources, path, &uri);
+    if (uri) fix.target = uri;
+    if (status == XR_XIR_OK && !xlsp_source_fixes_add(&run->result.fixes, &fix)) status = XR_XIR_OUT_OF_MEMORY;
+    xr_compile_resources_free(uri);
+    return status;
+}
 static XrXirStatus check_add_report(SourceCheckRun *run, size_t entry, const XrXirSourceFailure *failure) {
     XrFrontendReportInfo info = {0};
     if (!xr_frontend_report_info(failure->report, &info) || !info.roots) return XR_XIR_BAD_STRUCTURE;
@@ -126,7 +137,11 @@ static XrXirStatus check_add_report(SourceCheckRun *run, size_t entry, const XrX
         /* The editor shows the recovered syntax mistakes of this text instead. */
         if (file < run->document_count && run->broken[file]) continue;
         XrJsonValue *list = run->result.files[file].list;
-        if (list && !check_add_mistake(list, check_range(&root.primary), root.message)) return XR_XIR_OUT_OF_MEMORY;
+        const XrLspRange range = check_range(&root.primary);
+        if (!list || check_list_has(list, range.start, root.message)) continue;
+        if (!check_add_mistake(list, range, root.message)) return XR_XIR_OUT_OF_MEMORY;
+        if (root.fix) status = check_add_fix(run, file, &root);
+        if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
 }

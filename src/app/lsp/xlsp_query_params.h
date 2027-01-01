@@ -40,6 +40,7 @@ typedef enum XlspQueryKind {
     XLSP_QUERY_ON_TYPE,
     XLSP_QUERY_WORKSPACE_SYMBOLS,
     XLSP_QUERY_COMPLETION,
+    XLSP_QUERY_INLAY,
     XLSP_QUERY_COUNT
 } XlspQueryKind;
 
@@ -61,4 +62,7 @@ typedef struct XlspQueryParams {
 /* Checks presence, type and range of every field that the query needs. False
  * without output when the client sent something else. */
 XR_FUNC bool xlsp_query_params_decode(XlspQueryKind kind, const XrJsonValue *params, XlspQueryParams *output);
+/* The document and the range of `textDocument/codeAction`, and whether the client
+ * wants fixes: it may ask for actions of some kinds only. */
+XR_FUNC bool xlsp_code_action_params_decode(const XrJsonValue *params, XlspQueryParams *output, bool *fixes);
 #endif // XLSP_QUERY_PARAMS_H

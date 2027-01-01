@@ -56,7 +56,8 @@ static XrJsonValue *initialize_capabilities(const XlspClientSupport *client) {
     static const char *const signature[] = {"(", ","}, *const member[] = {"."};
     static const char *const plain[] = {"hoverProvider", "definitionProvider", "referencesProvider",
         "documentSymbolProvider", "documentFormattingProvider", "foldingRangeProvider", "documentHighlightProvider",
-        "workspaceSymbolProvider", "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider"};
+        "workspaceSymbolProvider", "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider",
+        "inlayHintProvider"};
     XrJsonValue *cap = xjson_new_object(); if (!cap) return NULL;
     bool built = index_json_member(cap, "positionEncoding", xjson_new_string("utf-16")) &&
         index_json_member(cap, "textDocumentSync", initialize_sync()) &&
@@ -69,6 +70,10 @@ static XrJsonValue *initialize_capabilities(const XlspClientSupport *client) {
         index_json_member(cap, "documentOnTypeFormattingProvider", initialize_on_type()) &&
         index_json_member(cap, "codeLensProvider", xjson_new_object()) &&
         index_json_member(cap, "documentLinkProvider", xjson_new_object());
+    if (built && client->code_actions) {
+        static const char *const kinds[] = {"quickfix"};
+        built = index_json_member(cap, "codeActionProvider", initialize_named_strings("codeActionKinds", kinds, 1));
+    }
     for (size_t i = 0; built && i < sizeof(plain) / sizeof(*plain); ++i)
         built = index_json_member(cap, plain[i], xjson_new_bool(true));
     if (built) return cap;

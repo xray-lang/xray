@@ -87,6 +87,9 @@ typedef struct XlspConfig {
     bool format_wrap_long_lines;
     bool format_multiline_trailing_comma;
 
+    bool inlay_types;
+    bool inlay_parameters;
+
     XlspIgnorePattern *ignore_patterns;
     int ignore_pattern_count;
     int ignore_pattern_capacity;
@@ -98,6 +101,9 @@ typedef struct XlspClientSupport {
     bool work_done_progress;
     bool watched_files;
     bool tokens_server_cancel; // Keeps its colors when the server has none
+    bool code_actions;         // Takes an edit as the answer, and not only commands
+    /* Asks again when it is told that what it shows is old. */
+    bool refreshes_hints, refreshes_lenses, refreshes_tokens;
 } XlspClientSupport;
 
 // Ignore pattern API
@@ -132,6 +138,9 @@ struct XrLspServer {
     XlspConfig project;
     bool config_loaded; // An xray.toml has given the configuration
     XlspDiagnostics diagnostics;
+    /* A client asks again for the hints, colors and lenses of a text that it
+     * edits. True when those of another open text can be old as well. */
+    bool views_old;
 
     // Display facts of the files that are not open: names, kinds and places
     XrCompileResources *index_resources;
@@ -154,6 +163,9 @@ XR_FUNC int xlsp_server_run(XrLspServer *server);
 /* Call after a text, a file or a folder changed. Work on the former state is
  * stopped and the open documents are checked again. */
 XR_FUNC void xlsp_server_sources_changed(XrLspServer *server, XlspCheckTime when);
+/* Tells the client to ask again for what it shows of the open texts. */
+XR_FUNC void xlsp_server_refresh_hints(XrLspServer *server);
+XR_FUNC void xlsp_server_refresh_views(XrLspServer *server);
 /* The session cannot go on. The reason goes to stderr and to the log. */
 XR_FUNC void xlsp_server_fail(XrLspServer *server, const char *what, unsigned status);
 

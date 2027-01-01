@@ -93,6 +93,12 @@ int main(void) {
         XrFrontendRoot root;
         CHECK(xr_frontend_report_root(failure.report, i, &root));
         CHECK(root.primary.line == (int32_t)mistakes[i].line && !strncmp(root.message, mistakes[i].code, 5));
+        /* Only the constant that changes has one certain remedy. */
+        CHECK(!root.fix == (i + 1 < MISTAKES));
+        if (!root.fix) continue;
+        CHECK(!strcmp(root.fix->title, "Declare `n` with `var`") && !strcmp(root.fix->text, "var"));
+        CHECK(root.fix->location.utf16_line == 9 && root.fix->location.utf16_column == 4);
+        CHECK(root.fix->location.utf16_end_line == 9 && root.fix->location.utf16_end_column == 9);
     }
     xr_xir_compile_source_failure_free(&failure);
     CHECK(sites > 0 && nothing_left(resources, held));

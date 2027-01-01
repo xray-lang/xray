@@ -129,7 +129,7 @@ static XlspQueryRefusal query_fill(XlspQuery *query, const XlspQueryInput *input
         !xlsp_open_texts_find(*input->texts, query->params.uri, query->params.uri_length, &query->entry))
         return XLSP_QUERY_NOT_OPEN;
     bool projects = query_reach(query->kind) == QUERY_PROJECTS;
-    if (projects || query->kind == XLSP_QUERY_FORMATTING)
+    if (projects || query->kind == XLSP_QUERY_FORMATTING || query->kind == XLSP_QUERY_INLAY)
         status = xlsp_source_config_copy(query->context.resources, input->config, &query->config);
     if (status == XR_XIR_OK) status = projects ? query_copy_folders(query, input) : query_copy_tokens(query, input);
     return status == XR_XIR_OK ? XLSP_QUERY_ACCEPTED : XLSP_QUERY_NO_MEMORY;
@@ -277,7 +277,7 @@ static XrXirStatus query_refuse(QueryRun *run, XrXirStatus status, const char *p
 static bool query_may_be_silent(XlspQueryKind kind) {
     return kind == XLSP_QUERY_DEFINITION || kind == XLSP_QUERY_HIGHLIGHTS || kind == XLSP_QUERY_HOVER ||
         kind == XLSP_QUERY_SIGNATURE || kind == XLSP_QUERY_CODE_LENS || kind == XLSP_QUERY_DOCUMENT_LINKS ||
-        kind == XLSP_QUERY_COMPLETION;
+        kind == XLSP_QUERY_COMPLETION || kind == XLSP_QUERY_INLAY;
 }
 static XrXirStatus query_nothing(QueryRun *run) {
     run->result.json = xjson_new_null();
@@ -324,12 +324,20 @@ static XrXirStatus query_navigate(QueryRun *run, XlspSourceWorkspace *workspace)
     /* Most places of a text have no name, and some names stand for nothing. */
     return status == XR_XIR_UNRESOLVED || status == XR_XIR_UNSUPPORTED ? query_nothing(run) : status;
 }
+static XrXirStatus query_inlay(QueryRun *run, XlspSourceWorkspace *workspace) {
+    const XlspQuery *query = run->query;
+    const XlspSourceInlayRequest request = {query->params.uri, query->params.uri_length, query->params.range,
+        query->config.inlay_types, query->config.inlay_parameters};
+    return xlsp_source_workspace_inlay(workspace, &request, &run->result.json);
+}
 static XrXirStatus query_programs(QueryRun *run, const XlspSourceCorpus *corpus) {
     XlspSourceWorkspace *workspace = NULL;
     XlspWorkspaceStage stage = XLSP_WORKSPACE_READY;
     XrXirStatus status = xlsp_source_workspace_build(&run->query->context, corpus, &workspace, &stage, run->control);
     if (status != XR_XIR_OK) return query_unread(run, status, xlsp_workspace_stage_text(stage));
-    status = run->query->kind > XLSP_QUERY_SIGNATURE ? query_tokens(run, workspace) : query_navigate(run, workspace);
+    const XlspQueryKind kind = run->query->kind;
+    status = kind == XLSP_QUERY_INLAY ? query_inlay(run, workspace) :
+        kind > XLSP_QUERY_SIGNATURE ? query_tokens(run, workspace) : query_navigate(run, workspace);
     xlsp_source_workspace_free(workspace);
     return status;
 }
@@ -493,6 +501,8 @@ static XrXirStatus query_projects(QueryRun *run) {
 }
 static XrXirStatus query_open_texts(QueryRun *run) {
     if (run->query->kind == XLSP_QUERY_DOCUMENT_LINKS) return query_links(run);
+    if (run->query->kind == XLSP_QUERY_INLAY && !run->query->config.inlay_types && !run->query->config.inlay_parameters)
+        return query_nothing(run);
     size_t entry = run->query->entry;
     XlspSourceCorpus corpus = {.documents = run->documents, .count = run->count, .programs = &entry, .program_count = 1,
         .entry = entry};

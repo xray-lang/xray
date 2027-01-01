@@ -248,8 +248,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
             return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
         break;
     case XR_XIR_TYPED_BINDING_INCREMENT:
-        if(!decl.rebindable||!xr_xir_type_is_integer(decl.logical)||(!local&&!slot))
-            return body_binding_failure(reason,"increment requires a mutable integer binding");
+        if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
+        if(!xr_xir_type_is_integer(decl.logical))return body_binding_failure(reason,"E0352: only an integer can be counted up or down");
         break;
     case XR_XIR_TYPED_BINDING_PUBLISH:
         if(!slot||input->value!=decl.logical)return XR_XIR_BAD_STRUCTURE;

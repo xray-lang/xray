@@ -1,0 +1,7 @@
+// The advice to open a class is given only where it can be followed.
+import { Plain, Holder, Single, Careful } from "./lib/closed_classes"
+
+class A extends Plain {}
+class B extends Holder {}
+class C extends Single {}
+class D extends Careful {}

@@ -50,6 +50,7 @@ class Editor:
         self.diagnostics: dict[Path, list[dict]] = {}
         self.published: list[dict] = []    # The parameters of every publication, in order
         self.indexed = 0                   # How often the index of the workspace was completed
+        self.refreshed: list[str] = []     # What the server asked to show anew: inlayHint, codeLens, semanticTokens
         self.answers: dict[int, dict] = {}
         self.texts: dict[Path, str] = {}
         self.versions: dict[Path, int] = {}
@@ -57,7 +58,9 @@ class Editor:
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         self.folders = [{"uri": folder.as_uri(), "name": folder.name} for folder in folders]
-        self.capabilities = {"window": {"workDoneProgress": True}, "textDocument": {"rename": {"prepareSupport": True}}}
+        self.capabilities = {"window": {"workDoneProgress": True}, "textDocument": {
+            "rename": {"prepareSupport": True},
+            "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}}}}
         if capabilities is not None:
             self.capabilities = capabilities
 
@@ -100,6 +103,8 @@ class Editor:
             assert message["id"] not in self.answers, f"two answers to one request: {message}"
             self.answers[message["id"]] = message
         elif "id" in message:
+            if message["method"].endswith("/refresh"):
+                self.refreshed.append(message["method"].split("/")[1])
             self.write({"id": message["id"], "result": None})
         elif message["method"] == "textDocument/publishDiagnostics":
             self.published.append(message["params"])

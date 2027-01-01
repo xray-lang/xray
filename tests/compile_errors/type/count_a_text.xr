@@ -1,0 +1,5 @@
+var name = "a"
+name++
+const fixed = 1
+fixed--
+missing++

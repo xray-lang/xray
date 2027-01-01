@@ -50,8 +50,8 @@ static XrXirStatus initialize_member(const XrJsonValue *object,
     }
     *out = found; return XR_XIR_OK;
 }
-/* One optional switch of the client, found by the names on the way to it. */
-static XrXirStatus initialize_switch(const XrJsonValue *capabilities, const char *const path[3], bool *out) {
+/* One optional word of the client, found by the names on the way to it. */
+static XrXirStatus initialize_find(const XrJsonValue *capabilities, const char *const path[3], const XrJsonValue **out) {
     const XrJsonValue *value = capabilities;
     for (size_t i = 0; i < 3 && path[i]; ++i) {
         const XrJsonValue *next = NULL;
@@ -59,22 +59,35 @@ static XrXirStatus initialize_switch(const XrJsonValue *capabilities, const char
         if (status != XR_XIR_OK || !next) return status;
         value = next;
     }
+    *out = value;
+    return XR_XIR_OK;
+}
+static XrXirStatus initialize_switch(const XrJsonValue *capabilities, const char *const path[3], bool *out) {
+    const XrJsonValue *value = NULL;
+    const XrXirStatus status = initialize_find(capabilities, path, &value);
+    if (status != XR_XIR_OK || !value) return status;
     if (value->type != XR_JSON_BOOL) return XR_XIR_BAD_STRUCTURE;
     *out = value->as.boolean;
     return XR_XIR_OK;
 }
 static XrXirStatus initialize_client(const XrJsonValue *params, XlspClientSupport *client) {
-    static const char *const prepare[3] = {"textDocument", "rename", "prepareSupport"};
-    static const char *const watched[3] = {"workspace", "didChangeWatchedFiles", "dynamicRegistration"};
-    static const char *const tokens[3] = {"textDocument", "semanticTokens", "serverCancelSupport"};
-    static const char *const progress[3] = {"window", "workDoneProgress", NULL};
-    const XrJsonValue *capabilities = NULL;
+    static const char *const actions[3] = {"textDocument", "codeAction", "codeActionLiteralSupport"};
+    const XrJsonValue *capabilities = NULL, *literals = NULL;
     XrXirStatus status = initialize_member(params, "capabilities", &capabilities);
     if (status == XR_XIR_OK && !capabilities) status = XR_XIR_BAD_STRUCTURE;
-    if (status == XR_XIR_OK) status = initialize_switch(capabilities, prepare, &client->prepare_rename);
-    if (status == XR_XIR_OK) status = initialize_switch(capabilities, watched, &client->watched_files);
-    if (status == XR_XIR_OK) status = initialize_switch(capabilities, tokens, &client->tokens_server_cancel);
-    if (status == XR_XIR_OK) status = initialize_switch(capabilities, progress, &client->work_done_progress);
+    const struct { const char *path[3]; bool *out; } switches[] = {
+        {{"textDocument", "rename", "prepareSupport"}, &client->prepare_rename},
+        {{"workspace", "didChangeWatchedFiles", "dynamicRegistration"}, &client->watched_files},
+        {{"textDocument", "semanticTokens", "serverCancelSupport"}, &client->tokens_server_cancel},
+        {{"window", "workDoneProgress", NULL}, &client->work_done_progress},
+        {{"workspace", "inlayHint", "refreshSupport"}, &client->refreshes_hints},
+        {{"workspace", "codeLens", "refreshSupport"}, &client->refreshes_lenses},
+        {{"workspace", "semanticTokens", "refreshSupport"}, &client->refreshes_tokens},
+    };
+    for (size_t i = 0; status == XR_XIR_OK && i < sizeof(switches) / sizeof(*switches); ++i)
+        status = initialize_switch(capabilities, switches[i].path, switches[i].out);
+    if (status == XR_XIR_OK) status = initialize_find(capabilities, actions, &literals);
+    client->code_actions = literals && literals->type == XR_JSON_OBJECT;
     return status;
 }
 static bool initialize_unstarted(const XrLspServer *server) {

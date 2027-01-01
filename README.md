@@ -177,7 +177,7 @@ Module-owned types are imported explicitly. For example, `DateTime` comes from `
 
 ## Project status
 
-Xray is a pre-1.0 language under active development. The repository contains the working compiler, VM, runtime, standard library, native AOT pipeline, and test suite. An editor can start the language server with `xray lsp`; it has no completion yet. Language and library APIs may change before 1.0.
+Xray is a pre-1.0 language under active development. The repository contains the working compiler, VM, runtime, standard library, native AOT pipeline, and test suite. An editor can start the language server with `xray lsp`. Language and library APIs may change before 1.0.
 
 ## Documentation
 

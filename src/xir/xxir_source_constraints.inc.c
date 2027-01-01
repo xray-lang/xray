@@ -50,10 +50,13 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
             return source_fail_position(ctx, node, (int)span.line, (int)span.column, XR_XIR_BAD_TYPE,
                 "E0351: `Comparable` is a condition for a type parameter. Declare `operator <` and `operator ==`");
         }
+        const char *name = source_type_ref_form(ctx, ref).name;
+        const bool failed = ctx->diagnostic.status != XR_XIR_OK;
         char message[160];
-        snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`",
-            source_type_ref_form(ctx, ref).name);
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+        snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`", name);
+        source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+        if (!failed) ctx->diagnostic.fix = source_fix_path(ctx, ctx->diagnostic.module, name, (int)strlen(name));
+        return false;
     }
     const XrXirInterfaceDeclaration *declaration = &ctx->interfaces.declarations[symbol->index];
     uint32_t index = symbol->index, target = symbol->declaration;

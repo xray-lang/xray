@@ -17,11 +17,18 @@ typedef struct XrFrontendLocation {
     uint32_t utf16_line,utf16_column,utf16_end_line,utf16_end_column,flags;
     uint8_t revision[32];
 } XrFrontendLocation;
+/* The one change of a text after which a mistake is gone: the location covers
+ * what the new text replaces, and nothing when it is put in between. */
+typedef struct XrFrontendFix {
+    const char *title, *text;
+    XrFrontendLocation location;
+} XrFrontendFix;
 typedef struct XrFrontendRoot {
     uint32_t code,severity;
     const char *message;
     XrFrontendLocation primary;
     uint32_t labels;
+    const XrFrontendFix *fix; /* NULL when no change is certain to be the right one */
 } XrFrontendRoot;
 typedef struct XrFrontendLabel {const char *message;XrFrontendLocation location;} XrFrontendLabel;
 typedef struct XrFrontendReportInfo {uint32_t roots;bool complete;} XrFrontendReportInfo;
@@ -36,6 +43,8 @@ XR_FUNC XrFrontendLocation xr_frontend_report_location(const XrFrontendReport *,
 /* Each add publishes its root only after its message and labels are ready. */
 XR_FUNC XrCompileResourceStatus xr_frontend_report_add(XrFrontendReport *,uint32_t,
     const char *,XrFrontendLocation,const XrFrontendLabel *,uint32_t);
+/* Gives the last root its fix. Without a place in the units of an editor nobody can apply one. */
+XR_FUNC XrCompileResourceStatus xr_frontend_report_fix(XrFrontendReport *,const XrFrontendFix *);
 /* Take over the roots of another report that this one does not have, up to so many of one source. */
 XR_FUNC XrCompileResourceStatus xr_frontend_report_adopt(XrFrontendReport *,const XrFrontendReport *,uint32_t);
 /* How many roots have their place in the source of a path. */

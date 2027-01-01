@@ -25,7 +25,8 @@
     X(diagnostics_enabled) X(format_align_branch_arrows) \
     X(format_align_enum_values) X(format_align_struct_fields) \
     X(format_align_trailing_comments) X(format_wrap_long_lines) \
-    X(format_multiline_trailing_comma)
+    X(format_multiline_trailing_comma) \
+    X(inlay_types) X(inlay_parameters)
 
 struct XlspSourceConfig {
     XrCompileResources *resources;

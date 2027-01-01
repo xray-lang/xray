@@ -345,6 +345,20 @@ static bool source_class_open_refused(SourceContext *ctx, SourceNode *node, cons
         return source_fail(ctx, node, XR_XIR_BUDGET, "class diagnostic size exhausted");
     return source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
 }
+/* Why a class cannot be open, or NULL. */
+static const char *source_class_open_reason(SourceContext *ctx, const SourceNode *node, bool sendable) {
+    const SourceClassDeclForm decl = source_class_decl_form(ctx, node);
+    bool hidden = false, throwing = false;
+    for (int i = 0; i < decl.method_count; ++i) {
+        if (!source_is_method(ctx, decl.methods[i])) continue;
+        const SourceMethodDeclForm method = source_method_decl_form(ctx, decl.methods[i]);
+        if (!method.is_constructor) continue;
+        hidden = method.is_private;
+        throwing = method.throws_clause.type != NULL;
+    }
+    const char *reason = xr_hir_class_open_refusal(decl.type_param_count != 0, sendable, hidden);
+    return reason || !throwing ? reason : "a constructor that declares errors cannot be inherited yet";
+}
 static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if ((!decl.super_name && decl.super_module) || decl.is_packed ||
@@ -354,16 +368,10 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         (decl.interface_count && !decl.interfaces))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of class declaration is not supported");
     uint32_t constructors=0;
-    bool private_init = false, throwing_init = false;
     for (int i=0;i<decl.method_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!source_is_method(ctx, decl.methods[i])) continue;
-        SourceMethodDeclForm method = source_method_decl_form(ctx, decl.methods[i]);
-        if (method.is_constructor) {
-            ++constructors;
-            private_init = method.is_private;
-            throwing_init = method.throws_clause.type != NULL;
-        }
+        if (source_method_decl_form(ctx, decl.methods[i]).is_constructor) ++constructors;
     }
     if (constructors>1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a class has at most one constructor");
     if (!source_nominal_declare(ctx,node,decl.name,decl.type_params,
@@ -380,10 +388,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         }
     }
     if (decl.is_open) {
-        const char *reason = xr_hir_class_open_refusal(decl.type_param_count != 0,
-            (flags & XR_XIR_NOMINAL_SENDABLE) != 0, private_init);
-        if (!reason && throwing_init)
-            reason = "a constructor that declares errors cannot be inherited yet";
+        const char *reason = source_class_open_reason(ctx, node, (flags & XR_XIR_NOMINAL_SENDABLE) != 0);
         if (reason) return source_class_open_refused(ctx, node, reason);
     }
     ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count-1].flags|=flags;

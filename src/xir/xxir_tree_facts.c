@@ -209,6 +209,7 @@ static XrXirSourceRange facts_name_at(uint32_t module, uint32_t line, uint32_t c
 
 #include "xxir_tree_facts_types.inc.c"
 #include "xxir_tree_facts_language.inc.c"
+#include "xxir_tree_facts_untold.inc.c"
 #include "xxir_tree_facts_declarations.inc.c"
 #include "xxir_tree_facts_references.inc.c"
 #include "xxir_tree_facts_calls.inc.c"

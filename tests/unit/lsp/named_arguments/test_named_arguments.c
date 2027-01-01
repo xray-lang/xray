@@ -40,10 +40,24 @@ static XrJsonValue *hints(XlspSourceWorkspace *workspace,const char *uri,const c
     for(const char *at=text;*at;++at) {
         if(*at=='\n'){++end.line;end.character=0;}else ++end.character;
     }
-    XlspSourceInlayOptions options={.range={{0,0},end},.parameters=true};
+    const XlspSourceInlayRequest request={uri,strlen(uri),{{0,0},end},false,true};
     XrJsonValue *out=NULL;
-    CHECK(xlsp_source_workspace_inlay_bindings(workspace,uri,strlen(uri),&options,&out)==XR_XIR_OK);
+    CHECK(xlsp_source_workspace_inlay(workspace,&request,&out)==XR_XIR_OK);
     return out;
+}
+/* The names of the parameters that the calls leave out, with a space between. */
+static void hinted(XlspSourceWorkspace *workspace,const char *uri,const char *text,const char *expected) {
+    char names[128]="";
+    XrJsonValue *out=hints(workspace,uri,text);
+    for(int i=0;i<xjson_array_len(out);++i) {
+        const char *label=xjson_get_string(xjson_array_get(out,i),"label");
+        CHECK(label&&strlen(names)+strlen(label)+2<sizeof(names));
+        if(i)strcat(names," ");
+        strcat(names,label);
+    }
+    if(strcmp(names,expected))fprintf(stderr,"hints expected %s, got %s\n",expected,names);
+    CHECK(!strcmp(names,expected));
+    xjson_free(out);
 }
 static void basic(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn mix(left: i64, right: i64, tail: i64) -> i64";
@@ -54,16 +68,13 @@ static void basic(XlspSourceWorkspace *workspace,const char *uri,const char *tex
     signature(workspace,uri,text,"5,6",0,label);
     signature(workspace,uri,text,"6)",1,label);
     signature(workspace,uri,text,"...(7,8)",-1,label);
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==3);
-    const char *expected[]={"left:","left:","right:"};
-    for(int i=0;i<3;++i)CHECK(strcmp(xjson_get_string(xjson_array_get(out,i),"label"),expected[i])==0);
-    xjson_free(out);
+    hinted(workspace,uri,text,"left: left: right:");
 }
 static void receiver(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn Box.add(other: i64, extra: i64) -> i64";
     signature(workspace,uri,text,"extra:8",1,label);
     signature(workspace,uri,text,"other:4",0,label);
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void rest_method(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn Total.add(head: i64, ...tail: i64) -> i64";
@@ -72,17 +83,13 @@ static void rest_method(XlspSourceWorkspace *workspace,const char *uri,const cha
     signature(workspace,uri,text,"head:8",0,label);
     signature(workspace,uri,text,"3,4",0,"fn Total.count(...all: i64) -> i64");
     signature(workspace,uri,text,"1,2)",1,"fn free(head: i64, ...tail: i64) -> i64");
-    XrJsonValue *out=hints(workspace,uri,text);
-    const char *expected[]={"head:","tail:","all:","head:","tail:"};
-    CHECK(xjson_array_len(out)==5);
-    for(int i=0;i<5;++i)CHECK(strcmp(xjson_get_string(xjson_array_get(out,i),"label"),expected[i])==0);
-    xjson_free(out);
+    hinted(workspace,uri,text,"head: tail: all: head: tail:");
 }
 static void reference(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn tweak(value: ref i64, delta: i64) -> ()";
     signature(workspace,uri,text,"delta:2",1,label);
     signature(workspace,uri,text,"value:ref x",0,label);
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void native(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     signature(workspace,uri,text,"end:2",2,NULL);
@@ -95,15 +102,11 @@ static void native(XlspSourceWorkspace *workspace,const char *uri,const char *te
     signature(workspace,uri,text,"length:",0,pad);
     signature(workspace,uri,text,"n:4",0,"fn u8.rotateLeft(n: i64) -> u8");
     signature(workspace,uri,text,"n:17",0,"fn i32.rotateLeft(n: i64) -> i32");
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
-/* A built-in function that is one instruction still tells its parameters. */
+/* A function of the language itself is known to everybody. */
 static void instruction(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
-    XrJsonValue *out=hints(workspace,uri,text);
-    CHECK(xjson_array_len(out)==2);
-    const char *condition=xjson_get_string(xjson_array_get(out,0),"label"),*message=xjson_get_string(xjson_array_get(out,1),"label");
-    CHECK(condition&&message&&!strcmp(condition,"cond:")&&!strcmp(message,"msg:"));
-    xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void run_case(const char *uri,const char *source,
     void (*verify)(XlspSourceWorkspace *,const char *,const char *)) {
@@ -136,7 +139,7 @@ static void captured(XlspSourceWorkspace *workspace,const char *uri,const char *
     CHECK(start&&end&&xjson_get_int(start,"line")==2&&xjson_get_int(start,"character")==3&&
         xjson_get_int(end,"line")==2&&xjson_get_int(end,"character")==6);
     xjson_free(definition);
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void captured_generator(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn values(a: i64, b: i64) -> Iterator<i64>";
@@ -150,12 +153,12 @@ static void captured_generator(XlspSourceWorkspace *workspace,const char *uri,co
     CHECK(start&&end&&xjson_get_int(start,"line")==2&&xjson_get_int(start,"character")==3&&
         xjson_get_int(end,"line")==2&&xjson_get_int(end,"character")==9);
     xjson_free(definition);
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void iterator_error(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     signature(workspace,uri,text,"value:value",0,
         "fn carry(value: Iterator<i64, Failure>) -> Iterator<i64, Failure>");
-    XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
+    hinted(workspace,uri,text,"");
 }
 static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const char *text) {
     static const char *const uses[] = {"!= b", "<= b", "> b &&", ">= b", "== b", "< b"};
@@ -185,9 +188,7 @@ static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const c
         CHECK(label && !strcmp(label, expected));
         xjson_free(hover);
     }
-    XrJsonValue *out = hints(workspace, uri, text);
-    CHECK(xjson_array_len(out) == 0);
-    xjson_free(out);
+    hinted(workspace, uri, text, "");
 }
 #include "workspace_paths.h"
 int main(int argc,char **argv) {
@@ -224,7 +225,7 @@ int main(int argc,char **argv) {
         "var padded=\"7\".padStart(padding:\"0\",length:2)\n"
         "var x:u8=1\nvar y:i32=2\nvar b=x.rotateLeft(n:4)\nvar c=y.rotateLeft(n:17)\n",native);
     run_case(argv[1],
-        "assert(2>1,\"positional\")\nassert(msg:\"named\",cond:2>1)\n",instruction);
+        "assert(2>1,\"positional\")\nassert(msg:\"named\",cond:2>1)\nprint(1,2)\n",instruction);
     run_case(argv[1],
         "fn outer()->i64{\nvar base=7\nfn add(a:i64,b:i64=2)->i64{return base+a+b}\n"
         "return add(b:4,a:3)\n}\nvar result=outer()\n",captured);

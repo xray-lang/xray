@@ -110,13 +110,25 @@ XrCompileResourceStatus xr_frontend_report_add(XrFrontendReport *r,uint32_t code
     if(!r || r->state!=REPORT_BUILDING || !message || (count&&!labels))return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     XrCompileResourceStatus s=XR_COMPILE_RESOURCE_OK;
     if(!report_grow(r,(void **)&r->roots,&r->capacity,r->count,sizeof(*r->roots),&s))return s;
-    ReportRoot root={0};root.view=(XrFrontendRoot){code,1,NULL,primary,count};
+    ReportRoot root={0};root.view=(XrFrontendRoot){.code=code,.severity=1,.primary=primary,.labels=count};
     root.view.message=report_text(r,message,strlen(message),&s);
     root.labels=report_alloc(r,count,sizeof(*root.labels),&s);
     for(uint32_t i=0;i<count&&s==XR_COMPILE_RESOURCE_OK;++i){root.labels[i]=labels[i];root.labels[i].message=report_text(r,labels[i].message,strlen(labels[i].message),&s);}
     if (s == XR_COMPILE_RESOURCE_OK)
         r->roots[r->count++] = root;
     return s;
+}
+XrCompileResourceStatus xr_frontend_report_fix(XrFrontendReport *r, const XrFrontendFix *fix) {
+    if (!r || r->state != REPORT_BUILDING || !r->count || r->roots[r->count - 1].view.fix || !fix || !fix->title || !fix->text ||
+        !(fix->location.flags & XR_FRONTEND_LOCATION_UTF16)) return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
+    XrCompileResourceStatus status = XR_COMPILE_RESOURCE_OK;
+    XrFrontendFix *own = report_alloc(r, 1, sizeof(*own), &status);
+    const char *title = report_text(r, fix->title, strlen(fix->title), &status);
+    const char *text = report_text(r, fix->text, strlen(fix->text), &status);
+    if (status != XR_COMPILE_RESOURCE_OK) return status;
+    *own = (XrFrontendFix){title, text, fix->location};
+    r->roots[r->count - 1].view.fix = own;
+    return status;
 }
 /* ---- One report out of several ---- */
 
@@ -146,6 +158,12 @@ static XrCompileResourceStatus report_adopt_location(XrFrontendReport *r, const 
         at->path = r->sources[own].path;
     return status;
 }
+static XrCompileResourceStatus report_adopt_fix(XrFrontendReport *r, const XrFrontendReport *from, const XrFrontendFix *fix) {
+    if (!fix) return XR_COMPILE_RESOURCE_OK;
+    XrFrontendFix own = *fix;
+    const XrCompileResourceStatus status = report_adopt_location(r, from, &own.location);
+    return status == XR_COMPILE_RESOURCE_OK ? xr_frontend_report_fix(r, &own) : status;
+}
 static bool report_has(const XrFrontendReport *r, const char *message, const XrFrontendLocation *at) {
     for (uint32_t i = 0; i < r->count; ++i) {
         const XrFrontendRoot *root = &r->roots[i].view;
@@ -174,6 +192,8 @@ XrCompileResourceStatus xr_frontend_report_adopt(XrFrontendReport *r, const XrFr
         }
         if (status == XR_COMPILE_RESOURCE_OK)
             status = xr_frontend_report_add(r, root->view.code, root->view.message, primary, labels, root->view.labels);
+        if (status == XR_COMPILE_RESOURCE_OK)
+            status = report_adopt_fix(r, from, root->view.fix);
     }
     return status;
 }

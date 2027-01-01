@@ -191,6 +191,101 @@ print("a,b".split(","))  // fn split(by: string, limit: i64?) -> Array<string>
 print(list.contains(1))  // fn contains(value: T) -> bool
 print(JSON.kindOf(try! JSON.parseValue("1")))  // fn kindOf(value: JSON.Value) -> string
 '''
+# The hints that an editor shows stand between « and »; without them this is the program
+HINTS = '''import "./lib/shapes" as shapes
+enum Problem { Broken { code: i64 } }
+class Box<T> {
+    it: T
+    init(it: move T) { this.it = move it }
+    static of(n: i64) -> Box<i64> { return Box<i64>(n) }
+}
+fn pair(a: i64, b: bool) throws(Problem) -> (i64, string) { return (a, "中") }
+fn sum(first: i64, ...rest: i64) -> i64 { return first }
+fn plain() -> Array<i64> {
+    const one = 1
+    const text = "中😀 ${one}"
+    const sure = one > 0
+    return [one]
+}
+const shown = Box<i64>(1)
+const made«: Box<i64>» = Box(1)
+const other = Box<i64>.of(1)
+const square = shapes.Square{side: 2.0}
+const list = [1, 2]
+const squares«: Array<Square>» = [square]
+const told: i64 = len(list)
+var 数«: i64» = len(list) + 1  // 😀
+const (number«: i64», name«: string») = try! pair(«a: »1, «b: »true)
+const (_, again«: string») = try! pair(a: 1, b: true)
+for (at«: i64», item«: i64» in list) { print(at + item) }
+for (i in 0..3) { print(i) }
+const more«: Array<i64>» = list.map((x«: i64») => x + number)
+print(sum(1), sum(«first: »1, «rest: »-2, 3), sum(number, told), sum(...(1, 2)))
+const found«: i64?» = list.find(fn(x: i64) -> bool { return x > 1 })
+if (found != null) { const real«: i64» = found; print(real) }
+try { const got«: (i64, string)» = pair(«a: »2, «b: »false); print(got) } catch (e«: Problem») {
+    match (e) { Problem.Broken{code: why} => { print(why) } }
+}
+'''
+
+# What is wrong, how the mistake begins, and the fix: its title, the file unless it is the same one, the text that changes and the new one
+GARDEN = '''export class Plant {
+    height: i64 = 0
+}
+export class Pot<T> {
+    size: i64 = 0
+}
+interface Scent {}
+fn water(amount: i64) -> i64 { return amount }
+@derive(Eq) struct Seed { size: i64 }
+enum Soil { Clay, Sand }
+const depth = 3
+var level = 4
+export fn grow(by: ref i64) { by += 1 }
+export fn look(at: i64) { print(at) }
+'''
+USED = 'import "./lib/garden" as garden\n'
+GARDEN_FILE = "lib/garden.xr"
+FIXES = [
+    (USED + "class Rose extends garden.Plant {}\n", "E0350: class 'Plant' can only be extended in", "Add `open` to class `Plant`",
+     GARDEN_FILE, "export class Plant", "export open class Plant"),
+    (USED + "print(garden.water(1))\n", "E0503", "Export `water`", GARDEN_FILE, "fn water", "export fn water"),
+    ('import { Seed } from "./lib/garden"\nprint(Seed{size: 1}.size)\n', "E0503", "Export `Seed`", GARDEN_FILE,
+     "@derive(Eq) struct", "@derive(Eq) export struct"),
+    (USED + "class Rose implements garden.Scent {}\n", "E0503", "Export `Scent`", GARDEN_FILE, "interface", "export interface"),
+    (USED + "print(garden.depth)\n", "E0503", "Export `depth`", GARDEN_FILE, "const depth", "export const depth"),
+    ("// 中😀\n\nfn f() {\n    /* 😀 */ const 数 = 1\n    数 += 1\n}\n", "E0353", "Declare `数` with `var`", None, "const 数", "var 数"),
+    ("const list = [1]\nlist.push(2)\n", "E0353", "Declare `list` with `var`", None, "const list", "var list"),
+    ("const count = 1\ncount++\n", "E0353", "Declare `count` with `var`", None, "const count", "var count"),
+    (USED + "const size = 1\ngarden.grow(ref size)\n", "E0356", "Declare `size` with `var`", None, "const size", "var size"),
+    (USED + "var size = 1\ngarden.grow(size)\n", "E0356", "Pass `size` with `ref`", None, "(size", "(ref size"),
+    ("fn one(n: ref i64) { n += 1 }\nfn two(n: ref i64) { one(n) }\n", "E0356", "Pass `n` with `ref`", None, "one(n) ", "one(ref n) "),
+    (USED + "var size = 1\ngarden.look(ref size)\n", "E0356", "Pass the argument without `ref`", None, "(ref size", "(size"),
+    ("fn f() -> Array<i64> {\n    const list = [1]\n    return move list\n}\n", "E0356", "Return the value without `move`", None,
+     "return move list", "return list"),
+    ("fn f() -> i64 { return 1 }\nprint(try? f())\n", "E0336", "Remove `try?`", None, "try? f", "f"),
+    ("struct Count {\n    n: i64\n    up() { this.n += 1 }\n}\n", "E0353", "Add `ref` to `up`", None, "up()", "ref up()"),
+    ("// About this file\n\n// Prints\nprint(math.max(1, 2))\n", "E0351", "Import `math`", None,
+     "// Prints", "import math\n\n// Prints"),
+    ("@entry(main)\n\n// Runs\nfn main() { print(pass([])) }\nfn pass(all: Array<path.Path>) -> i64 { return len(all) }\n", "E0351",
+     "Import `path`", None, "// Runs", "import path\n\n// Runs"),
+    ("struct Mine implements toml.Writable { n: i64 }\nprint(Mine{n: 1}.n)\n", "E0351", "Import `toml`", None, "struct",
+     "import toml\n\nstruct"),
+    ("/* About\n   this file */\n\nconst plain = base64.Base64Options{}\n", "E0351",
+     "Import `base64`", None, "const", "import base64\n\nconst"),
+    ("// About this file\n" + USED + "garden.look(time.monotonic())\n", "E0351", "Import `time`", None, "import", "import time\nimport"),
+]
+# Nothing of this can be put right with one certain change
+UNFIXED = [
+    (USED + "class Big extends garden.Pot {}\n", "E0350: class 'Pot' cannot be extended here because a generic class"),
+    ('import log\nclass Mine extends log.Logger {}\n', "E0350: the library does not open class"),
+    (USED + "print(garden.level)\n", "E0503"), (USED + "garden.nothing()\n", "E0503"),
+    ("for (i in [1]) { i = 2 }\n", "E0353"), ("export const size = 1\nsize = 2\n", "E0353"), ("fn f(a: i64) { a = 2 }\n", "E0353"),
+    ("const (a, b) = (1, 2)\na = b\n", "E0353"), ("const time = 1\nprint(math)\n", "E0351"), ("nothing.at(1)\n", "E0351"),
+    ("const path = 1\nfn f(a: path.Path) {}\n", "E0351"), ("fn f(a: nothing.Path) {}\n", "E0351"),
+    (USED + "const size = 1\ngarden.grow(size)\n", "E0356"), (USED + "garden.grow(1)\n", "E0356"),
+]
+
 # Each program with its mistakes: the text where one begins, what of it the mistake covers as far as the
 # checker says it, and how its message begins. The names become files, so none may be a device of
 # Windows, such as `nul` or `con`

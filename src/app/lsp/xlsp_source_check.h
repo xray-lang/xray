@@ -12,9 +12,8 @@
  */
 #ifndef XLSP_SOURCE_CHECK_H
 #define XLSP_SOURCE_CHECK_H
-#include "xlsp_source_query.h"
+#include "xlsp_source_fixes.h"
 #include "../../base/xcompile_request.h"
-#include "../../base/xjson.h"
 
 typedef struct XlspFileDiagnostics {
     char *uri;
@@ -30,6 +29,7 @@ typedef struct XlspSourceCheck {
     size_t count, capacity;
     size_t unfinished;  // Documents without a list
     XrXirStatus reason; // Why the last of those has none
+    XlspSourceFixes fixes;
 } XlspSourceCheck;
 
 /* A mistake of the program is a result and not a failure. A failed or

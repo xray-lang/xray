@@ -24,7 +24,7 @@
     "source_error": ":1:14: error: string.fromRune requires one rune"
   },
   "from_rune_ref": {
-    "source_error": ":2:14: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+    "source_error": ":2:27: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
   },
   "from_rune_instance": {
     "source_error": ":1:11: error: E0380: a string has no such member: `fromRune`"

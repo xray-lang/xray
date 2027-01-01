@@ -1,0 +1,11 @@
+--> 4:7 E0350
+class 'Plain' can only be extended in 'closed_classes.xr'. To extend it here, declare it as 'export open class Plain'
+
+--> 5:7 E0350
+class 'Holder' cannot be extended here because a generic class cannot be extended yet
+
+--> 6:7 E0350
+class 'Single' cannot be extended here because a class with a private constructor cannot be extended
+
+--> 7:7 E0350
+class 'Careful' cannot be extended here because a constructor that declares errors cannot be inherited yet

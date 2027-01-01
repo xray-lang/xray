@@ -1,2 +1,2 @@
---> 5:1 E0356
+--> 5:10 E0356
 this parameter only reads its argument: pass it without `ref` or `move`

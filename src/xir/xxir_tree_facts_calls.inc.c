@@ -55,16 +55,28 @@ static void facts_call_parameters(SourceFacts *f, const XrHirCall *call, XrXirSo
 }
 /* Every argument says which parameter takes it. Only the first one of those
  * that one parameter takes together has its name. */
-static void facts_call_arguments(SourceFacts *f, XrHirId node, const XrHirCall *call, XrXirSourceCall *output) {
+static void facts_call_arguments(SourceFacts *f, XrHirId node, const XrHirCall *call, const XrNativeMemberDeclaration *member,
+    XrXirSourceCall *output) {
     const uint32_t count = facts_node(f, node)->count ? facts_node(f, node)->count - 1 : 0;
-    uint32_t *formals = facts_take(f, count, sizeof(*formals)), last = 0;
-    for (uint32_t a = 0; formals && a < count; ++a) {
-        const uint32_t parameter = f->view->arguments[call->first_argument + a].parameter;
-        const bool spread = facts_node(f, facts_written_child(f, node, a + 1))->kind == XR_HIR_NODE_SPREAD;
-        formals[a] = parameter && parameter != last && !spread ? parameter - 1 + output->signature.receiver_count : UINT32_MAX;
+    XrXirSourceArgument *arguments = facts_take(f, count, sizeof(*arguments));
+    uint32_t last = 0;
+    for (uint32_t a = 0; arguments && a < count; ++a) {
+        const XrHirArgument *row = &f->view->arguments[call->first_argument + a];
+        const uint32_t parameter = row->parameter;
+        const XrHirId value = facts_written_child(f, node, a + 1);
+        const bool spread = facts_node(f, value)->kind == XR_HIR_NODE_SPREAD;
+        arguments[a].formal = UINT32_MAX;
+        if (parameter && parameter != last && !spread) {
+            arguments[a].formal = parameter - 1 + output->signature.receiver_count;
+            if (!row->label) arguments[a].parameter = facts_parameter_name(f, call, member, parameter - 1);
+        }
+        if (facts_is_literal(f, value)) {
+            arguments[a].line = (int)f->view->spans[value - 1].line;
+            arguments[a].column = (int)f->view->spans[value - 1].column;
+        }
         last = parameter;
     }
-    output->argument_formals = formals;
+    output->arguments = arguments;
     output->argument_count = count;
     output->argument_binding_known = call->fits && output->signature.known;
 }
@@ -126,9 +138,9 @@ static void facts_operator_call(SourceFacts *f, XrHirId node) {
     facts_call_scope(f, function, &made.signature);
     if (call->formal_count) facts_call_parameters(f, call, owner, function, NULL, &made.signature);
     made.signature.owner_type = owner;
-    uint32_t *formals = facts_take(f, 2, sizeof(*formals));
-    for (uint32_t a = 0; formals && a < 2; ++a) formals[a] = f->view->arguments[call->first_argument + a].parameter - 1;
-    made.argument_formals = formals;
+    XrXirSourceArgument *arguments = facts_take(f, 2, sizeof(*arguments));
+    for (uint32_t a = 0; arguments && a < 2; ++a) arguments[a].formal = f->view->arguments[call->first_argument + a].parameter - 1;
+    made.arguments = arguments;
     made.argument_count = 2;
     made.argument_binding_known = made.signature.known;
     XrXirSourceCall *row = facts_row(f, &f->calls, sizeof(*row));
@@ -165,7 +177,7 @@ static void facts_call(SourceFacts *f, uint32_t module, XrHirId node) {
     else if (described.formal_count) facts_call_parameters(f, &described, owner, function, member, &made.signature);
     if (declared && (member ? !described.callable : facts_def(f, described.callable)->kind == XR_HIR_DEF_METHOD))
         made.signature.owner_type = owner;
-    facts_call_arguments(f, node, call, &made);
+    facts_call_arguments(f, node, call, member, &made);
     XrXirSourceCall *row = facts_row(f, &f->calls, sizeof(*row));
     if (row) *row = made;
 }

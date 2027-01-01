@@ -6,7 +6,6 @@
 #include "../../types/xcompile_memory.h"
 #include <string.h>
 #include <limits.h>
-#include "xlsp_source_inlay_workspace.inc.c"
 void xlsp_source_workspace_free(XlspSourceWorkspace *w) {
     if(!w)return;
     for(size_t i=0;i<w->compiled;++i)xlsp_source_snapshot_free(w->snapshots[i]);
@@ -186,6 +185,15 @@ XrXirStatus xlsp_source_workspace_tokens(XlspSourceWorkspace *w,const char *uri,
         bool contains=false;XrXirStatus status=xlsp_source_snapshot_contains(w->snapshots[i],uri,length,&contains);
         if(status!=XR_XIR_OK)return status;
         if(contains)return xlsp_source_semantic_tokens(w->snapshots[i],uri,length,out);
+    }
+    return XR_XIR_UNRESOLVED;
+}
+XrXirStatus xlsp_source_workspace_inlay(XlspSourceWorkspace *w, const XlspSourceInlayRequest *request, XrJsonValue **out) {
+    for (size_t i = 0; i < w->compiled; ++i) {
+        bool contains = false;
+        XrXirStatus status = xlsp_source_snapshot_contains(w->snapshots[i], request->uri, request->uri_length, &contains);
+        if (status != XR_XIR_OK || contains)
+            return status == XR_XIR_OK ? xlsp_source_inlay_json(w->snapshots[i], request, out) : status;
     }
     return XR_XIR_UNRESOLVED;
 }

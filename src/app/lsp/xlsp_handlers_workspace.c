@@ -44,7 +44,10 @@ XR_FUNC void xlsp_handle_ws_did_change_watched_files(XrLspServer *server, XrJson
         }
         if (!xlsp_document_get(server, events[i].uri)) changed = true;
     }
-    if (changed) xlsp_server_sources_changed(server, XLSP_CHECK_NOW);
+    if (changed) {
+        server->views_old = true;
+        xlsp_server_sources_changed(server, XLSP_CHECK_NOW);
+    }
     xlsp_source_watch_free(batch);
     xr_compile_resources_release(resources);
 }
@@ -61,6 +64,7 @@ XR_FUNC void xlsp_handle_ws_did_change_workspace_folders(XrLspServer *server, Xr
     xr_compile_resources_release(resources);
     if (!changed) return;
     xlsp_workspace_index_folders(server);
+    server->views_old = true;
     xlsp_server_sources_changed(server, XLSP_CHECK_NOW);
 }
 
@@ -71,10 +75,12 @@ XR_FUNC void xlsp_handle_ws_did_change_configuration(XrLspServer *server, XrJson
     XrXirStatus status = workspace_ledger(&resources);
     if (status == XR_XIR_OK) status = xlsp_source_settings_read(resources, xjson_get(params, "settings"), &settings);
     if (status == XR_XIR_OK) {
-        bool shown = server->config.diagnostics_enabled;
+        const bool shown = server->config.diagnostics_enabled;
+        const bool types = server->config.inlay_types, parameters = server->config.inlay_parameters;
         xlsp_source_settings_apply(settings, &server->project, &server->config);
+        if (types != server->config.inlay_types || parameters != server->config.inlay_parameters) xlsp_server_refresh_hints(server);
         if (shown && !server->config.diagnostics_enabled) xlsp_diagnostics_clear(server);
-        else if (!shown && server->config.diagnostics_enabled) xlsp_diagnostics_schedule(server, XLSP_CHECK_NOW);
+        if (shown != server->config.diagnostics_enabled) xlsp_diagnostics_schedule(server, XLSP_CHECK_NOW);
     } else if (status != XR_XIR_UNRESOLVED) lsp_log("The settings stay as they were (status %u)", (unsigned)status);
     xlsp_source_settings_free(settings);
     xr_compile_resources_release(resources);

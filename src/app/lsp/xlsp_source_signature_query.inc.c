@@ -77,7 +77,7 @@ static XrXirStatus signature_call_observation(const XlspSourceSnapshot *s,
             if(accepted->argument_binding_known!=call->argument_binding_known||
                 accepted->argument_count!=call->argument_count)return XR_XIR_BAD_STRUCTURE;
             for(uint32_t a=0;a<call->argument_count;++a)
-                if(accepted->argument_formals[a]!=call->argument_formals[a])return XR_XIR_BAD_STRUCTURE;
+                if(accepted->arguments[a].formal!=call->arguments[a].formal)return XR_XIR_BAD_STRUCTURE;
         } else accepted=call;
     }
     if(!accepted)return XR_XIR_UNSUPPORTED;
@@ -198,7 +198,7 @@ XR_FUNC XrXirStatus xlsp_source_signature(const XlspSourceSnapshot *s,
         if(observed->argument_count!=selection->call.argument_count)return XR_XIR_BAD_STRUCTURE;
         size_t argument=selection->call.active_argument;
         if(argument<observed->argument_count) {
-            uint32_t formal=observed->argument_formals[argument];
+            uint32_t formal=observed->arguments[argument].formal;
             if(formal!=UINT32_MAX) {
                 if(formal<call->receiver_count||formal>=call->parameter_count)return XR_XIR_BAD_STRUCTURE;
                 result.active_argument=formal-call->receiver_count;

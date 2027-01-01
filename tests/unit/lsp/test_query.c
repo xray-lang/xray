@@ -9,7 +9,8 @@
 
 static const char *root_uri, *library_uri, *folder;
 /* `return value()` stands at unit 42 of the second line. */
-static const char root_text[] = "import { value } from \"./lib\"\nexport fn result()->i64 { /* \xf0\x9f\x98\x80 */ return value() }\n";
+static const char root_text[] = "import { value } from \"./lib\"\nexport fn result()->i64 { /* \xf0\x9f\x98\x80 */ return value() }\n"
+    "fn add(a: i64, b: i64)->i64 { return a + b }\nexport const kept = add(result(), 2)\n";
 static const char library_text[] = "/* \xf0\x9f\x98\x80 */ export fn value()->i64 { return 41 }\n";
 #define AT_VALUE "{\"textDocument\":{\"uri\":\"$R\"},\"position\":{\"line\":1,\"character\":43}"
 #define ONE_RANGE(line, from, to) "{\"start\":{\"line\":" line ",\"character\":" from "},\"end\":{\"line\":" line ",\"character\":" to "}}"
@@ -28,6 +29,9 @@ static const QueryCase cases[] = {
         ",\"newText\":\"value as next\"},{\"range\":" ONE_RANGE("1", "42", "47") ",\"newText\":\"next\"}]}]}"},
     {XLSP_QUERY_CODE_LENS, "{\"textDocument\":{\"uri\":\"$L\"}}",
         "[{\"range\":" ONE_RANGE("0", "19", "24") ",\"command\":{\"title\":\"2 references\",\"command\":\"\"}}]"},
+    {XLSP_QUERY_INLAY, "{\"textDocument\":{\"uri\":\"$R\"},\"range\":{\"start\":{\"line\":2,\"character\":0},\"end\":{\"line\":4,\"character\":0}}}",
+        "[{\"position\":{\"line\":3,\"character\":17},\"label\":\": i64\",\"kind\":1},"
+        "{\"position\":{\"line\":3,\"character\":34},\"label\":\"b:\",\"kind\":2,\"paddingRight\":true}]"},
     {XLSP_QUERY_SEMANTIC_FULL, "{\"textDocument\":{\"uri\":\"$L\"}}", "{\"resultId\":\"1\",\"data\":[0,19,5,12,3]}"},
     {XLSP_QUERY_DOCUMENT_SYMBOLS, "{\"textDocument\":{\"uri\":\"$L\"}}",
         "[{\"name\":\"value\",\"kind\":12,\"range\":" ONE_RANGE("0", "19", "45") ",\"selectionRange\":" ONE_RANGE("0", "19", "24") "}]"},
@@ -74,7 +78,7 @@ static XlspQueryRefusal capture(const QueryCase *test, XlspQuery **query) {
     XlspSourceDocument documents[] = {{root_uri, root, strlen(root_uri), strlen(root), 1},
         {library_uri, library, strlen(library_uri), strlen(library), 7}};
     XlspWorkspaceFolder folders[] = {{.path = (char *)folder}};
-    XlspConfig config = {0};
+    XlspConfig config = {.inlay_types = true, .inlay_parameters = true};
     XlspOpenTexts *texts = NULL;
     XlspQueryRefusal refusal = XLSP_QUERY_NO_MEMORY;
     if (xlsp_open_texts_copy(resources, documents, 2, &texts) == XR_XIR_OK) {
@@ -157,6 +161,7 @@ static void refusals(void) {
         {XLSP_QUERY_HOVER, "{\"textDocument\":{\"uri\":\"$R\"},\"position\":{\"line\":0,\"character\":1.5}}", XLSP_QUERY_BAD_PARAMS},
         {XLSP_QUERY_HOVER, "[1]", XLSP_QUERY_BAD_PARAMS},
         {XLSP_QUERY_RENAME, AT_VALUE "}", XLSP_QUERY_BAD_PARAMS},
+        {XLSP_QUERY_INLAY, AT_VALUE "}", XLSP_QUERY_BAD_PARAMS},
         {XLSP_QUERY_FORMATTING, "{\"textDocument\":{\"uri\":\"$R\"},\"options\":{\"tabSize\":0,\"insertSpaces\":true}}", XLSP_QUERY_BAD_PARAMS},
         {XLSP_QUERY_ON_TYPE, AT_VALUE ",\"ch\":\"x\",\"options\":{\"tabSize\":4,\"insertSpaces\":true}}", XLSP_QUERY_BAD_PARAMS},
     };

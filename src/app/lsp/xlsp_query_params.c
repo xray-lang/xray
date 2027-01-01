@@ -50,6 +50,7 @@ static const unsigned query_fields[] = {
     [XLSP_QUERY_ON_TYPE] = PARAM_PLACE | PARAM_OPTIONS | PARAM_TRIGGER,
     [XLSP_QUERY_WORKSPACE_SYMBOLS] = PARAM_SEARCH,
     [XLSP_QUERY_COMPLETION] = PARAM_PLACE,
+    [XLSP_QUERY_INLAY] = PARAM_DOCUMENT | PARAM_RANGE,
 };
 XR_STATIC_ASSERT(sizeof(query_fields) / sizeof(query_fields[0]) == XLSP_QUERY_COUNT, "every query needs its fields");
 
@@ -133,4 +134,23 @@ XR_FUNC bool xlsp_query_params_decode(XlspQueryKind kind, const XrJsonValue *par
     if ((fields & PARAM_FORMER) && !params_text(params, "previousResultId", &read.text, &read.text_length)) return false;
     *output = read;
     return true;
+}
+/* The empty kind stands for every kind. */
+static bool params_kinds(const XrJsonValue *only, bool *fixes) {
+    *fixes = !only;
+    if (!only) return true;
+    if (only->type != XR_JSON_ARRAY) return false;
+    for (int i = 0; i < only->as.array.count; ++i) {
+        const XrJsonValue *kind = only->as.array.items[i];
+        if (!kind || kind->type != XR_JSON_STRING) return false;
+        *fixes = *fixes || !kind->string_len || !strcmp(kind->as.string, "quickfix");
+    }
+    return true;
+}
+XR_FUNC bool xlsp_code_action_params_decode(const XrJsonValue *params, XlspQueryParams *output, bool *fixes) {
+    const XrJsonValue *context = params_member(params, "context");
+    *output = (XlspQueryParams){0};
+    return params_text(params_member(params, "textDocument"), "uri", &output->uri, &output->uri_length) &&
+        params_range(params_member(params, "range"), &output->range) && context && context->type == XR_JSON_OBJECT &&
+        params_kinds(params_member(context, "only"), fixes);
 }

@@ -16,7 +16,7 @@
 #include <limits.h>
 #include <string.h>
 
-typedef enum SettingsSection {SET_DIAGNOSTICS, SET_FORMAT, SET_SECTION_COUNT} SettingsSection;
+typedef enum SettingsSection {SET_DIAGNOSTICS, SET_FORMAT, SET_INLAY, SET_SECTION_COUNT} SettingsSection;
 struct XlspSourceSettings {
     XlspConfig values;
     uint32_t present;
@@ -31,7 +31,9 @@ struct XlspSourceSettings {
     X(SET_FORMAT, "alignStructFields", format_align_struct_fields) \
     X(SET_FORMAT, "alignTrailingComments", format_align_trailing_comments) \
     X(SET_FORMAT, "wrapLongLines", format_wrap_long_lines) \
-    X(SET_FORMAT, "multilineTrailingComma", format_multiline_trailing_comma)
+    X(SET_FORMAT, "multilineTrailingComma", format_multiline_trailing_comma) \
+    X(SET_INLAY, "types", inlay_types) \
+    X(SET_INLAY, "parameters", inlay_parameters)
 typedef enum SettingsField {
 #define INT_ID(section, key, field, minimum) SET_FIELD_##field,
     SETTINGS_INTS(INT_ID)
@@ -51,7 +53,7 @@ static const SettingsDescriptor settings_fields[] = {
     SETTINGS_BOOLS(BOOL_DESCRIPTOR)
 #undef BOOL_DESCRIPTOR
 };
-static const char *const settings_sections[] = {"diagnostics", "format"};
+static const char *const settings_sections[] = {"diagnostics", "format", "inlayHints"};
 static bool settings_object(const XrJsonValue *value) {
     return value && value->type == XR_JSON_OBJECT && value->as.object.count >= 0 &&
         value->as.object.capacity >= value->as.object.count &&

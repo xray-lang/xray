@@ -589,6 +589,4 @@ XrXirStatus xlsp_source_snapshot_contains(const XlspSourceSnapshot *s,const char
 
 #include "xlsp_source_semantic_impl.h"
 #include "xlsp_source_offers.inc.c"
-#include "xlsp_source_type_identity.inc.c"
-#include "xlsp_source_inlay_query.inc.c"
-#include "xlsp_source_parameter_hints.inc.c"
+#include "xlsp_source_inlay.inc.c"

@@ -257,9 +257,7 @@ static void facts_fill_definition(SourceFacts *f, uint32_t id, XrHirDefId defini
     if (d->kind == XR_HIR_DEF_METHOD || d->kind == XR_HIR_DEF_CONSTRUCTOR)
         fact.flags |= d->flags & XR_HIR_DEF_STATIC ? XR_XIR_SOURCE_SYNTAX_STATIC : 0;
     if (facts_is_callable(d->kind) && d->flags & XR_HIR_DEF_UNSAFE) fact.flags |= XR_XIR_SOURCE_SYNTAX_UNSAFE;
-    if (d->kind == XR_HIR_DEF_BINDING && !d->type && !d->whole && facts_node(f, d->node)->kind == XR_HIR_NODE_BIND &&
-        facts_child(f, d->node, 0) && facts_node(f, facts_child(f, d->node, 0))->kind != XR_HIR_NODE_PROJECT)
-        fact.flags |= XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING;
+    if (facts_has_text(f, d->module) && facts_type_untold(f, d)) fact.flags |= XR_XIR_SOURCE_SYNTAX_UNTOLD_TYPE;
     if (!facts_ok(f)) return;
     XrXirTreeFactsDeclaration *output = FACT_AT(f, declarations, XrXirTreeFactsDeclaration, id);
     /* What the statements said of the row before. */

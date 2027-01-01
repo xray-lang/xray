@@ -76,7 +76,13 @@ static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uin
         const char *message = text;
         int size = (int)base->name.length;
         const char *name = (const char *)base->name.bytes;
-        if (library) {
+        const char *closed = library || !owner->node ? NULL :
+            source_class_open_reason(ctx, owner->node, (base->flags & XR_XIR_NOMINAL_SENDABLE) != 0);
+        if (closed) {
+            if (source_format(ctx, text, sizeof(text), "E0350: class '%.*s' cannot be extended here because %s", size, name,
+                    closed) != XR_DIAG_OK)
+                message = "E0350: this class cannot be extended here";
+        } else if (library) {
             if (source_format(ctx, text, sizeof(text),
                     "E0350: the library does not open class '%.*s' for inheritance. "
                     "Store a '%.*s' in a field and write your own methods", size, name, size, name) != XR_DIAG_OK)
@@ -103,14 +109,14 @@ static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uin
                 message = "E0350: this class can only be extended in its declaring file. "
                           "To extend it here, use 'export open class'";
         }
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
         const XrHirSyntaxId clause = source_item_signature(ctx, symbol->node)->base;
-        if (clause) {
-            const XrHirTypeSyntax *site = &ctx->tree->view.types[clause - 1];
-            if (site->line && (int)site->line != source_span(ctx, symbol->node).line)
-                return source_fail_position(ctx, symbol->node, (int)site->line, (int)site->column,
-                    XR_XIR_BAD_TYPE, message);
-        }
-        return source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, message);
+        const XrHirTypeSyntax *site = clause ? &ctx->tree->view.types[clause - 1] : NULL;
+        const bool apart = site && site->line && (int)site->line != source_span(ctx, symbol->node).line;
+        source_fail_position(ctx, symbol->node, apart ? (int)site->line : 0, apart ? (int)site->column : 0,
+            XR_XIR_BAD_TYPE, message);
+        if (owner->node && !closed) ctx->diagnostic.fix = source_fix_open(ctx, source_definition(ctx, owner->node));
+        return false;
     }
     const char *reason = base->native.native_id ? "a class of the runtime cannot be extended" :
         xr_hir_class_open_refusal(base->parameter_count != 0, (base->flags & XR_XIR_NOMINAL_SENDABLE) != 0, false);
@@ -130,9 +136,13 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
     } else parent=source_nominal_name(ctx,syntax->super_name);
     ctx->type_scope=saved;
     if(!parent || parent->kind!=SOURCE_NOMINAL || parent->index>=ctx->nominals.count) {
+        /* A module that keeps the name to itself is reported by now. */
+        const bool failed=ctx->diagnostic.status!=XR_XIR_OK;
         char message[256];
         snprintf(message,sizeof(message),"E0351: there is no class with this name here to extend: `%.80s`",syntax->super_name);
-        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);return NULL;
+        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);
+        if(!failed && syntax->super_module)ctx->diagnostic.fix=source_fix_library(ctx,symbol->module,syntax->super_module);
+        return NULL;
     }
     return source_class_parent_open(ctx,symbol,parent->index)?parent:NULL;
 }

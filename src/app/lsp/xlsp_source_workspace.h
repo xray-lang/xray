@@ -30,7 +30,5 @@ XR_FUNC void xlsp_source_workspace_free(XlspSourceWorkspace *);
 XR_FUNC XrXirStatus xlsp_source_workspace_navigation(XlspSourceWorkspace *,
     const char *,size_t,XrLspPosition,XlspQueryKind,XrJsonValue **);
 XR_FUNC XrXirStatus xlsp_source_workspace_tokens(XlspSourceWorkspace *,const char *,size_t,XlspSourceTokens **);
-/* Prepared binding type/parameter projection; complete public inlay includes effects. */
-XR_FUNC XrXirStatus xlsp_source_workspace_inlay_bindings(XlspSourceWorkspace *,const char *,size_t,
-    const XlspSourceInlayOptions *,XrJsonValue **);
+XR_FUNC XrXirStatus xlsp_source_workspace_inlay(XlspSourceWorkspace *,const XlspSourceInlayRequest *,XrJsonValue **);
 #endif

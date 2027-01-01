@@ -78,7 +78,7 @@ typedef enum XrXirSourceSyntaxRole {
     XR_XIR_SOURCE_SYNTAX_RECEIVER, XR_XIR_SOURCE_SYNTAX_UNRESOLVED
 } XrXirSourceSyntaxRole;
 #define XR_XIR_SOURCE_SYNTAX_STATIC 1u
-#define XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING 2u
+#define XR_XIR_SOURCE_SYNTAX_UNTOLD_TYPE 2u /* neither the declaration nor its first value shows the type */
 #define XR_XIR_SOURCE_SYNTAX_UNSAFE 4u
 typedef struct XrXirSourceDeclarationSyntax {
     XrXirSourceRange name;
@@ -137,6 +137,12 @@ typedef struct XrXirSourceCallSignature {
 } XrXirSourceCallSignature;
 #define XR_XIR_SOURCE_CALL_OPTIONAL 1u
 #define XR_XIR_SOURCE_CALL_VARIADIC 2u
+/* One argument as the text has it. */
+typedef struct XrXirSourceArgument {
+    uint32_t formal;       /* the parameter of the signature that it fills, or UINT32_MAX for a spread that fills several */
+    const char *parameter; /* the name of that parameter, which the text leaves out here; NULL when there is none */
+    int line, column;      /* of a literal, which says nothing about its purpose; zero for any other argument */
+} XrXirSourceArgument;
 /* A selected CALL reference retains its exact reference ordinal. An indirect
  * source invocation has UINT32_MAX instead; it grants no guessed target.
  * caller is the actual source declaration of the body, zero for implicit or
@@ -151,9 +157,7 @@ typedef struct XrXirSourceCall {
     /* Exact checked body for generic scope, including unnamed helpers.
      * This identity never grants a lexical caller or executable authority. */
     uint32_t body;
-    /* The parameter of the signature that each written argument fills, or
-     * UINT32_MAX for a spread that fills several. */
-    const uint32_t *argument_formals;
+    const XrXirSourceArgument *arguments;
     uint32_t argument_count;
     bool argument_binding_known;
 } XrXirSourceCall;

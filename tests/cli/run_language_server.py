@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 
 from language_client import CANCELLED, Editor, path_of, position, units
-from language_programs import CALL, LOOP, NAMES, OFFERS, PARTS, PROGRAMS, SCOPES, SLIPS, TYPE, TYPES, WORDS
+from language_programs import (CALL, FIXES, GARDEN, GARDEN_FILE, HINTS, LOOP, NAMES, OFFERS, PARTS, PROGRAMS, SCOPES, SLIPS, TYPE,
+                               TYPES, UNFIXED, USED, WORDS)
 
 ROOT = Path(__file__).resolve().parents[2]
 XRAY = Path()
@@ -118,10 +119,16 @@ class LanguageServer(unittest.TestCase):
             "documentSymbolProvider", "workspaceSymbolProvider", "signatureHelpProvider", "renameProvider",
             "semanticTokensProvider", "codeLensProvider", "documentLinkProvider", "foldingRangeProvider",
             "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider",
-            "documentFormattingProvider", "documentOnTypeFormattingProvider", "completionProvider"})
+            "documentFormattingProvider", "documentOnTypeFormattingProvider", "completionProvider", "inlayHintProvider",
+            "codeActionProvider"})
         self.assertEqual(offered["completionProvider"], {"triggerCharacters": ["."]})
-        for method in ("textDocument/codeAction", "textDocument/inlayHint"):
-            self.assertEqual(editor.reply(method, **self.at(self.main, "twice(n)"))["error"]["code"], -32601, method)
+        self.assertEqual(offered["codeActionProvider"], {"codeActionKinds": ["quickfix"]})
+        self.assertEqual(editor.reply("textDocument/nothing")["error"]["code"], -32601)
+        self.leave(editor)
+        # A client that takes only commands gets no edits
+        editor = self.launch(capabilities={})
+        self.assertNotIn("codeActionProvider", editor.start()["capabilities"])
+        self.assertEqual(self.fixes(editor, self.main, error=True)["code"], -32601)
         self.leave(editor)
 
     def test_leaves_with_the_client(self) -> None:
@@ -615,6 +622,176 @@ class LanguageServer(unittest.TestCase):
             wide = wide[:start] + edit["newText"].encode("utf-16-le") + wide[end:]
         return wide.decode("utf-16-le")
 
+    def hinted(self, editor: Editor, path: Path, first: int = 0, last: int = 10000) -> str:
+        """The text with the hints for some of its lines."""
+        edits = []
+        lines = {"start": {"line": first, "character": 0}, "end": {"line": last, "character": 0}}
+        for hint in editor.ask("textDocument/inlayHint", textDocument={"uri": path.as_uri()}, range=lines) or []:
+            self.assertEqual((hint["kind"], hint.get("paddingRight", False)), (2, True) if hint["label"][-1] == ":" else (1, False))
+            label = hint["label"] + (" " if hint["kind"] == 2 else "")
+            edits.append({"range": {"start": hint["position"], "end": hint["position"]}, "newText": f"«{label}»"})
+        return self.applied(editor.texts[path], edits)
+
+    def test_inlay_hints(self) -> None:
+        path = self.write("hints.xr", re.sub("«.*?»", "", HINTS))
+        editor = self.editor(path)
+        self.assertEqual(self.hinted(editor, path), HINTS)
+        editor.checked(path, [])
+        lines = HINTS.splitlines(keepends=True)
+        some = [line if 20 <= at < 24 else re.sub("«.*?»", "", line) for at, line in enumerate(lines)]
+        self.assertEqual(self.hinted(editor, path, 20, 24), "".join(some))
+        wish = lambda **hints: editor.tell("workspace/didChangeConfiguration", settings={"xray": {"inlayHints": hints}})
+        wish(types=False)
+        self.assertEqual(self.hinted(editor, path), re.sub("«: .*?»", "", HINTS))
+        wish(parameters=False)
+        self.assertEqual(self.hinted(editor, path), re.sub("«[a-z]+: »", "", HINTS))
+        wish(types=False, parameters=False)
+        self.assertEqual(self.hinted(editor, path), editor.texts[path])
+        wish()
+        # A mistake leaves the hints of everything else
+        editor.edit(path, "const told: i64 = len(list)\n", "const told: i64 = nothing\nfn (\n")
+        kept = HINTS.replace("const told: i64 = len(list)\n", "const told: i64 = nothing\nfn (\n")
+        self.assertEqual(self.hinted(editor, path), kept)
+        self.leave(editor)
+
+    def test_old_views_are_shown_anew(self) -> None:
+        """An editor asks again for the text that is edited, and for the others only when it is told to."""
+        views = ["inlayHint", "codeLens", "semanticTokens"]
+        sizes = self.write("lib/sizes.xr", "export fn size() -> i64 { return 1 }\n")
+        user = self.write("user.xr", 'import { size } from "./lib/sizes"\nconst kept = size()\nprint(kept)\n')
+        editor = self.launch(capabilities={"workspace": {view: {"refreshSupport": True} for view in views}})
+        editor.start()
+        editor.open(user)
+        editor.checked(user, [])
+        editor.edit(user, "print(kept)", "print(kept, kept)")
+        editor.until(lambda: editor.published[-1].get("version") == 2, "the second version")
+        self.assertIn("kept«: i64» =", self.hinted(editor, user))
+        self.assertEqual(editor.refreshed, [])
+        # The other file changes on the disk
+        self.write("lib/sizes.xr", "export fn size() -> bool { return true }\n")
+        editor.tell("workspace/didChangeWatchedFiles", changes=[{"uri": sizes.as_uri(), "type": 2}])
+        editor.until(lambda: editor.refreshed == views, "the first refresh")
+        self.assertIn("kept«: bool» =", self.hinted(editor, user))
+        # It changes beside this one in the editor
+        editor.open(sizes)
+        editor.until(lambda: editor.refreshed == 2 * views, "the refresh after another text was opened")
+        editor.edit(sizes, "bool { return true }", 'string { return "中" }')
+        editor.until(lambda: editor.refreshed == 3 * views, "the refresh after another text was edited")
+        self.assertIn("kept«: string» =", self.hinted(editor, user))
+        # A setting changes the hints and nothing else
+        editor.refreshed.clear()
+        editor.tell("workspace/didChangeConfiguration", settings={"xray": {"inlayHints": {"types": False}}})
+        editor.until(lambda: editor.refreshed, "the hints of the new setting")
+        self.assertEqual((self.hinted(editor, user), editor.refreshed), (editor.texts[user], ["inlayHint"]))
+        editor.tell("workspace/didChangeConfiguration", settings={"xray": {"inlayHints": {"types": False}}})
+        self.assertEqual((self.hinted(editor, user), editor.refreshed), (editor.texts[user], ["inlayHint"]))
+        # No check is needed for it
+        editor.tell("workspace/didChangeConfiguration", settings={"xray": {"diagnostics": {"enabled": False}}})
+        editor.until(lambda: editor.refreshed == 2 * ["inlayHint"], "the hints of the default setting")
+        editor.refreshed.clear()
+        editor.edit(sizes, 'string { return "中" }', "i64 { return 2 }")
+        editor.until(lambda: editor.refreshed == views, "the refresh without a check")
+        self.assertIn("kept«: i64» =", self.hinted(editor, user))
+        self.leave(editor)
+
+    def fixes(self, editor: Editor, path: Path, at: dict | None = None, error: bool = False, **context):
+        """What the editor offers for the mistakes at a place, which is the whole file when there is none."""
+        whole = {"start": {"line": 0, "character": 0}, "end": {"line": 10000, "character": 0}}
+        reply = editor.reply("textDocument/codeAction", textDocument={"uri": path.as_uri()},
+                             range={"start": at, "end": at} if at else whole, context={"diagnostics": [], **context})
+        return reply["error" if error else "result"]
+
+    def mistaken(self, editor: Editor, name: str, text: str, mistake: str) -> tuple[Path, list[dict]]:
+        """A new file with one mistake, and what is offered for it."""
+        path = self.write(name, text)
+        editor.open(path)
+        editor.checked(path, [mistake])
+        found = self.fixes(editor, path)
+        for fix in found:
+            self.assertEqual((fix["kind"], fix["isPreferred"]), ("quickfix", True))
+            self.assertEqual(fix["diagnostics"], editor.diagnostics[path])
+        return path, found
+
+    def closed(self, editor: Editor, path: Path) -> None:
+        """Closes a file and forgets that it then has no mistakes, so that only a new check can say so."""
+        editor.close(path)
+        editor.checked(path, [])
+        del editor.diagnostics[path]
+
+    def changed(self, editor: Editor, fix: dict) -> tuple[Path, str]:
+        """The one file that a fix changes, which says the version of an open one."""
+        (change,) = fix["edit"]["documentChanges"]
+        path = path_of(change["textDocument"]["uri"])
+        self.assertEqual(change["textDocument"]["version"], editor.versions.get(path))
+        return path, self.applied(editor.texts.get(path) or self.text(path), change["edits"])
+
+    def test_fixes(self) -> None:
+        garden = self.write(GARDEN_FILE, GARDEN)
+        editor = self.editor()
+        for at, (text, mistake, title, name, old, new) in enumerate(FIXES):
+            with self.subTest(mistake=mistake, title=title):
+                path, (fix,) = self.mistaken(editor, f"wrong{at}.xr", text, mistake)
+                self.assertEqual(fix["title"], title)
+                target, after = self.changed(editor, fix)
+                self.assertEqual((target, after), (garden if name else path, (GARDEN if name else text).replace(old, new, 1)))
+                target.write_bytes(after.encode("utf-8"))
+                self.closed(editor, path)
+                editor.tell("workspace/didChangeWatchedFiles", changes=[{"uri": target.as_uri(), "type": 2}])
+                editor.open(path)
+                editor.checked(path, [])  # The mistake is gone and there is no other one
+                self.closed(editor, path)
+                garden.write_bytes(GARDEN.encode("utf-8"))
+                editor.tell("workspace/didChangeWatchedFiles", changes=[{"uri": garden.as_uri(), "type": 2}])
+        for at, (text, mistake) in enumerate(UNFIXED):
+            with self.subTest(text=text):
+                path, found = self.mistaken(editor, f"doubtful{at}.xr", text, mistake)
+                self.assertEqual(found, [])
+                editor.close(path)
+        self.leave(editor)
+
+    def test_one_fix_leads_to_the_next(self) -> None:
+        """A class that its file keeps to itself has to be exported before it can be open."""
+        bases = self.write("lib/bases.xr", "class Base {\n    id: i64 = 1\n}\n")
+        editor = self.editor(bases)
+        path, (fix,) = self.mistaken(editor, "child.xr", 'import "./lib/bases" as bases\nclass Child extends bases.Base {}\n', "E0503")
+        for title, text, left in (("Export `Base`", "export class Base", ["E0350: class 'Base' can only be extended in"]),
+                                  ("Add `open` to class `Base`", "export open class Base", [])):
+            self.assertEqual(fix["title"], title)
+            target, after = self.changed(editor, fix)
+            self.assertEqual((target, after.split(" {")[0]), (bases, text))
+            editor.edit(bases, editor.texts[bases], after)
+            editor.checked(path, left)
+            fix = (self.fixes(editor, path) or [None])[0]
+        self.assertIsNone(fix)
+        self.leave(editor)
+
+    def test_fixes_belong_to_the_shown_mistakes(self) -> None:
+        garden = self.write(GARDEN_FILE, GARDEN)
+        text = 'import { depth, Soil } from "./lib/garden"\nconst one = 1\nconst two = 2\n  one = two\n'
+        path = self.write("several.xr", text)
+        editor = self.editor(garden, path)
+        editor.checked(path, ["E0503", "E0503", "E0353"])
+        titles = lambda *at, **context: [fix["title"] for fix in self.fixes(editor, path, *at, **context)]
+        place = lambda line, character: {"line": line, "character": character}
+        self.assertEqual(titles(), ["Export `depth`", "Export `Soil`", "Declare `one` with `var`"])
+        for at, title in ((place(0, 0), "Export `depth`"), (place(0, 10), "Export `depth`"), (place(0, 14), "Export `depth`"),
+                          (place(0, 16), "Export `Soil`"), (place(0, 30), "Export `Soil`"), (place(3, 0), "Declare `one` with `var`")):
+            self.assertEqual(titles(at), [title], at)
+        self.assertEqual(titles(place(1, 0)), [])
+        self.assertEqual(titles(only=["quickfix"]), titles())
+        self.assertEqual(titles(only=["refactor", "source.organizeImports"]), [])
+        # The text of the editor counts, and the version is that of the open file
+        editor.edit(garden, "enum Soil", "/* 中😀 */ enum Soil")
+        self.assertEqual(titles(), [])  # Nobody has checked this text yet
+        editor.edit(path, "  one = two\n", "  one = two\n\n")
+        editor.until(lambda: editor.published and editor.published[-1].get("version") == 2, "the mistakes of the second version")
+        soil = self.fixes(editor, path, place(0, 16))[0]
+        self.assertEqual(self.changed(editor, soil), (garden, editor.texts[garden].replace("enum Soil", "export enum Soil")))
+        self.assertEqual(self.fixes(editor, garden), [])
+        reply = editor.reply("textDocument/codeAction", textDocument={"uri": path.as_uri()})
+        self.assertEqual(reply["error"]["code"], -32602)
+        self.leave(editor)
+
     def test_hierarchies_and_lenses(self) -> None:
         editor = self.editor(self.shapes, self.main)
         lenses = editor.ask("textDocument/codeLens", textDocument={"uri": self.shapes.as_uri()})
@@ -735,6 +912,12 @@ class LanguageServer(unittest.TestCase):
         wish(format={"wrapLongLines": True, "nothingOfThisName": 3})
         self.assertEqual(formatted(), aligned)
         editor.checked(wrong, [])
+        # A check that is under way when the user turns it off has nothing to say
+        for _ in range(8):
+            wish(diagnostics={"enabled": True})
+            wish()
+            formatted()
+            self.assertEqual(editor.diagnostics[wrong], [])
         wish(format={"alignStructFields": "no"})  # Not a setting: everything stays as it was
         self.assertEqual(formatted(), aligned)
         editor.tell("workspace/didChangeConfiguration", settings={"another": {}})

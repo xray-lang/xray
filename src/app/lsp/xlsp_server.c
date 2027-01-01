@@ -42,6 +42,8 @@ static void server_default_config(XlspConfig *config) {
         .format_max_line_length = 100,
         .format_align_branch_arrows = true,
         .format_multiline_trailing_comma = true,
+        .inlay_types = true,
+        .inlay_parameters = true,
     };
 }
 XR_FUNC XrLspServer *xlsp_server_new(void) {
@@ -82,6 +84,7 @@ XR_FUNC void xlsp_server_free(XrLspServer *server) {
 }
 XR_FUNC void xlsp_server_sources_changed(XrLspServer *server, XlspCheckTime when) {
     ++server->source_revision;
+    if (server->doc_table->doc_count > 1) server->views_old = true;
     xlsp_requests_outdate(server);
     xlsp_diagnostics_schedule(server, when);
 }
@@ -110,6 +113,17 @@ XR_FUNC void xlsp_send_reply(XrLspServer *server, const XlspRequestId *id, XrJso
 }
 XR_FUNC void xlsp_send_refusal(XrLspServer *server, const XlspRequestId *id, int code, const char *reason) {
     server_sent(server, xlsp_protocol_refuse(server, id, code, reason));
+}
+
+XR_FUNC void xlsp_server_refresh_hints(XrLspServer *server) {
+    if (server->client.refreshes_hints) xlsp_send_request(server, "workspace/inlayHint/refresh", NULL);
+}
+XR_FUNC void xlsp_server_refresh_views(XrLspServer *server) {
+    if (!server->views_old) return;
+    server->views_old = false;
+    xlsp_server_refresh_hints(server);
+    if (server->client.refreshes_lenses) xlsp_send_request(server, "workspace/codeLens/refresh", NULL);
+    if (server->client.refreshes_tokens) xlsp_send_request(server, "workspace/semanticTokens/refresh", NULL);
 }
 
 /* Takes the value, which is NULL for the request that creates the token. */
@@ -194,6 +208,7 @@ static const QueryMethod query_methods[] = {
     {"textDocument/onTypeFormatting", XLSP_QUERY_ON_TYPE},
     {"workspace/symbol", XLSP_QUERY_WORKSPACE_SYMBOLS},
     {"textDocument/completion", XLSP_QUERY_COMPLETION},
+    {"textDocument/inlayHint", XLSP_QUERY_INLAY},
 };
 XR_STATIC_ASSERT(sizeof(query_methods) / sizeof(query_methods[0]) == XLSP_QUERY_COUNT, "every query has one method");
 
@@ -274,6 +289,10 @@ static void server_request(XrLspServer *server, const XlspRequestId *id, const c
     for (size_t i = 0; i < XLSP_QUERY_COUNT; ++i) {
         if (strcmp(query_methods[i].name, method)) continue;
         xlsp_request_start(server, id, query_methods[i].name, query_methods[i].kind, params);
+        return;
+    }
+    if (server->client.code_actions && !strcmp(method, "textDocument/codeAction")) {
+        xlsp_diagnostics_actions(server, id, params);
         return;
     }
     xlsp_send_refusal(server, id, XLSP_ERROR_METHOD_NOT_FOUND, "the server has no such method");

@@ -9,17 +9,22 @@
 #pragma push_macro("xr_malloc")
 #pragma push_macro("xr_calloc")
 #pragma push_macro("xr_realloc")
+#pragma push_macro("xr_strdup")
 #pragma push_macro("xr_free")
 #undef xr_malloc
 #undef xr_calloc
 #undef xr_realloc
+#undef xr_strdup
 #undef xr_free
 #define xr_malloc(n) lsp_json_malloc(n)
 #define xr_calloc(n, s) lsp_json_calloc(n, s)
 #define xr_realloc(p, n) lsp_json_realloc(p, n)
+#define xr_strdup(s) lsp_json_strdup(s)
 #define xr_free(p) lsp_json_free(p)
 #include "app/lsp/xlsp_source_check.c"
+#include "app/lsp/xlsp_source_fixes.c"
 #pragma pop_macro("xr_free")
+#pragma pop_macro("xr_strdup")
 #pragma pop_macro("xr_realloc")
 #pragma pop_macro("xr_calloc")
 #pragma pop_macro("xr_malloc")
@@ -31,6 +36,7 @@ typedef struct CheckCase {
     /* uri index, version or -1, then the mistakes as "line:unit message|..." */
     struct { int uri, version; const char *mistakes; } files[3];
     size_t file_count;
+    const char *fixes;      // "uri index version line:unit-unit text title|..."
 } CheckCase;
 #define EMOJI "/* \xf0\x9f\x98\x80 */ "
 #define GOOD_ENTRY "import { value } from \"./lib\"\nexport fn result()->i64 { return value() }\n"
@@ -48,6 +54,12 @@ static const CheckCase cases[] = {
         {{0, 1, ""}, {1, 7, "1:4 expected variable name"}}, 2},
     {"a file that is not open", {"import { value } from \"./disk\"\nvar answer = value()\n", NULL},
         {{0, 1, ""}, {2, -1, "1:34 E0352: this value has another type than this place needs: `bool` instead of `i64`"}}, 2},
+    /* One fix belongs to the open library and one to a file that only the disk has. */
+    {"mistakes with a fix", {"import { closed } from \"./lib\"\nimport { hidden } from \"./disk\"\n", EMOJI "fn closed() {}\n"},
+        {{0, 1, "0:9 E0503: the module exports nothing with the name `closed`"
+            "|1:9 E0503: the module exports nothing with the name `hidden`"}, {1, 7, ""},
+            {2, -1, "1:34 E0352: this value has another type than this place needs: `bool` instead of `i64`"}}, 3,
+        "1 7 0:9-9 'export ' Export `closed`|2 -1 2:0-0 'export ' Export `hidden`"},
 };
 enum { CASE_COUNT = sizeof(cases) / sizeof(*cases) };
 
@@ -63,6 +75,21 @@ static void mistakes_match(const CheckCase *test, const XrJsonValue *list, const
     if (strcmp(actual, expected)) fprintf(stderr, "%s: got '%s', expected '%s'\n", test->name, actual, expected);
     CHECK(!strcmp(actual, expected));
 }
+static void fixes_match(const CheckCase *test, const XlspSourceFixes *fixes) {
+    const char *expected = test->fixes ? test->fixes : "";
+    char actual[1024] = "";
+    for (size_t i = 0; i < fixes->count; ++i) {
+        const XlspSourceFix *fix = &fixes->items[i];
+        const size_t used = strlen(actual);
+        int uri = 0;
+        while (uri < 3 && strcmp(uris[uri], fix->target)) ++uri;
+        CHECK(!strcmp(fix->uri, uris[0]) && fix->place.start.line == fix->place.end.line);
+        snprintf(actual + used, sizeof(actual) - used, "%s%d %d %d:%d-%d '%s' %s", i ? "|" : "", uri, fix->open ? fix->version : -1,
+            (int)fix->place.start.line, (int)fix->place.start.character, (int)fix->place.end.character, fix->text, fix->title);
+    }
+    if (strcmp(actual, expected)) fprintf(stderr, "%s: got '%s', expected '%s'\n", test->name, actual, expected);
+    CHECK(!strcmp(actual, expected));
+}
 static void result_matches(const CheckCase *test, const XlspSourceCheck *check) {
     CHECK(check->count == test->file_count && !check->unfinished);
     for (size_t i = 0; i < check->count; ++i) {
@@ -72,6 +99,7 @@ static void result_matches(const CheckCase *test, const XlspSourceCheck *check) 
         CHECK(!file->open || file->version == test->files[i].version);
         mistakes_match(test, file->list, test->files[i].mistakes);
     }
+    fixes_match(test, &check->fixes);
 }
 /* The input dies before the result is read. */
 static XrXirStatus check_once(const CheckCase *test, XrCompileRequestControl *control, XlspSourceCheck *result) {

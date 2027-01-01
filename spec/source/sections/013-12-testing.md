@@ -160,7 +160,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 `xray --help` 列出全部命令，`xray help build` 列出一个命令的选项。交互式命令行（REPL）在计划中，目前不可用。
 
-`xray lsp` 按 LSP 3.17 经标准输入输出与编辑器通信，不监听网络端口，也不写日志文件；环境变量 `XRAY_LSP_LOG` 给出一个路径时，才把日志写到那里。目前提供诊断、悬停、跳转到定义、查找引用、文档内高亮、重命名、大纲、工作区符号、签名、调用与类型层次、语义着色、折叠、选区扩展、文档链接、引用计数和格式化。补全、代码操作和内嵌提示还没有。程序里有错误时，依靠程序含义的请求没有结果，直到错误改正。
+`xray lsp` 按 LSP 3.17 经标准输入输出与编辑器通信，不监听网络端口，也不写日志文件；环境变量 `XRAY_LSP_LOG` 给出一个路径时，才把日志写到那里。目前提供诊断、悬停、跳转到定义、查找引用、文档内高亮、重命名、大纲、工作区符号、签名、调用与类型层次、语义着色、折叠、选区扩展、文档链接、引用计数、格式化、补全、内联提示和代码操作。程序里有错误时，没有受影响的部分仍然可以查询和补全；改法唯一的错误带有一键修复。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -320,5 +320,5 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 `xray --help` lists all commands, and `xray help build` the options of one command. An interactive prompt (REPL) is planned and not available yet.
 
-`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts and formatting. Completion, code actions and inlay hints are not available yet. While a program has a mistake, requests about its meaning have no result until the mistake is gone.
+`xray lsp` speaks LSP 3.17 with an editor over the standard streams. It opens no network port and writes no log file, unless the environment variable `XRAY_LSP_LOG` names a path for one. It provides diagnostics, hover, go to definition, references, highlights, rename, outline, workspace symbols, signatures, call and type hierarchies, semantic tokens, folding, selection ranges, document links, reference counts, formatting, completion, inlay hints and code actions. While a program has a mistake, the parts that it does not touch still answer requests and completion. A mistake with one certain correction comes with a fix for the editor to apply.
 <!-- /xr-spec:en -->

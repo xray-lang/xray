@@ -283,12 +283,15 @@ done:
      * producers contribute one immediate fact to that same report family. */
     XrFrontendReport *report=ctx.report?ctx.report:xr_hir_items_take_report(ctx.items);ctx.report=NULL;
     if(!report && failure && ctx.diagnostic.status!=XR_XIR_OK) {
-        const XrModuleSpec *spec=ctx.graph&&ctx.diagnostic.module<(uint32_t)ctx.graph->spec_count?
-            &ctx.graph->specs[ctx.diagnostic.module]:NULL;
+        const bool known=ctx.graph&&ctx.diagnostic.module<(uint32_t)ctx.graph->spec_count;
+        XrXirFailureText at=source_text_of(&ctx,ctx.diagnostic.module);
+        const XrXirFailureText fixed=source_text_of(&ctx,ctx.diagnostic.fix.module);
+        if(failure->path)at.path=failure->path;
+        if(!at.text&&supplied&&(!known||ctx.diagnostic.module==(uint32_t)ctx.graph->entry_index)) {
+            at.text=text;at.length=length;
+        }
         XrCompileResourceStatus recorded=xr_xir_compile_source_failure_record(ctx.compile.resources,failure,&ctx.diagnostic,
-            failure->path?failure->path:spec?spec->source_path:NULL,
-            spec&&spec->source_text?spec->source_text:supplied&&(!spec||ctx.diagnostic.module==(uint32_t)ctx.graph->entry_index)?text:NULL,
-            spec&&spec->source_text?spec->source_length:supplied&&(!spec||ctx.diagnostic.module==(uint32_t)ctx.graph->entry_index)?length:0);
+            &at,&fixed);
         if(recorded!=XR_COMPILE_RESOURCE_OK)ctx.diagnostic.status=xir_compile_resource_status(recorded);
         report=failure->report;failure->report=NULL;
     }
