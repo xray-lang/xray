@@ -1,0 +1,80 @@
+import { Barrier, CountdownLatch } from sync
+
+// A party that is cancelled while it waits is not an arrival. The others learn
+// that their round cannot complete, whether they came before it or after it.
+// A party reports on the latch and counts itself without suspending between
+// the two, so a cancellation after the report reaches it inside the wait.
+fn party(barrier: Barrier, here: CountdownLatch) -> bool {
+    here.done()
+    return barrier.wait()
+}
+
+fn others_wait_already() {
+    const barrier = Barrier(3)
+    const here = CountdownLatch(2)
+    var lost = go party(barrier, here)
+    const waiting = go party(barrier, here)
+    here.wait()
+    lost.cancel()
+    print("waiting", await waiting)
+    print("lost", lost.awaitResult().ordinal)
+    print("late", barrier.wait(), barrier.wait())
+}
+
+fn others_come_later() {
+    const barrier = Barrier(3)
+    const here = CountdownLatch(1)
+    var lost = go party(barrier, here)
+    here.wait()
+    lost.cancel()
+    print("lost", lost.awaitResult().ordinal)
+    const later = CountdownLatch(2)
+    const first = go party(barrier, later)
+    const second = go party(barrier, later)
+    print("later", await first, await second)
+}
+
+// A round that was complete stays complete when one of its parties is
+// cancelled after it, and the barrier goes on.
+fn cancelled_after_its_round() {
+    const barrier = Barrier(2)
+    const passed = CountdownLatch(1)
+    const never = CountdownLatch(1)
+    var lost = go fn() {
+        barrier.wait()
+        passed.done()
+        never.wait()
+    }()
+    print("round", barrier.wait())
+    passed.wait()
+    lost.cancel()
+    print("lost", lost.awaitResult().ordinal)
+    const peer = go party(barrier, CountdownLatch(1))
+    print("next round", barrier.wait(), await peer)
+}
+
+// The cancellation races with the last arrival. Both parties pass, or the one
+// that was not cancelled gets false; it never waits for good.
+fn cancelled_as_the_round_completes(turns: i64) {
+    var wrong = 0
+    for (_ in 0..turns) {
+        const barrier = Barrier(2)
+        const here = CountdownLatch(1)
+        var lost = go party(barrier, here)
+        here.wait()
+        const last = go party(barrier, CountdownLatch(1))
+        lost.cancel()
+        const passed = await last
+        match (lost.awaitResult()) {
+            TaskResult.Success { value } => { if (!value || !passed) { wrong += 1 } },
+            TaskResult.Error { error: _ } => { wrong += 1 },
+            TaskResult.Cancelled => {},
+        }
+    }
+    print("races", wrong)
+}
+
+others_wait_already()
+others_come_later()
+cancelled_after_its_round()
+cancelled_as_the_round_completes(200)

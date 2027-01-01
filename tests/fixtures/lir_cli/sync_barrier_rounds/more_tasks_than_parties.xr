@@ -1,0 +1,28 @@
+import { Barrier } from sync
+
+// Arrivals form rounds of three, whichever of the five tasks they come from.
+// Every arrival takes a ticket first, and the tickets are a multiple of three,
+// so at the end no task is left waiting.
+const barrier = Barrier(3)
+const tickets = Atomic<i64>(0)
+const arrivals = Atomic<i64>(0)
+const passes = Atomic<i64>(0)
+const early = Atomic<i64>(0)
+
+fn party(total: i64) {
+    while (tickets.fetchAdd(1) < total) {
+        arrivals.fetchAdd(1)
+        barrier.wait()
+        const out = passes.fetchAdd(1) + 1
+        const came = arrivals.load()
+        if (out > came - came % 3) { early.fetchAdd(1) }
+    }
+}
+
+fn run(total: i64) {
+    scope {
+        for (_ in 0..5) { go party(total) }
+    }
+    print(arrivals.load(), passes.load(), early.load())
+}
+run(3000)

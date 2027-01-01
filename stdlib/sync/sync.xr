@@ -465,32 +465,61 @@ export class Once implements Sendable {
 }
 
 // Barrier — a reusable rendezvous of a fixed number of parties.
-// Each round has a generation: the last party to arrive resets the arrival
-// count, then advances the generation, which wakes the parties of that round. A
-// party reads the generation before it counts itself, and a round cannot
-// complete before every one of its parties has counted, so it waits for the
-// right round. Returns true when the round completes.
+// Arrivals form rounds of that size in the order they come, so more tasks than
+// that may use one barrier. `wait` returns true once its round is complete. A
+// party that is cancelled while it waits breaks the barrier: the parties that
+// wait with it and every later call get false, whoever came first. None of them
+// could know whether the missing party will be replaced, so a broken barrier
+// stays broken; go on with a new one.
 export class Barrier implements Sendable {
     private const _parties: i64
-    private const _arrived: Atomic<i64>
-    private const _generation: EventCount
+    // All arrivals so far. Breaking complements the count, so a party can still
+    // tell whether its round was complete by then.
+    private const _arrivals: Atomic<i64>
+    // Advances after a round is complete and after breaking.
+    private const _ended: EventCount
 
     init(parties: i64) {
         this._parties = parties > 0 ? parties : 1
-        this._arrived = Atomic<i64>(0)
-        this._generation = EventCount(0)
+        this._arrivals = Atomic<i64>(0)
+        this._ended = EventCount(0)
     }
 
     wait() -> bool {
-        const generation = this._generation.epoch()
-        const arrived = this._arrived.fetchAdd(1, Ordering.AcquireRelease) + 1
-        if (arrived == this._parties) {
-            this._arrived.store(0, Ordering.Release)
-            this._generation.advance()
+        var before = this._arrivals.load(Ordering.Acquire)
+        while (true) {
+            if (before < 0) { return false }
+            const (now, arrived) = this._arrivals.compareExchange(before, before + 1, Ordering.AcquireRelease)
+            if (arrived) { break }
+            before = now
+        }
+        const complete = before - before % this._parties + this._parties
+        if (before + 1 == complete) {
+            this._ended.advance()
             return true
         }
-        this._generation.wait(generation)
-        return true
+        defer { this._leave(complete) }
+        while (true) {
+            const ended = this._ended.epoch()
+            const arrivals = this._arrivals.load(Ordering.Acquire)
+            if (arrivals < 0) { return ~arrivals >= complete }
+            if (arrivals >= complete) { return true }
+            this._ended.wait(ended)
+        }
+        return false
+    }
+
+    // Only a cancelled party leaves before its round is complete or broken.
+    private _leave(complete: i64) {
+        var arrivals = this._arrivals.load(Ordering.Acquire)
+        while (arrivals >= 0 && arrivals < complete) {
+            const (now, broken) = this._arrivals.compareExchange(arrivals, ~arrivals, Ordering.AcquireRelease)
+            if (broken) {
+                this._ended.advance()
+                return
+            }
+            arrivals = now
+        }
     }
 }
 

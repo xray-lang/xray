@@ -46,5 +46,45 @@
     },
     "stdout_utf8": "0\n120\n",
     "stderr_utf8": ""
+  },
+  "cancelled_party_w1": {
+    "source": "cancelled_party.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout_utf8": "waiting false\nlost 2\nlate false false\nlost 2\nlater false false\nround true\nlost 2\nnext round true true\nraces 0\n",
+    "stderr_utf8": ""
+  },
+  "cancelled_party_w2": {
+    "source": "cancelled_party.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout_utf8": "waiting false\nlost 2\nlate false false\nlost 2\nlater false false\nround true\nlost 2\nnext round true true\nraces 0\n",
+    "stderr_utf8": ""
+  },
+  "cancelled_party_w8": {
+    "source": "cancelled_party.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "stdout_utf8": "waiting false\nlost 2\nlate false false\nlost 2\nlater false false\nround true\nlost 2\nnext round true true\nraces 0\n",
+    "stderr_utf8": ""
+  },
+  "more_tasks_than_parties_w2": {
+    "source": "more_tasks_than_parties.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout_utf8": "3000 3000 0\n",
+    "stderr_utf8": ""
+  },
+  "more_tasks_than_parties_w8": {
+    "source": "more_tasks_than_parties.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "stdout_utf8": "3000 3000 0\n",
+    "stderr_utf8": ""
   }
 }
