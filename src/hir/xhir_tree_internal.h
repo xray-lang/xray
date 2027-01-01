@@ -38,6 +38,7 @@ typedef enum XrHirTableKind {
     XR_HIR_TABLE_BYTES,
     XR_HIR_TABLE_SYNTAX_NODES,
     XR_HIR_TABLE_UNRESOLVED,
+    XR_HIR_TABLE_OFFERS,
     XR_HIR_TABLE_POOL,
     XR_HIR_TABLE_NOMINALS,
     XR_HIR_TABLE_NOMINAL_DEFINITIONS,
@@ -68,6 +69,7 @@ struct XrHirTree {
     uint32_t *pool_index; uint32_t pool_index_capacity;
     XrHirPoolBlock *pool_blocks; /* vectors of the descriptors */
     XrHirTreeInput input;
+    XrHirTextId wanted;          /* the name that gets offers, or zero */
     uint32_t built_modules;      /* the modules whose bodies stand */
     XrHirDefId library[XR_HIR_LIBRARY_COUNT];
     XrHirTreeView view;
@@ -121,6 +123,8 @@ XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree);
 XR_FUNC void xr_hir_tree_publish(XrHirTree *tree);
 /* Marks the names of borrowed parts, once the types are known. */
 XR_FUNC void xr_hir_tree_mark_lent(XrHirTree *tree);
+/* Another meaning for the name that gets offers, unless one of this name is there. */
+XR_FUNC void xr_hir_tree_offer(XrHirTree *tree, XrHirOffer offer);
 /* What a definition stands for once imports and aliases of names are followed. */
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition);
 

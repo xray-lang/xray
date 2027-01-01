@@ -195,6 +195,7 @@ static const QueryMethod query_methods[] = {
     {"textDocument/formatting", XLSP_QUERY_FORMATTING},
     {"textDocument/onTypeFormatting", XLSP_QUERY_ON_TYPE},
     {"workspace/symbol", XLSP_QUERY_WORKSPACE_SYMBOLS},
+    {"textDocument/completion", XLSP_QUERY_COMPLETION},
 };
 XR_STATIC_ASSERT(sizeof(query_methods) / sizeof(query_methods[0]) == XLSP_QUERY_COUNT, "every query has one method");
 

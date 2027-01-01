@@ -13,12 +13,21 @@
  *   reads the top-level statement again, so the tree has only complete nodes.
  *   How far such a part reaches, and where a block ends that lacks its `}`,
  *   follows from the indentation: the brackets are what is wrong.
+ *   An editor can also ask about one name, the one that is being written. What
+ *   holds it is then first read in a shorter form that still has the name.
  *   An ordinary parse takes no part in this.
  */
 #include "xparse_internal.h"
 
 /* After so many mistakes in one top-level statement, all of it is left out. */
-enum { RECOVERY_ROUNDS = 64 };
+enum { RECOVERY_ROUNDS = 64, BLOCK_LIMIT = 64 };
+
+/* A block with items around the name in question: where it begins, the item that
+ * has the name, and the one before that, or where the block begins. */
+typedef struct NameBlock {
+    const XrParserItem *holder;
+    const char *start, *before, *item;
+} NameBlock;
 
 struct XrParserRecovery {
     XrSourceGaps gaps;
@@ -26,6 +35,12 @@ struct XrParserRecovery {
     const char *statement;  /* the first token of the top-level statement, */
     const XrTypeAlias *aliases; /* what was defined before it, */
     int rounds;             /* and how often it was read */
+    const char *wanted, *wanted_end; /* the name in question, or NULL, */
+    NameBlock blocks[BLOCK_LIMIT];
+    int depth;
+    const char *before, *around; /* the top-level statement that it is in, and the one before */
+    XrParserItem shortened; /* the item that was shortened around it, */
+    int form;               /* and the form that it has now */
 };
 
 /* ========== Lines ========== */
@@ -55,8 +70,22 @@ static bool took_the_line(const Parser *parser, const XrParserItem *before, cons
     return item->line > before->line && first < item->start && item->indent <= before->indent &&
         !strchr("{}()[]", *first);
 }
+static void note_block_item(Parser *parser, const XrParserItem *holder) {
+    struct XrParserRecovery *recovery = parser->recovery;
+    const char *at = parser->current.start;
+    if (!recovery->wanted || at > recovery->wanted) return;
+    NameBlock *last = recovery->depth ? &recovery->blocks[recovery->depth - 1] : NULL;
+    if (last && last->holder == holder) {
+        last->before = last->item;
+        last->item = at;
+    } else if (recovery->depth < BLOCK_LIMIT) {
+        const char *start = parser->previous.start + parser->previous.length;
+        recovery->blocks[recovery->depth++] = (NameBlock){holder, start, start, at};
+    }
+}
 XR_FUNC void xr_parser_begin_item(Parser *parser, const XrParserItem *holder, bool listed) {
     if (!parser->recovery || parser->failed_line) return;
+    note_block_item(parser, holder);
     const XrParserItem item = item_at(parser, &parser->current, listed);
     if (parser->item.start == holder->start || !took_the_line(parser, &parser->item, &item)) parser->item = item;
     /* What stands no deeper than the head of a block is not in the block. */
@@ -65,6 +94,9 @@ XR_FUNC void xr_parser_begin_item(Parser *parser, const XrParserItem *holder, bo
 }
 XR_FUNC void xr_parser_end_items(Parser *parser, const XrParserItem *holder) {
     if (!parser->recovery || parser->failed_line) return;
+    struct XrParserRecovery *recovery = parser->recovery;
+    if (recovery->depth && recovery->blocks[recovery->depth - 1].holder == holder &&
+        parser->current.start <= recovery->wanted) --recovery->depth;
     const Token *at = &parser->current;
     if (!parser->unclosed && at->length && begins_line(parser, at) && item_at(parser, at, false).indent < holder->indent)
         parser->unclosed = at->start;
@@ -152,37 +184,190 @@ static const char *item_end(const Parser *parser, const XrParserItem *item) {
 
 /* ========== Gaps ========== */
 
-static void leave_gap(Parser *parser, const char *start, const char *end) {
-    struct XrParserRecovery *recovery = parser->recovery;
-    XrSourceGaps *gaps = &recovery->gaps;
-    int kept = gaps->first;
+static void add_gap(Parser *parser, XrSourceGap gap) {
+    XrSourceGaps *gaps = &parser->recovery->gaps;
+    XR_PARSE_PUSH(parser, gaps->rows, gaps->count, parser->recovery->capacity, gap);
+}
+/* The block that ends at this place lacks its `}`. */
+static void supply_brace(Parser *parser, const char *at) {
+    XrSourceGaps *gaps = &parser->recovery->gaps;
     for (int i = gaps->first; i < gaps->count; ++i) {
         XrSourceGap *gap = &gaps->rows[i];
-        if (start == end && gap->start == start && gap->end == start) {
-            ++gap->braces;
-            return;
-        }
-        /* A larger part holds smaller ones, and blocks that end with it. */
-        if (start != end && gap->start >= start && gap->end <= end) continue;
-        gaps->rows[kept++] = *gap;
+        if (gap->start != at || gap->end != at) continue;
+        ++gap->braces;
+        return;
     }
-    gaps->count = kept;
-    const XrSourceGap gap = {start, end, start == end};
-    XR_PARSE_PUSH(parser, gaps->rows, gaps->count, recovery->capacity, gap);
+    add_gap(parser, (XrSourceGap){at, at, 1, NULL});
 }
-XR_FUNC bool xr_parser_recovery_open(Parser *parser) {
+/* A larger part holds smaller ones, and blocks that end with it. */
+static void forget_gaps(Parser *parser, const char *start, const char *end) {
+    XrSourceGaps *gaps = &parser->recovery->gaps;
+    int kept = gaps->first;
+    for (int i = gaps->first; i < gaps->count; ++i)
+        if (gaps->rows[i].start < start || gaps->rows[i].end > end) gaps->rows[kept++] = gaps->rows[i];
+    gaps->count = kept;
+}
+/* WANTED is a name that the text has once, or NULL. */
+XR_FUNC bool xr_parser_recovery_open(Parser *parser, const char *wanted) {
     parser->recovery = ast_alloc(parser->compiler_session, sizeof(*parser->recovery));
     if (!parser->recovery) return false;
     *parser->recovery = (struct XrParserRecovery){0};
     parser->scanner.gaps = &parser->recovery->gaps;
+    const char *at = wanted ? strstr(parser->scanner.source, wanted) : NULL;
+    parser->recovery->wanted = at;
+    parser->recovery->wanted_end = at ? at + strlen(wanted) : NULL;
     return true;
+}
+
+/* ========== The name that an editor asks about ========== */
+
+/* What can follow the name where the text ends too early. The value of a field
+ * and the arguments of a call belong to the name and stand in the brackets; a
+ * body, an arrow with a body and the value of a variable follow behind them.
+ * The gap of the scanner explains the letters. */
+static const struct {
+    const char *inside, *behind;
+} endings[] = {{"", ""}, {"", "{}"}, {"", "A{}"}, {"", "=0"}, {":0", ""}, {":0", "{}"}, {":0", "A{}"},
+    {"()", ""}, {"()", "{}"}, {"()", "A{}"}};
+enum { ENDINGS = sizeof(endings) / sizeof(*endings), OPEN_LIMIT = 64, SUPPLIED_LIMIT = OPEN_LIMIT + 8 };
+
+typedef struct OpenBracket {
+    char closer;
+    const char *operand; /* where the value begins that the brackets belong to */
+} OpenBracket;
+/* What is in front of the name within its item. */
+typedef struct NameContext {
+    OpenBracket open[OPEN_LIMIT];
+    int depth;
+    bool angles;         /* some `<` may open type arguments */
+    const char *operand; /* where the value begins that the name is a member of, or the name */
+} NameContext;
+
+static bool is_operand(XrTokenType type) {
+    return type == TK_NAME || type == TK_THIS || type == TK_SUPER || type == TK_TRUE || type == TK_FALSE ||
+        type == TK_NULL || (type >= TK_LITERAL_INT && type <= TK_RAW_TEMPLATE_STRING) ||
+        (type >= TK_STRING && type <= TK_LAST_KEYWORD);
+}
+/* Reads the tokens from START up to the name. False when it is not one of them. */
+static bool read_context(const Parser *parser, const XrParserItem *item, const char *start, bool angles, NameContext *out) {
+    static const XrSourceGaps none = {0};
+    Scanner scanner = parser->scanner;
+    scanner.current = start;
+    scanner.line = item->line;
+    scanner.line_start = line_start(parser, start);
+    scanner.pending_error = NULL;
+    scanner.gaps = &none;
+    *out = (NameContext){0};
+    const char *operand = NULL, *wanted = parser->recovery->wanted;
+    XrTokenType before = TK_EOF;
+    while (xr_parser_healthy(parser)) {
+        const Token token = xr_scanner_scan(&scanner);
+        const bool member = before == TK_DOT || before == TK_QUESTION_DOT;
+        if (token.start == wanted) {
+            out->operand = member ? operand : wanted;
+            return true;
+        }
+        if (token.start > wanted || token.type == TK_EOF || token.type == TK_ERROR) return false;
+        const bool opens = angles && token.type == TK_LT && is_operand(before);
+        out->angles |= token.type == TK_LT;
+        before = token.type;
+        if (token.type == TK_LPAREN || token.type == TK_LBRACKET || token.type == TK_LBRACE || opens) {
+            if (out->depth == OPEN_LIMIT) return false;
+            const char closer = token.type == TK_LPAREN ? ')' : token.type == TK_LBRACKET ? ']' : opens ? '>' : '}';
+            out->open[out->depth++] = (OpenBracket){closer, operand ? operand : token.start};
+            operand = NULL;
+        } else if (token.type == TK_RPAREN || token.type == TK_RBRACKET || token.type == TK_RBRACE ||
+                   (angles && token.type == TK_GT && out->depth && out->open[out->depth - 1].closer == '>')) {
+            if (!out->depth) return false;
+            operand = out->open[--out->depth].operand;
+        } else if (token.type != TK_DOT && token.type != TK_QUESTION_DOT && !(member && operand))
+            operand = is_operand(token.type) ? token.start : NULL;
+    }
+    return false;
+}
+/* A name in `"${"` stands in a string as long as nothing ends the text. */
+static const char *interpolation_start(const Parser *parser, const char *from) {
+    for (const char *at = parser->recovery->wanted; at - 2 >= from && at[-1] != '\n'; --at)
+        if (at[-1] == '{' && at[-2] == '$') return at;
+    return NULL;
+}
+/* Shortens the item in the next of its forms that keep the name. They go on
+ * from the name with an ending and what closes the brackets before it, without
+ * and with brackets for type arguments; the last ones have only the name and
+ * the value that it is a member of. The text before FROM is read already.
+ * False when there is no other form. */
+static bool shorten_item(Parser *parser, const XrParserItem *item, const char *from, const char *end) {
+    struct XrParserRecovery *recovery = parser->recovery;
+    const bool same = recovery->shortened.start && recovery->shortened.start == item->start;
+    int form = same ? recovery->form + 1 : 0;
+    recovery->shortened = *item;
+    for (; form < 2 * ENDINGS + 2; ++form) {
+        NameContext context;
+        const bool alone = form >= 2 * ENDINGS, angles = alone != form % 2; /* the longer value first */
+        const char *start = item->start;
+        bool known = read_context(parser, item, start, angles, &context);
+        if (!known && alone && (start = interpolation_start(parser, item->start)) != NULL)
+            known = read_context(parser, item, start, angles, &context);
+        if (!known || (angles && !context.angles) || (alone && !context.operand)) continue;
+        char *supplied = NULL;
+        if (!alone) {
+            supplied = ast_alloc(parser->compiler_session, SUPPLIED_LIMIT);
+            if (!supplied) return false;
+            int length = (int) strlen(endings[form / 2].inside);
+            memcpy(supplied, endings[form / 2].inside, (size_t) length);
+            while (context.depth) supplied[length++] = context.open[--context.depth].closer;
+            const int behind = (int) strlen(endings[form / 2].behind);
+            memcpy(supplied + length, endings[form / 2].behind, (size_t) behind);
+            length += behind;
+            if (item->listed) supplied[length++] = ','; /* in front of an item that may follow */
+            supplied[length] = '\0';
+        }
+        forget_gaps(parser, item->start, end);
+        if (alone && context.operand > from) add_gap(parser, (XrSourceGap){from, context.operand, 0, NULL});
+        add_gap(parser, (XrSourceGap){recovery->wanted_end, end, 0, supplied});
+        recovery->form = form;
+        return true;
+    }
+    recovery->form = form;
+    return false;
+}
+/* Whether no name can stand where the name in question does. At the start of a
+ * line that is no answer, because the line before it may lack its end. */
+static bool is_out_of_place(const Parser *parser) {
+    const char *wanted = parser->recovery->wanted, *before = wanted;
+    if (!wanted || parser->failed_at != wanted) return false;
+    while (before > parser->scanner.source && (before[-1] == ' ' || before[-1] == '\t')) --before;
+    return before > parser->scanner.source && before[-1] != '\n' && before[-1] != '\r';
+}
+/* Takes the mistake of an item out of the text from FROM on. */
+static void leave_out(Parser *parser, const XrParserItem *item, const char *from, bool refused) {
+    const struct XrParserRecovery *recovery = parser->recovery;
+    const XrParserItem *whole = item;
+    /* An item within the shortened one fails because of the form. */
+    if (recovery->wanted && recovery->shortened.start && item->start >= recovery->shortened.start &&
+        recovery->wanted >= item->start && recovery->wanted < item_end(parser, item)) whole = &recovery->shortened;
+    const XrParserItem left = *whole;
+    const char *end = item_end(parser, &left);
+    if (from < left.start) from = left.start;
+    if (!refused && recovery->wanted && recovery->wanted >= from && recovery->wanted < end &&
+        shorten_item(parser, &left, from, end)) return;
+    forget_gaps(parser, left.start, end);
+    add_gap(parser, (XrSourceGap){from, end, 0, NULL});
 }
 XR_FUNC void xr_parser_begin_statement(Parser *parser) {
     struct XrParserRecovery *recovery = parser->recovery;
     if (!recovery) return;
     parser->unclosed = NULL;
     parser->item = item_at(parser, &parser->current, false);
+    if (recovery->wanted && parser->current.start <= recovery->wanted) recovery->depth = 0;
     if (recovery->statement == parser->current.start) return;
+    /* Only the end of the statement is left, with the name in question. */
+    if (recovery->shortened.start && recovery->shortened.start == recovery->statement &&
+        parser->current.start <= recovery->wanted) return;
+    if (recovery->wanted && recovery->wanted >= parser->current.start) {
+        recovery->before = recovery->around ? recovery->around : parser->current.start;
+        recovery->around = parser->current.start;
+    }
     recovery->statement = parser->current.start;
     recovery->aliases = xr_type_scope_last(parser->type_scope);
     recovery->gaps.first = recovery->gaps.count;
@@ -192,10 +377,12 @@ XR_FUNC void xr_parser_read_again(Parser *parser, const Parser *begin) {
     struct XrParserRecovery *recovery = parser->recovery;
     const XrParserItem item = ++recovery->rounds < RECOVERY_ROUNDS ? parser->item : begin->item;
     const char *unclosed = recovery->rounds < RECOVERY_ROUNDS ? parser->unclosed : NULL;
+    const bool out_of_place = is_out_of_place(parser);
     *parser = *begin;
     xr_type_scope_forget(parser->type_scope, recovery->aliases);
     if (parser->current.type != TK_RBRACE || parser->current.length) {
-        leave_gap(parser, unclosed ? unclosed : item.start, unclosed ? unclosed : item_end(parser, &item));
+        if (unclosed) supply_brace(parser, unclosed);
+        else leave_out(parser, &item, parser->current.start, out_of_place);
         Scanner *scanner = &parser->scanner; /* Back in front of the first token. */
         scanner->current = scanner->start;
         scanner->line = scanner->start_line;
@@ -237,4 +424,23 @@ XR_FUNC void xr_parser_list_unread(Parser *parser, ProgramNode *program) {
     }
     program->unread = rows;
     program->unread_count = count;
+}
+
+XR_FUNC size_t xr_parser_wanted_front(const Parser *parser, bool before, char *output) {
+    const struct XrParserRecovery *recovery = parser->recovery;
+    if (!recovery || !recovery->around) return SIZE_MAX;
+    const char *at = before && !recovery->depth ? recovery->before : recovery->around;
+    size_t length = 0;
+    for (int i = 0; i <= recovery->depth; ++i) {
+        const NameBlock *block = i < recovery->depth ? &recovery->blocks[i] : NULL;
+        const size_t part = (size_t) ((block ? block->start : recovery->wanted) - at);
+        if (output) memcpy(output + length, at, part);
+        length += part;
+        if (block) at = before && i + 1 == recovery->depth ? block->before : block->item;
+    }
+    return length;
+}
+XR_FUNC bool xr_parser_is_unfinished(const Parser *parser, const char *start) {
+    const char *wanted = parser->recovery ? parser->recovery->wanted : NULL;
+    return wanted && wanted >= start && wanted < parser->current.start;
 }

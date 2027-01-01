@@ -390,6 +390,8 @@ static XrHirTypeId infer_fields(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
             applied_type(t, definition, arguments, count);
     } else if (named->kind == XR_HIR_NODE_TYPE_NAME) {
         type = written_type(t, named->data);
+    } else {
+        offer_members(t, path, 0);
     }
     HirBinder binder = declaration_binder(t, xr_hir_pool_definition(t->tree, type), type);
     for (uint32_t i = 1; i < row.count && healthy(t); ++i) {

@@ -254,10 +254,10 @@ static void hover_function(LspHoverBuilder *b, const XrXirSourceView *v, const X
     /* A closure without a written clause has the general error type as its limit. */
     hover_results(b, v, d, fact->role == XR_XIR_SOURCE_SYNTAX_CLOSURE && d->failure.type == XR_XIR_ERROR);
 }
-/* A member of a built-in type that a function of the library carries out: the
- * function takes the object first, and may have another name. */
+/* A member of a built-in type that a function of the library carries out. The
+ * function may have another name, and that of a value takes the value first. */
 static void hover_member(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d,
-    const char *member) {
+    const char *member, bool of_object) {
     const XrXirSourceSyntaxView *syntax = lsp_syntax(b->snapshot, v);
     if (!syntax) {
         b->status = XR_XIR_UNRESOLVED;
@@ -266,7 +266,7 @@ static void hover_member(LspHoverBuilder *b, const XrXirSourceView *v, const XrX
     hover_text(b, "fn ");
     hover_text(b, member);
     hover_text(b, "(");
-    hover_parameters(b, v, syntax, d, 1);
+    hover_parameters(b, v, syntax, d, of_object);
     hover_results(b, v, d, false);
 }
 
@@ -321,7 +321,7 @@ static void hover_type_declaration(LspHoverBuilder *b, const XrXirSourceView *v,
 static void hover_declaration(LspHoverBuilder *b, const XrXirSourceView *v, const XrXirSourceDeclaration *d) {
     /* Governed native signature is already an owned Source fact. */
     if (d->signature && *d->signature) {
-        if (*d->signature == '(') {
+        if (*d->signature == '(' || *d->signature == '<') {
             hover_text(b, "fn ");
             hover_text(b, d->name);
         }
@@ -378,7 +378,7 @@ XrXirStatus xlsp_source_hover(const XlspSourceSnapshot *s,const char *uri,size_t
     const XrXirSourceView *v=xr_xir_compile_source_snapshot_view(s->query);
     LspHoverBuilder builder={s,NULL,0,0,XR_XIR_OK};
     const XrXirSourceDeclaration *declaration=&v->declarations[symbol.declaration-1];
-    if(symbol.member)hover_member(&builder,v,declaration,symbol.member);
+    if(symbol.member)hover_member(&builder,v,declaration,symbol.member,symbol.of_object);
     else hover_declaration(&builder,v,declaration);
     if(builder.status==XR_XIR_OK){*output=(XlspSourceHover){builder.text,builder.length};return XR_XIR_OK;}
     xr_compile_resources_free(builder.text);return builder.status;

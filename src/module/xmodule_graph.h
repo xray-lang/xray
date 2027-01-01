@@ -148,8 +148,10 @@ typedef struct XrModuleGraph {
     /* Entry module index */
     int entry_index;
     /* The texts are being written. What the parser or an import cannot take is
-     * left out, and the graph has the rest. Set it before the first module. */
+     * left out, and the graph has the rest. One of them can have the name that
+     * is being written. Set both before the first module. */
     bool unfinished;
+    const char *wanted;
     /* Failure remains observable even when allocating its diagnostic fails. */
     XrModuleStatus resolution_status;
     /* What the parser or the input check says about the one source that ended

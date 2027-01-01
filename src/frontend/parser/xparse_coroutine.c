@@ -512,7 +512,7 @@ static AstNode *parse_select_arm(Parser *parser) {
     int column = parser->current.column;
     XrSelectArmKind kind;
     AstNode *channel = NULL, *value = NULL;
-    const char *name = NULL;
+    const char *name = NULL, *start = parser->current.start;
     const char *arrow_error = "expected '=>' after channel";
     if (xr_parser_match(parser, TK_UNDERSCORE)) {
         kind = XR_SELECT_DEFAULT;
@@ -549,6 +549,11 @@ static AstNode *parse_select_arm(Parser *parser) {
             value = xr_parse_precedence(parser, PREC_CALL);
             if (!value) return NULL;
             arrow_error = "expected '=>' after timeout expression";
+        } else if (xr_parser_is_unfinished(parser, start)) {
+            /* Where the value goes is not written yet. */
+            kind = XR_SELECT_SEND;
+            value = head;
+            channel = xr_ast_literal_null(parser->compiler_session, line);
         } else {
             xr_parser_error(parser, "expected 'from', 'to', 'closed' or 'after' in select case");
             return NULL;
@@ -556,7 +561,7 @@ static AstNode *parse_select_arm(Parser *parser) {
     }
 
     if (!xr_parser_healthy(parser)) return NULL;
-    if (kind == XR_SELECT_RECV || kind == XR_SELECT_SEND || kind == XR_SELECT_CLOSED) {
+    if (!channel && (kind == XR_SELECT_RECV || kind == XR_SELECT_SEND || kind == XR_SELECT_CLOSED)) {
         int saved_depth = parser->select_operand_depth;
         parser->select_operand_depth = parser->recursion_depth + 1;
         channel = xr_parse_precedence(parser, PREC_CALL);

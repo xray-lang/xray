@@ -57,8 +57,11 @@ static XrHirDefId find_type(HirBuilder *b, const char *name) {
     uint32_t kind = def_at(b, owner)->kind;
     if (kind == XR_HIR_DEF_BUILTIN_NAMESPACE)
         return find_in_space(b, owner, text_of(b, dot + 1));
-    if (is_ambient_class(b, owner))
+    if (is_ambient_class(b, owner)) {
+        if (is_wanted(b, text_of(b, dot + 1)) && def_at(b, owner)->name == text_of(b, "Regex"))
+            offer_one(b, text_of(b, "Match"), find_type(b, "Regex.Match"), true, XR_HIR_OFFER_MEMBER);
         return xr_hir_tree_library(b->tree, b->module, owner, text_of(b, dot + 1), true);
+    }
     return kind == XR_HIR_DEF_MODULE ? find_export(b, owner, text_of(b, dot + 1), true) : 0;
 }
 

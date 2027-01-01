@@ -11,6 +11,7 @@
  *   reference. What is not known stays unknown. Nothing is guessed from text.
  */
 #include "xxir_tree_facts.h"
+#include "../base/xchecks.h"
 #include "xxir_source_query_internal.h"
 #include "xxir_type_text.h"
 #include "../shared/xnative_declaration.h"
@@ -20,6 +21,7 @@
 #include "../types/xty_interface.h"
 #include "../types/xty_nominal.h"
 #include "../types/xty_pool.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Rows that grow while the facts are collected. The snapshot gets one copy. */
@@ -34,7 +36,6 @@ typedef struct FactOrigin {
     XrHirDefId definition;
     const XrNativeTypeDeclaration *type;     /* a built-in type, or the owner of `member` */
     const XrNativeMemberDeclaration *member;
-    const XrCoreIntrinsicDesc *intrinsic;
     const char *aspect;                      /* what every value of the enum `definition` has */
 } FactOrigin;
 
@@ -47,7 +48,7 @@ typedef struct SourceFacts {
     unsigned char *chunk; /* of the snapshot, for its small arrays */
     size_t chunk_left;
     const char *bytes;    /* the names of the tree, owned by the snapshot */
-    FactRows modules, origins, declarations, syntax, references, markers, calls, unresolved, relations, unread;
+    FactRows modules, origins, declarations, syntax, references, markers, calls, unresolved, relations, unread, offers;
     uint32_t *ids;        /* of each definition: its declaration, or zero */
     uint32_t *interfaces; /* of each definition: one more than its row among the interfaces, or zero */
     XrHirTypeId *closures; /* of each definition: the type of the function without a name, or zero */
@@ -181,10 +182,12 @@ static XrXirSourceRange facts_name_at(uint32_t module, uint32_t line, uint32_t c
 }
 
 #include "xxir_tree_facts_types.inc.c"
+#include "xxir_tree_facts_language.inc.c"
 #include "xxir_tree_facts_declarations.inc.c"
 #include "xxir_tree_facts_references.inc.c"
 #include "xxir_tree_facts_calls.inc.c"
 #include "xxir_tree_facts_relations.inc.c"
+#include "xxir_tree_facts_offers.inc.c"
 
 /* ---- All of it ---- */
 
@@ -205,7 +208,7 @@ static void facts_scratch(SourceFacts *f) {
 
 static void facts_release(SourceFacts *f) {
     FactRows *const tables[] = {&f->modules, &f->origins, &f->declarations, &f->syntax, &f->references, &f->markers,
-        &f->calls, &f->unresolved, &f->relations, &f->unread};
+        &f->calls, &f->unresolved, &f->relations, &f->unread, &f->offers};
     for (size_t i = 0; i < XR_COUNTOF(tables); ++i) xr_compile_resources_free(tables[i]->rows);
     xr_compile_resources_free(f->ids);
     xr_compile_resources_free(f->interfaces);
@@ -259,6 +262,8 @@ static void facts_finish(SourceFacts *f) {
         .unresolved = facts_publish(f, &f->unresolved, sizeof(XrXirSourceUnresolved)),
         .unresolved_count = f->unresolved.count,
         .unread = facts_publish(f, &f->unread, sizeof(XrXirSourceRange)), .unread_count = f->unread.count};
+    s->offers = (XrXirSourceOffers){facts_publish(f, &f->offers, sizeof(XrXirSourceOffer)), f->offers.count};
+    s->offers_ready = true;
     s->syntax_ready = s->calls_ready = s->type_facts_ready = true;
 }
 
@@ -279,6 +284,7 @@ XR_FUNC XrXirStatus xr_xir_tree_facts_build(const XrXirCompileContext *context, 
         facts_declare_all(f);
         facts_references(f);
         facts_calls(f);
+        facts_offers(f);
         facts_fill_declarations(f);
         facts_relations(f);
     }

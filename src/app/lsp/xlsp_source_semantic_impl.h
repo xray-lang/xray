@@ -57,6 +57,8 @@ static bool semantic_literal_is(XrXirLiteral literal, const char *text) {
     return text && strlen(text) == literal.length && !memcmp(text, literal.bytes, literal.length);
 }
 static bool semantic_is_interface(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+    static const char word[] = "interface ";
+    if (d->signature) return !strncmp(d->signature, word, sizeof(word) - 1); /* of the language */
     const XrXirInterfaceTable *table = view->types ? view->types->interfaces : NULL;
     if (!table || d->range.module >= view->module_count) return false;
     for (uint32_t i = 0; i < table->count; ++i)
@@ -105,8 +107,8 @@ static SemanticKind semantic_kind(const SemanticFile *file, const XrXirSourceDec
     case XR_XIR_SOURCE_TYPE: kind.type = semantic_type_kind(file->view, d); break;
     case XR_XIR_SOURCE_MEMBER: kind.type = semantic_member_kind(file->view, d); break;
     case XR_XIR_SOURCE_INTRINSIC:
-        if (d->signature && *d->signature) kind.type = d->parent ? XLSP_TOKEN_METHOD : XLSP_TOKEN_FUNCTION;
-        else kind.type = d->parent ? XLSP_TOKEN_PROPERTY : XLSP_TOKEN_FUNCTION;
+        kind.type = !d->parent ? XLSP_TOKEN_FUNCTION :
+            d->signature && *d->signature && *d->signature != ':' ? XLSP_TOKEN_METHOD : XLSP_TOKEN_PROPERTY;
         break;
     }
     bool value = kind.type == XLSP_TOKEN_VARIABLE || kind.type == XLSP_TOKEN_PARAMETER ||

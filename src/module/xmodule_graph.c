@@ -455,7 +455,7 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             GraphParseCapture capture={.work=work,.graph=graph,.module=(uint32_t)index,.text=text};
             const XrParseDiagnostics diagnostics={graph_parse_diagnostic,&capture,GRAPH_SOURCE_DIAGNOSTICS};
             module_status(work,parse_status(graph->unfinished ?
-                xr_compile_parse_unfinished(graph->compiler_session,text,spec->source_path,&ast) :
+                xr_compile_parse_unfinished(graph->compiler_session,text,spec->source_path,graph->wanted,&ast) :
                 xr_compile_parse_with_diagnostics(graph->compiler_session,text,spec->source_path,&diagnostics,&ast)));
         }
         if (work->status == XR_MODULE_OK) {

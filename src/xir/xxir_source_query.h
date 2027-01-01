@@ -166,6 +166,7 @@ typedef struct XrXirSourceReference {
     XrXirSourceAccess access;
     /* The member of a built-in type that the text names and the target runs; NULL elsewhere. */
     const char *member;
+    bool of_object; /* such a target takes the object in front of the name first */
 } XrXirSourceReference;
 typedef struct XrXirSourceExpression {
     uint32_t node;

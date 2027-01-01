@@ -72,7 +72,3 @@ xray_c_test(test_lsp_json_decode "${lsp_dir}/json_decode/test_decode.c" "${lsp_d
     "${lsp_dir}/json_decode/json_owner.c" "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
 xray_c_test(test_lsp_json "${lsp_dir}/test_lsp_json.c" "${PROJECT_SOURCE_DIR}/src/base/xjson.c"
     "${PROJECT_SOURCE_DIR}/src/base/xutf8.c" LABELS "lsp")
-xray_c_test(test_lsp_stdlib "${lsp_dir}/test_lsp_stdlib.c" "${lsp_sources}/xlsp_stdlib.c"
-    INCLUDE "${lsp_sources}" LABELS "lsp")
-add_test(NAME test_lsp_stdlib_generator COMMAND ${XRAY_PYTHON} -B -X utf8 "${lsp_dir}/test_gen_stdlib_types.py")
-set_tests_properties(test_lsp_stdlib_generator PROPERTIES LABELS "lsp;metadata" TIMEOUT 120)

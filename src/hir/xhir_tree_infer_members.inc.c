@@ -174,6 +174,7 @@ static HirBinder static_binder(HirTyper *t, XrHirId callee, XrHirDefId callable)
 static XrHirTypeId function_type(HirTyper *t, XrHirDefId callable);
 static XrHirTypeId json_value(HirTyper *t, XrHirId node);
 static XrHirDefId named_builtin(HirTyper *t, XrHirId node);
+static XrHirMemberName *member_row(HirTyper *t, XrHirId node);
 
 static XrHirTypeId member_type(HirTyper *t, XrHirDefId member, XrHirTypeId receiver) {
     const XrHirDefinition *row = def_at(t, member);
@@ -191,6 +192,8 @@ static XrHirMemberName *member_row(HirTyper *t, XrHirId node) {
     return row ? HIR_ROWS(MEMBERS, XrHirMemberName) + row - 1 : NULL;
 }
 
+#include "xhir_tree_infer_offers.inc.c"
+
 /* A property may run code, and that may throw. */
 static void reads_member(HirTyper *t, XrHirDefId member, XrHirTypeId receiver) {
     if (!(def_at(t, member)->flags & XR_HIR_DEF_GETTER))
@@ -204,6 +207,7 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     XrHirTypeId object = infer_child(t, node, 0, HIR_FREE);
     XrHirMemberName *member = member_row(t, node);
     XrHirDefId owner = xr_hir_pool_definition(t->tree, object);
+    offer_members(t, node, object);
     if (member && names(t, def_at(t, named_builtin(t, child_of(t, node, 0)))->name, "JSON"))
         return json_value(t, node);
     if (!object || !member)
@@ -477,9 +481,12 @@ static XrHirTypeId call_built(HirTyper *t, XrHirId node, XrHirDefId target, XrHi
 static XrHirTypeId call_method(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     XrHirId callee = child_of(t, node, 0);
     XrHirDefId builtin = named_builtin(t, child_of(t, callee, 0));
-    if (builtin && member_row(t, callee))
+    if (builtin && member_row(t, callee)) {
+        offer_members(t, callee, 0);
         return call_static(t, node, builtin, wanted);
+    }
     XrHirTypeId object = infer_child(t, callee, 0, HIR_FREE);
+    offer_members(t, callee, object);
     XrHirMemberName *member = member_row(t, callee);
     XrHirDefId owner = xr_hir_pool_definition(t->tree, object);
     XrHirDefId found = owner && member ? find_member(t, owner, member->name) : 0;
@@ -605,6 +612,8 @@ static XrHirTypeId call_result(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_CALL_INDIRECT: return call_supplied(t, node);
     case XR_HIR_CALL_SUPER: {
         XrHirMemberName *member = member_row(t, callee);
+        if (is_wanted(t, member))
+            offer_inherited(t, base_of(t, call.target));
         XrHirDefId callable = member_to_run(t, base_of(t, call.target), member ? member->name : 0);
         HirBinder binder = binder_for(t, callable);
         if (callable) {

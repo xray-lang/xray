@@ -143,7 +143,6 @@ xray_script_test(quarantine_table "meta;governance" scripts/check_quarantine.py 
 xray_script_test(test_modules_are_used "meta;governance" scripts/check_test_modules.py)
 
 # Generated files, the standard library and the specification.
-xray_script_test(stdlib_lsp_stdlib_sync "stdlib;metadata;generated;lsp" scripts/gen_stdlib_types.py ARGS --check)
 xray_script_test(check_unicode_generated "generator" scripts/check_unicode_generated.py)
 xray_script_test(stdlib_embedded_generator_self_test "stdlib;generator" scripts/generate_stdlib_embedded.py
     ARGS --self-test --root ${CMAKE_SOURCE_DIR} ${XRAY_STDLIB_DEPENDENCY_ARGS} ${XRAY_STDLIB_SCRIPT_SOURCES})

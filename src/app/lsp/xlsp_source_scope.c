@@ -501,7 +501,7 @@ XR_FUNC void xlsp_source_scope_free(XlspSourceScope *scope) {
 XR_FUNC XlspSourceCorpus xlsp_source_scope_corpus(const XlspSourceScope *scope) {
     XR_DCHECK(scope && scope->program_count && scope->entry < scope->document_count, "a scope has a program with its file");
     return (XlspSourceCorpus){scope->documents, scope->known, scope->document_count, scope->programs, scope->program_count,
-        scope->entry};
+        scope->entry, NULL};
 }
 XR_FUNC XrXirStatus xlsp_source_scope_capture(const XlspSourceScopeOptions *options, XlspSourceScope **output) {
     if (!options || !options->context || !options->context->resources || !options->uri || !options->configuration ||

@@ -833,7 +833,7 @@ static bool source_query_reference(SourceContext *ctx, SourceNode *node, SourceN
     XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[reference];
     /* Variable leaves carry a start token but need no parser-owned end span. */
     *record = (XrXirSourceReference) {node && source_is_name(node) ? selection : source_query_range(ctx,node,NULL),
-        binding->declaration,target->declaration,access,NULL};
+        binding->declaration,target->declaration,access,NULL,false};
     return source_query_syntax_reference(ctx,selection);
 }
 static bool source_query_module_qualifier(SourceContext *ctx,SourceNode *node,SourceName *binding) {

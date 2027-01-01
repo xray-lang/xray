@@ -269,11 +269,13 @@ typedef struct Token {
 
 // Scanner state
 // All tokens and trivia borrow this exact arena; copies borrow the same owner.
-// Places of a text that holds mistakes: `end` lies behind a part to pass over,
-// or is `start` where so many `}` are missing.
+// A place of a text that holds mistakes: a part to pass over up to `end`, and
+// tokens to supply in front of it. So many `}` come first, and then what
+// `supplied` lists, if it is given: brackets, `A` for `=>` and `0` for `null`.
 typedef struct XrSourceGap {
     const char *start, *end;
     int braces;
+    const char *supplied;
 } XrSourceGap;
 typedef struct XrSourceGaps {
     XrSourceGap *rows;
@@ -307,8 +309,8 @@ typedef struct Scanner {
     // Only for a text that may hold mistakes; NULL in every ordinary compilation.
     // A block comment without an end then covers one line.
     const XrSourceGaps *gaps;
-    const char *braced_at;         // where the last missing `}` was supplied,
-    int braced;                    // and how many were there
+    const char *supplied_at;       // where the last missing token was supplied,
+    int supplied;                  // and how many were there
 } Scanner;
 
 // Scanner functions

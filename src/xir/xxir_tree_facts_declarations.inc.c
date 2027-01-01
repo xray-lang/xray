@@ -28,21 +28,14 @@ static bool facts_declares(const SourceFacts *f, const XrHirDefinition *row) {
         !(row->kind == XR_HIR_DEF_IMPORT && row->flags & XR_HIR_DEF_FORWARD) &&
         !(row->kind >= XR_HIR_DEF_BUILTIN_FUNCTION && row->kind <= XR_HIR_DEF_BUILTIN_NAMESPACE);
 }
-static uint32_t facts_intrinsic(SourceFacts *f, XrHirDefId definition) {
-    const XrHirTextId name = facts_def(f, definition)->name;
-    const XrCoreIntrinsicDesc *known = xr_core_intrinsic_by_source_name(facts_text(f, name), facts_text_length(f, name));
-    return known ? facts_declare(f, (FactOrigin){.intrinsic = known}) : 0;
-}
 static uint32_t facts_builtin(SourceFacts *f, FactOrigin wanted);
 static uint32_t facts_declaration(SourceFacts *f, XrHirDefId definition) {
     if (!definition || !facts_ok(f) || f->ids[definition]) return definition ? f->ids[definition] : 0;
     const XrHirDefinition *row = facts_def(f, definition);
-    if (row->kind == XR_HIR_DEF_BUILTIN_FUNCTION && row->module == UINT32_MAX)
-        return f->ids[definition] = facts_intrinsic(f, definition);
-    const XrNativeTypeDeclaration *type = row->kind == XR_HIR_DEF_BUILTIN_TYPE && row->module == UINT32_MAX ?
+    const XrNativeTypeDeclaration *type = row->kind == XR_HIR_DEF_BUILTIN_TYPE && row->module == UINT32_MAX && !row->parent ?
         xr_native_declaration_by_name(facts_text(f, row->name)) : NULL;
     if (type) return f->ids[definition] = facts_builtin(f, (FactOrigin){.type = type});
-    if (!facts_declares(f, row)) return 0;
+    if (!facts_is_language(row) && !facts_declares(f, row)) return 0;
     return f->ids[definition] = facts_declare(f, (FactOrigin){.definition = definition});
 }
 static void facts_declare_all(SourceFacts *f) {
@@ -80,20 +73,20 @@ static XrXirSourceType facts_scalar(const char *name) {
         if (!strcmp(xr_xir_type_scalar_name(types[i]), name)) return (XrXirSourceType){.type = types[i], .known = true};
     return (XrXirSourceType){0};
 }
+/* `type Map<K, V>` */
+static const char *facts_type_text(SourceFacts *f, const XrNativeTypeDeclaration *type) {
+    char shown[128];
+    int length = snprintf(shown, sizeof(shown), "type %s", type->name);
+    for (uint32_t i = 0; i < type->parameter_count && length < (int)sizeof(shown); ++i)
+        length += snprintf(shown + length, sizeof(shown) - (size_t)length, "%s%s%s", i ? ", " : "<", type->parameter_names[i],
+            i + 1 == type->parameter_count ? ">" : "");
+    XR_DCHECK(length < (int)sizeof(shown), "the table of native types has short names");
+    return facts_copy_text(f, shown);
+}
 static void facts_fill_builtin(SourceFacts *f, uint32_t id, FactOrigin origin) {
     XrXirSourceDeclaration row = {.id = id, .name = origin.type ? origin.type->name : NULL};
     XrXirSourceDeclarationSyntax fact = {.role = XR_XIR_SOURCE_SYNTAX_NAME};
-    if (origin.intrinsic) {
-        row.kind = XR_XIR_SOURCE_INTRINSIC;
-        row.name = origin.intrinsic->source_name;
-        row.native_identity = origin.intrinsic->id;
-        row.range.module = facts_extra_module(f, (XrXirSourceQueryModule){.identity = "xray-core:prelude"});
-        row.exported = true;
-        row.parameter_names = xr_core_intrinsic_parameter_names(origin.intrinsic->id, &row.parameter_count);
-        row.parameters = facts_take(f, row.parameter_count, sizeof(XrXirSourceType));
-        row.parameter_modes = facts_take(f, row.parameter_count, sizeof(uint32_t));
-        fact.role = XR_XIR_SOURCE_SYNTAX_NONE;
-    } else if (origin.aspect) {
+    if (origin.aspect) {
         row.kind = XR_XIR_SOURCE_INTRINSIC;
         row.name = origin.aspect;
         row.parent = facts_declaration(f, origin.definition);
@@ -127,6 +120,7 @@ static void facts_fill_builtin(SourceFacts *f, uint32_t id, FactOrigin origin) {
             fact.flags = member->is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0;
         } else {
             row.type = facts_scalar(origin.type->name);
+            row.signature = facts_type_text(f, origin.type);
             row.generic_parameter_count = fact.type_parameter_count = origin.type->parameter_count;
             fact.type_parameters = origin.type->parameter_names;
             row.generic_constraints = facts_take(f, row.generic_parameter_count, sizeof(*row.generic_constraints));
@@ -280,7 +274,8 @@ static void facts_fill_definition(SourceFacts *f, uint32_t id, XrHirDefId defini
 static void facts_fill_declarations(SourceFacts *f) {
     for (uint32_t id = 1; id <= f->origins.count && facts_ok(f); ++id) {
         const FactOrigin origin = *FACT_AT(f, origins, FactOrigin, id);
-        if (origin.definition && !origin.aspect) facts_fill_definition(f, id, origin.definition);
+        if (facts_is_language(facts_def(f, origin.definition))) facts_fill_language(f, id, origin.definition);
+        else if (origin.definition && !origin.aspect) facts_fill_definition(f, id, origin.definition);
         else facts_fill_builtin(f, id, origin);
     }
 }

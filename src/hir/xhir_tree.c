@@ -33,6 +33,7 @@ static const uint32_t row_sizes[XR_HIR_TABLE_COUNT] = {
     [XR_HIR_TABLE_BYTES] = 1,
     [XR_HIR_TABLE_SYNTAX_NODES] = sizeof(XrHirId),
     [XR_HIR_TABLE_UNRESOLVED] = sizeof(XrHirUnresolved),
+    [XR_HIR_TABLE_OFFERS] = sizeof(XrHirOffer),
     [XR_HIR_TABLE_POOL] = sizeof(XrXirTypeNode),
     [XR_HIR_TABLE_NOMINALS] = sizeof(XrXirNominalDeclaration),
     [XR_HIR_TABLE_NOMINAL_DEFINITIONS] = sizeof(XrHirDefId)
@@ -191,6 +192,19 @@ XR_FUNC XrHirDefId xr_hir_tree_find(const XrHirTree *tree, XrHirDefId owner, con
     if (!tree->text_index_capacity || length >= UINT32_MAX)
         return 0;
     return xr_hir_tree_name_find(tree, owner, tree->text_index[text_slot(tree, name, length)]);
+}
+
+XR_FUNC void xr_hir_tree_offer(XrHirTree *tree, XrHirOffer offer) {
+    const XrHirTable *table = &tree->tables[XR_HIR_TABLE_OFFERS];
+    const XrHirOffer *rows = table->rows;
+    if (!offer.name || offer.name == tree->wanted)
+        return;
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (rows[i].name == offer.name)
+            return;
+    XrHirOffer *row = xr_hir_tree_append(tree, XR_HIR_TABLE_OFFERS, 1);
+    if (row)
+        *row = offer;
 }
 
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition) {

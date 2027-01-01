@@ -100,7 +100,7 @@ static bool source_query_type_uses(SourceContext *ctx) {
             if (!ok) break;
             const XrXirSourceAccess access = ctx->query.declarations[uses[u].target - 1].kind == XR_XIR_SOURCE_MODULE ?
                 XR_XIR_SOURCE_READ : XR_XIR_SOURCE_TYPE_USE;
-            *record = (XrXirSourceReference){range, uses[u].binding, uses[u].target, access, NULL};
+            *record = (XrXirSourceReference){range, uses[u].binding, uses[u].target, access, NULL, false};
             ok = source_query_syntax_reference(ctx, range);
         }
     }

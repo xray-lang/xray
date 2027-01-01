@@ -45,6 +45,7 @@ typedef struct HirBuilder {
     const XrHirTreeInput *input; /* of the tree; its modules grow */
     uint32_t module;
     XrHirDefId module_def, function, receiver;
+    XrHirDefId base; /* what the class around extends */
     uint32_t *pending; uint32_t pending_count, pending_capacity; /* children of open nodes */
     const AstNode **spine; uint32_t spine_count, spine_capacity;  /* left operands not yet built */
     HirShadow *shadows; uint32_t shadow_count, shadow_capacity;
@@ -342,7 +343,19 @@ static XrHirDefId find_in(HirBuilder *b, XrHirDefId owner, XrHirTextId name, boo
     return found ? found : alias;
 }
 
+/* Whether somebody asks what can stand for the name. The first place counts. */
+static bool is_wanted(const HirBuilder *b, XrHirTextId name) {
+    return name && name == b->tree->wanted && !row_count(b, XR_HIR_TABLE_OFFERS);
+}
+static void offer_names(HirBuilder *b, bool type);
+static void offer_exports(HirBuilder *b, XrHirDefId module, bool type);
+static void offer_space(HirBuilder *b, XrHirDefId space);
+static void offer_fields(HirBuilder *b, XrHirDefId owner, uint32_t first, int count);
+static void offer_one(HirBuilder *b, XrHirTextId name, XrHirDefId definition, bool type, XrHirOfferPlace place);
+
 static XrHirDefId find_export(HirBuilder *b, XrHirDefId module, XrHirTextId name, bool type) {
+    if (is_wanted(b, name))
+        offer_exports(b, module, type);
     XrHirDefId found = find_in(b, module, name, type);
     return def_at(b, found)->flags & XR_HIR_DEF_EXPORTED ? found : 0;
 }
@@ -383,6 +396,8 @@ static XrHirDefId find_ambient(HirBuilder *b, XrHirTextId name, bool type) {
 
 /* A member of a namespace the language has. */
 static XrHirDefId find_in_space(HirBuilder *b, XrHirDefId space, XrHirTextId name) {
+    if (is_wanted(b, name))
+        offer_space(b, space);
     (void)xr_hir_tree_library(b->tree, b->module, space, name, true);
     return xr_hir_tree_name_find(b->tree, space, name);
 }
@@ -398,6 +413,8 @@ static bool is_ambient_class(HirBuilder *b, XrHirDefId definition) {
 
 /* Locals, then the module, then what every program can use. */
 static XrHirDefId find_name(HirBuilder *b, XrHirTextId name, bool type) {
+    if (is_wanted(b, name))
+        offer_names(b, type);
     XrHirDefId found = find_local(b, name, type);
     if (!found)
         found = find_in(b, b->module_def, name, type);
@@ -414,6 +431,8 @@ static void find_members(HirBuilder *b, XrHirDefId owner, uint32_t first, int co
     for (int i = 0; i < count && healthy(b); ++i) {
         XrHirMemberName *row = &rows[first - 1 + (uint32_t)i];
         row->target = xr_hir_tree_name_find(b->tree, owner, row->name);
+        if (is_wanted(b, row->name))
+            offer_fields(b, owner, first, count);
     }
 }
 
@@ -452,6 +471,7 @@ static void refer(HirBuilder *b, XrHirId node, const char *name, XrHirSpan at) {
 #include "xhir_tree_expression.inc.c"
 #include "xhir_tree_statement.inc.c"
 #include "xhir_tree_items.inc.c"
+#include "xhir_tree_offers.inc.c"
 
 static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->pending);
@@ -542,6 +562,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     VIEW(bytes, byte_count, XR_HIR_TABLE_BYTES);
     VIEW(syntax_nodes, syntax_node_count, XR_HIR_TABLE_SYNTAX_NODES);
     VIEW(unresolved, unresolved_count, XR_HIR_TABLE_UNRESOLVED);
+    VIEW(offers, offer_count, XR_HIR_TABLE_OFFERS);
 #undef VIEW
     view->spans = tables[XR_HIR_TABLE_SPANS].rows;
     memcpy(view->library, tree->library, sizeof(view->library));
@@ -565,6 +586,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
     tree->resources = input->resources;
     tree->input = *input;
     HirBuilder builder = {.tree = tree, .input = &tree->input};
+    tree->wanted = text_of(&builder, input->wanted);
     declare_builtins(&builder);
     receive_modules(&builder);
     builder_free(&builder);

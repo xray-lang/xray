@@ -26,7 +26,8 @@ static inline bool xlsp_source_path_equal(const char *a,const char *b) {
     }
 }
 /* Reads the program that starts at documents[entry]. The snapshot owns what it
- * keeps and survives the session and the documents. Failure preserves output. */
+ * keeps and survives the session and the documents. A name to complete, or NULL,
+ * stands once in the texts. Failure preserves output. */
 XR_FUNC XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *,
-    const XlspSourceAdmittedDocument *,size_t,size_t,XlspSourceSnapshot **);
+    const XlspSourceAdmittedDocument *,size_t,size_t,const char *wanted,XlspSourceSnapshot **);
 #endif

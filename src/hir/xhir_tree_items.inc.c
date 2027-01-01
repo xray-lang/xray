@@ -720,6 +720,7 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         const ClassDeclNode *decl = &syntax->as.class_decl;
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.base = base_type(b, decl, syntax);
+        b->base = signature.base ? type_at(b, signature.base)->target : 0;
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
         signature.alignment = decl->explicit_align;
         type_attributes(b, definition, decl->attributes, decl->attr_count, &signature);
@@ -727,6 +728,7 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         signature.leading = b->pending_count - mark;
         build_members(b, &at, decl->methods, decl->method_count, &signature);
     }
+    b->base = 0;
     order_conditions(b, &signature);
     set_signature(b, definition, &signature);
     children_end(b, node, mark);
@@ -827,34 +829,35 @@ static void build_module(HirBuilder *b, uint32_t module) {
 typedef struct HirAmbient {
     XrHirDefKind kind;
     const char *owner, *name;
+    bool constraint; /* what a type parameter can ask for, and nothing else */
 } HirAmbient;
 
 static const HirAmbient ambient_names[] = {
-#define XR_BUILTIN_PRELUDE_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
-#define XR_BUILTIN_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
-#define XR_BUILTIN_IFACE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
-#define XR_BUILTIN_PREDICATE(name, arity, identity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
-#define XR_BUILTIN_PRELUDE_FUNCTION(name) {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, name},
+#define XR_BUILTIN_PRELUDE_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name, false},
+#define XR_BUILTIN_TYPE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name, false},
+#define XR_BUILTIN_IFACE(name, arity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name, true},
+#define XR_BUILTIN_PREDICATE(name, arity, identity) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name, true},
+#define XR_BUILTIN_PRELUDE_FUNCTION(name) {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, name, false},
 #include "../../stdlib/prelude/builtin_symbols.def"
-#define XR_EXACT_SCALAR(id, name, native) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name},
+#define XR_EXACT_SCALAR(id, name, native) {XR_HIR_DEF_BUILTIN_TYPE, NULL, name, false},
 #include "../shared/xr_exact_scalar_registry.def"
 #undef XR_EXACT_SCALAR
-    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "bool"}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "rune"},
-    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "string"}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Channel"},
-    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "MutSlice"}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Never"},
-    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Sendable"},
-    {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "typeName"}, {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "produce"},
-    {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "merge"},
-    {XR_HIR_DEF_BUILTIN_NAMESPACE, NULL, "JSON"},
-    {XR_HIR_DEF_BUILTIN_TYPE, "JSON", "PathError"},
-#define XR_BUILTIN_NAMESPACE_TYPE(owner, name, arity) {XR_HIR_DEF_BUILTIN_TYPE, owner, name},
+    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "bool", false}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "rune", false},
+    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "string", false}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Channel", false},
+    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "MutSlice", false}, {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Never", false},
+    {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Sendable", true},
+    {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "typeName", false}, {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "produce", false},
+    {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "merge", false},
+    {XR_HIR_DEF_BUILTIN_NAMESPACE, NULL, "JSON", false},
+    {XR_HIR_DEF_BUILTIN_TYPE, "JSON", "PathError", false},
+#define XR_BUILTIN_NAMESPACE_TYPE(owner, name, arity) {XR_HIR_DEF_BUILTIN_TYPE, owner, name, false},
 #include "../../stdlib/prelude/builtin_symbols.def"
 };
 
 /* Exports the compiler supplies for a library module that does not write them. */
 static const HirAmbient library_exports[] = {
-    {XR_HIR_DEF_BUILTIN_TYPE, "sys", "Thread"},
-    {XR_HIR_DEF_NATIVE, "mem", "withSliceMut"},
+    {XR_HIR_DEF_BUILTIN_TYPE, "sys", "Thread", false},
+    {XR_HIR_DEF_NATIVE, "mem", "withSliceMut", false},
 };
 
 #define AMBIENT_COUNT(rows) (sizeof(rows) / sizeof(*(rows)))

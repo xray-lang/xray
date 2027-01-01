@@ -99,7 +99,7 @@ XR_FUNC XrXirStatus xlsp_source_workspace_compile(XlspSourceWorkspace *w,size_t 
     XrXirStatus status=xir_compile_resource_status(xr_compile_session_poll(w->session));
     if(status!=XR_XIR_OK)return status;
     const XrXirSourceRequest request=workspace_request(w,entry);
-    return xlsp_source_snapshot_build(&request,w->entries,w->count,entry,output);
+    return xlsp_source_snapshot_build(&request,w->entries,w->count,entry,w->wanted,output);
 }
 XR_FUNC XrXirStatus xlsp_source_workspace_check(XlspSourceWorkspace *w,size_t entry,XrXirSourceResult *output,
     XrXirSourceFailure *failure) {
@@ -111,7 +111,7 @@ XR_FUNC XrXirStatus xlsp_source_workspace_check(XlspSourceWorkspace *w,size_t en
     if(status!=XR_XIR_OK)return status;
     for(size_t i=0;i<w->count;++i)texts[i]=*w->entries[i].binding;
     const XrXirSourceRequest request=workspace_request(w,entry);
-    const XrXirSourceCorpusRequest corpus={&request,texts,w->count,w->entries[entry].native_package};
+    const XrXirSourceCorpusRequest corpus={&request,texts,w->count,w->entries[entry].native_package,NULL};
     status=xr_xir_compile_source_check_corpus(&corpus,output,NULL,failure);
     xr_compile_resources_free(texts);
     return status;
@@ -144,6 +144,7 @@ XR_FUNC XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *conte
     XlspSourceWorkspace *w=NULL;
     XrXirStatus status=xlsp_source_workspace_begin(context,corpus->count,control,&w,stage);
     if(status!=XR_XIR_OK)return status;
+    w->wanted=corpus->wanted;
     *stage=XLSP_WORKSPACE_PROJECT;
     status=workspace_admit_shared(w,corpus);
     for(size_t i=0;i<corpus->program_count&&status==XR_XIR_OK;++i)

@@ -30,6 +30,7 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_buffer.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_call_hierarchy.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_check.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_completion.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_config.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_file.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_file_uri.c

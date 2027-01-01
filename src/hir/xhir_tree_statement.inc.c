@@ -135,6 +135,8 @@ static XrHirId build_pattern_atom(HirBuilder *b, const AstNode *syntax) {
         map_syntax(b, value, node);
         set_span(b, node, span_of(value));
         const char *name = value->as.variable.name;
+        if (is_wanted(b, text_of(b, name)))
+            offer_names(b, true); /* a path to a variant can start here */
         return bind_pattern(b, node, name, value, name_span(value->line, value->column, name));
     }
     bool path = value && value->type == AST_MEMBER_ACCESS;

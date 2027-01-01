@@ -24,6 +24,7 @@ typedef struct XlspSourceCorpus {
     const size_t *programs;     // Indices of documents
     size_t program_count;
     size_t entry;               // The file in question
+    const char *wanted;         // A name to complete, which the texts have once; or NULL
 } XlspSourceCorpus;
 /* Whether one of the programs starts at this document. */
 static inline bool xlsp_source_corpus_starts(const XlspSourceCorpus *corpus, size_t document) {

@@ -49,6 +49,7 @@ static const unsigned query_fields[] = {
     [XLSP_QUERY_FORMATTING] = PARAM_DOCUMENT | PARAM_OPTIONS,
     [XLSP_QUERY_ON_TYPE] = PARAM_PLACE | PARAM_OPTIONS | PARAM_TRIGGER,
     [XLSP_QUERY_WORKSPACE_SYMBOLS] = PARAM_SEARCH,
+    [XLSP_QUERY_COMPLETION] = PARAM_PLACE,
 };
 XR_STATIC_ASSERT(sizeof(query_fields) / sizeof(query_fields[0]) == XLSP_QUERY_COUNT, "every query needs its fields");
 

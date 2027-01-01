@@ -102,6 +102,7 @@ WORDS = set("""_ abstract after as break class catch comptime const copy else en
 # A mistake, written as a line of its own in front of a line of NAMES. All other names keep their meaning
 TYPE, CALL, LOOP, END, FIELD, ARM = ("type Rings = Array<Ring>\n", "print(chosen?.place.down, made.grow(1)",
     "    for (step in 0..parts.limit) { total += step }\n", "}\nfn code_of", "    links: Array<i64>? = null\n", "        Problem.Broken{code: reason} => reason\n")
+METHOD = '    title() -> string { return "ring" }\n'
 SLIPS = [
     *((TYPE, line) for line in ("fn half(", "fn half() {", "class Half {", "class Half extends", "var half: Array<", "export",
                                 "enum Half { One, ", "}", 'import { half } from "./nowhere"',
@@ -115,6 +116,54 @@ SLIPS = [
     *((FIELD, "    " + line) for line in ("half: ", "half", "half: Half", "half(", "half() -> i64 {", "half() -> i64 { return }",
                                           "half: i64 = (")),
     *((ARM, "        " + line) for line in ("Problem.Missing =>", "Problem.Half => 1,", "(", "Problem.Broken{code: ")),
+]
+
+# What can stand at the `|` of such a line: all of it where a member, a field or nothing is asked for
+RING, SCALAR, TEXT = "grow links place sides title", "abs checkedAdd max min toString wrappingMul", "bytes contains runes split toUpper trim"
+OFFERS = [
+    *((CALL, line, RING) for line in ("made.|", "made.gr|", "made.|grow(1)", "print(made.|)", "if (made.|", "chosen?.|", "rings[0].|",
+                                      'print("${made.|}")', "const half = [made.|]", "const half = made.grow(made.|")),
+    (CALL, "chosen?.place.|", "across down"), (CALL, "parts.|", "Point Problem Shape limit origin"),
+    (CALL, "const half: parts.|", "Point Problem Shape"), (CALL, "Level.|", "High Low"), (CALL, "Level.Low.|", "name ordinal toString"),
+    (CALL, "Label<i64>.|", "blank"), (CALL, "const half = parts.Point{|", "across down"), (CALL, "const half = Problem.Broken{|}", "code"),
+    (CALL, "const half = parts.Point{across: 1, |}", "down"), (CALL, "match (Level.Low) { Level.| }", "High Low"),
+    *((METHOD, line, RING + " half") for line in ("    half() -> i64 { return this.| }", "    half() -> i64 { this.|")),
+    (METHOD, "    half() -> i64 { return super.| }", "grow sides"), (ARM, "        Problem.|", "Broken Missing"),
+    (ARM, "        Problem.Broken{|} => 1,", "code"), (TYPE, "fn half<N: Named>(a: N) { a.| }", "title"),
+    (TYPE, "class Half extends parts.| {}", "Point Problem Shape"), (TYPE, 'import { | } from "./lib/parts"', "Point Problem Shape limit origin"),
+    (TYPE, "@|", "after_all after_each before_all before_each deprecated entry inline noinline strict test"),
+    (TYPE, "@derive(|)", "Clone Eq Hash Inspect JSON Ord"), (TYPE, 'import { half } | "./lib/parts"', "from"),
+    *((CALL, line, "") for line in ("1|", '"made.|"', "// made.|", "const |", "var half|: i64 = 1", "const half = fn(|")),
+    *((TYPE, line, "") for line in ("fn half(|", "fn half(|a: i64) {}", "class | {}", "struct Half<|", 'import "./lib/|"', "import |")),
+]
+# Some of it, and some words that cannot stand there, where a name of the scope is asked for
+VALUES, TYPES_ONLY = "made rings Ring Level sum origin parts Problem print len Array JSON match fn", "Named Copyable Hashable"
+STATEMENTS = VALUES + " const var for if while try defer return"
+SCOPES = [
+    *((CALL, line, VALUES, TYPES_ONLY + " const class return grow total") for line in (
+        "print(|", "const half = |", "made.grow(|)", "if (|) {}", "for (half in |", "go |", "rings[|]", "parts.Point{across: |")),
+    (CALL, 'print("${1 + |}")', "made rings len", "Named total"),
+    (CALL, "|", STATEMENTS + " import class enum export", "Named this super grow total init private"),
+    (CALL, "await |", VALUES + " all any anySuccess", "after Named"), (CALL, "for (half |", "in", "made from of"),
+    (CALL, "made.grow(1).|", SCALAR, "grow split"), (CALL, "made.title().|", TEXT, "title abs"), (CALL, '"half".|', TEXT, "abs"),
+    (CALL, "JSON.|", "Value ParseError parse stringify kindOf", "jsonParse made"), (CALL, "chosen?.links?.|", "push map capacity", "jsonParse"),
+    (CALL, "const half = made |", "as is", "made print"),
+    *((CALL, line, "Ring Named Level Rings parts Problem Array i64 string JSON fn", "made sum print len const match") for line in (
+        "const half: |", "var half: Array<|", "const half: Ring | |", "chosen = made as |")),
+    *((LOOP, line, STATEMENTS + " total numbers", "step item at each thing this class import half") for line in (
+        "    |", "    if (total > 1) { | }", "    if (total > 1) { total = 2 } else { |")),
+    (LOOP, "    for (half in numbers) { | }", STATEMENTS + " half break continue", "step item this"),
+    (END, "    |", STATEMENTS + " total numbers", "step item at each"), (METHOD, "    half(depth: i64) { | }", STATEMENTS + " this super depth", "grow links"),
+    (FIELD, "    |", "init static private protected operator", "made const fn class return links"), (FIELD, "    half: |", "Ring i64 Named", "made links"),
+    (ARM, "        |", "Problem Level is null", "return var reason"), (TYPE, "fn half<T>(a: |) {}", "T Ring i64 ref move", "made"),
+    (TYPE, "if (limit > 1) { print(1) }\n|", "else var fn class made", "catch grow"), (TYPE, "if (true) { print(1) } else |", "if", "made"),
+    (TYPE, "fn half() {\n    try { print(1) }\n    |\n}", "catch", "var return"),
+    (TYPE, "fn half() {\n    var bad = = 1\n    |\n}", STATEMENTS, "catch else"),
+    (TYPE, "fn half() {\n    var bad = = 1\n    var good = 1\n    return |\n}", VALUES + " good", "return var"),
+    (TYPE, "fn main() { | }", "main made return", "grow"), (TYPE, "fn half<T: |>(a: T) {}", "Copyable Hashable Named", "made"), (TYPE, "fn half() |{}", "throws where", "made i64 return"),
+    (TYPE, "class Half extends | {}", "Ring parts", "made fn"), (TYPE, "class Half implements | {}", "Named", "made"),
+    (TYPE, "export |", "fn const class struct enum interface type open", "made Ring return if"),
+    (TYPE, "enum Half { One, | }", "static init", "made const private"), (TYPE, "struct Half { a: i64; | }", "private static", "made const"),
 ]
 
 # A line with a comment declares or calls something, and the comment is what the editor shows for its name
@@ -140,6 +189,7 @@ print(list.map(fn(x) -> i64 { return x }))  // fn map(callback: fn(T) -> U) -> A
 print(list.find(fn(x) -> bool { return x > 1 }))  // fn find(callback: fn(T) -> bool) -> T?
 print("a,b".split(","))  // fn split(by: string, limit: i64?) -> Array<string>
 print(list.contains(1))  // fn contains(value: T) -> bool
+print(JSON.kindOf(try! JSON.parseValue("1")))  // fn kindOf(value: JSON.Value) -> string
 '''
 # Each program with its mistakes: the text where one begins, what of it the mistake covers as far as the
 # checker says it, and how its message begins. The names become files, so none may be a device of

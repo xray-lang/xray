@@ -9,6 +9,7 @@
 #include "xlsp_query.h"
 #include "xlsp_source_bindings.h"
 #include "xlsp_source_call_hierarchy.h"
+#include "xlsp_source_completion.h"
 #include "xlsp_source_config.h"
 #include "xlsp_source_format.h"
 #include "xlsp_source_lenses.h"
@@ -275,7 +276,8 @@ static XrXirStatus query_refuse(QueryRun *run, XrXirStatus status, const char *p
  * why. Whoever looks for users of a name must learn that the search failed. */
 static bool query_may_be_silent(XlspQueryKind kind) {
     return kind == XLSP_QUERY_DEFINITION || kind == XLSP_QUERY_HIGHLIGHTS || kind == XLSP_QUERY_HOVER ||
-        kind == XLSP_QUERY_SIGNATURE || kind == XLSP_QUERY_CODE_LENS || kind == XLSP_QUERY_DOCUMENT_LINKS;
+        kind == XLSP_QUERY_SIGNATURE || kind == XLSP_QUERY_CODE_LENS || kind == XLSP_QUERY_DOCUMENT_LINKS ||
+        kind == XLSP_QUERY_COMPLETION;
 }
 static XrXirStatus query_nothing(QueryRun *run) {
     run->result.json = xjson_new_null();
@@ -330,6 +332,12 @@ static XrXirStatus query_programs(QueryRun *run, const XlspSourceCorpus *corpus)
     status = run->query->kind > XLSP_QUERY_SIGNATURE ? query_tokens(run, workspace) : query_navigate(run, workspace);
     xlsp_source_workspace_free(workspace);
     return status;
+}
+static XrXirStatus query_completion(QueryRun *run, const XlspSourceCorpus *corpus) {
+    const XlspSourceCompletionRequest request = {&run->query->context, corpus, run->query->params.position, run->control};
+    XlspWorkspaceStage stage = XLSP_WORKSPACE_READY;
+    XrXirStatus status = xlsp_source_completion_json(&request, &run->result.json, &stage);
+    return status == XR_XIR_OK ? status : query_unread(run, status, xlsp_workspace_stage_text(stage));
 }
 static XrXirStatus query_hierarchy(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings) {
     const XlspQuery *query = run->query;
@@ -488,7 +496,7 @@ static XrXirStatus query_open_texts(QueryRun *run) {
     size_t entry = run->query->entry;
     XlspSourceCorpus corpus = {.documents = run->documents, .count = run->count, .programs = &entry, .program_count = 1,
         .entry = entry};
-    return query_programs(run, &corpus);
+    return run->query->kind == XLSP_QUERY_COMPLETION ? query_completion(run, &corpus) : query_programs(run, &corpus);
 }
 static XrXirStatus query_answer(QueryRun *run) {
     switch (query_reach(run->query->kind)) {

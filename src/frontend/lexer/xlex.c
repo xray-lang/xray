@@ -986,20 +986,33 @@ static Token rune_literal(Scanner *scanner) {
 
 // Backtick template strings are deprecated — use "" or '' with ${} instead
 
+/* The token that a gap has in this place, or TK_EOF behind the last one. */
+static XrTokenType gap_supplies(const XrSourceGap *gap, int at) {
+    if (at < gap->braces) return TK_RBRACE;
+    if (!gap->supplied || (size_t) (at -= gap->braces) >= strlen(gap->supplied)) return TK_EOF;
+    switch (gap->supplied[at]) {
+        case 'A': return TK_FAT_ARROW;
+        case '0': return TK_NULL;
+        case '=': return TK_ASSIGN;
+        case '>': return TK_GT;
+        default: return (XrTokenType) gap->supplied[at]; /* a bracket */
+    }
+}
 /* Whether the scanner had to move on: over a part that is left out, or behind a
- * `}` that it supplied, which BRACE then holds. */
-static bool scanner_pass_gap(Scanner *scanner, Token *brace) {
+ * token that it supplied, which SUPPLIED then holds. */
+static bool scanner_pass_gap(Scanner *scanner, Token *supplied) {
     for (int i = scanner->gaps->first; i < scanner->gaps->count; ++i) {
         const XrSourceGap *gap = &scanner->gaps->rows[i];
         if (gap->start != scanner->start) continue;
-        if (gap->end == gap->start) {
-            if (scanner->braced_at != gap->start) scanner->braced = 0;
-            scanner->braced_at = gap->start;
-            if (scanner->braced == gap->braces) continue;
-            ++scanner->braced;
-            *brace = make_token(scanner, TK_RBRACE);
+        if (scanner->supplied_at != gap->start) scanner->supplied = 0;
+        scanner->supplied_at = gap->start;
+        const XrTokenType type = gap_supplies(gap, scanner->supplied);
+        if (type != TK_EOF) {
+            ++scanner->supplied;
+            *supplied = make_token(scanner, type);
             return true;
         }
+        if (gap->end == gap->start) continue;
         while (scanner->current < gap->end && scanner_healthy(scanner)) {
             if (advance(scanner) != '\n') continue;
             ++scanner->line;
@@ -1008,6 +1021,20 @@ static bool scanner_pass_gap(Scanner *scanner, Token *brace) {
         return true;
     }
     return false;
+}
+
+/* Goes to the next token of a text with gaps. One that a gap supplies is the
+ * result; it can follow the token before it without a space. */
+static Token scanner_pass_gaps(Scanner *scanner) {
+    Token supplied = {.type = TK_EOF};
+    while (scanner_healthy(scanner) && supplied.type == TK_EOF) {
+        scanner_begin_token(scanner);
+        if (scanner_pass_gap(scanner, &supplied)) continue;
+        scanner->had_leading_space = skip_whitespace(scanner);
+        scanner_begin_token(scanner);
+        if (!scanner_healthy(scanner) || !scanner_pass_gap(scanner, &supplied)) break;
+    }
+    return supplied;
 }
 
 // Scan next token
@@ -1019,14 +1046,13 @@ Token xr_scanner_scan(Scanner *scanner) {
         return error_token(scanner, msg);
     }
 
-    bool moved;
-    do {
+    if (scanner->gaps) {
+        const Token supplied = scanner_pass_gaps(scanner);
+        if (supplied.type != TK_EOF) return supplied;
+    } else {
         scanner->had_leading_space = skip_whitespace(scanner);
         scanner_begin_token(scanner);
-        Token brace = {.type = TK_EOF};
-        moved = scanner->gaps && scanner_healthy(scanner) && scanner_pass_gap(scanner, &brace);
-        if (brace.type == TK_RBRACE) return brace;
-    } while (moved);
+    }
 
     // Check for errors detected during whitespace/comment skipping
     if (scanner->pending_error) {

@@ -24,6 +24,7 @@ struct XlspSourceWorkspace {
     size_t count, capacity;
     XlspSourceSnapshot **snapshots;      // The programs that queries look at
     size_t compiled;
+    const char *wanted;                  // Borrowed during the build; the name to complete
 };
 
 /* The steps of a build, for a caller that goes on after a document failed.

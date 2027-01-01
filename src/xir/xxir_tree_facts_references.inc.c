@@ -44,6 +44,7 @@ typedef struct FactName {
     uint32_t declaration, target; /* zero for a target that is what the name means */
     XrXirSourceAccess access;
     const char *member;
+    bool of_object;
 } FactName;
 
 static uint32_t facts_refer(SourceFacts *f, FactName name) {
@@ -51,7 +52,8 @@ static uint32_t facts_refer(SourceFacts *f, FactName name) {
     XrXirSourceReference *row = facts_row(f, &f->references, sizeof(*row));
     if (!row) return 0;
     *row = (XrXirSourceReference){.range = name.range, .declaration = name.declaration,
-        .target = name.target ? name.target : name.declaration, .access = name.access, .member = name.member};
+        .target = name.target ? name.target : name.declaration, .access = name.access, .member = name.member,
+        .of_object = name.of_object};
     return f->references.count;
 }
 static void facts_mark(SourceFacts *f, XrXirSourceRange range, uint32_t declaration, XrXirSourceMarkerRole role) {
@@ -191,16 +193,18 @@ static void facts_this_reference(SourceFacts *f, uint32_t module, XrHirId node) 
     }
 }
 /* What every enum value has without a declaration, or NULL. */
+static const char *facts_aspect_name(const char *name) {
+    static const char *const aspects[] = {"name", "ordinal", "toString"};
+    for (size_t i = 0; i < XR_COUNTOF(aspects); ++i)
+        if (!strcmp(name, aspects[i])) return aspects[i];
+    return NULL;
+}
 static const char *facts_aspect(const SourceFacts *f, XrHirId field, const XrHirMemberName *member, XrHirDefId *owner) {
     const XrHirTypeId type = facts_node(f, facts_child(f, field, 0))->type;
     const XrXirTypeNode *node = type ? xr_xir_type_node(f->view->pool, xr_hir_type_of(type)) : NULL;
     *owner = node && node->kind == XR_XIR_TYPE_NOMINAL ? f->view->nominals[node->nominal.declaration] : 0;
     if (facts_def(f, *owner)->kind != XR_HIR_DEF_ENUM) return NULL;
-    const char *name = facts_text(f, member->name);
-    static const char *const aspects[] = {"name", "ordinal", "toString"};
-    for (size_t i = 0; i < XR_COUNTOF(aspects); ++i)
-        if (!strcmp(name, aspects[i])) return aspects[i];
-    return NULL;
+    return facts_aspect_name(facts_text(f, member->name));
 }
 /* `value.member` */
 static void facts_field_reference(SourceFacts *f, uint32_t module, XrHirId node) {
@@ -215,6 +219,8 @@ static void facts_field_reference(SourceFacts *f, uint32_t module, XrHirId node)
         name.access = facts_access(f, node, member->target, &name.target);
         /* A member of a built-in type can be a function with another name. */
         name.member = type || facts_def(f, member->target)->name != member->name ? facts_text(f, member->name) : NULL;
+        name.of_object = type && !(member->native && member->native <= type->member_count &&
+            type->members[member->native - 1].is_static);
     } else if (type && member->native && member->native <= type->member_count) {
         name.declaration = facts_builtin(f, (FactOrigin){.type = type, .member = &type->members[member->native - 1]});
         name.access = facts_call_of(f, node) ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ;
@@ -352,7 +358,8 @@ static uint32_t facts_type_reference(SourceFacts *f, uint32_t module, XrHirSynta
         facts_note_unresolved(f, range, dot ? dot + 1 : text);
         return 0;
     }
-    const XrHirDefId from = dot ? facts_import_named(f, module, text, (size_t)(dot - text)) : 0;
+    XrHirDefId from = dot ? facts_import_named(f, module, text, (size_t)(dot - text)) : 0;
+    if (dot && !from) from = facts_def(f, row->target)->parent; /* `JSON.Value` */
     if (from && row->line)
         (void)facts_refer(f, (FactName){.range = facts_name_at(module, row->line, row->column, (uint32_t)(dot - text)),
             .declaration = facts_declaration(f, from)});

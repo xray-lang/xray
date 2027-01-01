@@ -143,7 +143,7 @@ static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXir
         xr_source_authority_entry(authority), build->context, build->library.path, xr_source_authority_lockfile(authority),
         XR_XIR_PROGRAM, NULL, xr_xir_target_host()};
     build->overlays[build->shared] = *xr_source_authority_overlay(authority);
-    XrXirSourceCorpusRequest corpus = {&request, build->overlays, build->shared + 1, project ? project->native_plan : NULL};
+    XrXirSourceCorpusRequest corpus = {&request, build->overlays, build->shared + 1, project ? project->native_plan : NULL, NULL};
     return xr_xir_compile_source_query_corpus(&corpus, output, NULL);
 }
 static XrXirStatus bindings_match(BindingsBuild *build, XlspSourceBindings *owner, size_t program) {

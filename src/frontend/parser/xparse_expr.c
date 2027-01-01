@@ -982,6 +982,7 @@ AstNode *xr_parse_template_string(Parser *parser) {
                     parser->error_count += expr_parser.error_count;
                     parser->failed_line = expr_parser.failed_line;
                     parser->failed_column = expr_parser.failed_column;
+                    parser->failed_at = parser->current.start;
                 }
                 do {
                     xr_parser_error(parser, "invalid expression in template string");

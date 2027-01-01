@@ -22,7 +22,6 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import builtin_symbols  # noqa: E402  (repo-local helper, needs the path above)
 import gen_native_declarations  # noqa: E402
-from gen_stdlib_types import PURE_ENUM_PATTERN, call_conditions, infer_const_type  # noqa: E402
 from xray_lexer import lex, matching_pairs, split_payload_fields  # noqa: E402
 
 
@@ -33,6 +32,40 @@ ITEM_SORT_KEY = lambda item: (
     item.get("kind", ""),
 )
 API_ID_FIELDS = ("category", "namespace", "name", "kind")
+
+PURE_ENUM_PATTERN = re.compile(
+    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?:move\s+)?enum\s+'
+    r'([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*\{',
+    re.M,
+)
+THREAD_CONDITIONS = {
+    'main': 'Call on the main thread.',
+    'pinned': 'Call where the thread stays the same.',
+}
+
+
+def call_conditions(match):
+    """What the modifiers of a declared function ask of its callers."""
+    unsafe = ['Call inside unsafe { }.'] if match.group('unsafe') else []
+    return unsafe + ([THREAD_CONDITIONS[match.group('thread')]] if match.group('thread') else [])
+
+
+def infer_const_type(annotation, value):
+    if annotation:
+        return annotation.strip()
+    v = (value or "").strip()
+    if v.startswith('"'):
+        return "string"
+    if re.fullmatch(r'-?(?:0x[0-9A-Fa-f]+|\d+)', v):
+        return "i64"
+    if re.fullmatch(r'-?\d+\.\d+', v):
+        return "f64"
+    if v in ("true", "false"):
+        return "bool"
+    literal = re.fullmatch(r'([A-Z][A-Za-z0-9_]*)\{(?:[^{}]*\})?', v)
+    if literal:
+        return literal.group(1)
+    return "unknown"
 
 
 GLOBAL_SIGNATURES = {

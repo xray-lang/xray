@@ -145,7 +145,7 @@ XR_FUNC void xlsp_source_detail_set(XlspSourceDetail *output, const char *path, 
     output->text[xr_utf8_core_scan_strict((const uint8_t *)output->text, length).byte_offset] = '\0';
 }
 XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *request,
-    const XlspSourceAdmittedDocument *admitted, size_t count, size_t entry,
+    const XlspSourceAdmittedDocument *admitted, size_t count, size_t entry, const char *wanted,
     XlspSourceSnapshot **output) {
     if (!request || !request->context || !request->context->resources || !request->session ||
         !request->authority || request->authority->kind == XR_MODULE_IDENTITY_MEMORY ||
@@ -209,7 +209,7 @@ XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *request,
     }
     {
         XrXirSourceRequest selected = *request; selected.entry_path = s->texts[entry].path;
-        XrXirSourceCorpusRequest corpus={&selected,inputs,count,admitted[entry].native_package};
+        XrXirSourceCorpusRequest corpus={&selected,inputs,count,admitted[entry].native_package,wanted};
         status = xr_xir_compile_source_query_corpus(&corpus,&s->query,NULL);
         if (status != XR_XIR_OK) goto done;
         const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(s->query);
@@ -356,6 +356,7 @@ static const char *lsp_reference_name(const XrXirSourceView *view, const XrXirSo
 typedef struct LspSymbol {
     uint32_t declaration;
     const char *member;
+    bool of_object;
     bool named; /* in: what the name stands for instead of what it runs */
 } LspSymbol;
 static const LspSourceText *lsp_document(const XlspSourceSnapshot *s, const char *uri, size_t length) {
@@ -387,6 +388,7 @@ static XrXirStatus lsp_symbol_named(const XlspSourceSnapshot *s, const char *uri
             status=lsp_choose_symbol(view,symbol->named||!r->target?xlsp_source_named(view,r):r->target,id);
             if(status!=XR_XIR_OK)return status;
             symbol->member=r->member;
+            symbol->of_object=r->of_object;
         }
     }
     if(*id)return XR_XIR_OK;
@@ -585,6 +587,7 @@ XrXirStatus xlsp_source_snapshot_contains(const XlspSourceSnapshot *s,const char
 #include "xlsp_source_signature_query.inc.c"
 
 #include "xlsp_source_semantic_impl.h"
+#include "xlsp_source_offers.inc.c"
 #include "xlsp_source_type_identity.inc.c"
 #include "xlsp_source_inlay_query.inc.c"
 #include "xlsp_source_parameter_hints.inc.c"

@@ -583,6 +583,24 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_COUNT
 } XrHirLibrary;
 
+/* ---- What can stand for a name ----
+ * Somebody who writes the text has not finished this name. The rows are what it
+ * can become at its place, one for each name, and the nearest meaning of it. */
+typedef enum XrHirOfferPlace {
+    XR_HIR_OFFER_LOCAL,
+    XR_HIR_OFFER_MODULE,
+    XR_HIR_OFFER_LANGUAGE,
+    XR_HIR_OFFER_MEMBER, /* of a value, type, module or namespace, or a field to fill */
+} XrHirOfferPlace;
+
+typedef struct XrHirOffer {
+    XrHirTextId name;      /* the definition can have another one */
+    XrHirDefId definition; /* of an aspect, the enum that has it; zero for a built-in member */
+    uint32_t native_type, native; /* the built-in member, by its declared ids; zero without a declaration */
+    uint8_t place;         /* XrHirOfferPlace */
+    bool aspect;           /* what every value of an enum has */
+} XrHirOffer;
+
 typedef struct XrHirTreeView {
     const XrHirModule *modules; uint32_t module_count;
     const XrHirNode *nodes; const XrHirSpan *spans; uint32_t node_count;
@@ -604,6 +622,7 @@ typedef struct XrHirTreeView {
     const char *bytes; uint32_t byte_count;
     const XrHirId *syntax_nodes; uint32_t syntax_node_count;
     const XrHirUnresolved *unresolved; uint32_t unresolved_count;
+    const XrHirOffer *offers; uint32_t offer_count;
     const XrXirTypes *pool;     /* every constructed type an expression has */
     const XrHirDefId *nominals; /* definition of each nominal declaration of the pool */
     XrHirDefId library[XR_HIR_LIBRARY_COUNT]; /* zero while nothing needs the function */
@@ -703,6 +722,7 @@ typedef struct XrHirTreeInput {
     XrHirWriteFn write;     /* optional; asked for only when `library` is given */
     void *owner;            /* of these functions */
     bool describe; /* somebody reads the tree who wants the types of all that is written */
+    const char *wanted; /* the name that gets offers, or NULL */
 } XrHirTreeInput;
 
 typedef struct XrHirTree XrHirTree;

@@ -50,7 +50,7 @@ static bool import_token_end(Parser *parser, Token token, XrNameSpan *out) {
  *
  * What a specifier means is decided by its shape, not by whether it is quoted:
  *
- *     import math                 named module -- stdlib or .xrd native
+ *     import math                 named module of the standard library
  *     import "./util"             path, relative to the importing file
  *     import "owner/name"         package, resolved through xray.toml
  *

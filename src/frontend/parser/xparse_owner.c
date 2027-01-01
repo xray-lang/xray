@@ -142,8 +142,10 @@ static bool starts_top_level(const Token *token) {
  * whole has no such line, and then the first error is the only one. */
 static void parser_leave_failed(Parser *parser, const Parser *begin) {
     const int errors = parser->error_count, line = parser->failed_line;
+    const char *failed_at = parser->failed_at;
     *parser = *begin;
     parser->error_count = errors;
+    parser->failed_at = failed_at;
     parser->had_error = parser->panic_mode = 1;
     /* An error can lie in front of the statement. Leave its first token anyway,
      * or the same statement would be read again without end. */
@@ -230,7 +232,7 @@ typedef enum {
     PARSE_LEAVES_OUT  /* what holds a mistake is left out */
 } ParseForm;
 static XrParseStatus parse_owned(XrCompilerSession *session, const char *source, const char *file,
-    ParseForm form, const XrParseDiagnostics *diagnostics, AstNode **output) {
+    ParseForm form, const char *wanted, const XrParseDiagnostics *diagnostics, AstNode **output) {
     if (!session || !source || !output || *output ||
         (diagnostics && diagnostics->max_errors < 0)) return XR_PARSE_BAD_ARGUMENT;
     XrCompileState *state = xr_compile_session_compile_state(session);
@@ -256,7 +258,7 @@ static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
     if (diagnostics)
         xr_parser_set_error_callback(&parser, diagnostics->callback, diagnostics->user_data, diagnostics->max_errors);
     parser.one_error_each = true;
-    const bool ready = form != PARSE_LEAVES_OUT || xr_parser_recovery_open(&parser);
+    const bool ready = form != PARSE_LEAVES_OUT || xr_parser_recovery_open(&parser, wanted);
     AstNode *program = ready ? parse_body(&parser) : NULL;
     if (program && form == PARSE_KEEPS_TEXT && xr_parser_healthy(&parser)) {
         program->as.program.source = xr_arena_strndup(arena, source, (size_t) (parser.scanner.end - source));
@@ -284,27 +286,26 @@ failure:
 
 XrParseStatus xr_compile_parse_with_source(XrCompilerSession *session, const char *source,
                                    const char *file, AstNode **output) {
-    return parse_owned(session, source, file, PARSE_PLAIN, NULL, output);
+    return parse_owned(session, source, file, PARSE_PLAIN, NULL, NULL, output);
 }
 
 XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *session, const char *source,
     const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, PARSE_PLAIN, diagnostics, output);
+    return parse_owned(session, source, file, PARSE_PLAIN, NULL, diagnostics, output);
 }
 
-/* Without a consumer the parser prints what it finds. */
-static void ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message) {
+XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message) {
     (void) data; (void) line; (void) column; (void) end_line; (void) end_column; (void) message;
 }
 XR_FUNC XrParseStatus xr_compile_parse_unfinished(XrCompilerSession *session, const char *source,
-    const char *file, AstNode **output) {
-    static const XrParseDiagnostics ignored = {ignore_mistake, NULL, 0};
-    return parse_owned(session, source, file, PARSE_LEAVES_OUT, &ignored, output);
+    const char *file, const char *wanted, AstNode **output) {
+    static const XrParseDiagnostics ignored = {xr_parser_ignore_mistake, NULL, 0};
+    return parse_owned(session, source, file, PARSE_LEAVES_OUT, wanted, &ignored, output);
 }
 
 XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,
                                    const char *file, const XrParseDiagnostics *diagnostics, AstNode **output) {
-    return parse_owned(session, source, file, PARSE_KEEPS_TEXT, diagnostics, output);
+    return parse_owned(session, source, file, PARSE_KEEPS_TEXT, NULL, diagnostics, output);
 }
 
 XrParseStatus xr_compile_parse_recoverable(Parser *parser, AstNode **output) {

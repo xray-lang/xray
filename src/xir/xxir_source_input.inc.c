@@ -78,6 +78,7 @@ typedef struct SourceInput {
     bool supplied;
     bool call_observations;
     XrXirSourceSnapshot **facts;
+    const char *wanted; /* goes with the facts */
     bool validation_only;
     const XrNativePackagePlan *native_package;
     const XrXirWaitListener *waits;
@@ -186,6 +187,7 @@ static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceIn
         source_module_fail(&ctx, NULL, module_status, "module graph allocation failed"); goto done;
     }
     ctx.graph->unfinished = ctx.facts != NULL;
+    ctx.graph->wanted = ctx.facts ? input.wanted : NULL;
     if (supplied) {
         if (length == SIZE_MAX) {
             source_fail(&ctx, NULL, XR_XIR_BUDGET, "source text size exhausted"); goto done;
@@ -419,7 +421,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_query_corpus(const XrXirSourceCorpusRe
     XrXirSourceSnapshot **facts, XrXirSourceDiagnostic *diagnostic) {
     if (!request || !facts || *facts) return XR_XIR_BAD_STRUCTURE;
     XrXirSourceResult unused = {0};
-    const XrXirStatus status = source_check_once(request->entry, (SourceInput){.facts = facts,
+    const XrXirStatus status = source_check_once(request->entry, (SourceInput){.facts = facts, .wanted = request->wanted,
         .overlays = request->overlays, .overlay_count = request->overlay_count,
         .native_package = request->native_package}, NULL, &unused, diagnostic, NULL);
     xr_xir_compile_source_result_free(&unused);

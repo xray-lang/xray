@@ -14,6 +14,7 @@
 #include "xxir_source_query.h"
 #include "xxir_source_dependencies.h"
 #include "xxir_source_calls.h"
+#include "xxir_source_offers.h"
 #include "xxir_source_type_facts.h"
 #include "xxir_source_builtin.h"
 typedef struct SourceQueryMemory { struct SourceQueryMemory *next; } SourceQueryMemory;
@@ -27,6 +28,8 @@ struct XrXirSourceSnapshot {
     bool calls_ready;
     XrXirSourceTypeFacts type_facts;
     bool type_facts_ready;
+    XrXirSourceOffers offers;
+    bool offers_ready;
     XrXirSourceDependencies dependencies;
     bool dependencies_ready;
     XrXirSourceDebugView debug;

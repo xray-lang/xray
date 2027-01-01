@@ -14,6 +14,7 @@ typedef struct XrXirSourceCorpusRequest {
     const XrModuleOverlayInput *overlays;
     size_t overlay_count;
     const struct XrNativePackagePlan *native_package; /* Of the project of the entry, or NULL. */
+    const char *wanted; /* A query also says what this name of the entry can become; or NULL. */
 } XrXirSourceCorpusRequest;
 /* Checks one program over the texts that an editor holds, as source_check_overlay
  * does, and also records which function each call means. An ordinary check has

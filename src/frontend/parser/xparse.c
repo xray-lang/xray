@@ -565,6 +565,7 @@ static bool parser_admits_error(Parser *parser, const Token *token) {
     parser->error_count++;
     parser->failed_line = token->line;
     parser->failed_column = token->column;
+    parser->failed_at = parser->current.start;
     return true;
 }
 
@@ -1108,6 +1109,7 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
     PrefixParseFn prefix_rule = xr_get_rule(parser->previous.type)->prefix;
     if (!xr_parser_healthy(parser)) return NULL;
     if (prefix_rule == NULL) {
+        const char *refused = parser->previous.start;
         if (parser->previous.type == TK_AT) {
             do {
                 xr_parser_error_at_previous(
@@ -1123,6 +1125,7 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         }
+        if (parser->failed_at > refused) parser->failed_at = refused;
         return NULL;
     }
 

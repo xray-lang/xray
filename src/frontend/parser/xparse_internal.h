@@ -187,7 +187,7 @@ XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 XR_FUNC void xr_parser_begin_item(Parser *parser, const XrParserItem *holder, bool listed);
 XR_FUNC void xr_parser_end_items(Parser *parser, const XrParserItem *holder);
 /* For the loop over the top-level statements. */
-XR_FUNC bool xr_parser_recovery_open(Parser *parser);
+XR_FUNC bool xr_parser_recovery_open(Parser *parser, const char *wanted);
 XR_FUNC void xr_parser_begin_statement(Parser *parser);
 /* Mistakes of a text that is still being written, which an ordinary parse reads
  * in another way. */
@@ -197,6 +197,16 @@ XR_FUNC void xr_parser_note_taken_line(Parser *parser);
  * mistake out from now on. */
 XR_FUNC void xr_parser_read_again(Parser *parser, const Parser *begin);
 XR_FUNC void xr_parser_list_unread(Parser *parser, ProgramNode *program);
+/* Writes the part of the text in front of the name in question that decides what
+ * can stand there, and gives its length, SIZE_MAX when nothing was read there: the
+ * heads of the blocks around the name and the item that it is in. An item that is
+ * complete says nothing more, except that the one BEFORE can go on, as `if` with
+ * `else`. OUTPUT is NULL or has room for it. */
+XR_FUNC size_t xr_parser_wanted_front(const Parser *parser, bool before, char *output);
+/* Whether that name is in the text from START up to the current token. */
+XR_FUNC bool xr_parser_is_unfinished(const Parser *parser, const char *start);
+/* A consumer of messages that nobody reads. Without one the parser prints them. */
+XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message);
 
 /* ========== Error Helpers ========== */
 

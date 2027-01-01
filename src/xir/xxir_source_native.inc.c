@@ -19,7 +19,7 @@ static bool source_query_target_selected_reference(SourceContext *ctx, XrXirSour
     uint32_t declaration, XrXirSourceAccess access) {
     XrXirSourceReference *record = source_query_reference_slot(ctx);
     if (!record) return false;
-    *record = (XrXirSourceReference) {range, declaration, declaration, access, NULL};
+    *record = (XrXirSourceReference) {range, declaration, declaration, access, NULL, false};
     return source_query_syntax_reference(ctx, selection);
 }
 static bool source_query_target_reference(SourceContext *ctx, XrXirSourceRange range,

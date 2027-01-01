@@ -160,7 +160,7 @@ static bool source_tree_facts(SourceContext *ctx) {
 static bool source_tree_open(SourceContext *ctx) {
     XrHirTreeInput input = {.resources = ctx->compile.resources, .control = ctx->request,
         .import = source_tree_import, .library = source_tree_library, .write = source_tree_write, .owner = ctx,
-        .describe = ctx->facts != NULL};
+        .describe = ctx->facts != NULL, .wanted = ctx->graph->wanted};
     XrHirTree *built = NULL;
     SourceTree *tree = NULL;
     if (!source_tree_modules(ctx, &input.modules, &input.module_count)) return false;

@@ -141,6 +141,7 @@ struct Parser {
     XrParserItem item;
     const char *unclosed;            // The first place where a block lacks its `}`
     int failed_line, failed_column;  // that error, while its statement is parsed
+    const char *failed_at;           // the token that the parser could not take then
     int error_count;  // Number of errors collected
     int panic_count;  // Number of times that the parser met an error, reported or not
     int max_errors;   // Max errors before stopping (0 = unlimited)
@@ -264,9 +265,21 @@ XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *sessi
     const char *source_file, const XrParseDiagnostics *diagnostics, AstNode **output);
 /* For questions about a text that is still being written. Each statement, member
  * or arm with a mistake is left out, and the program says where; OK means no more
- * than that the rest was read. */
+ * than that the rest was read. WANTED is a name that the text has once, or NULL:
+ * as much is kept of a statement as the name needs to have its meaning. */
 XR_FUNC XrParseStatus xr_compile_parse_unfinished(XrCompilerSession *session, const char *source,
-    const char *source_file, AstNode **output);
+    const char *source_file, const char *wanted, AstNode **output);
+/* A word that the grammar may have a place for. Some are words only in front of
+ * others, and TAIL then shows such a text. */
+typedef struct XrParserWord {
+    const char *word, *tail;
+    bool names;     // an ordinary name with a meaning of its own, as `init` of a class
+    bool of_module; // begins a declaration that no function or type has
+} XrParserWord;
+/* Which of the words can stand where the text has the name WANTED. What the
+ * text has behind that place does not count. */
+XR_FUNC XrParseStatus xr_compile_parse_fitting(XrCompilerSession *session, const char *source,
+    const char *wanted, const XrParserWord *words, size_t count, bool *fits);
 /* For tools that write source again: the program keeps a copy of the text, and
  * the formatter takes the comments from it. */
 XR_FUNC XrParseStatus xr_compile_parse_with_trivia(XrCompilerSession *session, const char *source,

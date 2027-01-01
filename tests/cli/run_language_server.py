@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from language_client import CANCELLED, Editor, path_of, position, units
-from language_programs import NAMES, PARTS, PROGRAMS, SLIPS, TYPES, WORDS
+from language_programs import CALL, LOOP, NAMES, OFFERS, PARTS, PROGRAMS, SCOPES, SLIPS, TYPE, TYPES, WORDS
 
 ROOT = Path(__file__).resolve().parents[2]
 XRAY = Path()
@@ -118,8 +118,9 @@ class LanguageServer(unittest.TestCase):
             "documentSymbolProvider", "workspaceSymbolProvider", "signatureHelpProvider", "renameProvider",
             "semanticTokensProvider", "codeLensProvider", "documentLinkProvider", "foldingRangeProvider",
             "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider",
-            "documentFormattingProvider", "documentOnTypeFormattingProvider"})
-        for method in ("textDocument/completion", "textDocument/codeAction", "textDocument/inlayHint"):
+            "documentFormattingProvider", "documentOnTypeFormattingProvider", "completionProvider"})
+        self.assertEqual(offered["completionProvider"], {"triggerCharacters": ["."]})
+        for method in ("textDocument/codeAction", "textDocument/inlayHint"):
             self.assertEqual(editor.reply(method, **self.at(self.main, "twice(n)"))["error"]["code"], -32601, method)
         self.leave(editor)
 
@@ -311,6 +312,12 @@ class LanguageServer(unittest.TestCase):
             self.assertEqual(found and found["contents"]["value"], shown, line)
         help_ = editor.ask("textDocument/signatureHelp", **self.at(path, "list.map(fn", "fn"))
         self.assertEqual(help_["signatures"][0]["label"], "fn map(callback: fn(i64) -> i64) -> Array<i64>")
+        help_ = editor.ask("textDocument/signatureHelp", **self.at(path, "try! JSON", "JSON"))
+        self.assertEqual(help_["signatures"][0]["label"], "fn kindOf(value: JSON.Value) -> string")
+        for context, shown in (("Channel<i64>", "type Channel<T>"), ("Copyable> {", "interface Copyable"),
+                               ("print(list.map", "fn print(...values) -> ()"), ("JSON.kindOf", "namespace JSON")):
+            found = editor.ask("textDocument/hover", **self.at(path, context))
+            self.assertEqual(found and found["contents"]["value"], shown)
         self.leave(editor)
 
     def test_diagnostics_are_those_of_the_checker(self) -> None:
@@ -484,6 +491,109 @@ class LanguageServer(unittest.TestCase):
             edits = self.renamed(editor, where, "changed")
             self.assertEqual({path: len(re.findall(r"\bchanged\b", text)) for path, text in edits.items()},
                              {names: len(places[word])}, word)
+        self.leave(editor)
+
+    # What can follow while somebody writes
+
+    def project(self) -> tuple[Path, Path, Editor]:
+        """The two files with a name for everything."""
+        for path in (self.shapes, self.main, self.other):
+            path.unlink()
+        parts, names = self.write("lib/parts.xr", PARTS), self.write("names.xr", NAMES)
+        return parts, names, self.editor(parts, names)
+
+    def offered(self, editor: Editor, path: Path, before: str, line: str) -> dict[str, dict]:
+        """What can stand at the last `|` of a line that is written in front of another one."""
+        at = line.rindex("|")
+        slip = line[:at] + line[at + 1:] + "\n"
+        editor.edit(path, before, slip + before)
+        text = editor.texts[path]
+        found = editor.ask("textDocument/completion", textDocument={"uri": path.as_uri()},
+                           position=position(text, text.index(slip + before) + at))
+        editor.edit(path, slip + before, before)
+        items = {item["label"]: item for item in found}
+        self.assertEqual(len(items), len(found), "a name is there twice")
+        return items
+
+    def test_completion(self) -> None:
+        _, names, editor = self.project()
+        for before, line, expected in OFFERS:
+            with self.subTest(line=line):
+                self.assertEqual(sorted(self.offered(editor, names, before, line)), sorted(expected.split()))
+        for before, line, expected, others in SCOPES:
+            with self.subTest(line=line):
+                found = self.offered(editor, names, before, line)
+                self.assertEqual([word for word in expected.split() if word not in found], [])
+                self.assertEqual([word for word in others.split() if word in found], [])
+        # The nearest names come first, and every item says what it is
+        found = self.offered(editor, names, LOOP, "    print(|")
+        order = ["total", "made", "origin", "print", "match"]
+        self.assertEqual(sorted(order, key=lambda word: found[word]["sortText"]), order)
+        self.assertEqual(len({found[word]["sortText"] for word in order}), len(order))
+        kinds = {"total": 6, "numbers": 6, "made": 21, "Ring": 7, "Level": 13, "sum": 3, "parts": 9, "print": 3, "match": 14}
+        self.assertEqual({word: found[word]["kind"] for word in kinds}, kinds)
+        self.assertEqual(found["made"]["detail"], "const made: Ring")
+        self.assertNotIn("detail", found["match"])
+        kinds = {"grow": 2, "links": 5}
+        found = self.offered(editor, names, CALL, "made.|")
+        self.assertEqual({word: found[word]["kind"] for word in kinds}, kinds)
+        found = self.offered(editor, names, TYPE, "fn half<T: Named>(a: |) {}")
+        kinds = {"T": 25, "Named": 8, "Copyable": 8, "Array": 22, "i64": 22}
+        self.assertEqual({word: found[word]["kind"] for word in kinds}, kinds)
+        self.assertEqual((found["Array"]["detail"], found["i64"]["detail"]), ("type Array<T>", "type i64"))
+        self.leave(editor)
+
+    def test_completion_agrees_with_the_meaning(self) -> None:
+        """A word that means something is offered where it stands, and the item says what a hover says."""
+        parts, names, editor = self.project()
+        seen, silent = set(), set()
+        for path, text in ((parts, PARTS), (names, NAMES)):
+            for word in re.finditer(r"[^\W\d]\w*", text):
+                where = {"textDocument": {"uri": path.as_uri()}, "position": position(text, word.start())}
+                meaning = editor.ask("textDocument/hover", **where)
+                declared = editor.ask("textDocument/definition", **where)
+                if not meaning or (word[0], meaning["contents"]["value"]) in seen or (
+                        declared and declared["uri"] == path.as_uri() and declared["range"]["start"] == where["position"]):
+                    continue
+                shown = meaning["contents"]["value"]
+                seen.add((word[0], shown))
+                items = {item["label"]: item for item in editor.ask("textDocument/completion", **where)}
+                with self.subTest(word=word[0], line=text.count("\n", 0, word.start()) + 1):
+                    if not items:  # A name that a later alternative of a pattern declares again
+                        self.assertEqual(word[0], "whole")
+                        continue
+                    self.assertIn(word[0], items)
+                    detail = items[word[0]].get("detail")
+                    if detail is None:
+                        silent.add(word[0])
+                    elif shown.startswith(f"fn {word[0]}.init("):  # The call of a class
+                        self.assertEqual(detail, f"class {word[0]}")
+                    else:
+                        self.assertEqual(detail, shown)
+        self.assertGreater(len(seen), 70)
+        # Its type follows from the function that is being written
+        self.assertEqual(silent, {"again"})
+        self.leave(editor)
+
+    def test_completion_knows_the_language(self) -> None:
+        """Of the names that the language declares, those that the checker accepts are offered."""
+        declared = (ROOT / "stdlib/prelude/builtin_symbols.def").read_text(encoding="utf-8")
+        arguments = lambda count: f"<{', '.join(['i64'] * int(count))}>" if int(count) else ""
+        lines = [f"var it{number}: {name}{arguments(count)}" for number, (name, count) in enumerate(re.findall(
+            r'^XR_BUILTIN_(?:PRELUDE_TYPE|TYPE|ENUM)\("(\w+)", +(\d)', declared, re.M))]
+        lines += [f"fn use{number}<T: {name}>(it: T) {{}}" for number, name in enumerate(re.findall(
+            r'^XR_BUILTIN_(?:IFACE|PREDICATE)\("(\w+)"', declared, re.M))]
+        path = self.write("language.xr", "\n".join(lines))
+        editor = self.editor(path)
+        editor.until(lambda: editor.diagnostics.get(path), "the mistakes")
+        unknown = {item["range"]["start"]["line"] for item in editor.diagnostics[path]
+                   if item["message"].startswith("E0351: there is no ")}
+        self.assertTrue(unknown)
+        found = {item["label"] for item in editor.ask("textDocument/completion", textDocument={"uri": path.as_uri()},
+                                                      position={"line": 0, "character": len("var it0: ")})}
+        name = lambda line: re.search(r": (\w+)", line)[1]
+        self.assertEqual({name(line) for line in lines if name(line) in found},
+                         {name(line) for number, line in enumerate(lines) if number not in unknown})
         self.leave(editor)
 
     def renamed(self, editor: Editor, where: dict, name: str) -> dict[Path, str]:

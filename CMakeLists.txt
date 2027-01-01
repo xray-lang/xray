@@ -288,18 +288,8 @@ include_directories("${CMAKE_BINARY_DIR}/include")
 # rewritten only when their bytes differ.
 
 set(TARGETQUERYGEN ${CMAKE_SOURCE_DIR}/tools/targetquerygen/targetquerygen.py)
-set(STDLIBGEN ${CMAKE_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py)
-set(GEN_STDLIB_TYPES ${CMAKE_SOURCE_DIR}/scripts/gen_stdlib_types.py)
 file(GLOB XRAY_STDLIB_DEF_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/defs/*.def")
 file(GLOB_RECURSE XRAY_STDLIB_METADATA_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/*/*.xr")
-set(XRAY_GEN_STDLIB_METADATA_DEPS
-    ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib_generated.inc.c)
-add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
-    COMMAND ${XRAY_PYTHON} ${GEN_STDLIB_TYPES}
-    DEPENDS ${STDLIBGEN} ${GEN_STDLIB_TYPES}
-        ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
-    COMMENT "Projecting current standard-library tooling metadata")
-add_custom_target(gen-stdlib-metadata DEPENDS ${XRAY_GEN_STDLIB_METADATA_DEPS})
 add_custom_command(
     OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
            ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c

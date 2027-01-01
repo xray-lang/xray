@@ -432,15 +432,6 @@ endif()
 add_test(NAME test_native_declaration_schema
     COMMAND ${XRAY_PYTHON} ${PROJECT_SOURCE_DIR}/tests/unit/frontend/test_native_declaration_schema.py)
 set_tests_properties(test_native_declaration_schema PROPERTIES LABELS "stdlib;metadata")
-add_test(
-    NAME test_stdlib_generators_content_stable
-    COMMAND ${XRAY_PYTHON}
-            ${CMAKE_CURRENT_LIST_DIR}/stdlib/test_stdlib_generators_content_stable.py
-            --cc ${CMAKE_C_COMPILER}
-)
-set_tests_properties(test_stdlib_generators_content_stable PROPERTIES
-    LABELS "stdlib;metadata;tooling"
-)
 # api/ — Public API defense tests
 add_test(NAME test_api_inventory COMMAND ${XRAY_PYTHON} -B -X utf8 -m unittest discover
     -s "${CMAKE_CURRENT_LIST_DIR}/api" -p "test_api_inventory_*.py")

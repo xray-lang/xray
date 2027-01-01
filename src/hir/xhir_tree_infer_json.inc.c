@@ -61,6 +61,11 @@ static const struct HirJsonMember *json_member(HirTyper *t, XrHirTextId name) {
     return NULL;
 }
 
+static void offer_json(HirTyper *t) {
+    for (size_t i = 0; i < sizeof(json_members) / sizeof(*json_members) && healthy(t); ++i)
+        offer_text(t, json_members[i].name, library_file(t, json_members[i].file, json_members[i].function), false);
+}
+
 /* Whether the member stands for one function of each type it reads or writes. */
 static bool json_is_generic(HirTyper *t, XrHirTextId name) {
     const struct HirJsonMember *member = json_member(t, name);

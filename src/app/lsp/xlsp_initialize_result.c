@@ -53,7 +53,7 @@ static XrJsonValue *initialize_workspace(void) {
     return workspace;
 }
 static XrJsonValue *initialize_capabilities(const XlspClientSupport *client) {
-    static const char *const signature[] = {"(", ","};
+    static const char *const signature[] = {"(", ","}, *const member[] = {"."};
     static const char *const plain[] = {"hoverProvider", "definitionProvider", "referencesProvider",
         "documentSymbolProvider", "documentFormattingProvider", "foldingRangeProvider", "documentHighlightProvider",
         "workspaceSymbolProvider", "selectionRangeProvider", "callHierarchyProvider", "typeHierarchyProvider"};
@@ -62,6 +62,7 @@ static XrJsonValue *initialize_capabilities(const XlspClientSupport *client) {
         index_json_member(cap, "textDocumentSync", initialize_sync()) &&
         index_json_member(cap, "workspace", initialize_workspace()) &&
         index_json_member(cap, "signatureHelpProvider", initialize_named_strings("triggerCharacters", signature, 2)) &&
+        index_json_member(cap, "completionProvider", initialize_named_strings("triggerCharacters", member, 1)) &&
         index_json_member(cap, "semanticTokensProvider", xlsp_semantic_tokens_provider()) &&
         index_json_member(cap, "renameProvider",
             client->prepare_rename ? initialize_option("prepareProvider") : xjson_new_bool(true)) &&

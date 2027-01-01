@@ -415,6 +415,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (!info) {
         do {
             xr_parser_error(parser, "unknown attribute name");
+            parser->failed_at = name_token.start;
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;
@@ -456,6 +457,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                     } else attr->timeout = (int) timeout.bits;
                 } else {
                     xr_parser_error(parser, "unknown test attribute parameter");
+                    parser->failed_at = param.start;
                     return NULL;
                 }
             } else {
@@ -526,6 +528,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                              name_buf);
                     do {
                         xr_parser_error_at(parser, &target, msg);
+                        parser->failed_at = target.start;
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                 } else if ((seen_flags & bit) != 0) {
