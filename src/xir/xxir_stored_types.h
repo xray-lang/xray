@@ -51,10 +51,10 @@ static inline bool xir_type_written_storable(const XrXirTypes *types, XrXirType 
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET:
     case XR_XIR_TYPE_NOMINAL: case XR_XIR_TYPE_DATA_UNION: return true;
     case XR_XIR_TYPE_NULLABLE:
-        return xr_xir_callable_signature(types, node->element) || xir_type_written_storable(types, node->element);
+        return xir_type_written_storable(types, node->element);
     case XR_XIR_TYPE_TUPLE:
         for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (!xr_xir_callable_signature(types, node->parameters[p].type) &&
+            if (!xr_xir_held_signature(types, node->parameters[p].type) &&
                 !xir_type_written_storable(types, node->parameters[p].type)) return false;
         return true;
     default: return false;

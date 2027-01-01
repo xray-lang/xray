@@ -374,10 +374,13 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
         escaping=signature->parameters[parameter].escaping;
     }
     bool callback = plan->family!=SOURCE_CALL_NATIVE && !escaping && !plan->fixed_arguments && expected.present &&
-        xr_xir_callable_signature(&ctx->types,expected.type);
+        xr_xir_held_signature(&ctx->types,expected.type);
+    /* A nullable argument takes the type of its place. Its value still stands
+     * for the function that it was made from. */
+    const bool converted = through_value || xr_xir_type_is_nullable(&ctx->types,expected.type);
     if (callback) {
         argument.owner = ctx->function;
-        argument.argument = through_value ? XR_XIR_TYPED_ARGUMENT_CONVERTED : XR_XIR_TYPED_ARGUMENT_BOUND;
+        argument.argument = converted ? XR_XIR_TYPED_ARGUMENT_CONVERTED : XR_XIR_TYPED_ARGUMENT_BOUND;
         ctx->effect_argument = &argument;
     }
     bool completed = source_expression_in(ctx,&argument,expected,value);

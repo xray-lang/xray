@@ -38,7 +38,7 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
         /* The map keeps its values, so the type of a function in it is settled. */
         SourceExpectedType written;if(!source_known_type(ctx,node,&written))return false;
         const XrXirTypeNode *type=written.present?xr_xir_type_node(&ctx->types,written.type):NULL;
-        known=type && type->kind==XR_XIR_TYPE_MAP && xr_xir_type_is_callable(&ctx->types,type->result);
+        known=type && type->kind==XR_XIR_TYPE_MAP && xr_xir_held_signature(&ctx->types,type->result);
         if(known){key=type->element;element=type->result;}
     }
     uint32_t count=(uint32_t)map.count,used=0;

@@ -154,7 +154,7 @@ XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *artifact
     const XrXirFunction *body = &artifact->module.functions[function];
     if (row->parameters != body->parameter_count || !row->bits || !row->requires) return XR_XIR_BAD_STRUCTURE;
     if (parameter >= row->parameters) return XR_XIR_BAD_VALUE;
-    if (!xr_xir_callable_signature(artifact->module.types, body->parameters[parameter]) ||
+    if (!xr_xir_held_signature(artifact->module.types, body->parameters[parameter]) ||
         xr_xir_function_parameter_escaping(body, parameter)) return XR_XIR_BAD_TYPE;
     const uint32_t bit = effect_suspend_bit(parameter);
     *output = effect_suspend_has(row->requires, bit) ? XIR_INTERFACE_CALLBACK_SYNC :
@@ -178,7 +178,7 @@ XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *
      * change the physical instruction count without changing this result. */
     if (!row->default_callback || row->parameters || body->parameter_count || row->result != row->last ||
         roots->node[row->result].function != helper || roots->node[row->result].type != body->result ||
-        !xr_xir_callable_signature(artifact->module.types, body->result) ||
+        !xr_xir_held_signature(artifact->module.types, body->result) ||
         *effect_check_suspend_bits(roots, row->result) & ~EFFECT_SUSPENDS) return XR_XIR_BAD_STRUCTURE;
     *may_suspend = effect_checked_waits(roots, row->result);
     return XR_XIR_OK;
@@ -302,7 +302,7 @@ static bool effect_module_conflict_held(EffectModuleQuery *q, uint32_t node, Eff
 static bool effect_module_conflict_run(EffectModuleQuery *q, uint32_t node,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     const EffectCheckNode *run = &q->roots->node[node];
-    if (!xr_xir_type_is_callable(q->module->types, run->type)) return false;
+    if (!xr_xir_held_signature(q->module->types, run->type)) return false;
     if (!run->erased && !run->callable_opaque) return effect_module_conflict_set(q, node, target.property, target, conflict);
     if (!effect_module_unknown(q->roots, q->module->types, node)) return false;
     effect_module_conflict_target(target, conflict);

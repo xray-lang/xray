@@ -45,7 +45,7 @@ static XirExecutionSite execution_pending_site(const EffectCheckedRoots *roots, 
         .registration = UINT32_MAX, .environment = UINT32_MAX, .reference = UINT32_MAX, .capture_environment = UINT32_MAX,
         .remainder = pending->remainder ? pending->remainder : XIR_EXECUTION_REMAINDER_STORAGE,
         .port = XIR_EXECUTION_NORMAL, .signature = pending->receiver_type,
-        .protocol = 2, .unresolved = true};
+        .protocol = 2, .unresolved = true, .absent = pending->absent};
 }
 
 XR_FUNC XrXirStatus xir_execution_site(const XirExecutionOwner *owner,
@@ -77,7 +77,7 @@ XR_FUNC XrXirStatus xir_execution_visit_calls(const XirExecutionOwner *owner,
     }
     for (uint32_t p = 0; p < roots->pending_count; ++p) {
         const EffectCheckPending *pending = &roots->pending[p];
-        if (pending->linked || (pending->kind != EFFECT_CHECK_HIGHER_ORDER &&
+        if ((pending->linked && !pending->absent) || (pending->kind != EFFECT_CHECK_HIGHER_ORDER &&
             pending->kind != EFFECT_CHECK_REQUIREMENT)) continue;
         XirExecutionSite site = execution_pending_site(roots, p);
         XrXirStatus status = visit(context, &site);

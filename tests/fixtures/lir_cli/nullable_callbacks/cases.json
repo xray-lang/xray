@@ -1,0 +1,35 @@
+{
+  "always_absent": {
+    "stdout": "-1\n4.5\n-1\n2\n-1\n4\n-1\n5\n-1\n6\n1\n6\n-1\n6\n"
+  },
+  "arguments_by_reference": {
+    "stdout": "25\n[4, 8, 12]\n2\n5 7\n5 qr\n"
+  },
+  "borrowed_captures": {
+    "stdout": "6\n2 [1, 9]\ntrue false true\n11 6\n4\n5 [1, 2]\n30\n"
+  },
+  "called_or_absent": {
+    "stdout": "2 3\n0 3\n22 50 22 60 44 7\n5 2\n6\n15 2\n12 3\n4 null\n11 1\n1 2 2\n12\n7 8\n4\n"
+  },
+  "errors_and_waits": {
+    "stdout": "1\n1\n102\n5 21\n2 0\n1\nbad\n2\n101\n5 21\n4 0\n2\n5\n"
+  },
+  "handed_on_as_values": {
+    "stdout": "3 -1\n2\n3 -5\n3\n2\n6\n8\n4\n4 -1\n3\n4 -5\n-5\n3\n8\n11\n5\n"
+  },
+  "kept_by_the_callee": {
+    "stdout": "-1\n5\n-1\n0\n6\n4\n3\n6\n16 2\n"
+  },
+  "moved": {
+    "stdout": "5\n2\n-1\n"
+  },
+  "out_of_containers": {
+    "stdout": "2\n7\n7\ntrue true\n7\n14 true\n14 true\n21\n-1\n29\n35\n7 true\n7\n-1\n"
+  },
+  "promise_not_to_allocate": {
+    "c_count": {
+      "xrt_native_environment_create(": 0
+    },
+    "stdout": "5 3 4 2\n"
+  }
+}

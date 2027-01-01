@@ -195,6 +195,11 @@
     "fence": "xray @id=types-nonescaping-parameters @check",
     "code": "fn apply(callback: fn() -> i64) -> i64 {\n    const thunk = fn() -> i64 { return callback() + 1 }\n    return thunk()\n}\nfn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) -> i64 {\n    return fn(x: i64) -> i64 { return f(g(x)) }\n}"
   },
+  "types-nullable-callback": {
+    "fence": "xray @id=types-nullable-callback @run",
+    "code": "fn each(xs: Array<i64>, f: (fn(i64))?) -> i64 {\n    if (f != null) { for (x in xs) { f(x) } }\n    return len(xs)\n}\n\nvar sum = 0\nprint(each([1, 2, 3], (x) => { sum += x }), sum)\nprint(each([4, 5], null), sum)",
+    "output": "3 6\n2 6\n"
+  },
   "003-2-type-system-example-023": {
     "fence": "xray @check",
     "code": "fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {\n    var out: Array<U> = []\n    for (x in xs) { out.push(f(x)) }\n    return out\n}"

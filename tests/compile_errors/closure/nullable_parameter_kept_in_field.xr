@@ -1,0 +1,7 @@
+// A callback that may be null is lent like one that may not. To keep it, the
+// parameter has to say `(escaping fn())?`.
+class Button {
+    pressed: (fn())? = null
+    on_press(f: (fn())?) { this.pressed = f }
+}
+Button().on_press(null)

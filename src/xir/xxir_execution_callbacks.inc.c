@@ -29,7 +29,7 @@ static bool execution_callback_contents(const EffectCheckedRoots *roots, uint32_
     const XrXirTypes *types = xir_execution_types(roots);
     /* The declared type decides for each instance of a generic function. */
     XrXirType payload = roots->node[declaration->first + node - function->first].payload;
-    return xr_xir_callable_signature(types, payload) || xir_type_written_storable(types, payload);
+    return xr_xir_held_signature(types, payload) || xir_type_written_storable(types, payload);
 }
 
 /* A value that a call returned, or that a field, an element or a written place
@@ -53,8 +53,7 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
          * this invocation. The storage footprint and all known actual capture
          * edges remain present; this grants neither access nor persistence. */
         bool borrowed=!formal.hidden && !formal.cell && !formal.escaping && formal.mode==XR_PARAM_READ &&
-            xr_xir_callable_signature(xir_execution_types(run->owner),formal.type) &&
-            !xr_xir_type_is_c_callable(xir_execution_types(run->owner),formal.type);
+            xr_xir_type_holds_function(xir_execution_types(run->owner), formal.type);
         entry.invocation_contract = (formal.escaping || formal.generic_storage || borrowed) &&
             capture->receiver_function == entry.function && capture->environment == XIR_EXECUTION_CURRENT_ENVIRONMENT;
         entry.remainder = entry.invocation_contract ? 0 : XIR_EXECUTION_REMAINDER_PARAMETER;
@@ -113,7 +112,7 @@ static XrXirStatus execution_callback_arguments(void *context, const XirExecutio
         XirExecutionParameter formal;
         XrXirStatus status = xir_execution_parameter(run->owner, parent, p, &formal);
         if (status != XR_XIR_OK) return status;
-        if (!xr_xir_type_is_callable(types, formal.type) || xr_xir_type_is_c_callable(types, formal.type)) continue;
+        if (!xr_xir_type_holds_function(types, formal.type)) continue;
         XirExecutionSite entry = *parent;
         entry.kind = XIR_EXECUTION_CALLBACK_ENTRY;
         entry.parent_kind = parent->kind;

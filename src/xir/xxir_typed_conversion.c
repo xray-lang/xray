@@ -138,6 +138,12 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 node.kind=XR_XIR_TYPED_CONVERSION_DATA_UNION;
             } else if(xr_xir_class_is_subtype(context->types,input->actual,expected)) {
                 node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.declared_bound=expected;
+            } else if(xr_xir_type_is_nullable(context->types,expected) && xr_xir_type_is_nullable(context->types,input->actual) &&
+                xr_xir_held_signature(context->types,expected) && xr_xir_held_signature(context->types,input->actual)) {
+                status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
+                if(status!=XR_XIR_OK)return conversion_failure(reason,status,
+                    "E0352: a nullable function keeps its type; check it for null and pass the function itself");
+                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.argument=input->argument;
             } else if(xr_xir_type_is_nullable(context->types,expected)) {
                 node.kind=XR_XIR_TYPED_CONVERSION_NULLABLE;
                 XrXirType element=xr_xir_nullable_element(context->types,expected);
@@ -151,6 +157,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                         status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,element);
                         if(status!=XR_XIR_OK)return conversion_failure(reason,status,
                             xr_xir_callable_mismatch(context->types,input->actual,element,false));
+                        node.argument=input->argument;
                     } else if(!xr_xir_class_is_subtype(context->types,input->actual,element))
                         return conversion_failure(reason,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
                     node.declared_bound=element;

@@ -1,0 +1,3 @@
+// A field always keeps its function, so the word would say nothing.
+class Button { pressed: (escaping fn())? = null }
+print(Button().pressed == null)

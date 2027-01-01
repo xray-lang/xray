@@ -1,0 +1,9 @@
+// A nullable function value can be handed over like any other owner.
+fn take(f: move (fn(i64) -> i64)?, x: i64) -> i64 { return f == null ? x : f!(x) }
+fn start(k: i64) {
+    const g: (fn(i64) -> i64)? = fn(x: i64) -> i64 { return x + k }
+    print(take(move g, 2))
+    print(take(null, 2))
+    print(take(fn(x: i64) -> i64 { return x - k }, 2))
+}
+start(3)

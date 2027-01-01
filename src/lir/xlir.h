@@ -154,9 +154,11 @@ enum { XR_LIR_SCOPE_ERROR_LIMIT = 256 }; /* The enums in the union that a group 
  * ever named the handle, so the delivered value goes with it and its receiver
  * owns it alone. */
 enum { XR_LIR_RELEASE_DELIVERED = 1 };
-/* NULLABLE_UNWRAP bits: the producer proves the value present, so the
- * unwrap is no failure point; the backends still check it. */
-enum { XR_LIR_UNWRAP_PRESENT = 1 };
+/* NULLABLE_UNWRAP bits. PRESENT: the producer proves the value present, so the
+ * unwrap is no failure point; the backends still check it. LENT, for
+ * NULLABLE_SOME too: the payload is a function without an owner in this
+ * function, so the result has none either and ends with the call. */
+enum { XR_LIR_UNWRAP_PRESENT = 1, XR_LIR_NULLABLE_LENT = 2 };
 /* The bits of a retain whose result shares no container with its operand. Every
  * Array, Map and Set in the value gets storage of its own there and then. */
 enum { XR_LIR_RETAIN_SEPARATE = 1 };

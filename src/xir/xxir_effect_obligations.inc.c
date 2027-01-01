@@ -106,7 +106,7 @@ static bool declaration_effects_present(const XrXirModule *module) {
         if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_NO_ALLOC | XR_XIR_FUNCTION_GENERATOR))
             return true;
         for (uint32_t p = 0; p < module->functions[f].parameter_count; ++p)
-            if (xr_xir_type_is_callable(module->types, module->functions[f].parameters[p])) return true;
+            if (xr_xir_held_signature(module->types, module->functions[f].parameters[p])) return true;
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
             XrXirOp op = module->functions[f].instructions[i].op;
             if (xr_xir_op_is_spawn(op) || op == XR_XIR_CHANNEL_PRODUCE ||

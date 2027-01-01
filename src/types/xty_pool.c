@@ -31,8 +31,17 @@
 
 static XrXirStatus callable_weakening_head(const XrXirTypes *types,
     XrXirType source, XrXirType target, const XrXirTypeNode **from, const XrXirTypeNode **to) {
-    *from = xr_xir_callable_signature(types, source);
-    *to = xr_xir_callable_signature(types, target);
+    *from = xr_xir_held_signature(types, source);
+    *to = xr_xir_held_signature(types, target);
+    if (xr_xir_type_is_nullable(types, source) || xr_xir_type_is_nullable(types, target)) {
+        /* Nothing looks into a nullable function to make another entry for it,
+         * so only what the two types promise about a call may differ. */
+        if (!*from || !*to || xr_xir_type_is_nullable(types, source) != xr_xir_type_is_nullable(types, target) ||
+            !xr_xir_callable_flags_compatible((*from)->flags, (*to)->flags)) return XR_XIR_BAD_TYPE;
+        XrXirTypeNode promised = **from;
+        promised.flags = (*to)->flags;
+        return xr_xir_type_node_same(&promised, *to) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    }
     if (!*from || !*to || !xr_xir_callable_flags_compatible((*from)->flags, (*to)->flags) ||
         !!(*from)->parameter_count != !!(*from)->parameters ||
         !!(*to)->parameter_count != !!(*to)->parameters ||
@@ -42,8 +51,9 @@ static XrXirStatus callable_weakening_head(const XrXirTypes *types,
 }
 XR_FUNC bool xr_xir_callable_parameter_takes(const XrXirTypes *types, XrXirType has, XrXirType given) {
     if (has == given) return true;
-    const XrXirTypeNode *own = xr_xir_callable_signature(types, has), *other = xr_xir_callable_signature(types, given);
-    if (!own || !other || (own->flags & XR_XIR_CALLABLE_WAIT)) return false;
+    const XrXirTypeNode *own = xr_xir_held_signature(types, has), *other = xr_xir_held_signature(types, given);
+    if (!own || !other || (own->flags & XR_XIR_CALLABLE_WAIT) ||
+        xr_xir_type_is_nullable(types, has) != xr_xir_type_is_nullable(types, given)) return false;
     XrXirTypeNode settled = *own;
     settled.flags |= other->flags & XR_XIR_CALLABLE_WAIT;
     return xr_xir_type_node_same(&settled, other);
@@ -283,6 +293,18 @@ const XrXirTypeNode *xr_xir_callable_signature(const XrXirTypes *types, XrXirTyp
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     return node && node->kind == XR_XIR_TYPE_CALLABLE ? node : NULL;
 }
+XR_FUNC XrXirType xr_xir_held_callable(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (node && node->kind == XR_XIR_TYPE_NULLABLE) node = xr_xir_type_node(types, type = node->element);
+    return node && node->kind == XR_XIR_TYPE_CALLABLE ? type : XR_XIR_NEVER;
+}
+XR_FUNC const XrXirTypeNode *xr_xir_held_signature(const XrXirTypes *types, XrXirType type) {
+    return xr_xir_callable_signature(types, xr_xir_held_callable(types, type));
+}
+XR_FUNC bool xr_xir_type_holds_function(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_held_signature(types, type);
+    return node && !(node->flags & XR_XIR_CALLABLE_C_ABI);
+}
 static XrXirType type_element(const XrXirTypes *types, XrXirType type, uint32_t kind) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     return node && node->kind == kind ? node->element : XR_XIR_UNIT;
@@ -344,9 +366,10 @@ static bool type_error_component(const XrXirTypes *types, XrXirType type, uint32
         ((xr_xir_type_is_enum(types,type) || error_union_node(types,type)) &&
             id-XR_XIR_CONSTRUCTED_TYPE_BASE<earlier);
 }
-/* A function type inside another type says whether a call of it waits. */
+/* A function type inside another type says whether a call of it waits. A nullable
+ * one is a function type like any other. */
 static bool type_parts_settled(const XrXirTypes *types, const XrXirTypeNode *node) {
-    if ((node->kind != XR_XIR_TYPE_CELL && !xr_xir_callable_settled(types, node->element)) ||
+    if ((node->kind != XR_XIR_TYPE_CELL && node->kind != XR_XIR_TYPE_NULLABLE && !xr_xir_callable_settled(types, node->element)) ||
         !xr_xir_callable_settled(types, node->result)) return false;
     for (uint32_t p = 0; p < xr_xir_type_parameter_slots(node); ++p)
         if (node->kind == XR_XIR_TYPE_CALLABLE ? !xr_xir_callable_parameter_settled(types, &node->parameters[p]) :

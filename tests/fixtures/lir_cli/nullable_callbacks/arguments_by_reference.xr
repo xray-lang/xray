@@ -1,0 +1,27 @@
+// What a function may do to a place that it gives a callback does not depend on
+// whether the callback may be null.
+fn edit(x: ref i64, f: (fn(ref i64))?) { f!(ref x) }
+fn edit_twice(x: ref i64, f: (fn(ref i64))?) { edit(ref x, f); f!(ref x) }
+fn map_in_place(xs: ref Array<i64>, f: (fn(i64) -> i64)?) {
+    for (var i = 0; i < len(xs); i++) { xs[i] = f!(xs[i]) }
+}
+fn rest(xs: Array<i64>, f: (fn(Slice<i64>) -> i64)?) -> i64 { return f!(xs[1:]) }
+fn read_after(x: i64, f: (fn())?) -> i64 { f!(); return x }
+
+struct Point { x: i64; name: string }
+fn of_struct(f: (fn(Point) -> Point)?) -> Point { return f!(Point{x: 1, name: "q"}) }
+
+fn start(k: i64) {
+    var x = 1
+    edit_twice(ref x, fn(y: ref i64) { y = y * 3 + k })
+    print(x)
+    var xs = [1, 2, 3]
+    map_in_place(ref xs, fn(v: i64) -> i64 { return v * k })
+    print(xs)
+    print(rest(xs, fn(part: Slice<i64>) -> i64 { return len(part) }))
+    var n = 5
+    print(read_after(n, fn() { n += 2 }), n)
+    const p = of_struct(fn(p: Point) -> Point { return Point{x: p.x + k, name: p.name + "r"} })
+    print(p.x, p.name)
+}
+start(4)

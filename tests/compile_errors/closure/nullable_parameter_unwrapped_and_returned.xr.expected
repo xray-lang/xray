@@ -1,0 +1,2 @@
+--> 3:22 E0398
+parameter 'f' cannot escape through a return. Declare 'f: (escaping fn(...))?'

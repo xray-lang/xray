@@ -48,6 +48,8 @@ typedef struct {
     bool cells_or_refs, slices, entry_parameters;
     /* A closure of the function keeps its environment in the frame. */
     bool frame_closures;
+    /* The function gives another type to a function value without taking it over. */
+    bool lent_functions;
     /* A loop of the function has a call that this pass expands. */
     bool expands_in_loop;
     /* Every instruction compares values. It cannot fail or make an owner, so
@@ -148,6 +150,13 @@ static bool inline_lends_to_closure(const Inliner *c, const XrLirFunctionData *f
         if (xr_lir_block_owner_type(c->input, f->values[v->operands[p] - 1].type)) return true;
     return false;
 }
+/* Whether F owns a function value that it lends to CALL. */
+static bool inline_lends_function(const Inliner *c, const XrLirFunctionData *f, const XrLirInstructionView *call) {
+    for (uint32_t p = 0; p < call->operand_count; ++p)
+        if (xr_lir_function_owner_type(c->input, xr_lir_held_callable(c->input, f->values[call->operands[p] - 1].type)) &&
+            !xr_lir_internal_unowned_value(f, call->operands[p])) return true;
+    return false;
+}
 /* What only compares values: the comparisons of plain values and of text. */
 static bool inline_compares(XrLirOp op) {
     return op == XR_LIR_CONST || op == XR_LIR_ICMP || op == XR_LIR_FCMP || op == XR_LIR_STRING_EQUAL ||
@@ -207,6 +216,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                         !xr_lir_internal_state_operand(target, &v);
                     c->waiting_values |= target->may_suspend;
                 }
+                info->lent_functions |= v.result && (v.op == XR_LIR_FUNCTION_WEAKEN || v.op == XR_LIR_NULLABLE_SOME ||
+                    v.op == XR_LIR_NULLABLE_UNWRAP) && xr_lir_internal_unowned_value(source, v.result);
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW && !xr_lir_inline_ref_payload(c->input, v.type);
                 info->borrow_scope |= (v.op == XR_LIR_SLICE_CLEANUP &&
                     xr_lir_internal_formal_value(source, (uint32_t)v.bits)) || inline_lends_to_closure(c, source, &v);
@@ -505,6 +516,9 @@ static XrLirStatus inline_plan(InlineBody *b) {
             /* A function that waits comes back on another C stack, and there a
              * call that takes such a closure is one that may wait. */
             if (callee->frame_closures && b->view.may_suspend && b->owner->waiting_values) continue;
+            /* What the callee makes of a formal has no owner of its own, and here the formal becomes one. */
+            if (callee->lent_functions &&
+                inline_lends_function(b->owner, &b->owner->input->functions[b->source - 1], &v)) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
                 inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {

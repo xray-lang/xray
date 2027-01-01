@@ -1,0 +1,2 @@
+--> 10:5 E0382
+the ref to the variable `x` conflicts with the call of `edit`, which uses it

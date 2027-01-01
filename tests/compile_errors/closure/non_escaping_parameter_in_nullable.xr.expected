@@ -1,2 +1,2 @@
 --> 11:9 E0398
-parameter 'change' cannot escape through nullable storage. Declare 'change: escaping fn(...)'
+parameter 'change' cannot escape through field or collection storage. Declare 'change: escaping fn(...)'

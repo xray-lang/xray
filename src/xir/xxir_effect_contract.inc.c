@@ -202,7 +202,7 @@ static XrXirStatus effect_contract_parameters(
         if (parameter->kind > XR_XIR_EFFECT_PARAMETER_VARIABLE)
             return XR_XIR_BAD_STRUCTURE;
         if (parameter->kind != XR_XIR_EFFECT_PARAMETER_FIXED &&
-            !xr_xir_callable_signature(module->types, definition->parameters[p])) return XR_XIR_BAD_TYPE;
+            !xr_xir_held_signature(module->types, definition->parameters[p])) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }
@@ -221,9 +221,9 @@ static XrXirStatus effect_contract_values(
             (v && contract->values[v - 1].instruction >= value->instruction) ||
             value->mode < XR_XIR_EFFECT_VALUE_FIXED || value->mode > XR_XIR_EFFECT_VALUE_AUTHENTIC_REF)
             return XR_XIR_BAD_STRUCTURE;
-        if (!xr_xir_callable_signature(module->types, value->declared_type)) return XR_XIR_BAD_TYPE;
+        if (!xr_xir_held_signature(module->types, value->declared_type)) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *op = &definition->instructions[value->instruction];
-        if (!xr_xir_callable_signature(module->types, op->type)) return XR_XIR_BAD_TYPE;
+        if (!xr_xir_held_signature(module->types, op->type)) return XR_XIR_BAD_TYPE;
         if ((value->mode == XR_XIR_EFFECT_VALUE_FIXED && !xr_xir_weaken_forgets(op->op, op->immediate)) ||
             (value->mode == XR_XIR_EFFECT_VALUE_AUTHENTIC_REF && op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF) ||
             (value->mode == XR_XIR_EFFECT_VALUE_CALL_BIND && op->op != XR_XIR_COPY) ||

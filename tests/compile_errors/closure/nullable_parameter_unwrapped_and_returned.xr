@@ -1,0 +1,6 @@
+// Taking the function out of the nullable value does not make it last longer.
+fn or_nothing(f: (fn() -> i64)?) -> fn() -> i64 {
+    if (f != null) { return f }
+    return () => 0
+}
+print(or_nothing(null)())

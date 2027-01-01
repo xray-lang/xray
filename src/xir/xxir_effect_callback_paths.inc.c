@@ -21,7 +21,7 @@
 static bool effect_callback_checkable(const EffectModuleQuery *q, uint32_t parameter) {
     const XrXirType type = q->module->functions[q->function].parameters[parameter];
     return q->instruction != UINT32_MAX && !xr_xir_type_is_c_callable(q->module->types, type) &&
-        xr_xir_callable_signature(q->module->types, type) != NULL;
+        xr_xir_held_signature(q->module->types, type) != NULL;
 }
 
 /* The callback PARAMETER runs while FIELD is lent. */
@@ -110,7 +110,7 @@ static XirCallbackPathUse effect_callback_path_use(EffectModuleQuery *q, XirCall
     if (!call) return XIR_CALLBACK_PATH_VALUE;
     actual = xr_xir_borrowed_binding(body, actual);
     const XrXirType type = xr_xir_operand_type(body, actual);
-    if (!xr_xir_callable_signature(q->module->types, type)) return XIR_CALLBACK_PATH_CALL;
+    if (!xr_xir_held_signature(q->module->types, type)) return XIR_CALLBACK_PATH_CALL;
     q->function = use->function;
     q->instruction = (uint32_t) (call - body->instructions);
     EffectModuleTarget target = {.kind = EFFECT_MODULE_FIELD, .property = EFFECT_MODULE_ACCESS, .identity = path.field};

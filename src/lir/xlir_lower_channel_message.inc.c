@@ -68,9 +68,8 @@ static bool lower_channel_helper(Lower *c, const char *role, const XrLirType *pa
     const int length = snprintf(name, sizeof(name), "channel_%s_%u", role, c->module->function_count);
     /* A function among the arguments may be what the helper gives back. */
     XrLirFunctionCallableParameter kept = {0};
-    XrLirCallableType signature;
     for (uint32_t p = 0; p < count; ++p)
-        if (xr_lir_callable_type_view(c->module, parameters[p], &signature) == XR_LIR_OK)
+        if (xr_lir_held_callable(c->module, parameters[p]))
             kept = (XrLirFunctionCallableParameter){p, {.type=parameters[p],.mode=XR_PARAM_READ,.escaping=true}};
     const XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=parameters,.parameter_count=count,
         .callable_parameters=kept.contract.escaping ? &kept : NULL,.callable_parameter_count=kept.contract.escaping,

@@ -152,7 +152,7 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
             continue;
         }
         if (xr_xir_type_is_c_callable(types, actual.type)) continue;
-        if (!xr_xir_type_is_callable(types, actual.type)) {
+        if (!xr_xir_held_signature(types, actual.type)) {
             /* A closed value has no environment at all, and a composite can
              * hold functions. The restriction asks only what is lent. Views and
              * unsubstituted binders require the general loan summary. */
@@ -197,8 +197,7 @@ static bool storage_environment_expand(StorageEnvironmentProof *proof, uint32_t 
         if (status == XR_XIR_UNRESOLVED) { proof->remainder |= XIR_EXECUTION_REMAINDER_STORAGE; continue; }
         if (status != XR_XIR_OK) { flow->status = status; return false; }
         if (actual.cell) { proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE; continue; }
-        if (!xr_xir_type_is_callable(xir_execution_types(flow->execution), actual.type) ||
-            xr_xir_type_is_c_callable(xir_execution_types(flow->execution), actual.type)) {
+        if (!xr_xir_type_holds_function(xir_execution_types(flow->execution), actual.type)) {
             proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE; continue;
         }
         if (!storage_environment_push(proof, (StorageEnvironmentNode){
@@ -272,7 +271,7 @@ static XrXirStatus storage_passed_capture_age(XirStorageFlow *flow, const XirExe
             XirExecutionArgument passed = {0};
             XrXirStatus status = xir_execution_argument(flow->execution, &call, p, &passed);
             if (status != XR_XIR_OK) return status;
-            if (passed.cell || !xr_xir_type_is_callable(types, passed.type)) continue;
+            if (passed.cell || !xr_xir_held_signature(types, passed.type)) continue;
             XirStorageValuePoint point = {entry->function, entry->instruction,
                 {passed.function, passed.value, passed.environment}, XIR_STORAGE_BEFORE};
             uint32_t found = 0;

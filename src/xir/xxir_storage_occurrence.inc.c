@@ -255,7 +255,7 @@ static bool storage_occurrence_definition(StorageOccurrenceQuery *query, Storage
          r < row->read_count && row->reads[r].target == value.value && storage_step(flow); ++r)
         if (!storage_occurrence_source(query, row->reads[r], value.historical))
             return false;
-    if (!transported && op != XR_XIR_FUNCTION_REF)
+    if (!transported && op != XR_XIR_FUNCTION_REF && op != XR_XIR_NULLABLE_NONE)
         query->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
     return flow->status == XR_XIR_OK;
 }

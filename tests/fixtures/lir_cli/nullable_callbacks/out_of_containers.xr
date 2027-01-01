@@ -1,0 +1,69 @@
+// A function that comes out of a container, an object or another function can
+// always be kept, also where its type says that it may be absent.
+class Entry {
+    run: (fn() -> i64)?
+    init(run: (escaping fn() -> i64)?) {
+        this.run = run
+    }
+}
+
+struct Pair {
+    run: (fn() -> i64)?
+    n: i64
+}
+
+enum Choice {
+    Some { run: (fn() -> i64)? },
+    None
+}
+
+fn made(k: i64) -> (fn() -> i64)? {
+    return k > 0 ? () => k : null
+}
+
+fn each(k: i64) -> Iterator<(fn() -> i64)?> {
+    yield () => k
+    yield null
+}
+
+fn run(given: (fn() -> i64)?, known: Map<string, fn() -> i64>) -> i64 {
+    const f = known.get("run") ?? given!
+    return f()
+}
+
+fn start(xs: Array<i64>, k: i64) {
+    var known = Map<string, fn() -> i64>()
+    print(run(() => len(xs), known))
+    known.set("run", () => k)
+    print(run(() => len(xs), known))
+    print(known.get("run")!())
+    const found = known.get("run")
+    print(known.delete("run"), known.get("run") == null)
+    print(found!())
+
+    var list: Array<(fn() -> i64)?> = [() => k * 2, null]
+    print(list[0]!(), list[1] == null)
+    const first = list[0]
+    list[0] = null
+    print(first?.() ?? -1, list[0] == null)
+
+    const entry = Entry(() => k * 3)
+    print(entry.run!())
+    entry.run = null
+    print(entry.run?.() ?? -1)
+
+    var pair = Pair{run: () => k * 4, n: 1}
+    print(pair.run!() + pair.n)
+
+    match (Choice.Some{run: () => k * 5}) {
+        Choice.Some { run } => print(run!()),
+        Choice.None => print("none")
+    }
+
+    print(made(k)!(), made(-k) == null)
+    for (f in each(k)) {
+        print(f?.() ?? -1)
+    }
+}
+
+start([1, 2], 7)

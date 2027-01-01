@@ -1,0 +1,7 @@
+// A caller of the base class lends the callback only for the call.
+class Button { press(f: (fn())?) { f?.() } }
+class Later extends Button {
+    kept: (fn())? = null
+    override press(f: (escaping fn())?) { this.kept = f }
+}
+Later().press(null)

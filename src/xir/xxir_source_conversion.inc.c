@@ -54,7 +54,7 @@ static bool source_conversion_emit(SourceContext *ctx,const XrXirTypedConversion
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_NULLABLE && conversion->declared_bound!=conversion->source) {
         const XrXirOp view=xr_xir_type_is_callable(&ctx->types,conversion->source)?XR_XIR_FUNCTION_WEAKEN:XR_XIR_COPY;
         if(!source_recipe_record(ctx,(XrXirInstruction){view,conversion->declared_bound,
-            {value->id,0},{0},0,{0}},value))return false;
+            {value->id,0},{0},conversion->argument==XR_XIR_TYPED_ARGUMENT_CONVERTED?XR_XIR_WEAKEN_ARGUMENT:0,{0}},value))return false;
     }
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_DATA_UNION && conversion->selected_member!=conversion->source) {
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,conversion->selected_member,

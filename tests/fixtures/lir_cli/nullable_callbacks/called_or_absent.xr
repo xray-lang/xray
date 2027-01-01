@@ -1,0 +1,81 @@
+// A callback that may be null is lent like one that may not. A function can call
+// it, hand it on, give it another name and use it in a closure that stays here.
+fn each(xs: Array<i64>, seen: (fn(i64))?) -> i64 {
+    var n = 0
+    for (x in xs) {
+        if (seen != null) { seen(x); n++ }
+    }
+    return n
+}
+
+fn apply(f: (fn(i64) -> i64)?, x: i64) -> i64 { return f == null ? x : f!(x) }
+fn from_plain(f: fn(i64) -> i64, x: i64) -> i64 { return apply(f, x) + apply(null, x) }
+fn hand_on(f: (fn(i64) -> i64)?, x: i64) -> i64 { return apply(f, x) + apply(f, x + 1) }
+fn rename(f: (fn(i64) -> i64)?, x: i64) -> i64 {
+    const same = f
+    var later = same
+    if (x > 3) { later = null }
+    return apply(later, x) + apply(x > 2 ? f : null, x)
+}
+fn swap(a: (fn(i64) -> i64)?, b: (fn(i64) -> i64)?) -> i64 {
+    var first = a
+    var second = b
+    var total = 0
+    for (i in 0..4) {
+        total += first!(i)
+        const kept = first
+        first = second
+        second = kept
+    }
+    return total
+}
+
+type Hook = fn(i64) -> i64
+type MaybeHook = (fn(i64) -> i64)?
+fn by_alias(f: Hook?, x: i64) -> i64 { if (f == null) { return x }; return f(x) }
+fn by_alias_twice(f: MaybeHook, x: i64) -> i64 { return by_alias(f, x) + by_alias(f, x) }
+
+fn in_closure(f: (fn(i64) -> i64)?, xs: Array<i64>) -> i64 {
+    var n = 0
+    const add = fn(x: i64) { if (f != null) { n += f(x) } else { n += 1 } }
+    for (x in xs) { add(x) }
+    return n
+}
+
+fn identity(x: i64) -> i64 { return x }
+fn chained(f: (fn(i64) -> i64)?) -> i64? { return f?.(3) }
+fn or_other(f: (fn(i64) -> i64)?, x: i64) -> i64 { const g = f ?? identity; return g(x) }
+fn walk(n: i64, f: (fn(i64))? = null) -> i64 { if (f != null) { f(n) }; return n }
+fn count_down(n: i64, f: (fn(i64))?) { if (n > 0) { f!(n); count_down(n - 1, f) } }
+
+fn of_absent(g: fn((fn(i64) -> i64)?) -> i64) -> i64 { return g(null) }
+fn or_seven(f: (fn(i64) -> i64)?) -> i64 { return f == null ? 7 : f!(1) }
+fn of_present(f: (fn(fn(i64) -> i64) -> i64)?) -> i64 {
+    return f!(fn(x: i64) -> i64 { return x + 1 })
+}
+
+fn start(k: i64) {
+    var sum = 0
+    print(each([1, 2], fn(x: i64) { sum += x }), sum)
+    print(each([1, 2], null), sum)
+
+    var hits = 0
+    const scaled = fn(x: i64) -> i64 { hits++; return x * k }
+    print(from_plain(scaled, 2), hand_on(scaled, 2), rename(scaled, 2), rename(scaled, 3), rename(scaled, 4), hits)
+    print(hand_on(null, 2), rename(null, 1))
+    print(swap(fn(x: i64) -> i64 { return x + k }, fn(x: i64) -> i64 { return x - k }))
+
+    print(by_alias_twice(fn(x: i64) -> i64 { sum += x; return sum }, 3), by_alias_twice(null, 1))
+    print(in_closure(fn(x: i64) -> i64 { return x * 2 }, [1, 2, 3]), in_closure(null, [1, 2, 3]))
+    print(chained(fn(x: i64) -> i64 { return x + 1 }), chained(null))
+    print(or_other(fn(x: i64) -> i64 { return x + k }, 1), or_other(null, 1))
+
+    var last = 0
+    print(walk(1), walk(2, fn(x: i64) { last = x }), last)
+    count_down(4, fn(x: i64) { last += x })
+    print(last)
+
+    print(of_absent(or_seven), of_absent(fn(f: (fn(i64) -> i64)?) -> i64 { return f == null ? 8 : f!(1) }))
+    print(of_present(fn(g: fn(i64) -> i64) -> i64 { return g(3) }))
+}
+start(10)

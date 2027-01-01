@@ -298,7 +298,7 @@ static bool effect_module_variables(EffectCheckBuild *build, uint32_t f, uint32_
  * by their own terms what they hold. */
 static bool effect_module_object_type(const XrXirTypes *types, XrXirType type) {
     return !xir_type_plain(type) && type != XR_XIR_JSON_VALUE && type != XR_XIR_BUFFER_STORAGE && type != XR_XIR_NEVER &&
-        !xr_xir_callable_signature(types, type) && !effect_iterator_type(types, type);
+        !xr_xir_held_signature(types, type) && !effect_iterator_type(types, type);
 }
 
 /* A function value or an Iterator goes on with what it was given when it was made. */
@@ -380,7 +380,7 @@ static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint3
 /* A sendable function neither holds a variable nor runs code that uses one.
  * Any other function type leaves open which variables a value of it uses. */
 static bool effect_module_open_type(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *signature = xr_xir_callable_signature(types, type);
+    const XrXirTypeNode *signature = xr_xir_held_signature(types, type);
     return signature && !(signature->flags & XR_XIR_CALLABLE_SENDABLE);
 }
 
@@ -505,7 +505,8 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
             changed |= effect_module_add(build, id, EFFECT_MODULE_ORIGIN,
                 p < function.capture_count ? EFFECT_MODULE_CAPTURE : EFFECT_MODULE_PARAMETER,
                 p, function.declaration, UINT32_MAX);
-    } else if (initial && (node.callable_opaque || (node.aliases == UINT32_MAX && node.calls == UINT32_MAX)) &&
+    } else if (initial && !node.nothing &&
+        (node.callable_opaque || (node.aliases == UINT32_MAX && node.calls == UINT32_MAX)) &&
         effect_module_unknown(roots, effect_check_types_read(build), id)) {
         changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
     }

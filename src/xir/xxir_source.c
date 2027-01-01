@@ -358,7 +358,7 @@ typedef struct SourceFunction {
     SourceValueNote *value_notes;
     uint32_t capture_count;
     const char **capture_names;
-    SourceLent *capture_lent; /* what a caller of the function around it lends */
+    SourceLent *capture_lent; /* what it is to the function around it */
     XrXirEffectParameter *effect_parameters;
     XrXirEffectValue *effect_values;
     XrXirEffectCallBinding *effect_bindings;
@@ -1000,18 +1000,21 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
  * the callback is called, so the type leaves open whether a call waits. */
 static bool source_callback_type(SourceContext *ctx, const SourceParameter *parameter, XrXirType *type) {
     const SourceParameterForm form = source_parameter_form(ctx, parameter);
-    const XrXirTypeNode *node = xr_xir_callable_signature(&ctx->types, *type);
+    const XrXirTypeNode *node = xr_xir_held_signature(&ctx->types, *type);
     if (!node || !form.type || form.is_rest || form.passing_mode == XR_PARAM_REF ||
         (node->flags & (XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_C_ABI)) ||
         source_type_ref_form(ctx, form.type).parameter_escaping) return true;
-    const SourceTypeRefForm written = source_type_ref_form(ctx, form.type);
+    const bool nullable = xr_xir_type_is_nullable(&ctx->types, *type);
+    const SourceTypeRef *function = form.type->row.kind == XR_HIR_SYNTAX_OPTIONAL ?
+        source_type_ref_form(ctx, form.type).children[0] : form.type;
+    const SourceTypeRefForm written = source_type_ref_form(ctx, function);
     if (written.may_suspend && !written.through_alias)
         return source_fail_position(ctx, (SourceNode *)parameter, written.line, written.column, XR_XIR_BAD_TYPE,
             "E0374: the body shows whether a call of this parameter can wait; remove 'suspend', or write "
             "'escaping suspend fn' if the function keeps the callback");
     XrXirTypeNode open = *node;
     open.flags &= ~(uint32_t)XR_XIR_CALLABLE_WAIT;
-    return source_intern_type(ctx, open, type);
+    return source_intern_type(ctx, open, type) && (!nullable || source_nullable_type(ctx, *type, type));
 }
 static bool source_c_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     if (source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children || !source_type_ref_form(ctx, ref).children[0] ||
@@ -2572,9 +2575,8 @@ static bool source_function_value(SourceContext *ctx, SourceNode *node, SourceNa
         parameters[p].mode=xr_xir_declared_parameter_mode(&ctx->types,function->parameters[p],
             function->consume_parameters,function->consume_parameter_count,p);
         parameters[p].escaping=xr_xir_function_parameter_escaping(function,p) ||
-            (!xr_xir_callable_signature(&ctx->types,function->parameters[p]) &&
-             xr_xir_callable_signature(&ctx->types,parameters[p].type) &&
-             !xr_xir_type_is_c_callable(&ctx->types,parameters[p].type));
+            (!xr_xir_held_signature(&ctx->types, function->parameters[p]) &&
+             xr_xir_type_holds_function(&ctx->types, parameters[p].type));
     }
     XrXirType result, error_type;
     if (!source_substitute(ctx,&arguments.substitution,function->result,0,&result) ||
@@ -2809,9 +2811,7 @@ static bool source_name_is_function(const SourceContext *ctx, const SourceName *
 /* A nested function that is read as a value becomes one like any other. */
 static bool source_name_settle(SourceContext *ctx, SourceNode *node, SourceExpectedType context,
     SourceValue *value) {
-    const XrXirType element = context.present ? xr_xir_nullable_element(&ctx->types, context.type) : XR_XIR_UNIT;
-    const XrXirTypeNode *place = !context.present ? NULL :
-        xr_xir_callable_signature(&ctx->types, element == XR_XIR_UNIT ? context.type : element);
+    const XrXirTypeNode *place = context.present ? xr_xir_held_signature(&ctx->types, context.type) : NULL;
     const uint32_t thread = xr_xir_callable_signature(&ctx->types, value->type)->flags & XR_XIR_CALLABLE_THREAD;
     XrXirType settled = value->type;
     XrXirTypedConversion conversion;

@@ -91,7 +91,7 @@ static SourceExpectedType source_tuple_function_context(SourceContext *ctx, cons
     const XrXirTypeNode *type = source_known_type(ctx, node, &tuple) && tuple.present ?
         xr_xir_tuple_signature(&ctx->types, tuple.type) : NULL;
     const XrXirType member = type && index < type->parameter_count ? type->parameters[index].type : XR_XIR_UNIT;
-    return (SourceExpectedType){xr_xir_callable_signature(&ctx->types, member) != NULL, member, true};
+    return (SourceExpectedType){xr_xir_held_signature(&ctx->types, member) != NULL, member, true};
 }
 static bool source_tuple_shape(SourceContext *ctx,SourceNode *node,XrXirType type,XrXirTypedTupleShape *shape,XrXirTypedTupleInfo *info) {
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_tuple_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);

@@ -1,5 +1,5 @@
 class Win {
-  cb: (escaping fn())?
+  cb: (fn())?
   init() { this.cb = null }
   onChange(f: escaping fn()) { this.cb = f }
   update() {

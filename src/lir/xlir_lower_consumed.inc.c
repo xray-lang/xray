@@ -283,7 +283,8 @@ static XrLirValue *lower_owner_slot(LowerFunction *f, uint32_t value) {
 
 /* No owner stands behind a function value of static storage or of a caller. */
 static bool lower_unowned_function(const LowerFunction *f, XrLirValue value) {
-    return xr_lir_function_owner_type(f->owner->module, lower_value_type(f, value)) && lower_unowned_value(f, value);
+    const XrLirModule *m = f->owner->module;
+    return xr_lir_function_owner_type(m, xr_lir_held_callable(m, lower_value_type(f, value))) && lower_unowned_value(f, value);
 }
 
 /* VALUE leaves its binding, and the owner goes with it. Renaming emits

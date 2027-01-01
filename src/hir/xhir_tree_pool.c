@@ -127,13 +127,15 @@ static bool pool_settle(XrHirTree *tree, XrXirType *type);
  * callback parameters do. One that leaves it open gets the plain `fn`, which
  * never waits. */
 XR_FUNC XrHirTypeId xr_hir_pool_settled(XrHirTree *tree, XrHirTypeId type) {
-    const XrXirTypeNode *node = xr_hir_pool_node(tree, type);
-    if (!node || node->kind != XR_XIR_TYPE_CALLABLE || xr_xir_callable_settled(&tree->pool, xr_hir_type_of(type)))
+    const XrXirTypeNode *node = xr_xir_held_signature(&tree->pool, xr_hir_type_of(type));
+    if (!node || xr_xir_callable_settled(&tree->pool, xr_hir_type_of(type)))
         return type;
+    const bool nullable = xr_xir_type_is_nullable(&tree->pool, xr_hir_type_of(type));
     XrXirTypeNode settled = *node;
     if (!(settled.flags & XR_XIR_CALLABLE_WAIT))
         settled.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
-    return xr_hir_pool_add_value(tree, settled, NULL);
+    type = xr_hir_pool_add_value(tree, settled, NULL);
+    return type && nullable ? xr_hir_pool_of(tree, XR_XIR_TYPE_NULLABLE, type) : type;
 }
 
 /* The type of a function value. A call through it does not see the function, so
@@ -152,8 +154,7 @@ XR_FUNC XrHirTypeId xr_hir_pool_add_value(XrHirTree *tree, XrXirTypeNode node, c
             node.parameters = kept;
         }
         const XrXirType place = asked && i < asked->parameter_count ? asked->parameters[i].type : XR_XIR_UNIT;
-        if (xr_xir_callable_signature(&tree->pool, place) &&
-            xr_xir_callable_parameter_takes(&tree->pool, kept[i].type, place))
+        if (xr_xir_callable_parameter_takes(&tree->pool, kept[i].type, place))
             kept[i].type = place;
         else if (!pool_settle(tree, &kept[i].type))
             return 0;
@@ -170,9 +171,10 @@ static bool pool_settle(XrHirTree *tree, XrXirType *type) {
 }
 
 /* Settles the parts of a type, except a callback parameter that ends with the
- * call and the cell of a variable. */
+ * call and the cell of a variable. A nullable function is settled with what
+ * holds it, as the function alone would be. */
 static bool pool_settle_parts(XrHirTree *tree, XrXirTypeNode *node) {
-    if ((node->kind != XR_XIR_TYPE_CELL && !pool_settle(tree, &node->element)) || !pool_settle(tree, &node->result))
+    if ((node->kind != XR_XIR_TYPE_CELL && node->kind != XR_XIR_TYPE_NULLABLE && !pool_settle(tree, &node->element)) || !pool_settle(tree, &node->result))
         return false;
     const bool function = node->kind == XR_XIR_TYPE_CALLABLE;
     uint32_t slots = xr_xir_type_parameter_slots(node), arguments = node->nominal.argument_count;
@@ -372,9 +374,8 @@ static XrHirTypeId substitute(XrHirTree *tree, XrHirTypeId type, const XrHirType
         parameters[i] = node.parameters[i];
         parameters[i].type = xr_hir_type_of(next);
         /* A function value given for a type parameter outlives the call. */
-        if (node.kind == XR_XIR_TYPE_CALLABLE && !xr_xir_type_is_callable(&tree->pool, node.parameters[i].type) &&
-            xr_xir_type_is_callable(&tree->pool, parameters[i].type) &&
-            !xr_xir_type_is_c_callable(&tree->pool, parameters[i].type))
+        if (node.kind == XR_XIR_TYPE_CALLABLE && !xr_xir_held_signature(&tree->pool, node.parameters[i].type) &&
+            xr_xir_type_holds_function(&tree->pool, parameters[i].type))
             parameters[i].escaping = 1;
     }
     for (uint32_t i = 0; i < arguments; ++i) {

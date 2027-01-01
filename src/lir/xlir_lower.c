@@ -1187,7 +1187,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_FUNCTION_WEAKEN && !lower_adapts_callable(c, f, op)) {
         if (!lower_receive_type(c, xr_xir_operand_type(f, op->args[0]))) return false;
-        if (!xr_lir_callable_accepts(c->module, lower_type(c, op->type), lower_type(c, xr_xir_operand_type(f, op->args[0]))))
+        const XrLirType from = lower_type(c, xr_xir_operand_type(f, op->args[0])), to = lower_type(c, op->type);
+        if (from != to && !xr_lir_callable_accepts(c->module, to, from))
             return lower_unsupported(c, "function reference signature conversion");
     }
     if ((op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type != XR_XIR_I64) {

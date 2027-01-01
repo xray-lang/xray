@@ -1046,6 +1046,16 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
     return true;
 }
 
+/* The bits of V, which puts a value into a nullable one or takes it out again. */
+static bool lir_nullable_bits(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    const bool unwrap = v->op == XR_LIR_NULLABLE_UNWRAP;
+    if (!unwrap && v->op != XR_LIR_NULLABLE_SOME) return false;
+    if (v->bits & ~(uint64_t)(unwrap ? XR_LIR_NULLABLE_LENT | XR_LIR_UNWRAP_PRESENT : XR_LIR_NULLABLE_LENT)) return false;
+    return !(v->bits & XR_LIR_NULLABLE_LENT) || (v->operand_count &&
+        xr_lir_function_owner_type(m, unwrap ? v->type : f->values[v->operands[0] - 1].type) &&
+        xr_lir_internal_unowned_value(f, v->operands[0]));
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint32_t function,
                                                       const XrLirInstructionView *v,
                                                       XrLirDiagnostic *d) {
@@ -1096,7 +1106,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY && v->op != XR_LIR_TASK_GATHER &&
-        v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
+        v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !lir_nullable_bits(m, f, v) &&
         !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) &&
         !(xr_lir_indirect_call(v->op) && v->bits == XR_LIR_CALL_SYNC) && v->bits)
         goto invalid;

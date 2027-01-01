@@ -118,6 +118,8 @@ typedef struct XirExecutionSite {
     XrXirType signature;
     uint8_t protocol;
     bool unresolved;
+    /* The value is always null where it is called, so the call runs nothing. */
+    bool absent;
     /* Ordinary storable and readonly nonescaping Fn formals have an
      * invocation-loan contract. Consumers retain the current footprint and
      * known actual captures; no access or persistence follows from this bit. */

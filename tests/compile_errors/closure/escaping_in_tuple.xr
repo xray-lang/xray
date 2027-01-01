@@ -1,0 +1,2 @@
+fn run(step: (escaping fn(), i64)) { step.0() }
+run((() => print(1), 2))

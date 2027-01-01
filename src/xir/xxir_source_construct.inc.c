@@ -555,7 +555,8 @@ static const char *source_sync_taker(SourceContext *ctx, const XirSyncFailure *f
     uint32_t value = body->parameter_count + failure->instruction;
     for (uint32_t i = failure->instruction + 1; i < body->instruction_count; ++i) {
         const XrXirInstruction *call = &body->instructions[i];
-        if ((call->op == XR_XIR_COPY || call->op == XR_XIR_FUNCTION_WEAKEN) && call->args[0] == value)
+        if ((call->op == XR_XIR_COPY || call->op == XR_XIR_FUNCTION_WEAKEN || xr_xir_op_same_function(&ctx->types, call)) &&
+            call->args[0] == value)
             value = body->parameter_count + i;
         if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE) || call->immediate < 0 ||
             (uint64_t)call->immediate >= ctx->function_count) continue;

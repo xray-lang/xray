@@ -1,0 +1,13 @@
+// The callback changes the variable while the function still has a `ref` of it,
+// on one of the two ways at least.
+fn edit(n: ref i64, f: (fn())?) {
+    n += 1
+    f?.()
+}
+fn start(k: bool) {
+    var x = 1
+    const reset = () => { x = 100 }
+    edit(ref x, k ? reset : null)
+    print(x)
+}
+start(true)

@@ -23,7 +23,7 @@ typedef struct ExecutionRunVisit {
 
 static bool execution_run_callable(const EffectCheckedRoots *roots, XrXirType type) {
     const XrXirTypes *types = xir_execution_types(roots);
-    return xr_xir_type_is_callable(types, type) && !xr_xir_type_is_c_callable(types, type);
+    return xr_xir_type_holds_function(types, type);
 }
 
 /* Whether a closure captures a variable that holds a function. Only such a

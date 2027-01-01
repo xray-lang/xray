@@ -30,8 +30,7 @@ static XrXirStatus effect_check_default_callbacks(EffectCheckBuild *build) {
             binding->owner >= source->function_count) continue;
         const XrXirFunction *owner = &source->functions[binding->owner];
         if (binding->ordinal >= owner->parameter_count || !owner->parameters ||
-            !xr_xir_type_is_callable(source->types, owner->parameters[binding->ordinal]) ||
-            xr_xir_type_is_c_callable(source->types, owner->parameters[binding->ordinal]) ||
+            !xr_xir_type_holds_function(source->types, owner->parameters[binding->ordinal]) ||
             xr_xir_function_parameter_escaping(owner, binding->ordinal)) continue;
         if (!closed) {
             build->roots->function[binding->function].default_callback = true;

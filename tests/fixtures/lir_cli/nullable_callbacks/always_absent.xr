@@ -1,0 +1,66 @@
+// A call of a function that is always null runs nothing. Whatever else the
+// program keeps in variables is known after it as well as before.
+fn bump(x: i64) -> i64 {
+    return x + 1
+}
+
+fn half(x: f64) -> f64 {
+    return x / 2.0
+}
+
+var absent: (fn(i64) -> i64)? = null
+var present: (fn(f64) -> f64)? = half
+print(absent?.(4) ?? -1)
+print(present?.(9.0) ?? 0.0)
+
+fn swapped() {
+    var first: (fn(i64) -> i64)? = null
+    var second: (fn(i64) -> i64)? = bump
+    for (i in 0..4) {
+        print(first?.(i) ?? -1)
+        const kept = first
+        first = second
+        second = kept
+    }
+}
+
+fn set_later() {
+    var later: (fn(i64) -> i64)? = null
+    var never: (fn(i64) -> i64)? = null
+    const set = () => {
+        later = bump
+    }
+    print(later?.(4) ?? -1)
+    set()
+    print(later?.(4) ?? -1)
+    print(never?.(4) ?? -1)
+    print(later?.(5) ?? -1)
+}
+
+fn changes_its_argument() {
+    var add: (fn(ref i64))? = null
+    var n = 1
+    if (add != null) {
+        add(ref n)
+    }
+    print(n)
+    add = (x: ref i64) => {
+        x += 5
+    }
+    add!(ref n)
+    print(n)
+}
+
+fn given_a_callback(k: i64) {
+    var run: (fn(fn() -> i64) -> i64)? = null
+    var n = 1
+    var sum: (fn() -> i64)? = () => n + k
+    print(run?.(() => n) ?? -1)
+    n = 2
+    print(sum!())
+}
+
+swapped()
+set_later()
+changes_its_argument()
+given_a_callback(4)

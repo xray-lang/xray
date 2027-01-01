@@ -391,7 +391,7 @@ static XrTypeRef *parse_type_annotation_inner(Parser *parser) {
     return base;
 }
 
-XR_FUNC XrTypeRef *xr_parse_type_annotation(Parser *parser) {
+static XrTypeRef *parse_type_annotation_guarded(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_type_annotation: NULL parser");
     if (++parser->recursion_depth > XR_PARSER_MAX_DEPTH) {
@@ -407,6 +407,35 @@ XR_FUNC XrTypeRef *xr_parse_type_annotation(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     parser->recursion_depth--;
     return result;
+}
+
+/* Whether `escaping` says something about the function in TYPE, or about the
+ * function that it holds when it is nullable. */
+static bool type_says_escaping(const XrTypeRef *type) {
+    while (type && type->kind == XR_TREF_OPTIONAL && type->nchildren == 1) type = type->children[0];
+    return type && type->parameter_escaping;
+}
+
+/* Only a parameter says how long its function may live. What a place holds can
+ * always be kept, also through a `ref` or in a rest parameter. */
+static void refuse_stored_escaping(Parser *parser, Token *at) {
+    xr_parser_error_at(parser, at, "'escaping' is for a parameter that is a function itself; a function that a variable, field "
+        "or element holds can always be kept, so leave the word out");
+}
+
+static bool parse_escaping_word(Parser *parser);
+
+XR_FUNC XrTypeRef *xr_parse_type_annotation(Parser *parser) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    Token start = parser->current;
+    const bool escaping = parse_escaping_word(parser);
+    XrTypeRef *type = parse_type_annotation_guarded(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    bool refused = escaping || type_says_escaping(type);
+    for (int i = 0; type && type->kind == XR_TREF_UNION && i < type->nchildren; ++i)
+        refused |= type_says_escaping(type->children[i]);
+    if (refused) refuse_stored_escaping(parser, &start);
+    return xr_parser_healthy(parser) ? type : NULL;
 }
 
 static bool xr_parse_optional_param_mode(Parser *parser, bool allow_mode, XrParamMode *out_mode) {
@@ -494,18 +523,23 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
     return false;
 }
 
+/* Takes `escaping` in front of a function type. Anywhere else it is a name. */
+static bool parse_escaping_word(Parser *parser) {
+    if (!xr_parser_check_name(parser, "escaping")) return false;
+    XrParserStreamState saved = xr_parser_stream_save(parser);
+    xr_parser_advance(parser);
+    XrFunctionTypePrefix prefix;
+    const bool escaping = (xr_parser_in_group(parser) || parser->current.line == saved.current.line) &&
+        xr_parse_function_type_prefix(parser, &prefix);
+    xr_parser_stream_restore(parser, &saved);
+    if (escaping) xr_parser_advance(parser);
+    return escaping;
+}
+
 /* Parameter qualifiers belong to the type occurrence, including nested signatures. */
 static XrTypeRef *parse_parameter_type(Parser *parser) {
-    bool escaping = false;
-    if (xr_parser_check_name(parser, "escaping")) {
-        XrParserStreamState saved = xr_parser_stream_save(parser);
-        xr_parser_advance(parser);
-        XrFunctionTypePrefix prefix;
-        escaping = xr_parse_function_type_prefix(parser, &prefix);
-        xr_parser_stream_restore(parser, &saved);
-        if (escaping) xr_parser_advance(parser);
-    }
-    XrTypeRef *type = xr_parse_type_annotation(parser);
+    const bool escaping = parse_escaping_word(parser);
+    XrTypeRef *type = parse_type_annotation_guarded(parser);
     if (!xr_parser_healthy(parser) || !type) return NULL;
     if (escaping) type->parameter_escaping = true;
     return type;
@@ -548,7 +582,10 @@ static bool parse_param_type_annotation_span(Parser *parser, bool allow_mode,
         }
     }
 
+    Token type_token = parser->current;
     XrTypeRef *type = parse_parameter_type(parser);
+    if (!xr_parser_healthy(parser)) return false;
+    if (mode == XR_PARAM_REF && type_says_escaping(type)) refuse_stored_escaping(parser, &type_token);
     if (!xr_parser_healthy(parser)) return false;
     do {
         xr_parse_reject_postfix_param_mode(parser);
@@ -695,8 +732,11 @@ XR_FUNC XrParamNode *xr_parse_parameter_at(Parser *parser, uint32_t flags, int p
     param->is_rest = is_rest;
 
     bool allow_mode = (flags & XR_PARSE_PARAMETER_ALLOW_MODE) && !is_rest;
+    Token type_token = parser->current;
     bool has_type = parse_param_type_annotation_span(parser, allow_mode,
         &param->passing_mode, &param->type, &param->mode_span);
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (is_rest && type_says_escaping(param->type)) refuse_stored_escaping(parser, &type_token);
     if (!xr_parser_healthy(parser)) return NULL;
     if ((flags & XR_PARSE_PARAMETER_REQUIRE_TYPE) && !has_type)
         do {
@@ -949,10 +989,12 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             if (rest && param_modes[count] != XR_PARAM_READ) {
                 xr_parser_error(parser, "a rest type requires READ elements");return NULL;
             }
-            do {
-                elems[count] = parse_parameter_type(parser);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
+            Token type_token = parser->current;
+            elems[count] = parse_parameter_type(parser);
+            if (!xr_parser_healthy(parser)) return NULL;
+            if ((rest || param_modes[count] == XR_PARAM_REF) && type_says_escaping(elems[count]))
+                refuse_stored_escaping(parser, &type_token);
+            if (!xr_parser_healthy(parser)) return NULL;
             count++;
         }
         do {
@@ -1009,6 +1051,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
      * `->` here is the removed `(...) -> R` spelling; emit a migration hint and
      * recover as a function type. */
     if (xr_parser_match(parser, TK_LPAREN)) {
+        Token open = parser->previous;
         if (xr_parser_match(parser, TK_RPAREN)) {
             if (xr_parser_check(parser, TK_FAT_ARROW)) {
                 xr_parser_arrow_error(parser, &parser->current, false);
@@ -1114,6 +1157,11 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         if (count == 0) {
 
             return xr_tref_unit(parser->compiler_session);
+        }
+        for (int i = 0; i < count; ++i) {
+            if (!type_says_escaping(elems[i])) continue;
+            refuse_stored_escaping(parser, &open);
+            if (!xr_parser_healthy(parser)) return NULL;
         }
         XrTypeRef *result = xr_tref_tuple(parser->compiler_session, elems, count);
         if (!xr_parser_healthy(parser)) return NULL;

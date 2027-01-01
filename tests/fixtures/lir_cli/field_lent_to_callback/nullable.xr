@@ -1,0 +1,53 @@
+// The same rules for a callback that can be null. One that is null uses no field.
+class Bag {
+    items: Array<i64>
+    init() {
+        this.items = [1, 2]
+    }
+    @strict(suspend) lend(f: (fn(ref Array<i64>))?) {
+        f?.(ref this.items)
+    }
+    @strict(suspend) tested(f: (fn(ref Array<i64>))?) {
+        if (f != null) {
+            f(ref this.items)
+        }
+    }
+    @strict(suspend) twice(f: (fn(ref Array<i64>))?) {
+        this.lend(f)
+        this.tested(f)
+    }
+    @strict(suspend) after_first(f: (fn(i64))?) -> i64 {
+        const view: Slice<i64> = this.items[:]
+        f?.(view[0])
+        return view[1]
+    }
+}
+fn pick(bag: Bag, yes: bool) {
+    bag.lend(yes ? (xs: ref Array<i64>) => {
+        xs.push(5)
+    } : null)
+}
+fn use() {
+    const bag = Bag()
+    bag.lend((xs) => {
+        xs.push(3)
+    })
+    bag.lend(null)
+    bag.tested(null)
+    bag.twice(null)
+    print(bag.items)
+    bag.twice((xs) => {
+        xs.push(4)
+    })
+    print(bag.items)
+    const none: (fn(ref Array<i64>))? = null
+    bag.lend(none)
+    pick(bag, true)
+    pick(bag, false)
+    print(bag.items)
+    print(bag.after_first(null))
+    print(bag.after_first((x) => {
+        print(x)
+    }))
+}
+use()

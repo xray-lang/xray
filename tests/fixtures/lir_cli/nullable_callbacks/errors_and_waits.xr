@@ -1,0 +1,49 @@
+// A callback that may be null passes on its errors and its waits.
+enum Bad { code }
+
+fn call(f: (fn() throws(Bad) -> i64)?) throws(Bad) -> i64 { return f!() }
+fn caught(f: (fn() throws(Bad) -> i64)?) -> i64 { try { return f!() } catch (e) { return -1 } }
+fn each_caught(f: (fn(i64) throws(Bad) -> i64)?) -> i64 {
+    var total = 0
+    for (i in 0..3) {
+        try { total += f!(i) } catch (e) { total += 100 }
+    }
+    return total
+}
+fn cleaned(f: (fn(i64))?) -> i64 { defer { f!(1) }; f!(2); return 5 }
+
+fn wait_then(f: (fn() -> i64)?) -> i64 { Task.yieldNow(); return f == null ? 0 : f!() }
+fn wait_twice(f: (fn() -> i64)?) -> i64 {
+    const first = wait_then(f)
+    Task.yieldNow()
+    return first + wait_then(f)
+}
+
+interface Runner { suspend fn run(f: (suspend fn(i64) -> i64)?) -> i64 }
+class Direct implements Runner {
+    run(f: (fn(i64) -> i64)?) -> i64 { return f == null ? -2 : f!(2) }
+}
+fn drive<R: Runner>(r: R, k: i64) -> i64 {
+    return r.run(fn(x: i64) -> i64 { Task.yieldNow(); return x + k }) + r.run(null)
+}
+
+fn start(x: i64) {
+    try {
+        print(call(fn() throws(Bad) -> i64 { if (x > 1) { throw Bad.code }; return x }))
+    } catch (e) {
+        print("bad")
+    }
+    print(caught(fn() -> i64 { return x }))
+    print(each_caught(fn(i: i64) throws(Bad) -> i64 { if (i == x) { throw Bad.code }; return i }))
+    var order = ""
+    print(cleaned(fn(i: i64) { order += "${i}" }), order)
+    print(wait_twice(fn() -> i64 { Task.yieldNow(); return x }), wait_twice(null))
+    print(drive(Direct(), x))
+}
+start(1)
+start(2)
+
+fn received(f: (fn() -> i64)?) -> i64 { return f == null ? 0 : f!() }
+const (tx, rx) = Channel<i64>(1)
+go fn() { _ = tx.send(5) }()
+print(received(fn() -> i64 { return match (rx.recv()) { Recv.Value { value } => value, _ => -1 } }))

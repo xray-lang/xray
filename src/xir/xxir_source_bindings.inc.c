@@ -31,7 +31,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     bool settled = false;
     if (source_definition(ctx, node)->flags & (XR_HIR_DEF_MODULE_LEVEL | XR_HIR_DEF_REFERRED) && !decl.type_annotation) {
         settled = source_tree_type(ctx, source_definition(ctx, node)->value, 0, &annotation) &&
-            xr_xir_callable_signature(&ctx->types, annotation);
+            xr_xir_held_signature(&ctx->types, annotation);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (!settled) annotation = XR_XIR_UNIT;
     }

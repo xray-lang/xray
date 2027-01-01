@@ -1,0 +1,3 @@
+// The functions arrive in an array, which keeps them anyway.
+fn run_all(...steps: escaping fn()) { for (step in steps) { step() } }
+run_all(() => print(1), () => print(2))

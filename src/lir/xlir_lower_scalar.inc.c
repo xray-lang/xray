@@ -156,7 +156,10 @@ static bool lower_nullable_instruction(LowerFunction *f, uint32_t b, uint32_t i)
     bool operand = op->op != XR_XIR_NULLABLE_NONE && !(op->op == XR_XIR_NULLABLE_SOME &&
         xr_xir_nullable_element(c->source->types, op->type) == XR_XIR_UNIT);
     if (operand && !lower_value(f, op->args[0], &input)) return false;
-    XrLirInstruction instruction = {.op=code, .type=lower_type(c, op->type),
+    const bool lent = lower_lends_nullable(c, f->source, op) && lower_unowned_function(f, input);
+    XR_DCHECK(!xr_xir_op_same_function(c->source->types, op) || lent == lower_borrowed_callable(f, f->source->parameter_count + i),
+        "every block agrees on whether a nullable function has an owner");
+    XrLirInstruction instruction = {.op=code, .type=lower_type(c, op->type), .bits=lent ? XR_LIR_NULLABLE_LENT : 0,
         .operands=operand ? &input : NULL, .operand_count=operand, .source=lower_source(c)};
     bool good = lower_build(c, instruction.type == XR_LIR_UNIT ?
         xr_lir_emit_effect(c->module, f->blocks[b], &instruction) :

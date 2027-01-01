@@ -102,6 +102,11 @@ static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t 
                     break;
                 case XR_LIR_FUNCTION_WEAKEN:
                     break;
+                case XR_LIR_NULLABLE_IS_SOME:
+                    continue;
+                case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_UNWRAP:
+                    if (!(v->bits & XR_LIR_NULLABLE_LENT)) return true;
+                    break;
                 default: return true;
                 }
                 if (count == ALIASES || !v->result) return true;

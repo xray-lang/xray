@@ -18,15 +18,19 @@ typedef enum LirCallableBound {
     LIR_CALLABLE_FRAME  /* It names an environment in this frame. */
 } LirCallableBound;
 
-static uint8_t lir_callable_bound(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirInstructionView *v, const uint8_t *bounds) {
-    if (lir_callable_alias(v->op)) return bounds[v->operands[0] - 1];
+/* A function value, or one that can be null. */
+static bool lir_callable_owner(const XrLirModule *m, XrLirType type) {
+    return xr_lir_function_owner_type(m, xr_lir_held_callable(m, type));
+}
+
+static uint8_t lir_callable_bound(const XrLirModule *m, const XrLirInstructionView *v, const uint8_t *bounds) {
+    if (lir_callable_alias(v->op)) return v->operand_count ? bounds[v->operands[0] - 1] : LIR_CALLABLE_FREE;
     if (v->op != XR_LIR_FUNCTION_REF) return LIR_CALLABLE_FREE;
     uint32_t captures = m->functions[v->callee - 1].closure.capture_count;
     if (captures && v->bits == XR_LIR_CLOSURE_FRAME) return LIR_CALLABLE_FRAME;
     uint8_t bound = LIR_CALLABLE_FREE;
     for (uint32_t p = 0; p < captures; ++p) {
-        if (xr_lir_function_owner_type(m, f->values[v->operands[p] - 1].type) && bounds[v->operands[p] - 1])
+        if (bounds[v->operands[p] - 1])
             bound = LIR_CALLABLE_CALL;
     }
     return bound;
@@ -46,6 +50,8 @@ static bool lir_callable_bound_use(const XrLirModule *m, const XrLirFunctionData
             !signature.parameters[operand - 1].escaping);
     }
     case XR_LIR_VALUE_RETAIN: return bound == LIR_CALLABLE_CALL;
+    case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_UNWRAP:
+        return bound == LIR_CALLABLE_CALL || (v->bits & XR_LIR_NULLABLE_LENT);
     /* An Array operation keeps every function value it is given. */
     case XR_LIR_CALL_INTRINSIC: return !xr_lir_internal_array_intrinsic(m, v->intrinsic);
     case XR_LIR_RET: case XR_LIR_SUM_NEW: case XR_LIR_GO: case XR_LIR_SCOPED_GO: case XR_LIR_GENERATOR_NEW:
@@ -62,11 +68,11 @@ static XrLirStatus lir_callable_bounds(const XrLirModule *m, const XrLirFunction
     bool any = false;
     for (uint32_t v = 0; v < f->value_count; ++v) {
         bounds[v] = LIR_CALLABLE_FREE;
-        any |= xr_lir_function_owner_type(m, f->values[v].type);
+        any |= lir_callable_owner(m, f->values[v].type);
     }
     if (!any) return XR_LIR_OK;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_function_owner_type(m, f->parameter_types[p]))
+        if (lir_callable_owner(m, f->parameter_types[p]))
             bounds[f->parameters[p] - 1] = lir_callable_parameter_escapes(f, p) ? LIR_CALLABLE_FREE : LIR_CALLABLE_CALL;
     for (bool changed = true; changed;) {
         changed = false;
@@ -74,8 +80,8 @@ static XrLirStatus lir_callable_bounds(const XrLirModule *m, const XrLirFunction
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (!v->result || !xr_lir_function_owner_type(m, v->type)) continue;
-                uint8_t bound = lir_callable_bound(m, f, v, bounds);
+                if (!v->result || !lir_callable_owner(m, v->type)) continue;
+                uint8_t bound = lir_callable_bound(m, v, bounds);
                 changed |= bound != bounds[v->result - 1];
                 bounds[v->result - 1] = bound;
             }
@@ -85,7 +91,7 @@ static XrLirStatus lir_callable_bounds(const XrLirModule *m, const XrLirFunction
                 const uint32_t *formals = f->blocks[term->edges[e].target - 1].parameters;
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     uint32_t value = term->edges[e].arguments[a];
-                    if (!xr_lir_function_owner_type(m, f->values[value - 1].type)) continue;
+                    if (!lir_callable_owner(m, f->values[value - 1].type)) continue;
                     uint8_t incoming = bounds[value - 1], *known = &bounds[formals[first + a] - 1];
                     if (incoming == LIR_CALLABLE_FRAME)
                         return xr_lir_internal_error(d, "a frame environment crosses an edge",

@@ -11,6 +11,9 @@
   "modules": {
     "stdout": "[4, 6] 15\n"
   },
+  "nullable": {
+    "stdout": "[1, 2, 3]\n[1, 2, 3, 4, 4]\n[1, 2, 3, 4, 4, 5]\n2\n1\n2\n"
+  },
   "reject_base_class": {
     "source_error": ":12:5: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
   },
@@ -37,6 +40,12 @@
   },
   "reject_modules": {
     "source_error": ":4:1: error: E0382: `walk` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_nullable": {
+    "source_error": ":12:9: error: E0382: `lend` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"
+  },
+  "reject_nullable_function_value": {
+    "source_error": ":12:11: error: E0382: `lend` runs `f` while the class field `Bag.items` is borrowed. Only a call that names it can check what it passes, so it cannot be a function value"
   },
   "reject_other_object": {
     "source_error": ":8:12: error: E0382: `each` runs `f` while the class field `Bag.items` is borrowed, and the function that it gets here may use that field"

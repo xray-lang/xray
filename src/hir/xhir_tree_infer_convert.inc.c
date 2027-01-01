@@ -43,8 +43,8 @@ static bool is_json_scalar(XrXirType type) {
 /* A function value may promise more than its place asks for. */
 static bool promises(HirTyper *t, XrHirTypeId actual, XrHirTypeId wanted) {
     const XrXirCompileContext context = {t->tree->resources, xr_xir_compile_default_limits()};
-    return xr_hir_pool_is(t->tree, actual, XR_XIR_TYPE_CALLABLE) &&
-        xr_hir_pool_is(t->tree, wanted, XR_XIR_TYPE_CALLABLE) &&
+    return xr_xir_held_signature(&t->tree->pool, xr_hir_type_of(actual)) &&
+        xr_xir_held_signature(&t->tree->pool, xr_hir_type_of(wanted)) &&
         xr_hir_pool_answers(t->tree, xr_xir_compile_callable_weakening(&context, &t->tree->pool,
             xr_hir_type_of(actual), xr_hir_type_of(wanted)));
 }
@@ -57,7 +57,8 @@ static bool converts(HirTyper *t, XrHirTypeId actual, XrHirTypeId wanted) {
         return true;
     if (xr_hir_pool_is(t->tree, wanted, XR_XIR_TYPE_NULLABLE)) {
         XrHirTypeId element = xr_hir_pool_element(t->tree, wanted);
-        return element == actual || is_below(t, actual, element) || promises(t, actual, element);
+        return element == actual || is_below(t, actual, element) || promises(t, actual, element) ||
+            promises(t, actual, wanted);
     }
     if (is_scalar(wanted, XR_XIR_ERROR))
         return def_at(t, xr_hir_pool_definition(t->tree, actual))->kind == XR_HIR_DEF_ENUM ||

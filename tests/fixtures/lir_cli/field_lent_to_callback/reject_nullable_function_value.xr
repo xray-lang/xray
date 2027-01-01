@@ -1,0 +1,15 @@
+class Bag {
+    items: Array<i64>
+    init() {
+        this.items = [1, 2]
+    }
+    @strict(suspend) lend(f: (fn(ref Array<i64>))?) {
+        f?.(ref this.items)
+    }
+}
+fn use() {
+    const bag = Bag()
+    const lend = bag.lend
+    lend(null)
+}
+use()

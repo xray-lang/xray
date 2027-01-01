@@ -214,7 +214,7 @@ static XrXirStatus restriction_capture(void *context, const XirStorageCapture *c
             (p < owner->functions[f].captures) != (capture->kind == XIR_STORAGE_CAPTURE_HIDDEN_FN))
             return XR_XIR_BAD_STRUCTURE;
         XrXirType type = owner->nodes[owner->offsets[f] + p].type;
-        if (!xr_xir_callable_signature(owner->module->types, type) || xr_xir_type_is_c_callable(owner->module->types, type))
+        if (!xr_xir_type_holds_function(owner->module->types, type))
             return XR_XIR_BAD_STRUCTURE;
     } else if (capture->kind == XIR_STORAGE_CAPTURE_CONTENTS_FN) {
         uint32_t f = capture->identity.function, p = capture->identity.value;
@@ -223,7 +223,7 @@ static XrXirStatus restriction_capture(void *context, const XirStorageCapture *c
             f >= owner->module->function_count || p >= owner->functions[f].captures)
             return XR_XIR_BAD_STRUCTURE;
         XrXirType type = owner->nodes[owner->offsets[f] + p].type;
-        if (!xr_xir_type_is_cell(owner->module->types, type) || !xr_xir_callable_signature(owner->module->types,
+        if (!xr_xir_type_is_cell(owner->module->types, type) || !xr_xir_type_holds_function(owner->module->types,
             xr_xir_cell_element(owner->module->types, type))) return XR_XIR_BAD_STRUCTURE;
     } else if (capture->kind == XIR_STORAGE_CAPTURE_OPAQUE_FN) {
         if (capture->exposure != UINT32_MAX || capture->identity.function != capture->function ||
@@ -292,7 +292,7 @@ static XrXirStatus restriction_call_actuals(void *context, const XirExecutionSit
         const XrXirTypes *types = xir_execution_types(solver->execution);
         bool cell = formal.cell || actual.cell;
         XrXirType type = formal.cell ? xr_xir_contents(types, formal.type) : actual.cell ? actual.payload : actual.type;
-        if (!xr_xir_callable_signature(types, type) || xr_xir_type_is_c_callable(types, type)) continue;
+        if (!xr_xir_type_holds_function(types, type)) continue;
         if (actual.function >= owner->module->function_count ||
             actual.value >= owner->functions[actual.function].physical_values) return XR_XIR_BAD_STRUCTURE;
         XrXirType declared = owner->nodes[owner->offsets[actual.function] + actual.value].type;
@@ -342,8 +342,7 @@ static bool restriction_function_use(const XirEscape *owner, XirEscapeUse use) {
     if (use.kind == XIR_ESCAPE_CELL_PUBLICATION) return true;
     if (use.value >= owner->functions[use.function].physical_values) return true;
     XrXirType type = owner->nodes[owner->offsets[use.function] + use.value].type;
-    return xr_xir_callable_signature(owner->module->types, type) &&
-        !xr_xir_type_is_c_callable(owner->module->types, type);
+    return xr_xir_type_holds_function(owner->module->types, type);
 }
 
 static XrXirStatus restriction_callback_entry(void *context, const XirExecutionSite *site) {
@@ -372,7 +371,7 @@ static bool restriction_cell_publications(XirRestrictionSolver *solver) {
         if (use.kind != XIR_ESCAPE_CELL_PUBLICATION) continue;
         XrXirType type = owner->nodes[owner->offsets[use.function] + use.value].type;
         type = xr_xir_contents(owner->module->types, type);
-        if (!xr_xir_callable_signature(owner->module->types, type) || xr_xir_type_is_c_callable(owner->module->types, type)) continue;
+        if (!xr_xir_type_holds_function(owner->module->types, type)) continue;
         XirStorageObservation observation = {use.function, use.instruction, use.point,
             {use.function, use.value, XIR_EXECUTION_CURRENT_ENVIRONMENT}, XIR_STORAGE_RECENT};
         uint32_t contents = UINT32_MAX;
@@ -528,8 +527,7 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
             XirEscapeNode old = owner->nodes[owner->offsets[f] + p];
             uint32_t index = restriction_node(solver, f, p, false);
             XirRestrictionNode *node = &solver->nodes[index];
-            bool callable = xr_xir_callable_signature(owner->module->types, old.type) != NULL &&
-                !xr_xir_type_is_c_callable(owner->module->types, old.type);
+            bool callable = xr_xir_type_holds_function(owner->module->types, old.type);
             bool cell = xr_xir_type_is_cell(owner->module->types, old.type);
             if (p < row.captures && (callable || cell)) restriction_input(solver, index, p);
             else if (old.parameter) {node->constant = true; node->parameter = old.parameter;}
@@ -585,8 +583,7 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
                 type = xr_xir_cell_element(owner->module->types, type);
             }
             if (input.value < owner->functions[input.function].physical_values ||
-                !xr_xir_callable_signature(owner->module->types, type) ||
-                xr_xir_type_is_c_callable(owner->module->types, type)) {
+                !xr_xir_type_holds_function(owner->module->types, type)) {
                 owner->status = XR_XIR_BAD_STRUCTURE; return false;
             }
             /* The physical value retains its declaration restriction. The
@@ -600,8 +597,7 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
         } else if (hidden) {
             XrXirType type = owner->nodes[owner->offsets[input.function] + input.handle].type;
             if (xr_xir_type_is_cell(owner->module->types, type)) type = xr_xir_cell_element(owner->module->types, type);
-            if (xr_xir_callable_signature(owner->module->types, type) &&
-                !xr_xir_type_is_c_callable(owner->module->types, type)) restriction_input(solver, index, input.value);
+            if (xr_xir_type_holds_function(owner->module->types, type)) restriction_input(solver, index, input.value);
         }
     }
     for (uint32_t a = 0; a < solver->view.allocation_count && escape_poll(owner); ++a) {

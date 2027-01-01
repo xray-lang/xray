@@ -1,0 +1,5 @@
+// The parameter is the variable of the caller, and a variable keeps its function.
+fn replace(f: ref escaping fn() -> i64) { f = () => 2 }
+var f = () => 1
+replace(ref f)
+print(f())

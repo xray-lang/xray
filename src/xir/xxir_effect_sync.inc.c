@@ -143,7 +143,7 @@ static void effect_sync_pending(EffectSyncScan *scan, const EffectCheckPending *
         types->interfaces->declarations[pending->selector].methods[pending->member].signature);
     for (uint32_t a = method; signature && a < pending->argument_count && a - method < signature->parameter_count; ++a) {
         const XrXirType type = signature->parameters[a - method].type;
-        if (!xr_xir_type_is_callable(types, type) || effect_type_wait(types, type) != EFFECT_WAIT_NEVER) continue;
+        if (!xr_xir_held_signature(types, type) || effect_type_wait(types, type) != EFFECT_WAIT_NEVER) continue;
         effect_sync_begin(scan);
         effect_sync_value(scan, roots->argument[pending->argument_first + a]);
         effect_sync_require(scan, (XirSyncFailure){.kind = XIR_SYNC_ARGUMENT, .callee = UINT32_MAX,
@@ -212,7 +212,7 @@ static void effect_sync_implementation(EffectSyncScan *scan, uint32_t method, co
     if (!waits && (does[0] & EFFECT_SUSPENDS)) return;
     for (uint32_t p = 0; p < signature->parameter_count && p + 1 < own->parameters; ++p) {
         const uint32_t bit = effect_suspend_bit(p + 1);
-        if (!xr_xir_type_is_callable(types, signature->parameters[p].type) ||
+        if (!xr_xir_held_signature(types, signature->parameters[p].type) ||
             effect_type_wait(types, signature->parameters[p].type) != EFFECT_WAIT_DECLARED) continue;
         failure->parameter = p + 1;
         failure->cause = UINT32_MAX;

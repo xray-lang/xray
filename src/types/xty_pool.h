@@ -52,13 +52,20 @@ XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType
 XR_FUNC bool xr_xir_type_node_same(const XrXirTypeNode *a, const XrXirTypeNode *b);
 XR_FUNC uint32_t xr_xir_type_node_hash(const XrXirTypeNode *node);
 XR_FUNC const XrXirTypeNode *xr_xir_callable_signature(const XrXirTypes *types, XrXirType type);
+/* The function type of a value that is a function or may be one: TYPE itself, or
+ * what the nullable TYPE holds. XR_XIR_NEVER for every other type. */
+XR_FUNC XrXirType xr_xir_held_callable(const XrXirTypes *types, XrXirType type);
+XR_FUNC const XrXirTypeNode *xr_xir_held_signature(const XrXirTypes *types, XrXirType type);
+/* Whether a value of the type can bring a function of this program along, and
+ * with it what that function captured. Having none changes nothing else. */
+XR_FUNC bool xr_xir_type_holds_function(const XrXirTypes *types, XrXirType type);
 /* Whether the type is a function type that leaves open whether a call waits. */
 static inline bool xr_xir_callable_wait_open(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_callable_signature(types, type);
+    const XrXirTypeNode *node = xr_xir_held_signature(types, type);
     return node && !(node->flags & XR_XIR_CALLABLE_WAIT);
 }
 static inline bool xr_xir_callable_callback_open(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_callable_signature(types, type);
+    const XrXirTypeNode *node = xr_xir_held_signature(types, type);
     for (uint32_t p = 0; node && p < node->parameter_count; ++p)
         if (xr_xir_callable_wait_open(types, node->parameters[p].type)) return true;
     return false;
@@ -71,7 +78,7 @@ static inline bool xr_xir_callable_settled(const XrXirTypes *types, XrXirType ty
     return !xr_xir_callable_wait_open(types, type) && !xr_xir_callable_callback_open(types, type);
 }
 static inline bool xr_xir_callable_parameter_settled(const XrXirTypes *types, const XrXirCallableParameter *parameter) {
-    const XrXirTypeNode *node = xr_xir_callable_signature(types, parameter->type);
+    const XrXirTypeNode *node = xr_xir_held_signature(types, parameter->type);
     return !node || (((node->flags & XR_XIR_CALLABLE_WAIT) ||
         (!parameter->escaping && !(node->flags & XR_XIR_CALLABLE_SENDABLE))) &&
         !xr_xir_callable_callback_open(types, parameter->type));
@@ -208,8 +215,7 @@ static inline bool xr_xir_callable_parameter_storage_valid(const XrXirTypes *typ
     const XrXirCallableParameter *parameter) {
     if (!parameter || parameter->escaping > 1u ||
         (parameter->escaping && (parameter->mode == XR_PARAM_REF ||
-         !xr_xir_callable_signature(types, parameter->type) ||
-         xr_xir_type_is_c_callable(types, parameter->type)))) return false;
+         !xr_xir_type_holds_function(types, parameter->type)))) return false;
     bool cell = xr_xir_type_is_cell(types, parameter->type);
     return parameter->mode == XR_PARAM_READ || parameter->mode == XR_PARAM_MOVE ? !cell :
         parameter->mode == XR_PARAM_REF && cell;
@@ -218,8 +224,8 @@ static inline bool xr_xir_callable_parameter_storage_valid(const XrXirTypes *typ
  * parameter is therefore escaping although its declaration names no function. */
 static inline bool xr_xir_substituted_parameter_escaping(const XrXirTypes *source_types,
     const XrXirCallableParameter *declared, const XrXirTypes *types, XrXirType substituted) {
-    return declared->escaping || (!xr_xir_callable_signature(source_types, declared->type) &&
-        xr_xir_callable_signature(types, substituted) && !xr_xir_type_is_c_callable(types, substituted));
+    return declared->escaping || (!xr_xir_held_signature(source_types, declared->type) &&
+        xr_xir_type_holds_function(types, substituted));
 }
 XR_FUNC bool xr_xir_type_is_nominal(const XrXirTypes *types, XrXirType type);
 /* Classification grants neither descriptor validity nor operation authority. */

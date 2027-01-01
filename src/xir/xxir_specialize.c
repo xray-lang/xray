@@ -280,8 +280,8 @@ static XrXirType spec_type(SpecContext *c, const SpecInstance *instance, XrXirTy
             XrXirType original = parameters[frame->next].type;
             parameters[frame->next].type = result;
             if (frame->node.kind == XR_XIR_TYPE_CALLABLE &&
-                !xr_xir_callable_signature(c->source->types,original) &&
-                xr_xir_callable_signature(&c->types,result) && !xr_xir_type_is_c_callable(&c->types,result))
+                !xr_xir_held_signature(c->source->types, original) &&
+             xr_xir_type_holds_function(&c->types, result))
                 parameters[frame->next].escaping = 1;
         }
         ++frame->next;
@@ -441,9 +441,8 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
     uint32_t escape_count=0;
     for (uint32_t p=0;p<source->parameter_count;++p)
         if (xr_xir_function_parameter_escaping(source,p) ||
-            (!xr_xir_callable_signature(c->source->types,source->parameters[p]) &&
-               xr_xir_callable_signature(&c->types,parameters[p]) &&
-               !xr_xir_type_is_c_callable(&c->types,parameters[p]))) escapes[escape_count++]=p;
+            (!xr_xir_held_signature(c->source->types, source->parameters[p]) &&
+             xr_xir_type_holds_function(&c->types, parameters[p]))) escapes[escape_count++]=p;
     to->escaping_parameter_count=escape_count;
     to->escaping_parameters=escape_count?escapes:NULL;
     for (uint32_t i = 0; i < source->instruction_count; ++i) {

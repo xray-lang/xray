@@ -466,14 +466,16 @@ static XrHirTypeId written_parameter(HirTyper *t, const XrHirDefinition *paramet
     XrHirTypeId type = written_type(t, row.type);
     if (row.flags & XR_HIR_DEF_REST)
         return xr_hir_pool_of(t->tree, XR_XIR_TYPE_ARRAY, type);
-    const XrXirTypeNode *node = xr_hir_pool_node(t->tree, type);
-    if (!body || row.mode == XR_PARAM_REF || !node || node->kind != XR_XIR_TYPE_CALLABLE ||
+    const XrXirTypeNode *node = xr_xir_held_signature(&t->tree->pool, xr_hir_type_of(type));
+    if (!body || row.mode == XR_PARAM_REF || !node ||
         node->flags & (XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_C_ABI) ||
         syntax_at(t, row.type)->flags & XR_HIR_SYNTAX_ESCAPING)
         return type;
+    const bool nullable = xr_xir_type_is_nullable(&t->tree->pool, xr_hir_type_of(type));
     XrXirTypeNode open = *node;
     open.flags &= ~(uint32_t)XR_XIR_CALLABLE_WAIT;
-    return xr_hir_pool_add(t->tree, open);
+    type = xr_hir_pool_add(t->tree, open);
+    return type && nullable ? xr_hir_pool_of(t->tree, XR_XIR_TYPE_NULLABLE, type) : type;
 }
 
 /* A function that names the binding it is the value of: its header says what

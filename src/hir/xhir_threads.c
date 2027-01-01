@@ -65,13 +65,7 @@ static XrHirId child_of(const Threads *t, const XrHirNode *row, uint32_t child) 
 
 /* The function type of a value, also of one that can be null. */
 static const XrXirTypeNode *callable_type(const Threads *t, XrHirTypeId type) {
-    const XrXirTypes *pool = t->view->pool;
-    if (!type)
-        return NULL;
-    XrXirType value = xr_hir_type_of(type);
-    if (xr_xir_type_is_nullable(pool, value))
-        value = xr_xir_nullable_element(pool, value);
-    return xr_xir_callable_signature(pool, value);
+    return type ? xr_xir_held_signature(t->view->pool, xr_hir_type_of(type)) : NULL;
 }
 
 static XrHirThreadLevel type_level(const XrXirTypeNode *type) {

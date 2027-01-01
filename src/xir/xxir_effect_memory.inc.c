@@ -100,11 +100,12 @@ static void effect_memory_seed(EffectMemory *memory, uint32_t node, XirMemoryCau
 }
 
 /* The function value that the operand VALUE is, or UINT32_MAX if no instruction of the body makes it. */
-static uint32_t effect_memory_maker(const XrXirFunction *body, uint32_t value) {
+static uint32_t effect_memory_maker(const XrXirTypes *types, const XrXirFunction *body, uint32_t value) {
     while (value >= body->parameter_count) {
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
         if (op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLASS_METHOD_REF) return value - body->parameter_count;
-        if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE && op->op != XR_XIR_FUNCTION_WEAKEN) break;
+        if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE && op->op != XR_XIR_FUNCTION_WEAKEN &&
+            !xr_xir_op_same_function(types, op)) break;
         value = op->args[0];
     }
     return UINT32_MAX;
@@ -191,7 +192,8 @@ static const uint8_t *effect_memory_uses(EffectMemory *memory, uint32_t declarat
     bool joins = false;
     for (uint32_t i = 0; uses && i < body->instruction_count && effect_check_poll(build); ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        const bool alias = op->op == XR_XIR_COPY || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_FUNCTION_WEAKEN;
+        const bool alias = op->op == XR_XIR_COPY || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_FUNCTION_WEAKEN ||
+            xr_xir_op_same_function(build->module->types, op);
         if (alias || op->op == XR_XIR_RELEASE || xr_xir_op_uses_owner_slots(op->op)) continue;
         const uint32_t phi = op->op == XR_XIR_PHI, count = xir_instruction_operand_count(body, op, build->module);
         joins |= phi && op->type == XR_XIR_ERROR;
@@ -200,8 +202,8 @@ static const uint8_t *effect_memory_uses(EffectMemory *memory, uint32_t declarat
             const XrXirType type = xr_xir_operand_type(body, value);
             if (type == XR_XIR_ERROR && value >= body->parameter_count)
                 uses[value - body->parameter_count] |= effect_memory_error_use(op->op);
-            if (!xr_xir_type_is_callable(build->module->types, type)) continue;
-            const uint32_t maker = effect_memory_maker(body, value);
+            if (!xr_xir_held_signature(build->module->types, type)) continue;
+            const uint32_t maker = effect_memory_maker(build->module->types, body, value);
             if (maker == UINT32_MAX) continue;
             bool taken = false;
             if (op->op != XR_XIR_FUNCTION_REF) effect_memory_formal(memory, body, op, a, &taken);
@@ -257,8 +259,8 @@ static bool effect_memory_capture_lent(EffectMemory *memory, uint32_t f, uint32_
     const bool binding = xr_xir_place_is_binding(xr_xir_place_kind(body, xr_xir_borrowed_binding(body, value)));
     if (binding || xr_xir_type_is_cell(types, type)) return xr_xir_contents(types, type) == XR_XIR_I64;
     if (effect_memory_bytes(types, type, 0)) return true;
-    if (xr_xir_type_is_callable(types, type)) {
-        const uint32_t maker = effect_memory_maker(body, value);
+    if (xr_xir_held_signature(types, type)) {
+        const uint32_t maker = effect_memory_maker(source, body, value);
         if (maker != UINT32_MAX) return body->instructions[maker].op == XR_XIR_FUNCTION_REF &&
             !effect_memory_closure_kept(memory, f, maker, depth + 1);
     }
@@ -506,9 +508,9 @@ static void effect_memory_enter_values(EffectMemory *memory, uint32_t f) {
         const EffectCheckNode *written = &roots->node[source->first + v];
         const bool formal = v < row->parameters, captured = v < row->capture_count;
         const uint32_t site = formal ? UINT32_MAX : v - row->parameters;
-        const bool called = xr_xir_type_is_callable(types, value->type), held = value->cell && xr_xir_type_is_callable(types, value->payload);
+        const bool called = xr_xir_held_signature(types, value->type) != NULL, held = value->cell && xr_xir_held_signature(types, value->payload) != NULL;
         bool unknown = value->callable_opaque && !(memory->state[row->first + v] & EFFECT_MEMORY_DISPATCH);
-        if (called && !xr_xir_type_is_callable(types, written->type)) unknown = true;
+        if (called && !xr_xir_held_signature(types, written->type)) unknown = true;
         if (called && !formal && value->storable_value) {
             const XrXirOp op = body->instructions[site].op;
             unknown |= op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_TAKE;
@@ -519,7 +521,7 @@ static void effect_memory_enter_values(EffectMemory *memory, uint32_t f) {
             if (!unknown) effect_memory_bits(memory, row->first + v)[bit / 64] |= UINT64_C(1) << (bit % 64);
         }
         if (unknown) effect_memory_seed(memory, row->first + v, XIR_MEMORY_FUNCTION, site);
-        unknown = contents->callable_opaque || (held && !xr_xir_type_is_callable(types, written->payload));
+        unknown = contents->callable_opaque || (held && !xr_xir_held_signature(types, written->payload));
         if (held && formal) {
             const uint32_t bit = effect_suspend_bit(row->parameters + v);
             unknown |= !captured;

@@ -1,0 +1,4 @@
+// The other function may keep what it gets.
+fn keep(f: (escaping fn())?) { f?.() }
+fn lend(f: (fn())?) { keep(f) }
+lend(null)

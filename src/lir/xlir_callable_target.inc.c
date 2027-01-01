@@ -28,9 +28,7 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
     if ((count && !parameters) || row_count > count || (rows ? !row_count : row_count != 0)) return false;
     uint32_t next = 0;
     for (uint32_t p = 0; p < count; ++p) {
-        XrLirCallableType signature;
-        if (parameters[p] < XR_LIR_TYPE_COUNT ||
-            xr_lir_callable_type_view(module, parameters[p], &signature) != XR_LIR_OK) continue;
+        if (!xr_lir_held_callable(module, parameters[p])) continue;
         if (!rows) {
             if (!implicit_borrows) return false;
             continue;
@@ -84,7 +82,7 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         if (contract < function->callable_parameter_count &&
             function->callable_parameters[contract].parameter == parameter) {
             XrLirCallableParameter actual = function->callable_parameters[contract].contract;
-            if (actual.mode != signature.parameters[p].mode || actual.escaping != signature.parameters[p].escaping)
+            if ((!owned && actual.mode != signature.parameters[p].mode) || actual.escaping != signature.parameters[p].escaping)
                 return false;
         }
     }

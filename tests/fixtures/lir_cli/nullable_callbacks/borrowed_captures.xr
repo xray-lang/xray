@@ -1,0 +1,48 @@
+// The callback ends with the call that it is lent to, so it can use what its
+// maker only borrows, changes, or hands over afterwards.
+fn total(f: (fn() -> i64)?) -> i64 { return f == null ? 0 : f!() }
+fn twice(f: (fn())?) { f?.(); f?.() }
+
+fn sum(xs: Array<i64>) -> i64 {
+    return total(fn() -> i64 {
+        var n = 0
+        for (x in xs) { n += x }
+        return n
+    })
+}
+fn grow(xs: ref Array<i64>) -> i64 { return total(fn() -> i64 { xs.push(9); return len(xs) }) }
+
+class Node {
+    v: i64
+    init(v: i64) { this.v = v }
+    visit(f: (fn(i64) -> bool)?) -> bool { return f == null || f!(this.v) }
+    add(x: i64) -> i64 { this.v += x; return this.v }
+}
+fn has(n: Node, want: i64) -> bool { return n.visit(fn(x: i64) -> bool { return x == want }) }
+fn of_method(f: (fn(i64) -> i64)?) -> i64 { return f!(4) + f!(1) }
+
+fn start(name: string) {
+    print(sum([1, 2, 3]))
+    var a = [1]
+    print(grow(ref a), a)
+    print(has(Node(3), 3), has(Node(3), 4), Node(1).visit(null))
+    const node = Node(1)
+    print(of_method(node.add), node.v)
+
+    var n = 0
+    twice(fn() { n += 2 })
+    print(n)
+
+    var moved = [1, 2]
+    const before = total(fn() -> i64 { return len(moved) + len(name) })
+    const taken = move moved
+    print(before, taken)
+
+    var turns = 0
+    for (i in 0..3) {
+        const f: (fn() -> i64)? = fn() -> i64 { return i * 10 }
+        turns += total(f)
+    }
+    print(turns)
+}
+start("abc")

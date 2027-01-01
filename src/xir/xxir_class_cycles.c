@@ -171,8 +171,9 @@ static XrXirType class_cycle_edge(const ClassCycleWalk *walk, uint32_t index, ui
 }
 
 /* The operation names the environment of its operand once more. */
-static bool class_cycle_alias(XrXirOp op) {
-    return op == XR_XIR_COPY || op == XR_XIR_OWNED_RETAIN || op == XR_XIR_VALUE_TAKE || op == XR_XIR_FUNCTION_WEAKEN;
+static bool class_cycle_alias(const XrXirTypes *types, const XrXirInstruction *op) {
+    return op->op == XR_XIR_COPY || op->op == XR_XIR_OWNED_RETAIN || op->op == XR_XIR_VALUE_TAKE ||
+        op->op == XR_XIR_FUNCTION_WEAKEN || xr_xir_op_same_function(types, op);
 }
 
 /* Whether operand A of OP serves no longer than OP itself. The language keeps
@@ -182,7 +183,7 @@ static bool class_cycle_lent(const XrXirModule *module, const XrXirFunction *bod
     if (op->op == XR_XIR_RELEASE) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) {
         const XrXirFunction *callee = &module->functions[op->immediate];
-        return a < callee->parameter_count && xr_xir_type_is_callable(module->types, callee->parameters[a]) &&
+        return a < callee->parameter_count && xr_xir_held_signature(module->types, callee->parameters[a]) &&
             !xr_xir_function_parameter_escaping(callee, a) && xr_xir_declared_parameter_mode(module->types,
                 callee->parameters[a], callee->consume_parameters, callee->consume_parameter_count, a) != XR_PARAM_MOVE;
     }
@@ -191,7 +192,7 @@ static bool class_cycle_lent(const XrXirModule *module, const XrXirFunction *bod
         xr_xir_operand_type(body, (uint32_t)op->immediate));
     return signature && a < signature->parameter_count && !signature->parameters[a].escaping &&
         signature->parameters[a].mode != XR_PARAM_MOVE &&
-        xr_xir_type_is_callable(module->types, signature->parameters[a].type);
+        xr_xir_held_signature(module->types, signature->parameters[a].type);
 }
 
 /* Marks each operation of BODY whose function value something may keep. */
@@ -202,17 +203,17 @@ static XrXirStatus class_cycle_kept(ClassCycleWalk *walk, const XrXirFunction *b
         XrXirStatus status = xir_receive_step(walk->control, &walk->holders.steps);
         if (status != XR_XIR_OK) return status;
         const XrXirInstruction *op = &body->instructions[i];
-        if (class_cycle_alias(op->op) || xr_xir_op_uses_owner_slots(op->op)) continue;
+        if (class_cycle_alias(walk->types, op) || xr_xir_op_uses_owner_slots(op->op)) continue;
         bool phi = op->op == XR_XIR_PHI, table = xr_xir_op_uses_operand_table(op->op);
         uint32_t operands = xir_instruction_operand_count(body, op, walk->module);
         for (uint32_t a = phi; a < operands; a += phi ? 2u : 1u) {
             uint32_t value = table ? body->operands[op->args[0] + a] : op->args[a];
-            if (!xr_xir_type_is_callable(walk->types, xr_xir_operand_type(body, value)) ||
+            if (!xr_xir_held_signature(walk->types, xr_xir_operand_type(body, value)) ||
                 class_cycle_lent(walk->module, body, op, a)) continue;
             while (value >= body->parameter_count && !kept[value - body->parameter_count]) {
                 const XrXirInstruction *made = &body->instructions[value - body->parameter_count];
                 kept[value - body->parameter_count] = 1;
-                if (!class_cycle_alias(made->op)) break;
+                if (!class_cycle_alias(walk->types, made)) break;
                 value = made->args[0];
             }
         }

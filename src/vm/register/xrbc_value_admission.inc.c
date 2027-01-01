@@ -149,6 +149,12 @@ static bool rbc_value_function(const XrRbcModule *module,const XrRbcValueCode *c
         (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
 }
+/* A nullable value whose payload is a function with an environment to end. */
+static bool rbc_value_nullable_function(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    const XrtValueImageType *payload=home ? rbc_nullable_payload_function(xr_rbc_module_value_image(module),home->type) : NULL;
+    return payload && !(payload->flags&XRT_VALUE_C_ABI);
+}
 /* A C function is its entry alone, so its value has nothing to own. */
 static bool rbc_value_c_function(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
     return rbc_value_function(module,code,value,false) &&
@@ -228,11 +234,13 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->kind==XRT_VALUE_FUNCTION) return rbc_value_function(module,code,value,destination);
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
+    /* A nullable function that ends with the call has no owner here. */
+    const bool lent=!home->owner_count && home->first_owner==SIZE_MAX && rbc_value_nullable_function(module,code,value);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_handle(type->kind) || type->kind==XRT_VALUE_ERASED_ERROR ||
         type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_hash(type->kind) ||
         type->kind==XRT_VALUE_SUM) && home->size==type->size &&
-        !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+        !type->dynamic_owners && (home->owner_count==type->owned_count || lent) && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
 }
 static uint32_t rbc_value_signature(const XrRbcModule *,const XrRbcValueCode *,uint32_t);

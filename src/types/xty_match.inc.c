@@ -263,7 +263,8 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
     TypeMatchFrame root={0};
     XrXirStatus status=subset ? type_match_union(&c,request->expected,request->actual,true,&root) :
         type_match_pair(&c,request->expected,request->actual,&root);
-    c.open_wait=false;
+    /* Said of the function alone, which a nullable root has inside. */
+    c.open_wait=c.open_wait && root.from && root.from->kind==XR_XIR_TYPE_NULLABLE;
     if (status!=XR_XIR_OK || (!root.from && !root.errors)) return status;
     uint64_t maximum=(uint64_t)(c.source_types?c.source_types->count:0)+(c.types?c.types->count:0)+2;
     if (maximum>UINT32_MAX) {xir_read_scratch_release(c.read,root.errors);return XR_XIR_OVERFLOW;}
@@ -282,6 +283,7 @@ static XrXirStatus type_match_run_mode(const XrXirCompileContext *context,
         if (status!=XR_XIR_OK) break;
         TypeMatchFrame child={0};bool done=false;
         status=type_match_next(&c,&stack[depth-1],&child,&done);
+        c.open_wait=false;
         if (status!=XR_XIR_OK) continue;
         if (done) {type_match_pop(stack,&depth,c.read,true);continue;}
         if (!child.from && !child.errors) continue;

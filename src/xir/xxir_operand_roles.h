@@ -163,12 +163,21 @@ static inline uint32_t xr_xir_borrowed_binding(const XrXirFunction *function, ui
     return xr_xir_op_borrows_binding(function, op) ? op->args[0] : value;
 }
 
+/* Whether OP only puts a function into a nullable value, or takes it out of
+ * one. Its result stands for the function that its operand is. */
+static inline bool xr_xir_op_same_function(const XrXirTypes *types, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_NULLABLE_SOME && xr_xir_type_holds_function(types, op->type)) ||
+        (op->op == XR_XIR_NULLABLE_UNWRAP && xr_xir_type_is_callable(types, op->type) &&
+            !xr_xir_type_is_c_callable(types, op->type));
+}
+
 /* The function without captures that the function value VALUE is, whatever type it has there, or UINT32_MAX. */
 static inline uint32_t xr_xir_plain_function(const XrXirFunction *function, uint32_t value) {
     while (value >= function->parameter_count && value - function->parameter_count < function->instruction_count) {
         const XrXirInstruction *op = &function->instructions[value - function->parameter_count];
         if (op->op == XR_XIR_FUNCTION_REF) return op->args[1] ? UINT32_MAX : (uint32_t)op->immediate;
-        if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE && op->op != XR_XIR_FUNCTION_WEAKEN) break;
+        if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE && op->op != XR_XIR_FUNCTION_WEAKEN &&
+            op->op != XR_XIR_NULLABLE_SOME && op->op != XR_XIR_NULLABLE_UNWRAP) break;
         value = op->args[0];
     }
     return UINT32_MAX;

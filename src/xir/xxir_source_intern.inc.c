@@ -212,7 +212,8 @@ static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXir
  * what its callback parameters do. What it leaves open is the plain `fn` there. */
 static bool source_settle(SourceContext *ctx, XrXirType *type) {
     if (xr_xir_callable_settled(&ctx->types, *type)) return true;
-    XrXirTypeNode settled = *xr_xir_callable_signature(&ctx->types, *type);
+    const bool nullable = xr_xir_type_is_nullable(&ctx->types, *type);
+    XrXirTypeNode settled = *xr_xir_held_signature(&ctx->types, *type);
     if (!(settled.flags & XR_XIR_CALLABLE_WAIT)) settled.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     if (xr_xir_callable_callback_open(&ctx->types, *type)) {
         XrXirCallableParameter *kept = source_alloc(ctx, settled.parameter_count, sizeof(*kept));
@@ -222,10 +223,12 @@ static bool source_settle(SourceContext *ctx, XrXirType *type) {
         for (uint32_t p = 0; p < settled.parameter_count; ++p)
             if (!source_settle(ctx, &kept[p].type)) return false;
     }
-    return source_intern_type_raw(ctx, settled, type);
+    return source_intern_type_raw(ctx, settled, type) && (!nullable || source_intern_type_raw(ctx,
+        (XrXirTypeNode) {.kind = XR_XIR_TYPE_NULLABLE, .element = *type}, type));
 }
+/* A nullable function is settled with what holds it, as the function alone would be. */
 static bool source_settle_parts(SourceContext *ctx, XrXirTypeNode *node) {
-    if ((node->kind != XR_XIR_TYPE_CELL && !source_settle(ctx, &node->element)) || !source_settle(ctx, &node->result))
+    if ((node->kind != XR_XIR_TYPE_CELL && node->kind != XR_XIR_TYPE_NULLABLE && !source_settle(ctx, &node->element)) || !source_settle(ctx, &node->result))
         return false;
     const bool function = node->kind == XR_XIR_TYPE_CALLABLE;
     const uint32_t slots = xr_xir_type_parameter_slots(node), arguments = node->nominal.argument_count;
@@ -408,8 +411,7 @@ static bool source_reference_flags(SourceContext *ctx, uint32_t thread,
             signature.parameters = kept;
         }
         const XrXirType asked = context && p < context->parameter_count ? context->parameters[p].type : XR_XIR_UNIT;
-        if (xr_xir_callable_signature(&ctx->types, asked) &&
-            xr_xir_callable_parameter_takes(&ctx->types, kept[p].type, asked)) kept[p].type = asked;
+        if (xr_xir_callable_parameter_takes(&ctx->types, kept[p].type, asked)) kept[p].type = asked;
         else if (!source_settle(ctx, &kept[p].type)) return false;
     }
     return source_intern_type(ctx, signature, type);

@@ -6,7 +6,7 @@ type Change = fn(i64) -> i64
 class Button {
     on: Change?
 
-    init(on: Change?) {
+    init(on: (escaping fn(i64) -> i64)?) {
         this.on = on
     }
 
@@ -51,7 +51,7 @@ fn apply(entry: Entry, x: i64) -> i64 {
     return entry.base
 }
 
-fn or_zero(change: Change?) -> Change {
+fn or_zero(change: (escaping fn(i64) -> i64)?) -> Change {
     return fn(x: i64) -> i64 {
         if (change != null) { return change(x) }
         return 0

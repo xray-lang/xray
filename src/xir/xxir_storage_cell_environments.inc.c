@@ -38,7 +38,7 @@ static bool storage_cell_use(XirStorageFlow *flow, const XirExecutionSite *site,
         uint32_t use = index->use_count++;
         index->uses[use] =
             (StorageCellUse) {site->declaration, parameter, site->target, index->heads[value],
-                              site->native_callable || site->unresolved};
+                              site->native_callable || (site->unresolved && !site->absent)};
         index->heads[value] = use;
     }
     return flow->status == XR_XIR_OK;
@@ -201,8 +201,8 @@ static bool storage_cell_environment_expand(StorageEnvironmentProof *proof,
         return false;
     for (uint32_t a = 0; a < address.count && storage_step(flow); ++a) {
         uint32_t root = row->address_values[address.first + a];
-        if (!xr_xir_type_is_callable(xir_execution_types(flow->execution),
-                                     storage_payload(flow, node.reference.function, root))) {
+        if (!xr_xir_held_signature(xir_execution_types(flow->execution),
+                                   storage_payload(flow, node.reference.function, root))) {
             proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }

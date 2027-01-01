@@ -1,4 +1,4 @@
-// A nullable value keeps the function in it. A borrowed parameter may not leave
+// A nullable value is the function in it. A borrowed parameter may not leave
 // its invocation as one, neither returned nor stored in a field.
 class Button {
     on: (fn(i64) -> i64)?

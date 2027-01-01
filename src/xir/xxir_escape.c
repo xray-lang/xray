@@ -10,6 +10,7 @@
  *   Local storage preserves restrictions. Publication checks consume those
  *   restrictions, while capture edges also check the nested function body.
  */
+#include "../base/xchecks.h"
 #include "xxir_escape.h"
 #include "../types/xcompile_memory.h"
 #include "../types/xty_inline_bytes.h"
@@ -208,8 +209,7 @@ static bool escape_prepare(XirEscape *owner) {
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             uint32_t node = owner->offsets[f] + p;
             owner->nodes[node].type = body->parameters[p];
-            if (p >= captures && xr_xir_callable_signature(owner->module->types, body->parameters[p]) &&
-                !xr_xir_type_is_c_callable(owner->module->types, body->parameters[p]) &&
+            if (p >= captures && xr_xir_type_holds_function(owner->module->types, body->parameters[p]) &&
                 !xr_xir_function_parameter_escaping(body, p)) owner->nodes[node].parameter = node + 1;
         }
     }
@@ -223,6 +223,9 @@ static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_FUNCTION_WEAKEN:
     case XR_XIR_VALUE_TAKE:
         return escape_value_edge(owner, f, op->args[0], result);
+    case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
+        return !xr_xir_op_same_function(owner->module->types, op) ||
+            escape_value_edge(owner, f, op->args[0], result);
     case XR_XIR_PHI:
         for (uint32_t a = 1; a < op->args[1]; a += 2)
             if (!escape_value_edge(owner, f, body->operands[op->args[0] + a], result)) return false;
@@ -254,8 +257,8 @@ static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
             ordinal < owner->module->declarations->functions[op->immediate].capture_count) return NULL;
         if (xr_xir_type_is_cell(owner->module->types, target->parameters[ordinal])) return NULL;
         if (xr_xir_function_parameter_escaping(target, ordinal)) return "an escaping parameter";
-        return xr_xir_callable_signature(owner->module->types, target->parameters[ordinal]) &&
-            !xr_xir_type_is_c_callable(owner->module->types, target->parameters[ordinal]) ? NULL : "a generic or stored value parameter";
+        return xr_xir_type_holds_function(owner->module->types, target->parameters[ordinal]) ? NULL :
+            "a generic or stored value parameter";
     }
     const XrXirTypeNode *signature = NULL;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
@@ -272,8 +275,8 @@ static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
     if (!signature || ordinal >= signature->parameter_count) return "an unknown callee";
     if (xr_xir_type_is_cell(owner->module->types, signature->parameters[ordinal].type)) return NULL;
     if (signature->parameters[ordinal].escaping) return "an escaping parameter";
-    return xr_xir_callable_signature(owner->module->types, signature->parameters[ordinal].type) &&
-        !xr_xir_type_is_c_callable(owner->module->types, signature->parameters[ordinal].type) ? NULL : "a generic or stored value parameter";
+    return xr_xir_type_holds_function(owner->module->types, signature->parameters[ordinal].type) ? NULL :
+        "a generic or stored value parameter";
 }
 
 /* The object that an instruction gives to the method value it makes, or NULL. */
@@ -381,8 +384,9 @@ static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i
     if (restricted.parameter) {
         char label[100];
         name = name ? escape_parameter_label(name, label) : "callback";
-        snprintf(diagnostic->message, sizeof(diagnostic->message),
-            "E0398: parameter '%s' cannot escape through %s. Declare '%s: escaping fn(...)'", name, reason, name);
+        const bool nullable = !xr_xir_callable_signature(owner->module->types, owner->nodes[origin].type);
+        snprintf(diagnostic->message, sizeof(diagnostic->message), "E0398: parameter '%s' cannot escape through %s. "
+            "Declare '%s: %sescaping fn(...)%s'", name, reason, name, nullable ? "(" : "", nullable ? ")?" : "");
         return XR_XIR_BAD_TYPE;
     }
     const XirEscapeCapture *captured = escape_captured(owner, origin);
@@ -429,7 +433,8 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     case XR_XIR_JSON_VALUE_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "JSON value storage");
     case XR_XIR_DATA_UNION_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "data-union storage");
     case XR_XIR_NULLABLE_SOME:
-        return xr_xir_nullable_is_unit(owner->module->types, op->type) ? XR_XIR_OK :
+        return xr_xir_nullable_is_unit(owner->module->types, op->type) ||
+            xr_xir_type_holds_function(owner->module->types, op->type) ? XR_XIR_OK :
             escape_use(owner, f, i, op->args[0], UINT32_MAX, "nullable storage");
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
     case XR_XIR_CHANNEL_RECV_OR: {
@@ -588,7 +593,7 @@ static bool escape_observation(XrXirEscapeBuilder *builder, uint32_t f, uint32_t
     if (value >= owner->functions[f].physical_values) {owner->status = XR_XIR_BAD_STRUCTURE; return false;}
     if (xr_xir_place_kind(&owner->module->functions[f], value) != XR_XIR_PLACE_NONE) return true;
     XrXirType type = owner->nodes[owner->offsets[f] + value].type;
-    if (!xr_xir_callable_signature(owner->module->types, type) || xr_xir_type_is_c_callable(owner->module->types, type)) return true;
+    if (!xr_xir_type_holds_function(owner->module->types, type)) return true;
     for (uint32_t n = builder->observation_count; n; --n) {
         XirEscapeObservation row = builder->observations[n - 1];
         if (row.function != f || row.instruction != i) break;

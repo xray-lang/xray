@@ -77,7 +77,7 @@ static bool source_effect_records(SourceContext *ctx, uint32_t f, bool prepare) 
         const XrXirInstruction *op = &function->instructions[i];
         const SourceValueNote *note = body->value_notes ? &body->value_notes[i] : NULL;
         uint32_t mode = source_effect_value_mode(op,note);
-        if (mode && xr_xir_callable_signature(&ctx->types,op->type)) {
+        if (mode && xr_xir_held_signature(&ctx->types,op->type)) {
             if (!prepare) {
                 if (values >= body->effect_value_capacity)
                     return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"effect value storage changed shape");
@@ -157,8 +157,7 @@ static bool source_effect_prepare(SourceContext *ctx) {
         contract->parameter_count = function->parameter_count; contract->parameters = body->effect_parameters;
         for (uint32_t p = 0; p < function->parameter_count; ++p) {
             body->effect_parameters[p] = (XrXirEffectParameter){
-                xr_xir_callable_signature(&ctx->types,function->parameters[p]) &&
-                    !xr_xir_type_is_c_callable(&ctx->types,function->parameters[p]) &&
+                xr_xir_type_holds_function(&ctx->types,function->parameters[p]) &&
                     !xr_xir_function_parameter_escaping(function,p) ?
                     XR_XIR_EFFECT_PARAMETER_VARIABLE : XR_XIR_EFFECT_PARAMETER_FIXED};
         }

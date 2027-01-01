@@ -1,0 +1,2 @@
+const twice: escaping fn(i64) -> i64 = (x) => x * 2
+print(twice(2))

@@ -144,7 +144,9 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
         row->detail = type->kind == XR_TREF_FIXED_ARRAY ? (uint32_t)type->fixed_length : type->scalar_rep;
         row->line = type->line > 0 ? (uint32_t)type->line : 0;
         row->column = type->column > 0 ? (uint32_t)type->column : 0;
-        row->flags = type->parameter_escaping ? XR_HIR_SYNTAX_ESCAPING : 0;
+        /* `(escaping fn())?` is the one place where the word stands inside a type. */
+        row->flags = type->parameter_escaping || (type->kind == XR_TREF_OPTIONAL && type->nchildren > 0 &&
+            type->children[0] && type->children[0]->parameter_escaping) ? XR_HIR_SYNTAX_ESCAPING : 0;
         row->throws_line = type->throws_clause.line > 0 ? (uint32_t)type->throws_clause.line : 0;
         row->throws_column = type->throws_clause.column > 0 ? (uint32_t)type->throws_clause.column : 0;
         row->range = type->name_span.line ?

@@ -19,7 +19,7 @@ enum {
 
 static bool storage_function_type(const XirStorageFlow *flow, XrXirType type) {
     const XrXirTypes *types = xir_execution_types(flow->execution);
-    return xr_xir_type_is_callable(types, type) && !xr_xir_type_is_c_callable(types, type);
+    return xr_xir_type_holds_function(types, type);
 }
 
 /* What the closure captured, as the function that makes the call names it. A

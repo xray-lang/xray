@@ -1,0 +1,49 @@
+// A function with a callback that may be absent waits only when its callback
+// waits. As a value whose type says that the callback never waits, it takes an
+// entry of its own, whichever way the value goes.
+type Run = fn((fn() -> i64)?) -> i64
+
+const (tx, rx) = Channel<i64>(2)
+
+fn apply(f: (fn() -> i64)?) -> i64 {
+    return f?.() ?? -1
+}
+
+fn through(run: Run, k: i64) -> i64 {
+    return run(() => k) + run(null)
+}
+
+fn through_absent(run: Run?, k: i64) -> i64 {
+    return run?.(() => k) ?? -5
+}
+
+class Box {
+    run: Run
+    init(run: escaping fn((fn() -> i64)?) -> i64) {
+        this.run = run
+    }
+    twice(k: i64) -> i64 {
+        const run = this.run
+        return run(() => k) + run(null)
+    }
+}
+
+fn start(given: bool, k: i64) {
+    const run: Run = apply
+    print(run(() => k), run(null))
+    print(through(apply, k))
+    print(through_absent(apply, k), through_absent(null, k))
+    const perhaps = given ? apply : null
+    print(through_absent(perhaps, k))
+    print(Box(apply).twice(k))
+    var named = Map<string, Run>()
+    named.set("apply", apply)
+    print(named.get("apply")!(() => k * 2))
+    const wrapped = (f: (fn() -> i64)?) => apply(f) + k
+    print(through(wrapped, k))
+    _ = tx.send(k)
+    print(apply(() => rx.recvOr(0) + 1))
+}
+
+start(true, 3)
+start(false, 4)

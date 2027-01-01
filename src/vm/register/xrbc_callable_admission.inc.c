@@ -14,6 +14,15 @@ static bool rbc_callable_home_type(const XrtValueImage *image, uint32_t type) {
     return xrt_value_kind_is_array(image->types[row->nullable_element - 1].kind);
 }
 
+/* The row of the function that a value of TYPE has as its payload, or NULL if TYPE is no nullable function. */
+static const XrtValueImageType *rbc_nullable_payload_function(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !type || type > image->type_count) return NULL;
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_NULLABLE || !row->nullable_element || row->nullable_element >= type) return NULL;
+    row = &image->types[row->nullable_element - 1];
+    return row->kind == XRT_VALUE_FUNCTION ? row : NULL;
+}
+
 /* Only the Array home predicate also gates root results. Other indirect
  * signatures use their own complete inline row. */
 static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, uint32_t type) {
@@ -119,6 +128,11 @@ static bool rbc_callable_parameter_owned(const XrRbcModule *m, const XrRbcFuncti
     for (uint32_t p = 0; p < view.count; ++p)
         if (view.rows[p].parameter == parameter) return view.rows[p].contract.escaping;
     return false;
+}
+/* A function, or a function or null: what a contract names and a callee may keep or not. */
+static bool rbc_callable_holds_function(const XrRbcModule *module, XrRbcCallableValue value) {
+    return value.kind == XR_RBC_CALLABLE_FUNCTION || (value.kind == XR_RBC_CALLABLE_HOME &&
+        rbc_nullable_payload_function(xr_rbc_module_value_image(module), value.type));
 }
 static bool rbc_callable_image_value(const XrRbcModule *module, uint32_t id, XrRbcCallableValue value) {
     const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -240,7 +254,7 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
             if (parameter.mode > 2u ||
                 (parameter.value.kind == XR_RBC_CALLABLE_AGGREGATE && parameter.mode != XR_PARAM_READ) || !rbc_callable_value_valid(m, parameter.value, t) ||
                 (parameter.value.kind == XR_RBC_CALLABLE_LENT) != (parameter.mode == XR_PARAM_REF) ||
-                (parameter.escaping && (parameter.value.kind != XR_RBC_CALLABLE_FUNCTION || parameter.mode != 0))) return false;
+                (parameter.escaping && (!rbc_callable_holds_function(m, parameter.value) || parameter.mode != 0))) return false;
         }
     }
     return true;
@@ -425,8 +439,13 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             for (uint32_t p = 0; p < parameters.count; ++p) {
                 XrRbcFunctionCallableParameter row = parameters.rows[p];
                 if ((p && parameters.rows[p - 1].parameter >= row.parameter) ||
-                    row.contract.mode != 0 || row.contract.value.kind != XR_RBC_CALLABLE_FUNCTION ||
+                    row.contract.mode != 0 || !rbc_callable_holds_function(m, row.contract.value) ||
                     !rbc_callable_value_valid(m, row.contract.value, m->callable_type_count)) return false;
+                if (row.contract.value.kind == XR_RBC_CALLABLE_HOME) {
+                    if (!rbc_callable_home_parameter(m, xr_rbc_module_value_code(m, (uint32_t)n), row.parameter,
+                            row.contract.value.type)) return false;
+                    continue;
+                }
                 if (code) {
                     uint32_t formal;
                     do {
@@ -500,8 +519,9 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             if (value.kind == XR_RBC_CALLABLE_AGGREGATE ||
                 rbc_callable_value_kind(value) != rbc_register_kind(f, slot) ||
                 (value.kind == XR_RBC_CALLABLE_HOME && !rbc_callable_home_parameter(m, typed, formal, value.type)) ||
-                (value.kind == XR_RBC_CALLABLE_FUNCTION && (f->register_callables[slot] != value.type + 1 ||
-                 type.parameters[p].escaping != rbc_callable_parameter_owned(m, f, formal)))) return false;
+                (value.kind == XR_RBC_CALLABLE_FUNCTION && f->register_callables[slot] != value.type + 1) ||
+                (rbc_callable_holds_function(m, value) &&
+                 type.parameters[p].escaping != rbc_callable_parameter_owned(m, f, formal))) return false;
         }
         if (aggregates != f->aggregate_parameter_count) return false;
     }

@@ -104,11 +104,11 @@
   "owned_scalar_capture": {},
   "ref_forward": {},
   "ref_replacement": {},
-  "ref_written_sync": {
-    "stdout": "8 8\n"
-  },
   "ref_written_suspending": {
     "source_error": ":9:5: error: E0385: `probe` must never suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a `suspend fn`"
+  },
+  "ref_written_sync": {
+    "stdout": "8 8\n"
   },
   "reject_array": {
     "source_error": ":2:11: error: E0398: parameter 'callback' cannot escape through aggregate or collection storage. Declare 'callback: escaping fn(...)'"

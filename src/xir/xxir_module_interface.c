@@ -95,7 +95,7 @@ static bool interface_builtin(XrXirType type) {
 static bool interface_parameter_type(const XrXirTypes *types, uint32_t mode, XrXirType *type) {
     if (mode != XR_PARAM_REF) return true;
     *type = xr_xir_cell_element(types, *type);
-    return *type != XR_XIR_UNIT && !xr_xir_callable_signature(types, *type);
+    return *type != XR_XIR_UNIT && !xr_xir_held_signature(types, *type);
 }
 
 /* These views state access by kind. Only ordinary direct parameters can
@@ -729,7 +729,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         }
         bool escaping = xr_xir_function_parameter_escaping(function, p);
         interface_integer(&hash, escaping);
-        if (!escaping && xr_xir_callable_signature(types, type)) {
+        if (!escaping && xr_xir_held_signature(types, type)) {
             XirInterfaceCallback callback;
             step = xir_effects_interface_callback(interface->checked, index, p, &callback);
             if (step != XR_XIR_OK) return step;

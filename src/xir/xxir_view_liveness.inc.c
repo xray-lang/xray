@@ -111,7 +111,7 @@ static XrXirStatus view_live_loan_physical(void *context,uint32_t value) {
 static XrXirStatus view_live_callable_loans(ViewLive *a,uint32_t instruction,uint32_t value) {
     const XrXirTypes *types=a->module->types;
     XrXirType type=xr_xir_operand_type(a->function,value);
-    if (!a->loans || !xr_xir_type_is_callable(types,type) || xr_xir_type_is_c_callable(types,type))
+    if (!a->loans || !xr_xir_type_holds_function(types,type))
         return XR_XIR_OK;
     XirViewLoanUse use={.function=a->location.function,.instruction=instruction,.value=value,
         .frame_bytes=a->frame_bytes,.physical=view_live_loan_physical,.context=a};

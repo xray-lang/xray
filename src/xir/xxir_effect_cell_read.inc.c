@@ -86,7 +86,7 @@ static XrXirStatus effect_cell_reads_project(EffectCheckBuild *build) {
             XrXirOp op = body->instructions[i].op;
             uint32_t value = row.parameters + i, remainder = 0;
             if ((op != XR_XIR_PLACE_TAKE && !xr_xir_op_reads_binding(body, &body->instructions[i])) ||
-                !xr_xir_type_is_callable(effect_check_types_read(build), roots->node[row.first + value].type)) continue;
+                !xr_xir_held_signature(effect_check_types_read(build), roots->node[row.first + value].type)) continue;
             EffectCellRead read = {build, row.first + value, roots->aliases, true};
             bool complete = false;
             XrXirStatus status = execution_visit_origins(roots, f, value, XIR_EXECUTION_CURRENT_ENVIRONMENT,

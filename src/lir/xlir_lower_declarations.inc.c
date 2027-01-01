@@ -66,18 +66,14 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
             xr_free(parameters);
             return false;
         }
-        XrLirCallableType callable;
-        contract_count += parameters[p] >= XR_LIR_TYPE_COUNT &&
-            xr_lir_callable_type_view(c->module, parameters[p], &callable) == XR_LIR_OK;
+        contract_count += xr_lir_held_callable(c->module, parameters[p]) != XR_LIR_TYPE_INVALID;
     }
     if (hidden) parameters[f->parameter_count] = XR_LIR_STATE;
     XrLirFunctionCallableParameter *contracts = lower_alloc(c, contract_count, sizeof(*contracts));
     if (contract_count && !contracts) { xr_free(name); xr_free(parameters); return false; }
     uint32_t contract = 0;
     for (uint32_t p = 0; contract_count && p < f->parameter_count; ++p) {
-        XrLirCallableType callable;
-        if (parameters[p] < XR_LIR_TYPE_COUNT ||
-            xr_lir_callable_type_view(c->module, parameters[p], &callable) != XR_LIR_OK) continue;
+        if (!xr_lir_held_callable(c->module, parameters[p])) continue;
         /* A captured value has no contract of its own: its environment decides. */
         contracts[contract++] = (XrLirFunctionCallableParameter){.parameter=p,
             .contract={.type=parameters[p], .mode=XR_PARAM_READ,

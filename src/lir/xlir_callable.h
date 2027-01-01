@@ -66,6 +66,8 @@ typedef struct XrLirClosureTarget {
  * Query slices borrow their module and never outlive it. */
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *, const XrLirCallableType *, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, XrLirCallableType *);
+/* The function type of a value that is a function, or a function or null. Zero for any other type. */
+XR_FUNC XrLirType xr_lir_held_callable(const XrLirModule *, XrLirType);
 /* A value can forget that it is Sendable. All other signature components,
  * including parameter modes, escape contracts and the C ABI bit, remain exact. */
 XR_FUNC bool xr_lir_callable_accepts(const XrLirModule *, XrLirType expected, XrLirType actual);

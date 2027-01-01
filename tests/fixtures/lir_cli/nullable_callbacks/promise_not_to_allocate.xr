@@ -1,0 +1,15 @@
+// The environment of a lent callback stays in the frame, also when its parameter
+// may be null, so a function that promises not to allocate can make one.
+@strict(alloc)
+fn apply(f: (fn(i64) -> i64)?, x: i64) -> i64 { return f == null ? x : f!(x) }
+@strict(alloc)
+fn shifted(k: i64) -> i64 { return apply(fn(x: i64) -> i64 { return x + k }, 2) }
+@strict(alloc)
+fn fixed() -> i64 { return apply(fn(x: i64) -> i64 { return x + 1 }, 2) }
+@strict(alloc)
+fn counted() -> i64 {
+    var n = 0
+    const first = apply(fn(x: i64) -> i64 { n += x; return n }, 2)
+    return first + n
+}
+print(shifted(3), fixed(), counted(), apply(null, 2))

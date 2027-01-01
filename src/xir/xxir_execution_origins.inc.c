@@ -340,7 +340,7 @@ static bool execution_origin_input(ExecutionOriginWalk *walk, const EffectChecke
     if (walk->entries && origin.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
         execution_origin_incoming(walk, roots, storage, origin)) return false;
     if (walk->footprint && edge.value < function.capture_count &&
-        xr_xir_type_is_callable(xir_execution_types(roots), payload)) {
+        xr_xir_held_signature(xir_execution_types(roots), payload)) {
         XirExecutionSite input = {.kind=XIR_EXECUTION_CONTENTS_INPUT, .index=edge.value,
             .function=function.declaration, .instruction=UINT32_MAX, .block=UINT32_MAX,
             .caller_instance=origin.function, .target=UINT32_MAX, .declaration=function.declaration,
@@ -353,7 +353,7 @@ static bool execution_origin_input(ExecutionOriginWalk *walk, const EffectChecke
         return true;
     }
     if (walk->observe_environment && edge.value >= function.capture_count &&
-        xr_xir_type_is_callable(xir_execution_types(roots),payload)) {
+        xr_xir_held_signature(xir_execution_types(roots), payload)) {
         XirExecutionSite stored = {.kind=XIR_EXECUTION_STORABLE,.index=origin.value,
             .function=function.declaration,.instruction=UINT32_MAX,.block=UINT32_MAX,
             .caller_instance=origin.function,.target=UINT32_MAX,.declaration=UINT32_MAX,
@@ -437,6 +437,10 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
         if (origin.value < function.values || origin.equation) {
             if (origin.value > function.last - function.first) {walk.status = XR_XIR_BAD_STRUCTURE; break;}
             const EffectCheckNode *node = &roots->node[function.first + origin.value];
+            if (node->nothing) {
+                found = true;
+                continue;
+            }
             if (node->callable_input) {
                 if (observe_entries && origin.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
                     execution_origin_incoming(&walk, roots, &storage, origin)) continue;
@@ -466,7 +470,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
             if (walk.status != XR_XIR_OK) break;
             bool lent = execution_origin_lent(roots, node);
             if (observe_environment && (xr_xir_type_is_parameter(node->type) || ((node->storable_value || lent) &&
-                xr_xir_type_is_callable(xir_execution_types(roots), node->type)))) {
+                xr_xir_held_signature(xir_execution_types(roots), node->type)))) {
                 XirExecutionSite stored = {.kind = XIR_EXECUTION_STORABLE, .index = origin.value,
                     .function = function.declaration, .instruction = origin.value >= function.parameters ?
                         origin.value - function.parameters : UINT32_MAX, .block = node->block,

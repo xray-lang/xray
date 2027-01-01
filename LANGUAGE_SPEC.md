@@ -1578,16 +1578,16 @@ A function type may also carry the contextual prefix `pinned` or `main`, as in `
 
 **Function parameter invocation lifetime**
 
-Function-typed parameters are non-escaping by default, including parameters inside function types. A parameter retained across its invocation is written `callback: escaping fn(...)`. The contextual `escaping` prefix precedes the qualified function type in parameter positions and remains an ordinary name elsewhere.
+Function-typed parameters are non-escaping by default, and so are nullable ones, `callback: (fn(...))?`. Parameters inside function types follow the same rule. A parameter retained across its invocation is written `callback: escaping fn(...)`, or `callback: (escaping fn(...))?` when it may be null. `escaping` precedes the qualified function type, and only where the parameter is that function itself. A function in a variable, a field, an element, a result, a `ref` parameter or a rest parameter can always be kept, and `escaping` in these places is an error. Where no function type follows, it is an ordinary name.
 
-- A non-escaping parameter can be called, forwarded to another non-escaping parameter, bound to a local constant or variable, selected by a conditional expression, and captured by a non-escaping local closure. Aliases, conditional values and capturing closures preserve its restriction.
+- A non-escaping parameter can be called, forwarded to another non-escaping parameter, bound to a local constant or variable, selected by a conditional expression, and captured by a non-escaping local closure. A nullable one can also be compared with `null`, narrowed and unwrapped. Aliases, conditional values, unwrapped functions and capturing closures preserve its restriction.
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
 - Non-escaping values cannot be ordinary generic `T` values, or arguments or captures of `go`, Task or generators. Structured joining preserves this boundary. Monomorphization preserves the storable contract of an original `T` parameter.
 - Function types in fields, ordinary local storage, collections and results retain their escaping rules. Values in the variable referred to by `ref fn(...)` retain their existing storable rules.
 - The suspension summary of a function comes from its body: whether it suspends by itself, and which non-escaping function parameters it calls. Each call substitutes its own arguments. Recursive forwarding retains parameter dependencies. Whether a function allocates has a summary of the same form. The promises of `@strict(suspend)` and `@strict(alloc)` (§5.2.11) must hold for every argument that the signature allows.
 - A non-escaping closure may capture loans such as Slice and `ref`. A closure retaining a loan cannot escape, and violations report `E0383`. Borrow origin, lifetime and exclusive-access checks continue to apply.
 - Overrides, interface implementations and function-type matching require exact equality of each function parameter's `escaping` flag.
-- A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
+- A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` or `(escaping fn(...))?` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
 
 <!-- xr-source:example types-nonescaping-parameters -->
 ```xray @check
@@ -1598,6 +1598,23 @@ fn apply(callback: fn() -> i64) -> i64 {
 fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
     return fn(x: i64) -> i64 { return f(g(x)) }
 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-nullable-callback -->
+```xray @run
+fn each(xs: Array<i64>, f: (fn(i64))?) -> i64 {
+    if (f != null) { for (x in xs) { f(x) } }
+    return len(xs)
+}
+
+var sum = 0
+print(each([1, 2, 3], (x) => { sum += x }), sum)
+print(each([4, 5], null), sum)
+```
+```output
+3 6
+2 6
 ```
 <!-- /xr-source -->
 

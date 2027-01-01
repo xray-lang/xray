@@ -1,0 +1,42 @@
+// `escaping` stands at the function inside the nullable type, and the callee may
+// then keep what it got.
+class Keeper {
+    run: (fn() -> i64)? = null
+    set(f: (escaping fn() -> i64)?) { this.run = f }
+    ask() -> i64 { const r = this.run; return r == null ? -1 : r!() }
+}
+interface Target { take(f: (escaping suspend fn(i64) -> i64)?) }
+class Waiting implements Target {
+    f: (suspend fn(i64) -> i64)?
+    init(f: (escaping suspend fn(i64) -> i64)?) { this.f = f }
+    take(f: (escaping suspend fn(i64) -> i64)?) { this.f = f }
+    call() -> i64 { const g = this.f; return g == null ? 0 : g!(1) }
+}
+fn give<T: Target>(t: T, k: i64) { t.take(fn(x: i64) -> i64 { Task.yieldNow(); return x + k }) }
+fn replace(slot: ref (fn(i64) -> i64)?, by: i64) { slot = fn(x: i64) -> i64 { return x + by } }
+fn both(f: (escaping fn(i64) -> i64)?) -> Iterator<i64> { yield f!(1); yield f!(2) }
+fn adder(f: (escaping fn(i64) -> i64)?, k: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return f == null ? k : f!(x) + k }
+}
+
+const keeper = Keeper()
+fn fill(n: i64) { keeper.set(fn() -> i64 { return n + 1 }) }
+print(keeper.ask())
+fill(4)
+print(keeper.ask())
+keeper.set(null)
+print(keeper.ask())
+
+const waiting = Waiting(null)
+print(waiting.call())
+give(waiting, 5)
+print(waiting.call())
+
+fn start(k: i64) {
+    var f: (fn(i64) -> i64)? = null
+    replace(ref f, k)
+    print(f!(1))
+    for (x in both(fn(x: i64) -> i64 { return x * k })) { print(x) }
+    print(adder(fn(x: i64) -> i64 { return x * k }, 1)(5), adder(null, 2)(5))
+}
+start(3)

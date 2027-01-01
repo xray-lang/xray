@@ -481,9 +481,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     for (uint32_t i = 0; i < f->parameter_count; ++i) {
         f->parameters[i] = i + 1;
         f->values[i] = (XrLirValueData) {.type=f->parameter_types[i], .instruction=i, .parameter=true};
-        XrLirCallableType callable;
-        f->callable_parameter_count += f->parameter_types[i] >= XR_LIR_TYPE_COUNT &&
-            xr_lir_callable_type_view(m, f->parameter_types[i], &callable) == XR_LIR_OK;
+        f->callable_parameter_count += xr_lir_held_callable(m, f->parameter_types[i]) != XR_LIR_TYPE_INVALID;
     }
     if (f->callable_parameter_count) {
         f->callable_parameters = lir_allocate(m, f->callable_parameter_count, sizeof(*f->callable_parameters));
@@ -493,9 +491,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
         else {
             uint32_t next = 0;
             for (uint32_t p = 0; p < f->parameter_count; ++p) {
-                XrLirCallableType callable;
-                if (f->parameter_types[p] < XR_LIR_TYPE_COUNT ||
-                    xr_lir_callable_type_view(m, f->parameter_types[p], &callable) != XR_LIR_OK) continue;
+                if (!xr_lir_held_callable(m, f->parameter_types[p])) continue;
                 f->callable_parameters[next++] = (XrLirFunctionCallableParameter){.parameter=p,
                     .contract={.type=f->parameter_types[p], .mode=XR_PARAM_READ}};
             }

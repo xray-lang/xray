@@ -732,13 +732,14 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     RbcFunctionFlow *functions=rbc_function_liveness(&g->work);
     for (uint32_t p=0;functions && p<typed->parameter_count;++p) {
         uint32_t value=typed->parameters[p];
-        if (rbc_value_function(g->work.module,typed,value,false)) {
+        if (rbc_value_holds_function(g->work.module,typed,value)) {
+            const bool function = rbc_value_function(g->work.module, typed, value, false);
             bool owned = rbc_callable_parameter_owned(g->work.module, f, p) ||
                 rbc_value_c_function(g->work.module, typed, value);
             functions[value] = (RbcFunctionFlow){.storage=owned ? RBC_CLOSURE_OWNED : RBC_CLOSURE_BORROWED};
             /* The common home receives the callback. No scalar was written
              * into its reserved spill, so RELOAD must not read it on entry. */
-            if (p >= f->parameter_count && p - f->parameter_count < f->spill_parameter_count)
+            if (function && p >= f->parameter_count && p - f->parameter_count < f->spill_parameter_count)
                 g->work.spills[f->reference_spill_count + (p - f->parameter_count)] = (RbcSpillState){0, RBC_EMPTY};
         }
     }

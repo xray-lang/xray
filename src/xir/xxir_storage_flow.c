@@ -770,7 +770,8 @@ static bool storage_observe_values(XirStorageFlow *flow, uint32_t function, uint
         return storage_request_read(flow, function, (StorageRead){body->operands[op->args[0] + 1], value, i,
             XIR_STORAGE_BEFORE, false});
     }
-    if (storage_read(op->op) || (storage_copy(op->op) && !storage_is_handle(flow, function, value)))
+    if (storage_read(op->op) || ((storage_copy(op->op) || xr_xir_op_same_function(flow->module->types, op)) &&
+            !storage_is_handle(flow, function, value)))
         return storage_request_read(flow, function, (StorageRead){op->args[0], value, i,
             XIR_STORAGE_BEFORE, storage_read(op->op)});
     if (op->op == XR_XIR_PHI && !storage_is_handle(flow, function, value)) {
@@ -1061,6 +1062,7 @@ static XrXirStatus storage_import_site(void *opaque, const XirExecutionSite *sit
                 previous.capture_count != site->capture_count || previous.native_callable != site->native_callable ||
                 previous.unresolved != site->unresolved)
                 return flow->status = XR_XIR_BAD_STRUCTURE;
+            if (previous.absent != site->absent && ++flow->generation == 0) return flow->status = XR_XIR_OVERFLOW;
             flow->sites[index].site = *site;
             flow->sites[index].active = true;
             flow->cell_environments.ready = false;
@@ -1514,7 +1516,7 @@ static bool storage_opaque_environment(XirStorageFlow *flow, const XirExecutionS
                 uint32_t contents = storage_call_input(flow, site, handle);
                 if (contents == UINT32_MAX || !storage_relation(flow, site->function, contents, query->target)) return false;
             }
-        } else if (xr_xir_callable_signature(xir_execution_types(flow->execution), actual.type)) {
+        } else if (xr_xir_held_signature(xir_execution_types(flow->execution), actual.type)) {
             if (!storage_observe_opaque_value(flow, actual.function, actual.value, query)) return false;
         }
     }
@@ -1530,6 +1532,7 @@ static bool storage_opaque_environment(XirStorageFlow *flow, const XirExecutionS
 static bool storage_apply_opaque(XirStorageFlow *flow, uint32_t site_index,
     uint32_t function, StorageState state, uint32_t input) {
     const XirExecutionSite call = flow->sites[site_index].site, *site = &call;
+    if (site->absent) return storage_state_relation(flow, function, state, input);
     bool terminal = site->native_callable ||
         (site->remainder & (XIR_EXECUTION_REMAINDER_PARAMETER | XIR_EXECUTION_REMAINDER_OPAQUE));
     if (storage_bank(state) == XIR_STORAGE_EXPOSURE) {
@@ -1543,7 +1546,7 @@ static bool storage_apply_opaque(XirStorageFlow *flow, uint32_t site_index,
             XrXirStatus status = xir_execution_argument(flow->execution, site, p, &actual);
             if (status != XR_XIR_OK) { flow->status = status; return false; }
             if (!actual.cell && actual.escaping &&
-                xr_xir_callable_signature(xir_execution_types(flow->execution), actual.type))
+                xr_xir_held_signature(xir_execution_types(flow->execution), actual.type))
                 if (!storage_observe_opaque_value(flow, actual.function, actual.value, &exposure)) return false;
         }
         return !exposure.reachable || storage_exposure_seed(flow, function, state.value, UINT32_MAX);
@@ -1932,7 +1935,9 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     row->types[value] = op->type;
     row->handles[value] = xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_NONE ||
         xr_xir_type_is_cell(flow->module->types, op->type);
-    StorageOperation record = {.op=op->op, .source=op->args[0], .destination=UINT32_MAX, .receiver=UINT32_MAX};
+    /* A nullable function holds what the function itself holds. */
+    const XrXirOp kind = xr_xir_op_same_function(flow->module->types, op) ? XR_XIR_COPY : op->op;
+    StorageOperation record = {.op=kind, .source=op->args[0], .destination=UINT32_MAX, .receiver=UINT32_MAX};
     if (row->local_leaf) row->local_leaf = storage_leaf_operation(row, op);
     if (op->op == XR_XIR_CALL) {
         record.direct_target = storage_direct_candidate(flow, row, op, value);

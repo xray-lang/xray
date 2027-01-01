@@ -739,10 +739,13 @@ static bool lir_home_handle(const XrLirModule *module, XrLirType type) {
 
 /* A MOVE carries a whole value including its non-owner bytes. Fixed
  * aggregates can share their exact layout as a unit. Dynamic sums,
- * workspace loans and borrowed results have a different transport. */
+ * workspace loans and borrowed results have a different transport. How long a
+ * function lives is a fact of each value, so each one has a place of its own,
+ * in a nullable value too. */
 static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value) {
     const XrLirModule *module = builder->compiler.input;
     XrLirType type = value->type;
+    if (xr_lir_held_callable(module, type)) return false;
     if (xr_lir_identity_free_owner(type, value->array_element) || lir_home_handle(module, type) ||
         xr_lir_hash_type(module, type)) return true;
     if (type == XR_LIR_ARRAY) return xr_lir_internal_array_element(module, value->array_element);
@@ -1360,7 +1363,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (!lir_home_identity_rows(b, home, type, definition)) return false;
         /* A C function is its entry alone. */
         bool borrowed = (spec.kind == XRT_VALUE_FUNCTION && (spec.signature.flags & XRT_VALUE_C_ABI)) ||
-            ((spec.kind == XRT_VALUE_FUNCTION || spec.kind == XRT_VALUE_CELL) &&
+            ((spec.kind == XRT_VALUE_FUNCTION || spec.kind == XRT_VALUE_CELL || (definition && definition->op == XR_LIR_NULLABLE_SOME)) &&
                 xr_lir_internal_unowned_value(&c->input->functions[c->function.id - 1], v));
         if (borrowed) { home->owner_count = 0; spec.owned_count = 0; spec.owned_offsets = NULL; }
         for (uint32_t p = 0; p < c->view.parameter_count; ++p)

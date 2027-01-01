@@ -209,7 +209,7 @@ static bool view_loan_index(XirViewLoanTransport *a) {
         }
         if (input.handle >= function->parameter_count || input.value <
             r->functions[input.function].physical_values ||
-            !xr_xir_type_is_callable(a->module->types, type) || xr_xir_type_is_c_callable(a->module->types, type)) {
+            !xr_xir_type_holds_function(a->module->types, type)) {
             a->status = XR_XIR_BAD_STRUCTURE; return false;
         }
         uint32_t handle = view_loan_value(a, input.function, input.handle);
@@ -372,7 +372,7 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
     XrXirType type=xr_xir_operand_type(function,reference.value);
     /* A binding is storage, not a value of the type it holds. */
     bool binding=xr_xir_place_is_binding(xr_xir_place_kind(function,reference.value));
-    bool borrowed=view_loan_borrowed(a,type),callable=!binding && xr_xir_type_is_callable(a->module->types,type);
+    bool borrowed=view_loan_borrowed(a,type),callable=!binding && xr_xir_held_signature(a->module->types,type);
     if (borrowed &&
         (reference.function != demand->function || reference.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)) {
         a->status=XR_XIR_UNRESOLVED;return false;

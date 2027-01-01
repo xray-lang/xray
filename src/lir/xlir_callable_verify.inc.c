@@ -41,9 +41,14 @@ static bool lir_callable_parameter_escapes(const XrLirFunctionData *f, uint32_t 
         f->callable_parameters[first].parameter == parameter && f->callable_parameters[first].contract.escaping;
 }
 
+XR_FUNC XrLirType xr_lir_held_callable(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    if (data && data->shape.kind == XR_LIR_TYPE_NULLABLE) data = xr_lir_internal_constructed_data(m, type = data->shape.element);
+    return data && data->shape.kind == XR_LIR_TYPE_CALLABLE ? type : XR_LIR_TYPE_INVALID;
+}
 /* The result has the environment of the operand. */
 static bool lir_callable_alias(XrLirOp op) {
-    return op == XR_LIR_FUNCTION_WEAKEN || op == XR_LIR_VALUE_RETAIN;
+    return op == XR_LIR_FUNCTION_WEAKEN || op == XR_LIR_VALUE_RETAIN || op == XR_LIR_NULLABLE_SOME || op == XR_LIR_NULLABLE_UNWRAP;
 }
 
 /* Widening a signature or retaining an environment preserves the code entry.
@@ -66,6 +71,8 @@ XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *f, uint32_t 
         if (row->parameter) return !row->block;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, value);
         if (definition->op == XR_LIR_FUNCTION_REF) return definition->bits == XR_LIR_CLOSURE_FRAME;
+        if (definition->op == XR_LIR_NULLABLE_SOME || definition->op == XR_LIR_NULLABLE_UNWRAP)
+            return (definition->bits & XR_LIR_NULLABLE_LENT) != 0;
         if (definition->op != XR_LIR_FUNCTION_WEAKEN) return false;
         value = definition->operands[0];
     }

@@ -45,7 +45,7 @@ static bool lower_waits_differ(const Lower *c, const XrXirFunction *f, const XrX
     bool callback = false;
     if (!signature || (signature->flags & (XR_XIR_CALLABLE_SUSPENDS | XR_XIR_CALLABLE_C_ABI))) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
-        const XrXirTypeNode *formal = xr_xir_callable_signature(types, signature->parameters[p].type);
+        const XrXirTypeNode *formal = xr_xir_held_signature(types, signature->parameters[p].type);
         if (!formal || (formal->flags & XR_XIR_CALLABLE_C_ABI)) continue;
         if (!(formal->flags & XR_XIR_CALLABLE_NO_SUSPEND)) return false;
         callback = true;
@@ -160,12 +160,10 @@ static bool lower_adapter_shape(Lower *c, uint32_t captures, uint32_t hidden, co
     if (shape->count && (!shape->types || !shape->elements || !shape->consumed || !shape->contracts)) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
         const XrLirCallableParameter *formal = &signature->parameters[p];
-        XrLirCallableType callable;
         shape->types[captures + p] = formal->type;
         shape->elements[captures + p] = formal->array_element;
         if (formal->mode == XR_PARAM_MOVE) shape->consumed[shape->consumed_count++] = captures + p;
-        if (formal->type >= XR_LIR_TYPE_COUNT &&
-            xr_lir_callable_type_view(c->module, formal->type, &callable) == XR_LIR_OK)
+        if (xr_lir_held_callable(c->module, formal->type))
             shape->contracts[shape->contract_count++] = (XrLirFunctionCallableParameter){captures + p, *formal};
     }
     if (hidden) shape->types[shape->count - 1] = XR_LIR_STATE;
@@ -251,9 +249,7 @@ static bool lower_adapter_define(Lower *c, const LowerErrorAdapter *wanted, XrLi
     XrLirFunctionCallableParameter *rows = good ? lower_alloc(c, shape.count, sizeof(*rows)) : NULL;
     good = good && (rows || !shape.count);
     for (uint32_t p = 0; good && p < captures; ++p) {
-        XrLirCallableType callable;
-        if (shape.types[p] >= XR_LIR_TYPE_COUNT &&
-            xr_lir_callable_type_view(c->module, shape.types[p], &callable) == XR_LIR_OK)
+        if (xr_lir_held_callable(c->module, shape.types[p]))
             rows[contracts++] = (XrLirFunctionCallableParameter){.parameter=p,
                 .contract={.type=shape.types[p],.mode=XR_PARAM_READ}};
     }

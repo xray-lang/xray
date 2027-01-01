@@ -148,7 +148,7 @@ static uint32_t effect_suspend_actual(const EffectCheckedRoots *roots, const Eff
  * a later call passes for the formal PARAMETER. */
 static EffectWait effect_suspend_later(const EffectCheckedRoots *roots, const EffectCheckCall *call, uint32_t parameter) {
     const XrXirTypes *types = roots->terms ? &roots->terms->types : roots->borrowed_types;
-    const XrXirTypeNode *made = xr_xir_callable_signature(types, roots->node[call->output].type);
+    const XrXirTypeNode *made = xr_xir_held_signature(types, roots->node[call->output].type);
     uint32_t position = parameter - call->count;
     return made && position < made->parameter_count ?
         effect_type_wait(types, made->parameters[position].type) : EFFECT_WAIT_DECLARED;

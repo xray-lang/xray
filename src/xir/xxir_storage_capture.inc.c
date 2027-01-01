@@ -178,7 +178,7 @@ static XrXirStatus storage_capture_arguments(void *opaque, const XirExecutionSit
         if (capture->argument_count || capture->receiver_function >= flow->view.function_count ||
             capture->receiver_value >= flow->view.functions[capture->receiver_function].value_count ||
             (!xr_xir_type_is_parameter(capture->signature) &&
-                !xr_xir_type_is_callable(xir_execution_types(flow->execution), capture->signature)))
+                !xr_xir_held_signature(xir_execution_types(flow->execution), capture->signature)))
             return XR_XIR_BAD_STRUCTURE;
         if (!storage_capture_push(walk, (StorageCaptureItem){
             .reference={capture->receiver_function, capture->receiver_value, capture->environment},
@@ -263,7 +263,7 @@ static XrXirStatus storage_capture_arguments(void *opaque, const XirExecutionSit
         uint32_t ages = 1;
         if (!actual.cell) {
             const XrXirTypes *types = xir_execution_types(flow->execution);
-            if (!xr_xir_type_is_callable(types, actual.type) || xr_xir_type_is_c_callable(types, actual.type)) continue;
+            if (!xr_xir_type_holds_function(types, actual.type)) continue;
         } else if (actual.function == walk->point.function &&
             actual.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT && flow->rows[actual.function].cyclic) {
             uint32_t allocation = 0;
@@ -321,8 +321,7 @@ static XrXirStatus storage_capture_collect(StorageCaptureWalk *walk, const XirSt
             }
             if (status != XR_XIR_OK) return status;
             XrXirType payload = storage_payload(flow, local.function, local.value);
-            if (!xr_xir_type_is_callable(flow->module->types, payload) ||
-                xr_xir_type_is_c_callable(flow->module->types, payload)) continue;
+            if (!xr_xir_type_holds_function(flow->module->types, payload)) continue;
             uint32_t contents;
             XirStorageObservation observation = {point->function,point->instruction,point->point,local,item.age};
             status = xir_storage_flow_reference(flow,&observation,&contents,NULL);
@@ -525,8 +524,7 @@ static XrXirStatus storage_call_footprint_capture(void *opaque, const XirStorage
 static XrXirStatus storage_call_footprint(XirStorageFlow *flow, const XirExecutionSite *site,
     XirExecutionArgument actual, uint32_t *output) {
     XrXirType type = actual.cell ? actual.payload : actual.type;
-    if (!xr_xir_type_is_callable(xir_execution_types(flow->execution), type) ||
-        xr_xir_type_is_c_callable(xir_execution_types(flow->execution), type)) return XR_XIR_BAD_STRUCTURE;
+    if (!xr_xir_type_holds_function(xir_execution_types(flow->execution), type)) return XR_XIR_BAD_STRUCTURE;
     XirStorageValuePoint use = {site->function, site->instruction,
         {actual.function, actual.value, actual.environment}, XIR_STORAGE_BEFORE};
     if (actual.cell) {

@@ -54,6 +54,7 @@ typedef struct EffectCheckNode {
     uint8_t cell_use, wait;
     bool suspend_seed;
     uint8_t suspend_cause; /* XirWaitCause of the seed */
+    bool nothing; /* A function value that is null. */
     bool task_creation, restricted, conversion, queued, cell_parameter, tuple, contents_value;
     /* The seed is what the body itself does. The rest belongs to the current
      * set of reachable calls. */
@@ -77,6 +78,7 @@ typedef struct EffectCheckPending {
     /* RECEIVER_ONLY says that no argument is a function, so whatever the call
      * of an unknown target runs came with the receiver. */
     bool linked, receiver_only, opaque_effects;
+    bool absent; /* Linked, and no function reaches the call. */
     uint32_t remainder;
 } EffectCheckPending;
 
@@ -365,7 +367,7 @@ static bool effect_iterator_type(const XrXirTypes *types, XrXirType type) {
 }
 
 static EffectWait effect_type_wait(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *signature = xr_xir_callable_signature(types, type);
+    const XrXirTypeNode *signature = xr_xir_held_signature(types, type);
     return !signature || !(signature->flags & XR_XIR_CALLABLE_WAIT) ? EFFECT_WAIT_OPEN :
         signature->flags & XR_XIR_CALLABLE_SUSPENDS ? EFFECT_WAIT_DECLARED : EFFECT_WAIT_NEVER;
 }
@@ -479,7 +481,7 @@ static bool effect_check_lend(EffectCheckBuild *build, uint32_t function, uint32
     if (operand < row->capture_count && build->roots->node[row->first + operand].cell &&
         !effect_check_alias(build, row->root, row->first + operand)) return false;
     XrXirType held = xr_xir_cell_element(types, xr_xir_operand_type(&build->module->functions[function], operand));
-    const XrXirTypeNode *signature = xr_xir_callable_signature(types, held);
+    const XrXirTypeNode *signature = xr_xir_held_signature(types, held);
     if (!signature && !effect_check_tuple(types, held)) return true;
     uint32_t contents = effect_check_contents(build, function, operand);
     if (contents == UINT32_MAX) return false;
@@ -626,7 +628,7 @@ static bool effect_check_type_arguments(EffectCheckBuild *build, uint32_t functi
 /* A naked binder can become callable after substitution. Keep its value
  * equations while the admitted body is available to the numeric producer. */
 static bool effect_check_callable_result(const XrXirTypes *types, XrXirType type) {
-    return xr_xir_type_is_callable(types, type) ||
+    return xr_xir_held_signature(types, type) ||
         ((uint32_t)type >= XR_XIR_TYPE_PARAMETER_BASE && (uint32_t)type < XR_XIR_TYPE_PARAMETER_LIMIT);
 }
 
@@ -837,11 +839,24 @@ static bool effect_check_copy(EffectCheckBuild *build, uint32_t function,
     uint32_t source_contents = row.contents + source - row.first;
     if (!effect_check_alias(build, target_contents, source_contents)) return false;
     XrXirType type = xr_xir_operand_type(&build->module->functions[function], source - row.first);
-    return !xr_xir_type_is_callable(build->module->types, xr_xir_array_element(build->module->types, type)) ||
+    return !xr_xir_held_signature(build->module->types, xr_xir_array_element(build->module->types, type)) ||
         effect_check_alias(build, source_contents, target_contents);
 }
 
 #include "xxir_effect_iterator.inc.c"
+
+/* Whether OP makes a function value or hands one of this body on. Any other
+ * result comes out of a call, a container, an object or a task, where only a
+ * function that can be kept ever went in. */
+static bool effect_check_known_function(const XrXirTypes *types, const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF: case XR_XIR_NULLABLE_NONE:
+    case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VALUE_TAKE:
+    case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ:
+    case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN: return true;
+    default: return xr_xir_op_same_function(types, op);
+    }
+}
 
 static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t f, uint32_t i) {
     const XrXirFunction *function = &build->module->functions[f];
@@ -889,43 +904,26 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         root->access_seed |= effect_default_hidden_access(build->module, f, op);
         root->access_denied |= root->access_seed;
     }
-    bool callable = xr_xir_callable_signature(build->module->types, build->roots->node[value].type) != NULL;
+    bool callable = xr_xir_held_signature(build->module->types, build->roots->node[value].type) != NULL;
+    const bool same = xr_xir_op_same_function(build->module->types, op);
+    const bool known = !constant && effect_check_known_function(build->module->types, op);
     build->roots->node[value].conversion = callable &&
-        (op->op == XR_XIR_COPY || op->op == XR_XIR_FUNCTION_WEAKEN);
-    switch (op->op) {
-    case XR_XIR_CALL: case XR_XIR_CALL_INDIRECT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_DEFAULT:
-    case XR_XIR_INVOKE_RESULT:
-    case XR_XIR_ARRAY_GET: case XR_XIR_STRUCT_GET: case XR_XIR_CLASS_GET:
-    case XR_XIR_ENUM_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_VALUE_AT:
-    case XR_XIR_NULLABLE_UNWRAP: case XR_XIR_TUPLE_FIELD: case XR_XIR_DATA_UNION_GET: case XR_XIR_CHANNEL_RECV_OR:
-        /* Aggregate and collection members were published under the escaping
-         * contract when stored; a Tuple field is a member like a struct field. */
-        build->roots->node[value].storable_value = true;
-        break;
-    default: break;
-    }
-    if (constant) build->roots->node[value].storable_value = true;
+        (op->op == XR_XIR_COPY || op->op == XR_XIR_FUNCTION_WEAKEN || same);
+    build->roots->node[value].nothing = callable && op->op == XR_XIR_NULLABLE_NONE;
+    build->roots->node[value].storable_value = !known;
     bool default_result = callable && effect_check_default_result(build, function, op);
-    if (callable && !default_result) {
-        switch (constant ? XR_XIR_INVALID : op->op) {
-        case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
-        case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-        case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ:
-        case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN:
-        case XR_XIR_TUPLE_FIELD: break;
-        default: build->roots->node[value].callable_opaque = true; break;
-        }
-    }
+    /* A call finds the members of a Tuple through its contents. */
+    build->roots->node[value].callable_opaque = callable && !default_result && !known && op->op != XR_XIR_TUPLE_FIELD;
     if (callable && !default_result && build->roots->node[value].wait == EFFECT_WAIT_OPEN) {
         switch (op->op) {
         case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
         case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
         case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE:
-        case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN: break;
+        case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_NULLABLE_NONE: break;
         default:
             /* A variable of this body names what it holds. A type that leaves
              * the wait open has no business anywhere else. */
-            if (constant || !xr_xir_op_reads_binding(function, op) || xr_xir_op_reads_slot(function, op))
+            if (!same && (constant || !xr_xir_op_reads_binding(function, op) || xr_xir_op_reads_slot(function, op)))
                 effect_check_suspend_seed(build->roots, value, i, XIR_WAIT_FUNCTION);
             break;
         }
@@ -948,6 +946,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     if (op->op == XR_XIR_LOCAL_UNINIT || xr_xir_borrowed_binding(function, function->parameter_count + i) !=
         function->parameter_count + i) return true;
     bool callable = effect_check_callable_result(build->module->types, build->roots->node[value].type);
+    if (xr_xir_op_same_function(build->module->types, op)) return effect_check_copy(build, f, value, op->args[0]);
     switch (op->op) {
     case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
     case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
@@ -1139,7 +1138,7 @@ static bool effect_check_unwinding(EffectCheckBuild *build, uint32_t f) {
 static void effect_check_parameter_wait(EffectCheckBuild *build, uint32_t node, XrXirType type, uint32_t bit) {
     EffectCheckedRoots *roots = build->roots;
     effect_check_wait_type(roots, build->module->types, node, type, UINT32_MAX);
-    if (roots->node[node].wait != EFFECT_WAIT_OPEN || !xr_xir_callable_signature(build->module->types, type)) return;
+    if (roots->node[node].wait != EFFECT_WAIT_OPEN || !xr_xir_held_signature(build->module->types, type)) return;
     effect_check_suspend_bits(roots, node)[bit / 64] |= UINT64_C(1) << (bit % 64);
     roots->node[node].suspend_parameter_seed = bit;
 }
@@ -1162,7 +1161,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             parameter_node->cell = xr_xir_type_is_cell(build->module->types, body->parameters[p]);
             if (parameter_node->cell) parameter_node->payload = xr_xir_contents(build->module->types, body->parameters[p]);
             parameter_node->escaping = xr_xir_function_parameter_escaping(body, p);
-            parameter_node->callable_input = xr_xir_type_is_callable(build->module->types, body->parameters[p]);
+            parameter_node->callable_input = xr_xir_held_signature(build->module->types, body->parameters[p]) != NULL;
             parameter_node->mode = xr_xir_declared_parameter_mode(build->module->types, body->parameters[p],
                 body->consume_parameters, body->consume_parameter_count, p);
 
@@ -1382,7 +1381,7 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
         pending.node = row.first + pending.node - source.first;
         pending.receiver = row.first + pending.receiver - source.first;
         if (pending.result != UINT32_MAX) pending.result = row.first + pending.result - source.first;
-        pending.linked = pending.receiver_only = false;
+        pending.linked = pending.receiver_only = pending.absent = false;
         uint32_t first = roots->arguments;
         for (uint32_t a = 0; a < pending.argument_count; ++a) {
             uint32_t input = row.first + roots->argument[pending.argument_first + a] - source.first;
@@ -1480,7 +1479,7 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
     if (!roots->function[index].bits) return UINT32_MAX;
     for (uint32_t n = 0; n < expressions; ++n) {
         EffectCheckNode node = roots->node[source.first + n];
-        bool callable = xr_xir_type_is_callable(effect_check_types_read(build), node.type);
+        bool callable = xr_xir_held_signature(effect_check_types_read(build), node.type) != NULL;
         if ((n < source.values || node.contents_value || n == source.result - source.first) &&
             !effect_check_substitute(build, index, node.type, &node.type)) return UINT32_MAX;
         if (node.binding && !effect_check_substitute(build, index, node.payload, &node.payload)) return UINT32_MAX;
@@ -1489,9 +1488,9 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
             node.cell = xr_xir_type_is_cell(effect_check_types_read(build), node.type);
             node.payload = node.cell ? xr_xir_contents(effect_check_types_read(build), node.type) : XR_XIR_UNIT;
         }
-        if (n < source.parameters) node.callable_input = xr_xir_type_is_callable(effect_check_types_read(build), node.type);
+        if (n < source.parameters) node.callable_input = xr_xir_held_signature(effect_check_types_read(build), node.type) != NULL;
         bool stored_callable = n < source.values && !callable &&
-            xr_xir_type_is_callable(effect_check_types_read(build), node.type);
+            xr_xir_held_signature(effect_check_types_read(build), node.type) != NULL;
         if (stored_callable) {
             node.erased = true;
             if (n < source.parameters) node.escaping = true;
@@ -1503,13 +1502,13 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
         roots->node[row.first + n] = node;
         /* A function type that stands for T says itself whether a call waits. */
         if (stored_callable) effect_check_wait_type(roots, effect_check_types_read(build), row.first + n, node.type, UINT32_MAX);
-        if (n < source.values && node.cell && xr_xir_type_is_callable(effect_check_types_read(build), node.payload) &&
-            !xr_xir_type_is_callable(effect_check_types_read(build), roots->node[source.first + n].payload))
+        if (n < source.values && node.cell && xr_xir_held_signature(effect_check_types_read(build), node.payload) &&
+            !xr_xir_held_signature(effect_check_types_read(build), roots->node[source.first + n].payload))
             stored_contents = true;
     }
     for (uint32_t n = 0; stored_contents && n < source.values; ++n)
         if (roots->node[row.first + n].cell &&
-            !xr_xir_type_is_callable(effect_check_types_read(build), roots->node[source.first + n].payload))
+            !xr_xir_held_signature(effect_check_types_read(build), roots->node[source.first + n].payload))
             effect_check_wait_type(roots, effect_check_types_read(build), row.contents + n,
                 roots->node[row.first + n].payload, UINT32_MAX);
     roots->node[row.result].wait = (uint8_t)effect_type_wait(effect_check_types_read(build), roots->node[row.result].type);
@@ -1863,7 +1862,7 @@ static bool effect_check_captured_write(EffectCheckBuild *build, uint32_t captur
     const XrXirTypes *types = effect_check_types_read(build);
     const EffectCheckFunction *row = &roots->function[roots->node[captured].function];
     XrXirType held = roots->node[row->first + captured - row->contents].payload;
-    if (!xr_xir_type_is_callable(types, held) || xr_xir_type_is_c_callable(types, held)) return true;
+    if (!xr_xir_type_holds_function(types, held)) return true;
     return effect_check_add_captured_write(build, captured, (EffectCheckCapturedWrite){.source=contents, .call=call});
 }
 
@@ -1894,7 +1893,7 @@ static bool effect_check_capture_bindings(EffectCheckBuild *build) {
 typedef struct EffectCheckResolve {
     EffectCheckBuild *build;
     EffectCheckPending *pending;
-    bool foreign;
+    bool foreign, found;
 } EffectCheckResolve;
 
 static XrXirStatus effect_check_resolved_capture(void *context, const XirExecutionSite *site) {
@@ -1902,6 +1901,7 @@ static XrXirStatus effect_check_resolved_capture(void *context, const XirExecuti
     EffectCheckedRoots *roots = resolve->build->roots;
     if (site->reference >= roots->calls) return XR_XIR_BAD_STRUCTURE;
     EffectCheckCall reference = roots->call[site->reference];
+    resolve->found = true;
     if (reference.count && roots->node[reference.output].function != resolve->pending->function) {
         resolve->foreign = true;
         return XR_XIR_OK;
@@ -1915,7 +1915,7 @@ static bool effect_check_link_higher_order(EffectCheckBuild *build, EffectCheckP
     uint32_t index = (uint32_t)(pending - build->roots->pending);
     build->status = xir_execution_site(build->roots, XIR_EXECUTION_PENDING, index, &site);
     if (build->status != XR_XIR_OK) return false;
-    EffectCheckResolve resolve = {build, pending, false};
+    EffectCheckResolve resolve = {.build = build, .pending = pending};
     bool complete = false;
     uint32_t remainder = 0;
     build->status = xir_execution_resolve_site(build->roots, &site, XIR_EXECUTION_CURRENT_ENVIRONMENT,
@@ -1923,6 +1923,7 @@ static bool effect_check_link_higher_order(EffectCheckBuild *build, EffectCheckP
     if (build->status != XR_XIR_OK) return false;
     pending->remainder = remainder | (resolve.foreign ? XIR_EXECUTION_REMAINDER_PARAMETER : 0);
     pending->linked = complete && !resolve.foreign;
+    pending->absent = complete && !resolve.found;
     return true;
 }
 
@@ -1968,7 +1969,7 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
         XirExecutionSite site = {0};
         build->status = xir_execution_site(roots, XIR_EXECUTION_PENDING, p, &site);
         if (build->status != XR_XIR_OK) return build->status;
-        EffectCheckResolve resolve = {build, pending, false};
+        EffectCheckResolve resolve = {.build = build, .pending = pending};
         bool complete = false;
         uint32_t remainder = 0;
         build->status = xir_execution_resolve_effect_site(roots, &site,
@@ -2030,7 +2031,7 @@ static bool effect_check_receiver_alias(EffectCheckBuild *build, EffectCheckPend
     const XrXirTypeNode *signature = xr_xir_callable_signature(types, pending->receiver_type);
     pending->receiver_only = signature != NULL;
     for (uint32_t p = 0; signature && p < signature->parameter_count; ++p)
-        if (xr_xir_type_is_callable(types, signature->parameters[p].type)) pending->receiver_only = false;
+        if (xr_xir_held_signature(types, signature->parameters[p].type)) pending->receiver_only = false;
     EffectCheckedRoots *roots = build->roots;
     pending->receiver_alias = roots->node[pending->node].aliases;
     EffectCheckAlias *alias = &roots->alias[pending->receiver_alias];
@@ -2181,15 +2182,18 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
             if (build.status == XR_XIR_OK) build.status = xir_execution_refresh_storage(roots);
             if (build.status != XR_XIR_OK) break;
             uint32_t calls = roots->calls;
+            bool absent_changed = false;
             for (uint32_t p = 0; p < roots->pending_count && build.status == XR_XIR_OK; ++p) {
-                if (roots->pending[p].kind == EFFECT_CHECK_HIGHER_ORDER &&
-                    !effect_check_link_higher_order(&build, &roots->pending[p]))
-                    effect_check_failure_site(&build,roots->pending[p].function,
-                        roots->pending[p].instruction,build.status);
+                EffectCheckPending *pending = &roots->pending[p];
+                if (pending->kind != EFFECT_CHECK_HIGHER_ORDER) continue;
+                const bool absent = pending->absent;
+                if (!effect_check_link_higher_order(&build, pending))
+                    effect_check_failure_site(&build, pending->function, pending->instruction, build.status);
+                absent_changed |= absent != pending->absent;
             }
             if (build.status != XR_XIR_OK) break;
             bool content_changed = calls != roots->calls || edges != roots->storage_origins.count;
-            bool origins_changed = content_changed || nodes != roots->storage_origins.nodes;
+            bool origins_changed = content_changed || absent_changed || nodes != roots->storage_origins.nodes;
             if (final && content_changed) build.status = XR_XIR_UNRESOLVED;
             if (!ready && !changed && !origins_changed) build.status = XR_XIR_UNRESOLVED;
             changed |= (!final && origins_changed) || !ready;
