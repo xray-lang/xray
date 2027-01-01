@@ -137,6 +137,7 @@ XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
+XRAY_API int64_t xrt_sync_task_number(uint32_t source_id);
 XRAY_API void xrt_sync_fence(int64_t order, uint32_t source_id);
 XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id);
 XRAY_API int64_t xrt_sys_swap_held_lock(int64_t lock, uint32_t source_id);

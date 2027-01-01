@@ -1,0 +1,43 @@
+// A task stays the holder through every function that it calls, through its own
+// waits and through a wait that is cancelled.
+import sync
+import time
+
+const cv = sync.Condvar()
+const turn = Atomic<i64>(0)
+
+fn leave() { cv.unlock() }
+
+fn pass(own: i64, rounds: i64) -> i64 {
+    var taken = 0
+    for (i in 0..rounds) {
+        cv.lock()
+        while (turn.load() % 3 != own) { cv.wait() }
+        time.sleep(0)
+        turn.store(turn.load() + 1)
+        taken++
+        cv.broadcast()
+        leave()
+    }
+    return taken
+}
+
+fn forever(ready: Sender<i64>) {
+    cv.lock()
+    defer { cv.unlock() }
+    _ = ready.send(1)
+    while (true) { cv.wait() }
+}
+
+const (readyTx, ready) = Channel<i64>(1)
+var idle = go forever(readyTx)
+ready.recv()
+const a = go pass(1, 50)
+const b = go pass(2, 50)
+const mine = pass(0, 50)
+print(mine, await a, await b, turn.load())
+idle.cancel()
+print(idle.awaitResult().ordinal)
+cv.lock()
+cv.unlock()
+print("free again")

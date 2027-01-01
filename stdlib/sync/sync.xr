@@ -523,25 +523,47 @@ export class Barrier implements Sendable {
     }
 }
 
+// The same number for as long as the calling task runs, and never 0.
+@native("xrt_sync_task_number", never_allocates)
+fn __taskNumber() -> i64
+
 // Condvar — a monitor condition variable. Callers hold the monitor lock, then
 // re-check their predicate in a `while` loop around `wait()`: a signal can wake
 // more waiters than one. A waiter reads the epoch under the lock, so a signal
-// that follows a change made under the lock always reaches it.
+// that follows a change made under the lock always reaches it. The task that
+// called `lock` gives the lock back: `unlock` and `wait` panic in any other,
+// because a lock that is given back for someone else admits a second holder.
 export class Condvar implements Sendable {
     private const _mutex: Semaphore
+    // The number of the task that holds the lock, or 0.
+    private const _holder: Atomic<i64>
     private const _signals: EventCount
 
     init() {
         this._mutex = Semaphore(1)
+        this._holder = Atomic<i64>(0)
         this._signals = EventCount(0)
     }
 
-    lock() { this._mutex.acquire() }
-    unlock() { this._mutex.release() }
+    lock() {
+        this._mutex.acquire()
+        this._holder.store(__taskNumber(), Ordering.Relaxed)
+    }
+
+    unlock() {
+        assert(this._resign(), "Condvar.unlock needs the lock, and this task does not hold it")
+        this._mutex.release()
+    }
+
+    private _resign() -> bool {
+        const (_, held) = this._holder.compareExchange(__taskNumber(), 0, Ordering.Relaxed)
+        return held
+    }
 
     // Holds the lock again on return, and also when the wait is cancelled.
     wait() {
         const seen = this._signals.epoch()
+        assert(this._resign(), "Condvar.wait needs the lock, and this task does not hold it")
         this._mutex.release()
         defer { this.lock() }
         this._signals.wait(seen)

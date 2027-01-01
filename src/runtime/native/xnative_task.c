@@ -199,6 +199,14 @@ XRAY_API uint8_t xrt_native_task_is_pinned(void) {
     return t && t->pinned;
 }
 
+/* The root has one number, whether it runs on its own or as a continuation. */
+XRAY_API int64_t xrt_sync_task_number(uint32_t source_id) {
+    (void)source_id;
+    const XrtScheduler *s = xrt_execution_tasks();
+    const XrtTask *t = s ? task_here(s) : NULL;
+    return t && !t->root_continuation ? (int64_t)t->id : -1;
+}
+
 /* Creates and queues the record; the caller holds the scheduler lock for a
  * promise, a scoped or a main child. */
 static XrtManagedStatus submit_record(XrtScheduler *, TaskStart, const int64_t *, uint32_t,

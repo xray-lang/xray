@@ -1,0 +1,42 @@
+// Only the task that holds the lock of a Condvar gives it back. CONDVAR_CASE
+// names the misuse that this run tries.
+import os
+import sync
+
+const cv = sync.Condvar()
+
+fn hold(held: Sender<i64>, done: Receiver<i64>) {
+    cv.lock()
+    _ = held.send(1)
+    done.recv()
+    cv.unlock()
+}
+
+fn withHolder(body: fn()) {
+    const (heldTx, held) = Channel<i64>(1)
+    const (done, doneRx) = Channel<i64>(1)
+    const holder = go hold(heldTx, doneRx)
+    held.recv()
+    body()
+    _ = done.send(1)
+    await holder
+}
+
+fn attempt(name: string) {
+    match (name) {
+        "unlock_free" => { cv.unlock() },
+        "unlock_twice" => {
+            cv.lock()
+            cv.unlock()
+            cv.unlock()
+        },
+        "unlock_of_other" => { withHolder(() => { cv.unlock() }) },
+        "wait_free" => { cv.wait() },
+        "wait_of_other" => { withHolder(() => { cv.wait() }) },
+        _ => { print("unknown case", name) },
+    }
+}
+
+print("start")
+attempt(try! os.env("CONDVAR_CASE") ?? "")
+print("not refused")

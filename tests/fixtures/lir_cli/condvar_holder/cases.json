@@ -1,0 +1,71 @@
+{
+  "unlock_free": {
+    "source": "refused.xr",
+    "set_env": {
+      "CONDVAR_CASE": "unlock_free"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Condvar.unlock needs the lock, and this task does not hold it\n    at {stdlib}/sync/sync.xr\n"
+  },
+  "unlock_twice": {
+    "source": "refused.xr",
+    "set_env": {
+      "CONDVAR_CASE": "unlock_twice"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Condvar.unlock needs the lock, and this task does not hold it\n    at {stdlib}/sync/sync.xr\n"
+  },
+  "unlock_of_other": {
+    "source": "refused.xr",
+    "set_env": {
+      "CONDVAR_CASE": "unlock_of_other"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Condvar.unlock needs the lock, and this task does not hold it\n    at {stdlib}/sync/sync.xr\n"
+  },
+  "wait_free": {
+    "source": "refused.xr",
+    "set_env": {
+      "CONDVAR_CASE": "wait_free"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Condvar.wait needs the lock, and this task does not hold it\n    at {stdlib}/sync/sync.xr\n"
+  },
+  "wait_of_other": {
+    "source": "refused.xr",
+    "set_env": {
+      "CONDVAR_CASE": "wait_of_other"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Condvar.wait needs the lock, and this task does not hold it\n    at {stdlib}/sync/sync.xr\n"
+  },
+  "allowed_w1": {
+    "source": "allowed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout_utf8": "50 50 50 150\n2\nfree again\n",
+    "stderr_utf8": ""
+  },
+  "allowed_w2": {
+    "source": "allowed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout_utf8": "50 50 50 150\n2\nfree again\n",
+    "stderr_utf8": ""
+  },
+  "allowed_w4": {
+    "source": "allowed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "stdout_utf8": "50 50 50 150\n2\nfree again\n",
+    "stderr_utf8": ""
+  }
+}

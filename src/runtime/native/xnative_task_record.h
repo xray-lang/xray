@@ -120,7 +120,8 @@ struct XrtTask {
      * reads it at any time, so a reused record keeps it; everything after it
      * starts afresh, except the count in park. */
     _Atomic(TaskState) state;
-    /* Numbers tasks in creation order for diagnostics only. */
+    /* Numbers tasks in creation order, for diagnostics and for the holder of
+     * a lock of the sync module. */
     uint32_t id;
     XrtScheduler *scheduler;
     XrtTask *dependency;

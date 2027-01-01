@@ -1130,6 +1130,8 @@ static const XrNativeEntry native_entries[] = {
         .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_I64},
     {.symbol="xrt_runtime_shared_bytes", .module="stdlib-module-v1:module=7:runtime:path=18:runtime/runtime.xr", .name="__sharedLiveBytes",
         .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_I64},
+    {.symbol="xrt_sync_task_number", .module="stdlib-module-v1:module=4:sync:path=12:sync/sync.xr", .name="__taskNumber",
+        .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_I64},
     {.symbol="xrt_sync_fence", .module="stdlib-module-v1:module=4:sync:path=12:sync/sync.xr", .name="__fence",
         .flags=XR_NATIVE_ENTRY_NEVER_ALLOCATES, .result=XR_NATIVE_VALUE_UNIT, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_sys_thread_pause", .module="stdlib-module-v1:module=3:sys:path=10:sys/sys.xr", .name="__threadPause",
