@@ -104,6 +104,11 @@ static void hover_qualified_name(LspHoverBuilder *b,const XrXirSourceView *v,con
     hover_text(b,d->name);
 }
 /* The type parameters that the declaration adds to those around it. */
+static void hover_constraint(LspHoverBuilder *b,const XrXirTypeText *text,const XrXirConstraint *asks) {
+    if(!asks->markers&&!asks->interface_count)return;
+    hover_text(b,": ");
+    if(!xr_xir_constraint_text(text,asks)&&b->status==XR_XIR_OK)b->status=XR_XIR_UNSUPPORTED;
+}
 static void hover_type_parameters(LspHoverBuilder *b,const XrXirSourceView *v,const XrXirSourceDeclaration *d,
     const XrXirSourceDeclarationSyntax *fact) {
     if(b->status!=XR_XIR_OK||d->generic_parameter_count<=d->generic_parent_count)return;
@@ -113,12 +118,25 @@ static void hover_type_parameters(LspHoverBuilder *b,const XrXirSourceView *v,co
         const char *name=hover_type_parameter(&known,p);
         if(!name){b->status=XR_XIR_UNSUPPORTED;return;}
         hover_text(b,p==d->generic_parent_count?"<":", ");hover_text(b,name);
-        const XrXirConstraint *asks=d->generic_constraints?&d->generic_constraints[p]:NULL;
-        if(!asks||(!asks->markers&&!asks->interface_count))continue;
-        hover_text(b,": ");
-        if(!xr_xir_constraint_text(&text,asks)&&b->status==XR_XIR_OK)b->status=XR_XIR_UNSUPPORTED;
+        if(d->generic_constraints)hover_constraint(b,&text,&d->generic_constraints[p]);
     }
     hover_text(b,">");
+}
+/* What a type parameter asks for stands with the declaration around it. */
+static void hover_type_parameter_declaration(LspHoverBuilder *b,const XrXirSourceView *v,
+    const XrXirSourceSyntaxView *syntax,const XrXirSourceDeclaration *d) {
+    const XrXirSourceDeclaration *around=d->parent?&v->declarations[d->parent-1]:NULL;
+    if(!around||!d->name){b->status=XR_XIR_UNSUPPORTED;return;}
+    const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[d->parent-1];
+    LspHoverTypeNames known={fact->type_parameters,fact->type_parameter_count};
+    const XrXirTypeText text=hover_type_text(b,v,&known);
+    hover_text(b,"type parameter ");hover_text(b,d->name);
+    for(uint32_t p=around->generic_parent_count;around->generic_constraints&&p<around->generic_parameter_count;++p) {
+        const char *name=hover_type_parameter(&known,p);
+        if(!name||strcmp(name,d->name))continue;
+        hover_constraint(b,&text,&around->generic_constraints[p]);
+        return;
+    }
 }
 static XrXirStatus hover_parameter_mode(const XrXirSourceSyntaxView *syntax,const XrXirSourceDeclaration *parameter,uint32_t *out) {
     uint32_t mode=XR_PARAM_READ;bool found=false;
@@ -327,6 +345,10 @@ static void hover_declaration(LspHoverBuilder *b, const XrXirSourceView *v, cons
     }
     if (d->kind == XR_XIR_SOURCE_TYPE) {
         hover_type_declaration(b, v, d, fact);
+        return;
+    }
+    if (d->kind == XR_XIR_SOURCE_TYPE_PARAMETER) {
+        hover_type_parameter_declaration(b, v, syntax, d);
         return;
     }
     if (d->kind == XR_XIR_SOURCE_MODULE) {

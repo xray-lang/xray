@@ -25,7 +25,7 @@ static XrLspPosition position(const char *text,const char *needle) {
 static void signature(XlspSourceWorkspace *workspace,const char *uri,const char *text,
     const char *needle,int expected,const char *label) {
     XrJsonValue *out=NULL;
-    XrXirStatus status=xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,needle),4,false,&out);
+    XrXirStatus status=xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,needle), XLSP_QUERY_SIGNATURE, &out);
     if(status!=XR_XIR_OK)fprintf(stderr,"signature needle=%s status=%d source=%s\n",needle,status,text);
     CHECK(status==XR_XIR_OK);
     CHECK(out&&xjson_get_int_or(out,"activeParameter",-1)==expected);
@@ -129,7 +129,7 @@ static void captured(XlspSourceWorkspace *workspace,const char *uri,const char *
     signature(workspace,uri,text,"b:4",1,label);
     signature(workspace,uri,text,"a:3",0,label);
     XrJsonValue *definition=NULL;
-    CHECK(xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,"add(b:4"),0,false,&definition)==XR_XIR_OK);
+    CHECK(xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,"add(b:4"), XLSP_QUERY_DEFINITION, &definition)==XR_XIR_OK);
     CHECK(definition&&xjson_get_string(definition,"uri")&&strcmp(xjson_get_string(definition,"uri"),uri)==0);
     XrJsonValue *range=xjson_get_object(definition,"range");
     XrJsonValue *start=xjson_get_object(range,"start"),*end=xjson_get_object(range,"end");
@@ -143,7 +143,7 @@ static void captured_generator(XlspSourceWorkspace *workspace,const char *uri,co
     signature(workspace,uri,text,"b:4",1,label);
     signature(workspace,uri,text,"a:3",0,label);
     XrJsonValue *definition=NULL;
-    CHECK(xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,"values(b:4"),0,false,&definition)==XR_XIR_OK);
+    CHECK(xlsp_source_workspace_navigation(workspace,uri,strlen(uri),position(text,"values(b:4"), XLSP_QUERY_DEFINITION, &definition)==XR_XIR_OK);
     CHECK(definition&&xjson_get_string(definition,"uri")&&strcmp(xjson_get_string(definition,"uri"),uri)==0);
     XrJsonValue *range=xjson_get_object(definition,"range");
     XrJsonValue *start=xjson_get_object(range,"start"),*end=xjson_get_object(range,"end");
@@ -163,7 +163,7 @@ static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const c
         bool equality = i == 0 || i == 4;
         XrLspPosition at = position(text, uses[i]);
         XrJsonValue *definition = NULL;
-        XrXirStatus located = xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 0, false, &definition);
+        XrXirStatus located = xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_DEFINITION, &definition);
         if (located != XR_XIR_OK) fprintf(stderr, "comparison %s status=%d\n", uses[i], located);
         CHECK(located == XR_XIR_OK);
         CHECK(definition && xjson_get_string(definition, "uri") && !strcmp(xjson_get_string(definition, "uri"), uri));
@@ -172,12 +172,12 @@ static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const c
         CHECK(start && end && xjson_get_int(start, "line") == (equality ? 1 : 2));
         CHECK(xjson_get_int(start, "character") == 9 && xjson_get_int(end, "character") == (equality ? 11 : 10));
         xjson_free(definition);
-        XrJsonValue *references = NULL;
-        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 1, false, &references) == XR_XIR_OK);
-        CHECK(references && xjson_array_len(references) == (equality ? 2 : 4));
-        xjson_free(references);
+        XrJsonValue *places = NULL;
+        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_HIGHLIGHTS, &places) == XR_XIR_OK);
+        CHECK(places && xjson_array_len(places) == (equality ? 3 : 5));
+        xjson_free(places);
         XrJsonValue *hover = NULL;
-        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 3, false, &hover) == XR_XIR_OK);
+        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_HOVER, &hover) == XR_XIR_OK);
         XrJsonValue *contents = xjson_get_object(hover, "contents");
         const char *label = contents ? xjson_get_string(contents, "value") : NULL;
         const char *expected = equality ? "operator ==(a: V, b: V) -> bool" : "operator <(a: V, b: V) -> bool";

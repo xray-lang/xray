@@ -16,7 +16,7 @@ static bool type_symbol(TypeWork *w,size_t root,uint32_t id,TypeSymbol *out) {
     const XrXirSourceDeclaration *d=&view->declarations[id-1];const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w->bindings,root);
     if(d->kind!=XR_XIR_SOURCE_TYPE||syntax->declarations[id-1].role!=XR_XIR_SOURCE_SYNTAX_NAME)return type_fail(w,XR_XIR_BAD_STRUCTURE);
     TypeSymbol symbol={.root=root,.declaration=id,.module=d->range.module,
-        .kind=fact->kind,.table=fact->table_index};
+        .kind=fact->kind};
     if(!type_document(w,view,symbol.module,&symbol.document)||!type_span(w,symbol.document,fact->range,&symbol.range)||
         !type_span(w,symbol.document,syntax->declarations[id-1].name,&symbol.selection))return false;
     *out=symbol;return true;

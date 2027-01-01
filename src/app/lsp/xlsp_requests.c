@@ -68,7 +68,7 @@ static void request_answer(XrLspServer *server, QueryTask *task, const XlspPendi
     if (!ran || result->cancelled || result->status != XR_XIR_OK) {
         const char *problem = result->problem ? result->problem : "the query was stopped";
         char reason[640];
-        if (result->mistake.text[0]) snprintf(reason, sizeof(reason), "%s: %s", problem, result->mistake.text);
+        if (result->detail.text[0]) snprintf(reason, sizeof(reason), "%s: %s", problem, result->detail.text);
         else if (result->refused) snprintf(reason, sizeof(reason), "%s", problem);
         else snprintf(reason, sizeof(reason), "%s: %s (status %u)", pending->method, problem, (unsigned)result->status);
         lsp_log("%s: %s", pending->method, reason);

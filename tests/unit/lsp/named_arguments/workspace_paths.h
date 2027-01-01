@@ -35,7 +35,7 @@ static int workspace_paths(const char *root,const char *library,const char *dupl
     CHECK(status==XR_XIR_OK&&workspace);
     signature(workspace,root,main_text,"n:4",0,"fn value(n: i64) -> i64");
     XrJsonValue *out=NULL;
-    CHECK(xlsp_source_workspace_navigation(workspace,root,strlen(root),position(main_text,"value(n:"),0,false,&out)==XR_XIR_OK);
+    CHECK(xlsp_source_workspace_navigation(workspace,root,strlen(root),position(main_text,"value(n:"),XLSP_QUERY_DEFINITION,&out)==XR_XIR_OK);
     xlsp_source_workspace_free(workspace);workspace=NULL;
     CHECK(out&&!strcmp(xjson_get_string(out,"uri"),library));xjson_free(out);
     XrCompileRequestOptions options={.cancel_poll=cancel_snapshot,.cancel_context=&stage};

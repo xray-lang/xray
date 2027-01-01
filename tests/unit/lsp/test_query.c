@@ -20,12 +20,14 @@ typedef struct QueryCase {
 static const QueryCase cases[] = {
     {XLSP_QUERY_DEFINITION, AT_VALUE "}", "{\"uri\":\"$L\",\"range\":" ONE_RANGE("0", "19", "24") "}"},
     {XLSP_QUERY_REFERENCES, AT_VALUE ",\"context\":{\"includeDeclaration\":true}}",
-        "[{\"uri\":\"$L\",\"range\":" ONE_RANGE("0", "19", "24") "},{\"uri\":\"$R\",\"range\":" ONE_RANGE("0", "9", "14")
-        "},{\"uri\":\"$R\",\"range\":" ONE_RANGE("1", "42", "47") "}]"},
+        "[{\"uri\":\"$R\",\"range\":" ONE_RANGE("0", "9", "14") "},{\"uri\":\"$R\",\"range\":" ONE_RANGE("1", "42", "47")
+        "},{\"uri\":\"$L\",\"range\":" ONE_RANGE("0", "19", "24") "}]"},
     {XLSP_QUERY_HOVER, AT_VALUE "}", "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"export fn value() -> i64\"}}"},
     {XLSP_QUERY_RENAME, AT_VALUE ",\"newName\":\"next\"}",
-        "{\"documentChanges\":[{\"textDocument\":{\"uri\":\"$R\",\"version\":1},\"edits\":[{\"range\":" ONE_RANGE("1", "42", "47")
-        ",\"newText\":\"next\"},{\"range\":" ONE_RANGE("0", "9", "14") ",\"newText\":\"value as next\"}]}]}"},
+        "{\"documentChanges\":[{\"textDocument\":{\"uri\":\"$R\",\"version\":1},\"edits\":[{\"range\":" ONE_RANGE("0", "9", "14")
+        ",\"newText\":\"value as next\"},{\"range\":" ONE_RANGE("1", "42", "47") ",\"newText\":\"next\"}]}]}"},
+    {XLSP_QUERY_CODE_LENS, "{\"textDocument\":{\"uri\":\"$L\"}}",
+        "[{\"range\":" ONE_RANGE("0", "19", "24") ",\"command\":{\"title\":\"2 references\",\"command\":\"\"}}]"},
     {XLSP_QUERY_SEMANTIC_FULL, "{\"textDocument\":{\"uri\":\"$L\"}}", "{\"resultId\":\"1\",\"data\":[0,19,5,12,3]}"},
     {XLSP_QUERY_DOCUMENT_SYMBOLS, "{\"textDocument\":{\"uri\":\"$L\"}}",
         "[{\"name\":\"value\",\"kind\":12,\"range\":" ONE_RANGE("0", "19", "45") ",\"selectionRange\":" ONE_RANGE("0", "19", "24") "}]"},

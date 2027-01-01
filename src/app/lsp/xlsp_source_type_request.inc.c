@@ -43,7 +43,7 @@ XR_FUNC XrXirStatus xlsp_source_type_hierarchy_json(const XlspSourceHierarchyReq
     for(size_t i=0;i<w.corpus->program_count;++i){const XrXirSourceView *view=type_view(&w,i);const XrXirSourceSyntaxView *syntax=xlsp_source_bindings_syntax(w.bindings,i);
         const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w.bindings,i);
         if(!type_poll(&w))goto done;
-        if(!view||!view->complete||!syntax||!facts||facts->declaration_count!=view->declaration_count||
+        if(!view||!syntax||!facts||facts->declaration_count!=view->declaration_count||
             syntax->declaration_count!=view->declaration_count||syntax->reference_count!=view->reference_count){type_fail(&w,XR_XIR_UNRESOLVED);goto done;}}
     if(!type_request_select(&w)) {
         /* No item to start from is an answer; a former item that is gone is not. */

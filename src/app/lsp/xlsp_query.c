@@ -7,14 +7,15 @@
  * xlsp_query.c - Capture and answer, by how much text an answer needs
  */
 #include "xlsp_query.h"
-#include "xlsp_source_binding_lenses.h"
 #include "xlsp_source_bindings.h"
 #include "xlsp_source_call_hierarchy.h"
 #include "xlsp_source_config.h"
 #include "xlsp_source_format.h"
+#include "xlsp_source_lenses.h"
 #include "xlsp_source_links.h"
 #include "xlsp_source_on_type.h"
 #include "xlsp_source_params.h"
+#include "xlsp_source_references.h"
 #include "xlsp_source_rename.h"
 #include "xlsp_source_scope.h"
 #include "xlsp_source_selection.h"
@@ -202,6 +203,11 @@ typedef struct QueryRun {
     const XlspSourceDocument *documents;
     size_t count;
     XrCompileRequestControl *control;
+    char **homes;     // The files that declare the name in question, by URI
+    size_t home_count;
+    bool everything;  // It is declared outside of the project
+    bool wider;       // One of these is new
+    XlspSourceScope *next; // The programs to ask instead of the present ones
     XlspQueryResult result;
 } QueryRun;
 
@@ -265,7 +271,7 @@ static XrXirStatus query_refuse(QueryRun *run, XrXirStatus status, const char *p
     return status;
 }
 /* An editor asks these questions on its own, at every edit or movement. While
- * the program has a mistake there is nothing to say; the diagnostics explain
+ * the program cannot be read there is nothing to say; the diagnostics explain
  * why. Whoever looks for users of a name must learn that the search failed. */
 static bool query_may_be_silent(XlspQueryKind kind) {
     return kind == XLSP_QUERY_DEFINITION || kind == XLSP_QUERY_HIGHLIGHTS || kind == XLSP_QUERY_HOVER ||
@@ -275,7 +281,7 @@ static XrXirStatus query_nothing(QueryRun *run) {
     run->result.json = xjson_new_null();
     return run->result.json ? XR_XIR_OK : XR_XIR_OUT_OF_MEMORY;
 }
-static XrXirStatus query_mistakes(QueryRun *run, XrXirStatus status, const char *problem) {
+static XrXirStatus query_unread(QueryRun *run, XrXirStatus status, const char *problem) {
     query_refuse(run, status, problem);
     return run->result.refused && query_may_be_silent(run->query->kind) ? query_nothing(run) : status;
 }
@@ -288,7 +294,7 @@ static XrXirStatus query_links(QueryRun *run) {
     XlspSourceLinks *links = NULL;
     XrXirStatus status = xlsp_source_links_build(&run->query->context, run->documents, run->count, run->query->entry, &links);
     if (status == XR_XIR_OK) status = xlsp_source_links_json(links, &run->result.json);
-    else status = query_mistakes(run, status, "the project of the file cannot be used");
+    else status = query_unread(run, status, "the project of the file cannot be used");
     xlsp_source_links_free(links);
     return status;
 }
@@ -312,16 +318,15 @@ static XrXirStatus query_tokens(QueryRun *run, XlspSourceWorkspace *workspace) {
 static XrXirStatus query_navigate(QueryRun *run, XlspSourceWorkspace *workspace) {
     const XlspQuery *query = run->query;
     XrXirStatus status = xlsp_source_workspace_navigation(workspace, query->params.uri, query->params.uri_length,
-        query->params.position, (unsigned)query->kind, query->params.include_declaration, &run->result.json);
+        query->params.position, query->kind, &run->result.json);
     /* Most places of a text have no name, and some names stand for nothing. */
     return status == XR_XIR_UNRESOLVED || status == XR_XIR_UNSUPPORTED ? query_nothing(run) : status;
 }
 static XrXirStatus query_programs(QueryRun *run, const XlspSourceCorpus *corpus) {
     XlspSourceWorkspace *workspace = NULL;
     XlspWorkspaceStage stage = XLSP_WORKSPACE_READY;
-    XrXirStatus status = xlsp_source_workspace_build(&run->query->context, corpus, &workspace, &stage, &run->result.mistake,
-        run->control);
-    if (status != XR_XIR_OK) return query_mistakes(run, status, xlsp_workspace_stage_text(stage, status));
+    XrXirStatus status = xlsp_source_workspace_build(&run->query->context, corpus, &workspace, &stage, run->control);
+    if (status != XR_XIR_OK) return query_unread(run, status, xlsp_workspace_stage_text(stage));
     status = run->query->kind > XLSP_QUERY_SIGNATURE ? query_tokens(run, workspace) : query_navigate(run, workspace);
     xlsp_source_workspace_free(workspace);
     return status;
@@ -335,39 +340,147 @@ static XrXirStatus query_hierarchy(QueryRun *run, const XlspSourceCorpus *corpus
         xlsp_source_call_hierarchy_json(&request, &run->result.json, run->control);
     return status == XR_XIR_OK ? status : query_refuse(run, status, "the file of this entry has changed");
 }
-static XrXirStatus query_rename(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings) {
+static XrXirStatus query_add_home(QueryRun *run, const XlspSourceDocument *document) {
+    for (size_t i = 0; i < run->home_count; ++i)
+        if (strlen(run->homes[i]) == document->uri_length && !memcmp(run->homes[i], document->uri, document->uri_length))
+            return XR_XIR_OK;
+    XrCompileResources *resources = run->query->context.resources;
+    XrXirStatus status = xir_compile_resource_status(
+        xr_compile_resources_resize(resources, (void **)&run->homes, (run->home_count + 1) * sizeof(*run->homes)));
+    char *uri = NULL;
+    if (status == XR_XIR_OK)
+        status = xir_compile_resource_status(xr_compile_resources_alloc(resources, document->uri_length + 1, (void **)&uri));
+    if (status != XR_XIR_OK) return status;
+    memcpy(uri, document->uri, document->uri_length);
+    uri[document->uri_length] = '\0';
+    run->homes[run->home_count++] = uri;
+    run->wider = true;
+    return XR_XIR_OK;
+}
+/* The homes were new, but most of them bring no other program. */
+static bool query_same_programs(const XlspSourceCorpus *a, const XlspSourceCorpus *b) {
+    if (a->count != b->count || a->program_count != b->program_count) return false;
+    for (size_t i = 0; i < a->program_count; ++i) {
+        const XlspSourceDocument *start = &a->documents[a->programs[i]];
+        size_t at = 0;
+        while (at < b->program_count && (b->documents[b->programs[at]].uri_length != start->uri_length ||
+            memcmp(b->documents[b->programs[at]].uri, start->uri, start->uri_length))) ++at;
+        if (at == b->program_count) return false;
+    }
+    return true;
+}
+static XrXirStatus query_capture(QueryRun *run, XlspSourceScope **output) {
     const XlspQuery *query = run->query;
-    const char *problem = NULL;
-    XlspSourceRenameInput rename = {query->params.position, query->params.text, query->params.text_length,
-        query->kind == XLSP_QUERY_PREPARE_RENAME};
-    XrXirStatus status = xlsp_source_rename_json(&query->context, corpus, bindings, &rename, &run->result.json, &problem,
-        run->control);
-    return problem ? query_refuse(run, status, problem) : status;
+    const XlspSourceScopeOptions options = {.context = &query->context, .documents = run->documents, .count = run->count,
+        .uri = query->params.uri, .uri_length = query->params.uri_length, .homes = (const char *const *)run->homes,
+        .home_count = run->home_count, .everything = run->everything, .folders = (const char *const *)query->folders,
+        .folder_count = query->folder_count, .maximum_file_bytes = XLSP_SOURCE_MAXIMUM_FILE_BYTES,
+        .configuration = &query->config, .control = run->control};
+    XrXirStatus status = xlsp_source_scope_capture(&options, output);
+    return status == XR_XIR_OK ? status : query_unread(run, status, "the files of the project cannot be read");
+}
+/* Who uses a name follows from the users of the files that declare it. When
+ * these files bring more programs, they are the NEXT to be asked. */
+static XrXirStatus query_homes(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings,
+    const XlspSourceNames *names, const bool *asked) {
+    XrXirStatus status = XR_XIR_OK;
+    for (size_t p = 0; p < xlsp_source_bindings_count(bindings); ++p) {
+        const XrXirSourceView *view = xlsp_source_bindings_view(bindings, p);
+        for (uint32_t i = 0; i < view->declaration_count && status == XR_XIR_OK; ++i) {
+            if (!asked[xlsp_source_names_of(names, (XlspSourceNamed){p, i + 1})]) continue;
+            const size_t at = xlsp_source_bindings_document(bindings, p, view->declarations[i].range.module);
+            if (at == SIZE_MAX) {
+                run->wider |= !run->everything;
+                run->everything = true;
+            } else if (at != corpus->entry) status = query_add_home(run, &corpus->documents[at]);
+        }
+    }
+    if (!run->wider || status != XR_XIR_OK) return status;
+    run->wider = false;
+    status = query_capture(run, &run->next);
+    if (status != XR_XIR_OK || !run->next) return status;
+    const XlspSourceCorpus next = xlsp_source_scope_corpus(run->next);
+    if (!query_same_programs(corpus, &next)) return XR_XIR_OK;
+    xlsp_source_scope_free(run->next);
+    run->next = NULL;
+    return XR_XIR_OK;
+}
+static XrXirStatus query_rename(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings,
+    const XlspSourceNames *names, XlspSourceNamed named) {
+    const XlspQuery *query = run->query;
+    const XlspSourceRename rename = {&query->context, corpus, bindings, names, named, query->params.text,
+        query->params.text_length, run->control};
+    if (query->kind == XLSP_QUERY_PREPARE_RENAME) {
+        XrXirStatus status = xlsp_source_rename_prepare_json(&rename, query->params.position, &run->result.json);
+        return xlsp_source_language_status(status) ? query_nothing(run) : status;
+    }
+    XlspSourceRefusal refusal;
+    XrXirStatus status = xlsp_source_rename_json(&rename, &run->result.json, &refusal);
+    run->result.detail = refusal.detail;
+    return refusal.problem ? query_refuse(run, status, refusal.problem) : status;
+}
+/* The entries of ASKED are the names that matter to the question. */
+static XrXirStatus query_one_name(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings,
+    const XlspSourceNames *names, bool *asked) {
+    const XlspQueryKind kind = run->query->kind;
+    XlspSourceNamed named = {0};
+    XrXirStatus status = xlsp_source_names_at(names, corpus->entry, run->query->params.position, &named);
+    if (status == XR_XIR_OK && kind != XLSP_QUERY_REFERENCES && xlsp_source_names_document(names, named) == SIZE_MAX)
+        status = XR_XIR_UNRESOLVED;
+    if (xlsp_source_language_status(status))
+        return kind == XLSP_QUERY_RENAME ? query_refuse(run, status, "no name of this project stands here") : query_nothing(run);
+    if (status != XR_XIR_OK) return status;
+    if (kind == XLSP_QUERY_REFERENCES) named = xlsp_source_names_target(names, named);
+    const size_t name = xlsp_source_names_of(names, named);
+    if (name == SIZE_MAX) return query_nothing(run);
+    asked[name] = true;
+    if (kind != XLSP_QUERY_PREPARE_RENAME) status = query_homes(run, corpus, bindings, names, asked);
+    if (status != XR_XIR_OK || run->next || run->result.json) return status;
+    if (kind != XLSP_QUERY_REFERENCES) return query_rename(run, corpus, bindings, names, named);
+    return xlsp_source_references_json(run->query->context.resources, corpus, bindings, names, name,
+        run->query->params.include_declaration, &run->result.json);
+}
+static XrXirStatus query_names(QueryRun *run, const XlspSourceCorpus *corpus, const XlspSourceBindings *bindings) {
+    XrCompileResources *resources = run->query->context.resources;
+    XlspSourceNames *names = NULL;
+    bool *asked = NULL;
+    XrXirStatus status = xlsp_source_names_build(resources, bindings, run->control, &names);
+    if (status == XR_XIR_OK)
+        status = xir_compile_resource_status(
+            xr_compile_resources_calloc(resources, xlsp_source_names_count(names) + 1, sizeof(*asked), (void **)&asked));
+    if (status == XR_XIR_OK && run->query->kind == XLSP_QUERY_CODE_LENS) {
+        const XlspSourceLenses lenses = {resources, corpus, bindings, names, run->control};
+        xlsp_source_lenses_names(&lenses, asked);
+        status = query_homes(run, corpus, bindings, names, asked);
+        if (status == XR_XIR_OK && !run->next && !run->result.json) status = xlsp_source_lenses_json(&lenses, &run->result.json);
+    } else if (status == XR_XIR_OK) status = query_one_name(run, corpus, bindings, names, asked);
+    xr_compile_resources_free(asked);
+    xlsp_source_names_free(names);
+    return status;
 }
 static XrXirStatus query_bindings(QueryRun *run, const XlspSourceCorpus *corpus) {
-    XlspQueryKind kind = run->query->kind;
+    const XlspQueryKind kind = run->query->kind;
     XlspSourceBindings *bindings = NULL;
-    XrXirStatus status = xlsp_source_bindings_build(&run->query->context, corpus, &bindings, &run->result.mistake, run->control);
-    if (status != XR_XIR_OK) return query_mistakes(run, status, "the program has mistakes");
-    if (kind == XLSP_QUERY_CODE_LENS)
-        status = xlsp_source_binding_lenses_json(run->query->context.resources, corpus, bindings, &run->result.json, run->control);
-    else if (kind == XLSP_QUERY_RENAME || kind == XLSP_QUERY_PREPARE_RENAME) status = query_rename(run, corpus, bindings);
-    else status = query_hierarchy(run, corpus, bindings);
+    XrXirStatus status = xlsp_source_bindings_build(&run->query->context, corpus, &bindings, run->control);
+    if (status != XR_XIR_OK) return query_unread(run, status, "the program cannot be read");
+    status = kind >= XLSP_QUERY_CALL_PREPARE && kind <= XLSP_QUERY_TYPE_SUBTYPES ? query_hierarchy(run, corpus, bindings) :
+        query_names(run, corpus, bindings);
     xlsp_source_bindings_free(bindings);
     return status;
 }
 static XrXirStatus query_projects(QueryRun *run) {
-    const XlspQuery *query = run->query;
     XlspSourceScope *scope = NULL;
-    XlspSourceScopeOptions options = {.context = &query->context, .documents = run->documents, .count = run->count,
-        .uri = query->params.uri, .uri_length = query->params.uri_length, .folders = (const char *const *)query->folders,
-        .folder_count = query->folder_count, .maximum_file_bytes = XLSP_SOURCE_MAXIMUM_FILE_BYTES,
-        .configuration = &query->config, .control = run->control};
-    XrXirStatus status = xlsp_source_scope_capture(&options, &scope);
-    if (status != XR_XIR_OK) return query_mistakes(run, status, "the files of the project cannot be read");
-    XlspSourceCorpus corpus = xlsp_source_scope_corpus(scope);
-    status = query->kind == XLSP_QUERY_REFERENCES ? query_programs(run, &corpus) : query_bindings(run, &corpus);
+    XrXirStatus status = query_capture(run, &scope);
+    while (scope && status == XR_XIR_OK) {
+        const XlspSourceCorpus corpus = xlsp_source_scope_corpus(scope);
+        status = query_bindings(run, &corpus);
+        xlsp_source_scope_free(scope);
+        scope = run->next;
+        run->next = NULL;
+    }
     xlsp_source_scope_free(scope);
+    for (size_t i = 0; i < run->home_count; ++i) xr_compile_resources_free(run->homes[i]);
+    xr_compile_resources_free(run->homes);
     return status;
 }
 static XrXirStatus query_open_texts(QueryRun *run) {

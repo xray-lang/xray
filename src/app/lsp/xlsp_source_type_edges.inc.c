@@ -11,78 +11,30 @@ static bool type_append(TypeWork *w,TypeSymbol symbol) {
     w->rows[w->count++]=symbol;
     return true;
 }
-static bool type_table_symbol(TypeWork *w,size_t root,bool interface,uint32_t index,TypeSymbol *out) {
-    const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w->bindings,root);bool found=false;
-    for(uint32_t i=0;i<facts->declaration_count;++i){if(!type_poll(w))return false;
-        const XrXirSourceTypeFact *fact=&facts->declarations[i];if(fact->kind==XR_XIR_SOURCE_TYPE_NONE||
-            (fact->kind==XR_XIR_SOURCE_TYPE_INTERFACE)!=interface||fact->table_index!=index)continue;
-        if(found)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-        if(!type_symbol(w,root,i+1,out))return false;
-        found=true;
-    }
-    return found||type_fail(w,XR_XIR_UNSUPPORTED);
-}
-static bool type_literal_same(TypeWork *w,XrXirLiteral literal,const char *text,bool *out) {
-    size_t length=0;if(!type_length(w,text,&length))return false;
-    if(!literal.bytes)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-    *out=false;
-    if(literal.length!=length)return true;
-    if(!type_poll(w))return false;
-    *out=!memcmp(literal.bytes,text,length);
-    return true;
-}
-/* Only checked table identities decide whether this root can contain edges.
- * A matching identity without source evidence is unavailable, never absent. */
-static bool type_local_selected(TypeWork *w,size_t root,TypeSymbol *out,bool *found) {
-    *found=false;const XrXirSourceView *view=type_view(w,root),*selected=type_view(w,w->selected.root);
-    const char *module=selected->modules[w->selected.module].identity,*name=selected->declarations[w->selected.declaration-1].name;
-    bool interface=w->selected.kind==XR_XIR_SOURCE_TYPE_INTERFACE;
-    uint32_t count=interface?(view->types&&view->types->interfaces?view->types->interfaces->count:0):
-        (view->types&&view->types->nominals?view->types->nominals->count:0);
-    for(uint32_t i=0;i<count;++i){if(!type_poll(w))return false;XrXirLiteral local_module,local_name;
-        if(interface){local_module=view->types->interfaces->declarations[i].module;local_name=view->types->interfaces->declarations[i].name;}
-        else{local_module=view->types->nominals->declarations[i].module;local_name=view->types->nominals->declarations[i].name;}
-        bool same=false;if(!type_literal_same(w,local_module,module,&same))return false;if(!same)continue;
-        if(!type_literal_same(w,local_name,name,&same))return false;
-        if(!same)continue;
-        TypeSymbol local;if(!type_table_symbol(w,root,interface,i,&local)||!type_symbol_same(w,local,w->selected,&same))return false;
-        if(!same)continue;
-        if(*found)return type_fail(w,XR_XIR_BAD_STRUCTURE);
-        *found=true;
-        *out=local;
-    }
-    return true;
+static bool type_is_type(const XrXirSourceTypeFacts *facts,uint32_t id) {
+    return id&&id<=facts->declaration_count&&facts->declarations[id-1].kind!=XR_XIR_SOURCE_TYPE_NONE;
 }
 /* One row of the answer. Declarations of the library have no text here. */
-static bool type_relative(TypeWork *w,size_t root,bool interface,uint32_t index) {
-    TypeSymbol symbol;
-    return type_table_symbol(w,root,interface,index,&symbol)?type_append(w,symbol):type_skip(w);
+static bool type_relative(TypeWork *w,size_t root,uint32_t id) {
+    TypeSymbol symbol;return type_symbol(w,root,id,&symbol)?type_append(w,symbol):type_skip(w);
 }
+/* What the text of the type names above it. */
 static bool type_supertypes(TypeWork *w) {
-    TypeSymbol selected=w->selected;const XrXirSourceView *view=type_view(w,selected.root);
-    if(selected.kind==XR_XIR_SOURCE_TYPE_INTERFACE){const XrXirInterfaceDeclaration *row=&view->types->interfaces->declarations[selected.table];
-        for(uint32_t i=0;i<row->parent_count;++i){if(!type_poll(w))return false;
-            if(!type_relative(w,selected.root,true,row->parents[i].declaration))return false;}}
-    else if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
-        const XrXirImplementation *row=&view->implementations->records[i];if(row->nominal_declaration!=selected.table)continue;
-        if(!type_relative(w,selected.root,true,row->application.declaration))return false;}
+    const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w->bindings,w->selected.root);
+    for(uint32_t i=0;i<facts->relation_count;++i){if(!type_poll(w))return false;
+        if(facts->relations[i].from==w->selected.declaration&&!type_relative(w,w->selected.root,facts->relations[i].to))return false;}
     return true;
 }
+/* Every program can have types below one that several of them read. */
 static bool type_subtypes(TypeWork *w) {
-    /* Verified nominal classes are roots in this table. Source rejects class
-     * inheritance before publication; no AST parent inference is available. */
-    if(w->selected.kind!=XR_XIR_SOURCE_TYPE_INTERFACE)return true;
-    for(size_t root=0;root<w->corpus->program_count;++root){TypeSymbol selected = {0};bool found=false;
-        if(!type_local_selected(w,root,&selected,&found))return false;
-        if(!found)continue;
-        const XrXirSourceView *view=type_view(w,root);const XrXirInterfaceTable *table=view->types->interfaces;
-        for(uint32_t i=0;i<table->count;++i)for(uint32_t p=0;p<table->declarations[i].parent_count;++p){
+    for(size_t root=0;root<w->corpus->program_count;++root){
+        const XrXirSourceTypeFacts *facts=xlsp_source_bindings_types(w->bindings,root);
+        for(uint32_t i=0;i<facts->relation_count;++i){TypeSymbol upper;bool same=false;
             if(!type_poll(w))return false;
-            if(table->declarations[i].parents[p].declaration!=selected.table)continue;
-            if(!type_relative(w,root,true,i))return false;}
-        if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
-            const XrXirImplementation *row=&view->implementations->records[i];if(row->application.declaration!=selected.table)continue;
-            if(!type_relative(w,root,false,row->nominal_declaration))return false;}}
+            if(!type_is_type(facts,facts->relations[i].from))continue;
+            if(!type_symbol(w,root,facts->relations[i].to,&upper)){if(!type_skip(w))return false;continue;}
+            if(!type_symbol_same(w,upper,w->selected,&same))return false;
+            if(same&&!type_relative(w,root,facts->relations[i].from))return false;}}
     return true;
 }
 static bool type_before(TypeWork *w,TypeSymbol a,TypeSymbol b,bool *out) {

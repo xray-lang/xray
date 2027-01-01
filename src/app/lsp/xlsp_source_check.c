@@ -178,24 +178,19 @@ static XrXirStatus check_project(SourceCheckRun *run, size_t document) {
         XR_XIR_OK : XR_XIR_OUT_OF_MEMORY;
 }
 /* Remembers which documents the correct program contains. */
-static XrXirStatus check_cover(SourceCheckRun *run, const XlspSourceSnapshot *snapshot) {
-    for (size_t i = 0; i < run->workspace->count; ++i) {
-        const XlspSourceDocument *document = &run->documents[run->admitted[i]];
-        bool contains = false;
-        XrXirStatus status = xlsp_source_snapshot_contains(snapshot, document->uri, document->uri_length, &contains);
-        if (status != XR_XIR_OK) return status;
-        if (contains) run->covered[run->admitted[i]] = true;
-    }
-    return XR_XIR_OK;
+static void check_cover(SourceCheckRun *run, const XrXirSourceView *program) {
+    for (size_t i = 0; program && i < run->workspace->count; ++i)
+        for (uint32_t m = 0; m < program->module_count; ++m)
+            if (xlsp_source_path_equal(run->workspace->entries[i].binding->source_path, program->modules[m].path))
+                run->covered[run->admitted[i]] = true;
 }
 static XrXirStatus check_program(SourceCheckRun *run, size_t entry) {
-    XlspSourceSnapshot *snapshot = NULL;
-    XrXirSourceDiagnostic diagnostic = {0};
+    XrXirSourceResult checked = {0};
     XrXirSourceFailure failure = {0};
-    XrXirStatus status = xlsp_source_workspace_compile(run->workspace, entry, &snapshot, &diagnostic, &failure);
-    if (status == XR_XIR_OK) status = check_cover(run, snapshot);
+    XrXirStatus status = xlsp_source_workspace_check(run->workspace, entry, &checked, &failure);
+    if (status == XR_XIR_OK) check_cover(run, xr_xir_compile_source_snapshot_view(checked.snapshot));
     else if (xlsp_source_language_status(status) && failure.report) status = check_add_report(run, entry, &failure);
-    xlsp_source_snapshot_free(snapshot);
+    xr_xir_compile_source_result_free(&checked);
     xr_xir_compile_source_failure_free(&failure);
     return status;
 }

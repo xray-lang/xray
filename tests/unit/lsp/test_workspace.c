@@ -33,7 +33,7 @@ static XrXirStatus once(const char *root_uri,const char *lib_uri,XrCompileResour
     memset(root,'?',sizeof(root));memset(lib,'?',sizeof(lib));memset(documents,0,sizeof(documents));
     if(status==XR_XIR_OK) {
         CHECK(workspace&&stage==XLSP_WORKSPACE_READY);
-        status=xlsp_source_workspace_navigation(workspace,root_uri,strlen(root_uri),(XrLspPosition){1,43},0,false,&out);
+        status=xlsp_source_workspace_navigation(workspace,root_uri,strlen(root_uri),(XrLspPosition){1,43},XLSP_QUERY_DEFINITION,&out);
         if(status==XR_XIR_OK)facts(out,lib_uri);else CHECK(!out);
     } else CHECK(!workspace);
     if(stats)*stats=sdk_stats(resources);

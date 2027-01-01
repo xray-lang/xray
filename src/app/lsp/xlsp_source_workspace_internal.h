@@ -34,9 +34,11 @@ XR_FUNC XrXirStatus xlsp_source_workspace_begin(const XrXirCompileContext *,size
 /* Finds the project of the document and lets every later compilation read its
  * text instead of the file. Failure leaves the workspace as it was. */
 XR_FUNC XrXirStatus xlsp_source_workspace_admit(XlspSourceWorkspace *,const XlspSourceDocument *,XrManifestDiagnostic *);
-/* Compiles the program that starts at one admitted document. */
-XR_FUNC XrXirStatus xlsp_source_workspace_compile(XlspSourceWorkspace *,size_t,XlspSourceSnapshot **,
-    XrXirSourceDiagnostic *,XrXirSourceFailure *);
+/* Finds out what the names mean in the program that starts at one admitted document. */
+XR_FUNC XrXirStatus xlsp_source_workspace_compile(XlspSourceWorkspace *,size_t,XlspSourceSnapshot **);
+/* Checks that program as `xray check` does. */
+XR_FUNC XrXirStatus xlsp_source_workspace_check(XlspSourceWorkspace *,size_t,XrXirSourceResult *,
+    XrXirSourceFailure *);
 /* True for a mistake of the program, as opposed to a limit or the machine. */
 static inline bool xlsp_source_language_status(XrXirStatus status) {
     return status==XR_XIR_BAD_STRUCTURE||status==XR_XIR_BAD_TYPE||status==XR_XIR_BAD_VALUE||

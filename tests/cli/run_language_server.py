@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from language_client import CANCELLED, Editor, path_of, position, units
-from language_programs import NAMES, PARTS, PROGRAMS, TYPES, WORDS
+from language_programs import NAMES, PARTS, PROGRAMS, SLIPS, TYPES, WORDS
 
 ROOT = Path(__file__).resolve().parents[2]
 XRAY = Path()
@@ -257,9 +257,43 @@ class LanguageServer(unittest.TestCase):
         self.assertEqual(help_["activeParameter"], 1)
         help_ = editor.ask("textDocument/signatureHelp", **self.at(self.main, "twice(2)", "2"))
         self.assertEqual((help_["signatures"][0]["label"], help_["activeParameter"]), (TWICE.removeprefix("export "), 0))
-        # A program with a mistake has no meaning, and the editor asks by itself: no error
+        # A name without a meaning has no answer, and the editor asks by itself: no error
         editor.edit(self.main, "return n\n", "return m\n")
-        self.assertIsNone(hover(self.main, "twice(n)"))
+        self.assertIsNone(hover(self.main, "return n\n", "n\n"))
+        self.assertEqual(hover(self.main, "twice(n)")["contents"]["value"], TWICE)
+        self.leave(editor)
+
+    def test_a_mistake_leaves_the_other_names(self) -> None:
+        for path in (self.shapes, self.main, self.other):
+            path.unlink()
+        parts, names = self.write("lib/parts.xr", PARTS), self.write("names.xr", NAMES)
+        editor = self.editor(parts, names)
+        total, others = self.at(names, "total = 0", "total"), [self.at(parts, "class Shape", "Shape"), self.at(parts, "limit")]
+        home = total["position"]["line"]
+
+        def meaning(line: int) -> tuple:
+            """What the tokens are, and where three names stand, without the line of the mistake."""
+            move = lambda number: number - (number > line)
+            total["position"]["line"] = home + (home >= line)
+            data = editor.ask("textDocument/semanticTokens/full", textDocument={"uri": names.as_uri()})["data"]
+            tokens = [(move(at), *token) for at, *token in self.tokens(data) if at != line]
+            places = []
+            for where in (total, *others):
+                found = editor.ask("textDocument/references", **where, context={"includeDeclaration": True})
+                starts = [(path_of(item["uri"]), item["range"]["start"]) for item in found]
+                places.append(sorted((str(path), at["line"] if path == parts else move(at["line"]), at["character"])
+                                     for path, at in starts if path == parts or at["line"] != line))
+            return tokens, places
+
+        known = meaning(len(NAMES))
+        for before, slip in SLIPS:
+            with self.subTest(slip=slip, before=before.splitlines()[0]):
+                editor.edit(names, before, slip + "\n" + before)
+                try:
+                    self.assertEqual(meaning(NAMES[:NAMES.index(before)].count("\n")), known)
+                finally:
+                    editor.edit(names, slip + "\n" + before, before)
+        self.assertEqual(meaning(len(NAMES)), known)
         self.leave(editor)
 
     def test_hover_writes_types_as_the_language_does(self) -> None:
@@ -339,11 +373,76 @@ class LanguageServer(unittest.TestCase):
         for name in ("n", "if", "1x"):
             reply = editor.reply("textDocument/rename", **where, newName=name)
             self.assertEqual(reply["error"]["code"], REFUSED, (name, reply))
-        # A file with a mistake could hold more uses. It is not open, so the refusal says where it is.
-        self.write("broken.xr", OTHER + 'var n: i64 = "中"\n')
-        reply = editor.reply("textDocument/rename", **self.at(self.shapes, "fn twice", "twice"), newName="double")
+        self.leave(editor)
+
+    def test_rename_of_words_with_two_meanings(self) -> None:
+        text = ("import time\nimport { twice } from \"./lib/shapes\"\nenum Found { At { place: i64 }, Nowhere }\n"
+                "class Seeker {\n    left: i64\n    init(left: i64) { this.left = left }\n"
+                "    seek() -> Found { return this.left > 0 ? Found.At{place: twice(this.left)} : Found.Nowhere }\n}\n"
+                "match (Seeker(time.now() > 0 ? 1 : 0).seek()) {\n    Found.At { place } => print(place),\n"
+                "    Found.Nowhere => print(\"none\"),\n}\n")
+        seeker = self.write("seeker.xr", text)
+        editor = self.editor(seeker)
+        editor.checked(seeker, [])
+        for before, word, edited in (
+                ("import time", "time", text.replace("import time", "import time as other").replace("time.now", "other.now")),
+                ("{ twice }", "twice", None), (": twice(", "twice", text.replace(
+                    "{ twice }", "{ twice as other }").replace(": twice(", ": other(")),
+                ("{ place }", "place", text.replace("At { place: i64", "At { other: i64").replace(
+                    "{place: twice", "{other: twice").replace("{ place }", "{ other: place }")),
+                ("print(place)", "place", text.replace("{ place }", "{ place: other }").replace("print(place)", "print(other)"))):
+            with self.subTest(before=before, word=word):
+                changed = self.renamed(editor, self.at(seeker, before, word), "other")[seeker]
+                self.assertEqual(changed, edited or text.replace("{ twice }", "{ other as twice }"))
+        # What another project declares, and words of the language
+        for before, word in (("print(place)", "print"), ("time.now", "now"), ("this.left =", "this"), ("init(left", "init")):
+            self.assertIsNone(editor.ask("textDocument/prepareRename", **self.at(seeker, before, word)), word)
+            reply = editor.reply("textDocument/rename", **self.at(seeker, before, word), newName="other")
+            self.assertEqual(reply.get("error", {}).get("code"), REFUSED, (word, reply))
+        self.leave(editor)
+
+    def test_rename_with_mistakes(self) -> None:
+        editor = self.editor(self.shapes, self.main)
+        where = self.at(self.shapes, "fn twice", "twice")
+        wrong = OTHER + 'var n: i64 = "中"\nlost(twice(1))\nprint(twice(2), "中" +)\n'
+        broken = self.write("broken.xr", wrong.replace("print(twice(2)", "print(2"))
+        self.assertEqual(self.renamed(editor, where, "double")[broken],
+                         wrong.replace("{ twice }", "{ double as twice }").replace("print(twice(2)", "print(2"))
+        # Where the old or the new name has no certain meaning. The file is not open, so the refusal says where
+        for text, name, line in ((wrong, "double", 5), (wrong.replace("twice(2)", "2"), "lost", 4),
+                                 (wrong.replace("twice(2)", "once(2)"), "once", 5),
+                                 ('import { Square } from "./lib/shapes"\nprint(twice(1))\n', "double", 2),
+                                 (OTHER + 'print("${twice(1)}" +)\n', "double", 3)):
+            broken.write_text(text, encoding="utf-8")
+            reply = editor.reply("textDocument/rename", **where, newName=name)
+            self.assertEqual(reply.get("error", {}).get("code"), REFUSED, (text, name, reply))
+            self.assertRegex(reply["error"]["message"], rf"broken\.xr:{line}: `{'twice' if name == 'double' else name}` ")
+        broken.unlink()
+        # A new mistake, which no name shows
+        reply = editor.reply("textDocument/rename", **self.at(self.shapes, "side: f64", "side"), newName="area")
         self.assertEqual(reply["error"]["code"], REFUSED, reply)
-        self.assertRegex(reply["error"]["message"], r"^the program has mistakes: .*broken\.xr:3: E\d")
+        self.leave(editor)
+
+    def test_methods_of_an_interface(self) -> None:
+        """The method of an interface and those that implement it are one name."""
+        more = self.write("more.xr", 'import { Shape } from "./lib/shapes"\nstruct Dot implements Shape { area() -> f64 { return 0.0 } }\n'
+                                     "fn size<T: Shape>(of: T) -> f64 { return of.area() }\nprint(size(Dot{}))\n"
+                                     "struct Text implements Stringable { toString() -> string { return \"\" } }\n")
+        editor = self.editor(self.shapes, self.main, more)
+        declared = [(self.shapes, "    area() -> f64\n", "area"), (self.shapes, "area() -> f64 {", "area"),
+                    (more, "area() -> f64", "area")]
+        places = [*declared, (self.main, "sq.area", "area"), (more, "of.area", "area")]
+        for place in [*declared, places[3]]:  # A use leads to the users of the declaring files too
+            found = editor.ask("textDocument/references", **self.at(*place), context={"includeDeclaration": True})
+            self.assert_places(found, *places)
+            self.assertEqual(self.renamed(editor, self.at(*place), "extent"), {
+                path: re.sub(r"area\b(?!\.)", "extent", self.text(path)) for path in (self.shapes, self.main, more)})
+        lenses = editor.ask("textDocument/codeLens", textDocument={"uri": self.shapes.as_uri()})
+        self.assertEqual([lens["command"]["title"] for lens in lenses if lens["range"] == self.span(*declared[1])], ["2 references"])
+        self.assert_places([editor.ask("textDocument/definition", **self.at(self.main, "sq.area", "area"))], declared[1])
+        reply = editor.reply("textDocument/rename", **self.at(more, "toString"), newName="text")
+        self.assertEqual(reply["error"]["code"], REFUSED, reply)
+        self.assertIn("Stringable", reply["error"]["message"])
         self.leave(editor)
 
     def test_every_place_of_a_name(self) -> None:
@@ -453,10 +552,17 @@ class LanguageServer(unittest.TestCase):
         self.assertIn(("方", "variable"), self.words(data, editor.texts[self.main], legend))
         self.leave(editor)
 
-    def words(self, data: list[int], text: str, legend: dict) -> list[tuple[str, str]]:
+    def tokens(self, data: list[int]) -> list[tuple[int, ...]]:
+        """Each token with its own line and character instead of the distance to the one before."""
         found, line, unit = [], 0, 0
-        for lines, units_, length, kind, _ in zip(*[iter(data)] * 5):
+        for lines, units_, length, kind, modifiers in zip(*[iter(data)] * 5):
             line, unit = line + lines, units_ + (0 if lines else unit)
+            found.append((line, unit, length, kind, modifiers))
+        return found
+
+    def words(self, data: list[int], text: str, legend: dict) -> list[tuple[str, str]]:
+        found = []
+        for line, unit, length, kind, _ in self.tokens(data):
             wide = text.split("\n")[line].encode("utf-16-le")
             found.append((wide[2 * unit:2 * (unit + length)].decode("utf-16-le"), legend["tokenTypes"][kind]))
         return found

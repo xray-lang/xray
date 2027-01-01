@@ -21,6 +21,7 @@
 
 struct XlspSourceBindings {
     XrXirSourceSnapshot **snapshots; // Of each program
+    size_t **documents;              // Of each program, for each of its modules
     size_t count;
     char **paths;                    // Of each document
     XlspSourceLines **lines;
@@ -28,12 +29,16 @@ struct XlspSourceBindings {
 };
 XR_FUNC void xlsp_source_bindings_free(XlspSourceBindings *owner) {
     if (!owner) return;
-    for (size_t i = 0; i < owner->count && owner->snapshots; ++i) xr_xir_compile_source_snapshot_free(owner->snapshots[i]);
+    for (size_t i = 0; i < owner->count; ++i) {
+        if (owner->snapshots) xr_xir_compile_source_snapshot_free(owner->snapshots[i]);
+        if (owner->documents) xr_compile_resources_free(owner->documents[i]);
+    }
     for (size_t i = 0; i < owner->document_count; ++i) {
         if (owner->paths) xr_compile_resources_free(owner->paths[i]);
         if (owner->lines) xlsp_source_lines_free(owner->lines[i]);
     }
     xr_compile_resources_free(owner->snapshots);
+    xr_compile_resources_free(owner->documents);
     xr_compile_resources_free(owner->paths);
     xr_compile_resources_free(owner->lines);
     xr_compile_resources_free(owner);
@@ -57,6 +62,10 @@ XR_FUNC const XrXirSourceTypeFacts *xlsp_source_bindings_types(const XlspSourceB
     return xr_xir_compile_source_snapshot_type_facts(bindings_snapshot(owner, program));
 }
 XR_FUNC const char *xlsp_source_bindings_path(const XlspSourceBindings *owner,size_t index){return owner&&index<owner->document_count?owner->paths[index]:NULL;}
+XR_FUNC size_t xlsp_source_bindings_document(const XlspSourceBindings *owner, size_t program, uint32_t module) {
+    const XrXirSourceView *view = xlsp_source_bindings_view(owner, program);
+    return view && module < view->module_count ? owner->documents[program][module] : SIZE_MAX;
+}
 static const XlspSourceLines *bindings_lines(const XlspSourceBindings *owner,size_t index){return owner&&index<owner->document_count?owner->lines[index]:NULL;}
 XR_FUNC XrXirStatus xlsp_source_bindings_range(const XlspSourceBindings *owner,size_t index,XrXirSourceRange range,XrLspRange *out) {
     const XlspSourceLines *lines=bindings_lines(owner,index);XrLspRange result;
@@ -127,8 +136,7 @@ static XrXirStatus bindings_document(BindingsBuild *build, XlspSourceBindings *o
     if (!xlsp_source_corpus_starts(build->corpus, index)) build->overlays[build->shared++] = *overlay;
     return bindings_path_copy(resources, xr_source_authority_source_path(build->authorities[index]), &owner->paths[index]);
 }
-static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXirSourceSnapshot **output,
-    XlspSourceMistake *mistake) {
+static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXirSourceSnapshot **output) {
     XrSourceAuthority *authority = build->authorities[document];
     const XrProject *project = xr_source_authority_project(authority);
     XrXirSourceRequest request = {build->session, xr_source_authority_source_path(authority),
@@ -136,29 +144,24 @@ static XrXirStatus bindings_program(BindingsBuild *build, size_t document, XrXir
         XR_XIR_PROGRAM, NULL, xr_xir_target_host()};
     build->overlays[build->shared] = *xr_source_authority_overlay(authority);
     XrXirSourceCorpusRequest corpus = {&request, build->overlays, build->shared + 1, project ? project->native_plan : NULL};
-    XrXirSourceResult result = {0};
-    XrXirSourceFailure failure = {0};
-    XrXirStatus status = xr_xir_compile_source_check_corpus(&corpus, &result, NULL, mistake ? &failure : NULL);
-    if (mistake) xlsp_source_mistake_describe(&failure, mistake);
-    xr_xir_compile_source_failure_free(&failure);
-    if (status == XR_XIR_OK) {
-        const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
-        const XrXirSourceSyntaxView *syntax = xr_xir_compile_source_snapshot_syntax(result.snapshot);
-        if (!view || !view->complete || !syntax || syntax->declaration_count != view->declaration_count ||
-            syntax->reference_count != view->reference_count) status = XR_XIR_UNRESOLVED;
-        else {
-            *output = result.snapshot;
-            result.snapshot = NULL;
-        }
+    return xr_xir_compile_source_query_corpus(&corpus, output, NULL);
+}
+static XrXirStatus bindings_match(BindingsBuild *build, XlspSourceBindings *owner, size_t program) {
+    const XrXirSourceView *view = xlsp_source_bindings_view(owner, program);
+    const size_t count = view->module_count ? view->module_count : 1;
+    XrXirStatus status = bindings_array(build->context->resources, count, sizeof(size_t), &owner->documents[program]);
+    for (uint32_t m = 0; m < view->module_count && status == XR_XIR_OK; ++m) {
+        size_t at = 0;
+        while (at < owner->document_count && !xlsp_source_path_equal(view->modules[m].path, owner->paths[at])) ++at;
+        owner->documents[program][m] = at < owner->document_count ? at : SIZE_MAX;
     }
-    xr_xir_compile_source_result_free(&result);
     return status;
 }
-static XrXirStatus bindings_fill(BindingsBuild *build, XlspSourceBindings *owner, XlspSourceMistake *mistake,
-    XrCompileRequestControl *control) {
+static XrXirStatus bindings_fill(BindingsBuild *build, XlspSourceBindings *owner, XrCompileRequestControl *control) {
     const XlspSourceCorpus *corpus = build->corpus;
     XrCompileResources *resources = build->context->resources;
     XrXirStatus status = bindings_array(resources, owner->count, sizeof(*owner->snapshots), &owner->snapshots);
+    if (status == XR_XIR_OK) status = bindings_array(resources, owner->count, sizeof(*owner->documents), &owner->documents);
     if (status == XR_XIR_OK) status = bindings_array(resources, corpus->count, sizeof(*owner->paths), &owner->paths);
     if (status == XR_XIR_OK) status = bindings_array(resources, corpus->count, sizeof(*owner->lines), &owner->lines);
     if (status == XR_XIR_OK) status = bindings_array(resources, corpus->count, sizeof(*build->authorities), &build->authorities);
@@ -173,12 +176,13 @@ static XrXirStatus bindings_fill(BindingsBuild *build, XlspSourceBindings *owner
     }
     for (size_t i = 0; i < owner->count && status == XR_XIR_OK; ++i) {
         status = xir_compile_resource_status(xr_compile_session_poll(build->session));
-        if (status == XR_XIR_OK) status = bindings_program(build, corpus->programs[i], &owner->snapshots[i], mistake);
+        if (status == XR_XIR_OK) status = bindings_program(build, corpus->programs[i], &owner->snapshots[i]);
+        if (status == XR_XIR_OK) status = bindings_match(build, owner, i);
     }
     return status;
 }
 XR_FUNC XrXirStatus xlsp_source_bindings_build(const XrXirCompileContext *context, const XlspSourceCorpus *corpus,
-    XlspSourceBindings **output, XlspSourceMistake *mistake, XrCompileRequestControl *control) {
+    XlspSourceBindings **output, XrCompileRequestControl *control) {
     if (!context || !context->resources || !corpus || !corpus->documents || !corpus->count || !corpus->programs ||
         !corpus->program_count || !output || *output) return XR_XIR_BAD_STRUCTURE;
     for (size_t i = 0; i < corpus->program_count; ++i) if (corpus->programs[i] >= corpus->count) return XR_XIR_BAD_STRUCTURE;
@@ -188,7 +192,7 @@ XR_FUNC XrXirStatus xlsp_source_bindings_build(const XrXirCompileContext *contex
     if (status != XR_XIR_OK) return status;
     owner->count = corpus->program_count;
     owner->document_count = corpus->count;
-    status = bindings_fill(&build, owner, mistake, control);
+    status = bindings_fill(&build, owner, control);
     xr_compile_session_free(build.session);
     for (size_t i = 0; i < corpus->count && build.authorities; ++i) xr_source_authority_close(build.authorities[i]);
     xr_compile_resources_free(build.authorities);

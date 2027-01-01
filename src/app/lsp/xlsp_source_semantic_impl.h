@@ -79,6 +79,8 @@ static XlspSemanticTokenType semantic_type_kind(const XrXirSourceView *view, con
     return !d->type.known && semantic_is_interface(view, d) ? XLSP_TOKEN_INTERFACE : XLSP_TOKEN_TYPE;
 }
 static XlspSemanticTokenType semantic_member_kind(const XrXirSourceView *view, const XrXirSourceDeclaration *d) {
+    /* The language writes a member down as `: type` or as what a function looks like. */
+    if (d->native_identity && d->signature && *d->signature != ':') return XLSP_TOKEN_METHOD;
     if (!d->parent || d->parent > view->declaration_count) return XLSP_TOKEN_PROPERTY;
     const XrXirSourceDeclaration *parent = &view->declarations[d->parent - 1];
     if (parent->kind != XR_XIR_SOURCE_TYPE) return XLSP_TOKEN_PROPERTY;

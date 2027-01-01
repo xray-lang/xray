@@ -26,12 +26,12 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_requests.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_semantic_tokens.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_server.c
-    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_binding_lenses.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_bindings.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_buffer.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_call_hierarchy.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_check.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_config.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_file.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_file_uri.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_folders.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_format.c
@@ -39,14 +39,18 @@ add_library(xray_lsp STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_index.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_index_store.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_initialize.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_lenses.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_lines.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_links.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_names.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_navigation.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_on_type.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_parameter_json.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_params.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_query.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_references.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_rename.c
+    ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_rename_check.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_scope.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_selection.c
     ${CMAKE_CURRENT_LIST_DIR}/xlsp_source_settings.c

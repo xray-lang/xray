@@ -25,12 +25,8 @@ static inline bool xlsp_source_path_equal(const char *a,const char *b) {
         if(!ac)return true;
     }
 }
-/* Leaves the output empty when the failure has no report. */
-XR_FUNC void xlsp_source_mistake_describe(const XrXirSourceFailure *,XlspSourceMistake *);
-/* Checks the program that starts at documents[entry]. The snapshot owns what it
- * keeps and survives the session and the documents. Failure preserves output
- * and forwards the diagnostic of the compiler. */
+/* Reads the program that starts at documents[entry]. The snapshot owns what it
+ * keeps and survives the session and the documents. Failure preserves output. */
 XR_FUNC XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *,
-    const XlspSourceAdmittedDocument *,size_t,size_t,
-    XlspSourceSnapshot **,XrXirSourceDiagnostic *,XrXirSourceFailure *);
+    const XlspSourceAdmittedDocument *,size_t,size_t,XlspSourceSnapshot **);
 #endif

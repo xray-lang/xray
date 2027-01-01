@@ -25,6 +25,11 @@ typedef struct XlspSourceScopeOptions {
     size_t count;
     const char *uri;                     // The file in question, open or not
     size_t uri_length;
+    /* A name in that file can be declared elsewhere, and then all users of the
+     * declaring files matter as well; of one in the library, every program. */
+    const char *const *homes;
+    size_t home_count;
+    bool everything;
     const char *const *folders;          // Workspace folders as absolute paths
     size_t folder_count, maximum_file_bytes;
     const XlspConfig *configuration;     // Says which files are ignored
@@ -33,9 +38,9 @@ typedef struct XlspSourceScopeOptions {
 /* A file of a project can be used by every file of that project. Any other file
  * can only be used from its own directory and from those above it, because a
  * script reaches no file outside of its directory; the search ends at the
- * workspace folder. Of the files that lead to the file in question, those that
- * nothing else imports start the programs. The file itself starts one when it
- * has no user or when the imports form a cycle.
+ * workspace folder. Of the files that lead to the file in question or to one of
+ * the homes, those that nothing else imports start the programs. Such a file
+ * itself starts one when it has no user or when the imports form a cycle.
  *
  * The result owns all texts, also those that the programs import by a path.
  * Modules of the library and of packages are not among them. A file that cannot

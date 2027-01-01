@@ -23,7 +23,7 @@ typedef struct XlspTokenUpdate XlspTokenUpdate;
 typedef struct XlspQueryResult {
     XrXirStatus status;
     const char *problem;           // Static text when the status is not OK
-    XlspSourceMistake mistake;     // Of the program, which explains the problem; may be empty
+    XlspSourceDetail detail;       // The place that explains the problem; may be empty
     bool refused;                  // For a reason of the program or the request, not of the server
     bool cancelled;                // Goes before every other outcome
     XrJsonValue *json;             // Owned; present only on success

@@ -107,13 +107,13 @@ class Editor:
         elif message["method"] == "$/progress":
             self.indexed += message["params"]["value"]["kind"] == "end"
 
-    def until(self, reached: Callable[[], bool], what: str) -> None:
+    def until(self, reached: Callable[[], bool], what: str | Callable[[], str]) -> None:
         deadline = time.monotonic() + LIMIT
         while not reached():
             try:
                 message = self.inbox.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
-                raise AssertionError(f"no {what} within {LIMIT} s; {self.said()}") from None
+                raise AssertionError(f"no {what if isinstance(what, str) else what()} within {LIMIT} s; {self.said()}") from None
             assert message is not None, f"the server ended before {what}; {self.said()}"
             self._note(message)
 
@@ -173,7 +173,7 @@ class Editor:
             found = self.diagnostics.get(path)
             return found is not None and len(found) == len(messages) and all(
                 item["message"].startswith(message) for item, message in zip(found, messages))
-        self.until(reached, f"diagnostics {messages} of {path.name}, last {self.diagnostics.get(path)}")
+        self.until(reached, lambda: f"diagnostics {messages} of {path.name}, last {self.diagnostics.get(path)}")
 
     # The end
 

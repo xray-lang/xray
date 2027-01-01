@@ -87,11 +87,28 @@ fn run() {
 }
 run()
 '''
-# The other words: those of the language, those of its built-in types, a name of several things, and the
-# names of type parameters and of another name for a type, which have no declaration for the editor yet
+# The other words: those of the language, those of its built-in types, and a name that several things have
 WORDS = set("""_ abstract after as break class catch comptime const copy else enum export extends fn for from if import
     implements in init interface match null open print return select static struct super this throw throws true try type
-    var Array Channel Copyable i64 string len push send title T N Rings""".split())
+    var Array Channel Copyable i64 string len push send title""".split())
+
+# A mistake, written as a line of its own in front of a line of NAMES. All other names keep their meaning
+TYPE, CALL, LOOP, END, FIELD, ARM = ("type Rings = Array<Ring>\n", "print(chosen?.place.down, made.grow(1)",
+    "    for (step in 0..parts.limit) { total += step }\n", "}\nfn code_of", "    links: Array<i64>? = null\n", "        Problem.Broken{code: reason} => reason\n")
+SLIPS = [
+    *((TYPE, line) for line in ("fn half(", "fn half() {", "class Half {", "class Half extends", "var half: Array<", "export",
+                                "enum Half { One, ", "}", 'import { half } from "./nowhere"',
+                                'import { half } from "./lib/parts"', 'const half = """', "/* half", "@half", "made.",
+                                "var half: parts.")),
+    *((CALL, line) for line in ("made.", "made.grow(1).", "chosen?.", "var half:", "var half = made.", "print(made.")),
+    *((LOOP, "    " + line) for line in ('var half: i64 = "text"', "var half =", "total.", "name_of(", "total.half()",
+                                         'print("half', 'print("${total.")', "if (total", "if (total > 1) {", "half(total)",
+                                         "for (half in", 'return "text"', "total = = 1", "const half = fn(x: i64) {", "[total")),
+    *((END, "    " + line) for line in ("total.", "total +", "name_of(", "return match (total) {")),
+    *((FIELD, "    " + line) for line in ("half: ", "half", "half: Half", "half(", "half() -> i64 {", "half() -> i64 { return }",
+                                          "half: i64 = (")),
+    *((ARM, "        " + line) for line in ("Problem.Missing =>", "Problem.Half => 1,", "(", "Problem.Broken{code: ")),
+]
 
 # A line with a comment declares or calls something, and the comment is what the editor shows for its name
 TYPES = '''enum Problem { Broken }  // enum Problem

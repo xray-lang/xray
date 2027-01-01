@@ -9,6 +9,6 @@ static inline XrXirStatus program_build(const XrXirCompileContext *context, cons
     size_t count, XrCompileRequestControl *control, XlspSourceWorkspace **workspace, XlspWorkspaceStage *stage) {
     static const size_t entry = 0;
     const XlspSourceCorpus corpus = {.documents = documents, .count = count, .programs = &entry, .program_count = 1};
-    return xlsp_source_workspace_build(context, &corpus, workspace, stage, NULL, control);
+    return xlsp_source_workspace_build(context, &corpus, workspace, stage, control);
 }
 #endif // LSP_TEST_PROGRAM_H

@@ -7,9 +7,6 @@
  * xlsp_source_type_hierarchy.c - Canonical type identities and owned hierarchy responses
  */
 #include "xlsp_source_type_hierarchy.h"
-#include "../../types/xty_interface.h"
-#include "../../xir/xxir_implementation.h"
-#include "../../types/xty_nominal.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../types/xcompile_memory.h"
 #include <limits.h>
@@ -19,7 +16,6 @@ typedef struct TypeSymbol {
     size_t root,document;
     uint32_t declaration,module;
     XrXirSourceTypeKind kind;
-    uint32_t table;
     XrLspRange range,selection;
 } TypeSymbol;
 typedef struct TypeWork {

@@ -5,29 +5,47 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlsp_source_rename.h - Source-backed rename candidate for an explicit source corpus
+ * xlsp_source_rename.h - Change a name at every place, or say why not
  *
  * KEY CONCEPT:
- *   Canonical Source owns binding semantics. Consumers retain exact owned facts
- *   and reject unavailable evidence without publishing partial edits.
+ *   A program may have mistakes while a name in it is changed. What matters is
+ *   that no use is missed: a name that could be meant where nothing is certain
+ *   refuses the change, and so does a new mistake.
  */
 #ifndef XLSP_SOURCE_RENAME_H
 #define XLSP_SOURCE_RENAME_H
-#include "xlsp_source_bindings.h"
+#include "xlsp_source_names.h"
 #include "../../base/xjson.h"
-typedef struct XlspSourceRenameInput {
-    XrLspPosition position;
-    const char *name; // Only for a rename
-    size_t name_length;
-    bool prepare;     // Only say what would be renamed; null when nothing would
-} XlspSourceRenameInput;
-/* Every place that names the symbol in the file in question, in all files of
- * the corpus. The edited programs are checked once more, and the edits are only
- * given out when every name still means what it meant before. Edits carry the
- * version of a file that the client has open and null for the others.
- *
- * A rename that cannot be done for a reason of the program or of the new name
- * sets a static text; it is NULL after any other failure. */
-XR_FUNC XrXirStatus xlsp_source_rename_json(const XrXirCompileContext *,const XlspSourceCorpus *,const XlspSourceBindings *,
-    const XlspSourceRenameInput *,XrJsonValue **,const char **problem,XrCompileRequestControl *control);
+
+typedef struct XlspSourceRename {
+    const XrXirCompileContext *context;
+    const XlspSourceCorpus *corpus;
+    const XlspSourceBindings *bindings; // Of the corpus
+    const XlspSourceNames *names;       // Of the bindings
+    XlspSourceNamed named;              // What changes its name
+    const char *replacement;
+    size_t replacement_length;
+    XrCompileRequestControl *control;   // Optional
+} XlspSourceRename;
+/* A reason that the user can act on: a static text, and its place if it has one. */
+typedef struct XlspSourceRefusal {
+    const char *problem; // NULL after a failure for another reason
+    XlspSourceDetail detail;
+} XlspSourceRefusal;
+/* The edits carry the version of a file that the client has open, and null for
+ * the others. They come out only when every name of the edited programs means
+ * what it meant before. */
+XR_FUNC XrXirStatus xlsp_source_rename_json(const XlspSourceRename *, XrJsonValue **, XlspSourceRefusal *);
+/* The name at the position and its range. UNRESOLVED when it cannot be changed. */
+XR_FUNC XrXirStatus xlsp_source_rename_prepare_json(const XlspSourceRename *, XrLspPosition, XrJsonValue **);
+
+/* The parts of the decision, which look at facts alone. */
+/* Whether one of the two names stands where nothing is known about it. */
+XR_FUNC bool xlsp_source_rename_uncertain(const XlspSourceRename *, const char *former, const char *replacement,
+    XlspSourceDetail *);
+/* Whether a name means another declaration than before, which says where. */
+XR_FUNC bool xlsp_source_rename_confuses(const XlspSourceRename *, const XlspSourceBindings *edited, XlspSourceDetail *);
+/* Whether a check finds a mistake that was not on its line before. */
+XR_FUNC XrXirStatus xlsp_source_rename_breaks(const XlspSourceRename *, const XlspSourceCorpus *edited, bool *,
+    XlspSourceDetail *);
 #endif // XLSP_SOURCE_RENAME_H

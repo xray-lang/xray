@@ -52,7 +52,9 @@ typedef struct ScopeWork {
     size_t edge_count, edge_capacity;
     size_t *pending; // Files whose imports are still to follow
     size_t pending_count, pending_capacity;
-    size_t entry;
+    size_t *targets; // The file in question, and then the homes
+    size_t target_count;
+    char *project;
     bool whole_project; // Otherwise the directories of the search are not entered
     XrXirStatus ignore_status;
 } ScopeWork;
@@ -182,23 +184,43 @@ static XrXirStatus scope_open_document(ScopeWork *w, const XlspSourceDocument *d
     if (status != XR_XIR_OK) return status;
     return xlsp_source_buffer_new(w->resources, document->text, document->length, 0, &file->buffer);
 }
+/* A file by its URI, open or not. */
+static XrXirStatus scope_target(ScopeWork *w, const char *uri, size_t length, size_t *output) {
+    for (size_t i = 0; i < w->scope->file_count; ++i) {
+        const ScopeFile *file = &w->scope->files[i];
+        if (!file->uri || strlen(file->uri) != length || memcmp(file->uri, uri, length)) continue;
+        *output = i;
+        return XR_XIR_OK;
+    }
+    char *path = NULL;
+    XrXirStatus status = xlsp_source_uri_path(w->resources, uri, length, &path);
+    if (status == XR_XIR_OK) status = scope_add_disk(w, path, output);
+    xr_compile_resources_free(path);
+    return status;
+}
 /* An open text that belongs to no usable project leaves the others usable. */
 static XrXirStatus scope_open_documents(ScopeWork *w) {
     const XlspSourceScopeOptions *options = w->options;
+    size_t asked = SIZE_MAX;
     for (size_t i = 0; i < options->count; ++i) {
         const XlspSourceDocument *document = &options->documents[i];
-        bool asked = document->uri_length == options->uri_length && !memcmp(document->uri, options->uri, options->uri_length);
+        const bool here = document->uri_length == options->uri_length && !memcmp(document->uri, options->uri, options->uri_length);
         size_t at = SIZE_MAX;
         XrXirStatus status = scope_open_document(w, document, &at);
-        if (status != XR_XIR_OK && (asked || scope_ends(status))) return status;
-        if (asked) w->entry = at;
+        if (status != XR_XIR_OK && (here || scope_ends(status))) return status;
+        if (here) asked = at;
     }
-    if (w->entry != SIZE_MAX) return XR_XIR_OK;
-    char *path = NULL;
-    XrXirStatus status = xlsp_source_uri_path(w->resources, options->uri, options->uri_length, &path);
-    if (status == XR_XIR_OK) status = scope_add_disk(w, path, &w->entry);
-    xr_compile_resources_free(path);
-    return status;
+    XrXirStatus status = xir_compile_resource_status(
+        xr_compile_resources_calloc(w->resources, options->home_count + 1, sizeof(*w->targets), (void **)&w->targets));
+    if (status == XR_XIR_OK && asked == SIZE_MAX) status = scope_target(w, options->uri, options->uri_length, &asked);
+    if (status != XR_XIR_OK) return status;
+    w->targets[w->target_count++] = asked;
+    for (size_t i = 0; i < options->home_count; ++i) {
+        status = scope_target(w, options->homes[i], strlen(options->homes[i]), &asked);
+        if (status != XR_XIR_OK) return status;
+        w->targets[w->target_count++] = asked;
+    }
+    return XR_XIR_OK;
 }
 
 // ---------------------------------------------------------------------------
@@ -264,15 +286,23 @@ static XrXirStatus scope_climbs(ScopeWork *w, const char *parent, bool *output) 
     }
     return XR_XIR_OK;
 }
-static XrXirStatus scope_search(ScopeWork *w) {
+/* The whole project of the file, if it has one that was not searched before. */
+static XrXirStatus scope_search_project(ScopeWork *w, const char *directory) {
     XrOsIoPolicy policy = xr_compile_io_policy(w->resources);
-    char *directory = NULL, *project = NULL;
-    XrXirStatus status = scope_io(xr_path_dirname_owned(&policy, w->scope->files[w->entry].path, &directory));
-    if (status != XR_XIR_OK) return status;
-    XrOsIoStatus found = xr_source_find_project_root(&policy, directory, &project);
+    char *project = NULL;
+    const XrOsIoStatus found = xr_source_find_project_root(&policy, directory, &project);
     w->whole_project = found == XR_OS_IO_OK;
-    if (found == XR_OS_IO_OK) status = scope_scan(w, project);
-    else if (found != XR_OS_IO_NOT_FOUND) status = scope_io(found);
+    if (!w->whole_project) return found == XR_OS_IO_NOT_FOUND ? XR_XIR_OK : scope_io(found);
+    const bool searched = w->project && !strcmp(w->project, project);
+    xr_compile_resources_free(w->project);
+    w->project = project;
+    return searched ? XR_XIR_OK : scope_scan(w, project);
+}
+static XrXirStatus scope_search(ScopeWork *w, size_t target) {
+    XrOsIoPolicy policy = xr_compile_io_policy(w->resources);
+    char *directory = NULL;
+    XrXirStatus status = scope_io(xr_path_dirname_owned(&policy, w->scope->files[target].path, &directory));
+    if (status == XR_XIR_OK) status = scope_search_project(w, directory);
     for (bool climbs = !w->whole_project; climbs && status == XR_XIR_OK;) {
         char *parent = NULL;
         status = scope_scan(w, directory);
@@ -284,7 +314,6 @@ static XrXirStatus scope_search(ScopeWork *w) {
         xr_compile_resources_free(directory);
         directory = parent;
     }
-    xr_compile_resources_free(project);
     xr_compile_resources_free(directory);
     return status;
 }
@@ -377,13 +406,14 @@ static XrXirStatus scope_imports(ScopeWork *w, size_t at) {
     return status;
 }
 static XrXirStatus scope_graph(ScopeWork *w) {
-    XrXirStatus status = scope_visit(w, w->entry);
+    XrXirStatus status = XR_XIR_OK;
+    for (size_t i = 0; i < w->target_count && status == XR_XIR_OK; ++i) status = scope_visit(w, w->targets[i]);
     while (w->pending_count && status == XR_XIR_OK) {
         size_t at = w->pending[--w->pending_count];
         if (w->options->control) status = xir_compile_resource_status(xr_compile_request_control_poll(w->options->control));
         if (status != XR_XIR_OK) break;
         status = scope_imports(w, at);
-        if (!scope_ends(status) && !(at == w->entry && !w->scope->files[at].buffer)) status = XR_XIR_OK;
+        if (!scope_ends(status) && !(at == w->targets[0] && !w->scope->files[at].buffer)) status = XR_XIR_OK;
     }
     return status;
 }
@@ -392,9 +422,10 @@ static XrXirStatus scope_graph(ScopeWork *w) {
 // Programs
 // ---------------------------------------------------------------------------
 
-static void scope_mark(ScopeWork *w) {
+static void scope_mark_leading(ScopeWork *w) {
     ScopeFile *files = w->scope->files;
-    files[w->entry].leads = true;
+    for (size_t i = 0; i < w->target_count; ++i) files[w->targets[i]].leads = true;
+    for (size_t i = 0; w->options->everything && i < w->scope->file_count; ++i) files[i].leads |= files[i].starts;
     for (bool more = true; more;) {
         more = false;
         for (size_t i = 0; i < w->edge_count; ++i) {
@@ -403,15 +434,11 @@ static void scope_mark(ScopeWork *w) {
             files[edge.from].leads = more = true;
         }
     }
-    for (size_t i = 0; i < w->edge_count; ++i)
-        if (files[w->edges[i].from].leads) files[w->edges[i].to].imported = true;
-    bool any = false;
-    for (size_t i = 0; i < w->scope->file_count; ++i) {
-        files[i].starts = files[i].leads && !files[i].imported && (files[i].starts || i == w->entry);
-        any |= files[i].starts;
-    }
-    if (!any) files[w->entry].starts = true;
-    for (size_t i = 0; i < w->scope->file_count; ++i) files[i].needed = files[i].starts;
+}
+/* One more program, with everything that it imports. */
+static void scope_start(ScopeWork *w, size_t at) {
+    ScopeFile *files = w->scope->files;
+    files[at].starts = files[at].needed = true;
     for (bool more = true; more;) {
         more = false;
         for (size_t i = 0; i < w->edge_count; ++i) {
@@ -420,6 +447,18 @@ static void scope_mark(ScopeWork *w) {
             files[edge.to].needed = more = true;
         }
     }
+}
+static void scope_mark(ScopeWork *w) {
+    ScopeFile *files = w->scope->files;
+    scope_mark_leading(w);
+    for (size_t i = 0; i < w->edge_count; ++i)
+        if (files[w->edges[i].from].leads) files[w->edges[i].to].imported = true;
+    for (size_t i = 0; i < w->scope->file_count; ++i) {
+        const bool starts = files[i].starts && files[i].leads && !files[i].imported;
+        files[i].starts = false;
+        if (starts) scope_start(w, i);
+    }
+    for (size_t i = 0; i < w->target_count; ++i) if (!files[w->targets[i]].needed) scope_start(w, w->targets[i]);
 }
 static XrXirStatus scope_publish(ScopeWork *w) {
     XlspSourceScope *scope = w->scope;
@@ -441,7 +480,7 @@ static XrXirStatus scope_publish(ScopeWork *w) {
             xlsp_source_buffer_length(file->buffer), file->version};
         scope->known[at] = file->known;
         if (file->starts) scope->programs[scope->program_count++] = at;
-        if (i == w->entry) scope->entry = at;
+        if (i == w->targets[0]) scope->entry = at;
     }
     return status;
 }
@@ -467,20 +506,22 @@ XR_FUNC XlspSourceCorpus xlsp_source_scope_corpus(const XlspSourceScope *scope) 
 XR_FUNC XrXirStatus xlsp_source_scope_capture(const XlspSourceScopeOptions *options, XlspSourceScope **output) {
     if (!options || !options->context || !options->context->resources || !options->uri || !options->configuration ||
         !options->maximum_file_bytes || (!options->documents && options->count) ||
-        (!options->folders && options->folder_count) || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    ScopeWork w = {.options = options, .resources = options->context->resources, .entry = SIZE_MAX};
+        (!options->folders && options->folder_count) || (!options->homes && options->home_count) || !output || *output) return XR_XIR_BAD_STRUCTURE;
+    ScopeWork w = {.options = options, .resources = options->context->resources};
     XrOsIoPolicy policy = xr_compile_io_policy(w.resources);
     XrXirStatus status = xir_compile_resource_status(
         xr_compile_resources_calloc(w.resources, 1, sizeof(*w.scope), (void **)&w.scope));
     if (status == XR_XIR_OK) status = scope_io(xr_hashmap_owned_new(&policy, &w.index));
     if (status == XR_XIR_OK) status = scope_open_documents(&w);
-    if (status == XR_XIR_OK) status = scope_search(&w);
+    for (size_t i = 0; i < w.target_count && status == XR_XIR_OK; ++i) status = scope_search(&w, w.targets[i]);
     if (status == XR_XIR_OK) status = scope_graph(&w);
     if (status == XR_XIR_OK) {
         scope_mark(&w);
         status = scope_publish(&w);
     }
     xr_hashmap_owned_free(w.index);
+    xr_compile_resources_free(w.targets);
+    xr_compile_resources_free(w.project);
     xr_compile_resources_free(w.edges);
     xr_compile_resources_free(w.pending);
     if (status == XR_XIR_OK) *output = w.scope;

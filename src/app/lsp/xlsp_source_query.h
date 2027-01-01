@@ -30,11 +30,12 @@ static inline bool xlsp_source_corpus_starts(const XlspSourceCorpus *corpus, siz
     for (size_t i = 0; i < corpus->program_count; ++i) if (corpus->programs[i] == document) return true;
     return false;
 }
-/* The first mistake of a program that does not compile, for the user: the file,
- * the line and the words of the compiler. Empty when there is none. */
-typedef struct XlspSourceMistake {
+/* The place that explains a refusal, for the user: the file, the line and what
+ * is there. Empty when the refusal has no place. */
+typedef struct XlspSourceDetail {
     char text[480];
-} XlspSourceMistake;
+} XlspSourceDetail;
+XR_FUNC void xlsp_source_detail_set(XlspSourceDetail *,const char *path,int line,const char *words);
 /* What the text names at a reference. That can be another thing than the one
  * that runs there: `Box(1)` names the class and runs its constructor. */
 static inline uint32_t xlsp_source_named(const XrXirSourceView *view, const XrXirSourceReference *r) {
@@ -60,15 +61,15 @@ XR_FUNC bool xlsp_source_snapshot_uses_resources(const XlspSourceSnapshot *,cons
 /* The texts of the files that the program imports and the caller did not hand
  * over, so that a location in them can be told. A file that cannot be read, or
  * that has changed since, stays without a text. */
-XR_FUNC XrXirStatus xlsp_source_snapshot_read_files(XlspSourceSnapshot *,size_t maximum_file_bytes);
+XR_FUNC XrXirStatus xlsp_source_snapshot_read_files(XlspSourceSnapshot *);
 /* Strict UTF-16 positions; no byte fallback, clamping or half-surrogate match.
  * Missing source text or symbol is UNRESOLVED. Locations borrow snapshot URI.
  * All calls charge the snapshot's original live compiler ledger. */
 XR_FUNC XrXirStatus xlsp_source_definition(const XlspSourceSnapshot *snapshot,
     const char *uri, size_t uri_length, XrLspPosition position, XlspSourceLocation *output);
-XR_FUNC XrXirStatus xlsp_source_references(const XlspSourceSnapshot *snapshot,
-    const char *uri, size_t uri_length, XrLspPosition position, bool include_declaration,
-    XlspSourceLocations *output);
+/* Every place of the same name in the document. */
+XR_FUNC XrXirStatus xlsp_source_highlights(const XlspSourceSnapshot *snapshot,
+    const char *uri, size_t uri_length, XrLspPosition position, XlspSourceLocations *output);
 XR_FUNC void xlsp_source_locations_free(XlspSourceLocations *locations);
 /* Common bounded URI decoder; output is compiler-owned, independently pinned. */
 XR_FUNC XrXirStatus xlsp_source_uri_path(XrCompileResources *,const char *,size_t,char **);
