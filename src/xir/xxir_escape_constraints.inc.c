@@ -121,6 +121,8 @@ static bool lifetime_extents(XirLifetimeConstraints *run) {
             if (solver->nodes[index].allocated) extent->local = true;
             else if (v < function.captures && xr_xir_type_is_cell(graph->module->types,
                 graph->nodes[graph->offsets[f] + v].type)) lifetime_extent_owner(run, index, v);
+            /* A `ref` parameter is storage of some caller, whether or not all of them are known. */
+            else if (v >= function.captures && v < solver->view.functions[f].parameter_count) extent->external = true;
             else if (v < function.physical_values && !extent->incoming) extent->external = true;
             if (extent->local || extent->external || extent->count) lifetime_extent_enqueue(run, index);
         }

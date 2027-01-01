@@ -1,0 +1,108 @@
+// A closure gives away a function that it captured. That function then lasts
+// longer than the call of the closure, and nothing in `start` says so.
+struct Holder {
+    f: fn() -> i64
+}
+class Box {
+    f: fn() -> i64
+    init(f: escaping fn() -> i64) {
+        this.f = f
+    }
+}
+fn keep(g: escaping fn() -> i64) -> (fn() -> i64) {
+    return g
+}
+fn hold<T>(x: move T) -> T {
+    return x
+}
+fn each(n: i64, f: fn(i64)) {
+    for (i in 0..n) {
+        f(i)
+    }
+}
+fn returned(k: i64) {
+    const g = () => k + 1
+    const give = () => g
+    const h = give()
+    print(h())
+}
+fn nested(k: i64) {
+    const g = () => k + 2
+    const make = () => {
+        return () => g() * 2
+    }
+    print(make()())
+}
+fn three_deep(k: i64) {
+    const g = () => k + 3
+    const a = () => {
+        const b = () => {
+            const c = () => g
+            return c()
+        }
+        return b()
+    }
+    print(a()())
+}
+fn stored(k: i64) {
+    const g = () => k + 4
+    const in_struct = () => Holder{f: g}
+    const in_object = () => Box(g)
+    const in_array = () => [g, g]
+    print(in_struct().f() + in_object().f() + in_array()[1]())
+}
+fn handed_on(k: i64) {
+    const g = () => k + 5
+    const named = () => keep(g)
+    const generic = () => hold<fn() -> i64>(g)
+    print(named()() + generic()())
+}
+fn from_callback(k: i64) {
+    const g = () => k + 6
+    each(2, (x) => {
+        print(keep(g)() + x)
+    })
+}
+fn shares_a_variable(k: i64) {
+    var n = k
+    const g = () => {
+        n += 1
+        return n
+    }
+    const give = () => g
+    const h = give()
+    print(h())
+    print(h())
+    print(n)
+}
+fn through_a_variable(k: i64) {
+    const g = () => k + 7
+    const run = () => {
+        var h = g
+        h = () => g() * 2
+        return h
+    }
+    print(run()())
+}
+fn one_of_two(k: i64, first: bool) {
+    const g = () => k + 8
+    const h = () => k + 9
+    const give = () => first ? g : h
+    print(give()())
+}
+fn or_null(k: i64) {
+    const g: (fn() -> i64)? = () => k + 10
+    const give = () => g
+    print(give()!())
+}
+returned(1)
+nested(1)
+three_deep(1)
+stored(1)
+handed_on(1)
+from_callback(1)
+shares_a_variable(1)
+through_a_variable(1)
+one_of_two(1, true)
+one_of_two(1, false)
+or_null(1)

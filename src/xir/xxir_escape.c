@@ -216,16 +216,18 @@ static bool escape_prepare(XirEscape *owner) {
     return true;
 }
 
+/* Whether the result of OP is its operand under another name or type. */
+static bool escape_same_value(const XirEscape *owner, const XrXirInstruction *op) {
+    return op->op == XR_XIR_COPY || op->op == XR_XIR_SCALAR_COPY || op->op == XR_XIR_OWNED_RETAIN ||
+        op->op == XR_XIR_FUNCTION_WEAKEN || op->op == XR_XIR_VALUE_TAKE ||
+        xr_xir_op_same_function(owner->module->types, op);
+}
+
 static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     const XrXirFunction *body = &owner->module->functions[f];
     uint32_t result = body->parameter_count + i;
+    if (escape_same_value(owner, op)) return escape_value_edge(owner, f, op->args[0], result);
     switch (op->op) {
-    case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_VALUE_TAKE:
-        return escape_value_edge(owner, f, op->args[0], result);
-    case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
-        return !xr_xir_op_same_function(owner->module->types, op) ||
-            escape_value_edge(owner, f, op->args[0], result);
     case XR_XIR_PHI:
         for (uint32_t a = 1; a < op->args[1]; a += 2)
             if (!escape_value_edge(owner, f, body->operands[op->args[0] + a], result)) return false;

@@ -1,0 +1,14 @@
+{
+  "out_of_the_closure": {
+    "stdout": "2\n6\n4\n15\n12\n7\n8\n2\n3\n3\n16\n9\n10\n11\n"
+  },
+  "reject_callback_through_a_ref": {
+    "source_error": ":4:9: error: E0398: parameter 'cb' cannot escape through a ref or stored place. Declare 'cb: escaping fn(...)'"
+  },
+  "reject_never_allocates": {
+    "source_error": ":3:11: error: E0339: `start` must never allocate: `start`, which makes a function value that keeps what it captures"
+  },
+  "through_a_ref": {
+    "stdout": "2\n3\n4\n7\n6\n5\n6\n6\n"
+  }
+}

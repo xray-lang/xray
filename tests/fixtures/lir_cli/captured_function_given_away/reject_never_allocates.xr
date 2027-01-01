@@ -1,0 +1,8 @@
+@strict(alloc)
+fn start(k: i64) -> i64 {
+    const g = () => k + 1
+    const give = () => g
+    const h = give()
+    return h()
+}
+print(start(3))

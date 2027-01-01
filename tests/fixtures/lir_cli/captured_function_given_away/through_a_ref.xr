@@ -1,0 +1,74 @@
+// A closure writes a function that it captured to the place that its caller lent.
+fn put(o: ref fn() -> i64, g: escaping fn() -> i64) {
+    o = g
+}
+fn local(k: i64) {
+    var f: fn() -> i64 = () => 0
+    const g = () => k + 1
+    const set = (o: ref fn() -> i64) => {
+        o = g
+    }
+    set(ref f)
+    print(f())
+}
+fn handed_on(k: i64) {
+    var f: fn() -> i64 = () => 0
+    const g = () => k + 2
+    const set = (o: ref fn() -> i64) => {
+        put(ref o, g)
+    }
+    set(ref f)
+    print(f())
+}
+fn either(k: i64) {
+    var f: fn() -> i64 = () => 0
+    const g = () => k + 3
+    const set = (o: ref fn() -> i64, captured: bool) => {
+        if (captured) {
+            o = g
+        } else {
+            o = () => 7
+        }
+    }
+    set(ref f, true)
+    print(f())
+    set(ref f, false)
+    print(f())
+}
+fn in_a_loop(k: i64) {
+    var f: fn() -> i64 = () => 0
+    const set = (o: ref fn() -> i64, g: escaping fn() -> i64) => {
+        o = g
+    }
+    for (i in 0..3) {
+        const j = i * k
+        set(ref f, () => j)
+    }
+    print(f())
+}
+fn into_an_array(k: i64) {
+    var fs: Array<fn() -> i64> = []
+    const g = () => k + 4
+    const add = (o: ref Array<fn() -> i64>) => {
+        o.push(g)
+    }
+    add(ref fs)
+    add(ref fs)
+    print(fs[1]())
+}
+fn of_a_caller(k: i64, o: ref fn() -> i64) {
+    const g = () => k + 5
+    const set = () => {
+        o = g
+    }
+    set()
+    print(o())
+}
+local(1)
+handed_on(1)
+either(1)
+in_a_loop(3)
+into_an_array(1)
+var outside: fn() -> i64 = () => 0
+of_a_caller(1, ref outside)
+print(outside())

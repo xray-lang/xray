@@ -10,7 +10,8 @@ typedef struct XirClosurePlacement {
     uint32_t function, value, environment, ages, remainder;
     XrXirLifetime lifetime;
     /* Observed rows retain the execution call and its qualified caller. An
-     * unobserved template seed uses MAX call/context and the template instance. */
+     * unobserved template seed uses MAX call/context and the template instance.
+     * It says what the closures that captured this one do with it. */
     uint32_t constructor_call, caller_instance, entry_context;
 } XirClosurePlacement;
 

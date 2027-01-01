@@ -1,0 +1,9 @@
+fn start(cb: fn() -> i64) {
+    var f: fn() -> i64 = () => 0
+    const set = (o: ref fn() -> i64) => {
+        o = cb
+    }
+    set(ref f)
+    print(f())
+}
+start(() => 7)

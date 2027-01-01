@@ -57,7 +57,7 @@ static bool effect_check_closure_placements_valid(const EffectCheckedRoots *root
         if (row.constructor_call == UINT32_MAX) {
             if (row.caller_instance != row.function || row.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
                 row.entry_context != UINT32_MAX || row.ages != 1u || row.remainder ||
-                row.lifetime != XR_XIR_LIFETIME_ACTIVATION)
+                row.lifetime == XR_XIR_LIFETIME_UNRESOLVED)
                 return false;
         } else {
             if (row.constructor_call >= roots->calls || row.caller_instance >= roots->functions ||
