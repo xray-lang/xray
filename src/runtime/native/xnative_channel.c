@@ -97,8 +97,9 @@ static void *channel_slot(void *rows, size_t stride, uint32_t index) {
 }
 
 /* Detach buffered owners under the lock. A payload destructor may re-enter
- * this or another channel, so release the detached rows only after unlocking. */
-static void channel_end_close(ChannelEndpoint *end) {
+ * this or another channel, so release the detached rows only after unlocking.
+ * DYING is the endpoint when its last reference closes it, otherwise NULL. */
+static void channel_end_close(ChannelEndpoint *end, XrtManagedHeader *dying) {
     ChannelQueue *q = end->queue;
     XrChannelBufferState retired = {0};
     void *rows = NULL;
@@ -121,7 +122,7 @@ static void channel_end_close(ChannelEndpoint *end) {
     if (rows) {
         uint32_t slot;
         while (xr_channel_buffer_pop(&retired, &slot))
-            xrt_value_drop(q->element, channel_slot(rows, q->stride, slot));
+            xrt_value_drop_within(q->element, channel_slot(rows, q->stride, slot), dying);
         xrt_managed_metadata_free_aligned(q->billing, rows, q->bytes, q->alignment);
         xrt_runtime_shared_sync_remove(q->bytes);
     }
@@ -132,7 +133,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     ChannelEndpoint *end = (ChannelEndpoint *)header;
     ChannelQueue *q = end->queue;
     if (!q) return;
-    channel_end_close(end);
+    channel_end_close(end, header);
     xrt_runtime_shared_sync_remove(sizeof(*end));
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
@@ -309,7 +310,7 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
     XRT_PROVEN(end, "close names a channel endpoint");
-    channel_end_close(end);
+    channel_end_close(end, NULL);
     return XRT_MANAGED_OK;
 }
 

@@ -514,7 +514,7 @@ static void task_binding_map(XrtBillingOwner *billing,XrtManagedOps *ops) {
             OK(xrt_sched_binding_pop(&scheduler));
             --model.depth;
         } else if (choice==3u) {
-            xrt_task_context_release(snapshot);
+            xrt_task_context_release(snapshot, NULL);
             snapshot=xrt_sched_context_capture(&scheduler);
             xrt_task_context_retain(snapshot);
             memcpy(kept,model.bound[model.depth],sizeof(kept));
@@ -538,7 +538,7 @@ static void task_binding_map(XrtBillingOwner *billing,XrtManagedOps *ops) {
     }
     /* What is still provided goes with the scheduler, the snapshot after it. */
     xrt_sched_dispose(&scheduler);
-    xrt_task_context_release(snapshot);
+    xrt_task_context_release(snapshot, NULL);
     for (uint32_t i=0;i<MAP_KEYS;++i) {
         CHECK(owner_count(keys[i])==1);
         xrt_managed_drop(keys[i]);

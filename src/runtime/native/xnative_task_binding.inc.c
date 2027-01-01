@@ -69,12 +69,15 @@ static XrtTaskBinding *binding_retain(XrtTaskBinding *map) {
     return map;
 }
 /* Recursion here and below is as deep as the trie: at most 32 entries. */
-static void binding_release(XrtTaskBinding *map) {
+static void binding_release_within(XrtTaskBinding *map,XrtManagedHeader *dying) {
     if (!map || atomic_fetch_sub_explicit(&map->owners,1u,memory_order_acq_rel) != 1u) return;
-    for (unsigned i=0;i<BINDING_BRANCHES;++i) binding_release(map->branches[i]);
-    if (map->box) xrt_managed_drop(map->box);
-    if (map->key) xrt_managed_drop(map->key);
+    for (unsigned i=0;i<BINDING_BRANCHES;++i) binding_release_within(map->branches[i],dying);
+    if (map->box) xrt_managed_drop_within(dying,map->box);
+    if (map->key) xrt_managed_drop_within(dying,map->key);
     xrt_managed_metadata_free(map->billing,map,sizeof(*map));
+}
+static void binding_release(XrtTaskBinding *map) {
+    binding_release_within(map,NULL);
 }
 static void binding_clear(XrtTaskBinding **head) {
     XrtTaskBinding *map=*head;
@@ -145,8 +148,8 @@ static XrtTaskBinding *binding_snapshot(int64_t context) {
 XR_FUNC void xrt_task_context_retain(int64_t context) {
     (void)binding_retain(binding_snapshot(context));
 }
-XR_FUNC void xrt_task_context_release(int64_t context) {
-    binding_release(binding_snapshot(context));
+XR_FUNC void xrt_task_context_release(int64_t context,XrtManagedHeader *dying) {
+    binding_release_within(binding_snapshot(context),dying);
 }
 XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context) {
     return binding_visit(binding_snapshot(context),visit,visitor_context);

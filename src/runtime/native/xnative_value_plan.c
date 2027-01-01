@@ -982,7 +982,7 @@ XR_FUNCDEF bool xrt_tls_context_ops_match(const XrtManagedOps *ops, const XrtVal
 }
 static void class_dynamic_drop(XrtManagedHeader *box, void *context) {
     const XrtValuePlan *payload = ((const XrtValuePlan *)context)->view.element;
-    xrt_value_drop(payload, (unsigned char *)box + xrt_class_payload_offset(payload->view.alignment));
+    xrt_value_drop_within(payload, (unsigned char *)box + xrt_class_payload_offset(payload->view.alignment), box);
 }
 static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *context,
     XrtManagedOwnerVisitor visit, void *visitor_context) {
@@ -998,7 +998,7 @@ static int64_t context_chain(const XrtManagedHeader *box, const XrtValuePlan *cl
     return chain;
 }
 static void context_drop(XrtManagedHeader *box, void *context) {
-    xrt_task_context_release(context_chain(box, context));
+    xrt_task_context_release(context_chain(box, context), box);
 }
 static XrtManagedStatus context_owners(XrtManagedHeader *box, void *context,
     XrtManagedOwnerVisitor visit, void *visitor_context) {
@@ -1680,11 +1680,10 @@ XR_FUNCDEF void xrt_value_unpin_prefix(const XrtValuePlan *plan, const void *pay
     owner_walk(plan, (unsigned char *)(uintptr_t)payload, owner_release_retained, &count);
     *pinned -= count.done;
 }
-static bool owner_retire(void *context, XrtManagedHeader **owner) {
-    (void)context;
+static bool owner_retire(void *dying, XrtManagedHeader **owner) {
     XrtManagedHeader *child = payload_child(owner, 0);
     payload_clear(owner, 0);
-    xrt_managed_drop(child);
+    xrt_managed_drop_within(dying, child);
     return true;
 }
 /* A dynamic payload is empty when the walk finds no owner; an out-of-range
@@ -1750,10 +1749,13 @@ XR_FUNCDEF void xrt_value_home_drop(const void *plan, void *home) {
     xrt_value_drop(plan, home);
 }
 XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
+    xrt_value_drop_within(plan, payload, NULL);
+}
+XR_FUNCDEF void xrt_value_drop_within(const XrtValuePlan *plan, void *payload, XrtManagedHeader *dying) {
     XR_CHECK(payload_valid(plan, payload), "inline retirement borrows a live plan and matching payload");
     if (plan->view.dynamic_owners) {
         XR_CHECK(owner_tags_valid(plan, payload, OWNER_CHECK_TAGS), "a live dynamic value selects real variants");
-        owner_walk(plan, payload, owner_retire, NULL);
+        owner_walk(plan, payload, owner_retire, dying);
         XR_CHECK(xrt_value_zero(plan, payload) == XRT_MANAGED_OK, "retired inline values have no hidden owners");
         return;
     }
@@ -1761,7 +1763,7 @@ XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
         size_t offset = plan->view.owned_offsets[i];
         XrtManagedHeader *child = payload_child(payload, offset);
         payload_clear(payload, offset);
-        xrt_managed_drop(child);
+        xrt_managed_drop_within(dying, child);
     }
     XR_CHECK(xrt_value_zero(plan, payload) == XRT_MANAGED_OK, "retired inline values have no hidden owners");
 }

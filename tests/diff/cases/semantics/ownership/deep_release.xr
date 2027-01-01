@@ -1,0 +1,111 @@
+// A value of any depth is released without more stack than a small one. Each
+// function builds a chain whose links only a tag, a queue or a Context knows,
+// and lets go of it as a whole.
+const DEPTH = 40000
+// For the links that need more work for each level.
+const HALF = DEPTH / 2
+
+enum Listed { End, More { rest: Array<Listed> } }
+fn arrays(depth: i64) -> Listed {
+    var chain: Listed = Listed.End
+    for (i in 0..depth) {
+        const rest: Array<Listed> = [move chain]
+        chain = Listed.More{ rest: rest }
+    }
+    return chain
+}
+
+enum Link { End, More { cell: Cell } }
+struct Cell {
+    name: string
+    links: Array<Link>
+    named: Map<string, Link>
+}
+fn cells(depth: i64) -> Link {
+    var chain: Link = Link.End
+    for (i in 0..depth) {
+        if (i % 2 == 0) {
+            const links: Array<Link> = [Link.End, move chain, Link.End]
+            chain = Link.More{ cell: Cell{ name: "c${i}", links: links, named: {} } }
+        } else {
+            const named: Map<string, Link> = {"a": move chain, "b": Link.End}
+            chain = Link.More{ cell: Cell{ name: "c${i}", links: [], named: named } }
+        }
+    }
+    return chain
+}
+
+// Each node knows the one that holds it. The innermost node is returned
+// without an owner.
+enum Child { None, One { node: Node } }
+class Node {
+    child: Child
+    parent: Weak<Node>?
+    init(child: move Child) {
+        this.child = child
+        this.parent = null
+    }
+}
+fn nodes(depth: i64) -> Weak<Node> {
+    var held = Node(Child.None)
+    const innermost = Weak(held)
+    for (i in 0..depth) {
+        const node = Node(Child.One{ node: held })
+        held.parent = Weak(node)
+        held = node
+    }
+    return innermost
+}
+
+enum Call { None, One { run: fn() -> i64 } }
+fn closure(call: move Call) -> fn() -> i64 {
+    return () => { return match (call) { Call.None => 0, Call.One{run} => 1 } }
+}
+fn closures(depth: i64) -> i64 {
+    var chain: Call = Call.None
+    for (i in 0..depth) { chain = Call.One{ run: closure(move chain) } }
+    return match (chain) { Call.None => 0, Call.One{run} => run() }
+}
+
+enum Message { End, More { rest: Receiver<Message> } }
+fn channels(depth: i64) {
+    var chain: Message = Message.End
+    for (i in 0..depth) {
+        const (sender, receiver) = Channel<Message>(1)
+        _ = sender.trySend(move chain)
+        chain = Message.More{ rest: receiver }
+    }
+}
+
+enum Scope { None, Some { held: Context } }
+const SCOPE = ContextKey<Scope>(Scope.None)
+fn contexts(depth: i64) {
+    var chain: Scope = Scope.None
+    for (i in 0..depth) {
+        provide (SCOPE: move chain) { chain = Scope.Some{ held: Context.current() } }
+    }
+}
+
+fn all(place: string) {
+    arrays(HALF)
+    print(place, "arrays")
+    cells(HALF)
+    print(place, "cells")
+    print(place, "nodes", nodes(DEPTH).upgrade() == null)
+    print(place, "closures", closures(DEPTH))
+    channels(HALF)
+    print(place, "channels")
+    contexts(HALF)
+    print(place, "contexts")
+}
+all("main")
+await go all("task")
+
+// One chain that two tasks hold, released by the last of them.
+fn depth(chain: Listed) -> i64 {
+    return match (chain) { Listed.End => 0, Listed.More{rest} => len(rest) }
+}
+const shared = arrays(DEPTH)
+const left = go depth(shared)
+const right = go depth(shared)
+print(await left + await right)

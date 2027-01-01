@@ -419,6 +419,8 @@ XR_FUNC XrtManagedStatus xrt_value_move_empty(const XrtValuePlan *, void *, void
  * plan keeps its tags until every owner is dropped; an out-of-range tag is a
  * broken invariant and stops the process, since drop cannot report it. */
 XR_FUNC void xrt_value_drop(const XrtValuePlan *, void *);
+/* xrt_managed_drop_within for each owner of the value. */
+XR_FUNC void xrt_value_drop_within(const XrtValuePlan *, void *payload, XrtManagedHeader *dying);
 /* A frame's value_drop: the frame stores plans as opaque pointers. */
 XR_FUNC void xrt_value_home_drop(const void *plan, void *home);
 #endif // XNATIVE_VALUE_PLAN_H

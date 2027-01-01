@@ -75,7 +75,7 @@ static void hash_dynamic_drop(XrtManagedHeader *owner, void *type) {
     const XrtHashBacking *table = (const XrtHashBacking *)owner;
     const XrtHashLayout *layout = xrt_value_plan_hash_layout(type);
     for (size_t i = 0; i < table->length; ++i)
-        xrt_value_drop(layout->value, hash_value(hash_row(table, layout, i)));
+        xrt_value_drop_within(layout->value, hash_value(hash_row(table, layout, i)), owner);
 }
 static XrtManagedStatus hash_dynamic_owners(XrtManagedHeader *owner, void *type,
     XrtManagedOwnerVisitor visit, void *context) {

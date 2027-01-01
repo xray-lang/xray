@@ -1,0 +1,173 @@
+// A generator that is left early runs the cleanups it has registered. The
+// generators that it held end behind it, in the order in which it let go of
+// them, and each of those before the next one.
+
+fn leaf(name: string) -> Iterator<i64> {
+    defer { print("  ${name}") }
+    yield 1
+    yield 2
+}
+
+// The body stands at its first yield.
+fn started(name: string) -> Iterator<i64> {
+    const it = leaf(name)
+    it.next()
+    return it
+}
+
+fn looping() -> Iterator<i64> {
+    defer { print("  holder") }
+    for (x in leaf("in a loop")) {
+        defer { print("  body of the loop") }
+        yield x
+    }
+}
+
+fn block() -> Iterator<i64> {
+    defer { print("  holder") }
+    {
+        const first = started("first of a block")
+        const second = started("second of a block")
+        yield first.next() + second.next()
+    }
+}
+
+fn pair(name: string, a: move Iterator<i64>, b: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("  ${name}") }
+    for (x in a) {
+        yield x + b.next()
+    }
+}
+
+// Every other way out ends a loop where it stands.
+fn leaves(n: i64) -> Iterator<i64> {
+    defer { print("  holder") }
+    for (x in leaf("left by the body")) {
+        if (n == 0) {
+            break
+        }
+        yield x
+    }
+    print("  behind the loop")
+    yield 0
+}
+
+fn drop(title: string, it: move Iterator<i64>) {
+    print(title)
+    it.next()
+}
+
+fn shapes() {
+    drop("loop", looping())
+    drop("block", block())
+    const left = pair("left", leaf("left a"), leaf("left b"))
+    const right = pair("right", leaf("right a"), leaf("right b"))
+    drop("tree", pair("top", move left, move right))
+    drop("break", leaves(0))
+    drop("left later", leaves(1))
+    drop("shared", shares())
+}
+
+// A cleanup reads what was provided where its generator was let go of.
+const WHO = ContextKey<string>("nobody")
+fn tells(name: string) -> Iterator<i64> {
+    defer { print("  ${name} for", WHO.get()) }
+    yield 1
+}
+fn tells_itself() -> Iterator<i64> {
+    defer { print("  outside its provide for", WHO.get()) }
+    provide (WHO: "itself") {
+        defer { print("  inside its provide for", WHO.get()) }
+        yield 1
+    }
+}
+fn provides(held: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("  holder for", WHO.get()) }
+    provide (WHO: "the holder") {
+        for (x in held) {
+            yield x
+        }
+    }
+}
+fn contexts() {
+    provide (WHO: "the consumer") {
+        drop("context", provides(tells("held")))
+        drop("its own context", provides(tells_itself()))
+    }
+    print("  then", WHO.get())
+}
+
+// A held body keeps the variables that it shares with its holder, and its
+// cleanup finds them as the holder has left them.
+fn shares() -> Iterator<i64> {
+    var n = 5
+    var seen = ["first"]
+    fn held() -> Iterator<i64> {
+        defer { print("  held", n, seen) }
+        n += 1
+        yield n
+        yield 0
+    }
+    defer {
+        n = 100
+        seen.push("holder")
+        print("  holder", n)
+    }
+    for (x in held()) {
+        yield x
+    }
+}
+
+// The cleanup of a holder can let go of more, also while it changes a variable.
+var kept: Array<Iterator<i64>> = []
+fn clears() -> Iterator<i64> {
+    defer {
+        kept.clear()
+        print("  cleared", len(kept))
+    }
+    yield 1
+}
+fn variables() {
+    print("variables")
+    const first = clears()
+    first.next()
+    const last = started("last")
+    kept = [started("kept a"), started("kept b")]
+    var list: Array<Iterator<i64>> = [move first, move last]
+    list.clear()
+    print("  list", len(list))
+    const again = clears()
+    again.next()
+    kept = [move again, started("kept c")]
+    kept.clear()
+    print("  kept", len(kept))
+}
+
+// Here the body ends by an error of its own, and no holder waits for it.
+enum Broken { Now }
+fn fails() -> Iterator<i64, Broken> {
+    defer { print("  holder") }
+    const held = started("held by a failing body")
+    for (x in looping()) {
+        yield x
+        throw Broken.Now
+    }
+}
+fn failing() {
+    print("error")
+    try {
+        for (x in fails()) { print("  took", x) }
+    } catch (e: Broken) {
+        print("  caught")
+    }
+}
+
+fn all() {
+    shapes()
+    contexts()
+}
+all()
+variables()
+failing()
+print("in a task")
+await go all()

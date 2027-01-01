@@ -32,7 +32,9 @@ typedef struct XrtManagedHeader XrtManagedHeader;
 #else
 typedef struct XrtManagedHeader {
     _Atomic(int32_t) references;
-    /* The low bit guards a live Cell; the high bit is dead-only continuation. */
+    /* The low bit guards a live Cell, and of other objects the low 29 bits count
+     * the weak references. The high bit is dead-only continuation. An object that
+     * waits for its release names in both words what comes behind it. */
     _Atomic(uint32_t) flags;
     const XrtManagedOps *ops;
 } XrtManagedHeader;

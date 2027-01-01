@@ -38,24 +38,31 @@ typedef struct IteratorWait {
     bool masked; /* The cleanup mask of the consumer. */
 } IteratorWait;
 
-static void iterator_element_drop(NativeIterator *iterator) {
+static void iterator_element_drop_within(NativeIterator *iterator, XrtManagedHeader *dying) {
     XrtTaskResult element = iterator->element;
     iterator->element = (XrtTaskResult){0};
-    if (xrt_task_managed_kind(element.kind) || element.kind == XRT_TASK_ERROR) xrt_managed_drop(element.managed);
+    if (xrt_task_managed_kind(element.kind) || element.kind == XRT_TASK_ERROR)
+        xrt_managed_drop_within(dying, element.managed);
 }
-static void iterator_end(NativeIterator *iterator) {
+static void iterator_element_drop(NativeIterator *iterator) {
+    iterator_element_drop_within(iterator, NULL);
+}
+static void iterator_end_within(NativeIterator *iterator, XrtManagedHeader *dying) {
     const XrtStringBacking *text = iterator->text;
     iterator->phase = ITERATOR_DONE;
     iterator->text = NULL;
     if (text) xrt_managed_drop((XrtManagedHeader *)text);
     if (iterator->producer) xrt_producer_close(iterator->producer);
-    iterator_element_drop(iterator);
+    iterator_element_drop_within(iterator, dying);
+}
+static void iterator_end(NativeIterator *iterator) {
+    iterator_end_within(iterator, NULL);
 }
 static void iterator_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     NativeIterator *iterator = (NativeIterator *)owner;
     if (iterator->producer) xrt_producer_release(iterator->producer);
-    iterator_end(iterator);
+    iterator_end_within(iterator, owner);
 }
 static const XrtRuntimeTypeSpec iterator_spec = {
     .fixed_size = sizeof(NativeIterator), .alignment = _Alignof(NativeIterator),

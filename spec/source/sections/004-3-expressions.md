@@ -943,6 +943,32 @@ producer拥有独立frame，由原Instance执行器推进；I/O或Timer等真实
 
 提前离开或丢弃Iterator不再执行producer的普通剩余body，但必须关闭它并执行已经登记而未完成的cleanup恰好一次。消费者取消和producer失败遵守相同退出驱动。最后外部owner释放只发布关闭请求，由原执行器迭代排空；Instance关闭必须在代码退休前完成排空，drop回调不递归执行后端。
 
+被放弃的producer在关闭期间放掉的其他Iterator，不论停在`for`中还是由变量持有，都在它的cleanup全部完成之后关闭，按放手的先后依次进行；每一个后面先接它自己放掉的，再轮到下一个。它们的cleanup读到的Context值是放手处生效的值。producer自己运行到循环出口时，循环驱动的Iterator仍在该处关闭。
+
+<!-- xr-source:example generator-abandoned-order -->
+```xray @id=generator-abandoned-order @run
+fn lines(name: string) -> Iterator<i64> {
+    defer { print("${name} closed") }
+    yield 1
+    yield 2
+}
+fn doubled(source: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("doubled closed") }
+    for (x in source) { yield x * 2 }
+}
+
+for (x in doubled(lines("source"))) {
+    print(x)
+    break
+}
+```
+```output
+2
+doubled closed
+source closed
+```
+<!-- /xr-source -->
+
 生成器允许defer，并沿用普通函数的登记、退出次序和禁止异步cleanup规则。未启动的producer没有执行登记，因此关闭不能凭空运行defer。物理内存释放不是语言cleanup执行的证据。Iterator不增加Source close()方法；内部关闭由生命周期和取消请求驱动。
 <!-- /xr-spec:cn -->
 
@@ -1885,6 +1911,32 @@ See §17.39 for implemented Source types, operations, borrowed-environment and p
 #### 3.16.3 Early abandonment and registered cleanup
 
 Early exit or dropping an Iterator never resumes the producer's ordinary remaining body, but must close it and run every registered, unfinished cleanup exactly once. Consumer cancellation and producer failure use the same exit driver. Final external drop only publishes a close request; the original executor drains it iteratively. Instance close drains before code retirement, and drop callbacks never recursively execute a backend.
+
+Other Iterators that an abandoned producer lets go of while it closes, whether a `for` drives them or a variable holds them, close after all of its cleanups have finished, in the order in which it let go of them. Each is followed by those that it lets go of itself, before the next one. Their cleanups read the Context values in force where the Iterator was let go of. When a producer itself reaches the exit of a loop, the Iterator that the loop drives still closes there.
+
+<!-- xr-source:example generator-abandoned-order -->
+```xray @id=generator-abandoned-order @run
+fn lines(name: string) -> Iterator<i64> {
+    defer { print("${name} closed") }
+    yield 1
+    yield 2
+}
+fn doubled(source: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("doubled closed") }
+    for (x in source) { yield x * 2 }
+}
+
+for (x in doubled(lines("source"))) {
+    print(x)
+    break
+}
+```
+```output
+2
+doubled closed
+source closed
+```
+<!-- /xr-source -->
 
 Generators allow defer with ordinary registration, exit order and the prohibition on asynchronous cleanup. An unstarted producer has registered nothing, so close must not invent defer execution. Physical memory release does not prove language cleanup. Iterator adds no Source close() method; lifecycle and cancellation drive internal close.
 <!-- /xr-spec:en -->

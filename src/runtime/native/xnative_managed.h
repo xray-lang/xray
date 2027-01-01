@@ -224,6 +224,12 @@ XR_FUNC XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *, size_t bytes);
  * in use, through unpark and park. */
 XR_FUNC XrtManagedStatus xrt_metadata_parked_allocate(XrtBillingOwner *, size_t bytes, void **);
 XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t bytes, size_t alignment);
+/* xrt_managed_drop for the drop_payload of DYING, which passes each owner that
+ * only it can find. What loses its last reference here is released right behind
+ * DYING, in the order of these calls, and not inside drop_payload: a chain of
+ * any length takes no more C stack than one object. Without DYING it is
+ * xrt_managed_drop. */
+XR_FUNC void xrt_managed_drop_within(XrtManagedHeader *dying, XrtManagedHeader *value);
 /* xrt_managed_drop for a hot path: a positive count above one, held by this
  * execution alone, is decremented in place. */
 static inline void xrt_managed_release(XrtManagedHeader *value) {

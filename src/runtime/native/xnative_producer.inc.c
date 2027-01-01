@@ -16,6 +16,9 @@
  *   Those cleanups are ordinary code and may use any variable of a module. A
  *   value that an operation has open is not whole, so a body that is released
  *   there waits until the operation is over.
+ *   A body can be the last owner of other bodies. What it lets go of while it
+ *   ends waits until it has ended, so no cleanup runs inside another one and a
+ *   chain of any length takes one frame.
  */
 #include "xray_native_iterator.h"
 #include "xnative_module_state.h"
@@ -40,7 +43,11 @@ struct XrtProducer {
     XrtTaskProvide *innermost, *outermost;
     /* The consumer's own, which end where those of the body begin. */
     XrtTaskProvide *enclosing;
-    XrtProducer *closing; /* The one released behind this one. */
+    XrtProducer *closing; /* The one that ends behind this one. */
+    /* Of a body that waits for its end: what was in force where its Iterator
+     * let go, for the cleanups. */
+    XrtTaskBinding *let_go;
+    bool waited;
     bool main;            /* Counted among those of the program root. */
 };
 
@@ -100,18 +107,8 @@ static void producer_forget(XrtProducer *p) {
     if (p->main) --p->scheduler->main_producers;
     p->main = false;
 }
-static void producer_free(XrtProducer *p) {
-    if (p->owner) *p->owner = NULL;
-    producer_forget(p);
-    const ProducerPark parked = p->parked;
-    p->parked = (ProducerPark){0};
-    if (parked.drop_frame) parked.drop_frame(parked.frame);
-    producer_arguments_drop(p);
-    producer_bindings_drop(p);
-    xrt_native_task_frame_free(p);
-}
 static void producer_retire(void *frame) {
-    producer_free(frame);
+    xrt_producer_close(frame);
 }
 
 XR_FUNC XrtProducer *xrt_producer_new(XrtNativeTaskOwnedStart start, XrtGeneratorArguments arguments,
@@ -123,7 +120,7 @@ XR_FUNC XrtProducer *xrt_producer_new(XrtNativeTaskOwnedStart start, XrtGenerato
     XrtProducer *p = memory;
     *p = (XrtProducer){.retire=producer_retire, .scheduler=s, .start=start, .arguments=arguments,
         .main=xrt_native_task_is_main()};
-    s->main_producers += p->main;
+    if (p->main) ++s->main_producers; /* Workers leave the count alone. */
     ((XrtTaskFrame *)p - 1)->info.size |= TASK_FRAME_RETIRES;
     return p;
 }
@@ -171,34 +168,99 @@ static void producer_abandon(void *context) {
     XrtTaskStep left = xrt_producer_run(context, (XrtTaskResult){.kind=XRT_TASK_CANCELLED});
     XR_CHECK(left.failed, "a generator that its consumer abandons only runs its cleanups");
 }
-XR_FUNC void xrt_producer_close(XrtProducer *p) {
-    if (p->parked.wait_for == XRT_TASK_PRODUCED && !p->scheduler->disposing) {
+static void producer_end(XrtProducer *p) {
+    XrtScheduler *s = p->scheduler;
+    if (p->parked.wait_for == XRT_TASK_PRODUCED && !s->disposing) {
         /* The body stops as a cancelled one does, but its consumer goes on: the
          * failure ends here, and no scope of the consumer hears of it. */
-        _Atomic(uint16_t) *unwinds = xrt_sched_unwind_count(p->scheduler);
+        _Atomic(uint16_t) *unwinds = xrt_sched_unwind_count(s);
         const uint16_t before = unwinds ? atomic_load_explicit(unwinds, memory_order_relaxed) : 0;
-        const bool masked = xrt_sched_cancel_masked(p->scheduler);
+        const bool masked = xrt_sched_cancel_masked(s);
+        XrtTaskBinding **head = p->waited ? binding_head(s) : NULL, *outside = NULL;
+        if (head) {
+            outside = *head;
+            *head = p->let_go;
+        }
         XrtExecutionFailure failure = {0};
         (void)xrt_execution_task_guard(producer_abandon, p, &failure);
         xrt_execution_failure_drop(&failure);
-        xrt_sched_set_cancel_mask(p->scheduler, masked);
+        if (head) *head = outside;
+        xrt_sched_set_cancel_mask(s, masked);
         if (unwinds) atomic_store_explicit(unwinds, before, memory_order_relaxed);
     }
-    producer_free(p);
+    producer_forget(p);
+    const ProducerPark parked = p->parked;
+    p->parked = (ProducerPark){0};
+    if (parked.drop_frame) parked.drop_frame(parked.frame);
+    producer_arguments_drop(p);
+    producer_bindings_drop(p);
+    binding_clear(&p->let_go);
+    xrt_native_task_frame_free(p);
 }
-/* Behind the last edit. A cleanup may edit as well and release more bodies,
- * which join the end of the queue. */
+static void producer_disown(XrtProducer *p) {
+    if (p->owner) *p->owner = NULL;
+    p->owner = NULL;
+}
+static void producers_append(XrtProducerQueue *queue, XrtProducerQueue more) {
+    if (queue->last) queue->last->closing = more.first;
+    else queue->first = more.first;
+    queue->last = more.last;
+}
+static void producer_wait(XrtProducerQueue *queue, XrtProducer *p) {
+    producer_disown(p);
+    p->closing = NULL;
+    if (p->parked.wait_for == XRT_TASK_PRODUCED) {
+        p->let_go = binding_retain(*binding_head(p->scheduler));
+        p->waited = true;
+    }
+    producers_append(queue, (XrtProducerQueue){p, p});
+}
+
+/* While this thread ends a body: those that it has let go of so far. */
+typedef struct ProducerEnding {
+    const XrtScheduler *scheduler;
+    XrtProducerQueue queue;
+} ProducerEnding;
+static XR_THREAD_LOCAL ProducerEnding *producer_ending;
+static XrtProducerQueue *producer_queue(const XrtScheduler *s) {
+    ProducerEnding *ending = producer_ending;
+    return ending && ending->scheduler == s ? &ending->queue : NULL;
+}
+
+/* Ends a chain of bodies. Each is followed by those that it let go of, and then
+ * by the rest of the chain. */
+static void producers_end(const XrtScheduler *s, XrtProducer *first) {
+    ProducerEnding ending = {.scheduler = s}, *outer = producer_ending;
+    producer_ending = &ending;
+    while (first) {
+        XrtProducer *p = first;
+        first = p->closing;
+        producer_end(p);
+        if (!ending.queue.first) continue;
+        ending.queue.last->closing = first;
+        first = ending.queue.first;
+        ending.queue = (XrtProducerQueue){0};
+    }
+    producer_ending = outer;
+}
+XR_FUNC void xrt_producer_close(XrtProducer *p) {
+    XrtProducerQueue *queue = producer_queue(p->scheduler);
+    if (queue) {
+        producer_wait(queue, p);
+        return;
+    }
+    producer_disown(p);
+    producers_end(p->scheduler, p);
+}
+/* Behind the last edit. */
 static void producers_drain(void) {
     XrtScheduler *s = xrt_execution_tasks();
-    if (s->closing_drains) return;
-    s->closing_drains = true;
-    while (s->closing) {
-        XrtProducer *p = s->closing;
-        s->closing = p->closing;
-        if (!s->closing) s->closing_last = NULL;
-        xrt_producer_close(p);
-    }
-    s->closing_drains = false;
+    const XrtProducerQueue released = s->closing;
+    s->closing = (XrtProducerQueue){0};
+    if (!released.first) return;
+    XrtProducerQueue *queue = producer_queue(s);
+    if (queue) producers_append(queue, released);
+    else producers_end(s, released.first);
 }
 XR_FUNC void xrt_producer_release(XrtProducer *p) {
     XrtScheduler *s = p->scheduler;
@@ -207,9 +269,5 @@ XR_FUNC void xrt_producer_release(XrtProducer *p) {
         xrt_producer_close(p);
         return;
     }
-    *p->owner = NULL;
-    p->owner = NULL;
-    if (s->closing_last) s->closing_last->closing = p;
-    else s->closing = p;
-    s->closing_last = p;
+    producer_wait(&s->closing, p);
 }

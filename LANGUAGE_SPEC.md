@@ -3123,6 +3123,32 @@ See §17.39 for implemented Source types, operations, borrowed-environment and p
 
 Early exit or dropping an Iterator never resumes the producer's ordinary remaining body, but must close it and run every registered, unfinished cleanup exactly once. Consumer cancellation and producer failure use the same exit driver. Final external drop only publishes a close request; the original executor drains it iteratively. Instance close drains before code retirement, and drop callbacks never recursively execute a backend.
 
+Other Iterators that an abandoned producer lets go of while it closes, whether a `for` drives them or a variable holds them, close after all of its cleanups have finished, in the order in which it let go of them. Each is followed by those that it lets go of itself, before the next one. Their cleanups read the Context values in force where the Iterator was let go of. When a producer itself reaches the exit of a loop, the Iterator that the loop drives still closes there.
+
+<!-- xr-source:example generator-abandoned-order -->
+```xray @run
+fn lines(name: string) -> Iterator<i64> {
+    defer { print("${name} closed") }
+    yield 1
+    yield 2
+}
+fn doubled(source: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("doubled closed") }
+    for (x in source) { yield x * 2 }
+}
+
+for (x in doubled(lines("source"))) {
+    print(x)
+    break
+}
+```
+```output
+2
+doubled closed
+source closed
+```
+<!-- /xr-source -->
+
 Generators allow defer with ordinary registration, exit order and the prohibition on asynchronous cleanup. An unstarted producer has registered nothing, so close must not invent defer execution. Physical memory release does not prove language cleanup. Iterator adds no Source close() method; lifecycle and cancellation drive internal close.
 
 ---

@@ -952,9 +952,17 @@ static bool value_release_last(XrtManagedHeader *value) {
     return released == XR_SIGNED_RC_LAST;
 }
 
-/* No continuation is stored before LAST. Slot zero then holds the parent. Slot
- * one remains a real owner until taken; only the phase bit permits cursor reads. */
-static bool retirement_next(XrtManagedHeader *value, XrtManagedHeader *parent,
+/* Where a release goes on behind an object: at its parent, which has more
+ * children, at an object that waits for its turn, or at a note of such an
+ * object. The low bits of the address say which; zero ends the release. */
+typedef uintptr_t Continuation;
+enum { continue_parent = 1u, continue_note = 2u, continue_kinds = 3u, waiting_literal = 4u };
+_Static_assert(sizeof(Continuation) == sizeof(XrtManagedHeader *) &&
+    alignof(XrtManagedHeader) > (continue_kinds | waiting_literal), "a dead child slot holds a continuation");
+
+/* No continuation is stored before LAST. Slot zero then holds it. Slot one
+ * remains a real owner until taken; only the phase bit permits cursor reads. */
+static bool retirement_next(XrtManagedHeader *value, Continuation behind,
     bool entering, size_t children, XrtManagedHeader **child) {
     if (entering) {
         XR_CHECK(xr_signed_rc_read(&value->references) == 0, "only a last release owns retirement storage");
@@ -962,7 +970,7 @@ static bool retirement_next(XrtManagedHeader *value, XrtManagedHeader *parent,
             "live flags exclude the dead cursor phase");
         if (!children) return false;
         *child = child_take(value, 0);
-        child_store(value, 0, parent);
+        memcpy(child_field(value, 0), &behind, sizeof(behind));
         return true;
     }
     if (children < 2) return false;
@@ -1015,43 +1023,113 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_weak_upgrade(XrtManagedHeader *value, bo
     return *alive || !xr_signed_rc_read(&value->references) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
 }
 
-static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHeader *parent,
+/* The fields of a type say where its owners are, so allocation_dispose finds
+ * them. Tags, a queue or a map say it only to drop_payload, which passes what it
+ * releases to xrt_managed_drop_within. The objects that lose their last owner
+ * there wait in this list until drop_payload is done: no destructor runs inside
+ * another one, so a chain of any length takes one frame. */
+typedef struct RetirementList {
+    const XrtManagedHeader *dying;
+    Continuation first, last;
+    struct RetirementList *outer;
+} RetirementList;
+static XR_THREAD_LOCAL RetirementList *retirement_list;
+/* Stands for a waiting object whose header its weak references still read. */
+typedef struct RetirementNote {
+    XrtManagedHeader *object;
+    Continuation behind;
+} RetirementNote;
+
+static void *continuation_address(Continuation at) {
+    return (void *)(at & ~(Continuation)continue_kinds);
+}
+/* Nobody else reads the count and the flags of a dead object without weak
+ * references, so they hold what comes behind it while it waits. */
+static void waiting_link(Continuation at, Continuation behind) {
+    if (at & continue_note) {
+        ((RetirementNote *)continuation_address(at))->behind = behind;
+        return;
+    }
+    XrtManagedHeader *value = continuation_address(at);
+    const uint32_t flags = atomic_load_explicit(&value->flags, memory_order_relaxed);
+    XR_CHECK(!(flags & ~literal_backing), "a waiting object keeps no live flag");
+    const uint64_t word = (uint64_t)behind | (flags ? waiting_literal : 0u);
+    atomic_store_explicit(&value->references, (int32_t)(uint32_t)(word >> 32), memory_order_relaxed);
+    atomic_store_explicit(&value->flags, (uint32_t)word, memory_order_relaxed);
+}
+static Continuation waiting_take(Continuation at, XrtManagedHeader **object) {
+    if (at & continue_note) {
+        RetirementNote *note = continuation_address(at);
+        const Continuation behind = note->behind;
+        *object = note->object;
+        xr_free(note);
+        return behind;
+    }
+    XrtManagedHeader *value = *object = continuation_address(at);
+    const uint64_t high = (uint32_t)atomic_load_explicit(&value->references, memory_order_relaxed);
+    const uint64_t word = high << 32 | atomic_load_explicit(&value->flags, memory_order_relaxed);
+    atomic_store_explicit(&value->references, 0, memory_order_relaxed);
+    atomic_store_explicit(&value->flags, word & waiting_literal ? literal_backing : 0u, memory_order_relaxed);
+    return (Continuation)(word & ~(uint64_t)waiting_literal);
+}
+
+static Continuation retirement_finish(XrtManagedHeader *value, Continuation behind,
     size_t children, size_t bytes, bool committed) {
     const XrtRuntimeTypePlan *plan = value->ops->plan;
     if (XR_UNLIKELY(plan->resident)) {
         plan->spec.drop_payload(value, plan->spec.code.context);
-        return parent;
+        return behind;
     }
-    if (children) parent = child_take_field(child_field(value, 0));
+    if (children) {
+        memcpy(&behind, child_field(value, 0), sizeof(behind));
+        child_store(value, 0, NULL);
+    }
     if (children > 1) child_store(value, 1, NULL);
     atomic_fetch_and_explicit(&value->flags, ~retirement_cursor, memory_order_relaxed);
     if (plan->spec.stride) {
         size_t capacity = (bytes - plan->spec.fixed_size) / plan->spec.stride;
         memcpy((unsigned char *)value + plan->spec.capacity_offset, &capacity, sizeof(capacity));
     }
-    if (plan->spec.drop_payload) plan->spec.drop_payload(value, plan->spec.code.context);
+    if (plan->spec.drop_payload) {
+        RetirementList list = {.dying = value, .outer = retirement_list};
+        retirement_list = &list;
+        plan->spec.drop_payload(value, plan->spec.code.context);
+        retirement_list = list.outer;
+        if (list.first) {
+            waiting_link(list.last, behind);
+            behind = list.first;
+        }
+    }
     if (committed) live_value_retire(value, bytes);
     if (!weak_outlives(value)) managed_block_free(value, bytes);
-    return parent;
+    return behind;
 }
 static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes, bool committed) {
-    XrtManagedHeader *value = root, *parent = NULL;
+    XrtManagedHeader *value = root;
+    Continuation behind = 0;
     bool entering = true;
-    while (value) {
+    for (;;) {
         size_t bytes = root_bytes, children;
         if (value != root)
             XR_CHECK(allocation_extent(value->ops->plan, value, &bytes), "published physical extent remains representable");
         XR_CHECK(allocation_owned_children(value, bytes, &children),
             "physical extent bounds every fixed and repeated owned slot");
         XrtManagedHeader *child = NULL;
-        if (retirement_next(value, parent, entering, children, &child)) {
-            if (value_release_last(child)) {
-                parent = value; value = child; entering = true;
-            } else entering = false;
-        } else {
-            value = retirement_finish(value, parent, children, bytes, committed || value != root);
-            parent = NULL; entering = false;
+        if (retirement_next(value, behind, entering, children, &child)) {
+            entering = value_release_last(child);
+            if (entering) {
+                behind = (Continuation)value | continue_parent;
+                value = child;
+            }
+            continue;
         }
+        const bool last = value == root;
+        behind = retirement_finish(value, behind, children, bytes, committed || !last);
+        if (last) root = NULL;
+        if (!behind) return;
+        entering = !(behind & continue_parent);
+        if (entering) behind = waiting_take(behind, &value);
+        else value = continuation_address(behind);
     }
 }
 static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool clear_tail,
@@ -1175,10 +1253,38 @@ XRAY_API void xrt_managed_abort(XrtManagedPending *pending) {
 XRAY_API bool xrt_managed_retain(XrtManagedHeader *value) {
     return value && xr_signed_rc_retain(&value->references);
 }
-XRAY_API void xrt_managed_drop(XrtManagedHeader *value) {
-    if (!value_release_last(value)) return;
+static void published_dispose(XrtManagedHeader *value) {
     size_t bytes;
     XR_CHECK(allocation_extent(value->ops->plan, value, &bytes), "published physical extent remains representable");
     allocation_dispose(value, bytes, true);
+}
+XRAY_API void xrt_managed_drop(XrtManagedHeader *value) {
+    if (value_release_last(value)) published_dispose(value);
+}
+static XR_NOINLINE void dispose_within(const XrtManagedHeader *dying, XrtManagedHeader *value) {
+    const XrtRuntimeTypePlan *plan = value->ops->plan;
+    /* Others still read the count of a resident object, and it ends without
+     * the objects below it. One that owns nothing needs no turn of its own. */
+    bool waits = dying && !plan->resident &&
+        (plan->spec.drop_payload || plan->spec.child_count || plan->spec.tail_child_count);
+    Continuation at = (Continuation)value;
+    if (waits && (atomic_load_explicit(&value->flags, memory_order_relaxed) & weak_references)) {
+        RetirementNote *note = xr_malloc(sizeof(*note));
+        if (note) *note = (RetirementNote){.object = value};
+        at = (Continuation)note | continue_note;
+        waits = note != NULL;
+    }
+    if (!waits) {
+        published_dispose(value);
+        return;
+    }
+    RetirementList *list = retirement_list;
+    XR_CHECK(list && list->dying == dying, "only the running destructor hands over its owners");
+    if (list->last) waiting_link(list->last, at);
+    else list->first = at;
+    list->last = at;
+}
+XR_FUNCDEF void xrt_managed_drop_within(XrtManagedHeader *dying, XrtManagedHeader *value) {
+    if (value_release_last(value)) dispose_within(dying, value);
 }
 #include "xnative_managed_immortal.inc.c"

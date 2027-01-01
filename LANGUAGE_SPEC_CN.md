@@ -3097,6 +3097,32 @@ producer拥有独立frame，由原Instance执行器推进；I/O或Timer等真实
 
 提前离开或丢弃Iterator不再执行producer的普通剩余body，但必须关闭它并执行已经登记而未完成的cleanup恰好一次。消费者取消和producer失败遵守相同退出驱动。最后外部owner释放只发布关闭请求，由原执行器迭代排空；Instance关闭必须在代码退休前完成排空，drop回调不递归执行后端。
 
+被放弃的producer在关闭期间放掉的其他Iterator，不论停在`for`中还是由变量持有，都在它的cleanup全部完成之后关闭，按放手的先后依次进行；每一个后面先接它自己放掉的，再轮到下一个。它们的cleanup读到的Context值是放手处生效的值。producer自己运行到循环出口时，循环驱动的Iterator仍在该处关闭。
+
+<!-- xr-source:example generator-abandoned-order -->
+```xray @run
+fn lines(name: string) -> Iterator<i64> {
+    defer { print("${name} closed") }
+    yield 1
+    yield 2
+}
+fn doubled(source: move Iterator<i64>) -> Iterator<i64> {
+    defer { print("doubled closed") }
+    for (x in source) { yield x * 2 }
+}
+
+for (x in doubled(lines("source"))) {
+    print(x)
+    break
+}
+```
+```output
+2
+doubled closed
+source closed
+```
+<!-- /xr-source -->
+
 生成器允许defer，并沿用普通函数的登记、退出次序和禁止异步cleanup规则。未启动的producer没有执行登记，因此关闭不能凭空运行defer。物理内存释放不是语言cleanup执行的证据。Iterator不增加Source close()方法；内部关闭由生命周期和取消请求驱动。
 
 ---

@@ -51,6 +51,12 @@
   "copy_preserves_type": {
     "stdout": "42\n42\n6\n"
   },
+  "deep_release": {
+    "stdout": "main arrays\nmain cells\nmain nodes true\nmain closures 1\nmain channels\nmain contexts\ntask arrays\ntask cells\ntask nodes true\ntask closures 1\ntask channels\ntask contexts\n2\n"
+  },
+  "deep_release_of_generators": {
+    "stdout": "main generators\nmain steps\n  generator 20000\n  generator 1\nmain started generators\ntask generators\ntask steps\n  generator 20000\n  generator 1\ntask started generators\n"
+  },
   "escaping_parameter_pushed_into_array": {},
   "escaping_parameter_stored_into_field": {
     "stdout": "42\n"

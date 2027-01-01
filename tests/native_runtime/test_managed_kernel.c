@@ -1223,6 +1223,125 @@ static void concurrent_weak_references(void) {
     }
     weak_world_end(&world);
 }
+
+/* Two owners at fixed places and three that only the destructor finds. */
+typedef struct HiddenNode {
+    XrtManagedHeader header;
+    XrtManagedHeader *first, *second, *hidden[3];
+    size_t serial;
+} HiddenNode;
+enum { HIDDEN_ORDER = 400, HIDDEN_DEPTH = 100000 };
+/* Every second node has a weak reference, which outlives its contents. */
+static HiddenNode *hidden_weak[HIDDEN_DEPTH];
+static size_t hidden_weak_count;
+static size_t hidden_order[HIDDEN_ORDER], hidden_expected[HIDDEN_ORDER], hidden_callbacks, hidden_running;
+static void hidden_callback(XrtManagedHeader *value, void *context) {
+    (void)context;
+    HiddenNode *node = (HiddenNode *)value;
+    CHECK(xr_signed_rc_read(&value->references) == 0 && !node->first && !node->second);
+    CHECK(value->flags == (node->serial % 2));
+    CHECK(++hidden_running == 1);
+    if (hidden_callbacks < HIDDEN_ORDER) hidden_order[hidden_callbacks] = node->serial;
+    ++hidden_callbacks;
+    for (size_t i = 0; i < 3; ++i) {
+        XrtManagedHeader *owner = node->hidden[i];
+        node->hidden[i] = NULL;
+        xrt_managed_drop_within(value, owner);
+    }
+    --hidden_running;
+}
+static HiddenNode *hidden_node(XrtManagedOps *ops, size_t serial) {
+    XrtManagedPending pending = {0};
+    OK(xrt_managed_prepare(ops, sizeof(HiddenNode), &pending));
+    ((HiddenNode *)pending.value)->serial = serial;
+    XrtManagedHeader *value = NULL;
+    OK(xrt_managed_commit(&pending, &value));
+    if (serial % 2) {
+        CHECK(hidden_weak_count < HIDDEN_DEPTH && xrt_managed_weak_retain(value));
+        hidden_weak[hidden_weak_count++] = (HiddenNode *)value;
+    }
+    return (HiddenNode *)value;
+}
+/* None of them has an owner left; then the blocks go. */
+static void hidden_weak_end(void) {
+    for (size_t i = 0; i < hidden_weak_count; ++i) {
+        bool alive = true;
+        OK(xrt_managed_weak_upgrade(&hidden_weak[i]->header, &alive));
+        CHECK(!alive);
+        xrt_managed_weak_drop(&hidden_weak[i]->header);
+    }
+    hidden_weak_count = 0;
+}
+/* Node N has up to five of the nodes 5N+1 to 5N+5; every third place is empty. */
+static HiddenNode *hidden_tree(XrtManagedOps *ops, size_t serial) {
+    HiddenNode *node = hidden_node(ops, serial);
+    XrtManagedHeader **places[] = {&node->first, &node->second, &node->hidden[0], &node->hidden[1], &node->hidden[2]};
+    for (size_t i = 0; i < 5; ++i) {
+        size_t child = serial * 5 + i + 1;
+        if (child < HIDDEN_ORDER && child % 3) *places[i] = &hidden_tree(ops, child)->header;
+    }
+    return node;
+}
+/* The fixed owners go before the destructor runs, the others behind it. */
+static void hidden_expect(size_t serial, size_t *count) {
+    for (size_t i = 0; i < 5; ++i) {
+        size_t child = serial * 5 + i + 1;
+        if (i == 2) hidden_expected[(*count)++] = serial;
+        if (child < HIDDEN_ORDER && child % 3) hidden_expect(child, count);
+    }
+}
+static void hidden_owner_retirement(void) {
+    static const size_t fields[] = {offsetof(HiddenNode, first), offsetof(HiddenNode, second)};
+    Audit audit = {0};
+    Provider *provider = provider_new(&audit);
+    XrtManagedAllocator allocator = allocator_for(provider);
+    XrtBillingOwner *owner = NULL;
+    OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &owner));
+    const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(HiddenNode), .alignment=alignof(HiddenNode),
+        .capacity_offset=SIZE_MAX, .child_offsets=fields, .child_count=2, .drop_payload=hidden_callback};
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    OK(xrt_runtime_type_plan_new(owner, &spec, &plan));
+    OK(xrt_managed_ops_bind(owner, plan, &ops));
+    const XrtBillingStats empty = xrt_billing_owner_stats(owner);
+
+    size_t expected = 0;
+    hidden_expect(0, &expected);
+    xrt_managed_drop(&hidden_tree(ops, 0)->header);
+    CHECK(expected > 100 && hidden_callbacks == expected &&
+        !memcmp(hidden_order, hidden_expected, expected * sizeof(*hidden_order)));
+    hidden_weak_end();
+    CHECK(xrt_billing_owner_stats(owner).bytes == empty.bytes);
+
+    /* A chain through every place, and the same one below an aborted object. */
+    for (size_t abort_pending = 0; abort_pending < 2; ++abort_pending) {
+        XrtManagedHeader *head = NULL;
+        for (size_t i = 0; i < HIDDEN_DEPTH; ++i) {
+            HiddenNode *node = hidden_node(ops, i);
+            XrtManagedHeader **places[] = {&node->first, &node->second, &node->hidden[0], &node->hidden[1],
+                &node->hidden[2]};
+            *places[i % 5] = head;
+            head = &node->header;
+        }
+        hidden_callbacks = 0;
+        if (abort_pending) {
+            XrtManagedPending pending = {0};
+            OK(xrt_managed_prepare(ops, sizeof(HiddenNode), &pending));
+            ((HiddenNode *)pending.value)->hidden[1] = head;
+            xrt_managed_abort(&pending);
+        } else xrt_managed_drop(head);
+        CHECK(hidden_callbacks == HIDDEN_DEPTH + abort_pending);
+        hidden_weak_end();
+        CHECK(xrt_billing_owner_stats(owner).bytes == empty.bytes);
+    }
+    xrt_managed_ops_drop(ops);
+    xrt_runtime_type_plan_drop(plan);
+    xrt_billing_owner_drop(owner);
+    provider_drop(provider);
+    balanced(&audit);
+    puts("owners that only a destructor finds passed");
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "deep-chain")) {
         deep_chain_retirement();
@@ -1245,6 +1364,7 @@ int main(int argc, char **argv) {
     sparse_dag_retirement();
     deep_branch_retirement(false);
     deep_branch_retirement(true);
+    hidden_owner_retirement();
     repeated_tail_dag();
     tail_admission_and_oom();
     explicit_alignment_retirement();

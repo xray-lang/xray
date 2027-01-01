@@ -1,0 +1,54 @@
+// Generators that hold each other to any depth end without more stack than one
+// of them, whether their bodies have started or not.
+const DEPTH = 40000
+const HALF = DEPTH / 2
+
+fn first() -> Iterator<i64> { yield 1 }
+fn next(source: move Iterator<i64>) -> Iterator<i64> {
+    for (x in source) { yield x + 1 }
+}
+fn generators(depth: i64) {
+    var chain = first()
+    for (i in 0..depth) { chain = next(move chain) }
+}
+
+enum Step { End, More { rest: Iterator<Step> } }
+fn one(step: move Step) -> Iterator<Step> { yield step }
+fn steps(depth: i64) {
+    var chain: Step = Step.End
+    for (i in 0..depth) { chain = Step.More{ rest: one(move chain) } }
+}
+
+// Each generator stands at a yield and holds the one before it, in a loop or in
+// a variable. The cleanups run from the last one to the first.
+fn holder(held: move Iterator<i64>, n: i64) -> Iterator<i64> {
+    defer { ended(n) }
+    if (n % 2 == 0) {
+        for (x in held) { yield x }
+    } else {
+        yield held.next()
+    }
+    yield 0
+}
+fn ended(n: i64) {
+    if (n == 1 || n == HALF) { print("  generator", n) }
+}
+fn started(depth: i64) {
+    var chain = first()
+    chain.hasNext()
+    for (i in 1..=depth) {
+        chain = holder(move chain, i)
+        chain.hasNext()
+    }
+}
+
+fn all(place: string) {
+    generators(DEPTH)
+    print(place, "generators")
+    steps(HALF)
+    print(place, "steps")
+    started(HALF)
+    print(place, "started generators")
+}
+all("main")
+await go all("task")

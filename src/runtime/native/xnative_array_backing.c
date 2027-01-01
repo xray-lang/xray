@@ -179,7 +179,7 @@ static void array_inline_dynamic_drop(XrtManagedHeader *owner, void *plan) {
     unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
     /* Construction can abort after retaining rows but before publishing length. */
     for (size_t i = 0; i < array->capacity; ++i)
-        xrt_value_drop(plan, row + i * stride);
+        xrt_value_drop_within(plan, row + i * stride, owner);
 }
 
 static XrtManagedStatus array_inline_dynamic_owners(XrtManagedHeader *owner, void *plan,

@@ -258,5 +258,10 @@
         "27": "             // the generator produces a value and suspends\n    "
       }
     }
+  },
+  "generator-abandoned-order": {
+    "fence": "xray @id=generator-abandoned-order @run",
+    "code": "fn lines(name: string) -> Iterator<i64> {\n    defer { print(\"${name} closed\") }\n    yield 1\n    yield 2\n}\nfn doubled(source: move Iterator<i64>) -> Iterator<i64> {\n    defer { print(\"doubled closed\") }\n    for (x in source) { yield x * 2 }\n}\n\nfor (x in doubled(lines(\"source\"))) {\n    print(x)\n    break\n}",
+    "output": "2\ndoubled closed\nsource closed\n"
   }
 }

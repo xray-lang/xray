@@ -71,6 +71,12 @@ typedef struct XrtFrameList {
     struct XrtScheduler *owner;
 } XrtFrameList;
 
+/* The generator bodies that wait for their end, in the order in which their
+ * Iterators let go of them. */
+typedef struct XrtProducerQueue {
+    struct XrtProducer *first, *last;
+} XrtProducerQueue;
+
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
@@ -99,8 +105,7 @@ struct XrtScheduler {
      * that have not ended, and those that lost their Iterator while a value
      * was being edited, in the order of release. */
     size_t main_producers;
-    struct XrtProducer *closing, *closing_last;
-    bool closing_drains;
+    XrtProducerQueue closing;
     /* What the handles share, made on first use of the scheduler. */
     struct XrtTaskDomain *task_domain;
     /* The records whose last handle another thread released, newest first.
@@ -333,12 +338,13 @@ XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHead
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *);
 /* A Context holds a task's map of bindings as an integer: captured borrowed,
- * retained when the Context is made, released when it is dropped. A spread
- * binds the snapshot's keys as one group that one pop removes. */
+ * retained when the Context is made, released when it is dropped, which is then
+ * the dying object of xrt_managed_drop_within. A spread binds the snapshot's
+ * keys as one group that one pop removes. */
 XR_FUNC int64_t xrt_sched_context_capture(XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *,int64_t context);
 XR_FUNC void xrt_task_context_retain(int64_t context);
-XR_FUNC void xrt_task_context_release(int64_t context);
+XR_FUNC void xrt_task_context_release(int64_t context, XrtManagedHeader *dying);
 XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
@@ -508,7 +514,8 @@ XR_FUNC void xrt_producer_own(XrtProducer *, XrtProducer **owner);
 /* Runs the body from its start, a yield or the wait that INPUT ends. The step
  * names what stopped it, or nothing once the body has ended. */
 XR_FUNC XrtTaskStep xrt_producer_run(XrtProducer *, XrtTaskResult input);
-/* Ends the body wherever it stands and frees the producer. */
+/* Ends the body wherever it stands and frees the producer: now, or right behind
+ * the body that is ending on this thread. */
 XR_FUNC void xrt_producer_close(XrtProducer *);
 /* The same for a body whose Iterator lost its last owner, which can happen in
  * the middle of an edit. Then the body ends right behind that edit. */

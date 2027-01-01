@@ -50,7 +50,7 @@ static void *environment_plan_payload(XrtManagedHeader *owner, const void *plan)
 /* A captured value with tags selects its owners when the last reference ends.
  * The kernel has already taken the references at fixed places. */
 static void environment_dynamic_drop(XrtManagedHeader *owner, void *plan) {
-    xrt_value_drop(plan, environment_plan_payload(owner, plan));
+    xrt_value_drop_within(plan, environment_plan_payload(owner, plan), owner);
 }
 static XrtManagedStatus environment_dynamic_owners(XrtManagedHeader *owner, void *plan,
     XrtManagedOwnerVisitor visit, void *context) {
