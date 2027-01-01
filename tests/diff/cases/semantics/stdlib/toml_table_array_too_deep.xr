@@ -1,0 +1,36 @@
+// A header that nests too deep is a mistake like any other: parseReport steps
+// over it, and a later header that names the same table finds nothing open.
+import toml
+import { Problem, TomlError } from toml
+
+fn show(title: string, text: string, maxDepth: i64) {
+    print(title)
+    const report = toml.parseReport(text, maxDepth: maxDepth)
+    for (fault in report.diagnostics) {
+        print("  ${fault.line}:${fault.column} too deep ${fault.problem == Problem.MaxDepthExceeded}")
+    }
+    try {
+        print("  left: " + toml.stringify(report.value).trim().replaceAll("\n", " | "))
+    } catch (e: TomlError) {
+        print("  cannot be written")
+    }
+}
+
+// The document is the first level, the array the second, its table the third.
+show("a table of the array", "x = 1\n[[a]]\n[a.b]\ny = 2\n", 2)
+show("an item of the array", "x = 1\n[[a]]\n[[a]]\n[[a.b]]\n", 2)
+show("a key of the array", "[[a]]\ny = 1\n[a]\nz = 1\n", 2)
+show("deep enough", "[[a]]\ny = 1\n[a.b]\nz = 1\n", 4)
+show("a table below the second level of arrays", "[[a]]\ny = 1\n[[a.b]]\n[a.b.c]\n[[a]]\ny = 2\n", 4)
+
+// The default limit, reached by the array of a header with 127 parts.
+var path = "a"
+for (var i = 0; i < 126; i++) { path += ".a" }
+const deep = toml.parseReport("[[" + path + "]]\n[" + path + ".b]\n")
+for (fault in deep.diagnostics) { print("${fault.line}:${fault.column} ${fault.message}") }
+
+try {
+    print(toml.parse("[[a]]\n[a.b]\n", maxDepth: 2).keys())
+} catch (e: TomlError) {
+    print(match (e) { TomlError.At { problem, line, column, message } => "thrown ${line}:${column} ${message}" })
+}

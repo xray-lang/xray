@@ -634,14 +634,16 @@ fn _appendTable(src: Slice<u8>, parser: Parser, keys: Array<string>, at: Mark) t
     var array = existing ?? -1
     if (existing == null) {
         array = _addNode(src, parser, _emptyArray(), parser.nodes[parent].depth + 1, false)
-        _addChild(parser, parent, key, array)
     }
     const row = parser.nodes[array]
     if (!_isArray(row.seed) || row.closed) {
         throw _errorAt(src, at, Problem.TableConflict, "Key '${key}' is not an array of tables")
     }
+    // The table may nest too deep. The array gets its name once it holds the
+    // table, as a later header asks a named array for its newest one.
     const child = _addNode(src, parser, _emptyTable(), row.depth + 1, false)
     _addItem(parser, array, child)
+    if (existing == null) { _addChild(parser, parent, key, array) }
     return child
 }
 
