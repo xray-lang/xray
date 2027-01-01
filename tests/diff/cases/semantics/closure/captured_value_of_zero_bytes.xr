@@ -1,0 +1,35 @@
+// A captured value of eight bytes can be all zeros.
+struct Ticket { id: i64 }
+struct Weight { kilos: f64 }
+class Box {
+    v: i64
+    init(v: i64) { this.v = v }
+}
+
+fn ticket(id: i64) -> fn() -> i64 {
+    const kept = Ticket{id: id}
+    return () => kept.id
+}
+fn weight(kilos: f64) -> fn() -> f64 {
+    const kept = Weight{kilos: kilos}
+    return () => kept.kilos
+}
+fn missing(box: Box?) -> fn() -> bool {
+    const kept = box
+    return () => kept == null
+}
+fn last_turn() -> i64 {
+    var last: fn() -> i64 = () => 5
+    var sum = 0
+    for (i in 0..3) {
+        sum = sum * 10 + last()
+        const now = Ticket{id: i}
+        last = () => now.id
+    }
+    return sum
+}
+
+print(ticket(0)(), ticket(7)())
+print(weight(0.0)(), weight(2.5)())
+print(missing(null)(), missing(Box(0))())
+print(last_turn())

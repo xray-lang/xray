@@ -160,9 +160,6 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             RbcFunctionCall checked;
             XrtManagedStatus status=rbc_value_function_target(module,stack,&binding,capture.type+1,&checked);
             if (status!=XRT_MANAGED_OK) return status;
-        } else if (home->size==sizeof(XrtManagedHeader *)) {
-            const XrtManagedHeader *header=NULL; memcpy(&header,bytes,sizeof(header));
-            if (!header) return XRT_MANAGED_ARGUMENT;
         }
         /* The caller keeps the environment, or its frame, through the return. */
         child->formals[p]=(RbcFormal){.bytes=(uint8_t *)bytes};

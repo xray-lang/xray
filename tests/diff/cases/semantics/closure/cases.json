@@ -50,6 +50,9 @@
   "captured_text_map_and_scalar_variables": {
     "stdout": "helloX! 7 true\nhelloX!0,1,2,\nnow empty 5\n3 11 true\n2 51\none! 2\ntrue z 3.0 251 true tu 3.0\nb b,a true\nt 2\n6 3\n"
   },
+  "captured_value_of_zero_bytes": {
+    "stdout": "0 7\n0.0 2.5\ntrue false\n501\n"
+  },
   "captured_variable_is_lent_on": {
     "stdout": "{\"first\": 9, \"over\": 3, \"deep\": 2}\n{\"new\": 3, \"deep\": 1}\n{\"put\": 3, \"over\": 3, \"deep\": 2}\n{\"over\": 2, \"deep\": 1}\n[\"a\", \"over1\", \"deep2\", \"over3\"]\ntodo\n22\n410\n"
   },
