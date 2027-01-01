@@ -17,7 +17,7 @@ if(ENABLE_TLS AND UNIX AND NOT ENABLE_MSAN AND NOT CMAKE_CROSSCOMPILING)
             OUTPUT_VARIABLE _openssl_output)
         if(NOT XRAY_STATIC_OPENSSL AND DEFINED OPENSSL_USE_STATIC_LIBS)
             message(FATAL_ERROR "No static OpenSSL 3 that links without other libraries; "
-                "OPENSSL_ROOT_DIR names the folder of one\n${_openssl_output}")
+                "scripts/build_openssl.py builds one for OPENSSL_ROOT_DIR\n${_openssl_output}")
         endif()
         set(OPENSSL_USE_STATIC_LIBS "${XRAY_STATIC_OPENSSL}")
         # A build directory may remember the shared libraries of an earlier search.

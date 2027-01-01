@@ -436,6 +436,8 @@ jobs:
       matrix:
         include:
           - os: windows-2022
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
           - os: ${{ inputs.intel_macos_products && 'macos-15-intel' || 'macos-latest' }}
           - os: ${{ inputs.intel_macos_products && 'macos-15-intel' || 'macos-latest' }}
             suffix: '-tsan'
@@ -464,11 +466,11 @@ jobs:
           & "$provider/bootstrap-vcpkg.bat" -disableMetrics
           & "$provider/vcpkg.exe" install openssl:x64-windows-static "--vcpkg-root=$provider"
           "OPENSSL_ROOT_DIR=$provider/installed/x64-windows-static" >> $env:GITHUB_ENV
-      - name: Select macOS OpenSSL
-        if: runner.os == 'macOS'
+      - name: Build static OpenSSL
+        if: runner.os != 'Windows'
         run: |
-          brew list --versions openssl@3 || brew install openssl@3
-          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          python scripts/build_openssl.py "$RUNNER_TEMP/openssl"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
       - name: Build static TLS products
         shell: python
         run: |
@@ -487,6 +489,9 @@ jobs:
         run: >-
           ctest --test-dir build --output-on-failure --no-tests=error
           -R "^(native_tls_client|native_listener_publication|network_peers|test_lir_net_tls_checked)$" --output-junit "${{ github.workspace }}/build/static-tls.xml"
+      - name: Check the trust of the system against a public server
+        if: matrix.suffix == ''
+        run: python scripts/check_package_tls.py build/${{ runner.os == 'Windows' && 'xray.exe' || 'xray' }}
       - name: Verify connections that move between tasks
         run: >-
           python -X utf8 tests/programs/run_programs.py --binary build/${{ runner.os == 'Windows' && 'xray.exe' || 'xray' }}

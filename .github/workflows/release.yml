@@ -56,9 +56,15 @@ jobs:
       if: runner.os == 'Linux'
       run: sudo apt-get update -qq && sudo apt-get install -y -qq clang
 
-    - name: Install release dependencies (macOS)
-      if: runner.os == 'macOS'
-      run: brew install openssl@3
+    # A package contains its TLS, so every platform links a static OpenSSL of
+    # the same version.
+    - name: Build static OpenSSL (Unix)
+      if: runner.os != 'Windows'
+      env:
+        MACOSX_DEPLOYMENT_TARGET: '15.0'
+      run: |
+        python3 scripts/build_openssl.py "$RUNNER_TEMP/openssl"
+        echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
 
     - name: Install pinned Zig
       uses: mlugg/setup-zig@v2
@@ -73,6 +79,20 @@ jobs:
       with:
         arch: x64
 
+    - name: Build static OpenSSL (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $provider = Join-Path $env:RUNNER_TEMP 'xray-tls-vcpkg'
+        git init --quiet $provider
+        git -C $provider fetch --quiet --depth=1 https://github.com/microsoft/vcpkg.git 2e873fa0a7685804126a8de40866dc8643f5a4aa
+        git -C $provider checkout --quiet --detach FETCH_HEAD
+        & "$provider/bootstrap-vcpkg.bat" -disableMetrics
+        & "$provider/vcpkg.exe" install openssl:x64-windows-static "--vcpkg-root=$provider"
+        "OPENSSL_ROOT_DIR=$provider/installed/x64-windows-static" >> $env:GITHUB_ENV
+
     - name: Configure (Unix)
       if: runner.os != 'Windows'
       run: |
@@ -80,7 +100,6 @@ jobs:
         if [ "$RUNNER_OS" = macOS ]; then
           extra+=(
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"
-            "-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)"
             "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-fatal_warnings"
           )
         fi
@@ -89,6 +108,8 @@ jobs:
           -DCMAKE_C_COMPILER=clang \
           -DXRAY_BUNDLE_ZIG=OFF \
           -DXRAY_SOURCE_TREE_STDLIB=OFF \
+          -DOPENSSL_USE_STATIC_LIBS=ON \
+          "-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" \
           "${extra[@]}"
 
     - name: Configure (Windows)
@@ -96,7 +117,9 @@ jobs:
       shell: pwsh
       run: |
         cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-          -DXRAY_BUNDLE_ZIG=OFF -DXRAY_SOURCE_TREE_STDLIB=OFF
+          -DXRAY_BUNDLE_ZIG=OFF -DXRAY_SOURCE_TREE_STDLIB=OFF `
+          -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_MSVC_STATIC_RT=ON `
+          "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
 
     # Ninja is single-config: build type comes from configure, binaries land in
     # build/ on every platform.
@@ -170,27 +193,6 @@ jobs:
           throw 'xray.exe was not produced by the release build'
         }
         Copy-Item (Join-Path (Split-Path $buildExe) '*.dll') dist\bin\ -ErrorAction SilentlyContinue
-
-        $searchDirs = @()
-        if ($env:OPENSSL_ROOT_DIR) {
-          $searchDirs += Join-Path $env:OPENSSL_ROOT_DIR 'bin'
-        }
-        $searchDirs += @(
-          'C:\Program Files\OpenSSL\bin',
-          'C:\Program Files\OpenSSL-Win64\bin',
-          'C:\Program Files\FireDaemon OpenSSL 4\bin'
-        )
-        $searchDirs += ($env:PATH -split ';')
-        foreach ($pattern in @('libssl*.dll', 'libcrypto*.dll')) {
-          $dll = $searchDirs |
-            Where-Object { $_ -and (Test-Path $_) } |
-            ForEach-Object { Get-ChildItem -Path $_ -Filter $pattern -File -ErrorAction SilentlyContinue } |
-            Select-Object -First 1
-          if ($dll) {
-            Copy-Item $dll.FullName dist\bin\ -Force
-            Write-Host "Copied $($dll.Name)"
-          }
-        }
         cmake "-DCMAKE_INSTALL_PREFIX=$((Resolve-Path dist).Path)" `
           -P build\generated\install\GeneratePayloadManifest.cmake
 
@@ -226,6 +228,9 @@ jobs:
           --payload dist\share\xray\install\payload-manifest.json `
           --tag "$env:XRAY_RELEASE_TAG"
         if ($LASTEXITCODE -ne 0) { throw 'release identity verification failed' }
+
+    - name: Check the TLS of the package
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/check_package_tls.py ${{ runner.os == 'Windows' && 'dist/bin/xray.exe' || 'dist/bin/xray' }}
 
     # This is deliberately run from outside the checkout with all SDK path
     # overrides removed. It proves the release tree, not the development tree,
