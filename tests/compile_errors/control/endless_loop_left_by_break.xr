@@ -1,0 +1,9 @@
+// A `break` leaves the loop, so the function goes on behind it and needs a value.
+fn firstAbove(n: i64) -> i64 {
+    var i = n
+    while (true) {
+        i += 1
+        if (i > 10) { break }
+    }
+}
+print(firstAbove(1))

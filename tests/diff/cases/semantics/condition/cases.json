@@ -2,6 +2,9 @@
   "bool_nullable_explicit": {
     "stdout": "yes\nnull-flag\ncoalesced-false\n"
   },
+  "endless_loops": {
+    "stdout": "11 11 3 7\n5 10 2 1 3\nturn 1\nturn 2\n2\ntrue true false\ntrue\ncancelled cancelled\n2\n"
+  },
   "nullable_presence": {
     "stdout": "absent\nempty-but-present\nzero-but-present\nabsent4\n"
   },

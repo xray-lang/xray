@@ -330,9 +330,10 @@ static void c_values_declarations(LirC *c) {
         return;
     }
     /* Borrowed literals never touch the Frame, so a function may declare
-     * one that this code never enters or projects. */
+     * one that this code never enters or projects. One that never returns
+     * enters its Frame and does not leave it. */
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
-        "    (void)xrl_payload;\n");
+        "    (void)xrl_root; (void)xrl_payload;\n");
     c_format(c, "    (void)&xrl_frame_%" PRIu32 ";\n", c->function.id);
     if (c->binding_forwarding)
         c_text(c, "    XrtManagedFrameLocations xrl_frame_locations = {0};\n");

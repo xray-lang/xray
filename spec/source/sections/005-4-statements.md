@@ -95,6 +95,24 @@ while (i < 10) {
 
 无 `do-while` 形式。
 
+**只能用 `break` 离开的循环。** 条件是 `true` 的 `while` 和不写条件的 `for` 只有 `break` 能离开。循环里没有指向它的 `break` 时，执行不会到达循环之后，所以有返回值的函数可以以这样的循环结尾，不必再写一个用不到的 `return`。
+
+<!-- xr-source:example stmt-endless-loop -->
+```xray @id=stmt-endless-loop @run
+fn firstPowerAbove(limit: i64) -> i64 {
+    var n = 1
+    while (true) {
+        if (n > limit) { return n }
+        n *= 2
+    }
+}
+print(firstPowerAbove(100))
+```
+```output
+128
+```
+<!-- /xr-source -->
+
 ### 4.4 `for`（C 风格）与 `for-in`
 
 #### C 风格 `for`
@@ -610,6 +628,24 @@ while (i < 10) {
 <!-- /xr-source -->
 
 There is no `do-while` form.
+
+**Loops that only `break` leaves.** Only `break` leaves a `while` whose condition is `true` or a `for` without a condition. When no `break` in it names the loop, nothing behind the loop runs. A function with a result may therefore end with such a loop and needs no `return` that is never used.
+
+<!-- xr-source:example stmt-endless-loop -->
+```xray @id=stmt-endless-loop @run
+fn firstPowerAbove(limit: i64) -> i64 {
+    var n = 1
+    while (true) {
+        if (n > limit) { return n }
+        n *= 2
+    }
+}
+print(firstPowerAbove(100))
+```
+```output
+128
+```
+<!-- /xr-source -->
 
 ### 4.4 `for` (C-style) and `for-in`
 

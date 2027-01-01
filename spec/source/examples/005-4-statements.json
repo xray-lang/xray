@@ -146,5 +146,10 @@
     "fence": "xray @run",
     "code": "fn classify(n: i64) -> string {\n    if (n < 0) { return \"negative\" }\n    return match (n) {\n        0 => \"zero\",\n        1..=9 => \"small\",\n        _ => \"large\",\n    }\n}\n\nfn main() {\n    for (i in [-1, 0, 5, 100]) {\n        print(classify(i))\n    }\n}\n\nmain()",
     "output": "negative\nzero\nsmall\nlarge\n"
+  },
+  "stmt-endless-loop": {
+    "fence": "xray @id=stmt-endless-loop @run",
+    "code": "fn firstPowerAbove(limit: i64) -> i64 {\n    var n = 1\n    while (true) {\n        if (n > limit) { return n }\n        n *= 2\n    }\n}\nprint(firstPowerAbove(100))",
+    "output": "128\n"
   }
 }

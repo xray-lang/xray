@@ -1561,7 +1561,7 @@ static bool lower_test_timer(const Lower *c, const XrXirFunction *test) {
         case XR_XIR_CONST_INT: case XR_XIR_CONST_BOOL: case XR_XIR_PRINT:
         case XR_XIR_CLEANUP_ENTER: case XR_XIR_CLEANUP_EXIT:
         case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND:
-        case XR_XIR_BRANCH: case XR_XIR_JUMP: case XR_XIR_RETURN: break;
+        case XR_XIR_BRANCH: case XR_XIR_JUMP: case XR_XIR_RETURN: case XR_XIR_MATCH_FAIL: break;
         case XR_XIR_CALL:
             if (!lower_sleep_call(c->source, op)) return false;
             timer = true;

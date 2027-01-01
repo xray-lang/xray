@@ -1,0 +1,100 @@
+// Only `break` leaves a loop without a condition or with the condition `true`.
+// A function may end with such a loop.
+enum Step { Value { value: i64 }, Again, Last }
+enum Bad { Early }
+
+fn plain(n: i64) -> i64 {
+    var i = n
+    while (true) { i += 1; if (i > 10) { return i } }
+}
+fn counted(n: i64) -> i64 {
+    for (var i = n;; i += 1) { if (i > 10) { return i } }
+}
+fn arms(first: Step) -> i64 {
+    var step = first
+    while (true) {
+        match (step) {
+            Step.Value { value } => { return value },
+            Step.Again => { step = Step.Value{ value: 3 } },
+            Step.Last => { return 7 },
+        }
+    }
+}
+fn outer(n: i64) -> i64 {
+    var i = n
+    again: while (true) {
+        while (true) { i += 1; if (i < 5) { continue again }; return i }
+    }
+}
+fn leaves(n: i64) -> i64 {
+    out: while (true) {
+        while (true) { if (n > 0) { break out }; return 1 }
+    }
+    return 2
+}
+fn early(i: i64) throws(Bad) -> i64 { if (i < 3) { throw Bad.Early }; return i }
+fn retries() -> i64 {
+    var i = 0
+    while (true) { try { return early(i) } catch (e) { i += 1 } }
+}
+fn cleans() -> i64 {
+    var i = 0
+    while (true) { defer { print("turn", i) }; i += 1; if (i == 2) { return i } }
+}
+
+print(plain(1), counted(1), arms(Step.Again), arms(Step.Last))
+print(outer(1), outer(9), leaves(1), leaves(0), retries())
+print(cleans())
+
+// What such a function holds stays open while it runs: a channel, a variable
+// that a closure changes, a task of a scope.
+fn apply(f: fn()) { f() }
+fn holds(started: Sender<bool>, out: move Sender<i64>) {
+    const mine = out
+    var turns = 0
+    apply(() => { turns += 1 })
+    _ = started.send(true)
+    while (true) { apply(() => { turns += 1 }); Task.yieldNow() }
+}
+fn tells(started: Sender<bool>, value: bool) { _ = started.send(value) }
+fn serves(started: Sender<bool>) -> i64 {
+    const kept = ["a"]
+    scope {
+        go tells(started, len(kept) == 1)
+        while (true) { Task.yieldNow() }
+    }
+}
+fn held() {
+    const (started, running) = Channel<bool>(2)
+    const (out, values) = Channel<i64>(1)
+    const task = go holds(started, move out)
+    const other = go serves(started)
+    print(running.recvOr(false), running.recvOr(false), values.isClosed())
+    task.cancel()
+    other.cancel()
+    _ = task.awaitResult()
+    _ = other.awaitResult()
+    print(values.isClosed())
+}
+held()
+
+// A function that is never called may loop without an end and without a wait.
+fn spins(n: i64) -> i64 {
+    var t = [1, 2]
+    apply(() => { t.push(n) })
+    while (true) { }
+}
+fn cleansForever(n: i64) -> i64 { defer { while (true) { } }; return n }
+if (len("a") == 2) { print(spins(1), cleansForever(1)) }
+
+// A task whose function never returns has a result type all the same.
+struct Point { label: string }
+fn text() -> string { while (true) { Task.yieldNow() } }
+fn point() -> Point { while (true) { Task.yieldNow() } }
+fn stop<T: Sendable>(task: Task<T, Never>) -> string {
+    task.cancel()
+    return match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "finished" }
+}
+print(stop(go text()), stop(go point()))
+const closure = fn(n: i64) -> i64 { while (true) { return n + 1 } }
+print(closure(1))

@@ -1770,8 +1770,10 @@ static XrLirValueLayoutStatus lir_value_homes(const XrLirValueHomesRequest *requ
     for (size_t n = 0; n < b.edges.count; ++n) {
         edges[n].direct_header_move = lir_home_direct_header_edge(&b, &edges[n]);
     }
+    /* A function that never returns may hold no value of its result type. Its
+     * callers still read that type here. */
     bool typed = b.homes->event_count || b.homes->unmodeled || b.homes->frame.payload_size ||
-        b.homes->bindings || b.homes->call_count;
+        b.homes->bindings || b.homes->call_count || b.homes->result_type;
     for (size_t v = 1; !typed && v <= b.homes->value_count; ++v) typed = b.homes->values[v].type != 0;
     if (typed) *output = b.homes;
     else xr_lir_value_homes_destroy(b.homes);

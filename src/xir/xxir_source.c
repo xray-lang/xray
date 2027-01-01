@@ -3129,13 +3129,18 @@ static bool source_loop_exit_failure(SourceContext *ctx, SourceNode *node, bool 
     return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, source_is(node, XR_HIR_NODE_BREAK) ?
         "E0304: there is no loop around this `break`" : "E0305: there is no loop around this `continue`");
 }
+/* Only `break` leaves a loop without a condition and a loop over `true`. */
+static bool source_loop_is_endless(const SourceNode *condition) {
+    return !condition || (source_is(condition, XR_HIR_NODE_BOOL) && condition->row.data);
+}
 static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condition_node, SourceNode *loop_body, SourceNode *step) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceBranchEnd *otherwise = NULL;
-    if (condition_node) {
+    const bool endless = source_loop_is_endless(condition_node);
+    if (!endless) {
         const SourceFullExpression enclosing=body->expression;
         if (!source_full_expression(ctx,condition_node,enclosing,true) ||
             !source_condition(ctx,node,condition_node,XR_XIR_TYPED_BOOLEAN_LOOP,&otherwise) ||
@@ -3160,7 +3165,16 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     uint32_t exit = body->block_count;
     if (!begin_block(ctx)) return false;
     source_branch_arrive(ctx, otherwise, exit);
-    return patch_exits(ctx, loop.breaks, exit);
+    if (loop.breaks || !endless || body->cleanup_depth) return patch_exits(ctx, loop.breaks, exit);
+    /* No run takes this way out. It is there for the analyses that start at the
+     * ends of a function, such as the one that places the releases, so it leaves
+     * every scope before it ends. */
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={body->block_count}},
+            NULL)) return false;
+    body->recipes[body->count - 1].lexical_scope = UINT32_MAX;
+    return begin_block(ctx) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MATCH_FAIL,.type=XR_XIR_UNIT}, NULL) &&
+        (ctx->returned = true);
 }
 static bool source_for(SourceContext *ctx, SourceNode *node) {
     SourceForStmtForm loop = source_for_stmt_form(ctx, node);
