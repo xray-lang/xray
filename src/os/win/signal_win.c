@@ -139,3 +139,8 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal) {
     if (signal != 2) return XR_OS_IO_UNSUPPORTED;
     ExitProcess((UINT)STATUS_CONTROL_C_EXIT);
 }
+
+XR_FUNC void xr_proc_self_abort_after(int code, unsigned seconds) {
+    (void)code;
+    (void)seconds;
+}

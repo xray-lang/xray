@@ -232,8 +232,8 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         xrt_mem_move(window[1].array, window[2].array, xr_rbc_signed(window[3].bits), (uint32_t)window[4].bits);
         return true;
     case 1102:
-        if (window[2].bits > locations) return false;
-        window[0].array = xrt_net_resolve(wait, (const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
+        if (window[3].bits > locations) return false;
+        window[0].array = xrt_net_resolve(wait, (const XrtStringBacking *)window[1].string, xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
     case 1103:
         if (window[4].bits > locations) return false;

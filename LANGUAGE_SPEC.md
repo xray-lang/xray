@@ -8880,6 +8880,8 @@ TCP waiting operations use the coroutine-friendly netpoll path. `setReadDeadline
 
 `shutdownRead(conn)`, `shutdownWrite(conn)`, and `shutdown(conn)` expose TCP half-close semantics. Generic proxy and relay code should prefer `copyBidirectional(a, b)`, which half-closes the opposite write side after one-way EOF and returns byte counts for both directions.
 
+The time limit of `dial` and `sendTo` includes the lookup of the host name; when it passes, they throw `NetError.Timeout`. A task that looks a name up is suspended and observes cancellation at once. At most 64 lookups run at the same time, and further ones queue.
+
 TLS clients use the single `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))` entry point. `TlsClientContext` supplies custom trust, client identity, and STARTTLS policy. `TlsServerContext` accepts an ALPN list in server-preference order, while `negotiatedProtocol(conn)` returns the selected protocol or `null`. ALPN configures negotiation only; HTTP/2, WebSocket, and other protocol modules own acceptance of the selected value. TLS read/write/copy share the same deadline, diagnostic error, and typed-handle lifecycle semantics as plain TCP.
 
 The WebSocket handshake ends at the first `CRLFCRLF`. The 16 KiB header limit includes this delimiter. Both `ws.connect` and `ws.serve` preserve any bytes read beyond it for `WsConn.recv`. These bytes may contain part of a frame, a complete frame or several frames. Masking, frame format and message size checks still apply.
@@ -9181,6 +9183,7 @@ none
 - **Cooperative**: switches happen only at suspension points and nothing is preempted; a loop without a suspension point keeps its thread and does not observe cancellation (§10.1, §10.4).
 - **Yielding**: the runtime may yield at any suspension point, including Channel, I/O and timer operations that could complete immediately; a task that performs many such operations in a row is temporarily set aside for other tasks.
 - **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Threads opened for blocking calls have a limit: at the limit other tasks queue, and when they keep finding no thread the program ends with `E0704` and lists the blocking calls in flight. When the call returns, the task continues on the original thread. Freestanding targets do not provide this guarantee.
+- **Refused threads**: a system may limit the threads of a process, a user or a container. When a thread cannot be started, the runtime keeps trying, and the threads it has run the ordinary tasks, so ordinary tasks that do not block still finish. A `go(pinned)` task, a wait for the network and a name lookup need a thread of their own to go on and wait until it starts; when the program makes no progress for that reason for some time, it ends with `E0708` and lists the work that waits for a thread and the blocking calls in flight. An embedded runtime does not end the process of its host and only keeps trying.
 - **Long computations**: with several workers, when a computation that does not yield holds a worker for a long time while other tasks wait, the runtime may run those tasks on an extra thread. This only relieves the wait: the computation itself still does not yield or observe cancellation, and programs must not rely on this behavior.
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
 - **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught. On freestanding targets the target manifest gives the stack.
@@ -10809,6 +10812,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | the result of a send is not used, so a message that was not sent would vanish silently |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | a send target of `select` has no `closed` arm |
+| `E0708` | `XR_ERR_CORO_THREAD_REFUSED` | the system keeps refusing a thread that the program cannot go on without |
 
 ### 18.5 Syntax Guidance
 

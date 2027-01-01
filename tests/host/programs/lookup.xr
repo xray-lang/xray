@@ -1,0 +1,4 @@
+// The system answers a lookup only to a thread that waits for it.
+import net
+
+print(len(net.lookup("localhost")) > 0)

@@ -973,7 +973,7 @@ static const XrNativeEntry native_entries[] = {
     {.symbol="xrt_mem_page_free", .module="stdlib-module-v1:module=3:mem:path=10:mem/mem.xr", .name="__pageFree",
         .flags=XR_NATIVE_ENTRY_UNIMPLEMENTED, .result=XR_NATIVE_VALUE_BOOL, .parameter_count=2, .parameters={XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_MUT_PTR, XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_net_resolve", .module="stdlib-module-v1:module=3:net:path=10:net/net.xr", .name="__resolveAll",
-        .flags=XR_NATIVE_ENTRY_SUSPENDS, .result=XR_NATIVE_VALUE_STRINGS, .parameter_count=1, .parameters={XR_NATIVE_VALUE_STRING}},
+        .flags=XR_NATIVE_ENTRY_SUSPENDS, .result=XR_NATIVE_VALUE_STRINGS, .nullable=true, .parameter_count=2, .parameters={XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_net_connect", .module="stdlib-module-v1:module=3:net:path=10:net/net.xr", .name="__connectFd",
         .flags=XR_NATIVE_ENTRY_SUSPENDS, .result=XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_NET_CONN_STORAGE, .parameter_count=3, .parameters={XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_net_listen", .module="stdlib-module-v1:module=3:net:path=10:net/net.xr", .name="__listenFd",

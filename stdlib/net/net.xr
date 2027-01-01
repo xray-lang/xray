@@ -103,8 +103,9 @@ export class NetListener implements Sendable {
 }
 
 // The addresses of a host in the order of the system, none when it is unknown.
+// Null when the deadline came first, where 0 is no deadline.
 @native("xrt_net_resolve", suspends)
-fn __resolveAll(host: string) -> Array<string>
+fn __resolveAll(host: string, deadline: i64) -> Array<string>?
 
 // Opening. A refused open answers null and has no socket to keep a reason. A
 // connect answers a connection, which has a socket only when its last code is
@@ -278,7 +279,15 @@ fn _orderResolvedAddresses(raw: move Array<string>) -> Array<string> {
 }
 
 fn _resolveAddresses(host: string) -> Array<string> {
-    return _orderResolvedAddresses(__resolveAll(host))
+    return _orderResolvedAddresses(__resolveAll(host, 0)!)
+}
+
+// As above, under the deadline of an operation that first needs the address.
+fn _resolveInTime(host: string, deadline: i64) throws(NetError) -> Array<string> {
+    const found = __resolveAll(host, deadline)
+    if (found == null) { throw NetError.Timeout }
+    if (len(found) == 0) { throw NetError.Dns }
+    return _orderResolvedAddresses(move found)
 }
 
 export fn lookup(hostname: string) -> Array<IpAddress> {
@@ -300,8 +309,7 @@ export fn resolve(hostname: string) -> IpAddress? {
 // deadline. The last per-address failure code decides the thrown error so a
 // refused loopback dial surfaces Refused, not a generic Io.
 fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn {
-    var addrs = _resolveAddresses(host)
-    if (len(addrs) == 0) { throw NetError.Dns }
+    var addrs = _resolveInTime(host, deadline)
     var lastCode = _CODE_IO
     for (var i = 0; i < len(addrs); i++) {
         var remaining = deadline - time.monotonic()
@@ -677,9 +685,9 @@ fn _deadlineFromTimeout(timeoutMs: i64) -> i64 {
 export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
                  timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) -> i64 {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
-    var addrs = _resolveAddresses(host)
-    if (len(addrs) == 0) { throw NetError.Dns }
-    return handle._sendTo(data, addrs[0], port, _deadlineFromTimeout(timeoutMs))
+    const deadline = _deadlineFromTimeout(timeoutMs)
+    const addrs = _resolveInTime(host, deadline)
+    return handle._sendTo(data, addrs[0], port, deadline)
 }
 
 // Receive one datagram into the caller buffer. A negative timeout waits

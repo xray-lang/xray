@@ -78,6 +78,7 @@ static void main_host_yield(XrtScheduler *s) {
     XrtRunner *self = &s->core->entry;
     if (self->proc) (void)sched_give_proc(s, self);
     if (xrt_sched_timer_pending(s)) sched_wakep(s);
+    if (XR_UNLIKELY(atomic_load_explicit(&s->core->unwatched, memory_order_relaxed))) sched_hold(s, self);
 }
 
 XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop) {

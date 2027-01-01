@@ -31,7 +31,7 @@ typedef struct XrtConnectRequest {
 
 typedef struct XrtConnectService {
     XrtScheduler *scheduler;
-    xr_thread_t worker;
+    XrtServiceThread worker;
     XrtConnectRequest *first, *last;
 #ifdef XR_OS_WINDOWS
     HANDLE port;
@@ -930,15 +930,12 @@ static XrtManagedStatus connect_service_get(XrtScheduler *s, XrtConnectService *
         service->interrupt[0] = service->interrupt[1] = -1;
         if (!xr_os_connect_interrupt_open(service->interrupt)) status = XRT_MANAGED_OOM;
 #endif
-        if (status == XRT_MANAGED_OK) {
-            sched_leave_solo(s->core);
-            if (!xr_thread_create(&service->worker, connect_worker, service)) status = XRT_MANAGED_OOM;
-        }
         if (status != XRT_MANAGED_OK) {
             connect_service_drop(s->billing, service);
             return status;
         }
         s->core->connect = service;
+        xrt_sched_service_start(s, &service->worker, connect_worker, service, "outgoing connections", false);
     }
     *output = s->core->connect;
     return XRT_MANAGED_OK;
@@ -954,7 +951,7 @@ static void connect_service_close(XrtSchedCore *core) {
 static void connect_service_join(XrtScheduler *s) {
     XrtConnectService *service = s->core->connect;
     if (!service) return;
-    XR_CHECK(xr_thread_join(service->worker, NULL) == 0, "retire connect before its execution");
+    xrt_sched_service_join(s, &service->worker);
     s->core->connect = NULL;
     connect_service_drop(s->billing, service);
 }

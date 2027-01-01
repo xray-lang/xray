@@ -53,14 +53,20 @@ class Child:
             time.sleep(0.002)
 
     def finish(self, data: bytes | None = None) -> tuple[int, str, str]:
-        stdout, stderr = self.process.communicate(data, timeout=max(1, self.deadline - time.monotonic()))
+        """How the program ended. One that hangs shows its stacks, and then the check kills it."""
+        try:
+            stdout, stderr = self.process.communicate(data, timeout=max(1, self.deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as expired:
+            proc.report_hang(self.process, self.process.args, expired.timeout)
+            raise TimeoutError(f"the program still runs after {expired.timeout:.0f} s") from None
         return self.process.returncode, (stdout or b"").decode("utf-8"), (stderr or b"").decode("utf-8")
 
 
 class Guest:
     def __init__(self, backend: str, source: Path, command: Sequence, environment: Mapping[str, str], folder: Path,
-                 xray: Path):
+                 xray: Path, faults: Path | None = None):
         self.backend, self.source, self.command, self.xray = backend, source, tuple(command), xray
+        self.faults = faults
         self.environment, self.folder = dict(environment, NO_COLOR="1", XRAY_BACKTRACE="0"), folder
 
     def directory(self) -> Path:

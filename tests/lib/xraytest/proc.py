@@ -192,7 +192,7 @@ def _thread_stacks(pid: int, timeout: float) -> bytes:
     return _linux_thread_states(pid) + stacks
 
 
-def _report_hang(proc: "subprocess.Popen", argv: Sequence, timeout: float) -> None:
+def report_hang(proc: "subprocess.Popen", argv: Sequence, timeout: float) -> None:
     """Print where the threads of a timed-out command are, before it is killed.
 
     A hang often leaves no output, and the stacks are gone with the process.
@@ -298,7 +298,7 @@ def run(
         out, err = proc.communicate(input=stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        _report_hang(proc, argv, timeout)
+        report_hang(proc, argv, timeout)
         with terminate_tree(proc) as cleanup_timeout:
             out, err = proc.communicate(timeout=cleanup_timeout)
 
@@ -355,7 +355,7 @@ def run_passthrough(
     try:
         return proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _report_hang(proc, argv, timeout)
+        report_hang(proc, argv, timeout)
         with terminate_tree(proc) as cleanup_timeout:
             proc.wait(timeout=cleanup_timeout)
         return 124

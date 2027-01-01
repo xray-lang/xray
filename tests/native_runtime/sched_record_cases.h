@@ -4,16 +4,24 @@
  * Licensed under the MIT License
  *
  * sched_record_cases.h - Wakeups across reuse of a task record, and threads
- * that cannot start or that end beside the main thread
+ * that start late or that end beside the main thread
  */
 #ifndef XRAY_TESTS_SCHED_RECORD_CASES_H
 #define XRAY_TESTS_SCHED_RECORD_CASES_H
 
-/* The scheduler links this in place of the host's thread start. */
-XR_FUNC bool xr_test_thread_create_ex(xr_thread_t *, xr_thread_fn, void *, size_t);
-static atomic_bool deny_threads;
-bool xr_thread_create_ex(xr_thread_t *thread, xr_thread_fn run, void *context, size_t stack) {
-    return !atomic_load(&deny_threads) && xr_test_thread_create_ex(thread, run, context, stack);
+#include <limits.h>
+
+/* The scheduler links this in place of the host's thread start. It counts the
+ * starts and refuses the next refuse_threads of them, or all if that is
+ * UINT_MAX. */
+XR_FUNC int xr_test_thread_start(xr_thread_t *, xr_thread_fn, void *, size_t);
+extern atomic_uint refuse_threads, thread_starts;
+atomic_uint refuse_threads, thread_starts;
+int xr_thread_start(xr_thread_t *thread, xr_thread_fn run, void *context, size_t stack) {
+    atomic_fetch_add(&thread_starts, 1u);
+    unsigned left = atomic_load(&refuse_threads);
+    while (left && left != UINT_MAX && !atomic_compare_exchange_weak(&refuse_threads, &left, left - 1u)) {}
+    return left ? 11 : xr_test_thread_start(thread, run, context, stack);
 }
 
 static void run_ready_tasks(XrtScheduler *s) {
@@ -57,26 +65,25 @@ static XrtTaskResult thread_body(const int64_t *arguments, uint32_t count) {
     return (XrtTaskResult){.value=count};
 }
 
-/* A thread started from a pinned thread is launched by the monitor, after
- * the spawn returned; the joiner is then the only one to tell. */
-static XrtTaskResult thread_without_host_thread(const int64_t *arguments, uint32_t count) {
+/* A thread started from a pinned thread is launched by the monitor, after the
+ * spawn returned. The joiner waits until the system no longer refuses it. */
+static XrtTaskResult thread_that_starts_late(const int64_t *arguments, uint32_t count) {
     (void)arguments; (void)count;
-    atomic_store(&deny_threads, true);
+    atomic_store(&refuse_threads, 3u);
     XrtTaskHandle inner = xrt_native_task_spawn_status(thread_body, NULL, 0,
         1u | XRT_TASK_SITE_PINNED | XRT_TASK_SITE_THREAD, NULL, 0);
     CHECK(inner);
     (void)xrt_native_thread_join(inner, 1);
-    CHECK(false);
-    return (XrtTaskResult){0};
+    CHECK(!atomic_load(&refuse_threads));
+    return (XrtTaskResult){.value=5};
 }
 
-static void join_thread_that_cannot_start(void *context) {
+static void join_thread_that_starts_late(void *context) {
     (void)context;
-    XrtTaskHandle outer = xrt_native_task_spawn_status(thread_without_host_thread, NULL, 0,
+    XrtTaskHandle outer = xrt_native_task_spawn_status(thread_that_starts_late, NULL, 0,
         1u | XRT_TASK_SITE_PINNED | XRT_TASK_SITE_THREAD, NULL, 0);
     CHECK(outer);
-    (void)xrt_native_thread_join(outer, 1);
-    CHECK(false);
+    CHECK(xrt_native_thread_join(outer, 1).value == 5);
 }
 
 typedef struct SharedResultCase {

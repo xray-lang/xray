@@ -10,7 +10,8 @@
 #include <stddef.h>
 
 enum { XR_OS_RESOLVE_FAMILY_LIMIT = 8, XR_OS_RESOLVE_MAX = 2 * XR_OS_RESOLVE_FAMILY_LIMIT,
-    XR_OS_RESOLVE_ADDRESS_TEXT = 65 }; /* Enough for Winsock's INET6_ADDRSTRLEN. */
+    XR_OS_RESOLVE_ADDRESS_TEXT = 65, /* Enough for Winsock's INET6_ADDRSTRLEN. */
+    XR_OS_RESOLVE_NAME = 1025 }; /* NI_MAXHOST. A name that does not fit with its terminator has no address. */
 
 typedef struct XrOsResolveRows {
     char text[XR_OS_RESOLVE_MAX][XR_OS_RESOLVE_ADDRESS_TEXT];

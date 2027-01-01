@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_sched_monitor.inc.c - Foreign calls, the monitor and the exhaustion report
+ * xnative_sched_monitor.inc.c - Foreign calls, the monitor and the reports that end a program
  */
 
 /* Under the scheduler lock. The runner and the monitor may both notice
@@ -17,6 +17,44 @@ static bool sched_retake_call(XrtSchedCore *m, XrtRunner *runner, uint32_t *call
     sched_release_proc(m, runner->proc);
     ++m->calls_out;
     return true;
+}
+
+/* A runner other than SELF that is not in a foreign call: when it has nothing
+ * to run it does the work of a monitor that cannot start. The entry of a
+ * program with a foreign main loop sleeps there, and a pinned thread starts
+ * no other. */
+static bool sched_other_looks(const XrtSchedCore *m, const XrtRunner *self) {
+    for (const XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
+        if (w == self || w->pinned || (w == &m->entry && m->host)) continue;
+        if (!(atomic_load_explicit(&w->calls, memory_order_acquire) & 1u)) return true;
+    }
+    return false;
+}
+
+/* Under the lock: something waits that only another thread can bring on once
+ * this one blocks. */
+static bool sched_left_behind(XrtScheduler *s, const XrtRunner *self) {
+    XrtSchedCore *m = s->core;
+    if (sched_service_needed(m)) return true;
+    return m->loaned && (m->external_waits || m->pinned_starting || xrt_sched_timer_pending(s) ||
+        (self->proc && !queue_empty(&self->proc->queue)) || sched_ordinary_queued(s));
+}
+
+/* Under the outermost hold: this thread is about to block, in a call that may
+ * wait for a peer or in a foreign main loop, the system refuses the monitor
+ * and every other runner blocks already. Nobody would be left to run what
+ * becomes ready, which may be the peer. So it does the work of the monitor
+ * until a thread starts. Two threads that come here at once see each other's
+ * open call. */
+static void sched_hold(XrtScheduler *s, XrtRunner *self) {
+    XrtSchedCore *m = s->core;
+    ++m->calls_held;
+    while (!m->monitor_started && sched_claimable(s) && !atomic_load_explicit(&m->closing, memory_order_relaxed) &&
+        !sched_other_looks(m, self) && sched_left_behind(s, self)) {
+        sched_stand_in(s);
+        if (!m->monitor_started) sched_wait(m, &m->returning, SCHED_RETRY_NS);
+    }
+    --m->calls_held;
 }
 
 /* A foreign call keeps its thread and its task. The monitor gives the
@@ -47,7 +85,8 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     bool eager = call->policy != XRT_BLOCKING_MAY;
     /* A call that may block with nothing else to run needs no monitor yet;
      * an eager one needs it for whatever comes to wait during the call. */
-    if (XR_UNLIKELY(!m->monitor_started) && m->loaned && (eager || !queue_empty(&self->proc->queue) ||
+    const bool watched = atomic_load_explicit(&m->monitor_started, memory_order_relaxed);
+    if (XR_UNLIKELY(!watched) && m->loaned && (eager || !queue_empty(&self->proc->queue) ||
             sched_work_visible(s) || xrt_sched_timer_pending(s))) {
         xrt_core_lock(m);
         sched_ensure_monitor(s);
@@ -84,6 +123,11 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         sched_wake_monitor(m, SCHED_MONITOR_DEEP);
     else if (queued)
         sched_wakep(s);
+    if (XR_UNLIKELY(atomic_load_explicit(&m->unwatched, memory_order_relaxed)) && call->policy == XRT_BLOCKING_PEER) {
+        xrt_core_lock(m);
+        sched_hold(s, self);
+        xrt_core_unlock(m);
+    }
 }
 
 XR_FUNC void xrt_blocking_leave(void *context) {
@@ -155,16 +199,34 @@ static void count_waiting(XrtScheduler *s, XrtTask *task, void *context) {
         task != atomic_load_explicit(&s->root_task, memory_order_relaxed);
 }
 
-/* Copies the calls in flight and the waiting tasks under the lock, then
- * writes without it: a full stderr pipe must not hold the monitor, which
- * keeps the exit deadline. */
+/* The services that cannot go on, of which each row names what waits for it,
+ * and the pinned tasks that got no thread. */
+static void sched_report_owed(const XrtBlockingReportRow *services, size_t count, unsigned pinned) {
+    for (size_t at = 0; at < count; ++at) {
+        (void)xrt_io_write(2, "  ", 2);
+        (void)xrt_io_write(2, services[at].operation, strlen(services[at].operation));
+        (void)xrt_io_write(2, " need a thread\n", 15);
+    }
+    if (!pinned) return;
+    char message[64];
+    int length = snprintf(message, sizeof(message), "  %u pinned tasks need their own thread\n", pinned);
+    if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2, message, (size_t)length);
+}
+
+/* Copies what the program waits for under the lock, then writes without it. */
 static void *sched_reporter(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    size_t capacity = m->started + m->pinned_threads;
-    XrtBlockingReportRow *rows = xr_malloc(capacity * sizeof(*rows));
+    size_t capacity = m->started + m->pinned_threads, services = 0;
+    for (const XrtServiceThread *t = m->services_owed; t && !t->spare; t = t->next) ++services;
+    XrtBlockingReportRow *rows = xr_malloc((capacity + services) * sizeof(*rows));
     if (!rows) xr_proc_self_abort(EXIT_FAILURE);
+    services = 0;
+    for (const XrtServiceThread *t = m->services_owed; t && !t->spare; t = t->next)
+        rows[capacity + services++] = (XrtBlockingReportRow){.operation=t->purpose};
+    unsigned pinned = 0;
+    for (const XrtRunner *w = m->pinned_starting; w; w = w->next) ++pinned;
     const XrtSourceMap *map = m->loaned ? &m->loan.map : NULL;
     size_t used = 0;
     for (XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
@@ -177,9 +239,16 @@ static void *sched_reporter(void *context) {
     size_t waiting = 0;
     live_each(s, count_waiting, &waiting);
     unsigned limit = sched_limit(s);
+    unsigned threads = m->started + m->pinned_threads - pinned + m->service_threads + (m->monitor_started ? 1u : 0u);
+    const bool refused = m->ending_refused;
+    char reason[40] = "out of memory";
+    if (m->refused_error) (void)snprintf(reason, sizeof(reason), "system error %d", m->refused_error);
     xrt_core_unlock(m);
     char message[224];
-    int length = snprintf(message, sizeof(message),
+    int length = refused ? snprintf(message, sizeof(message),
+        "[Fatal] E%04d: the system refuses to start another thread (%s, %u threads running, "
+        "%zu blocked, %zu tasks waiting)\n",
+        XR_ERR_CORO_THREAD_REFUSED, reason, threads, used, waiting) : snprintf(message, sizeof(message),
         "[Fatal] E%04d: blocking call thread limit exhausted (%zu blocked, %zu tasks waiting, limit %u)\n",
         XR_ERR_CORO_BLOCKING_EXHAUSTED, used, waiting, limit);
     if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2, message, (size_t)length);
@@ -190,18 +259,27 @@ static void *sched_reporter(void *context) {
         sched_report_group(rows + first, end - first);
         first = end;
     }
+    if (refused) sched_report_owed(rows + capacity, services, pinned);
     xr_proc_self_abort(EXIT_FAILURE);
 }
 
-/* Under the lock: every returning call now stops, a reporter writes the
- * calls in flight, and the process ends by the deadline whatever happens to
- * the report. No embedding entry point selects this policy. */
-static XR_NORET void sched_exhausted(XrtScheduler *s) {
+/* Under the lock: every returning call now stops, a reporter writes what the
+ * program waits for, and the process ends by the deadline whatever happens to
+ * the report: a full stderr pipe blocks its writer. So the writer is a thread
+ * of its own, or this one under an alarm when the system refuses that thread.
+ * No embedding entry point selects this policy. */
+static XR_NORET void sched_end_process(XrtScheduler *s, bool refused) {
     XrtSchedCore *m = s->core;
+    while (atomic_load_explicit(&m->terminating, memory_order_relaxed)) sched_wait(m, &m->report, 0);
+    m->ending_refused = refused;
     atomic_store_explicit(&m->terminating, true, memory_order_seq_cst);
     uint64_t started = xr_time_monotonic_ns();
     xr_thread_t reporter;
-    if (xr_thread_create(&reporter, sched_reporter, s)) {
+    if (!xr_thread_create(&reporter, sched_reporter, s)) {
+        xr_proc_self_abort_after(EXIT_FAILURE, SCHED_REPORT_NS / 1000000000u);
+        xrt_core_unlock(m);
+        (void)sched_reporter(s);
+    } else {
         for (;;) {
             uint64_t now = xr_time_monotonic_ns();
             if (now < started || now - started >= SCHED_REPORT_NS) break;
@@ -248,7 +326,7 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand, bool long_work) {
         return SCHED_MONITOR_MIN_NS;
     }
     if (!s->owns_process) return 0;
-    if (elapsed >= limits.exhausted_ns) sched_exhausted(s);
+    if (elapsed >= limits.exhausted_ns) sched_end_process(s, false);
     return limits.exhausted_ns - elapsed;
 }
 
@@ -425,6 +503,62 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
     return calling;
 }
 
+/* Under the lock: a processor is free for ordinary work that waits, and no
+ * limit of the execution keeps a thread from it. */
+static bool sched_work_unmanned(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    unsigned claimed = atomic_load_explicit(&m->wanted, memory_order_relaxed) + m->spare_wakes + m->parking;
+    return m->free_procs && atomic_load_explicit(&m->free_count, memory_order_relaxed) > claimed &&
+        sched_can_start_worker(s) && sched_ordinary_queued(s);
+}
+
+/* Under the lock: a thread runs code of the program outside a foreign call,
+ * or one did since the last look. A thread that only looks for work does not
+ * count, since several may take turns with that. */
+static bool sched_progressed(XrtSchedCore *m) {
+    uint64_t mark = 0;
+    bool running = false;
+    for (const XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
+        uint32_t calls = atomic_load_explicit(&w->calls, memory_order_acquire) & ~SCHED_CALL_RETAKEN;
+        uint32_t steps = atomic_load_explicit(&w->steps, memory_order_relaxed);
+        mark += (uint64_t)calls + steps;
+        running = running || ((steps & 1u) && !(calls & 1u));
+    }
+    bool moved = running || mark != m->stuck_mark;
+    m->stuck_mark = mark;
+    return moved;
+}
+
+/* Under the lock, while the system refuses threads or some are owed: makes
+ * the next attempt for ordinary work when it is due, and ends an execution
+ * that cannot go on. The entry needs no thread to run ordinary work, so that
+ * only waits while the entry is in a foreign call or in a main loop of the
+ * host. Attempts that fail for the exhaustion delay without any progress end
+ * the process, if the execution owns it. They are counted, since a machine
+ * that stands still makes none. Returns how soon to look again, or 0. */
+static uint64_t sched_monitor_refusals(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    const bool held = m->calls_held && !m->monitor_started;
+    if (XR_LIKELY(!m->refused_ns && !m->services_owed && !m->pinned_starting && !held)) return 0;
+    if (!sched_claimable(s) || atomic_load_explicit(&m->closing, memory_order_relaxed)) return 0;
+    /* Nobody sleeps until the next deadline on a processor without a thread. */
+    if (xrt_sched_timer_pending(s)) (void)xrt_sched_timer_run(s);
+    if (sched_work_unmanned(s)) (void)sched_start_proc(s);
+    const bool entry_away = (atomic_load_explicit(&m->entry.calls, memory_order_acquire) & 1u) || m->host;
+    const bool unmanned = m->refused_ns && sched_work_unmanned(s);
+    if (!held && !sched_service_needed(m) && !m->pinned_starting && !(unmanned && entry_away)) {
+        m->stuck = false;
+        return unmanned || m->services_owed ? SCHED_RETRY_NS : 0;
+    }
+    if (sched_progressed(m) || !m->stuck) {
+        m->stuck = true;
+        m->stuck_refusals = m->refusals;
+    } else if (s->owns_process &&
+        (m->refusals - m->stuck_refusals) * SCHED_RETRY_NS >= sched_limits(s->blocking_limits).exhausted_ns)
+        sched_end_process(s, true);
+    return SCHED_RETRY_NS;
+}
+
 /* Under the lock, with nothing for the monitor to watch: no running thread
  * holds a processor and none wants one back. It parks without a timeout
  * until a runner leaves idle or takes a processor; that runner, not any
@@ -490,33 +624,61 @@ static void sched_monitor_host(XrtScheduler *s) {
     sched_kick_entry(m);
 }
 
+/* Under the lock: one look at everything that the monitor is there for. HINT
+ * is how soon to look again, or 0, and OPEN whether a foreign call is in
+ * flight. Returns whether such a call is wanted back. */
+static bool sched_monitor_round(XrtScheduler *s, uint64_t *hint, bool *open) {
+    XrtSchedCore *m = s->core;
+    atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
+    if (sched_monitor_owed(m)) sched_monitor_owing(s);
+    if (s->cpu_limit && m->proc_count >= 2) sched_monitor_quota(s);
+    if (m->loan.host_control) sched_monitor_host(s);
+    /* An eager call that opens after this sample missed it sets
+     * SCHED_MONITOR_CALLS itself, which the sleep of the monitor keeps. */
+    atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_seq_cst);
+    atomic_thread_fence(memory_order_seq_cst);
+    bool hot = sched_monitor_tick(s, hint, open);
+    uint64_t retry = sched_monitor_refusals(s);
+    if (retry && (!*hint || retry < *hint)) *hint = retry;
+    if (m->cancel_reported) {
+        struct XrtCancelWatch reports[SCHED_CANCEL_WATCH];
+        unsigned count = m->cancel_reported;
+        memcpy(reports, m->cancel_reports, count * sizeof(reports[0]));
+        m->cancel_reported = 0;
+        xrt_core_unlock(m);
+        sched_report_cancels(s, reports, count);
+        xrt_core_lock(m);
+        /* The sample is old now. */
+        *hint = SCHED_MONITOR_MIN_NS;
+    }
+    return hot;
+}
+
+/* Under the outermost hold, on a thread that waits: does the work of a
+ * monitor that the system refuses, once in SCHED_RETRY_NS whichever thread
+ * comes. */
+static void sched_stand_in(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    if (XR_LIKELY(!atomic_load_explicit(&m->unwatched, memory_order_relaxed)) || runner_on_pinned(s)) return;
+    uint64_t now = xr_time_monotonic_ns(), hint = 0;
+    if (now - m->stood_in_ns < SCHED_RETRY_NS) return;
+    m->stood_in_ns = now;
+    bool open = false;
+    (void)sched_monitor_round(s, &hint, &open);
+    if (!m->monitor_refused && !m->services_owed && !m->pinned_starting)
+        atomic_store_explicit(&m->unwatched, false, memory_order_relaxed);
+}
+
 static void *sched_monitor(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     const bool hosted = m->loan.host_control != NULL;
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
-        atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
-        if (sched_monitor_owed(m)) sched_monitor_pinned(s);
-        if (s->cpu_limit && m->proc_count >= 2) sched_monitor_quota(s);
-        if (hosted) sched_monitor_host(s);
-        /* An eager call that opens after this sample missed it sets
-         * SCHED_MONITOR_CALLS itself, which the sleep below keeps. */
-        atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_seq_cst);
-        atomic_thread_fence(memory_order_seq_cst);
         uint64_t hint = 0;
         bool open = false;
-        bool hot = sched_monitor_tick(s, &hint, &open);
-        if (m->cancel_reported) {
-            struct XrtCancelWatch reports[SCHED_CANCEL_WATCH];
-            unsigned count = m->cancel_reported;
-            memcpy(reports, m->cancel_reports, count * sizeof(reports[0]));
-            m->cancel_reported = 0;
-            xrt_core_unlock(m);
-            sched_report_cancels(s, reports, count);
-            xrt_core_lock(m);
-            continue;
-        }
+        bool hot = sched_monitor_round(s, &hint, &open);
+        if (atomic_load_explicit(&m->closing, memory_order_relaxed)) break;
         if (!hot && !hint && !open && !hosted && sched_monitor_park(s)) continue;
         uint64_t sleep = m->monitor_sleep_ns;
         m->monitor_sleep_ns = hot ? SCHED_MONITOR_MIN_NS :

@@ -24,6 +24,7 @@ CHAPTER = ROOT / "spec/source/sections/019-18-error-codes.md"
 # A test cannot reach these without a fault of the host or of the compiler.
 UNREACHABLE = {
     "E0704": "needs a host whose blocking threads are used up; native_sched_task_exit reaches it",
+    "E0708": "needs a system that refuses threads; host_faults reaches it",
 }
 
 

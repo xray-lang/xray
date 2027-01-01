@@ -1,0 +1,16 @@
+// Tasks that only compute. Any one thread can run them all.
+fn spin(seed: i64) -> i64 {
+    var x = seed
+    for (i in 0..50000) { x = (x * 31 + i) % 1000003 }
+    return x
+}
+
+fn run() {
+    var tasks: Array<Task<i64>> = []
+    for (i in 0..64) { tasks.push(go spin(i)) }
+    var same = 0
+    for (i in 0..64) { same += await tasks[i] == spin(i) ? 1 : 0 }
+    print(same)
+}
+
+run()

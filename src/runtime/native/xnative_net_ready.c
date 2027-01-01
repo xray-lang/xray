@@ -29,7 +29,7 @@ struct XrtNetReadiness {
 struct XrtNetPoller {
     XrtScheduler *scheduler;
     XrtBillingOwner *billing;
-    xr_thread_t thread;
+    XrtServiceThread thread;
     xr_mutex_t lock;
     xr_cond_t retired;
     XrtNetReadiness *pending;
@@ -38,6 +38,8 @@ struct XrtNetPoller {
     bool closing;
     bool execution_shared;
 };
+
+static void *ready_worker(void *context);
 
 static void ready_release(void *context) {
     XrtNetReadiness *ready = context;
@@ -67,6 +69,12 @@ static void ready_retire(void *context) {
     XrtNetReadiness *ready = context;
     XrtNetPoller *poller = ready->poller;
     xrt_net_ready_cancel(ready);
+    xr_mutex_lock(&poller->lock);
+    /* The system refused the thread to the end: nobody else delivers. */
+    bool alone = !poller->thread.started && !ready->notified;
+    poller->closing = poller->closing || alone;
+    xr_mutex_unlock(&poller->lock);
+    if (alone) (void)ready_worker(poller);
     xr_mutex_lock(&poller->lock);
     while (!ready->notified) xr_cond_wait(&poller->retired, &poller->lock);
     xr_mutex_unlock(&poller->lock);
@@ -194,7 +202,7 @@ XR_FUNC XrtManagedStatus xrt_net_poller_new(XrtScheduler *scheduler, XrtBillingO
     atomic_init(&poller->live, 0);
     xr_mutex_init(&poller->lock);
     xr_cond_init(&poller->retired);
-    if (!xr_os_net_wake_open(&poller->wake) || !xr_thread_create(&poller->thread, ready_worker, poller)) {
+    if (!xr_os_net_wake_open(&poller->wake)) {
         xr_os_net_wake_close(&poller->wake);
         xr_cond_destroy(&poller->retired);
         xr_mutex_destroy(&poller->lock);
@@ -202,6 +210,9 @@ XR_FUNC XrtManagedStatus xrt_net_poller_new(XrtScheduler *scheduler, XrtBillingO
         xrt_billing_owner_drop(billing);
         return XRT_MANAGED_OOM;
     }
+    xrt_sched_lock(scheduler);
+    xrt_sched_service_start(scheduler, &poller->thread, ready_worker, poller, "socket waits", false);
+    xrt_sched_unlock(scheduler);
     *empty = poller;
     return XRT_MANAGED_OK;
 }
@@ -216,7 +227,7 @@ XR_FUNC void xrt_net_poller_drop(XrtNetPoller **owned) {
     poller->closing = true;
     xr_mutex_unlock(&poller->lock);
     XR_CHECK(xr_os_net_wake_signal(&poller->wake), "the readiness owner is still live at shutdown");
-    XR_CHECK(xr_thread_join(poller->thread, NULL) == 0, "join readiness before dropping its execution");
+    xrt_sched_service_join(poller->scheduler, &poller->thread);
     xr_os_net_wake_close(&poller->wake);
     xr_cond_destroy(&poller->retired);
     xr_mutex_destroy(&poller->lock);

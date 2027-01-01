@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
         REJECT_PROVEN("a TCP read starts with an empty output and a verified socket",
             xrt_tcp_read_begin(NULL, NULL, NULL, NULL));
         REJECT_PROVEN("a TCP write is finished once after it completed", xrt_tcp_write_finish(NULL, NULL));
-        REJECT_PROVEN("a resolve starts from an empty wait into an empty output", xrt_resolve_begin(&idle, NULL, NULL));
+        REJECT_PROVEN("a resolve starts from an empty wait into an empty output", xrt_resolve_begin(&idle, NULL, 0, NULL));
         REJECT_PROVEN("a resolve finishes a wait of its own execution", xrt_resolve_finish(&idle, NULL));
         REJECT_PROVEN("a connect starts from an empty wait into an empty output",
             xrt_connect_begin(&idle, (XrtBoundClass){0}, NULL, 1, 1, NULL));

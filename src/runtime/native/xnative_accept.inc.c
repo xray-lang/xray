@@ -23,7 +23,7 @@ typedef struct XrtAcceptShard {
     struct XrtAcceptShard *next;
     XrtScheduler *scheduler;
     XrOsAcceptPoller poller;
-    xr_thread_t worker;
+    XrtServiceThread worker;
     XrtAcceptRequest *requests[XR_OS_ACCEPT_BATCH];
     size_t count;
     bool closing, finished;
@@ -158,13 +158,8 @@ static XrtManagedStatus accept_shard_get(XrtScheduler *s, XrtAcceptShard **outpu
         xrt_managed_metadata_free(s->billing, shard, sizeof(*shard));
         return XRT_MANAGED_OOM;
     }
-    sched_leave_solo(s->core);
-    if (!xr_thread_create(&shard->worker, accept_worker, shard)) {
-        xr_os_accept_poller_close(&shard->poller);
-        xrt_managed_metadata_free(s->billing, shard, sizeof(*shard));
-        return XRT_MANAGED_OOM;
-    }
     s->core->acceptors = shard;
+    xrt_sched_service_start(s, &shard->worker, accept_worker, shard, "incoming connections", false);
     *output = shard;
     return XRT_MANAGED_OK;
 }
@@ -181,7 +176,7 @@ static void accept_service_close(XrtSchedCore *core) {
 static void accept_join_shards(XrtScheduler *s, XrtAcceptShard *shard) {
     while (shard) {
         XrtAcceptShard *next = shard->next;
-        XR_CHECK(xr_thread_join(shard->worker, NULL) == 0, "retire accept before its execution");
+        xrt_sched_service_join(s, &shard->worker);
         xrt_managed_metadata_free(s->billing, shard, sizeof(*shard));
         shard = next;
     }

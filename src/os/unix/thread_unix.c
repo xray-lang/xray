@@ -60,23 +60,19 @@ extern int __ulock_wake(uint32_t operation, void *address, uint64_t wake_value);
 #endif
 
 bool xr_thread_create(xr_thread_t *t, xr_thread_fn fn, void *arg) {
-    return xr_thread_create_ex(t, fn, arg, XR_THREAD_DEFAULT_STACK_BYTES);
+    return xr_thread_start(t, fn, arg, 0) == 0;
 }
 
-bool xr_thread_create_ex(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {
-    if (stack_size == 0)
-        return pthread_create(t, NULL, fn, arg) == 0;
-
+int xr_thread_start(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {
     pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0)
-        return false;
-    if (pthread_attr_setstacksize(&attr, stack_size) != 0) {
-        pthread_attr_destroy(&attr);
-        return false;
-    }
-    int rc = pthread_create(t, &attr, fn, arg);
+    int rc = pthread_attr_init(&attr);
+    if (rc != 0)
+        return rc;
+    rc = pthread_attr_setstacksize(&attr, stack_size ? stack_size : XR_THREAD_DEFAULT_STACK_BYTES);
+    if (rc == 0)
+        rc = pthread_create(t, &attr, fn, arg);
     pthread_attr_destroy(&attr);
-    return rc == 0;
+    return rc;
 }
 
 int xr_thread_join(xr_thread_t t, void **retval) {

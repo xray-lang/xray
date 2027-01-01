@@ -1,0 +1,26 @@
+// A server and its client: a lookup, a connection, an accept and waits for
+// bytes each depend on a different thread of the runtime.
+import net
+
+fn serve(listener: net.NetListener) -> i64 {
+    const connection = net.accept(listener)
+    if (connection == null) { return -1 }
+    const bytes = net.readBytes(connection, 16)
+    if (bytes == null) { return -2 }
+    net.writeBytes(connection, bytes)
+    net.close(connection)
+    return len(bytes)
+}
+
+fn run() {
+    const listener = try! net.listen(0)
+    const server = go serve(listener)
+    const connection = try! net.dial("localhost", net.port(listener))
+    net.writeBytes(connection, [1 as u8, 2 as u8, 3 as u8])
+    const answer = net.readBytes(connection, 16)
+    print(await server, answer != null)
+    net.close(connection)
+    net.close(listener)
+}
+
+run()

@@ -8829,6 +8829,8 @@ TCP 等待操作使用协程友好的 netpoll 路径。`setReadDeadline(conn, de
 
 `shutdownRead(conn)`、`shutdownWrite(conn)` 和 `shutdown(conn)` 暴露 TCP 半关闭语义。通用 proxy/relay 应优先使用 `copyBidirectional(a, b)`，它会在单向 EOF 后半关闭对端写侧，并返回两个方向的字节统计。
 
+`dial` 和 `sendTo` 的时限从查询域名开始算，超时抛出 `NetError.Timeout`。查询域名的任务挂起等待，取消立即生效；同时进行的查询最多 64 个，其余排队。
+
 TLS 客户端连接统一使用 `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))`；需要自定义 CA、客户端证书或 STARTTLS 时使用 `TlsClientContext`。`TlsServerContext` 接受按服务端优先级排列的 ALPN 列表，`negotiatedProtocol(conn)` 返回双方协商的协议或 `null`。ALPN 只配置协商能力，是否接受选中结果仍由 HTTP/2、WebSocket 等协议模块决定。TLS read/write/copy 与 plain TCP 共享同一套 deadline、错误诊断和 typed handle 生命周期语义。
 
 WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该分隔符。`ws.connect` 和 `ws.serve` 将同一次读取中分隔符之后的字节留给 `WsConn.recv`。这些字节可以是半帧、完整帧或多帧，仍须经过掩码、帧格式和消息大小检查。
@@ -9130,6 +9132,7 @@ none
 - **协作式**：只在挂起点切换，不强制抢占；不含挂起点的循环会一直占用当前线程，也不响应取消（§10.1、§10.4）。
 - **让出**：运行时可以在任何挂起点让出，包括本可立即完成的 Channel、I/O 与计时器操作；一个任务连续执行大量这类操作时，会暂时让给其它任务。
 - **阻塞调用**：在 hosted 目标上，调用会阻塞 OS 线程的外部 C 函数或阻塞式系统调用时，同一线程上排队的其它协程转到别的线程继续运行。阻塞调用本身不是挂起点，期间不响应取消。为阻塞调用另开的线程有上限：达到上限时其它任务排队等待，持续得不到线程时程序以 `E0704` 结束，并列出正在阻塞的调用。调用返回后，任务在原线程上继续运行。freestanding 目标不提供这项保证。
+- **系统拒绝新线程**：系统可能限制进程、用户或容器的线程数。建不起线程时运行时不断重试，普通任务由已有的线程执行，所以没有阻塞的普通任务仍能完成。`go(pinned)` 的任务、网络等待和域名查询要有自己的线程才能继续，它们等到线程建起来为止；程序因此持续没有进展时以 `E0708` 结束，并列出等待线程的工作和正在阻塞的调用。嵌入运行时不结束宿主进程，只继续重试。
 - **长计算**：多个 worker 时，一个不让出的计算长时间占住 worker 而其它任务在等待，运行时可以另开线程运行这些任务。这只缓解等待：长计算本身仍不让出、不响应取消，程序不得依赖这项行为。
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
 - **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不可捕获。freestanding 目标的栈由目标清单给出。
@@ -10590,6 +10593,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | 发送的结果没有被使用，没有送出的消息会无声消失 |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | `select` 的发送目标缺少 `closed` 分支 |
+| `E0708` | `XR_ERR_CORO_THREAD_REFUSED` | 系统一直拒绝新建线程，而程序没有它就不能继续 |
 
 ### 18.5 语法引导
 

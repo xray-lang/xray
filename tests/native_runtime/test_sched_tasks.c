@@ -2303,7 +2303,6 @@ static void scheduler_deaths(const XrtLocationOwner *locations) {
     VM_FATAL(run_embedded(locations,&failure,unobserved_task,NULL), VM_DIV_ZERO);
     VM_FATAL(run_embedded(locations,&failure,detached_during_wait,NULL), VM_DIV_ZERO);
     VM_FATAL(run_embedded(locations,&failure,panic_task,NULL), VM_DIV_ZERO);
-    VM_FATAL(run_embedded(locations,&failure,join_thread_that_cannot_start,NULL), VM_VALUE_FAILURE(8,"task.xr:4:2"));
     VM_FATAL(run_embedded(locations,&failure,observe_failure,NULL),
         "[Uncaught Panic] E0445: done\n    at task.xr:4:2\n");
     VM_FATAL(run_embedded_with(locations,&failure,deny_alloc,NULL,&limited),
@@ -2415,6 +2414,7 @@ int main(int argc,char **argv) {
     CHECK(run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(run_embedded(locations, &failure, late_wakeup_of_reused_record, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(run_embedded(locations, &failure, join_thread_that_starts_late, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(run_embedded(locations, &failure, pinned_result_beside_main, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(run_embedded(locations, &failure, blocking_peer_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(run_embedded(locations, &failure, busy_slot_handoff, &failure) == XRT_EXECUTION_COMPLETED);

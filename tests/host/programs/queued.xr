@@ -1,0 +1,24 @@
+// As many names as the runtime looks up at once get no answer. One more has to
+// wait for its turn, and can be given up meanwhile.
+import { exists, writeFile } from io
+import net
+import path
+import time
+
+fn count(name: string) -> i64 { return len(net.lookup(name)) }
+
+fn run() {
+    var held: Array<Task<i64>> = []
+    for (i in 0..64) { held.push(go count("held-${i}")) }
+    while (!exists(path.Path("waits"))) { time.sleep(1) }
+    var last = go count("held-64")
+    time.sleep(20)
+    last.cancel()
+    match (last.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("ended") }
+    try! writeFile(path.Path("cancelled"), "")
+    var found = 0
+    for (i in 0..64) { if (await held[i] > 0) { found += 1 } }
+    print(found)
+}
+
+run()

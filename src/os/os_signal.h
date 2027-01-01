@@ -51,4 +51,10 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_ignored(int64_t signal, bool *ignored);
  * the process with STATUS_CONTROL_C_EXIT. Returns OK when that action lets
  * the process go on, as an ignored signal does. */
 XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal);
+/* Ends this process with CODE after SECONDS even if this thread is blocked
+ * then, and needs no other thread for that. For a process that only writes
+ * its last report. Windows has no timer that fires without a thread, so
+ * nothing happens there. */
+XR_FUNC void xr_proc_self_abort_after(int code, unsigned seconds);
+
 #endif // XR_OS_SIGNAL_H

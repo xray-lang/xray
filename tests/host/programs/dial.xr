@@ -1,0 +1,12 @@
+// A connection to a listener of this program, by an address that needs no lookup.
+import net
+
+fn run() {
+    const listener = try! net.listen(0)
+    const connection = try! net.dial("127.0.0.1", net.port(listener))
+    net.close(connection)
+    net.close(listener)
+    print("connected")
+}
+
+run()

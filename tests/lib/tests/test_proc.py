@@ -89,7 +89,7 @@ class EnvTimeoutTest(unittest.TestCase):
 
 
 # Looking at the threads of a command first takes as long as the host's debugger does.
-@mock.patch.object(proc, "_report_hang", new=mock.Mock())
+@mock.patch.object(proc, "report_hang", new=mock.Mock())
 class TimeoutTest(unittest.TestCase):
     def test_timeout_kills_child_process_tree(self):
         # The child spawns a grandchild that inherits both capture pipes. The

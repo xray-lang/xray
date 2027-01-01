@@ -68,7 +68,7 @@ XRAY_API int64_t xrt_mem_buffer_length(const struct XrtManagedHeader *storage, u
 XRAY_API void xrt_mem_buffer_resize(const struct XrtManagedHeader *storage, int64_t size, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_mem_buffer_borrow_pointer(struct XrtBoundClass made, const struct XrtManagedHeader *storage, uint32_t source_id);
 XRAY_API void xrt_mem_move(const struct XrtManagedHeader *dst, const struct XrtManagedHeader *src, int64_t count, uint32_t source_id);
-XRAY_API struct XrtManagedHeader *xrt_net_resolve(struct XrtNativeWait *wait, const struct XrtStringBacking *host, uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_net_resolve(struct XrtNativeWait *wait, const struct XrtStringBacking *host, int64_t deadline, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_net_connect(struct XrtNativeWait *wait, struct XrtBoundClass made, const struct XrtStringBacking *address, int64_t port, int64_t deadline, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_net_listen(struct XrtBoundClass made, int64_t port, int64_t backlog, bool forceV4, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_net_udp_bind(struct XrtBoundClass made, int64_t port, const struct XrtStringBacking *address, uint32_t source_id);

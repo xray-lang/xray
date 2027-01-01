@@ -99,6 +99,8 @@ enum { SCHED_STEAL_ROUNDS = 4 };
  * the maximum while queued work finds no thread for that long. */
 enum { SCHED_THREAD_LIMIT = 2048, SCHED_THREAD_MAX_LIMIT = 8192 };
 #define SCHED_STALL_NS UINT64_C(100000000)
+/* While the system refuses threads, one attempt is made in this time. */
+#define SCHED_RETRY_NS UINT64_C(10000000)
 #define SCHED_EXHAUSTED_NS UINT64_C(1000000000)
 /* Enough for the report on a busy machine. Only a pipe that nobody reads needs all of it. */
 #define SCHED_REPORT_NS UINT64_C(3000000000)
@@ -341,7 +343,9 @@ struct XrtSchedCore {
      * workers gave their processor back and are on their way to the pool,
      * where they look for a free one before they wait. */
     unsigned started, streams, calls_out, spares, spare_wakes, parking, limit;
-    bool loaned, failed, monitor_started;
+    bool loaned, failed;
+    /* Under the lock; a call that opens reads it without. */
+    _Atomic(bool) monitor_started;
     /* Pinned runners, under the lock: their threads, which the thread limit
      * does not count; how many have a ready task; those whose thread the
      * monitor still has to start; how many ended and await its join; and
@@ -349,10 +353,29 @@ struct XrtSchedCore {
      * a task are listed apart, so a task record needs no room for one. */
     unsigned pinned_threads, pinned_ready, pinned_ended, starts_owed;
     XrtRunner *pinned_starting, *pinned_live;
+    /* What a system that refuses threads leaves to do, under the lock: the
+     * services without a thread, those with one, and the last refusal, which
+     * is forgotten once a thread starts. Attempts fail without any progress
+     * since stuck_refusals of them, while the runners stood at stuck_mark. */
+    XrtServiceThread *services_owed;
+    unsigned service_threads;
+    uint64_t refused_ns, refusals, stuck_refusals, stuck_mark;
+    /* The system's number, or 0 if memory for the thread ran out first. */
+    int refused_error;
+    bool monitor_refused, stuck, ending_refused;
+    /* Calls that do not begin before a monitor starts. */
+    unsigned calls_held;
+    /* When an idle thread last did the work of a monitor that cannot start. */
+    uint64_t stood_in_ns;
+    /* There is work for a monitor and the system refuses its thread. */
+    _Atomic(bool) unwatched;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
 
 static void sched_kick_entry(XrtSchedCore *);
+static void *sched_monitor(void *context);
+static void sched_monitor_request(XrtSchedCore *);
+static bool runner_on_pinned(const XrtScheduler *);
 
 /* A provider owns a park only until its event is delivered or withdrawn.
  * An entry that sleeps until the execution is still counts the registration.

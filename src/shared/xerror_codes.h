@@ -202,6 +202,9 @@
 #define XR_ERR_CORO_DROPPED_SEND 706
 /* A sending arm of `select` whose channel has no `closed` arm. */
 #define XR_ERR_CORO_SELECT_CLOSED 707
+/* The system refused every attempt to start a thread that the program
+ * cannot go on without. */
+#define XR_ERR_CORO_THREAD_REFUSED 708
 
 /* ---- Removed-syntax errors (E08xx) ---- */
 #define XR_ERR_SYN_RETURN_MULTI_REMOVED 801

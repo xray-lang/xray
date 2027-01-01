@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <unistd.h>
 
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2 && UINT_MAX == UINT32_MAX,
     "signal mailbox publication requires always-lock-free 32-bit integers");
@@ -145,4 +146,21 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_ignored(int64_t signal, bool *ignored) {
 XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal) {
     if (signal != 2 && signal != 15) return XR_OS_IO_BAD_ARGUMENT;
     return raise(signal == 2 ? SIGINT : SIGTERM) == 0 ? XR_OS_IO_OK : signal_unix_error(errno);
+}
+
+static volatile sig_atomic_t alarm_code;
+static void alarm_handler(int signal) {
+    (void)signal;
+    _exit(alarm_code);
+}
+XR_FUNC void xr_proc_self_abort_after(int code, unsigned seconds) {
+    alarm_code = code;
+    struct sigaction action = {.sa_handler = alarm_handler};
+    sigset_t set;
+    /* The process ends either way; without the alarm it may end late. */
+    (void)sigemptyset(&set);
+    (void)sigaddset(&set, SIGALRM);
+    (void)sigaction(SIGALRM, &action, NULL);
+    (void)pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+    (void)alarm(seconds);
 }

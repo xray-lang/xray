@@ -21,8 +21,10 @@ struct XrtStringBacking;
 XR_FUNC XrtManagedStatus xrt_connect_begin(XrtNativeWait *, XrtBoundClass, const struct XrtStringBacking *address,
     int64_t port, int64_t deadline_ms, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_connect_finish(XrtNativeWait *, XrtManagedHeader **empty);
+/* DEADLINE is on the monotonic clock in milliseconds, or 0 for none. Finish
+ * leaves the output empty if it came first. */
 XR_FUNC XrtManagedStatus xrt_resolve_begin(XrtNativeWait *, const struct XrtStringBacking *host,
-    XrtManagedHeader **empty);
+    uint64_t deadline, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_resolve_finish(XrtNativeWait *, XrtManagedHeader **empty);
 /* An unexposed owner is prepared before connect or accept reaches the OS. */
 XR_FUNC int64_t xrt_net_actor_execution(const XrtBillingOwner *);

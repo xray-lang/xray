@@ -39,37 +39,34 @@ static DWORD WINAPI xr_thread_trampoline_(LPVOID p) {
     return 0;
 }
 
-static bool create_with_stack(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {
+/* Every thread gets the 8 MiB the POSIX threads get, not the 1 MiB an
+ * executable's header usually names. */
+#define XR_THREAD_DEFAULT_STACK_BYTES ((size_t)8 * 1024 * 1024)
+
+int xr_thread_start(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {
     struct xr_thread_ctx *ctx = (struct xr_thread_ctx *) xr_malloc(sizeof(*ctx));
     if (!ctx)
-        return false;
+        return ERROR_NOT_ENOUGH_MEMORY;
     ctx->fn = fn;
     ctx->arg = arg;
     ctx->retval = NULL;
 
     /* The size reserves address space; pages are committed as the stack
      * grows into them. */
-    HANDLE h = CreateThread(NULL, stack_size, xr_thread_trampoline_, ctx,
-        stack_size ? STACK_SIZE_PARAM_IS_A_RESERVATION : 0, NULL);
+    HANDLE h = CreateThread(NULL, stack_size ? stack_size : XR_THREAD_DEFAULT_STACK_BYTES,
+        xr_thread_trampoline_, ctx, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (!h) {
+        DWORD error = GetLastError();
         xr_free(ctx);
-        return false;
+        return error ? (int) error : ERROR_NOT_ENOUGH_MEMORY;
     }
     t->handle = h;
     t->ctx = ctx;
-    return true;
+    return 0;
 }
-
-/* Every thread gets the 8 MiB the POSIX threads get, not the 1 MiB an
- * executable's header usually names. */
-#define XR_THREAD_DEFAULT_STACK_BYTES ((size_t)8 * 1024 * 1024)
 
 bool xr_thread_create(xr_thread_t *t, xr_thread_fn fn, void *arg) {
-    return create_with_stack(t, fn, arg, XR_THREAD_DEFAULT_STACK_BYTES);
-}
-
-bool xr_thread_create_ex(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {
-    return create_with_stack(t, fn, arg, stack_size);
+    return xr_thread_start(t, fn, arg, 0) == 0;
 }
 
 XR_FUNC int xr_thread_join(xr_thread_t t, void **retval) {

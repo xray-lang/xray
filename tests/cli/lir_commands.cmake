@@ -9,6 +9,17 @@ xray_script_test(host_programs "lir;vm;native;concurrency" tests/host/run_host.p
     ARGS --binary $<TARGET_FILE:xray> --output ${PROJECT_BINARY_DIR}/host
     TIMEOUT 240 PROCESSORS 2)
 
+# The same on a system that refuses threads or does not answer a name lookup. A library
+# stands in for the system, which a sanitizer does already for the same functions.
+if(NOT WIN32 AND NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN AND NOT ENABLE_MSAN)
+    add_library(hostfault SHARED ${PROJECT_SOURCE_DIR}/tests/host/hostfault.c)
+    target_link_libraries(hostfault PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    xray_script_test(host_faults "lir;vm;native;concurrency" tests/host/run_host.py
+        ARGS --binary $<TARGET_FILE:xray> --output ${PROJECT_BINARY_DIR}/host-faults
+            --faults $<TARGET_FILE:hostfault>
+        TIMEOUT 240 PROCESSORS 4)
+endif()
+
 # crypto.encrypt draws a fresh IV, so its output is opened by an independent
 # AES-256-CBC instead of being compared with a fixed expectation.
 xray_script_test(test_crypto_aead_interop "lir;native;stdlib" tests/cli/run_crypto_aead_interop.py

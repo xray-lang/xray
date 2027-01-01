@@ -1,0 +1,17 @@
+// A name that gets no answer does not hold the next one up.
+import { exists, writeFile } from io
+import net
+import path
+import time
+
+fn count(name: string) -> i64 { return len(net.lookup(name)) }
+
+fn run() {
+    const held = go count("held")
+    while (!exists(path.Path("waits"))) { time.sleep(1) }
+    print(count("localhost") > 0)
+    try! writeFile(path.Path("answered"), "")
+    print(await held > 0)
+}
+
+run()

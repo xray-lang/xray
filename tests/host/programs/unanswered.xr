@@ -1,0 +1,16 @@
+// The program ends although the system still looks up a name that nobody waits for.
+import { exists } from io
+import net
+import path
+import time
+
+fn count(name: string) -> i64 { return len(net.lookup(name)) }
+
+fn run() {
+    var held = go count("held")
+    while (!exists(path.Path("waits"))) { time.sleep(1) }
+    held.cancel()
+    match (held.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("ended") }
+}
+
+run()

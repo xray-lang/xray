@@ -152,6 +152,7 @@ freestanding 目标尚未实现，所以 `E0333` 目前只在写了 `@strict(all
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | 发送的结果没有被使用，没有送出的消息会无声消失 |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | `select` 的发送目标缺少 `closed` 分支 |
+| `E0708` | `XR_ERR_CORO_THREAD_REFUSED` | 系统一直拒绝新建线程，而程序没有它就不能继续 |
 
 ### 18.5 语法引导
 
@@ -313,6 +314,7 @@ There is no freestanding target yet, so `E0333` is reported only for a function 
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
 | `E0706` | `XR_ERR_CORO_DROPPED_SEND` | the result of a send is not used, so a message that was not sent would vanish silently |
 | `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | a send target of `select` has no `closed` arm |
+| `E0708` | `XR_ERR_CORO_THREAD_REFUSED` | the system keeps refusing a thread that the program cannot go on without |
 
 ### 18.5 Syntax Guidance
 

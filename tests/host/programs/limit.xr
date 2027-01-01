@@ -1,0 +1,21 @@
+// The time limit of a connection and of a datagram includes the lookup.
+import { writeFile } from io
+import net
+import path
+
+fn dial() -> bool {
+    try { net.close(net.dial("held", 80, net.DialOptions(100))) }
+    catch (e: net.NetError) { return e == net.NetError.Timeout }
+    return false
+}
+
+fn send() -> bool {
+    const socket = try! net.udpBind(0)
+    defer { net.close(socket) }
+    try { _ = net.sendTo(socket, [1 as u8], "held", 9, 100) }
+    catch (e: net.NetError) { return e == net.NetError.Timeout }
+    return false
+}
+
+print(dial(), send())
+try! writeFile(path.Path("gave_up"), "")

@@ -122,7 +122,7 @@ static void run_case(DWORD wait_failure, unsigned close_failure, bool no_output)
     (void)wait_failure;
     (void)close_failure;
 #endif
-    CHECK(xr_thread_create_ex(&thread, worker_entry, &worker, 0));
+    CHECK(xr_thread_start(&thread, worker_entry, &worker, 0) == 0);
     CHECK(WaitForSingleObject(worker.started, 5000) == WAIT_OBJECT_0);
     CHECK(WaitForSingleObject(thread.handle, 0) == WAIT_TIMEOUT);
     CHECK(handles() == baseline + 3);

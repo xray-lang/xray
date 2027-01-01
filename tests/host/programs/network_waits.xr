@@ -1,0 +1,68 @@
+// Tasks wait for bytes and for names. All are cancelled, and each closes what it
+// holds.
+import { exists, readDir } from io
+import net
+import path
+import time
+
+fn receive(connection: net.NetConn, started: Sender<i64>, ended: Sender<i64>) -> i64 {
+    defer { net.close(connection); _ = ended.trySend(1) }
+    _ = started.trySend(1)
+    return net.readBytes(connection, 1) == null ? 0 : 1
+}
+
+fn find(name: string, started: Sender<i64>, ended: Sender<i64>) -> i64 {
+    defer { _ = ended.trySend(1) }
+    _ = started.trySend(1)
+    return len(net.lookup(name))
+}
+
+fn handles() -> i64 { return len(try! readDir(path.Path("/dev/fd"))) }
+
+// Gives how many tasks ended as cancelled and how many cleaned up.
+fn cancelAll(listener: net.NetListener, readers: i64, names: i64) -> (i64, i64) {
+    const count = readers + names
+    const (started, starts) = Channel<i64>(count)
+    const (ended, ends) = Channel<i64>(count)
+    var peers: Array<net.NetConn> = []
+    var tasks: Array<Task<i64>> = []
+    for (i in 0..readers) {
+        const connection = try! net.dial("127.0.0.1", net.port(listener))
+        peers.push(net.accept(listener)!)
+        tasks.push(go receive(connection, started, ended))
+    }
+    for (i in 0..names) { tasks.push(go find("held-${i}", started, ended)) }
+    for (i in 0..count) { _ = starts.recv() }
+    while (!exists(path.Path("waits"))) { time.sleep(1) }
+    for (i in 0..count) { tasks[i].cancel() }
+    var cancelled = 0
+    for (i in 0..count) {
+        match (tasks[i].awaitResult()) { TaskResult.Cancelled => { cancelled += 1 }, _ => {} }
+    }
+    for (peer in peers) { net.close(peer) }
+    ended.close()
+    var cleaned = 0
+    for (one in ends) { cleaned += one }
+    return (cancelled, cleaned)
+}
+
+// From its first wait on the runtime keeps handles of its own open.
+fn waitOnce(listener: net.NetListener) {
+    const connection = try! net.dial("127.0.0.1", net.port(listener))
+    const peer = net.accept(listener)!
+    _ = net.setReadDeadline(connection, time.monotonic() + 1)
+    assert(net.readBytes(connection, 1) == null)
+    net.close(connection)
+    net.close(peer)
+}
+
+fn run() {
+    const listener = try! net.listen(0)
+    waitOnce(listener)
+    const before = handles()
+    const (cancelled, cleaned) = cancelAll(listener, 50, 50)
+    print(cancelled, cleaned, handles() - before)
+    net.close(listener)
+}
+
+run()

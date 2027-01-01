@@ -88,10 +88,11 @@ typedef void *(*xr_thread_fn)(void *arg);
 // Create and start a thread. Returns true on success.
 XR_FUNC bool xr_thread_create(xr_thread_t *t, xr_thread_fn fn, void *arg);
 
-// Same as xr_thread_create with an explicit stack size in bytes.
-// Pass 0 to use the platform default. Implementations round up to
-// the platform-specific minimum.
-XR_FUNC bool xr_thread_create_ex(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size);
+// Same as xr_thread_create with an explicit stack size in bytes, where 0
+// is the size that xr_thread_create gives. Implementations round up to
+// the platform-specific minimum. Returns zero on success, otherwise the
+// error number of the system.
+XR_FUNC int xr_thread_start(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size);
 
 // Block until `t` exits and reap its resources. If `retval` is
 // non-NULL, the thread's return pointer is written there on success.

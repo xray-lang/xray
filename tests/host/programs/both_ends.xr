@@ -1,0 +1,25 @@
+// Each task blocks its thread until the other one has opened the FIFO too.
+import { File, OpenMode } from io
+import path
+
+fn read() -> i64 {
+    const file = try! File.open(path.Path("data.fifo"))
+    const bytes = try! file.read(1)
+    try! File.close(move file)
+    return bytes[0] as i64
+}
+
+fn write() -> i64 {
+    const file = try! File.open(path.Path("data.fifo"), OpenMode.Truncate)
+    try! file.writeString("A")
+    try! File.close(move file)
+    return 1
+}
+
+fn run() {
+    const first = go read()
+    const second = go write()
+    print(await first + await second)
+}
+
+run()

@@ -75,6 +75,9 @@ struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
     XrtBlockingLimits blocking_limits;
+    /* How long a thread that looks names up waits for the next one before it
+     * ends. Zero selects the default. */
+    uint64_t lookup_idle_ns;
     XrtTimerClock timer_clock;
     /* The slabs of every task record the scheduler made, newest first; they
      * stay until the scheduler is disposed. A finished task's record rests
@@ -423,6 +426,28 @@ typedef struct XrtTaskPark {
  * scheduler lock only for the root or when this thread holds no processor;
  * a caller may hold it, but never a channel queue lock. */
 XR_FUNC bool xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+/* The thread of a service of the runtime, in storage that the service owns.
+ * It may start late: the system can refuse a thread for a while. */
+typedef struct XrtServiceThread {
+    struct XrtServiceThread *next;
+    xr_thread_t thread;
+    xr_thread_fn run;
+    void *context;
+    const char *purpose;
+    bool started, spare;
+} XrtServiceThread;
+/* Under the scheduler lock. PURPOSE, a plural, names what waits for the
+ * thread in the report of a program that gets none. Another thread of the
+ * service does the work of a SPARE one until that starts. */
+XR_FUNC void xrt_sched_service_start(XrtScheduler *s, XrtServiceThread *empty, xr_thread_fn run, void *context,
+    const char *purpose, bool spare);
+/* Outside the lock, once RUN would find the service closed and return. A
+ * service that never got its thread runs it here, to let its requests go. */
+XR_FUNC void xrt_sched_service_join(XrtScheduler *s, XrtServiceThread *service);
+/* The process ends without this thread, which touches nothing of the execution
+ * from now on. */
+XR_FUNC void xrt_sched_service_leave(XrtScheduler *s, const XrtServiceThread *service);
+
 /* A host operation can finish on a thread outside the scheduler. Its stable
  * wait is counted while its result is pending. The host retires that thread
  * before releasing the wait. If execution stops first, retire takes over:

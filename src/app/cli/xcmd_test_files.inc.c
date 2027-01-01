@@ -293,7 +293,7 @@ static bool test_run_parallel(TestJobs *jobs, int count) {
      * closes the queue and joins its workers without executing any file. */
     xr_mutex_lock(&jobs->lock);
     int started = 0;
-    while (started < count && xr_thread_create_ex(&threads[started], test_worker, jobs, TEST_WORKER_STACK_BYTES))
+    while (started < count && !xr_thread_start(&threads[started], test_worker, jobs, TEST_WORKER_STACK_BYTES))
         ++started;
     bool completed = started == count;
     jobs->stop = !completed;

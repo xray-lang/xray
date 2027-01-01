@@ -1,0 +1,9 @@
+// A task that has a thread of its own.
+fn work() -> i64 { return 7 }
+
+fn run() {
+    const task = go(pinned) work()
+    print(await task)
+}
+
+run()
