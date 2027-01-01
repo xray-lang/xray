@@ -112,6 +112,9 @@
   "objects_in_place": {
     "stdout": "10 n0\n11 n1\n12 n2\nleaf0! leaf2! 2\neven0\nnone\neven2\nn0 true\n"
   },
+  "taken_and_not_used": {
+    "stdout": "end of drop\nannounce\nend of announce\nend of early return\ncount 5\nend of late return\ncount 2\ntext!\nend of second\nend of first\nboth 5\nend of kept\ndone\nend of kept back\nannounce\nend of handed on\nsender\nreceiver\ncounter\nend\n"
+  },
   "tasks_and_captures": {
     "stdout": "30\n9 1 9\ngood p3\nlow low\nbig too big: 30\n29\np1\np2\nlow\n1 2\n11 12\n21 22\n3 23 24\n101\n102\n103\n103\n"
   },

@@ -271,9 +271,8 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP && c_carried(c, v)) return;
-    /* A Map, a Set or the handle of a task is one owner, like a Map<string, i64>. */
-    if (v->op == XR_LIR_VALUE_RETAIN && (xr_lir_hash_type(c->request->module, v->type) ||
-            xr_lir_task_handle(c->request->module, v->type))) {
+    /* A Map, a Set or a handle of the runtime is one owner, like a Map<string, i64>. */
+    if (v->op == XR_LIR_VALUE_RETAIN && c_managed_leaf(c, v->type)) {
         c_values_ensure_block(c, source);
         c_collection_retain(c, v, source);
         return;

@@ -1,0 +1,91 @@
+// A function that takes an Iterator and does not use it ends it there.
+fn numbers(name: string) -> Iterator<i64> {
+    defer {
+        print("end of", name)
+    }
+    yield 1
+    yield 2
+}
+
+fn started(name: string) -> Iterator<i64> {
+    const it = numbers(name)
+    it.hasNext()
+    return it
+}
+
+fn drop(it: move Iterator<i64>) {
+}
+
+fn announce(it: move Iterator<i64>) {
+    print("announce")
+}
+
+fn count(it: move Iterator<i64>, n: i64) -> i64 {
+    if (n > 1) {
+        return 5
+    }
+    return n + 1
+}
+
+fn both(a: move Iterator<i64>, b: move Iterator<i64>, text: string) -> i64 {
+    const line = text + "!"
+    print(line)
+    return len(line)
+}
+
+drop(started("drop"))
+announce(started("announce"))
+print("count", count(started("early return"), 2))
+print("count", count(started("late return"), 1))
+print("both", both(started("first"), started("second"), "text"))
+drop(numbers("never started"))
+var kept: Iterator<i64>? = started("kept")
+if (kept != null) {
+    const own = kept!
+    kept = null
+    drop(own)
+}
+print("done")
+
+// The same with an Iterator that is handed on in one branch only, and with the
+// other values that are one counted reference.
+fn sometimes(n: i64, it: move Iterator<i64>) {
+    if (n > 5) {
+        announce(it)
+    }
+}
+
+fn closeSender(to: move Sender<i64>) {
+    print("sender")
+}
+
+fn closeReceiver(from: move Receiver<i64>) {
+    print("receiver")
+}
+
+fn maybeSend(n: i64, to: move Sender<i64>) {
+    if (n > 5) {
+        closeSender(to)
+    }
+}
+
+fn loseCounter(counter: move Atomic<i64>) {
+    print("counter")
+}
+
+fn maybeCount(n: i64, counter: move Atomic<i64>) {
+    if (n > 5) {
+        loseCounter(counter)
+    }
+}
+
+sometimes(1, started("kept back"))
+sometimes(6, started("handed on"))
+const (to, from) = Channel<i64>(1)
+maybeSend(1, to)
+maybeSend(6, to)
+closeReceiver(from)
+const counter = Atomic<i64>(3)
+maybeCount(1, counter)
+maybeCount(6, counter)
+print("end")
