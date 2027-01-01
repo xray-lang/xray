@@ -24,6 +24,7 @@
  *   2 = usage error (bad args, unknown option, missing required param)
  *   3 = feature unavailable (compile-time disabled, unimplemented backend)
  *   4 = internal error (allocation failure, invariant violation)
+ *  13 = nothing was done, the user has to do it by hand
  */
 typedef enum {
     XR_CLI_EXIT_OK = 0,
@@ -31,7 +32,7 @@ typedef enum {
     XR_CLI_EXIT_USAGE = 2,
     XR_CLI_EXIT_UNAVAILABLE = 3,
     XR_CLI_EXIT_INTERNAL = 4,
-    XR_CLI_EXIT_DELEGATE = 13,
+    XR_CLI_EXIT_BY_HAND = 13,
 } XrCliExitCode;
 
 /* Print a CLI error prefixed with the program/command name.

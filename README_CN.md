@@ -39,14 +39,13 @@ Xray 面向脚本、服务和命令行程序，适合需要静态类型、语言
 
 ### 1. 安装 Xray 命令行
 
-macOS 或 Linux：
+把下面这段文字贴给能在你电脑上运行命令的 AI 编程工具：
 
-```bash
-curl -fsSL https://xray-lang.org/install.sh | sh
-xray --version
+```text
+请在这台电脑上安装 Xray 编程语言。先阅读 https://xray-lang.org/install.txt ，按其中适合我系统的步骤执行。装到我的用户文件夹，不要用 sudo。按那里的方法核对下载文件的 SHA-256。最后运行 `xray --version`，告诉我 Xray 装在哪里、怎么更新、怎么卸载。
 ```
 
-安装脚本会根据当前操作系统和处理器架构选择发行包，并把 `xray` 安装到 `~/.xray/bin`。Windows 用户可以从 [GitHub Releases](https://github.com/xray-lang/xray/releases/latest) 下载 `xray-windows-x64.zip`。PATH 配置、升级和 Windows 详细步骤见[安装教程](https://xray-lang.org/docs/getting-started/install)。
+也可以手动安装：从 [GitHub Releases](https://github.com/xray-lang/xray/releases/latest) 下载适合你系统的压缩包，解压到自己的文件夹，再把其中的 `bin` 文件夹加进 PATH。[安装指南](https://xray-lang.org/docs/getting-started/install)给出了 macOS、Linux 和 Windows 上的命令，并说明怎么核对下载的文件、怎么更新和卸载。
 
 ### 2. 安装 VS Code 扩展
 

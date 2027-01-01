@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify tag, source, binary, and payload identities before publication."""
+"""Verify tag, source, binary, and install marker identities before publication."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def load_json(path: Path) -> dict:
     return value
 
 
-def verify(source: Path, binary: Path, payload: Path, tag: str) -> None:
+def verify(source: Path, binary: Path, marker: Path, tag: str) -> None:
     version = cmake_version(source)
     if tag != f"v{version}":
         raise ValueError(f"release tag {tag!r} does not match CMake version {version!r}")
@@ -51,21 +51,21 @@ def verify(source: Path, binary: Path, payload: Path, tag: str) -> None:
         subprocess.check_output([str(binary), "--version", "--json"], text=True,
                                 encoding="utf-8", errors="strict")
     )
-    payload_identity = load_json(payload)
+    marker_identity = load_json(marker)
     expected = {
         "product": "xray-lang",
         "version": version,
         "commit": head,
-        "dirty": False,
     }
     for key, value in expected.items():
         if binary_identity.get(key) != value:
             raise ValueError(f"binary field {key!r} is not {value!r}")
-        if payload_identity.get(key) != value:
-            raise ValueError(f"payload field {key!r} is not {value!r}")
-    for key in ("target", "buildProfile"):
-        if binary_identity.get(key) != payload_identity.get(key):
-            raise ValueError(f"binary/payload mismatch for {key!r}")
+        if marker_identity.get(key) != value:
+            raise ValueError(f"install marker field {key!r} is not {value!r}")
+    if binary_identity.get("dirty") is not False:
+        raise ValueError("the binary was built from a changed checkout")
+    if binary_identity.get("target") != marker_identity.get("target"):
+        raise ValueError("binary and install marker name different targets")
     if binary_identity.get("buildProfile") != "Release":
         raise ValueError("publication requires a Release build identity")
 
@@ -74,11 +74,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--payload", type=Path, required=True)
+    parser.add_argument("--marker", type=Path, required=True)
     parser.add_argument("--tag", required=True)
     args = parser.parse_args()
     try:
-        verify(args.source.resolve(), args.binary.resolve(), args.payload.resolve(), args.tag)
+        verify(args.source.resolve(), args.binary.resolve(), args.marker.resolve(), args.tag)
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         print(f"release identity verification failed: {exc}", file=sys.stderr)
         return 1

@@ -95,23 +95,23 @@ static const XrCliOptionSpec toolchain_options[] = {
 
 static const XrCliOptionSpec info_options[] = {
     {"installation", 0, XR_CLI_VALUE_NONE, false, false, NULL,
-     "Report installed payload identity and ownership paths"},
+     "Report the installed release and its folder"},
     {"json", 'j', XR_CLI_VALUE_NONE, false, false, NULL, "Emit machine-readable JSON"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec self_options[] = {
-    {"json", 'j', XR_CLI_VALUE_NONE, false, false, NULL, "Emit machine-readable delegation"},
+    {"json", 'j', XR_CLI_VALUE_NONE, false, false, NULL, "Emit machine-readable JSON"},
     XR_CLI_OPT_END};
 
 static const XrCliCommandSpec self_subcommands[] = {
-    {"update", "Update through the active installation provider", NULL, empty_options, 0, 0, false,
+    {"update", "Say how to update this installation", NULL, empty_options, 0, 0, false,
      false, NULL, NULL, 0},
-    {"uninstall", "Uninstall through the active installation provider", NULL, empty_options, 0, 0,
+    {"uninstall", "Say how to remove this installation", NULL, empty_options, 0, 0,
      false, false, NULL, NULL, 0},
     {NULL, NULL, NULL, NULL, 0, 0, false, false, NULL, NULL, 0}};
 
 static const XrCliCommandSpec doctor_subcommands[] = {
-    {"installation", "Diagnose active installation ownership", NULL, empty_options, 0, 0, false,
+    {"installation", "Report the installed release and its folder", NULL, empty_options, 0, 0, false,
      false, NULL, NULL, 0},
     {NULL, NULL, NULL, NULL, 0, 0, false, false, NULL, NULL, 0}};
 
@@ -154,7 +154,7 @@ static XrCliCommandSpec cli_commands[] = {
      NULL, 0},
     {"doctor", "Diagnose Xray installation state", NULL, info_options, 0, 1, false, false, NULL,
      doctor_subcommands, 1},
-    {"self", "Update or uninstall through the active provider", NULL, self_options, 0, 1, false,
+    {"self", "Say how to update or remove this installation", NULL, self_options, 0, 1, false,
      false, NULL, self_subcommands, 2},
     {"help", "Show help for a command", NULL, empty_options, 0, 1, false, false, NULL, NULL, 0},
 

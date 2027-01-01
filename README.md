@@ -37,14 +37,13 @@ Xray is designed for scripts, services, and command-line programs that benefit f
 
 ### 1. Install the Xray CLI
 
-On macOS or Linux:
+Paste this text into an AI coding tool that may run commands on your computer:
 
-```bash
-curl -fsSL https://xray-lang.org/install.sh | sh
-xray --version
+```text
+Install the Xray programming language on this computer. First read https://xray-lang.org/install.txt and follow the steps for my system. Install into my home folder and do not use sudo. Check the SHA-256 of the download as described there. At the end run `xray --version` and tell me where Xray is installed, how to update it and how to remove it.
 ```
 
-The installer selects the release archive for the current operating system and architecture and installs `xray` into `~/.xray/bin`. Windows users can download `xray-windows-x64.zip` from [GitHub Releases](https://github.com/xray-lang/xray/releases/latest). See the [installation guide](https://xray-lang.org/docs/getting-started/install) for PATH setup, upgrades, and detailed Windows steps.
+Or install it by hand: download the archive for your system from [GitHub Releases](https://github.com/xray-lang/xray/releases/latest), unpack it into a folder of your own, and add its `bin` folder to your PATH. The [installation guide](https://xray-lang.org/docs/getting-started/install) has the commands for macOS, Linux and Windows, and shows how to check the download, update Xray and remove it.
 
 ### 2. Install the VS Code Extension
 

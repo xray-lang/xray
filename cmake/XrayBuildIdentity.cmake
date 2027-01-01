@@ -25,14 +25,8 @@ function(xray_capture_build_identity source git)
             set(_dirty 1)
         endif()
     endif()
-    if(_dirty)
-        set(_json true)
-    else()
-        set(_json false)
-    endif()
     set(XRAY_GIT_COMMIT "${_commit}" PARENT_SCOPE)
     set(XRAY_GIT_DIRTY "${_dirty}" PARENT_SCOPE)
-    set(XRAY_GIT_DIRTY_JSON "${_json}" PARENT_SCOPE)
 endfunction()
 
 # configure_file preserves output timestamps when the complete bytes match.
@@ -42,8 +36,6 @@ function(xray_render_build_identity source build)
         "${build}/generated/xray_build_identity.h" @ONLY)
     configure_file("${source}/cmake/install-marker.json.in"
         "${build}/generated/install/install-marker.json" @ONLY)
-    configure_file("${source}/cmake/GeneratePayloadManifest.cmake.in"
-        "${build}/generated/install/GeneratePayloadManifest.cmake" @ONLY)
 endfunction()
 
 # Target order is needed even on the first build, before any include deps exist.
@@ -98,7 +90,6 @@ if(CMAKE_SCRIPT_MODE_FILE)
     set(PROJECT_VERSION [==[@PROJECT_VERSION@]==])
     set(XRAY_RELEASE_TARGET [==[@XRAY_RELEASE_TARGET@]==])
     set(XRAY_BUILD_PROFILE [==[@XRAY_BUILD_PROFILE@]==])
-    set(XRAY_TOOLCHAIN_PROTOCOL [==[@XRAY_TOOLCHAIN_PROTOCOL@]==])
     xray_capture_build_identity("${_source}" "${_git}")
     xray_render_build_identity("${_source}" "${_build}")
 endif()

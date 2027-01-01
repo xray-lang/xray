@@ -1,9 +1,9 @@
 /*
- * xcli_installation.c - Installed payload discovery and reporting.
+ * xcli_installation.c - Find the installation of the running compiler and report it.
  *
- * A payload is installed only when the executable lives under <root>/bin and
+ * A release is installed only when the executable lives under <root>/bin and
  * the versioned install marker exists.  PATH position and environment
- * variables are deliberately not treated as ownership evidence.
+ * variables are deliberately no evidence of an installation.
  */
 
 #include "xcli_installation.h"
@@ -71,14 +71,11 @@ XR_FUNC void xr_cli_installation_detect(XrInstallationInfo *info) {
         return;
     }
     if (!join_path(info->marker, sizeof(info->marker), info->root,
-                   "share/xray/install/install-marker.json") ||
-        !join_path(info->payload_manifest, sizeof(info->payload_manifest), info->root,
-                   "share/xray/install/payload-manifest.json")) {
+                   "share/xray/install/install-marker.json")) {
         info->root[0] = '\0';
         return;
     }
     info->installed = installation_is_file(info->marker);
-    info->payload_manifest_present = installation_is_file(info->payload_manifest);
 }
 
 XR_FUNC void xr_cli_print_json_string(FILE *out, const char *value) {
@@ -110,6 +107,12 @@ XR_FUNC void xr_cli_print_json_string(FILE *out, const char *value) {
     fputc('"', out);
 }
 
+XR_FUNC const char *xr_cli_installation_kind(const XrInstallationInfo *info, bool json) {
+    if (info->installed)
+        return json ? "portable" : "unpacked release or installed source build";
+    return json ? "source-or-standalone" : "source build or copied executable";
+}
+
 int xr_cli_print_installation_info(bool json) {
     XrInstallationInfo info;
     xr_cli_installation_detect(&info);
@@ -118,7 +121,7 @@ int xr_cli_print_installation_info(bool json) {
         fputs("{\"schema\":1,\"build\":", stdout);
         xr_cli_print_build_identity_json(stdout, 0);
         fputs(",\"installation\":{\"kind\":", stdout);
-        xr_cli_print_json_string(stdout, info.installed ? "payload" : "source-or-standalone");
+        xr_cli_print_json_string(stdout, xr_cli_installation_kind(&info, true));
         fputs(",\"installed\":", stdout);
         fputs(info.installed ? "true" : "false", stdout);
         fputs(",\"executable\":", stdout);
@@ -136,24 +139,17 @@ int xr_cli_print_installation_info(bool json) {
             xr_cli_print_json_string(stdout, info.marker);
         else
             fputs("null", stdout);
-        fputs(",\"payloadManifest\":", stdout);
-        if (info.payload_manifest_present)
-            xr_cli_print_json_string(stdout, info.payload_manifest);
-        else
-            fputs("null", stdout);
         fputs("}}\n", stdout);
         return 0;
     }
 
     puts("Installation:");
-    printf("  Kind: %s\n", info.installed ? "installed payload" : "source/standalone build");
+    printf("  Kind: %s\n", xr_cli_installation_kind(&info, false));
     if (info.executable_known)
         printf("  Executable: %s\n", info.executable);
     if (info.root[0])
         printf("  Root: %s\n", info.root);
     if (info.installed)
         printf("  Marker: %s\n", info.marker);
-    printf("  Payload manifest: %s\n",
-           info.payload_manifest_present ? info.payload_manifest : "not found");
     return 0;
 }

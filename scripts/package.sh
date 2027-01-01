@@ -66,50 +66,6 @@ mkdir -p "${PACKAGE_DIR}"
 echo "安装到临时目录..."
 cmake --install "${BUILD_DIR}" --prefix "${PACKAGE_DIR}" > /dev/null
 
-# 创建 README
-cat > "${PACKAGE_DIR}/README.md" << EOF
-# Xray ${VERSION}
-
-## 安装
-
-### 自动安装
-\`\`\`bash
-curl -fsSL https://xray-lang.org/install.sh | bash
-\`\`\`
-
-### 手动安装
-\`\`\`bash
-sudo tar -xzf ${PACKAGE_NAME}.tar.gz -C /usr/local/xray --strip-components=1
-\`\`\`
-
-### 配置环境变量
-\`\`\`bash
-export XRAY_HOME="/usr/local/xray"
-export PATH="\$XRAY_HOME/bin:\$PATH"
-\`\`\`
-
-## 编译为可执行文件
-
-\`xray build\` 使用本机的 C 编译器。先检查它是否可用：
-\`\`\`bash
-xray toolchain probe
-xray build app.xr -o myapp
-\`\`\`
-
-## 目录结构
-\`\`\`
-xray/
-├── bin/xray             # 命令行程序
-├── lib/xray/stdlib/     # 标准库
-├── lib/xray/native/     # xray build 链接的运行库和头文件
-└── share/xray/          # 安装标记和文件清单
-\`\`\`
-
-## 文档
-
-https://xray-lang.org/docs
-EOF
-
 # 打包
 echo "创建安装包..."
 cd /tmp

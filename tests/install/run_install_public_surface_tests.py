@@ -85,6 +85,17 @@ def install(
     return run(command, cwd=cwd)
 
 
+def knows_its_folder(xray: Path, prefix: Path, name: str) -> tuple[bool, str, str]:
+    """The compiler finds the marker of its installation, which names the same build."""
+    marker = json.loads((prefix / "share/xray/install/install-marker.json").read_text(encoding="utf-8"))
+    report = run([str(xray), "info", "--installation", "--json"])
+    facts = json.loads(report.stdout) if report.returncode == 0 else {"build": {}, "installation": {}}
+    agreed = all(facts["build"].get(key) == marker[key] for key in ("product", "version", "commit", "target"))
+    found = facts["installation"].get("installed") is True and \
+        Path(facts["installation"]["root"]).resolve() == prefix.resolve()
+    return agreed and found, f"{name} compiler knows its installation", report.stdout
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--project-root", type=Path, required=True)
@@ -114,23 +125,12 @@ def main() -> int:
         gate.record(is_executable(core_xray), "Core installed xray executable")
         gate.record((core / "lib/xray/stdlib/path/path.xr").is_file(), "Core installed stdlib")
         gate.record((core / "share/xray/install/install-marker.json").is_file(), "Core installed marker")
-        gate.record((core / "share/xray/install/payload-manifest.json").is_file(), "Core payload manifest")
         # The core component compiles and runs source. Native output needs the
         # runtime component, and its absence must be a refusal, not a fallback.
         gate.record(not (core / "lib/xray/native").exists(), "Core excludes the native runtime")
         gate.record(not (core / "include").exists(), "Core installs no headers")
 
-        verify = run(
-            [
-                sys.executable,
-                str(root / "scripts/verify_payload_manifest.py"),
-                "--root",
-                str(core),
-                "--binary",
-                str(core_xray),
-            ]
-        )
-        gate.record(verify.returncode == 0, "Core payload manifest and binary identity", verify.stdout)
+        gate.record(*knows_its_folder(core_xray, core, "Core"))
         evaluation = run([str(core_xray), "eval", 'print("runtime-eval-residue")'])
         gate.record(
             evaluation.returncode != 0 and "unknown command" in evaluation.stdout.lower(),
@@ -162,8 +162,7 @@ def main() -> int:
         )
 
         # Exercise relocatable installs with a relative prefix from a directory
-        # other than the source or build tree. The manifest generator must
-        # inventory the same resolved prefix that CMake installs into.
+        # other than the source or build tree.
         full_install = install(build, full, cwd=work)
         gate.record(full_install.returncode == 0, "cmake install", full_install.stdout[-4000:])
         full_xray = full / "bin" / executable_name
@@ -173,8 +172,7 @@ def main() -> int:
             (native_root / f"{static_prefix}xray_native_runtime{static_suffix}", "installed native runtime archive"),
             (native_root / "include/xray_native_runtime.h", "installed native runtime header"),
             (full / "lib/xray/stdlib/path/path.xr", "installed stdlib source"),
-            (full / "share/xray/install/install-marker.json", "installed payload marker"),
-            (full / "share/xray/install/payload-manifest.json", "installed payload manifest"),
+            (full / "share/xray/install/install-marker.json", "installed marker"),
         ]
         for path, name in expected:
             gate.record(path.is_file(), name, f"missing {path}")
@@ -183,21 +181,11 @@ def main() -> int:
         gate.record(sorted(path.name for path in (full / "lib/xray").iterdir()) == ["native", "stdlib"],
                     "installed library tree holds the native runtime and the stdlib only")
 
-        verify = run(
-            [
-                sys.executable,
-                str(root / "scripts/verify_payload_manifest.py"),
-                "--root",
-                str(full),
-                "--binary",
-                str(full_xray),
-            ]
-        )
-        gate.record(verify.returncode == 0, "full payload manifest and binary identity", verify.stdout)
-        payload = json.loads((full / "share/xray/install/payload-manifest.json").read_text(encoding="utf-8"))
-        misplaced = [entry["path"] for entry in payload["files"]
-                     if (entry["component"] == "sdk") != entry["path"].startswith("lib/xray/native/")]
-        gate.record(not misplaced, "payload manifest separates the native runtime from the core", str(misplaced[:5]))
+        gate.record(*knows_its_folder(full_xray, full, "full"))
+        files = {path.relative_to(full).as_posix() for path in full.rglob("*") if path.is_file()}
+        core_files = {path.relative_to(core).as_posix() for path in core.rglob("*") if path.is_file()}
+        misplaced = sorted(name for name in files ^ core_files if not name.startswith("lib/xray/native/"))
+        gate.record(not misplaced, "only the native runtime is missing from the core", str(misplaced[:5]))
         forbidden = list((full / "lib").rglob(f"{static_prefix}xray_core{static_suffix}"))
         gate.record(not forbidden, f"does not install {static_prefix}xray_core{static_suffix}", str(forbidden))
 

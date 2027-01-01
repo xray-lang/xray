@@ -131,8 +131,6 @@ find_package(Git QUIET)
 include("${CMAKE_SOURCE_DIR}/cmake/XrayBuildIdentity.cmake")
 xray_capture_build_identity("${CMAKE_SOURCE_DIR}" "${GIT_EXECUTABLE}")
 
-set(XRAY_TOOLCHAIN_PROTOCOL 1 CACHE STRING "AOT toolchain provider protocol version")
-
 if(APPLE AND CMAKE_OSX_ARCHITECTURES)
     list(LENGTH CMAKE_OSX_ARCHITECTURES _XRAY_OSX_ARCH_COUNT)
     if(NOT _XRAY_OSX_ARCH_COUNT EQUAL 1)
@@ -1519,7 +1517,6 @@ add_custom_target(xray-build-identity-refresh
     BYPRODUCTS
         "${CMAKE_CURRENT_BINARY_DIR}/generated/xray_build_identity.h"
         "${_XRAY_INSTALL_METADATA_DIR}/install-marker.json"
-        "${_XRAY_INSTALL_METADATA_DIR}/GeneratePayloadManifest.cmake"
     VERBATIM
     COMMENT "Refreshing authentic build and installation identity")
 
@@ -1556,11 +1553,6 @@ install(FILES "${_XRAY_INSTALL_METADATA_DIR}/install-marker.json"
     COMPONENT XrayCore
 )
 
-# Run after component payload rules so staged installs record their actual files.
-install(SCRIPT "${_XRAY_INSTALL_METADATA_DIR}/GeneratePayloadManifest.cmake"
-    ALL_COMPONENTS
-)
-
 # ============================================================================
 # Packaging Configuration (CPack)
 # ============================================================================
@@ -1579,11 +1571,8 @@ if(APPLE)
     set(CPACK_GENERATOR "TGZ")
     set(CPACK_SYSTEM_NAME "${XRAY_RELEASE_TARGET}")
 elseif(UNIX)
-    set(CPACK_GENERATOR "TGZ;DEB")
+    set(CPACK_GENERATOR "TGZ")
     set(CPACK_SYSTEM_NAME "${XRAY_RELEASE_TARGET}")
-    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "xingleixu@gmail.com")
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libpthread-stubs0-dev")
-    set(CPACK_DEB_COMPONENT_INSTALL OFF)
 elseif(WIN32)
     set(CPACK_GENERATOR "ZIP")
     set(CPACK_SYSTEM_NAME "${XRAY_RELEASE_TARGET}")

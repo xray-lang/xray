@@ -32,23 +32,20 @@ def main() -> int:
     parser.add_argument("--created", required=True, help="RFC 3339 source commit timestamp")
     args = parser.parse_args()
 
-    manifest_path = args.root / "share/xray/install/payload-manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    files = []
-    for entry in sorted(manifest["files"], key=lambda item: item["path"]):
-        if entry.get("kind") == "symlink":
-            continue
-        files.append({
-            "SPDXID": "SPDXRef-File-" + hashlib.sha256(entry["path"].encode()).hexdigest()[:16],
-            "fileName": "./" + entry["path"],
-            "checksums": [{"algorithm": "SHA256", "checksumValue": entry["sha256"]}],
-        })
-    namespace = f"https://xray-lang.org/spdx/xray-{manifest['version']}-{manifest['commit']}-{manifest['target']}"
+    marker = json.loads((args.root / "share/xray/install/install-marker.json").read_text(encoding="utf-8"))
+    installed = {path.relative_to(args.root).as_posix(): path
+                 for path in args.root.rglob("*") if path.is_file() and not path.is_symlink()}
+    files = [{
+        "SPDXID": "SPDXRef-File-" + hashlib.sha256(name.encode()).hexdigest()[:16],
+        "fileName": "./" + name,
+        "checksums": [{"algorithm": "SHA256", "checksumValue": digest(path)}],
+    } for name, path in sorted(installed.items())]
+    namespace = f"https://xray-lang.org/spdx/xray-{marker['version']}-{marker['commit']}-{marker['target']}"
     sbom = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
-        "name": f"xray-{manifest['version']}-{manifest['target']}",
+        "name": f"xray-{marker['version']}-{marker['target']}",
         "documentNamespace": namespace,
         "creationInfo": {
             "created": args.created,
@@ -57,7 +54,7 @@ def main() -> int:
         "packages": [{
             "name": "xray-lang",
             "SPDXID": "SPDXRef-Package-Xray",
-            "versionInfo": manifest["version"],
+            "versionInfo": marker["version"],
             "downloadLocation": "NOASSERTION",
             "filesAnalyzed": True,
             "licenseConcluded": "MIT",
@@ -71,7 +68,6 @@ def main() -> int:
         ],
     }
     artifact_sha = digest(args.artifact)
-    manifest_sha = digest(manifest_path)
     provenance = {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [{"name": args.artifact.name, "digest": {"sha256": artifact_sha}}],
@@ -89,27 +85,6 @@ def main() -> int:
     )
     append_suffix(args.output_prefix, ".sha256").write_text(
         f"{artifact_sha}  {args.artifact.name}\n", encoding="utf-8"
-    )
-    release_metadata = {
-        "schema": 1,
-        "product": "xray-lang",
-        "version": manifest["version"],
-        "commit": manifest["commit"],
-        "dirty": manifest["dirty"],
-        "target": manifest["target"],
-        "buildProfile": manifest["buildProfile"],
-        "artifact": {
-            "name": args.artifact.name,
-            "size": args.artifact.stat().st_size,
-            "sha256": artifact_sha,
-        },
-        "payloadManifest": {
-            "path": "share/xray/install/payload-manifest.json",
-            "sha256": manifest_sha,
-        },
-    }
-    append_suffix(args.output_prefix, ".release.json").write_text(
-        json.dumps(release_metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return 0
 
