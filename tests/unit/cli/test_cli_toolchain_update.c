@@ -135,7 +135,7 @@ static void shared_state_failures(const char *path) {
         if(family==3)selected=(XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE,UINT64_C(1)<<20,true};
         XrCompileResources *resources=NULL;CHECK(xr_compile_resources_new(&selected,&resources)==XR_COMPILE_RESOURCE_OK);
         XrCompileState *state=NULL;CHECK(xr_compile_state_new(resources,&state)==XR_COMPILE_RESOURCE_OK);
-        XrCliToolchainUpdateRequest request={path,"native","after.exe",NULL,XR_TOOLCHAIN_SELECTOR_MSVC,false};
+        XrCliToolchainUpdateRequest request={path,"native","after.exe",XR_TOOLCHAIN_SELECTOR_MSVC,false};
         XrCliToolchainConfig *snapshot=NULL;XrCliToolchainUpdate *transaction=NULL;
         if(family==4)CHECK(xr_cli_toolchain_config_open(state,path,&snapshot)==XR_CLI_TOOLCHAIN_CONFIG_OK);
         if(family==5)CHECK(xr_cli_toolchain_update_new(state,&request,&transaction)==XR_CLI_TOOLCHAIN_UPDATE_OK);
@@ -186,7 +186,7 @@ static void publication_failure_types(const char *path) {
         XrCompileResources *resources=NULL;XrCompileState *state=NULL;XrCliToolchainUpdate *owner=NULL;
         CHECK(xr_compile_resources_new(&defaults,&resources)==XR_COMPILE_RESOURCE_OK);
         CHECK(xr_compile_state_new(resources,&state)==XR_COMPILE_RESOURCE_OK);
-        XrCliToolchainUpdateRequest request={path,"native","after.exe",NULL,XR_TOOLCHAIN_SELECTOR_MSVC,false};
+        XrCliToolchainUpdateRequest request={path,"native","after.exe",XR_TOOLCHAIN_SELECTOR_MSVC,false};
         CHECK(xr_cli_toolchain_update_new(state,&request,&owner)==XR_CLI_TOOLCHAIN_UPDATE_OK);
         CHECK(!update_publication(owner,failures[i]));
         CHECK(xr_compile_state_status(state)==states[i]);
@@ -212,7 +212,7 @@ static int test_main(int argc,char **argv){
         DWORD baseline=handles();CHECK(!live);calls=0;fail_at=SIZE_MAX;
         XrCompileResources *resources=NULL;CHECK(xr_compile_resources_new(&defaults,&resources)==XR_COMPILE_RESOURCE_OK);
         XrCompileState *state=NULL;CHECK(xr_compile_state_new(resources,&state)==XR_COMPILE_RESOURCE_OK);
-        XrCliToolchainUpdateRequest request={argv[1],"native","retained.exe",NULL,XR_TOOLCHAIN_SELECTOR_MSVC,false};
+        XrCliToolchainUpdateRequest request={argv[1],"native","retained.exe",XR_TOOLCHAIN_SELECTOR_MSVC,false};
         XrCliToolchainUpdate *owner=NULL;CHECK(xr_cli_toolchain_update_new(state,&request,&owner)==XR_CLI_TOOLCHAIN_UPDATE_OK);
         CHECK(xr_cli_toolchain_update_execute(owner)==XR_CLI_TOOLCHAIN_UPDATE_OK);
         XrCompileResourceStats before,after;CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);
@@ -231,7 +231,7 @@ static int test_main(int argc,char **argv){
     }
 #endif
     if(!strcmp(argv[2],"faults")){
-        XrCliToolchainUpdateRequest request={argv[1],"native","C:/after/编译器/cl.exe",NULL,XR_TOOLCHAIN_SELECTOR_MSVC,false};
+        XrCliToolchainUpdateRequest request={argv[1],"native","C:/after/编译器/cl.exe",XR_TOOLCHAIN_SELECTOR_MSVC,false};
         XrCompileResourceStats stats={0};
         fixture(argv[1],true);CHECK(run(&request,SIZE_MAX,&defaults,&stats,false)==XR_CLI_TOOLCHAIN_UPDATE_OK);
         size_t total=calls;
@@ -253,7 +253,7 @@ static int test_main(int argc,char **argv){
     CHECK(argc==6);
     bool reset=!strcmp(argv[2],"reset")||!strcmp(argv[2],"reset-all");
     XrCliToolchainUpdateRequest request={argv[1],!strcmp(argv[2],"reset-all")?NULL:argv[3],
-        !strcmp(argv[4],"-")?NULL:argv[4],NULL,reset?XR_TOOLCHAIN_SELECTOR_AUTO:XR_TOOLCHAIN_SELECTOR_MSVC,reset};
+        !strcmp(argv[4],"-")?NULL:argv[4],reset?XR_TOOLCHAIN_SELECTOR_AUTO:XR_TOOLCHAIN_SELECTOR_MSVC,reset};
     XrCompileResourceStats stats={0};
     XrCliToolchainUpdateStatus status=run(&request,SIZE_MAX,&defaults,&stats,true);
     if(status!=atoi(argv[5]))fprintf(stderr,"actual status=%u expected=%s\n",(unsigned)status,argv[5]);
