@@ -709,23 +709,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_STRING && a == XR_LIR_STRING;
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
             return v->type == XR_LIR_I64 && a == XR_LIR_STRING;
-        case XR_LIR_I64_TRY_PARSE: {
+        case XR_LIR_STRING_TRY_PARSE: {
             XrLirTypeView shape;
             return a == XR_LIR_STRING &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-        }
-        case XR_LIR_F64_TRY_PARSE: {
-            XrLirTypeView shape;
-            return a == XR_LIR_STRING &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_F64;
-        }
-        case XR_LIR_BOOL_TRY_PARSE: {
-            XrLirTypeView shape;
-            return a == XR_LIR_STRING &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I1;
+                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE &&
+                (shape.element == XR_LIR_I64 || shape.element == XR_LIR_F64 || shape.element == XR_LIR_I1);
         }
         case XR_LIR_STRING_DROP:
             return v->type == XR_LIR_UNIT && a == XR_LIR_STRING;

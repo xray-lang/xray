@@ -724,7 +724,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_PRINT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL: case XR_LIR_ARRAY_EQUAL:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_TEST: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_ORDER:
-    case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
+    case XR_LIR_STRING_TRY_PARSE:
     case XR_LIR_ASSERT_CONDITION:
         return true;
     case XR_LIR_FNEG: case XR_LIR_FCAST: {

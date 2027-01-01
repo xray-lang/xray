@@ -932,9 +932,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->predicate == XR_LIR_NE ? XR_RBC_VALUE_STRING_NOT_EQUAL :
                                                        XR_RBC_VALUE_STRING_EQUAL;
         break;
-    case XR_LIR_I64_TRY_PARSE: access.operation = XR_RBC_VALUE_I64_TRY_PARSE; break;
-    case XR_LIR_BOOL_TRY_PARSE: access.operation = XR_RBC_VALUE_BOOL_TRY_PARSE; break;
-    case XR_LIR_F64_TRY_PARSE: access.operation = XR_RBC_VALUE_F64_TRY_PARSE; break;
+    case XR_LIR_STRING_TRY_PARSE: {
+        XrLirTypeView shape;
+        if (xr_lir_type_view(c->input, i->type, &shape) != XR_LIR_OK)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "a parsed string lost its result type");
+        access.operation = shape.element == XR_LIR_I64 ? XR_RBC_VALUE_I64_TRY_PARSE :
+            shape.element == XR_LIR_I1 ? XR_RBC_VALUE_BOOL_TRY_PARSE : XR_RBC_VALUE_F64_TRY_PARSE;
+        break;
+    }
     case XR_LIR_MAP_BORROW: case XR_LIR_ARRAY_BORROW: *handled=true; return true;
     case XR_LIR_VALUE_REF_STATE: *handled=true; return true;
     case XR_LIR_VALUE_CELL_DROP:
