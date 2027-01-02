@@ -9021,7 +9021,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 
 | Module | Topic | Key APIs |
 |--|--|--|
-| `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
+| `io` | file I/O + filesystem | `readFile` `writeFile` `lines` `readLines` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
@@ -9038,6 +9038,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 - `File` is a `move struct` (§5.4.3): one open file has one owner, and a function that only uses it takes it as an ordinary parameter. While that call reads the file, another argument of the same call cannot take ownership of it or lend it for writing. `File.close(move file)` closes it and throws when the last part could not be written; the name cannot be used after that. A file that is dropped is closed as well, without a report, so close a file that was written. Closing what `File.stdin()`, `File.stdout()` and `File.stderr()` give does not close the streams of the process.
 - `BufReader` and `BufWriter` take the file over: `BufReader(move file)`. Their `close()` closes it and may be called again.
 - `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
+- `io.lines(path)` returns `Iterator<string, io.IoError>`. The first advance opens the file. Each advance reads a line using the rules of `readLine()`. Empty lines are preserved. A final newline introduces no extra line. Opening or reading the file can throw `IoError` with the path during iteration. Exhausting or dropping the iterator closes the file. Use `io.readLines(path)` to collect all lines.
 - `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
 - `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
 - `stat` returns a `FileStat` whose times are milliseconds since 1970-01-01 and whose `mode` holds the 12 permission bits.

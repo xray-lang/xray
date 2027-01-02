@@ -323,6 +323,20 @@ export fn readFile(path: Path) throws(Failure) -> string {
     return _text(bytes[:], path.toString())
 }
 
+// Opening and reading both happen on demand. The iterator owns the
+// reader, so dropping a partially consumed iterator also drops its file.
+export fn lines(path: Path) -> Iterator<string, Failure> {
+    const reader = BufReader(File.open(path))
+    while (true) {
+        const line = reader.readLine()
+        if (line == null) { break }
+        yield line!
+    }
+    reader.close()
+}
+
+// Collect directly from the same reader. A caller asking for all the lines
+// does not need to suspend and resume a generator for each one.
 export fn readLines(path: Path) throws(Failure) -> Array<string> {
     const reader = BufReader(File.open(path))
     var out: Array<string> = []

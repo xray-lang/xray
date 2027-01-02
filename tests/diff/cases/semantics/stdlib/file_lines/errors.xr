@@ -1,0 +1,34 @@
+import io
+import { IoError } from io
+import { Path } from path
+
+fn display(file: Path) {
+    const input = io.lines(file)
+    print("created")
+    try {
+        for (line in input) { print(line) }
+        print("end")
+    } catch (e: IoError) {
+        match (e) {
+            IoError.NotFound { path } => print("missing", path == file.toString()),
+            IoError.InvalidUtf8 { path } => print("invalid", path == file.toString()),
+            _ => print("other error"),
+        }
+    }
+}
+
+fn first(file: Path) throws(IoError) {
+    for (line in io.lines(file)) {
+        print("first", line)
+        break
+    }
+}
+
+const root = try! io.createTempDir()
+const file = root.join(Path("missing"))
+display(file)
+const data: Array<u8> = [65, 10, 255, 10]
+try! io.writeFileBytes(file, data[:])
+try! first(file)
+display(file)
+try! io.removeAll(root)

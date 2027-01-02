@@ -1,0 +1,6 @@
+import io
+import { Path } from path
+
+fn show(file: Path) {
+    for (line in io.lines(file)) { print(line) }
+}

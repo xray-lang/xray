@@ -1,0 +1,26 @@
+import io
+import { IoError } from io
+import { Path } from path
+
+fn openLater(file: Path) -> Iterator<string, IoError> {
+    return io.lines(file)
+}
+
+fn read(file: Path) throws(IoError) {
+    const stream = openLater(file)
+    io.writeFile(file, "first\r\n\r\n雪\nlast\r")
+    var rows: Array<string> = []
+    for (line in stream) { rows.push(line) }
+    print(len(rows), rows[0], rows[1] == "", rows[2], rows[3] == "last\r")
+    print(io.readLines(file) == rows)
+
+    io.writeFile(file, "")
+    for (line in io.lines(file)) { print("unexpected", line) }
+    io.writeFile(file, "\nend\n")
+    for (line in io.lines(file)) { print("[${line}]") }
+    io.remove(file)
+}
+
+const root = try! io.createTempDir()
+try! read(root.join(Path("input")))
+try! io.removeAll(root)

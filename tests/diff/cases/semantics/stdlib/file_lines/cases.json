@@ -1,0 +1,5 @@
+{
+  "lazy": {"exit": 0, "stdout": "4 first true 雪 true\ntrue\n[]\n[end]\n", "stderr": ""},
+  "errors": {"exit": 0, "stdout": "created\nmissing true\nfirst A\ncreated\nA\ninvalid true\n", "stderr": ""},
+  "boundary": {"exit": 0, "stdout": "true true true\ntrue z false false\n", "stderr": ""}
+}

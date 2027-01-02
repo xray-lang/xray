@@ -1,0 +1,16 @@
+import io
+import { IoError } from io
+import { Path } from path
+
+fn read(file: Path) throws(IoError) {
+    const before = "x".repeat(131071)
+    const after = "y".repeat(131070) + "雪"
+    io.writeFile(file, before + "\r\n" + after + "\nz")
+    var input = io.lines(file)
+    print(input.hasNext(), input.hasNext(), input.next() == before)
+    print(input.next() == after, input.next(), input.hasNext(), input.hasNext())
+}
+
+const file = try! io.createTempFile()
+try! read(file)
+try! io.remove(file)
