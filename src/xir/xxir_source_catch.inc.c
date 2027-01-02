@@ -87,7 +87,7 @@ static bool source_catch_body(SourceContext *ctx, SourceCatchClause *clause, Sou
     XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
         if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(arm)) {
-            if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
+            if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,NULL,failures)) return false;
             test_pattern = false;
         }
         if (!source_hir_scope_activate(ctx,arm->typed_scope,typed_scope)) return false;
@@ -107,7 +107,7 @@ static bool source_catch_body(SourceContext *ctx, SourceCatchClause *clause, Sou
         source_query_binding_type(ctx,binding);
     } else if (source_catch_clause_form(ctx, clause).pattern) {
         bool bound = error.id == UINT32_MAX ? source_catch_placeholders(ctx,arm) :
-            source_match_alternatives(ctx,arm,error,test_pattern,failures);
+            source_match_alternatives(ctx,arm,error,test_pattern,NULL,failures);
         if (!bound) return false;
     }
     if (accepted) *accepted=ctx->bodies[ctx->function].count;

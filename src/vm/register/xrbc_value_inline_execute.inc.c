@@ -194,6 +194,26 @@ static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack
     }
     return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
 }
+/* A match reads the tag before it compares it with each arm, so this step asks
+ * only where the sum lies. Admission fixed the type and the register. */
+static XrtManagedStatus rbc_value_sum_tag(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,const XrRbcValueAccess *access) {
+    const XrtValueImageType *type=&activation->image->types[rbc_value_home(activation->code,access->source)->type-1];
+    const uint8_t *bytes=rbc_value_bytes(activation,access->source);
+    if (XR_UNLIKELY(!bytes)) {
+        RbcValuePayload input;
+        XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access->source),&input);
+        if (status!=XRT_MANAGED_OK) return status;
+        bytes=input.address;
+    }
+    if (type->kind!=XRT_VALUE_SUM || type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag)
+        return XRT_MANAGED_ARGUMENT;
+    const uint32_t tag=type->sum_tag_size ? rbc_value_sum_ordinal(bytes+type->sum_tag,type->sum_tag_size) : 0;
+    XrRbcRegister *output=rbc_value_register(stack,activation,access->result);
+    if (tag>=type->variant_count || !output) return XRT_MANAGED_ARGUMENT;
+    output->bits=tag;
+    return XRT_MANAGED_OK;
+}
 /* Where a field of the sum in VALUE lies. The tag is looked at where the
  * type of the sum does not prove which variant it holds. */
 static XrtManagedStatus rbc_value_sum_field(const XrRbcModule *module,XrRbcStack *stack,
@@ -260,23 +280,6 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             type->variant_count>activation->image->variant_count-type->first_variant)
             return XRT_MANAGED_ARGUMENT;
         if (access.operation==XR_RBC_VALUE_SUM_WIDEN) return rbc_value_sum_widen(module,stack,activation,access,type);
-        if (access.operation==XR_RBC_VALUE_SUM_TAG) {
-            RbcValuePayload input;
-            XrtManagedStatus status=rbc_value_payload(module,stack,
-                rbc_value_origin(activation,access.source),&input);
-            if (status!=XRT_MANAGED_OK) return status;
-            uint32_t tag=0;
-            if (type->sum_tag_size) {
-                if (type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag)
-                    return XRT_MANAGED_ARGUMENT;
-                memcpy(&tag,input.address+type->sum_tag,type->sum_tag_size);
-            }
-            if (tag>=type->variant_count) return XRT_MANAGED_ARGUMENT;
-            XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
-            if (!output) return XRT_MANAGED_ARGUMENT;
-            output->bits=tag;
-            return XRT_MANAGED_OK;
-        }
         if (access.operation==XR_RBC_VALUE_SUM_GET || access.operation==XR_RBC_VALUE_SUM_TAKE) {
             const void *stored=NULL;
             XrtManagedStatus status=rbc_value_sum_field(module,stack,activation,access.source,access.index,&stored);

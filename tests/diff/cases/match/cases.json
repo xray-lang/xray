@@ -37,5 +37,14 @@
   },
   "array_match_empty_rest": {
     "stdout": "42\n"
+  },
+  "tags_read_once": {
+    "stdout": "  asked any\n  asked red\n  asked any\n  asked red\n  asked any\nred 1 1 0\n  asked any\n  asked moving\n  asked any\n  asked moving\n  asked any\nyellow 5 2 0\n  asked any\n  asked moving\n  asked any\n  asked moving\n  asked any\ngreen 4 2 0\n  asked any\n  asked any\n  asked any\noff 5 5 0\nwait\none\nmany 3\nhey!\nred psst\nstop\nwait\nmany 1\nmany 3\nhey!\nyellow psst\nstop\ngo\nmany 1\nmany 3\nhey!\ngreen psst\nstop\nstill off\nstill off\non after 3\nstill off\nstill off\nstop\n5\n-2\n10\n77\n12\n-1\n(\"text\", 2)\n([1, 2], 3)\n"
+  },
+  "one_tag_for_all_arms": {
+    "stdout": "0 0 0\n-10 1 -1\n1 1 -1\n50 5 -5\n90 9 -9\n",
+    "c_count": {
+      ".tag;": 3
+    }
   }
 }

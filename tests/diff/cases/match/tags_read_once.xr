@@ -1,0 +1,95 @@
+// Every arm asks which variant a value holds, and the value does not change
+// while the arms are tried. The tag is therefore read once for each match.
+
+enum Light { Red, Yellow, Green, Off }
+
+enum Event {
+    Tick,
+    Push { times: i64 },
+    Say { words: string, loud: bool },
+    Stop,
+}
+
+fn lightName(light: Light) -> string {
+    return match (light) {
+        Light.Red => "red",
+        Light.Yellow => "yellow",
+        Light.Green => "green",
+        Light.Off => "off",
+    }
+}
+
+fn ask(name: string, yes: bool) -> bool {
+    print("  asked ${name}")
+    return yes
+}
+
+fn guarded(light: Light, limit: i64) -> i64 {
+    return match (light) {
+        _ if (ask("any", limit > 9)) => 0,
+        Light.Red if (ask("red", limit > 1)) => 1,
+        Light.Yellow, Light.Green if (ask("moving", limit > 2)) => 2,
+        Light.Red => 3,
+        Light.Green => 4,
+        Light.Yellow, Light.Off => 5,
+    }
+}
+
+fn step(light: Light, event: Event) -> string {
+    return match ((light, event)) {
+        (_, Event.Stop) => "stop",
+        (Light.Off, Event.Push { times }) if (times > 1) => "on after ${times}",
+        (Light.Off, _) => "still off",
+        (Light.Red, Event.Tick), (Light.Yellow, Event.Tick) => "wait",
+        (Light.Green, Event.Tick) => "go",
+        (_, Event.Say { words, loud: true }) => "${words}!",
+        (other, Event.Say { words, loud: false }) => "${lightName(other)} ${words}",
+        (Light.Red, Event.Push { times: 1 }) => "one",
+        (_, Event.Push { times }) => "many ${times}",
+    }
+}
+
+fn nested(pair: ((Light, bool), (Light, i64))) -> i64 {
+    return match (pair) {
+        ((Light.Red, true), (Light.Red, n)) => n,
+        ((Light.Red, _), (Light.Green, n)) => n * 2,
+        ((Light.Green, false), (Light.Red, 7)) => 77,
+        ((first, _), (Light.Off, n)) if (first == Light.Yellow) => n * 3,
+        ((Light.Off, _), _) => -1,
+        _ => -2,
+    }
+}
+
+fn kinds<T>(value: move T, light: Light) -> (T, i64) {
+    return match ((light, move value)) {
+        (Light.Red, held) => (move held, 1),
+        (Light.Green, held) => (move held, 2),
+        (_, held) => (move held, 3),
+    }
+}
+
+const lights = [Light.Red, Light.Yellow, Light.Green, Light.Off]
+for (light in lights) {
+    print("${lightName(light)} ${guarded(light, 2)} ${guarded(light, 3)} ${guarded(light, 10)}")
+}
+const events = [
+    Event.Tick,
+    Event.Push { times: 1 },
+    Event.Push { times: 3 },
+    Event.Say { words: "hey", loud: true },
+    Event.Say { words: "psst", loud: false },
+    Event.Stop,
+]
+for (light in lights) {
+    for (event in events) {
+        print(step(light, event))
+    }
+}
+print(nested(((Light.Red, true), (Light.Red, 5))))
+print(nested(((Light.Red, false), (Light.Red, 5))))
+print(nested(((Light.Red, false), (Light.Green, 5))))
+print(nested(((Light.Green, false), (Light.Red, 7))))
+print(nested(((Light.Yellow, true), (Light.Off, 4))))
+print(nested(((Light.Off, true), (Light.Yellow, 4))))
+print(kinds("text", Light.Green))
+print(kinds([1, 2], Light.Off))

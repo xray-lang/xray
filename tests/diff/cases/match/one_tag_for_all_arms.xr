@@ -1,0 +1,29 @@
+enum Gear { Park, Reverse, Neutral, Drive, Sport }
+enum Pedal { Brake, Gas }
+
+fn speed(gear: Gear) -> i64 {
+    return match (gear) {
+        Gear.Park => 0,
+        Gear.Reverse => -10,
+        Gear.Neutral => 1,
+        Gear.Drive => 50,
+        Gear.Sport => 90,
+    }
+}
+
+fn change(gear: Gear, pedal: Pedal) -> i64 {
+    return match ((gear, pedal)) {
+        (Gear.Park, _) => 0,
+        (Gear.Drive, Pedal.Gas) => 5,
+        (Gear.Drive, Pedal.Brake) => -5,
+        (Gear.Sport, Pedal.Gas) => 9,
+        (Gear.Sport, Pedal.Brake) => -9,
+        (_, Pedal.Gas) => 1,
+        (_, Pedal.Brake) => -1,
+    }
+}
+
+const gears = [Gear.Park, Gear.Reverse, Gear.Neutral, Gear.Drive, Gear.Sport]
+for (gear in gears) {
+    print("${speed(gear)} ${change(gear, Pedal.Gas)} ${change(gear, Pedal.Brake)}")
+}

@@ -10,8 +10,8 @@
  *   Successful alternatives join before the single arm guard and body.
  */
 static bool source_match_alternatives(SourceContext *ctx, SourceMatchArm *arm,
-    SourceValue receiver, bool test, SourceBranchEnd **failures) {
-    if (arm->count==1) return source_match_payload(ctx,arm->patterns,receiver,test,failures,0);
+    SourceValue receiver, bool test, SourceMatchTags *tags, SourceBranchEnd **failures) {
+    if (arm->count==1) return source_match_payload(ctx,arm->patterns,receiver,test,tags,failures,0);
     SourceName *saved=ctx->locals;
     SourceName **branches=source_alloc(ctx,arm->count,sizeof(*branches));
     uint32_t *ends=source_alloc(ctx,arm->count,sizeof(*ends)), *jumps=source_alloc(ctx,arm->count,sizeof(*jumps));
@@ -21,7 +21,7 @@ static bool source_match_alternatives(SourceContext *ctx, SourceMatchArm *arm,
     for (uint32_t i=0;i<arm->count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         ctx->locals=saved; *failures=NULL;
-        if (!source_match_payload(ctx,&arm->patterns[i],receiver,test || i+1<arm->count,failures,0)) return false;
+        if (!source_match_payload(ctx,&arm->patterns[i],receiver,test || i+1<arm->count,tags,failures,0)) return false;
         if (!i && !*failures) return true;
         branches[i]=ctx->locals; ends[i]=body->current_block.identity; jumps[i]=body->count; used=i+1;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;

@@ -65,7 +65,7 @@ XR_RBC_VALUE_OP(CLASS_IS, class_is)
  * SUM_TAG reads the tag; SUM_GET names one flattened payload field;
  * SUM_TAKE moves a String field into the result's owner and empties it. */
 XR_RBC_VALUE_OP(SUM_NEW, inline_checked)
-XR_RBC_VALUE_OP(SUM_TAG, inline)
+XR_RBC_VALUE_OP(SUM_TAG, sum_tag)
 XR_RBC_VALUE_OP(SUM_GET, inline)
 XR_RBC_VALUE_OP(SUM_TAKE, inline)
 XR_RBC_VALUE_OP(SUM_WIDEN, inline)
