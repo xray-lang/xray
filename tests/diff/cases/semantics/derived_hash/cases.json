@@ -1,0 +1,11 @@
+{
+  "inert": {"exit":0, "stdout":"ok true\n", "stderr":""},
+  "version": {"exit":0, "stdout":"true false\nfalse\ntrue true\n", "stderr":""},
+  "floating": {"exit":0, "stdout":"false true true\ntrue true\n", "stderr":""},
+  "payload": {"exit":0, "stdout":"true true true\ntrue true true\n", "stderr":""},
+  "conditional": {"exit":0, "stdout":"true true true\ntrue true\n", "stderr":""},
+  "scalars": {"exit":0, "stdout":"true true true true\ntrue true true true\ntrue true\n", "stderr":""},
+  "methods": {"exit":0, "stdout":"true\ntrue\ntrue\n", "stderr":""},
+  "nested": {"exit":0, "stdout":"true\n", "stderr":""},
+  "through_bound": {"exit":0, "stdout":"true true true\ntrue true true\n", "stderr":""}
+}

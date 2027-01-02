@@ -11,7 +11,7 @@ static bool source_enum_declare(SourceContext *ctx, SourceNode *node) {
     if (d.type_param_count < 0 || d.type_param_count > 65536 || d.member_count <= 0 ||
         d.method_count < 0 || (d.method_count && !d.methods) ||
         d.interface_count < 0 || (d.interface_count && !d.interfaces) ||
-        (d.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_EQ | XR_DERIVE_ORD)))
+        (d.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_EQ | XR_DERIVE_ORD | XR_DERIVE_HASH)))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of enum declaration is not supported");
     if (!source_nominal_declare(ctx, node, d.name, d.type_params,
         (uint32_t)d.type_param_count, XR_XIR_NOMINAL_ENUM)) return false;

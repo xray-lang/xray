@@ -122,7 +122,7 @@ typedef struct HirInteger {
 
 typedef struct HirCompared {
     uint8_t request;
-    bool shown;
+    bool shown, hashed;
     uint32_t tuple, parameters;
 } HirCompared;
 
@@ -181,6 +181,9 @@ typedef struct HirTyper {
     bool keeps_rest;      /* the program keeps the fields that a type does not have */
     uint32_t shown_by;    /* one-based module with an assertion that can show a composite value */
     XrHirDefId *enum_text; uint32_t enum_text_count, enum_text_capacity;
+    XrHirDefId *hashes;
+    uint32_t hash_count, hash_capacity, hash_written;
+    bool uses_hash;
     bool bound_comparisons; /* a generic use needs implementations of those comparisons */
     uint32_t comparison_parameters; /* definitions whose derived bounds have been read */
     HirFieldComparison *field_comparisons;
@@ -319,6 +322,26 @@ static void lengthen(HirTyper *t, void **rows, uint32_t known, uint32_t count, s
 static void find_digits(HirTyper *t, uint32_t known);
 static void find_writes(HirTyper *t, uint32_t m);
 
+/* A rejected use may still ask for a selector. Never write a call to a
+ * method the owner does not have. Its signature is checked with the body. */
+static XrHirDefId written_hash(HirTyper *t, XrHirDefId owner) {
+    const uint32_t hidden = XR_HIR_DEF_PRIVATE | XR_HIR_DEF_PROTECTED | XR_HIR_DEF_STATIC;
+    for (XrHirDefId f = def_at(t, owner)->first; f; f = def_at(t, f)->next) {
+        const XrHirDefinition *member = def_at(t, f);
+        if (member->kind == XR_HIR_DEF_METHOD && !(member->flags & hidden) && names(t, member->name, "hash"))
+            return f;
+    }
+    return 0;
+}
+
+static void request_hash(HirTyper *t, XrHirDefId owner) {
+    if (t->forms[owner] & (1u << XR_HIR_LIBRARY_HASH)) return;
+    t->forms[owner] |= 1u << XR_HIR_LIBRARY_HASH;
+    if (xr_hir_tree_reserve(t->tree, (void **)&t->hashes, &t->hash_capacity,
+            t->hash_count + 1, sizeof(*t->hashes)))
+        t->hashes[t->hash_count++] = owner;
+}
+
 /* Make room for the modules that have come in, and read what they say of
  * themselves. */
 static void receive_modules(HirTyper *t) {
@@ -342,12 +365,12 @@ static void receive_modules(HirTyper *t) {
         if (row->kind != XR_HIR_DEF_CLASS && row->kind != XR_HIR_DEF_STRUCT && row->kind != XR_HIR_DEF_ENUM)
             continue;
         if (!(row->comparisons & XR_HIR_DERIVES_EQUAL) || !t->tree->input.write) continue;
-        for (XrHirDefId f = row->first; f; f = def_at(t, f)->next) {
-            if (def_at(t, f)->kind != XR_HIR_DEF_METHOD || !names(t, def_at(t, f)->name, "hash")) continue;
-            t->forms[d] |= HIR_BOUND_EQUAL | HIR_HASH_EQUAL;
-            t->bound_comparisons = true;
-            break;
-        }
+        if (row->comparisons & XR_HIR_DERIVES_HASH) {
+            request_hash(t, d);
+            t->uses_hash = true;
+        } else if (!written_hash(t, d)) continue;
+        t->forms[d] |= HIR_BOUND_EQUAL | HIR_HASH_EQUAL;
+        t->bound_comparisons = true;
     }
     t->definitions = HIR_COUNT(DEFINITIONS);
     t->types = HIR_COUNT(TYPES);
@@ -407,6 +430,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
             write_shown(t);
             write_coders(t);
             write_bound_comparisons(t);
+            write_hashes(t);
             if (m == HIR_COUNT(MODULES) && tree->input.describe)
                 keep_written_types(t);
         }
@@ -417,6 +441,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->initial_errors);
     xr_compile_resources_free(t->forms);
     xr_compile_resources_free(t->enum_text);
+    xr_compile_resources_free(t->hashes);
     xr_compile_resources_free(t->compared);
     xr_compile_resources_free(t->comparisons);
     xr_compile_resources_free(t->field_comparisons);

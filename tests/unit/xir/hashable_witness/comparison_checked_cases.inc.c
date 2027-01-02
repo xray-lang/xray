@@ -75,18 +75,10 @@ static void reader_coordinates(const XrXirSourceSnapshot *snapshot, const char *
     CHECK(readers == 1 && operators == (nested ? 1u : 0u));
 }
 
-static void comparison_reader_ranges(const XrXirCompileContext *compile, bool nested) {
-    const char *type = nested ? "Part" : "i64";
-    char text[512];
-    int length = snprintf(text, sizeof(text),
-        "struct Part { n:i64\noperator ==(x:Part,y:Part)->bool{return x.n==y.n} }\n"
-        "@derive(Eq)\nstruct Key implements Hashable { token:%s\nhash()->i64{return 0} }\n"
-        "@derive(Eq)\nclass Hidden { private secret:%s\ninit(n:%s){this.secret=n} }\n"
-        "fn same(k:Key,l:Key,m:Hidden,n:Hidden)->bool{return k==l && m==n}\n", type, type, type);
-    CHECK(length > 0 && (size_t)length < sizeof(text));
+static XrXirSourceResult checked_readers(const XrXirCompileContext *compile, const char *text) {
     const char path[] = HASHABLE_LIBRARY_ROOT "/reader.xr";
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, HASHABLE_LIBRARY_ROOT};
-    XrModuleOverlayInput input = {authority, "reader.xr", path, text, (size_t)length};
+    XrModuleOverlayInput input = {authority, "reader.xr", path, text, strlen(text)};
     XrCompilerSession *session = NULL;
     CHECK(xr_compile_session_new(compile->resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest entry = {session, path, &authority, compile, HASHABLE_STDLIB_ROOT, NULL,
@@ -99,6 +91,19 @@ static void comparison_reader_ranges(const XrXirCompileContext *compile, bool ne
         fprintf(stderr, "reader.xr %d:%d %s\n", diagnostic.line, diagnostic.column, diagnostic.message);
     CHECK(status == XR_XIR_OK);
     xr_compile_session_free(session);
+    return result;
+}
+
+static void comparison_reader_ranges(const XrXirCompileContext *compile, bool nested) {
+    const char *type = nested ? "Part" : "i64";
+    char text[512];
+    int length = snprintf(text, sizeof(text),
+        "struct Part { n:i64\noperator ==(x:Part,y:Part)->bool{return x.n==y.n} }\n"
+        "@derive(Eq)\nstruct Key implements Hashable { token:%s\nhash()->i64{return 0} }\n"
+        "@derive(Eq)\nclass Hidden { private secret:%s\ninit(n:%s){this.secret=n} }\n"
+        "fn same(k:Key,l:Key,m:Hidden,n:Hidden)->bool{return k==l && m==n}\n", type, type, type);
+    CHECK(length > 0 && (size_t)length < sizeof(text));
+    XrXirSourceResult result = checked_readers(compile, text);
     memset(text, 0xa5, sizeof(text));
     reader_coordinates(result.snapshot, "equalFields", "token", nested);
     reader_coordinates(result.snapshot, "compareFields", "secret", nested);
@@ -258,4 +263,28 @@ static void comparison_library(const XrXirCompileContext *compile) {
         xr_xir_compile_source_result_free(&result);
     }
     xr_xir_compile_library_catalog_free(catalog);
+}
+
+/* Constructing an instance must not give it a witness when its field can
+ * only be compared. A second instance in the same module does qualify. */
+static void conditional_hashable_instance(const XrXirCompileContext *compile) {
+    const char text[] =
+        "@derive(Eq)\nstruct Label { n:i64 }\n"
+        "@derive(Eq,Hash)\nstruct Box<T> { item:T }\n"
+        "const a=Box<Label>{item:Label{n:42}}\n"
+        "const b=Box<i64>{item:42}\n"
+        "const result=a==a && b.hash()==b.hash()\n";
+    XrXirSourceResult result = checked_readers(compile, text);
+    const XrXirModule *source_module = xr_xir_compile_artifact_module(result.checked);
+    CHECK(source_module->declarations->hashable_witness_count == 1);
+    XrXirArtifact *closed = NULL;
+    CHECK(xr_xir_compile_specialize(result.checked, &closed, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
+    CHECK(module->declarations->hashable_witness_count == 1);
+    const XrXirHashableWitness *row = module->declarations->hashable_witnesses;
+    const XrXirTypeNode *box = xr_xir_type_node(module->types, row->nominal_type);
+    CHECK(box && box->nominal.argument_count == 1 && box->nominal.arguments[0] == XR_XIR_I64);
+    CHECK(xir_hashable_witnesses_verify(compile, module, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(closed);
 }

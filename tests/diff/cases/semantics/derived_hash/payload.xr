@@ -1,0 +1,27 @@
+enum Color { Red, Blue }
+
+@derive(Eq, Hash)
+class Label implements Hashable {
+    private const color: Color
+    private const text: string
+
+    init(color: Color, text: string) {
+        this.color = color
+        this.text = text
+    }
+}
+
+@derive(Eq, Hash)
+enum Token {
+    Empty,
+    Named { label: Label, valid: bool },
+    Char { value: rune }
+}
+
+const a = Label(Color.Blue, "a\0中")
+const b = Label(Color.Blue, "a\0" + "中")
+print(a == b, a.hash() == b.hash(), a.hash() != Label(Color.Red, "a\0中").hash())
+const left = Token.Named{label: a, valid: true}
+const right = Token.Named{label: b, valid: true}
+print(left.hash() == right.hash(), left.hash() != Token.Empty.hash(),
+      Token.Char{value: 'a'}.hash() != Token.Char{value: 'b'}.hash())

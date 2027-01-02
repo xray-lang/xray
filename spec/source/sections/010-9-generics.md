@@ -237,7 +237,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。用户类型在 `Map` 和 `Set` 中的实际键操作及 `@derive(Hash)` 仍待实现。
+单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。在 `T: Hashable` 的函数体内，可以直接调用 `value.hash()`，也可以把 `value.hash` 保存为方法值。派生方法（§5.9）与手写方法都能满足该约束。浮点字段遵循下文的键等价关系，同一浮点类型内的 NaN 散列值相同，正负零的散列值也相同。用户类型在 `Map` 和 `Set` 中的实际键操作仍待实现。
 
 #### `where` 子句
 
@@ -716,7 +716,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Executing key operations on user types in `Map` and `Set`, and generating `@derive(Hash)`, remain unimplemented.
+A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Inside a function with `T: Hashable`, you can call `value.hash()` or store `value.hash` as a method value. Both derived (§5.9) and handwritten methods can satisfy the constraint. Floating-point fields follow the key relation below. All NaNs of a given type hash alike, as do the two signed zeros. Key operations on user types in `Map` and `Set` remain unimplemented.
 
 #### `where` clauses
 

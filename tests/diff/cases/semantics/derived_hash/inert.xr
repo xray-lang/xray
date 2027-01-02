@@ -1,0 +1,8 @@
+@derive(Eq)
+struct Label { text: string }
+
+@derive(Eq, Hash)
+struct Wrapper<T> { value: T }
+
+const a = Wrapper<Label>{value: Label{text: "ok"}}
+print(a.value.text, a == a)

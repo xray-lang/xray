@@ -14,7 +14,7 @@
 #include "../types/xty_comparison.h"
 
 typedef struct HirRelation {
-    bool equality, inclusive, collection;
+    bool equality, inclusive, collection, hash;
 } HirRelation;
 
 /* A written comparison can ignore an argument altogether. A derived one
@@ -309,9 +309,30 @@ static void needs_comparison(HirTyper *t, XrHirTypeId type, bool order, uint32_t
     needs_comparison_arguments(t, owner, xr_hir_pool_node(t->tree, type), order, depth + 1);
 }
 
+/* A hash of a generic record also reaches the arguments used by its
+ * fields. A type with no stored argument needs no method for that argument. */
+static void needs_hash(HirTyper *t, XrHirTypeId type, uint32_t depth) {
+    const XrHirDefId owner = xr_hir_pool_definition(t->tree, type);
+    if (!owner || !healthy(t) || !t->tree->input.write) return;
+    HirCompared *seen = compared_type(t, type);
+    if (!seen || seen->hashed) return;
+    seen->hashed = true;
+    if (depth == 128) {
+        fail(t, XR_COMPILE_RESOURCE_OVERFLOW);
+        return;
+    }
+    request_hash(t, owner);
+    const XrXirTypeNode row = *xr_hir_pool_node(t->tree, type);
+    for (uint32_t i = 0; i < row.nominal.argument_count && healthy(t); ++i)
+        if (field_parameter_need(t, owner, i, false))
+            needs_hash(t, xr_hir_type_id(row.nominal.arguments[i]), depth + 1);
+}
+
 static void comparison_bounds(HirTyper *t, XrHirSyntaxId list, XrHirTypeId type) {
     for (uint32_t i = 0; i < listed_types(t, list); ++i) {
-        const uint8_t need = comparison_bound(t, listed_type(t, list, i));
+        const XrHirSyntaxId bound = listed_type(t, list, i);
+        const uint8_t need = comparison_bound(t, bound);
+        if (need && names(t, syntax_at(t, bound)->name, "Hashable")) needs_hash(t, type, 0);
         if (need) needs_comparison(t, type, need >= XR_HIR_COMPARE_ORDER, 0);
     }
 }
@@ -463,6 +484,7 @@ static void put_comparison_parameters(HirTyper *t, HirForm *form, XrHirDefId own
         /* Two positions in a form can stand for the same parameter. It
          * inherits the declared and field bounds of both positions. */
         bool any = false;
+        bool hashable = false;
         uint8_t needed = XR_HIR_COMPARE_NONE, known = XR_HIR_COMPARE_NONE;
         const uint32_t stop = form->argument_count ? count : i + 1;
         for (uint32_t at = i; at < stop && healthy(t); ++at) {
@@ -477,13 +499,16 @@ static void put_comparison_parameters(HirTyper *t, HirForm *form, XrHirDefId own
                     if (!bound) continue;
                     const uint8_t strength = comparison_bound(t, bound);
                     if (strength > known) known = strength;
+                    if (strength && names(t, syntax_at(t, bound)->name, "Hashable")) hashable = true;
                     put(t, form, any ? " & " : ": ");
                     put_bound(t, form, bound, NULL);
                     any = true;
                 }
             put_field_bounds(t, form, owner, at, !relation.equality, &any);
         }
-        if (known < needed && (!method || (def_at(t, owner)->comparisons & XR_HIR_DERIVES_EQUAL))) {
+        if (relation.hash && needed && !hashable) {
+            put(t, form, any ? " & Hashable" : ": Hashable");
+        } else if (known < needed && (!method || (def_at(t, owner)->comparisons & XR_HIR_DERIVES_EQUAL))) {
             put(t, form, any ? " & " : ": ");
             put(t, form, needed >= XR_HIR_COMPARE_ORDER ? "Comparable" : "Equal");
         }
@@ -521,7 +546,7 @@ static void write_comparison(HirTyper *t, HirFieldComparison shape, XrHirDefId f
         return;
     }
     /* Hashable needs the identity of an equality with this exact owner. */
-    const bool key = relation.equality && !relation.collection && (t->forms[owner] & HIR_HASH_EQUAL);
+    const bool key = relation.equality && (relation.collection || shared) && (t->forms[owner] & HIR_HASH_EQUAL);
     for (XrHirDefId f = next_field(t, owner, 0); !key && f && healthy(t); f = next_field(t, owner, f)) {
         if (!(def_at(t, f)->flags & (XR_HIR_DEF_PRIVATE | XR_HIR_DEF_PROTECTED))) continue;
         form.read = "compareFields";
@@ -620,6 +645,7 @@ static XrHirDefId derived_comparison(HirTyper *t, XrHirDefId owner, HirRelation 
     return function;
 }
 
+#include "xhir_tree_infer_hash.inc.c"
 #include "xhir_tree_infer_tuple_compare.inc.c"
 
 static void write_bound_comparisons(HirTyper *t) {

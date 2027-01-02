@@ -1,0 +1,12 @@
+fn read<T: Hashable>(value: T) -> i64 {
+    const get = value.hash
+    return get()
+}
+print(read(20) == read(20))
+
+@derive(Eq, Hash)
+struct Key { value: i64 }
+const x = Key{value: 5}
+const get = x.hash
+print(get() == x.hash())
+print(read(x) == x.hash())

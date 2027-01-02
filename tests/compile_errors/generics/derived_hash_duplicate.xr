@@ -1,0 +1,5 @@
+@derive(Eq, Hash)
+struct Ticket {
+    code: i64
+    hash() -> i64 { return this.code }
+}

@@ -1,0 +1,13 @@
+@derive(Eq, Hash)
+struct Box<T> { value: T }
+@derive(Eq, Hash)
+struct Pair<T> {
+    a: Box<T>
+    b: Box<T>
+}
+@derive(Eq, Hash)
+struct Id { key: i64 }
+fn read<T: Hashable>(value: T) -> i64 { return value.hash() }
+const key = Box<Id>{value: Id{key: 3}}
+const x = Pair<Id>{a: key, b: key}
+print(read(x) == x.hash())

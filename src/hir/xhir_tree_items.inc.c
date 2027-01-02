@@ -342,6 +342,7 @@ static void type_attributes(HirBuilder *b, XrHirDefId owner, XrAttribute *const 
         XrHirDefinition *row = def_at(b, owner);
         if ((flags & XR_DERIVE_JSON) && row->kind != XR_HIR_DEF_ENUM)
             row->flags |= XR_HIR_DEF_DERIVES_JSON;
+        if (flags & XR_DERIVE_HASH) row->comparisons |= XR_HIR_DERIVES_HASH;
         if (flags & XR_DERIVE_EQ) row->comparisons |= XR_HIR_DERIVES_EQUAL;
         if (flags & XR_DERIVE_ORD) row->comparisons |= XR_HIR_DERIVES_LESS;
     }

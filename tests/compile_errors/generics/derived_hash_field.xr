@@ -1,0 +1,10 @@
+@derive(Eq)
+struct Ticket { id: i64 }
+
+@derive(Eq, Hash)
+struct Row {
+    n: i64
+    text: string
+    ticket: Ticket
+    active: bool
+}

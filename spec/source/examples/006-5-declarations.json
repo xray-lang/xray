@@ -464,8 +464,8 @@
   },
   "decl-derived-order": {
     "fence": "xray @id=decl-derived-order @run",
-    "code": "@derive(Eq, Ord)\nstruct Version {\n    major: i64\n    minor: i64\n}\n\nvar all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]\nall.sort()\nconst least = Version{major: 1, minor: 10}\nprint(all[0] < least, all[0] == least)\nprint(all.contains(least))",
-    "output": "true false\nfalse\n",
+    "code": "@derive(Eq, Ord, Hash)\nstruct Version {\n    major: i64\n    minor: i64\n}\n\nvar all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]\nall.sort()\nconst least = Version{major: 1, minor: 10}\nprint(all[0] < least, all[0] == least)\nprint(all.contains(least))\nprint(all[0].hash() == Version{major: 1, minor: 9}.hash())",
+    "output": "true false\nfalse\ntrue\n",
     "trivia": {
       "en": {}
     }

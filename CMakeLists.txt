@@ -827,6 +827,7 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/equality.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/f64.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/functions.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/hash.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/i64.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/map.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/map_search.xr"

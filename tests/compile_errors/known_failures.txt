@@ -36,7 +36,6 @@ wrong-diagnostic type/034_class_field_partial_branch_init.xr
 wrong-diagnostic type/041_override_no_parent_method.xr
 wrong-diagnostic type/054_enum_for_in_removed.xr
 wrong-diagnostic type/055_union_read_requires_unsafe.xr
-wrong-diagnostic type/056_hashable_derive_unhashable_field.xr
 wrong-diagnostic type/056_union_rejects_string_field.xr
 wrong-diagnostic type/132_enum_variant_descriptor_not_value.xr
 wrong-diagnostic type/136_enum_descriptor_construct_removed.xr

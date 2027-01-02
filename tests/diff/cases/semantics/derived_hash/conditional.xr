@@ -1,0 +1,16 @@
+struct Ticket {
+    id: i64
+    title: string
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    hash() -> i64 { return this.id }
+}
+
+@derive(Eq, Hash)
+struct Wrapper<T> { item: T }
+
+fn hashOf<T: Hashable>(a: T) -> i64 { return a.hash() }
+const a = Wrapper<Ticket>{item: Ticket{id: 3, title: "a"}}
+const b = Wrapper<Ticket>{item: Ticket{id: 3, title: "b"}}
+print(a == b, a.hash() == b.hash(), hashOf(a) == b.hash())
+const c = Wrapper<string>{item: "x"}
+print(c.hash() == hashOf(c), c.hash() != Wrapper<string>{item: "y"}.hash())

@@ -208,6 +208,23 @@ static void reads_member(HirTyper *t, XrHirDefId member, XrHirTypeId receiver) {
     throws(t, substitute_with(t, error_of(t, member), &binder));
 }
 
+/* Resolve the Hashable method identically as a value and in a call. */
+static XrHirTypeId hash_member(HirTyper *t, XrHirId node, XrHirDefId owner, XrHirTypeId object) {
+    XrHirMemberName *member = member_row(t, node);
+    if (!member || !names(t, member->name, "hash")) return 0;
+    if (owner) {
+        if (!(def_at(t, owner)->comparisons & XR_HIR_DERIVES_HASH)) return 0;
+        needs_hash(t, object, 0);
+    } else {
+        if (!has_builtin_bound(t, object, "Hashable") && !is_integer_parameter(t, object)) return 0;
+        t->uses_hash = true;
+        const XrHirDefId selector = library_function(t, XR_HIR_LIBRARY_HASH);
+        member_row(t, node)->target = selector;
+    }
+    return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_I64,
+        .element = XR_XIR_NEVER, .flags = XR_XIR_CALLABLE_NO_SUSPEND});
+}
+
 /* `object.name` once the object has a type. */
 static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     XrHirTypeId object = infer_child(t, node, 0, HIR_FREE);
@@ -218,6 +235,8 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
         return json_value(t, node);
     if (!object || !member)
         return 0;
+    XrHirTypeId hash = hash_member(t, node, owner, object);
+    if (hash) return hash;
     if (!owner) {
         const XrNativeMemberDeclaration *native = native_member(t, object, member);
         HirBinder binder;
@@ -513,6 +532,11 @@ static XrHirTypeId call_method(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     if (found) {
         member->target = found;
         return call_declared(t, node, found, &required, wanted);
+    }
+    XrHirTypeId hash = hash_member(t, callee, owner, object);
+    if (hash) {
+        if (!owner) keep_types(t, node, &(HirBinder){{object}, 1});
+        return call_value(t, node, set_type(t, callee, hash));
     }
     const XrNativeMemberDeclaration *native = !owner && member ? native_member(t, object, member) : NULL;
     if (native && native->is_method)

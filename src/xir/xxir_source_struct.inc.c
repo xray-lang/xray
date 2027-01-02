@@ -177,6 +177,7 @@ static bool source_nominal_declare(SourceContext *ctx, SourceNode *node, const c
     if (!source_prelude_bind(ctx, symbol, record)) return false;
     const uint8_t comparisons = source_definition(ctx, node)->comparisons;
     if (comparisons & XR_HIR_DERIVES_EQUAL) record->flags |= XR_XIR_NOMINAL_DERIVE_EQUAL;
+    if (comparisons & XR_HIR_DERIVES_HASH) record->flags |= XR_XIR_NOMINAL_DERIVE_HASH;
     if (comparisons & XR_HIR_DERIVES_LESS) record->flags |= XR_XIR_NOMINAL_DERIVE_LESS;
     XrXirTypeNode type = {0}; type.kind = XR_XIR_TYPE_NOMINAL; type.nominal.declaration = symbol->index;
     XrXirConstraint *constraints = count ? source_alloc(ctx, count, sizeof(*constraints)) : NULL;
@@ -315,7 +316,7 @@ static bool source_nominal_derives(const SourceContext *ctx, const SourceNode *n
 static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if (decl.type_param_count < 0 || decl.type_param_count > 65536 || decl.super_name ||
-        decl.is_packed || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD)) ||
+        decl.is_packed || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD | XR_DERIVE_HASH)) ||
         decl.field_count < 0)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of struct declaration is not supported");
     if (!source_struct_alignment(ctx,node,decl.explicit_align)) return false;
@@ -362,7 +363,7 @@ static const char *source_class_open_reason(SourceContext *ctx, const SourceNode
 static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if ((!decl.super_name && decl.super_module) || decl.is_packed ||
-        decl.explicit_align || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD)) ||
+        decl.explicit_align || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD | XR_DERIVE_HASH)) ||
         decl.type_param_count < 0 ||
         decl.type_param_count > 65536 || decl.field_count < 0 || decl.interface_count<0 ||
         (decl.interface_count && !decl.interfaces))

@@ -2007,8 +2007,11 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 return source_enum_member_call(ctx, node, receiver, XR_HIR_LIBRARY_TEXT, value);
             }
             if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
-                (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT)
+                (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT) {
+                if (source_hashable_member(ctx, callee))
+                    return source_library_member_call(ctx, node, &receiver, (SourceSubstitution){&receiver.type, 1}, value);
                 return source_requirement_call(ctx,node,receiver,value);
+            }
             if (xr_xir_type_is_nominal(&ctx->types, receiver.type)) {
                 SourceName *member_method = source_method_find(ctx, receiver.type, member.name);
                 if (member_method) return source_method_call(ctx, node, receiver, NULL, member_method, value);
@@ -3450,7 +3453,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     if (!source_move_parameters(ctx,index,decl.params,(uint32_t)decl.param_count,0) ||
         !source_type_selection_declare(ctx,node,index) ||
         !source_generator_declaration(ctx,node,index,&identity,0)) return false;
-    if ((source_definition(ctx, node)->flags & XR_HIR_DEF_COMPARE_FIELDS) &&
+    if ((source_definition(ctx, node)->flags & (XR_HIR_DEF_COMPARE_FIELDS | XR_HIR_DEF_HASH_FIELDS)) &&
         !source_comparison_helper(ctx, node, function, &identity)) return false;
     ctx->identities[index] = identity;
     return true;

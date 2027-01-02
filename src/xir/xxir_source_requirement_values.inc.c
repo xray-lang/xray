@@ -18,6 +18,7 @@ typedef struct SourceRequirementHelper {
     SourceRequirementSelection selected;
     SourceSubstitution substitution;
     XrXirType receiver, signature;
+    const SourceName *library;
 } SourceRequirementHelper;
 /* A method value forwards the whole call. A dispatch witness has already
  * bound its receiver and forwards the remaining parameters. */
@@ -41,13 +42,15 @@ static bool source_requirement_forward(SourceContext *ctx, XrXirInstruction call
 }
 static bool source_requirement_helper_body(SourceContext *ctx, SourceNode *site,
     const SourceRequirementHelper *request) {
-    XrXirType signature;
-    if (!source_requirement_prove(ctx,site,request->selected.member,
+    XrXirType signature = request->signature;
+    if (!request->library && !source_requirement_prove(ctx,site,request->selected.member,
         request->selected.application,request->substitution,&signature)) return false;
     if (signature != request->signature)
         return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"bound requirement signature changed");
-    XrXirInstruction call = {XR_XIR_CALL_REQUIREMENT,ctx->functions[ctx->function].result,{0},{0},
-        xr_xir_requirement(request->selected.application.declaration,request->selected.member),{0}};
+    XrXirInstruction call = {.type = ctx->functions[ctx->function].result,
+        .op = request->library ? XR_XIR_CALL : XR_XIR_CALL_REQUIREMENT,
+        .immediate = request->library ? request->library->index :
+            xr_xir_requirement(request->selected.application.declaration, request->selected.member)};
     return source_type_arguments(ctx, site, request->substitution.types, request->substitution.count, &call) &&
         source_requirement_forward(ctx, call);
 }
@@ -135,9 +138,39 @@ static bool source_method_value_record(SourceContext *ctx, SourceNode *object, X
     ctx->bodies[ctx->function].recipes[value->id - ctx->functions[ctx->function].parameter_count].note.object = taken;
     return true;
 }
+/* A method value owns its captured receiver. Keep the same capture route
+ * for an interface call and a method selected by the standard library. */
+static bool source_bind_requirement(SourceContext *ctx, SourceNode *node, SourceRequirementHelper *helper,
+    uint32_t declaration, SourceValue receiver, SourceValue *value) {
+    uint32_t function;
+    if (!source_requirement_helper(ctx,node,helper,&function)) return false;
+    uint32_t ambient = ctx->generics[ctx->function].parameter_count;
+    XrXirType *arguments = ambient ? source_alloc(ctx,ambient,sizeof(*arguments)) : NULL;
+    if (ambient && !arguments) return false;
+    for (uint32_t p = 0; p < ambient; ++p) {
+        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        arguments[p] = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p);
+    }
+    XrXirInstruction op = {XR_XIR_FUNCTION_REF,helper->signature,{0},{0},function,{0}};
+    return source_type_arguments(ctx,node,arguments,ambient,&op) &&
+        source_observe_token(ctx, node, declaration) &&
+        source_method_value_record(ctx,source_member_access_form(ctx,node).object,op,receiver,value);
+}
+
 static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     const SourceRequirementValueRequest *request, SourceValue *value) {
     SourceRequirementHelper helper = {0}; helper.receiver = request->receiver.type;
+    if (source_hashable_member(ctx, node)) {
+        if (request->arguments->count)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "the Hashable method takes no type arguments");
+        helper.library = source_library_member(ctx, node);
+        if (!helper.library || helper.library->kind != SOURCE_FUNCTION)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "missing Hashable implementation");
+        helper.substitution = (SourceSubstitution){&helper.receiver, 1};
+        return source_signature(ctx, NULL, 0, XR_XIR_I64, XR_XIR_NEVER, &helper.signature) &&
+            source_settle(ctx, &helper.signature) &&
+            source_bind_requirement(ctx, node, &helper, helper.library->declaration, request->receiver, value);
+    }
     if (!source_requirement_select(ctx,node,request->receiver,source_member_access_form(ctx, node).name,&helper.selected)) return false;
     XrXirInterfaceApplication application = helper.selected.application;
     const XrXirInterfaceMethod *method = &ctx->interfaces.declarations[application.declaration].methods[helper.selected.member];
@@ -156,17 +189,6 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx,request->arguments->refs[p],&types[parent+p])) return false;
     helper.substitution = (SourceSubstitution){types,count};
     if (!source_requirement_prove(ctx,node,helper.selected.member,application,helper.substitution,&helper.signature)) return false;
-    uint32_t function;
-    if (!source_requirement_helper(ctx,node,&helper,&function)) return false;
-    uint32_t ambient = ctx->generics[ctx->function].parameter_count;
-    XrXirType *arguments = ambient ? source_alloc(ctx,ambient,sizeof(*arguments)) : NULL;
-    if (ambient && !arguments) return false;
-    for (uint32_t p = 0; p < ambient; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        arguments[p] = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p);
-    }
-    XrXirInstruction op = {XR_XIR_FUNCTION_REF,helper.signature,{0},{0},function,{0}};
-    return source_type_arguments(ctx,node,arguments,ambient,&op) &&
-        source_observe_token(ctx, node, ctx->interface_member_declarations[application.declaration][helper.selected.member]) &&
-        source_method_value_record(ctx,source_member_access_form(ctx,node).object,op,request->receiver,value);
+    return source_bind_requirement(ctx, node, &helper,
+        ctx->interface_member_declarations[application.declaration][helper.selected.member], request->receiver, value);
 }

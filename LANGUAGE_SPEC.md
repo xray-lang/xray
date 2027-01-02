@@ -5575,9 +5575,11 @@ A class that declares or derives comparisons cannot be `open` or have subclasses
 
 `@derive(Eq)` requires every field to support `==`. `@derive(Eq, Ord)` generates equality and ordering together, comparing fields in declaration order. An enum compares variants by declaration order first, then compares payloads within the same variant. `Ord` requires a derived `Eq`. Direct `bool` and `rune` fields use the order of `sort()`. A tuple field must itself satisfy `Comparable`, so every tuple member must support `<`. A fixed field that fails the requirement produces a diagnostic at the declaration with the field name and type.
 
+`@derive(Eq, Hash)` generates a synchronous instance method `hash() -> i64` for a struct, class or enum. It combines field hashes in declaration order and includes the variant ordinal for an enum. Each contributing field must satisfy `Hashable`. The compiler reports the name, type and location of a fixed field that fails this requirement. It checks conditions on type parameters when the method is used or the type must satisfy `Hashable`. Types with a handwritten `operator ==` must supply their own `hash` so that equivalent values have equal hashes (§9.2).
+
 <!-- xr-source:example decl-derived-order -->
 ```xray @run
-@derive(Eq, Ord)
+@derive(Eq, Ord, Hash)
 struct Version {
     major: i64
     minor: i64
@@ -5588,10 +5590,12 @@ all.sort()
 const least = Version{major: 1, minor: 10}
 print(all[0] < least, all[0] == least)
 print(all.contains(least))
+print(all[0].hash() == Version{major: 1, minor: 9}.hash())
 ```
 ```output
 true false
 false
+true
 ```
 <!-- /xr-source -->
 
@@ -6928,7 +6932,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Executing key operations on user types in `Map` and `Set`, and generating `@derive(Hash)`, remain unimplemented.
+A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Inside a function with `T: Hashable`, you can call `value.hash()` or store `value.hash` as a method value. Both derived (§5.9) and handwritten methods can satisfy the constraint. Floating-point fields follow the key relation below. All NaNs of a given type hash alike, as do the two signed zeros. Key operations on user types in `Map` and `Set` remain unimplemented.
 
 #### `where` clauses
 

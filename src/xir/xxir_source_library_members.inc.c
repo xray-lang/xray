@@ -18,6 +18,12 @@ static SourceName *source_library_member(SourceContext *ctx, const SourceNode *c
     return source_tree_name(ctx, target);
 }
 
+static bool source_hashable_member(const SourceContext *ctx, const SourceNode *node) {
+    const XrHirTreeView *tree = &ctx->tree->view;
+    return node->row.member && tree->library[XR_HIR_LIBRARY_HASH] &&
+        tree->members[node->row.member - 1].target == tree->library[XR_HIR_LIBRARY_HASH];
+}
+
 /* The function that a member of JSON is where it stands as a value. */
 static SourceName *source_json_function(SourceContext *ctx, SourceNode *member) {
     if (!source_json_space(ctx, member)) return NULL;

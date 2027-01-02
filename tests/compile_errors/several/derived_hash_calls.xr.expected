@@ -1,0 +1,8 @@
+--> 9:7 E0358
+This call requires 'Hashable'
+--> 10:7 E0358
+this type argument does not satisfy the constraint of its parameter
+--> 22:7 E0358
+this type argument does not satisfy the constraint of its parameter
+--> 23:7 E0358
+this type argument does not satisfy the constraint of its parameter

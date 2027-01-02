@@ -276,6 +276,20 @@ static void derived_library(const XrXirCompileContext *compile) {
     CHECK(xir_artifact_verify(closed,NULL, NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);xr_xir_compile_source_result_free(&result);
 }
+/* With no standard library path, every selected dependency comes from
+ * the sources embedded in the compiler. */
+static void embedded_hash(const XrXirCompileContext *compile) {
+    const char text[] =
+        "@derive(Eq, Hash)\nstruct Ticket { id: i64 }\n"
+        "fn read<T: Hashable>(value: T) -> i64 { return value.hash() }\n"
+        "const ticket = Ticket{id: 42}\nprint(read(ticket) == ticket.hash())\n";
+    XrXirSourceResult result = {0};
+    CHECK(source(compile, "embedded.xr", text, XR_XIR_PROGRAM, NULL, NULL, &result) == XR_XIR_OK);
+    XrXirArtifact *closed = NULL;
+    CHECK(xr_xir_compile_specialize(result.checked, &closed, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    xr_xir_compile_artifact_free(closed);
+}
 int main(void) {
     hash_members();
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
@@ -284,6 +298,8 @@ int main(void) {
     comparison_reader_ranges(&compile, false);
     comparison_reader_ranges(&compile, true);
     tuple_array_equality(&compile);
+    conditional_hashable_instance(&compile);
+    embedded_hash(&compile);
     selected_comparison_failures(&compile);
     source_failures(&compile,
         "export interface Valued<V> {get()->V}\n"

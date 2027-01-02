@@ -1,0 +1,2 @@
+--> 5:24 E0375
+Derived Hash for enum 'Event' cannot use field 'ticket' of type 'Ticket'; field type must satisfy Hashable

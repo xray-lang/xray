@@ -1888,9 +1888,11 @@ true true true
 
 `@derive(Eq)` 要求每个字段都支持 `==`。`@derive(Eq, Ord)` 同时生成相等和次序比较，按字段声明顺序比较。枚举先比较变体的声明顺序，同一变体再比较载荷。`Ord` 要求 `Eq` 也是派生的。直接字段为 `bool` 或 `rune` 时，派生次序使用 `sort()` 的次序。元组字段本身须满足 `Comparable`，它的每个成员都必须支持 `<`。不可比较的固定字段在声明处报错并显示字段名和类型。
 
+`@derive(Eq, Hash)` 为结构体、类或枚举生成同步实例方法 `hash() -> i64`。它按声明顺序组合字段的散列值，枚举还计入变体序号。每个参与的字段都须满足 `Hashable`。固定字段不满足条件时，编译器指出字段名、类型和位置。泛型字段所需的条件在使用该方法或证明类型满足 `Hashable` 时检查。手写 `operator ==` 的类型须自行编写 `hash`，保证同值的两个实例有相同的散列值（§9.2）。
+
 <!-- xr-source:example decl-derived-order -->
 ```xray @id=decl-derived-order @run
-@derive(Eq, Ord)
+@derive(Eq, Ord, Hash)
 struct Version {
     major: i64
     minor: i64
@@ -1901,10 +1903,12 @@ all.sort()
 const least = Version{major: 1, minor: 10}
 print(all[0] < least, all[0] == least)
 print(all.contains(least))
+print(all[0].hash() == Version{major: 1, minor: 9}.hash())
 ```
 ```output
 true false
 false
+true
 ```
 <!-- /xr-source -->
 
@@ -3797,9 +3801,11 @@ A class that declares or derives comparisons cannot be `open` or have subclasses
 
 `@derive(Eq)` requires every field to support `==`. `@derive(Eq, Ord)` generates equality and ordering together, comparing fields in declaration order. An enum compares variants by declaration order first, then compares payloads within the same variant. `Ord` requires a derived `Eq`. Direct `bool` and `rune` fields use the order of `sort()`. A tuple field must itself satisfy `Comparable`, so every tuple member must support `<`. A fixed field that fails the requirement produces a diagnostic at the declaration with the field name and type.
 
+`@derive(Eq, Hash)` generates a synchronous instance method `hash() -> i64` for a struct, class or enum. It combines field hashes in declaration order and includes the variant ordinal for an enum. Each contributing field must satisfy `Hashable`. The compiler reports the name, type and location of a fixed field that fails this requirement. It checks conditions on type parameters when the method is used or the type must satisfy `Hashable`. Types with a handwritten `operator ==` must supply their own `hash` so that equivalent values have equal hashes (§9.2).
+
 <!-- xr-source:example decl-derived-order -->
 ```xray @id=decl-derived-order @run
-@derive(Eq, Ord)
+@derive(Eq, Ord, Hash)
 struct Version {
     major: i64
     minor: i64
@@ -3810,10 +3816,12 @@ all.sort()
 const least = Version{major: 1, minor: 10}
 print(all[0] < least, all[0] == least)
 print(all.contains(least))
+print(all[0].hash() == Version{major: 1, minor: 9}.hash())
 ```
 ```output
 true false
 false
+true
 ```
 <!-- /xr-source -->
 

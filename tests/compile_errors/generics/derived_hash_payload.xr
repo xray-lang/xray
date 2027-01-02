@@ -1,0 +1,6 @@
+class Ticket { init() {} }
+@derive(Eq, Hash)
+enum Event {
+    Empty,
+    Created { id: i64, ticket: Ticket, flag: bool }
+}

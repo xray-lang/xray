@@ -18,6 +18,7 @@ XR_FUNC XrXirStatus xir_hashable_witness_targets(const XrXirCompileContext *,
     XrCompileRequestControl *,XirHashableTargets *);
 XR_FUNC XrXirStatus xir_hashable_witness_read(const XrXirCompileContext *,
     const XirMetadataProofContext *,XrXirType,XrCompileRequestControl *);
+XR_FUNC XrXirDeclarationContext xir_hashable_witness_context(const XrXirModule *, const XrXirHashableWitness *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *,
     const XrXirModule *,XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_shape(const XrXirCompileContext *,

@@ -25,7 +25,7 @@
         "decl-comparison",
         "decl-derived-order"
       ],
-      "markdown": "`@derive(Eq, Ord)` compares fields in declaration order. An enum compares the variant first, then its payload. `!=`, `>`, `<=` and `>=` follow from the declared comparisons. For tuples and derived types an unordered first unequal pair makes all four ordering comparisons false (§3.3.3)."
+      "markdown": "`@derive(Eq, Ord)` compares fields in declaration order. An enum compares the variant first, then its payload. `!=`, `>`, `<=` and `>=` follow from the declared comparisons. For tuples and derived types an unordered first unequal pair makes all four ordering comparisons false (§3.3.3).\n\n`@derive(Eq, Hash)` generates a synchronous `hash() -> i64` when the fields satisfy `Hashable`. An enum includes its variant ordinal and payload. All NaNs of the same type hash alike, as do both signed zeros. If you write `operator ==`, supply your own consistent `hash` (§9.2)."
     },
     {
       "heading": "Range and null-safe operators",

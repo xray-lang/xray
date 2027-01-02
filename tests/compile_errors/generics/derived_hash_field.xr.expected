@@ -1,0 +1,2 @@
+--> 8:5 E0375
+Derived Hash for struct 'Row' cannot use field 'ticket' of type 'Ticket'; field type must satisfy Hashable

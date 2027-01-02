@@ -49,9 +49,11 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
     }
     SourceParameter **parameters = NULL;
     int count = 0;
+    bool explicit_receiver = signature->runs_member;
     if (node && source_is_method(ctx, node)) {
         parameters = source_method_decl_form(ctx, node).params; count = source_method_decl_form(ctx, node).param_count;
     } else if (node && source_item(ctx, node) == XR_HIR_DEF_FUNCTION) {
+        explicit_receiver |= (source_definition(ctx, node)->flags & XR_HIR_DEF_HASH_FIELDS) != 0;
         parameters = source_function_decl_form(ctx, node).params; count = source_function_decl_form(ctx, node).param_count;
     } else if (node && source_is_interface_method(ctx, node)) {
         parameters = source_interface_method_form(ctx, node).params; count = source_interface_method_form(ctx, node).param_count;
@@ -61,7 +63,7 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
         return XR_XIR_BAD_STRUCTURE;
     }
     /* A function that a member runs declares its receiver as a parameter. */
-    const uint32_t offset = signature->runs_member ? 0 : signature->parameter_offset;
+    const uint32_t offset = explicit_receiver ? 0 : signature->parameter_offset;
     if (count < 0 || (count && !parameters) || offset > signature->count ||
         (uint32_t)count != signature->count - offset) return XR_XIR_BAD_STRUCTURE;
     XrXirLiteral *names = signature->count ? source_alloc(ctx, signature->count, sizeof(*names)) : NULL;

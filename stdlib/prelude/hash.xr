@@ -1,0 +1,62 @@
+// Hashing a value in a generic call uses the same method as the concrete
+// type. Scalar inputs go through the storage primitives used by map keys.
+
+@native("xrt_key_integer", ctfe, never_allocates)
+fn __keyInteger(value: i64) -> i64
+@native("xrt_key_decimal", ctfe, never_allocates)
+fn __keyDecimal(value: f64) -> i64
+@native("xrt_key_text", ctfe, never_allocates)
+fn __keyText(value: string) -> i64
+
+@by_type
+export fn hashOf<T: Hashable>(value: T) -> i64 {
+    const none: Array<i64> = []
+    return none[0]
+}
+
+export fn appendHash(state: i64, field: i64) -> i64 {
+    return __keyInteger(state.wrappingMul(31) ^ field)
+}
+
+@by_type(hashOf, bool)
+fn hashBool(value: bool) -> i64 { return __keyInteger(value ? 1 : 0) }
+
+@by_type(hashOf, rune)
+fn hashRune(value: rune) -> i64 { return __keyInteger(i64(value)) }
+
+@by_type(hashOf, i8)
+fn hashI8(value: i8) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, i16)
+fn hashI16(value: i16) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, i32)
+fn hashI32(value: i32) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, i64)
+fn hashI64(value: i64) -> i64 { return __keyInteger(value) }
+
+@by_type(hashOf, u8)
+fn hashU8(value: u8) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, u16)
+fn hashU16(value: u16) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, u32)
+fn hashU32(value: u32) -> i64 { return __keyInteger(value as i64) }
+
+@by_type(hashOf, u64)
+fn hashU64(value: u64) -> i64 {
+    const top: u64 = 9223372036854775808
+    if (value < top) { return __keyInteger(value as i64) }
+    return __keyInteger(-9223372036854775808 + ((value - top) as i64))
+}
+
+@by_type(hashOf, f32)
+fn hashF32(value: f32) -> i64 { return __keyDecimal(value as f64) }
+
+@by_type(hashOf, f64)
+fn hashF64(value: f64) -> i64 { return __keyDecimal(value) }
+
+@by_type(hashOf, string)
+fn hashText(value: string) -> i64 { return __keyText(value) }

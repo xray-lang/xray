@@ -48,6 +48,50 @@ static bool source_hashable_missing(SourceContext *ctx, uint32_t d, XrXirStatus 
         return source_fail(ctx, owner->node, XR_XIR_BUDGET, "Hashable type name exceeds diagnostic capacity");
     return source_fail(ctx, owner->node, status, reason);
 }
+static bool source_hashable_fields(SourceContext *ctx, SourceName *owner, uint32_t method) {
+    const XrXirNominalDeclaration *type = &ctx->nominals.declarations[owner->index];
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, method, 0}};
+    const bool enumeration = type->kind == XR_XIR_NOMINAL_ENUM;
+    const uint32_t names = enumeration ? type->variant_count : type->field_count;
+    const uint32_t *members = enumeration ? ctx->nominal_variants[owner->index] : ctx->nominal_members[owner->index];
+    for (uint32_t i = 0; i < names; ++i) {
+        if (!source_request_poll(ctx, owner->node)) return false;
+        const XrXirSourceDeclaration *decl = &ctx->query.declarations[members[i] - 1];
+        if (source_text_same(ctx, NULL, decl->name, "hash")) {
+            ctx->module = owner->module;
+            return source_fail_position(ctx, owner->node, decl->range.line, decl->range.column, XR_XIR_BAD_TYPE,
+                enumeration ? "E0212: enum method conflicts with variant" : "E0212: field and method names must be distinct");
+        }
+    }
+    for (uint32_t f = 0; f < type->field_count; ++f) {
+        if (!source_request_poll(ctx, owner->node)) return false;
+        XrXirType field = type->fields[f].type;
+        XrXirStatus status = xir_compile_type_markers_prove_controlled(&ctx->compile, &proof, field,
+            XR_XIR_CONSTRAINT_HASHABLE, ctx->request);
+        if (status == XR_XIR_OK) continue;
+        if (status != XR_XIR_BAD_TYPE)
+            return source_fail(ctx, owner->node, status, "cannot check field hash method");
+        const uint32_t member = ctx->nominal_members[owner->index][f];
+        const XrXirSourceDeclaration *decl = &ctx->query.declarations[member - 1];
+        const char *kind = type->kind == XR_XIR_NOMINAL_CLASS ? "class" :
+            type->kind == XR_XIR_NOMINAL_ENUM ? "enum" : "struct";
+        char message[sizeof(ctx->diagnostic.message)];
+        if (source_format(ctx, message, sizeof(message), "E0375: Derived Hash for %s '%s' cannot use field '%s' of type '",
+                kind, owner->name, decl->name) != XR_DIAG_OK)
+            return source_fail(ctx, owner->node, XR_XIR_BUDGET, "field name exceeds diagnostic capacity");
+        SourceObligationText text = {message, strlen(message), sizeof(message) - 1};
+        XrValueFormatSink sink = {&text, source_obligation_write};
+        if (!source_type_text(ctx, sink, field, false)) source_obligation_text(sink, "?");
+        source_obligation_text(sink, "'; field type must satisfy Hashable");
+        message[text.used] = 0;
+        ctx->module = owner->module;
+        return source_fail_position(ctx, owner->node, decl->range.line, decl->range.column, status, message);
+    }
+    return true;
+}
+
 static bool source_hashable_prepare(SourceContext *ctx) {
     uint32_t capacity=ctx->nominals.count;
     for(SourceLibraryUnit *u=ctx->library_units;u;u=u->next) {
@@ -75,6 +119,20 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         for(int i=0;i<declaration.interface_count;++i)
             if(source_hashable_marker(ctx,declaration.interfaces[i]))required[d]=true;
         SourceName *hash=find_name(ctx,ctx->nominal_methods[d],"hash");
+        const XrHirDefId derived = source_item_signature(ctx, owner->node)->hash;
+        if (derived) {
+            if (hash) return source_fail(ctx, hash->node, XR_XIR_BAD_TYPE,
+                "E0212: this type already derives 'hash'. Remove Hash or the written method");
+            const SourceName *reader = source_tree_name(ctx, derived);
+            if (!reader || reader->kind != SOURCE_FUNCTION)
+                return source_fail(ctx, owner->node, XR_XIR_BAD_STRUCTURE, "the type has no generated hash method");
+            hash = add_name(ctx, &ctx->nominal_methods[d], reader->name, reader->node);
+            if (!hash) return false;
+            hash->kind = SOURCE_FUNCTION;
+            hash->module = owner->module;
+            hash->index = reader->index;
+            hash->declaration = reader->declaration;
+        }
         const SourceName *equals=hash?source_hashable_equality(ctx,owner):NULL;
         if(!equals || equals->kind!=SOURCE_FUNCTION || hash->kind!=SOURCE_FUNCTION)continue;
         /* The witness gets the interface's effect obligation. The body
@@ -107,7 +165,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         if(!attempts--)return source_fail(ctx,NULL,XR_XIR_BUDGET,"Hashable candidate proof budget exhausted");
         const XrXirTypeNode *n=xr_xir_type_node(&ctx->types,rows[i].nominal_type);
         XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
-        XrXirProofContext proof={&module,{XR_XIR_CONTEXT_NOMINAL,n->nominal.declaration,0}};
+        XrXirProofContext proof={&module,xir_hashable_witness_context(&module,&rows[i])};
         status=xir_compile_type_markers_prove_controlled(&ctx->compile,&proof,rows[i].nominal_type,XR_XIR_CONSTRAINT_HASHABLE,ctx->request);
         if(status==XR_XIR_OK){++i;continue;}
         if(status!=XR_XIR_BAD_TYPE || required[n->nominal.declaration])
@@ -122,6 +180,14 @@ static bool source_hashable_prepare(SourceContext *ctx) {
             rows[j-1]=rows[j];
         }
         --count;ctx->hashable_witness_count=count;ctx->hashable_witnesses=count?rows:NULL;i=0;
+    }
+    /* Use the complete candidate set, including types declared after the
+     * enclosing record. Refuse the field itself before checking helper bodies. */
+    for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
+        SourceName *owner = ctx->nominal_sources[d];
+        if (owner->checked_library || !(ctx->nominals.declarations[d].flags & XR_XIR_NOMINAL_DERIVE_HASH)) continue;
+        const SourceName *hash = find_name(ctx, ctx->nominal_methods[d], "hash");
+        if (!hash || !source_hashable_fields(ctx, owner, hash->index)) return false;
     }
     for(uint32_t d=0;d<ctx->nominals.count;++d)if(required[d]) {
         XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);

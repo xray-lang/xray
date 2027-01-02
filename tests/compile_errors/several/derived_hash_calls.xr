@@ -1,0 +1,23 @@
+@derive(Eq)
+struct Missing { id: i64 }
+@derive(Eq, Hash)
+struct Box<T> { item: T }
+
+fn read<T: Hashable>(x: T) -> i64 { return x.hash() }
+const a = Missing{id: 1}
+const b = Box<Missing>{item: a}
+print(b.hash())
+print(read(a))
+
+@derive(Eq)
+struct Extra {
+    id: i64
+    hash(n: i64) -> i64 { return n }
+}
+@derive(Eq)
+struct Wrong {
+    id: i64
+    hash() -> string { return "text" }
+}
+print(read(Extra{id: 2}))
+print(read(Wrong{id: 3}))

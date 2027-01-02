@@ -42,7 +42,8 @@ static inline bool xr_xir_comparison_optional_arrays(const XrXirTypes *types, Xr
 
 #define XR_XIR_NOMINAL_DERIVE_EQUAL (1u << 11)
 #define XR_XIR_NOMINAL_DERIVE_LESS (1u << 12)
-#define XR_XIR_NOMINAL_COMPARISONS (XR_XIR_NOMINAL_DERIVE_EQUAL | XR_XIR_NOMINAL_DERIVE_LESS)
+#define XR_XIR_NOMINAL_DERIVE_HASH (1u << 13)
+#define XR_XIR_NOMINAL_COMPARISONS (XR_XIR_NOMINAL_DERIVE_EQUAL | XR_XIR_NOMINAL_DERIVE_LESS | XR_XIR_NOMINAL_DERIVE_HASH)
 
 static inline bool xr_xir_nominal_comparisons_valid(uint32_t kind, uint32_t flags, uint32_t parent, uint32_t native) {
     if (!(flags & XR_XIR_NOMINAL_COMPARISONS)) return true;

@@ -339,7 +339,7 @@
     "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_set_derived_key_fields": {
-    "source_error": ":11:7: error: this form of class declaration is not supported"
+    "lowering_error": ":23:5: Map key type is not supported by LIR lowering yet"
   },
   "map_set_display": {
     "stdout": "{} Set([]) {\"k\": {}} [Set([])]\n{1: 'x', 2: '\"'} {\"quote\"d\": \"a\\b\"} Set([\"é\", \"中\"])\n{\"f\": 1.0, \"g\": 1e+300, \"h\": -0.0} {1.5: true} {'c': false} Set([2.0, 0.1])\n{1: [[1], [2, 3]], 2: []} {\"s\": [Set([1]), Set([])]}\n{\"t\": (1, \"a\", 'b', 2.5)} [(\"k\", {\"v\": 1})] ({\"a\": 1}, Set([true]))\n{\"none\": null, \"some\": {1: \"x\"}} {1: \"x\"} null\n{1: [\"a\", null]} [[\"a\", null]] [1]\n{true: null, false: 0} null 0\nin {\"a\": 1} and Set([1, 2]) {\"a\": 1}Set(['q'])\n{1: {2: {3: 4}}} {1: {2: {3: 4}}} 11\n"

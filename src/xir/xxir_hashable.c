@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "xxir_hashable_internal.h"
 #include "../types/xty_pool.h"
-#include "../types/xty_nominal.h"
+#include "../types/xty_comparison.h"
 #include "../types/xty_receive_control.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_effect_contract_internal.h"
@@ -259,6 +259,17 @@ XrXirStatus xir_hashable_witness_read(const XrXirCompileContext *work,
     XirHashableTargets targets;
     return xir_hashable_witness_targets(work,context,type,control,&targets);
 }
+/* A generated method is conditional on its stored fields. Only its open
+ * declaration has these binders. Every call still proves both signatures
+ * against its own concrete arguments. */
+XrXirDeclarationContext xir_hashable_witness_context(const XrXirModule *module, const XrXirHashableWitness *row) {
+    const XrXirTypeNode *node = hashable_node(module->types, row->nominal_type);
+    const XrXirNominalDeclaration *owners = module->types->nominals->declarations;
+    if (!owners) return (XrXirDeclarationContext){XR_XIR_CONTEXT_CLOSED, 0, 0};
+    if (node->parameter_span && (owners[node->nominal.declaration].flags & XR_XIR_NOMINAL_DERIVE_HASH))
+        return (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION, row->hash_function, 0};
+    return (XrXirDeclarationContext){XR_XIR_CONTEXT_NOMINAL, node->nominal.declaration, 0};
+}
 XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *work,
     const XrXirModule *module,XrCompileRequestControl *control) {
     if(!module)return XR_XIR_BAD_STRUCTURE;
@@ -269,12 +280,7 @@ XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *work,
     XirMetadataDomain domain=xir_metadata_domain_from_module(module);
     for(uint32_t i=0;i<d->hashable_witness_count;++i) {
         const XrXirHashableWitness *r=&d->hashable_witnesses[i];
-        const XrXirTypeNode *n=hashable_node(module->types,r->nominal_type);
-        /* Lowering leaves only the identities of the declared types, and every
-         * type is concrete then, so no declaration has binders to prove from. */
-        const bool declared=module->types->nominals->declarations!=NULL;
-        XirMetadataProofContext context={&domain,{declared?XR_XIR_CONTEXT_NOMINAL:XR_XIR_CONTEXT_CLOSED,
-            declared?n->nominal.declaration:0,0}};
+        XirMetadataProofContext context={&domain,xir_hashable_witness_context(module,r)};
         s=xir_hashable_witness_read(work,&context,r->nominal_type,control);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->equals_function);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->hash_function);

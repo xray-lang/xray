@@ -481,65 +481,77 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         return true;
     case 1172:
         if (window[2].bits > locations) return false;
-        window[0].bits = (uint64_t)xrt_unicode_property_id((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
+        window[0].bits = (uint64_t)xrt_key_integer(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
     case 1173:
+        if (window[2].bits > locations) return false;
+        window[0].bits = (uint64_t)xrt_key_decimal(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits);
+        return true;
+    case 1174:
+        if (window[2].bits > locations) return false;
+        window[0].bits = (uint64_t)xrt_key_text((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
+        return true;
+    case 1175:
+        if (window[2].bits > locations) return false;
+        window[0].bits = (uint64_t)xrt_unicode_property_id((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
+        return true;
+    case 1176:
         if (window[3].bits > locations) return false;
         window[0].bits = xrt_unicode_has_property(xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1176:
+    case 1179:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_bytes((uint32_t)window[1].bits);
         return true;
-    case 1177:
+    case 1180:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_objects((uint32_t)window[1].bits);
         return true;
-    case 1178:
+    case 1181:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_handles((uint32_t)window[1].bits);
         return true;
-    case 1179:
+    case 1182:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_shared_bytes((uint32_t)window[1].bits);
         return true;
-    case 1180:
+    case 1183:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_sync_task_number((uint32_t)window[1].bits);
         return true;
-    case 1181:
+    case 1184:
         if (window[2].bits > locations) return false;
         xrt_sync_fence(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1182:
+    case 1185:
         if (window[2].bits > locations) return false;
         xrt_sys_thread_pause(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1183:
+    case 1186:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_sys_swap_held_lock(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1184:
+    case 1187:
         if (window[1].bits > locations) return false;
         window[0].bits = xrt_sys_owns_thread((uint32_t)window[1].bits);
         return true;
-    case 1193:
+    case 1196:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_realtime_nanos((uint32_t)window[1].bits);
         return true;
-    case 1194:
+    case 1197:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)window[1].bits);
         return true;
-    case 1195:
+    case 1198:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)window[1].bits);
         return true;
-    case 1196:
+    case 1199:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1197:
+    case 1200:
         if (window[2].bits > locations) return false;
         xrt_time_sleep(wait, xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;

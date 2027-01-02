@@ -5547,9 +5547,11 @@ true true true
 
 `@derive(Eq)` 要求每个字段都支持 `==`。`@derive(Eq, Ord)` 同时生成相等和次序比较，按字段声明顺序比较。枚举先比较变体的声明顺序，同一变体再比较载荷。`Ord` 要求 `Eq` 也是派生的。直接字段为 `bool` 或 `rune` 时，派生次序使用 `sort()` 的次序。元组字段本身须满足 `Comparable`，它的每个成员都必须支持 `<`。不可比较的固定字段在声明处报错并显示字段名和类型。
 
+`@derive(Eq, Hash)` 为结构体、类或枚举生成同步实例方法 `hash() -> i64`。它按声明顺序组合字段的散列值，枚举还计入变体序号。每个参与的字段都须满足 `Hashable`。固定字段不满足条件时，编译器指出字段名、类型和位置。泛型字段所需的条件在使用该方法或证明类型满足 `Hashable` 时检查。手写 `operator ==` 的类型须自行编写 `hash`，保证同值的两个实例有相同的散列值（§9.2）。
+
 <!-- xr-source:example decl-derived-order -->
 ```xray @run
-@derive(Eq, Ord)
+@derive(Eq, Ord, Hash)
 struct Version {
     major: i64
     minor: i64
@@ -5560,10 +5562,12 @@ all.sort()
 const least = Version{major: 1, minor: 10}
 print(all[0] < least, all[0] == least)
 print(all.contains(least))
+print(all[0].hash() == Version{major: 1, minor: 9}.hash())
 ```
 ```output
 true false
 false
+true
 ```
 <!-- /xr-source -->
 
@@ -6882,7 +6886,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。用户类型在 `Map` 和 `Set` 中的实际键操作及 `@derive(Hash)` 仍待实现。
+单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。在 `T: Hashable` 的函数体内，可以直接调用 `value.hash()`，也可以把 `value.hash` 保存为方法值。派生方法（§5.9）与手写方法都能满足该约束。浮点字段遵循下文的键等价关系，同一浮点类型内的 NaN 散列值相同，正负零的散列值也相同。用户类型在 `Map` 和 `Set` 中的实际键操作仍待实现。
 
 #### `where` 子句
 

@@ -1,0 +1,12 @@
+@derive(Eq, Ord, Hash)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))
+print(all[0].hash() == Version{major: 1, minor: 9}.hash(), all[0].hash() != all[1].hash())

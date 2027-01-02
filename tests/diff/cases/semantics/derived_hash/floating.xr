@@ -1,0 +1,14 @@
+// Lookup canonicalizes both signed zero and NaN, even through fields.
+@derive(Eq, Hash)
+struct Pair {
+    x: f64
+    y: f32
+}
+
+const nan = 0.0 / 0.0
+const a = Pair{x: nan, y: -nan as f32}
+const b = Pair{x: -nan, y: nan as f32}
+print(a == b, [a].contains(b), a.hash() == b.hash())
+const c = Pair{x: -0.0, y: 0.0}
+const d = Pair{x: 0.0, y: -0.0}
+print(c == d, c.hash() == d.hash())

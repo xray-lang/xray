@@ -15,7 +15,10 @@
 static bool source_comparison_helper(SourceContext *ctx, SourceNode *node, const XrXirFunction *function,
     XrXirFunctionIdentity *identity) {
     const uint32_t host = (uint32_t)ctx->graph->specs[ctx->module].host;
-    const XrXirTypeNode *type = function->parameter_count == 2 && function->parameters[0] == function->parameters[1] ?
+    const bool hash = source_definition(ctx, node)->flags & XR_HIR_DEF_HASH_FIELDS;
+    const bool arity = hash ? function->parameter_count == 1 :
+        function->parameter_count == 2 && function->parameters[0] == function->parameters[1];
+    const XrXirTypeNode *type = arity ?
         xr_xir_type_node(&ctx->types, function->parameters[0]) : NULL;
     const uint32_t owner = type && type->kind == XR_XIR_TYPE_NOMINAL ? type->nominal.declaration : UINT32_MAX;
     const SourceName *symbol = owner < ctx->nominals.count ? ctx->nominal_sources[owner] : NULL;
@@ -27,7 +30,8 @@ static bool source_comparison_helper(SourceContext *ctx, SourceNode *node, const
      * names and ranges belong to the generated module. */
     identity->module = symbol->module;
     identity->nominal_owner = owner + 1;
-    identity->method_kind = XR_XIR_MEMBER_HELPER;
+    identity->method_kind = hash ? XR_XIR_READ_METHOD : XR_XIR_MEMBER_HELPER;
+    if (hash) identity->exported = ctx->nominals.declarations[owner].exported;
     return true;
 }
 

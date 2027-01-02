@@ -133,6 +133,16 @@ static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXi
         (copies && !source_obligation_use_holds(ctx, &proof, type) &&
             source_obligation_message(ctx, &proof, type, 0, NULL, text, sizeof(text))))
         return source_fail(ctx, node, status, text);
+    if (status == XR_XIR_BAD_TYPE && (markers & XR_XIR_CONSTRAINT_HASHABLE) &&
+        callee.kind == XR_XIR_CONTEXT_FUNCTION && ctx->bodies[callee.declaration].node &&
+        source_item(ctx, ctx->bodies[callee.declaration].node) == XR_HIR_DEF_FUNCTION &&
+        (source_definition(ctx, ctx->bodies[callee.declaration].node)->flags & XR_HIR_DEF_HASH_FIELDS) &&
+        !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_HASHABLE)) {
+        SourceNode *callee_node = source_is_call(ctx, node) ? source_call_expr_form(ctx, node).callee : node;
+        SourceNode *site = source_is_member(ctx, callee_node) ? source_member_access_form(ctx, callee_node).object : node;
+        return source_fail_types(ctx, site, status, SOURCE_ARGUMENT_REFUSED ". This call requires 'Hashable'",
+            type, NULL, type);
+    }
     if (status == XR_XIR_BAD_TYPE && (markers & XR_XIR_CONSTRAINT_COMPARABLE) &&
         !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COMPARABLE))
         return source_fail_types(ctx, node, status, SOURCE_ARGUMENT_REFUSED ". This comparison requires 'Comparable'",

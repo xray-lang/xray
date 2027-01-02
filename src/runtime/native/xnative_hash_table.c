@@ -12,6 +12,7 @@
  *   Fenwick rank over those slots. At most half of the rows are live.
  */
 #include "xnative_hash_table.h"
+#include "xray_native_entries.h"
 #include "xnative_array_backing.h"
 #include "xnative_managed_plan.h"
 #include "xnative_status.h"
@@ -164,6 +165,25 @@ static XR_AINLINE uint64_t hash_key_hash(XrtValueKind kind, uint64_t word) {
         return xrt_string_backing_hash(hash_key_text(word));
     }
     return xr_hash_int((int64_t)hash_key_canonical(kind, word));
+}
+/* Hashable uses the same float representatives and cached text bytes as
+ * lookup. Moving the bits avoids an out-of-range signed conversion. */
+XRAY_API int64_t xrt_key_integer(int64_t value, uint32_t source_id) {
+    (void)source_id;
+    return xr_hash_int(value);
+}
+XRAY_API int64_t xrt_key_decimal(double value, uint32_t source_id) {
+    (void)source_id;
+    uint64_t word;
+    memcpy(&word, &value, sizeof(word));
+    return (int64_t)hash_key_hash(XRT_VALUE_F64, word);
+}
+XRAY_API int64_t xrt_key_text(const XrtStringBacking *value, uint32_t source_id) {
+    (void)source_id;
+    const uint64_t hash = xrt_string_backing_hash(value);
+    int64_t result;
+    memcpy(&result, &hash, sizeof(result));
+    return result;
 }
 static XR_AINLINE bool hash_key_equal(XrtValueKind kind, const XrtHashRow *row, uint64_t word) {
     if (kind == XRT_VALUE_STRING) {

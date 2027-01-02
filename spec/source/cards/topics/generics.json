@@ -19,7 +19,7 @@
       "fences": [
         "generics-constraints"
       ],
-      "markdown": "`Equal` grants `==`, `!=` and `expectEqual`. `Comparable` implies `Equal` and allows ordering. Both are built-in predicates. A `Hashable` type needs `==` and a nonsuspending `hash() -> i64` method. The compiler checks these constraints at the definition (§9.2)."
+      "markdown": "`Equal` grants `==`, `!=` and `expectEqual`. `Comparable` implies `Equal` and allows ordering. Both are built-in predicates. A `Hashable` type needs `==` and a nonsuspending `hash() -> i64` method. A function with `T: Hashable` can call `value.hash()` or capture `value.hash` as a method value. The compiler checks these constraints at the definition (§9.2)."
     },
     {
       "heading": "Type inference",

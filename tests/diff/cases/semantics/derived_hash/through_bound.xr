@@ -1,0 +1,11 @@
+struct Tag implements Hashable {
+    code: i64
+    operator ==(a: Tag, b: Tag) -> bool { return a.code == b.code }
+    hash() -> i64 { return this.code }
+}
+
+fn hashOf<T: Hashable>(value: T) -> i64 { return value.hash() }
+
+const nan = 0.0 / 0.0
+print(hashOf(nan) == hashOf(-nan), hashOf(0.0) == hashOf(-0.0), hashOf("a") != hashOf("b"))
+print(hashOf(Tag{code: 17}) == 17, hashOf(1) != hashOf(2), hashOf(true) != hashOf(false))

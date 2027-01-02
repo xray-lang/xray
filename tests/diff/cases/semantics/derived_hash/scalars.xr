@@ -1,0 +1,5 @@
+fn read<T: Hashable>(value: T) -> i64 { return value.hash() }
+fn check<T: Integer>(value: T) -> bool { return value.hash() == read(value) }
+print(check<i8>(-2), check<i16>(-2), check<i32>(-2), check<i64>(-2))
+print(check<u8>(254), check<u16>(65534), check<u32>(4294967294), check<u64>(18446744073709551615))
+print(read('a') != read('b'), read(1.0) != read(2.0))

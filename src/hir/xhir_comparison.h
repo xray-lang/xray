@@ -19,7 +19,8 @@ enum {
     XR_HIR_HAS_EQUAL = 1u << 0,
     XR_HIR_HAS_LESS = 1u << 1,
     XR_HIR_DERIVES_EQUAL = 1u << 2,
-    XR_HIR_DERIVES_LESS = 1u << 3
+    XR_HIR_DERIVES_LESS = 1u << 3,
+    XR_HIR_DERIVES_HASH = 1u << 4
 };
 
 typedef enum XrHirOperatorIssue {

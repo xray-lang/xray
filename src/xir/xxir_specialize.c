@@ -742,6 +742,24 @@ static bool spec_hashable_type(SpecContext *c,uint32_t type_index) {
         if(lo==d->hashable_witness_count || d->hashable_witnesses[lo].nominal_type!=type)return true;
         row=&d->hashable_witnesses[lo];
     }
+    if (raw->parameter_span && xir_hashable_witness_context(c->source, row).kind == XR_XIR_CONTEXT_FUNCTION) {
+        /* The nominal seed preserves the source type indices and appends
+         * instances. Prove this instance against the original two method
+         * signatures before installing a closed witness for it. */
+        XrXirTypes types = *c->source->types;
+        types.nodes = c->types.nodes;
+        types.count = c->types.count;
+        XrXirModule module = *c->source;
+        module.types = &types;
+        XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
+        XrXirStatus status = xir_compile_type_markers_prove_controlled(&c->remaining, &proof, type,
+            XR_XIR_CONSTRAINT_HASHABLE, c->control);
+        if (status == XR_XIR_BAD_TYPE) return true;
+        if (status != XR_XIR_OK) {
+            c->diagnostic.status = status;
+            return false;
+        }
+    }
     uint32_t args=raw->parameter_span?node.nominal.argument_count:0;
     const XrXirType *arguments=args?node.nominal.arguments:NULL;
     uint32_t equals=spec_intern(c,row->equals_function,arguments,args);

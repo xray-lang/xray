@@ -261,6 +261,7 @@ enum {
     XR_HIR_DEF_PRIVATE = 1u << 5,
     XR_HIR_DEF_PROTECTED = 1u << 6,
     XR_HIR_DEF_OPEN = 1u << 7,
+    XR_HIR_DEF_HASH_FIELDS = 1u << 8, /* FUNCTION: generated hash method of a nominal type */
     XR_HIR_DEF_FLEXIBLE = 1u << 9, /* FIELD */
     XR_HIR_DEF_SUSPENDS = 1u << 9, /* METHOD: written `suspend fn`, so its callers expect a wait */
     XR_HIR_DEF_PACKED = 1u << 10,
@@ -388,7 +389,10 @@ typedef struct XrHirSignature {
         uint32_t comparison_conditions; /* class, struct or enum: first conditional field operator */
     };
     uint32_t leading;         /* members of a type before its methods */
-    uint32_t native;          /* one-based attribute row that names the operation behind a declaration */
+    union {
+        uint32_t native;      /* FUNCTION: one-based attribute row that names the operation */
+        XrHirDefId hash;      /* CLASS, STRUCT, ENUM: the generated method */
+    };
     XrHirSyntaxId base;       /* class being extended */
     XrHirSyntaxId interfaces; /* list */
     XrHirSyntaxId conditions; /* list of constrained type parameters */
@@ -574,6 +578,7 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_JSON_AS_I64,
     XR_HIR_LIBRARY_JSON_AS_STRING,
     XR_HIR_LIBRARY_JSON_AS_OBJECT,
+    XR_HIR_LIBRARY_HASH,        /* the hash of a value through a Hashable bound */
     XR_HIR_LIBRARY_EQUAL,       /* same by operator == */
     XR_HIR_LIBRARY_LESS,        /* strictly less */
     XR_HIR_LIBRARY_AT_MOST,     /* less or equal, false for unordered values */

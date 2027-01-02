@@ -1,0 +1,8 @@
+@derive(Eq)
+struct NoHash { n: i64 }
+
+@derive(Eq, Hash)
+struct Box<T> { item: T }
+
+const box = Box<NoHash>{item: NoHash{n: 1}}
+print(box.hash())

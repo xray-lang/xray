@@ -16,6 +16,7 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_TEXT] = {"prelude/text.xr", "textOf"},
     [XR_HIR_LIBRARY_NAME] = {"prelude/text.xr", "nameOf"},
     [XR_HIR_LIBRARY_UNEQUAL] = {"prelude/unequal.xr", "unequal"},
+    [XR_HIR_LIBRARY_HASH] = {"prelude/hash.xr", "hashOf"},
     [XR_HIR_LIBRARY_EQUAL] = {"prelude/equality.xr", "equal"},
     [XR_HIR_LIBRARY_LESS] = {"prelude/order.xr", "less"},
     [XR_HIR_LIBRARY_AT_MOST] = {"prelude/order.xr", "atMost"},
