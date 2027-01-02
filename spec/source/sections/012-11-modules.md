@@ -87,7 +87,7 @@ import { publicFn } from "./modules/mod_a"
 **解析算法**：由 specifier 的**形状**决定，四种形状互不重叠，与是否带引号无关。
 1. **具名模块**：不含分隔符的名字，如 `import time` → 标准库模块。
 2. **路径**：`"./xxx"` 与 `"../xxx"` 相对当前文件解析（自动补 `.xr` 扩展名或 `index.xr` 目录入口）。
-3. **标准库源码子模块**：`"std/io/output"`由显式标准库源码根解析；路径各段为ASCII标识符，必须精确命中文件，不补index、不允许父路径或顶层模块别名。身份包含标准库namespace与逻辑路径；普通项目或包同名文件没有标准库权限。该入口不代表Checked包或native缓存发布已完成。
+3. **标准库源码子模块**：`"std/path/posix"`由显式标准库源码根解析；路径各段为ASCII标识符，必须精确命中文件，不补index、不允许父路径或顶层模块别名。身份包含标准库namespace与逻辑路径；普通项目或包同名文件没有标准库权限。该入口不代表Checked包或native缓存发布已完成。
 4. **第三方包**：`"owner/name"`（`std/` 为标准库保留前缀）由 `xray.toml` 旁边的 `xray.lock` 解析。其中的 `[package.owner/name]` 写明准确的版本和包归档的 SHA-256 校验和；包本身位于用户主目录的 `.xray` 之下。没有对应的条目，或校验和不符，是编译错误。目前没有命令生成这个文件。
 
 引号只是书写非标识符文本的手段，本身不表示任何含义——路径和包需要它，模块名不需要。
@@ -280,7 +280,7 @@ import { publicFn } from "./modules/mod_a"
 **Resolution algorithm**: the specifier's **shape** decides, and the four shapes do not overlap. Quoting plays no part in it.
 1. **Named module**: a name with no separator, such as `import time` → a module of the standard library.
 2. **Path**: `"./xxx"` and `"../xxx"` are resolved relative to the current file (auto-appends `.xr` extension or `index.xr` directory entry).
-3. **Standard-library source submodule**: `"std/io/output"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
+3. **Standard-library source submodule**: `"std/path/posix"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
 4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through `xray.lock` next to `xray.toml`. Its `[package.owner/name]` entry states the exact version and the SHA-256 checksum of the package's archive; the package itself lies below `.xray` in the home folder. A missing entry or a different checksum is a compile error. No command writes this file yet.
 
 Quoting is only how text that is not an identifier gets written, which is why a path and a package need it and a module name does not. An import that resolves to nothing is a compile error.

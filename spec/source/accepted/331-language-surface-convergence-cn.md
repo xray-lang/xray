@@ -283,7 +283,7 @@ const bytes: Range<u8> = 0..=255
 - 不去掉 `if (…)`、`for (…)`、`match (…)`、`catch (…)` 中的括号（收益低、改动面大）。
 - 类方法的书写方式保持现状，与 Task329 的文法一致。
 - `len(x)` 继续作为内建函数，不改为属性。
-- import 的两种写法（`import time` 与 `import "std/io/output"`）暂不统一。
+- import 的两种写法（`import time` 与 `import "std/path/posix"`）暂不统一。
 - 是否保留 structural object 类型（`{ f: T }`）不在本任务讨论，按现行规范实现（Task327 F10）。
 - 错误模型由 Task329 负责。引用环沿用 Task247 的纯引用计数模型（不做运行时环收集），迁移到新架构由 Task328 A13 负责。
 - 类继承的实现不在本任务内（G1 维持现状，由 Task327 F03 实现）。

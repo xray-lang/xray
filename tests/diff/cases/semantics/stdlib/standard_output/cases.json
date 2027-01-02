@@ -1,0 +1,3 @@
+{
+  "streams": {"exit": 0, "stdout": "before\nout\u0000中after\n", "stderr": "err!"}
+}

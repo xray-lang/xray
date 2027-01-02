@@ -18,7 +18,14 @@ with tempfile.TemporaryDirectory(prefix='xray-cli-deps-') as directory:
         result=subprocess.run([str(binary),'deps',*map(str,args)],env=env,capture_output=True,timeout=30)
         sys.stderr.buffer.write(result.stderr);return result
     text=lambda data:data.decode('utf-8').replace('\r\n','\n')
-    graphs={'root.xr':rows,'left.xr':rows[:2],'io.xr':[(1,0,'io',[]),(0,1,str(root/'io.xr'),[1])],'none.xr':[(0,1,str(root/'none.xr'),[])]}
+    graphs = {
+        'root.xr': rows,
+        'left.xr': rows[:2],
+        'io.xr': [(1,0,'io',[]),(0,1,str(root/'io.xr'),[1])],
+        # The public path submodule uses the prelude and its own lexical helper.
+        'paths.xr': [(3,0,'prelude',[]),(2,0,'path',[3]),(1,0,'path',[2,3]),(0,1,str(root/'paths.xr'),[1])],
+        'none.xr': [(0,1,str(root/'none.xr'),[])],
+    }
     # The modules of a project are its own, also when the project is a package. Without a
     # manifest there is no lock file, so the program that imports a package has to go.
     manifests=('[project]\nname="fixture"\nversion="1.0.0"\nmain="root.xr"\n','[package]\nname="fixture/app"\nversion="1.0.0"\n',None)

@@ -1,0 +1,8 @@
+import io
+
+print("before")
+try! io.writeStdout("out\0中")
+try! io.writeStderr("err!")
+try! io.writeStdout("")
+try! io.writeStderr("")
+print("after")

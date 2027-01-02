@@ -144,10 +144,7 @@ XIR准入string参数/结果、COPY→OWNED_RETAIN、CONCAT_STRING与OUTPUT；
 lowering保存并复验全部拥有槽，VM与生成C在覆盖和退出时按此清理。字面量表由Program封存，源码生产仍待接入。
 
 
-WRITE_STREAM借用一个string并以immediate 1/2选择stdout/stderr，结果为bool。
-已配置provider的拒绝返回false；缺失provider仍为运行时OUTPUT_ERROR。PRINT/OUTPUT的
-拒绝仍终止执行。provider重入取消优先于写入结果，已接受字节不回滚。该内部原语不代表
-源码stdlib绑定、host flush或文件短写策略已实现；旧调用ABI准入失败，无适配路径。
+PRINT/OUTPUT 的写入被拒时终止执行。provider 重入取消优先于写入结果，已接受的字节不回滚。
 
 ### 17.8 不可变Program与模块实例
 
@@ -203,11 +200,7 @@ CALL/PRINT用args[0]/args[1]表示函数自有操作数表的起点/数量；非
 泛型、完整stdlib、协程语法、foreign provider、parser完整
 OOM恢复与输入预算、默认CLI及产品资格仍单独验收。接口由 `test_xir_source_admission` 与 `test_xir_source` 验证。
 
-标准库源码子模块`std/io/output`以普通函数发布writeStdout(string)->bool和
-writeStderr(string)->bool，只报告宿主typed provider接受结果。该模块的精确stdlib身份
-才可调用私有__writeStdout/__writeStderr，降为WRITE_STREAM；导入与函数体仍正常检查。
-文件路径、函数拼写或项目同名模块不能取得权限。此接口不承诺File的flush/短写行为，
-也不替代既有yieldable文件操作；同源Checked/native产物发布另行验收。
+`io.writeStdout` 和 `io.writeStderr` 分别调用 `File.stdout()` 和 `File.stderr()` 的 `writeString`。两者都按字符串的字节长度写入，写入失败抛出 `io.IoError`。标准库子模块（如 `"std/path/posix"`）按普通导入规则检查，编译器不按输出函数名或源码路径选择操作。
 
 ### 17.10 自持有 Checked 产物边界
 
@@ -539,7 +532,7 @@ NUL/深度257、逐实际OOM与exact/minus1、producer销毁/双Instance/physica
 
 唯一XrXirOutputStatus为OK=0、OOM=1、LIMIT=2、OUTPUT_ERROR=3、BAD_ARGUMENT=4、BAD_ABI=5；renderer、byte sink及group provider返回同一封闭状态。完整group准备失败不得调用sink；成功最多调用一次，按真实length保留embedded NUL、UTF8、空print换行及长字符串。IO已写出的bytes不承诺回滚。未知status归为BAD_ARGUMENT，不允许bool转换丢失资源失败。
 
-PRINT失败保留准确Call状态。WRITE_STREAM在合法已配置provider下将OK映为true、OUTPUT_ERROR映为false；缺provider仍为Call OUTPUT_ERROR，OOM/LIMIT/BAD_ARGUMENT/BAD_ABI不得映为false。取消保持既有优先级。物理资源失败走致命出口。
+PRINT 失败保留准确的 Call 状态。取消保持既有优先级。物理资源失败走致命出口。
 
 当前 Call ABI 只由 §17.6 的实现常量定义。Provider/Sink 先检查该 ABI 与 reserved=0；无 callback 只接受 canonical 全零。CallConfig/InstanceConfig 先检查现行 abi_version 和 exact struct_size，再读取其余字段。唯一 xr_xir_call_config_init(config,size) 与 xr_xir_instance_config_init(config,size) 返回 CallStatus，失败保留全部 output bytes。CallConfig 的 TimeProvider 由宿主借出，context 必须活到全部接收 Call/Instance 退休；Task 子 Call 从真实 parent 或 root 继承同一 provider。实际 SDK 的目标探针核对布局，单个 Windows 布局不能授予其它 target 资格。旧 entry 在 callback 前拒绝，退休 embedding 符号保持链接拒绝；重编旧对象不构成历史二进制证据。
 
@@ -565,7 +558,7 @@ RHS 的求值、检查和字段投影都在第一条 PLACE_INIT 之前完成；�
 
 ### 17.37 Checked 标准库出版与普通执行
 
-标准库只提供一份 Checked XIR 语义输入，包含声明、泛型定义、私有实现闭包、模块初始化、效果和所有权事实。当前出版族为 io/output 与 time，不代表其余标准库族已获资格。库模板是经过验证的输入，不是可执行 Program 授权。Catalog 在调用方累计资源账本下验证完整 Checked body、规范模块身份和依赖；字节摘要不能代替语义复验。Catalog 深拥有物理根，输入和 Source 生产者销毁后仍有效。缺失或畸形的 advertised 输入拒绝，不回退到 Source。
+标准库只提供一份 Checked XIR 语义输入，包含声明、泛型定义、私有实现闭包、模块初始化、效果和所有权事实。库模板是经过验证的输入，不是可执行 Program 授权。Catalog 在调用方累计资源账本下验证完整 Checked body、规范模块身份和依赖；字节摘要不能代替语义复验。Catalog 深拥有物理根，输入和 Source 生产者销毁后仍有效。缺失或畸形的 advertised 输入拒绝，不回退到 Source。
 
 Checked producer 只进行 Source 检查与 Checked 编码，不依赖 CGen、native 编译、object 清单或 runtime SDK；构建 producer 可执行文件本身仍需要支持的宿主 C 工具链。嵌入的不可变 Checked 字节和独立组件 manifest 不包含机器码回调。CLI、LSP、VM、AOT 独立于 native 代码取得同一 Catalog 输入。VM 对可达实例特化、复验、Lower 后按普通不可变 Program seal 接收，不查找或替换标准库函数为 cached native entries，执行期不需要 C 编译器。AOT 将库与用户 XIR 共同交给普通 C backend 编译。
 
@@ -573,9 +566,9 @@ Checked producer 只进行 Source 检查与 Checked 编码，不依赖 CGen、na
 
 Core 只安装 Checked 组件及精确 module/length/digest manifest。SDK 组件独立验证 target、ABI、Source 和 archive manifest；SDK-only 安装不要求标准库配对。组件及规范相对路径在出版前拒绝畸形输入；验证失败保全已有 manifest。真实 Core/SDK/full 安装、搬移、无源码 VM/AOT、用户新泛型类型及缺失/损坏组件需要独立测试。完整标准库交付与删除当前已支持族的缓存是不同完成责任。
 
-保留独立输出预期：stdout 为 out\0 后接 U+4E2D 的七个字节，stderr 为 err! 四个字节及空输入；保留两 Instance、四种 provider 结果、导入 leaf 与用户 wrapper、同名用户声明、producer death、escaped Function/result 寿命和物理释放。只退役 cache match/lease/object-pair 断言。每个实际 preparation、bind/seal 分配故障，资源三轴 exact/minus1、不补账本的 retry、失败保全 take 和零分配 cleanup 仍由普通路径覆盖。W1–W4、可移植 C11、适用 provider/sanitizer 门及既有 generic/library/output 责任全部保留。
+标准流写入的测试分别核对 stdout 和 stderr。写入的内容包括 out\0 后接 U+4E2D 的七个字节、err! 四个字节和空输入。另行验证两 Instance、四种 provider 结果、导入 leaf 与用户 wrapper、同名用户声明、producer death、escaped Function/result 寿命和物理释放。只退役 cache match/lease/object-pair 断言。每个实际 preparation、bind/seal 分配故障，资源三轴 exact/minus1、不补账本的 retry、失败保全 take 和零分配 cleanup 仍由普通路径覆盖。W1–W4、可移植 C11、适用 provider/sanitizer 门及既有 generic/library/output 责任全部保留。
 
-当前出版保存io/output的私有路由函数，以及time的三项私有缩放常量、全部八项公开函数和真实initializer。时钟和UTC偏移是time模块的四个`@native`私有声明；TIMER_AFTER_MS沿普通已验证操作导入，保留计时器悬挂效果。模块槽照常重定位，不引入本机回调缓存。bare `import time`先按精确authority及logical path选Catalog，源文件损坏或不存在不改变该闭包。源码私有var禁令与322 P1–P3完整退出要求不变。
+时钟和UTC偏移是time模块的四个`@native`私有声明；TIMER_AFTER_MS沿普通已验证操作导入，保留计时器悬挂效果。模块槽照常重定位，不引入本机回调缓存。bare `import time`先按精确authority及logical path选Catalog，源文件损坏或不存在不改变该闭包。源码私有var禁令与322 P1–P3完整退出要求不变。
 
 Checked安装清单唯一采用schema2：每个components条目含role、path、module_identity、length、sha256。各条目的身份和相对路径唯一，旧schema1、空清单、非canonical身份、重复条目、缺文件及错误摘要拒绝；清单最后原子发布。多组件构造共享累计资源账本，临时数组与已接收产物在失败时释放，既有输出保全。
 
@@ -1350,12 +1343,7 @@ consume a lowering-owned, reverified list of owned frame slots. Both backends
 release previous values on replacement and clear slots on all exits. Literal tables are sealed with Program metadata; source production remains to be connected.
 
 
-WRITE_STREAM borrows one string, selects stdout/stderr with immediate 1/2 and
-returns bool through a typed inbox. A configured provider's refusal returns false;
-a missing provider remains runtime OUTPUT_ERROR. PRINT/OUTPUT rejection still
-terminates execution. Reentrant cancellation takes precedence over the result;
-accepted bytes are not rolled back. This primitive does not qualify source stdlib
-binding, host flushing or filesystem short-write policy. Old call ABIs reject.
+PRINT/OUTPUT rejection terminates execution. Reentrant cancellation takes precedence over the result. Accepted bytes are not rolled back.
 
 ### 17.8 Immutable Programs and Module Instances
 
@@ -1456,13 +1444,7 @@ Full generics, stdlib, coroutine
 syntax, foreign providers, parser OOM/input budgets, default CLI and product
 qualification remain separate. The interface is verified by `test_xir_source_admission` and `test_xir_source`.
 
-The standard-library source submodule std/io/output publishes ordinary
-writeStdout(string)->bool and writeStderr(string)->bool functions reporting host
-provider acceptance. Only its exact stdlib identity admits private
-__writeStdout/__writeStderr calls, lowered to WRITE_STREAM. Imports and bodies
-remain normally checked; matching local paths or names confer no privileges.
-This does not promise File flush/short-write behavior or replace yieldable file
-operations. Same-source Checked/native publication requires separate qualification.
+`io.writeStdout` and `io.writeStderr` call `writeString` on `File.stdout()` and `File.stderr()`, respectively. Both write the full byte length of the string and throw `io.IoError` on a write error. Standard library submodules such as `"std/path/posix"` follow ordinary import rules. Neither output function names nor source paths select compiler operations.
 
 ### 17.10 Owned Checked Packet Boundary
 
@@ -1883,7 +1865,7 @@ default/ASan. Complete assertions/containers/CLI, paired stdlib publication and 
 
 The sole XrXirOutputStatus is OK=0, OOM=1, LIMIT=2, OUTPUT_ERROR=3, BAD_ARGUMENT=4 or BAD_ABI=5. Renderer, byte sink and group provider return the same closed status. Failure while preparing a complete group never calls the sink; success calls it at most once, preserving actual lengths, embedded NUL, UTF8, empty-print newline and long strings. Already written IO bytes do not promise rollback. Unknown statuses become BAD_ARGUMENT, without a boolean conversion that loses resource failures.
 
-PRINT failure preserves the exact Call status. For a valid configured provider, WRITE_STREAM maps OK to true and OUTPUT_ERROR to false. An absent provider remains Call OUTPUT_ERROR; OOM/LIMIT/BAD_ARGUMENT/BAD_ABI never become false. Existing cancellation priority remains. Physical resource failure uses the fatal exit.
+PRINT failure preserves the exact Call status. Existing cancellation priority remains. Physical resource failure uses the fatal exit.
 
 The current Call ABI is defined only by the implementation constant listed in §17.6. Provider/Sink first check that ABI and reserved=0; an absent callback requires canonical all-zero state. CallConfig/InstanceConfig check the current abi_version and exact struct_size before reading other fields. The sole xr_xir_call_config_init(config,size) and xr_xir_instance_config_init(config,size) return CallStatus and preserve every output byte on failure. The host lends the CallConfig TimeProvider and keeps its context alive until all receiving Calls/Instances retire; Task child Calls inherit the same provider from their authentic parent or root. Actual SDK target probes check layout; one Windows layout does not qualify another target. Old entries reject before callbacks and retired embedding symbols remain link failures; rebuilding old objects does not recover historical binary evidence.
 
@@ -1909,7 +1891,7 @@ Qualification includes a private generic helper, two Libraries both using binder
 
 ### 17.37 Checked standard library publication and ordinary execution
 
-The standard library supplies one Checked XIR semantic input, including declarations, generic definitions, private implementation closure, module initialization, effects and ownership facts. The current published families are io/output and time; this does not qualify the remaining library families. Library templates are verified input rather than executable Program authority. Catalog admission verifies the complete Checked body, its canonical module identity and dependencies under the caller's cumulative resource ledger. Byte digests never replace semantic verification. Catalog ownership survives input/source destruction and copies physical roots. Missing or malformed advertised input rejects without a source fallback.
+The standard library supplies one Checked XIR semantic input, including declarations, generic definitions, private implementation closure, module initialization, effects and ownership facts. Library templates are verified input rather than executable Program authority. Catalog admission verifies the complete Checked body, its canonical module identity and dependencies under the caller's cumulative resource ledger. Byte digests never replace semantic verification. Catalog ownership survives input/source destruction and copies physical roots. Missing or malformed advertised input rejects without a source fallback.
 
 The Checked producer performs Source checking and Checked encoding without CGen, native compilation, object inventory or a runtime SDK dependency. Building the producer executable still needs the supported host C toolchain. Embedded immutable Checked bytes and their own component manifest contain no machine-code callbacks. CLI, LSP, VM and AOT obtain library input from this same Catalog independently of native code. VM specializes, reverifies and lowers reachable instances before ordinary immutable Program sealing. VM binding does not look up or replace standard library functions with cached native entries and needs no C compiler at execution time. AOT compiles library and user XIR together through the ordinary C backend.
 
@@ -1917,9 +1899,9 @@ Standard library native registries, matching factories, cache leases, paired bui
 
 Core publication installs only the Checked component and its exact module/length/digest manifest. The SDK component verifies its own target, ABI, source and archive manifest independently; SDK-only installation needs no standard library pair. Components and canonical relative paths reject before publication, and failed verification preserves any previously published manifest. Real Core/SDK/full installs, relocation, source-free VM/AOT, user-created generic types and missing/corrupt components require independent tests. Complete library delivery is separate from removal of the cache for the currently supported family.
 
-Preserve the independent seven stdout bytes out\0 followed by U+4E2D, four stderr bytes err! and empty; two Instances, four provider outcomes, imported leaves and user wrappers, same-spelling user declarations, producer death, escaped Function/result lifetimes and physical release. Retire only cache match/lease/object-pair assertions. Every actual preparation and bind/seal allocation failure, exact/minus1 resource axis, retry without ledger refill, failure-preserving take and zero-allocation cleanup remains covered on the ordinary paths. W1–W4, portable C11, applicable provider/sanitizer gates and all existing generic/library/output obligations remain.
+Check stdout and stderr independently. Cover the seven bytes out\0 followed by U+4E2D, the four bytes err! and empty writes. Separately cover two Instances, four provider outcomes, imported leaves and user wrappers, same-spelling user declarations, producer death, escaped Function/result lifetimes and physical release. Retire only cache match/lease/object-pair assertions. Every actual preparation and bind/seal allocation failure, exact/minus1 resource axis, retry without ledger refill, failure-preserving take and zero-allocation cleanup remains covered on the ordinary paths. W1–W4, portable C11, applicable provider/sanitizer gates and all existing generic/library/output obligations remain.
 
-Current publication retains the private io/output routing body and all eight time exports, its three private scaling constants and authentic initializer. The clocks and the UTC offset are four private `@native` declarations of the time module. TIMER_AFTER_MS imports as an ordinary verified operation and keeps its timer suspension effect. Module slots relocate as before, without cached native callbacks. Bare `import time` selects the Catalog by exact authority and logical path before source; absent or malformed source cannot change this closure. Private library var remains prohibited until the complete Task322 protection gates pass. Codegen optimizer-barrier identities are not published by this change.
+The clocks and the UTC offset are four private `@native` declarations of the time module. TIMER_AFTER_MS imports as an ordinary verified operation and keeps its timer suspension effect. Module slots relocate as before, without cached native callbacks. Bare `import time` selects the Catalog by exact authority and logical path before source; absent or malformed source cannot change this closure. Private library var remains prohibited until the complete Task322 protection gates pass. Codegen optimizer-barrier identities are not published by this change.
 
 The sole Checked install manifest uses schema2: every components row contains role, path, module_identity, length and sha256. Identities and relative paths are unique. Schema1, an empty inventory, noncanonical identities, duplicates, missing files and wrong digests reject; the manifest is atomically published last. Multi-component construction shares the cumulative resource ledger, frees scratch and admitted artifacts on failure and preserves an occupied output.
 

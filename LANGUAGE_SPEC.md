@@ -8069,7 +8069,7 @@ import { publicFn } from "./modules/mod_a"
 **Resolution algorithm**: the specifier's **shape** decides, and the four shapes do not overlap. Quoting plays no part in it.
 1. **Named module**: a name with no separator, such as `import time` → a module of the standard library.
 2. **Path**: `"./xxx"` and `"../xxx"` are resolved relative to the current file (auto-appends `.xr` extension or `index.xr` directory entry).
-3. **Standard-library source submodule**: `"std/io/output"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
+3. **Standard-library source submodule**: `"std/path/posix"` resolves under an explicit stdlib source root. ASCII identifier segments name one exact file without index fallback, parent traversal or top-level aliases. Identity includes the stdlib namespace and logical path; matching local/package names confer no privilege. Checked/native publication requires separate qualification.
 4. **Third-party package**: `"owner/name"` (`std/` is reserved for standard-library submodules) is resolved through `xray.lock` next to `xray.toml`. Its `[package.owner/name]` entry states the exact version and the SHA-256 checksum of the package's archive; the package itself lies below `.xray` in the home folder. A missing entry or a different checksum is a compile error. No command writes this file yet.
 
 Quoting is only how text that is not an identifier gets written, which is why a path and a package need it and a module name does not. An import that resolves to nothing is a compile error.
@@ -9685,12 +9685,7 @@ consume a lowering-owned, reverified list of owned frame slots. Both backends
 release previous values on replacement and clear slots on all exits. Literal tables are sealed with Program metadata; source production remains to be connected.
 
 
-WRITE_STREAM borrows one string, selects stdout/stderr with immediate 1/2 and
-returns bool through a typed inbox. A configured provider's refusal returns false;
-a missing provider remains runtime OUTPUT_ERROR. PRINT/OUTPUT rejection still
-terminates execution. Reentrant cancellation takes precedence over the result;
-accepted bytes are not rolled back. This primitive does not qualify source stdlib
-binding, host flushing or filesystem short-write policy. Old call ABIs reject.
+PRINT/OUTPUT rejection terminates execution. Reentrant cancellation takes precedence over the result. Accepted bytes are not rolled back.
 
 ### 17.8 Immutable Programs and Module Instances
 
@@ -9791,13 +9786,7 @@ Full generics, stdlib, coroutine
 syntax, foreign providers, parser OOM/input budgets, default CLI and product
 qualification remain separate. The interface is verified by `test_xir_source_admission` and `test_xir_source`.
 
-The standard-library source submodule std/io/output publishes ordinary
-writeStdout(string)->bool and writeStderr(string)->bool functions reporting host
-provider acceptance. Only its exact stdlib identity admits private
-__writeStdout/__writeStderr calls, lowered to WRITE_STREAM. Imports and bodies
-remain normally checked; matching local paths or names confer no privileges.
-This does not promise File flush/short-write behavior or replace yieldable file
-operations. Same-source Checked/native publication requires separate qualification.
+`io.writeStdout` and `io.writeStderr` call `writeString` on `File.stdout()` and `File.stderr()`, respectively. Both write the full byte length of the string and throw `io.IoError` on a write error. Standard library submodules such as `"std/path/posix"` follow ordinary import rules. Neither output function names nor source paths select compiler operations.
 
 ### 17.10 Owned Checked Packet Boundary
 
@@ -10218,7 +10207,7 @@ default/ASan. Complete assertions/containers/CLI, paired stdlib publication and 
 
 The sole XrXirOutputStatus is OK=0, OOM=1, LIMIT=2, OUTPUT_ERROR=3, BAD_ARGUMENT=4 or BAD_ABI=5. Renderer, byte sink and group provider return the same closed status. Failure while preparing a complete group never calls the sink; success calls it at most once, preserving actual lengths, embedded NUL, UTF8, empty-print newline and long strings. Already written IO bytes do not promise rollback. Unknown statuses become BAD_ARGUMENT, without a boolean conversion that loses resource failures.
 
-PRINT failure preserves the exact Call status. For a valid configured provider, WRITE_STREAM maps OK to true and OUTPUT_ERROR to false. An absent provider remains Call OUTPUT_ERROR; OOM/LIMIT/BAD_ARGUMENT/BAD_ABI never become false. Existing cancellation priority remains. Physical resource failure uses the fatal exit.
+PRINT failure preserves the exact Call status. Existing cancellation priority remains. Physical resource failure uses the fatal exit.
 
 The current Call ABI is defined only by the implementation constant listed in §17.6. Provider/Sink first check that ABI and reserved=0; an absent callback requires canonical all-zero state. CallConfig/InstanceConfig check the current abi_version and exact struct_size before reading other fields. The sole xr_xir_call_config_init(config,size) and xr_xir_instance_config_init(config,size) return CallStatus and preserve every output byte on failure. The host lends the CallConfig TimeProvider and keeps its context alive until all receiving Calls/Instances retire; Task child Calls inherit the same provider from their authentic parent or root. Actual SDK target probes check layout; one Windows layout does not qualify another target. Old entries reject before callbacks and retired embedding symbols remain link failures; rebuilding old objects does not recover historical binary evidence.
 
@@ -10244,7 +10233,7 @@ Qualification includes a private generic helper, two Libraries both using binder
 
 ### 17.37 Checked standard library publication and ordinary execution
 
-The standard library supplies one Checked XIR semantic input, including declarations, generic definitions, private implementation closure, module initialization, effects and ownership facts. The current published families are io/output and time; this does not qualify the remaining library families. Library templates are verified input rather than executable Program authority. Catalog admission verifies the complete Checked body, its canonical module identity and dependencies under the caller's cumulative resource ledger. Byte digests never replace semantic verification. Catalog ownership survives input/source destruction and copies physical roots. Missing or malformed advertised input rejects without a source fallback.
+The standard library supplies one Checked XIR semantic input, including declarations, generic definitions, private implementation closure, module initialization, effects and ownership facts. Library templates are verified input rather than executable Program authority. Catalog admission verifies the complete Checked body, its canonical module identity and dependencies under the caller's cumulative resource ledger. Byte digests never replace semantic verification. Catalog ownership survives input/source destruction and copies physical roots. Missing or malformed advertised input rejects without a source fallback.
 
 The Checked producer performs Source checking and Checked encoding without CGen, native compilation, object inventory or a runtime SDK dependency. Building the producer executable still needs the supported host C toolchain. Embedded immutable Checked bytes and their own component manifest contain no machine-code callbacks. CLI, LSP, VM and AOT obtain library input from this same Catalog independently of native code. VM specializes, reverifies and lowers reachable instances before ordinary immutable Program sealing. VM binding does not look up or replace standard library functions with cached native entries and needs no C compiler at execution time. AOT compiles library and user XIR together through the ordinary C backend.
 
@@ -10252,9 +10241,9 @@ Standard library native registries, matching factories, cache leases, paired bui
 
 Core publication installs only the Checked component and its exact module/length/digest manifest. The SDK component verifies its own target, ABI, source and archive manifest independently; SDK-only installation needs no standard library pair. Components and canonical relative paths reject before publication, and failed verification preserves any previously published manifest. Real Core/SDK/full installs, relocation, source-free VM/AOT, user-created generic types and missing/corrupt components require independent tests. Complete library delivery is separate from removal of the cache for the currently supported family.
 
-Preserve the independent seven stdout bytes out\0 followed by U+4E2D, four stderr bytes err! and empty; two Instances, four provider outcomes, imported leaves and user wrappers, same-spelling user declarations, producer death, escaped Function/result lifetimes and physical release. Retire only cache match/lease/object-pair assertions. Every actual preparation and bind/seal allocation failure, exact/minus1 resource axis, retry without ledger refill, failure-preserving take and zero-allocation cleanup remains covered on the ordinary paths. W1–W4, portable C11, applicable provider/sanitizer gates and all existing generic/library/output obligations remain.
+Check stdout and stderr independently. Cover the seven bytes out\0 followed by U+4E2D, the four bytes err! and empty writes. Separately cover two Instances, four provider outcomes, imported leaves and user wrappers, same-spelling user declarations, producer death, escaped Function/result lifetimes and physical release. Retire only cache match/lease/object-pair assertions. Every actual preparation and bind/seal allocation failure, exact/minus1 resource axis, retry without ledger refill, failure-preserving take and zero-allocation cleanup remains covered on the ordinary paths. W1–W4, portable C11, applicable provider/sanitizer gates and all existing generic/library/output obligations remain.
 
-Current publication retains the private io/output routing body and all eight time exports, its three private scaling constants and authentic initializer. The clocks and the UTC offset are four private `@native` declarations of the time module. TIMER_AFTER_MS imports as an ordinary verified operation and keeps its timer suspension effect. Module slots relocate as before, without cached native callbacks. Bare `import time` selects the Catalog by exact authority and logical path before source; absent or malformed source cannot change this closure. Private library var remains prohibited until the complete Task322 protection gates pass. Codegen optimizer-barrier identities are not published by this change.
+The clocks and the UTC offset are four private `@native` declarations of the time module. TIMER_AFTER_MS imports as an ordinary verified operation and keeps its timer suspension effect. Module slots relocate as before, without cached native callbacks. Bare `import time` selects the Catalog by exact authority and logical path before source; absent or malformed source cannot change this closure. Private library var remains prohibited until the complete Task322 protection gates pass. Codegen optimizer-barrier identities are not published by this change.
 
 The sole Checked install manifest uses schema2: every components row contains role, path, module_identity, length and sha256. Identities and relative paths are unique. Schema1, an empty inventory, noncanonical identities, duplicates, missing files and wrong digests reject; the manifest is atomically published last. Multi-component construction shares the cumulative resource ledger, frees scratch and admitted artifacts on failure and preserves an occupied output.
 

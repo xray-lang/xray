@@ -69,7 +69,7 @@ static void make_packet(void) {
     const XrXirBlock init_block = {0,1,0}, block = {0,2,0};
     const XrXirFunction functions[] = {{"init",4,NULL,0,XR_XIR_UNIT,&init_block,1,init_ops,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"answer",6,NULL,0,XR_XIR_I64,&block,1,ops,2,NULL,0,.error_type=XR_XIR_NEVER}};
-    const char *canonical = "stdlib-module-v1:module=2:io:path=12:io/output.xr";
+    const char *canonical = "stdlib-module-v1:module=4:path:path=13:path/posix.xr";
     XrXirSourceModule source = {canonical,(uint32_t)strlen(canonical),NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE};
     const XrXirFunctionIdentity names[] = {{0},{.exported=1}};
     XrXirDeclarations declarations = {.modules=&source, .module_count=1, .functions=names, .slots=NULL, .slot_count=0, .literals=NULL, .literal_count=0, .root_module=UINT32_MAX, .entry_function=UINT32_MAX, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
@@ -78,7 +78,7 @@ static void make_packet(void) {
     CHECK(xir_fixture_check(&context, &module, &artifact, NULL) == XR_XIR_OK);
     CHECK(xr_xir_compile_checked_write(artifact,&packet,NULL) == XR_XIR_OK && packet.length < sizeof(packet_bytes));
     memcpy(packet_bytes,packet.bytes,packet.length);
-    library_binding = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB,"io",root_path},"io/output.xr"};
+    library_binding = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB,"path",root_path},"path/posix.xr"};
     library_input = (XrXirLibraryInput){packet_bytes,packet.length,{0}, &library_binding,1};
     xr_sha256(packet_bytes,packet.length,library_input.sha256);
     xr_xir_compile_artifact_free(artifact); xr_xir_compile_checked_packet_free(&packet); xr_compile_resources_release(owner);
@@ -117,7 +117,7 @@ static XrModuleStatus pipeline(XrCompileResources *owner, unsigned kind, bool va
             authority = (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_MEMORY,"owner-test",NULL};
             status = xr_compile_module_graph_build_source(graph,&authority,"var value = 42\n",NULL);
         } else if (kind == 2) status = xr_compile_module_graph_build_logical_source(graph,&authority,"main.xr",main_path,
-            "import \"std/io/output\"\nvar value = 42\n",NULL);
+            "import \"std/path/posix\"\nvar value = 42\n",NULL);
         else status = xr_compile_module_graph_build(graph,kind == 3 ? cycle_path : main_path,&authority,NULL);
         if (status == XR_MODULE_OK) status = xr_compile_module_graph_topological_sort(graph);
     }
@@ -348,11 +348,11 @@ static void catalog_root_spellings(void) {
         CHECK(xr_compile_module_resolver_new(owner, &config, &resolver) == XR_MODULE_OK);
         XrModuleId module = {0};
         if (index < 2) {
-            CHECK(xr_compile_module_resolver_resolve(resolver, "std/io/output", main_path,
+            CHECK(xr_compile_module_resolver_resolve(resolver, "std/path/posix", main_path,
                 &script, &module, NULL) == XR_MODULE_OK);
             CHECK(module.representation == XR_MODULE_CHECKED_LIBRARY && module.resource == &view[0]);
             CHECK(!strcmp(module.canonical, view[0].canonical));
-            CHECK(!strcmp(module.logical_path, "io/output.xr"));
+            CHECK(!strcmp(module.logical_path, "path/posix.xr"));
             CHECK(module.authority.physical_root != view[0].authority.physical_root);
             CHECK(!strcmp(module.authority.physical_root, view[0].authority.physical_root));
             xr_compile_module_id_cleanup(&module);
@@ -360,7 +360,7 @@ static void catalog_root_spellings(void) {
             XrModuleId unchanged;
             memset(&module, 0xa5, sizeof(module));
             memcpy(&unchanged, &module, sizeof(unchanged));
-            CHECK(xr_compile_module_resolver_resolve(resolver, "std/io/output", main_path,
+            CHECK(xr_compile_module_resolver_resolve(resolver, "std/path/posix", main_path,
                 &script, &module, NULL) == XR_MODULE_INVALID);
             CHECK(!memcmp(&module, &unchanged, sizeof(module)));
         }
@@ -370,17 +370,17 @@ static void catalog_root_spellings(void) {
         CHECK(xr_compile_module_graph_new(owner, session, resolver, &graph) == XR_MODULE_OK);
         CHECK(xr_compile_module_graph_build_logical_source(graph, &script, "main.xr", main_path,
             "var value = 42\n", NULL) == XR_MODULE_OK);
-        XrModuleIdentityAuthority stdlib = {XR_MODULE_IDENTITY_STDLIB, "io", NULL};
+        XrModuleIdentityAuthority stdlib = {XR_MODULE_IDENTITY_STDLIB, "path", NULL};
         int ordinal = 73;
         if (index < 2) {
             CHECK(xr_compile_module_graph_include_catalog_logical(graph, &stdlib,
-                "io/output.xr", &ordinal) == XR_MODULE_OK);
+                "path/posix.xr", &ordinal) == XR_MODULE_OK);
             CHECK(graph->spec_count == 2 && ordinal == 1);
             CHECK(graph->specs[ordinal].representation == XR_MODULE_CHECKED_LIBRARY &&
                 graph->specs[ordinal].resource == &view[0]);
         } else {
             CHECK(xr_compile_module_graph_include_catalog_logical(graph, &stdlib,
-                "io/output.xr", &ordinal) == XR_MODULE_INVALID);
+                "path/posix.xr", &ordinal) == XR_MODULE_INVALID);
             CHECK(graph->spec_count == 1 && ordinal == 73);
         }
         xr_compile_module_graph_free(graph);
@@ -393,7 +393,7 @@ static void catalog_root_spellings(void) {
     XrModuleResolverConfig file_config = {.stdlib_path = wrong_root};
     CHECK(xr_compile_module_resolver_new(owner, &file_config, &file_resolver) == XR_MODULE_OK);
     XrModuleId source = {0};
-    CHECK(xr_compile_module_resolver_resolve(file_resolver, "std/io/output", main_path,
+    CHECK(xr_compile_module_resolver_resolve(file_resolver, "std/path/posix", main_path,
         &script, &source, NULL) == XR_MODULE_OK && source.representation != XR_MODULE_CHECKED_LIBRARY);
     xr_compile_module_id_cleanup(&source);
     xr_compile_module_resolver_free(file_resolver);
