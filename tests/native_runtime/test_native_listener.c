@@ -337,8 +337,8 @@ static void accept_close_waits(XrtManagedHeader *listener, XrtBoundClass connect
     xr_os_connect_close(&descriptor);
 }
 
-static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass connection,
-    XrtBillingOwner *billing, bool ipv6, uint16_t port) {
+static void accept_completed(XrtManagedHeader *listener, XrtBoundClass connection,
+    XrtBillingOwner *billing, bool ipv6, uint16_t port, bool cancel) {
     XrtListenerAccept request = {0};
     CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 60000,
         &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
@@ -352,7 +352,10 @@ static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass co
     xr_mutex_lock(&gate.lock);
     while (!gate.received)
         CHECK(xr_cond_wait_for_ns(&gate.changed, &gate.lock, UINT64_C(60000000000)));
-    xrt_listener_accept_cancel(&request);
+    /* The OS has removed the peer from the backlog. Simulate reaching
+     * the deadline before the accepting thread publishes that result. */
+    if (cancel) xrt_listener_accept_cancel(&request);
+    else request.deadline_ms = 1;
     gate.release = true;
     xr_cond_broadcast(&gate.changed);
     xr_mutex_unlock(&gate.lock);
@@ -361,6 +364,11 @@ static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass co
     xr_cond_destroy(&gate.changed);
     xr_mutex_destroy(&gate.lock);
 
+    if (!cancel) {
+        accept_exchange(&request, peer, billing);
+        expect_listener_result(listener, XR_ACCEPT_OK, 0);
+        return;
+    }
     XrtManagedHeader *absent = NULL;
     expect_accept(&request, XR_ACCEPT_CANCELLED, &absent);
     CHECK(xrt_billing_finalizer_count(billing) == 1);
@@ -511,7 +519,8 @@ static void accept_run(void *context) {
         xrt_managed_publication_discard(&publication);
         CHECK(xr_signed_rc_read(&listener->references) == 1);
         accept_waits(listener, connection);
-        accept_cancel_completed(listener, connection, billing, ipv6, (uint16_t)port);
+        accept_completed(listener, connection, billing, ipv6, (uint16_t)port, true);
+        accept_completed(listener, connection, billing, ipv6, (uint16_t)port, false);
         accept_pair(listener, connection, billing, ipv6, (uint16_t)port);
         expect_listener_result(listener, XR_ACCEPT_OK, 0);
 

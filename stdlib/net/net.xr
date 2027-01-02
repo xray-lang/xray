@@ -464,8 +464,9 @@ export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = fal
     return _listenChecked(port, backlog, forceV4)
 }
 
-// Null means the accept deadline elapsed or the listener was closed;
-// lastError(listener) distinguishes the two so accept loops stay cheap.
+// The deadline bounds the wait for a peer. A successful accept keeps its
+// connection even if the deadline passes before the task resumes.
+// On null, lastError(listener) distinguishes a timeout from a closed listener.
 export fn accept(listener: NetListener) -> NetConn? {
     var storage = listener._accept()
     if (storage == null) { return null }

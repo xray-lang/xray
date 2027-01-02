@@ -1,4 +1,8 @@
 {
+  "queued_accept": {
+    "exit": 0,
+    "stdout": "1\ntrue true\ntrue\n1\n73\n"
+  },
   "suspending_class_ref_connection": {
     "stdout": "1\n0\n2\n1\n0\n2\ntrue\n",
     "set_env": {

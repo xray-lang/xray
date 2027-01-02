@@ -1,0 +1,25 @@
+// A deadline that has already expired must leave the queued peer for the next accept.
+import net
+import time
+import { NetError } from net
+
+fn receive() throws(NetError) {
+    const listener = net.listen(0, 2, true)
+    defer { net.close(listener) }
+    const peer = net.dial("127.0.0.1", net.port(listener))
+    defer { net.close(peer) }
+    print(net.writeBytes(peer, [73]))
+
+    net.setAcceptDeadline(listener, time.monotonic())
+    const late = net.accept(listener)
+    print(late == null, net.lastError(listener) == NetError.Timeout)
+
+    net.setAcceptDeadline(listener, time.monotonic() + 30000)
+    const accepted = net.accept(listener)!
+    defer { net.close(accepted) }
+    print(net.lastError(listener) == null)
+    var data = Array<u8>(1)
+    print(net.readInto(accepted, ref data, 1))
+    print(data[0])
+}
+try! receive()

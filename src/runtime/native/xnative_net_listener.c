@@ -237,13 +237,10 @@ XRAY_API XrtManagedHeader *xrt_net_listen(XrtBoundClass made, int64_t port, int6
     return listener;
 }
 
-static bool accept_expired(const XrtListenerAccept *request) {
-    return request->deadline_ms && xr_time_monotonic_ms() >= request->deadline_ms;
-}
-
 static XrOsAcceptStatus accept_admission(const XrtListener *owner, const XrtListenerAccept *request) {
     if (owner->closed) return XR_ACCEPT_CLOSED;
-    return accept_expired(request) ? XR_ACCEPT_TIMEOUT : XR_ACCEPT_UNUSED;
+    if (request->deadline_ms && xr_time_monotonic_ms() >= request->deadline_ms) return XR_ACCEPT_TIMEOUT;
+    return XR_ACCEPT_UNUSED;
 }
 
 /* Publish terminal decisions under the listener lock, including completions
@@ -323,8 +320,9 @@ XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *request) {
 static void accept_finish_step(XrtListenerAccept *request, XrOsAcceptResult result, xr_socket_t peer) {
     XrtListener *owner = request->listener;
     xr_mutex_lock(&owner->lock);
+    /* The OS checks the deadline before accept. Once it removes a peer
+     * from the backlog, a late clock check would discard that connection. */
     if (request->interrupted) result = (XrOsAcceptResult){request->interrupted, 0};
-    else if (result.status == XR_ACCEPT_OK && accept_expired(request)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
     if (result.status == XR_ACCEPT_OK) xrt_connect_socket_attach(request->connection, &peer);
     accept_record_locked(request, result);
     accept_unlink(request);
