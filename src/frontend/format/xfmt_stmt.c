@@ -351,7 +351,9 @@ XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node) {
 
     BlockNode *block = &node->as.block;
     for (int i = 0; xfmt_healthy(ctx) && (i < block->count); i++) {
-        xfmt_emit_statement(ctx, block->statements[i]);
+        const int shared = xfmt_emit_shared_var(ctx, block->statements + i, block->count - i);
+        if (shared) i += shared - 1;
+        else xfmt_emit_statement(ctx, block->statements[i]);
     }
 
     ctx->indent_level--;
@@ -717,8 +719,11 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node) {
 
         if (stmt->type == AST_FUNCTION_DECL && stmt->as.function_decl.is_extern && !stmt->as.function_decl.native)
             i += xfmt_emit_extern_block(ctx, prog->statements + i, prog->count - i) - 1;
-        else
-            xfmt_emit_statement(ctx, stmt);
+        else {
+            const int shared = xfmt_emit_shared_var(ctx, prog->statements + i, prog->count - i);
+            if (shared) i += shared - 1;
+            else xfmt_emit_statement(ctx, stmt);
+        }
         last_was_decl = is_decl;
     }
 }

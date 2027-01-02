@@ -1,0 +1,22 @@
+var c, python, java: bool
+
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn locals() {
+    var a, b: i64
+    var x, y: f64
+    var name, title: string?
+    var p, q: Point
+    a = 2
+    y = 1.5
+    title = "t"
+    q.y = 7
+    print(a, b, x, y, name, title, p.y, q.y)
+}
+
+python = true
+print(c, python, java)
+locals()

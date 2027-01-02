@@ -578,7 +578,8 @@ static void visit_return(HirTyper *t, XrHirId node) {
 static void visit_destructure(HirTyper *t, XrHirId node) {
     if (node_at(t, child_of(t, node, 0))->type)
         return;
-    (void)infer_child(t, node, 0, HIR_FREE);
+    const XrHirSyntaxId written = node_at(t, node)->data;
+    (void)infer_child(t, node, 0, written ? written_type(t, written) : HIR_FREE);
     ++t->here.alternatives;
     visit_children(t, node, 1);
     --t->here.alternatives;

@@ -672,7 +672,7 @@ static SourceProvideBlockForm source_provide_block_form(const SourceContext *ctx
 }
 static SourceDestructureDeclForm source_destructure_decl_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceDestructureDeclForm){node->row.kind == XR_HIR_NODE_POISON ? NULL : (SourceDestructure *)node,
-        source_only(ctx, node), !(node->row.flags & XR_HIR_FLAG_MUTABLE)};
+        source_only(ctx, node), !(node->row.flags & XR_HIR_FLAG_MUTABLE), source_written_type(ctx, node->row.data)};
 }
 static SourceDestructureAssignForm source_destructure_assign_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceDestructureAssignForm){node->row.kind == XR_HIR_NODE_POISON ? NULL : (SourceDestructure *)node,

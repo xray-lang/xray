@@ -549,6 +549,12 @@ static bool source_request_poll(SourceContext *ctx, SourceNode *site) {
     XrXirStatus status = xir_compile_resource_status(xr_compile_request_control_poll(ctx->request));
     return status == XR_XIR_OK || source_fail(ctx, site, status, "source request interrupted");
 }
+/* A name without a type never takes the type of the name behind it. */
+static bool source_parameter_typed(SourceContext *ctx, SourceNode *function, const SourceParameter *parameter) {
+    const SourceParameterForm form = source_parameter_form(ctx, parameter);
+    return form.type || source_fail_position(ctx, function, form.line, form.column, XR_XIR_BAD_TYPE,
+        "each parameter needs its own type, as in `fn f(a: T, b: T)`");
+}
 /* Unsupported surface syntax names the feature without exposing parser identifiers. */
 static bool source_fail_feature(SourceContext *ctx, SourceNode *node, XrXirStatus status,
     const char *feature) {
@@ -3411,7 +3417,8 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     for (int i = 0; i < decl.param_count; ++i) {
         SourceParameter *param = decl.params[i];
         bool by_reference = source_parameter_form(ctx, param).passing_mode == XR_PARAM_REF;
-        if (!source_parameter_form(ctx, param).type || (source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !by_reference) || source_parameter_form(ctx, param).pattern ||
+        if (!source_parameter_typed(ctx, node, param)) return false;
+        if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !by_reference) || source_parameter_form(ctx, param).pattern ||
             (by_reference && source_parameter_form(ctx, param).default_value) ||
             !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i]) || (body->parameters[i] == XR_XIR_UNIT && !by_reference))
             return source_fail_feature(ctx, node, XR_XIR_BAD_TYPE,
@@ -3419,7 +3426,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
                 source_parameter_form(ctx, param).passing_mode == XR_PARAM_MOVE ? "move parameter syntax" :
                 source_parameter_form(ctx, param).pattern ? "destructured parameter syntax" :
                 by_reference && source_parameter_form(ctx, param).default_value ? "default-value syntax for ref parameters" :
-                !source_parameter_form(ctx, param).type ? "untyped parameter syntax" : "this parameter declaration syntax");
+                "this parameter declaration syntax");
         if (source_parameter_form(ctx, param).is_rest) {
             if (i + 1 != decl.param_count || source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || source_parameter_form(ctx, param).default_value || identity.test_role)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rest requires one final READ parameter without a default");

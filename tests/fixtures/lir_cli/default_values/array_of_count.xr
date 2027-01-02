@@ -1,0 +1,5 @@
+// `Array<T>(n)` gives each element the same default.
+print(Array<string>(2), Array<(i64, string)>(2), Array<i64?>(1))
+var rows = Array<Array<i64>>(2)
+rows[0].push(1)
+print(rows)

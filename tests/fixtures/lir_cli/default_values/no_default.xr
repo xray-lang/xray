@@ -1,0 +1,18 @@
+enum Kind { A, B }
+struct Item {
+    name: string
+    kind: Kind
+}
+struct Made {
+    name: string
+
+    init() { this.name = "made" }
+}
+class User { id: i64 }
+var kind: Kind
+var pair: (string, Kind)
+var item: Item
+var made: Made
+var user: User
+var call: fn() -> string
+var either: i64 | string

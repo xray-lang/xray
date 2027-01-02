@@ -2168,6 +2168,57 @@ AstNode *xr_parse_type_alias_declaration(Parser *parser) {
     return node;
 }
 
+static AstNode *refuse_shared_var(Parser *parser) {
+    static const char words[] = "names that share a `var` have one type and no value, as in `var a, b: T`; "
+        "to give values, write a `var` for each name or `var (a, b) = (1, 2)`";
+    /* A missing type belongs behind the last name and not to the next line. */
+    if (xr_parser_check(parser, TK_COMMA) || xr_parser_check(parser, TK_ASSIGN)) xr_parser_error_at_current(parser, words);
+    else xr_parser_error_at_previous(parser, words);
+    return NULL;
+}
+
+/* `var a, b: T` declares a variable for each name, and each starts with the
+ * default value of T. The names arrive as a group of ordinary declarations.
+ * The type is read again for each of them, so that no part of the tree belongs
+ * to two declarations. */
+static AstNode *parse_names_of_one_type(Parser *parser) {
+    AstNode *group = xr_ast_program(parser->compiler_session);
+    if (!xr_parser_healthy(parser)) return NULL;
+    do {
+        if (!xr_parser_check(parser, TK_NAME)) {
+            xr_parser_error_expected_name(parser, "expected variable name");
+            return NULL;
+        }
+        const Token at = parser->current;
+        char *name = (char *) ast_alloc(parser->compiler_session, (size_t) at.length + 1);
+        if (!xr_parser_healthy(parser) || !ast_copy(parser->compiler_session, name, at.start, at.length)) return NULL;
+        name[at.length] = '\0';
+        AstNode *decl = xr_ast_var_decl(parser->compiler_session, name, NULL, false, at.line);
+        if (!xr_parser_healthy(parser)) return NULL;
+        decl->column = at.column;
+        decl->end_line = at.line;
+        decl->end_column = at.column + at.length;
+        decl->as.var_decl.shares_var = group->as.program.count > 0;
+        xr_ast_program_add(parser->compiler_session, group, decl);
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
+    } while (xr_parser_match(parser, TK_COMMA));
+
+    if (!xr_parser_match(parser, TK_COLON)) return refuse_shared_var(parser);
+    Parser type;
+    if (xr_compile_state_copy(parser->state, &type, parser, sizeof(type)) != XR_COMPILE_RESOURCE_OK) return NULL;
+    const int errors = parser->error_count;
+    for (int i = 0; i < group->as.program.count; ++i) {
+        if (i && xr_compile_state_copy(parser->state, parser, &type, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK)
+            return NULL;
+        AstNode *decl = group->as.program.statements[i];
+        decl->as.var_decl.type_annotation = xr_parse_type_annotation(parser);
+        if (!xr_parser_healthy(parser) || parser->error_count != errors) return NULL;
+    }
+    if (xr_parser_check(parser, TK_COMMA) || xr_parser_check(parser, TK_ASSIGN)) return refuse_shared_var(parser);
+    return group;
+}
+
 /*
  * Parse declaration (variable declaration, constant declaration, class declaration or statement)
  */
@@ -2536,11 +2587,12 @@ AstNode *xr_parse_declaration(Parser *parser) {
     /* Variable declaration
      *
      * Syntax design:
-     * 1. var a                - No initialization, default value
+     * 1. var a: T             - Starts with the default value of T
      * 2. var a = 1            - Single variable declaration
-     * 3. var (a, b) = value   - Tuple destructuring declaration
-     * 4. var a, b = ...       - Forbidden obsolete multi-value declaration
-     * 5. var a=1, b=2         - Forbidden; write separate declarations
+     * 3. var a, b: T          - Each name starts with the default value of T
+     * 4. var (a, b) = value   - Tuple destructuring declaration
+     * 5. var a, b = ...       - Refused: a value belongs to one name
+     * 6. var a = 1, b = 2     - Refused: write separate declarations
      */
     if (xr_parser_match(parser, TK_VAR)) {
         // Check if destructure declaration
@@ -2550,69 +2602,17 @@ AstNode *xr_parse_declaration(Parser *parser) {
         }
 
         if (xr_parser_check(parser, TK_NAME)) {
-            int saved_line = parser->current.line;
-            int saved_column = parser->current.column;
-
-            // Copy first identifier name
-            char *first_name =
-                (char *) ast_alloc(parser->compiler_session, (size_t) parser->current.length + 1);
+            Parser names;
+            if (xr_compile_state_copy(parser->state, &names, parser, sizeof(names)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;
-            do { if (!ast_copy(parser->compiler_session, first_name, parser->current.start, parser->current.length)) return NULL; } while (0);
-            do { first_name[parser->current.length] = '\0'; } while (0);
-            do {
-                xr_parser_advance(parser);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-
-            // `var a, b = ...` (bare multi-variable) is the obsolete
-            // multi-value form. Tuple destructure `var (a, b) = ...`
-            // is the canonical replacement.
-            if (xr_parser_check(parser, TK_COMMA)) {
-                do {
-                    xr_parser_error(parser, "multi-variable declaration is not supported; "
-                                        "use tuple destructure: `var (a, b) = ...`");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-            }
-            {
-                // Single variable declaration: var a or var a = expr or var a: Type = expr
-                XrTypeRef *var_type = NULL;
-                if (xr_parser_match(parser, TK_COLON)) {
-                    do {
-                        var_type = xr_parse_type_annotation(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-
-                // Optional initialization expression
-                AstNode *initializer = NULL;
-                bool borrows = false;
-                if (xr_parser_match(parser, TK_ASSIGN)) {
-                    do {
-                        initializer = xr_parse_initializer(parser, &borrows);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-
-                AstNode *decl = xr_ast_var_decl(parser->compiler_session, first_name, initializer,
-                                                false, saved_line);
-                if (!xr_parser_healthy(parser)) return NULL;
-                decl->column = saved_column;
-                if (initializer && initializer->end_line > 0) {
-                    decl->end_line = initializer->end_line;
-                    decl->end_column = initializer->end_column;
-                } else {
-                    decl->end_line = saved_line;
-                    do {
-                        decl->end_column = saved_column + (int) xr_parser_string_length(parser, first_name);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-                decl->as.var_decl.type_annotation = var_type;  // Set type annotation
-                decl->as.var_decl.borrows = borrows;
-                return decl;
-            }
+            const bool several = xr_parser_check(parser, TK_COMMA);
+            if (xr_compile_state_copy(parser->state, parser, &names, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (several) return parse_names_of_one_type(parser);
+            AstNode *decl = xr_parse_single_var_declaration(parser, 0);
+            if (!xr_parser_healthy(parser)) return NULL;
+            if (decl && xr_parser_check(parser, TK_COMMA)) return refuse_shared_var(parser);
+            return decl;
         }
 
         do {

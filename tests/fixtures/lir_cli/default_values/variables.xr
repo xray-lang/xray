@@ -1,0 +1,20 @@
+// A text and a container start empty and can be changed at once.
+var title: string
+var names: Array<string>
+var ages: Map<string, i64>
+var seen: Set<i64>
+print("[${title}]", names, ages, seen)
+title = title + "t"
+names.push("n")
+ages["a"] = 4
+seen.add(5)
+print("[${title}]", names, ages, seen)
+
+fn local(flag: bool) -> string {
+    var text, other: string
+    var rows: Array<Array<i64>>
+    if (flag) { text = "set" }
+    rows.push([1])
+    return "${text}|${other}|${rows}"
+}
+print(local(true), local(false))

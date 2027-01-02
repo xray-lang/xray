@@ -1,0 +1,7 @@
+const text = comptime {
+    var start: string
+    var pair: (i64, string)
+    start = start + "ab"
+    start + pair[1] + "c"
+}
+print(text)

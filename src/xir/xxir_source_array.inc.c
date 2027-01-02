@@ -127,6 +127,13 @@ static bool source_array_known_element(SourceContext *ctx, const SourceNode *nod
         *output = (SourceExpectedType){true, xr_xir_array_element(&ctx->types, known.type), true};
     return true;
 }
+static bool source_fixed_array_fill(SourceContext *ctx, XrXirType type, SourceValue fill, SourceValue *value) {
+    const uint32_t length = xr_xir_fixed_array_length(&ctx->types, type);
+    SourceValue *elements = source_alloc(ctx, length, sizeof(*elements));
+    if (!elements) return false;
+    for (uint32_t i = 0; i < length; ++i) elements[i] = fill;
+    return source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_FIXED_ARRAY_NEW, .type = type}, elements, length, value);
+}
 /* A fixed array owns its length in the type, so a literal either repeats one
  * value exactly length times or lists exactly length elements. Both spellings
  * evaluate every element against the element type before one construction. */
@@ -150,14 +157,9 @@ static bool source_fixed_array_literal(SourceContext *ctx, SourceNode *node,
             if (!xr_xir_fixed_array_value_element(&ctx->types,fill.type))
                 return source_fail_feature(ctx, node, XR_XIR_BAD_TYPE, "this fixed array element");
             if (!source_fixed_type(ctx, node, fill.type, count, &expected.type)) return false;
-            length = count;
         } else if (fill.type != element)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "fixed array repeat value must have the element type");
-        SourceValue *elements = source_alloc(ctx, length, sizeof(*elements));
-        if (!elements) return false;
-        for (uint32_t i = 0; i < length; ++i) elements[i] = fill;
-        return source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_FIXED_ARRAY_NEW,
-            .type = expected.type}, elements, length, value);
+        return source_fixed_array_fill(ctx, expected.type, fill, value);
     }
     if (literal.count < 0 || (literal.count && !literal.elements))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of fixed array literal is not supported");

@@ -1,0 +1,5 @@
+struct Item {
+    id: i64
+    name: string
+}
+print(Item{id: 1}.name)

@@ -1,0 +1,2 @@
+class Names { all: Array<string> }
+const names = Names()

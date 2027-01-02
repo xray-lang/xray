@@ -148,6 +148,8 @@ TEST(declarations_keep_their_shape) {
                "fn f([a, b]: Array<i64>, x: i64, (c, d): (i64, i64)) {\n    print(a)\n}\n",
                "var [a, , b] = c\nvar [d, _, e] = f\nvar (g, _) = h\nvar (i,) = j\n",
                "var [a, ,] = b\nvar [, c, , ,] = d\nvar [,] = e\nvar [, f] = g\n",
+               "var a, b: i64\nvar c: i64\nvar d: i64\nvar (e, f): (i64, u8) = g\n",
+               "fn f() {\n    var a, b, c: Array<i64>?\n    var d, e: bool\n    print(a)\n}\n",
                "class A {\n    f(x = 1, y: i64 = 2) {\n    }\n}\n",
                "interface A {\n    len() throws(E) -> i64\n    length() -> i64\n}\n");
 }

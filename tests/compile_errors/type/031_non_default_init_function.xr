@@ -1,0 +1,4 @@
+// 031_non_default_init_function.xr
+// Expected: a function value has no default value
+
+var f: fn(i64) -> i64

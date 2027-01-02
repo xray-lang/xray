@@ -1,0 +1,17 @@
+// Each execution of a declaration makes a new container.
+for (i in 0..3) {
+    var items: Array<i64>
+    var counts: Map<i64, string>
+    items.push(i)
+    counts[i] = "c"
+    print(items, counts)
+}
+var a, b: Array<i64>
+a.push(1)
+print(a, b)
+
+var log: string
+const add = (text: string) => { log = log + text }
+add("x")
+add("y")
+print(log)

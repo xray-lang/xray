@@ -142,6 +142,7 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node);
 /* `var name: T = value`, without the indent and the line end. */
 XR_FUNC void xfmt_emit_binding(XrFmtContext *ctx, const VarDeclNode *decl);
 XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node);
+XR_FUNC int xfmt_emit_shared_var(XrFmtContext *ctx, AstNode *const *statements, int count);
 XR_FUNC void xfmt_emit_destructure_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node);
 /* Writes the `extern` block of the first statement and returns how many of the

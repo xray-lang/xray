@@ -1,0 +1,50 @@
+{
+  "defaults": {
+    "stdout": "false true false\n2 0 0.0 1.5 null t 0 7\n"
+  },
+  "captured": {
+    "stdout": "7 2 (2, -2)\n0 9\n"
+  },
+  "typed_tuple": {
+    "stdout": "1 [] 1.0 4\n1 201 true 160\n"
+  },
+  "value_for_all": {
+    "source_error": ":1:15: error: names that share a `var` have one type and no value, as in `var a, b: T`; to give values, write a `var` for each name or `var (a, b) = (1, 2)`"
+  },
+  "values_listed": {
+    "source_error": ":1:10: error: names that share a `var` have one type and no value, as in `var a, b: T`; to give values, write a `var` for each name or `var (a, b) = (1, 2)`"
+  },
+  "value_each": {
+    "source_error": ":1:10: error: names that share a `var` have one type and no value, as in `var a, b: T`; to give values, write a `var` for each name or `var (a, b) = (1, 2)`"
+  },
+  "types_differ": {
+    "source_error": ":1:11: error: names that share a `var` have one type and no value, as in `var a, b: T`; to give values, write a `var` for each name or `var (a, b) = (1, 2)`"
+  },
+  "type_missing": {
+    "source_error": ":1:8: error: names that share a `var` have one type and no value, as in `var a, b: T`; to give values, write a `var` for each name or `var (a, b) = (1, 2)`"
+  },
+  "name_missing": {
+    "source_error": ":1:8: error: expected variable name"
+  },
+  "type_unknown": {
+    "source_error": ":1:11: error: E0351: there is no type with this name here: `Nope`"
+  },
+  "name_twice": {
+    "source_error": ":2:12: error: E0302: this name is declared twice"
+  },
+  "no_default": {
+    "source_error": ":2:5: error: E0352: a value of this type has no default: give the first value\n{source}:2:8: error: E0352: a value of this type has no default: give the first value"
+  },
+  "parameter_function": {
+    "source_error": ":1:8: error: each parameter needs its own type, as in `fn f(a: T, b: T)`"
+  },
+  "parameter_method": {
+    "source_error": ":2:9: error: each parameter needs its own type, as in `fn f(a: T, b: T)`"
+  },
+  "tuple_type_differs": {
+    "source_error": ":1:33: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
+  },
+  "tuple_type_count": {
+    "source_error": ":1:1: error: E0352: the tuple has another number of elements than the names given here"
+  }
+}

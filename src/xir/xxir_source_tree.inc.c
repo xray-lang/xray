@@ -378,7 +378,10 @@ static void source_walk_kind(SourceWalk *walk, const SourceNode *node) {
     case XR_HIR_NODE_BIND:
         source_walk_type(walk, source_written_type(ctx, source_definition(ctx, node)->type));
         break;
-    case XR_HIR_NODE_DESTRUCTURE: source_walk_node(walk, source_child(ctx, node, 0)); return;
+    case XR_HIR_NODE_DESTRUCTURE:
+        source_walk_type(walk, source_written_type(ctx, node->row.data));
+        source_walk_node(walk, source_child(ctx, node, 0));
+        return;
     case XR_HIR_NODE_ARRAY_SHAPE: {
         const SourcePatternArrayForm form = source_pattern_array_form(ctx, node);
         source_walk_node(walk, form.rest_binding);

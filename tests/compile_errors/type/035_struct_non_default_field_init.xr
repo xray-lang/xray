@@ -1,11 +1,10 @@
 // 035_struct_non_default_field_init.xr
-// Expected: Compile error - struct with a non-default field is not default-initializable
-// Error should mention: not default-initializable
+// Expected: a struct has no default value when a field has none
 
+enum Color { Red, Green }
 struct Item {
     count: i64
-    name: string
+    color: Color
 }
 
 var item: Item
-

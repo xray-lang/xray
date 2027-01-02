@@ -1,0 +1,3 @@
+class A {
+    add(x, y: i64) -> i64 { return y }
+}

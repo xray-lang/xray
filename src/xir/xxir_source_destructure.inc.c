@@ -152,7 +152,10 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         }
     }
     SourceValue initial={0};
-    if (!expression(ctx,source_destructure_decl_form(ctx, node).initializer,&initial)) return false;
+    SourceTypeRef *written=source_destructure_decl_form(ctx, node).type_annotation;
+    SourceExpectedType expected={.present=written!=NULL,.type=XR_XIR_UNIT};
+    if (written && !source_type(ctx,written,&expected.type)) return false;
+    if (!source_expression(ctx,source_destructure_decl_form(ctx, node).initializer,expected,&initial)) return false;
     if (!source_destructure_project(ctx,node,source_destructure_decl_form(ctx, node).pattern,initial,&plan,0)) return false;
     if (plan.next!=plan.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding inventory is incomplete");
@@ -162,7 +165,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
             field->symbol=find_name(ctx,ctx->names[ctx->module],source_destructure_form(ctx, field->pattern).as.identifier.name);
             if (!field->symbol || field->symbol->kind!=SOURCE_SLOT || field->symbol->node!=node)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"module product binding slot inventory mismatch");
-            field->symbol->inferred=true;
+            field->symbol->inferred=!written;
             if (!source_binding_initialize(ctx,field->symbol,&field->value)) return false;
             continue;
         }
@@ -172,7 +175,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         *field->symbol=(SourceName){.name=source_destructure_form(ctx, field->pattern).as.identifier.name,.node=node,
             .kind=unit?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,.index=field->value.id,.module=ctx->module,
             .type=field->type,.mutable=!source_destructure_decl_form(ctx, node).is_const,
-            .declared_const=source_destructure_decl_form(ctx, node).is_const,.inferred=true};
+            .declared_const=source_destructure_decl_form(ctx, node).is_const,.inferred=!written};
         if(!source_query_declare(ctx,field->symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
             source_destructure_range(ctx,field->pattern)))return false;
         XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,field->symbol,&binding))return false;

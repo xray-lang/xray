@@ -1,0 +1,3 @@
+enum Color { Red, Green }
+const xs=Array<Color>(3)
+print(len(xs))

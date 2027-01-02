@@ -1,0 +1,24 @@
+var total, calls: i64
+
+fn add(value: i64) {
+    total += value
+    calls++
+}
+
+fn counters() -> (i64, i64) {
+    var
+        up,
+        down: i64
+    const step = () => {
+        up++
+        down--
+    }
+    step()
+    step()
+    return (up, down)
+}
+
+add(3)
+add(4)
+print(total, calls, counters())
+if (calls == 2) { var left, right: u8; right = 9; print(left, right) }

@@ -383,6 +383,13 @@ AstNode *xr_ast_block(XrCompilerSession *session, int line) {
 // Uses arena-based dynamic array; old buffer is not freed (arena bulk release).
 void xr_ast_block_add(XrCompilerSession *session, AstNode *block, AstNode *stmt) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return;
+    /* Names that share one `var` arrive together, as they do in a program. */
+    if (stmt && stmt->type == AST_PROGRAM) {
+        for (int i = 0; i < stmt->as.program.count; i++)
+            xr_ast_block_add(session, block, stmt->as.program.statements[i]);
+        return;
+    }
+
     // Ensure enough space
     if (!block || block->as.block.count < 0 || block->as.block.capacity < 0 ||
         block->as.block.count > block->as.block.capacity) {

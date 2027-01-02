@@ -1082,8 +1082,8 @@
   "reject_repeat_mutable": {
     "source_error": ":2:24: error: E0352: fixed array length must be a constant integer from 1 to 65535"
   },
-  "reject_repeat_string_default": {
-    "source_error": ":1:10: error: E0352: a value of this type has no default: give the first value"
+  "reject_repeat_no_default": {
+    "source_error": ":2:10: error: E0352: a value of this type has no default: give the first value"
   },
   "reject_repeat_zero": {
     "source_error": ":1:25: error: E0352: fixed array length must be a constant integer from 1 to 65535"

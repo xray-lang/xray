@@ -84,7 +84,7 @@ print(x is i64)                 // true
 
 | 函数 | 说明 |
 |--|--|
-| `Array()` / `Array(n)` / `Array(n, value)` | 创建空数组、指定长度数组或填充值数组 |
+| `Array()` / `Array(n)` / `Array(n, value)` | 创建空数组、指定长度的数组（元素取其类型的默认值，见 §5.1.1）或填充值数组 |
 | `Array.from(iterable)` | 从 string / Array / Set / Map 创建数组 |
 | `Array.range(start, end)` | 创建闭区间整数数组 `[start, ..., end]` |
 | `Array.withCapacity(n)` | 创建 length=0、capacity=n 的数组 |
@@ -209,7 +209,7 @@ Evaluate the condition and message once in source order, including the message o
 
 | Function | Description |
 |--|--|
-| `Array()` / `Array(n)` / `Array(n, value)` | create an empty array, an array of given length, or a value-filled array |
+| `Array()` / `Array(n)` / `Array(n, value)` | create an empty array, an array of the given length whose elements take the default value of their type (§5.1.1), or a value-filled array |
 | `Array.from(iterable)` | create an array from a string / Array / Set / Map |
 | `Array.range(start, end)` | inclusive integer array `[start, ..., end]` |
 | `Array.withCapacity(n)` | array with `length=0` and `capacity=n` |

@@ -109,6 +109,8 @@ static XrHirId build_destructure(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_DESTRUCTURE, syntax);
     uint32_t mark = children_begin(b);
     add_child(b, build(b, declares ? syntax->as.destructure_decl.initializer : syntax->as.destructure_assign.value));
+    const XrHirSyntaxId type = declares ? type_syntax(b, syntax->as.destructure_decl.type_annotation) : 0;
+    node_at(b, node)->data = type;
     destructure_elements(b, node, pattern, syntax, declares,
         declares && !syntax->as.destructure_decl.is_const ? XR_HIR_DEF_MUTABLE : 0);
     return children_end(b, node, mark);

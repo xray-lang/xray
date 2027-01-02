@@ -1,4 +1,4 @@
-// Typed variables without initializer get zero values (default-initializable types only)
+// Typed variables without an initializer start with the default value of their type
 
 @test
 fn test_int_zero_value() {
@@ -25,10 +25,13 @@ fn test_nullable_defaults_to_null() {
 }
 
 @test
-fn test_string_requires_initializer() {
-    // string is not default-initializable; must use explicit initializer
-    var d: string = ""
+fn test_string_and_containers_start_empty() {
+    var d: string
     expectEqual(d, "")
+    var e: Array<string>
+    expectEqual(len(e), 0)
+    var f: Map<string, i64>
+    expectEqual(len(f), 0)
 }
 
 struct DefaultPoint {

@@ -160,6 +160,25 @@ XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_newline(ctx);
 }
 
+static bool shares_var(const AstNode *node) { return node->type == AST_VAR_DECL && node->as.var_decl.shares_var; }
+
+/* Writes `var a, b: T` when the statements start with it, and gives the number
+ * of declarations that it holds. */
+XR_FUNC int xfmt_emit_shared_var(XrFmtContext *ctx, AstNode *const *statements, int count) {
+    if (count < 2 || statements[0]->type != AST_VAR_DECL || !shares_var(statements[1])) return 0;
+    int written = 0;
+    xfmt_write_indent(ctx);
+    xfmt_write_str(ctx, "var ");
+    do {
+        if (written) xfmt_write_str(ctx, ", ");
+        xfmt_write_str(ctx, statements[written++]->as.var_decl.name);
+    } while (written < count && shares_var(statements[written]));
+    xfmt_write_str(ctx, ": ");
+    xfmt_emit_type(ctx, statements[0]->as.var_decl.type_annotation);
+    xfmt_write_newline(ctx);
+    return written;
+}
+
 XR_FUNC void xfmt_emit_destructure_decl(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     xfmt_write_indent(ctx);
@@ -167,6 +186,10 @@ XR_FUNC void xfmt_emit_destructure_decl(XrFmtContext *ctx, AstNode *node) {
 
     xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
     xfmt_emit_pattern(ctx, decl->pattern);
+    if (decl->type_annotation) {
+        xfmt_write_str(ctx, ": ");
+        xfmt_emit_type(ctx, decl->type_annotation);
+    }
     xfmt_write_str(ctx, " = ");
     xfmt_emit_expression(ctx, decl->initializer);
     xfmt_write_newline(ctx);

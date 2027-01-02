@@ -259,6 +259,7 @@ typedef struct SourceDestructureDeclForm {
     SourceDestructure *pattern;
     SourceNode *initializer;
     bool is_const;
+    SourceTypeRef *type_annotation;
 } SourceDestructureDeclForm;
 typedef struct SourceDestructureAssignForm { SourceDestructure *pattern; SourceNode *value; } SourceDestructureAssignForm;
 typedef struct SourceMatchExprForm { SourceNode *expr, **arms; int arm_count; } SourceMatchExprForm;

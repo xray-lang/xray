@@ -1,0 +1,6 @@
+class User {
+    name: string
+
+    init() { }
+}
+print(User().name)

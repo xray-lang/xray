@@ -234,6 +234,12 @@ AstNode *xr_parse_destructure_declaration(Parser *parser, bool is_const) {
     if (!pattern)
         return NULL;
 
+    XrTypeRef *type = NULL;
+    if (xr_parser_match(parser, TK_COLON)) {
+        type = xr_parse_type_annotation(parser);
+        if (!xr_parser_healthy(parser) || !type) return NULL;
+    }
+
     if (!xr_parser_match(parser, TK_ASSIGN)) {
         do {
             xr_parser_error(parser, "destructuring declaration requires initializer");
@@ -256,6 +262,7 @@ AstNode *xr_parse_destructure_declaration(Parser *parser, bool is_const) {
 
     AstNode *node=xr_ast_destructure_decl(parser->compiler_session, pattern, initializer, is_const, line);
     if(!xr_parser_healthy(parser) || !node)return NULL;
+    node->as.destructure_decl.type_annotation=type;
     node->column=column;node->end_line=parser->previous.line;
     node->end_column=parser->previous.column+parser->previous.length;
     return node;

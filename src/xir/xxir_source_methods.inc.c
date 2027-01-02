@@ -609,7 +609,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             for (int i = 0; i < method.param_count; ++i) {
                 SourceParameter *param = method.params[i];
                 bool parameter_reference = source_parameter_form(ctx, param).passing_mode == XR_PARAM_REF;
-                if (!source_parameter_form(ctx, param).type || (source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !parameter_reference) ||
+                if (!source_parameter_typed(ctx, node, param)) return false;
+                if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !parameter_reference) ||
                     (parameter_reference && source_parameter_form(ctx, param).default_value) ||
                     source_parameter_form(ctx, param).pattern || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this") ||
                     !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i + offset]) ||

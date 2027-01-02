@@ -1,0 +1,28 @@
+// A struct without `init` starts when all its fields do.
+struct Tag { name: string }
+struct Item {
+    id: i64
+    label: string = "none"
+    tags: Array<Tag>
+    at: (i64, i64)
+    note: string?
+}
+struct Tree {
+    kids: Array<Tree>
+    size: i64
+}
+struct Box<T: Copyable> {
+    items: Array<T>
+    private hidden: string
+
+    shown() -> string { return "<${this.hidden}>" }
+}
+var first, second: Item
+first.tags.push(Tag{name: "red"})
+print(first.id, first.label, first.tags[0].name, first.at, first.note, len(second.tags))
+var tree: Tree
+tree.kids.push(Tree())
+print(len(tree.kids), tree.size)
+var box: Box<string>
+box.items.push("b")
+print(box.items, box.shown())

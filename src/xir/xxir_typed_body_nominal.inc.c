@@ -263,11 +263,28 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_checked(XrXirTypedBody *body,const
     }
     XrXirStatus status=body_poll(control);if(status==XR_XIR_OK)body->nominal_shape_only=true;return status;
 }
-static bool body_nominal_type_defaultable(const XrXirTypedBody *body,XrXirType type,const unsigned char *available) {
-    if(body->nominal_shape_only)return false;
+/* A number, `bool` and `rune` start at zero. With `zeros` nothing else does but
+ * a struct that holds only such parts. Otherwise a text and a container start
+ * empty, an optional value starts as null, and a tuple, a fixed array and a
+ * struct start when all their parts do. `available` has a row for each
+ * declaration, and says which structs these are. */
+static bool body_nominal_type_defaultable(const XrXirTypedBody *body,XrXirType type,const unsigned char *available,
+    bool zeros,uint32_t depth) {
+    if(body->nominal_shape_only||depth>=128)return false;
     if(type==XR_XIR_BOOL||type==XR_XIR_RUNE||xr_xir_type_is_number(type))return true;
+    if(!zeros&&(type==XR_XIR_STRING||type==XR_XIR_UNIT||xr_xir_type_is_nullable(body->types,type)))return true;
     const XrXirTypeNode *node=xr_xir_type_node(body->types,type);
-    if(!node||node->kind!=XR_XIR_TYPE_NOMINAL||node->nominal.declaration>=body->nominal_declarations.count)return false;
+    if(!node)return false;
+    if(!zeros) {
+        if(node->kind==XR_XIR_TYPE_ARRAY||node->kind==XR_XIR_TYPE_MAP||node->kind==XR_XIR_TYPE_SET)return true;
+        if(node->kind==XR_XIR_TYPE_FIXED_ARRAY)return body_nominal_type_defaultable(body,node->element,available,false,depth+1);
+        if(node->kind==XR_XIR_TYPE_TUPLE) {
+            for(uint32_t f=0;f<node->parameter_count;++f)
+                if(!body_nominal_type_defaultable(body,node->parameters[f].type,available,false,depth+1))return false;
+            return true;
+        }
+    }
+    if(node->kind!=XR_XIR_TYPE_NOMINAL||node->nominal.declaration>=body->nominal_declarations.count)return false;
     HirBodyNominalDeclaration row=((HirBodyNominalDeclaration *)body->nominal_declarations.items)[node->nominal.declaration];
     /* Private sums can be declared after the constructor schedule. Only the
      * declarations present during scheduling own entries in that table. */
@@ -276,7 +293,18 @@ static bool body_nominal_type_defaultable(const XrXirTypedBody *body,XrXirType t
     return row.kind!=XR_XIR_NOMINAL_CLASS&&(facts?facts[node->nominal.declaration]!=0:row.available);
 }
 XR_FUNC bool xr_xir_typed_body_nominal_defaultable(const XrXirTypedBody *body,XrXirType type) {
-    return body&&!body->ended&&body_nominal_type_defaultable(body,type,NULL);
+    return body&&!body->ended&&body_nominal_type_defaultable(body,type,NULL,false,0);
+}
+/* Whether the fields from `first` on that state no value of their own have a default. */
+static XrXirStatus body_nominal_fields_defaultable(const XrXirTypedBody *body,const HirBodyNominalDeclaration *row,uint32_t first,
+    const unsigned char *available,bool zeros,XrCompileRequestControl *control,bool *ready) {
+    *ready=true;
+    for(uint32_t f=first;*ready&&f<row->count;++f) {
+        if(!(f%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
+        *ready=(row->imported?row->foreign_fields[f]:row->field_origins[f])!=0||
+            body_nominal_type_defaultable(body,row->fields[f].declared,available,zeros,0);
+    }
+    return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_nominal_schedule(XrXirTypedBody *body,uint32_t functions,uint32_t limit,
     XrCompileRequestControl *control,uint32_t *added,uint32_t *failed) {
@@ -286,8 +314,12 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_schedule(XrXirTypedBody *body,uint
         XrXirStatus empty=body_poll(control);if(empty==XR_XIR_OK)*added=0;return empty;
     }
     if(body->nominal_declarations.count!=body->types->nominals->count)return XR_XIR_BAD_STRUCTURE;
-    unsigned char *available=NULL;uint32_t count=body->nominal_declarations.count,total=0;
+    unsigned char *available=NULL,*zeros=NULL;uint32_t count=body->nominal_declarations.count,total=0;
     XrXirStatus status=body_nominal_allocate(body,count,control,(void **)&available);
+    /* A class gets a constructor of its own only from fields that start at zero.
+     * A text or a container that stayed empty would be a forgotten value there,
+     * also when it is inside a struct, so such structs are not among `zeros`. */
+    if(status==XR_XIR_OK)status=body_nominal_allocate(body,count,control,(void **)&zeros);
     for(uint32_t d=0;status==XR_XIR_OK&&d<count;++d) {
         if (!(d % 64))
             status = body_poll(control);
@@ -303,6 +335,12 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_schedule(XrXirTypedBody *body,uint
             if (status != XR_XIR_OK)
                 break;
             HirBodyNominalDeclaration row=((HirBodyNominalDeclaration *)body->nominal_declarations.items)[d];
+            if(available[d]&&!zeros[d]&&row.kind==XR_XIR_NOMINAL_STRUCT) {
+                bool plain=false;
+                status=body_nominal_fields_defaultable(body,&row,0,zeros,true,control,&plain);
+                if(status!=XR_XIR_OK)break;
+                if(plain)zeros[d]=1,changed=true;
+            }
             /* An internal storage class is a host-owned body, not a value the
              * program may construct: only the native query that produces it
              * creates one. Scheduling an implicit default constructor would
@@ -326,16 +364,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_schedule(XrXirTypedBody *body,uint
                 if(base.count>row.count) {status=XR_XIR_BAD_STRUCTURE;break;}
                 first=base.count;
             }
-            bool ready=true;
-            for(uint32_t f=first;f<row.count;++f) {
-                if (!(f % 64))
-                    status = body_poll(control);
-                if (status != XR_XIR_OK) {
-                    ready = false;
-                    break;
-                }
-                if(!row.field_origins[f]&&!body_nominal_type_defaultable(body,row.fields[f].declared,available)){ready=false;break;}
-            }
+            const bool class_row=row.kind==XR_XIR_NOMINAL_CLASS;
+            bool ready=false;
+            status=body_nominal_fields_defaultable(body,&row,first,class_row?zeros:available,class_row,control,&ready);
+            if(status!=XR_XIR_OK)break;
             if(!ready)continue;
             if(total==limit-functions){*failed=d;status=XR_XIR_BUDGET;break;}
             available[d]=1;++total;changed=true;
@@ -347,7 +379,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_schedule(XrXirTypedBody *body,uint
         body->nominal_available_count=count;
         *added=total;
     }
-    xr_compile_resources_free(available);return status;
+    xr_compile_resources_free(available);xr_compile_resources_free(zeros);return status;
 }
 XR_FUNC bool xr_xir_typed_body_nominal_defaults(const XrXirTypedBody *body,uint32_t declaration,XrXirTypedNominalDefaults *out) {
     if(!body||body->ended||body->nominal_shape_only||!out||declaration>=body->nominal_declarations.count)return false;

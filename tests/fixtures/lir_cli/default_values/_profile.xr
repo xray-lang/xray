@@ -1,0 +1,13 @@
+export struct Profile {
+    name: string
+    tags: Array<string>
+    private visits: i64
+    private notes: Map<string, string>
+
+    summary() -> string { return "${this.visits} ${this.notes}" }
+}
+var started: Array<i64>
+export main fn remember(n: i64) -> i64 {
+    started.push(n)
+    return len(started)
+}

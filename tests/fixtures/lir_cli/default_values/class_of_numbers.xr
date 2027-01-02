@@ -1,0 +1,10 @@
+struct Point { x: i64 }
+struct Named { name: string = "given" }
+class Cell {
+    n: i64
+    at: Point
+    named: Named
+    text: string = "own"
+}
+const cell = Cell()
+print(cell.n, cell.at.x, cell.named.name, cell.text)

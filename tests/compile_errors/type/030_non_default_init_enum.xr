@@ -1,0 +1,5 @@
+// 030_non_default_init_enum.xr
+// Expected: an enum has no default value
+
+enum Color { Red, Green }
+var c: Color

@@ -1061,7 +1061,7 @@ var c: Array<string> = []         // explicit empty array
 ```
 <!-- /xr-source -->
 
-`T` must be determined at compile time and must be copyable and storable. Borrowed views and noncopyable resources cannot be ordinary Array elements. An empty `[]` requires a type context; without one it is a compile error: `Empty array '[]' requires a type annotation`. A non-nullable Array requires explicit initialization; uninitialized storage is not an empty array.
+`T` must be determined at compile time and must be copyable and storable. Borrowed views and noncopyable resources cannot be ordinary Array elements. An empty `[]` requires a type context; without one it is a compile error: `Empty array '[]' requires a type annotation`. An Array variable without an initializer starts as an empty array (§5.1.1).
 
 Reading an element produces a logical copy of type `T`. Writes are checked against `T`, using only assignment conversions already allowed for that type. `Array<T>` is invariant: an element conversion does not permit an implicit conversion of the whole array, such as `Array<i8>` to `Array<i64>`. `Array<rune>` preserves `rune` identity for both reads and writes.
 
@@ -1908,7 +1908,7 @@ At each program point the following must be proved separately:
 | Value and declaration contract | Type, copy or consumption capability, parameter mode, storage, and return permissions satisfy the declaration |
 | Active borrows | Access does not conflict with a live shared or exclusive borrow, whose source and lifetime remain valid |
 
-Initialization and consumption are control-flow facts, permissions come from bindings and declarations, and borrows protect specific places and necessary paths. These proofs cannot substitute for each other. Missing a required proof is an error, but uniqueness of an Array backing store is not a language admission condition for ordinary assignment, saving a copy, returning, or mutation. Non-nullable Arrays still require explicit initialization (§5.1.1).
+Initialization and consumption are control-flow facts, permissions come from bindings and declarations, and borrows protect specific places and necessary paths. These proofs cannot substitute for each other. Missing a required proof is an error, but uniqueness of an Array backing store is not a language admission condition for ordinary assignment, saving a copy, returning, or mutation. An Array variable without an initializer starts as an empty array (§5.1.1).
 
 #### 2.14.3 Ordinary copies and storage sharing
 
@@ -2106,7 +2106,7 @@ The compiler may move implicitly at the last owning use on every path. Implicit 
 
 A copyable struct copies fields according to their declared types. Array / Map / Set and other container fields preserve logical copies, string retains immutable value semantics, and class or synchronized fields copy identity references only. A struct must not be rejected merely because it contains an Array, another owned container, or a class reference. Nor may a struct with class fields be described as a wholly independent reachable graph.
 
-Fields still satisfy ordinary storage, initialization, and copyability requirements. Views cannot enter ordinary user aggregates. A noncopyable field or payload requires its containing struct / enum to be noncopyable, with that declaration family admitted separately. A non-nullable Array field cannot be unconditionally zero-initialized; default construction must obey §5's field rules.
+Fields still satisfy ordinary storage, initialization, and copyability requirements. Views cannot enter ordinary user aggregates. A noncopyable field or payload requires its containing struct / enum to be noncopyable, with that declaration family admitted separately. §5.1.1 states which value a field takes when none is given.
 
 ### 2.15 Worked Examples
 
@@ -3716,16 +3716,21 @@ DeclarationPattern ::= Identifier
 ```xray @check
 var x = 1                         // type inferred as i64
 var name: string = "Alice"        // explicit type
-var count: i64                    // no initializer: zero value used
-var maybeName: string?            // OK: defaults to null
-var empty: string = ""            // string requires an explicit initializer
+var count: i64                    // no initializer: starts with the default value 0
+var left, right, top: i64         // three variables, each starts with 0
+var maybeName: string?            // defaults to null
+var title: string                 // defaults to the empty string
+var names: Array<string>          // defaults to an empty array
 ```
 <!-- /xr-source -->
 
 - Reassignable.
 - Must have an initializer **or** a type annotation; otherwise a compile error.
-- Omitted initializers are allowed only for **default-initializable** types: numeric types default to `0` / `0.0`, `bool` defaults to `false`, `()` defaults to unit, `T?` defaults to `null`, and structs are allowed only when every field is default-initializable.
-- Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
+- `var a, b, c: T` declares several variables of one type and equals a `var` for each name: each starts with the default value of `T`, and they are independent. This form takes no initializer; `var a, b: i64 = 0` and `var a = 1, b = 2` are compile errors. To give values, write a `var` for each name or `var (a, b) = (1, 2)`.
+- The initializer may be omitted only when the type has a default value. Numeric types default to `0` / `0.0`, `bool` to `false`, `rune` to U+0000, `()` to unit, `T?` to `null`, `string` to `""`, and `Array` / `Map` / `Set` to an empty container. Each element of a tuple or a fixed array `[T; N]` takes the default value of its own type. In a struct that declares no `init`, each field takes the default written at its declaration, or else the default value of its type. If any part has no default value, the whole type has none.
+- Every execution of the declaration creates a new empty container, and variables never share their contents.
+- Enums, class instances, interfaces, unions, functions / closures, `Sender`, `Receiver`, `Task` and structs that declare an `init` have no default value. They need an initializer; omitting it is compile error `E0352`.
+- Class fields are stricter. A class without a constructor can be created as `C()` only when each field has a default written at its declaration, or is a number, a `bool`, a `rune`, or a struct whose own fields all meet the same condition. Other fields, including `string`, containers, tuples and optional types, must be given a value at the declaration or in `init`.
 
 #### 5.1.2 `const` — immutable binding
 
@@ -3755,7 +3760,7 @@ const MAX_LEN: i64 = 1024
 <!-- /xr-source -->
 
 - An initializer is **required** and reassignment is forbidden (compile error `E0353`). The type may be inferred or annotated.
-- Like `var`, each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
+- Each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
 - `const` fixes the binding and its value-semantic components: Array elements, appends, and value-type fields cannot be mutated through it. Ordinary `const snapshot = source` is legal and preserves a logical copy; it does not require explicit `move` / `copy` or a unique source backing store.
 - Value semantics stop at class and synchronized identity boundaries. `const xs = [Counter()]` does not freeze Counter; ordinary class methods may still mutate the referenced object. Replacing an array element through a writable copy does not change the elements of `xs`.
 - Audited synchronization handles such as `Sender`, `Receiver`, `Atomic`, and `Mutex` may use `const` to fix the binding. Their audited APIs can still change protected internal state. `const` alone proves neither Sendable nor concurrency safety.
@@ -3795,13 +3800,17 @@ var [first, , third] = [10, 20, 30]         // skip elements
 // tuple destructuring (multi-return)
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
+
+// the annotation follows the pattern and is the type of the whole value
+var (level, tags): (u8, Array<string>) = (1, [])
 ```
 <!-- /xr-source -->
 
 Constraints:
 - The number of destructured bindings must match (except with rest patterns).
+- Destructuring requires an initializer. The type of the whole value may follow the pattern, and the initializer is checked against it as in `var x: T = …`.
 
-The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. Leaf type annotations are not yet admitted. See §17.35 for exact preparation, failure and initialization rules.
+The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. The type follows the whole pattern and is not written on single names. See §17.35 for exact preparation, failure and initialization rules.
 
 #### 5.1.4 `ref`: naming a place
 
@@ -3896,7 +3905,7 @@ fn echo(x: i64) {                       // omitted return type = ()
 <!-- /xr-source -->
 
 **Key points**:
-- Parameters **must** carry type annotations (consistent with arrow functions).
+- Parameters **must** carry type annotations (consistent with arrow functions). Each parameter has its own type, and `fn f(a, b: T)` is a compile error: a name without a type does not take the type of the next name.
 - An omitted return type means `()` (Unit); explicit annotation is recommended for readability.
 - The function body must be a block.
 
@@ -4766,7 +4775,7 @@ class Vector2 {
 - A const field is initialized exactly once by its declaration default or a body assignment. A write is rejected if any incoming path may already have initialized it, including loop backedges. Mutable fields permit subsequent updates.
 - A struct declaring explicit `init` admits field literals only in its declaring module; outside callers use `Type(...)` or a named factory. Structs without explicit `init` retain ordinary field-literal rules. Spread cannot bypass this boundary, and neither form grants private-field permission.
 - Derived class constructors must call `super(...)` first.
-- A `struct` may have **no** constructor, but omission still requires a valid default initializer for every field (§5.1, §5.4). Numeric fields of `Point()` may start at zero; this does not permit zero-initializing a non-nullable Array or similar field without an explicit initializer.
+- A `struct` may have **no** constructor. `Point()` is then available when every field has a default value (§5.1.1): numeric fields start at zero, `string` and container fields start empty. It is not available when some field has no default value.
 
 #### 5.3.5 `Iterator<T>` and `Iterable<T>`
 
@@ -4906,7 +4915,7 @@ var c = Config{host: "localhost"}    // OK
 | `implements` | ✅ | ✅ |
 | Generics | ✅ | ✅ |
 | `static` / `private` / `protected` / `const` | ✅ | ✅ |
-| Constructor | `init(...)` | Omission still requires a valid default initializer for every field; a non-nullable Array cannot be zero-initialized |
+| Constructor | `init(...)` | When omitted, `T()` requires a default value for every field (§5.1.1) |
 | Literal | none | `TypeName{field: value, ...}` |
 
 **When to use**:
@@ -8407,7 +8416,7 @@ Evaluate the condition and message once in source order, including the message o
 
 | Function | Description |
 |--|--|
-| `Array()` / `Array(n)` / `Array(n, value)` | create an empty array, an array of given length, or a value-filled array |
+| `Array()` / `Array(n)` / `Array(n, value)` | create an empty array, an array of the given length whose elements take the default value of their type (§5.1.1), or a value-filled array |
 | `Array.from(iterable)` | create an array from a string / Array / Set / Map |
 | `Array.range(start, end)` | inclusive integer array `[start, ..., end]` |
 | `Array.withCapacity(n)` | array with `length=0` and `capacity=n` |

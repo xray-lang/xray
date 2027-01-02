@@ -250,7 +250,7 @@ static bool needs_what_is_gone(const Withdrawal *w, XrHirId node) {
     case XR_HIR_NODE_AGGREGATE: case XR_HIR_NODE_VARIANT: case XR_HIR_NODE_VARIANT_SHAPE:
         return row->count && member_gone(w, row->data, row->count - 1);
     case XR_HIR_NODE_CAST: case XR_HIR_NODE_TYPE_TEST: case XR_HIR_NODE_TYPE_NAME: case XR_HIR_NODE_TYPE_SHAPE:
-    case XR_HIR_NODE_SPECIALIZE: case XR_HIR_NODE_CATCH: return type_gone(w, row->data);
+    case XR_HIR_NODE_SPECIALIZE: case XR_HIR_NODE_CATCH: case XR_HIR_NODE_DESTRUCTURE: return type_gone(w, row->data);
     default: return false;
     }
 }

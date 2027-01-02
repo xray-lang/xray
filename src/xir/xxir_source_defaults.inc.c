@@ -63,12 +63,31 @@ static bool source_struct_constructors(SourceContext *ctx,uint32_t *next) {
     }
     return true;
 }
+/* A tuple and a fixed array start with the default of each part. */
+static bool source_default_parts(SourceContext *ctx,SourceNode *node,XrXirType type,SourceValue *value) {
+    const XrXirTypeNode shape=*xr_xir_type_node(&ctx->types,type);
+    if(shape.kind==XR_XIR_TYPE_FIXED_ARRAY) {
+        SourceValue fill={0};
+        return source_default_value(ctx,node,shape.element,&fill)&&source_fixed_array_fill(ctx,type,fill,value);
+    }
+    SourceValue *fields=shape.parameter_count?source_alloc(ctx,shape.parameter_count,sizeof(*fields)):NULL;
+    if(shape.parameter_count&&!fields)return false;
+    for(uint32_t f=0;f<shape.parameter_count;++f)
+        if(!source_default_value(ctx,node,shape.parameters[f].type,&fields[f]))return false;
+    return source_tuple_construct(ctx,node,type,fields,shape.parameter_count,NULL,value);
+}
 static bool source_default_value(SourceContext *ctx,SourceNode *node,XrXirType type,SourceValue *value) {
     if (ctx->diagnostic.status != XR_XIR_OK)
         return false;
     XrXirTypedNominalShape shape = {0};
     XrXirTypedBodyScope scope = {0};
+    if(type==XR_XIR_STRING)return source_string_literal(ctx,node,"",0,value);
     const XrXirTypeNode *found=xr_xir_type_node(&ctx->types,type);
+    const uint32_t kind=found?found->kind:0;
+    if(kind==XR_XIR_TYPE_TUPLE||kind==XR_XIR_TYPE_FIXED_ARRAY)return source_default_parts(ctx,node,type,value);
+    if(kind==XR_XIR_TYPE_ARRAY||kind==XR_XIR_TYPE_MAP||kind==XR_XIR_TYPE_SET)
+        return source_recipe_group(ctx,(XrXirInstruction){.op=kind==XR_XIR_TYPE_ARRAY?XR_XIR_ARRAY_NEW:
+            kind==XR_XIR_TYPE_MAP?XR_XIR_MAP_NEW:XR_XIR_SET_NEW,.type=type},NULL,0,value);
     if(found&&found->kind==XR_XIR_TYPE_NOMINAL&&!source_hir_nominal_shape(ctx,node,type,&shape,NULL))return false;
     if(!source_hir_current_scope(ctx,&scope))return false;
     XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);XrXirTypedNominalAction action;const char *reason=NULL;

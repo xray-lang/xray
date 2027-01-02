@@ -1,0 +1,16 @@
+// Each part starts with the default of its own type.
+struct Point {
+    x: i64
+    y: f64
+}
+var pair: (i64, string)
+var nested: ((bool, Array<i64>), i64?, Map<string, i64>, (rune, f32))
+var fixed: [i64; 3]
+var points: [Point; 2]
+var mixed: (u8, [u8; 4])
+fixed[1] = 7
+const (flags, maybe, table, last) = nested
+print(pair, flags, maybe, table, last[1])
+print(fixed[0], fixed[1], fixed[2], points[1].x, points[1].y)
+pair = (1, "one")
+print(pair, mixed[0], len(mixed[1]))

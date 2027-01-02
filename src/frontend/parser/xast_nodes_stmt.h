@@ -27,6 +27,7 @@ typedef struct VarDeclNode {
     AstNode *initializer;
     bool is_const;
     bool borrows; /* written `= ref place`: the name stands for that place */
+    bool shares_var; /* written after another name of the same `var a, b: T` */
     XrTypeRef *type_annotation;
     XrAttribute **attributes;
     int attr_count;
@@ -38,6 +39,7 @@ typedef struct DestructureDeclNode {
     XrDestructurePattern *pattern;
     AstNode *initializer;
     bool is_const;
+    XrTypeRef *type_annotation; /* of the whole value, or NULL */
 } DestructureDeclNode;
 
 /* ========== Control Flow ========== */

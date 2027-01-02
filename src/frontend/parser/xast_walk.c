@@ -183,6 +183,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             emit(w, n->as.compound_assignment.value);
             return true;
         case AST_DESTRUCTURE_DECL:
+            emit_type_ref(w, n->as.destructure_decl.type_annotation);
             emit(w, n->as.destructure_decl.initializer);
             return true;
         case AST_DESTRUCTURE_ASSIGN:

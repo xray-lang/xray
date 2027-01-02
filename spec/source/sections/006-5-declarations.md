@@ -30,16 +30,21 @@ DeclarationPattern ::= Identifier
 ```xray @id=decl-var @check
 var x = 1                         // 类型推断为 i64
 var name: string = "Alice"        // 显式类型
-var count: i64                    // 仅声明无初值：使用零值
-var maybeName: string?            // OK：默认 null
-var empty: string = ""            // string 必须显式初始化
+var count: i64                    // 没有初值：从默认值 0 开始
+var left, right, top: i64         // 三个变量，各自从 0 开始
+var maybeName: string?            // 默认 null
+var title: string                 // 默认空字符串
+var names: Array<string>          // 默认空数组
 ```
 <!-- /xr-source -->
 
 - 可重新赋值。
 - 必须有初值**或**类型标注；否则编译错误。
-- 无初值只允许 **default-initializable** 类型：数值类型默认 `0` / `0.0`，`bool` 默认 `false`，`()` 默认 unit，`T?` 默认 `null`，struct 仅当所有字段都可默认初始化时允许。
-- 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Sender`、`Receiver`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
+- `var a, b, c: T` 声明多个同类型的变量，等价于每个名字各写一条 `var`：各自从 `T` 的默认值开始，互不相关。这种写法不带初值，`var a, b: i64 = 0` 和 `var a = 1, b = 2` 都是编译错误。要给初值，就为每个名字各写一条 `var`，或者写 `var (a, b) = (1, 2)`。
+- 只有类型有默认值时才能省略初值。数值类型的默认值是 `0` / `0.0`，`bool` 是 `false`，`rune` 是 U+0000，`()` 是 unit，`T?` 是 `null`，`string` 是 `""`，`Array` / `Map` / `Set` 是空容器。元组和定长数组 `[T; N]` 的每个元素取自己类型的默认值。没有声明 `init` 的 struct，每个字段取声明处的默认值，没有写的取字段类型的默认值。其中任何一部分没有默认值，整个类型就没有默认值。
+- 每次执行到声明都得到一个新的空容器，几个变量之间不共享内容。
+- enum、class instance、interface、union、function / closure、`Sender`、`Receiver`、`Task` 和声明了 `init` 的 struct 没有默认值，必须写初值，否则是编译错误 `E0352`。
+- class 的字段更严格。没有构造器的 class 只有在每个字段都在声明处写了默认值，或者字段是数值、`bool`、`rune`，或每个字段都满足同样条件的 struct 时，才能写 `C()`。其他字段，包括 `string`、容器、元组和可空类型，要在声明处或 `init` 里给出值。
 
 #### 5.1.2 `const` — 不可变绑定
 
@@ -69,7 +74,7 @@ const MAX_LEN: i64 = 1024
 <!-- /xr-source -->
 
 - **必须**有初值，不能重新赋值（编译错误 `E0353`）；类型可推断或显式标注。
-- 与 `var` 一样，每条声明绑定一个名字或解构模式。多个独立名字使用多条声明；相关值可用 `const (a, b) = pair` 解构。
+- 每条声明绑定一个名字或解构模式。多个独立名字使用多条声明；相关值可用 `const (a, b) = pair` 解构。
 - `const` 固定绑定及其值语义部分：不得经该绑定改写 Array 元素、追加元素或修改值类型字段。普通 `const snapshot = source` 合法并保留逻辑副本，不要求显式 `move` / `copy` 或源数组 backing 唯一。
 - 值语义在 class 和同步身份边界停止。`const xs = [Counter()]` 不冻结 Counter；普通 class 方法仍可修改所引用的对象。经一个可写副本替换数组元素，不影响 `xs` 的元素。
 - `Sender`、`Receiver`、`Atomic`、`Mutex` 等受审计同步句柄可用 `const` 固定绑定；其受审计 API 仍可改变同步保护的内部状态。`const` 本身不是 Sendable 或并发安全的证明。
@@ -109,13 +114,17 @@ var [first, , third] = [10, 20, 30]         // 跳过元素
 // 元组解构（多返回值）
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
+
+// 标注写在模式之后，是整个值的类型
+var (level, tags): (u8, Array<string>) = (1, [])
 ```
 <!-- /xr-source -->
 
 约束：
 - 解构变量数必须匹配（除 rest 模式外）。
+- 解构必须有初值。模式之后可以写整个值的类型，初值按这个类型检查，与 `var x: T = …` 相同。
 
-当前新 XIR 准入平坦 Tuple 的 `var` / `const` 解构：名字或 `_` 叶、精确有序 arity、Unit 和必须带逗号的 singleton，适用于局部、模块及闭包捕获。RHS 只求值一次，全部字段取出后才建立第一个绑定，随后按模式中的顺序逐个初始化；两次初始化之间不执行用户代码，程序看不到只初始化了一部分的解构。`_` 不建立名字；泛型定义按原约束检查，不因解构取得额外权限。嵌套 pattern、rest、数组解构、spread 与 match 仍是独立合法未实现责任，当前入口明确拒绝；平坦子片不代表全部解构已完成。叶上类型注解当前尚未准入。精确准备、失败及初始化合同见 §17.35。
+当前新 XIR 准入平坦 Tuple 的 `var` / `const` 解构：名字或 `_` 叶、精确有序 arity、Unit 和必须带逗号的 singleton，适用于局部、模块及闭包捕获。RHS 只求值一次，全部字段取出后才建立第一个绑定，随后按模式中的顺序逐个初始化；两次初始化之间不执行用户代码，程序看不到只初始化了一部分的解构。`_` 不建立名字；泛型定义按原约束检查，不因解构取得额外权限。嵌套 pattern、rest、数组解构、spread 与 match 仍是独立合法未实现责任，当前入口明确拒绝；平坦子片不代表全部解构已完成。类型写在整个模式之后，不写在单个名字上。精确准备、失败及初始化合同见 §17.35。
 
 #### 5.1.4 `ref`：给一个位置起名
 
@@ -210,7 +219,7 @@ fn echo(x: i64) {                       // 省略返回类型 = ()
 <!-- /xr-source -->
 
 **关键**：
-- 参数**必须**带类型标注（与箭头函数一致）。
+- 参数**必须**带类型标注（与箭头函数一致）。每个参数各写各的类型，`fn f(a, b: T)` 是编译错误：不写类型的名字不会取后一个名字的类型。
 - 返回类型省略 = `()`（Unit）；推荐显式标注以增强可读性。
 - 函数体必须是块。
 
@@ -1079,7 +1088,7 @@ class Vector2 {
 - 构造器的自然结束与无值 `return` 都先执行退出清理，再从已初始化字段组装并发布完整的 `this`。清理对 mutable 字段的合法更新进入最终构造结果；失败不发布结果。普通函数显式返回表达式先取值、再清理的值快照规则不因此改变。
 - 有显式 `init` 的 struct 只允许在其声明模块内使用字段字面量；外部经 `Type(...)` 或具名工厂构造。无显式 `init` 的 struct 保留正常字段字面量规则。展开字面量不能绕过此权限，任何形式均不扩大私有字段权限。
 - 派生类构造器必须首行调 `super(...)`。
-- struct 可以**没有**构造器，但省略构造器仍须为每个字段提供合法的默认初值（§5.1、§5.4）。`Point()` 的数值字段可初始化为零；没有显式初值的非 nullable Array 等字段不能因此被零初始化。
+- struct 可以**没有**构造器。这时只要每个字段都有默认值（§5.1.1），就能写 `Point()`：数值字段从零开始，`string` 和容器字段从空开始。有字段没有默认值时不能这样写。
 
 #### 5.3.5 `Iterator<T>` 与 `Iterable<T>`
 
@@ -1219,7 +1228,7 @@ var c = Config{host: "localhost"}    // OK
 | `implements` | ✅ | ✅ |
 | 泛型 | ✅ | ✅ |
 | `static` / `private` / `protected` / `const` | ✅ | ✅ |
-| 构造器 | `init(...)` | 省略时仍须为每个字段提供合法默认初值；不能将非 nullable Array 零初始化 |
+| 构造器 | `init(...)` | 省略时，每个字段都有默认值才能写 `T()`（§5.1.1） |
 | 字面量 | 无 | `TypeName{field: value, ...}` |
 
 **适用场景**：
@@ -1929,16 +1938,21 @@ DeclarationPattern ::= Identifier
 ```xray @id=decl-var @check
 var x = 1                         // type inferred as i64
 var name: string = "Alice"        // explicit type
-var count: i64                    // no initializer: zero value used
-var maybeName: string?            // OK: defaults to null
-var empty: string = ""            // string requires an explicit initializer
+var count: i64                    // no initializer: starts with the default value 0
+var left, right, top: i64         // three variables, each starts with 0
+var maybeName: string?            // defaults to null
+var title: string                 // defaults to the empty string
+var names: Array<string>          // defaults to an empty array
 ```
 <!-- /xr-source -->
 
 - Reassignable.
 - Must have an initializer **or** a type annotation; otherwise a compile error.
-- Omitted initializers are allowed only for **default-initializable** types: numeric types default to `0` / `0.0`, `bool` defaults to `false`, `()` defaults to unit, `T?` defaults to `null`, and structs are allowed only when every field is default-initializable.
-- Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
+- `var a, b, c: T` declares several variables of one type and equals a `var` for each name: each starts with the default value of `T`, and they are independent. This form takes no initializer; `var a, b: i64 = 0` and `var a = 1, b = 2` are compile errors. To give values, write a `var` for each name or `var (a, b) = (1, 2)`.
+- The initializer may be omitted only when the type has a default value. Numeric types default to `0` / `0.0`, `bool` to `false`, `rune` to U+0000, `()` to unit, `T?` to `null`, `string` to `""`, and `Array` / `Map` / `Set` to an empty container. Each element of a tuple or a fixed array `[T; N]` takes the default value of its own type. In a struct that declares no `init`, each field takes the default written at its declaration, or else the default value of its type. If any part has no default value, the whole type has none.
+- Every execution of the declaration creates a new empty container, and variables never share their contents.
+- Enums, class instances, interfaces, unions, functions / closures, `Sender`, `Receiver`, `Task` and structs that declare an `init` have no default value. They need an initializer; omitting it is compile error `E0352`.
+- Class fields are stricter. A class without a constructor can be created as `C()` only when each field has a default written at its declaration, or is a number, a `bool`, a `rune`, or a struct whose own fields all meet the same condition. Other fields, including `string`, containers, tuples and optional types, must be given a value at the declaration or in `init`.
 
 #### 5.1.2 `const` — immutable binding
 
@@ -1968,7 +1982,7 @@ const MAX_LEN: i64 = 1024
 <!-- /xr-source -->
 
 - An initializer is **required** and reassignment is forbidden (compile error `E0353`). The type may be inferred or annotated.
-- Like `var`, each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
+- Each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
 - `const` fixes the binding and its value-semantic components: Array elements, appends, and value-type fields cannot be mutated through it. Ordinary `const snapshot = source` is legal and preserves a logical copy; it does not require explicit `move` / `copy` or a unique source backing store.
 - Value semantics stop at class and synchronized identity boundaries. `const xs = [Counter()]` does not freeze Counter; ordinary class methods may still mutate the referenced object. Replacing an array element through a writable copy does not change the elements of `xs`.
 - Audited synchronization handles such as `Sender`, `Receiver`, `Atomic`, and `Mutex` may use `const` to fix the binding. Their audited APIs can still change protected internal state. `const` alone proves neither Sendable nor concurrency safety.
@@ -2008,13 +2022,17 @@ var [first, , third] = [10, 20, 30]         // skip elements
 // tuple destructuring (multi-return)
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
+
+// the annotation follows the pattern and is the type of the whole value
+var (level, tags): (u8, Array<string>) = (1, [])
 ```
 <!-- /xr-source -->
 
 Constraints:
 - The number of destructured bindings must match (except with rest patterns).
+- Destructuring requires an initializer. The type of the whole value may follow the pattern, and the initializer is checked against it as in `var x: T = …`.
 
-The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. Leaf type annotations are not yet admitted. See §17.35 for exact preparation, failure and initialization rules.
+The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. The type follows the whole pattern and is not written on single names. See §17.35 for exact preparation, failure and initialization rules.
 
 #### 5.1.4 `ref`: naming a place
 
@@ -2109,7 +2127,7 @@ fn echo(x: i64) {                       // omitted return type = ()
 <!-- /xr-source -->
 
 **Key points**:
-- Parameters **must** carry type annotations (consistent with arrow functions).
+- Parameters **must** carry type annotations (consistent with arrow functions). Each parameter has its own type, and `fn f(a, b: T)` is a compile error: a name without a type does not take the type of the next name.
 - An omitted return type means `()` (Unit); explicit annotation is recommended for readability.
 - The function body must be a block.
 
@@ -2979,7 +2997,7 @@ class Vector2 {
 - A const field is initialized exactly once by its declaration default or a body assignment. A write is rejected if any incoming path may already have initialized it, including loop backedges. Mutable fields permit subsequent updates.
 - A struct declaring explicit `init` admits field literals only in its declaring module; outside callers use `Type(...)` or a named factory. Structs without explicit `init` retain ordinary field-literal rules. Spread cannot bypass this boundary, and neither form grants private-field permission.
 - Derived class constructors must call `super(...)` first.
-- A `struct` may have **no** constructor, but omission still requires a valid default initializer for every field (§5.1, §5.4). Numeric fields of `Point()` may start at zero; this does not permit zero-initializing a non-nullable Array or similar field without an explicit initializer.
+- A `struct` may have **no** constructor. `Point()` is then available when every field has a default value (§5.1.1): numeric fields start at zero, `string` and container fields start empty. It is not available when some field has no default value.
 
 #### 5.3.5 `Iterator<T>` and `Iterable<T>`
 
@@ -3119,7 +3137,7 @@ var c = Config{host: "localhost"}    // OK
 | `implements` | ✅ | ✅ |
 | Generics | ✅ | ✅ |
 | `static` / `private` / `protected` / `const` | ✅ | ✅ |
-| Constructor | `init(...)` | Omission still requires a valid default initializer for every field; a non-nullable Array cannot be zero-initialized |
+| Constructor | `init(...)` | When omitted, `T()` requires a default value for every field (§5.1.1) |
 | Literal | none | `TypeName{field: value, ...}` |
 
 **When to use**:

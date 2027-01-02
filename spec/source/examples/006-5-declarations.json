@@ -1,14 +1,16 @@
 {
   "decl-var": {
     "fence": "xray @id=decl-var @check",
-    "code": "var x = 1                         // 类型推断为 i64\nvar name: string = \"Alice\"        // 显式类型\nvar count: i64                    // 仅声明无初值：使用零值\nvar maybeName: string?            // OK：默认 null\nvar empty: string = \"\"            // string 必须显式初始化",
+    "code": "var x = 1                         // 类型推断为 i64\nvar name: string = \"Alice\"        // 显式类型\nvar count: i64                    // 没有初值：从默认值 0 开始\nvar left, right, top: i64         // 三个变量，各自从 0 开始\nvar maybeName: string?            // 默认 null\nvar title: string                 // 默认空字符串\nvar names: Array<string>          // 默认空数组",
     "trivia": {
       "en": {
         "4": "                         // type inferred as i64\n",
         "10": "        // explicit type\n",
-        "14": "                    // no initializer: zero value used\n",
-        "19": "            // OK: defaults to null\n",
-        "25": "            // string requires an explicit initializer"
+        "14": "                    // no initializer: starts with the default value 0\n",
+        "22": "         // three variables, each starts with 0\n",
+        "27": "            // defaults to null\n",
+        "31": "                 // defaults to the empty string\n",
+        "38": "          // defaults to an empty array"
       }
     }
   },
@@ -23,11 +25,12 @@
   },
   "decl-destructuring": {
     "fence": "xray @id=decl-destructuring @check",
-    "code": "// 数组解构\nvar [a, b, c] = [1, 2, 3]\nvar [first, , third] = [10, 20, 30]         // 跳过元素\n\n// 元组解构（多返回值）\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)",
+    "code": "// 数组解构\nvar [a, b, c] = [1, 2, 3]\nvar [first, , third] = [10, 20, 30]         // 跳过元素\n\n// 元组解构（多返回值）\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)\n\n// 标注写在模式之后，是整个值的类型\nvar (level, tags): (u8, Array<string>) = (1, [])",
     "trivia": {
       "en": {
         "0": "// array destructuring\n",
-        "31": "         // skip elements\n\n// tuple destructuring (multi-return)\n"
+        "31": "         // skip elements\n\n// tuple destructuring (multi-return)\n",
+        "74": "\n\n// the annotation follows the pattern and is the type of the whole value\n"
       }
     }
   },

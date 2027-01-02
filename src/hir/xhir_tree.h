@@ -100,7 +100,7 @@ typedef enum XrHirNodeClass {
     X(ASSIGN, STATEMENT, "assign")                   /* place, value */ \
     X(UPDATE, STATEMENT, "update")                   /* place, value built from HELD */ \
     X(BIND, STATEMENT, "bind")                       /* [initial value]; definition */ \
-    X(DESTRUCTURE, STATEMENT, "destructure")         /* value, then a BIND, ASSIGN, DESTRUCTURE or zero for each element */ \
+    X(DESTRUCTURE, STATEMENT, "destructure")         /* value, then a BIND, ASSIGN, DESTRUCTURE or zero for each element; written type */ \
     X(IF, STATEMENT, "if")                           /* condition, then, [else] */ \
     X(LOOP, STATEMENT, "loop")                       /* [condition], body, [step]; label */ \
     X(FOR_IN, STATEMENT, "for-in")                   /* first BIND, [second BIND], collection, body; label */ \

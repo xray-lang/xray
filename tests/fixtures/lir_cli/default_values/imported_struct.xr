@@ -1,0 +1,9 @@
+@entry(main)
+// The fields of a struct from another module start the same way, private ones too.
+import { Profile, remember } from "./_profile"
+struct Team { lead: Profile }
+var one, two: Profile
+var team: Team
+one.tags.push("a")
+print("[${one.name}]", one.tags, two.tags, one.summary(), team.lead.tags)
+print(remember(5), remember(6))

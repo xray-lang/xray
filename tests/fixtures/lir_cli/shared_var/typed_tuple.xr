@@ -1,0 +1,14 @@
+const (level, tags): (u8, Array<string>) = (1, [])
+var (ratio, limit): (f64, i64?) = (1, null)
+
+fn nested() {
+    var ((a, b), done): ((i64, u8), bool) = ((1, 200), true)
+    var [first, second]: Array<u8> = [150, 10]
+    b = b + 1
+    print(a, b, done, first + second)
+}
+
+const narrow: u8 = level
+limit = 4
+print(narrow, tags, ratio, limit)
+nested()
