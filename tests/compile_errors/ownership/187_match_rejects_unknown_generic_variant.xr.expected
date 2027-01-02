@@ -1,2 +1,2 @@
---> 10:9 E0380
-this pattern names no variant, or gives another payload than its variant has
+--> 10:13 E0380
+the enum has no such variant: `Nope`

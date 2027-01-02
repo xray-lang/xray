@@ -90,7 +90,7 @@
     "stdout": "true\ntrue\n-7\ntrue\n"
   },
   "private_random_int": {
-    "source_error": ":1:10: error: E0503: the module exports nothing with the name `__randomInt`"
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `__randomInt`\n{source}:1:10: fix: Change `__randomInt` to `randomInt`"
   },
   "reject_random_int_ctfe": {
     "source_error": ":2:16: error: `comptime` cannot run this: it only computes from values known while compiling"

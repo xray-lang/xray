@@ -16,7 +16,8 @@ static void offer_member(HirTyper *t, XrHirTextId name, XrHirDefId definition, b
 }
 
 static void offer_text(HirTyper *t, const char *name, XrHirDefId definition, bool aspect) {
-    offer_member(t, xr_hir_tree_intern(t->tree, name, strlen(name)), definition, aspect);
+    if (xr_hir_tree_is_like(t->tree, name))
+        offer_member(t, xr_hir_tree_intern(t->tree, name, strlen(name)), definition, aspect);
 }
 
 /* Only its own type uses a private member, and a protected one is also for the
@@ -59,7 +60,7 @@ static void offer_native(HirTyper *t, const XrNativeTypeDeclaration *native, boo
     const bool library = t->tree->input.modules[t->here.module].library != NULL;
     for (uint32_t i = 0; native && i < native->member_count; ++i) {
         const XrNativeMemberDeclaration *member = &native->members[i];
-        if (member->is_static == of_type && (member->is_public || library))
+        if (member->is_static == of_type && (member->is_public || library) && xr_hir_tree_is_like(t->tree, member->name))
             xr_hir_tree_offer(t->tree, (XrHirOffer){.name = xr_hir_tree_intern(t->tree, member->name, strlen(member->name)),
                 .native_type = native->id, .native = member->id, .place = XR_HIR_OFFER_MEMBER});
     }
@@ -126,9 +127,7 @@ static bool is_wanted(const HirTyper *t, const XrHirMemberName *member) {
 }
 
 /* FIELD is `object.name`, and OBJECT the type of what stands before the dot. */
-static void offer_members(HirTyper *t, XrHirId field, XrHirTypeId object) {
-    if (!is_wanted(t, member_row(t, field)))
-        return;
+static void list_members(HirTyper *t, XrHirId field, XrHirTypeId object) {
     const XrHirId before = child_of(t, field, 0);
     const XrHirDefId builtin = named_builtin(t, before), declared = named_declaration(t, before);
     if (builtin)
@@ -137,4 +136,21 @@ static void offer_members(HirTyper *t, XrHirId field, XrHirTypeId object) {
         offer_declared(t, declared, true);
     else
         offer_of_value(t, object);
+}
+
+static void offer_members(HirTyper *t, XrHirId field, XrHirTypeId object) {
+    if (is_wanted(t, member_row(t, field)))
+        list_members(t, field, object);
+}
+
+/* Nothing has this member. Looks for the one that it stands for. */
+static void spell_member(HirTyper *t, XrHirId field, XrHirTypeId object) {
+    const XrHirMemberName *row = member_row(t, field);
+    if (node_at(t, field)->kind != XR_HIR_NODE_FIELD || !row || row->target || row->native || !row->line)
+        return;
+    const XrHirMemberName member = *row;
+    if (!xr_hir_tree_spell(t->tree, member.name))
+        return;
+    list_members(t, field, object);
+    xr_hir_tree_spelled(t->tree, t->here.module, member.line, member.column);
 }

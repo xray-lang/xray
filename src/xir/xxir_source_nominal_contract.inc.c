@@ -14,6 +14,11 @@ static XrXirTypedNominalPool source_hir_nominal_pool(SourceContext *ctx) {
 static bool source_hir_nominal_status(SourceContext *ctx,SourceNode *node,XrXirStatus status,const char *reason) {
     return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"nominal receiving failed");
 }
+/* The same for a field that is written as NAME at the place. */
+static bool source_hir_nominal_named(SourceContext *ctx,SourceNode *node,XrNameSpan at,const char *name,XrXirStatus status,const char *reason) {
+    return status==XR_XIR_BAD_TYPE&&reason&&!strncmp(reason,"E0380: ",7) ?
+        source_fail_unknown(ctx,node,at.line,at.column,reason,name) : source_hir_nominal_status(ctx,node,status,reason);
+}
 static bool source_hir_nominal_shape(SourceContext *ctx,SourceNode *node,XrXirType type,XrXirTypedNominalShape *shape,XrXirTypedNominalInfo *info) {
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_nominal_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;

@@ -1,0 +1,63 @@
+// A name that stands for exactly one other is shown with the change, wherever it is looked up.
+import math
+import { countre } from "./lib/shapes"
+import "./lib/shapes" as shapes
+
+enum Color { Red, Green, Rgb { level: i64 } }
+struct Size { width: i64; height: i64 }
+fn scaled(factor: i64, offset: i64) -> i64 { return factor + offset }
+
+fn values(total: i64) -> i64 {
+    pritn("x")
+    return totla
+}
+fn sized(a: Szie) {}
+fn named(b: strnig) {}
+fn shaped(c: shapes.Shpae) {}
+fn owned(c: shaeps.Shape) {}
+fn either(d: i64 | strng) {}
+fn listed(e: Array<Szie>) {}
+fn limited<T>(f: T) -> i64 where T: Copyabel { return 1 }
+fn failing() throws(Colro) {}
+fn modules() -> f64 { return math.sqtr(2.0) }
+fn members(size: Size, items: ref Array<i64>, text: string) {
+    print(size.widht)
+    items.psuh(1)
+    print(text.toUpprCase())
+    print(text.toUper())
+}
+fn made() {
+    print(Size{ width: 1, heigth: 2 })
+    print(Color.Geen)
+    print(Color.Rgb{ levle: 1 })
+    print(shapes.Shape.sqaure())
+    print(shapes.counetr)
+}
+fn encoded(text: string) {
+    print(JSON.prase(text))
+    const kind = JSON.kindOff
+}
+fn called() {
+    print(scaled(1, offest: 2))
+    print(scaled(facotr: 1, offset: 2))
+}
+fn matched(color: Color) -> i64 {
+    return match (color) {
+        Color.Red => 1,
+        Color.Gren => 2,
+        _ => 3
+    }
+}
+fn taken(color: Color) -> i64 {
+    return match (color) {
+        Color.Rgb { levl } => levl,
+        _ => 0
+    }
+}
+fn foreign(color: Color) -> bool { return match (color) { Colr.Red => true, _ => false } }
+fn mixed() -> Color { return Colro.Rgb { level: 1 } }
+class Square extends shapes.Shap {}
+class Box {
+    private hidden: i64 = 1
+    init() { this.hiden = 2 }
+}

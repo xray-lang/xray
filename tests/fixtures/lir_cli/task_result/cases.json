@@ -38,7 +38,7 @@
     "source_error": "{source}:4:39: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, `TaskResult<i64, Other | Loop>` is not Sendable"
   },
   "retired_variant": {
-    "source_error": "{source}:1:47: error: E0380: this pattern names no variant, or gives another payload than its variant has"
+    "source_error": "{source}:1:58: error: E0380: the enum has no such variant: `Panic`"
   },
   "retired_type": {
     "source_error": "{source}:1:14: error: E0351: there is no type with this name here: `PanicInfo`"

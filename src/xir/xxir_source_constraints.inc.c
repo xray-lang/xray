@@ -54,7 +54,7 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
         const bool failed = ctx->diagnostic.status != XR_XIR_OK;
         char message[160];
         snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`", name);
-        source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+        source_fail_position(ctx, node, (int)ref->row.line, (int)ref->row.column, XR_XIR_BAD_TYPE, message);
         if (!failed) ctx->diagnostic.fix = source_fix_path(ctx, ctx->diagnostic.module, name, (int)strlen(name));
         return false;
     }

@@ -487,7 +487,7 @@ static void module_rest_labels(const XrXirSourceRequest *request, const char *le
     edits[0].length = sizeof(renamed) - 1;
     diagnostic = (XrXirSourceDiagnostic){0};
     CHECK(one_module_input(request, edits, 2, main_id, &unchanged, &diagnostic) == XR_XIR_BAD_TYPE);
-    CHECK(diagnostic.line == 2 && !strcmp(diagnostic.message, "E0327: unknown named argument"));
+    CHECK(diagnostic.line == 2 && !strcmp(diagnostic.message, "E0327: unknown named argument: `tail`"));
     CHECK(!memcmp(&original, &unchanged, sizeof(original)));
     edits[1].text = valid;
     edits[1].length = sizeof(valid) - 1;

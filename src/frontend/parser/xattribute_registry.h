@@ -26,5 +26,7 @@ typedef struct XrPublicAttributeInfo {
 XR_FUNC size_t xr_public_attribute_count(void);
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_kind(AttributeKind kind);
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_name(const char *name, size_t length);
+/* The attribute that a misspelled name stands for, or NULL. */
+XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_meant(const char *name, size_t length);
 
 #endif /* XATTRIBUTE_REGISTRY_H */

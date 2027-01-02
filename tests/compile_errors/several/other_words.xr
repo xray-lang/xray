@@ -1,0 +1,9 @@
+// What is near to two names, to a name that cannot be used here, or only to another word gets no suggestion.
+fn parsed(parse: i64, purse: i64) -> i64 { return prse }
+fn numbered(item1: i64, item2: i64) -> i64 { return item3 }
+fn short(ab: i64) -> i64 { return ax }
+fn set(x: i64) -> i64 { return x }
+fn words(absolute: i64) -> i64 { return get(1) + absent(2) }
+class Owner { private secret: i64 = 1 }
+fn outside(owner: Owner) -> i64 { return owner.secrte }
+fn kinds(local: i64) -> i64 { return Local }

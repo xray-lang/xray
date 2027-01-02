@@ -321,6 +321,29 @@ static bool bind_named(HirTyper *t, const HirPieces *pieces, const HirParameters
     return true;
 }
 
+/* Looks for the parameters that wrong argument names stand for. */
+static void spell_labels(HirTyper *t, const HirParameters *parameters, const XrHirCall *call,
+    const XrHirArgument *arguments, uint32_t first, uint32_t count) {
+    for (uint32_t a = first; a < count; ++a) {
+        const XrHirArgument argument = arguments[a];
+        uint32_t known = 0;
+        while (argument.label && known < parameters->count && !parameter_is_named(t, parameters, known, argument.label))
+            ++known;
+        if (!argument.label || known < parameters->count || !xr_hir_tree_spell(t->tree, argument.label))
+            continue;
+        for (uint32_t p = call->positional; p < parameters->count; ++p) {
+            bool given = false;
+            for (uint32_t other = first; other < count && !given; ++other)
+                given = arguments[other].label && parameter_is_named(t, parameters, p, arguments[other].label);
+            if (!given && parameters->listed && parameters->listed->names[p])
+                offer_text(t, parameters->listed->names[p], 0, false);
+            else if (!given && parameters->nodes)
+                offer_member(t, parameter_at(t, parameters, p)->name, 0, false);
+        }
+        xr_hir_tree_spelled(t->tree, t->here.module, argument.line, argument.column);
+    }
+}
+
 /* Gives every piece its parameter. False when the call does not fit. */
 static bool bind_pieces(HirTyper *t, const HirPieces *pieces, const HirParameters *parameters,
     XrHirCall *call, XrHirArgument *arguments, uint32_t count) {
@@ -331,7 +354,10 @@ static bool bind_pieces(HirTyper *t, const HirPieces *pieces, const HirParameter
         arguments[a].next_named = 0;
         if (arguments[a].label) {
             call->positional = next;
-            return bind_named(t, pieces, parameters, call, arguments, count, a, at);
+            const bool fits = bind_named(t, pieces, parameters, call, arguments, count, a, at);
+            if (!fits)
+                spell_labels(t, parameters, call, arguments, a, count);
+            return fits;
         }
         for (; at < end && piece_at(t, at)->argument == a; ++at) {
             HirPiece *piece = piece_at(t, at);
@@ -637,7 +663,12 @@ static XrHirTypeId call_result(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         return type;
     }
     case XR_HIR_CALL_CONSTRUCT: return call_construct(t, node, call.target, wanted);
-    case XR_HIR_CALL_METHOD: return call_method(t, node, wanted);
+    case XR_HIR_CALL_METHOD: {
+        XrHirTypeId type = call_method(t, node, wanted);
+        if (!type)
+            spell_member(t, callee, node_at(t, child_of(t, callee, 0))->type);
+        return type;
+    }
     case XR_HIR_CALL_BUILTIN: return call_builtin(t, node, call.target);
     case XR_HIR_CALL_INDIRECT: return call_supplied(t, node);
     case XR_HIR_CALL_SUPER: {

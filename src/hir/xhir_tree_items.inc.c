@@ -289,8 +289,12 @@ static void link_module(HirBuilder *b, uint32_t module) {
             XrHirDefId found = !target ? 0 : b->input->modules[module].host ? find_in(b, target, text, false) :
                 find_export(b, target, text, false);
             def_at(b, at)->target = found;
-            if (target && !found)
-                unresolved(b, 0, 0, XR_HIR_POISON_UNKNOWN_EXPORT, text, def_at(b, at)->range);
+            if (target && !found) {
+                const XrHirSpan range = def_at(b, at)->range;
+                const XrNameSpan span = import ? syntax->as.import_stmt.members[m].name_span : (XrNameSpan){0};
+                unresolved(b, 0, 0, XR_HIR_POISON_UNKNOWN_EXPORT, text, range);
+                spell(b, target, text, false, import ? name_span(span.line, span.column, name) : range);
+            }
         }
     }
 }
@@ -405,7 +409,7 @@ static XrHirSyntaxId condition_list(HirBuilder *b, XrGenericParam *const *condit
     for (int i = 0; i < count && healthy(b); ++i) {
         XrHirSyntaxId named = open_type(b, XR_HIR_SYNTAX_NAMED);
         XrHirSpan at = name_span(conditions[i]->at.line, conditions[i]->at.column, conditions[i]->name);
-        name_type(b, named, conditions[i]->name, at);
+        name_type(b, named, conditions[i]->name, at, at);
         if (named && healthy(b))
             type_at(b, named)->range = at;
         uint32_t inner = children_begin(b);
@@ -665,8 +669,12 @@ static XrHirSyntaxId base_type(HirBuilder *b, const ClassDeclNode *decl, const A
         XrHirDefId parent = target ? subject_of(b, target) : 0;
         if (parent && def_at(b, parent)->kind == XR_HIR_DEF_CLASS)
             def_at(b, parent)->flags |= XR_HIR_DEF_HAS_CHILD;
-        if (!target)
+        if (!target) {
+            const XrNameSpan before = decl->super_span, at = decl->super_name_span;
             unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, name, span_of(syntax));
+            spell_type(b, text_of(b, decl->super_module), name_span(before.line, before.column, decl->super_module),
+                text_of(b, decl->super_name), name_span(at.line, at.column, decl->super_name), true);
+        }
     }
     return type;
 }

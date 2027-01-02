@@ -351,6 +351,7 @@ static void offer_names(HirBuilder *b, bool type);
 static void offer_exports(HirBuilder *b, XrHirDefId module, bool type);
 static void offer_space(HirBuilder *b, XrHirDefId space);
 static void offer_fields(HirBuilder *b, XrHirDefId owner, uint32_t first, int count);
+static void spell(HirBuilder *b, XrHirDefId owner, XrHirTextId name, bool type, XrHirSpan at);
 static void offer_one(HirBuilder *b, XrHirTextId name, XrHirDefId definition, bool type, XrHirOfferPlace place);
 
 static XrHirDefId find_export(HirBuilder *b, XrHirDefId module, XrHirTextId name, bool type) {
@@ -433,6 +434,10 @@ static void find_members(HirBuilder *b, XrHirDefId owner, uint32_t first, int co
         row->target = xr_hir_tree_name_find(b->tree, owner, row->name);
         if (is_wanted(b, row->name))
             offer_fields(b, owner, first, count);
+        if (owner && !row->target && xr_hir_tree_spell(b->tree, row->name)) {
+            offer_fields(b, owner, first, count);
+            xr_hir_tree_spelled(b->tree, b->module, row->line, row->column);
+        }
     }
 }
 
@@ -461,6 +466,7 @@ static void refer(HirBuilder *b, XrHirId node, const char *name, XrHirSpan at) {
         uint32_t member = member_row(b, name, (XrNameSpan){(int)at.line, (int)at.column});
         node_at(b, node)->member = member;
         unresolved(b, node, 0, XR_HIR_POISON_UNKNOWN_NAME, text, at);
+        spell(b, 0, text, false, at);
         return;
     }
     node_at(b, node)->data = definition;
@@ -563,6 +569,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     VIEW(syntax_nodes, syntax_node_count, XR_HIR_TABLE_SYNTAX_NODES);
     VIEW(unresolved, unresolved_count, XR_HIR_TABLE_UNRESOLVED);
     VIEW(offers, offer_count, XR_HIR_TABLE_OFFERS);
+    VIEW(spellings, spelling_count, XR_HIR_TABLE_SPELLINGS);
 #undef VIEW
     view->spans = tables[XR_HIR_TABLE_SPANS].rows;
     memcpy(view->library, tree->library, sizeof(view->library));

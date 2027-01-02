@@ -392,6 +392,7 @@ static XrHirTypeId infer_fields(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         type = written_type(t, named->data);
     } else {
         offer_members(t, path, 0);
+        spell_member(t, path, 0);
     }
     HirBinder binder = declaration_binder(t, xr_hir_pool_definition(t->tree, type), type);
     for (uint32_t i = 1; i < row.count && healthy(t); ++i) {
@@ -594,6 +595,8 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_NODE_THIS: return value_type(t, row.data);
     case XR_HIR_NODE_FIELD: {
         XrHirTypeId type = infer_field(t, node);
+        if (!type)
+            spell_member(t, node, node_at(t, child_of(t, node, 0))->type);
         const XrHirMemberName *member = member_row(t, node);
         return member && def_at(t, member->target)->kind == XR_HIR_DEF_METHOD ? named_function(t, type, wanted) : type;
     }

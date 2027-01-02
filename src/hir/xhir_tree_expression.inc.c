@@ -237,8 +237,10 @@ static XrHirId select_member(HirBuilder *b, XrHirId node, XrHirId object, const 
     node_at(b, node)->member = member;
     if (kind == XR_HIR_DEF_MODULE) {
         target = find_export(b, owner, text, false);
-        if (!target)
+        if (!target) {
             unresolved(b, node, 0, XR_HIR_POISON_UNKNOWN_EXPORT, text, name_span(span.line, span.column, name));
+            spell(b, owner, text, false, name_span(span.line, span.column, name));
+        }
     } else if (kind == XR_HIR_DEF_BUILTIN_NAMESPACE) {
         target = find_in_space(b, owner, text);
     } else if (kind >= XR_HIR_DEF_CLASS && kind <= XR_HIR_DEF_INTERFACE) {
@@ -390,8 +392,12 @@ static XrHirId build_new(HirBuilder *b, const AstNode *syntax) {
         type_at(b, type)->line = at.line;
         type_at(b, type)->column = at.column;
         node_at(b, callee)->data = type;
-        if (!target)
+        if (!target) {
             unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, name, at);
+            XrHirSpan last = at;
+            last.column += made->module_name ? (uint32_t)strlen(made->module_name) + 1 : 0;
+            spell_type(b, text_of(b, made->module_name), at, name, last, false);
+        }
     }
     uint32_t mark = children_begin(b);
     for (int i = 0; i < made->type_arg_count && healthy(b); ++i)

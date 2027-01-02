@@ -20,45 +20,9 @@
 #include "xcli_installation.h"
 #include "../../base/xchecks.h"
 #include "../../base/xmalloc.h"
+#include "../../base/xspelling.h"
 #include <string.h>
 #include <stdio.h>
-
-/* Levenshtein edit distance (single-row DP, O(min(m,n)) space).
- * Command names are short (<16 chars) so this is effectively free. */
-static int string_distance(const char *s1, const char *s2) {
-    int len1 = (int) strlen(s1);
-    int len2 = (int) strlen(s2);
-    if (len1 == 0)
-        return len2;
-    if (len2 == 0)
-        return len1;
-    if (len1 > len2) {
-        const char *tmp_s = s1;
-        s1 = s2;
-        s2 = tmp_s;
-        int tmp_n = len1;
-        len1 = len2;
-        len2 = tmp_n;
-    }
-    int row[33];
-    for (int j = 0; j <= len1; j++)
-        row[j] = j;
-    for (int i = 1; i <= len2; i++) {
-        int prev = row[0];
-        row[0] = i;
-        for (int j = 1; j <= len1; j++) {
-            int cost = (s1[j - 1] == s2[i - 1]) ? 0 : 1;
-            int val = prev + cost;
-            if (row[j] + 1 < val)
-                val = row[j] + 1;
-            if (row[j - 1] + 1 < val)
-                val = row[j - 1] + 1;
-            prev = row[j];
-            row[j] = val;
-        }
-    }
-    return row[len1];
-}
 
 /* ========== Handler Forward Declarations ========== */
 
@@ -167,31 +131,23 @@ XR_FUNC int cmd_help(const XrCliInvocation *inv) {
     return XR_CLI_EXIT_OK;
 }
 
-/* ========== Command Suggestion (Levenshtein) ========== */
+/* ========== Command Suggestion ========== */
 
 bool xr_cli_suggest_command(const char *input) {
     XR_DCHECK(input != NULL, "input is NULL");
 
     const XrCliCommandSpec *cmds = xr_cli_get_commands();
-    const char *best = NULL;
-    int best_dist = 999;
+    XrSpelling spelling = {0};
+    for (uint32_t i = 0; cmds[i].name != NULL; i++)
+        if (!cmds[i].hidden)
+            xr_spelling_try(&spelling, input, strlen(input), cmds[i].name, strlen(cmds[i].name), i + 1);
 
-    for (int i = 0; cmds[i].name != NULL; i++) {
-        if (cmds[i].hidden)
-            continue;
-        int dist = string_distance(input, cmds[i].name);
-        if (dist < best_dist && dist <= 2) {
-            best_dist = dist;
-            best = cmds[i].name;
-        }
-    }
-
-    if (best) {
-        fprintf(stderr, "\nDid you mean?\n");
-        fprintf(stderr, "  xray %s\n\n", best);
-        return true;
-    }
-    return false;
+    const uint32_t meant = xr_spelling_meant(&spelling);
+    if (!meant)
+        return false;
+    fprintf(stderr, "\nDid you mean?\n");
+    fprintf(stderr, "  xray %s\n\n", cmds[meant - 1].name);
+    return true;
 }
 
 /* ========== Main Dispatch ========== */

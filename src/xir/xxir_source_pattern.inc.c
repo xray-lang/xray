@@ -89,7 +89,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
      * space as a named enum. */
     if (source_is(node, XR_HIR_NODE_TYPE_SHAPE)) {
         if (!xr_xir_data_union_shape(&ctx->types,type))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern requires a data-union scrutinee");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an `is` pattern needs a value of a union type");
         const SourcePatternTypeForm form=source_pattern_type_form(ctx, node);
         XrXirType target=XR_XIR_UNIT;
         if (!source_type(ctx,form.type,&target)) return false;
@@ -157,11 +157,13 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     SourceTypeArguments arguments={0}; SourceName *owner=NULL,*binding=NULL;
     if (!source_nominal_path(ctx,source_member_access_form(ctx, path).object,&arguments,&binding,&owner)) return false;
     uint32_t declaration=xr_xir_type_node(&ctx->types,type)->nominal.declaration;
+    if (!owner && !binding)
+        return source_fail(ctx,source_member_access_form(ctx, path).object,XR_XIR_BAD_TYPE,"E0351: there is no type with this name here");
     if (!owner || owner->kind!=SOURCE_NOMINAL || owner->index!=declaration)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pattern must name the scrutinee enum declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: this pattern is for another type than the matched value has");
     XrXirType actual=type;
     if (arguments.count && (!source_nominal_apply(ctx,owner,arguments.refs,arguments.count,&actual) || actual!=type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pattern type arguments differ from the scrutinee");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: this pattern is for other type arguments than the matched value has");
     const XrXirNominalDeclaration *d=&ctx->nominals.declarations[declaration];
     uint32_t v=0;
     for (;v<d->variant_count;++v) {
@@ -169,8 +171,9 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (source_text_size(ctx, source_member_access_form(ctx, path).name)==d->variants[v].name.length &&
             source_span_same(ctx, NULL, source_member_access_form(ctx, path).name, d->variants[v].name.bytes, d->variants[v].name.length)) break;
     }
-    if (v==d->variant_count || (payload!=NULL)!=(d->variants[v].field_count!=0))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: this pattern names no variant, or gives another payload than its variant has");
+    if (v==d->variant_count) return source_fail(ctx,path,XR_XIR_BAD_TYPE,"E0380: the enum has no such variant");
+    if ((payload!=NULL)!=(d->variants[v].field_count!=0))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: this pattern gives another payload than its variant has");
     out->selection=(SourceEnumSelection){owner,binding,source_member_access_form(ctx, path).object,type,v};
     if (!source_observe_type_path(ctx, out->selection.path, binding, owner) ||
         !source_observe_token(ctx, path, ctx->nominal_variants[declaration][v])) return false;
@@ -188,9 +191,11 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
             XrXirLiteral spelling=d->fields[variant.field_begin+field].name;
             if (source_text_size(ctx, name)==spelling.length && source_span_same(ctx, NULL, name, spelling.bytes, spelling.length)) break;
         }
-        if (field==variant.field_count || out->fields[field])
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field in this pattern does not exist or is named twice");
         const XrNameSpan span=payload->field_name_spans[i];
+        if (field==variant.field_count)
+            return source_fail_unknown(ctx,node,span.line,span.column,"E0380: the variant has no such field",name);
+        if (out->fields[field])
+            return source_fail_position(ctx,node,span.line,span.column,XR_XIR_BAD_TYPE,"this pattern names the field twice");
         if (!source_observe_field(ctx, span, name, ctx->nominal_members[declaration][variant.field_begin+field])) return false;
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,payload->patterns[i],types[field],child,depth+1)) return false;

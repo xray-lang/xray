@@ -544,6 +544,14 @@ static bool source_fail_position(SourceContext *ctx, SourceNode *node, int line,
     if (line > 0) { ctx->diagnostic.line = line; ctx->diagnostic.column = column; }
     return false;
 }
+/* Fails where a name is written that nothing answers to. */
+static bool source_fail_unknown(SourceContext *ctx, SourceNode *node, int line, int column, const char *message,
+    const char *name) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    source_fail_position(ctx, node, line, column, XR_XIR_BAD_TYPE, message);
+    snprintf(ctx->diagnostic.message, sizeof(ctx->diagnostic.message), "%s: `%.80s`", message, name);
+    return false;
+}
 /* Poll at declaration, function and bounded traversal boundaries. Memory
  * contexts remain reusable after a failed request and contain no callback. */
 static bool source_request_poll(SourceContext *ctx, SourceNode *site) {
@@ -2847,9 +2855,11 @@ static bool source_argument_names_agree(SourceContext *ctx, SourceNode *node) {
         while (member && p < member->parameter_count &&
             !source_text_same(ctx, node, rows.labels[a].name, member->parameters[p].name)) ++p;
         if (member && p == (uint32_t)a) continue;
+        if (member && p == member->parameter_count)
+            return source_fail_unknown(ctx, node, rows.labels[a].span.line, rows.labels[a].span.column,
+                "E0327: unknown named argument", rows.labels[a].name);
         return source_fail_at(ctx, rows.labels[a].span.line, rows.labels[a].span.column, XR_XIR_BAD_TYPE,
             !member ? "E0327: this call takes its arguments without names" :
-            p == member->parameter_count ? "E0327: unknown named argument" :
             "E0327: this call takes its arguments in the order of its parameters");
     }
     return ctx->diagnostic.status == XR_XIR_OK;

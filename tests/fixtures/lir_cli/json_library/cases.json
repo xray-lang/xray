@@ -9,7 +9,7 @@
     "stdout": "true\n"
   },
   "isvalid_extra": {
-    "source_error": "{source}:1:26: error: E0327: unknown named argument"
+    "source_error": "{source}:1:26: error: E0327: unknown named argument: `strict`"
   },
   "isvalid_extra_positional": {
     "source_error": "{source}:1:12: error: E0355: too many call arguments"

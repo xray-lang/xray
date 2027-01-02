@@ -9,6 +9,6 @@
     "source_error": "{source}:2:21: error: E0337: panic cannot be caught"
   },
   "unknown_interface": {
-    "source_error": "{source}:1:7: error: E0351: there is no interface with this name here: `Countable`"
+    "source_error": "{source}:1:22: error: E0351: there is no interface with this name here: `Countable`"
   }
 }

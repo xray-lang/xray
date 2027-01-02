@@ -1,6 +1,6 @@
 {
   "binding_error_0": {
-    "source_error": "{source}:2:9: error: E0327: unknown named argument"
+    "source_error": "{source}:2:9: error: E0327: unknown named argument: `other`"
   },
   "binding_error_1": {
     "source_error": "{source}:2:11: error: E0327: parameter is supplied more than once"
@@ -36,7 +36,7 @@
     "source_error": "{source}:2:13: error: E0327: too many call arguments"
   },
   "binding_error_12": {
-    "source_error": "{source}:2:17: error: E0327: unknown named argument"
+    "source_error": "{source}:2:17: error: E0327: unknown named argument: `other`"
   },
   "binding_error_13": {
     "source_error": "{source}:2:27: error: E0327: parameter is supplied more than once"
@@ -57,7 +57,7 @@
     "source_error": "{source}:2:31: error: E0327: parameter is supplied more than once"
   },
   "binding_error_19": {
-    "source_error": "{source}:1:19: error: E0327: unknown named argument"
+    "source_error": "{source}:1:19: error: E0327: unknown named argument: `stop`"
   },
   "binding_error_20": {
     "source_error": "{source}:2:16: error: E0327: positional argument follows a named argument"
@@ -69,13 +69,13 @@
     "source_error": "{source}:2:16: error: E0327: parameter is supplied more than once"
   },
   "binding_error_23": {
-    "source_error": "{source}:2:14: error: E0327: unknown named argument"
+    "source_error": "{source}:2:14: error: E0327: unknown named argument: `other`"
   },
   "binding_error_24": {
-    "source_error": "{source}:2:12: error: E0327: unknown named argument"
+    "source_error": "{source}:2:12: error: E0327: unknown named argument: `visitor`"
   },
   "binding_error_25": {
-    "source_error": "{source}:2:12: error: E0327: unknown named argument"
+    "source_error": "{source}:2:12: error: E0327: unknown named argument: `visitor`"
   },
   "struct_spread_error_0": {
     "source_error": "{source}:3:13: error: E0380: there is no field with this name"
@@ -202,7 +202,7 @@
     "source_error": "{source}:1:75: error: E0327: named arguments require a direct declaration call"
   },
   "closure_17": {
-    "source_error": "{source}:1:83: error: E0327: unknown named argument"
+    "source_error": "{source}:1:83: error: E0327: unknown named argument: `other`"
   },
   "closure_18": {
     "source_error": "{source}:1:87: error: E0327: parameter is supplied more than once"

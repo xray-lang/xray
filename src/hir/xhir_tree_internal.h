@@ -14,6 +14,7 @@
 #define XHIR_TREE_INTERNAL_H
 
 #include "xhir_tree.h"
+#include "../base/xspelling.h"
 #include "../types/xty_nominal.h"
 
 typedef enum XrHirTableKind {
@@ -39,6 +40,7 @@ typedef enum XrHirTableKind {
     XR_HIR_TABLE_SYNTAX_NODES,
     XR_HIR_TABLE_UNRESOLVED,
     XR_HIR_TABLE_OFFERS,
+    XR_HIR_TABLE_SPELLINGS,
     XR_HIR_TABLE_POOL,
     XR_HIR_TABLE_NOMINALS,
     XR_HIR_TABLE_NOMINAL_DEFINITIONS,
@@ -70,6 +72,9 @@ struct XrHirTree {
     XrHirPoolBlock *pool_blocks; /* vectors of the descriptors */
     XrHirTreeInput input;
     XrHirTextId wanted;          /* the name that gets offers, or zero */
+    XrHirTextId misspelled;      /* the name that offers are compared with instead, or zero */
+    XrSpelling spelling;
+    uint32_t spelled_names;      /* how many were compared */
     uint32_t built_modules;      /* the modules whose bodies stand */
     XrHirDefId library[XR_HIR_LIBRARY_COUNT];
     XrHirTreeView view;
@@ -125,6 +130,13 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree);
 XR_FUNC void xr_hir_tree_mark_lent(XrHirTree *tree);
 /* Another meaning for the name that gets offers, unless one of this name is there. */
 XR_FUNC void xr_hir_tree_offer(XrHirTree *tree, XrHirOffer offer);
+/* From here on every offer is compared with the unknown NAME. False when its
+ * spelling is of no interest. */
+XR_FUNC bool xr_hir_tree_spell(XrHirTree *tree, XrHirTextId name);
+/* Ends that, and keeps the one name that is meant at the place of the other. */
+XR_FUNC void xr_hir_tree_spelled(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column);
+/* Whether looking NAME up is worth it. It always is while nothing is compared. */
+XR_FUNC bool xr_hir_tree_is_like(XrHirTree *tree, const char *name);
 /* What a definition stands for once imports and aliases of names are followed. */
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition);
 

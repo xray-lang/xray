@@ -500,9 +500,11 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,const So
         if(binding&&binding->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,binding,source_member_access_form(ctx, path).name);
         else if(!binding)symbol=source_json_nominal(ctx,space,source_member_access_form(ctx, path).name);
     }
+    if(!symbol&&!binding)
+        return source_fail(ctx,path&&source_is_member(ctx, path)?source_member_access_form(ctx, path).object:node,XR_XIR_BAD_TYPE,
+            "E0351: there is no type with this name here");
     if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||literal->type_arg_count<0||field_count<0)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,!symbol&&!binding?"E0351: there is no type with this name here":
-            "E0352: a struct literal needs the name of a struct");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: a struct literal needs the name of a struct");
     XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,symbol->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
     uint32_t explicit_count=0;

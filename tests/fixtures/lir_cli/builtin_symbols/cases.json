@@ -30,7 +30,7 @@
     "stdout": "1\n"
   },
   "closeable": {
-    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Closeable`"
+    "source_error": "{source}:1:11: error: E0351: there is no interface with this name here: `Closeable`"
   },
   "comparable": {
     "stdout": "7\n"
@@ -90,7 +90,7 @@
     "stdout": "1\n"
   },
   "lengthable": {
-    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Lengthable`"
+    "source_error": "{source}:1:12: error: E0351: there is no interface with this name here: `Lengthable`"
   },
   "map": {
     "stdout": "1\n"

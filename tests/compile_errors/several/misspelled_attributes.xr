@@ -1,0 +1,7 @@
+// An attribute that nobody knows.
+@tets
+fn first() {}
+@inlnie
+fn second() -> i64 { return 1 }
+@memoize
+fn third() -> i64 { return 1 }

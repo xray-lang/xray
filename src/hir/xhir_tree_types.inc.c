@@ -85,15 +85,29 @@ static void set_type_name(HirBuilder *b, XrHirSyntaxId type, const char *module,
     type_at(b, type)->qualifier = qualifier;
 }
 
-static void name_type(HirBuilder *b, XrHirSyntaxId type, const char *name, XrHirSpan at) {
+/* NAME has its own place, and so has the MODULE that can be written before it. */
+static void spell_type(HirBuilder *b, XrHirTextId module, XrHirSpan before, XrHirTextId name, XrHirSpan at, bool type) {
+    const XrHirDefId owner = module ? subject_of(b, find_name(b, module, false)) : 0;
+    if (module && !owner)
+        spell(b, 0, module, false, before);
+    else
+        spell(b, owner, name, type, at);
+}
+
+/* The name starts at BEFORE, and its last part is AT. */
+static void name_type(HirBuilder *b, XrHirSyntaxId type, const char *name, XrHirSpan before, XrHirSpan at) {
     XrHirDefId target = find_type(b, name);
     XrHirTextId text = text_of(b, name);
     if (!healthy(b) || !type)
         return;
     type_at(b, type)->name = text;
     type_at(b, type)->target = target;
-    if (!target)
+    if (!target) {
+        const char *dot = strchr(name, '.');
         unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, text, at);
+        spell_type(b, dot ? xr_hir_tree_intern(b->tree, name, (size_t)(dot - name)) : 0, before,
+            text_of(b, dot ? dot + 1 : name), at, true);
+    }
 }
 
 static void function_type(HirBuilder *b, XrHirSyntaxId type, const XrTypeRef *syntax) {
@@ -187,9 +201,9 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
         row->throws_column = type->throws_clause.column > 0 ? (uint32_t)type->throws_clause.column : 0;
         row->range = type->name_span.line ? type_name_span(type) :
             (XrHirSpan){(uint32_t)type->line, (uint32_t)type->column, 0, 0};
-        XrHirSpan at = row->range;
+        XrHirSpan before = {row->line, row->column, 0, 0}, at = row->range;
         if (type->kind == XR_TREF_NAMED || type->kind == XR_TREF_GENERIC || type->kind == XR_TREF_TYPE_PARAM)
-            name_type(b, id, type->name, at);
+            name_type(b, id, type->name, before, at);
         if (type->kind == XR_TREF_FUNCTION)
             function_type(b, id, type);
     }
