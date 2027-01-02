@@ -30,7 +30,8 @@ class RunnerTest(unittest.TestCase):
         self.build.mkdir()
         (self.build / "CMakeCache.txt").write_text("", encoding="utf-8")
 
-    def start(self, *arguments, failing=(), known="", not_run=(), changed=(), build_error=None, tool=runner):
+    def start(self, *arguments, failing=(), known="", not_run=(), changed=(), build_error=None,
+              prebuilt=False, tool=runner):
         """Run on a tree whose tests fail as stated: exit code, built targets, output."""
         self.table.write_text(known, encoding="utf-8")
         tree = mock.Mock(build=self.build, inventory=dict.fromkeys(TESTS), ctest="ctest")
@@ -50,7 +51,9 @@ class RunnerTest(unittest.TestCase):
             return 8 if set(selected) & set(failing) else 0
 
         output = io.StringIO()
-        with mock.patch.dict(os.environ, {"XR_BUILD_DIR": str(self.build), "XR_BUILD_LOCK_TIMEOUT": "0"}), \
+        # The outer run may use a prebuilt tree while this simulated run must build its targets.
+        env = {"XR_BUILD_DIR": str(self.build), "XR_BUILD_LOCK_TIMEOUT": "0", "XR_NO_BUILD": "1" if prebuilt else "0"}
+        with mock.patch.dict(os.environ, env), \
                 mock.patch.object(runner.Tree, "open", return_value=tree), \
                 mock.patch.object(runner, "listed", listed), \
                 mock.patch.object(runner.affected_tests, "report", return_value=list(changed)) as report, \
@@ -80,6 +83,13 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.start("-R", "vm", failing=("test_vm",))[0], 1)
         self.assertEqual(self.start("-R", "programs_1", failing=("programs_1",), known=known)[0], 0)
         self.assertEqual(self.start("-R", "nothing")[:2], (2, []))
+
+    def test_a_prebuilt_tree_still_reports_failures_and_missing_tests(self):
+        self.assertEqual(self.start(prebuilt=True)[:2], (0, []))
+        code, built, output = self.start(prebuilt=True, failing=("test_vm",), not_run=("programs_2",))
+        self.assertEqual((code, built), (1, []))
+        self.assertIn("new failure: test_vm", output)
+        self.assertIn("did not run: programs_2", output)
 
     def test_the_tests_that_a_change_can_affect(self):
         code, built, output = self.start("affected", changed=("programs_1", "programs_2"), failing=("test_vm",))
