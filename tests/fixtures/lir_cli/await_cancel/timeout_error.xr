@@ -8,6 +8,8 @@ fn waiting(readyTx: Sender<i64>) -> i64 {
     return 7
 }
 var task = go fail()
+// Observe the completed result independently of worker startup time.
+while (task.poll() == null) { Task.yieldNow() }
 try { Task.timeout(task, 100) }
 catch(e: Failure) { print("business-error") }
 catch(e: Timeout) { print("unexpected-timeout") }

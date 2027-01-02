@@ -450,6 +450,23 @@ static void timeout_contract(void *context) {
     result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start);
 
+    /* Register before the worker runs. Exercise both sides of the
+     * 100 ms deadline under the controlled scheduler clock. */
+    for (unsigned late_start = 0; late_start < 2; ++late_start) {
+        task = 0; observation = 0;
+        TimeoutInput input = {.clock=clock};
+        start = clock->now;
+        OK(sched_spawn(s,timeout_start_queued_input,&input,0,NULL,0,&task));
+        OK(xrt_sched_task_timeout(s,task,100,1,&observation));
+        if (late_start) clock->now += 101 * MS;
+        result = timeout_outcome(s,task,observation,late_start != 0);
+        if (late_start) {
+            CHECK(result.kind == XRT_TASK_CANCELLED && clock->now >= start + 101 * MS);
+        } else {
+            CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start + 24 * MS);
+        }
+    }
+
     task = 0; observation = 0;
     OK(sched_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
     OK(xrt_sched_task_timeout(s,task,1,1,&observation));

@@ -1,4 +1,6 @@
 fn work() {}
 var task = go work()
+// Observe the completed result independently of worker startup time.
+while (task.poll() == null) { Task.yieldNow() }
 Task.timeout(task, 100)
 print("unit")

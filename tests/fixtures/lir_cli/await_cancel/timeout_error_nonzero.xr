@@ -2,6 +2,8 @@ enum Failure { First, Second }
 fn fail() throws(Failure) { throw Failure.Second }
 
 var task = go fail()
+// Observe the completed result independently of worker startup time.
+while (task.poll() == null) { Task.yieldNow() }
 try { Task.timeout(task, 100) }
 catch(e: Failure) {
     match (e) {
