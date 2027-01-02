@@ -151,6 +151,129 @@ static void c_array_copy_close(LirC *c, uint32_t source) {
 static void c_array_edit_frame(LirC *c, uint32_t source) {
     if (c->homes->owned_frame_needed) c_values_ensure_block(c, source);
 }
+/* Whether V only carries the value of a field through its edits: the field
+ * keeps it, so nothing moves. */
+static bool c_in_field(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CLASS_WRITE) return c_field_take(c, v->operands[1]) != NULL;
+    if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) return c_field_take(c, v->operands[0]) != NULL;
+    return v->result && c_field_take(c, v->result);
+}
+/* Whether this function can name the owner field of the Array that VALUE
+ * binds: a slot of its own frame, or a field. */
+static bool c_array_field_known(const LirC *c, uint32_t value) {
+    const XrLirHomeBinding *binding = c->homes && c->homes->bindings ? &c->homes->bindings[value] : NULL;
+    return c_field_take(c, value) || (binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
+        !binding->inline_value && binding->first_owner < c->homes->frame.slot_count);
+}
+static void c_array_field(LirC *c, uint32_t value) {
+    const XrLirInstructionView *take = c_field_take(c, value);
+    if (!take) { c_frame_owner(c, c->homes->bindings[value].first_owner); return; }
+    c_text(c, "(XrtManagedHeader **)(void *)(");
+    c_field_address(c, take);
+    c_text(c, ")");
+}
+/* How an edit puts one row where the Array is. */
+typedef enum LirCRowEdit {
+    LIR_C_ROW_RUNTIME, LIR_C_ROW_REFERENCE, LIR_C_ROW_PLAIN, LIR_C_ROW_GIVEN
+} LirCRowEdit;
+typedef struct LirCRow {
+    LirCRowEdit edit;
+    bool setting, reference;
+    size_t size;
+} LirCRow;
+/* The row that V pushes or sets, and whether RELEASE, the next instruction
+ * that does anything, releases the value that it comes from. */
+static LirCRow c_array_row(LirC *c, const XrLirInstructionView *v, const XrLirInstructionView *release) {
+    LirCRow row = {0};
+    XrLirArrayIntrinsic shape = {0};
+    if (!c_array_intrinsic(c, v, &shape) ||
+        (shape.operation != XR_LIR_ARRAY_OP_PUSH && shape.operation != XR_LIR_ARRAY_OP_SET) ||
+        !c_array_field_known(c, v->operands[0])) return row;
+    const XrLirModule *module = c->request->module;
+    const XrLirType element = xr_lir_array_intrinsic_element(&shape);
+    XrtValuePlanSpec spec = {.size = sizeof(XrtManagedHeader *)};
+    row.setting = shape.operation == XR_LIR_ARRAY_OP_SET;
+    if (element == XR_LIR_STRING) row.reference = true;
+    else if (!xr_lir_inline_array_ordinal(module, element) || xr_lir_json_scalar_type(module, element) ||
+        !c_value_array_rows(c, c->homes->bindings[v->operands[0]].type, &spec)) return row;
+    else row.reference = c_value_reference(&spec);
+    row.size = spec.size;
+    const uint32_t item = v->operands[v->operand_count - 1];
+    const XrLirValueHome *home = &c->homes->values[item];
+    /* The value leaves its own home, which the release would have emptied. */
+    const bool owned = (home->owner_count || home->value_home) && !home->parameter && !home->borrow_source &&
+        !home->literal_borrow && !home->landing && !home->module_array_slot && !home->vacant &&
+        !(c->owner_local && c->owner_local[item]) && (!row.reference || home->first_owner < c->homes->frame.slot_count);
+    if (release && owned && (xr_lir_home_release(release->op) || release->op == XR_LIR_STRING_DROP) &&
+        release->operands[0] == item && !xr_lir_task_handle(module, c_value_type(c, item)))
+        row.edit = LIR_C_ROW_GIVEN;
+    else if (row.reference) row.edit = LIR_C_ROW_REFERENCE;
+    else if (xrt_value_spec_owner_free(&spec)) row.edit = LIR_C_ROW_PLAIN;
+    return row;
+}
+/* Whether nothing is emitted for the instruction at INDEX of this block, since
+ * it only hands the edited Array to or from the place that keeps it. */
+static bool c_array_silent(LirC *c, uint32_t index) {
+    const XrLirBlock block = {c->request->module, c->function.id, c->block};
+    XrLirInstructionView v = {0}, previous = {0};
+    if (xr_lir_instruction_view(c->request->module, block, index, &v) != XR_LIR_OK) return false;
+    const bool follows = index && xr_lir_instruction_view(c->request->module, block, index - 1, &previous) == XR_LIR_OK;
+    return xr_lir_home_carries(c->homes, &v, follows ? &previous : NULL) ||
+        ((v.op == XR_LIR_CLASS_WRITE || v.op == XR_LIR_CELL_NEW || xr_lir_cell_load(v.op) || v.op == XR_LIR_ARRAY_DROP ||
+            v.op == XR_LIR_ARRAY_CELL_DROP) && c_in_field(c, &v));
+}
+/* Whether the current instruction releases a value that a push has taken
+ * along, so that nothing is left to do. What a set replaces is in the home
+ * that the new row came from, and is released from there. */
+static bool c_array_row_given(LirC *c, const XrLirInstructionView *release) {
+    if ((!xr_lir_home_release(release->op) && release->op != XR_LIR_STRING_DROP) || c->instruction < 2) return false;
+    uint32_t index = c->instruction - 2;
+    while (index && c_array_silent(c, index)) --index;
+    XrLirInstructionView write = {0};
+    if (xr_lir_instruction_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, c->block},
+        index, &write) != XR_LIR_OK) return false;
+    const LirCRow row = c_array_row(c, &write, release);
+    return row.edit == LIR_C_ROW_GIVEN && !row.setting;
+}
+/* Edits the Array where it is, and opens the branch for what the runtime has
+ * to settle. */
+static LirCRow c_array_row_open(LirC *c, const XrLirInstructionView *v, XrLirInstructionView *release) {
+    uint32_t index = c->instruction;
+    while (c_array_silent(c, index)) ++index;
+    const bool follows = xr_lir_instruction_view(c->request->module,
+        (XrLirBlock){c->request->module, c->function.id, c->block}, index, release) == XR_LIR_OK;
+    const LirCRow row = c_array_row(c, v, follows ? release : NULL);
+    if (row.edit == LIR_C_ROW_RUNTIME) return row;
+    const uint32_t item = v->operands[v->operand_count - 1];
+    const bool given = row.edit == LIR_C_ROW_GIVEN;
+    c_format(c, "    if (!xrt_array_%s(", row.edit == LIR_C_ROW_REFERENCE ? row.setting ? "reference_set" : "reference_push" :
+        given ? row.setting ? "row_swap" : "row_give" : row.setting ? "row_set" : "row_push");
+    c_array_field(c, v->operands[0]);
+    c_text(c, ", ");
+    if (row.setting) { c_value(c, v->operands[1]); c_text(c, ", "); }
+    if (row.edit == LIR_C_ROW_REFERENCE) { c_text(c, "(XrtManagedHeader *)"); c_value(c, item); }
+    else if (row.reference) c_frame_owner(c, c->homes->values[item].first_owner);
+    else { c_text(c, "&"); c_value(c, item); }
+    if (given && row.setting) c_format(c, ", &(%s){0}", c_type(c, c_value_type(c, item)));
+    if (row.edit != LIR_C_ROW_REFERENCE) c_format(c, ", %zu", row.size);
+    c_text(c, ")) {\n");
+    return row;
+}
+static void c_array_row_close(LirC *c, const LirCRow *row, const XrLirInstructionView *release, uint32_t source) {
+    if (row->edit == LIR_C_ROW_RUNTIME) return;
+    if (row->edit == LIR_C_ROW_GIVEN && !row->setting) {
+        if (release->op == XR_LIR_VALUE_DROP) c_record_instruction(c, release, source);
+        else c_frame_owner_clear(c, "    ", c->homes->values[release->operands[0]].first_owner);
+    }
+    c_text(c, "    }\n");
+}
+/* Names an Array and a checked index into it. */
+static void c_array_index(LirC *c, uint32_t array, uint32_t index, uint32_t source) {
+    c_text(c, "    { const XrtArrayBacking *array = (const XrtArrayBacking *)"); c_value(c, array);
+    c_text(c, ";\n    const int64_t index = "); c_value(c, index);
+    c_format(c, ";\n    if ((uint64_t)index >= array->length) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), index, array->length);\n",
+        c_exec(c), source);
+}
 static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirArrayIntrinsic *shape,
     XrLirType element, uint32_t source) {
     if (shape->operation == XR_LIR_ARRAY_OP_CAPACITY) {
@@ -203,6 +326,8 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_array_edit_frame(c, source);
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
         bool row_set = setting && xr_lir_inline_array_row_set(c->request->module, element);
+        XrLirInstructionView release = {0};
+        const LirCRow row = c_array_row_open(c, v, &release);
         if (setting)
             c_text(c, json ? "    xrt_native_array_json_set(" :
                 row_set ? "    xrt_native_array_inline_aggregate_set(" : "    xrt_native_array_inline_nested_set(");
@@ -218,6 +343,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_text(c, json || row_set || (!setting && aggregate) ? "&" : "(XrtManagedHeader *)");
         c_value(c, v->operands[v->operand_count - 1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_array_row_close(c, &row, &release, source);
         return;
     }
     if (shape->operation != XR_LIR_ARRAY_OP_GET) {
@@ -226,10 +352,16 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     const XrLirValueHome *result = &c->homes->values[v->result];
     if (result->owner_count || result->value_home) c_values_ensure_block(c,source);
     const XrLirValueHome *array = &c->homes->values[v->operands[0]];
-    c_text(c,"    { const void *row = xrt_native_array_inline_at("); c_value(c,v->operands[0]);
-    c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), ",array->type);
-    c_value(c,v->operands[1]);
-    c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+    XrtValuePlanSpec rows = {0};
+    if (c_value_array_rows(c, array->type, &rows)) {
+        c_array_index(c, v->operands[0], v->operands[1], source);
+        c_format(c, "    const void *row = xrt_array_elements(array) + (size_t)index * %zu;\n", rows.size);
+    } else {
+        c_text(c,"    { const void *row = xrt_native_array_inline_at("); c_value(c,v->operands[0]);
+        c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), ",array->type);
+        c_value(c,v->operands[1]);
+        c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+    }
     if (result->value_home) {
         c_value_drop_home(c, result->type, "xrl_payload", result->offset);
         c_value_copy_open(c, result->type);
@@ -242,13 +374,6 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_value(c,v->result); c_text(c,"));\n");
     }
     c_text(c,"    }\n");
-}
-/* Whether V only carries the value of a field through its edits: the field
- * keeps it, so nothing moves. */
-static bool c_in_field(const LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CLASS_WRITE) return c_field_take(c, v->operands[1]) != NULL;
-    if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) return c_field_take(c, v->operands[0]) != NULL;
-    return v->result && c_field_take(c, v->result);
 }
 /* One element written to the Array where the field holds it. */
 static void c_field_edit(LirC *c, const XrLirInstructionView *v, const XrLirInstructionView *take,
@@ -340,10 +465,12 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         return;
     case XR_LIR_ARRAY_OP_GET:
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
-        c_frame_home_store(c,c->homes->values[v->result].first_owner);
-        c_text(c,"xrt_native_array_string_read_copy(");
-        c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
-        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
+        c_array_index(c, v->operands[0], v->operands[1], source);
+        c_text(c, "    const XrtManagedStatus status = xrt_managed_home_copy(");
+        c_frame_owner(c, c->homes->values[v->result].first_owner);
+        c_text(c, ", xrt_array_elements(array) + (size_t)index * sizeof(XrtManagedHeader *));\n");
+        c_array_require(c, source);
+        c_text(c, "    }\n");
         return;
     case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH: {
         const XrLirHomeBinding *binding=&c->homes->bindings[v->operands[0]];
@@ -352,7 +479,13 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         }
         bool setting = shape->operation == XR_LIR_ARRAY_OP_SET;
         const XrLirInstructionView *field = c_field_take(c, v->operands[0]);
-        if (field) { c_field_edit(c, v, field, element, setting, source); return; }
+        XrLirInstructionView release = {0};
+        const LirCRow row = c_array_row_open(c, v, &release);
+        if (field) {
+            c_field_edit(c, v, field, element, setting, source);
+            c_array_row_close(c, &row, &release, source);
+            return;
+        }
         if (c->homes->values[v->operands[0]].stationary_owner) {
             /* Only this activation reaches an owner that a Cell carries. */
             c_text(c, "    { XrtManagedHeader **xrl_carried = "); c_frame_owner(c, binding->first_owner);
@@ -369,6 +502,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
             }
             c_text(c, "      if (status != XRT_MANAGED_OK)"); c_managed_leave(c, "status", source);
             c_text(c, "    }\n");
+            c_array_row_close(c, &row, &release, source);
             return;
         }
         c_text(c,"    xrt_native_array_update_place("); c_value(c,v->operands[0]);
@@ -377,6 +511,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (setting) c_value(c,v->operands[1]); else c_text(c,"0");
         c_text(c,", "); c_array_item(c,element,v->operands[v->operand_count-1]);
         c_format(c,"}, UINT32_C(%" PRIu32 "));\n",source);
+        c_array_row_close(c, &row, &release, source);
         return;
     }
     case XR_LIR_ARRAY_OP_REPEAT:

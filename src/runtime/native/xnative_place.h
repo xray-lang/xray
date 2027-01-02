@@ -24,6 +24,9 @@ typedef struct XrtPlaceUpdate {
     XrtManagedSlotLocation domain;
     bool local;
 } XrtPlaceUpdate;
+/* The owner field of a binding in a frame, which has neither a domain nor a
+ * guard, or NULL for an external field. */
+XR_FUNC XrtManagedHeader **xrt_place_frame_home(XrtPlace);
 XR_FUNC XrtManagedStatus xrt_place_update_begin(XrtPlace, XrtPlaceUpdate *empty);
 /* The current owner, borrowed until publication or end. */
 static inline XrtManagedHeader *xrt_place_update_owner(const XrtPlaceUpdate *update) {

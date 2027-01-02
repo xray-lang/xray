@@ -1394,5 +1394,16 @@
   },
   "yaml_typed_values": {
     "stdout": "true\n-14\n1.5\ndocument\ntrue\ntrue\n2\n29\nfalse\n2\nentries\n29\nfalse\ncustom true\nfalse\nsection\n"
+  },
+  "reference_rows_in_place": {
+    "stdout": "secondfirst b3a3 8\n",
+    "c_count": {
+      "xrt_array_reference_push(": 2,
+      "xrt_array_reference_set(": 1,
+      "xrt_array_row_give(": 1,
+      "xrt_array_row_swap(": 6,
+      "xrt_native_array_inline_at(": 0,
+      "xrt_native_array_string_read": 0
+    }
   }
 }

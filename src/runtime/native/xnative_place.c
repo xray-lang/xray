@@ -69,8 +69,21 @@ static void place_unlock_pair(PlaceLocation destination, PlaceLocation source) {
     if (!xrt_managed_domain_same(destination.slot, source.slot)) xrt_managed_domain_leave(source.slot);
     xrt_managed_domain_leave(destination.slot);
 }
+XR_FUNCDEF XrtManagedHeader **xrt_place_frame_home(XrtPlace binding) {
+    if (!binding.frame) return NULL;
+    XRT_PROVEN(!binding.external && binding.slot < binding.frame->slot_count, "a binding names one slot of its frame");
+    XrtManagedHeader **home = xrt_managed_frame_owner(binding.frame,
+        &xrt_managed_frame_slots(binding.frame)[binding.slot]);
+    XRT_PROVEN(*home, "a binding in a frame holds an owner");
+    return home;
+}
 XR_FUNCDEF XrtManagedStatus xrt_place_update_begin(XrtPlace binding, XrtPlaceUpdate *output) {
     XRT_PROVEN(output && !output->domain.owner, "an update begins into an empty record");
+    XrtManagedHeader **home = xrt_place_frame_home(binding);
+    if (home) {
+        *output = (XrtPlaceUpdate){.domain = {.owner = home}, .local = true};
+        return XRT_MANAGED_OK;
+    }
     PlaceLocation location;
     place_location(binding, &location);
     XrtManagedStatus status = xrt_managed_domain_enter(location.slot);

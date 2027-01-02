@@ -1,0 +1,255 @@
+// Rows that hold references are pushed, set, read, walked and taken in an
+// Array of each place: a local, a field, a parameter that is lent, a captured
+// one and one of the module.
+class User {
+    name: string
+    friends: Array<User>
+    init(name: string) {
+        this.name = name
+        this.friends = []
+    }
+}
+struct Seat {
+    label: string
+    user: User
+    row: i32
+}
+struct Point {
+    x: f64
+    y: f32
+    on: bool
+}
+enum Shape {
+    Empty,
+    Named { text: string, at: Point },
+    Owned { user: User },
+}
+struct Wide align(32) {
+    label: string
+    word: i64
+}
+class Room {
+    users: Array<User> = []
+    names: Array<string> = []
+    seats: Array<Seat> = []
+    grid: Array<Array<string>> = []
+    addUser(user: User) { this.users.push(user) }
+    addNew(name: string) { this.users.push(User(name)) }
+    addName(name: string) { this.names.push(name) }
+    addBuilt(i: i64) { this.names.push("built ${i}") }
+    addSeat(label: string, user: User) { this.seats.push(Seat{label: label, user: user, row: 7}) }
+    setSeat(i: i64, label: string, user: User) { this.seats[i] = Seat{label: label, user: user, row: 8} }
+    setUser(i: i64, user: User) { this.users[i] = user }
+    swapUsers(i: i64, j: i64) {
+        const kept = this.users[i]
+        this.users[i] = this.users[j]
+        this.users[j] = kept
+    }
+    show() -> string {
+        var text = ""
+        for (user in this.users) { text += user.name + " " }
+        for (name in this.names) { text += name + " " }
+        for (i in 0..len(this.seats)) { text += "${this.seats[i].label}:${this.seats[i].user.name}:${this.seats[i].row} " }
+        return text
+    }
+}
+var atModule: Array<User> = []
+var namesAtModule: Array<string> = []
+
+fn addTo(users: ref Array<User>, user: User) { users.push(user) }
+fn addNewTo(users: ref Array<User>, i: i64) { users.push(User("lent ${i}")) }
+fn setIn(users: ref Array<User>, i: i64, user: User) { users[i] = user }
+fn addNameTo(names: ref Array<string>, name: string) { names.push(name) }
+fn setNameIn(names: ref Array<string>, i: i64, name: string) { names[i] = name }
+fn addSeatTo(seats: ref Array<Seat>, seat: Seat) { seats.push(seat) }
+fn names(users: Array<User>) -> string {
+    var text = ""
+    for (i in 0..len(users)) { text += users[i].name + " " }
+    return text
+}
+
+fn locals() {
+    const first = User("first")
+    var users: Array<User> = []
+    for (i in 0..9) { users.push(first) }
+    for (i in 0..3) { users.push(User("new ${i}")) }
+    users[0] = User("zero")
+    users[1] = users[10]
+    users[2] = users[2]
+    print(names(users), len(users))
+    const last = users.pop()!
+    print(last.name, len(users))
+
+    var texts: Array<string> = []
+    const fixed = "fixed"
+    for (i in 0..5) { texts.push(fixed) }
+    for (i in 0..5) { texts.push("text ${i}") }
+    texts[0] = "changed"
+    texts[1] = texts[9]
+    texts[2] = "made ${len(texts)}"
+    print(texts)
+
+    var seats: Array<Seat> = []
+    for (i in 0..5) { seats.push(Seat{label: "seat ${i}", user: first, row: (i as i32)}) }
+    const one = Seat{label: "one", user: User("sitting"), row: 11}
+    seats.push(one)
+    seats.push(seats[1])
+    seats[0] = seats[5]
+    seats[2] = Seat{label: one.label + "!", user: users[3], row: 12}
+    for (seat in seats) { print(seat.label, seat.user.name, seat.row) }
+
+    var points: Array<Point> = []
+    for (i in 0..6) { points.push(Point{x: (i as f64) * 0.5, y: 1.5, on: i % 2 == 0}) }
+    points[3] = Point{x: -1.0, y: 2.5, on: true}
+    points[4].x = 9.0
+    var sum = 0.0
+    for (point in points) { if (point.on) { sum += point.x + (point.y as f64) } }
+    print(sum, len(points))
+
+    var shapes: Array<Shape> = []
+    for (i in 0..4) {
+        shapes.push(Shape.Empty)
+        shapes.push(Shape.Named{text: "shape ${i}", at: points[i]})
+        shapes.push(Shape.Owned{user: users[i]})
+    }
+    shapes[0] = Shape.Owned{user: User("owned")}
+    shapes[1] = Shape.Empty
+    for (shape in shapes) {
+        match (shape) {
+            Shape.Empty => { print("empty") },
+            Shape.Named { text, at } => { print(text, at.x) },
+            Shape.Owned { user } => { print(user.name) },
+        }
+    }
+
+    var maybe: Array<User?> = []
+    for (i in 0..3) {
+        maybe.push(null)
+        maybe.push(users[i])
+        maybe.push(User("maybe ${i}"))
+    }
+    maybe[0] = User("some")
+    maybe[1] = null
+    for (user in maybe) { print(user?.name ?? "none") }
+
+    var wide: Array<Wide> = []
+    for (i in 0..5) { wide.push(Wide{label: "wide ${i}", word: i}) }
+    wide[1] = Wide{label: "other", word: 40}
+    wide[2] = wide[4]
+    for (row in wide) { print(row.label, row.word) }
+
+    var pairs: Array<(string, i64)> = []
+    for (i in 0..5) { pairs.push(("pair ${i}", i)) }
+    pairs[1] = ("set", 5)
+    print(pairs)
+
+    var maps: Array<Map<string, i64>> = []
+    for (i in 0..5) { maps.push({"k": i}) }
+    maps[1] = {"other": 1}
+    maps[0]["k"] = 9
+    print(maps)
+
+    var calls: Array<fn(i64) -> i64> = []
+    for (i in 0..5) { calls.push((n: i64) => n + i) }
+    calls[1] = (n: i64) => n * 2
+    var total = 0
+    for (call in calls) { total += call(10) }
+    print(total)
+}
+
+fn nested() {
+    var grid: Array<Array<string>> = []
+    for (i in 0..5) {
+        var line: Array<string> = []
+        for (j in 0..3) { line.push("${i}${j}") }
+        grid.push(move line)
+    }
+    grid[1] = ["row"]
+    grid[2].push("more")
+    grid[3][0] = "set"
+    const kept = grid[4]
+    grid[4].push("after")
+    print(grid, kept)
+}
+
+fn fields() {
+    const room = Room()
+    const user = User("member")
+    for (i in 0..5) {
+        room.addUser(user)
+        room.addNew("new ${i}")
+        room.addName(user.name)
+        room.addBuilt(i)
+        room.addSeat("s${i}", user)
+        room.grid.push([user.name, "${i}"])
+    }
+    room.setSeat(1, "other", User("guest"))
+    room.setUser(0, User("front"))
+    room.swapUsers(0, 9)
+    room.names[2] = "named"
+    room.users[3].friends.push(user)
+    room.users[3].friends.push(room.users[3])
+    print(room.show())
+    print(room.grid, room.users[3].friends[1].friends[0].name)
+    room.users[3].friends = []
+    const taken = room.users.pop()!
+    print(taken.name, len(room.users))
+    addTo(ref room.users, taken)
+    addNewTo(ref room.users, 1)
+    setIn(ref room.users, 0, taken)
+    print(names(room.users))
+}
+
+fn lent() {
+    var users: Array<User> = []
+    const user = User("user")
+    for (i in 0..5) {
+        addTo(ref users, user)
+        addNewTo(ref users, i)
+    }
+    setIn(ref users, 1, users[9])
+    setIn(ref users, 2, users[2])
+    print(names(users))
+    var texts: Array<string> = []
+    for (i in 0..5) {
+        addNameTo(ref texts, "plain")
+        addNameTo(ref texts, "t${i}")
+    }
+    setNameIn(ref texts, 0, texts[9])
+    print(texts)
+    var seats: Array<Seat> = []
+    for (i in 0..5) { addSeatTo(ref seats, Seat{label: "l${i}", user: user, row: 1}) }
+    print(len(seats), seats[4].label)
+}
+
+fn captured() {
+    var users: Array<User> = []
+    var texts: Array<string> = []
+    const add = (name: string) => {
+        users.push(User(name))
+        texts.push(name)
+        texts[0] = name + "!"
+    }
+    for (i in 0..5) { add("c${i}") }
+    users[0] = users[4]
+    print(names(users), texts)
+}
+
+fn atTheModule() {
+    for (i in 0..5) {
+        atModule.push(User("m${i}"))
+        namesAtModule.push("n${i}")
+    }
+    atModule[0] = atModule[4]
+    namesAtModule[1] = namesAtModule[3]
+    addTo(ref atModule, atModule[1])
+    addNameTo(ref namesAtModule, "end")
+    print(names(atModule), namesAtModule)
+}
+
+locals()
+nested()
+fields()
+lent()
+captured()
+atTheModule()

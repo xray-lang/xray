@@ -1,0 +1,165 @@
+// A copy of an Array keeps its rows, whatever the other one does with them
+// afterwards, and a row may hold the very Array that it joins.
+class Node {
+    name: string
+    below: Array<Node> = []
+    init(name: string) { this.name = name }
+}
+struct Entry {
+    key: string
+    node: Node
+}
+struct Tree {
+    label: string
+    below: Array<Tree>
+}
+enum Item {
+    Leaf { text: string },
+    List { items: Array<Item> },
+}
+class Holder {
+    nodes: Array<Node> = []
+    names: Array<string> = []
+    entries: Array<Entry> = []
+    add(name: string) {
+        this.nodes.push(Node(name))
+        this.names.push(name)
+        this.entries.push(Entry{key: name, node: this.nodes[0]})
+    }
+}
+fn shown(nodes: Array<Node>) -> string {
+    var text = ""
+    for (node in nodes) { text += node.name }
+    return text
+}
+fn keys(entries: Array<Entry>) -> string {
+    var text = ""
+    for (entry in entries) { text += entry.key + entry.node.name }
+    return text
+}
+fn leaves(item: Item) -> i64 {
+    match (item) {
+        Item.Leaf { text } => { return len(text) },
+        Item.List { items } => {
+            var sum = 0
+            for (inner in items) { sum += leaves(inner) }
+            return sum
+        },
+    }
+}
+fn size(tree: Tree) -> i64 {
+    var sum = 1
+    for (inner in tree.below) { sum += size(inner) }
+    return sum
+}
+
+fn snapshots() {
+    var nodes: Array<Node> = []
+    var names: Array<string> = []
+    var entries: Array<Entry> = []
+    var nodeCopies: Array<Array<Node>> = []
+    var nameCopies: Array<Array<string>> = []
+    var entryCopies: Array<Array<Entry>> = []
+    for (i in 0..10) {
+        nodes.push(Node("${i}"))
+        names.push("${i}")
+        entries.push(Entry{key: "${i}", node: nodes[i]})
+        if (i % 3 == 0) {
+            nodeCopies.push(copy nodes)
+            nameCopies.push(copy names)
+            entryCopies.push(copy entries)
+        }
+        nodes[0] = nodes[i]
+        names[0] = names[i]
+        entries[0] = Entry{key: "e", node: nodes[i]}
+    }
+    print(shown(nodes), names, keys(entries))
+    for (i in 0..len(nodeCopies)) { print(shown(nodeCopies[i]), nameCopies[i], keys(entryCopies[i])) }
+}
+
+fn heldByAField() {
+    const holder = Holder()
+    for (i in 0..5) { holder.add("${i}") }
+    const nodes = holder.nodes
+    const names = holder.names
+    const entries = holder.entries
+    for (i in 5..9) { holder.add("${i}") }
+    holder.nodes[1] = Node("x")
+    holder.names[1] = "x"
+    holder.entries[1] = Entry{key: "x", node: holder.nodes[1]}
+    print(shown(nodes), names, keys(entries))
+    print(shown(holder.nodes), holder.names, keys(holder.entries))
+}
+
+// Each push grows the Array or finds room in it, and the new row holds the
+// Array as it was.
+fn rowsOfThemselves() {
+    var trees: Array<Tree> = []
+    for (i in 0..12) { trees.push(Tree{label: "t${i}", below: trees}) }
+    var sum = 0
+    for (tree in trees) { sum += size(tree) }
+    print(len(trees), sum, trees[11].below[10].label, len(trees[5].below))
+    trees[3] = Tree{label: "all", below: trees}
+    print(len(trees[3].below), trees[3].below[3].label)
+
+    var items: Array<Item> = [Item.Leaf{text: "ab"}]
+    for (i in 0..9) { items.push(Item.List{items: items}) }
+    var total = 0
+    for (item in items) { total += leaves(item) }
+    print(len(items), total)
+    items[0] = Item.List{items: items}
+    print(leaves(items[0]))
+
+    const root = Node("root")
+    for (i in 0..9) { root.below.push(root) }
+    root.below[2] = Node("other")
+    print(len(root.below), root.below[1].below[2].name)
+    root.below = []
+}
+
+// The Array holds the last reference to what it gives up.
+fn lastReferences() {
+    var nodes = [Node("a"), Node("b")]
+    var names = ["a${len(nodes)}", "b${len(nodes)}"]
+    for (i in 0..20) {
+        nodes[0] = nodes[1]
+        nodes[1] = Node("n${i}")
+        names[0] = names[1]
+        names[1] = "n${i}"
+    }
+    print(shown(nodes), names)
+    nodes[0] = nodes[0]
+    names[0] = names[0]
+    print(shown(nodes), names)
+    for (i in 0..5) { nodes.push(nodes[i]); names.push(names[i]) }
+    print(shown(nodes), names)
+}
+
+fn count(names: Array<string>) -> i64 {
+    var sum = 0
+    var mine = copy names
+    for (i in 0..50) {
+        mine.push("task ${i}")
+        mine[0] = mine[len(mine) - 1]
+    }
+    for (name in mine) { sum += len(name) }
+    return sum
+}
+// An Array that several tasks hold is copied by each that changes it.
+fn acrossTasks() {
+    var names: Array<string> = []
+    for (i in 0..30) { names.push("name ${i}") }
+    const first = go count(names)
+    const second = go count(names)
+    for (i in 0..10) {
+        names.push("own ${i}")
+        names[1] = names[i]
+    }
+    print(await first, await second, count(names), len(names), names[1])
+}
+
+snapshots()
+heldByAField()
+rowsOfThemselves()
+lastReferences()
+acrossTasks()

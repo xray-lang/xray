@@ -1,0 +1,44 @@
+// A push, an assignment and a read of a row stay in the generated code. The
+// runtime is called only for an Array that is full or shared.
+class User {
+    name: string
+    init(name: string) { this.name = name }
+}
+
+struct Seat {
+    user: User
+    row: i64
+}
+
+fn users(count: i64) -> string {
+    const first = User("first")
+    var rows: Array<User> = []
+    for (i in 0..count) { rows.push(first) }
+    rows[1] = User("second")
+    const held = rows[0]
+    rows[0] = rows[1]
+    rows[1] = held
+    return rows[0].name + rows[1].name
+}
+
+fn names(count: i64) -> string {
+    const first = "a${count}"
+    var rows: Array<string> = []
+    for (i in 0..count) { rows.push(first) }
+    rows[1] = "b${count}"
+    const held = rows[0]
+    rows[0] = rows[1]
+    rows[1] = held
+    return rows[0] + rows[1]
+}
+
+fn seats(count: i64) -> i64 {
+    const first = User("first")
+    var rows: Array<Seat> = []
+    for (i in 0..count) { rows.push(Seat{user: first, row: i}) }
+    rows[0] = Seat{user: first, row: 7}
+    const held = rows[0]
+    return held.row + rows[1].row
+}
+
+print(users(3), names(3), seats(3))

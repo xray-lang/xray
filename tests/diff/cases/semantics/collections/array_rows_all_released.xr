@@ -1,0 +1,95 @@
+// However a row comes into an Array, leaves it or is replaced, each reference
+// is given back once: the same work twice leaves as many objects as once.
+import runtime
+
+class User {
+    name: string
+    init(name: string) { this.name = name }
+}
+struct Seat {
+    label: string
+    user: User
+    row: i64
+}
+enum Ticket {
+    Free,
+    Named{name: string},
+    Held{user: User, label: string}
+}
+class Room {
+    users: Array<User> = []
+    names: Array<string> = []
+    seats: Array<Seat> = []
+    tickets: Array<Ticket> = []
+    grid: Array<Array<string>> = []
+
+    fill(count: i64, shared: User, word: string) {
+        for (i in 0..count) {
+            this.users.push(shared)
+            this.users.push(User("own ${i}"))
+            this.names.push(word)
+            this.names.push("name ${i}")
+            this.seats.push(Seat{label: word, user: shared, row: i})
+            this.seats.push(Seat{label: "seat ${i}", user: User("sitting"), row: i})
+            this.tickets.push(Ticket.Named{name: "ticket ${i}"})
+            this.tickets.push(Ticket.Held{user: shared, label: word})
+            this.grid.push([word, "cell ${i}"])
+        }
+    }
+
+    change(shared: User, word: string) {
+        for (i in 0..len(this.users)) {
+            this.users[i] = i % 2 == 0 ? User("new ${i}") : shared
+            this.names[i] = this.names[len(this.names) - 1 - i] + "!"
+            this.seats[i] = this.seats[len(this.seats) - 1 - i]
+            this.tickets[i] = i % 3 == 0 ? Ticket.Free : Ticket.Held{user: User("t"), label: "l ${i}"}
+        }
+        this.grid[0] = [word]
+        this.grid[1].push("added ${word}")
+    }
+}
+
+fn locals(count: i64, shared: User, word: string) -> i64 {
+    var users: Array<User> = []
+    var names: Array<string> = []
+    var seats: Array<Seat> = []
+    for (i in 0..count) {
+        users.push(User("u ${i}"))
+        users.push(shared)
+        names.push("n ${i}")
+        names.push(word)
+        seats.push(Seat{label: "s ${i}", user: users[i], row: i})
+    }
+    const before = copy users
+    const words = copy names
+    const places = copy seats
+    for (i in 0..count) {
+        users[i] = users[len(users) - 1 - i]
+        names[i] = names[len(names) - 1 - i]
+        seats[i] = Seat{label: names[i], user: users[i], row: seats[i].row + 1}
+    }
+    users.push(before[0])
+    names.push(words[0])
+    seats.push(places[0])
+    const last = users.pop()!
+    const text = names.pop()!
+    const seat = seats.pop()!
+    return len(users) + len(names) + len(seats) + len(last.name) + len(text) + len(seat.label)
+}
+
+fn work(count: i64) -> i64 {
+    const shared = User("shared")
+    const word = "word ${count}"
+    const room = Room()
+    room.fill(count, shared, word)
+    room.change(shared, word)
+    return locals(count, shared, word) + len(room.users) + len(room.names) + len(room.seats) +
+        len(room.tickets) + len(room.grid)
+}
+
+print(work(9), work(20))
+const before = runtime.liveObjects()
+const results = [work(9), work(20), work(3)]
+const after = runtime.liveObjects()
+// The Array of the results is the one object more.
+print(results[0], results[1], results[2], after - before)

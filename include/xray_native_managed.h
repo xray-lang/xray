@@ -161,6 +161,26 @@ XRAY_API bool xrt_managed_retain(XrtManagedHeader *);
  * Callbacks may drop independently owned values, but may not inspect or retain
  * dead ancestors. Arbitrary callback recursion is not made stack-independent. */
 XRAY_API void xrt_managed_drop(XrtManagedHeader *);
+#ifndef __cplusplus
+/* One more reference to a value, and one less. A count that only this thread
+ * changes is kept here, and the text of a program has none. The runtime counts
+ * what threads share, and retires what nobody holds any more. */
+static inline bool xrt_managed_hold(XrtManagedHeader *value) {
+    const int32_t count = atomic_load_explicit(&value->references, memory_order_relaxed);
+    if (count <= 0 || count == INT32_MAX) return count == INT32_MIN || xrt_managed_retain(value);
+    atomic_store_explicit(&value->references, count + 1, memory_order_relaxed);
+    return true;
+}
+static inline void xrt_managed_release(XrtManagedHeader *value) {
+    const int32_t count = atomic_load_explicit(&value->references, memory_order_relaxed);
+    if (count > 1) atomic_store_explicit(&value->references, count - 1, memory_order_relaxed);
+    else if (count != INT32_MIN) xrt_managed_drop(value);
+}
+#endif
+/* Copies the one reference at SOURCE into a home and then retires what the home
+ * held. No source and an empty one both leave the home empty. A refused retain
+ * changes nothing. */
+XRAY_API XrtManagedStatus xrt_managed_home_copy(void *home, const void *source);
 /* Moves a producer's owned result into the owner field of its home and
  * retires the field's previous owner. A producer that failed has recorded the
  * failure and returns NULL; the home then keeps its previous owner. */

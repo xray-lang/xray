@@ -124,9 +124,10 @@ def check_text(name: str, text: str) -> None:
         assert reads and all("xrt_array_elements(array)" in body and
                              "xrt_" not in body.replace("xrt_array_elements(", "") for body in reads), name
     if name in ("string", "phi-string"):
-        assert "xrt_native_array_string_read_copy(" in text, name
+        # A read keeps one more reference to the String where the Array has it.
+        assert text.count("xrt_managed_home_copy(") == 2 and "xrt_native_array_string_read" not in text, name
     if name == "array-spills-string":
-        assert text.count("xrt_native_array_string_read_copy(") == 300
+        assert text.count("xrt_managed_home_copy(") == 300
         assert "XrtArrayItem item" not in text
     if name.startswith("map-literal-"):
         assert "xrt_native_map_literal_create(" in text

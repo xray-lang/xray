@@ -588,22 +588,59 @@ static XrtManagedStatus inline_array_edit_create(XrtManagedOps *ops, const Inlin
 
     XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
     XR_CHECK(array->capacity == capacity, "the checked tail extent fixes inline Array capacity");
-    const unsigned char *input = (const unsigned char *)source + layout->fixed_size;
+    unsigned char *input = (unsigned char *)edit->source + layout->fixed_size;
     unsigned char *output = (unsigned char *)array + layout->fixed_size;
-    for (size_t row = 0; row < length && status == XRT_MANAGED_OK; ++row) {
-        size_t offset = row * layout->stride;
-        const void *element = row == index ? edit->row : input + offset;
-        status = xrt_value_copy_empty(layout->code.context, element, output + offset);
-        if (status == XRT_MANAGED_OK) array->length = row + 1;
+    size_t row = 0;
+    if (!edit->setting) {
+        /* The new row comes first, since it may hold the Array that it joins.
+         * When nobody does, the other rows move and leave it empty. */
+        status = xrt_value_copy_empty(layout->code.context, edit->row, output + index * layout->stride);
+        if (status == XRT_MANAGED_OK && xrt_managed_sole(&edit->source->managed)) {
+            memcpy(output, input, index * layout->stride);
+            memset(input, 0, index * layout->stride);
+            edit->source->length = 0;
+            row = length;
+        }
     }
+    for (; row < length && status == XRT_MANAGED_OK; ++row) {
+        if (row == index && !edit->setting) continue;
+        size_t offset = row * layout->stride;
+        status = xrt_value_copy_empty(layout->code.context, row == index ? edit->row : input + offset, output + offset);
+    }
+    if (status == XRT_MANAGED_OK) array->length = length;
     if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
     /* Abort retires the rows this call copied. */
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
 
+XR_FUNCDEF bool xrt_array_frame_store(XrtPlace binding, XrtManagedHeader *owner, int64_t index, bool setting) {
+    XrtManagedHeader **home = xrt_place_frame_home(binding);
+    return home && (setting ? xrt_array_reference_set(home, index, owner) : xrt_array_reference_push(home, owner));
+}
+/* Stores one row where the Array of a place is, when nobody else holds the
+ * Array and it has the room. Its own layout says all there is to know about
+ * the row, so no type is looked up. APPLIED stays false for any other Array. */
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_store(XrtPlace binding, const XrtInlineRowStore *store,
+    bool *applied) {
+    XRT_PROVEN(store && (store->row || store->owner) && applied && !*applied, "a stored row names its bytes or its owner");
+    XrtPlaceUpdate place = {0};
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *owner = xrt_place_update_owner(&place), *held = store->owner;
+    InlineArrayEdit edit = {
+        .layout = xrt_managed_producer_spec(owner, array_element_retain, array_element_drop),
+        .row = held ? (const void *)&held : store->row, .row_owner = held, .index = store->index,
+        .setting = store->setting, .nested = held != NULL, .aggregate = held == NULL};
+    XRT_PROVEN(edit.layout && (!held || edit.layout->stride == sizeof(held)), "a place of inline rows holds such an Array");
+    status = inline_array_edit_try(owner, &edit);
+    xrt_place_update_end(&place);
+    *applied = edit.applied;
+    return status;
+}
+
 /* The binding holds the Array through the update. A shared or full Array is
- * replaced by a copy built in its own pending allocation. */
+ * replaced by one built in its own pending allocation. */
 static XrtManagedStatus inline_array_edit(XrtPlace binding, XrtManagedOps *ops, InlineArrayEdit edit) {
     XRT_PROVEN(binding.nulls == XRT_PLACE_NONNULL, "an inline Array edit targets a nonnull Array");
     XrtPlaceUpdate place = {0};

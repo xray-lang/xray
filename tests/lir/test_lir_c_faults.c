@@ -730,7 +730,7 @@ static void cell_memory_boundaries(void) {
     control_boundaries(&request); XrLirCOutput output = memory_boundaries(&request);
     xr_lir_module_destroy(module); xr_compile_resources_release(resources);
     CHECK(strstr(output.bytes,"xrt_native_cell_create") && strstr(output.bytes,"xrt_native_cell_i64_read") &&
-        strstr(output.bytes,"xrt_inline_value_replace") && output.entry_result == XR_LIR_I64);
+        strstr(output.bytes,"xrt_managed_home_copy") && output.entry_result == XR_LIR_I64);
     xr_lir_c_output_free(&output); CHECK(!runtime_live && !runtime_bytes);
 }
 static void map_literal_memory_boundaries(void) {

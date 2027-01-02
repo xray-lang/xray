@@ -1,0 +1,51 @@
+// death: E0430
+// A row outside an Array is refused wherever the Array is, and an Array that
+// others hold is not copied first.
+import os
+
+class User {
+    name: string
+    init(name: string) { this.name = name }
+}
+struct Seat {
+    label: string
+    row: i64
+}
+class Room {
+    users: Array<User> = [User("a"), User("b")]
+    names: Array<string> = ["a", "b"]
+    setUser(i: i64) { this.users[i] = User("c") }
+    setName(i: i64) { this.names[i] = "c" }
+}
+fn setIn(users: ref Array<User>, i: i64) { users[i] = User("c") }
+
+fn run(what: string, i: i64) -> i64 {
+    const room = Room()
+    var users = [User("a"), User("b"), User("c")]
+    var names = ["a", "b", "c"]
+    var seats = [Seat{label: "a", row: 1}]
+    var grid = [["a"], ["b"]]
+    if (what == "read user") { return len(users[i].name) }
+    if (what == "keep user") {
+        const kept = users[i]
+        return len(kept.name)
+    }
+    if (what == "read name") { return len(names[i]) }
+    if (what == "read seat") { return seats[i].row }
+    if (what == "set user") { users[i] = users[0] }
+    if (what == "set new user") { users[i] = User("d") }
+    if (what == "set name") { names[i] = "d" }
+    if (what == "set seat") { seats[i] = Seat{label: "b", row: 2} }
+    if (what == "set line") { grid[i] = ["c"] }
+    if (what == "set lent user") { setIn(ref users, i) }
+    if (what == "set user field") { room.setUser(i) }
+    if (what == "set name field") { room.setName(i) }
+    if (what == "set shared name") {
+        const other = copy names
+        names[i] = "d"
+        return len(other)
+    }
+    return len(users) + len(names) + len(seats) + len(grid)
+}
+const arguments = os.args()
+print(run(arguments[0], i64.parse(arguments[1])))

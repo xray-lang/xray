@@ -178,10 +178,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, Xr
 /* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
 XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
-/* Keep the Array live while its String is borrowed and retained. Return the
- * new reference for the caller to store. */
-XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,
-    uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
     uint32_t source_id);
 /* Leaves an empty owner in one row until the next store to that row. TYPE is
@@ -210,6 +206,57 @@ XRAY_API void xrt_native_array_update_field(void *field, const XrtArrayUpdate *,
 #ifdef __cplusplus
 }
 #else
+/* Edits of an Array of references or of rows that hold some, where the Array
+ * is. Each answers false and changes nothing when the runtime has to settle
+ * the edit: others hold the Array, it is full, or it has no such row. */
+static inline bool xrt_array_sole(const XrtManagedHeader *owner) {
+    return atomic_load_explicit(&owner->references, memory_order_relaxed) == 1;
+}
+static inline bool xrt_array_reference_push(XrtManagedHeader **home, XrtManagedHeader *item) {
+    XrtArrayBacking *array = (XrtArrayBacking *)*home;
+    if (!xrt_array_sole(*home) || array->length >= array->capacity || !xrt_managed_hold(item)) return false;
+    memcpy(array->elements + array->length++ * sizeof(item), &item, sizeof(item));
+    return true;
+}
+static inline bool xrt_array_reference_set(XrtManagedHeader **home, int64_t index, XrtManagedHeader *item) {
+    XrtArrayBacking *array = (XrtArrayBacking *)*home;
+    if (!xrt_array_sole(*home) || (uint64_t)index >= array->length || !xrt_managed_hold(item)) return false;
+    unsigned char *row = array->elements + (size_t)index * sizeof(item);
+    XrtManagedHeader *old;
+    memcpy(&old, row, sizeof(old));
+    memcpy(row, &item, sizeof(item));
+    /* A row whose reference has left it for a moment is empty. */
+    if (old) xrt_managed_release(old);
+    return true;
+}
+/* A whole row. One that owns nothing is copied. Any other is given: it comes
+ * with what it owns and leaves zero bytes, the empty value, behind. */
+static inline bool xrt_array_row_push(XrtManagedHeader **home, const void *row, size_t size) {
+    XrtArrayBacking *array = (XrtArrayBacking *)*home;
+    if (!xrt_array_sole(*home) || array->length >= array->capacity) return false;
+    memcpy(array->elements + array->length++ * size, row, size);
+    return true;
+}
+static inline bool xrt_array_row_give(XrtManagedHeader **home, void *row, size_t size) {
+    if (!xrt_array_row_push(home, row, size)) return false;
+    memset(row, 0, size);
+    return true;
+}
+static inline bool xrt_array_row_set(XrtManagedHeader **home, int64_t index, const void *row, size_t size) {
+    XrtArrayBacking *array = (XrtArrayBacking *)*home;
+    if (!xrt_array_sole(*home) || (uint64_t)index >= array->length) return false;
+    memcpy(array->elements + (size_t)index * size, row, size);
+    return true;
+}
+/* The row and the one that it replaces change places by way of SPARE. */
+static inline bool xrt_array_row_swap(XrtManagedHeader **home, int64_t index, void *row, void *spare, size_t size) {
+    XrtArrayBacking *array = (XrtArrayBacking *)*home;
+    if (!xrt_array_sole(*home) || (uint64_t)index >= array->length) return false;
+    memcpy(spare, array->elements + (size_t)index * size, size);
+    memcpy(array->elements + (size_t)index * size, row, size);
+    memcpy(row, spare, size);
+    return true;
+}
 /* One write to the scalar Array in a field, where the Array is. The update
  * above settles a shared Array, one that is full and an index outside it. */
 static inline size_t xrt_array_scalar_size(XrtBackingArrayKind kind) {

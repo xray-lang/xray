@@ -722,6 +722,59 @@ static void optional_class_field_clear(void) {
     CHECK(!audit.leases);
 }
 
+/* A full Array that nobody else holds gives its rows to the longer one. One
+ * that has the room takes a row where it is, with no type at hand. */
+static void full_array_gives_its_rows(XrtBillingOwner *billing, XrtManagedFrame *frame, size_t slot,
+    XrtBoundInlineArray array, XrtManagedHeader *first, XrtManagedHeader *second) {
+    XrtManagedHeader *rows[] = {first, second};
+    OK(SLOT_INTO(frame, slot, xrt_array_backing_inline_create(array.ops, rows, 2, 2, &slot_out)));
+    const XrtPlace binding = {.frame=frame, .slot=slot, .nulls=XRT_PLACE_NONNULL};
+    const XrtInlineRowStore push = {.owner=second}, set = {.owner=second, .setting=true};
+    const int32_t firsts = xr_signed_rc_read(&first->references), seconds = xr_signed_rc_read(&second->references);
+    XrtArrayBacking *full = (XrtArrayBacking *)slot_owner(frame, slot);
+    const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    bool applied = false;
+    OK(xrt_array_backing_inline_store(binding, &push, &applied));
+    CHECK(!applied && !xrt_array_frame_store(binding, second, 0, false));
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_array_backing_inline_class_append(binding, array.ops, array.element, second) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    atomic_store_explicit(&second->references, INT32_MAX, memory_order_relaxed);
+    CHECK(xrt_array_backing_inline_class_append(binding, array.ops, array.element, second) == XRT_MANAGED_REFCOUNT);
+    atomic_store_explicit(&second->references, seconds, memory_order_relaxed);
+    CHECK(slot_owner(frame, slot) == &full->managed && full->length == 2);
+    check_inline_class_row(full, array.element, 0, first);
+    check_inline_class_row(full, array.element, 1, second);
+
+    /* A row that moves takes no further reference, which this count refuses. */
+    atomic_store_explicit(&first->references, INT32_MAX, memory_order_relaxed);
+    OK(xrt_array_backing_inline_class_append(binding, array.ops, array.element, second));
+    CHECK(xr_signed_rc_read(&first->references) == INT32_MAX);
+    atomic_store_explicit(&first->references, firsts, memory_order_relaxed);
+    const XrtArrayBacking *grown = (const XrtArrayBacking *)slot_owner(frame, slot);
+    CHECK(grown->length == 3 && grown->capacity > 3 && xr_signed_rc_read(&second->references) == seconds + 1);
+    CHECK(xrt_billing_owner_stats(billing).blocks == before.blocks);
+    check_inline_class_row(grown, array.element, 0, first);
+    check_inline_class_row(grown, array.element, 1, second);
+    check_inline_class_row(grown, array.element, 2, second);
+
+    OK(xrt_array_backing_inline_store(binding, &push, &applied));
+    CHECK(applied && xrt_array_frame_store(binding, second, 0, true) && grown->length == 4);
+    check_inline_class_row(grown, array.element, 0, second);
+    CHECK(xr_signed_rc_read(&first->references) == firsts - 1 && xr_signed_rc_read(&second->references) == seconds + 3);
+    applied = false;
+    const XrtInlineRowStore outside = {.owner=second, .index=4, .setting=true};
+    CHECK(xrt_array_backing_inline_store(binding, &outside, &applied) == XRT_MANAGED_BOUNDS && !applied);
+    CHECK(!xrt_array_frame_store(binding, second, 4, true) && !xrt_array_frame_store(binding, second, -1, true));
+    XrtManagedHeader *shared = slot_owner(frame, slot);
+    CHECK(xrt_managed_retain(shared));
+    OK(xrt_array_backing_inline_store(binding, &set, &applied));
+    CHECK(!applied && !xrt_array_frame_store(binding, first, 1, true));
+    xrt_managed_drop(shared);
+    OK(xrt_managed_slot_drop(frame, slot));
+    CHECK(xr_signed_rc_read(&first->references) == firsts - 1 && xr_signed_rc_read(&second->references) == seconds - 1);
+}
+
 static void inline_class_append(void) {
     enum { FIRST, SECOND, OTHER, DERIVED, ARRAY, ALIAS, SLOT_COUNT };
     const size_t limit = 65536;
@@ -750,6 +803,7 @@ static void inline_class_append(void) {
     XrtManagedHeader *first = slot_owner(frame, FIRST);
     XrtManagedHeader *second = slot_owner(frame, SECOND);
     XrtManagedHeader *subclass = slot_owner(frame, DERIVED);
+    full_array_gives_its_rows(billing, frame, ARRAY, (XrtBoundInlineArray){base.plan, array_ops}, first, second);
     task_binding_ownership(billing,first,second);
     task_binding_map(billing,base.ops);
     suspended_binding_lifetime(billing,first,second,false);

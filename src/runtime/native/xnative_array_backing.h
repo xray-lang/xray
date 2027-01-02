@@ -90,8 +90,21 @@ XR_FUNC bool xrt_array_backing_inline_class_rows(const XrtManagedHeader *, const
  * an independent result through the ordinary owned inline destination. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
     const XrtValuePlan *element, int64_t index, const void **empty_borrow);
+/* One row for the place of an inline Array: its bytes, or the one reference
+ * that is all of it. SETTING replaces the row at INDEX, else the row is new. */
+typedef struct XrtInlineRowStore {
+    const void *row;
+    XrtManagedHeader *owner;
+    int64_t index;
+    bool setting;
+} XrtInlineRowStore;
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_store(XrtPlace, const XrtInlineRowStore *, bool *applied);
+/* The same for a row that is one reference, in an Array that a frame slot
+ * holds. Nothing else has to be known of the Array then. */
+XR_FUNC bool xrt_array_frame_store(XrtPlace, XrtManagedHeader *owner, int64_t index, bool setting);
 /* Appends a borrowed Class to the bound Array using its verified inline Array
- * producer. A shared or full Array is replaced by a grown copy. */
+ * producer. A shared Array is replaced by a grown copy, and the rows of a full
+ * one that nobody else holds move to its replacement. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
 /* The caller keeps the exact row live throughout the append or the store. */

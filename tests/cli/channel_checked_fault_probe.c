@@ -79,15 +79,13 @@ static void observe_construct(int64_t capacity, XrtValueKind element, XrtManaged
     CHECK(false);
 }
 
-static XrtManagedStatus observe_projection(const XrtInlineValueHome *home,
-    const XrtInlineValueSpec *spec, const void *source) {
-    if (injected || !receiver || !source || spec->owned_count != 1 || spec->size != sizeof(receiver))
-        return xrt_inline_value_replace(home, spec, source);
+static XrtManagedStatus observe_projection(void *home, const void *source) {
+    if (injected || !receiver || !source) return xrt_managed_home_copy(home, source);
     XrtManagedHeader *incoming = NULL;
     memcpy(&incoming, source, sizeof(incoming));
-    if (incoming != receiver) return xrt_inline_value_replace(home, spec, source);
+    if (incoming != receiver) return xrt_managed_home_copy(home, source);
     int32_t prior = atomic_exchange(&receiver->references, INT32_MAX);
-    XrtManagedStatus status = xrt_inline_value_replace(home, spec, source);
+    XrtManagedStatus status = xrt_managed_home_copy(home, source);
     int32_t after = atomic_exchange(&receiver->references, prior);
     CHECK(status == XRT_MANAGED_REFCOUNT && after == INT32_MAX);
     injected = true;
@@ -107,7 +105,7 @@ static XR_NORET void observe_failure(XrtExec *exec, XrtManagedStatus status, uin
 #define xrt_native_managed_root mark_checked_frame
 #define xrt_managed_frame_enter_payload observe_frame
 #define xrt_native_channel_new observe_construct
-#define xrt_inline_value_replace observe_projection
+#define xrt_managed_home_copy observe_projection
 static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
     (void)pieces;
     (void)count;

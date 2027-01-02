@@ -18,7 +18,8 @@ static bool c_carried(LirC *c, const XrLirInstructionView *op) {
     bool follows=c->instruction>1 && xr_lir_instruction_view(c->request->module,
         (XrLirBlock){c->request->module,c->function.id,c->block},c->instruction-2,&previous)==XR_LIR_OK;
     return xr_lir_home_carries(c->homes,op,follows ? &previous : NULL) ||
-        (follows && (xr_lir_home_gives(c->homes,&previous,op) || xr_lir_home_moves(c->homes,&previous,op)));
+        (follows && (xr_lir_home_gives(c->homes,&previous,op) || xr_lir_home_moves(c->homes,&previous,op))) ||
+        c_array_row_given(c,op);
 }
 /* The next instruction releases what this write stores. */
 static bool c_given(LirC *c, const XrLirInstructionView *write) {

@@ -63,6 +63,13 @@ static void c_part_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     const XrLirType type = c_value_type(c, whole);
     if (v->bits) { c_part_field(c, v, source); return; }
     if (v->operand_count == 2) {
+        XrtValuePlanSpec rows = {0};
+        if (c_value_array_rows(c, c->homes->values[whole].type, &rows)) {
+            c_array_index(c, whole, v->operands[1], source);
+            c_part_open(c, v);
+            c_format(c, "(const void *)(xrt_array_elements(array) + (size_t)index * %zu);\n    }\n", rows.size);
+            return;
+        }
         c_part_open(c, v);
         c_text(c, "xrt_native_array_inline_at(");
         c_value(c, whole);

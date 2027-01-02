@@ -462,7 +462,14 @@ static void c_values_replace_arguments(LirC *c, uint32_t value) {
     c_format(c, "        &xrl_replace_spec_%" PRIu32 ", ", home->type);
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
+    const XrLirValueHome *home = &c->homes->values[value];
     c_values_ensure(c, source);
+    if (home->type && c_value_reference(&c->value_types->rows[home->type - 1].spec)) {
+        XR_CHECK(home->owner_count == 1 && !home->parameter, "a copied reference has its own owner home");
+        c_format(c, "    { XrtManagedStatus xrl_copy_status = xrt_managed_home_copy((unsigned char *)xrl_payload + %zu, ",
+            home->offset);
+        return;
+    }
     c_text(c, "    { XrtManagedStatus xrl_copy_status = xrt_inline_value_replace(");
     c_values_replace_arguments(c, value);
 }
@@ -1254,7 +1261,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_DROP) {
-        if (c_string_clear_run(c, v)) return true;
+        if (c_carried(c, v) || c_string_clear_run(c, v)) return true;
         if (c->homes->values[v->operands[0]].literal_borrow) return true;
         if (c->owner_local && c->owner_local[v->operands[0]]) {
             c_text(c, "    xrt_managed_drop("); c_value(c, v->operands[0]); c_text(c, ");\n");

@@ -177,6 +177,8 @@ static void c_value_drop_home(LirC *, uint32_t type, const char *payload, size_t
 static void c_value_copy_open(LirC *, uint32_t type);
 static void c_value_copy_close(LirC *, uint32_t source);
 static void c_value_helpers_splice(LirC *);
+static bool c_value_reference(const XrtValuePlanSpec *);
+static bool c_value_array_rows(const LirC *, uint32_t type, XrtValuePlanSpec *rows);
 static void c_value_image_prune(LirC *);
 static void c_values_function(LirC *);
 static void c_values_declarations(LirC *);
@@ -231,6 +233,7 @@ static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_carried(LirC *, const XrLirInstructionView *);
 static const XrtValuePlanSpec *c_sum_spec(LirC *, uint32_t);
 static bool c_given(LirC *, const XrLirInstructionView *);
+static void c_record_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_binding_forward_begin(LirC *, const XrLirInstructionView *);
 static bool c_binding_forward_drop(LirC *, const XrLirInstructionView *);
 

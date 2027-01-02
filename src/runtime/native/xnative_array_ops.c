@@ -162,8 +162,31 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
     xrt_managed_drop(old);
     return XRT_MANAGED_OK;
 }
+/* Fills the replacement of an Array of Strings. Its Strings move to a longer
+ * one when nobody else holds the Array, which then is empty. */
+static XrtManagedStatus array_strings_replace(XrtArrayBacking *array, XrtArrayBacking *source,
+    const XrtArrayUpdate *update, size_t changed, size_t length) {
+    XrtManagedHeader *stored = changed == SIZE_MAX ? NULL : &update->item.value.string->managed;
+    if (update->operation == XRT_ARRAY_UPDATE_PUSH && xrt_managed_sole(&source->managed)) {
+        if (!xrt_managed_retain(stored)) return XRT_MANAGED_REFCOUNT;
+        const size_t bytes = source->length * sizeof(stored);
+        memcpy(array->elements, source->elements, bytes);
+        memcpy(array->elements + bytes, &stored, sizeof(stored));
+        memset(source->elements, 0, bytes);
+        source->length = 0;
+        return XRT_MANAGED_OK;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        XrtManagedHeader *child = i == changed ? stored : array_owned_child(source, i);
+        if (!xrt_managed_retain(child)) return XRT_MANAGED_REFCOUNT;
+        memcpy(array->elements + i * sizeof(child), &child, sizeof(child));
+        /* A refused count leaves the rows so far to the replacement's release. */
+        array->length = i + 1;
+    }
+    return XRT_MANAGED_OK;
+}
 /* A replacement leaves its unused scalar tail uninitialized. */
-static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const XrtArrayBacking *source,
+static XrtManagedStatus array_update_create(const XrtBackingTypes *types, XrtArrayBacking *source,
     const XrtArrayUpdate *update, XrtManagedHeader **empty) {
     size_t length = 0, capacity = 0;
     XrtManagedStatus status = array_update_check(source, update, &length);
@@ -184,14 +207,8 @@ static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const 
     /* An unshare copies every element and changes none. */
     size_t changed = update->operation == XRT_ARRAY_UPDATE_PUSH ? source->length :
         update->operation == XRT_ARRAY_UPDATE_UNSHARE ? SIZE_MAX : (size_t)update->index;
-    if (!scalar) {
-        for (size_t i = 0; i < length; ++i) {
-            XrtManagedHeader *child = i == changed ? &update->item.value.string->managed : array_owned_child(source, i);
-            if (!xrt_managed_retain(child)) { status = XRT_MANAGED_REFCOUNT; break; }
-            memcpy(array->elements + i * stride, &child, sizeof(child));
-            array->length = i + 1;
-        }
-    } else {
+    if (!scalar) status = array_strings_replace(array, source, update, changed, length);
+    else {
         /* Both extents were bounded above. Only initialized scalar elements
          * cross to the still-private replacement. */
         memcpy(array->elements, source->elements, source->length * stride);

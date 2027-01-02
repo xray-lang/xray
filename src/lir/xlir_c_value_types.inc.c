@@ -69,7 +69,26 @@ static void c_value_types_prepare(LirC *c, const XrLirValueLayouts *layouts, Lir
         types->index[at] = i + 1;
     }
 }
+static bool c_value_kind_reference(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR:
+    case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
+    case XRT_VALUE_SENDER: case XRT_VALUE_RECEIVER: case XRT_VALUE_TASK:
+    case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_KEEPER:
+    case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
+    case XRT_VALUE_CELL: case XRT_VALUE_STRING: case XRT_VALUE_ARRAY_I64: case XRT_VALUE_ARRAY_STRING:
+    case XRT_VALUE_ARRAY_U8: case XRT_VALUE_ARRAY_U32: case XRT_VALUE_ARRAY_U64:
+    case XRT_VALUE_ARRAY_F64: case XRT_VALUE_ARRAY_BOOL: case XRT_VALUE_ARRAY_RUNE:
+    case XRT_VALUE_ARRAY_I8: case XRT_VALUE_ARRAY_I16: case XRT_VALUE_ARRAY_U16:
+    case XRT_VALUE_ARRAY_I32: case XRT_VALUE_ARRAY_F32:
+    case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_MAP: case XRT_VALUE_SET:
+    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS: case XRT_VALUE_JSON_CONTAINER:
+        return true;
+    default: return false;
+    }
+}
 static const char *c_value_scalar_type(XrtValueKind kind) {
+    if (c_value_kind_reference(kind)) return "XrtManagedHeader *";
     switch (kind) {
     case XRT_VALUE_UNIT: return "void";
     case XRT_VALUE_BOOL: return "_Bool";
@@ -89,21 +108,21 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_SLICE_U64: case XRT_VALUE_SLICE_RECORD: return "XrtReadonlyWindow";
     case XRT_VALUE_MUTABLE_WINDOW_U8: case XRT_VALUE_MUTABLE_WINDOW_U32:
     case XRT_VALUE_MUTABLE_WINDOW_U64: case XRT_VALUE_MUTABLE_WINDOW_I64: return "XrtMutableWindow";
-    case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR:
-    case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
-    case XRT_VALUE_SENDER: case XRT_VALUE_RECEIVER: case XRT_VALUE_TASK:
-    case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_KEEPER:
-    case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
-    case XRT_VALUE_CELL: case XRT_VALUE_STRING: case XRT_VALUE_ARRAY_I64: case XRT_VALUE_ARRAY_STRING:
-    case XRT_VALUE_ARRAY_U8: case XRT_VALUE_ARRAY_U32: case XRT_VALUE_ARRAY_U64:
-    case XRT_VALUE_ARRAY_F64: case XRT_VALUE_ARRAY_BOOL: case XRT_VALUE_ARRAY_RUNE:
-    case XRT_VALUE_ARRAY_I8: case XRT_VALUE_ARRAY_I16: case XRT_VALUE_ARRAY_U16:
-    case XRT_VALUE_ARRAY_I32: case XRT_VALUE_ARRAY_F32:
-    case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_MAP: case XRT_VALUE_SET:
-    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS: case XRT_VALUE_JSON_CONTAINER:
-        return "XrtManagedHeader *";
     default: return NULL;
     }
+}
+/* One reference and nothing else, which C holds as a pointer. */
+static bool c_value_reference(const XrtValuePlanSpec *spec) {
+    return c_value_kind_reference(spec->kind) && spec->owned_count == 1 && !spec->owned_offsets[0] &&
+        !spec->dynamic_owners && spec->size == sizeof(XrtManagedHeader *);
+}
+/* The rows of an Array type that start right behind the Array's prefix. Rows
+ * that are aligned more strictly start later. */
+static bool c_value_array_rows(const LirC *c, uint32_t type, XrtValuePlanSpec *rows) {
+    if (!type || !c->value_types || type > c->value_types->count) return false;
+    const XrtValuePlanSpec *spec = &c->value_types->rows[type - 1].spec;
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        xrt_value_plan_view(spec->element, rows) == XRT_MANAGED_OK && rows->alignment <= sizeof(XrtManagedHeader *);
 }
 static size_t c_value_dependency(LirC *c, const LirCValueTypes *types,
     const XrtValuePlan *dependency, size_t parent) {

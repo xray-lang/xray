@@ -983,6 +983,16 @@ static bool retirement_next(XrtManagedHeader *value, Continuation behind,
     size_t index;
     memcpy(&index, child_field(value, 1), sizeof(index));
     XR_CHECK(index >= 2 && index <= children, "a dead cursor stays within the owned schema");
+    /* Only a last release needs a turn of its own. An empty slot and a child
+     * that others still hold are done with here, one after the other. */
+    for (; index < children; ++index) {
+        void *field = live_child_field(value, index);
+        XrtManagedHeader *held = NULL;
+        if (field) memcpy(&held, field, sizeof(held));
+        if (!held) continue;
+        if (!xr_signed_rc_release_unless_last(&held->references)) break;
+        memset(field, 0, sizeof(held));
+    }
     if (index == children) return false;
     *child = child_take(value, index);
     cursor_store(value, index + 1);
@@ -1132,6 +1142,10 @@ static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes, bool c
         else value = continuation_address(behind);
     }
 }
+XR_UNUSED static bool allocation_whole(const XrtRuntimeTypeSpec *spec, size_t bytes) {
+    size_t children;
+    return allocation_children(spec, bytes, &children);
+}
 static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool clear_tail,
     XrtManagedPending *pending) {
     XRT_PROVEN(ops && pending && !pending->value && !pending->allocation_bytes, "a payload is prepared into an empty token");
@@ -1139,14 +1153,9 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
     XRT_PROVEN(clear_tail || (spec->stride && !spec->child_count && !spec->tail_child_count && !spec->drop_payload),
         "only a scalar tail is left uncleared");
     /* Callers size payloads from the same spec, with checked arithmetic. */
-    size_t children;
-    bool fits = allocation_children(spec, bytes, &children);
-    XRT_PROVEN(fits, "a payload is a whole number of rows");
-    (void)fits;
-    if (ops->plan->owned_tail_length_offset != SIZE_MAX) {
-        clear_tail = false;
-        children = spec->child_count;
-    }
+    XRT_PROVEN(allocation_whole(spec, bytes), "a payload is a whole number of rows");
+    /* An owned length says which rows of such a tail are initialized. */
+    if (ops->plan->owned_tail_length_offset != SIZE_MAX) clear_tail = false;
     if (!object_refs_take(ops)) return XRT_MANAGED_REFCOUNT;
     void *memory = NULL;
     XrtManagedStatus status = billing_allocate_aligned(ops->billing, bytes, spec->alignment, &memory);
@@ -1154,12 +1163,12 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
         object_refs_drop(ops);
         return status;
     }
+    /* Cleared bytes are empty owners, so no field needs a store of its own. */
     memset(memory, 0, clear_tail ? bytes : spec->fixed_size);
     XrtManagedHeader *value = memory;
     xr_signed_rc_initialize(&value->references);
     atomic_init(&value->flags, 0);
     value->ops = ops;
-    for (size_t i = 0; i < children; ++i) child_store(value, i, NULL);
     if (spec->stride) {
         size_t capacity = (bytes - spec->fixed_size) / spec->stride;
         memcpy((unsigned char *)memory + spec->capacity_offset, &capacity, sizeof(capacity));
@@ -1260,6 +1269,16 @@ static void published_dispose(XrtManagedHeader *value) {
 }
 XRAY_API void xrt_managed_drop(XrtManagedHeader *value) {
     if (value_release_last(value)) published_dispose(value);
+}
+XRAY_API XrtManagedStatus xrt_managed_home_copy(void *home, const void *source) {
+    XRT_PROVEN(home, "a copied reference has a home");
+    XrtManagedHeader *value = NULL, *old;
+    if (source) memcpy(&value, source, sizeof(value));
+    if (value && !xr_signed_rc_retain(&value->references)) return XRT_MANAGED_REFCOUNT;
+    memcpy(&old, home, sizeof(old));
+    memcpy(home, &value, sizeof(value));
+    xrt_managed_drop(old);
+    return XRT_MANAGED_OK;
 }
 static XR_NOINLINE void dispose_within(const XrtManagedHeader *dying, XrtManagedHeader *value) {
     const XrtRuntimeTypePlan *plan = value->ops->plan;

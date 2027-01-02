@@ -936,6 +936,22 @@ static void sole_child_updates(void) {
     OK(SLOT_INTO(fixture.frame, 1, array_updated(&fixture.types, array, &edit, &slot_out)));
     array = (XrtArrayBacking *)borrow(&fixture, 1);
     CHECK(array->length == 2 && array->capacity == 4 && xr_signed_rc_read(&child->managed.references) == 2);
+    /* The Strings of a full Array that nobody else holds move to the longer one. */
+    OK(SLOT_INTO(fixture.frame, 2, xrt_string_backing_create(&fixture.types, "other", 5, 0, &slot_out)));
+    XrtStringBacking *other = (XrtStringBacking *)borrow(&fixture, 2), *full[] = {child, child};
+    OK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_string_create(&fixture.types, full, 2, 2, &slot_out)));
+    const XrtArrayUpdate last = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=XRT_BACKING_ARRAY_STRING, .value.string=other}};
+    atomic_store(&child->managed.references, INT32_MAX);
+    OK(xrt_array_update_place((XrtPlace){.frame=fixture.frame, .slot=3, .nulls=XRT_PLACE_NONNULL},
+        XRT_BACKING_ARRAY_STRING, &fixture.types, &last));
+    CHECK(xr_signed_rc_read(&child->managed.references) == INT32_MAX);
+    atomic_store(&child->managed.references, 4);
+    const XrtArrayBacking *longer = (const XrtArrayBacking *)borrow(&fixture, 3);
+    CHECK(longer->length == 3 && tail(longer, 0) == &child->managed && tail(longer, 1) == &child->managed);
+    CHECK(tail(longer, 2) == &other->managed && xr_signed_rc_read(&other->managed.references) == 2);
+    OK(xrt_managed_slot_drop(fixture.frame, 3));
+    OK(xrt_managed_slot_drop(fixture.frame, 2));
+    CHECK(xr_signed_rc_read(&child->managed.references) == 2);
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_array_backing_try_update(array, &edit, &applied));

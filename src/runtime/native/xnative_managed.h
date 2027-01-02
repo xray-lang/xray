@@ -230,16 +230,6 @@ XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t 
  * any length takes no more C stack than one object. Without DYING it is
  * xrt_managed_drop. */
 XR_FUNC void xrt_managed_drop_within(XrtManagedHeader *dying, XrtManagedHeader *value);
-/* xrt_managed_drop for a hot path: a positive count above one, held by this
- * execution alone, is decremented in place. */
-static inline void xrt_managed_release(XrtManagedHeader *value) {
-    int32_t count = xr_signed_rc_read(&value->references);
-    if (XR_LIKELY(count > 1)) {
-        atomic_store_explicit(&value->references, count - 1, memory_order_relaxed);
-        return;
-    }
-    xrt_managed_drop(value);
-}
 
 /* Visits each owner that the object holds, in the place that holds it. */
 XR_FUNC XrtManagedStatus xrt_managed_owners_traverse(XrtManagedHeader *, XrtManagedOwnerVisitor, void *context);
