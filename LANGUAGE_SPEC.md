@@ -445,6 +445,19 @@ var half = .5             // equivalent to 0.5
 ```
 <!-- /xr-source -->
 
+#### 1.6.3 Duration Literals
+
+<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
+```ebnf
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
+```
+<!-- /xr-source -->
+
+A decimal number and its immediately following unit form one token. The units denote nanoseconds, microseconds, milliseconds, seconds, minutes and hours, respectively. Underscores may occur only between digits. A fractional part is allowed, as in `1.50s` and `0.00000000005min`. Exponents and other bases are invalid. Combine units with an explicit operator, as in `1h + 30min`.
+
+The type is always `Duration` (§15.6). The result must be an exact whole number of nanoseconds in the signed range from `-9223372036854775808ns` to `9223372036854775807ns`. Overflow or a need for rounding causes a compile error. Constants and parameter defaults accept duration literals. Patterns exclude them.
+
 #### 1.6.4 Boolean and Null Literals
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
@@ -783,6 +796,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
+| `Duration` | prelude |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
 | `EnumVariant<T>` | resolver built-in |
@@ -8388,6 +8402,8 @@ These global functions and built-in constructor/static functions are usable with
 | `dump` | `(value, indent?) -> ()` | structured debug output |
 | `len` | `(value) -> i64` | length of strings, containers, Range, Slice, and other `Lengthable` values; `JSON.Value` is not `Lengthable` |
 
+For structs and classes implementing `Stringable`, `print` uses the same `toString()` as string interpolation. Conversions run in order after argument evaluation and never evaluate an argument twice.
+
 ### 13.2 Type Conversion
 
 | Function | Signature | Description |
@@ -9144,10 +9160,18 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Key APIs |
 |--|--|
-| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
+| `time` | `Duration` `DurationError` `Instant` `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` plus factories such as `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` and `parse()` (see §14.13) |
 
-Every timeout, deadline and duration in the standard library that names no unit is in milliseconds. Any other unit is part of the name, as in `nanos` and `sleepMicros`. `now` reads the wall clock, which can step when the host is adjusted; measure durations and build deadlines with `monotonic`, whose finer readings are `micros` and `nanos`. `localOffset(at)` is the local offset at the wall time `at`, so `at + time.localOffset(at)` is local time, with east positive; an instant the host calendar cannot represent raises `NumericRange`.
+`Duration` denotes a signed interval and is available without an import (see §1.6.3 for literals). Its read-only field `nanos: i64` gives the count in nanoseconds. The constructor is private. Multiply a number by a unit, as in `n * 1ms`.
+
+Durations support comparison, sorting, addition, subtraction and negation. They implement `Hashable`. Durations with the same nanosecond count have the same hash. Multiplication by `i64` or `f64` works in either order. A floating product rounds to the nearest nanosecond with ties away from zero. Multiplication by NaN panics. Division by an `i64` gives a duration truncated toward zero and panics on zero. Results outside the duration range saturate at the corresponding endpoint. Dividing two durations yields an `f64`, as in `1500ms / 1s` yielding `1.5`.
+
+`toString()` produces an equivalent literal. Zero is `0s`. Exact hours and minutes use `h` and `min`, respectively. Otherwise choose the largest unit from seconds through nanoseconds giving a magnitude of at least one, omitting trailing fractional zeros. `Duration.parse(text)` accepts the literal syntax with an optional leading minus sign and no underscores. Invalid input throws `time.DurationError.Text` with the original input in its `text` field.
+
+`time.Instant.now()` reads the monotonic clock. Its instants can be compared. The underlying reading is private. Adding or subtracting a duration gives another instant. Subtracting two instants gives a duration. `start.elapsed()` is equivalent to `time.Instant.now() - start`. Wall clock readings cannot serve as monotonic instants.
+
+Integer timeouts, deadlines and durations without a named unit are in milliseconds. Any other unit is part of the name, as in `nanos` and `sleepMicros`. `now` reads the wall clock, which can step when the host is adjusted; measure durations and build deadlines with `monotonic`, whose finer readings are `micros` and `nanos`. `localOffset(at)` is the local offset at the wall time `at`, so `at + time.localOffset(at)` is local time, with east positive; an instant the host calendar cannot represent raises `NumericRange`.
 
 `sleep` and `sleepMicros` suspend for at least the given duration; how close the wakeup comes depends on the platform timer. Zero and negative values return at once. `sleepUntil(at)` suspends until `monotonic()` reaches `at` and returns at once for a time already past, so adding the period to the previous time keeps a schedule from drifting.
 
@@ -11068,6 +11092,8 @@ FloatLiteral ::= DecimalInt '.' DecimalInt? Exponent?
               |  DecimalInt Exponent
               |  '.' DecimalInt Exponent?
 Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
 QuotedLiteral ::= StringLiteral | FixedByteLiteral
 StringLiteral ::= StringPrefix (InlineQuoted | BlockQuoted)
 FixedByteLiteral ::= FixedBytePrefix (InlineQuoted | BlockQuoted)
@@ -11148,7 +11174,7 @@ PostfixOp   ::= '(' ArgList? ')'              // call
              |  '[' Expression ']'             // index
              |  '[' Expression? ':' Expression? ']'  // slice
              |  '!'                            // force unwrap
-Primary ::= IntLiteral | FloatLiteral
+Primary ::= IntLiteral | FloatLiteral | DurationLiteral
          |  QuotedLiteral | CharLiteral | RegexLiteral
          |  BoolLiteral | NullLiteral
          |  Identifier

@@ -1196,6 +1196,15 @@ static const XmcpGeneratedStdlibSymbol _symbols_sys[] = {
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_time[] = {
+    {.name = "Duration", .signature = "Duration", .summary = "",},
+    {.name = "Duration.nanos", .signature = ": i64", .summary = "",},
+    {.name = "Duration.parse", .signature = "(text: string) throws(DurationError): Duration", .summary = "",},
+    {.name = "Duration.toString", .signature = "(): string", .summary = "",},
+    {.name = "DurationError", .signature = "enum DurationError", .summary = "",},
+    {.name = "DurationError.Text", .signature = "DurationError.Text { text: string }", .summary = "Enum variant",},
+    {.name = "Instant", .signature = "Instant", .summary = "",},
+    {.name = "Instant.elapsed", .signature = "(): Duration", .summary = "",},
+    {.name = "Instant.now", .signature = "(): Instant", .summary = "",},
     {.name = "cpuNanos", .signature = "(): i64", .summary = "",},
     {.name = "localOffset", .signature = "(at: i64): i64", .summary = "",},
     {.name = "micros", .signature = "(): i64", .summary = "",},
@@ -2027,9 +2036,10 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
     },
     {
         .module = "time",
-        .summary = "Time, timers, sleep",
+        .summary = "Duration literals, monotonic instants, clocks and sleep",
         .body =
-            "# time module\n" "\n" "Time, timers, sleep.\n" "\n" "Usage: `import time` then call `time.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `time.cpuNanos` | `(): i64` |  |\n" "| `time.localOffset` | `(at: i64): i64` |  |\n" "| `time.micros` | `(): i64` |  |\n" "| `time.monotonic` | `(): i64` |  |\n" "| `time.nanos` | `(): i64` |  |\n" "| `time.now` | `(): i64` |  |\n" "| `time.sleep` | `(ms: i64): ()` |  |\n" "| `time.sleepMicros` | `(us: i64): ()` |  |\n" "| `time.sleepUntil` | `(at: i64): ()` |  |\n" "",
+            "# time module\n" "\n" "Write a Duration as 250ms or 1.5s. Measure an interval with time.Instant.now() and start.elapsed().\n" "\n" "Usage: `import time` then call `time.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Duration` | `Duration` |  |\n" "| `Duration.nanos` | `: i64` |  |\n" "| `Duration.parse` | `(text: string) throws(DurationError): Duration` |  |\n" "| `Duration.toString` | `(): string` |  |\n" "| `time.DurationError` | `enum DurationError` |  |\n" "| `time.DurationError.Text` | `DurationError.Text { text: string }` | Enum variant |\n" "| `Instant` | `Instant` |  |\n" "| `Instant.elapsed` | `(): Duration` |  |\n" "| `Instant.now` | `(): Instant` |  |\n" "| `time.cpuNanos` | `(): i64` |  |\n" "| `time.localOffset` | `(at: i64): i64` |  |\n" "| `time.micros` | `(): i64` |  |\n" "| `time.monotonic` | `(): i64` |  |\n" "| `time.nanos` | `(): i64` |  |\n" "| `time.now` | `(): i64` |  |\n" "| `time.sleep` | `(ms: i64): ()` |  |\n"
+            "| `time.sleepMicros` | `(us: i64): ()` |  |\n" "| `time.sleepUntil` | `(at: i64): ()` |  |\n" "",
         .symbols = _symbols_time,
         .symbol_count = (int)(sizeof(_symbols_time) / sizeof(_symbols_time[0])),
     },

@@ -340,6 +340,19 @@ var half = .5             // 等价 0.5
 ```
 <!-- /xr-source -->
 
+#### 1.6.3 时长字面量
+
+<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
+```ebnf
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
+```
+<!-- /xr-source -->
+
+十进制数紧接单位，二者组成一个记号。单位依次表示纳秒、微秒、毫秒、秒、分钟和小时。下划线只能放在两个数字之间。允许小数，例如 `1.50s` 和 `0.00000000005min`。不允许指数或其他进制。多个单位相加要写出运算符，例如 `1h + 30min`。
+
+字面量的类型始终是 `Duration`（§15.6）。值必须恰好是整数个纳秒，带符号范围是 `-9223372036854775808ns` 到 `9223372036854775807ns`。超出范围或需要舍入时编译报错。常量和参数默认值可以使用时长字面量，模式不能使用。
+
 #### 1.6.4 布尔与 null 字面量
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
@@ -957,6 +970,19 @@ var small = 2.5E-3
 var half = .5             // equivalent to 0.5
 ```
 <!-- /xr-source -->
+
+#### 1.6.3 Duration Literals
+
+<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
+```ebnf
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
+```
+<!-- /xr-source -->
+
+A decimal number and its immediately following unit form one token. The units denote nanoseconds, microseconds, milliseconds, seconds, minutes and hours, respectively. Underscores may occur only between digits. A fractional part is allowed, as in `1.50s` and `0.00000000005min`. Exponents and other bases are invalid. Combine units with an explicit operator, as in `1h + 30min`.
+
+The type is always `Duration` (§15.6). The result must be an exact whole number of nanoseconds in the signed range from `-9223372036854775808ns` to `9223372036854775807ns`. Overflow or a need for rounding causes a compile error. Constants and parameter defaults accept duration literals. Patterns exclude them.
 
 #### 1.6.4 Boolean and Null Literals
 

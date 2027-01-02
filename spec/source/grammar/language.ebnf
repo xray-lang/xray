@@ -26,6 +26,10 @@ FloatLiteral ::= DecimalInt '.' DecimalInt? Exponent?
 
 Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
+
 QuotedLiteral ::= StringLiteral | FixedByteLiteral
 
 StringLiteral ::= StringPrefix (InlineQuoted | BlockQuoted)
@@ -142,7 +146,7 @@ PostfixOp   ::= '(' ArgList? ')'              // call
              |  '[' Expression? ':' Expression? ']'  // slice
              |  '!'                            // force unwrap
 
-Primary ::= IntLiteral | FloatLiteral
+Primary ::= IntLiteral | FloatLiteral | DurationLiteral
          |  QuotedLiteral | CharLiteral | RegexLiteral
          |  BoolLiteral | NullLiteral
          |  Identifier

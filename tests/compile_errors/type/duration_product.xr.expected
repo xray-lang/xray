@@ -1,0 +1,2 @@
+--> 1:10 E0324
+no operator for `Duration * Duration`. Available: `Duration * i64`, `Duration * f64`

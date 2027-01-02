@@ -34,6 +34,7 @@
 #include "toolchain/xcompiler_session.h"
 #include "types/xty_nominal.h"
 #include "types/xty_pool.h"
+#include "xir/xxir_path_prelude.h"
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
 #include "xir/xxir_source.h"
@@ -151,6 +152,9 @@ static uint32_t dump_library(void *owner, uint32_t module, const char *space, co
     (void)module;
     const char *logical = function ? xir_prelude_functions_file : xir_regex_declares(space, name) ? XIR_REGEX_LOGICAL :
         space && strchr(space, '/') ? space : NULL;
+    char path[64], canonical[160];
+    if (library && !strcmp(name, "Duration") && xir_library_coordinates(library, path, canonical))
+        logical = path;
     if (logical) {
         const uint32_t found = dump_library_file(program, logical);
         *modules = program->modules;

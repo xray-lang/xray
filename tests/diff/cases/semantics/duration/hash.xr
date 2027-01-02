@@ -1,0 +1,4 @@
+fn field<T: Hashable>(value: T) -> i64 { return value.hash() }
+const millis = 1_000ms
+const seconds = 1s
+print(millis.hash() == seconds.hash(), field(millis) == field(seconds))

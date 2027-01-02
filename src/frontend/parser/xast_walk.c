@@ -72,6 +72,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
         /* ---- Leaves: no AST children ---- */
         case AST_LITERAL_INT:
         case AST_LITERAL_FLOAT:
+        case AST_LITERAL_DURATION:
         case AST_LITERAL_STRING:
         case AST_LITERAL_RUNE:
         case AST_LITERAL_REGEX:

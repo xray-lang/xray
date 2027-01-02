@@ -47,6 +47,9 @@
   "corolocal": {
     "source_error": "{source}:1:11: error: E0351: there is no type with this name here: `CoroLocal`"
   },
+  "duration": {
+    "stdout": "25000000\n"
+  },
   "cryptoerror": {
     "stdout": "true\n"
   },

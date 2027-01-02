@@ -1,5 +1,5 @@
 {
   "module": "time",
-  "summary": "Time, timers, sleep",
-  "lead": "Time, timers, sleep."
+  "summary": "Duration literals, monotonic instants, clocks and sleep",
+  "lead": "Write a Duration as 250ms or 1.5s. Measure an interval with time.Instant.now() and start.elapsed()."
 }

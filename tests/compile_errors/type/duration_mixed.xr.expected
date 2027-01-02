@@ -1,0 +1,2 @@
+--> 1:10 E0324
+a number added to a duration needs a unit, for example 5ms or 5s

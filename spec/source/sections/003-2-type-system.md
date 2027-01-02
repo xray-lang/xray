@@ -63,6 +63,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
+| `Duration` | prelude |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
 | `EnumVariant<T>` | 解析器内建 |
@@ -1500,6 +1501,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
+| `Duration` | prelude |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
 | `EnumVariant<T>` | resolver built-in |

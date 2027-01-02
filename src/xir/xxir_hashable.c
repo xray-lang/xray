@@ -104,6 +104,21 @@ static int hashable_order(const XrXirTypes *types,const XrXirHashableWitness *a,
     if(!!an->parameter_span!=!!bn->parameter_span) return an->parameter_span?-1:1;
     return a->nominal_type<b->nominal_type?-1:a->nominal_type!=b->nominal_type;
 }
+bool xir_hashable_binds_equality(const XrXirModule *module, XrXirType type, uint32_t function) {
+    const XrXirDeclarations *d = module->declarations;
+    if (!hashable_node(module->types, type)) return false;
+    const XrXirHashableWitness key = {.nominal_type = type};
+    uint32_t lo = 0, hi = d->hashable_witness_count;
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2;
+        const XrXirHashableWitness *row = &d->hashable_witnesses[mid];
+        const int order = hashable_order(module->types, row, &key);
+        if (!order) return row->equals_function == function;
+        if (order < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return false;
+}
 XrXirStatus xir_hashable_witnesses_shape(const XrXirCompileContext *work,
     const XrXirTypes *types,const XrXirDeclarations *d,uint32_t functions,XrCompileRequestControl *control) {
     if(!xir_compile_context_valid(work) || !d ||

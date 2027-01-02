@@ -1124,6 +1124,10 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
                                     if (!xr_parser_healthy(parser)) return NULL;
                                 } while (0);
                                 break;
+                            case AST_LITERAL_DURATION:
+                                param->type = xr_tref_named(parser->compiler_session, "Duration");
+                                if (!xr_parser_healthy(parser)) return NULL;
+                                break;
                             case AST_LITERAL_FLOAT:
                                 do {
                                     param->type = xr_tref_f64(parser->compiler_session);

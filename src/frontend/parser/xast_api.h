@@ -21,6 +21,7 @@ typedef struct XrCompilerSession XrCompilerSession;
 
 XR_FUNC AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits,
                                          bool overflows_i64, int line);
+XR_FUNC AstNode *xr_ast_duration(XrCompilerSession *session, uint64_t magnitude, int line);
 XR_FUNC AstNode *xr_ast_literal_float(XrCompilerSession *session, double value, int line);
 XR_FUNC AstNode *xr_ast_literal_string(XrCompilerSession *session, const char *value, size_t length,
                                        XrLiteralEscapeMode escape_mode,

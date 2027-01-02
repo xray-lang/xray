@@ -126,6 +126,7 @@ XR_BUILTIN_PRELUDE_TYPE("OsMutex",       0)
 XR_BUILTIN_PRELUDE_TYPE("OsOnce",        0)
 XR_BUILTIN_PRELUDE_TYPE("OsRwLock",      0)
 XR_BUILTIN_PRELUDE_TYPE("Path",          0)
+XR_BUILTIN_PRELUDE_TYPE("Duration",      0)
 XR_BUILTIN_PRELUDE_TYPE("Range",         1)
 XR_BUILTIN_PRELUDE_TYPE("Set",           1)
 /* Slice<T> is a borrowed view, not an object: its elements belong to the Array,
@@ -148,6 +149,7 @@ XR_BUILTIN_PRELUDE_DECLARATION("OsMutex",   "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("OsOnce",    "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("OsRwLock",  "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("Path",      "path")
+XR_BUILTIN_PRELUDE_DECLARATION("Duration",  "time")
 
 /* ========== Functions written in the language ========== */
 XR_BUILTIN_PRELUDE_FUNCTION("exchange")

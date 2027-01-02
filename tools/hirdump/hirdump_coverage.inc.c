@@ -18,6 +18,7 @@ static DumpKinds fitting_expression(AstNodeType type) {
     switch (type) {
     case AST_LITERAL_INT: return FITS(XR_HIR_NODE_INT);
     case AST_LITERAL_FLOAT: return FITS(XR_HIR_NODE_FLOAT);
+    case AST_LITERAL_DURATION: return FITS(XR_HIR_NODE_DURATION);
     case AST_LITERAL_STRING: return FITS(XR_HIR_NODE_STRING);
     case AST_LITERAL_RUNE: return FITS(XR_HIR_NODE_RUNE);
     case AST_LITERAL_REGEX: return FITS(XR_HIR_NODE_REGEX);
@@ -131,6 +132,8 @@ static bool walk_syntax(AstNode *syntax, void *owner) {
     XrHirId node = xr_hir_tree_node_of(program->view, syntax->node_id);
     uint32_t kind = node ? program->view->nodes[node - 1].kind : XR_HIR_NODE_KIND_COUNT;
     DumpKinds fitting = fitting_expression(syntax->type);
+    if (syntax->type == AST_UNARY_NEG && syntax->as.unary.operand->type == AST_LITERAL_DURATION)
+        fitting = FITS(XR_HIR_NODE_DURATION);
     bool shared = shares_a_node(syntax);
     bool expression = shared || fitting.kinds[0] != XR_HIR_NODE_POISON;
     bool fits = shared ? node != 0 : kind_fits(expression ? fitting : fitting_statement(syntax->type), kind);

@@ -17,14 +17,20 @@ XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const SourceContext *ct
         (source_item(ctx, owner->node) != XR_HIR_DEF_ENUM && source_item(ctx, owner->node) != XR_HIR_DEF_STRUCT))
         return (XirInterfaceNominal){.module = UINT32_MAX};
     const XrHirSignature *signature = source_item_signature(ctx, owner->node);
-    /* Source admits exactly one attribute on a derived struct. Other
-     * attributes need their own rules before they can enter a signature. */
-    const XrHirDefinition *definition = source_definition(ctx, owner->node);
-    const uint32_t attributes = definition->kind == XR_HIR_DEF_STRUCT &&
-        (definition->flags & XR_HIR_DEF_DERIVES_JSON) ? 1u : 0u;
+    bool supported = !signature->interfaces;
+    if (signature->interfaces && ctx->prelude_module) {
+        int count;
+        SourceTypeRef **refs = source_type_list(ctx, signature->interfaces, &count);
+        if (count == 1 && refs && refs[0] && refs[0]->row.target && !refs[0]->row.count) {
+            const XrHirDefinition *target = &ctx->tree->view.definitions[refs[0]->row.target - 1];
+            supported = target->kind == XR_HIR_DEF_INTERFACE && target->module == ctx->prelude_module - 1 &&
+                target->name && !strcmp(source_tree_text(ctx, target->name), "Stringable");
+        }
+    }
     return (XirInterfaceNominal){owner->module, owner->type,
-        !signature->interfaces && !signature->type_parameter_count && !signature->base &&
-            signature->attribute_count == attributes,
+        supported && !signature->type_parameter_count && !signature->base &&
+            (!signature->attribute_count || source_nominal_derives(ctx, owner->node,
+                XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD | XR_DERIVE_HASH)),
         &owner->node->row};
 }
 

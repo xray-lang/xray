@@ -1,0 +1,7 @@
+@derive(Eq, Ord)
+struct Span { const n: i64 }
+@derive(Eq, Ord)
+export struct Mark {
+    private const at: Span
+    init(n: i64) { this.at = Span{n: n} }
+}

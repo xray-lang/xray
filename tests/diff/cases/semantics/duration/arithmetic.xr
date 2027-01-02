@@ -1,0 +1,15 @@
+const high = 9223372036854775807ns
+const low = -9223372036854775808ns
+print(3 * 200ms + 1s, 1s - 500us, -2s + 1min)
+print(7ns / 2, -7ns / 2, 1.5 * 3ns, -3ns * 1.5)
+print(1500ms / 1s == 1.5, 1ms < 2ms, 60s == 1min, 4us != 4000ns)
+print(high + 1ns == high, low - 1ns == low, high * 2 == high, -low == high)
+print(low / -1 == high, low * -1 == high, low * 2 == low)
+var lengths = [10ms, -2s, 1ms]
+lengths.sort()
+print(lengths[0], lengths[1], lengths[2])
+
+fn units(n: i64) -> bool {
+    return (n * 1ns).nanos == n && (1ns * n).nanos == n
+}
+print(units(low.nanos), units(-1), units(0), units(1), units(high.nanos))

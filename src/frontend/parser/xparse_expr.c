@@ -291,6 +291,72 @@ static const char *parse_rune_literal_payload(Parser *parser, const char *src, s
     return NULL;
 }
 
+static AstNode *decimal_spelling(Parser *parser, AstNode *node) {
+    if (!node || !xr_parser_healthy(parser)) return NULL;
+    const size_t length = (size_t)parser->previous.length;
+    char *text = ast_alloc(parser->compiler_session, length + 1);
+    if (!text || !ast_copy(parser->compiler_session, text, parser->previous.start, length)) return NULL;
+    text[length] = 0;
+    node->as.literal.decimal_text = text;
+    node->as.literal.decimal_length = length;
+    node->column = parser->previous.column;
+    return node;
+}
+
+/* Fold the fractional digits from right to left in units of nanoseconds.
+ * Each intermediate value is less than one unit. A nonzero remainder can
+ * never be cancelled by the more significant decimal digits. */
+static AstNode *duration_literal(Parser *parser) {
+    const char *text = parser->previous.start;
+    size_t end = (size_t)parser->previous.length;
+    size_t digits = end;
+    while (digits && text[digits - 1] >= 'a' && text[digits - 1] <= 'z') --digits;
+    const uint64_t unit = xr_duration_unit_nanos(text + digits, end - digits);
+    if (!unit) {
+        xr_parser_error_at_previous(parser, "expected a duration unit");
+        return NULL;
+    }
+    const uint64_t limit = UINT64_C(1) << 63;
+    const uint64_t max_whole = limit / unit;
+    uint64_t whole = 0, fraction = 0;
+    size_t i = 0;
+    for (; i < digits; ++i) {
+        char c = xr_parser_read_byte(parser, text + i);
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (c == '.') break;
+        if (c == '_') {
+            if (i + 1 == digits || text[i + 1] == '_' || text[i + 1] == '.') goto separator;
+            continue;
+        }
+        uint64_t digit = (uint64_t)(c - '0');
+        if (whole > (max_whole - digit) / 10) goto overflow;
+        whole = whole * 10 + digit;
+    }
+    for (size_t j = digits; j > i + 1;) {
+        char c = xr_parser_read_byte(parser, text + --j);
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (c == '_') {
+            if (j + 1 == digits || text[j + 1] == '_') goto separator;
+            continue;
+        }
+        fraction += (uint64_t)(c - '0') * unit;
+        if (fraction % 10) {
+            xr_parser_error_at_previous(parser, "a duration must be a whole number of nanoseconds");
+            return NULL;
+        }
+        fraction /= 10;
+    }
+    if (whole * unit > limit - fraction) goto overflow;
+    return decimal_spelling(parser, xr_ast_duration(parser->compiler_session,
+        whole * unit + fraction, parser->previous.line));
+separator:
+    xr_parser_error_at_previous(parser, "a duration allows underscores only between digits");
+    return NULL;
+overflow:
+    xr_parser_error_at_previous(parser, "duration exceeds the signed nanosecond range (about 292 years)");
+    return NULL;
+}
+
 // Parse literal (number, string, bool, null)
 AstNode *xr_parse_literal(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -315,6 +381,7 @@ AstNode *xr_parse_literal(Parser *parser) {
             return node;
         }
 
+        case TK_LITERAL_DURATION: return duration_literal(parser);
         case TK_LITERAL_FLOAT: {
             size_t length = (size_t) parser->previous.length;
             uint64_t bits = 0;
@@ -328,16 +395,7 @@ AstNode *xr_parse_literal(Parser *parser) {
             _Static_assert(sizeof(double) == sizeof(bits), "binary64 AST value width");
             double value;
             do { if (!ast_copy(parser->compiler_session, &value, &bits, sizeof(bits))) return NULL; } while (0);
-            AstNode *node = xr_ast_literal_float(parser->compiler_session, value, parser->previous.line);
-            if (!xr_parser_healthy(parser)) return NULL;
-            char *text = ast_alloc(parser->compiler_session, length + 1);
-            if (!xr_parser_healthy(parser)) return NULL;
-            do { if (!ast_copy(parser->compiler_session, text, parser->previous.start, length)) return NULL; } while (0);
-
-            text[length] = 0;
-            node->as.literal.decimal_text = text; node->as.literal.decimal_length = length;
-            node->column = column;
-            return node;
+            return decimal_spelling(parser, xr_ast_literal_float(parser->compiler_session, value, parser->previous.line));
         }
 
         case TK_LITERAL_STRING:

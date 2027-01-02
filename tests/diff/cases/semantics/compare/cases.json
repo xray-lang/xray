@@ -1,4 +1,9 @@
 {
+  "private_order": {
+    "exit": 0,
+    "stdout": "true false true false false\n",
+    "stderr": ""
+  },
   "relation_owner": {
     "stdout": "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\n5\n0\n"
   },

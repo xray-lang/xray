@@ -62,7 +62,7 @@ static void print_type(const XrHirTreeView *view, XrHirSyntaxId type) {
 static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
     static const char *const forms[] = {"indirect", "direct", "method", "construct", "super", "builtin"};
     switch (node->kind) {
-    case XR_HIR_NODE_INT: case XR_HIR_NODE_RUNE: case XR_HIR_NODE_FLOAT:
+    case XR_HIR_NODE_INT: case XR_HIR_NODE_RUNE: case XR_HIR_NODE_FLOAT: case XR_HIR_NODE_DURATION:
         printf(" 0x%" PRIx64, view->literals[node->data - 1].bits);
         break;
     case XR_HIR_NODE_STRING: case XR_HIR_NODE_REGEX: case XR_HIR_NODE_BYTES:

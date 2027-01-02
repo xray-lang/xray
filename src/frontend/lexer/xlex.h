@@ -199,6 +199,7 @@ typedef enum {
     // Literals and identifiers
     TK_LITERAL_INT,          // integer literal
     TK_LITERAL_FLOAT,        // float literal
+    TK_LITERAL_DURATION,     // decimal magnitude followed immediately by a unit
     TK_LITERAL_STRING,       // string literal
     TK_LITERAL_BYTE_STRING,  // b"..." fixed [u8; N] literal
     TK_LITERAL_C_STRING,     // c"..." fixed [u8; N+1] literal with trailing NUL
@@ -238,6 +239,9 @@ typedef enum {
     XR_LITERAL_INLINE = 0,
     XR_LITERAL_BLOCK,
 } XrLiteralSourceForm;
+
+// A duration suffix is at most three ASCII letters. Zero means no unit.
+XR_FUNC uint64_t xr_duration_unit_nanos(const char *text, size_t length);
 
 // Token structure
 //

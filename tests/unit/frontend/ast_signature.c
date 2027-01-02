@@ -176,6 +176,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
     switch (n->type) {
         /* ---- Literals: the value IS the payload ---- */
         case AST_LITERAL_INT:
+        case AST_LITERAL_DURATION:
             sig_add(s, " bits=%llu ovf=%d", (unsigned long long) n->as.literal.int_bits,
                     n->as.literal.int_overflows_i64 ? 1 : 0);
             return true;

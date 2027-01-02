@@ -201,6 +201,10 @@ static uint32_t source_language_name(SourceContext *ctx, uint32_t module, const 
     char logical[64], canonical[160];
     int index = -1;
     if (source_text_same(ctx, NULL, name, "Path")) return source_path_load(ctx, &index) ? (uint32_t)index + 1 : 0;
+    if (source_text_same(ctx, NULL, name, "Duration")) {
+        if (!xir_library_coordinates(xir_prelude_declaration_module(name), logical, canonical)) return 0;
+        return ctx->duration_module = source_library_file(ctx, module, logical);
+    }
     if (xir_regex_declares(NULL, name)) return source_library_file(ctx, module, XIR_REGEX_LOGICAL);
     /* The others need the import that brings their module in. */
     return xir_library_coordinates(xir_prelude_declaration_module(name), logical, canonical) &&

@@ -1,0 +1,57 @@
+{
+  "literals": {
+    "exit": 0,
+    "stdout": "0s 1ns 1us 1ms 1s 1min 1h\n1 3 9\n1.25us 90min 90min 3725s 93\n1000000 1.501s 3ms\n9223372036.854775807s -9223372036.854775808s\n",
+    "stderr": ""
+  },
+  "arithmetic": {
+    "exit": 0,
+    "stdout": "1.6s 999.5ms 58s\n3ns -3ns 5ns -5ns\ntrue true true false\ntrue true true true\ntrue true true\n-2s 1ms 10ms\ntrue true true true true\n",
+    "stderr": ""
+  },
+  "instant": {
+    "exit": 0,
+    "stdout": "250ms -250ms true true\ntrue true\n",
+    "stderr": ""
+  },
+  "instant_strict": {
+    "exit": 0,
+    "stdout": "true false false\n",
+    "stderr": ""
+  },
+  "parse": {
+    "exit": 0,
+    "stdout": "-9223372036854775808 -9223372036.854775808s\n9223372036854775807 9223372036.854775807s\n9 9ns\n3 3ns\n1000000000 1s\nrefused\nrefused\nrefused\nrefused\nrefused\nrefused\n",
+    "stderr": ""
+  },
+  "print": {
+    "exit": 0,
+    "stdout": "R42 box\nR42 box\n",
+    "stderr": ""
+  },
+  "rounding": {
+    "exit": 0,
+    "stdout": "9007199254740993 4503599627370497 -4503599627370497\n9223372036854775807 -9223372036854775808 9223372036854775807\n-1\n0 1\n",
+    "stderr": ""
+  },
+  "divide_by_zero": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "nan": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: a duration cannot be multiplied by NaN\n    at {stdlib}/time/time.xr\n"
+  },
+  "comptime": {
+    "exit": 0,
+    "stdout": "125ms 2ms 1.25ms\n",
+    "stderr": ""
+  },
+  "hash": {
+    "exit": 0,
+    "stdout": "true true\n",
+    "stderr": ""
+  }
+}

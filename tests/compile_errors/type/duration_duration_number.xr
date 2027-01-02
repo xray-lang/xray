@@ -1,0 +1,2 @@
+const d: Duration = 1
+print(d)

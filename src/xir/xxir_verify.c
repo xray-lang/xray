@@ -16,6 +16,7 @@
 #include "xxir_escape.h"
 #include "../base/xchecks.h"
 #include "xxir_nominal_access.h"
+#include "xxir_duration_literal.h"
 #include "xxir_internal.h"
 #include "xxir_intrinsic.h"
 #include "xxir_source_replay_internal.h"
@@ -1058,7 +1059,16 @@ static XrXirStatus struct_uses(const Graph *graph, const XrXirFunction *function
     uint32_t fields = description.field_count;
     if (construct ? op->args[1] != fields : op->immediate < 0 || (uint64_t) op->immediate >= fields)
         return XR_XIR_BAD_STRUCTURE;
-    status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ);
+    XrXirNominalAccess access = construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ;
+    if (construct && fields == 1 && xir_duration_declaration(&description)) {
+        /* Only a literal may supply the payload outside the declaring module.
+         * Shape checks have proved the range. Type and dominance follow. */
+        uint32_t index = function->operands[op->args[0]] - function->parameter_count;
+        if (index < instruction && function->instructions[index].op == XR_XIR_CONST_INT &&
+            function->instructions[index].type == XR_XIR_I64) access = XR_XIR_NOMINAL_TYPE;
+    }
+    status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function,
+        type, construct ? 0 : (uint32_t)op->immediate, access);
     if (status != XR_XIR_OK) return status;
     if (write) {
         status = role_operand(function, graph, context, instruction, 0, type);

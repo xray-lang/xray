@@ -148,6 +148,7 @@ static ParseRule rules[] = {
     // Literals and identifiers
     [TK_LITERAL_INT] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_FLOAT] = {xr_parse_literal, NULL, PREC_NONE},
+    [TK_LITERAL_DURATION] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_STRING] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_BYTE_STRING] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_C_STRING] = {xr_parse_literal, NULL, PREC_NONE},
@@ -236,6 +237,7 @@ bool xr_token_can_end_expr(XrTokenType type) {
         case TK_NAME:
         case TK_LITERAL_INT:
         case TK_LITERAL_FLOAT:
+        case TK_LITERAL_DURATION:
         case TK_LITERAL_STRING:
         case TK_LITERAL_BYTE_STRING:
         case TK_LITERAL_C_STRING:
@@ -519,10 +521,25 @@ void xr_parser_advance(Parser *parser) {
         } while (0);
     }
     if (parser->recovery) xr_parser_note_open_dot(parser);
-    if ((parser->previous.type == TK_LITERAL_INT || parser->previous.type == TK_LITERAL_FLOAT) &&
-        xr_parser_check_name(parser, "n") &&
-        parser->previous.start + parser->previous.length == parser->current.start) {
-        xr_parser_error_at_current(parser, "unknown numeric suffix `n`");
+    if (parser->current.line != parser->previous.line) return;
+    if (parser->previous.type == TK_LITERAL_DURATION &&
+        (parser->current.type == TK_LITERAL_DURATION || parser->current.type == TK_LITERAL_INT)) {
+        xr_parser_error_at_current(parser, "combine durations with +, for example 1h + 30min");
+    }
+    if ((parser->previous.type != TK_LITERAL_INT && parser->previous.type != TK_LITERAL_FLOAT) ||
+        parser->current.type != TK_NAME) return;
+    bool adjacent = parser->previous.start + parser->previous.length == parser->current.start;
+    if (xr_duration_unit_nanos(parser->current.start, (size_t)parser->current.length)) {
+        xr_parser_error_at_current(parser, adjacent ?
+            "a duration requires a decimal number without an exponent" :
+            "write the number and its duration unit together, for example 5s");
+    } else if (adjacent) {
+        if (xr_parser_check_name(parser, "n"))
+            xr_parser_error_at_current(parser, "unknown numeric suffix `n`");
+        else if (xr_parser_check_name(parser, "d"))
+            xr_parser_error_at_current(parser, "unknown duration unit `d`: write 24h or use addDays for a calendar day");
+        else if (xr_parser_check_name(parser, "m") || xr_parser_check_name(parser, "sec"))
+            xr_parser_error_at_current(parser, "unknown duration unit: write 5min for minutes or 5s for seconds");
     }
 }
 

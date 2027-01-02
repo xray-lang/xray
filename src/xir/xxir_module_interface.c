@@ -12,6 +12,9 @@
 #include "xxir_module_interface.h"
 #include "xxir_construction.h"
 #include "xxir_drain.h"
+#include "xxir_prelude_source_internal.h"
+#include "xxir_type_selection.h"
+#include "../types/xty_comparison.h"
 #include "../types/xcompile_memory.h"
 #include "xxir_effect_module_export_internal.h"
 #include "xxir_internal.h"
@@ -152,15 +155,18 @@ static XrXirStatus interface_project_nominal(ModuleInterface *context, XrSHA256C
     const XrXirNominalDeclaration *record = &table->declarations[d];
     XirInterfaceNominal origin = xir_source_interface_nominal(context->source, d);
     if (!origin.simple) return XR_XIR_UNSUPPORTED;
-    if (origin.module >= context->declarations->module_count ||
+    if (!origin.node || origin.module >= context->declarations->module_count ||
         xr_xir_type_node(context->checked->module.types, origin.type) != node) return XR_XIR_BAD_STRUCTURE;
     interface_nominal_name(hash, record);
     interface_integer(hash, record->flags);
+    const XrHirDefinition *owner = &context->tree->definitions[origin.node->data - 1];
+    /* Stringable is the only admitted implementation. A method of the
+     * same name by itself does not grant this conformance. */
+    interface_integer(hash, context->tree->signatures[owner->signature - 1].interfaces != 0);
     if (record->kind == XR_XIR_NOMINAL_STRUCT) {
         const XrXirConstructionRow *init = xr_xir_compile_construction_row(context->checked->construction, d);
-        if (!origin.node || !init || init->field_count != record->field_count ||
+        if (!init || init->field_count != record->field_count ||
             (init->field_count && !init->field_initializers)) return XR_XIR_BAD_STRUCTURE;
-        const XrHirDefinition *owner = &context->tree->definitions[origin.node->data - 1];
         if (!!(owner->flags & XR_HIR_DEF_DERIVES_JSON) != !!(record->flags & XR_XIR_NOMINAL_DERIVE_JSON))
             return XR_XIR_BAD_STRUCTURE;
         interface_integer(hash, init->default_initializer != 0);
@@ -387,7 +393,7 @@ static XrXirStatus interface_resolve_type(ModuleInterface *context, uint32_t ind
             if (!table || !table->declarations || d >= table->count) return XR_XIR_BAD_STRUCTURE;
             const XrXirNominalDeclaration *record = &table->declarations[d];
             if (!next) {
-                uint32_t allowed = XR_XIR_NOMINAL_MOVE_ONLY;
+                uint32_t allowed = XR_XIR_NOMINAL_MOVE_ONLY | XR_XIR_NOMINAL_COMPARISONS;
                 if (record->kind == XR_XIR_NOMINAL_STRUCT)
                     allowed |= XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_DERIVE_JSON;
                 else if (record->kind != XR_XIR_NOMINAL_ENUM) return XR_XIR_UNSUPPORTED;
@@ -477,9 +483,12 @@ static bool interface_exported(const XrHirTreeView *tree, const XrHirNode *node)
 
 /* `@strict` checks the body that it stands on. What another module can learn is
  * in the effects and in the promises of the function already. */
-static bool interface_attributes_silent(const XrHirTreeView *tree, const XrHirSignature *signature) {
-    for (uint32_t i = 0; i < signature->attribute_count; ++i)
-        if (tree->attributes[signature->first_attribute + i].kind != ATTR_STRICT) return false;
+static bool interface_attributes_supported(const XrHirTreeView *tree, const XrHirSignature *signature) {
+    for (uint32_t i = 0; i < signature->attribute_count; ++i) {
+        const XrHirAttribute *attribute = &tree->attributes[signature->first_attribute + i];
+        if (attribute->kind == ATTR_STRICT) continue;
+        if (attribute->kind != ATTR_BY_TYPE || attribute->text || attribute->types) return false;
+    }
     return true;
 }
 
@@ -488,7 +497,7 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     const XrHirTreeView *tree = context->tree;
     const XrHirDefinition *function = &tree->definitions[node->data - 1];
     const XrHirSignature *signature = &tree->signatures[function->signature - 1];
-    if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || !interface_attributes_silent(tree, signature) ||
+    if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || !interface_attributes_supported(tree, signature) ||
         signature->origin_count || (signature->type_parameter_count && function->kind != XR_HIR_DEF_FUNCTION))
         return XR_XIR_UNSUPPORTED;
     for (uint32_t i = 2; i < node->count; ++i) {
@@ -514,7 +523,10 @@ static XrXirStatus interface_declared_nominal(ModuleInterface *context, const Xr
     const XrHirTreeView *tree = context->tree;
     const XrHirDefinition *owner = &tree->definitions[node->data - 1];
     if (owner->kind != XR_HIR_DEF_ENUM && owner->kind != XR_HIR_DEF_STRUCT) return XR_XIR_UNSUPPORTED;
-    uint32_t first = tree->signatures[owner->signature - 1].leading;
+    const XrHirSignature *signature = &tree->signatures[owner->signature - 1];
+    /* A derived hash is a public method without a written member node. */
+    if (signature->hash) ++*entries;
+    uint32_t first = signature->leading;
     if (first > node->count) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = first; i < node->count; ++i) {
         XrXirStatus status = interface_step(context);
@@ -685,6 +697,8 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     interface_text(&hash, function->name, function->name_length);
+    const bool by_type = xir_type_selection_applies(interface->declarations, index);
+    interface_integer(&hash, by_type);
     interface_integer(&hash, identity->method_kind);
     uint32_t binders;
     XrXirStatus status = interface_binders(interface, &hash, index, &binders);
@@ -712,7 +726,8 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         XrXirType type = function->parameters[p];
         uint32_t mode = xr_xir_declared_parameter_mode(types, type, function->consume_parameters,
             function->consume_parameter_count, p);
-        if (binders && (mode == XR_PARAM_REF || (xr_xir_type_is_parameter(type) && mode != XR_PARAM_MOVE)))
+        if (binders && (mode == XR_PARAM_REF || (xr_xir_type_is_parameter(type) &&
+            mode != XR_PARAM_MOVE && !(by_type && mode == XR_PARAM_READ))))
             return XR_XIR_UNSUPPORTED;
         if (!interface_parameter_type(types, mode, &type)) return XR_XIR_UNSUPPORTED;
         if (p < offset && (type != owner.type || (mode != XR_PARAM_READ && mode != XR_PARAM_REF)))
@@ -755,6 +770,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
 typedef struct InterfaceRow {
     uint32_t begin, count, written;
     bool selected;
+    const XrFingerprint *prelude;
     uint32_t request, last_importer; /* one-based, zero means unseen */
     XrFingerprint surface;
 } InterfaceRow;
@@ -771,7 +787,7 @@ static XrXirStatus interface_entry(InterfaceExports *exports, uint32_t module, X
     if (module >= (uint32_t)exports->count) return XR_XIR_OK;
     InterfaceRow *row = exports->rows ? &exports->rows[module] :
         (int)module == exports->ordinal ? &exports->single : NULL;
-    if (!row || !row->selected) return XR_XIR_OK;
+    if (!row || !row->selected || row->prelude) return XR_XIR_OK;
     if (row->written == row->count) return XR_XIR_BAD_STRUCTURE;
     *entry = &exports->entries[row->begin + row->written++];
     return XR_XIR_OK;
@@ -854,6 +870,14 @@ static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleS
         memcmp(module->name, spec->canonical, module->name_length)) return XR_XIR_BAD_STRUCTURE;
     row->selected = true;
     row->begin = *total;
+    /* The generated prelude has a single compiler-owned source, including
+     * its generic declarations. No other library file has this authority. */
+    if (library && !strcmp(spec->canonical, XIR_PRELUDE_CANONICAL)) {
+        if (spec->source_length != strlen(xir_prelude_source.text) ||
+            memcmp(spec->source_text, xir_prelude_source.text, spec->source_length)) return XR_XIR_UNSUPPORTED;
+        row->prelude = &spec->source_content_fingerprint;
+        return XR_XIR_OK;
+    }
     const XrHirNode *program = &context->tree->nodes[context->tree->modules[ordinal].root - 1];
     for (uint32_t i = 0; i < program->count; ++i) {
         XrXirStatus status = interface_step(context);
@@ -889,11 +913,13 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v22";
+    static const uint8_t domain[] = "xray-source-interface-v23";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
     interface_identity(&hash, module, xr_xir_compile_artifact_target(context->checked));
+    interface_integer(&hash, row->prelude != NULL);
+    if (row->prelude) xr_sha256_update(&hash, row->prelude->bytes, sizeof(row->prelude->bytes));
     XrXirStatus status = interface_effects(context, module->initializer, UINT32_MAX, &hash);
     if (status != XR_XIR_OK) return status;
     status = interface_set(context, &hash, row->count ? entries + row->begin : NULL, row->count);

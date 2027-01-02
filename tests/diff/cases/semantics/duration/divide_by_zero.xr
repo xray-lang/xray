@@ -1,0 +1,2 @@
+fn divide(n: i64) -> Duration { return 1ms / n }
+print(divide(0))

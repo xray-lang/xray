@@ -1,0 +1,6 @@
+import time
+
+// Request strict order alone. Another comparison can supply its missing import.
+const start = time.Instant.now()
+const later = start + 1ns
+print(start < later, later < start, start < start)

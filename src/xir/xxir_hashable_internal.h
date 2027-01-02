@@ -21,6 +21,8 @@ XR_FUNC XrXirStatus xir_hashable_witness_read(const XrXirCompileContext *,
 XR_FUNC XrXirDeclarationContext xir_hashable_witness_context(const XrXirModule *, const XrXirHashableWitness *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *,
     const XrXirModule *,XrCompileRequestControl *);
+/* Membership in an already verified table. No substitution or dispatch. */
+XR_FUNC bool xir_hashable_binds_equality(const XrXirModule *, XrXirType, uint32_t);
 XR_FUNC XrXirStatus xir_hashable_witnesses_shape(const XrXirCompileContext *,
     const XrXirTypes *,const XrXirDeclarations *,uint32_t,XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_hashable_witnesses_sort(const XrXirCompileContext *,

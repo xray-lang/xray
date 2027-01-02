@@ -1,0 +1,11 @@
+struct Record implements Stringable {
+    n: i64
+    toString() -> string { return "R${this.n}" }
+}
+class Box implements Stringable {
+    toString() -> string { return "box" }
+}
+const r = Record{n: 42}
+const b = Box()
+print(r, b)
+print("${r} ${b}")

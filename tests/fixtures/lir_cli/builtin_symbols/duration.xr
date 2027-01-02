@@ -1,0 +1,2 @@
+const delay: Duration = 25ms
+print(delay.nanos)

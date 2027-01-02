@@ -14,7 +14,7 @@
 
 static bool is_literal(const XfmtToken *token) {
     switch (token->type) {
-        case TK_LITERAL_INT: case TK_LITERAL_FLOAT:
+        case TK_LITERAL_INT: case TK_LITERAL_FLOAT: case TK_LITERAL_DURATION:
         case TK_LITERAL_STRING: case TK_RAW_STRING: case TK_LITERAL_BYTE_STRING: case TK_LITERAL_C_STRING:
         case TK_LITERAL_RUNE: case TK_LITERAL_REGEX:
         case TEMPLATE_HEAD: case TEMPLATE_MIDDLE: case TEMPLATE_TAIL: return true;

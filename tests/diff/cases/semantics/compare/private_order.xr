@@ -1,0 +1,4 @@
+import { Mark } from "./_private_order"
+const a = Mark(1)
+const b = Mark(2)
+print(a < b, b < a, b > a, a > b, a < a)

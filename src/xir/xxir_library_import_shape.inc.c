@@ -5,6 +5,7 @@
 #include "../types/xty_interface.h"
 #include "../types/xty_pool.h"
 #include "xxir_stringable_internal.h"
+#include "xxir_hashable_internal.h"
 #include "xxir_construction.h"
 #include "../types/xty_json_domain.h"
 #include "xxir_library_governed.inc.c"
@@ -59,6 +60,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_RETURN:
     case XR_XIR_CONST_INT:
     case XR_XIR_CONST_RUNE:
+    case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_INTEGER_TO_RUNE:
     case XR_XIR_CONVERT_NUMBER:
     case XR_XIR_CONST_FLOAT:
     case XR_XIR_NEG_FLOAT:
@@ -350,6 +352,8 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
 
                 bound |= comptime->bindings[b].provider==f;
             }
+            if (!bound && fn->parameter_count == 2)
+                bound = xir_hashable_binds_equality(m, fn->parameters[0], f);
             /* Closed comptime thunks carry no generic site. They remain
              * private zero-argument functions with ordinary lexical checking;
              * import does not authorize their execution or field access. */

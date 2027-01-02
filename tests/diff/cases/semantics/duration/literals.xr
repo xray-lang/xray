@@ -1,0 +1,8 @@
+const unit: Duration = 1_000us
+fn adjust(delta: Duration = 1.50s) -> Duration { return unit + delta }
+
+print(0ns, 1ns, 1us, 1ms, 1s, 1min, 1h)
+print(0.000000001s.nanos, 0.00000000005min.nanos, 0.0000000000025h.nanos)
+print(1.25us, 90min, 1.5h, 3725s, 0x5d)
+print(unit.nanos, adjust(), adjust(2ms))
+print(9223372036854775807ns, -9223372036854775808ns)

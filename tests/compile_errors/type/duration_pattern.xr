@@ -1,0 +1,2 @@
+const d = 1s
+print(match (d) { 1s => 1, _ => 0 })

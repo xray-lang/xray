@@ -446,6 +446,19 @@ var half = .5             // 等价 0.5
 ```
 <!-- /xr-source -->
 
+#### 1.6.3 时长字面量
+
+<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
+```ebnf
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
+```
+<!-- /xr-source -->
+
+十进制数紧接单位，二者组成一个记号。单位依次表示纳秒、微秒、毫秒、秒、分钟和小时。下划线只能放在两个数字之间。允许小数，例如 `1.50s` 和 `0.00000000005min`。不允许指数或其他进制。多个单位相加要写出运算符，例如 `1h + 30min`。
+
+字面量的类型始终是 `Duration`（§15.6）。值必须恰好是整数个纳秒，带符号范围是 `-9223372036854775808ns` 到 `9223372036854775807ns`。超出范围或需要舍入时编译报错。常量和参数默认值可以使用时长字面量，模式不能使用。
+
 #### 1.6.4 布尔与 null 字面量
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
@@ -784,6 +797,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
+| `Duration` | prelude |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
 | `EnumVariant<T>` | 解析器内建 |
@@ -8334,6 +8348,8 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | `dump` | `(value, indent?) -> ()` | 结构化调试输出 |
 | `len` | `(value) -> i64` | 查询实现 `Lengthable` 的 string、容器、Range、Slice 等长度；`JSON.Value` 不实现 `Lengthable` |
 
+实现了 `Stringable` 的结构体和类使用与字符串插值相同的 `toString()`。各实参求值完成后才按顺序转换，转换不会再次求值。
+
 ### 13.2 类型转换
 
 | 函数 | 签名 | 说明 |
@@ -9093,10 +9109,18 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
+| `time` | `Duration` `DurationError` `Instant` `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` 及 `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` `parse()` 等工厂（详见 §14.13） |
 
-标准库中没写单位的超时、截止时间和时长一律是毫秒，其他单位写进名字，如 `nanos`、`sleepMicros`。`now` 读墙钟，可能随系统校时跳变；测量时长和计算截止时间用 `monotonic`，`micros` 和 `nanos` 是同一时钟的更细读数。`localOffset(at)` 返回墙钟时刻 `at` 的本地偏移，`at + time.localOffset(at)` 即本地时间，东为正；宿主日历不能表示的时刻产生 `NumericRange`。
+`Duration` 无需导入，表示有符号的时长（字面量见 §1.6.3）。只读字段 `nanos: i64` 给出纳秒数。构造函数是私有的。数字乘单位即可得到时长，例如 `n * 1ms`。
+
+时长可比较、排序、相加、相减和取负。时长实现 `Hashable`，纳秒数相同的时长散列值相同。乘 `i64` 或 `f64` 时两种顺序都可以，浮点倍乘舍入到最近的纳秒，正好一半取远离零的一侧，乘 NaN 引发 panic。时长除以 `i64` 得到向零取整的时长，除数为零引发 panic。超出时长范围的结果停在相应端点。两个时长相除得到 `f64`，例如 `1500ms / 1s` 是 `1.5`。
+
+`toString()` 给出等值的字面量。零写成 `0s`，整小时或整分钟分别用 `h`、`min`，其余取绝对值至少为 1 的最大单位（从秒到纳秒），去掉小数末尾的零。`Duration.parse(text)` 接受字面量写法和可选的前导负号，不接受下划线。无效输入抛出 `time.DurationError.Text`，字段 `text` 保留原文。
+
+`time.Instant.now()` 读取单调时钟。时刻可比较，读数不公开。时刻加减时长得到时刻，两个时刻相减得到时长。`start.elapsed()` 等于 `time.Instant.now() - start`。墙钟读数不能作为单调时刻使用。
+
+以整数传入的超时、截止时间和时长没写单位时是毫秒，其他单位写进名字，如 `nanos`、`sleepMicros`。`now` 读墙钟，可能随系统校时跳变；测量时长和计算截止时间用 `monotonic`，`micros` 和 `nanos` 是同一时钟的更细读数。`localOffset(at)` 返回墙钟时刻 `at` 的本地偏移，`at + time.localOffset(at)` 即本地时间，东为正；宿主日历不能表示的时刻产生 `NumericRange`。
 
 `sleep` 和 `sleepMicros` 保证至少挂起所给的时长，实际精度由平台计时器决定。零或负数立即返回。`sleepUntil(at)` 挂起到 `monotonic()` 达到 `at`，已经过去的时刻立即返回，因此每轮把周期加到上一个时刻上，周期不会漂移。
 
@@ -10853,6 +10877,8 @@ FloatLiteral ::= DecimalInt '.' DecimalInt? Exponent?
               |  DecimalInt Exponent
               |  '.' DecimalInt Exponent?
 Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
+DurationLiteral ::= DecimalInt ('.' DecimalInt)? DurationUnit
+DurationUnit    ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h'
 QuotedLiteral ::= StringLiteral | FixedByteLiteral
 StringLiteral ::= StringPrefix (InlineQuoted | BlockQuoted)
 FixedByteLiteral ::= FixedBytePrefix (InlineQuoted | BlockQuoted)
@@ -10933,7 +10959,7 @@ PostfixOp   ::= '(' ArgList? ')'              // call
              |  '[' Expression ']'             // index
              |  '[' Expression? ':' Expression? ']'  // slice
              |  '!'                            // force unwrap
-Primary ::= IntLiteral | FloatLiteral
+Primary ::= IntLiteral | FloatLiteral | DurationLiteral
          |  QuotedLiteral | CharLiteral | RegexLiteral
          |  BoolLiteral | NullLiteral
          |  Identifier

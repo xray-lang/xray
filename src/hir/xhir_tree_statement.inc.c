@@ -499,11 +499,15 @@ static XrHirId build_expression(HirBuilder *b, const AstNode *syntax) {
     if (is_chain_link(syntax))
         return build_chain(b, syntax);
     switch (syntax->type) {
-    case AST_LITERAL_INT: case AST_LITERAL_FLOAT: case AST_LITERAL_STRING:
+    case AST_LITERAL_INT: case AST_LITERAL_FLOAT: case AST_LITERAL_DURATION: case AST_LITERAL_STRING:
     case AST_LITERAL_RUNE: case AST_LITERAL_REGEX: case AST_LITERAL_NULL: case AST_LITERAL_TRUE:
     case AST_LITERAL_FALSE: case AST_FIXED_BYTES_LITERAL: return build_literal(b, syntax);
     case AST_TEMPLATE_STRING: return build_template(b, syntax);
-    case AST_UNARY_NEG: case AST_UNARY_NOT: case AST_UNARY_BNOT:
+    case AST_UNARY_NEG:
+        if (syntax->as.unary.operand->type == AST_LITERAL_DURATION)
+            return build_duration(b, syntax, &syntax->as.unary.operand->as.literal, true);
+        return build_unary(b, XR_HIR_NODE_UNARY, syntax, syntax->as.unary.operand);
+    case AST_UNARY_NOT: case AST_UNARY_BNOT:
         return build_unary(b, XR_HIR_NODE_UNARY, syntax, syntax->as.unary.operand);
     case AST_FORCE_UNWRAP: return build_unary(b, XR_HIR_NODE_OPTIONAL_FORCE, syntax, syntax->as.unary.operand);
     case AST_COPY_EXPR: return build_unary(b, XR_HIR_NODE_COPY, syntax, syntax->as.unary.operand);

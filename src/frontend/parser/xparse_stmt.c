@@ -41,6 +41,7 @@ static bool expr_stmt_is_effectless(const AstNode *expr) {
         // Values: naming one discards it.
         case AST_LITERAL_INT:
         case AST_LITERAL_FLOAT:
+        case AST_LITERAL_DURATION:
         case AST_LITERAL_STRING:
         case AST_LITERAL_RUNE:
         case AST_LITERAL_REGEX:

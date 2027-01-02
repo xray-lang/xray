@@ -1,0 +1,2 @@
+const n: i64 = 1s
+print(n)

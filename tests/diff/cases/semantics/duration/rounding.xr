@@ -1,0 +1,7 @@
+const wide = 9007199254740993ns
+const low = -9223372036854775808ns
+const high = 9223372036854775807ns
+print((1.0 * wide).nanos, (wide * 0.5).nanos, (wide * -0.5).nanos)
+print((high * 1.5).nanos, (low * 2.0).nanos, (low * -1.0).nanos)
+print((low * (1.0 / 18446744073709551616.0)).nanos)
+print((1ns * 0.49999999999999994).nanos, (1ns * 0.5).nanos)

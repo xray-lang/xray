@@ -47,6 +47,7 @@ typedef enum XrHirNodeClass {
     X(NULL, EXPRESSION, "null") \
     X(BOOL, EXPRESSION, "bool")                      /* zero or one */ \
     X(INT, EXPRESSION, "int")                        /* literal */ \
+    X(DURATION, EXPRESSION, "duration")              /* literal */ \
     X(FLOAT, EXPRESSION, "float")                    /* literal */ \
     X(RUNE, EXPRESSION, "rune")                      /* literal */ \
     X(STRING, EXPRESSION, "string")                  /* literal */ \
@@ -476,7 +477,7 @@ typedef struct XrHirMemberName {
 typedef struct XrHirLiteralValue {
     uint64_t bits;    /* integer pattern, rune or double bits */
     XrHirTextId text; /* decimal spelling, string bytes or regex pattern */
-    XrHirDefId made;  /* the definition that holds the value of a regex */
+    XrHirDefId made;  /* the stored regex or the declaring type of a duration */
     uint32_t flags;
 } XrHirLiteralValue;
 enum {

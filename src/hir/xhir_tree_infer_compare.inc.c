@@ -571,11 +571,13 @@ static void write_comparison(HirTyper *t, HirFieldComparison shape, XrHirDefId f
         def_at(t, reader)->flags |= XR_HIR_DEF_COMPARE_FIELDS | XR_HIR_DEF_NO_SUSPEND;
         if (key)
             HIR_ROWS(SIGNATURES, XrHirSignature)[def_at(t, owner)->signature - 1].comparisons.equal = reader;
-        /* Nested comparisons of private fields run with the type's
-         * authority, so that module needs the comparison library too. */
+        /* The field reader runs in the declaring module. It tests equality
+         * first and uses a strict comparison to order unequal fields. */
         const uint32_t caller = t->here.module;
         t->here.module = def_at(t, owner)->module;
-        library_function(t, XR_HIR_LIBRARY_EQUAL);
+        library_function(t, relation.collection ? XR_HIR_LIBRARY_SAME : XR_HIR_LIBRARY_EQUAL);
+        if (!relation.equality)
+            library_function(t, relation.collection ? XR_HIR_LIBRARY_BEFORE : XR_HIR_LIBRARY_LESS);
         t->here.module = caller;
     }
 }

@@ -20,6 +20,8 @@ order: 014
 | `dump` | `(value, indent?) -> ()` | 结构化调试输出 |
 | `len` | `(value) -> i64` | 查询实现 `Lengthable` 的 string、容器、Range、Slice 等长度；`JSON.Value` 不实现 `Lengthable` |
 
+实现了 `Stringable` 的结构体和类使用与字符串插值相同的 `toString()`。各实参求值完成后才按顺序转换，转换不会再次求值。
+
 ### 13.2 类型转换
 
 | 函数 | 签名 | 说明 |
@@ -144,6 +146,8 @@ These global functions and built-in constructor/static functions are usable with
 | `print` | `(...values) -> ()` | print to stdout, appending exactly one newline; arguments are separated by exactly one space; `print()` writes just the newline. One call is one indivisible group: every argument is evaluated left to right exactly once, then all of them are rendered, then the group is written in a single act |
 | `dump` | `(value, indent?) -> ()` | structured debug output |
 | `len` | `(value) -> i64` | length of strings, containers, Range, Slice, and other `Lengthable` values; `JSON.Value` is not `Lengthable` |
+
+For structs and classes implementing `Stringable`, `print` uses the same `toString()` as string interpolation. Conversions run in order after argument evaluation and never evaluate an argument twice.
 
 ### 13.2 Type Conversion
 

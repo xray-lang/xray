@@ -1,0 +1,2 @@
+--> 1:7
+a struct with `init` can only be written as a literal in its own module

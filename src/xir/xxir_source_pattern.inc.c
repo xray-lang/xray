@@ -118,6 +118,8 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         out->boolean=true; out->truth=path->row.data;
         return source_observe_value(ctx, path, type);
     }
+    if (path && source_is(path, XR_HIR_NODE_DURATION))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a duration literal cannot be used as a pattern");
     SourceNode *atom=path;
     if (atom && source_operator(atom) == XR_HIR_NEGATE) atom=source_only(ctx, atom);
     if (atom && (source_is(atom, XR_HIR_NODE_INT) || source_is(atom, XR_HIR_NODE_FLOAT) ||

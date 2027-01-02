@@ -265,6 +265,7 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
     replay->prelude_functions = source->prelude_functions;
     replay->core_factory = source->core_factory;
     replay->json_types_module = source->json_types_module;
+    replay->duration_module = source->duration_module;
     replay->regex_module = source->regex_module;
 }
 

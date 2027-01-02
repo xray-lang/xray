@@ -22,6 +22,7 @@ typedef enum {
     // Literal nodes
     AST_LITERAL_INT,     // Integer: 123
     AST_LITERAL_FLOAT,   // Float: 3.14
+    AST_LITERAL_DURATION, // Duration: 1.5s
     AST_LITERAL_STRING,  // String: "hello"
     AST_LITERAL_RUNE,    // Char: 'a'
     AST_LITERAL_REGEX,   // Regex: re"..."
@@ -197,6 +198,7 @@ typedef enum {
 typedef enum {
     LITERAL_KIND_INT,
     LITERAL_KIND_FLOAT,
+    LITERAL_KIND_DURATION,
     LITERAL_KIND_STRING,
     LITERAL_KIND_RUNE,
     LITERAL_KIND_REGEX,

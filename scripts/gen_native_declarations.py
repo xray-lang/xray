@@ -597,8 +597,9 @@ def prelude_declaration_rows(root):
     names = [name for name, _ in rows]
     if len(names) != len(set(names)):
         raise ValueError('duplicate builtin prelude declaration')
-    if names.count('Path') != 1:
-        raise ValueError('Path requires one builtin prelude declaration route')
+    for name in ('Path', 'Duration'):
+        if names.count(name) != 1:
+            raise ValueError(f'{name} requires one builtin prelude declaration route')
     return rows
 
 

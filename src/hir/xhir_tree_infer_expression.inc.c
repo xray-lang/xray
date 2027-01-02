@@ -553,6 +553,8 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_NODE_BOOL: return scalar(XR_XIR_BOOL);
     case XR_HIR_NODE_INT: return literal_type(t, false, wanted);
     case XR_HIR_NODE_FLOAT: return literal_type(t, true, wanted);
+    case XR_HIR_NODE_DURATION:
+        return nominal_type(t, HIR_ROWS(LITERALS, XrHirLiteralValue)[row.data - 1].made, NULL, 0);
     case XR_HIR_NODE_RUNE: return scalar(XR_XIR_RUNE);
     case XR_HIR_NODE_STRING: return scalar(XR_XIR_STRING);
     case XR_HIR_NODE_CONCAT: case XR_HIR_NODE_FORMAT:

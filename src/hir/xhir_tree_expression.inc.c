@@ -20,6 +20,19 @@ static XrHirId literal_node(HirBuilder *b, XrHirNodeKind kind, const AstNode *sy
     return node;
 }
 
+/* The unit fixes the type even if another declaration hides its name.
+ * Keep the magnitude unsigned until the sign is known, including 2^63. */
+static XrHirId build_duration(HirBuilder *b, const AstNode *syntax, const LiteralNode *literal, bool negative) {
+    XrHirLiteralValue value = {0};
+    value.bits = negative ? UINT64_C(0) - literal->int_bits : literal->int_bits;
+    value.flags = !negative && literal->int_overflows_i64 ? XR_HIR_LITERAL_UNSIGNED_ONLY : 0;
+    value.text = xr_hir_tree_intern(b->tree, literal->decimal_text, literal->decimal_length);
+    value.made = find_ambient(b, text_of(b, "Duration"), true);
+    XrHirId node = literal_node(b, XR_HIR_NODE_DURATION, syntax, value);
+    if (negative) map_syntax(b, syntax->as.unary.operand, node);
+    return node;
+}
+
 static XrHirId build_literal(HirBuilder *b, const AstNode *syntax) {
     const LiteralNode *literal = &syntax->as.literal;
     XrHirLiteralValue value = {0};
@@ -31,6 +44,8 @@ static XrHirId build_literal(HirBuilder *b, const AstNode *syntax) {
         node_at(b, node)->data = syntax->type == AST_LITERAL_TRUE;
         return node;
     }
+    case AST_LITERAL_DURATION:
+        return build_duration(b, syntax, literal, false);
     case AST_LITERAL_INT: case AST_LITERAL_FLOAT:
         value.bits = literal->int_bits;
         if (syntax->type == AST_LITERAL_FLOAT)

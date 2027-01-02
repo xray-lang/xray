@@ -542,6 +542,25 @@ static int is_octal_digit(char c) {
     return c >= '0' && c <= '7';
 }
 
+uint64_t xr_duration_unit_nanos(const char *text, size_t length) {
+    switch (length) {
+        case 1:
+            if (text[0] == 's') return UINT64_C(1000000000);
+            if (text[0] == 'h') return UINT64_C(3600000000000);
+            break;
+        case 2:
+            if (text[1] != 's') return 0;
+            if (text[0] == 'n') return 1;
+            if (text[0] == 'u') return 1000;
+            if (text[0] == 'm') return 1000000;
+            break;
+        case 3:
+            if (!memcmp(text, "min", 3)) return UINT64_C(60000000000);
+            break;
+    }
+    return 0;
+}
+
 static Token number(Scanner *scanner) {
     XrTokenType type = TK_LITERAL_INT;
     char first = scanner_read(scanner, scanner->start + (0));
@@ -613,6 +632,15 @@ static Token number(Scanner *scanner) {
         }
         while (XR_IS_DIGIT(peek(scanner)) || peek(scanner) == '_') {
             advance(scanner);
+        }
+    } else if (XR_IS_ALPHA(peek(scanner))) {
+        size_t length = 0;
+        const size_t available = (size_t)(scanner->end - scanner->current);
+        while (length < available && length <= 3 && XR_IS_ALPHA(scanner_read(scanner, scanner->current + length)))
+            ++length;
+        if (xr_duration_unit_nanos(scanner->current, length)) {
+            for (size_t i = 0; i < length; ++i) advance(scanner);
+            type = TK_LITERAL_DURATION;
         }
     }
 

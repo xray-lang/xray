@@ -1480,7 +1480,7 @@ static void imported_time(const char *programs) {
     CHECK(count > 0 && (size_t)count < sizeof(stdlib));
     SourceFixture fixture = source_fixture_stdlib("import time\nprint(1)\n", stdlib);
     const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
-    CHECK(source->declarations->module_count == 2 && source->declarations->slot_count == 4);
+    CHECK(source->declarations->module_count == 7 && source->declarations->slot_count == 4);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_with_archive(&request, (XrLirLibraryEntry){0}, &output, NULL));
@@ -1490,19 +1490,19 @@ static void imported_time(const char *programs) {
     OK(xr_lir_block_at(output.module, output.entry, 0, &block));
     XrLirBlockView body;
     OK(xr_lir_block_view(output.module, block, &body));
-    uint32_t selected[3], calls = 0, begins = 0, ready = 0;
+    uint32_t selected[8], calls = 0, begins = 0, ready = 0;
     for (uint32_t i = 0; i < body.instruction_count; ++i) {
         XrLirInstructionView instruction;
         OK(xr_lir_instruction_view(output.module, block, i, &instruction));
         begins += instruction.op == XR_LIR_MODULE_BEGIN;
         ready += instruction.op == XR_LIR_MODULE_READY;
         if (instruction.op != XR_LIR_CALL) continue;
-        CHECK(calls < 3);
+        CHECK(calls < 8);
         selected[calls] = instruction.callee;
         for (uint32_t j = 0; j < calls; ++j) CHECK(selected[j] != selected[calls]);
         ++calls;
     }
-    CHECK(calls == 3 && begins == 2 && ready == 2);
+    CHECK(calls == 8 && begins == 7 && ready == 7);
     xr_lir_lowered_free(&output);
 }
 static void clock_sources(const char *programs) {

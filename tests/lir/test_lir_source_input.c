@@ -979,7 +979,30 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL));
         CHECK(!memcmp(&direct, &changed.surface, sizeof(direct)));
     }
+    const char *capabilities[] = {
+        "export struct Box { n:i64\ntoString()->string{return \"a\"} }\n",
+        "@derive(Eq)\nexport struct Box { n:i64\ntoString()->string{return \"a\"} }\n",
+        "@derive(Eq, Ord)\nexport struct Box { n:i64\ntoString()->string{return \"a\"} }\n",
+        "@derive(Eq, Ord, Hash)\nexport struct Box { n:i64\ntoString()->string{return \"a\"} }\n",
+        "@derive(Eq, Ord, Hash)\nexport struct Box implements Stringable { n:i64\ntoString()->string{return \"a\"} }\n",
+        "@derive(Eq, Ord, Hash)\nexport struct Box implements Stringable { n:i64\ntoString()->string{return \"b\"} }\n",
+    };
+    XirModuleInputs seen[sizeof(capabilities) / sizeof(*capabilities)];
+    for (size_t i = 0; i < sizeof(capabilities) / sizeof(*capabilities); ++i) {
+        const char *text = capabilities[i];
+        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
+        XIR_OK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &direct, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &seen[i], NULL));
+        CHECK(!memcmp(&direct, &seen[i].surface, sizeof(direct)));
+        for (size_t j = 0; j < i; ++j) {
+            CHECK(memcmp(&seen[j].input, &seen[i].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[j].surface, &seen[i].surface, sizeof(XrFingerprint))) == (j == 4 && i == 5));
+        }
+    }
     const char *unsupported_exports[] = {
+        "interface Local { toString()->string }\n"
+            "export struct Box implements Local { n:i64\ntoString()->string{return \"x\"} }\n",
+
         /* The first body has no returning path and thus no proven lender. */
         "enum Failure { Empty }\nexport fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{throw Failure.Empty}\n",
         "enum Failure { Bad }\nexport fn tail(part:Slice<i64>) throws(Failure)->Slice<i64>{return part}\n",

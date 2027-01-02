@@ -1,0 +1,3 @@
+import time
+const a = time.Instant.now()
+print(a + a)

@@ -109,10 +109,18 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
+| `time` | `Duration` `DurationError` `Instant` `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` 及 `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` `parse()` 等工厂（详见 §14.13） |
 
-标准库中没写单位的超时、截止时间和时长一律是毫秒，其他单位写进名字，如 `nanos`、`sleepMicros`。`now` 读墙钟，可能随系统校时跳变；测量时长和计算截止时间用 `monotonic`，`micros` 和 `nanos` 是同一时钟的更细读数。`localOffset(at)` 返回墙钟时刻 `at` 的本地偏移，`at + time.localOffset(at)` 即本地时间，东为正；宿主日历不能表示的时刻产生 `NumericRange`。
+`Duration` 无需导入，表示有符号的时长（字面量见 §1.6.3）。只读字段 `nanos: i64` 给出纳秒数。构造函数是私有的。数字乘单位即可得到时长，例如 `n * 1ms`。
+
+时长可比较、排序、相加、相减和取负。时长实现 `Hashable`，纳秒数相同的时长散列值相同。乘 `i64` 或 `f64` 时两种顺序都可以，浮点倍乘舍入到最近的纳秒，正好一半取远离零的一侧，乘 NaN 引发 panic。时长除以 `i64` 得到向零取整的时长，除数为零引发 panic。超出时长范围的结果停在相应端点。两个时长相除得到 `f64`，例如 `1500ms / 1s` 是 `1.5`。
+
+`toString()` 给出等值的字面量。零写成 `0s`，整小时或整分钟分别用 `h`、`min`，其余取绝对值至少为 1 的最大单位（从秒到纳秒），去掉小数末尾的零。`Duration.parse(text)` 接受字面量写法和可选的前导负号，不接受下划线。无效输入抛出 `time.DurationError.Text`，字段 `text` 保留原文。
+
+`time.Instant.now()` 读取单调时钟。时刻可比较，读数不公开。时刻加减时长得到时刻，两个时刻相减得到时长。`start.elapsed()` 等于 `time.Instant.now() - start`。墙钟读数不能作为单调时刻使用。
+
+以整数传入的超时、截止时间和时长没写单位时是毫秒，其他单位写进名字，如 `nanos`、`sleepMicros`。`now` 读墙钟，可能随系统校时跳变；测量时长和计算截止时间用 `monotonic`，`micros` 和 `nanos` 是同一时钟的更细读数。`localOffset(at)` 返回墙钟时刻 `at` 的本地偏移，`at + time.localOffset(at)` 即本地时间，东为正；宿主日历不能表示的时刻产生 `NumericRange`。
 
 `sleep` 和 `sleepMicros` 保证至少挂起所给的时长，实际精度由平台计时器决定。零或负数立即返回。`sleepUntil(at)` 挂起到 `monotonic()` 达到 `at`，已经过去的时刻立即返回，因此每轮把周期加到上一个时刻上，周期不会漂移。
 
@@ -397,10 +405,18 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Key APIs |
 |--|--|
-| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
+| `time` | `Duration` `DurationError` `Instant` `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` plus factories such as `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` and `parse()` (see §14.13) |
 
-Every timeout, deadline and duration in the standard library that names no unit is in milliseconds. Any other unit is part of the name, as in `nanos` and `sleepMicros`. `now` reads the wall clock, which can step when the host is adjusted; measure durations and build deadlines with `monotonic`, whose finer readings are `micros` and `nanos`. `localOffset(at)` is the local offset at the wall time `at`, so `at + time.localOffset(at)` is local time, with east positive; an instant the host calendar cannot represent raises `NumericRange`.
+`Duration` denotes a signed interval and is available without an import (see §1.6.3 for literals). Its read-only field `nanos: i64` gives the count in nanoseconds. The constructor is private. Multiply a number by a unit, as in `n * 1ms`.
+
+Durations support comparison, sorting, addition, subtraction and negation. They implement `Hashable`. Durations with the same nanosecond count have the same hash. Multiplication by `i64` or `f64` works in either order. A floating product rounds to the nearest nanosecond with ties away from zero. Multiplication by NaN panics. Division by an `i64` gives a duration truncated toward zero and panics on zero. Results outside the duration range saturate at the corresponding endpoint. Dividing two durations yields an `f64`, as in `1500ms / 1s` yielding `1.5`.
+
+`toString()` produces an equivalent literal. Zero is `0s`. Exact hours and minutes use `h` and `min`, respectively. Otherwise choose the largest unit from seconds through nanoseconds giving a magnitude of at least one, omitting trailing fractional zeros. `Duration.parse(text)` accepts the literal syntax with an optional leading minus sign and no underscores. Invalid input throws `time.DurationError.Text` with the original input in its `text` field.
+
+`time.Instant.now()` reads the monotonic clock. Its instants can be compared. The underlying reading is private. Adding or subtracting a duration gives another instant. Subtracting two instants gives a duration. `start.elapsed()` is equivalent to `time.Instant.now() - start`. Wall clock readings cannot serve as monotonic instants.
+
+Integer timeouts, deadlines and durations without a named unit are in milliseconds. Any other unit is part of the name, as in `nanos` and `sleepMicros`. `now` reads the wall clock, which can step when the host is adjusted; measure durations and build deadlines with `monotonic`, whose finer readings are `micros` and `nanos`. `localOffset(at)` is the local offset at the wall time `at`, so `at + time.localOffset(at)` is local time, with east positive; an instant the host calendar cannot represent raises `NumericRange`.
 
 `sleep` and `sleepMicros` suspend for at least the given duration; how close the wakeup comes depends on the platform timer. Zero and negative values return at once. `sleepUntil(at)` suspends until `monotonic()` reaches `at` and returns at once for a time already past, so adding the period to the previous time keeps a schedule from drifting.
 

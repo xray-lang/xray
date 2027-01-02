@@ -47,7 +47,7 @@ static bool facts_all(const SourceFacts *f, XrHirId node, bool (*holds)(const So
 static bool facts_shows_type(const SourceFacts *f, XrHirId node) {
     const XrHirNode *row = facts_node(f, node);
     switch ((XrHirNodeKind)row->kind) {
-    case XR_HIR_NODE_REGEX: case XR_HIR_NODE_BYTES: case XR_HIR_NODE_CONCAT: case XR_HIR_NODE_CAST:
+    case XR_HIR_NODE_DURATION: case XR_HIR_NODE_REGEX: case XR_HIR_NODE_BYTES: case XR_HIR_NODE_CONCAT: case XR_HIR_NODE_CAST:
     case XR_HIR_NODE_CLOSURE: case XR_HIR_NODE_TYPE_TEST: case XR_HIR_NODE_LOGICAL:
         return true;
     case XR_HIR_NODE_BINARY: return row->data >= XR_HIR_EQUAL && row->data <= XR_HIR_GREATER_EQUAL;

@@ -17,11 +17,14 @@ struct XrHirNode;
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
  * fingerprint covers exported enums and structs including recursive
- * declarations, JSON derivation on structs, ordered fields and payloads, public constructors,
+ * declarations, derived comparisons and hashes, JSON derivation on structs,
+ * prelude Stringable conformance, ordered fields and payloads, public constructors,
  * externally selectable field defaults, parameter defaults, public methods and functions,
  * direct Slice lenders, synchronous callback loans and suspension contracts.
  * Ordinary generic functions can transfer whole type parameters by move
- * and return one directly. Their constraints must be built-in markers.
+ * and return one directly. A library @by_type root can also read one.
+ * Their constraints must be built-in markers. The compiler-generated
+ * prelude is identified by its exact source and target.
  * An unsupported declaration or obligation leaves output
  * untouched. The fingerprint alone grants no reuse or execution. */
 XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,

@@ -163,6 +163,7 @@ struct SourceContext {
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     uint32_t prelude_functions; /* The same for the functions that are written in the language. */
     uint32_t json_types_module; /* the same for the enums and structs of JSON */
+    uint32_t duration_module;   /* the owner of duration literals and the ambient type */
     uint32_t regex_module;      /* the same for Regex and what belongs to it */
     uint32_t query_module_capacity;
 };

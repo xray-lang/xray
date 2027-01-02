@@ -1,0 +1,6 @@
+import time
+
+const start: time.Instant = time.Instant.now()
+const end = start + 250ms
+print(end - start, start - end, end - 250ms == start, start < end)
+print(start.elapsed() >= 0s, time.Instant.now() >= start)

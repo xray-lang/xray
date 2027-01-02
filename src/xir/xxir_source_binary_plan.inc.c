@@ -132,6 +132,12 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
     XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_binary_check(&context,&input,output,&reason);
     if (status == XR_XIR_OK) return true;
+    if (status == XR_XIR_BAD_TYPE && operation == XR_HIR_ADD && ctx->duration_module) {
+        const SourceName *duration = source_duration_name(ctx);
+        if (duration && ((duration->type == left && xr_xir_type_is_number(right)) ||
+            (duration->type == right && xr_xir_type_is_number(left))))
+            return source_fail(ctx, site, status, "E0324: a number added to a duration needs a unit, for example 5ms or 5s");
+    }
     if (status == XR_XIR_BAD_TYPE && operation >= XR_HIR_EQUAL && operation <= XR_HIR_GREATER_EQUAL) {
         const XrHirDefinition *owner = source_comparison_owner(ctx, left);
         if (owner && left == right) {

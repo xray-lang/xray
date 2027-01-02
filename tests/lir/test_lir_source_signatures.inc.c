@@ -771,7 +771,7 @@ static void module_struct_inputs(const XrXirSourceRequest *request, const char *
         {"export struct Box { item:Item\ninit(v:Item){this.item=v} }\nexport struct Item { private value:i64 }\n",
             relay, "E0377: field 'value' is private: only 'Item' itself can use it"},
         {"export struct Box { item:Item\nprivate init(v:Item){this.item=v} }\nexport struct Item { value:i64 }\n",
-            relay, "E0377: this constructor is private to its class"},
+            relay, "E0377: this constructor is private to its struct"},
         {providers[BASE], "import {Box,Item} from \"./leaf\"\nexport fn make()->Box{return Box{item:Item()}}\n",
             "a struct with `init` can only be written as a literal in its own module"},
     };
@@ -1248,13 +1248,15 @@ static void module_standard_inputs(const XrXirSourceRequest *request, const char
     XIR_OK(xir_source_module_inputs(request, edits, 2, scripts, 2, imported, NULL));
     XIR_OK(one_module_input(request, edits, 2, order[2], &single, NULL));
     CHECK(!memcmp(&single, &imported[1], sizeof(single)));
-    /* The encoding module itself uses generic prelude declarations. They
-     * are a direct dependency when requesting its own input. */
-    memset(actual, 0xa5, sizeof(actual));
+    /* The generated prelude is a direct dependency of encoding. */
+    XIR_OK(xir_source_module_inputs(request, edits, 2, names, 3, actual, NULL));
+    CHECK(!memcmp(&actual[1].surface, &direct, sizeof(direct)));
+    XIR_OK(one_module_input(request, edits, 2, encoding, &single, NULL));
+    CHECK(!memcmp(&actual[1], &single, sizeof(single)));
+    CHECK(!memcmp(&actual[0], &imported[0], sizeof(actual[0])));
+    CHECK(!memcmp(&actual[2], &imported[1], sizeof(actual[2])));
     XirModuleInputs saved[3];
     memcpy(saved, actual, sizeof(saved));
-    CHECK(xir_source_module_inputs(request, edits, 2, names, 3, actual, NULL) == XR_XIR_UNSUPPORTED);
-    CHECK(!memcmp(saved, actual, sizeof(saved)));
     const struct { const char *source; unsigned surface, result; } revisions[] = {
         {"export enum ByteOrder { BigEndian, LittleEndian }\nexport fn size(n:i64=1)->i64{return n}\n", 0, 0},
         {"export enum ByteOrder { BigEndian, LittleEndian }\nexport fn size(n:i64=2)->i64{return n+1}\n", 0, 0},

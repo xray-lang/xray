@@ -271,7 +271,8 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
      * same argument worker solve the nominal binders, never a second list. */
     syntax.type_args=NULL;syntax.type_arg_count=0;
     if (ctx->identities[index].member_access && ctx->identities[ctx->function].nominal_owner != ctx->identities[index].nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: this constructor is private to its class");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_struct(&ctx->types, type) ?
+            "E0377: this constructor is private to its struct" : "E0377: this constructor is private to its class");
     SourceName called = *target;
     if (ctx->bodies[index].checked_library ||
         (ctx->bodies[index].node && source_is_method(ctx, ctx->bodies[index].node)))

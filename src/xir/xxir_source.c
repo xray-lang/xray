@@ -1330,11 +1330,16 @@ static bool source_recipe_group(SourceContext *ctx, XrXirInstruction op, const S
 }
 static bool statement(SourceContext *ctx, SourceNode *node, bool top);
 static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *value);
+static SourceName *source_duration_name(SourceContext *ctx) {
+    return ctx->duration_module ? find_name(ctx, ctx->names[ctx->duration_module - 1], "Duration") : NULL;
+}
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
     if (!symbol && ctx->prelude_functions && xir_prelude_function(name))
         symbol=find_name(ctx,ctx->names[ctx->prelude_functions-1],name);
+    if (!symbol && ctx->duration_module && source_text_same(ctx, NULL, name, "Duration"))
+        symbol = source_duration_name(ctx);
     return symbol ? symbol : source_regex_name(ctx,name);
 }
 static bool source_exported_const_syntax(SourceContext *ctx,SourceNode *node);
@@ -1590,6 +1595,7 @@ static bool source_constructor_place(SourceContext *ctx, SourceNode *node, XrXir
 #include "xxir_source_nominal_contract.inc.c"
 #include "xxir_source_struct.inc.c"
 #include "xxir_source_path_prelude.inc.c"
+#include "xxir_duration_literal.h"
 #include "xxir_source_builtin_modules.inc.c"
 #include "xxir_source_path.inc.c"
 #include "xxir_source_ref_overlap.inc.c"
@@ -2078,10 +2084,28 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             continue;
         }
         if (args[i].type != XR_XIR_BOOL && args[i].type != XR_XIR_RUNE && !xr_xir_type_is_number(args[i].type) && args[i].type != XR_XIR_STRING)
-            if (!source_scalar_text(ctx,node,args[i],XR_XIR_TYPED_CAST_TEXT,&args[i])) return false;
+            if (!source_string_conversion(ctx, node, args[i], XR_XIR_TYPED_CAST_TEXT, &args[i])) return false;
     }
     return source_recipe_group(ctx, op, args, argument_count, value);
 }
+static bool source_duration_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    const XrHirLiteralValue *literal = &ctx->tree->view.literals[node->row.data - 1];
+    if (literal->flags & XR_HIR_LITERAL_UNSIGNED_ONLY)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duration exceeds the signed nanosecond range (about 292 years)");
+    SourceName *owner = source_duration_name(ctx);
+    if (!owner || owner->kind != SOURCE_NOMINAL)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "missing Duration declaration");
+    XrXirTypeDescription description;
+    XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, owner->type, &description);
+    if (status != XR_XIR_OK) return source_fail(ctx, node, status, "cannot inspect Duration declaration");
+    if (!xir_duration_declaration(&description))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Duration requires a single read-only i64 nanos field");
+    SourceValue nanos;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT, .type=XR_XIR_I64,
+        .immediate=(int64_t)literal->bits}, &nanos) &&
+        source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_STRUCT_NEW, .type=owner->type}, &nanos, 1, value);
+}
+
 static bool source_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     if (source_is(node, XR_HIR_NODE_RUNE))
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_RUNE,XR_XIR_RUNE,{0},{0},
@@ -2853,6 +2877,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
         if (context.present && xr_xir_type_is_nullable(&ctx->types, context.type))
             context.type = xr_xir_nullable_element(&ctx->types, context.type);
         return source_map_literal(ctx, node, context, value);
+    case XR_HIR_NODE_DURATION: return source_duration_literal(ctx, node, value);
     case XR_HIR_NODE_BYTES: return source_fixed_literal(ctx,node,value);
     case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_ARRAY_REPEAT:
         if (context.present && xr_xir_type_is_nullable(&ctx->types,context.type))

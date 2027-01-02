@@ -1,0 +1,16 @@
+fn show(text: string) {
+    const length = try? Duration.parse(text)
+    if (length == null) { print("refused") } else { print(length.nanos, length) }
+}
+
+show("-9223372036854775808ns")
+show("9223372036.854775807s")
+show("0.0000000000025h")
+show("0.000000000050000000000000000000min")
+show("1.000000000000000000000000000000s")
+show("0.1ns")
+show("1_000us")
+show("1e3s")
+show("1s2ms")
+show("9223372036.854775808s")
+show("-9223372036854775809ns")

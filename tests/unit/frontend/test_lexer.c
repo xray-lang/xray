@@ -184,7 +184,7 @@ TEST(lexer_int_literals) {
 
 TEST(lexer_number_followed_by_name) {
     Scanner scanner;
-    lexer_scanner_open(&scanner, "5n 0xFFn 0b10n 0o77n 1.5n 1e2n 7ns", false);
+    lexer_scanner_open(&scanner, "5n 0xFFn 0b10n 0o77n 1.5n 1e2n 7nsec 7 ns", false);
     const char *integers[] = {"5", "0xFF", "0b10", "0o77"};
     for (size_t i = 0; i < sizeof(integers) / sizeof(integers[0]); ++i) {
         assert_token(xr_scanner_scan(&scanner), TK_LITERAL_INT, integers[i]);
@@ -195,7 +195,23 @@ TEST(lexer_number_followed_by_name) {
     assert_token(xr_scanner_scan(&scanner), TK_LITERAL_FLOAT, "1e2");
     assert_token(xr_scanner_scan(&scanner), TK_NAME, "n");
     assert_token(xr_scanner_scan(&scanner), TK_LITERAL_INT, "7");
+    assert_token(xr_scanner_scan(&scanner), TK_NAME, "nsec");
+    assert_token(xr_scanner_scan(&scanner), TK_LITERAL_INT, "7");
     assert_token(xr_scanner_scan(&scanner), TK_NAME, "ns");
+    assert_token(xr_scanner_scan(&scanner), TK_EOF, NULL);
+}
+
+TEST(lexer_duration_literals) {
+    Scanner scanner;
+    lexer_scanner_open(&scanner, "7ns 1_000us 100ms 1.5s 10min 24h 0x5d 1e3s 0b11ms", false);
+    const char *durations[] = {"7ns", "1_000us", "100ms", "1.5s", "10min", "24h"};
+    for (size_t i = 0; i < sizeof(durations) / sizeof(durations[0]); ++i)
+        assert_token(xr_scanner_scan(&scanner), TK_LITERAL_DURATION, durations[i]);
+    assert_token(xr_scanner_scan(&scanner), TK_LITERAL_INT, "0x5d");
+    assert_token(xr_scanner_scan(&scanner), TK_LITERAL_FLOAT, "1e3");
+    assert_token(xr_scanner_scan(&scanner), TK_NAME, "s");
+    assert_token(xr_scanner_scan(&scanner), TK_LITERAL_INT, "0b11");
+    assert_token(xr_scanner_scan(&scanner), TK_NAME, "ms");
     assert_token(xr_scanner_scan(&scanner), TK_EOF, NULL);
 }
 
@@ -796,6 +812,7 @@ static void run_all_tests(void) {
     RUN_TEST_SUITE("Integer Literals");
     RUN_TEST(lexer_int_literals);
     RUN_TEST(lexer_number_followed_by_name);
+    RUN_TEST(lexer_duration_literals);
     RUN_TEST(lexer_hex_literals);
 
     RUN_TEST_SUITE("Float Literals");

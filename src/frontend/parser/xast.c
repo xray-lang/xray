@@ -121,6 +121,15 @@ AstNode *xr_ast_literal_int_bits(XrCompilerSession *session, uint64_t bits, bool
     return node;
 }
 
+AstNode *xr_ast_duration(XrCompilerSession *session, uint64_t magnitude, int line) {
+    AstNode *node = alloc_node(session, AST_LITERAL_DURATION, line);
+    if (!node) return NULL;
+    node->as.literal.kind = LITERAL_KIND_DURATION;
+    node->as.literal.int_bits = magnitude;
+    node->as.literal.int_overflows_i64 = magnitude > INT64_MAX;
+    return node;
+}
+
 // Create float literal node
 // Store raw value directly, no Runtime encoding dependency
 AstNode *xr_ast_literal_float(XrCompilerSession *session, double value, int line) {
@@ -1763,6 +1772,8 @@ const char *xr_ast_typename(AstNodeType type) {
             return "LiteralInt";
         case AST_LITERAL_FLOAT:
             return "LiteralFloat";
+        case AST_LITERAL_DURATION:
+            return "LiteralDuration";
         case AST_LITERAL_STRING:
             return "LiteralString";
         case AST_FIXED_BYTES_LITERAL:
