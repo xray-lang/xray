@@ -1,0 +1,15 @@
+// A variant with a payload counts like any other: a failure without a retry has no arm.
+enum Ev { Ok, Fail { code: i64 }, }
+
+fn plan(e: Ev, retry: bool) -> string {
+    return match ((e, retry)) {
+        (Ev.Ok, _)               => "ok",
+        (Ev.Fail { code }, true) => "retry ${code}",
+    }
+}
+
+fn main() {
+    print(plan(Ev.Ok, false))
+}
+
+main()

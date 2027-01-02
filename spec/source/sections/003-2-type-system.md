@@ -717,7 +717,7 @@ var d: f32 | string = 1.5     // 唯一的浮点族成员：f32
 
 **窄化与匹配**
 - `v is T`：`T` 是 `v` 的成员时为变体判别（比较 tag）；`T` 不是成员时是编译错误。
-- `match (v) { is A => …, is B => … }` 按变体分派；缺少成员时按 Task334 的穷尽规则报错。窄化后的绑定类型就是该成员类型。
+- `match (v) { is A => …, is B => … }` 按变体分派；缺少成员时报 `E0371`（见 §6.10）。窄化后的绑定类型就是该成员类型。
 
 具名 enum 保留显式构造；自动包装规则不扩展到具名 enum。
 
@@ -2166,7 +2166,7 @@ var d: f32 | string = 1.5     // sole float-family member: f32
 
 **Narrowing and matching**
 - `v is T` is variant discrimination (a tag comparison) when `T` is a member of `v`; when `T` is not a member it is a compile error.
-- `match (v) { is A => …, is B => … }` dispatches by variant; a missing member is rejected by the exhaustiveness rules of Task334. The narrowed binding has exactly the member's type.
+- `match (v) { is A => …, is B => … }` dispatches by variant; a missing member is `E0371` (see §6.10). The narrowed binding has exactly the member's type.
 
 Named enums keep explicit construction; auto-wrap is not extended to named enums.
 

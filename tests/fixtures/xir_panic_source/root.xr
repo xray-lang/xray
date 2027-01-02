@@ -40,5 +40,5 @@ export fn information()->faults.Business {
     assert(false, "business error was lost")
     return faults.Business.Failed
 }
-export fn unmatched()->i64 { return match(false) {true=>1,} }
+export fn unmatched()->i64 { return match(0) {1=>1,} }
 export fn uncaught()->i64 { return faults.divide(0) }

@@ -1,0 +1,8 @@
+enum A { X, Y }
+fn f(a: A, b: A) -> i64 {
+    return match (a, b) {
+        (A.X, _) => 1,
+        _ => 2,
+    }
+}
+print(f(A.X, A.Y))

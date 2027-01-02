@@ -1,0 +1,13 @@
+// Two bools have four values together, and no arm takes (true, false).
+fn pair(a: bool, b: bool) -> string {
+    return match ((a, b)) {
+        (true, true) => "both",
+        (false, _)   => "first off",
+    }
+}
+
+fn main() {
+    print(pair(true, true))
+}
+
+main()

@@ -851,9 +851,10 @@ var result = match (x) {
 <!-- /xr-source -->
 
 **语义**：
+- 被匹配值外面的括号属于 `match` 语法本身，与 `if (...)`、`while (...)` 一样。括号里只有一个表达式，tuple 要带上自己的括号：`match ((a, b))`。
 - 自上而下匹配第一个成功的分支。
 - 所有分支表达式必须返回相同类型（或 union）。`match` 的值不被使用时，分支不给出值，分支体也可以是赋值（§3.4 A1）。
-- **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配触发致命 panic（`E0442`）。
+- **穷举性**：被匹配值是 enum、`bool`、union，或元素都是封闭类型的 tuple 时，分支必须覆盖全部取值，否则报 `E0371`。其他类型不检查，运行时没有分支匹配触发致命 panic（`E0442`）。见 §6.10。
 - 无守卫模式已覆盖全部可能值后，不得再写分支。唯一例外是对具名枚举，仅用显式变体模式完成覆盖后，可以保留最后一个无守卫的单独 `_` 分支。该分支仍须通过名称解析、类型、所有权和效果检查。若以后新增变体，未被前面分支匹配的值将进入该分支。
 - 模式详见 [§6](#6-模式-patterns)。
 
@@ -1830,9 +1831,10 @@ var result = match (x) {
 <!-- /xr-source -->
 
 **Semantics**:
+- The parentheses around the scrutinee belong to `match` itself, as with `if (...)` and `while (...)`. They hold one expression, so a tuple keeps its own: `match ((a, b))`.
 - Matches top-down, taking the first successful arm.
 - All arm expressions must yield the same type (or a union). When the value of the `match` is not used, its arms give no value, and an arm body may also be an assignment (§3.4 A1).
-- **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws a fatal panic (`E0442`).
+- **Exhaustiveness**: when the scrutinee is an enum, a `bool`, a union, or a tuple whose elements are all closed types, the arms must cover every value, or compilation fails with `E0371`. Other types are not checked, and a value without an arm at runtime causes a fatal panic (`E0442`). See §6.10.
 - Once unguarded patterns cover all possible values, no further arm is allowed. The sole exception is a final unguarded `_` on its own after explicit variant patterns alone cover a named enum. This arm still undergoes name resolution, type, ownership and effect checks. If variants are added later, values unmatched by earlier arms reach this arm.
 - For pattern details see [§6](#6-patterns).
 

@@ -1,0 +1,10 @@
+// A guard can refuse, so its arm covers no value.
+fn sign(up: bool, loud: bool) -> string {
+    return match ((up, loud)) {
+        (true, _) => "up",
+        (false, true) if (loud) => "DOWN",
+        (false, false) => "down",
+    }
+}
+
+print(sign(true, true))

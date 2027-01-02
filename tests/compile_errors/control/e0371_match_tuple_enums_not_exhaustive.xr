@@ -1,0 +1,19 @@
+// Two enums have nine combinations, and two of them have no arm.
+enum Req { A, B, C, }
+enum Code { BadRequest, Unauthorized, NotFound, }
+
+fn message(req: Req, code: Code) -> string {
+    return match ((req, code)) {
+        (Req.A, Code.BadRequest)   => "A bad request",
+        (Req.A, Code.Unauthorized) => "A unauthorized",
+        (Req.A, Code.NotFound)     => "A not found",
+        (Req.B, _)                 => "B failed",
+        (Req.C, Code.NotFound)     => "C not found",
+    }
+}
+
+fn main() {
+    print(message(Req.A, Code.NotFound))
+}
+
+main()

@@ -1,0 +1,12 @@
+// A bool has two values, and no arm takes `false`.
+fn label(flag: bool) -> string {
+    return match (flag) {
+        true => "on",
+    }
+}
+
+fn main() {
+    print(label(true))
+}
+
+main()
