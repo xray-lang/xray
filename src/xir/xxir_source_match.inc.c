@@ -11,7 +11,8 @@
 #include "xxir_source_pattern_bindings.inc.c"
 typedef struct SourceMatchPlan {
     SourceMatchArm *arms;
-    uint32_t count;
+    SourceMatchPattern **rows; // the alternatives of all arms, in order
+    uint32_t count, row_count;
     bool exhaustive, flat;
 } SourceMatchPlan;
 /* More general arms may reject their input after binding a payload. They need
@@ -35,6 +36,11 @@ static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType
     if (!source_match_normalize_arms(ctx,node,type,&output->arms,&output->exhaustive)) return false;
     for (uint32_t i=0;i<output->count && output->flat;++i)
         output->flat=source_match_arm_flat(ctx,match.arms[i],&output->arms[i]);
+    for (uint32_t i=0;i<output->count;++i) output->row_count+=output->arms[i].count;
+    output->rows=source_alloc(ctx,output->row_count,sizeof(*output->rows));
+    if (!output->rows) return false;
+    for (uint32_t i=0,r=0;i<output->count;++i)
+        for (uint32_t j=0;j<output->arms[i].count;++j) output->rows[r++]=&output->arms[i].patterns[j];
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 /* `const b = a` gives both names one value. When either name is moved away, the
@@ -69,16 +75,66 @@ static bool source_pattern_integer_value(SourceContext *ctx, XrXirType type, uin
     int64_t payload=bits<=INT64_MAX?(int64_t)bits:-1-(int64_t)(UINT64_MAX-bits);
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,type,{0},{0},payload, {0}},value);
 }
+/* The tags that the arms of one match have read. An arm takes the tag of an
+ * earlier one instead of reading it again. */
+typedef struct SourceMatchTags {
+    struct SourceMatchTags *fields; // one for each element of a tuple, or NULL
+    SourceValue tag;
+    bool known;
+} SourceMatchTags;
+static bool source_match_tag(SourceContext *ctx, SourceValue receiver, SourceMatchTags *tags) {
+    if (tags->known) return true;
+    tags->known=source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ENUM_TAG,XR_XIR_I64,{receiver.id,0},{0},0,{0}},&tags->tag);
+    return tags->known;
+}
+/* `tags` is NULL for a value that only this arm takes apart. */
 static bool source_match_variant_test(SourceContext *ctx, uint32_t variant,
-    SourceValue receiver, SourceBranchEnd **failures) {
-    SourceValue tag,ordinal,condition;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ENUM_TAG,XR_XIR_I64,{receiver.id,0},{0},0,{0}},&tag) &&
+    SourceValue receiver, SourceMatchTags *tags, SourceBranchEnd **failures) {
+    SourceMatchTags own={0};
+    SourceValue ordinal,condition;
+    if (!tags) tags=&own;
+    return source_match_tag(ctx,receiver,tags) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},variant,{0}},&ordinal) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_INT,XR_XIR_BOOL,{tag.id,ordinal.id},{0},0,{0}},&condition) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_INT,XR_XIR_BOOL,{tags->tag.id,ordinal.id},{0},0,{0}},&condition) &&
         source_branch_test(ctx,condition,true,failures);
 }
+/* An arm looks at an element only after the elements before it have matched, so
+ * no arm reads one for the arms behind it. The tags that several arms need are
+ * therefore read before the first arm. */
+static bool source_match_tuple_tags(SourceContext *ctx, SourceMatchPattern *const *rows, uint32_t count,
+    SourceValue receiver, SourceMatchTags *tags, uint32_t depth) {
+    SourceMatchPattern *shape=NULL;
+    for (uint32_t r=0;r<count && !shape;++r) if (rows[r] && rows[r]->product) shape=rows[r];
+    if (!shape || shape->product->operation!=XR_XIR_TUPLE_FIELD || !shape->count) return true;
+    if (depth>=128) return source_fail(ctx,shape->node,XR_XIR_BUDGET,"pattern generation depth exhausted");
+    tags->fields=source_alloc(ctx,shape->count,sizeof(*tags->fields));
+    SourceMatchPattern **column=source_alloc(ctx,count,sizeof(*column));
+    if (!tags->fields || !column) return false;
+    for (uint32_t f=0;f<shape->count;++f) {
+        uint32_t variants=0,tuples=0;
+        for (uint32_t r=0;r<count;++r) {
+            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+            column[r]=rows[r] && rows[r]->product ? rows[r]->fields[f] : NULL;
+            variants+=column[r] && column[r]->selection.owner;
+            tuples+=column[r] && column[r]->product;
+        }
+        if (variants<2 && tuples<2) continue;
+        SourceValue value;
+        if (!source_pattern_product_value(ctx,shape,f,receiver,&value)) return false;
+        if (variants ? !source_match_tag(ctx,value,&tags->fields[f]) :
+            !source_match_tuple_tags(ctx,column,count,value,&tags->fields[f],depth+1)) return false;
+    }
+    return true;
+}
+/* Whether an arm decides about this element without its value. */
+static bool source_match_by_tag(const SourceMatchPattern *pattern, bool test, const SourceMatchTags *tags) {
+    if (!pattern->selection.owner || (test && !(tags && tags->known))) return false;
+    for (uint32_t i=0;i<pattern->count;++i)
+        if (pattern->fields[i] && (!pattern->fields[i]->any || pattern->fields[i]->binding)) return false;
+    return true;
+}
 static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern,
-    SourceValue receiver, bool test, SourceBranchEnd **failures, uint32_t depth) {
+    SourceValue receiver, bool test, SourceMatchTags *tags, SourceBranchEnd **failures, uint32_t depth) {
     if (!pattern) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,pattern->node,XR_XIR_BUDGET,"pattern generation depth exhausted");
@@ -116,9 +172,11 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             SourceMatchPattern *child=pattern->fields[i];
             if (!child || (child->any && !child->binding)) continue;
-            SourceValue value;
-            if (!source_pattern_product_value(ctx,pattern,i,receiver,&value) ||
-                !source_match_payload(ctx,child,value,test,failures,depth+1)) return false;
+            SourceMatchTags *known=tags && tags->fields ? &tags->fields[i] : NULL;
+            SourceValue value={0};
+            if ((!source_match_by_tag(child,test,known) &&
+                 !source_pattern_product_value(ctx,pattern,i,receiver,&value)) ||
+                !source_match_payload(ctx,child,value,test,known,failures,depth+1)) return false;
         }
         return true;
     }
@@ -134,17 +192,17 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
         /* The arm is reached only on the tested variant, so the member read is proven. */
         SourceValue member;
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_GET,pattern->type,
-            {receiver.id,0},{0},0,{0}},&member) && source_match_payload(ctx,child,member,test,failures,depth+1);
+            {receiver.id,0},{0},0,{0}},&member) && source_match_payload(ctx,child,member,test,NULL,failures,depth+1);
     }
     SourceEnumSelection *selected=&pattern->selection;
-    if (test && !source_match_variant_test(ctx,selected->variant,receiver,failures)) return false;
+    if (test && !source_match_variant_test(ctx,selected->variant,receiver,tags,failures)) return false;
     for (uint32_t i=0;i<pattern->count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceMatchPattern *child=pattern->fields[i];
         if (!child || (child->any && !child->binding)) continue;
         SourceValue value;
         if (!source_hir_nominal_get(ctx,child->node,receiver,i,selected->variant,&value) ||
-            !source_match_payload(ctx,child,value,test,failures,depth+1)) return false;
+            !source_match_payload(ctx,child,value,test,NULL,failures,depth+1)) return false;
     }
     return true;
 }
@@ -191,18 +249,20 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
     SourceName *saved=ctx->locals,*scope=ctx->scope; XrXirType result=XR_XIR_UNIT;
     XrXirTypedBodyScope typed_scope=body->typed_scope; uint32_t entry=body->frontier;
     if (!body->block_count && !begin_block(ctx)) return false;
+    SourceMatchTags tags={0};
+    if (plan.row_count>1 && !source_match_tuple_tags(ctx,plan.rows,plan.row_count,receiver,&tags,0)) return false;
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {
         SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceBranchEnd *failures=NULL;
         ctx->locals=saved; ctx->scope=saved;
         bool test=i+1<count || !exhaustive;
         if (plan.flat) {
-            if (test && !source_match_variant_test(ctx,patterns[i].patterns->selection.variant,receiver,&failures))
+            if (test && !source_match_variant_test(ctx,patterns[i].patterns->selection.variant,receiver,&tags,&failures))
                 return false;
             test=false;
             if (!source_hir_scope_activate(ctx,patterns[i].typed_scope,typed_scope)) return false;
         } else body->typed_scope=patterns[i].typed_scope;
-        if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
+        if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&tags,&failures)) return false;
         if (arm.guard && !source_condition(ctx,arm.guard,arm.guard,XR_XIR_TYPED_BOOLEAN_GUARD,&failures)) return false;
         SourceValue output;
         if (!source_match_body(ctx,arm.body,expected,result_required,&output)) return false;

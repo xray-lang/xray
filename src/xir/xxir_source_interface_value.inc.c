@@ -173,9 +173,10 @@ static bool source_interface_call(SourceContext *ctx,SourceNode *node,SourceValu
     if(!inputs || !jumps)return false;
     SourceFunction *body=&ctx->bodies[ctx->function];
     if(!body->block_count && !begin_block(ctx))return false;
+    SourceMatchTags tags={0};
     for(uint32_t v=0;v<view->count;++v) {
         SourceBranchEnd *failure=NULL;
-        if(v+1<view->count && !source_match_variant_test(ctx,v,receiver,&failure))return false;
+        if(v+1<view->count && !source_match_variant_test(ctx,v,receiver,&tags,&failure))return false;
         SourceValue out;
         if(!source_hir_nominal_get(ctx,node,receiver,0,v,&args[0]) ||
             !source_interface_invoke(ctx,node,&call,view->implementations[v],args,&out))return false;

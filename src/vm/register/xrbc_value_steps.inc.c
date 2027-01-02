@@ -48,6 +48,9 @@ RBC_VALUE_STEP(inline) {
 RBC_VALUE_STEP(inline_checked) {
     return rbc_value_step_checked(stack, rbc_value_inline_step(module, stack, activation, *access, source), pc, source);
 }
+RBC_VALUE_STEP(sum_tag) {
+    return rbc_value_step_done(stack, rbc_value_sum_tag(module, stack, activation, access), pc, source);
+}
 RBC_VALUE_STEP(lent_item) {
     return rbc_value_step_done(stack, rbc_value_lent_item(module, stack, activation, *access, source), pc, source);
 }
