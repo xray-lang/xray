@@ -22,6 +22,7 @@
 #include "xmodule_resolver.h"
 #include "xmodule_fingerprint.h"
 #include "xmodule_position.h"
+#include "../frontend/parser/xparse_fix.h"
 
 #include <stdbool.h>
 #include <limits.h>
@@ -110,6 +111,7 @@ typedef struct XrModuleSourceDiagnostic {
     uint32_t module;
     int line, column;
     char message[384];
+    XrParseFix fix;
     bool has_utf16_position;
     XrModuleSourcePosition utf16_position;
 } XrModuleSourceDiagnostic;

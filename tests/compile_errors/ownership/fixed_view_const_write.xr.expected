@@ -1,2 +1,3 @@
 --> 5:5 E0353
+fix 2:5 Declare `data` with `var`
 only a `var` can be assigned to

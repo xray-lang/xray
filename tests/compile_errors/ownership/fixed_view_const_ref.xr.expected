@@ -1,2 +1,3 @@
 --> 6:16 E0356
+fix 3:5 Declare `data` with `var`
 a ref argument must be a `var`, or a field or element of one

@@ -1,4 +1,5 @@
 --> 4:7 E0350
+fix closed_classes.xr:3:8 Add `open` to class `Plain`
 class 'Plain' can only be extended in 'closed_classes.xr'. To extend it here, declare it as 'export open class Plain'
 
 --> 5:7 E0350

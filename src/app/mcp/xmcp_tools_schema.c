@@ -72,7 +72,8 @@ XR_FUNC XrJsonValue *xmcp_schema_analyze_output(void) {
     schema_add_prop(p, "mode", "string", "Effective analysis mode");
     schema_add_prop(p, "diagnosticCount", "integer", "Number of diagnostics returned");
     schema_add_prop(p, "truncated", "boolean", "True when diagnostics hit the result limit");
-    schema_add_prop(p, "diagnostics", "array", "Structured diagnostics");
+    schema_add_prop(p, "diagnostics", "array",
+        "Structured diagnostics; `fix` gives the new text for a range after which the mistake is gone");
     xmcp_json_set(s, "properties", p);
     return xmcp_json_finish(s);
 }

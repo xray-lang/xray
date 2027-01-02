@@ -89,7 +89,8 @@ static void expression_modes(XrCompilerSession *session) {
 
 typedef struct RegexDiagnostic { unsigned count; int line, column; const char *expected; } RegexDiagnostic;
 static void regex_diagnostic(void *context, int line, int column, int end_line,
-                              int end_column, const char *message) {
+                              int end_column, const char *message, const XrParseFix *fix) {
+    (void)fix;
     RegexDiagnostic *diagnostic = context;
     CHECK(message && *message && end_line >= line && end_column > 0);
     if (!diagnostic->count) {
@@ -118,6 +119,37 @@ static void regex_syntax(XrCompilerSession *session) {
         CHECK(xr_compile_parse_with_diagnostics(session, bad[i], "<regex>", &options, &program) == XR_PARSE_SYNTAX);
         CHECK(!program && diagnostic.count && diagnostic.line == 1 && diagnostic.column >= 9);
         CHECK(xr_compile_session_resource_status(session) == XR_COMPILE_RESOURCE_OK);
+    }
+}
+
+typedef struct FixDiagnostic { unsigned count; int line, column; XrParseFix fix; } FixDiagnostic;
+static void fix_diagnostic(void *context, int line, int column, int end_line, int end_column, const char *message,
+    const XrParseFix *fix) {
+    FixDiagnostic *diagnostic = context;
+    CHECK(message && *message && end_line >= line && end_column > 0);
+    if (!diagnostic->count++) {
+        diagnostic->line = line; diagnostic->column = column;
+        if (fix) diagnostic->fix = *fix;
+    }
+}
+/* The parser tries several readings of these statements, and passes the
+ * character in each of them. */
+static void characters_told_once(XrCompilerSession *session) {
+    static const struct { const char *source; int line, column; const char *title, *text; } cases[] = {
+        {"print\xEF\xBC\x88" "1)", 1, 6, "Replace `\xEF\xBC\x88` with `(`", "("},
+        {"var x = 1\nx = (1 \xC3\x97 2)", 2, 8, "Replace `\xC3\x97` with `*`", "*"},
+        {"var x = f<i64\xEF\xBC\x8C i64>(1)", 1, 14, "Replace `\xEF\xBC\x8C` with `,`", ","},
+        {"var x = 1\nx = (1 $ 2)", 2, 8, "", ""},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        FixDiagnostic diagnostic = {0};
+        XrParseDiagnostics options = {fix_diagnostic, &diagnostic, 20};
+        AstNode *program = NULL;
+        CHECK(xr_compile_parse_with_diagnostics(session, cases[i].source, "<told>", &options, &program) == XR_PARSE_SYNTAX);
+        CHECK(!program && diagnostic.count == 1);
+        CHECK(diagnostic.line == cases[i].line && diagnostic.column == cases[i].column);
+        CHECK(!strcmp(diagnostic.fix.title, cases[i].title) && !strcmp(diagnostic.fix.text, cases[i].text));
+        CHECK(!*cases[i].title || (diagnostic.fix.line == cases[i].line && diagnostic.fix.column == cases[i].column));
     }
 }
 
@@ -160,6 +192,7 @@ int main(void) {
     clause_states(session);
     expression_modes(session);
     regex_syntax(session);
+    characters_told_once(session);
     explicit_methods(session);
     AstNode *tuple_loop=parse(session,"for((key,value) in [(1,2)]){print(value)}");
     AstNode *loop=tuple_loop->as.program.statements[0];

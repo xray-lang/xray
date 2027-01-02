@@ -8,6 +8,7 @@ typedef struct XlspSyntaxSnapshot XlspSyntaxSnapshot;
 typedef struct XlspSyntaxDiagnostic {
     int line,column,end_line,end_column; /* Exact parser 1-based byte spans. */
     const char *message;
+    XrParseFix fix; /* without a title when there is none */
     const struct XlspSyntaxDiagnostic *next;
 } XlspSyntaxDiagnostic;
 /* Owns bounded source, URI, version, partial syntax arena and diagnostics.

@@ -21,7 +21,7 @@
     "source_error": "{source}:1:21: error: E0355: too many call arguments"
   },
   "library_ref": {
-    "source_error": "{source}:2:25: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+    "source_error": "{source}:2:25: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`\n{source}:2:21: fix: Pass the argument without `ref`"
   },
   "library_unit": {
     "source_error": "{source}:1:9: error: E0355: this integer method does not take these arguments"
@@ -48,7 +48,7 @@
     "source_error": "{source}:2:17: error: E0352: this value has another type than this place needs: `string` instead of `i8`"
   },
   "mutation_readonly": {
-    "source_error": "{source}:2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": "{source}:2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `xs` with `var`"
   },
   "mutation_ref": {
     "source_error": "{source}:3:16: error: E0356: this parameter takes its argument over: pass it without `ref`"
@@ -129,7 +129,7 @@
     "source_error": "{source}:2:14: error: E0355: too many call arguments"
   },
   "callback_ref": {
-    "source_error": "{source}:3:18: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+    "source_error": "{source}:3:18: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`\n{source}:3:14: fix: Pass the argument without `ref`"
   },
   "callback_parameter": {
     "source_error": "{source}:2:18: error: E0352: a parameter of the function has another type than this place gives it"

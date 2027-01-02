@@ -102,19 +102,19 @@
     "stdout": "42\n42\n42\n"
   },
   "await": {
-    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:3:7: fix: Remove `try!`"
   },
   "send": {
-    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`\n{source}:2:5: fix: Remove `try!`"
   },
   "a05_mixed_without_error": {
     "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "a06_inner_try_send": {
-    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`\n{source}:2:5: fix: Remove `try!`"
   },
   "a06_inner_try_await": {
-    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:3:7: fix: Remove `try!`"
   },
   "nested_never_string_argument": {
     "stdout": "prepare\n42\n"
@@ -157,7 +157,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "redundant": {
-    "source_error": ":5:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":5:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:5:7: fix: Remove `try!`"
   },
   "markers": {
     "stdout": "42\n42\n42\n42\n42\n"
@@ -175,10 +175,10 @@
     "source_error": ":2:7: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_optional": {
-    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:2:7: fix: Remove `try?`"
   },
   "g11_assert": {
-    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:2:7: fix: Remove `try!`"
   },
   "g11_block": {
     "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
@@ -201,10 +201,10 @@
     "source_error": ":2:24: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_a11_caller_never": {
-    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:3:7: fix: Remove `try!`"
   },
   "g11_a13_explicit_skips_default": {
-    "source_error": ":4:7: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":4:7: error: E0336: this expression cannot throw; remove the `try`\n{source}:4:7: fix: Remove `try?`"
   },
   "g11_a14_panic_scope": {
     "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"

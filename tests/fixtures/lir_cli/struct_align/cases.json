@@ -79,7 +79,7 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 4)\n"
   },
   "fixed_index_immutable": {
-    "source_error": ":3:5: error: E0353: only a `var` can be assigned to"
+    "source_error": ":3:5: error: E0353: only a `var` can be assigned to\n{source}:2:5: fix: Declare `values` with `var`"
   },
   "align_comptime": {
     "stdout": "true\n42\n"

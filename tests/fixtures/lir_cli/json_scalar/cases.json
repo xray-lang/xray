@@ -66,7 +66,7 @@
     "source_error": ":2:12: error: E0358: this type argument does not satisfy the constraint of its parameter: an enum with payloads has no JSON form"
   },
   "enum_decode_private_reject": {
-    "source_error": ":1:10: error: E0503: the module exports nothing with the name `Hidden`"
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `Hidden`\n{folder}enum_decode_owner.xr:2:1: fix: Export `Hidden`"
   },
   "enum_encode": {
     "stdout": "1 string\ntrue\n\"Text\"\n\"Other\"\n\"Only\"\n\"Text\" null\n4\n[\"Text\",\"Binary\",\"Other\"]\n[\"Other\",\"Text\"]\n\"Binary\"\n"
@@ -297,7 +297,7 @@
     "stdout": "17\n9007199254740993\nfalse\n1\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\n0\n9007199254740993\n"
   },
   "map_state_immutable": {
-    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `settings` with `var`"
   },
   "materialized_bool_map_field_reader": {
     "stdout": ""
@@ -1089,19 +1089,19 @@
     "source_error": ":3:22: error: E0377: field 'root' is private: only 'Box' itself can use it"
   },
   "refuse_readonly": {
-    "source_error": ":2:15: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+    "source_error": ":2:15: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one\n{source}:1:1: fix: Declare `root` with `var`"
   },
   "refuse_readonly_array_index": {
-    "source_error": ":2:20: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+    "source_error": ":2:20: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one\n{source}:1:1: fix: Declare `roots` with `var`"
   },
   "refuse_readonly_class_field": {
     "source_error": ":3:19: error: E0377: field access is not permitted"
   },
   "refuse_readonly_index": {
-    "source_error": ":2:19: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+    "source_error": ":2:19: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one\n{source}:1:1: fix: Declare `root` with `var`"
   },
   "refuse_readonly_struct_binding": {
-    "source_error": ":4:22: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one"
+    "source_error": ":4:22: error: E0356: this call edits its argument, which must be a `var`, or a field or element of one\n{source}:3:1: fix: Declare `box` with `var`"
   },
   "refuse_readonly_struct_field": {
     "source_error": ":4:19: error: E0377: field access is not permitted"

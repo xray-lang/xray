@@ -1,2 +1,3 @@
 --> 3:5 E0353
+fix 2:5 Declare `x` with `var`
 only a `var` can be assigned to

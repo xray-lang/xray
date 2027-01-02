@@ -205,8 +205,6 @@ XR_FUNC void xr_parser_list_unread(Parser *parser, ProgramNode *program);
 XR_FUNC size_t xr_parser_wanted_front(const Parser *parser, bool before, char *output);
 /* Whether that name is in the text from START up to the current token. */
 XR_FUNC bool xr_parser_is_unfinished(const Parser *parser, const char *start);
-/* A consumer of messages that nobody reads. Without one the parser prints them. */
-XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message);
 
 /* ========== Error Helpers ========== */
 
@@ -215,10 +213,12 @@ XR_FUNC void xr_parser_error_at(Parser *parser, Token *token, const char *messag
 XR_FUNC void xr_parser_error_at_current(Parser *parser, const char *message);
 XR_FUNC void xr_parser_error_at_previous(Parser *parser, const char *message);
 XR_FUNC AstNode *xr_parser_place_node(AstNode *node, const Token *token);
-// Emit a [Exxx] error anchored at `token`, optionally followed by a note line
-// carrying the suggested fix. `note` may be NULL. Sets panic_mode.
-XR_FUNC void xr_parser_error_coded_note(Parser *parser, Token *token, int code, const char *title,
-                                        const char *note);
+// Emit an error anchored at `token`, with its code unless that is zero, and the
+// change that takes it back unless that is NULL. Sets panic_mode.
+XR_FUNC void xr_parser_error_coded(Parser *parser, Token *token, int code, const char *message, const XrParseFix *fix);
+// The change that writes `text` instead of a token. Its title is empty, and
+// nobody offers it, when the token is too long.
+XR_FUNC XrParseFix xr_parser_fix_token(const Token *token, const char *text);
 XR_FUNC void xr_parser_synchronize(Parser *parser);
 typedef bool (*XrParserRecoveryBoundaryFn)(Parser *parser);
 XR_FUNC void xr_parser_skip_invalid_construct(Parser *parser, int start_line,

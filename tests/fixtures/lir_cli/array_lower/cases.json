@@ -936,7 +936,7 @@
     "source_error": ":4:16: error: E0377: field access is not permitted"
   },
   "reject_class_state_ref_const": {
-    "source_error": ":8:12: error: E0356: a ref argument must be a `var`, or a field or element of one"
+    "source_error": ":8:12: error: E0356: a ref argument must be a `var`, or a field or element of one\n{source}:7:1: fix: Declare `holder` with `var`"
   },
   "reject_class_state_ref_suspend": {
     "source_error": ":14:1: error: E0382: this may wait while the module variable `holder` is still borrowed, and another task could change it meanwhile; end the borrow first"
@@ -1011,10 +1011,10 @@
     "source_error": ":14:5: error: E0382: the ref to the variable `value` conflicts with the call of `invoke_local`, which uses it"
   },
   "reject_module_bool_ref": {
-    "source_error": ":5:12: error: E0356: a ref argument must be a `var`, or a field or element of one"
+    "source_error": ":5:12: error: E0356: a ref argument must be a `var`, or a field or element of one\n{source}:1:1: fix: Declare `flags` with `var`"
   },
   "reject_module_bool_write": {
-    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `flags` with `var`"
   },
   "reject_module_rune_as_u32": {
     "source_error": ":5:1: error: E0352: this value has another type than this place needs: `ref Array<rune>` instead of `ref Array<u32>`"
@@ -1095,7 +1095,7 @@
     "source_error": ":1:11: error: E0324: this operator does not take values of these types: `rune` and `rune`"
   },
   "reject_rune_sort_const": {
-    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `values` with `var`"
   },
   "reject_scalar_ref_callback_write": {
     "source_error": ":14:5: error: E0382: the ref to the module variable `shared` conflicts with the call of `invoke`, which uses it in the closure at line 10"

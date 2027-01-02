@@ -322,7 +322,7 @@
     "source_error": ":3:28: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
   },
   "signature_redundant_try": {
-    "source_error": ":2:13: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:13: error: E0336: this expression cannot throw; remove the `try`\n{source}:2:13: fix: Remove `try?`"
   },
   "signature_throws": {},
   "stdlib_connection_callbacks": {},

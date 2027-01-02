@@ -33,22 +33,27 @@ typedef struct LookalikeRow {
 } LookalikeRow;
 static const LookalikeRow lookalikes[] = {
     {0x00D7, "*"},  {0x00F7, "/"},  {0x2010, "-"},  {0x2011, "-"},  {0x2012, "-"},  {0x2013, "-"},
-    {0x2018, "'"},  {0x2019, "'"},  {0x201A, ","},  {0x201C, "\""}, {0x201D, "\""}, {0x2026, "..."},
+    {0x201A, ","},  {0x2026, "..."},
     {0x2192, "->"}, {0x21D2, "=>"}, {0x2212, "-"},  {0x2215, "/"},  {0x2217, "*"},  {0x2223, "|"},
     {0x2236, ":"},  {0x223C, "~"},  {0x2260, "!="}, {0x2264, "<="}, {0x2265, ">="}, {0x3001, ","},
     {0x3002, "."},  {0x3008, "<"},  {0x3009, ">"},  {0x300A, "<"},  {0x300B, ">"},  {0x3010, "["},
-    {0x3011, "]"},  {0x301D, "\""}, {0x301E, "\""}, {0xFF61, "."},  {0xFF64, ","},
+    {0x3011, "]"},  {0xFF61, "."},  {0xFF64, ","},
 };
 /* Full-width ASCII, in order, as far as the language has the character. */
 static const char *full_width(uint32_t code) {
     static const char texts[][2] = {
-        "!", "\"", "", "", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/", "0", "1", "2", "3", "4", "5", "6", "7",
+        "!", "", "", "", "%", "&", "", "(", ")", "*", "+", ",", "-", ".", "/", "0", "1", "2", "3", "4", "5", "6", "7",
         "8", "9", ":", ";", "<", "=", ">", "?", "@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",
         "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "[", "", "]", "^", "_", "", "a", "b", "c", "d", "e",
         "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "{", "|",
         "}", "~"};
     _Static_assert(sizeof(texts) / sizeof(*texts) == 0xFF5F - 0xFF01, "one text for each character");
     return code >= 0xFF01 && code < 0xFF5F && texts[code - 0xFF01][0] ? texts[code - 0xFF01] : NULL;
+}
+/* One of two, and a change of one alone takes no mistake back. */
+static bool is_quotation_mark(uint32_t code) {
+    return (code >= 0x2018 && code <= 0x201F && code != 0x201A) || (code >= 0x301D && code <= 0x301F) || code == 0xFF02 ||
+        code == 0xFF07;
 }
 static bool is_space(uint32_t code) {
     return code == 0x00A0 || (code >= 0x2000 && code <= 0x200A) || code == 0x202F || code == 0x205F || code == 0x3000;
@@ -77,15 +82,10 @@ bool xr_lookalike_at(const char *text, const char *end, XrLookalike *output) {
 }
 
 void xr_lookalike_message(const XrLookalike *found, const char *text, char output[XR_LOOKALIKE_TEXT]) {
-    const char *meant = found->replacement;
+    static const char place[] = "can stand only in a string or a comment";
     const unsigned code = (unsigned) found->code;
-    if (!found->seen && *meant)
-        snprintf(output, XR_LOOKALIKE_TEXT, "a space of another kind (U+%04X) stands here; write an ordinary space", code);
-    else if (!found->seen)
-        snprintf(output, XR_LOOKALIKE_TEXT, "a character that nobody can see (U+%04X) stands here; take it out", code);
-    else if (meant)
-        snprintf(output, XR_LOOKALIKE_TEXT, "`%.*s` (U+%04X) can stand only in a string or a comment; write `%s`",
-                 found->length, text, code, meant);
-    else
-        snprintf(output, XR_LOOKALIKE_TEXT, "`%.*s` (U+%04X) can stand only in a string or a comment", found->length, text, code);
+    if (found->seen) snprintf(output, XR_LOOKALIKE_TEXT, "`%.*s` (U+%04X) %s%s", found->length, text, code, place,
+                              is_quotation_mark(found->code) ? "; write `\"` around a string and `'` around a character" : "");
+    else snprintf(output, XR_LOOKALIKE_TEXT, "%s (U+%04X) %s",
+                  *found->replacement ? "a space of another kind" : "a character that nobody can see", code, place);
 }

@@ -21,8 +21,8 @@
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 static void limit_diagnostic(void *data, int line, int column, int end_line,
-    int end_column, const char *message) {
-    (void)line; (void)column; (void)end_line; (void)end_column;
+    int end_column, const char *message, const XrParseFix *fix) {
+    (void)line; (void)column; (void)end_line; (void)end_column; (void)fix;
     bool *seen = data;
     CHECK(strstr(message,"where constraint count exceeds parser limits"));
     *seen = true;

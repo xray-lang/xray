@@ -1,2 +1,3 @@
 --> 3:7 E0350
+fix bag2.xr:2:8 Add `open` to class `Bag`
 class 'Bag' can only be extended in 'bag2.xr'. To extend it here, declare it as 'export open class Bag'

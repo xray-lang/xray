@@ -1,72 +1,72 @@
 {
   "bare": {
-    "source_error": "{source}:1:15: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:15: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:15: fix: Replace `->` with `=>`"
   },
   "empty": {
-    "source_error": "{source}:1:16: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:16: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:16: fix: Replace `->` with `=>`"
   },
   "typed": {
-    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:22: fix: Replace `->` with `=>`"
   },
   "block": {
-    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:22: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:22: fix: Replace `->` with `=>`"
   },
   "match": {
-    "source_error": "{source}:1:27: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:27: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:27: fix: Replace `->` with `=>`"
   },
   "guard": {
-    "source_error": "{source}:1:39: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:39: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:39: fix: Replace `->` with `=>`"
   },
   "receive": {
-    "source_error": "{source}:1:35: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:35: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:35: fix: Replace `->` with `=>`"
   },
   "send": {
-    "source_error": "{source}:1:29: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:29: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:29: fix: Replace `->` with `=>`"
   },
   "timeout": {
-    "source_error": "{source}:1:30: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:30: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:30: fix: Replace `->` with `=>`"
   },
   "default": {
-    "source_error": "{source}:1:23: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:23: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:23: fix: Replace `->` with `=>`"
   },
   "interpolation": {
-    "source_error": "{source}:1:33: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:33: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:33: fix: Replace `->` with `=>`"
   },
   "raw_interpolation": {
-    "source_error": "{source}:1:34: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:34: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:34: fix: Replace `->` with `=>`"
   },
   "block_interpolation": {
-    "source_error": "{source}:2:24: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:2:24: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:2:24: fix: Replace `->` with `=>`"
   },
   "nested_interpolation": {
-    "source_error": "{source}:1:37: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\nnote: replace `->` with `=>`"
+    "source_error": "{source}:1:37: error: use `=>` for lambdas, match arms and select arms; `->` only introduces a type\n{source}:1:37: fix: Replace `->` with `=>`"
   },
   "return": {
-    "source_error": "{source}:1:10: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:10: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:10: fix: Replace `=>` with `->`"
   },
   "function_type": {
-    "source_error": "{source}:1:20: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:20: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:20: fix: Replace `=>` with `->`"
   },
   "fn_lambda": {
-    "source_error": "{source}:1:24: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:24: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:24: fix: Replace `=>` with `->`"
   },
   "suspend": {
-    "source_error": "{source}:1:32: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:32: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:32: fix: Replace `=>` with `->`"
   },
   "escaping": {
-    "source_error": "{source}:1:33: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:33: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:33: fix: Replace `=>` with `->`"
   },
   "method": {
-    "source_error": "{source}:1:22: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:22: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:22: fix: Replace `=>` with `->`"
   },
   "interpolation_type": {
-    "source_error": "{source}:1:27: error: use `->` before a return type or in a function type; `=>` maps a value\nnote: replace `=>` with `->`"
+    "source_error": "{source}:1:27: error: use `->` before a return type or in a function type; `=>` maps a value\n{source}:1:27: fix: Replace `=>` with `->`"
   },
   "literal_block": {
     "source_error": "{source}:1:33: error: loop labels can only annotate loops"
   },
   "missing_comma": {
-    "source_error": "{source}:2:2: error: expected ',' between match arms"
+    "source_error": "{source}:2:2: error: expected ',' between match arms\n{source}:1:31: fix: Add `,` after this arm"
   },
   "check": {},
   "syntax": {

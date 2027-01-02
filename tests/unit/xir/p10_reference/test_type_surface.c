@@ -23,7 +23,8 @@ typedef struct RejectedType { const char *source; int column; } RejectedType;
 typedef struct Diagnostic { int column; unsigned count; } Diagnostic;
 
 static void retired_type_error(void *data, int line, int column, int end_line,
-    int end_column, const char *message) {
+    int end_column, const char *message, const XrParseFix *fix) {
+    (void)fix;
     if (!strstr(message, "const type qualifier was removed; use const on bindings or fields")) return;
     Diagnostic *diagnostic = data;
     if (!diagnostic->count) {

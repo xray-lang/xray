@@ -111,7 +111,7 @@
     "source_error": "{source}:1:9: error: generic anonymous function syntax is not yet supported by the compiler"
   },
   "guard_closure_const_capture": {
-    "source_error": "{source}:1:39: error: E0353: only a `var` can be assigned to"
+    "source_error": "{source}:1:39: error: E0353: only a `var` can be assigned to\n{source}:1:12: fix: Declare `value` with `var`"
   },
   "guard_closure_local_name": {
     "source_error": "{source}:1:28: error: E0302: this name is declared twice"

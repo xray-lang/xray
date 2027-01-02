@@ -1,4 +1,5 @@
 --> 7:15 E0353
+fix 6:5 Declare `bytes` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 13:15 E0352

@@ -32,6 +32,30 @@ static XrJsonValue *analysis(const char *text, size_t length, const char *mode) 
     XrJsonValue *result = xmcp_tool_xray_analyze(&server, &context, args);
     xjson_free(args); CHECK(result); physical_zero(); return result;
 }
+static void check_fix(const char *code, const char *mode, const char *title, const char *text, int line, int column,
+    int end_column, const char *said) {
+    XrJsonValue *r=analysis(code,strlen(code),mode),*s=xjson_get_object(r,"structuredContent");CHECK(s);
+    XrJsonValue *d=xjson_array_get(xjson_get_array(s,"diagnostics"),0);CHECK(d && xjson_get_int_or(s,"diagnosticCount",0)==1);
+    XrJsonValue *fix=xjson_get_object(d,"fix");CHECK(fix);
+    CHECK(!strcmp(xjson_get_string(fix,"title"),title) && !strcmp(xjson_get_string(fix,"newText"),text));
+    CHECK(xjson_get_int_or(fix,"line",0)==line && xjson_get_int_or(fix,"endLine",0)==line);
+    CHECK(xjson_get_int_or(fix,"column",0)==column && xjson_get_int_or(fix,"endColumn",0)==end_column);
+    const char *shown=xjson_get_string(xjson_array_get(xjson_get_array(r,"content"),0),"text");
+    CHECK(shown && !strcmp(shown,said));
+    xjson_free(r);
+}
+static void fix_cases(void) {
+    static const char written[]="Found 1 diagnostic(s).\n1:6: error: `\xEF\xBC\x88` (U+FF08) can stand only in a string or a comment"
+        "\n1:6: fix: Replace `\xEF\xBC\x88` with `(`";
+    check_fix("print\xEF\xBC\x88""1)\n","syntax","Replace `\xEF\xBC\x88` with `(`","(",1,6,9,written);
+    check_fix("print\xEF\xBC\x88""1)\n","full","Replace `\xEF\xBC\x88` with `(`","(",1,6,9,written);
+    check_fix("const x = 1\nx = 2\nprint(x)\n","semantic","Declare `x` with `var`","var",1,1,6,
+        "Found 1 diagnostic(s).\n2:1: error: E0353: only a `var` can be assigned to"
+        "\n1:1: fix: Declare `x` with `var`");
+    XrJsonValue *r=analysis("print(nowhere)\n",15,"semantic"),*s=xjson_get_object(r,"structuredContent");CHECK(s);
+    CHECK(!xjson_get(xjson_array_get(xjson_get_array(s,"diagnostics"),0),"fix"));
+    xjson_free(r);
+}
 static void analyze_cases(void) {
     static const char good[] = "var x:i64 = 41\nprint(x + 1)\n";
     for (unsigned i=0; i<3; ++i) {
@@ -297,7 +321,7 @@ static void resource_cases(void) {
 }
 int main(void) {
     xr_test_suppress_dialogs();
-    request_control_cases();analyze_cases();definition_cases();owner_case();
+    request_control_cases();analyze_cases();fix_cases();definition_cases();owner_case();
     resource_cases();
     puts("MCP analyze/source definition: independent normal, refusal, NUL, ambiguity, lifetime and recovery PASS");
     return 0;

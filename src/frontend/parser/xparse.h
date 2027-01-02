@@ -37,6 +37,7 @@
 
 #include "../lexer/xlex.h"
 #include "xast.h"
+#include "xparse_fix.h"
 #include "../../toolchain/xcompiler_session.h"
 #include "../../base/xdefs.h"
 
@@ -62,10 +63,14 @@ struct XrArena;                          // Defined in base/xarena.h
 
 // Error callback for LSP integration: each lexer/parser diagnostic is
 // reported by invoking this on `user_data`. `end_line`/`end_column`
-// describe the affected range; `message` is owned by the parser and is
-// only valid for the duration of the call.
+// describe the affected range. `message` and `fix`, which is NULL for most
+// mistakes, are owned by the parser and only valid for the duration of the call.
 typedef void (*XrParseErrorCallback)(void *user_data, int line, int column, int end_line,
-                                     int end_column, const char *message);
+                                     int end_column, const char *message, const XrParseFix *fix);
+
+/* A consumer of messages that nobody reads. Without one the parser prints them. */
+XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column,
+    const char *message, const XrParseFix *fix);
 
 typedef struct XrParseDiagnostics {
     XrParseErrorCallback callback;
@@ -136,6 +141,7 @@ struct Parser {
     const char *unclosed;            // The first place where a block lacks its `}`
     int failed_line, failed_column;  // that error, while its statement is parsed
     const char *failed_at;           // the token that the parser could not take then
+    const char *told_at;             // the last text that is no token and was reported
     int error_count;  // Number of errors collected
     int panic_count;  // Number of times that the parser met an error, reported or not
     int max_errors;   // Max errors before stopping (0 = unlimited)
@@ -247,6 +253,8 @@ typedef struct XrParserStreamState {
 } XrParserStreamState;
 
 XR_FUNC XrParserStreamState xr_parser_stream_save(const Parser *parser);
+/* Takes everything back that was read since, but not what was said about it. */
+XR_FUNC bool xr_parser_return_to(Parser *parser, const Parser *checkpoint);
 XR_FUNC void xr_parser_stream_restore(Parser *parser, const XrParserStreamState *saved);
 
 /* ========== Public Entry Points ========== */

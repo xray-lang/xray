@@ -1,2 +1,3 @@
 --> 3:24 E0356
+fix 2:5 Declare `xs` with `var`
 a ref argument must be a `var`, or a field or element of one

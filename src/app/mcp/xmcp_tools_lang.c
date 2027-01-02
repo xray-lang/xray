@@ -37,6 +37,7 @@ typedef struct {
     int end_lines[XMCP_TOOLS_MAX_CHECK_ERRORS];
     int end_columns[XMCP_TOOLS_MAX_CHECK_ERRORS];
     char messages[XMCP_TOOLS_MAX_CHECK_ERRORS][512];
+    XrParseFix fixes[XMCP_TOOLS_MAX_CHECK_ERRORS]; /* without a title where there is none */
     int count;
 } ErrorCapture;
 
@@ -81,6 +82,18 @@ static XrJsonValue *make_diagnostic(int line, int column, int end_line, int end_
     return diag;
 }
 
+/* Writing the text in place of the range takes the mistake back. */
+static void diagnostic_fix(XrJsonValue *diagnostic, const char *title, const char *text, int line, int column,
+    int end_line, int end_column) {
+    XrJsonValue *fix = xjson_new_object();
+    XMCP_JSON_STRING(fix, "title", title);
+    XMCP_JSON_STRING(fix, "newText", text);
+    XMCP_JSON_INT(fix, "line", line);
+    XMCP_JSON_INT(fix, "column", column);
+    XMCP_JSON_INT(fix, "endLine", end_line);
+    XMCP_JSON_INT(fix, "endColumn", end_column);
+    xmcp_json_set(diagnostic, "fix", fix);
+}
 static XrJsonValue *make_parser_diagnostics(const ErrorCapture *cap, int *out_count,
                                             bool *out_truncated) {
     XR_DCHECK(cap != NULL, "make_parser_diagnostics: NULL capture");
@@ -90,9 +103,12 @@ static XrJsonValue *make_parser_diagnostics(const ErrorCapture *cap, int *out_co
     XrJsonValue *diagnostics = xjson_new_array();
     int emitted = 0;
     for (int i = 0; i < cap->count && emitted < XMCP_TOOLS_MAX_CHECK_ERRORS; i++, emitted++) {
-        xmcp_json_push(diagnostics, make_diagnostic(cap->lines[i], cap->columns[i],
-                                                      cap->end_lines[i], cap->end_columns[i],
-                                                      "error", 0, cap->messages[i], "parser"));
+        XrJsonValue *item = make_diagnostic(cap->lines[i], cap->columns[i], cap->end_lines[i], cap->end_columns[i],
+                                            "error", 0, cap->messages[i], "parser");
+        const XrParseFix *fix = &cap->fixes[i];
+        if (fix->title[0]) diagnostic_fix(item, fix->title, fix->text, fix->line, fix->column,
+                                          fix->line, fix->column + (int) strlen(fix->former));
+        xmcp_json_push(diagnostics, item);
     }
     *out_count = emitted;
     *out_truncated = cap->count >= XMCP_TOOLS_MAX_CHECK_ERRORS;
@@ -119,13 +135,41 @@ static XrJsonValue *make_format_result_content(const char *formatted, bool chang
 /* ---- Tool: xray_analyze ------------------------------------------------ */
 
 static void analysis_error_callback(void *data, int line, int column, int end_line,
-    int end_column, const char *message) {
+    int end_column, const char *message, const XrParseFix *fix) {
     ErrorCapture *capture = data;
     if (capture->count >= XMCP_TOOLS_MAX_CHECK_ERRORS) return;
     int i = capture->count++;
     capture->lines[i] = line; capture->columns[i] = column;
     capture->end_lines[i] = end_line; capture->end_columns[i] = end_column;
     snprintf(capture->messages[i], sizeof(capture->messages[i]), "%s", message);
+    if (fix) capture->fixes[i] = *fix;
+}
+
+typedef struct AnalysisText {
+    char text[8192];
+    size_t used;
+} AnalysisText;
+/* One line for each mistake, note and fix, for who reads only the text. */
+static bool analysis_line(AnalysisText *output, XrJsonValue *at, const char *kind, const char *message) {
+    if (!at || !message) return false;
+    const size_t room = sizeof(output->text) - output->used;
+    const int written = snprintf(output->text + output->used, room, "\n%d:%d: %s: %s", (int)xjson_get_int(at, "line"),
+        (int)xjson_get_int(at, "column"), kind, message);
+    if (written < 0 || (size_t)written >= room) {
+        output->text[output->used] = '\0';
+        return false;
+    }
+    output->used += (size_t)written;
+    return true;
+}
+static bool analysis_item(AnalysisText *output, XrJsonValue *item) {
+    XrJsonValue *related = item ? xjson_get_array(item, "related") : NULL, *fix = item ? xjson_get(item, "fix") : NULL;
+    if (!item || !analysis_line(output, item, "error", xjson_get_string(item, "message"))) return false;
+    for (int i = 0; related && i < xjson_array_len(related); ++i) {
+        XrJsonValue *note = xjson_array_get(related, i);
+        if (!note || !analysis_line(output, note, "note", xjson_get_string(note, "message"))) return false;
+    }
+    return !fix || analysis_line(output, fix, "fix", xjson_get_string(fix, "title"));
 }
 
 static XrJsonValue *analysis_result(const char *mode,bool ok,bool truncated,XrJsonValue *diagnostics,bool checked,XrXirStatus source_status) {
@@ -137,9 +181,11 @@ static XrJsonValue *analysis_result(const char *mode,bool ok,bool truncated,XrJs
     XMCP_JSON_INT(structured, "diagnosticCount", count);
     XMCP_JSON_BOOL(structured, "truncated", truncated);
     xmcp_json_set(structured, "diagnostics", diagnostics);
-    char text[128];
-    snprintf(text, sizeof(text), ok ? "OK: no diagnostics found." : "Found %d diagnostic(s).", count);
-    return xmcp_make_text_structured_result(text, structured, !ok);
+    AnalysisText output = {"OK: no diagnostics found.", 0};
+    if (!ok) output.used = (size_t)snprintf(output.text, sizeof(output.text), "Found %d diagnostic(s).", count);
+    for (int i = 0; !ok && i < count; ++i)
+        if (!analysis_item(&output, xjson_array_get(diagnostics, i))) break;
+    return xmcp_make_text_structured_result(output.text, structured, !ok);
 }
 
 static void analysis_failure(XrJsonValue *items, int line, int column, int status,
@@ -223,7 +269,10 @@ XR_FUNC XrJsonValue *xmcp_tool_xray_analyze(XmcpServer *server, const XmcpCallCo
                         xmcp_json_push(related,make_diagnostic(label.location.line,label.location.column,
                             label.location.end_line,label.location.end_column,"note",0,label.message,"source"));
                     }
-                    xmcp_json_set(item,"related",related);xmcp_json_push(items,item);
+                    xmcp_json_set(item,"related",related);
+                    if(root.fix)diagnostic_fix(item,root.fix->title,root.fix->text,root.fix->location.line,
+                        root.fix->location.column,root.fix->location.end_line,root.fix->location.end_column);
+                    xmcp_json_push(items,item);
                 }
                 truncated=!report.complete;
             } else analysis_failure(items,0,0,(int)status,"Source checking failed","source");
@@ -251,7 +300,7 @@ typedef struct FormatCapture {
     XrCompileState *state;
 } FormatCapture;
 static void format_error_callback(void *data, int line, int column, int end_line,
-                                   int end_column, const char *message) {
+                                   int end_column, const char *message, const XrParseFix *fix) {
     FormatCapture *format = data;
     ErrorCapture *capture = format->capture;
     if (capture->count >= XMCP_TOOLS_MAX_CHECK_ERRORS) return;
@@ -263,6 +312,7 @@ static void format_error_callback(void *data, int line, int column, int end_line
     capture->messages[i][copied]=0;
     capture->lines[i]=line; capture->columns[i]=column;
     capture->end_lines[i]=end_line; capture->end_columns[i]=end_column;
+    if(fix)capture->fixes[i]=*fix;
     ++capture->count;
 }
 

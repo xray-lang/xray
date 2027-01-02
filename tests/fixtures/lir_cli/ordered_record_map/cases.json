@@ -56,7 +56,7 @@
     }
   },
   "immutable-set": {
-    "source_error": ":4:5: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":4:5: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:3:5: fix: Declare `rows` with `var`"
   },
   "empty-constructor": {
     "stdout": "0\n0\n0\nz\nz\n雪山\n9007199254740993\n月\n",

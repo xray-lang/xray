@@ -42,6 +42,9 @@ INLINE_CODE = "/abs/path/010_invalid_index.xr:4:5: error: E0330: throwing call r
 HINTED = """error[E0363]: go closure cannot capture mutable variable 'counter'
 hint: bind a Channel handle as const
    --> /abs/path/010_invalid_index.xr:11:9"""
+FIXED = """/abs/path/010_invalid_index.xr:2:1: error: E0353: only a `var` can be changed
+/abs/path/010_invalid_index.xr:1:7: note: it is declared here
+/abs/path/010_invalid_index.xr:1:1: fix: Declare `x` with `var`"""
 MODULE = "Error: E0504: circular dependency: a.xr -> b.xr -> a.xr"
 
 failures: list[str] = []
@@ -106,10 +109,20 @@ expect(not rejects("--> ? E0504\ncircular dependency\n", MODULE),
 expect(rejects("--> 3:1 E0504\ncircular dependency\n", MODULE),
        "a locationless diagnostic must not satisfy a positioned assertion")
 
+# A fix is part of its diagnostic, and stands behind the notes of that one.
+expect(not rejects("--> 2:1 E0353\nfix 1:1 Declare `x` with `var`\nonly a `var`\n", FIXED), "the offered fix must match")
+expect(rejects("--> 2:1 E0353\nonly a `var`\n", FIXED), "a fix that the case does not name must fail")
+expect(rejects("--> 2:1 E0353\nfix 1:2 Declare `x` with `var`\nonly a `var`\n", FIXED), "a fix at another place must fail")
+expect(rejects(f"--> 5:13 E0352\nfix 1:1 Declare `x` with `var`\n{WORDING}\n"), "a fix that nobody offers must fail")
+elsewhere = FIXED.replace("010_invalid_index.xr:1:1: fix", "other.xr:1:1: fix")
+expect(rejects("--> 2:1 E0353\nfix 1:1 Declare `x` with `var`\n", elsewhere) and
+       not rejects("--> 2:1 E0353\nfix other.xr:1:1 Declare `x` with `var`\n", elsewhere), "a fix in another file must name that file")
+
 # Malformed expected files fail loudly rather than matching nothing.
 expect(raises("just some wording\n"), "text with no assertion must raise")
 expect(raises("--> nonsense E0352\n"), "a malformed position must raise")
 expect(raises("--> 5:13 NOTACODE\n"), "a malformed code must raise")
+expect(raises("--> 5:13 E0352\nfix 1:1 Once\nfix 1:1 Twice\n"), "a second fix must raise")
 expect(raises("--> 5:13 E0352\nmisplaced 5:13\n"),
        "a `misplaced` repeating the asserted position must raise")
 expect(raises("# only a comment\n"), "an assertion-free file must raise")

@@ -1,2 +1,3 @@
 --> 2:5 E0336
+fix 2:5 Remove `try!`
 this expression cannot throw; remove the `try`

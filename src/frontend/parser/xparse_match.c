@@ -663,8 +663,10 @@ AstNode *xr_parse_match_expr(Parser *parser) {
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         } else if (!xr_parser_check(parser, TK_RBRACE)) {
-            xr_parser_error_coded_note(parser, &parser->current, 0,
-                "expected ',' between match arms", "insert `,` after the preceding match arm");
+            const Token *last = &parser->previous;
+            const XrParseFix fix = {.title = "Add `,` after this arm", .text = ",",
+                .line = last->line, .column = last->column + last->length};
+            xr_parser_error_coded(parser, &parser->current, 0, "expected ',' between match arms", &fix);
             return NULL;
         }
     }

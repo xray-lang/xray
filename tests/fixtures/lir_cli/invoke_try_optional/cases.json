@@ -17,7 +17,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "redundant": {
-    "source_error": ":5:8: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":5:8: error: E0336: this expression cannot throw; remove the `try`\n{source}:5:8: fix: Remove `try?`"
   },
   "unparenthesized": {
     "source_error": ":7:29: error: parenthesize try? before combining it with ??"
