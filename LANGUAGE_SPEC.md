@@ -5795,7 +5795,7 @@ fn describe(event: NetEvent) -> string {
 ```
 <!-- /xr-source -->
 
-> Both simple enums (no payload) and ADT enums **require** exhaustiveness; an unguarded `_` catch-all covers every remaining value; guarded arms do not count as unconditional coverage. `bool`, unions and tuples of closed types must be covered as well; open types such as `i64` and `string` need not be (see §6.10).
+> Both simple enums (no payload) and ADT enums **require** exhaustiveness; an unguarded `_` catch-all covers every remaining value; guarded arms do not count as unconditional coverage. `bool`, unions and tuples of these types must be covered as well; open types such as `i64` and `string` need not be (see §6.10).
 
 ### 6.4 Type Patterns `is T`
 
@@ -5912,17 +5912,18 @@ The values of a **closed type** can all be listed. The closed types are:
 
 - enums, including ADT enums with payloads;
 - `bool`;
+- unions, whatever their members are, because `is T` covers a whole member;
 - tuples whose elements are all closed types, also nested, such as `((Req, bool), Code)`.
 
-Integers, floats, `rune`, `string`, arrays, structs, classes, nullable types, type parameters and unions are not closed types, and neither is a tuple that contains one of them.
+Integers, floats, `rune`, `string`, arrays, structs, classes, nullable types and type parameters are not closed types, and neither is a tuple that contains one of them.
 
-When the scrutinee is a closed type or a union, every possible value needs an arm without a guard, or compilation fails with `E0371`:
+When the scrutinee is a closed type, every possible value needs an arm without a guard, or compilation fails with `E0371`:
 
 - an unguarded `_` or a name covers every value at its position, and a guarded arm covers none;
 - a literal, a range or another refutable pattern in a payload covers only the values that it matches;
-- a match over a union needs an `is T` arm for each member, or a `_`.
+- a union needs an `is T` arm for each member, or a `_`, also inside a tuple.
 
-`E0371` points at the `match` keyword and lists up to three missing values in declaration order, followed by ` and more` when there are others. A variant without any arm is written `Enum.Variant`, and a payload that is covered in part shows the fields that are still open, such as `Ev.Fail { retry: false }`. A `bool` is written `true` or `false`, a tuple `(a, b)`, a union member `is T`, and a position that takes any value `_`.
+`E0371` points at the `match` keyword and lists up to three missing values in declaration order, with the members of a union in canonical order, followed by ` and more` when there are others. A variant without any arm is written `Enum.Variant`, and a payload that is covered in part shows the fields that are still open, such as `Ev.Fail { retry: false }`. A `bool` is written `true` or `false`, a tuple `(a, b)`, a union member `is T`, and a position that takes any value `_`.
 
 <!-- xr-source:example 007-6-patterns-example-011 -->
 ```xray @check
@@ -5956,6 +5957,22 @@ fn message(req: Req, code: Code) -> string {
         (Req.A, Code.NotFound) => "A: not found",
         (Req.B, _) => "B: failed",
         (Req.C, Code.NotFound) => "C: not found",
+    }
+}
+```
+<!-- /xr-source -->
+
+A union inside a tuple is checked by its members too:
+
+<!-- xr-source:example 007-6-patterns-example-013 -->
+```xray @check
+type Value = i64 | string
+
+fn show(value: Value, quoted: bool) -> string {
+    return match ((value, quoted)) {
+        (is i64 n, _) => "${n}",
+        (is string text, true) => "'${text}'",
+        (is string text, false) => text,
     }
 }
 ```

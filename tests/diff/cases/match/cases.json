@@ -48,6 +48,6 @@
     }
   },
   "closed_family_tuple_coverage": {
-    "stdout": "A bad request\nA unauthorized\nA not found\nB failed\nB failed\nB failed\nC failed\nC failed\nC not found\non\ntt\nA on\nA on\nA on\nrest bad\nB rest\nB rest\nrest bad\nC true\nC true\ntf\nA on\nA on\nA on\nrest bad\nB rest\nB rest\nrest bad\nC true\nC true\nok\nretry server\nretry 404\noff\nft\nA off other\nA off other\nA off missing\nrest bad\nB rest\nB rest\nrest bad\nC false\nC false\nff\nA off other\nA off other\nA off missing\nrest bad\nB rest\nB rest\nrest bad\nC false\nC false\nok\ngive up 500\ngive up 404\n"
+    "stdout": "A bad request\nA unauthorized\nA not found\nB failed\nB failed\nB failed\nC failed\nC failed\nC not found\non\ntt\nA on\nA on\nA on\nrest bad\nB rest\nB rest\nrest bad\nC true\nC true\ntf\nA on\nA on\nA on\nrest bad\nB rest\nB rest\nrest bad\nC true\nC true\nok\nretry server\nretry 404\noff\nft\nA off other\nA off other\nA off missing\nrest bad\nB rest\nB rest\nrest bad\nC false\nC false\nff\nA off other\nA off other\nA off missing\nrest bad\nB rest\nB rest\nrest bad\nC false\nC false\nok\ngive up 500\ngive up 404\nnumber 7\nnumber 7\nsum 14\nnumber, text\nAnn second\nseven!\nseven\ntext, number\nsevenseven\nAnn second\nAnn\nAnn\nAnn first\nAnn first\ntwo users\n"
   }
 }

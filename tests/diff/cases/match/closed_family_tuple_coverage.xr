@@ -54,6 +54,30 @@ fn plan(e: Ev, retry: bool) -> string {
     }
 }
 
+struct User { name: string }
+type Value = i64 | string | User
+
+fn member(value: Value, loud: bool) -> string {
+    return match ((value, loud)) {
+        (is i64 n, _)           => "number ${n}",
+        (is string text, true)  => "${text}!",
+        (is string text, false) => text,
+        (is User user, _)       => user.name,
+    }
+}
+
+fn members(a: Value, b: Value) -> string {
+    return match ((a, b)) {
+        (is i64 x, is i64 y)       => "sum ${x + y}",
+        (is string x, is string y) => x + y,
+        (is User, is User)         => "two users",
+        (is User user, _)          => "${user.name} first",
+        (_, is User user)          => "${user.name} second",
+        (is i64, is string)        => "number, text",
+        (is string, is i64)        => "text, number",
+    }
+}
+
 const reqs = [Req.A, Req.B, Req.C]
 const codes = [Code.BadRequest, Code.Unauthorized, Code.NotFound]
 for (r in reqs) {
@@ -75,4 +99,12 @@ for (a in bools) {
     print(plan(Ev.Ok, a))
     print(plan(Ev.Fail { code: 500 }, a))
     print(plan(Ev.Fail { code: 404 }, a))
+}
+const values: Array<Value> = [7, "seven", User{ name: "Ann" }]
+for (a in values) {
+    print(member(a, true))
+    print(member(a, false))
+    for (b in values) {
+        print(members(a, b))
+    }
 }

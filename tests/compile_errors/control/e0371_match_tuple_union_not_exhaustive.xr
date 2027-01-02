@@ -1,0 +1,32 @@
+// A union inside a tuple needs all its members, as it does on its own.
+struct User { name: string }
+type Value = i64 | string
+
+fn pair(value: Value, known: bool) -> string {
+    return match ((value, known)) {
+        (is i64, _) => "number",
+        (is string, true) => "text",
+    }
+}
+
+fn whole_member(known: bool, value: User | i64 | string) -> string {
+    return match ((known, value)) {
+        (_, is i64 n) => "number ${n}",
+        (true, _) => "known",
+        (false, is string) => "text",
+    }
+}
+
+fn nested(item: ((Value, bool), Value)) -> i64 {
+    return match (item) {
+        ((is i64 n, true), _) => n,
+    }
+}
+
+fn complete(value: Value, known: bool) -> i64 {
+    return match ((value, known)) {
+        (is i64 n, _) => n,
+        (_, true) => 1,
+        (is string, false) => 0,
+    }
+}
