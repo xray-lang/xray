@@ -12,9 +12,9 @@
 
 /* A mistake has one only when a single change is certain to be the right one. */
 typedef struct XrParseFix {
-    char title[64]; /* what the change does */
-    char former[8]; /* what stands at the place now, empty for an insertion */
-    char text[8];   /* what stands there afterwards */
+    char title[96];  /* what the change does */
+    char former[32]; /* what stands at the place now, empty for an insertion */
+    char text[32];   /* what stands there afterwards */
     int line, column;
 } XrParseFix;
 

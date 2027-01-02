@@ -293,3 +293,42 @@ static XrXirSourceFix source_fix_find(const SourceContext *ctx, const SourceNode
             return source_fix_rules[i].find(ctx, node);
     return (XrXirSourceFix){0};
 }
+
+/* ---- Names that are spelled wrong ---- */
+
+/* Whether MESSAGE ends with the name, which can be a part of `module.name`. */
+static bool source_is_said(const char *message, const char *name) {
+    const size_t length = strlen(name);
+    const char *said = strrchr(message, '`');
+    while (said && said > message && said[-1] != '`') --said;
+    for (; said && *said; ++said) {
+        if (!strncmp(said, name, length) && (said[length] == '`' || said[length] == '.')) return true;
+        said = strpbrk(said, ".`");
+        if (!said) break;
+    }
+    return false;
+}
+
+/* A mistake says which name is not known, and the program tree has the place of
+ * the name and the one that is meant. */
+static void source_fix_spelling(SourceContext *ctx) {
+    XrXirSourceDiagnostic *said = &ctx->diagnostic;
+    const XrHirTreeView *view = ctx->tree ? &ctx->tree->view : NULL;
+    const XrHirSpelling *found = NULL;
+    SourceLine line = {0};
+    if (!view || said->fix.title[0]) return;
+    for (uint32_t i = 0; i < view->spelling_count; ++i) {
+        const XrHirSpelling *row = &view->spellings[i];
+        if (row->module == said->module && (int)row->line == said->line && (int)row->column >= said->column &&
+            (!found || row->column < found->column) && source_is_said(said->message, source_tree_text(ctx, row->name)))
+            found = row;
+    }
+    if (!found || !source_line(ctx, found->module, (int)found->line, &line)) return;
+    const char *name = source_tree_text(ctx, found->name), *meant = source_tree_text(ctx, found->meant);
+    XrXirSourceFix fix = {.module = found->module, .line = (int)found->line, .column = (int)found->column};
+    const int titled = snprintf(fix.title, sizeof(fix.title), "Change `%s` to `%s`", name, meant);
+    const int written = snprintf(fix.text, sizeof(fix.text), "%s", meant);
+    if (titled < 0 || (size_t)titled >= sizeof(fix.title) || written < 0 || (size_t)written >= sizeof(fix.text)) return;
+    snprintf(fix.former, sizeof(fix.former), "%s", name);
+    said->fix = fix;
+}

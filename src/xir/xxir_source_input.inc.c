@@ -298,6 +298,7 @@ done:
     XrFrontendReport *report=ctx.report?ctx.report:xr_hir_items_take_report(ctx.items);ctx.report=NULL;
     if(!report && failure && ctx.diagnostic.status!=XR_XIR_OK) {
         const bool known=ctx.graph&&ctx.diagnostic.module<(uint32_t)ctx.graph->spec_count;
+        source_fix_spelling(&ctx);
         XrXirFailureText at=source_text_of(&ctx,ctx.diagnostic.module);
         const XrXirFailureText fixed=source_text_of(&ctx,ctx.diagnostic.fix.module);
         if(failure->path)at.path=failure->path;

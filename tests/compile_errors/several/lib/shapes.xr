@@ -1,0 +1,6 @@
+export class Shape {
+    sides: i64 = 4
+    area(scale: i64) -> i64 { return this.sides * scale }
+    static square() -> Shape { return Shape() }
+}
+export const counter = 1

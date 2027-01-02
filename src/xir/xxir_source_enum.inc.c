@@ -159,7 +159,7 @@ static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnum
     for(uint32_t i=0;i<(uint32_t)count;++i) {
         size_t length=source_text_size(ctx,provided->names[i]);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
         uint32_t at=0;status=xr_xir_typed_body_nominal_select(ctx->typed_body,plan,(XrXirLiteral){provided->names[i],(uint32_t)length},ctx->request,&at,&reason);
-        if(!source_hir_nominal_status(ctx,node,status,reason))return false;
+        if(!source_hir_nominal_named(ctx,node,provided->spans[i],provided->names[i],status,reason))return false;
         XrXirTypedNominalField field={0};if(!source_hir_nominal_field(ctx,node,shape,begin+at,&field))return false;
         SourceValue received;
         if(!source_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false},&received))return false;

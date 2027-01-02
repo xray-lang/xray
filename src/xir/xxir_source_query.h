@@ -23,7 +23,7 @@ typedef enum XrXirSourceDiagnosticOrigin {
 typedef struct XrXirSourceFix {
     char title[256];    /* What it does; empty when there is none */
     char text[128];     /* What stands at the place afterwards */
-    char former[24];    /* What stands there now; empty for an insertion */
+    char former[72];    /* What stands there now; empty for an insertion */
     uint32_t module;
     int line, column;
 } XrXirSourceFix;

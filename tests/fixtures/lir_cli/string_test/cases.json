@@ -6,7 +6,7 @@
     "stdout": "parts\nseparator\na||β\u0000中\nparts\nseparator\na||β\u0000中\naβ中\n\nalone\nx:y\nnew\n"
   },
   "join_bad_label": {
-    "source_error": ":1:18: error: E0327: unknown named argument"
+    "source_error": ":1:18: error: E0327: unknown named argument: `between`"
   },
   "join_bad_separator": {
     "source_error": ":1:18: error: E0352: this value has another type than this place needs: `i64` instead of `string`"

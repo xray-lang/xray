@@ -113,6 +113,7 @@ static void visit_pattern(HirTyper *t, XrHirId node, XrHirTypeId type) {
         XrHirDefId owner = xr_hir_pool_definition(t->tree, type);
         HirBinder binder = declaration_binder(t, owner, type);
         offer_members(t, child_of(t, node, 0), 0);
+        spell_member(t, child_of(t, node, 0), 0);
         for (uint32_t i = 1; i < row.count; ++i) {
             XrHirDefId field = row.data ? HIR_ROWS(MEMBERS, XrHirMemberName)[row.data - 1 + i - 1].target : 0;
             visit_pattern(t, child_of(t, node, i), owner && field ?

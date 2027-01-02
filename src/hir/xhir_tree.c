@@ -34,6 +34,7 @@ static const uint32_t row_sizes[XR_HIR_TABLE_COUNT] = {
     [XR_HIR_TABLE_SYNTAX_NODES] = sizeof(XrHirId),
     [XR_HIR_TABLE_UNRESOLVED] = sizeof(XrHirUnresolved),
     [XR_HIR_TABLE_OFFERS] = sizeof(XrHirOffer),
+    [XR_HIR_TABLE_SPELLINGS] = sizeof(XrHirSpelling),
     [XR_HIR_TABLE_POOL] = sizeof(XrXirTypeNode),
     [XR_HIR_TABLE_NOMINALS] = sizeof(XrXirNominalDeclaration),
     [XR_HIR_TABLE_NOMINAL_DEFINITIONS] = sizeof(XrHirDefId)
@@ -194,11 +195,61 @@ XR_FUNC XrHirDefId xr_hir_tree_find(const XrHirTree *tree, XrHirDefId owner, con
     return xr_hir_tree_name_find(tree, owner, tree->text_index[text_slot(tree, name, length)]);
 }
 
+static XrXirLiteral tree_text(const XrHirTree *tree, XrHirTextId name) {
+    const XrHirText *text = (const XrHirText *)tree->tables[XR_HIR_TABLE_TEXTS].rows + name - 1;
+    return (XrXirLiteral){(const char *)tree->tables[XR_HIR_TABLE_BYTES].rows + text->offset, text->length};
+}
+
+/* Each unknown name is compared with all that are known. Mistakes of spelling
+ * are few, so the time for them is bounded where a text has thousands of
+ * unknown names. */
+enum { HIR_SPELLING_LIMIT = 256 };
+
+XR_FUNC bool xr_hir_tree_spell(XrHirTree *tree, XrHirTextId name) {
+    if (!xr_hir_tree_healthy(tree) || !name || tree->input.describe ||
+        tree->spelled_names == HIR_SPELLING_LIMIT || tree_text(tree, name).length < 3)
+        return false; /* two characters say too little */
+    ++tree->spelled_names;
+    tree->misspelled = name;
+    tree->spelling = (XrSpelling){0};
+    return true;
+}
+
+XR_FUNC void xr_hir_tree_spelled(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column) {
+    /* A name that exists is not misspelled: something else is wrong with it. */
+    const XrHirTextId meant = tree->spelling.nearest != tree->misspelled ? xr_spelling_meant(&tree->spelling) : 0;
+    const XrHirSpelling made = {tree->misspelled, meant, module, line, column};
+    const XrHirTable *table = &tree->tables[XR_HIR_TABLE_SPELLINGS];
+    const XrHirSpelling *rows = table->rows;
+    tree->misspelled = 0;
+    /* An expression can be read more than once. */
+    for (uint32_t i = 0; i < table->count; ++i)
+        if (rows[i].module == module && rows[i].line == line && rows[i].column == column)
+            return;
+    XrHirSpelling *row = made.meant ? xr_hir_tree_append(tree, XR_HIR_TABLE_SPELLINGS, 1) : NULL;
+    if (row)
+        *row = made;
+}
+
+XR_FUNC bool xr_hir_tree_is_like(XrHirTree *tree, const char *name) {
+    if (!tree->misspelled)
+        return true;
+    const XrXirLiteral asked = tree_text(tree, tree->misspelled);
+    XrSpelling alone = {0};
+    xr_spelling_try(&alone, asked.bytes, asked.length, name, strlen(name), 1);
+    return alone.nearest != 0;
+}
+
 XR_FUNC void xr_hir_tree_offer(XrHirTree *tree, XrHirOffer offer) {
     const XrHirTable *table = &tree->tables[XR_HIR_TABLE_OFFERS];
     const XrHirOffer *rows = table->rows;
     if (!offer.name || offer.name == tree->wanted)
         return;
+    if (tree->misspelled) {
+        const XrXirLiteral asked = tree_text(tree, tree->misspelled), name = tree_text(tree, offer.name);
+        xr_spelling_try(&tree->spelling, asked.bytes, asked.length, name.bytes, name.length, offer.name);
+        return;
+    }
     for (uint32_t i = 0; i < table->count; ++i)
         if (rows[i].name == offer.name)
             return;

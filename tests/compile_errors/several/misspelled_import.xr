@@ -1,0 +1,4 @@
+// The import has the mistake, so no right use of the name gets a suggestion.
+import { Shaep } from "./lib/shapes"
+fn first(shape: Shape) -> i64 { return shape.area(1) }
+fn second() -> Shape { return Shape() }

@@ -20,7 +20,7 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
             uint32_t field=0;const char *reason=NULL;
             XrXirStatus status=xr_xir_typed_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){names[c],(uint32_t)length},
                 ctx->request,&field,&reason);
-            if(!source_hir_nominal_status(ctx,expression,status,reason))return false;
+            if(!source_hir_nominal_named(ctx,expression,literal->field_name_spans[c],names[c],status,reason))return false;
             XrXirTypedNominalField expected={0};
             if(!source_hir_nominal_field(ctx,expression,shape,field,&expected) ||
                 !source_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false},&value))return false;

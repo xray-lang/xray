@@ -49,6 +49,7 @@ static XrXirFailureText source_text_of(const SourceContext *ctx, uint32_t module
 }
 /* A failure that has its own report is richer than the bare fact. */
 static bool source_mistake_record(SourceContext *ctx, SourceMistakes *mistakes, XrXirSourceFailure *single) {
+    source_fix_spelling(ctx);
     const XrXirSourceDiagnostic fact = ctx->diagnostic;
     const XrXirFailureText at = source_text_of(ctx, fact.module), fixed = source_text_of(ctx, fact.fix.module);
     XrCompileResources *resources = ctx->compile.resources;

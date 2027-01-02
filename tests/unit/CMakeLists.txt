@@ -317,6 +317,7 @@ add_xray_unit_test(test_hash_core base/test_hash_core.c)
 # This allocation-free header has no compiler, stdlib or runtime owner.
 xray_c_test(test_value_format_core base/test_value_format_core.c)
 add_xray_unit_test(test_char_class base/test_char_class.c)
+add_xray_unit_test(test_spelling base/test_spelling.c)
 add_xray_unit_test(test_xmalloc base/test_xmalloc.c)
 
 # coro/ — MPSC queue, work-stealing queue

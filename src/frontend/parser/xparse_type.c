@@ -337,6 +337,23 @@ static XrTypeRef *parse_nullable_suffixes(Parser *parser, XrTypeRef *base) {
     return base;
 }
 
+/* One type without `|` around it. Composite and named references are fresh
+ * allocations. Primitive singletons must never inherit one particular use
+ * site's position. */
+static XrTypeRef *parse_type_member(Parser *parser) {
+    const Token start = parser->current;
+    XrTypeRef *type = parse_type_annotation_base(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (type && !type->line && type->kind >= XR_TREF_NAMED)
+        xr_tref_set_source_position(type, start.line, start.column);
+    /* Only the type parser interprets ?? as two Optional suffixes. */
+    type = parse_nullable_suffixes(parser, type);
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (type && !type->line && type->kind >= XR_TREF_NAMED)
+        xr_tref_set_source_position(type, start.line, start.column);
+    return type;
+}
+
 /* ---- Top-level: base + optional '?' + optional '|' union ---- */
 
 // Inner implementation; public xr_parse_type_annotation wraps this with the
@@ -346,18 +363,8 @@ static XrTypeRef *parse_type_annotation_inner(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_type_annotation: NULL parser");
     Token annotation_start = parser->current;
-    XrTypeRef *base = parse_type_annotation_base(parser);
+    XrTypeRef *base = parse_type_member(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-    /* Composite and named references are fresh allocations. Primitive
-     * singletons must never inherit one particular use site's position. */
-    if (base && !base->line && base->kind >= XR_TREF_NAMED)
-        xr_tref_set_source_position(base, annotation_start.line, annotation_start.column);
-
-    /* Only the type parser interprets ?? as two Optional suffixes. */
-    base=parse_nullable_suffixes(parser,base);
-    if (!xr_parser_healthy(parser)) return NULL;
-    if (base && !base->line && base->kind >= XR_TREF_NAMED)
-        xr_tref_set_source_position(base, annotation_start.line, annotation_start.column);
 
     /* Union type: T | U | ... */
     if (xr_parser_check(parser, TK_PIPE)) {
@@ -366,9 +373,7 @@ static XrTypeRef *parse_type_annotation_inner(Parser *parser) {
         if (!xr_parser_healthy(parser) || !members) return NULL;
         members[0] = base;
         while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_PIPE)) {
-            XrTypeRef *next = parse_type_annotation_base(parser);
-            if (!xr_parser_healthy(parser)) return NULL;
-            next = parse_nullable_suffixes(parser, next);
+            XrTypeRef *next = parse_type_member(parser);
             if (!xr_parser_healthy(parser)) return NULL;
             if (count == capacity) {
                 int grown = xr_parser_grow_capacity(parser, capacity);

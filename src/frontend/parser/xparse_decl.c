@@ -373,6 +373,15 @@ static const char *attribute_spelling(AttributeKind kind) {
     return info ? info->spelling : kind == ATTR_NATIVE ? "native" : kind == ATTR_BY_TYPE ? "by_type" : "unknown";
 }
 
+static void unknown_attribute(Parser *parser, Token *name) {
+    char message[96] = "unknown attribute name";
+    const XrPublicAttributeInfo *meant = xr_public_attribute_meant(name->start, (size_t) name->length);
+    XrParseFix fix = meant ? xr_parser_fix_token(name, meant->spelling) : (XrParseFix) {0};
+    if (fix.title[0]) snprintf(fix.title, sizeof(fix.title), "Change `%s` to `%s`", fix.former, fix.text);
+    if (name->length < 64) snprintf(message, sizeof(message), "unknown attribute name: `%.*s`", name->length, name->start);
+    xr_parser_error_coded(parser, name, 0, message, &fix);
+}
+
 // Parse a single declaration attribute.
 XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -413,11 +422,8 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
         xr_public_attribute_by_name(name_token.start, (size_t) name_token.length);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!info) {
-        do {
-            xr_parser_error(parser, "unknown attribute name");
-            parser->failed_at = name_token.start;
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
+        unknown_attribute(parser, &name_token);
+        parser->failed_at = name_token.start;
         return NULL;
     }
     attr->kind = info->kind;

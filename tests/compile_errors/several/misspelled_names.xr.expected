@@ -1,0 +1,122 @@
+--> 3:10 E0503
+fix 3:10 Change `countre` to `counter`
+the module exports nothing with the name `countre`
+
+--> 11:5 E0351
+fix 11:5 Change `pritn` to `print`
+there is no value with this name here: `pritn`
+
+--> 12:12 E0351
+fix 12:12 Change `totla` to `total`
+there is no value with this name here: `totla`
+
+--> 14:13 E0351
+fix 14:13 Change `Szie` to `Size`
+there is no type with this name here: `Szie`
+
+--> 15:13 E0351
+fix 15:13 Change `strnig` to `string`
+there is no type with this name here: `strnig`
+
+--> 16:14 E0503
+fix 16:21 Change `Shpae` to `Shape`
+the module exports nothing with the name `Shpae`
+
+--> 17:13 E0351
+fix 17:13 Change `shaeps` to `shapes`
+there is no type with this name here: `shaeps.Shape`
+
+--> 18:20 E0351
+fix 18:20 Change `strng` to `string`
+there is no type with this name here: `strng`
+
+--> 19:20 E0351
+fix 19:20 Change `Szie` to `Size`
+there is no type with this name here: `Szie`
+
+--> 20:37 E0351
+fix 20:37 Change `Copyabel` to `Copyable`
+there is no interface with this name here: `Copyabel`
+
+--> 21:21 E0351
+fix 21:21 Change `Colro` to `Color`
+there is no type with this name here: `Colro`
+
+--> 22:35 E0503
+fix 22:35 Change `sqtr` to `sqrt`
+the module exports nothing with the name `sqtr`
+
+--> 24:16 E0380
+fix 24:16 Change `widht` to `width`
+there is no field with this name: `widht`
+
+--> 25:11 E0380
+fix 25:11 Change `psuh` to `push`
+an Array has no such member: `psuh`
+
+--> 26:16 E0380
+a string has no such member: `toUpprCase`
+
+--> 27:16 E0380
+fix 27:16 Change `toUper` to `toUpper`
+a string has no such member: `toUper`
+
+--> 30:27 E0380
+fix 30:27 Change `heigth` to `height`
+there is no field with this name: `heigth`
+
+--> 31:17 E0380
+fix 31:17 Change `Geen` to `Green`
+the enum has no such variant or static method: `Geen`
+
+--> 32:22 E0380
+fix 32:22 Change `levle` to `level`
+the variant has no such field: `levle`
+
+--> 33:24 E0380
+fix 33:24 Change `sqaure` to `square`
+only a static method can be called on a type: `sqaure`
+
+--> 34:18 E0503
+fix 34:18 Change `counetr` to `counter`
+the module exports nothing with the name `counetr`
+
+--> 37:16 E0380
+fix 37:16 Change `prase` to `parse`
+JSON has no such member: `prase`
+
+--> 38:23 E0380
+fix 38:23 Change `kindOff` to `kindOf`
+JSON has no such member that can be used as a value: `kindOff`
+
+--> 41:21 E0327
+fix 41:21 Change `offest` to `offset`
+unknown named argument: `offest`
+
+--> 42:18 E0327
+fix 42:18 Change `facotr` to `factor`
+unknown named argument: `facotr`
+
+--> 47:15 E0380
+fix 47:15 Change `Gren` to `Green`
+the enum has no such variant: `Gren`
+
+--> 53:21 E0380
+fix 53:21 Change `levl` to `level`
+the variant has no such field: `levl`
+
+--> 57:59 E0351
+fix 57:59 Change `Colr` to `Color`
+there is no type with this name here: `Colr`
+
+--> 58:30 E0351
+fix 58:30 Change `Colro` to `Color`
+there is no type with this name here: `Colro`
+
+--> 59:22 E0503
+fix 59:29 Change `Shap` to `Shape`
+the module exports nothing with the name `Shap`
+
+--> 62:14 E0380
+fix 62:19 Change `hiden` to `hidden`
+there is no field with this name: `hiden`

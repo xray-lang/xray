@@ -1,0 +1,9 @@
+--> 2:10 E0503
+fix 2:10 Change `Shaep` to `Shape`
+the module exports nothing with the name `Shaep`
+
+--> 3:17 E0351
+there is no type with this name here: `Shape`
+
+--> 4:16 E0351
+there is no type with this name here: `Shape`

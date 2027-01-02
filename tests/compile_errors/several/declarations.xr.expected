@@ -5,6 +5,7 @@ there is no type with this name here
 there is no type with this name here
 
 --> 11:16 E0351
+fix 11:16 Change `strng` to `string`
 there is no type with this name here
 
 --> 12:9 E0324

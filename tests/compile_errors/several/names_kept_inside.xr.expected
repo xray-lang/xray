@@ -1,4 +1,4 @@
---> 6:7 E0503
+--> 6:21 E0503
 fix kept_inside.xr:2:1 Export `Hidden`
 the module exports nothing with the name `Hidden`
 

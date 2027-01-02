@@ -768,10 +768,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_select(XrXirTypedBody *body,XrXirT
             !xr_xir_field_visible(body->types->nominals,info.declaration,row.begin+f,
                 ((HirBodyScope *)body->scopes.items)[row.input.scope.index].nominal_owner))
             return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0377: field access is not permitted");
-        if(row.present[f])return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field, or it is given twice":"this field is given twice");
+        if(row.present[f])return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"this field is given twice");
         row.present[f]=1;((HirBodyNominalPlan *)body->nominal_plans.items)[plan.index].selected=f;*out=f;return XR_XIR_OK;
     }
-    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field, or it is given twice":"E0380: there is no field with this name");
+    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field":"E0380: there is no field with this name");
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_nominal_supply(XrXirTypedBody *body,XrXirTypedNominalPlan plan,const XrXirTypedNominalPool *pool,
     uint32_t field,XrXirTypedNominalValue value,const char **reason) {

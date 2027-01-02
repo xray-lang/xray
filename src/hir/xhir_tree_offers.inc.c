@@ -17,7 +17,8 @@ static void offer_one(HirBuilder *b, XrHirTextId name, XrHirDefId definition, bo
     const bool holds = kind == XR_HIR_DEF_MODULE || kind == XR_HIR_DEF_BUILTIN_NAMESPACE || kind == XR_HIR_DEF_IMPORT;
     const bool fits = type ? names_type(kind) || holds :
         kind != XR_HIR_DEF_TYPE_PARAMETER && kind != XR_HIR_DEF_INTERFACE && kind != XR_HIR_DEF_RECEIVER;
-    if (definition && fits)
+    /* An import that finds nothing has a misspelled name itself. */
+    if (definition && fits && !(b->tree->misspelled && kind == XR_HIR_DEF_IMPORT))
         xr_hir_tree_offer(b->tree, (XrHirOffer){.name = name, .definition = definition, .place = (uint8_t)place});
 }
 
@@ -53,6 +54,8 @@ static bool is_absent(HirBuilder *b, const char *name, XrHirDefId found) {
 }
 
 static void offer_ambient(HirBuilder *b, const char *name, bool type) {
+    if (!xr_hir_tree_is_like(b->tree, name))
+        return;
     const XrHirTextId text = text_of(b, name);
     const XrHirDefId found = is_reserved(name) ? 0 : find_ambient(b, text, type);
     if (!is_absent(b, name, found))
@@ -97,6 +100,8 @@ static void offer_exports(HirBuilder *b, XrHirDefId module, bool type) {
 /* The types of a namespace of the language. Its functions are known later. */
 static void offer_space(HirBuilder *b, XrHirDefId space) {
     for (size_t i = 0; i < AMBIENT_COUNT(ambient_names) && healthy(b); ++i) {
+        if (!xr_hir_tree_is_like(b->tree, ambient_names[i].name))
+            continue;
         const XrHirTextId name = text_of(b, ambient_names[i].name);
         if (ambient_names[i].owner && text_of(b, ambient_names[i].owner) == def_at(b, space)->name)
             offer_one(b, name, find_in_space(b, space, name), true, XR_HIR_OFFER_MEMBER);
@@ -114,4 +119,19 @@ static void offer_fields(HirBuilder *b, XrHirDefId owner, uint32_t first, int co
         if (missing)
             offer_one(b, row->name, at, false, XR_HIR_OFFER_MEMBER);
     }
+}
+
+/* Looks for the name that an unknown one stands for: in OWNER when that is
+ * written before it, and else in the scope. */
+static void spell(HirBuilder *b, XrHirDefId owner, XrHirTextId name, bool type, XrHirSpan at) {
+    const uint32_t kind = def_at(b, owner)->kind;
+    if ((owner && kind != XR_HIR_DEF_MODULE && kind != XR_HIR_DEF_BUILTIN_NAMESPACE) || !xr_hir_tree_spell(b->tree, name))
+        return;
+    if (!owner)
+        offer_names(b, type);
+    else if (kind == XR_HIR_DEF_MODULE)
+        offer_exports(b, owner, type);
+    else
+        offer_space(b, owner);
+    xr_hir_tree_spelled(b->tree, b->module, at.line, at.column);
 }

@@ -18,6 +18,7 @@
 #include "../toolchain/xcompiler_arena_backing.h"
 #include "../os/os_file_read.h"
 #include "../base/xchecks.h"
+#include "../base/xspelling.h"
 #include <limits.h>
 #define GRAPH_INITIAL_CAP 16
 #define GRAPH_EMBEDDED_STDLIB_PREFIX "<embedded stdlib>/"
@@ -303,6 +304,23 @@ static const char *graph_import_words(XrModuleStatus status, const char *specifi
     return package ? "package '%.140s' has no valid entry in the lock file, or its files differ from that entry" :
         "E0502: module '%.140s' cannot be imported from here";
 }
+/* `import name` with a name that is spelled almost like a module of the library. */
+static void graph_import_spelling(const AstNode *statement, XrParseFix *output) {
+    const XrNameSpan at = statement->type == AST_IMPORT_STMT ? statement->as.import_stmt.module_name_span : (XrNameSpan){0};
+    const char *written = at.line ? statement->as.import_stmt.module_name : NULL, *name;
+    XrSpelling spelling = {0};
+    if (!written || strlen(written) >= sizeof(output->former)) return;
+    for (size_t i = 0; (name = xr_stdlib_source_name(i)) != NULL; ++i)
+        if (name[0] != '_') xr_spelling_try(&spelling, written, strlen(written), name, strlen(name), (uint32_t)i + 1);
+    if (!xr_spelling_meant(&spelling)) return;
+    name = xr_stdlib_source_name(xr_spelling_meant(&spelling) - 1);
+    if (strlen(name) >= sizeof(output->text)) return;
+    snprintf(output->title, sizeof(output->title), "Change `%s` to `%s`", written, name);
+    memcpy(output->former, written, strlen(written) + 1);
+    memcpy(output->text, name, strlen(name) + 1);
+    output->line = at.line;
+    output->column = at.column;
+}
 static bool graph_import_failure(ModuleWork *work, XrModuleGraph *graph, int importer, const AstNode *statement,
     XrModuleStatus *failed) {
     if ((work->status != XR_MODULE_NOT_FOUND && work->status != XR_MODULE_INVALID) || !statement) return false;
@@ -313,7 +331,9 @@ static bool graph_import_failure(ModuleWork *work, XrModuleGraph *graph, int imp
     graph_set_aside(work,failed);
     const XrModuleSpec *source = &graph->specs[importer];
     GraphParseCapture capture = {.work=work,.graph=graph,.module=(uint32_t)importer,.text=source->source_text};
-    graph_parse_diagnostic(&capture,statement->line,statement->column,0,0,message,NULL);
+    XrParseFix fix = {0};
+    graph_import_spelling(statement,&fix);
+    graph_parse_diagnostic(&capture,statement->line,statement->column,0,0,message,&fix);
     return true;
 }
 static void graph_imports(ModuleWork *work, XrModuleGraph *graph, int index, AstNode *ast, XrModuleStatus *failed) {

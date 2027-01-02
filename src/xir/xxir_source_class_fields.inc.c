@@ -45,6 +45,17 @@ static bool source_method_refused(SourceContext *ctx,SourceNode *node,const Sour
         (XrXirMemberAccess)identity->member_access);
 }
 /* Say which property of the parent stands against inheritance. */
+/* Where a class names what it extends, or no place at all. */
+static XrHirSpan source_class_base_site(SourceContext *ctx, const SourceName *symbol) {
+    const XrHirSyntaxId clause = source_item_signature(ctx, symbol->node)->base;
+    const XrHirTypeSyntax *site = clause ? &ctx->tree->view.types[clause - 1] : NULL;
+    return site ? (XrHirSpan){site->line, site->column, 0, 0} : (XrHirSpan){0};
+}
+/* Fails where a class names what it extends. */
+static bool source_class_base_refused(SourceContext *ctx, const SourceName *symbol, const char *message) {
+    const XrHirSpan site = source_class_base_site(ctx, symbol);
+    return source_fail_position(ctx, symbol->node, (int)site.line, (int)site.column, XR_XIR_BAD_TYPE, message);
+}
 static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uint32_t parent) {
     const XrXirNominalDeclaration *base = &ctx->nominals.declarations[parent];
     if (base->kind != XR_XIR_NOMINAL_CLASS)
@@ -61,15 +72,8 @@ static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uin
      * comparison rules out inheritance even if the author adds 'open'. */
     if (owner->node && (can_extend || !library)) {
         const char *refusal = xr_hir_comparison_parent_refusal(source_definition(ctx, owner->node));
-        if (refusal) {
-            const XrHirSyntaxId clause = source_item_signature(ctx, symbol->node)->base;
-            if (clause) {
-                const XrHirTypeSyntax *site = &ctx->tree->view.types[clause - 1];
-                return source_fail_position(ctx, symbol->node, (int)site->line, (int)site->column,
-                    XR_XIR_BAD_TYPE, refusal);
-            }
-            return source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, refusal);
-        }
+        if (refusal)
+            return source_class_base_refused(ctx, symbol, refusal);
     }
     if (!can_extend) {
         char text[sizeof(ctx->diagnostic.message)];
@@ -132,7 +136,13 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
     ctx->type_scope=source_class_scope(symbol,syntax);
     if(syntax->super_module) {
         SourceName *module=visible_name(ctx,syntax->super_module);
+        const bool healthy=ctx->diagnostic.status==XR_XIR_OK;
         if(module && module->kind==SOURCE_MODULE)parent=imported_declaration(ctx,module,syntax->super_name);
+        const XrHirSpan site=source_class_base_site(ctx,symbol);
+        if(healthy && ctx->diagnostic.status!=XR_XIR_OK && site.line) {
+            ctx->diagnostic.line=(int)site.line;
+            ctx->diagnostic.column=(int)site.column;
+        }
     } else parent=source_nominal_name(ctx,syntax->super_name);
     ctx->type_scope=saved;
     if(!parent || parent->kind!=SOURCE_NOMINAL || parent->index>=ctx->nominals.count) {
@@ -140,7 +150,7 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
         const bool failed=ctx->diagnostic.status!=XR_XIR_OK;
         char message[256];
         snprintf(message,sizeof(message),"E0351: there is no class with this name here to extend: `%.80s`",syntax->super_name);
-        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);
+        source_class_base_refused(ctx,symbol,message);
         if(!failed && syntax->super_module)ctx->diagnostic.fix=source_fix_library(ctx,symbol->module,syntax->super_module);
         return NULL;
     }

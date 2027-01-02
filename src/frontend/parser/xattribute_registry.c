@@ -4,6 +4,7 @@
  */
 
 #include "xattribute_registry.h"
+#include "../../base/xspelling.h"
 #include <string.h>
 
 static const XrPublicAttributeInfo g_public_attributes[] = {
@@ -53,4 +54,14 @@ XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_name(const char *nam
         }
     }
     return NULL;
+}
+
+XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_meant(const char *name, size_t length) {
+    XrSpelling spelling = {0};
+    for (size_t i = 0; i < xr_public_attribute_count(); i++) {
+        const char *known = g_public_attributes[i].spelling;
+        xr_spelling_try(&spelling, name, length, known, strlen(known), (uint32_t) i + 1);
+    }
+    const uint32_t meant = xr_spelling_meant(&spelling);
+    return meant ? &g_public_attributes[meant - 1] : NULL;
 }

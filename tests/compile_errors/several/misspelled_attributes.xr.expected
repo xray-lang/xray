@@ -1,0 +1,10 @@
+--> 2:2
+fix 2:2 Change `tets` to `test`
+unknown attribute name: `tets`
+
+--> 4:2
+fix 4:2 Change `inlnie` to `inline`
+unknown attribute name: `inlnie`
+
+--> 6:2
+unknown attribute name: `memoize`

@@ -1,0 +1,4 @@
+// A module of the library that is misspelled.
+import maht
+import tiem as clock
+print(maht.sqrt(2.0))

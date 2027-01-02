@@ -29,7 +29,7 @@ static SourceName *source_json_function(SourceContext *ctx, SourceNode *member) 
     if (!source_json_space(ctx, member)) return NULL;
     SourceName *target = source_library_member(ctx, member);
     if (!target && ctx->diagnostic.status == XR_XIR_OK)
-        source_fail(ctx, member, XR_XIR_BAD_TYPE, "JSON has no member of this name that can be used as a value");
+        source_fail(ctx, member, XR_XIR_BAD_TYPE, "E0380: JSON has no such member that can be used as a value");
     return target;
 }
 
@@ -39,8 +39,9 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
     const SourceName *target = source_library_member(ctx, callee);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (!target || target->kind != SOURCE_FUNCTION)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, source_json_space(ctx, callee) ?
-            "JSON has no member of this name" : "arguments do not fit the member of a built-in type");
+        return source_json_space(ctx, callee) ?
+            source_fail(ctx, callee, XR_XIR_BAD_TYPE, "E0380: JSON has no such member") :
+            source_fail(ctx, node, XR_XIR_BAD_TYPE, "arguments do not fit the member of a built-in type");
     const SourceCallExprForm form = source_call_expr_form(ctx, node);
     for (int a = 0; !receiver && form.arg_accesses && a < form.arg_count; ++a)
         if (form.arg_accesses[a] == XR_CALL_ARG_REF && source_json_space(ctx, callee))

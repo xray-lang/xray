@@ -36,6 +36,8 @@ typedef struct {
  * such standard library module, which is what makes an import fall through to
  * the script and package resolvers. */
 XR_FUNC const XrStdlibSourceDescriptor *xr_stdlib_source_descriptor(const char *module_name);
+/* The name of module INDEX of the table, or NULL behind the last one. */
+XR_FUNC const char *xr_stdlib_source_name(size_t index);
 
 // Get source code for a stdlib module (fallback).
 // Returns NULL if module not found.

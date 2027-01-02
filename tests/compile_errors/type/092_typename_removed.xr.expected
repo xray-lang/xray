@@ -1,2 +1,3 @@
 --> 1:9 E0351
+fix 1:9 Change `typename` to `typeName`
 there is no value with this name here
