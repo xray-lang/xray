@@ -84,7 +84,8 @@ static void syntax_diagnostic(void *context,int line,int column,int end_line,int
     if(xr_compile_state_calloc(s->state,1,sizeof(*item),(void **)&item)!=XR_COMPILE_RESOURCE_OK)return;
     char *copy=NULL;
     if(xr_compile_state_strdup(s->state,message,&copy)!=XR_COMPILE_RESOURCE_OK){xr_compile_state_free(item);return;}
-    *item=(XlspSyntaxDiagnostic){line,column,end_line,end_column,copy,fix?*fix:(XrParseFix){0},NULL};
+    *item=(XlspSyntaxDiagnostic){.line=line,.column=column,.end_line=end_line,.end_column=end_column,.message=copy};
+    if(fix)item->fix=*fix;
     if(s->last)s->last->next=item;else s->diagnostics=item;
     s->last=item;
 }

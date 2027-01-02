@@ -55,9 +55,9 @@ TEST(another_word_is_no_mistake) {
 }
 
 TEST(the_nearest_name_wins_and_two_equal_ones_give_nothing) {
-    static const char *const near[] = {"readU32BE", "loadU32LE", "readU32LE"};
+    static const char *const methods[] = {"readU32BE", "loadU32LE", "readU32LE"};
     static const char *const equal[] = {"parse", "purse", "index"};
-    ASSERT_EQ_INT(meant("readU32Le", near, 3), 3);
+    ASSERT_EQ_INT(meant("readU32Le", methods, 3), 3);
     ASSERT_EQ_INT(meant("prse", equal, 3), 0);
     ASSERT_EQ_INT(meant("idnex", equal, 3), 3);
 }
