@@ -1,0 +1,8 @@
+--> 6:12 E0371
+Non-exhaustive match: missing '(is string, false)'
+
+--> 13:12 E0371
+Non-exhaustive match: missing '(false, is User)'
+
+--> 21:12 E0371
+Non-exhaustive match: missing '((is i64, false), _)', '((is string, _), _)'

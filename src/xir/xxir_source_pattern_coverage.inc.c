@@ -189,13 +189,17 @@ static bool source_pattern_coverage(SourceContext *ctx, SourcePatternMatrix inpu
     }
     *complete=true; return true;
 }
-/* Closed scrutinees must match exhaustively: enums, bool, and tuples whose
- * elements are all closed. Integers, text, arrays and nominal products stay open. */
+/* Closed scrutinees must match exhaustively: enums, bool, unions, and tuples
+ * whose elements are all closed. Integers, text, arrays and nominal products
+ * stay open. A union is closed whatever its members are, because `is T` takes
+ * a whole member. */
 static bool source_pattern_closed(SourceContext *ctx, XrXirType type, uint32_t depth, bool *closed) {
     *closed=false;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,NULL,XR_XIR_BUDGET,"pattern closure depth exhausted");
-    if (xr_xir_type_is_enum(&ctx->types,type) || type==XR_XIR_BOOL) {*closed=true;return true;}
+    if (type==XR_XIR_BOOL || xr_xir_type_is_enum(&ctx->types,type) || xr_xir_data_union_shape(&ctx->types,type)) {
+        *closed=true; return true;
+    }
     if (source_pattern_product_kind(ctx,type)!=XR_XIR_TUPLE_FIELD) return true;
     SourcePatternProduct *product=NULL;
     if (!source_pattern_product_description(ctx,type,&product)) return false;

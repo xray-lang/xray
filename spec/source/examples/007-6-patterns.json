@@ -63,5 +63,9 @@
   "007-6-patterns-example-012": {
     "fence": "xray @error=E0371",
     "code": "enum Req { A, B, C }\nenum Code { BadRequest, Unauthorized, NotFound }\n\nfn message(req: Req, code: Code) -> string {\n    return match ((req, code)) {      // error: missing '(Req.C, Code.BadRequest)', '(Req.C, Code.Unauthorized)'\n        (Req.A, Code.BadRequest) => \"A: bad request\",\n        (Req.A, Code.Unauthorized) => \"A: unauthorized\",\n        (Req.A, Code.NotFound) => \"A: not found\",\n        (Req.B, _) => \"B: failed\",\n        (Req.C, Code.NotFound) => \"C: not found\",\n    }\n}"
+  },
+  "007-6-patterns-example-013": {
+    "fence": "xray @check",
+    "code": "type Value = i64 | string\n\nfn show(value: Value, quoted: bool) -> string {\n    return match ((value, quoted)) {\n        (is i64 n, _) => \"${n}\",\n        (is string text, true) => \"'${text}'\",\n        (is string text, false) => text,\n    }\n}"
   }
 }

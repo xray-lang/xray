@@ -136,8 +136,8 @@ static bool source_match_normalize_arms(SourceContext *ctx, SourceNode *node, Xr
         if (!arm.guard && !source_pattern_coverage(ctx,(SourcePatternMatrix){&type,rows,1,row_count},0,&complete)) return false;
         ctx->bodies[ctx->function].typed_scope=previous_scope;
     }
-    bool closed=xr_xir_data_union_shape(&ctx->types,type);
-    if (!complete && !closed && !source_pattern_closed(ctx,type,0,&closed)) return false;
+    bool closed=false;
+    if (!complete && !source_pattern_closed(ctx,type,0,&closed)) return false;
     if (!complete && closed) return source_match_incomplete(ctx,node,type,rows,row_count);
     *output=arms; *exhaustive=complete; return true;
 }
