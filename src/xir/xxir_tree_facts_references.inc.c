@@ -239,13 +239,14 @@ static void facts_super_reference(SourceFacts *f, uint32_t module, XrHirId node)
     f->named[node] = facts_refer(f, (FactName){.range = facts_member_range(f, module, member),
         .declaration = facts_declaration(f, f->view->calls[facts_node(f, call)->data - 1].callable), .access = XR_XIR_SOURCE_CALL});
 }
-/* A comparison that a type declares is a call, and its name is the operator. */
+/* An operator that a type declares is a call, and its name is the operator. */
 static void facts_operator_reference(SourceFacts *f, uint32_t module, XrHirId node) {
     const XrHirNode *row = facts_node(f, node);
     const XrHirSpan *span = &f->view->spans[node - 1];
     const XrHirDefId method = row->operator_call ? f->view->calls[row->operator_call - 1].callable : 0;
     if (!facts_def(f, method)->operator_code) return;
-    const uint32_t length = row->data == XR_HIR_LESS || row->data == XR_HIR_GREATER ? 1 : 2;
+    const uint32_t length = (row->flags & XR_HIR_FLAG_COMPOUND) || row->data == XR_HIR_EQUAL || row->data == XR_HIR_UNEQUAL ||
+        row->data == XR_HIR_LESS_EQUAL || row->data == XR_HIR_GREATER_EQUAL ? 2 : 1;
     f->named[node] = facts_refer(f, (FactName){.range = facts_name_at(module, span->line, span->column, length),
         .declaration = facts_declaration(f, method), .access = XR_XIR_SOURCE_CALL});
 }
@@ -310,7 +311,7 @@ static void facts_node_references(SourceFacts *f, uint32_t module, XrHirId node)
     case XR_HIR_NODE_THIS: facts_this_reference(f, module, node); break;
     case XR_HIR_NODE_FIELD: facts_field_reference(f, module, node); break;
     case XR_HIR_NODE_SUPER: facts_super_reference(f, module, node); break;
-    case XR_HIR_NODE_BINARY: facts_operator_reference(f, module, node); break;
+    case XR_HIR_NODE_UNARY: case XR_HIR_NODE_BINARY: facts_operator_reference(f, module, node); break;
     case XR_HIR_NODE_AGGREGATE: case XR_HIR_NODE_VARIANT: case XR_HIR_NODE_VARIANT_SHAPE:
         facts_member_references(f, module, node);
         break;

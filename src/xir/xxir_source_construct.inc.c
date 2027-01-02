@@ -213,6 +213,14 @@ static bool source_nominal_parameter_items(SourceContext *ctx,uint32_t module,So
         uint32_t item=0;
         if (definition->operator_code) {
             reason = xr_hir_operator_refusal(definition);
+            if (definition->operator_issue == XR_HIR_OPERATOR_WRONG_OWNER) {
+                const SourceMethodDeclForm decl = source_method_decl_form(ctx, method);
+                SourceTypeRef *type = decl.param_count ? source_parameter_form(ctx, decl.params[0]).type : NULL;
+                const char *left = type && source_is_type_name(type) ? source_type_ref_form(ctx, type).name : NULL;
+                char message[sizeof(ctx->diagnostic.message)];
+                if (left && source_format(ctx, message, sizeof(message), "%s. The left operand is '%s'", reason, left) == XR_DIAG_OK)
+                    return source_fail(ctx, method, XR_XIR_BAD_TYPE, message);
+            }
             if (reason) return source_fail(ctx, method, XR_XIR_BAD_TYPE, reason);
         }
         XrHirItemKind kind = definition->operator_code || constructor ? XR_HIR_ITEM_PARAMETER_SCOPE : XR_HIR_ITEM_METHOD;

@@ -1800,6 +1800,10 @@ static const AstNodeType binary_op_map[] = {
     [TK_GE] = AST_BINARY_GE,         [TK_AND] = AST_BINARY_AND,     [TK_OR] = AST_BINARY_OR,
 };
 
+AstNodeType xr_parser_binary_type(XrTokenType token) {
+    return (unsigned)token < sizeof(binary_op_map) / sizeof(binary_op_map[0]) ? binary_op_map[token] : 0;
+}
+
 // Parse binary operators: left op right
 AstNode *xr_parse_binary(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -1819,11 +1823,7 @@ AstNode *xr_parse_binary(Parser *parser, AstNode *left) {
     AstNode *right = xr_parse_precedence(parser, rule->precedence + 1);
     if (!xr_parser_healthy(parser)) return NULL;
 
-    AstNodeType ast_type = 0;
-    if (operator_type >= 0 &&
-        operator_type < (XrTokenType) (sizeof(binary_op_map) / sizeof(binary_op_map[0]))) {
-        ast_type = binary_op_map[operator_type];
-    }
+    AstNodeType ast_type = xr_parser_binary_type(operator_type);
     if (ast_type == 0) {
         do {
             xr_parser_error(parser, "unknown binary operator");

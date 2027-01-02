@@ -1,0 +1,4 @@
+class Child extends Parent {}
+class Parent {
+    operator -(a: Parent) -> i64 { return 0 }
+}

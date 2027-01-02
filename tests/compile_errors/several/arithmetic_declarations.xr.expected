@@ -1,0 +1,13 @@
+--> 1:12 E0212
+a = a + b
+ref
+--> 2:21 E0212
+two operands
+--> 3:21 E0212
+without 'ref' or 'move'
+--> 4:21 E0212
+return
+--> 5:21 E0212
+an operator cannot throw
+--> 6:21 E0212
+without defaults

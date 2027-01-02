@@ -1,0 +1,5 @@
+struct Scale {
+    operator *(n: f32, s: Scale) -> i64 { return 1 }
+    operator *(n: i32, s: Scale) -> i64 { return 2 }
+}
+print(2 * Scale{})

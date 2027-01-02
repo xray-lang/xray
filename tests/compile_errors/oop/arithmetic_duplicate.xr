@@ -1,0 +1,4 @@
+struct Value {
+    operator -(v: Value) -> i64 { return 1 }
+    operator -(v: Value) -> f64 { return 2.0 }
+}

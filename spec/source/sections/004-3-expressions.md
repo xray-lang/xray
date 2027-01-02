@@ -219,6 +219,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 #### 3.3.1 算术运算符
 
+下表列出内置运算。用户类型可以按 §5.9 声明二元 `+`、`-`、`*`、`/`、`%` 和一元 `-`。运算符按操作数的确切类型静态选择，无隐式加宽。先求左操作数，再求右操作数，右边的求值不会改变已经取得的左操作数。
+
+数值字面量没有自己的类型时，按运算符、参数位置和另一个操作数的确切类型，找出该位置可用的数值类型。小数字面量只考虑浮点类型。只有一种就取该类型。有多种时，整数字面量取 `i64`，小数字面量取 `f64`。候选中没有相应的默认类型就报错。已定型的变量必须精确匹配，必要时用 `as` 显式转换。
+
+复合赋值 `a += b` 使用 `a + b` 的结果，结果类型必须与 `a` 相同。赋值目标只定位一次，原值在求 `b` 前读取。`-=`、`*=`、`/=`、`%=` 同理。
+
 | 运算符 | 同类整数 | 同类浮点 | 可无损加宽的数值 | 整数×浮点 | string / 其他 |
 |--|--|--|--|--|--|
 | `+` | 原整数类型 | 原浮点类型 | 唯一较宽类型 | ❌（需显式 `as`） | `string + string` 拼接；其他 ❌ |
@@ -1191,6 +1197,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 <!-- /xr-source -->
 
 #### 3.3.1 Arithmetic Operators
+
+The table lists built-in operations. User types can declare binary `+`, `-`, `*`, `/`, `%` and unary `-` under §5.9. The compiler selects the operator by exact operand types without implicit widening. Evaluation takes the left operand first. Evaluating the right operand preserves the value already read on the left.
+
+For a numeric literal without its own type, the operator, parameter position and exact type of the other operand determine the possible numeric types. A decimal literal considers only floating types. A single available type wins. With multiple candidates, an integer literal takes `i64` and a decimal literal takes `f64`. A missing default among multiple candidates is an error. A typed variable must match exactly. Use an explicit `as` conversion when needed.
+
+Compound assignment `a += b` uses the result of `a + b`, which must have exactly the type of `a`. The target is located once and its value is read before evaluating `b`. The same rules apply to `-=`, `*=`, `/=` and `%=`.
 
 | Operator | same-kind integers | same-kind floats | losslessly widenable numeric | integer×f64 | string / other |
 |--|--|--|--|--|--|

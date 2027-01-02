@@ -15,6 +15,7 @@
 #include "xhir_comparison.h"
 #include "xhir_tree_internal.h"
 #include "../base/xchecks.h"
+#include "../base/xhash.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xr_integer_conversion_core.h"
 #include "../shared/xr_integer_division_core.h"
@@ -159,6 +160,15 @@ typedef struct HirShape {
     bool runs;             /* reading it runs code of the program */
 } HirShape;
 
+typedef struct HirArithmetic {
+    XrHirTypeId owner, other;
+    uint32_t selector;
+    union {
+        XrHirDefId method; /* an exact signature */
+        uint32_t numbers;  /* other == HIR_FREE: numeric types that fit a literal */
+    };
+} HirArithmetic;
+
 typedef struct HirTyper {
     XrHirTree *tree;
     XrCompileRequestControl *control;
@@ -168,6 +178,7 @@ typedef struct HirTyper {
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
     uint32_t *forms; /* of each nominal type, the library functions that are written for it */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
+    HirArithmetic *arithmetic; uint32_t arithmetic_count, arithmetic_capacity;
     HirOperator *operators; uint32_t operator_count, operator_capacity;
     HirWrite *writes; uint32_t write_count, write_capacity;
     uint32_t *last_write; /* of each definition */
@@ -446,6 +457,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->comparisons);
     xr_compile_resources_free(t->field_comparisons);
     xr_compile_resources_free(t->digits);
+    xr_compile_resources_free(t->arithmetic);
     xr_compile_resources_free(t->operators);
     xr_compile_resources_free(t->writes);
     xr_compile_resources_free(t->last_write);

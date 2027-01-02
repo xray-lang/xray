@@ -1,0 +1,7 @@
+import time
+struct Clock {
+    operator +(c: Clock, n: i64) -> i64 {
+        time.sleep(n)
+        return n
+    }
+}

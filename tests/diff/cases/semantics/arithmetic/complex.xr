@@ -1,0 +1,15 @@
+struct Complex {
+    re: f64
+    im: f64
+    operator +(a: Complex, b: Complex) -> Complex {
+        return Complex{re: a.re + b.re, im: a.im + b.im}
+    }
+    operator *(a: Complex, b: Complex) -> Complex {
+        return Complex{re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re}
+    }
+    operator *(z: Complex, k: f64) -> Complex { return Complex{re: z.re * k, im: z.im * k} }
+    operator *(k: f64, z: Complex) -> Complex { return z * k }
+}
+const z = Complex{re: 2.5, im: 1.5}
+const product = z * z + 2 * z + z * 3
+print(product.re, product.im)

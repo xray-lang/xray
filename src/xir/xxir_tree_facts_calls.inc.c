@@ -125,7 +125,7 @@ static XrXirSourceType facts_declaring_type(SourceFacts *f, XrHirDefId method, X
         f->view->nominals[node->nominal.declaration] != type;
     return inherits ? facts_type(f, facts_def(f, type)->value, place) : owner;
 }
-/* `a == b` runs what the type of `a` declares for it. */
+/* Operator expressions keep their source order and argument mapping. */
 static void facts_operator_call(SourceFacts *f, XrHirId node) {
     const uint32_t reference = f->named[node];
     if (!reference) return;
@@ -134,14 +134,18 @@ static void facts_operator_call(SourceFacts *f, XrHirId node) {
     XrXirSourceCall made = {.reference = reference - 1, .caller = facts_declaration(f, function), .selection_known = true,
         .module_initializer = !function, .range = FACT_AT(f, references, XrXirSourceReference, reference)->range};
     made.body = made.caller;
-    const XrXirSourceType owner = facts_type(f, facts_node(f, facts_written_child(f, node, 0))->type, function);
+    const uint32_t count = facts_node(f, node)->count;
+    const XrHirTypeId first = facts_node(f, facts_written_child(f, node, 0))->type;
+    const bool reverse = count == 2 && xr_xir_type_is_number(xr_hir_type_of(first));
+    const XrXirSourceType owner = facts_type(f,
+        reverse ? facts_node(f, facts_written_child(f, node, 1))->type : first, function);
     facts_call_scope(f, function, &made.signature);
     if (call->formal_count) facts_call_parameters(f, call, owner, function, NULL, &made.signature);
     made.signature.owner_type = owner;
-    XrXirSourceArgument *arguments = facts_take(f, 2, sizeof(*arguments));
-    for (uint32_t a = 0; arguments && a < 2; ++a) arguments[a].formal = f->view->arguments[call->first_argument + a].parameter - 1;
+    XrXirSourceArgument *arguments = facts_take(f, count, sizeof(*arguments));
+    for (uint32_t a = 0; arguments && a < count; ++a) arguments[a].formal = f->view->arguments[call->first_argument + a].parameter - 1;
     made.arguments = arguments;
-    made.argument_count = 2;
+    made.argument_count = count;
     made.argument_binding_known = made.signature.known;
     XrXirSourceCall *row = facts_row(f, &f->calls, sizeof(*row));
     if (row) *row = made;
@@ -186,7 +190,8 @@ static void facts_calls(SourceFacts *f) {
         const XrHirModule *module = &f->view->modules[m];
         for (XrHirId n = module->first_node; facts_has_text(f, m) && n < module->first_node + module->node_count && facts_ok(f); ++n) {
             if (facts_node(f, n)->kind == XR_HIR_NODE_CALL && facts_node(f, n)->data) facts_call(f, m, n);
-            if (facts_node(f, n)->kind == XR_HIR_NODE_BINARY && facts_node(f, n)->operator_call) facts_operator_call(f, n);
+            if ((facts_node(f, n)->kind == XR_HIR_NODE_BINARY || facts_node(f, n)->kind == XR_HIR_NODE_UNARY) &&
+                facts_node(f, n)->operator_call) facts_operator_call(f, n);
         }
     }
 }

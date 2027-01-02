@@ -1,0 +1,31 @@
+import math
+
+struct Duration {
+    ticks: i64
+    operator +(a: Duration, b: Duration) -> Duration { return Duration{ticks: a.ticks + b.ticks} }
+    operator -(a: Duration, b: Duration) -> Duration { return Duration{ticks: a.ticks - b.ticks} }
+    operator -(a: Duration) -> Duration { return Duration{ticks: -a.ticks} }
+    operator *(a: Duration, k: i64) -> Duration { return Duration{ticks: a.ticks * k} }
+    operator *(k: i64, a: Duration) -> Duration { return a * k }
+    operator *(a: Duration, k: f64) -> Duration {
+        return Duration{ticks: math.round((a.ticks as f64) * k) as i64}
+    }
+    operator *(k: f64, a: Duration) -> Duration { return a * k }
+    operator /(a: Duration, k: i64) -> Duration { return Duration{ticks: a.ticks / k} }
+    operator /(a: Duration, b: Duration) -> f64 { return (a.ticks as f64) / (b.ticks as f64) }
+}
+struct Cycle {
+    n: i64
+    operator %(a: Cycle, b: Cycle) -> Cycle { return Cycle{n: a.n % b.n} }
+}
+const step = Duration{ticks: 7}
+var span = 5 * step
+print((-span).ticks, span / step, span / (2 * step))
+print((step * 0.5).ticks, (1.5 * step).ticks)
+span += step
+span -= -step
+span *= 3
+span /= 2
+var phases = Cycle{n: span.ticks}
+phases %= Cycle{n: 14}
+print(phases.n)

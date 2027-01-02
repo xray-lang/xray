@@ -7,6 +7,7 @@ struct SourceLibraryUnit {
     const XrXirArtifact *artifact;
     const XrXirConstruction *construction;
     uint32_t *nominals, *interfaces;
+    SourceName **operators; /* shared by the nominal declarations in this unit */
     XrXirType *types;
     uint32_t type_count;
     XrXirImplementationTable implementations;

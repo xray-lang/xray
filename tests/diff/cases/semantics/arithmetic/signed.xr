@@ -1,0 +1,6 @@
+struct Factor {
+    operator *(n: f32, factor: Factor) -> f32 { return n }
+    operator *(factor: Factor, n: f64) -> f64 { return n }
+}
+const scale = Factor{}
+print(-5 * scale, scale * -7, scale * (1 + 2))

@@ -1,0 +1,20 @@
+--> 1:21 E0212
+two operands
+--> 2:21 E0212
+one or two operands
+--> 3:21 E0212
+without 'ref' or 'move'
+--> 4:21 E0212
+without 'ref' or 'move'
+--> 5:21 E0212
+without defaults
+--> 6:21 E0212
+rest parameter
+--> 7:21 E0212
+an operator cannot throw
+--> 8:21 E0212
+an operator must return a value
+--> 9:19 E0212
+an operator has no modifiers
+--> 10:21 E0212
+without 'ref' or 'move'

@@ -85,30 +85,45 @@ static bool source_struct_set(SourceContext *ctx, SourceNode *node) {
         !source_expression(ctx, set.value, (SourceExpectedType){member.type != XR_XIR_UNIT,member.type, false}, &value)) return false;
     return source_member_store(ctx,&member,value,"field assignment type mismatch");
 }
-static bool source_member_compound(SourceContext *ctx, SourceNode *node, uint32_t operation) {
+/* All three places read their left value before the right side runs. The
+ * hidden binary expression carries the same selection as a written one. */
+static bool source_update_result(SourceContext *ctx, SourceNode *node, SourceValue left, SourceValue *result) {
+    SourceNode *combined = source_child(ctx, node, 1);
+    const uint32_t operation = source_operator(combined);
+    const bool shift = operation == XR_HIR_SHIFT_LEFT || operation == XR_HIR_SHIFT_RIGHT;
+    const bool selected = combined->row.operator_call != 0;
+    SourceValue right;
+    SourceExpectedType expected = {0};
+    if (!shift && !selected && left.type != XR_XIR_UNIT) expected = (SourceExpectedType){true, left.type, false};
+    if (!source_expression(ctx, source_child(ctx, combined, 1), expected, &right)) return false;
+    if (selected) {
+        if (!source_operator_call(ctx, combined, left, right, result)) return false;
+        if (result->type != left.type)
+            return source_fail_types(ctx, combined, XR_XIR_BAD_TYPE, "E0324: compound assignment requires the same type",
+                left.type, "but this operator returns", result->type);
+    } else if (!source_binary_apply(ctx, node, operation, left, right, result)) return false;
+    return result->type == left.type || source_fail(ctx, node, XR_XIR_BAD_TYPE, "compound assignment cannot narrow its result");
+}
+
+static bool source_member_compound(SourceContext *ctx, SourceNode *node) {
     SourceCompoundAssignmentForm assignment = source_compound_assignment_form(ctx, node);
-    SourceMemberPlace member = {0}; SourceValue left, right, result;
-    bool shift = operation == XR_HIR_SHIFT_LEFT || operation == XR_HIR_SHIFT_RIGHT;
+    SourceMemberPlace member = {0}; SourceValue left, result;
     if (!source_member_place(ctx, node, assignment.object, assignment.name, 3, &member) ||
-        !source_member_read(ctx, &member, &left) ||
-        !source_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : member.type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : member.type, false}, &right) ||
-        !source_binary_apply(ctx, node, operation, left, right, &result)) return false;
-    return source_member_store(ctx,&member,result,"compound assignment cannot narrow its result");
+        !source_member_read(ctx, &member, &left) || !source_update_result(ctx, node, left, &result)) return false;
+    return source_member_store(ctx, &member, result, "compound assignment cannot narrow its result");
 }
 static bool source_compound(SourceContext *ctx, SourceNode *node) {
     SourceCompoundAssignmentForm assignment = source_compound_assignment_form(ctx, node);
     if (!assignment.name) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "compound assignment requires a target");
-    if (assignment.object) return source_member_compound(ctx, node, assignment.operation);
+    if (assignment.object) return source_member_compound(ctx, node);
     SourceName *symbol = visible_name(ctx, assignment.name);
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
     XrXirTypedBindingAction qualification;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_COMPOUND,(SourceValue){0},&qualification)||
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;
     if (!source_observe_symbol(ctx, node, symbol)) return false;
-    SourceValue left, right, result;
-    bool shift = assignment.operation == XR_HIR_SHIFT_LEFT || assignment.operation == XR_HIR_SHIFT_RIGHT;
-    if (!source_binding_read(ctx, symbol, &left) || !source_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : symbol->type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : symbol->type, false}, &right) ||
-        !source_binary_apply(ctx, node, assignment.operation, left, right, &result)) return false;
+    SourceValue left, result;
+    if (!source_binding_read(ctx, symbol, &left) || !source_update_result(ctx, node, left, &result)) return false;
     return source_binding_write_reason(ctx,node,symbol,result,"compound assignment cannot narrow its result");
 }
 /* Only scalar/string reads and literal template parts prove that the RHS

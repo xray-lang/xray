@@ -126,7 +126,7 @@ static void keep_written_types(HirTyper *t) {
         for (uint32_t i = 0; i < module.node_count && healthy(t); ++i) {
             const XrHirNode *row = node_at(t, module.first_node + i);
             const uint32_t call = row->kind == XR_HIR_NODE_CALL ? row->data :
-                row->kind == XR_HIR_NODE_BINARY ? row->operator_call : 0;
+                (row->kind == XR_HIR_NODE_BINARY || row->kind == XR_HIR_NODE_UNARY) ? row->operator_call : 0;
             if (call)
                 keep_call(t, module.first_node + i, call);
         }

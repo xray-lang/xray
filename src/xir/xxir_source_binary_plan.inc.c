@@ -49,7 +49,7 @@ static const XrHirDefinition *source_comparison_owner(SourceContext *ctx, XrXirT
     if (!row || row->kind != XR_XIR_TYPE_NOMINAL || row->nominal.declaration >= ctx->nominals.count) return NULL;
     return source_comparison_declaration(ctx, ctx->nominal_sources[row->nominal.declaration]);
 }
-static const SourceName *source_comparison_method(SourceContext *ctx, const XrXirTypeNode *owner,
+static const SourceName *source_operator_method(SourceContext *ctx, const XrXirTypeNode *owner,
     const XrHirDefinition *target) {
     if (!owner || owner->kind != XR_XIR_TYPE_NOMINAL || owner->nominal.declaration >= ctx->nominals.count)
         return NULL;
@@ -59,14 +59,66 @@ static const SourceName *source_comparison_method(SourceContext *ctx, const XrXi
         if (xr_hir_items_find_scope(ctx->items, target->module, target->origin, &item))
             method = xr_hir_items_binding(ctx->items, item);
     } else {
-        /* An outlined operator has a relocated method and no source item. */
-        method = find_name(ctx, ctx->nominal_methods[owner->nominal.declaration], source_tree_text(ctx, target->name));
-        if (method && (!method->checked_library || method->module != target->module)) return NULL;
+        /* An overload has no unique name. Use the same function that the
+         * checked outline supplied to the tree before relocation. */
+        const SourceName *nominal = ctx->nominal_sources[owner->nominal.declaration];
+        if (!nominal || !nominal->checked_library || nominal->module != target->module ||
+            !nominal->operators || !target->outline_function) return NULL;
+        method = nominal->operators[target->outline_function - 1];
     }
     return method && method->kind == SOURCE_FUNCTION && method->index < ctx->function_count &&
         ctx->identities[method->index].nominal_owner == owner->nominal.declaration + 1 ? method : NULL;
 }
 #include "xxir_source_derived_comparisons.inc.c"
+/* Only a failed expression needs to spell out the available signatures.
+ * This reports declarations without choosing or retrying a call. */
+static bool source_arithmetic_refusal(SourceContext *ctx, SourceNode *site, uint32_t code,
+    XrXirType left, XrXirType right, const char *reason) {
+    if (code == XR_HIR_ADD && left == XR_XIR_STRING && right != XR_XIR_STRING) {
+        XrXirWitness witness;
+        XrXirStatus status = source_stringable_witness(ctx, right, &witness);
+        if (status == XR_XIR_OK)
+            return source_fail(ctx, site, XR_XIR_BAD_TYPE,
+                "E0324: to put a value in a string, use interpolation such as \"x${value}\"");
+        if (status != XR_XIR_BAD_TYPE)
+            return source_fail(ctx, site, status, "Stringable witness selection failed");
+    }
+    const bool number = xr_xir_type_is_number(left);
+    const XrXirType subject = number ? right : left;
+    const XrHirDefinition *owner = source_comparison_owner(ctx, subject);
+    if (!owner || !owner->arithmetic)
+        return source_fail_types(ctx, site, XR_XIR_BAD_TYPE, reason, left, "and", right);
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, subject);
+    static const char *const symbols[] = { " + ", " - ", " * ", " / ", " % " };
+    char message[sizeof(ctx->diagnostic.message)];
+    SourceCollectionText text = {message, 0, sizeof(message) - 1};
+    XrValueFormatSink sink = {&text, source_collection_write};
+    bool ok = xr_value_format_text(sink, "E0324: no operator for `") && source_type_text(ctx, sink, left, false) &&
+        xr_value_format_text(sink, symbols[code]) && source_type_text(ctx, sink, right, false) &&
+        xr_value_format_text(sink, "`");
+    uint32_t candidates = 0;
+    XrXirType other = XR_XIR_UNIT;
+    for (uint32_t d = owner->first; d && ok; ) {
+        if (!source_request_poll(ctx, site)) return false;
+        const XrHirDefinition *decl = &ctx->tree->view.definitions[d - 1];
+        d = decl->next;
+        if (decl->kind != XR_HIR_DEF_METHOD || decl->operator_code != code + 1) continue;
+        const SourceName *method = source_operator_method(ctx, type, decl);
+        if (!method) continue;
+        const XrXirFunction *function = &ctx->functions[method->index];
+        if (function->parameter_count != 2 || xr_xir_type_is_number(function->parameters[0]) != number) continue;
+        other = function->parameters[number ? 0 : 1];
+        ok = xr_value_format_text(sink, candidates++ ? ", `" : ". Available: `") &&
+            source_type_text(ctx, sink, function->parameters[0], false) && xr_value_format_text(sink, symbols[code]) &&
+            source_type_text(ctx, sink, function->parameters[1], false) && xr_value_format_text(sink, "`");
+    }
+    if (ok && candidates == 1 && xr_xir_type_is_number(other) && xr_xir_type_is_number(number ? left : right))
+        ok = xr_value_format_text(sink, number ? ". Convert the left operand with `as " : ". Convert the right operand with `as ") &&
+            source_type_text(ctx, sink, other, false) && xr_value_format_text(sink, "`");
+    message[text.used] = 0;
+    return ok ? source_fail(ctx, site, XR_XIR_BAD_TYPE, message) :
+        source_fail_types(ctx, site, XR_XIR_BAD_TYPE, reason, left, "and", right);
+}
 static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t operation,
     XrXirType left,XrXirType right,XrXirTypedBinary *output) {
     XrXirTypedBinaryOperator logical;
@@ -93,26 +145,35 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
             return source_fail_types(ctx, site, status,
                 "E0324: both operands of a comparison must have the same exact type", left, "and", right);
     }
-    return reason && !strcmp(reason, "E0324: this operator does not take values of these types") ?
-        source_fail_types(ctx, site, status, reason, left, "and", right) : source_fail(ctx, site, status, reason);
+    if (status == XR_XIR_BAD_TYPE && reason && !strcmp(reason, "E0324: this operator does not take values of these types")) {
+        if (operation <= XR_HIR_REMAINDER) return source_arithmetic_refusal(ctx, site, operation, left, right, reason);
+        return source_fail_types(ctx, site, status, reason, left, "and", right);
+    }
+    return source_fail(ctx, site, status, reason);
 }
-/* The two operands in their written order, which the call may turn around. */
-static bool source_observe_comparison(SourceContext *ctx, SourceNode *node, const SourceName *method,
-    const XrHirArgument *arguments) {
-    static const char *const spelling[] = {"==", "!=", "<", "<=", ">", ">="};
+/* Arguments stay in source order even for a reversed comparison. */
+static bool source_observe_operator(SourceContext *ctx, SourceNode *node, const SourceName *method,
+    const XrHirArgument *arguments, uint32_t count) {
+    static const char *const comparisons[] = {"==", "!=", "<", "<=", ">", ">="};
     if (!ctx->observe) return true;
-    const XrXirSourceRange token = source_query_range(ctx, node, spelling[source_operator(node) - XR_HIR_EQUAL]);
-    uint32_t *formals = source_alloc(ctx, 2, sizeof(*formals));
+    uint32_t code = source_operator(node);
+    const char *symbol = code >= XR_HIR_EQUAL && code <= XR_HIR_GREATER_EQUAL ?
+        comparisons[code - XR_HIR_EQUAL] : method->name;
+    const XrXirSourceRange token = source_query_range(ctx, node, symbol);
+    uint32_t *formals = source_alloc(ctx, count, sizeof(*formals));
     if (!formals) return false;
-    for (uint32_t side = 0; side < 2; ++side) formals[side] = arguments[side].parameter - 1;
+    for (uint32_t side = 0; side < count; ++side) formals[side] = arguments[side].parameter - 1;
     return source_observe_name(ctx, token, method->declaration) && source_observe_call(ctx,
-        (XrXirObservedCall){.at = token, .target = method->declaration, .argument_count = 2, .formals = formals});
+        (XrXirObservedCall){.at = token, .target = method->declaration, .argument_count = count, .formals = formals});
 }
 
-static bool source_comparison_invoke(SourceContext *ctx, SourceNode *node, const SourceName *method,
+static bool source_operator_invoke(SourceContext *ctx, SourceNode *node, const SourceName *method,
     SourceSubstitution substitution, SourceValue *arguments, const XrHirArgument *parameters,
     SourceValue *value) {
-    const uint32_t index = method->index, count = 2;
+    const uint32_t index = method->index, count = ctx->functions[index].parameter_count;
+    XrXirType result;
+    if (!count || count > 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid operator arity");
+    if (!source_substitute(ctx, &substitution, ctx->functions[index].result, 0, &result)) return false;
     if (!source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION, index, 0},
         substitution)) return false;
     SourceCallPlan plan = {.family = SOURCE_CALL_FUNCTION, .function_parameters = ctx->functions[index].parameters,
@@ -123,10 +184,10 @@ static bool source_comparison_invoke(SourceContext *ctx, SourceNode *node, const
             .access = XR_CALL_ARG_PLAIN};
         if (!source_hir_call_use(ctx, node, &plan, access, NULL, NULL)) return false;
     }
-    XrXirInstruction instruction = {.op = XR_XIR_CALL, .type = XR_XIR_BOOL, .immediate = index};
+    XrXirInstruction instruction = {.op = XR_XIR_CALL, .type = result, .immediate = index};
     if (!source_hir_call_commit(ctx, node, &plan, arguments, count, count) ||
         !source_type_arguments(ctx, node, substitution.types, substitution.count, &instruction) ||
-        (parameters && !source_observe_comparison(ctx, node, method, parameters)) ||
+        (parameters && !source_observe_operator(ctx, node, method, parameters, count)) ||
         !source_hir_call_group(ctx, plan.signature, instruction, arguments, value)) return false;
     return true;
 }
@@ -186,11 +247,11 @@ static bool source_tuple_comparison(SourceContext *ctx, SourceNode *node, const 
                 (uint32_t)xr_xir_comparison_element(&ctx->types, pair[0].type) < XR_XIR_CONSTRUCTED_TYPE_BASE &&
                 !xr_xir_comparison_optional_arrays(&ctx->types, pair[0].type)) {
                 if (!source_binary_apply(ctx, node, XR_HIR_EQUAL, pair[0], pair[1], &result)) return false;
-            } else if (!source_comparison_invoke(ctx, node, equal, element, pair, NULL, &result)) return false;
+            } else if (!source_operator_invoke(ctx, node, equal, element, pair, NULL, &result)) return false;
             branch = body->count;
             if (!source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_BRANCH, .type = XR_XIR_UNIT,
                 .args = {result.id}, .targets = {0, body->block_count}}, NULL) || !begin_block(ctx)) return false;
-            if (order && !source_comparison_invoke(ctx, node, less, element, pair, NULL, &result)) return false;
+            if (order && !source_operator_invoke(ctx, node, less, element, pair, NULL, &result)) return false;
         }
         inputs[2 * i] = (SourceValue){.id = body->current_block.identity, .type = XR_XIR_UNIT};
         inputs[2 * i + 1] = result;
@@ -211,15 +272,26 @@ static bool source_tuple_comparison(SourceContext *ctx, SourceNode *node, const 
 
 /* Both expressions have been read in source order. Only their values may
  * trade places. The method and its exact parameter mapping came from HIR. */
-static bool source_comparison_call(SourceContext *ctx, SourceNode *node, SourceValue left, SourceValue right,
+static bool source_operator_call(SourceContext *ctx, SourceNode *node, SourceValue left, SourceValue right,
     SourceValue *value) {
     const XrHirTreeView *tree = &ctx->tree->view;
     const XrHirCall *call = &tree->calls[node->row.operator_call - 1];
     const XrHirDefinition *target = &tree->definitions[call->callable - 1];
     const XrHirArgument *parameters = &tree->arguments[call->first_argument];
     const bool derived = target->kind == XR_HIR_DEF_FUNCTION;
-    const XrXirTypeNode *owner = xr_xir_type_node(&ctx->types, left.type);
-    const SourceName *method = derived ? source_tree_name(ctx, call->callable) : source_comparison_method(ctx, owner, target);
+    const uint32_t code = source_operator(node);
+    const bool arithmetic = code <= XR_HIR_REMAINDER || code == XR_HIR_NEGATE;
+    const XrXirType subject = arithmetic && xr_xir_type_is_number(left.type) ? right.type : left.type;
+    const XrXirTypeNode *owner = xr_xir_type_node(&ctx->types, subject);
+    const SourceName *method = derived ? source_tree_name(ctx, call->callable) : source_operator_method(ctx, owner, target);
+    if (arithmetic) {
+        if (!method || derived || ctx->functions[method->index].parameter_count != node->row.count)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "arithmetic call lost its declared method");
+        if (!source_method_receiver_imported(ctx, node, subject, &ctx->identities[method->index])) return false;
+        const SourceSubstitution sub = {owner->nominal.arguments, owner->nominal.argument_count};
+        SourceValue operands[] = {left, right};
+        return source_operator_invoke(ctx, node, method, sub, operands, parameters, value);
+    }
     const bool parameter = derived && xr_xir_type_is_parameter(left.type);
     const bool elements = derived && owner && (owner->kind == XR_XIR_TYPE_TUPLE ||
         (source_operator(node) < XR_HIR_LESS && (owner->kind == XR_XIR_TYPE_ARRAY || owner->kind == XR_XIR_TYPE_NULLABLE)));
@@ -252,9 +324,8 @@ static bool source_comparison_call(SourceContext *ctx, SourceNode *node, SourceV
     SourceValue arguments[2];
     arguments[parameters[0].parameter - 1] = left;
     arguments[parameters[1].parameter - 1] = right;
-    if (!source_comparison_invoke(ctx, node, method, substitution, arguments, derived ? NULL : parameters, value))
+    if (!source_operator_invoke(ctx, node, method, substitution, arguments, derived ? NULL : parameters, value))
         return false;
-    const uint32_t code = source_operator(node);
     const bool negate = code == XR_HIR_UNEQUAL || (!derived && (code == XR_HIR_LESS_EQUAL || code == XR_HIR_GREATER_EQUAL));
     return !negate || source_negation(ctx, *value, value);
 }
@@ -267,4 +338,17 @@ static bool source_binary_apply(SourceContext *ctx,SourceNode *node,uint32_t ope
     SourceValue left,SourceValue right,SourceValue *value) {
     XrXirTypedBinary typed;
     return source_binary_check(ctx,node,operation,left.type,right.type,&typed) && source_binary_emit(ctx,&typed,left,right,value);
+}
+
+static bool source_arithmetic_step(SourceContext *ctx, SourceNode *site, SourceValue left, SourceValue *value) {
+    SourceValue right;
+    if (!expression(ctx, source_child(ctx, site, 1), &right)) return false;
+    if (site->row.operator_call && !source_made(site))
+        return source_operator_call(ctx, site, left, right, value);
+    XrXirTypedBinary binary;
+    if (!source_binary_check(ctx, site, source_operator(site), left.type, right.type, &binary)) return false;
+    bool folded = false;
+    if (source_constant_context(ctx) &&
+        !source_constant_binary(ctx, site, &binary, left, right, value, &folded)) return false;
+    return folded || source_binary_emit(ctx, &binary, left, right, value);
 }

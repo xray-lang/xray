@@ -50,6 +50,10 @@ static void declare_operator(HirBuilder *b, XrHirDefId owner, XrHirDefId member,
     switch (code) {
     case XR_HIR_EQUAL + 1: comparison = XR_HIR_HAS_EQUAL; break;
     case XR_HIR_LESS + 1: comparison = XR_HIR_HAS_LESS; break;
+    case XR_HIR_ADD + 1: case XR_HIR_SUBTRACT + 1: case XR_HIR_MULTIPLY + 1:
+    case XR_HIR_DIVIDE + 1: case XR_HIR_REMAINDER + 1: case XR_HIR_NEGATE + 1:
+        if (!def_at(b, owner)->arithmetic) def_at(b, owner)->arithmetic = code;
+        return;
     default: fail(b, XR_COMPILE_RESOURCE_BAD_ARGUMENT); return;
     }
     if (def_at(b, owner)->comparisons & comparison)
@@ -68,8 +72,7 @@ static void declare_methods(HirBuilder *b, XrHirDefId owner, AstNode *const *met
         XrHirDefId member = define(b, body && method->is_constructor ? XR_HIR_DEF_CONSTRUCTOR : XR_HIR_DEF_METHOD,
             owner, name, syntax, name_span(syntax->line, syntax->column, name));
         if (body && method->operator_kind) {
-            declare_operator(b, owner, member, method->operator_kind == XR_OPERATOR_EQUAL ? XR_HIR_EQUAL + 1 :
-                method->operator_kind == XR_OPERATOR_LESS ? XR_HIR_LESS + 1 : 0);
+            declare_operator(b, owner, member, (uint8_t)(operator_of((AstNodeType)method->operator_kind) + 1));
             continue;
         }
         if (body)

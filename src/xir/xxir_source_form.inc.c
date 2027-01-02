@@ -377,6 +377,19 @@ static SourceNode *source_only(const SourceContext *ctx, const SourceNode *node)
 static SourceBinaryForm source_binary_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceBinaryForm){source_child(ctx, node, 0), source_child(ctx, node, 1)};
 }
+/* A left-associated arithmetic chain occupies consecutive preorder rows.
+ * Stop at a conversion or an inserted node, which has its own semantics. */
+static const SourceNode *source_first_arithmetic(const SourceContext *ctx, const SourceNode *node) {
+    while (!source_made(node) && source_is_arithmetic(node)) {
+        const SourceNode *left = source_child(ctx, node, 0);
+        if (!left || &left->row != &node->row + 1 || !source_is_arithmetic(left)) break;
+        node = left;
+    }
+    return node;
+}
+static const SourceNode *source_enclosing_arithmetic(const SourceNode *node) {
+    return (const SourceNode *)(&node->row - 1);
+}
 static SourceVariableForm source_variable_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceVariableForm){source_written_name(ctx, node),
         node->row.flags & XR_HIR_FLAG_MARKED ? source_member_span(ctx, node) : (XrNameSpan){0}};

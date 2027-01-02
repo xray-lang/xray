@@ -127,7 +127,7 @@ static bool source_comparable_field(SourceContext *ctx, XrXirType type, bool ord
     if (owner->comparisons & (order ? XR_HIR_HAS_LESS : XR_HIR_HAS_EQUAL)) {
         const XrHirSignature *signature = &ctx->tree->view.signatures[owner->signature - 1];
         const XrHirDefId id = order ? signature->comparisons.less : signature->comparisons.equal;
-        if (id) method = source_comparison_method(ctx, row, &ctx->tree->view.definitions[id - 1]);
+        if (id) method = source_operator_method(ctx, row, &ctx->tree->view.definitions[id - 1]);
         if (!method || ctx->generics[method->index].parameter_count != row->nominal.argument_count)
             return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "comparison method lost its type parameters");
     }

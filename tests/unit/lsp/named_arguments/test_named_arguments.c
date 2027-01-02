@@ -160,31 +160,46 @@ static void iterator_error(XlspSourceWorkspace *workspace,const char *uri,const 
         "fn carry(value: Iterator<i64, Failure>) -> Iterator<i64, Failure>");
     hinted(workspace,uri,text,"");
 }
-static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const char *text) {
-    static const char *const uses[] = {"!= b", "<= b", "> b &&", ">= b", "== b", "< b"};
-    for (size_t i = 0; i < sizeof(uses) / sizeof(*uses); ++i) {
-        bool equality = i == 0 || i == 4;
-        XrLspPosition at = position(text, uses[i]);
+static void operators(XlspSourceWorkspace *workspace, const char *uri, const char *text) {
+    static const struct {
+        const char *use;
+        int line, end, highlights;
+        const char *label;
+    } cases[] = {
+        {"!= b", 1, 11, 3, "operator ==(a: V, b: V) -> bool"},
+        {"<= b", 2, 10, 5, "operator <(a: V, b: V) -> bool"},
+        {"> b &&", 2, 10, 5, "operator <(a: V, b: V) -> bool"},
+        {">= b", 2, 10, 5, "operator <(a: V, b: V) -> bool"},
+        {"== b", 1, 11, 3, "operator ==(a: V, b: V) -> bool"},
+        {"< b", 2, 10, 5, "operator <(a: V, b: V) -> bool"},
+        {"-v", 3, 10, 2, "operator -(a: V) -> V"},
+        {"- other", 4, 10, 2, "operator -(a: V, b: V) -> i64"},
+        {"* 3", 5, 10, 3, "operator *(a: V, n: i64) -> V"},
+        {"*= 2", 5, 10, 3, "operator *(a: V, n: i64) -> V"},
+        {"* v", 6, 10, 2, "operator *(n: i64, a: V) -> V"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        XrLspPosition at = position(text, cases[i].use);
         XrJsonValue *definition = NULL;
         XrXirStatus located = xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_DEFINITION, &definition);
-        if (located != XR_XIR_OK) fprintf(stderr, "comparison %s status=%d\n", uses[i], located);
+        if (located != XR_XIR_OK) fprintf(stderr, "operator %s status=%d\n", cases[i].use, located);
         CHECK(located == XR_XIR_OK);
         CHECK(definition && xjson_get_string(definition, "uri") && !strcmp(xjson_get_string(definition, "uri"), uri));
         XrJsonValue *range = xjson_get_object(definition, "range");
         XrJsonValue *start = xjson_get_object(range, "start"), *end = xjson_get_object(range, "end");
-        CHECK(start && end && xjson_get_int(start, "line") == (equality ? 1 : 2));
-        CHECK(xjson_get_int(start, "character") == 9 && xjson_get_int(end, "character") == (equality ? 11 : 10));
+        CHECK(start && end && xjson_get_int(start, "line") == cases[i].line);
+        CHECK(xjson_get_int(start, "character") == 9 && xjson_get_int(end, "character") == cases[i].end);
         xjson_free(definition);
         XrJsonValue *places = NULL;
         CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_HIGHLIGHTS, &places) == XR_XIR_OK);
-        CHECK(places && xjson_array_len(places) == (equality ? 3 : 5));
+        CHECK(places && xjson_array_len(places) == cases[i].highlights);
         xjson_free(places);
         XrJsonValue *hover = NULL;
         CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, XLSP_QUERY_HOVER, &hover) == XR_XIR_OK);
         XrJsonValue *contents = xjson_get_object(hover, "contents");
         const char *label = contents ? xjson_get_string(contents, "value") : NULL;
-        const char *expected = equality ? "operator ==(a: V, b: V) -> bool" : "operator <(a: V, b: V) -> bool";
-        if (label && strcmp(label, expected)) fprintf(stderr, "comparison hover: %s\n", label);
+        const char *expected = cases[i].label;
+        if (label && strcmp(label, expected)) fprintf(stderr, "operator hover for %s: %s\n", cases[i].use, label);
         CHECK(label && !strcmp(label, expected));
         xjson_free(hover);
     }
@@ -198,10 +213,16 @@ int main(int argc,char **argv) {
         "struct V {\n"
         "operator ==(a: V, b: V) -> bool { return true }\n"
         "operator <(a: V, b: V) -> bool { return false }\n"
-        "}\nfn f(a: V, b: V) -> bool { return a != b && a <= b && a > b && a >= b && a == b && a < b }\n"
+        "operator -(a: V) -> V { return a }\n"
+        "operator -(a: V, b: V) -> i64 { return 1 }\n"
+        "operator *(a: V, n: i64) -> V { return a }\n"
+        "operator *(n: i64, a: V) -> V { return a }\n"
+        "}\nfn scale(v: V, other: V) -> i64 { var x = -v * 3; x *= 2; return x - other }\n"
+        "fn reverse(v: V) -> V { return 4 * v }\n"
+        "fn f(a: V, b: V) -> bool { return a != b && a <= b && a > b && a >= b && a == b && a < b }\n"
         "@derive(Eq, Ord)\nclass Ticket {\n private id: i64\n init(id: i64) { this.id = id }\n}\n"
         "fn earlier(a: Ticket, b: Ticket) -> bool { return a < b }\n",
-        comparisons);
+        operators);
     run_case(argv[1],
         "fn mix(left:i64,right:i64,tail:i64=7)->i64{return left+right+tail}\n"
         "var x=mix(right:22,left:11)\n"

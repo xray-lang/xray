@@ -1,8 +1,8 @@
---> 5:5
-a type cannot define operators; write a method with a name instead
---> 14:5
-a type cannot define operators; write a method with a name instead
---> 27:5
-a type cannot define operators; write a method with a name instead
+--> 5:14 E0212
+two operands without defaults or a rest parameter
+--> 14:5 E0212
+only '==', '<', '+', '-', '*', '/' and '%' can be declared as operators
+--> 27:5 E0212
+only '==', '<', '+', '-', '*', '/' and '%' can be declared as operators
 --> 33:5
-a type cannot define operators; write a method with a name instead
+an interface cannot declare an operator

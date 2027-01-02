@@ -1,0 +1,9 @@
+import {Meter} from "std/time/plain_map"
+
+const a = Meter{value: 7}
+const b = Meter{value: 2}
+print((-a).value, a - b)
+print((a * 3).value, (3 * a).value, a * b)
+var c = b
+c *= 4
+print(c.value)

@@ -1,0 +1,15 @@
+struct Counter {
+    n: i64
+    operator +(a: Counter, delta: i64) -> Counter { return Counter{n: a.n + delta} }
+}
+class Box { counter: Counter = Counter{n: 2} }
+fn bump(a: ref Counter) -> i64 { a.n += 100; return 3 }
+fn choose(calls: ref i64) -> i64 { calls += 1; return 0 }
+var a = Counter{n: 1}
+const box = Box()
+var rows = [Counter{n: 3}]
+var calls = 0
+a += bump(ref a)
+box.counter += bump(ref box.counter)
+rows[choose(ref calls)] += bump(ref rows[0])
+print(a.n, box.counter.n, rows[0].n, calls)

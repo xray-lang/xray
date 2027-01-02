@@ -237,6 +237,7 @@ XR_FUNC AstNode *xr_parse_before_colon(Parser *parser);
 XR_FUNC AstNode *xr_parse_literal(Parser *parser);
 XR_FUNC AstNode *xr_parse_grouping(Parser *parser);
 XR_FUNC AstNode *xr_parse_unary(Parser *parser);
+XR_FUNC AstNodeType xr_parser_binary_type(XrTokenType token);
 XR_FUNC AstNode *xr_parse_binary(Parser *parser, AstNode *left);
 XR_FUNC AstNode *xr_parse_variable(Parser *parser);
 XR_FUNC AstNode *xr_parse_bare_lambda(Parser *parser, AstNode *parameter);
@@ -334,8 +335,6 @@ XR_FUNC void xr_parse_borrow_origin_set(Parser *parser, XrBorrowOriginSyntaxStat
 
 XR_FUNC AstNode *xr_parse_class_declaration(Parser *parser);
 XR_FUNC bool xr_parser_check_class_modifier(Parser *parser);
-#define XR_PARSER_NO_OPERATOR_MEMBERS \
-    "a type cannot define operators; write a method with a name instead"
 XR_FUNC AstNode *xr_parse_struct_declaration(Parser *parser);
 XR_FUNC AstNode *xr_parse_union_declaration(Parser *parser);
 XR_FUNC AstNode *xr_parse_interface_declaration(Parser *parser);

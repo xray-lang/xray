@@ -235,7 +235,7 @@ static void hover_results(LspHoverBuilder *b, const XrXirTreeFactsView *v, const
 static void hover_function(LspHoverBuilder *b, const XrXirTreeFactsView *v, const XrXirSourceSyntaxView *syntax,
     const XrXirTreeFactsDeclaration *d) {
     const XrXirSourceDeclarationSyntax *fact = &syntax->declarations[d->id - 1];
-    if (lsp_comparison_method(d, fact)) {
+    if (fact->flags & XR_XIR_SOURCE_SYNTAX_OPERATOR) {
         hover_text(b, "operator ");
         hover_text(b, d->name);
     } else {

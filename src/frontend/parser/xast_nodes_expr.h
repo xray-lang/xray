@@ -43,7 +43,7 @@ typedef struct AssignmentNode {
 // `object[index] op= value`, which has no name.
 typedef struct CompoundAssignmentNode {
     char *name;
-    XrNameSpan name_span;
+    XrNameSpan name_span, operator_span;
     XrTokenType op;
     AstNode *value;
     AstNode *object;

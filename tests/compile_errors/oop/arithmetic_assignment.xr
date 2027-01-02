@@ -1,0 +1,5 @@
+struct A {
+    operator +(a: A, b: A) -> i64 { return 1 }
+}
+var a = A{}
+a += A{}

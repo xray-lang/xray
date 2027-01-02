@@ -1,0 +1,5 @@
+struct Counter {
+    operator +(a: Counter, n: i64) -> Counter { return Counter{} }
+}
+var c = Counter{}
+c++

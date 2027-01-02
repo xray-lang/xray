@@ -23,7 +23,7 @@
 #include "../base/xcompile_resources.h"
 #include "../base/xdefs.h"
 #include "../shared/xr_source_words.h"
-#include "../types/xty_declarations.h"
+#include "xhir_outline.h"
 
 struct AstNode;
 
@@ -222,7 +222,7 @@ typedef struct XrHirNode {
     union {
         uint32_t member;  /* one-based row of the written member name, or of the `for` or the
                            * mark that a FOR_IN or a MARKED node was written with */
-        uint32_t operator_call; /* BINARY: one-based direct call row. Its children stay in source order. */
+        uint32_t operator_call; /* UNARY or BINARY: one-based direct call row. Its children stay in source order. */
     };
 } XrHirNode;
 
@@ -318,7 +318,10 @@ typedef struct XrHirDefinition {
         uint8_t making;  /* XrHirMaking of a class */
         uint8_t order_need; /* TYPE_PARAMETER: XrHirComparisonNeed for derived order */
     };
-    uint8_t operator_code; /* METHOD: one plus XrHirOperator, zero for a named method */
+    union {
+        uint8_t operator_code; /* METHOD: one plus XrHirOperator, zero for a named method */
+        uint8_t arithmetic;    /* CLASS, STRUCT, ENUM: first declared arithmetic operator, same encoding */
+    };
     uint32_t flags;
     uint32_t module; /* zero-based; UINT32_MAX for a built-in name */
     XrHirDefId parent, next, first, last; /* owner, sibling, members */
@@ -331,7 +334,10 @@ typedef struct XrHirDefinition {
     uint32_t signature; /* one-based row, when there is more to say than a type */
     uint32_t nominal;   /* one-based pool declaration of a type in use */
     XrHirTypeId value;  /* what a value holds, or the type that a type declaration names; zero while unknown */
-    XrHirId whole;      /* BINDING of a loop, a pattern or a parameter written as one: what it names a part of */
+    union {
+        XrHirId whole; /* BINDING of a loop, pattern or parameter: what it names a part of */
+        uint32_t outline_function; /* METHOD: one-based operator function in its checked library */
+    };
 } XrHirDefinition;
 
 /* An open class promises possible overrides even in a program with no child. */
@@ -638,48 +644,6 @@ static inline XrHirTypeId xr_hir_type_id(XrXirType type) {
 static inline XrXirType xr_hir_type_of(XrHirTypeId type) {
     return (XrXirType)(type - 1);
 }
-
-/* ---- A module without source ----
- * Only what it declares is known. Its rows name types and declarations by the
- * numbers of `types`, which several modules can share. A type parameter has the
- * number it has where it is declared, those of its owner first. */
-typedef struct XrHirOutlineParameter {
-    XrXirLiteral name; /* empty when a call cannot name it */
-    XrXirType type;    /* the array of a rest parameter, the value of a ref one */
-    uint8_t mode;      /* XrParamMode */
-    bool optional, escaping;
-} XrHirOutlineParameter;
-
-typedef struct XrHirOutlineFunction {
-    XrXirLiteral name;
-    uint32_t nominal_owner, interface_owner; /* one-based; both zero for a function */
-    uint32_t flags;           /* XR_HIR_DEF_* */
-    bool constructor;
-    bool receives;            /* runs on an object */
-    bool rest;                /* the last parameter takes what is left */
-    uint8_t receiver;         /* XrParamMode of the object */
-    uint8_t operator_code;    /* one plus XrHirOperator for a declared operator */
-    uint32_t type_parameters; /* its own */
-    const XrXirConstraint *constraints; /* of these; optional */
-    const XrXirConstraint *conditions; /* what it asks of the type parameters of its owner; optional */
-    const XrHirOutlineParameter *parameters;
-    uint32_t parameter_count;
-    XrXirType result, error;
-} XrHirOutlineFunction;
-
-typedef struct XrHirOutlineValue {
-    XrXirLiteral name;
-    XrXirType type;
-} XrHirOutlineValue;
-
-typedef struct XrHirOutline {
-    const XrXirTypes *types;
-    XrXirLiteral module; /* the name its declarations carry in `types` */
-    const XrXirImplementationTable *implementations;
-    const XrHirOutlineFunction *functions; uint32_t function_count;
-    const XrHirOutlineValue *values; uint32_t value_count; /* exported constants */
-    const uint32_t *const *defaults; /* of each nominal type, whether its fields have one; both may be NULL */
-} XrHirOutline;
 
 /* One module. The program is borrowed until the types are known, and a module
  * that has none declares nothing here. All modules of one build come from one

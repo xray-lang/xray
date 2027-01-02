@@ -1,0 +1,13 @@
+export struct Series<T: Copyable> {
+    items: Array<T>
+    count: i64
+    operator +(series: Series<T>, n: i64) -> Series<T> {
+        return Series<T>{items: copy series.items, count: series.count + n}
+    }
+    operator *(series: Series<T>, scale: i64) -> i64 {
+        return series.count * scale
+    }
+    operator -(series: Series<T>) -> Series<T> {
+        return Series<T>{items: copy series.items, count: -series.count}
+    }
+}

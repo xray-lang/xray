@@ -25,4 +25,4 @@ an operator has no modifiers
 --> 19:22 E0212
 an operator has no modifiers
 --> 20:15
-a type cannot define operators
+an interface cannot declare an operator

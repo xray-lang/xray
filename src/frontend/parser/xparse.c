@@ -2049,6 +2049,7 @@ static AstNode *parse_compound_assignment(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = left->line;
     XrTokenType op_token = parser->previous.type;
+    const XrNameSpan operator_span = {parser->previous.line, parser->previous.column};
     const char *name = NULL;
     XrNameSpan name_span = {0};
     AstNode *object = NULL, *index = NULL;
@@ -2076,6 +2077,7 @@ static AstNode *parse_compound_assignment(Parser *parser, AstNode *left) {
                                                      op_token, right, line);
     if (!xr_parser_healthy(parser)) return NULL;
     assignment->as.compound_assignment.name_span = name_span;
+    assignment->as.compound_assignment.operator_span = operator_span;
     return assignment;
 }
 

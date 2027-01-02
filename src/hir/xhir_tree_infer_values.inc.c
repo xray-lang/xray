@@ -127,6 +127,8 @@ static XrHirTypeId beside_null(HirTyper *t, XrHirId node, uint32_t null, XrHirTy
         xr_hir_pool_is(t->tree, other, XR_XIR_TYPE_NULLABLE) ? other : xr_hir_pool_optional(t->tree, other));
 }
 
+#include "xhir_tree_infer_arithmetic.inc.c"
+
 static bool is_operator(HirTyper *t, XrHirId node) {
     uint32_t kind = node_at(t, node)->kind;
     return kind == XR_HIR_NODE_BINARY || kind == XR_HIR_NODE_LOGICAL;
@@ -164,8 +166,10 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
     if (is_shift(code))
         return digits ? number_wanted(t, digits, wanted) : HIR_FREE;
     wanted = code < XR_HIR_EQUAL && digits && beside ? number_wanted(t, digits | beside, wanted) : HIR_FREE;
-    if (is_null(t, left) || (digits && !beside))
-        return read_right(t, op);
+    if (is_null(t, left) || (digits && !beside)) {
+        const XrHirTypeId other = read_right(t, op);
+        return digits && code <= XR_HIR_REMAINDER ? arithmetic_hint(t, other, code, true, digits) : other;
+    }
     op->hint = wanted;
     if (digits && beside && wanted == HIR_FREE && (digits | beside) & HIR_DECIMAL)
         op->hint = scalar(XR_XIR_F64);
@@ -184,6 +188,49 @@ static XrHirTypeId leave_logical(HirTyper *t, XrHirId node, HirOutcomes left) {
     t->here.facts = joined_facts(t, both.facts[0], both.facts[1]);
     set_outcomes(t, node, both);
     return scalar(XR_XIR_BOOL);
+}
+
+static bool operator_call(HirTyper *t, XrHirId node, XrHirDefId target, XrHirTypeId subject,
+    bool generated, bool reverse) {
+    const uint32_t arity = node_at(t, node)->count;
+    /* A written operator can ask more of the type arguments than its
+     * owner does. Bind those requirements just as for a named method. */
+    if (!generated && signature_of(t, target)->conditions) {
+        const HirBinder binder = member_binder(t, target, subject);
+        binds_coded(t, target, &binder);
+        if (!healthy(t)) return false;
+    }
+    uint32_t index = node_at(t, node)->operator_call;
+    XrHirCall call = {0};
+    if (index)
+        call = HIR_ROWS(CALLS, XrHirCall)[index - 1];
+    else {
+        call.first_argument = HIR_COUNT(ARGUMENTS);
+        if (!xr_hir_tree_append(t->tree, XR_HIR_TABLE_ARGUMENTS, arity) ||
+            !xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALLS, 1))
+            return false;
+        index = HIR_COUNT(CALLS);
+    }
+    call.form = XR_HIR_CALL_DIRECT;
+    call.target = call.callable = target;
+    call.fits = true;
+    const uint32_t count = generated ? 1u : xr_hir_pool_node(t->tree, subject)->nominal.argument_count;
+    if (count != call.type_count) {
+        call.first_type = HIR_COUNT(CALL_TYPES);
+        call.type_count = count;
+        if (count && !xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALL_TYPES, count))
+            return false;
+    }
+    const XrXirTypeNode *type = xr_hir_pool_node(t->tree, subject);
+    for (uint32_t i = 0; i < count; ++i)
+        HIR_ROWS(CALL_TYPES, XrHirTypeId)[call.first_type + i] =
+            generated ? subject : xr_hir_type_id(type->nominal.arguments[i]);
+    XrHirArgument *args = HIR_ROWS(ARGUMENTS, XrHirArgument) + call.first_argument;
+    for (uint32_t i = 0; i < arity; ++i)
+        args[i] = (XrHirArgument){.access = XR_CALL_ARG_PLAIN, .parameter = reverse ? 2 - i : i + 1};
+    HIR_ROWS(CALLS, XrHirCall)[index - 1] = call;
+    node_at(t, node)->operator_call = index;
+    return true;
 }
 
 /* A comparison has direct-call semantics but keeps its spelling and two
@@ -231,49 +278,31 @@ static bool comparison_call(HirTyper *t, XrHirId node, XrHirTypeId left, XrHirTy
         node_at(t, node)->operator_call = 0;
         return false;
     }
-    /* A written operator can ask more of the type arguments than its
-     * owner does. Bind those requirements just as for a named method. */
-    if (!generated && signature_of(t, target)->conditions) {
-        const HirBinder binder = member_binder(t, target, left);
-        binds_coded(t, target, &binder);
-        if (!healthy(t)) return false;
-    }
-    uint32_t index = node_at(t, node)->operator_call;
-    XrHirCall call = {0};
-    if (index)
-        call = HIR_ROWS(CALLS, XrHirCall)[index - 1];
-    else {
-        call.first_argument = HIR_COUNT(ARGUMENTS);
-        if (!xr_hir_tree_append(t->tree, XR_HIR_TABLE_ARGUMENTS, 2) ||
-            !xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALLS, 1))
-            return false;
-        index = HIR_COUNT(CALLS);
-    }
-    call.form = XR_HIR_CALL_DIRECT;
-    call.target = call.callable = target;
-    call.fits = true;
-    const uint32_t count = generated ? 1u : xr_hir_pool_node(t->tree, left)->nominal.argument_count;
-    if (count != call.type_count) {
-        call.first_type = HIR_COUNT(CALL_TYPES);
-        call.type_count = count;
-        if (count && !xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALL_TYPES, count))
-            return false;
-    }
-    const XrXirTypeNode *type = xr_hir_pool_node(t->tree, left);
-    for (uint32_t i = 0; i < count; ++i)
-        HIR_ROWS(CALL_TYPES, XrHirTypeId)[call.first_type + i] =
-            generated ? left : xr_hir_type_id(type->nominal.arguments[i]);
     const bool reverse = code == XR_HIR_GREATER || (generated ? code == XR_HIR_GREATER_EQUAL : code == XR_HIR_LESS_EQUAL);
-    XrHirArgument *args = HIR_ROWS(ARGUMENTS, XrHirArgument) + call.first_argument;
     if (literal) {
         node_at(t, child_of(t, node, 0))->flags |= XR_HIR_FLAG_TUPLE_ARGUMENTS;
         node_at(t, child_of(t, node, 1))->flags |= XR_HIR_FLAG_TUPLE_ARGUMENTS;
     }
-    args[0] = (XrHirArgument){.access = XR_CALL_ARG_PLAIN, .parameter = reverse ? 2 : 1};
-    args[1] = (XrHirArgument){.access = XR_CALL_ARG_PLAIN, .parameter = reverse ? 1 : 2};
-    HIR_ROWS(CALLS, XrHirCall)[index - 1] = call;
-    node_at(t, node)->operator_call = index;
-    return true;
+    return operator_call(t, node, target, left, generated, reverse);
+}
+
+static XrHirTypeId arithmetic_call(HirTyper *t, XrHirId node, XrHirTypeId left, XrHirTypeId right) {
+    const bool number = left && xr_xir_type_is_number(xr_hir_type_of(left));
+    const XrHirTypeId subject = number ? right : left;
+    const XrHirDefId owner = arithmetic_owner(t, subject);
+    const XrHirNode *row = node_at(t, node);
+    const HirArithmetic *slot = owner && left && (right || row->count == 1) ?
+        arithmetic_find(t, owner, subject, row->data, number, number ? left : right) : NULL;
+    if (!slot || slot->method == UINT32_MAX) {
+        node_at(t, node)->operator_call = 0;
+        return 0;
+    }
+    const XrHirDefId method = slot->method;
+    if (!operator_call(t, node, method, subject, false, false)) return 0;
+    XrHirTypeId result = result_of(t, method);
+    if (!result || !xr_hir_pool_node(t->tree, subject)->nominal.argument_count) return result;
+    const HirBinder binder = member_binder(t, method, subject);
+    return substitute_with(t, result, &binder);
 }
 
 static XrHirTypeId leave_operator(HirTyper *t, const HirOperator *op, XrHirTypeId left) {
@@ -284,11 +313,19 @@ static XrHirTypeId leave_operator(HirTyper *t, const HirOperator *op, XrHirTypeI
         return leave_logical(t, op->node, outcomes_of(t, first));
     if (is_null(t, second) && !op->ready)
         beside = beside_null(t, op->node, 1, left);
-    else if (!op->ready)
-        beside = infer(t, second, is_shift(code) ? HIR_FREE : digits_of(t, second) ? left : op->hint);
-    else {
+    else if (!op->ready) {
+        const uint8_t digits = digits_of(t, second);
+        XrHirTypeId hint = is_shift(code) ? HIR_FREE : digits ? left : op->hint;
+        if (digits && code <= XR_HIR_REMAINDER)
+            hint = arithmetic_hint(t, left, code, false, digits);
+        beside = infer(t, second, hint);
+    } else {
         t->here.facts = op->after;
         t->here.ended |= op->ended;
+    }
+    if (code <= XR_HIR_REMAINDER) {
+        XrHirTypeId result = arithmetic_call(t, op->node, left, beside);
+        if (result) return result;
     }
     if (code >= XR_HIR_EQUAL && comparison_call(t, op->node, left, beside))
         return scalar(XR_XIR_BOOL);
@@ -369,7 +406,9 @@ static XrHirTypeId infer_unary(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     wanted = digits ? number_wanted(t, digits, wanted) : HIR_FREE;
     if (op == XR_HIR_COMPLEMENT && xr_xir_float_bits(xr_hir_type_of(wanted)))
         wanted = HIR_FREE;
-    return infer(t, child_of(t, node, 0), wanted);
+    XrHirTypeId value = infer(t, child_of(t, node, 0), wanted);
+    XrHirTypeId result = op == XR_HIR_NEGATE ? arithmetic_call(t, node, value, 0) : 0;
+    return result ? result : value;
 }
 
 static XrHirTypeId infer_conditional(HirTyper *t, XrHirId node, XrHirTypeId wanted) {

@@ -1,0 +1,6 @@
+struct A { operator +=(a: A, b: A) -> A { return A{} } }
+struct B { operator +(a: B) -> B { return B{} } }
+struct C { operator -(a: move C) -> C { return a } }
+struct D { operator *(a: D, b: D) {} }
+struct E { operator %(a: E, b: E) throws(Error) -> E { return E{} } }
+struct F { operator /(a: F, b: i64 = 1) -> F { return F{} } }

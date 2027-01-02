@@ -1,0 +1,10 @@
+struct A { operator +(s: A) -> A { return s } }
+struct B { operator -(a: B, b: B, c: B) -> B { return a } }
+struct C { operator *(a: ref C, b: C) -> C { return a } }
+struct D { operator /(a: D, b: move D) -> D { return a } }
+struct E { operator %(a: E, b: E = E{}) -> E { return a } }
+struct F { operator -(a: F, ...b: F) -> F { return a } }
+struct G { operator -(a: G) throws(Error) -> G { return a } }
+struct H { operator +(a: H, b: H) {} }
+class I { private operator -(a: I) -> I { return a } }
+struct J { operator -(a: move J) -> J { return a } }

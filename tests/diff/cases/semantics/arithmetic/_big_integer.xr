@@ -1,0 +1,53 @@
+// Nonnegative integers, least significant base-1000000000 digit first.
+@derive(Eq)
+export struct BigInt {
+    digits: Array<i64>
+    operator +(a: BigInt, b: BigInt) -> BigInt {
+        var digits: Array<i64> = []
+        var carry = 0
+        var i = 0
+        while (i < len(a.digits) || i < len(b.digits)) {
+            if (i < len(a.digits)) { carry += a.digits[i] }
+            if (i < len(b.digits)) { carry += b.digits[i] }
+            digits.push(carry % 1000000000)
+            carry /= 1000000000
+            i += 1
+        }
+        if (carry > 0) { digits.push(carry) }
+        return BigInt{digits: move digits}
+    }
+    operator *(a: BigInt, n: i64) -> BigInt {
+        if (n == 0) { return BigInt{digits: [0]} }
+        var digits: Array<i64> = []
+        var carry = 0
+        for (d in a.digits) {
+            carry += d * n
+            digits.push(carry % 1000000000)
+            carry /= 1000000000
+        }
+        if (carry > 0) { digits.push(carry) }
+        return BigInt{digits: move digits}
+    }
+    operator <(a: BigInt, b: BigInt) -> bool {
+        if (len(a.digits) != len(b.digits)) { return len(a.digits) < len(b.digits) }
+        var i = len(a.digits)
+        while (i > 0) {
+            i -= 1
+            if (a.digits[i] != b.digits[i]) { return a.digits[i] < b.digits[i] }
+        }
+        return false
+    }
+    // The digit extraction loop subtracts only when a >= b.
+    operator -(a: BigInt, b: BigInt) -> BigInt {
+        var digits: Array<i64> = []
+        var borrow = 0
+        for (i in 0..len(a.digits)) {
+            var v = a.digits[i] - borrow
+            if (i < len(b.digits)) { v -= b.digits[i] }
+            borrow = v < 0 ? 1 : 0
+            digits.push(v + borrow * 1000000000)
+        }
+        while (len(digits) > 1 && digits[len(digits) - 1] == 0) { digits.pop() }
+        return BigInt{digits: move digits}
+    }
+}

@@ -364,6 +364,7 @@ static void fill_outline(HirBuilder *b, uint32_t module) {
                 return;
             }
             declare_operator(b, owner, definition, row->operator_code);
+            def_at(b, definition)->outline_function = row->outline_function;
             if (!healthy(b)) return;
             XrHirSignature *signatures = b->tree->tables[XR_HIR_TABLE_SIGNATURES].rows;
             record_comparison(b, definition, &signatures[signature - 1]);

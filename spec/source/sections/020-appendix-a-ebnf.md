@@ -313,8 +313,10 @@ SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodS
                       // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
@@ -664,8 +666,10 @@ SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodS
                       // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?

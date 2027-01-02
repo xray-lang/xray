@@ -209,7 +209,9 @@ static void visit_declared_function(HirTyper *t, XrHirId node) {
     const XrHirDefId method = node_at(t, node)->data;
     const XrHirTypeId result = result_of(t, method);
     if (def_at(t, method)->operator_code) {
-        XrHirOperatorIssue issue = comparison_issue(t, method, result);
+        uint32_t code = def_at(t, method)->operator_code - 1;
+        XrHirOperatorIssue issue = code == XR_HIR_EQUAL || code == XR_HIR_LESS ?
+            comparison_issue(t, method, result) : arithmetic_issue(t, method, result);
         def_at(t, method)->operator_issue = (uint8_t)issue;
     }
     (void)visit_function(t, node, result);

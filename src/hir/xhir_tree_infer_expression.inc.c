@@ -423,14 +423,15 @@ static void visit_assign(HirTyper *t, XrHirId node) {
 static void visit_update(HirTyper *t, XrHirId node) {
     XrHirTypeId type = infer_place(t, node, 0);
     XrHirId combined = child_of(t, node, 1);
-    uint32_t op = node_at(t, combined)->data;
     (void)set_type(t, child_of(t, combined, 0), type);
-    XrHirTypeId value = infer(t, child_of(t, combined, 1), !type || is_shift(op) ? (type ? HIR_FREE : 0) :
-        digits_of(t, child_of(t, combined, 1)) ? type : HIR_FREE);
-    XrHirTypeId works = operand_type(t, op, type, value);
-    if (!is_shift(op))
-        bring_operand(t, combined, 1, value, works);
-    (void)set_type(t, combined, works);
+    if (node_at(t, node)->flags & XR_HIR_FLAG_STEP) {
+        (void)infer(t, child_of(t, combined, 1), type);
+        (void)set_type(t, combined, type);
+        return;
+    }
+    const HirOperator update = {.node = combined, .hint = type ? HIR_FREE : 0};
+    (void)set_type(t, combined, leave_operator(t, &update, type));
+    if (node_at(t, combined)->operator_call) leave_node(t, combined);
 }
 
 /* A started call gives a task of what the call returns and throws. */

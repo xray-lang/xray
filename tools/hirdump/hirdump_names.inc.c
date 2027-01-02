@@ -28,6 +28,11 @@ static int compare_places(const void *a, const void *b) {
     return x->column < y->column ? -1 : x->column > y->column;
 }
 
+/* Both forms name the callee at the operator token and keep only operands as children. */
+static bool is_operator_call(const XrHirNode *node) {
+    return (node->kind == XR_HIR_NODE_UNARY || node->kind == XR_HIR_NODE_BINARY) && node->operator_call;
+}
+
 /* Every place where the tree resolved a written name, in code or in a type. */
 static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
     const XrHirTreeView *view = program->view;
@@ -55,8 +60,7 @@ static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
                         places[count++] = (DumpPlace){m, view->spans[value - 1].line, view->spans[value - 1].column,
                             named->target, 0, false};
                 }
-            /* A comparison names its callee at the token between the two operands. */
-            if (node->kind == XR_HIR_NODE_BINARY && node->operator_call && view->spans[i].line) {
+            if (is_operator_call(node) && view->spans[i].line) {
                 const XrHirCall *op = &view->calls[node->operator_call - 1];
                 places[count++] = (DumpPlace){m, view->spans[i].line, view->spans[i].column,
                     op->target, i + 1, false};
@@ -260,8 +264,8 @@ static void compare_calls(DumpProgram *program, const XrXirSourceView *source, c
         bool compared = false, agreed = false, waiting = false, elsewhere = false;
         for (const DumpPlace *at = found; at && at < places + count && !agreed && !compare_places(at, &key); ++at) {
             const XrHirNode *node = at->call ? &view->nodes[at->call - 1] : NULL;
-            bool binary = node && node->kind == XR_HIR_NODE_BINARY;
-            const XrHirCall *call = node ? &view->calls[(binary ? node->operator_call : node->data) - 1] : NULL;
+            bool operates = node && is_operator_call(node);
+            const XrHirCall *call = node ? &view->calls[(operates ? node->operator_call : node->data) - 1] : NULL;
             if (call && (call->callable || is_built_in(view, call)) &&
                 !calls_target(program, call->callable, source, known->target, modules)) {
                 elsewhere = true;
@@ -269,7 +273,7 @@ static void compare_calls(DumpProgram *program, const XrXirSourceView *source, c
             }
             compared |= call != NULL;
             waiting |= at->waits;
-            agreed = call && same_arguments(view, call, binary ? node->count : node->count - 1, known);
+            agreed = call && same_arguments(view, call, operates ? node->count : node->count - 1, known);
         }
         totals->calls_implied += elsewhere && !compared;
         if (!compared)

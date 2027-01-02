@@ -2401,6 +2401,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 #### 3.3.1 Arithmetic Operators
 
+The table lists built-in operations. User types can declare binary `+`, `-`, `*`, `/`, `%` and unary `-` under §5.9. The compiler selects the operator by exact operand types without implicit widening. Evaluation takes the left operand first. Evaluating the right operand preserves the value already read on the left.
+
+For a numeric literal without its own type, the operator, parameter position and exact type of the other operand determine the possible numeric types. A decimal literal considers only floating types. A single available type wins. With multiple candidates, an integer literal takes `i64` and a decimal literal takes `f64`. A missing default among multiple candidates is an error. A typed variable must match exactly. Use an explicit `as` conversion when needed.
+
+Compound assignment `a += b` uses the result of `a + b`, which must have exactly the type of `a`. The target is located once and its value is read before evaluating `b`. The same rules apply to `-=`, `*=`, `/=` and `%=`.
+
 | Operator | same-kind integers | same-kind floats | losslessly widenable numeric | integer×f64 | string / other |
 |--|--|--|--|--|--|
 | `+` | original integer type | original floating type | unique wider type | ❌ (explicit `as` required) | `string + string` concatenates; other ❌ |
@@ -4400,7 +4406,7 @@ sum 12
 - An override must not suspend more than the method it overrides: when the body of the parent method never suspends, an override that does is reported as `E0385` at the override. A parent method that never suspends itself but lets its subclasses do so is written `suspend fn`, and a call through a parent reference then counts as one that can suspend. `suspend` is an error (`E0374`) on static and private methods, constructors, operators, named functions, and methods that no subclass can override.
 - `@strict(suspend)` on a named function or method requires that it never suspends, whatever arguments it is given. The check covers the whole chain of calls; a violation is reported as `E0385` with that chain. On a method that can be overridden, every override has to keep to it. It does not change the function type and is not part of the module interface.
 - `yield` in a generator body is not a suspension: `@strict(suspend)` on a generator checks the other operations of the body.
-- `CFn` callbacks, the body of a dedicated thread, comparison operators and the `defer` bodies of generators must never suspend anyway and need no mark.
+- `CFn` callbacks, the body of a dedicated thread, operators and the `defer` bodies of generators must never suspend anyway and need no mark.
 
 #### `@strict(alloc)`: never taking memory
 
@@ -5536,20 +5542,46 @@ export * from "./other"
 
 For full rules, path resolution, and visibility details see [§11 Modules](#11-modules).
 
-### 5.9 Comparison operator declarations
+### 5.9 Operator declarations
 
-A `struct`, `enum` or `class` may declare `operator ==` and `operator <`. Interfaces cannot declare operators. A type may also generate comparisons with `@derive`. Section 3.3.3 defines all six comparison expressions.
+A `struct`, `enum` or `class` may declare comparisons `==` and `<` and arithmetic operators `+`, `-`, `*`, `/`, `%` and unary `-`. Interfaces cannot declare operators. A type may also generate comparisons with `@derive`. Section 3.3.3 defines all six comparison expressions.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-08 -->
 ```ebnf
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 ```
 <!-- /xr-source -->
 
-Both parameters are read-only borrows of the declaring type with its matching type arguments. There is no `this`. The parameters cannot have `ref`, `move`, defaults or variadic markers. The result is `bool`. An operator has the visibility of its type and takes no modifiers. Its body cannot suspend or throw errors. It can panic.
+All parameters are read-only borrows. There is no `this`. The parameters cannot have `ref`, `move`, defaults or variadic markers. An operator has the visibility of its type and takes no modifiers. Its body cannot suspend or throw errors. It can panic.
 
-Each operator can be declared at most once. Declaring `<` requires `==` on the same type, either written or derived. These two operations determine `!=`, `>`, `<=` and `>=`, which cannot be declared separately. A hand-written `==` must be reflexive, symmetric and transitive. A hand-written `<` must define a strict order in which `a == b` holds exactly when neither value is less than the other. The compiler checks signatures and effects. The author must ensure these properties. The tickets below compare by identifier alone.
+Declare a binary arithmetic operator on the type of its left operand. When the left operand is a built-in number, declare it on the type of the right operand instead. Declare unary minus on its sole operand type. The parameter for the declaring type must use its matching type arguments. The other parameter may have any type. The operator must return a value, which may have a different type. Overloads of one symbol must differ in their parameter types or arity. Changing only the result type or constraints does not create a distinct overload. See §3.3.1 for selection and compound assignment.
+
+<!-- xr-source:example decl-arithmetic -->
+```xray @run
+struct Distance {
+    meters: i64
+
+    operator +(a: Distance, b: Distance) -> Distance {
+        return Distance{meters: a.meters + b.meters}
+    }
+    operator -(a: Distance) -> Distance { return Distance{meters: -a.meters} }
+    operator *(n: i64, a: Distance) -> Distance { return Distance{meters: n * a.meters} }
+}
+
+const step = Distance{meters: 3}
+var total = 4 * step
+total += -step
+print(total.meters)
+```
+```output
+9
+```
+<!-- /xr-source -->
+
+Both comparison parameters have the declaring type with matching type arguments. The result is `bool`. Each comparison can be declared at most once. Declaring `<` requires `==` on the same type, either written or derived. These two operations determine `!=`, `>`, `<=` and `>=`, which cannot be declared separately. A hand-written `==` must be reflexive, symmetric and transitive. A hand-written `<` must define a strict order in which `a == b` holds exactly when neither value is less than the other. The compiler checks signatures and effects. The author must ensure these properties. The tickets below compare by identifier alone.
 
 <!-- xr-source:example decl-comparison -->
 ```xray @run
@@ -5571,7 +5603,7 @@ true true true
 ```
 <!-- /xr-source -->
 
-A class that declares or derives comparisons cannot be `open` or have subclasses, even within its own file. An inheritance conflict points to `extends`. A class with a parent may write its own operators but cannot derive comparisons.
+A class that declares operators or derives comparisons cannot be `open` or have subclasses, even within its own file. An inheritance conflict points to `extends`. A class with a parent may write its own operators but cannot derive comparisons.
 
 `@derive(Eq)` requires every field to support `==`. `@derive(Eq, Ord)` generates equality and ordering together, comparing fields in declaration order. An enum compares variants by declaration order first, then compares payloads within the same variant. `Ord` requires a derived `Eq`. Direct `bool` and `rune` fields use the order of `sort()`. A tuple field must itself satisfy `Comparable`, so every tuple member must support `<`. A fixed field that fails the requirement produces a diagnostic at the declaration with the field name and type.
 
@@ -11319,8 +11351,10 @@ SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodS
                       // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?

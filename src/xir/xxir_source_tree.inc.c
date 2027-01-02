@@ -332,6 +332,18 @@ static void source_walk_kind(SourceWalk *walk, const SourceNode *node) {
     const SourceContext *ctx = walk->ctx;
     const uint32_t count = node->row.count;
     switch ((XrHirNodeKind)source_kind(node)) {
+    case XR_HIR_NODE_BINARY: {
+        /* The inventory and lexical scans need the operands, in source
+         * order. An arithmetic operator introduces no scope of its own. */
+        const SourceNode *at = source_first_arithmetic(ctx, node);
+        source_walk_node(walk, source_child(ctx, at, 0));
+        while (!walk->stopped) {
+            source_walk_node(walk, source_child(ctx, at, 1));
+            if (at == node) break;
+            at = source_enclosing_arithmetic(at);
+        }
+        return;
+    }
     case XR_HIR_NODE_CALL: case XR_HIR_NODE_TYPE_NAME: source_walk_call(walk, node); return;
     case XR_HIR_NODE_CLOSURE: node = source_child(ctx, node, 0); /* fallthrough */
     case XR_HIR_NODE_FUNCTION: source_walk_callable(walk, node); return;

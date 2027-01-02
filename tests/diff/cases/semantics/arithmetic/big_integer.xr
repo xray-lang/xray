@@ -1,0 +1,7 @@
+import { BigInt } from "./_big_integer"
+
+const a = BigInt{digits: [999999999, 999999999, 999999999]}
+const b = BigInt{digits: [1]}
+const c = a + b + b
+print(len(c.digits), c.digits[3], c.digits[2], c.digits[1], c.digits[0])
+print(a.digits[0], b.digits[0])

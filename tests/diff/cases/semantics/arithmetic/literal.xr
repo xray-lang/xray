@@ -1,0 +1,11 @@
+struct Scale {
+    operator *(s: Scale, n: f32) -> i64 { return 1 }
+    operator *(s: Scale, n: i64) -> i64 { return 2 }
+    operator *(s: Scale, n: f64) -> i64 { return 3 }
+    operator *(n: f32, s: Scale) -> i64 { return 4 }
+    operator *(n: i32, s: Scale) -> i64 { return 5 }
+}
+const s = Scale{}
+const small: i32 = 5
+const real: f32 = 3.5
+print(s * 3, s * 2.5, s * real, 7.5 * s, small * s)

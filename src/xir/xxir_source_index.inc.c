@@ -50,22 +50,14 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
         source_hir_place_emitted(ctx,&action,value,before);
 }
 /* The operator of a compound assignment, after its element is read. */
-static bool source_binary_apply(SourceContext *ctx, SourceNode *node, uint32_t operation,
-    SourceValue left, SourceValue right, SourceValue *value);
-/* What an element takes. `old` is what it held before the right side ran, which
- * a compound assignment combines with it. */
+static bool source_update_result(SourceContext *, SourceNode *, SourceValue, SourceValue *);
+
+/* An indexed assignment prepares the same place for its read and write. */
 static bool source_index_stored(SourceContext *ctx, SourceNode *node, XrXirType element,
     SourceValue old, SourceValue *value) {
     if (!source_is_compound(node))
         return source_expression(ctx, source_index_set_form(ctx, node).value, (SourceExpectedType){true, element, false}, value);
-    const SourceCompoundAssignmentForm written = source_compound_assignment_form(ctx, node);
-    const bool shift = written.operation == XR_HIR_SHIFT_LEFT || written.operation == XR_HIR_SHIFT_RIGHT;
-    SourceValue right = {0};
-    return source_expression(ctx, written.value, shift ? (SourceExpectedType){0} :
-            (SourceExpectedType){true, element, false}, &right) &&
-        source_binary_apply(ctx, node, written.operation, old, right, value) &&
-        (value->type == element ||
-            source_fail(ctx, node, XR_XIR_BAD_TYPE, "compound assignment cannot narrow its result"));
+    return source_update_result(ctx, node, old, value);
 }
 static bool source_view_index_set(SourceContext *ctx,SourceNode *node) {
     SourceValue args[3]={{0}},old={0};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;

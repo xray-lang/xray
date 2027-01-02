@@ -126,7 +126,10 @@ typedef struct SourceName {
     int64_t static_integer;
     bool has_static_integer;
     bool given; /* A binding of the script whose value some `move` gives away. */
-    struct SourceName *initializer_locals;
+    union {
+        struct SourceName *initializer_locals; /* local binding */
+        struct SourceName **operators; /* checked nominal, indexed by its original library function */
+    };
     struct SourceName *const_origin; /* Original declaration of a captured const. */
 } SourceName;
 /* SOURCE_UNIT_LOCAL is an initialized logical declaration with no runtime
@@ -2265,27 +2268,31 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
     return source_cast_target(ctx,node,(XrXirTypedCastTargetInput){.role=role,.target=XR_XIR_STRING},&target) &&
         source_cast_emit(ctx,node,&target,input,value);
 }
-/* Concrete user conversions consume the canonical prelude requirement. The
- * chosen method's ordinary call still owns any class override dispatch. */
-static bool source_string_conversion(SourceContext *ctx, SourceNode *node, SourceValue input,
-    XrXirTypedCastRole role, SourceValue *value) {
-    if (!ctx->prelude_module || (!xr_xir_type_is_class(&ctx->types, input.type) &&
-        !xr_xir_type_is_struct(&ctx->types, input.type)))
-        return source_scalar_text(ctx, node, input, role, value);
+/* Suggest interpolation only when it can call the canonical conversion. */
+static XrXirStatus source_stringable_witness(SourceContext *ctx, XrXirType type, XrXirWitness *witness) {
+    if (!ctx->prelude_module || (!xr_xir_type_is_class(&ctx->types, type) &&
+        !xr_xir_type_is_struct(&ctx->types, type)))
+        return XR_XIR_BAD_TYPE;
     const SourceName *interface = find_name(ctx, ctx->names[ctx->prelude_module-1], "Stringable");
     if (!interface || interface->kind != SOURCE_INTERFACE)
-        return source_scalar_text(ctx, node, input, role, value);
+        return XR_XIR_BAD_TYPE;
 
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
-    XrXirWitnessRequest request = {&module, input.type, {interface->index, NULL, 0}, 0};
+    XrXirWitnessRequest request = {&module, type, {interface->index, NULL, 0}, 0};
     XirStringableRead read = xir_stringable_read(ctx->request);
     if (!xir_stringable_schema(&ctx->types, &declarations, request.application, NULL, &read))
-        return source_fail(ctx, node, read.status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : read.status,
-            "canonical Stringable requirement is unavailable");
+        return read.status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : read.status;
+    return xir_compile_witness_resolve_controlled(&ctx->compile, &proof, &request, witness, ctx->request);
+}
+
+/* Concrete user conversions consume the canonical prelude requirement. The
+ * chosen method's ordinary call still owns any class override dispatch. */
+static bool source_string_conversion(SourceContext *ctx, SourceNode *node, SourceValue input,
+    XrXirTypedCastRole role, SourceValue *value) {
     XrXirWitness witness;
-    XrXirStatus status = xir_compile_witness_resolve_controlled(&ctx->compile, &proof, &request, &witness, ctx->request);
+    XrXirStatus status = source_stringable_witness(ctx, input.type, &witness);
     if (status == XR_XIR_BAD_TYPE) return source_scalar_text(ctx, node, input, role, value);
     if (status != XR_XIR_OK) return source_fail(ctx, node, status, "Stringable witness selection failed");
     const XrXirTypeNode *receiver = xr_xir_type_node(&ctx->types, input.type);
@@ -2344,6 +2351,8 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
     SourceValue left, right;
     if (source_operator(node) == XR_HIR_NEGATE || source_operator(node) == XR_HIR_COMPLEMENT) {
         if (!expression(ctx, source_only(ctx, node), &right)) return false;
+        if (node->row.operator_call && !source_made(node))
+            return source_operator_call(ctx, node, right, (SourceValue){0}, value);
         XrXirSourceRange range=source_query_range(ctx,node,NULL);
         XrXirTypedUnaryInput input={.origin={source_origin(ctx, node),range.module,range.line,range.column,range.end_line,range.end_column},
             .operation=source_operator(node) == XR_HIR_NEGATE?XR_XIR_TYPED_UNARY_NEGATE:XR_XIR_TYPED_UNARY_COMPLEMENT,.operand=right.type};
@@ -2388,19 +2397,27 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "null can only be compared with == and !=");
             return source_null_test(ctx, node, absent ? form.right : form.left, value);
         }
-        XrXirTypedBinary binary;
         if (node->row.operator_call && !source_made(node) &&
             source_is(form.left, XR_HIR_NODE_TUPLE) && source_is(form.right, XR_HIR_NODE_TUPLE) &&
             (form.left->row.flags & form.right->row.flags & XR_HIR_FLAG_TUPLE_ARGUMENTS))
             return source_tuple_comparison(ctx, node, &form, value);
-        if (!expression(ctx, form.left, &left) || !expression(ctx, form.right, &right)) return false;
-        if (node->row.operator_call && !source_made(node))
-            return source_comparison_call(ctx, node, left, right, value);
-        if (!source_binary_check(ctx, node, source_operator(node), left.type, right.type, &binary)) return false;
-        bool folded = false;
-        if (source_constant_context(ctx) &&
-            !source_constant_binary(ctx, node, &binary, left, right, value, &folded)) return false;
-        return folded || source_binary_emit(ctx, &binary, left, right, value);
+        const SourceNode *at = source_first_arithmetic(ctx, node);
+        if (!expression(ctx, source_child(ctx, at, 0), &left)) return false;
+        for (;;) {
+            SourceNode *site = (SourceNode *)at;
+            /* Keep each written operator as the source of its own call or
+             * overflow report, even while walking the chain iteratively. */
+            const SourceExpression *outer = ctx->active_expression;
+            const SourceExpression part = {.syntax = site, .parent = outer, .owner = ctx->function};
+            if (at != node) ctx->active_expression = &part;
+            bool ok = source_arithmetic_step(ctx, site, left, value);
+            ctx->active_expression = outer;
+            if (!ok) return false;
+            if (at == node) return true;
+            if (!source_expression_convert(ctx, site, (SourceExpectedType){0}, value)) return false;
+            left = *value;
+            at = source_enclosing_arithmetic(at);
+        }
     }
 }
 #include "xxir_source_update.inc.c"

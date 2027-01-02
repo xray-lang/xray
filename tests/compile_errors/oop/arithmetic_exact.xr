@@ -1,0 +1,5 @@
+struct Vec {
+    operator *(v: Vec, k: f64) -> Vec { return Vec{} }
+}
+const n: i64 = 2
+print(Vec{} * n)

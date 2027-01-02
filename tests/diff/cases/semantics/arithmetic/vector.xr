@@ -1,0 +1,28 @@
+@derive(Eq)
+struct Vec2 {
+    x: f64
+    y: f64
+
+    operator +(a: Vec2, b: Vec2) -> Vec2 { return Vec2{x: a.x + b.x, y: a.y + b.y} }
+    operator *(v: Vec2, k: f64) -> Vec2 { return Vec2{x: v.x * k, y: v.y * k} }
+    operator *(k: f64, v: Vec2) -> Vec2 { return v * k }
+}
+
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+const p = Vec2{x: 0.0, y: 0.0}
+const v = Vec2{x: 1.0, y: 5.0}
+const g = Vec2{x: 0.0, y: -9.8}
+const t = 0.5
+const next = p + v * t + 0.5 * g * t * t
+print(next.x, next.y)
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))

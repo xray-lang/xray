@@ -1,0 +1,9 @@
+export struct Meter {
+    value: i64
+
+    operator -(a: Meter) -> Meter { return Meter{value: -a.value} }
+    operator -(a: Meter, b: Meter) -> i64 { return a.value - b.value }
+    operator *(a: Meter, n: i64) -> Meter { return Meter{value: a.value * n} }
+    operator *(n: i64, a: Meter) -> Meter { return Meter{value: n * a.value + 1} }
+    operator *(a: Meter, b: Meter) -> i64 { return a.value * b.value }
+}

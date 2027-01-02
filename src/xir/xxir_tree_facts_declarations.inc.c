@@ -256,6 +256,7 @@ static void facts_fill_definition(SourceFacts *f, uint32_t id, XrHirDefId defini
     if (facts_is_callable(d->kind) || facts_is_type(d->kind)) facts_fill_type_parameters(f, definition, &row, &fact);
     if (d->kind == XR_HIR_DEF_METHOD || d->kind == XR_HIR_DEF_CONSTRUCTOR)
         fact.flags |= d->flags & XR_HIR_DEF_STATIC ? XR_XIR_SOURCE_SYNTAX_STATIC : 0;
+    if (d->kind == XR_HIR_DEF_METHOD && d->operator_code) fact.flags |= XR_XIR_SOURCE_SYNTAX_OPERATOR;
     if (facts_is_callable(d->kind) && d->flags & XR_HIR_DEF_UNSAFE) fact.flags |= XR_XIR_SOURCE_SYNTAX_UNSAFE;
     if (facts_has_text(f, d->module) && facts_type_untold(f, d)) fact.flags |= XR_XIR_SOURCE_SYNTAX_UNTOLD_TYPE;
     if (!facts_ok(f)) return;

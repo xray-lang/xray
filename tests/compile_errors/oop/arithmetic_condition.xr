@@ -1,0 +1,8 @@
+struct Item { x: i64 }
+struct Offset<T> {
+    value: T
+    operator +(a: Offset<T>, b: i64) -> i64 where T: Equal {
+        return a.value == a.value ? b : 0
+    }
+}
+print(Offset<Item>{value: Item{x: 0}} + 1)

@@ -1,0 +1,16 @@
+struct Count {
+    n: i64
+    operator +(a: Count, b: i64) -> Count { return Count{n: a.n + b} }
+}
+class Box { value: Count = Count{n: 5} }
+fn bump(x: ref Count) -> i64 { x.n += 100; return 1 }
+fn index(calls: ref i64) -> i64 { calls += 1; return 0 }
+var n = Count{n: 5}
+const box = Box()
+var array = [Count{n: 5}]
+print((n + bump(ref n)).n, n.n)
+print((box.value + bump(ref box.value)).n, box.value.n)
+print((array[0] + bump(ref array[0])).n, array[0].n)
+var calls = 0
+array[index(ref calls)] += 10
+print(array[0].n, calls)

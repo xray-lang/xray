@@ -445,6 +445,21 @@ static bool source_library_function_ranges(SourceContext *ctx, const SourceLibra
 }
 
 
+static uint8_t source_library_operator(const XrXirFunctionIdentity *identity, const XrXirFunction *function) {
+    if (!identity->nominal_owner || identity->method_kind != XR_XIR_STATIC_METHOD) return 0;
+    if (function->name_length == 2 && !memcmp(function->name, "==", 2)) return XR_HIR_EQUAL + 1;
+    if (function->name_length != 1) return 0;
+    switch (function->name[0]) {
+    case '<': return XR_HIR_LESS + 1;
+    case '+': return XR_HIR_ADD + 1;
+    case '-': return function->parameter_count == 1 ? XR_HIR_NEGATE + 1 : XR_HIR_SUBTRACT + 1;
+    case '*': return XR_HIR_MULTIPLY + 1;
+    case '/': return XR_HIR_DIVIDE + 1;
+    case '%': return XR_HIR_REMAINDER + 1;
+    default: return 0;
+    }
+}
+
 static bool source_library_function(SourceContext *ctx, const XrXirModule *library,
     const SourceLibraryMap *map, uint32_t index) {
     uint32_t target = map->functions[index];
@@ -546,7 +561,15 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
                 source_span_same(ctx,NULL,field_name.bytes,name,field_name.length))
                 return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"library field and method names must be distinct");
         }
-        SourceName *method=add_name(ctx,&ctx->nominal_methods[owner],name,NULL);
+        SourceName **slot = &ctx->nominal_methods[owner];
+        if (source_library_operator(&ctx->identities[target], original)) {
+            if (!map->unit->operators)
+                map->unit->operators = source_alloc(ctx, map->function_count, sizeof(*map->unit->operators));
+            if (!map->unit->operators) return false;
+            nominal->operators = map->unit->operators;
+            slot = &nominal->operators[index];
+        }
+        SourceName *method = add_name(ctx, slot, name, NULL);
         if (!method) return false;
         method->kind=SOURCE_FUNCTION;method->index=target;method->module=module;method->checked_library=true;
         ctx->function=target;

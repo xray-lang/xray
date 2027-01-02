@@ -80,6 +80,7 @@ typedef enum XrXirSourceSyntaxRole {
 #define XR_XIR_SOURCE_SYNTAX_STATIC 1u
 #define XR_XIR_SOURCE_SYNTAX_UNTOLD_TYPE 2u /* neither the declaration nor its first value shows the type */
 #define XR_XIR_SOURCE_SYNTAX_UNSAFE 4u
+#define XR_XIR_SOURCE_SYNTAX_OPERATOR 8u
 typedef struct XrXirSourceDeclarationSyntax {
     XrXirSourceRange name;
     XrXirSourceSyntaxRole role;

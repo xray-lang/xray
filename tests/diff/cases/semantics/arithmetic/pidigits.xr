@@ -1,0 +1,31 @@
+import { BigInt } from "./_big_integer"
+
+// Refine the interval [lower, lower + width) / denominator until
+// its two endpoints agree on the next decimal digit of pi.
+fn digits(count: i64) -> string {
+    var lower = BigInt{digits: [3]}
+    var width = BigInt{digits: [1]}
+    var denominator = BigInt{digits: [1]}
+    var output = ""
+    var k = 0
+    while (len(output) < count) {
+        k += 1
+        lower = lower * (2 * k + 1) + width * (k - 1)
+        width *= k
+        denominator *= 2 * k + 1
+        if (width >= denominator) { continue }
+        var rest = lower
+        var digit = 0
+        while (rest >= denominator) {
+            rest -= denominator
+            digit += 1
+        }
+        if (rest + width < denominator) {
+            output += digit.toString()
+            lower = rest * 10
+            width *= 10
+        }
+    }
+    return output
+}
+print(digits(60))

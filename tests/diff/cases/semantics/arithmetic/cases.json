@@ -1,0 +1,13 @@
+{
+  "signed": {"exit": 0, "stdout": "-5.0 -7.0 3.0\n", "stderr": ""},
+  "update": {"exit": 0, "stdout": "4 5 6 1\n", "stderr": ""},
+  "series": {"exit": 0, "stdout": "10 42 -30000\n60000\n", "stderr": ""},
+  "pidigits": {"exit": 0, "stdout": "314159265358979323846264338327950288419716939937510582097494\n", "stderr": ""},
+  "big_integer": {"exit": 0, "stdout": "4 1 0 0 1\n999999999 1\n", "stderr": ""},
+  "complex": {"exit": 0, "stdout": "16.5 15.0\n", "stderr": ""},
+  "duration": {"exit": 0, "stdout": "-35 5.0 2.5\n4 11\n3\n", "stderr": ""},
+  "literal": {"exit": 0, "stdout": "2 3 1 4 5\n", "stderr": ""},
+  "once": {"exit": 0, "stdout": "6 105\n6 105\n6 105\n115 1\n", "stderr": ""},
+  "other_types": {"exit": 0, "stdout": "true\n12\n8\n", "stderr": ""},
+  "vector": {"exit": 0, "stdout": "0.5 1.275\ntrue false\nfalse\n", "stderr": ""}
+}

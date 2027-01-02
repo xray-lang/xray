@@ -1,0 +1,23 @@
+enum Direction {
+    Forward, Backward,
+    operator -(d: Direction) -> Direction {
+        return match (d) {
+            Direction.Forward => Direction.Backward,
+            Direction.Backward => Direction.Forward
+        }
+    }
+}
+class Score {
+    n: i64
+    init(n: i64) { this.n = n }
+    operator +(a: Score, b: Score) -> Score { return Score(a.n + b.n) }
+}
+struct Offset<T> {
+    value: T
+    operator +(a: Offset<T>, b: i64) -> i64 where T: Equal {
+        return a.value == a.value ? b : 0
+    }
+}
+print(-Direction.Forward == Direction.Backward)
+print((Score(3) + Score(9)).n)
+print(Offset<i64>{value: 4} + 8)

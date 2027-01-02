@@ -619,6 +619,11 @@ static XrHirId build_update(HirBuilder *b, const AstNode *syntax) {
     }
     XrHirId combined = open_hidden(b, XR_HIR_NODE_BINARY, syntax);
     node_at(b, combined)->data = op;
+    if (!step && op <= XR_HIR_REMAINDER) {
+        const XrNameSpan symbol = compound->operator_span;
+        set_span(b, combined, (XrHirSpan){symbol.line, symbol.column, symbol.line, symbol.column + 2});
+        node_at(b, combined)->flags |= XR_HIR_FLAG_COMPOUND;
+    }
     XrHirId held = held_value(b, syntax, node), value = 0;
     if (step) {
         value = open_hidden(b, XR_HIR_NODE_INT, syntax);

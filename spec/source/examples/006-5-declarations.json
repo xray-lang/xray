@@ -454,6 +454,11 @@
     "fence": "xray @id=decl-script-capture @error=E0363",
     "code": "var count = 0\nfn increment() { count += 1 }\nfn work() { increment() }\ngo work()                 // error: work → increment → count"
   },
+  "decl-arithmetic": {
+    "fence": "xray @id=decl-arithmetic @run",
+    "code": "struct Distance {\n    meters: i64\n\n    operator +(a: Distance, b: Distance) -> Distance {\n        return Distance{meters: a.meters + b.meters}\n    }\n    operator -(a: Distance) -> Distance { return Distance{meters: -a.meters} }\n    operator *(n: i64, a: Distance) -> Distance { return Distance{meters: n * a.meters} }\n}\n\nconst step = Distance{meters: 3}\nvar total = 4 * step\ntotal += -step\nprint(total.meters)",
+    "output": "9\n"
+  },
   "decl-comparison": {
     "fence": "xray @id=decl-comparison @run",
     "code": "struct Ticket {\n    id: i64\n    label: string\n\n    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }\n    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }\n}\n\nconst a = Ticket{id: 1, label: \"old\"}\nconst b = Ticket{id: 1, label: \"new\"}\nconst c = Ticket{id: 2, label: \"old\"}\nprint(a == b, a < c, c >= b)",

@@ -1504,6 +1504,27 @@ static void exported_requirement_proof(const XrXirSourceRequest *request) {
 
 #include "xir_layout_input_cases.h"
 
+/* The parser already accepts a long sum. Traversal, type selection and
+ * call construction must not spend one scope or stack frame per term. */
+static void long_sum(const XrXirSourceRequest *request, bool overloaded) {
+    const char *prefix = overloaded ?
+        "struct V { n: i64\n"
+        "operator +(a: V, b: V) -> V { return V{n: a.n + b.n} } }\n"
+        "fn sum(x: V) -> V { return x" : "fn sum(x: i64) -> i64 { return x";
+    const char *suffix = overloaded ? " }\nprint(sum(V{n: 1}).n)\n" : " }\nprint(sum(1))\n";
+    enum { terms = 2000 };
+    char source[terms * 4 + 256];
+    const size_t start = strlen(prefix), end = start + (terms - 1) * 4;
+    CHECK(end + strlen(suffix) < sizeof(source));
+    memcpy(source, prefix, start);
+    for (size_t i = start; i < end; i += 4) memcpy(source + i, " + x", 4);
+    memcpy(source + end, suffix, strlen(suffix) + 1);
+    XrXirSourceResult result = {0};
+    CHECK(text_check(request, NULL, source, strlen(source), text_limits(), &result) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--facts")));
     XrXirSourceResult absent = {0}; XrXirSourceDiagnostic diagnostic = {0};
@@ -1657,6 +1678,8 @@ int main(int argc,char **argv) {
         computed_class_fields(memory_request);
         for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);
         class_method_index_evaluation(&memory_request);
+        long_sum(&memory_request, false);
+        long_sum(&memory_request, true);
         method_root_replay(&memory_request);
         timeout_checked(&memory_request);
         exported_requirement_proof(&memory_request);

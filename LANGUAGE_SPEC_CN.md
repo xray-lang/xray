@@ -2375,6 +2375,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 #### 3.3.1 算术运算符
 
+下表列出内置运算。用户类型可以按 §5.9 声明二元 `+`、`-`、`*`、`/`、`%` 和一元 `-`。运算符按操作数的确切类型静态选择，无隐式加宽。先求左操作数，再求右操作数，右边的求值不会改变已经取得的左操作数。
+
+数值字面量没有自己的类型时，按运算符、参数位置和另一个操作数的确切类型，找出该位置可用的数值类型。小数字面量只考虑浮点类型。只有一种就取该类型。有多种时，整数字面量取 `i64`，小数字面量取 `f64`。候选中没有相应的默认类型就报错。已定型的变量必须精确匹配，必要时用 `as` 显式转换。
+
+复合赋值 `a += b` 使用 `a + b` 的结果，结果类型必须与 `a` 相同。赋值目标只定位一次，原值在求 `b` 前读取。`-=`、`*=`、`/=`、`%=` 同理。
+
 | 运算符 | 同类整数 | 同类浮点 | 可无损加宽的数值 | 整数×浮点 | string / 其他 |
 |--|--|--|--|--|--|
 | `+` | 原整数类型 | 原浮点类型 | 唯一较宽类型 | ❌（需显式 `as`） | `string + string` 拼接；其他 ❌ |
@@ -4374,7 +4380,7 @@ sum 12
 - 覆写方法不能比父类方法挂起得更多：父类方法的函数体不会挂起时，会挂起的覆写在覆写处报 `E0385`。父类方法自己不挂起、但允许子类挂起时，写 `suspend fn`；经父类引用的调用因此按可能挂起处理。静态方法、私有方法、构造器、运算符、具名函数，以及没有子类能覆写的方法，写 `suspend` 是编译错误（`E0374`）。
 - `@strict(suspend)` 写在具名函数或方法上，要求它从不挂起，不论传入什么实参。检查覆盖整条调用链，违反时报 `E0385` 并列出这条链。写在可以覆写的方法上时，所有覆写都要遵守。它不改变函数类型，也不是模块接口的一部分。
 - 生成器体内的 `yield` 不是挂起：`@strict(suspend)` 用在生成器上时，检查的是体内的其它操作。
-- `CFn` 回调、dedicated thread 的函数体、比较运算符和生成器的 `defer` 体本来就要求从不挂起，不用再写。
+- `CFn` 回调、dedicated thread 的函数体、运算符和生成器的 `defer` 体本来就要求从不挂起，不用再写。
 
 #### `@strict(alloc)`：从不分配内存
 
@@ -5508,20 +5514,46 @@ export * from "./other"
 
 完整规则、路径解析、可见性细则见 [§11 模块系统](#11-模块系统-modules)。
 
-### 5.9 比较运算符声明
+### 5.9 运算符声明
 
-在 `struct`、`enum` 或 `class` 中可以声明 `operator ==` 和 `operator <`。接口不接受运算符声明。类型也可以用 `@derive` 生成比较。六种比较表达式的含义见 §3.3.3。
+在 `struct`、`enum` 或 `class` 中可以声明比较运算符 `==`、`<` 和算术运算符 `+`、`-`、`*`、`/`、`%`、一元 `-`。接口不接受运算符声明。类型也可以用 `@derive` 生成比较。六种比较表达式的含义见 §3.3.3。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-08 -->
 ```ebnf
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 ```
 <!-- /xr-source -->
 
-两个形参都是只读借用，类型必须是声明它们的类型，泛型实参也必须对应。不使用 `this`。不能给形参加 `ref`、`move`、默认值或可变参数标记。返回值为 `bool`。运算符与类型具有相同的可见性，不接受修饰符。函数体不能挂起或抛出错误，可以 panic。
+所有形参都是只读借用。不使用 `this`。不能给形参加 `ref`、`move`、默认值或可变参数标记。运算符与类型具有相同的可见性，不接受修饰符。函数体不能挂起或抛出错误，可以 panic。
 
-每个运算符至多声明一次。`<` 要求同一类型具有 `==`，可以手写或派生。`!=`、`>`、`<=`、`>=` 由这两项决定，不能单独声明。手写的 `==` 必须自反、对称、传递。手写的 `<` 必须是严格次序，`a == b` 当且仅当两者都不小于对方。编译器只检查签名和效应，这些性质由作者保证。下面的票据只按编号比较。
+算术运算符声明在左操作数的类型中。只有左操作数是内置数值类型时，才声明在右操作数的类型中。一元负号声明在唯一操作数的类型中。表示本类型的形参必须带对应的泛型实参。另一个形参可以是任意类型。运算符必须返回一个值，返回类型可以与操作数不同。相同符号可以有不同的形参类型组合。仅改变返回类型或约束不能构成新重载。选择规则和复合赋值见 §3.3.1。
+
+<!-- xr-source:example decl-arithmetic -->
+```xray @run
+struct Distance {
+    meters: i64
+
+    operator +(a: Distance, b: Distance) -> Distance {
+        return Distance{meters: a.meters + b.meters}
+    }
+    operator -(a: Distance) -> Distance { return Distance{meters: -a.meters} }
+    operator *(n: i64, a: Distance) -> Distance { return Distance{meters: n * a.meters} }
+}
+
+const step = Distance{meters: 3}
+var total = 4 * step
+total += -step
+print(total.meters)
+```
+```output
+9
+```
+<!-- /xr-source -->
+
+比较运算符的两个形参都是本类型，泛型实参也必须对应，返回值为 `bool`。每种比较运算符至多声明一次。`<` 要求同一类型具有 `==`，可以手写或派生。`!=`、`>`、`<=`、`>=` 由这两项决定，不能单独声明。手写的 `==` 必须自反、对称、传递。手写的 `<` 必须是严格次序，`a == b` 当且仅当两者都不小于对方。编译器只检查签名和效应，这些性质由作者保证。下面的票据只按编号比较。
 
 <!-- xr-source:example decl-comparison -->
 ```xray @run
@@ -5543,7 +5575,7 @@ true true true
 ```
 <!-- /xr-source -->
 
-声明或派生比较的类不能写 `open`，也不能被继承，即使子类在同一文件中。继承冲突指向 `extends`。有父类的类可以手写运算符，不能派生比较。
+声明运算符或派生比较的类不能写 `open`，也不能被继承，即使子类在同一文件中。继承冲突指向 `extends`。有父类的类可以手写运算符，不能派生比较。
 
 `@derive(Eq)` 要求每个字段都支持 `==`。`@derive(Eq, Ord)` 同时生成相等和次序比较，按字段声明顺序比较。枚举先比较变体的声明顺序，同一变体再比较载荷。`Ord` 要求 `Eq` 也是派生的。直接字段为 `bool` 或 `rune` 时，派生次序使用 `sort()` 的次序。元组字段本身须满足 `Comparable`，它的每个成员都必须支持 `<`。不可比较的固定字段在声明处报错并显示字段名和类型。
 
@@ -11104,8 +11136,10 @@ SuspendMethodDecl ::= Modifier* 'unsafe'? 'suspend' ThreadModifier? 'fn' MethodS
                       // Only a method that a subclass can override.
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
-OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
-                 '->' 'bool' WhereClause? Block
+OperatorDecl ::= 'operator' ( ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')' '->' 'bool'
+                             | ('+' | '-' | '*' | '/' | '%') '(' Identifier ':' Type ',' Identifier ':' Type ')' '->' Type
+                             | '-' '(' Identifier ':' NamedType ')' '->' Type )
+                 WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?

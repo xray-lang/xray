@@ -8,6 +8,7 @@
     "comparison",
     "logical",
     "bitwise",
+    "operator +",
     "operator ==",
     "operator <",
     "@derive",
@@ -16,7 +17,14 @@
   "sections": [
     {
       "heading": "Operator groups",
-      "markdown": "### Arithmetic: `+`, `-`, `*`, `/`, `%`, `**` (power)\n### Comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`\n### Logical: `&&`, `||`, `!`\n### Bitwise: `&`, `|`, `^`, `~`, `<<`, `>>`\n### Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`\n### Increment/Decrement: `i++`, `i--` (variables only, not fields)\n### Range: `a..b` (half-open), `a..=b` (inclusive)\n### Null coalescing: `x ?? default`\n### Optional chaining: `obj?.field`\n### Spread: `...arr`\n### Type: `typeOf(x)`, `x is Type`\n### Arrows: `->` introduces a type; `=>` maps to a value or block (lambda, match or select)"
+      "markdown": "### Arithmetic: `+`, `-`, `*`, `/`, `%`\n### Comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`\n### Logical: `&&`, `||`, `!`\n### Bitwise: `&`, `|`, `^`, `~`, `<<`, `>>`\n### Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`\n### Increment/Decrement: `i++`, `i--` (variables only, not fields)\n### Range: `a..b` (half-open), `a..=b` (inclusive)\n### Null coalescing: `x ?? default`\n### Optional chaining: `obj?.field`\n### Spread: `...arr`\n### Type: `typeOf(x)`, `x is Type`\n### Arrows: `->` introduces a type; `=>` maps to a value or block (lambda, match or select)"
+    },
+    {
+      "heading": "Arithmetic on user types",
+      "before_text": "Declare binary `+`, `-`, `*`, `/`, `%` on the left operand type, or on the right type if the left is a built-in number. Unary `-` takes one operand. Parameters borrow their values. Typed operands match exactly. A compound assignment uses the binary operator and requires the result to match the target type (§3.3.1, §5.9).",
+      "fences": [
+        "decl-arithmetic"
+      ]
     },
     {
       "heading": "Comparisons on user types",

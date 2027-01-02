@@ -814,20 +814,24 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
     return union_node;
 }
 
-/* The operand and result types are resolved in the declaration's scope.
- * The parser only checks the shape shared by both comparisons. */
-static const char *comparison_signature(const MethodDeclNode *method) {
-    if (method->param_count != 2 || method->required_count != 2 || method->is_variadic)
-        return "a comparison takes two operands without defaults or a rest parameter";
-    for (int i = 0; i < 2; ++i) {
+/* Operand types and the result are resolved in the declaration's scope. */
+static const char *operator_signature(const MethodDeclNode *method, AstNodeType op) {
+    const bool comparison = op == AST_BINARY_EQ || op == AST_BINARY_LT;
+    const int arity = method->param_count;
+    if (method->required_count != arity || method->is_variadic ||
+        (arity != 2 && !(op == AST_BINARY_SUB && arity == 1)))
+        return op == AST_BINARY_SUB ? "'-' takes one or two operands without defaults or a rest parameter" :
+            "this operator takes two operands without defaults or a rest parameter";
+    for (int i = 0; i < arity; ++i) {
         const XrParamNode *param = method->params[i];
         if (!param || !param->type || param->passing_mode != XR_PARAM_READ)
-            return "a comparison borrows both operands. Give each a type without 'ref' or 'move'";
+            return "an operator borrows its operands. Give each a type without 'ref' or 'move'";
     }
     if (method->throws_clause.type)
         return "an operator cannot throw. Remove the throws clause and handle errors in its body";
     if (!method->return_type)
-        return "a comparison returns bool. Write '-> bool' after the operands";
+        return comparison ? "a comparison returns bool. Write '-> bool' after the operands" :
+            "an operator must return a value. Write '->' and the result type after the operands";
     return NULL;
 }
 
@@ -849,15 +853,17 @@ XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, Xr
     if (!xr_parser_healthy(parser)) return NULL;
     Token symbol = parser->current;
     const char *error = NULL;
+    AstNodeType op = xr_parser_binary_type(symbol.type);
     if (symbol.type == TK_NE)
         error = "'!=' is the negation of '=='. Declare 'operator ==' instead";
     else if (symbol.type == TK_GT || symbol.type == TK_LE || symbol.type == TK_GE)
         error = "this comparison follows from '<'. Declare 'operator <' instead";
-    else if (symbol.type != TK_EQ && symbol.type != TK_LT) {
-        xr_parser_error_at(parser, &keyword, XR_PARSER_NO_OPERATOR_MEMBERS);
-        skip_operator_tail(parser, keyword.line, boundary);
-        return NULL;
-    } else if (modified)
+    else if (symbol.type >= TK_PLUS_ASSIGN && symbol.type <= TK_MOD_ASSIGN)
+        error = "compound assignment uses the binary operator, as in a = a + b. "
+                "To update a value by reference, use a method with a ref parameter";
+    else if (op != AST_BINARY_EQ && op != AST_BINARY_LT && !(op >= AST_BINARY_ADD && op <= AST_BINARY_MOD))
+        error = "only '==', '<', '+', '-', '*', '/' and '%' can be declared as operators";
+    else if (modified)
         error = "an operator has no modifiers and has the visibility of its type";
     if (error) {
         xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
@@ -868,7 +874,7 @@ XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, Xr
     if (!xr_parser_healthy(parser)) return NULL;
     if (!xr_parser_check(parser, TK_LPAREN)) {
         xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION,
-                                   "write the two operands in parentheses after the operator", NULL);
+                                   "write the operands in parentheses after the operator", NULL);
         skip_operator_tail(parser, symbol.line, boundary);
         return NULL;
     }
@@ -877,14 +883,14 @@ XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, Xr
     AstNode *node = xr_parse_method_declaration(parser, name, symbol.line, symbol.column, false, true);
     if (!xr_parser_healthy(parser) || !node) return NULL;
     MethodDeclNode *method = &node->as.method_decl;
-    error = comparison_signature(method);
+    error = operator_signature(method, op);
     if (error) {
         xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
         /* The method parser has consumed the closing brace. */
         parser->panic_mode = 0;
         return NULL;
     }
-    method->operator_kind = symbol.type == TK_EQ ? XR_OPERATOR_EQUAL : XR_OPERATOR_LESS;
+    method->operator_kind = (uint8_t)(op == AST_BINARY_SUB && method->param_count == 1 ? AST_UNARY_NEG : op);
     return node;
 }
 
@@ -1893,7 +1899,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     }
 
     if (xr_parser_check(parser, TK_OPERATOR)) {
-        xr_parser_error_at_current(parser, XR_PARSER_NO_OPERATOR_MEMBERS);
+        xr_parser_error_at_current(parser, "an interface cannot declare an operator. Use a named method instead");
         return NULL;
     }
 

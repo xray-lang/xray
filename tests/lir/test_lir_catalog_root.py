@@ -404,6 +404,22 @@ def run_cold_maps(args, work, fixtures):
         require(not provider.exists(), provider)
 
 
+def run_cold_arithmetic(args, work, fixtures):
+    fixtures /= "cold_arithmetic"
+    case = work / "cold-arithmetic"
+    root = case / "stdlib"
+    provider = root / "time/plain_map.xr"
+    provider.parent.mkdir(parents=True)
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    consumer = fixtures / "consumer.xr"
+    expected = b"-7 5\n21 22 14\n8\n"
+    run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
+    packet, digest = produce_cold_packet(args, case, root, provider)
+    provider.rename(case / "removed-provider.xr")
+    run_cold_pair(args, case / "cold", "cold-map", root, packet, digest, consumer, expected)
+    require(not provider.exists(), provider)
+
+
 def run_cold_record_map_calls(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/cold_record_map_calls"
     case = work / "cold-record-map-calls"
@@ -503,6 +519,7 @@ def run_root_controls(args, work):
     run_ctfe_reachable_frames(args, work, fixtures)
     run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
+    run_cold_arithmetic(args, work, fixtures)
     run_cold_record_map_calls(args, work)
     for family in ("bool", "f64"):
         run_cold_scalar_map(args, work / f"{family}-map", family)

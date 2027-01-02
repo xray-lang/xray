@@ -1,0 +1,4 @@
+struct Matrix { x: i64 }
+struct Vec {
+    operator *(m: Matrix, v: Vec) -> Vec { return Vec{} }
+}

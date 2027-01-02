@@ -1,0 +1,13 @@
+import { Series } from "./_series"
+
+fn run(steps: i64) -> i64 {
+    const first = Series<i64>{items: [10, 20], count: 0}
+    var current = first
+    for (_ in 0..steps) {
+        current = current + 1 + 2
+    }
+    current.items[0] = 42
+    print(first.items[0], current.items[0], (-current).count)
+    return current * 2
+}
+print(run(10000))

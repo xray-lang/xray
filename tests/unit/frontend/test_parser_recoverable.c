@@ -741,7 +741,7 @@ TEST(comparison_declarations_preserve_their_signature) {
     for (size_t i = 0; i < sizeof(operators) / sizeof(*operators); ++i) {
         MethodDeclNode *method = &operators[i]->as.method_decl;
         ASSERT_STR_EQ(method->name, i == 1 ? "<" : "==");
-        ASSERT_EQ_INT(method->operator_kind, i == 1 ? XR_OPERATOR_LESS : XR_OPERATOR_EQUAL);
+        ASSERT_EQ_INT(method->operator_kind, i == 1 ? AST_BINARY_LT : AST_BINARY_EQ);
         ASSERT_TRUE(method->is_static);
         ASSERT_EQ_INT(method->param_count, 2);
         ASSERT_EQ_INT(method->params[0]->passing_mode, XR_PARAM_READ);
@@ -753,7 +753,7 @@ TEST(comparison_declarations_preserve_their_signature) {
     ASSERT_EQ_INT(operators[0]->column, 14);
     ASSERT_EQ_INT(operators[4]->as.method_decl.condition_count, 1);
     ASSERT_STR_EQ(decls[0]->as.class_decl.methods[2]->as.method_decl.name, "byName");
-    ASSERT_EQ_INT(decls[0]->as.class_decl.methods[2]->as.method_decl.operator_kind, XR_OPERATOR_NONE);
+    ASSERT_EQ_INT(decls[0]->as.class_decl.methods[2]->as.method_decl.operator_kind, 0);
     release_arena(arena);
     teardown();
 }

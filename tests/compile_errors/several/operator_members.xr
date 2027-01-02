@@ -1,4 +1,4 @@
-// Every type that writes operators is told once.
+// Report the first invalid operator of each type and recover at the next member.
 struct Vec {
     x: i64
 
