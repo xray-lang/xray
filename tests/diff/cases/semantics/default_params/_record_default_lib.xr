@@ -1,0 +1,32 @@
+struct Count { n: i64 }
+struct Settings { count: Count; label: string }
+const count = Count{n: 42}
+const settings = Settings{count: count, label: "items"}
+
+class Batch {
+    items: Array<i64>
+    init(size: Count = count) { this.items = [size.n] }
+}
+
+class Description {
+    label: string
+    size: i64
+    init(source: Settings = settings) {
+        this.label = source.label
+        this.size = source.count.n
+    }
+}
+
+fn first(values: Array<i64>) -> i64 { return values[0] }
+fn describe(prefix: Slice<u8>, value: Description = Description()) {
+    print(len(prefix), value.label, value.size)
+}
+
+export fn run() {
+    const batch = Batch()
+    print(first(batch.items))
+    const prefix = "abc"
+    const bytes = prefix.bytes()
+    describe(bytes)
+    print(bytes[0])
+}

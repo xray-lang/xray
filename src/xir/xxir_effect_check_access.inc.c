@@ -86,6 +86,32 @@ static bool effect_default_access_value(const XrXirTypes *types, const XrXirFunc
     default: return false;
     }
 }
+
+/* An immutable slot of inline values has no shared storage that a
+ * default argument could reach. Visit only complete record layouts.
+ * A repeated field can double the work at every level, so bound both
+ * depth and total visits and keep the unknown seed on exhaustion. */
+static bool effect_default_inline_value(const XrXirTypes *types, XrXirType type,
+    uint32_t depth, uint32_t *visits) {
+    if (!*visits) return false;
+    --*visits;
+    if (xir_type_plain(type)) return true;
+    if (!depth || !xr_xir_type_is_struct(types, type)) return false;
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    const XrXirNominalType *record = &node->nominal;
+    const XrXirNominalTable *table = types->nominals;
+    uint32_t index = record->declaration;
+    const XrXirNominalDeclaration *d = table->declarations ? &table->declarations[index] : NULL;
+    const XrXirNominalIdentity *id = d ? NULL : &table->identities[index];
+    if (node->parameter_span || (d ? d->native.native_id : id->native.native_id) ||
+        ((d ? d->flags : id->flags) & XR_XIR_NOMINAL_MOVE_ONLY) ||
+        record->field_count != (d ? d->field_count : id->field_count) ||
+        (record->field_count && !record->fields)) return false;
+    for (uint32_t f = 0; f < record->field_count; ++f)
+        if (!effect_default_inline_value(types, record->fields[f], depth - 1, visits)) return false;
+    return true;
+}
+
 /* Mutable slots have precise ACCESS and WRITE terms. Keep any other reason
  * that a body cannot be treated as local, even when it also touches a slot. */
 enum { EFFECT_ACCESS_SLOT = 1u, EFFECT_ACCESS_UNKNOWN = 2u };
@@ -100,7 +126,7 @@ static uint8_t effect_default_hidden_access(const XrXirModule *module, uint32_t 
     if (!d->modules || from >= d->module_count || slot->module >= d->module_count ||
         !xr_xir_module_imports(d, from, slot->module)) return EFFECT_ACCESS_UNKNOWN;
     if (slot->mutable) return EFFECT_ACCESS_SLOT;
-    bool scalar = slot->type == XR_XIR_BOOL || slot->type == XR_XIR_RUNE || slot->type == XR_XIR_STRING ||
-        xr_xir_type_is_number(slot->type);
-    return scalar && op->type == slot->type ? 0 : EFFECT_ACCESS_UNKNOWN;
+    uint32_t visits = 65536;
+    return op->type == slot->type && effect_default_inline_value(module->types, slot->type, 128, &visits)
+        ? 0 : EFFECT_ACCESS_UNKNOWN;
 }

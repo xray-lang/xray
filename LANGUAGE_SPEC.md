@@ -3968,6 +3968,7 @@ localhost 443 true
 <!-- /xr-source -->
 
 - Default values are evaluated at the **call site**: when a trailing argument is omitted, the compiler completes the call with the default expression, evaluating it once per omitting call in argument order.
+- Borrow checking covers each default expression that runs. Reading a module `const` record whose fields consist entirely of numbers, booleans, runes, strings or nested records of those values cannot reach mutable storage through another borrow. Fields holding arrays or object references still require access checks.
 - Passing an explicit `null` passes `null`; it does **not** trigger the default (defaults are used only when the argument is omitted).
 - Parameters with default values must appear consecutively at the tail of the parameter list.
 - Default arguments apply only to **direct calls of a named function/method/constructor**. A call through a function value (a function-typed variable) carries no default expressions and must pass every argument.

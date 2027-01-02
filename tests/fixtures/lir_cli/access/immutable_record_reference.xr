@@ -1,0 +1,14 @@
+struct Settings { items: Array<u8> }
+const saved = Settings{items: [1]}
+class Options {
+    items: Array<u8>
+    init() { this.items = copy saved.items }
+}
+fn use(v: Slice<u8>, options: Options = Options()) -> i64 {
+    return len(v) + len(options.items)
+}
+export fn storage_receiver() -> i64 {
+    const text = "abc"
+    const view = text.bytes()
+    return use(view) - 9
+}
