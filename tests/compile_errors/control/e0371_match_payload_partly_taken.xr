@@ -1,0 +1,12 @@
+// A literal in a payload takes some of its values, and the error shows the field that is open.
+enum Reply { Done, Failed { code: i64, retry: bool } }
+
+fn words(reply: Reply) -> string {
+    return match (reply) {
+        Reply.Done => "done",
+        Reply.Failed { code: 404 } => "nothing there",
+        Reply.Failed { retry: true } => "again",
+    }
+}
+
+print(words(Reply.Done))

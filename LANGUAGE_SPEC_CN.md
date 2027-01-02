@@ -1451,7 +1451,7 @@ var d: f32 | string = 1.5     // 唯一的浮点族成员：f32
 
 **窄化与匹配**
 - `v is T`：`T` 是 `v` 的成员时为变体判别（比较 tag）；`T` 不是成员时是编译错误。
-- `match (v) { is A => …, is B => … }` 按变体分派；缺少成员时按 Task334 的穷尽规则报错。窄化后的绑定类型就是该成员类型。
+- `match (v) { is A => …, is B => … }` 按变体分派；缺少成员时报 `E0371`（见 §6.10）。窄化后的绑定类型就是该成员类型。
 
 具名 enum 保留显式构造；自动包装规则不扩展到具名 enum。
 
@@ -3021,9 +3021,10 @@ var result = match (x) {
 <!-- /xr-source -->
 
 **语义**：
+- 被匹配值外面的括号属于 `match` 语法本身，与 `if (...)`、`while (...)` 一样。括号里只有一个表达式，tuple 要带上自己的括号：`match ((a, b))`。
 - 自上而下匹配第一个成功的分支。
 - 所有分支表达式必须返回相同类型（或 union）。`match` 的值不被使用时，分支不给出值，分支体也可以是赋值（§3.4 A1）。
-- **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配触发致命 panic（`E0442`）。
+- **穷举性**：被匹配值是 enum、`bool`、union，或元素都是封闭类型的 tuple 时，分支必须覆盖全部取值，否则报 `E0371`。其他类型不检查，运行时没有分支匹配触发致命 panic（`E0442`）。见 §6.10。
 - 无守卫模式已覆盖全部可能值后，不得再写分支。唯一例外是对具名枚举，仅用显式变体模式完成覆盖后，可以保留最后一个无守卫的单独 `_` 分支。该分支仍须通过名称解析、类型、所有权和效果检查。若以后新增变体，未被前面分支匹配的值将进入该分支。
 - 模式详见 [§6](#6-模式-patterns)。
 
@@ -5735,7 +5736,7 @@ fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetEr
 `match` 一个 ADT enum 时，编译器执行**穷举性分析**：
 
 - 若所有变体的全部载荷取值均被无 guard 的模式覆盖（含无 guard 的 `_` 兜底），通过；只列出变体名但对子字段施加可失败模式，不足以覆盖整个变体
-- 若漏写某变体，编译报错 `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`，并提示缺失的变体名
+- 若漏写某变体，编译报错 `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`，并列出缺失的值（写法见 §6.10）
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
 ```xray @error=E0371
@@ -5755,7 +5756,7 @@ fn describe(event: NetEvent) -> string {
 ```
 <!-- /xr-source -->
 
-> 简单枚举（无 payload）与 ADT enum 均**强制**穷举；无 guard 的 `_` 兜底分支覆盖所有剩余值；带 guard 的分支不计作无条件覆盖。对非 enum 变量（如 `i64`）不强制。
+> 简单枚举（无 payload）与 ADT enum 均**强制**穷举；无 guard 的 `_` 兜底分支覆盖所有剩余值；带 guard 的分支不计作无条件覆盖。`bool`、union 和由封闭类型组成的 tuple 也要穷举，`i64`、`string` 这样的开放类型不要求（见 §6.10）。
 
 ### 6.4 类型模式 `is T`
 
@@ -5868,9 +5869,60 @@ fn show(p: Array<i64>) {
 
 ### 6.10 穷举性与匹配失败
 
-- 对 enum 表达式的 `match` 强制穷举（错误码 `E0371`，见 §6.3.3）。
-- 其他类型不强制；运行时无分支匹配 → 触发致命 panic，错误码 `E0442`（见 §18.x）。
-- 建议总是提供 `_` 兜底。
+**封闭类型**的取值可以全部列出，它们是：
+
+- enum，包括带载荷的 ADT enum；
+- `bool`；
+- 每个元素都是封闭类型的 tuple，可以嵌套，例如 `((Req, bool), Code)`。
+
+整数、浮点、`rune`、`string`、数组、struct、class、可空类型、类型形参和 union 不是封闭类型，含有这类元素的 tuple 也不是。
+
+被匹配值是封闭类型或 union 时，每个可能的值都要有一个无守卫的分支覆盖，否则报 `E0371`：
+
+- 无守卫的 `_` 和绑定名覆盖该位置的全部取值，带守卫的分支不计入覆盖；
+- 载荷中的字面量、范围等可失败模式只覆盖它匹配到的取值；
+- 直接匹配 union 时，每个成员都要有 `is T` 分支，或者用 `_` 兜底。
+
+`E0371` 指向 `match` 关键字，按声明顺序列出至多三个缺失的值，还有更多时以 ` and more` 结尾。整个变体缺失写作 `Enum.Variant`，载荷只覆盖了一部分时写出仍未覆盖的字段，例如 `Ev.Fail { retry: false }`；`bool` 写作 `true` 或 `false`，tuple 写作 `(a, b)`，union 成员写作 `is T`，任意取值写作 `_`。
+
+<!-- xr-source:example 007-6-patterns-example-011 -->
+```xray @check
+enum Req { A, B, C }
+enum Code { BadRequest, Unauthorized, NotFound }
+
+fn message(req: Req, code: Code) -> string {
+    return match ((req, code)) {
+        (Req.A, Code.BadRequest) => "A: bad request",
+        (Req.A, Code.Unauthorized) => "A: unauthorized",
+        (Req.A, Code.NotFound) => "A: not found",
+        (Req.B, _) => "B: failed",
+        (Req.C, Code.NotFound) => "C: not found",
+        (Req.C, _) => "C: failed",
+    }
+}
+```
+<!-- /xr-source -->
+
+删掉最后一个分支后，有两个组合没有分支：
+
+<!-- xr-source:example 007-6-patterns-example-012 -->
+```xray @error=E0371
+enum Req { A, B, C }
+enum Code { BadRequest, Unauthorized, NotFound }
+
+fn message(req: Req, code: Code) -> string {
+    return match ((req, code)) {      // error: missing '(Req.C, Code.BadRequest)', '(Req.C, Code.Unauthorized)'
+        (Req.A, Code.BadRequest) => "A: bad request",
+        (Req.A, Code.Unauthorized) => "A: unauthorized",
+        (Req.A, Code.NotFound) => "A: not found",
+        (Req.B, _) => "B: failed",
+        (Req.C, Code.NotFound) => "C: not found",
+    }
+}
+```
+<!-- /xr-source -->
+
+其他类型不检查，运行时没有分支匹配触发致命 panic，错误码 `E0442`（见 §18.x）。对这些类型建议总是提供 `_` 兜底。
 
 ---
 

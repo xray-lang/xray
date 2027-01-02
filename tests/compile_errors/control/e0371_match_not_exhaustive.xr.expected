@@ -1,2 +1,2 @@
 --> 7:5 E0371
-enum match is not exhaustive
+Non-exhaustive match: missing 'Color.Blue'

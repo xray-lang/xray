@@ -1461,7 +1461,7 @@ var d: f32 | string = 1.5     // sole float-family member: f32
 
 **Narrowing and matching**
 - `v is T` is variant discrimination (a tag comparison) when `T` is a member of `v`; when `T` is not a member it is a compile error.
-- `match (v) { is A => …, is B => … }` dispatches by variant; a missing member is rejected by the exhaustiveness rules of Task334. The narrowed binding has exactly the member's type.
+- `match (v) { is A => …, is B => … }` dispatches by variant; a missing member is `E0371` (see §6.10). The narrowed binding has exactly the member's type.
 
 Named enums keep explicit construction; auto-wrap is not extended to named enums.
 
@@ -3047,9 +3047,10 @@ var result = match (x) {
 <!-- /xr-source -->
 
 **Semantics**:
+- The parentheses around the scrutinee belong to `match` itself, as with `if (...)` and `while (...)`. They hold one expression, so a tuple keeps its own: `match ((a, b))`.
 - Matches top-down, taking the first successful arm.
 - All arm expressions must yield the same type (or a union). When the value of the `match` is not used, its arms give no value, and an arm body may also be an assignment (§3.4 A1).
-- **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws a fatal panic (`E0442`).
+- **Exhaustiveness**: when the scrutinee is an enum, a `bool`, a union, or a tuple whose elements are all closed types, the arms must cover every value, or compilation fails with `E0371`. Other types are not checked, and a value without an arm at runtime causes a fatal panic (`E0442`). See §6.10.
 - Once unguarded patterns cover all possible values, no further arm is allowed. The sole exception is a final unguarded `_` on its own after explicit variant patterns alone cover a named enum. This arm still undergoes name resolution, type, ownership and effect checks. If variants are added later, values unmatched by earlier arms reach this arm.
 - For pattern details see [§6](#6-patterns).
 
@@ -5763,7 +5764,7 @@ fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetEr
 When `match` is performed on an ADT enum, the compiler runs **exhaustiveness analysis**:
 
 - The check passes when unguarded patterns cover every payload value of every variant (including an unguarded `_` catch-all). Naming a variant while restricting its fields with refutable patterns does not cover that entire variant.
-- If a variant is missed, compilation fails with `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`, naming the missing variants.
+- If a variant is missed, compilation fails with `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`, listing the missing values (written as in §6.10).
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
 ```xray @error=E0371
@@ -5783,7 +5784,7 @@ fn describe(event: NetEvent) -> string {
 ```
 <!-- /xr-source -->
 
-> Both simple enums (no payload) and ADT enums **require** exhaustiveness; an unguarded `_` catch-all covers every remaining value; guarded arms do not count as unconditional coverage. Non-enum operands (such as `i64`) are not subject to the check.
+> Both simple enums (no payload) and ADT enums **require** exhaustiveness; an unguarded `_` catch-all covers every remaining value; guarded arms do not count as unconditional coverage. `bool`, unions and tuples of closed types must be covered as well; open types such as `i64` and `string` need not be (see §6.10).
 
 ### 6.4 Type Patterns `is T`
 
@@ -5896,9 +5897,60 @@ Array patterns match length: exactly the element count without `..rest`, and at 
 
 ### 6.10 Exhaustiveness and Match Failure
 
-- `match` over an enum expression is exhaustive (error code `E0371`, see §6.3.3).
-- Other operand types are not enforced; if no arm matches at runtime, an a fatal panic with code `E0442` is raised (see §18.x).
-- Always providing a `_` fallback is recommended.
+The values of a **closed type** can all be listed. The closed types are:
+
+- enums, including ADT enums with payloads;
+- `bool`;
+- tuples whose elements are all closed types, also nested, such as `((Req, bool), Code)`.
+
+Integers, floats, `rune`, `string`, arrays, structs, classes, nullable types, type parameters and unions are not closed types, and neither is a tuple that contains one of them.
+
+When the scrutinee is a closed type or a union, every possible value needs an arm without a guard, or compilation fails with `E0371`:
+
+- an unguarded `_` or a name covers every value at its position, and a guarded arm covers none;
+- a literal, a range or another refutable pattern in a payload covers only the values that it matches;
+- a match over a union needs an `is T` arm for each member, or a `_`.
+
+`E0371` points at the `match` keyword and lists up to three missing values in declaration order, followed by ` and more` when there are others. A variant without any arm is written `Enum.Variant`, and a payload that is covered in part shows the fields that are still open, such as `Ev.Fail { retry: false }`. A `bool` is written `true` or `false`, a tuple `(a, b)`, a union member `is T`, and a position that takes any value `_`.
+
+<!-- xr-source:example 007-6-patterns-example-011 -->
+```xray @check
+enum Req { A, B, C }
+enum Code { BadRequest, Unauthorized, NotFound }
+
+fn message(req: Req, code: Code) -> string {
+    return match ((req, code)) {
+        (Req.A, Code.BadRequest) => "A: bad request",
+        (Req.A, Code.Unauthorized) => "A: unauthorized",
+        (Req.A, Code.NotFound) => "A: not found",
+        (Req.B, _) => "B: failed",
+        (Req.C, Code.NotFound) => "C: not found",
+        (Req.C, _) => "C: failed",
+    }
+}
+```
+<!-- /xr-source -->
+
+Without the last arm, two combinations have none:
+
+<!-- xr-source:example 007-6-patterns-example-012 -->
+```xray @error=E0371
+enum Req { A, B, C }
+enum Code { BadRequest, Unauthorized, NotFound }
+
+fn message(req: Req, code: Code) -> string {
+    return match ((req, code)) {      // error: missing '(Req.C, Code.BadRequest)', '(Req.C, Code.Unauthorized)'
+        (Req.A, Code.BadRequest) => "A: bad request",
+        (Req.A, Code.Unauthorized) => "A: unauthorized",
+        (Req.A, Code.NotFound) => "A: not found",
+        (Req.B, _) => "B: failed",
+        (Req.C, Code.NotFound) => "C: not found",
+    }
+}
+```
+<!-- /xr-source -->
+
+Other types are not checked, and a value without an arm at runtime causes a fatal panic with code `E0442` (see §18.x). For them, always provide a `_` fallback.
 
 ---
 

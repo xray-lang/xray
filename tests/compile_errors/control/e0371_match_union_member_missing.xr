@@ -1,0 +1,10 @@
+// A match over a union needs an arm for each of its members.
+struct User { name: string }
+
+fn describe(value: i64 | string | User) -> string {
+    return match (value) {
+        is i64 n => "number ${n}",
+    }
+}
+
+print(describe(1))

@@ -1,0 +1,14 @@
+// Only the first three missing combinations are listed.
+enum Dir { North, East, South, West, }
+
+fn turn(from: Dir, to: Dir) -> string {
+    return match ((from, to)) {
+        (Dir.North, Dir.North) => "stay",
+    }
+}
+
+fn main() {
+    print(turn(Dir.North, Dir.North))
+}
+
+main()

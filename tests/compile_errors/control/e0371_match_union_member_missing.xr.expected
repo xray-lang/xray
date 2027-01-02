@@ -1,0 +1,2 @@
+--> 5:12 E0371
+Non-exhaustive match: missing 'is string', 'is User'
