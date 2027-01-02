@@ -19,7 +19,7 @@
     "stderr": "[Uncaught Panic] E0445: clamp needs low <= high\n    at {stdlib}/math/math.xr\n"
   },
   "removed_method": {
-    "source_error": ":1:13: error: E0355: this method does not take these arguments"
+    "source_error": ":1:13: error: E0380: a float has no such member: `sqrt`"
   },
   "upper": {
     "exit": 1,

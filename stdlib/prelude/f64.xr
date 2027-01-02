@@ -1,8 +1,102 @@
-// The members of f64 that are written in the language.
+// The members of f64 that are written in the language. The first parameter is
+// the receiver: `x.toFixed(2)` runs `toFixed(x, 2)`. A static member has none.
 
 // @static
 export fn parse(text: string) throws(NumberParseError) -> f64 {
     const value = f64.tryParse(text)
     if (value == null) { throw NumberParseError.InvalidSyntax }
     return value
+}
+
+// Writes the digits of a whole number of at least 1 in front of the place `end`
+// and returns where they start. Dividing by 2^32 and taking the whole part away
+// lose nothing, so the limbs, highest first, are the exact value.
+fn _wholeDigits(text: ref Array<u8>, end: i64, value: f64) -> i64 {
+    var rest = value
+    var count = 1
+    while (rest >= 4294967296.0) {
+        rest /= 4294967296.0
+        count += 1
+    }
+    var limbs = Array<i64>(count)
+    for (i in 0..count) {
+        const limb = rest as i64
+        limbs[i] = limb
+        rest = (rest - (limb as f64)) * 4294967296.0
+    }
+    var start = end
+    var first = 0
+    while (first < count) {
+        var digit = 0
+        for (i in first..count) {
+            const part = (digit << 32) | limbs[i]
+            limbs[i] = part / 10
+            digit = part % 10
+        }
+        start -= 1
+        text[start] = (digit + 48) as u8
+        while (first < count && limbs[first] == 0) { first += 1 }
+    }
+    return start
+}
+
+// Rounds the exact value, so 1.005, which is stored as a little less, gives
+// "1.00". A value in the middle goes away from zero, as in math.round. The sign
+// stays, also in front of zeros.
+export fn toFixed(value: f64, decimals: i64) -> string {
+    assert(decimals >= 0 && decimals <= 100, "toFixed takes 0 to 100 decimals")
+    if (value - value != 0.0) { return value.toString() }
+    const negative = value < 0.0 || 1.0 / value < 0.0
+    const magnitude = negative ? -value : value
+    // At or above 2^53 an f64 holds no fraction.
+    const large = magnitude >= 9007199254740992.0
+    var whole = large ? 0 : magnitude as i64
+    // The exact fraction, highest limb first. The last bit of an f64 stands for
+    // 2^-1074, so 34 limbs of 32 bits hold any of them.
+    var limbs = Array<i64>(34)
+    var count = 0
+    var rest = large ? 0.0 : (magnitude - (whole as f64)) * 4294967296.0
+    while (rest != 0.0) {
+        const limb = rest as i64
+        limbs[count] = limb
+        count += 1
+        rest = (rest - (limb as f64)) * 4294967296.0
+    }
+    // The sign and at most 16 or 309 digits stand in front of the point.
+    const point = large ? 310 : 17
+    const end = point + 1 + decimals
+    var text = Array<u8>(end)
+    for (i in point + 1..end) {
+        var carry = 0
+        for (var at = count - 1; at >= 0; at--) {
+            carry += limbs[at] * 10
+            limbs[at] = carry & 4294967295
+            carry >>= 32
+        }
+        text[i] = (carry + 48) as u8
+    }
+    if (limbs[0] >= 2147483648) {
+        var at = end - 1
+        while (at > point && text[at] == 57) {
+            text[at] = 48
+            at -= 1
+        }
+        if (at > point) { text[at] += 1 } else { whole += 1 }
+    }
+    text[point] = 46
+    var start = point
+    if (large) {
+        start = _wholeDigits(ref text, point, magnitude)
+    } else {
+        while (start == point || whole > 0) {
+            start -= 1
+            text[start] = (whole % 10 + 48) as u8
+            whole /= 10
+        }
+    }
+    if (negative) {
+        start -= 1
+        text[start] = 45
+    }
+    return try! string.fromUtf8(text[start:decimals == 0 ? point : end])
 }

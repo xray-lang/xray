@@ -1,0 +1,10 @@
+// Every digit is exact, at both ends of the range.
+print(5e-324.toFixed(2), 4.9e-101.toFixed(100) == 1e-120.toFixed(100), 5e-101.toFixed(100))
+print(0.1.toFixed(55), (1.0 / 3.0).toFixed(20))
+print(4294967295.5.toFixed(0), 4503599627370495.5.toFixed(0), 4503599627370495.5.toFixed(1))
+print(9007199254740991.0.toFixed(1), 9007199254740992.0.toFixed(1), 18446744073709551616.0.toFixed(0))
+print(1e22.toFixed(0), (-1e23).toFixed(2))
+print(1.7976931348623157e308.toFixed(1))
+// The sign stays in front of zeros, and a value without digits keeps its name.
+print((-0.0).toFixed(0), (-0.0).toFixed(2), (-0.001).toFixed(2))
+print((0.0 / 0.0).toFixed(2), (1.0 / 0.0).toFixed(2), (-1.0 / 0.0).toFixed(0))

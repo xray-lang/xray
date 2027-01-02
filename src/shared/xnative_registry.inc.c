@@ -763,16 +763,16 @@ static const XrNativeParameter native_f64_parameters_0[] = {
     {"text", 16, false, false, false},
 };
 static const XrNativeParameter native_f64_parameters_2[] = {
-    {"decimals", 1, true, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeParameter native_f64_parameters_3[] = {
-    {"text", 16, false, false, false},
+    {"decimals", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_f64_members[] = {
     {1, "tryParse", "(text: string) -> f64?", 4, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_F64_TRY_PARSE, native_f64_parameters_0, 1, 66, 0, NULL, NULL, NULL, NULL, 0, 0},
     {2, "toString", "() -> string", 6, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_FLOAT_TO_STRING, NULL, 0, 16, 0, NULL, NULL, NULL, NULL, 0, 0},
-    {3, "toFixed", "(decimals?: i64) -> string", 8, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_f64_parameters_2, 1, 16, 0, NULL, NULL, NULL, NULL, 0, 0},
-    {4, "parse", "(text: string) throws(NumberParseError) -> f64", 4, 11, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_NONE, native_f64_parameters_3, 1, 65, 64, "parse", NULL, "prelude/f64.xr", NULL, 0, 0},
+    {3, "parse", "(text: string) throws(NumberParseError) -> f64", 5, 11, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_NONE, native_f64_parameters_2, 1, 65, 64, "parse", NULL, "prelude/f64.xr", NULL, 0, 0},
+    {4, "toFixed", "(decimals: i64) -> string", 46, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_f64_parameters_3, 1, 16, 0, "toFixed", NULL, "prelude/f64.xr", NULL, 0, 0},
 };
 static const XrNativeParameter native_bool_parameters_1[] = {
     {"text", 16, false, false, false},
@@ -1079,7 +1079,7 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/i64.xr", "xray-native:prelude/i64", {{246, 106, 33, 81, 171, 22, 38, 251, 210, 211, 67, 73, 144, 255, 173, 197, 167, 186, 22, 120, 68, 245, 27, 248, 164, 166, 118, 166, 52, 195, 209, 54}},
         6, 7, native_i64_members, 25},
     [13] = {13, XR_NATIVE_DECLARATION_VALUE, "f64", NULL, 0,
-        "stdlib/types/f64.xr", "xray-native:prelude/f64", {{189, 64, 249, 207, 182, 155, 193, 240, 37, 153, 97, 14, 142, 129, 12, 204, 255, 70, 83, 64, 62, 113, 68, 0, 205, 79, 107, 10, 151, 125, 50, 86}},
+        "stdlib/types/f64.xr", "xray-native:prelude/f64", {{185, 74, 159, 158, 216, 205, 132, 122, 4, 153, 103, 128, 1, 200, 102, 156, 224, 165, 153, 21, 118, 233, 134, 248, 174, 229, 8, 5, 114, 199, 172, 81}},
         2, 7, native_f64_members, 4},
     [14] = {14, XR_NATIVE_DECLARATION_VALUE, "bool", NULL, 0,
         "stdlib/types/bool.xr", "xray-native:prelude/bool", {{81, 15, 166, 18, 69, 145, 14, 83, 196, 219, 154, 111, 152, 89, 18, 188, 174, 218, 84, 154, 114, 1, 212, 35, 190, 89, 49, 170, 43, 153, 201, 204}},

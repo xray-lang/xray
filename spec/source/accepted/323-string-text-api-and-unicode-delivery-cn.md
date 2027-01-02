@@ -113,7 +113,7 @@ for (part in parts) {
 
 首轮不新增公共 string.reserve/capacity/保容量 clear。317 的预留容量场景明确收敛到已知长度 join 与内部输出缓冲；容量可控制的自定义构建器可复用普通 Array 能力。内部缓冲继续可以预留、扩容和复用，不形成另一个官方公共类型。
 
-格式化第一轮复用现有数值 toString、整数 toHex、浮点 toFixed 与字符串插值，保证精度参数、范围错误、负零、NaN/Inf 和 VM/native 输出一致；不能直接依赖宿主 printf/locale。用户类型通过 Stringable.toString，特殊显示样式通过普通返回 string 的函数组合。格式化和用户 toString 只执行一次，效果按 322 传播，不能为预估长度重复调用。
+格式化第一轮复用现有数值 toString、整数 toHex、浮点 toFixed（位数必填，规则见规范 §14.2）与字符串插值，保证精度参数、范围错误、负零、NaN/Inf 和 VM/native 输出一致；不能直接依赖宿主 printf/locale。用户类型通过 Stringable.toString，特殊显示样式通过普通返回 string 的函数组合。格式化和用户 toString 只执行一次，效果按 322 传播，不能为预估长度重复调用。
 
 不新增通用格式字符串语法、Format trait、类型擦除参数数组、locale formatter 或重复的 fmt.int/fmt.float 家族。任意进制/指数格式/终端列宽排版留待真实需求单独设计。text.pad 的 scalar 宽度不能宣传成终端显示宽度。
 

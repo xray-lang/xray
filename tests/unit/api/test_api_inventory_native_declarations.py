@@ -84,10 +84,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         declaration = next(entry for entry in entries if entry["kind"] == "type")
         self.assertEqual((declaration["native_type_id"], declaration["declaration_kind"]), (13, "class"))
         members = [entry for entry in entries if entry["kind"] != "type"]
-        self.assertEqual(len(members), 4)
-        admitted = [entry for entry in members if entry["xir_admitted"]]
-        self.assertEqual(len(admitted), 3)
-        member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
+        self.assertEqual({entry["name"] for entry in members}, {"tryParse", "toString", "parse", "toFixed"})
+        self.assertTrue(all(entry["xir_admitted"] for entry in members))
+        member = next(m for m in members if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"]), ("tryParse", "static-method"))
 
     def test_a_member_is_admitted_by_its_operation_or_its_library_function(self) -> None:
@@ -241,7 +240,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         library = {"Map": {"forEach", "entries"},
                    "Set": {"forEach", "union", "intersection", "difference", "symmetricDifference", "isSubset",
                            "isSuperset"},
-                   "i64": {"parse", "toHex"}, "f64": {"parse"}, "bool": {"parse"}}
+                   "i64": {"parse", "toHex"}, "f64": {"parse", "toFixed"}, "bool": {"parse"}}
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
                  ("i64", 12, 25, "class"), ("f64", 13, 4, "class"),
                  ("bool", 14, 3, "class"), ("rune", 15, 6, "class"))

@@ -19,8 +19,16 @@ static bool source_scalar_call(SourceContext *ctx,SourceNode *node,SourceValue r
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if (!member || !member->is_public || !member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation==XR_NATIVE_OPERATION_NONE ||
-        member->parameter_count || call.type_arg_count)
+        member->receiver!=XR_NATIVE_RECEIVER_READ)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,native->id==XR_NATIVE_DECLARATION_FLOAT ? "E0380: a float has no such member" :
+            native->id==XR_NATIVE_DECLARATION_BOOLEAN ? "E0380: a bool has no such member" : "E0380: a rune has no such member");
+    if (member->function) {
+        /* The library is written for f64, which holds every f32 exactly. */
+        if (receiver.type==XR_XIR_F32 && !source_recipe_record(ctx,
+            (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_F64,{receiver.id,0},{0},0,{0}},&receiver)) return false;
+        return source_library_member_call(ctx,node,&receiver,(SourceSubstitution){0},value);
+    }
+    if (member->parameter_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this method does not take these arguments");
     bool text=member->operation==XR_NATIVE_OPERATION_FLOAT_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_BOOL_TO_STRING || member->operation==XR_NATIVE_OPERATION_RUNE_TO_STRING;

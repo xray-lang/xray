@@ -37,6 +37,11 @@
       }
     }
   },
+  "float-fixed-decimals": {
+    "fence": "xray @id=float-fixed-decimals @run",
+    "code": "const price = 2.5\nprint(price.toFixed(2), price.toFixed(0))    // 2.50 3\nprint(\"${(-0.125).toFixed(2)}\")              // -0.13\nprint(1.005.toFixed(2))                      // 1.00",
+    "output": "2.50 3\n-0.13\n1.00\n"
+  },
   "range-members": {
     "fence": "xray @id=range-members @run",
     "code": "var pages = 1..=3\nprint(pages.start)          // 1\nprint(pages.end)            // 3\nprint(pages.contains(3))    // true\nprint(len(pages))           // 3\nprint(pages.toArray())      // [1, 2, 3]\n\nvar empty = 5..5\nprint(len(empty))           // 0",

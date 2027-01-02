@@ -18,7 +18,7 @@ FILES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune', 'atomic'
 WITHOUT_OPERATION = {
     'Array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'}, 'string': {'sliceBytes'},
     'Map': {'iterator', 'entriesIterator'}, 'Set': {'iterator'},
-    'f64': {'toFixed'}, 'Iterator': {'iterator', 'toString'},
+    'Iterator': {'iterator', 'toString'},
 }
 
 

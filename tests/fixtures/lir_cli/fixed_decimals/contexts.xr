@@ -1,0 +1,18 @@
+fn value() -> f64 {
+    print("value")
+    return 2.0 / 3.0
+}
+fn places() -> i64 {
+    print("places")
+    return 3
+}
+// The receiver and the argument run once, from left to right.
+print(value().toFixed(places()))
+print("${value().toFixed(decimals: 1)} of it")
+
+// An f32 keeps its own exact value.
+const narrow: f32 = 0.1
+print(narrow.toFixed(20), 0.1.toFixed(20))
+
+const made = comptime 3.14159.toFixed(3)
+print(made, [1.25, 2.0].map((x) => x.toFixed(1)).join(" "))

@@ -39,7 +39,25 @@ order: 015
 | 方法 | 签名 | 说明 |
 |--|--|--|
 | `toString()` | `() -> string` | 字符串化 |
-| `toFixed(decimals?)` | `(i64?) -> string` | 固定位数小数字符串 |
+| `toFixed(decimals)` | `(i64) -> string` | 固定小数位数的字符串 |
+
+<!-- xr-source:example float-fixed-decimals -->
+```xray @id=float-fixed-decimals @run
+const price = 2.5
+print(price.toFixed(2), price.toFixed(0))    // 2.50 3
+print("${(-0.125).toFixed(2)}")              // -0.13
+print(1.005.toFixed(2))                      // 1.00
+```
+```output
+2.50 3
+-0.13
+1.00
+```
+<!-- /xr-source -->
+
+`toFixed(decimals)` 写出全部整数位和恰好 `decimals` 位小数，从不使用指数。`decimals` 为 `0` 时不写小数点。舍入按值的精确大小进行：`1.005` 实际存储的值略小于它，所以得到 `1.00`。正好在两个结果中间时远离零取整，与 `math.round` 相同。负数和负零保留负号，即使各位都是零，例如 `(-0.001).toFixed(2)` 是 `-0.00`。NaN 和无穷大的文本与 `toString()` 相同。`decimals` 必须在 `0` 到 `100` 之间，否则以 `E0445` panic。
+
+这些方法也适用于 `f32`。`toFixed` 先把 `f32` 无损转换为 `f64`，再按上面的规则写出。
 
 数值类型之间用 `as` 转换。取整、平方根、乘方和 NaN 判断由 `math` 模块提供（见 §15.7）。
 
@@ -570,7 +588,25 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | Method | Signature | Description |
 |--|--|--|
 | `toString()` | `() -> string` | string conversion |
-| `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
+| `toFixed(decimals)` | `(i64) -> string` | text with a fixed number of decimals |
+
+<!-- xr-source:example float-fixed-decimals -->
+```xray @id=float-fixed-decimals @run
+const price = 2.5
+print(price.toFixed(2), price.toFixed(0))    // 2.50 3
+print("${(-0.125).toFixed(2)}")              // -0.13
+print(1.005.toFixed(2))                      // 1.00
+```
+```output
+2.50 3
+-0.13
+1.00
+```
+<!-- /xr-source -->
+
+`toFixed(decimals)` writes every digit of the whole part and exactly `decimals` digits after the point, and never uses an exponent. With `0` it writes no point. It rounds the exact value: `1.005` is stored as a little less, so the result is `1.00`. A value halfway between two results goes away from zero, as in `math.round`. Negative numbers and negative zero keep their sign, even in front of zeros: `(-0.001).toFixed(2)` is `-0.00`. NaN and the infinities have the text of `toString()`. `decimals` must be from `0` to `100`; any other value panics with `E0445`.
+
+These methods also exist on `f32`. `toFixed` first converts an `f32` to `f64`, which loses nothing, and then follows the rules above.
 
 Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
 

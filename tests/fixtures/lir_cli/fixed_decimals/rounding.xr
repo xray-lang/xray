@@ -1,0 +1,5 @@
+// A value in the middle of two texts goes away from zero. Any other follows its
+// exact value: 1.005 and 9.995 are stored as a little less.
+for (x in [0.0, 2.5, -2.5, 0.125, 0.375, 1.005, 9.995, 99.5, 999.9996, -0.5, 0.49999999999999994]) {
+    print(x.toFixed(0), x.toFixed(1), x.toFixed(2), x.toFixed(3))
+}

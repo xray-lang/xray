@@ -4,6 +4,4 @@ class f64 {
     static tryParse(text: string) -> f64?
     @native("float_to_string", builtin)
     toString() -> string
-    @native("float_to_fixed", unimplemented)
-    toFixed(decimals?: i64) -> string
 }

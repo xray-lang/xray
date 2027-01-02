@@ -8479,7 +8479,25 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | Method | Signature | Description |
 |--|--|--|
 | `toString()` | `() -> string` | string conversion |
-| `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
+| `toFixed(decimals)` | `(i64) -> string` | text with a fixed number of decimals |
+
+<!-- xr-source:example float-fixed-decimals -->
+```xray @run
+const price = 2.5
+print(price.toFixed(2), price.toFixed(0))    // 2.50 3
+print("${(-0.125).toFixed(2)}")              // -0.13
+print(1.005.toFixed(2))                      // 1.00
+```
+```output
+2.50 3
+-0.13
+1.00
+```
+<!-- /xr-source -->
+
+`toFixed(decimals)` writes every digit of the whole part and exactly `decimals` digits after the point, and never uses an exponent. With `0` it writes no point. It rounds the exact value: `1.005` is stored as a little less, so the result is `1.00`. A value halfway between two results goes away from zero, as in `math.round`. Negative numbers and negative zero keep their sign, even in front of zeros: `(-0.001).toFixed(2)` is `-0.00`. NaN and the infinities have the text of `toString()`. `decimals` must be from `0` to `100`; any other value panics with `E0445`.
+
+These methods also exist on `f32`. `toFixed` first converts an `f32` to `f64`, which loses nothing, and then follows the rules above.
 
 Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
 
