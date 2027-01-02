@@ -17,7 +17,7 @@ if(POLICY CMP0091)
 endif()
 
 project(Xray
-    VERSION 0.9.2
+    VERSION 0.10.0
     DESCRIPTION "Xray Programming Language Interpreter"
     LANGUAGES C CXX ASM
 )

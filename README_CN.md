@@ -49,13 +49,13 @@ Xray 面向脚本、服务和命令行程序，适合需要静态类型、语言
 
 ### 2. 安装 VS Code 扩展
 
-推荐安装 **Xray Language**，获得语法高亮、补全、诊断、格式化、跳转、重命名、运行和调试支持：
+推荐安装 **Xray Language**，获得语法高亮、补全、诊断、格式化、跳转、重命名和运行支持：
 
 ```bash
 code --install-extension xray-lang.xray-lang
 ```
 
-也可以在扩展面板中搜索 `Xray Language`，或从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=xray-lang.xray-lang) / [Open VSX Registry](https://open-vsx.org/extension/xray-lang/xray-lang) 安装。各平台扩展包已经内置供 LSP 和 DAP 使用的 `xray`；独立安装的命令行仍用于终端运行、构建、测试和 MCP。
+也可以在扩展面板中搜索 `Xray Language`，或从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=xray-lang.xray-lang) / [Open VSX Registry](https://open-vsx.org/extension/xray-lang/xray-lang) 安装。各平台扩展包已经内置语言服务器使用的 `xray`；独立安装的命令行仍用于终端运行、构建、测试和 MCP。
 
 ### 3. 让 AI 编程客户端连接 Xray MCP
 

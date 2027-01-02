@@ -47,13 +47,13 @@ Or install it by hand: download the archive for your system from [GitHub Release
 
 ### 2. Install the VS Code Extension
 
-Install **Xray Language** for syntax highlighting, completion, diagnostics, formatting, navigation, rename, run, and debugging support:
+Install **Xray Language** for syntax highlighting, completion, diagnostics, formatting, navigation, rename and run support:
 
 ```bash
 code --install-extension xray-lang.xray-lang
 ```
 
-You can also search for `Xray Language` in the Extensions view or install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=xray-lang.xray-lang) / [Open VSX Registry](https://open-vsx.org/extension/xray-lang/xray-lang). Each platform package bundles the `xray` binary used by its LSP and DAP; the separately installed CLI is still used for terminal commands, builds, tests, and MCP.
+You can also search for `Xray Language` in the Extensions view or install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=xray-lang.xray-lang) / [Open VSX Registry](https://open-vsx.org/extension/xray-lang/xray-lang). Each platform package bundles the `xray` binary that its language server runs; the separately installed CLI is still used for terminal commands, builds, tests, and MCP.
 
 ### 3. Connect an AI Coding Client through Xray MCP
 

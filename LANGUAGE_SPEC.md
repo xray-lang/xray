@@ -1,6 +1,6 @@
 # Xray Language Reference
 
-> Version: based on the `xray` source tree version v0.9.0 (audited on 2026-07-18).
+> Version: `xray` v0.10.0.
 > Status: accepted language definitions are owned by `spec/source`; Chinese clauses are normative and English is their translation. Implementation support requires separate evidence; code does not override the specification.
 > Chinese version: [`LANGUAGE_SPEC_CN.md`](LANGUAGE_SPEC_CN.md).
 
