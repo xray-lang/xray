@@ -1,0 +1,5 @@
+const names = ["a"， "b"]
+fn first（list: Array<string>) -> string { return list[0] }
+const kind：i64 = 1；
+print(“names”)
+print(names.length ≥ 2)
