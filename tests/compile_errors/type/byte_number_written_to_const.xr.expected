@@ -1,2 +1,3 @@
 --> 2:1 E0353
+fix 1:1 Declare `xs` with `var`
 only a `var`, or a field or element of one, can be changed here

@@ -77,13 +77,14 @@ void xlsp_source_syntax_free(XlspSyntaxSnapshot *s) {
     syntax_diagnostics_free(s);
     xr_arena_destroy(&s->arena);xr_compile_state_free(s->uri);xlsp_source_lines_free(s->lines);xr_compile_state_free(s->text);xr_compile_state_free(s);
 }
-static void syntax_diagnostic(void *context,int line,int column,int end_line,int end_column,const char *message) {
+static void syntax_diagnostic(void *context,int line,int column,int end_line,int end_column,const char *message,
+    const XrParseFix *fix) {
     SyntaxBuild *build=context;XlspSyntaxSnapshot *s=build->snapshot;XlspSyntaxDiagnostic *item=NULL;
     if(xr_compile_session_poll(build->session)!=XR_COMPILE_RESOURCE_OK)return;
     if(xr_compile_state_calloc(s->state,1,sizeof(*item),(void **)&item)!=XR_COMPILE_RESOURCE_OK)return;
     char *copy=NULL;
     if(xr_compile_state_strdup(s->state,message,&copy)!=XR_COMPILE_RESOURCE_OK){xr_compile_state_free(item);return;}
-    *item=(XlspSyntaxDiagnostic){line,column,end_line,end_column,copy,NULL};
+    *item=(XlspSyntaxDiagnostic){line,column,end_line,end_column,copy,fix?*fix:(XrParseFix){0},NULL};
     if(s->last)s->last->next=item;else s->diagnostics=item;
     s->last=item;
 }
@@ -99,7 +100,7 @@ static bool syntax_refuse_nul(SyntaxBuild *build) {
         if(*at=='\n'){++line;column=1;}
     }
     syntax_diagnostics_free(s);
-    syntax_diagnostic(build,line,column,line,column+1,"source text contains an embedded NUL");
+    syntax_diagnostic(build,line,column,line,column+1,"source text contains an embedded NUL",NULL);
     return true;
 }
 XrParseStatus xlsp_source_syntax_build(XrCompilerSession *session,const XlspSourceDocument *document,XlspSyntaxSnapshot **out) {

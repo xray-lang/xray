@@ -37,7 +37,8 @@ typedef struct DeclarationDiagnostic {
 } DeclarationDiagnostic;
 
 static void collect_declaration_diagnostic(void *context, int line, int column,
-    int end_line, int end_column, const char *message) {
+    int end_line, int end_column, const char *message, const XrParseFix *fix) {
+    (void)fix;
     (void)end_line;
     (void)end_column;
     DeclarationDiagnostic *diagnostic = context;

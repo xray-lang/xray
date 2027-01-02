@@ -747,7 +747,7 @@ IdContinue ::= IdStart | '0'..'9'
 
 The input is first strictly validated as UTF-8. An identifier may use the letters of any script, so `中文` and `café` are valid identifiers. The scanner applies no Unicode XID classification and no NFC normalization; visually equivalent but differently encoded names remain distinct.
 
-The following characters can stand only in a string, a rune literal or a comment. They are easily taken for the punctuation of the language, or cannot be seen at all, so anywhere else they are an error. The message names the ASCII text to write when there is exactly one:
+The following characters can stand only in a string, a rune literal or a comment. They are easily taken for the punctuation of the language, or cannot be seen at all, so anywhere else they are an error. The error gives the ASCII text to write when there is exactly one:
 
 | Range | Content |
 |---|---|

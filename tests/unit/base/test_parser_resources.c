@@ -100,8 +100,8 @@ static void faults(const char *input) {
 }
 
 static void bounded_recovery_diagnostic(void *data, int line, int column,
-    int end_line, int end_column, const char *message) {
-    (void)line; (void)column; (void)end_line; (void)end_column; (void)message;
+    int end_line, int end_column, const char *message, const XrParseFix *fix) {
+    (void)line; (void)column; (void)end_line; (void)end_column; (void)message; (void)fix;
     unsigned *count = data;
     CHECK(++*count < 16);
 }
@@ -421,7 +421,9 @@ static void growth_and_arguments(void) {
 
 
 typedef struct TriviaDiagnostics { unsigned count; char last[512]; } TriviaDiagnostics;
-static void trivia_diagnostic(void *data,int line,int column,int end_line,int end_column,const char *message) {
+static void trivia_diagnostic(void *data,int line,int column,int end_line,int end_column,const char *message,
+    const XrParseFix *fix) {
+    (void)fix;
     TriviaDiagnostics *capture=data;
     CHECK(line>0 && column>=0 && end_line>=line && end_column>=0 && message && *message);
     ++capture->count; snprintf(capture->last,sizeof(capture->last),"%s",message);

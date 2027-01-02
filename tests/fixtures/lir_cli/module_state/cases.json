@@ -59,7 +59,7 @@
     "stdout": "1\n7\nmanaged\n1\n"
   },
   "json_immutable": {
-    "source_error": ":2:1: error: E0353: only a `var` can be assigned to"
+    "source_error": ":2:1: error: E0353: only a `var` can be assigned to\n{source}:1:1: fix: Declare `root` with `var`"
   },
   "json_nested_arrays": {
     "stdout": "2\n2\ntrue\ntrue\nchanged\n雪\nstart\n1\nfirst\nfirst\nwritten\ntail\nfirst\n1\nold\ntrue\nnew\n1\n2\n3\n"

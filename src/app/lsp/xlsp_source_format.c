@@ -43,9 +43,6 @@ static XrJsonValue *format_range(XrLspPosition end) {
 }
 /* The client learns of syntax mistakes from the diagnostics. Without a callback
  * the parser prints them. */
-static void format_ignore_mistake(void *data,int line,int column,int end_line,int end_column,const char *message) {
-    (void)data;(void)line;(void)column;(void)end_line;(void)end_column;(void)message;
-}
 XR_FUNC XrXirStatus xlsp_source_format_json(XrCompileResources *resources,const XlspSourceDocument *document,
     const XrFmtConfig *configuration,XrJsonValue **out,XrCompileRequestControl *control) {
     if(!resources||!document||!document->uri||document->uri_length==SIZE_MAX||!configuration||!out||*out||
@@ -63,7 +60,7 @@ XR_FUNC XrXirStatus xlsp_source_format_json(XrCompileResources *resources,const 
     XrCompileResourceStatus opened=xr_compile_session_new(resources,&session);
     status=xir_compile_resource_status(opened);if(status!=XR_XIR_OK)goto done;
     if(control){status=xir_compile_resource_status(xr_compile_session_bind_request(session,control));if(status!=XR_XIR_OK)goto done;}
-    const XrParseDiagnostics ignored={format_ignore_mistake,NULL,1};
+    const XrParseDiagnostics ignored={xr_parser_ignore_mistake,NULL,1};
     XrParseStatus parsed=xr_compile_parse_with_trivia(session,xlsp_source_buffer_text(buffer),uri,&ignored,&ast);
     if(parsed==XR_PARSE_SYNTAX)goto publish;
     status=xlsp_source_parse_status(parsed);if(status!=XR_XIR_OK)goto done;

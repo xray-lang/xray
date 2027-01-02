@@ -700,7 +700,7 @@ static AstNode *parse_class_header(Parser *parser, bool exported) {
             !exported ? "classes can already be extended in this file. Use 'export open class' "
                         "to allow inheritance in other files" : NULL;
         if (message) {
-            xr_parser_error_coded_note(parser, &modifier, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
+            xr_parser_error_coded(parser, &modifier, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
             if (!xr_parser_healthy(parser)) return NULL;
             xr_parser_skip_invalid_construct(parser, modifier.line, current_can_start_top_level_after_recovery, false);
             return NULL;
@@ -1365,7 +1365,7 @@ bool xr_parse_ref_starts(Parser *parser, bool statement) {
 // Report MESSAGE for a `ref` in front of a value that no name can stand for.
 bool xr_parse_ref_rejected(Parser *parser, const char *message) {
     if (!xr_parse_ref_starts(parser, true)) return false;
-    xr_parser_error_coded_note(parser, &parser->current, XR_ERR_SYN_INVALID_ASSIGN, message, NULL);
+    xr_parser_error_coded(parser, &parser->current, XR_ERR_SYN_INVALID_ASSIGN, message, NULL);
     return true;
 }
 
@@ -2209,7 +2209,7 @@ static AstNode *parse_names_of_one_type(Parser *parser) {
     if (xr_compile_state_copy(parser->state, &type, parser, sizeof(type)) != XR_COMPILE_RESOURCE_OK) return NULL;
     const int errors = parser->error_count;
     for (int i = 0; i < group->as.program.count; ++i) {
-        if (i && xr_compile_state_copy(parser->state, parser, &type, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK)
+        if (i && !xr_parser_return_to(parser, &type))
             return NULL;
         AstNode *decl = group->as.program.statements[i];
         decl->as.var_decl.type_annotation = xr_parse_type_annotation(parser);
@@ -2253,10 +2253,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
         xr_parser_format(parser, title, sizeof(title), "'%s' binding syntax was removed; use var or const",
                  spelling);
         do {
-            xr_parser_error_coded_note(
-            parser, &removed, XR_ERR_SYN_BINDING_CAPABILITY_REMOVED, title,
-            "ownership, sharing, and storage are inferred from value capability and explicit "
-            "copy/move boundaries");
+            xr_parser_error_coded(parser, &removed, XR_ERR_SYN_BINDING_CAPABILITY_REMOVED, title, NULL);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         do {
@@ -2461,7 +2458,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 if (xr_parser_check(parser, TK_ASSIGN)) {
-                    if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+                    if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
                     char buf[128];
                     xr_parser_format(parser,
                         buf, sizeof(buf),
@@ -2474,7 +2471,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
                     return NULL;
                 }
             }
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
         }
         if (name_token.length == 8 && xr_parser_compare_bytes(parser, name_token.start, "function", 8) == 0) {
             do {
@@ -2560,14 +2557,14 @@ AstNode *xr_parse_declaration(Parser *parser) {
                 xr_parser_format(parser, buf, sizeof(buf),
                          "C-style declaration not supported. Use 'var %.*s: %.*s = ...' in Xray",
                          parser->current.length, parser->current.start, saved.length, saved.start);
-                if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+                if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
                 do {
                     xr_parser_error_at_current(parser, buf);
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 return NULL;
             }
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
         }
     }
 
@@ -2594,7 +2591,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
             xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;
             const bool several = xr_parser_check(parser, TK_COMMA);
-            if (xr_compile_state_copy(parser->state, parser, &names, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &names)) return NULL;
             if (several) return parse_names_of_one_type(parser);
             AstNode *decl = xr_parse_single_var_declaration(parser, 0);
             if (!xr_parser_healthy(parser)) return NULL;

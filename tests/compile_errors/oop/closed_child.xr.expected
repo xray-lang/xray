@@ -1,2 +1,3 @@
 --> 4:7 E0350
+fix shape.xr:10:8 Add `open` to class `Square`
 class 'Square' can only be extended in 'shape.xr'. To extend it here, declare it as 'export open class Square'

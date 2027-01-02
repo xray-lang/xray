@@ -15,7 +15,7 @@
     "source_error": ":9:12: error: E0352: this value has another type than this place needs: `Unrelated` instead of `path.Path`"
   },
   "immutable_array": {
-    "source_error": ":4:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":4:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:3:1: fix: Declare `paths` with `var`"
   },
   "ref_parameter": {
     "stdout": "1\n"

@@ -1,2 +1,3 @@
 --> 4:8 E0804
+fix 4:8 Replace `void` with `()`
 `void` keyword was removed

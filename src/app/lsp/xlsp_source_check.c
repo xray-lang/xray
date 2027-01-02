@@ -162,6 +162,21 @@ static void check_unfinished(SourceCheckRun *run, size_t document, XrXirStatus r
 static bool check_must_stop(XrXirStatus status) {
     return status == XR_XIR_CANCELLED || status == XR_XIR_DEADLINE || status == XR_XIR_CLOCK_FAILURE;
 }
+static XrXirStatus check_syntax_fix(SourceCheckRun *run, size_t document, const XlspSyntaxSnapshot *syntax,
+    const XlspSyntaxDiagnostic *mistake) {
+    const XlspSourceLines *lines = xlsp_source_syntax_lines(syntax);
+    const XrParseFix *fix = &mistake->fix;
+    const XlspFileDiagnostics *file = &run->result.files[document];
+    XlspSourceFix own = {.uri = file->uri, .message = (char *)mistake->message, .title = (char *)fix->title, .target = file->uri,
+        .text = (char *)fix->text, .open = true, .version = file->version};
+    XrXirStatus status = xlsp_source_lines_position(lines, mistake->line, mistake->column, &own.range.start);
+    if (status == XR_XIR_OK) status = xlsp_source_lines_position(lines, mistake->end_line, mistake->end_column, &own.range.end);
+    if (status == XR_XIR_OK) status = xlsp_source_lines_position(lines, fix->line, fix->column, &own.place.start);
+    if (status == XR_XIR_OK)
+        status = xlsp_source_lines_position(lines, fix->line, fix->column + (int)strlen(fix->former), &own.place.end);
+    if (status == XR_XIR_OK && !xlsp_source_fixes_add(&run->result.fixes, &own)) status = XR_XIR_OUT_OF_MEMORY;
+    return status;
+}
 static XrXirStatus check_syntax(SourceCheckRun *run, size_t document) {
     XlspSyntaxSnapshot *syntax = NULL;
     XrXirStatus status = xlsp_source_parse_status(
@@ -174,6 +189,8 @@ static XrXirStatus check_syntax(SourceCheckRun *run, size_t document) {
             run->result.files[document].list = list;
             run->broken[document] = true;
         }
+        for (const XlspSyntaxDiagnostic *at = xlsp_source_syntax_diagnostics(syntax); at && status == XR_XIR_OK; at = at->next)
+            if (at->fix.title[0]) status = check_syntax_fix(run, document, syntax, at);
     }
     xlsp_source_syntax_free(syntax);
     return status;

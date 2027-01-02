@@ -25,6 +25,9 @@ Grammar:
     compiler currently points while the defect actually sits elsewhere. The
     runner reports those cases as diagnostic-position gaps instead of passes.
     Deleting the line once the compiler is fixed is what turns the gap back into a demand.
+  * `fix <[file:]line:col> <what it does>` names the change that the compiler
+    offers for the mistake. A diagnostic with a fix needs this line, so that no
+    fix comes, goes or changes unseen.
   * Every remaining non-blank line of an assertion is a literal substring that
     must appear in THAT diagnostic's text -- not merely somewhere in the run's
     combined output. Substrings, not patterns: a message containing regex
@@ -56,6 +59,7 @@ RENDERED_HEAD_RE = re.compile(
 INLINE_HEAD_RE = re.compile(
     r"^(?P<file>\S.*?):(?P<line>[0-9]+):(?P<col>[0-9]+): "
     r"(?P<level>error|warning|note)(?:\[(?P<code>[EWN][0-9]+)\])?: (?P<msg>.*)$")
+FIX_RE = re.compile(r"^(?P<file>\S.*?):(?P<line>[0-9]+):(?P<col>[0-9]+): fix: (?P<title>.*)$")
 LOCATION_RE = re.compile(r"^\s*--> (?P<file>.+):(?P<line>[0-9]+):(?P<col>[0-9]+)\s*$")
 LOCATIONLESS_RE = re.compile(r"^\[xcompiler\].*failed at \S+:")
 INLINE_CODE_RE = re.compile(r"^(?P<code>[EWN][0-9]{4}): (?P<rest>.*)$")
@@ -69,6 +73,7 @@ LOG_NOISE_RE = re.compile(r"^\[(?:WARNING|INFO|DEBUG|TRACE)\] ")
 
 NO_POSITION = "?"
 MISPLACED_KEYWORD = "misplaced "
+FIX_KEYWORD = "fix "
 
 
 class ExpectedFormatError(Exception):
@@ -85,6 +90,7 @@ class Diagnostic:
     line: int | None
     col: int | None
     text: str
+    fix: str = ""  # its place and what it does
 
     def position_text(self, case_name: str = "") -> str:
         if self.line is None:
@@ -142,6 +148,7 @@ class Assertion:
     where: Position
     code: str | None
     misplaced: Position | None = None
+    fix: str = ""
     texts: list[str] = field(default_factory=list)
     source_line: int = 0  # line number inside the expected file, for reports
 
@@ -156,6 +163,8 @@ class Assertion:
         lines = [head]
         if self.misplaced:
             lines.append(f"misplaced {self.misplaced.text()}")
+        if self.fix:
+            lines.append(f"fix {self.fix}")
         lines.extend(self.texts)
         return "\n".join(lines) + "\n"
 
@@ -194,6 +203,10 @@ def parse_expected(path: Path) -> list[Assertion]:
                 raise ExpectedFormatError(
                     f"{path.name}:{number}: `misplaced` repeats the asserted "
                     "position, so it claims no defect")
+        elif line.startswith(FIX_KEYWORD) and re.match(r"fix (\S+:)?[0-9]+:[0-9]+ \S", line):
+            if assertions[-1].fix:
+                raise ExpectedFormatError(f"{path.name}:{number}: a second `fix` for one assertion")
+            assertions[-1].fix = line[len(FIX_KEYWORD):]
         else:
             assertions[-1].texts.append(line)
     if not assertions:
@@ -260,6 +273,15 @@ def parse_diagnostics(output: str) -> list[Diagnostic]:
         if GUTTER_RE.match(line):
             continue
 
+        fix = FIX_RE.match(stripped)
+        if fix:
+            flush()
+            mistakes = [item for item in diagnostics if item.level != "note"]
+            if mistakes:
+                owner = mistakes[-1]
+                file = "" if fix.group("file") == owner.file else Path(fix.group("file")).name + ":"
+                owner.fix = f"{file}{fix.group('line')}:{fix.group('col')} {fix.group('title')}"
+            continue
         inline = INLINE_HEAD_RE.match(stripped)
         if inline:
             flush()
@@ -332,6 +354,9 @@ def match_assertions(assertions: list[Assertion], emitted: list[Diagnostic],
             text_only.append(diagnostic)
         if matched is not None:
             claimed.add(matched)
+            offered = emitted[matched].fix
+            if offered != assertion.fix:
+                failures.append(f"{assertion.describe()}: offers {offered!r} as the fix, not {assertion.fix!r}")
             continue
         if text_only:
             found = text_only[0]

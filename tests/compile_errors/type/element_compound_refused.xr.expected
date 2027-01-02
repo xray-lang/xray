@@ -1,4 +1,5 @@
 --> 4:1 E0353
+fix 3:1 Declare `fixed` with `var`
 only a `var`, or a field or element of one, can be changed here
 --> 6:32 E0353
 only a `var`, or a field or element of one, can be changed here

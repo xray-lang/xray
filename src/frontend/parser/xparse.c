@@ -20,6 +20,7 @@
 #include "../../base/xchecks.h"
 #include "xtype_scope.h"
 #include "xstring_pool.h"
+#include "../lexer/xlookalike.h"
 #include "../xdiag_fmt.h"
 #include "../../shared/xerror_codes.h"
 #include "../../toolchain/xcompiler_session.h"
@@ -349,6 +350,13 @@ void xr_parser_stream_restore(Parser *parser, const XrParserStreamState *saved) 
     parser->bracket_depth = saved->bracket_depth;
 }
 
+bool xr_parser_return_to(Parser *parser, const Parser *checkpoint) {
+    const char *told_at = parser->told_at;
+    if (xr_compile_state_copy(parser->state, parser, checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return false;
+    parser->told_at = told_at;
+    return true;
+}
+
 static bool token_is_name(Parser *parser, const Token *token, const char *name, int length) {
     return token->type == TK_NAME && token->length == length &&
            xr_parser_compare_bytes(parser, token->start, name, (size_t)length) == 0;
@@ -596,16 +604,8 @@ void xr_parser_arrow_error(Parser *parser, Token *token, bool value_arrow) {
     const char *title = value_arrow ?
         "use `=>` for lambdas, match arms and select arms; `->` only introduces a type" :
         "use `->` before a return type or in a function type; `=>` maps a value";
-    const char *repair = value_arrow ? "replace `->` with `=>`" : "replace `=>` with `->`";
-    /* Callback consumers own one message, so retain the repair there instead
-     * of losing the separately rendered console note. */
-    char message[256];
-    if (parser->error_callback) {
-        if (!xr_parser_format(parser, message, sizeof(message), "%s\nnote: %s", title, repair)) return;
-        title = message;
-        repair = NULL;
-    }
-    xr_parser_error_coded_note(parser, token, 0, title, repair);
+    const XrParseFix fix = xr_parser_fix_token(token, value_arrow ? "=>" : "->");
+    xr_parser_error_coded(parser, token, 0, title, &fix);
 }
 
 int xr_parser_match_arrow(Parser *parser, bool value_arrow) {
@@ -758,9 +758,27 @@ XR_FUNC void xr_parser_set_call_syntax_callback(Parser *parser, XrParseCallSynta
 }
 
 
+XrParseFix xr_parser_fix_token(const Token *token, const char *text) {
+    XrParseFix fix = {.line = token->line, .column = token->column};
+    if (token->length <= 0 || (size_t) token->length >= sizeof(fix.former) || strlen(text) >= sizeof(fix.text)) return fix;
+    memcpy(fix.former, token->start, (size_t) token->length);
+    memcpy(fix.text, text, strlen(text));
+    snprintf(fix.title, sizeof(fix.title), "Replace `%s` with `%s`", fix.former, text);
+    return fix;
+}
+static XrParseFix lookalike_fix(const Token *token) {
+    XrLookalike found;
+    if (token->type != TK_ERROR || !xr_lookalike_at(token->start, token->start + token->length, &found) || !found.replacement)
+        return (XrParseFix) {0};
+    XrParseFix fix = xr_parser_fix_token(token, found.replacement);
+    if (!found.seen)
+        snprintf(fix.title, sizeof(fix.title), *found.replacement ? "Replace U+%04X with a space" : "Remove U+%04X", (unsigned) found.code);
+    return fix;
+}
+
 /* Gives a mistake to the callback. A token can reach over several lines, as an
  * unclosed block text does. */
-static void parser_call_back(Parser *parser, const Token *token, const char *message) {
+static void parser_call_back(Parser *parser, const Token *token, const char *message, const XrParseFix *fix) {
     int line = token->line, column = token->column;
     for (int i = 0; token->type != TK_EOF && i < token->length; ++i) {
         ++column;
@@ -768,21 +786,34 @@ static void parser_call_back(Parser *parser, const Token *token, const char *mes
         ++line;
         column = 1;
     }
-    parser->error_callback(parser->error_callback_data, token->line, token->column, line, column, message);
+    parser->error_callback(parser->error_callback_data, token->line, token->column, line, column, message, fix);
 }
 
 // Report error at a specific token (shared implementation)
-void xr_parser_error_at(Parser *parser, Token *token, const char *message) {
-    if (!xr_parser_healthy(parser) || !parser_admits_error(parser, token)) return;
-
-    // Call error callback if set (for LSP)
+void xr_parser_error_coded(Parser *parser, Token *token, int code, const char *message, const XrParseFix *fix) {
+    if (!xr_parser_healthy(parser)) return;
+    XR_DCHECK(token != NULL, "error_coded: NULL token");
+    XR_DCHECK(message != NULL, "error_coded: NULL message");
+    /* To try a reading, the parser can pass the same text several times. */
+    const bool told = token->type == TK_ERROR && token->start == parser->told_at;
+    if (!parser_admits_error(parser, token) || told) return;
+    if (token->type == TK_ERROR) parser->told_at = token->start;
+    const XrParseFix written = fix ? *fix : lookalike_fix(token);
+    fix = written.title[0] ? &written : NULL;
     if (parser->error_callback) {
-        parser_call_back(parser, token, message);
+        /* The receiver takes one text, so the code leads it as in every other report. */
+        char coded[384];
+        if (code && !xr_parser_format(parser, coded, sizeof(coded), "E%04d: %s", code, message)) return;
+        parser_call_back(parser, token, code ? coded : message, fix);
         return;
     }
-
-    xr_parser_diagnostic_print(parser, XR_DIAG_ERROR, 0, message, token->line, token->column,
+    xr_parser_diagnostic_print(parser, XR_DIAG_ERROR, code, message, token->line, token->column,
                                token->type == TK_EOF ? 0 : token->length, token->start);
+    if (fix)
+        xr_parser_diagnostic_print(parser, XR_DIAG_NOTE, 0, fix->title, fix->line, fix->column, (int) strlen(fix->former), NULL);
+}
+void xr_parser_error_at(Parser *parser, Token *token, const char *message) {
+    xr_parser_error_coded(parser, token, 0, message, NULL);
 }
 
 // Report error at current token
@@ -812,40 +843,6 @@ void xr_parser_error(Parser *parser, const char *message) {
         xr_parser_error_at_current(parser, message);
         if (!xr_parser_healthy(parser)) return;
     } while (0);
-}
-
-// Emit a "removed syntax" diagnostic with help and explanatory note.
-// Prints two lines: the primary error (with code and caret) followed by a
-// note line that suggests the modern replacement. Skips emission while in
-// panic mode so cascade errors are suppressed.
-//
-// `title` is the short error headline (e.g. "`void` keyword was removed").
-// `note`  is the help/explanation that follows the underline.
-void xr_parser_error_coded_note(Parser *parser, Token *token, int code, const char *title,
-                                const char *note) {
-    if (!xr_parser_healthy(parser)) return;
-    XR_DCHECK(parser != NULL, "error_coded_note: NULL parser");
-    XR_DCHECK(token != NULL, "error_coded_note: NULL token");
-    XR_DCHECK(title != NULL, "error_coded_note: NULL title");
-
-    if (!parser_admits_error(parser, token)) return;
-
-    if (parser->error_callback) {
-        /* The receiver takes one text, so the code leads it as in every other report. */
-        char coded[384];
-        if (code) xr_parser_format(parser, coded, sizeof(coded), "E%04d: %s", code, title);
-        if (!xr_parser_healthy(parser)) return;
-        parser_call_back(parser, token, code ? coded : title);
-        return;
-    }
-
-    int tok_len = token->type == TK_EOF ? 0 : token->length;
-    xr_parser_diagnostic_print(parser, XR_DIAG_ERROR, code, title, token->line, token->column,
-                               tok_len, token->start);
-    if (note) {
-        xr_parser_diagnostic_print(parser, XR_DIAG_NOTE, 0, note, token->line, token->column,
-                                   tok_len, token->start);
-    }
 }
 
 /*
@@ -1101,7 +1098,7 @@ static AstNode *try_generic_suffix(Parser *parser, AstNode *left) {
     AstNode *result = xr_parse_try_generic_call_after_lt(parser, left);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!result && parser->error_count == error_count)
-        if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+        if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
     return result;
 }
 
@@ -1273,7 +1270,7 @@ static AstNode *reject_assigned_value(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     (void) left;
     Token token = parser->previous;
-    xr_parser_error_coded_note(parser, &token, XR_ERR_SYN_INVALID_ASSIGN,
+    xr_parser_error_coded(parser, &token, XR_ERR_SYN_INVALID_ASSIGN,
                                token.type == TK_ASSIGN
                                    ? "an assignment is a statement and gives no value; write it as a "
                                      "statement of its own, or `==` to compare"
@@ -1374,7 +1371,7 @@ AstNode *xr_parse_standalone_inc_dec(Parser *parser, bool for_step) {
     } while (0);
     Token name = parser->previous;
     if (!xr_parser_check(parser, TK_INC) && !xr_parser_check(parser, TK_DEC)) {
-        if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+        if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
         return NULL;
     }
 
@@ -1546,7 +1543,7 @@ static AstNode *parse_statement_body(Parser *parser) {
                 return NULL;
             }
         }
-        if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+        if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
     }
 
     // Control flow
@@ -1613,7 +1610,7 @@ static AstNode *parse_statement_body(Parser *parser) {
                     } while (0);
                 }
                 if (xr_parser_check(parser, TK_IN)) {
-                    if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+                    if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
                     return xr_parse_for_in_statement(parser);
                 }
             } else if (might_be_forin) {
@@ -1654,14 +1651,14 @@ static AstNode *parse_statement_body(Parser *parser) {
 
                 // Check for 'in'
                 if (xr_parser_check(parser, TK_IN)) {
-                    if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+                    if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
                     return xr_parse_for_in_statement(parser);
                 }
             }
         }
 
         // Otherwise traditional for loop
-        if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+        if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
         return xr_parse_for_statement(parser);
     }
     if (parser->current.type == TK_BREAK) {
@@ -2083,7 +2080,7 @@ static AstNode *parse_compound_assignment(Parser *parser, AstNode *left) {
         index = left->as.index_get.index;
     } else {
         Token operator_token = parser->previous;
-        xr_parser_error_coded_note(parser, &operator_token, XR_ERR_SYN_INVALID_ASSIGN,
+        xr_parser_error_coded(parser, &operator_token, XR_ERR_SYN_INVALID_ASSIGN,
                                    "a compound assignment changes a variable, a member or one element",
                                    NULL);
         return NULL;

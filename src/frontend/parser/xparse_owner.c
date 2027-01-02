@@ -294,8 +294,9 @@ XR_FUNC XrParseStatus xr_compile_parse_with_diagnostics(XrCompilerSession *sessi
     return parse_owned(session, source, file, PARSE_PLAIN, NULL, diagnostics, output);
 }
 
-XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column, const char *message) {
-    (void) data; (void) line; (void) column; (void) end_line; (void) end_column; (void) message;
+XR_FUNC void xr_parser_ignore_mistake(void *data, int line, int column, int end_line, int end_column,
+    const char *message, const XrParseFix *fix) {
+    (void) data; (void) line; (void) column; (void) end_line; (void) end_column; (void) message; (void) fix;
 }
 XR_FUNC XrParseStatus xr_compile_parse_unfinished(XrCompilerSession *session, const char *source,
     const char *file, const char *wanted, AstNode **output) {

@@ -1752,13 +1752,13 @@ AstNode *xr_parse_try_generic_call_after_lt(Parser *parser, AstNode *callee) {
         XrTypeRef *type = xr_parse_type_annotation(parser);
         if (!xr_parser_healthy(parser)) return NULL;
         if (parser->error_count > saved_error_count) {
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
             parser->panic_mode = saved_panic_mode;
             return NULL;
         }
         if (!type) {
             // Not valid type args, restore and return NULL
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
             parser->panic_mode = saved_panic_mode;
             return NULL;
         }
@@ -1774,7 +1774,7 @@ AstNode *xr_parse_try_generic_call_after_lt(Parser *parser, AstNode *callee) {
             parser->current.start++;
             parser->current.length = 1;
         } else {
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
             parser->panic_mode = saved_panic_mode;
             return NULL;
         }
@@ -1782,7 +1782,7 @@ AstNode *xr_parse_try_generic_call_after_lt(Parser *parser, AstNode *callee) {
 
     if (xr_parser_check(parser, TK_LBRACE)) {
         if (callee->type != AST_MEMBER_ACCESS) {
-            if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+            if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
             parser->panic_mode = saved_panic_mode;
             return NULL;
         }
@@ -1795,7 +1795,7 @@ AstNode *xr_parse_try_generic_call_after_lt(Parser *parser, AstNode *callee) {
         return xr_ast_function_ref(parser->compiler_session, callee, type_args, type_arg_count, line);
     }
     if (!xr_parser_check(parser, TK_LPAREN)) {
-        if (xr_compile_state_copy(parser->state, parser, &checkpoint, sizeof(*parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
+        if (!xr_parser_return_to(parser, &checkpoint)) return NULL;
         parser->panic_mode = saved_panic_mode;
         return NULL;
     }

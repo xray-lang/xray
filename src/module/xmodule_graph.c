@@ -271,11 +271,12 @@ static XrModuleSourceDiagnostic *graph_source_diagnostic(GraphParseCapture *capt
     return diagnostic;
 }
 static void graph_parse_diagnostic(void *context,int line,int column,int end_line,int end_column,
-    const char *message) {
+    const char *message,const XrParseFix *fix) {
     (void)end_line;(void)end_column;
     GraphParseCapture *capture=context;
     XrModuleSourceDiagnostic *diagnostic=
         graph_source_diagnostic(capture,XR_MODULE_DIAGNOSTIC_PARSE,line,column,message);
+    if(diagnostic&&fix)diagnostic->fix=*fix;
     if(!diagnostic||!capture->text||capture->work->status!=XR_MODULE_OK)return;
     size_t source_length=module_length(capture->work,capture->text);
     if(capture->work->status!=XR_MODULE_OK)return;
@@ -312,7 +313,7 @@ static bool graph_import_failure(ModuleWork *work, XrModuleGraph *graph, int imp
     graph_set_aside(work,failed);
     const XrModuleSpec *source = &graph->specs[importer];
     GraphParseCapture capture = {.work=work,.graph=graph,.module=(uint32_t)importer,.text=source->source_text};
-    graph_parse_diagnostic(&capture,statement->line,statement->column,0,0,message);
+    graph_parse_diagnostic(&capture,statement->line,statement->column,0,0,message,NULL);
     return true;
 }
 static void graph_imports(ModuleWork *work, XrModuleGraph *graph, int index, AstNode *ast, XrModuleStatus *failed) {
@@ -449,6 +450,16 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             spec->status = XR_MODSPEC_RESOLVED;
             continue;
         }
+        /* A mistake is shown in the text, so that is kept before it is parsed. */
+        if (work->status == XR_MODULE_OK) {
+            size_t length=bytes.size;
+            char *owned=bytes.data?bytes.data:graph_source_copy(work,graph,text,&length);
+            if(work->status==XR_MODULE_OK) {
+                xr_compile_resources_free(spec->source_text);
+                spec->source_text=owned;spec->source_length=length;
+                if(owned==bytes.data)bytes.data=NULL;
+            }
+        }
         const uint32_t reported = graph->source_diagnostic_count;
         AstNode *ast = NULL;
         if (work->status == XR_MODULE_OK) {
@@ -461,13 +472,6 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
         if (work->status == XR_MODULE_OK) {
             if (embedded) spec->source_content_fingerprint = embedded->fingerprint;
             else xr_module_source_fingerprint(text,&spec->source_content_fingerprint);
-            size_t length=bytes.size;
-            char *owned=bytes.data?bytes.data:graph_source_copy(work,graph,text,&length);
-            if(work->status==XR_MODULE_OK) {
-                xr_compile_resources_free(spec->source_text);
-                spec->source_text=owned;spec->source_length=length;
-                if(owned==bytes.data)bytes.data=NULL;
-            }
         }
         if(bytes.data) {
             xr_compile_resources_free(spec->source_text);

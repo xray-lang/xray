@@ -20,7 +20,8 @@
 #include "../xir_source_fixture_owner.h"
 
 static void retired_error(void *data, int line, int column, int end_line,
-    int end_column, const char *message) {
+    int end_column, const char *message, const XrParseFix *fix) {
+    (void)fix;
     if (!strstr(message, "constructor spelling was removed; use init")) return;
     CHECK(line == 1 && column == 14 && end_line == 1 && end_column == 25);
     *(bool *)data = true;

@@ -1246,12 +1246,9 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             return xr_tref_char(parser->compiler_session);
         }
         if (xr_parser_compare_string(parser, temp_name, "void") == 0) {
-            do {
-                xr_parser_error_coded_note(
-                parser, &name_token, XR_ERR_SYN_VOID_REMOVED, "`void` keyword was removed",
-                "use Unit type `()` instead - xray uses 0-arity tuple as Unit");
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
+            const XrParseFix fix = xr_parser_fix_token(&name_token, "()");
+            xr_parser_error_coded(parser, &name_token, XR_ERR_SYN_VOID_REMOVED, "`void` keyword was removed", &fix);
+            if (!xr_parser_healthy(parser)) return NULL;
             return xr_tref_unit(parser->compiler_session);
         }
 

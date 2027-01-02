@@ -132,7 +132,7 @@ static AstNode *reject_removed_member_modifier(Parser *parser, bool *is_method_o
     int modifier_line = parser->current.line;
     do {
         if (xr_parser_check_name(parser, "open") || xr_parser_check_name(parser, "final"))
-            xr_parser_error_coded_note(parser, &parser->current, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
+            xr_parser_error_coded(parser, &parser->current, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
         else
             xr_parser_error_at_current(parser, message);
         if (!xr_parser_healthy(parser)) return NULL;
@@ -866,15 +866,15 @@ XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, Xr
     else if (modified)
         error = "an operator has no modifiers and has the visibility of its type";
     if (error) {
-        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
+        xr_parser_error_coded(parser, &keyword, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
         skip_operator_tail(parser, keyword.line, boundary);
         return NULL;
     }
     xr_parser_advance(parser);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!xr_parser_check(parser, TK_LPAREN)) {
-        xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION,
-                                   "write the operands in parentheses after the operator", NULL);
+        xr_parser_error_coded(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION,
+                              "write the operands in parentheses after the operator", NULL);
         skip_operator_tail(parser, symbol.line, boundary);
         return NULL;
     }
@@ -885,7 +885,7 @@ XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, Xr
     MethodDeclNode *method = &node->as.method_decl;
     error = operator_signature(method, op);
     if (error) {
-        xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
+        xr_parser_error_coded(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
         /* The method parser has consumed the closing brace. */
         parser->panic_mode = 0;
         return NULL;

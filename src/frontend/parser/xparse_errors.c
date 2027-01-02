@@ -19,7 +19,7 @@ XR_FUNC bool xr_parse_throws_clause(Parser *parser, XrThrowsClause *clause) {
     if (!xr_parser_healthy(parser)) return false;
     if (!xr_parser_match(parser, TK_LPAREN)) {
         /* The rest of the declaration still parses, without a clause. */
-        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_THROWS_TYPE,
+        xr_parser_error_coded(parser, &keyword, XR_ERR_SYN_THROWS_TYPE,
             "`throws` needs an error type, such as `throws(Error)` for every error", NULL);
         return xr_parser_healthy(parser);
     }
@@ -47,7 +47,7 @@ XR_FUNC AstNode *xr_parse_try_expression(Parser *parser) {
     if (xr_parser_match(parser, TK_QUESTION)) mode = XR_TRY_OPTIONAL;
     else if (xr_parser_match(parser, TK_NOT)) mode = XR_TRY_ASSERT;
     else {
-        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_TRY_FORM,
+        xr_parser_error_coded(parser, &keyword, XR_ERR_SYN_TRY_FORM,
             "expected 'try { ... }', 'try?' or 'try!'", NULL);
         return NULL;
     }

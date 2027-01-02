@@ -135,17 +135,11 @@ void xr_parser_reject_effectless_expr_stmt(Parser *parser, const AstNode *expr, 
     // prefix/infix token. `42` on its own line is dead code, not a mis-wrap.
     const ParseRule *rule = xr_get_rule(anchor->type);
     if (!xr_parser_healthy(parser)) return;
-    const char *note = (rule->prefix && rule->infix)
-                           ? "if this line was meant to continue the previous one, move the "
-                             "operator to the end of the previous line or wrap the whole "
-                             "expression in parentheses"
-                           : NULL;
-
-    do {
-        xr_parser_error_coded_note(parser, anchor, XR_ERR_SYN_EFFECTLESS_STMT,
-                               "expression statement has no effect; its result is discarded", note);
-        if (!xr_parser_healthy(parser)) return;
-    } while (0);
+    const char *message = rule->prefix && rule->infix ?
+        "expression statement has no effect; its result is discarded. To continue the line before, "
+        "write the operator at the end of that line" :
+        "expression statement has no effect; its result is discarded";
+    xr_parser_error_coded(parser, anchor, XR_ERR_SYN_EFFECTLESS_STMT, message, NULL);
 }
 
 /* ========== Control Flow Parsing ========== */

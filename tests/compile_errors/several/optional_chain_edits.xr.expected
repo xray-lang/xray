@@ -1,4 +1,5 @@
 --> 16:9 E0353
+fix 9:1 Declare `list` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 17:10 E0353
@@ -8,15 +9,19 @@ only a `var`, or a field or element of one, can be changed here
 only a `var`, or a field or element of one, can be changed here
 
 --> 19:10 E0353
+fix 13:5 Declare `names` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 20:10 E0353
+fix 13:5 Declare `names` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 21:8 E0353
+fix 14:5 Declare `row` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 22:13 E0353
+fix 14:5 Declare `row` with `var`
 only a `var`, or a field or element of one, can be changed here
 
 --> 23:10 E0377

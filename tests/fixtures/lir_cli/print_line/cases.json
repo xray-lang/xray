@@ -40,7 +40,7 @@
     "source_error": ":4:9: error: E0352: this value has another type than this place needs: `i64` instead of `()`"
   },
   "unit_immutable": {
-    "source_error": ":4:5: error: E0353: only a `var` can be assigned to"
+    "source_error": ":4:5: error: E0353: only a `var` can be assigned to\n{source}:3:5: fix: Declare `u` with `var`"
   },
   "unit_module": {
     "stdout": "1\n2\n3\n() ()\n()\n",

@@ -55,6 +55,6 @@ XR_FUNC void xr_frontend_report_seal(XrFrontendReport *,bool);
 XR_FUNC bool xr_frontend_report_info(const XrFrontendReport *,XrFrontendReportInfo *);
 XR_FUNC bool xr_frontend_report_root(const XrFrontendReport *,uint32_t,XrFrontendRoot *);
 XR_FUNC bool xr_frontend_report_label(const XrFrontendReport *,uint32_t,uint32_t,XrFrontendLabel *);
-/* All roots and labels; returned controlled text owns its bytes independently. */
+/* All roots with their labels and fixes; returned controlled text owns its bytes independently. */
 XR_FUNC XrCompileResourceStatus xr_frontend_report_render(const XrFrontendReport *,char **);
 #endif

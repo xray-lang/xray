@@ -46,7 +46,7 @@
     "source_error": ":3:8: error: E0377: field access is not permitted"
   },
   "array_reverse_const_receiver": {
-    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `items` with `var`"
   },
   "array_reverse_extra_argument": {
     "source_error": ":2:7: error: E0355: too many call arguments"
@@ -75,7 +75,7 @@
     "source_error": ":3:8: error: E0377: field access is not permitted"
   },
   "array_unshift_const_receiver": {
-    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
+    "source_error": ":2:1: error: E0353: only a `var`, or a field or element of one, can be changed here\n{source}:1:1: fix: Declare `items` with `var`"
   },
   "array_unshift_generic_read_receiver": {
     "source_error": ":1:39: error: E0353: only a `var`, or a field or element of one, can be changed here"
@@ -275,7 +275,7 @@
     "stdout": "2 seed!! 2 right\n"
   },
   "module_state_private_library": {
-    "source_error": ":1:10: error: E0503: the module exports nothing with the name `original`"
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `original`\n{folder}module_state_private_library_base.xr:1:1: fix: Export `original`"
   },
   "module_state_private_library_base": {
     "stdout": ""
@@ -388,7 +388,7 @@
     "stdout": "9\n0\n9\n"
   },
   "ref_argument_const": {
-    "source_error": ":4:11: error: E0356: a ref argument must be a `var`, or a field or element of one"
+    "source_error": ":4:11: error: E0356: a ref argument must be a `var`, or a field or element of one\n{source}:3:5: fix: Declare `a` with `var`"
   },
   "ref_argument_field_place": {
     "stdout": "7\n"
@@ -403,13 +403,13 @@
     "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
   },
   "ref_function_value": {
-    "source_error": ":5:7: error: E0356: a ref parameter requires a ref argument"
+    "source_error": ":5:7: error: E0356: a ref parameter requires a ref argument\n{source}:5:7: fix: Pass `value` with `ref`"
   },
   "ref_marker_on_read_parameter": {
-    "source_error": ":4:11: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
+    "source_error": ":4:11: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`\n{source}:4:7: fix: Pass the argument without `ref`"
   },
   "ref_needs_marker": {
-    "source_error": ":4:7: error: E0356: a ref parameter requires a ref argument"
+    "source_error": ":4:7: error: E0356: a ref parameter requires a ref argument\n{source}:4:7: fix: Pass `a` with `ref`"
   },
   "ref_parameters": {
     "stdout": "3\n9\n0\nc\n3.5\n1.0\ntrue\n20\n3.5\n4.5\n"

@@ -274,6 +274,14 @@ FIXES = [
     ("/* About\n   this file */\n\nconst plain = base64.Base64Options{}\n", "E0351",
      "Import `base64`", None, "const", "import base64\n\nconst"),
     ("// About this file\n" + USED + "garden.look(time.monotonic())\n", "E0351", "Import `time`", None, "import", "import time\nimport"),
+    ("print（1)\n", "`（` (U+FF08) can stand only in a string or a comment", "Replace `（` with `(`", None, "（", "("),
+    ('const text = "中😀"; const size：i64 = 1\n', "`：` (U+FF1A) can stand only in", "Replace `：` with `:`", None, "：", ":"),
+    ("const a\u00a0= 1\n", "a space of another kind (U+00A0) can", "Replace U+00A0 with a space", None, "\u00a0", " "),
+    ("const se\u200bcond = 1\n", "a character that nobody can see (U+200B) can", "Remove U+200B", None, "\u200b", ""),
+    ("fn f() => i64 { return 1 }\nprint(f())\n", "use `->` before a return type", "Replace `=>` with `->`", None, "=>", "->"),
+    ("fn f() -> void { }\nf()\n", "E0804", "Replace `void` with `()`", None, "void", "()"),
+    ("fn f(n: i64) -> i64 {\n    return match (n) {\n        1 => 2\n        _ => 3\n    }\n}\nprint(f(1))\n",
+     "expected ',' between match arms", "Add `,` after this arm", None, "1 => 2", "1 => 2,"),
 ]
 # Nothing of this can be put right with one certain change
 UNFIXED = [
@@ -284,6 +292,7 @@ UNFIXED = [
     ("const (a, b) = (1, 2)\na = b\n", "E0353"), ("const time = 1\nprint(math)\n", "E0351"), ("nothing.at(1)\n", "E0351"),
     ("const path = 1\nfn f(a: path.Path) {}\n", "E0351"), ("fn f(a: nothing.Path) {}\n", "E0351"),
     (USED + "const size = 1\ngarden.grow(size)\n", "E0356"), (USED + "garden.grow(1)\n", "E0356"),
+    ("print(“a”)\n", "`“` (U+201C) can stand only in a string or a comment"), ("const a = 1—2\n", "`—` (U+2014) can stand only in"),
 ]
 
 # Each program with its mistakes: the text where one begins, what of it the mistake covers as far as the

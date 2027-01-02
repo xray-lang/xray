@@ -112,12 +112,20 @@ static void source_input_nul(SourceContext *ctx,const char *path,size_t line,siz
 static const XrModuleSourceDiagnostic *source_syntax_failure(const SourceContext *ctx) {
     return ctx->graph && ctx->graph->source_diagnostic_count ? ctx->graph->source_diagnostics : NULL;
 }
+static void source_syntax_fact(SourceContext *ctx,const XrModuleSourceDiagnostic *row) {
+    XrXirSourceDiagnostic *fact=&ctx->diagnostic;
+    fact->module=row->module;fact->line=row->line;fact->column=row->column;
+    fact->fix=(XrXirSourceFix){.module=row->module,.line=row->fix.line,.column=row->fix.column};
+    _Static_assert(sizeof(row->fix.title)<=sizeof(fact->fix.title)&&sizeof(row->fix.former)<=sizeof(fact->fix.former)&&
+        sizeof(row->fix.text)<=sizeof(fact->fix.text),"room for what the parser says");
+    memcpy(fact->fix.title,row->fix.title,sizeof(row->fix.title));
+    memcpy(fact->fix.former,row->fix.former,sizeof(row->fix.former));
+    memcpy(fact->fix.text,row->fix.text,sizeof(row->fix.text));
+}
 static bool source_graph_fail(SourceContext *ctx,XrModuleStatus status,const char *message) {
     const XrModuleSourceDiagnostic *parse=source_syntax_failure(ctx);
     source_module_fail(ctx,NULL,status,parse&&parse->message[0]?parse->message:message);
-    if(parse) {
-        ctx->diagnostic.module=parse->module;ctx->diagnostic.line=parse->line;ctx->diagnostic.column=parse->column;
-    }
+    if(parse)source_syntax_fact(ctx,parse);
     return false;
 }
 /* The parser goes on after a mistake by itself, so one reading has them all. */
@@ -127,7 +135,7 @@ static void source_syntax_collect(SourceContext *ctx) {
         const XrModuleSourceDiagnostic *row=&ctx->graph->source_diagnostics[i];
         XrXirSourceFailure single={.has_utf16_position=row->has_utf16_position,
             .utf16_line=row->utf16_position.line,.utf16_column=row->utf16_position.column};
-        ctx->diagnostic.module=row->module;ctx->diagnostic.line=row->line;ctx->diagnostic.column=row->column;
+        source_syntax_fact(ctx,row);
         _Static_assert(sizeof(row->message)==sizeof(ctx->diagnostic.message),"one length for every message");
         memcpy(ctx->diagnostic.message,row->message,sizeof(row->message));
         if(!source_mistake_record(ctx,ctx->mistakes,&single)) return;

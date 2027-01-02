@@ -269,6 +269,7 @@ static void report_render_report(ReportRender *r,const XrFrontendReport *report)
                 if(!xr_frontend_report_label(report,i,j,&label)){r->valid=false;return;}
                 report_render_location(r,label.location,"note",label.message);
             }
+            if(root.fix)report_render_location(r,root.fix->location,"fix",root.fix->title);
         }
     }
 }

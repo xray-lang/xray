@@ -103,7 +103,8 @@ typedef struct DiagSink {
 } DiagSink;
 
 static void diag_callback(void *user_data, int line, int column, int end_line, int end_column,
-                          const char *message) {
+                          const char *message, const XrParseFix *fix) {
+    (void) fix;
     DiagSink *sink = (DiagSink *) user_data;
     if (sink->count >= DIAG_CAP)
         return;  // overflow -- assert in test
