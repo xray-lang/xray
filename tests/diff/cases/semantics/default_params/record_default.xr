@@ -1,0 +1,2 @@
+import "./_record_default_lib" as lib
+lib.run()

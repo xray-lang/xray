@@ -262,6 +262,7 @@ localhost 443 true
 <!-- /xr-source -->
 
 - 默认值在**调用点**求值：省略已声明默认值的参数时，编译器在该调用点补入默认表达式，按实参顺序、每次省略调用各求值一次。
+- 借用检查考虑实际求值的默认表达式。读取模块的 `const` 结构体时，如果沿字段逐层只能读到数字、布尔值、字符或字符串，就不会访问其他借用所指的可变存储。含有数组或对象引用的字段仍需检查。
 - 显式传 `null` 就是传入 `null`，**不会**触发默认值（默认值只在参数被省略时使用）。
 - 有默认值的参数必须在尾部连续出现。
 - 默认参数只作用于**具名函数/方法/构造器的直接调用**。通过函数值（函数类型变量）的间接调用不携带默认表达式，必须传入全部实参。
@@ -2200,6 +2201,7 @@ localhost 443 true
 <!-- /xr-source -->
 
 - Default values are evaluated at the **call site**: when a trailing argument is omitted, the compiler completes the call with the default expression, evaluating it once per omitting call in argument order.
+- Borrow checking covers each default expression that runs. Reading a module `const` record whose fields consist entirely of numbers, booleans, runes, strings or nested records of those values cannot reach mutable storage through another borrow. Fields holding arrays or object references still require access checks.
 - Passing an explicit `null` passes `null`; it does **not** trigger the default (defaults are used only when the argument is omitted).
 - Parameters with default values must appear consecutively at the tail of the parameter list.
 - Default arguments apply only to **direct calls of a named function/method/constructor**. A call through a function value (a function-typed variable) carries no default expressions and must pass every argument.

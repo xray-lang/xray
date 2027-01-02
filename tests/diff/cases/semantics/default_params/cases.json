@@ -17,6 +17,9 @@
   "explicit_null_does_not_use_default": {
     "stdout": "true\ntrue\ntrue\nlocal\nnull\nremote\nJohn Unknown\nJohn Doe\n"
   },
+  "record_default": {
+    "stdout": "42\n3 items 42\n97\n"
+  },
   "value_throws": {
     "stdout": "4\n0\ncaught Missing.Name\ncaught Missing.Name\n3\ncaught Missing.Name\ncaught an error\n6\nleft\ncaught Missing.Name\n7\ncaught Missing.Name\ncaught Missing.Name\n11\ncaught Missing.Name\ncaught Missing.Name\n13\n"
   }

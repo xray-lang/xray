@@ -34,6 +34,9 @@
   "generic_equality": {
     "source_error": ":5:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
+  "immutable_record_reference": {
+    "source_error": ":13:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
   "immutable_reference": {
     "source_error": ":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
