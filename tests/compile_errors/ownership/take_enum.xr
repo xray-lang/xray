@@ -1,0 +1,9 @@
+move enum Res { Open { id: i64 }, Closed }
+fn take(a: Res, b: move Res) -> i64 {
+    return match (a) { Res.Open { id } => id, Res.Closed => -1 }
+}
+fn test() {
+    var r = Res.Open { id: 7 }
+    print(take(r, move r))
+}
+test()

@@ -1,0 +1,5 @@
+fn list(n: i64, xs: Array<i64>, flag: bool) {
+    const items: Array<i64 | Array<i64>> = [flag ? n : xs]
+    print(len(items))
+}
+list(1, [2], false)

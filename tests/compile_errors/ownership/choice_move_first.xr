@@ -1,0 +1,8 @@
+move struct Ticket { number: i64 }
+fn add(a: Ticket, b: move Ticket) -> i64 { return a.number + b.number }
+fn run(first: bool) {
+    var x = Ticket{number: 3}
+    var y = Ticket{number: 4}
+    print(add(first ? x : y, move x))
+}
+run(true)

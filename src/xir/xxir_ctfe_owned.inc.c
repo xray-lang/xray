@@ -85,7 +85,8 @@ static bool ctfe_cell_type(const XrXirTypes *types,XrXirType type) {
 }
 static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFunction *body,
     const XrXirInstruction *op) {
-    if (xr_xir_op_is_binding(op->op)) return ctfe_contents_type(module->types,op->type);
+    if (xr_xir_op_is_binding(op->op) || op->op == XR_XIR_VALUE_TAKE)
+        return ctfe_contents_type(module->types,op->type);
     if (ctfe_slice_u8_type(module->types,op->type))
         return op->op==XR_XIR_RANGE_BORROW;
     if (op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || op->op==XR_XIR_INVOKE_RESULT) return true;

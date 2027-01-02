@@ -1,0 +1,16 @@
+import io
+import path
+fn fresh() -> io.File { return try! io.File.open(path.Path("README.md")) }
+move struct Box { value: io.File }
+fn replace(v: ref io.File) -> i64 {
+    const old = exchange(ref v, fresh())
+    try! io.File.close(move old)
+    return 3
+}
+fn read(file: io.File, n: i64) -> i64 { return len(try! file.read(n)) }
+fn run(flag: bool) {
+    var x = Box{ value: fresh() }
+    var y = Box{ value: fresh() }
+    print(read(flag ? fresh() : (flag ? y : x).value, replace(ref x.value)))
+}
+run(false)

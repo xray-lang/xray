@@ -1,0 +1,7 @@
+move struct Token { id: i64 }
+struct Phantom<T> { score: i64 }
+fn f<T>(x: move Phantom<T>) -> i64 {
+    const y = x
+    return x.score + y.score
+}
+print(f(Phantom<Token>{score: 4}))

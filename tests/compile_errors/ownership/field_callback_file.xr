@@ -1,0 +1,16 @@
+import io
+import path
+class Box<T> {
+    value: T
+    init(v: move T) { this.value = move v }
+    map<U>(f: fn(T) -> U) -> U { return f(this.value) }
+}
+fn t() {
+    const b = Box<io.File>(try! io.File.open(path.Path("README.md")))
+    print(b.map((v) => {
+        const old = exchange(ref b.value, try! io.File.open(path.Path("README.md")))
+        try! io.File.close(move old)
+        return len(try! v.read(4))
+    }))
+}
+t()

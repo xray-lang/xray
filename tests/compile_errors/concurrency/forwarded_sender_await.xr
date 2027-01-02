@@ -1,0 +1,8 @@
+fn forward(tx: move Sender<i64>) -> Sender<i64> { return tx }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = await go forward(move tx)
+    for (x in rx) { print(x) }
+    print(out.isClosed())
+}
+run()

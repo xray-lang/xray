@@ -1,0 +1,13 @@
+import io
+import path
+fn test(flag: bool) {
+    const n: i64 = 1
+    const f = try! io.File.open(path.Path("README.md"))
+    const u: i64 | io.File = flag ? n : f
+    try! io.File.close(move f)
+    if (u is io.File) {
+        const buf = try! u.read(4)
+        print(len(buf))
+    }
+}
+test(false)

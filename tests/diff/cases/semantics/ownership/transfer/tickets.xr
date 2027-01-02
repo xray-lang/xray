@@ -1,0 +1,7 @@
+move struct Token { id: i64 }
+fn tickets() -> Iterator<Token> {
+    yield Token{id: 1}
+    const t = Token{id: 2}
+    yield move t
+}
+for (t in tickets()) { print(t.id) }

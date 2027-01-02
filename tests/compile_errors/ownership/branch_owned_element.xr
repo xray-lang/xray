@@ -1,0 +1,7 @@
+fn list(n: i64, flag: bool) {
+    const row = [2]
+    var items: Array<i64 | Array<i64>> = []
+    items.push(flag ? n : row)
+    print(len(items), len(row))
+}
+list(1, false)

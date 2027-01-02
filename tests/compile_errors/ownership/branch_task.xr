@@ -1,0 +1,6 @@
+fn work(x: i64 | Array<i64>) -> i64 { return 1 }
+fn start(n: i64, xs: Array<i64>, flag: bool) -> i64 {
+    const t = go work(flag ? n : xs)
+    return await t
+}
+print(start(1, [1, 2], false))

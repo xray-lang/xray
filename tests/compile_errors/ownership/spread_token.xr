@@ -1,0 +1,5 @@
+move struct Token { id: i64 }
+fn take(t: move Token) -> i64 { return t.id }
+const a = Token{ id: 4 }
+const b = Token{ ...a }
+print(take(move a) + take(move b))

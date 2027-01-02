@@ -166,6 +166,13 @@ static bool source_hir_call_use(SourceContext *ctx,SourceNode *node,const Source
 }
 #include "xxir_source_call_binding.inc.c"
 static bool source_handed_over(SourceContext *,const SourceNode *,XrXirType);
+
+/* A fresh value with no second owner goes straight to its consumer. Only
+ * copyable values can leave an independent owner behind in the caller. */
+static bool source_give_value(SourceContext *ctx, SourceValue *value) {
+    return source_type_once(ctx, value->type) ||
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_COPY, .type=value->type, .args={value->id}}, value);
+}
 static bool source_default_binding_get(SourceContext *,SourceNode *,uint32_t,uint32_t,const XrXirDefaultBinding **);
 static bool source_hir_default_input(SourceContext *ctx,SourceNode *node,uint32_t function,uint32_t formal,
     SourceValue value,XrXirTypedCallUseInput *input) {
@@ -384,7 +391,7 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
         !source_handed_over(ctx,argument.syntax,value->type))return false;
     /* What the compiler has an instruction for keeps a reference of its own. */
     if(taking.consuming&&plan->family!=SOURCE_CALL_NATIVE&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value))return false;
+        !source_give_value(ctx, value)) return false;
     return source_call_rest_argument(plan,a) || source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
         .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},value,NULL);
 }

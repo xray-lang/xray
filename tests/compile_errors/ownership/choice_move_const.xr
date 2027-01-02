@@ -1,0 +1,12 @@
+import io
+import path
+fn both(read: io.File, other: move io.File) -> i64 {
+    try! io.File.close(move other)
+    return len(try! read.read(3))
+}
+fn run(flag: bool) {
+    const x = try! io.File.open(path.Path("README.md"))
+    const y = try! io.File.open(path.Path("README.md"))
+    print(both(flag ? y : x, move x))
+}
+run(false)

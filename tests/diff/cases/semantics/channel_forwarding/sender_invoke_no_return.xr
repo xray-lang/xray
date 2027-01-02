@@ -1,0 +1,11 @@
+enum Fault { Bad }
+fn fail(tx: move Sender<i64>) throws(Fault) -> Sender<i64> { throw Fault.Bad }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    try { _ = fail(move tx) }
+    catch (e: Fault) {
+        for (x in rx) { print(x) }
+        print(rx.isClosed())
+    }
+}
+run()

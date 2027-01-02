@@ -1,0 +1,14 @@
+struct Ticket {
+    id: i64
+    tx: Sender<i64>
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }
+}
+fn forward(tx: move Sender<i64>) -> Ticket { return Ticket{id: 1, tx: move tx} }
+fn run<T: Comparable>(relay: fn(move Sender<i64>) -> T) {
+    const (tx, rx) = Channel<i64>(1)
+    const out = relay(move tx)
+    for (x in rx) { print(x) }
+    _ = out
+}
+run<Ticket>(forward)

@@ -25,7 +25,10 @@ typedef struct SourceOperandStep {
 enum {
     SOURCE_OPERAND_LENT = 1, /* A container that an expression reads. */
     SOURCE_OPERAND_KEPT = 2, /* A name, a loop or a match goes on with it. */
-    SOURCE_OPERAND_EXPOSED = 4 /* Something could change it before its last use is over. */
+    SOURCE_OPERAND_EXPOSED = 4, /* Something could change it before its last use is over. */
+    SOURCE_OPERAND_CHOICE = 8, /* A choice that may be unable to make an independent copy. */
+    SOURCE_OPERAND_ARM = 16, /* A loan that reaches a use through a choice. */
+    SOURCE_OPERAND_FIELD = 32 /* A field or unwrap of such a choice. */
 };
 
 typedef enum SourceOperandRoot {
@@ -118,10 +121,10 @@ static bool source_operand_calls(XrXirOp op) {
 /* Whether something between the read of VALUE and its use USE, or that use
  * itself, could disturb it. The recipes of one expression stand in the order
  * in which they run, also where a part of it has blocks of its own. */
-static bool source_operand_exposed(const SourceReleases *r, const uint8_t *flags, uint32_t value, uint32_t use) {
+static bool source_operand_exposed(const SourceReleases *r, const uint8_t *flags, uint32_t value, uint32_t start, uint32_t use) {
     uint32_t binding, other;
     const bool shared = source_operand_root(r, flags, value, &binding) == SOURCE_ROOT_SHARED;
-    for (uint32_t i = value - r->parameters + 1; i <= use; ++i) {
+    for (uint32_t i = start; i <= use; ++i) {
         const XrXirInstruction *op = &r->body->recipes[i].instruction;
         const uint32_t *ids = NULL;
         const bool reads = source_release_writes_nothing(op->op);
@@ -129,33 +132,24 @@ static bool source_operand_exposed(const SourceReleases *r, const uint8_t *flags
         if (reads && op->op != XR_XIR_PLACE_BORROW) continue;
         for (uint32_t a = 0, count = source_release_operands(r, op, &ids); a < count; ++a) {
             const XrXirInstruction *from = source_operand_recipe(r, ids[a]);
-            if (!from || (from->op != XR_XIR_PLACE_BORROW && source_recipe_place_kind(r->ctx, ids[a]) == XR_XIR_PLACE_NONE)) continue;
+            /* A reborrowed ref parameter reaches the callee as the original
+             * cell. It has no PLACE_BORROW instruction to follow. */
+            if (!from) {
+                if (ids[a] == binding && binding < r->parameters &&
+                    xr_xir_type_is_cell(&r->ctx->types, source_recipe_type(r->ctx, binding))) return true;
+                continue;
+            }
+            if (from->op != XR_XIR_PLACE_BORROW && source_recipe_place_kind(r->ctx, ids[a]) == XR_XIR_PLACE_NONE) continue;
             if (source_operand_place_root(r, ids[a], &other) == SOURCE_ROOT_LOCAL && other == binding) return true;
         }
     }
     return false;
 }
 
-/* A container, or a value with one in it. Everything else that an expression
- * reads is a value that no write reaches. */
-static bool source_operand_container(SourceContext *ctx, XrXirType type, uint32_t depth) {
-    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
-    if (!node) return false;
-    if (depth > 16) return true; /* A loan too many only asks for a name. */
-    switch (node->kind) {
-    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET: return true;
-    case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_FIXED_ARRAY: return source_operand_container(ctx, node->element, depth + 1);
-    case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (source_operand_container(ctx, node->parameters[p].type, depth + 1)) return true;
-        return false;
-    case XR_XIR_TYPE_NOMINAL:
-        if (xr_xir_type_is_class(&ctx->types, type)) return false;
-        for (uint32_t f = 0; f < node->nominal.field_count && node->nominal.fields; ++f)
-            if (source_operand_container(ctx, node->nominal.fields[f], depth + 1)) return true;
-        return false;
-    default: return false;
-    }
+static XrXirContainerQuery source_container_query(SourceContext *ctx);
+static bool source_read_in_place(SourceContext *ctx, XrXirType type, bool beside_ref) {
+    const XrXirContainerQuery query = source_container_query(ctx);
+    return xr_xir_type_read_in_place(&query, type, beside_ref);
 }
 
 /* Whether operand A of the operation becomes part of a value of its own, or passes to another owner. */
@@ -202,7 +196,7 @@ static bool source_operand_row(SourceReleases *r, uint32_t at, uint32_t value, S
     if (!source_release_reserve(r)) return false;
     uint32_t *link = &r->rows_at[at];
     /* A use counts before anything is released, and a loan starts right in front of its read. */
-    while (kind == SOURCE_ROW_LEND && *link != SOURCE_RELEASE_NONE) link = &r->rows[*link].next;
+    while ((kind == SOURCE_ROW_LEND || kind == SOURCE_ROW_PREFIX) && *link != SOURCE_RELEASE_NONE) link = &r->rows[*link].next;
     r->rows[r->row_count] = (SourceReleaseRow) {.next = *link, .value = value, .kind = kind, .size = size};
     *link = r->row_count++;
     r->planned += size;
@@ -234,14 +228,90 @@ static bool source_operand_inventory(SourceReleases *r, uint8_t *flags) {
             const uint32_t value = r->parameters + i;
             uint32_t binding;
             SourceOperandStep step;
-            if (flags[value] || !source_operand_step(r, value, &step) ||
-                !source_operand_container(ctx, source_recipe_type(ctx, value), 0) ||
+            if (flags[value]) continue;
+            const XrXirInstruction *op = &body->recipes[i].instruction;
+            if ((op->op == XR_XIR_PHI || ((op->op == XR_XIR_STRUCT_GET || op->op == XR_XIR_NULLABLE_UNWRAP) &&
+                (flags[op->args[0]] & (SOURCE_OPERAND_CHOICE | SOURCE_OPERAND_FIELD)))) &&
+                source_type_once(ctx, source_recipe_type(ctx, value))) {
+                flags[value] = op->op == XR_XIR_PHI ? SOURCE_OPERAND_CHOICE : SOURCE_OPERAND_FIELD;
+                any = true;
+                continue;
+            }
+            if (!source_operand_step(r, value, &step) ||
+                !source_read_in_place(ctx, source_recipe_type(ctx, value), false) ||
                 source_operand_root(r, flags, value, &binding) == SOURCE_ROOT_SETTLED) continue;
             flags[value] = SOURCE_OPERAND_LENT;
             any = true;
         }
     }
     return any;
+}
+
+/* A field read after a choice projects the place on each incoming arm.
+ * Keep the steps in the order in which the final place needs them. */
+typedef struct SourceOperandPath {
+    uint32_t value;
+    const struct SourceOperandPath *next;
+} SourceOperandPath;
+
+static uint32_t source_operand_choice(const SourceReleases *r, uint32_t value) {
+    while (r->operands[value] & SOURCE_OPERAND_FIELD)
+        value = source_operand_recipe(r, value)->args[0];
+    return (r->operands[value] & SOURCE_OPERAND_CHOICE) ? value : SOURCE_RELEASE_NONE;
+}
+
+static bool source_operand_arm(SourceReleases *r, uint32_t value, const SourceOperandPath *path) {
+    const uint32_t at = value - r->parameters;
+    uint32_t part = value;
+    while (path) {
+        if (!source_operand_row(r, at, part, SOURCE_ROW_PREFIX, source_operand_size(r, part) - 1)) return false;
+        part = path->value;
+        path = path->next;
+    }
+    if (!source_operand_row(r, at, part, SOURCE_ROW_LEND, source_operand_size(r, part))) return false;
+    r->rows[r->row_count - 1].choice = true;
+    return true;
+}
+
+/* Copyable choices have a version of their own. For every other choice a
+ * read may still depend on the original place. The place is only available
+ * on its own arm, so attach its loan there and use the PHI at the far end. */
+static bool source_operand_joined(SourceReleases *r, uint32_t value, uint32_t choice, uint32_t use, uint32_t behind,
+    const SourceOperandPath *path) {
+    uint8_t *flags = r->operands;
+    const uint32_t join = source_operand_choice(r, value);
+    if (join != SOURCE_RELEASE_NONE) {
+        SourceOperandPath part = {value, path};
+        if (value != join) path = &part;
+        const XrXirInstruction *op = source_operand_recipe(r, join);
+        for (uint32_t a = 1; a < op->args[1]; a += 2) {
+            const uint32_t input = source_operand_read(r, flags, r->body->operands[op->args[0] + a]);
+            if (input < join && !source_operand_joined(r, input, choice, use, behind, path)) return false;
+        }
+        return true;
+    }
+    if (!source_type_once(r->ctx, source_recipe_type(r->ctx, value))) return true;
+    /* Another arm can write this place before the two paths meet. */
+    const uint32_t start = choice - r->parameters + 1;
+    if (flags[value] & SOURCE_OPERAND_LENT) {
+        if (!source_operand_exposed(r, flags, value, start, use)) return true;
+        if (behind != SOURCE_RELEASE_NONE) return source_operand_arm(r, value, path);
+        flags[value] |= SOURCE_OPERAND_ARM | SOURCE_OPERAND_EXPOSED;
+        flags[choice] |= SOURCE_OPERAND_ARM;
+        return true;
+    }
+    if (behind == SOURCE_RELEASE_NONE) return true;
+    /* A direct binding has no Cell. Its value must still be available
+     * even if the operation reads it through a join. */
+    SourceOperandStep step;
+    while (!(flags[value] & SOURCE_OPERAND_KEPT) && source_operand_step(r, value, &step) && step.nested)
+        value = step.base;
+    for (uint32_t i = start; i <= use; ++i) {
+        const XrXirInstruction *next = &r->body->recipes[i].instruction;
+        if (next->op == XR_XIR_VALUE_TAKE && next->args[0] == value)
+            return source_operand_row(r, behind, value, SOURCE_ROW_OWNER, 1);
+    }
+    return true;
 }
 
 /* Visit every use of a lent operand: find out which ones are exposed, or, when
@@ -257,9 +327,20 @@ static bool source_operand_uses(SourceReleases *r, uint8_t *flags, bool rows) {
             if (source_operand_wraps(op->op)) continue; /* What reads the wrapped value uses it. */
             for (uint32_t a = 0, count = source_release_operands(r, op, &ids); a < count; ++a) {
                 const uint32_t value = source_operand_read(r, flags, ids[a]);
-                if (!(flags[value] & SOURCE_OPERAND_LENT) || source_operand_stored(r, op, a)) continue;
+                if (!(flags[value] & (SOURCE_OPERAND_LENT | SOURCE_OPERAND_CHOICE | SOURCE_OPERAND_FIELD)) ||
+                    source_operand_stored(r, op, a)) continue;
+                if (flags[value] & (SOURCE_OPERAND_CHOICE | SOURCE_OPERAND_FIELD)) {
+                    if (flags[r->parameters + i] & SOURCE_OPERAND_FIELD) continue;
+                    const uint32_t choice = source_operand_choice(r, value);
+                    const uint32_t at = source_operand_behind(r, b, i);
+                    if (at == SOURCE_RELEASE_NONE) continue;
+                    if (!source_operand_joined(r, value, choice, i, rows ? at : SOURCE_RELEASE_NONE, NULL)) return false;
+                    if (rows && (flags[choice] & SOURCE_OPERAND_ARM) &&
+                        !source_operand_row(r, at, choice, SOURCE_ROW_OWNER, 1)) return false;
+                    continue;
+                }
                 if (!rows) {
-                    if (source_operand_exposed(r, flags, value, i)) flags[value] |= SOURCE_OPERAND_EXPOSED;
+                    if (source_operand_exposed(r, flags, value, value - r->parameters + 1, i)) flags[value] |= SOURCE_OPERAND_EXPOSED;
                 } else if (flags[value] & SOURCE_OPERAND_EXPOSED) {
                     const uint32_t at = source_operand_behind(r, b, i);
                     if (at != SOURCE_RELEASE_NONE && !source_operand_row(r, at, value, SOURCE_ROW_USED, 1)) return false;
@@ -298,32 +379,39 @@ static bool source_operand_rows(SourceReleases *r) {
     if (!source_operand_uses(r, r->operands, true)) return false;
     for (uint32_t i = 0; i < r->body->count; ++i) {
         const uint32_t value = r->parameters + i;
-        if ((r->operands[value] & SOURCE_OPERAND_EXPOSED) &&
-            !source_operand_row(r, i, value, SOURCE_ROW_LEND, source_operand_size(r, value))) return false;
+        if ((r->operands[value] & (SOURCE_OPERAND_EXPOSED | SOURCE_OPERAND_ARM)) != SOURCE_OPERAND_EXPOSED) continue;
+        if (!source_operand_row(r, i, value, SOURCE_ROW_LEND, source_operand_size(r, value))) return false;
     }
     return true;
 }
 
+typedef struct SourceOperandEmit {
+    const uint32_t *map;
+    XrXirInstruction *instructions;
+    uint32_t *emitted, *lent;
+    uint32_t place;
+} SourceOperandEmit;
+
 /* Write the places on the way to VALUE and return the last one. */
-static bool source_operand_place(SourceContext *ctx, const SourceReleases *r, const uint32_t *map, uint32_t value,
-    XrXirInstruction *instructions, uint32_t *emitted, uint32_t *place) {
+static bool source_operand_place(const SourceReleases *r, SourceOperandEmit *out, uint32_t value) {
     SourceOperandStep step;
     const XrXirInstruction *op = source_operand_recipe(r, value);
-    if (!source_operand_step(r, value, &step)) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "operand loan has no place");
+    if (op && op->op == XR_XIR_PHI) return true; /* Continue the place made by the prefix. */
+    if (!source_operand_step(r, value, &step)) return source_fail(r->ctx, NULL, XR_XIR_BAD_STRUCTURE, "operand loan has no place");
     if (step.nested) {
-        if (!source_operand_place(ctx, r, map, step.base, instructions, emitted, place)) return false;
-    } else *place = map[step.base];
+        if (!source_operand_place(r, out, step.base)) return false;
+    } else out->place = out->map[step.base];
     if (!step.places) return true;
-    XrXirInstruction next = {.op = XR_XIR_FIELD_PLACE, .type = op->type, .args = {*place}, .immediate = op->immediate};
+    XrXirInstruction next = {.op = XR_XIR_FIELD_PLACE, .type = op->type, .args = {out->place}, .immediate = op->immediate};
     switch (op->op) {
     case XR_XIR_CLASS_GET:
-        instructions[*emitted] = (XrXirInstruction) {.op = XR_XIR_OBJECT_PLACE,
-            .type = source_recipe_type(ctx, step.base), .args = {*place}};
-        next.args[0] = r->parameters + (*emitted)++;
+        out->instructions[*out->emitted] = (XrXirInstruction) {.op = XR_XIR_OBJECT_PLACE,
+            .type = source_recipe_type(r->ctx, step.base), .args = {out->place}};
+        next.args[0] = r->parameters + (*out->emitted)++;
         break;
     case XR_XIR_ARRAY_GET: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_MAP_INDEX:
         next.op = XR_XIR_INDEX_PLACE;
-        next.args[1] = map[op->args[1]];
+        next.args[1] = out->map[op->args[1]];
         next.immediate = 0;
         break;
     case XR_XIR_NULLABLE_UNWRAP:
@@ -332,24 +420,25 @@ static bool source_operand_place(SourceContext *ctx, const SourceReleases *r, co
         break;
     default: break;
     }
-    instructions[*emitted] = next;
-    *place = r->parameters + (*emitted)++;
+    out->instructions[*out->emitted] = next;
+    out->place = r->parameters + (*out->emitted)++;
     return true;
 }
 
-/* Write the loan of VALUE in front of its read and note it in LENT. */
-static bool source_operand_lend(SourceContext *ctx, const uint32_t *map, uint32_t value,
-    XrXirInstruction *instructions, uint32_t *emitted, uint32_t *lent) {
+/* Finish a projected place before lending it to the read on this arm. */
+static bool source_operand_lend(SourceContext *ctx, SourceOperandEmit *out, const SourceReleaseRow *row, uint32_t read) {
     const SourceReleases r = {.ctx = ctx, .body = &ctx->bodies[ctx->function],
         .parameters = ctx->functions[ctx->function].parameter_count};
-    uint32_t place = 0;
     XrXirType type;
-    if (!source_operand_place(ctx, &r, map, value, instructions, emitted, &place)) return false;
+    if (!source_operand_place(&r, out, row->value)) return false;
+    if (row->kind == SOURCE_ROW_PREFIX) return true;
+    const uint32_t place = out->place;
     /* A place on the way holds the type that is read out of it, unless the whole container is lent. */
-    const XrXirType held = place < r.parameters ? ctx->functions[ctx->function].parameters[place] : instructions[place - r.parameters].type;
+    const XrXirType held = place < r.parameters ? ctx->functions[ctx->function].parameters[place] : out->instructions[place - r.parameters].type;
     if (!source_intern_type(ctx, (XrXirTypeNode) {.kind = XR_XIR_TYPE_SLICE,
         .element = xr_xir_type_is_cell(&ctx->types, held) ? xr_xir_cell_element(&ctx->types, held) : held}, &type)) return false;
-    instructions[*emitted] = (XrXirInstruction) {.op = XR_XIR_PLACE_LOAN, .type = type, .args = {place}};
-    lent[value] = r.parameters + (*emitted)++;
+    out->instructions[*out->emitted] = (XrXirInstruction) {.op = XR_XIR_PLACE_LOAN, .type = type, .args = {place}};
+    if (row->choice) out->instructions[*out->emitted].immediate = out->map[read];
+    out->lent[read] = r.parameters + (*out->emitted)++;
     return true;
 }

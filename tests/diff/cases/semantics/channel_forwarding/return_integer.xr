@@ -1,0 +1,10 @@
+fn giveBack<T: Integer>(tx: move Sender<i64>, n: T) -> T {
+    _ = tx.send(4)
+    return n
+}
+fn test<T: Integer>(n: T) {
+    const (tx, rx) = Channel<i64>(1)
+    const value = giveBack(move tx, n)
+    for (x in rx) { print(x, value) }
+}
+test<i64>(5)

@@ -1,0 +1,29 @@
+// Every arm supplies its own value. The unused arms do no work.
+move struct Token { id: i64 }
+struct Big { a: [i64; 17] }
+struct Entry { value: i64 | Array<i64> }
+
+fn choose(n: i64, xs: Array<i64>, flag: bool) -> i64 | Array<i64> {
+    return match (flag) {
+        true => n,
+        false => { copy xs }
+    }
+}
+fn read(value: i64 | Array<i64>) -> i64 {
+    if (value is Array<i64>) { return len(value) }
+    return 0
+}
+fn take(value: move i64 | Token) -> bool { return value is Token }
+fn example(n: i64, xs: Array<i64>, flag: bool) {
+    const maybe: (i64 | Array<i64>)? = null
+    const kept = maybe ?? (flag ? n : copy xs)
+    const item = Entry{value: flag ? n : copy xs}
+    const big = Big{a: [7; 17]}
+    const items: Array<i64 | Big> = [flag ? n : copy big]
+    const token = Token{id: 2}
+    const job = go read(flag ? n : copy xs)
+    print(read(choose(n, xs, flag)), read(kept), read(item.value))
+    print(items[0] is Big, big.a[0], take(flag ? n : move token), await job)
+}
+example(1, [1, 2], false)
+example(1, [1, 2], true)

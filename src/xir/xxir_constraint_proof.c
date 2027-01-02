@@ -1305,6 +1305,12 @@ XR_FUNC XrXirStatus xir_compile_type_markers_prove_controlled(const XrXirCompile
     XirMetadataProofContext proof=xir_metadata_context_from_raw(context,&domain);
     return metadata_markers_run(compile_context,context ? &proof : NULL,type,markers,control);
 }
+XR_FUNC bool xir_parameter_may_hold_values(const XrXirCompileContext *compile, const XrXirProofContext *proof,
+    XrXirType parameter) {
+    return xr_xir_compile_type_markers_prove(compile, proof, parameter, XR_XIR_CONSTRAINT_INTEGER) != XR_XIR_OK &&
+        xr_xir_compile_type_markers_prove(compile, proof, parameter, XR_XIR_CONSTRAINT_ATOMIC_VALUE) != XR_XIR_OK &&
+        xr_xir_compile_type_markers_prove(compile, proof, parameter, XR_XIR_CONSTRAINT_CLASS) != XR_XIR_OK;
+}
 XR_FUNC XrXirStatus xr_xir_compile_type_markers_prove(const XrXirCompileContext *compile_context,
     const XrXirProofContext *context,XrXirType type,uint32_t markers) {
     return xir_compile_type_markers_prove_controlled(compile_context,context,type,markers,NULL);

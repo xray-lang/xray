@@ -1,0 +1,20 @@
+move struct Tok { id: i64 }
+move enum Res { Open { id: i64 }, Closed }
+fn take(a: Tok, b: move Tok) -> i64 { return a.id + b.id }
+fn use(a: Res, b: ref Res) -> i64 {
+    b = Res.Closed
+    return match (a) { Res.Open { id } => id, Res.Closed => -1 }
+}
+fn forward<T>(a: T, b: move T, read: fn(T) -> i64) -> i64 {
+    return read(a) + read(b)
+}
+fn test() {
+    var left = Tok{ id: 2 }
+    var right = Tok{ id: 3 }
+    print(take(left, move right))
+    var a = Res.Open { id: 7 }
+    var b = Res.Open { id: 8 }
+    print(use(a, ref b))
+    print(forward(left, Tok{ id: 4 }, (t: Tok) => t.id))
+}
+test()

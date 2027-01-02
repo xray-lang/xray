@@ -1,0 +1,6 @@
+fn both(a: Array<i64>, n: i64) -> i64 { return len(a) + n }
+fn set(x: ref Array<i64>) -> i64 { x.push(3)
+  return 0 }
+fn mid(x: ref Array<i64>) -> i64 { return both(x, set(ref x)) }
+var a = [1, 2]
+print(mid(ref a))

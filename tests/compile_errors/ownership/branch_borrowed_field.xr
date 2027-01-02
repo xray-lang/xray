@@ -1,0 +1,7 @@
+struct Item { value: i64 | Array<i64> }
+fn store(n: i64, xs: Array<i64>, flag: bool) {
+    var item = Item{value: n}
+    item.value = flag ? n : xs
+    print(item.value is i64)
+}
+store(1, [2], false)

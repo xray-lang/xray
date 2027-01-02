@@ -1,0 +1,7 @@
+move struct Token { id: i64 }
+fn take(value: move i64 | Token) { print(value is i64) }
+fn pass(n: i64, flag: bool) {
+    const t = Token{id: 2}
+    take(flag ? n : t)
+}
+pass(1, false)

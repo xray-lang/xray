@@ -1,0 +1,9 @@
+fn capacity(place: ref Receiver<i64>) -> i64 { return place.capacity }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    var local = rx
+    print(capacity(ref local))
+    for (x in local) { print(x) }
+    tx.close()
+}
+run()

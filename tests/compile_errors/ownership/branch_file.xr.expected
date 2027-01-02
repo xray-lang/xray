@@ -1,0 +1,2 @@
+--> 6:41 E0397
+`f` still has this value after this and a `io.File` cannot be copied; write `move f` to give it away, or `ref` to use it in place

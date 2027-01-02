@@ -1,0 +1,8 @@
+move struct Token { id: i64 }
+fn work(value: i64 | Token) -> bool { return value is i64 }
+fn start(n: i64, flag: bool) {
+    const t = Token{id: 2}
+    const job = go work(flag ? n : t)
+    print(await job)
+}
+start(1, false)

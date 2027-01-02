@@ -96,8 +96,10 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
     if (invalid == 9) entry[9].args[0] = 6;
     if (invalid == 10) entry[7].targets[0] = 1;
     if (invalid == 11) entry[7].args[0] = 12;
+    if (invalid == 12) nominal.declarations[0].flags |= XR_XIR_NOMINAL_MOVE_ONLY;
     XrXirArtifact *checked = NULL;
     XrXirStatus status = xir_fixture_check(context, &built, &checked, NULL);
+    if (invalid == 12) CHECK(status == XR_XIR_BAD_TYPE);
     if (invalid) CHECK(status != XR_XIR_OK && !checked);
     else CHECK(status == XR_XIR_OK && checked);
     return checked;

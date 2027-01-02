@@ -1,0 +1,7 @@
+{
+  "atomic_scalars": {"exit": 0, "stdout": "4 7\n0.5 1.5\ntrue false\n", "stderr": ""},
+  "constrained_arguments": {"exit": 0, "stdout": "3 4\n4 5\n", "stderr": ""},
+  "field_callback_const": {"exit": 0, "stdout": "2\n", "stderr": ""},
+  "read_around_reborrow": {"exit": 0, "stdout": "2 0 0\n3 9 -1\n", "stderr": ""},
+  "separate_owners": {"exit": 0, "stdout": "5\n7\n6\n", "stderr": ""}
+}

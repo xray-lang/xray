@@ -1,0 +1,9 @@
+move struct Token { id: i64 }
+move struct Pair { x: Token; y: Token }
+fn both(a: Token, b: ref Token) -> i64 { b = Token{id: 9}; return a.id }
+fn test(flag: bool) {
+    var pair = Pair{x: Token{id: 2}, y: Token{id: 3}}
+    var right = Pair{x: Token{id: 4}, y: Token{id: 5}}
+    print(both((flag ? right : pair).x, ref pair.y))
+}
+test(false)

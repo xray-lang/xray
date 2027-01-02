@@ -1,0 +1,2 @@
+--> 2:47 E0397
+a `Token` cannot be copied by a spread; take the parameter over with `move` and write `...move t`

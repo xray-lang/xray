@@ -44,7 +44,7 @@ static XrXirStatus source_borrow_conflict(SourceContext *ctx, const XrXirModule 
 /* What the program shows of a loan: the name of a view, that a name was given
  * `ref`, or that an expression reads the variable or the field itself. */
 typedef struct SourceLoanShown {
-    const char *name;
+    const char *name, *advice;
     bool reference, read, variable;
     char subject[160];
 } SourceLoanShown;
@@ -83,6 +83,14 @@ static bool source_loan_shown(SourceContext *ctx, const XrXirModule *module, con
     for (uint32_t i = 0; place && i < body->instruction_count; ++i)
         if (body->instructions[i].op == XR_XIR_LOAN_PLACE && body->instructions[i].args[1] == value) shown->reference = true;
     shown->read = place && !shown->reference;
+    if (shown->read) {
+        const XrXirType type = xr_xir_place_type(module->types, body, body->instructions[made].args[0]);
+        /* Interpret a type parameter in the function that made the loan. */
+        const uint32_t current = ctx->function;
+        ctx->function = location->function;
+        shown->advice = source_read_advice(ctx, type, lent.variable < body->parameter_count, "keep the value in a `const` first");
+        ctx->function = current;
+    }
     shown->name = place ? NULL : source_variable_name(ctx, location->function, location->instruction, value);
     shown->variable = lent.variable != UINT32_MAX;
     return source_conflict_subject(ctx, module, location, &lent, shown->subject, sizeof(shown->subject)) == XR_DIAG_OK;
@@ -105,11 +113,11 @@ static XrDiagStatus source_ends_explain(SourceContext *ctx, const XirModuleBorro
 
 /* A call that changes what an expression around it still reads. */
 static XrDiagStatus source_read_explain(SourceContext *ctx, const XirModuleBorrowConflict *conflict, const char *call,
-    const char *callee, const char *inside, const char *subject, char *text, size_t size) {
+    const char *callee, const char *inside, const SourceLoanShown *shown, char *text, size_t size) {
     return source_format(ctx, text, size,
-        "E0382: %s%s %s %s%s%s while its value is still being read here; keep the value in a `const` first", call, callee,
+        "E0382: %s%s %s %s%s%s while its value is still being read here; %s", call, callee,
         conflict->unknown ? "runs code that may change" : conflict->field != UINT32_MAX ? "may change" : "changes",
-        subject, inside ? " in " : "", inside ? inside : "");
+        shown->subject, inside ? " in " : "", inside ? inside : "", shown->advice);
 }
 
 /* A call that conflicts with what it borrows, or with a view that stays in use across it. */
@@ -148,7 +156,7 @@ static void source_borrow_explain(SourceContext *ctx, const XrXirModule *module,
         xr_xir_op_is_requirement(op);
     const bool made = source_loan_shown(ctx, module, location, conflict.loan, &conflict, &shown) &&
         (conflict.ends ? source_ends_explain(ctx, &conflict, &shown, named ? called : NULL, access.text, message, sizeof(message)) :
-        shown.read ? source_read_explain(ctx, &conflict, call, called, inside ? access.text : NULL, shown.subject,
+        shown.read ? source_read_explain(ctx, &conflict, call, called, inside ? access.text : NULL, &shown,
             message, sizeof(message)) :
         source_format(ctx, message, sizeof(message), "E0382: the %s %s conflicts with %s%s, which %s%s%s",
             source_conflict_loan(&conflict), shown.subject, call, called, action, inside ? " in " : "",
@@ -207,12 +215,12 @@ static const char *source_loan_cause(SourceContext *ctx, const XrXirDiagnostic *
     const char *meanwhile = shown.variable ? "and a closure that uses it too could change it meanwhile" :
         "and another task could change it meanwhile";
     XrDiagStatus status = location->reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
-        shown.read ? source_format(ctx, text, size, "E0382: this may wait while %s is still being read, %s; "
-            "keep the value in a `const` first", shown.subject, meanwhile) :
+        shown.read ? source_format(ctx, text, size, "E0382: this may wait while %s is still being read, %s; %s",
+            shown.subject, meanwhile, shown.advice) :
         source_format(ctx, text, size, "E0382: this may wait while %s is still borrowed, %s; end the borrow first",
             shown.subject, meanwhile) :
-        shown.read ? source_format(ctx, text, size, "E0382: this may change %s while its value is still being read here; "
-            "keep the value in a `const` first", shown.subject) :
+        shown.read ? source_format(ctx, text, size, "E0382: this may change %s while its value is still being read here; %s",
+            shown.subject, shown.advice) :
         shown.reference ? source_format(ctx, text, size, "E0382: this use conflicts with a ref to %s that is still in use",
             shown.subject) :
         shown.name ? source_format(ctx, text, size, "E0382: this use conflicts with `%s`, which still borrows the same data",

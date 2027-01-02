@@ -1,0 +1,8 @@
+move struct Token { id: i64 }
+move struct Item { value: i64 | Token }
+fn store(n: i64, flag: bool) {
+    const t = Token{id: 2}
+    const item = Item{value: flag ? n : t}
+    print(item.value is i64)
+}
+store(1, false)

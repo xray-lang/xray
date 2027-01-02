@@ -1,0 +1,6 @@
+move struct Token { id: i64 }
+class Box { token: Token = Token{id: 2} }
+fn leak(n: i64, box: Box, flag: bool) -> i64 | Token {
+    return flag ? n : box.token
+}
+print(leak(1, Box(), false) is i64)

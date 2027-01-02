@@ -1,0 +1,9 @@
+struct Big { a: [i64; 17] }
+fn leak(flag: bool) -> i64 | Big {
+    const n: i64 = 1
+    const big = Big{ a: [7; 17] }
+    const kept: i64 | Big = flag ? n : big
+    print(big.a[0])
+    return kept
+}
+print(leak(false) is Big)

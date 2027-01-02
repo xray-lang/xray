@@ -1,0 +1,5 @@
+fn set(x: ref Array<i64>) -> i64 { x = [9, 9, 9]
+  return 0 }
+fn mid(x: ref Array<i64>) -> i64 { return x[set(ref x)] }
+var a = [1, 2]
+print(mid(ref a))

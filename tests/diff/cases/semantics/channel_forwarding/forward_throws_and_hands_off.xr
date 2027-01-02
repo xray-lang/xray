@@ -1,0 +1,13 @@
+enum Failure { Closed }
+fn forward(tx: move Sender<i64>) throws(Failure) -> Sender<i64> {
+    if (tx.isClosed()) { throw Failure.Closed }
+    return tx
+}
+fn send(tx: move Sender<i64>) { _ = tx.send(10) }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = try! forward(move tx)
+    go send(move out)
+    for (x in rx) { print(x) }
+}
+run()

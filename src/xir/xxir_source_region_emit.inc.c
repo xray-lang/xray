@@ -246,19 +246,22 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         XrXirInstruction op=body->recipes[i].instruction;
         XrXirSourceDebugPoint point=body->recipes[i].debug;
         bool copied=false;
+        SourceOperandEmit loan = {map, instructions, &emitted, lent, 0};
         for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
             const SourceReleaseRow *here=&releases.rows[row];
             uint32_t value;
             XrXirType type=here->kind==SOURCE_ROW_COPY?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
             if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
             for (uint32_t n=0;notes && n<here->size;++n) notes[emitted+n]=(SourceValueNote){.argument=XR_XIR_UNIT};
-            if (here->kind==SOURCE_ROW_LEND) {
-                if (!source_operand_lend(ctx,map,here->value,instructions,&emitted,lent)) goto done;
+            if (here->kind==SOURCE_ROW_LEND || here->kind==SOURCE_ROW_PREFIX) {
+                if (!source_operand_lend(ctx, &loan, here, parameters + i)) goto done;
+                if (here->kind==SOURCE_ROW_PREFIX) continue;
                 views.points[emitted-1]=point;
                 continue;
             }
-            if (here->kind==SOURCE_ROW_USED) {
-                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_LOAN_OWNER,.type=XR_XIR_UNIT,.args={lent[here->value]}};
+            if (here->kind==SOURCE_ROW_USED || here->kind==SOURCE_ROW_OWNER) {
+                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_LOAN_OWNER,.type=XR_XIR_UNIT,
+                    .args={here->kind==SOURCE_ROW_OWNER ? value : lent[here->value]}};
                 continue;
             }
             if (here->kind==SOURCE_ROW_COPY) {

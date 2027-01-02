@@ -11,6 +11,7 @@ export class Box<T: Copyable> {
     get() -> T {
         return copy this.value
     }
+    @strict(suspend)
     map<U>(f: fn(T) -> U) -> U {
         return f(this.value)
     }

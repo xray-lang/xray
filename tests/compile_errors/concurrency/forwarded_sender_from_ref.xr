@@ -1,0 +1,11 @@
+fn read(place: ref Sender<i64>) -> Sender<i64> { return place }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    var alias = move tx
+    const out = read(ref alias)
+    alias = move other
+    for (x in rx) { print(x) }
+    print(out.isClosed(), listen.isClosed())
+}
+run()

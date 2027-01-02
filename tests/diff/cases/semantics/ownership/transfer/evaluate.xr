@@ -1,0 +1,8 @@
+move struct Token { id: i64 }
+fn take(x: move Token) -> i64 { return x.id }
+fn get() -> i64 {
+    const a = Token{id: 4}
+    const b = move a
+    return take(move b)
+}
+print(comptime get())

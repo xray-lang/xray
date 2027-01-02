@@ -54,6 +54,9 @@ XR_FUNC XrXirStatus xr_xir_compile_type_use_verify(const XrXirCompileContext *co
  * Unit and internal Cell are outside the current ordinary-argument IR domain;
  * no resource/view carrier is represented by this API. */
 XR_FUNC XrXirStatus xr_xir_compile_type_storage_prove(const XrXirCompileContext *compile_context, const XrXirProofContext *context, XrXirType type);
+/* A class reference does not include the fields of its object. */
+XR_FUNC bool xir_parameter_may_hold_values(const XrXirCompileContext *compile, const XrXirProofContext *proof,
+    XrXirType parameter);
 XR_FUNC XrXirStatus xr_xir_compile_type_markers_prove(const XrXirCompileContext *compile_context, const XrXirProofContext *context, XrXirType type, uint32_t markers);
 XR_FUNC XrXirStatus xr_xir_compile_context_constraints_verify(const XrXirCompileContext *compile_context, const XrXirProofContext *context);
 /* The part of a declaration at which a declaration pass stopped. WHOLE is the

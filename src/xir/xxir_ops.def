@@ -288,7 +288,9 @@ XR_XIR_OP(ARRAY_CUT,7,UNIT,0,0,0, CONTAINER)
  * on it checks for null, after its other operands, as an index is checked. */
 XR_XIR_OP(UNWRAP_PLACE,7,VALUE,1,0,0, NONE)
 /* A name that was given `ref place`. The result is a view of the one value that
- * the place holds, and lives as long as the name is used. */
+ * the place holds, and lives as long as the name is used. When an expression
+ * reads the place on one arm of a choice, a nonzero immediate identifies the
+ * value read there. Its LOAN_OWNER may name a PHI result. */
 XR_XIR_OP(PLACE_LOAN,3,OWNED,1,0,0, NONE)
 /* The place that a loan was taken from, reached with the right of the loan. The
  * first operand is that place and the second one is the loan. */

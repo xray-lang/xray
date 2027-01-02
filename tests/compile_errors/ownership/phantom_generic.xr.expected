@@ -1,0 +1,2 @@
+--> 3:47 E0383
+`x` is only borrowed here and a `Phantom<T>` cannot be copied, so it cannot be returned; take the parameter over with `move`

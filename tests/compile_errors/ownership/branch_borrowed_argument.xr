@@ -1,0 +1,5 @@
+fn take(value: move i64 | Array<i64>) { print(value is i64) }
+fn pass(n: i64, xs: Array<i64>, flag: bool) {
+    take(flag ? n : xs)
+}
+pass(1, [2], false)

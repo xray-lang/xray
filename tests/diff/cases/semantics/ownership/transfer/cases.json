@@ -1,0 +1,7 @@
+{
+  "tickets": {"exit": 0, "stdout": "1\n2\n"},
+  "transfer": {"exit": 0, "stdout": "3\n"},
+  "evaluate": {"exit": 0, "stdout": "4\n"},
+  "phantom_copyable": {"exit": 0, "stdout": "8\n"},
+  "forward_tag": {"exit": 0, "stdout": "5\n"}
+}

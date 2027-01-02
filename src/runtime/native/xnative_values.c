@@ -581,8 +581,9 @@ XR_FUNCDEF XrtManagedStatus xrt_parallel_fill(const XrtPlace *output, XrtBacking
     XrtArrayBacking *array = (XrtArrayBacking *)owner;
     const bool text = kind == XRT_BACKING_ARRAY_STRING;
     const XrtValuePlan *element = kind == XRT_BACKING_ARRAY_COUNT ? xrt_array_backing_inline_element(owner) : NULL;
-    XRT_PROVEN((kind == XRT_BACKING_ARRAY_COUNT ? element != NULL : xrt_backing_array_matches(owner, kind)) &&
-        xr_signed_rc_unique(&owner->references) &&
+    /* The last shared reference becomes local even when verification is off. */
+    const bool unique = xr_signed_rc_unique(&owner->references);
+    XRT_PROVEN((kind == XRT_BACKING_ARRAY_COUNT ? element != NULL : xrt_backing_array_matches(owner, kind)) && unique &&
         request->count <= array->capacity && array->length <= request->count,
         "the library reserves the rows of an Array that no one else holds");
     static const size_t text_owner[] = {0};

@@ -1,0 +1,2 @@
+--> 4:29 E0397
+a `Phantom<T>` cannot be copied by a spread; write `...move x` to give it away

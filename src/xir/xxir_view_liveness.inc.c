@@ -15,6 +15,11 @@
 #include "../base/xchecks.h"
 #include "xxir_view_loan_transport.inc.c"
 
+typedef struct ViewChoice {
+    uint32_t loan; /* The loan of a read through a PHI, plus one. */
+    uint32_t next; /* One queue entry per value, shared by the reachable arms. */
+} ViewChoice;
+
 typedef struct ViewLive {
     const XrXirCompileContext *context;
     const XrXirModule *module;
@@ -25,6 +30,7 @@ typedef struct ViewLive {
     XrCompileRequestControl *control;
     uint32_t progress;
     XrXirDiagnostic location,pending_location;
+    ViewChoice *choices;
     uint32_t *indices,*values,*graph,*queue,*heads,*predecessors,*next;
     uint8_t *reachable,*queued;
     uint64_t *storage,*inputs,*outputs,*current,*edge,*after;
@@ -46,6 +52,7 @@ static bool view_live_owner(const ViewLive *a,uint32_t value) {
     return view_live_type(a,xr_xir_operand_type(a->function,value));
 }
 static void view_live_free(ViewLive *a) {
+    xr_compile_resources_free(a->choices);
     xr_compile_resources_free(a->indices);xr_compile_resources_free(a->values);
     xr_compile_resources_free(a->graph);xr_compile_resources_free(a->reachable);
     xr_compile_resources_free(a->queued);xr_compile_resources_free(a->storage);
@@ -54,14 +61,20 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     const XrXirFunction *f=a->function;uint64_t total=(uint64_t)f->parameter_count+f->instruction_count;
     if (!f->block_count || !f->blocks || !f->instructions || total>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     a->total=(uint32_t)total;
+    bool choices=false;
     for (uint32_t v=0;v<a->total;++v) {
         XrXirStatus status=xir_receive_step(a->control,&a->progress);if (status!=XR_XIR_OK) return status;
         a->count+=view_live_owner(a,v);
+        if (v>=f->parameter_count) {
+            const XrXirInstruction *op=&f->instructions[v-f->parameter_count];
+            if (op->op==XR_XIR_PLACE_LOAN && op->immediate) choices=true;
+        }
     }
     if (!a->count) return XR_XIR_OK;
     a->words=a->count/64u+(a->count%64u!=0);
     uint64_t cells=((uint64_t)f->block_count*2u+3u)*a->words;
     uint64_t bytes=(total+a->count)*sizeof(uint32_t)+(uint64_t)f->block_count*(8u*sizeof(uint32_t)+2u);
+    if (choices) bytes+=total*sizeof(*a->choices);
     if (bytes>SIZE_MAX || bytes>a->context->limits.frame_bytes ||
         cells>(a->context->limits.frame_bytes-bytes)/sizeof(uint64_t) || cells>SIZE_MAX/sizeof(uint64_t))
         return XR_XIR_BUDGET;
@@ -69,6 +82,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     uint64_t loan_bytes=xir_view_loan_transport_frame_bytes(a->loan_transport);
     if (loan_bytes>a->context->limits.frame_bytes-a->frame_bytes) return XR_XIR_BUDGET;
     XrXirStatus status=XR_XIR_OK;
+    if (choices) a->choices=xir_type_copy_zero(a->context,(size_t)total,sizeof(*a->choices),&status,a->control);
     a->indices=xir_compile_alloc(a->context,(size_t)total*sizeof(*a->indices),&status);
     a->values=xir_compile_alloc(a->context,(size_t)a->count*sizeof(*a->values),&status);
     a->graph=xir_type_copy_zero(a->context,f->block_count,8u*sizeof(*a->graph),&status,a->control);
@@ -79,6 +93,13 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     uint32_t count=0;
     for (uint32_t v=0;v<a->total;++v) {
         status=xir_receive_step(a->control,&a->progress);if (status!=XR_XIR_OK) return status;
+        if (choices && v>=f->parameter_count) {
+            const XrXirInstruction *op=&f->instructions[v-f->parameter_count];
+            if (op->op==XR_XIR_PLACE_LOAN && op->immediate) {
+                if (op->immediate<=v || op->immediate>=a->total) return XR_XIR_BAD_STRUCTURE;
+                a->choices[op->immediate].loan=v+1;
+            }
+        }
         a->indices[v]=UINT32_MAX;
         if (view_live_owner(a,v)) {a->indices[v]=count;a->values[count++]=v;}
     }
@@ -158,6 +179,40 @@ static XrXirStatus view_live_graph(ViewLive *a) {
     }
     return XR_XIR_OK;
 }
+/* Follow only the choices and injections that can carry a read to a use.
+ * One visit per value also bounds the work when two arms use the same PHI. */
+static XrXirStatus view_live_choice(ViewLive *a,uint64_t *bits,uint32_t value,bool use) {
+    const XrXirFunction *f=a->function;
+    if (value>=a->total) return XR_XIR_BAD_STRUCTURE;
+    uint32_t last=value;
+    a->choices[last].next=UINT32_MAX;
+    for (uint32_t v=value;v!=UINT32_MAX;v=a->choices[v].next) {
+        if (a->choices[v].loan) {
+            XrXirStatus status=view_live_value(a,bits,a->choices[v].loan-1,use);
+            if (status!=XR_XIR_OK) return status;
+            continue;
+        }
+        if (v<f->parameter_count) continue;
+        const XrXirInstruction *op=&f->instructions[v-f->parameter_count];
+        const bool phi=op->op==XR_XIR_PHI;
+        if (!phi && op->op!=XR_XIR_NULLABLE_SOME && op->op!=XR_XIR_DATA_UNION_INJECT &&
+            op->op!=XR_XIR_STRUCT_GET && op->op!=XR_XIR_NULLABLE_UNWRAP) continue;
+        for (uint32_t p=1;p<(phi?op->args[1]:2);p+=2) {
+            XrXirStatus status=xir_receive_step(a->control,&a->progress);if (status!=XR_XIR_OK) return status;
+            const uint32_t input=phi?f->operands[op->args[0]+p]:op->args[0];
+            if (input<f->parameter_count || input>=v || !input || a->choices[input].next) continue;
+            a->choices[last].next=input;
+            a->choices[input].next=UINT32_MAX;
+            last=input;
+        }
+    }
+    for (uint32_t v=value;v!=UINT32_MAX;) {
+        uint32_t next=a->choices[v].next;
+        a->choices[v].next=0;
+        v=next;
+    }
+    return XR_XIR_OK;
+}
 static XrXirStatus view_live_edge(ViewLive *a,uint32_t from,uint32_t target) {
     XrXirStatus status=view_live_row(a,a->edge,a->inputs+(size_t)target*a->words,false);
     if (status!=XR_XIR_OK) return status;
@@ -168,7 +223,9 @@ static XrXirStatus view_live_edge(ViewLive *a,uint32_t from,uint32_t target) {
         for (uint32_t p=0;p<op->args[1];p+=2) {
             status=xir_receive_step(a->control,&a->progress);if (status!=XR_XIR_OK) return status;
             if (f->operands[op->args[0]+p]!=from) continue;
-            status=view_live_value(a,a->edge,f->operands[op->args[0]+p+1u],true);
+            uint32_t input=f->operands[op->args[0]+p+1u];
+            status=view_live_value(a,a->edge,input,true);
+            if (status==XR_XIR_OK && a->choices) status=view_live_choice(a,a->edge,input,true);
             if (status!=XR_XIR_OK) return status;
         }
     }
@@ -183,6 +240,12 @@ static uint32_t view_live_operands(const ViewLive *a,const XrXirInstruction *op)
 static XrXirStatus view_live_instruction(ViewLive *a,uint32_t i) {
     const XrXirInstruction *op=&a->function->instructions[i];a->location.instruction=i;
     XrXirStatus status=view_live_value(a,a->current,a->function->parameter_count+i,false);
+    /* A read through a choice needs all possible loans after the join,
+     * never a loan from a different arm before it. */
+    if (status==XR_XIR_OK && a->choices && (op->op==XR_XIR_LOAN_OWNER || op->op==XR_XIR_PHI)) {
+        const bool use=op->op==XR_XIR_LOAN_OWNER;
+        status=view_live_choice(a,a->current,use?op->args[0]:a->function->parameter_count+i,use);
+    }
     if (status!=XR_XIR_OK || op->op==XR_XIR_PHI) return status;
     if (op->op==XR_XIR_BORROW_END) {
         for (uint32_t p=0;p<op->args[1] && status==XR_XIR_OK;++p)

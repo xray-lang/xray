@@ -85,7 +85,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_LT_STRING: case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_CALL_INTRINSIC:
     case XR_XIR_STRING_INDEX_OF: case XR_XIR_STRING_LAST_INDEX_OF: return true;
-    case XR_XIR_OWNED_RETAIN: return true;
+    case XR_XIR_VALUE_TAKE: case XR_XIR_OWNED_RETAIN: return true;
     case XR_XIR_LOCAL_UNINIT: return true;
     case XR_XIR_NEG_FLOAT: return true;
     case XR_XIR_EQ_FLOAT: case XR_XIR_NE_FLOAT: case XR_XIR_LT_FLOAT: case XR_XIR_LE_FLOAT:

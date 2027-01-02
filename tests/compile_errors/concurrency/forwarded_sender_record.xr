@@ -1,0 +1,12 @@
+struct Box { tx: Sender<i64> }
+fn wrap(tx: move Sender<i64>) -> Box { return Box{ tx: move tx } }
+fn drain(rx: Receiver<i64>) {
+    for (x in rx) { print(x) }
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const box = wrap(move tx)
+    drain(rx)
+    box.tx.close()
+}
+run()

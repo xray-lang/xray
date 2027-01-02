@@ -1,0 +1,12 @@
+fn pair(a: move Sender<i64>, b: move Sender<i64>) -> (Sender<i64>, Sender<i64>) {
+    return (move b, move a)
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (second, spareReceiver) = Channel<i64>(1)
+    const owners = pair(move tx, move second)
+    owners[0].close()
+    for (x in rx) { print(x) }
+    print(owners[1].isClosed(), spareReceiver.isClosed())
+}
+run()

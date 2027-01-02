@@ -1,0 +1,6 @@
+struct Big { a: [i64; 17] }
+fn take(value: move i64 | Big) { print(value is i64) }
+fn pass(n: i64, big: Big, flag: bool) {
+    take(flag ? n : big)
+}
+pass(1, Big{a: [7; 17]}, false)

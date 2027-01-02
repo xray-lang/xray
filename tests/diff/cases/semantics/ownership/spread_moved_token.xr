@@ -1,0 +1,9 @@
+move struct Token { id: i64 }
+fn keep(t: move Token) -> Token { return Token{ ...move t } }
+fn test() {
+    const a = Token{ id: 4 }
+    const b = Token{ ...move a }
+    const c = keep(move b)
+    print(c.id)
+}
+test()

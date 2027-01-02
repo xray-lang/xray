@@ -1,0 +1,12 @@
+struct Pair { tx: Sender<i64>; id: i64 }
+fn visit(place: ref i64) { place += 1 }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    var pair = Pair{tx: move tx, id: 0}
+    pair = Pair{tx: move other, id: 1}
+    visit(ref pair.id)
+    for (x in rx) { print(x) }
+    print(pair.id, listen.isClosed())
+}
+run()

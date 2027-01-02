@@ -1187,6 +1187,8 @@ print(len(a))               // 4
 ```
 <!-- /xr-source -->
 
+保留条件表达式、`match` 或 `??` 的结果时，每条可能给出结果的分支都按自己的来源和类型检查。即使结果是联合类型，也要逐一检查借用、独占值和大值的复制规则。
+
 **借来的容器要写明怎么保存。** 函数经普通参数、`ref` 参数、receiver 和 `ref` 名字读到的值属于别人，它的字段、元素、循环变量、模式绑定、视图元素和 `map.get(key)` 的结果也是。值里有 Array / Map / Set / `JSON.Value` 时（包括在 struct、enum、tuple、可空值里，也包括类型参数的值），给它起新名字、返回、存入变量、字段、元素或新建的值，交给任务、线程或 `provide`，以及由逃逸的函数值（闭包或方法值）使用，都要写明意图，否则报 `E0383`：
 
 | 写法 | 含义 |
@@ -2648,6 +2650,8 @@ print(len(a))               // 4
 4
 ```
 <!-- /xr-source -->
+
+When a conditional expression, `match` or `??` supplies a value to keep, each possible result is checked at its own source and with its own type. The rules for borrows, unique values and large copies apply to each arm even when the result is a union.
 
 **Keeping a borrowed container takes a word.** What a function reads through an ordinary or `ref` parameter, a receiver or a `ref` name belongs to somebody else, and so do its fields, elements, loop variables, pattern bindings, view elements and the result of `map.get(key)`. When such a value has an Array / Map / Set / `JSON.Value` in it (also inside a struct, an enum, a tuple or a nullable value, and also as the value of a type parameter), giving it a new name, returning it, storing it in a variable, a field, an element or a new value, handing it to a task, a thread or a `provide`, and using it in an escaping function value (a closure, or a method taken as a value) must say what is meant, or report `E0383`:
 

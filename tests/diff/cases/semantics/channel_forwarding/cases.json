@@ -1,0 +1,87 @@
+{
+  "close_forwarded_alias": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "1\ntrue\n2\ntrue\n"
+  },
+  "close_local_after_lending": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "1\ntrue true\n"
+  },
+  "close_written_sender": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "5\ntrue false\n"
+  },
+  "forward_and_drain": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "7\n8\n9 1\n"
+  },
+  "forward_throws_and_hands_off": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "10\n"
+  },
+  "other_sender_type": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "3\ndone\n"
+  },
+  "return_integer": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "4 5\n"
+  },
+  "sender_branch_ref": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true true\ntrue true\n"
+  },
+  "sender_closed_field": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "3\ntrue\n"
+  },
+  "sender_closed_lend": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true\ntrue\n"
+  },
+  "sender_fresh_alias": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true true\n"
+  },
+  "sender_future_lend": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true true\n"
+  },
+  "sender_invoke_no_return": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true\n"
+  },
+  "sender_overwrite_lend": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "false\nfalse false\n"
+  },
+  "sender_replaced_then_forwarded": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "7\nfalse false\n"
+  },
+  "sender_same_slot": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "true true\n"
+  },
+  "sender_sibling_ref": {
+    "exit": 0,
+    "stderr": "",
+    "stdout": "2 false\n"
+  }
+}

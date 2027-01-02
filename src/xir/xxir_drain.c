@@ -7,6 +7,7 @@
  * xxir_drain.c - Loops that only end when a channel is closed
  */
 #include "xxir_drain.h"
+#include "xxir_constraint_proof.h"
 #include "xxir_instruction_flow.h"
 #include "xxir_operand_roles.h"
 #include "../base/xchecks.h"
@@ -19,44 +20,44 @@
  * receive in the module and then used again. */
 typedef struct DrainBody {
     const XrXirModule *module;
+    const XrXirCompileContext *context;
     const XrXirFunction *function;
     XrCompileRequestControl *control;
     XrXirStatus status;
     uint8_t *loop;      /* For each block: whether it is in the loop around a receive. */
     uint8_t *reached;   /* For each block: a mark, or what is known where it starts. */
-    uint8_t *holds;     /* For each value: whether it can have a sender of CHANNEL. */
+    uint64_t *holds;
+    size_t words;
+    uint32_t *next;    /* Type queue links, indexed by node offset plus one. */
+    XrXirType sender;
     uint32_t channel;   /* The value of the CHANNEL_NEW. */
 } DrainBody;
 
 typedef struct DrainStorage {
-    uint32_t blocks, values;
-    uint8_t *loop, *reached, *holds;
+    uint32_t blocks;
+    uint8_t *loop, *reached;
 } DrainStorage;
 
 static void drain_storage_free(DrainStorage *storage) {
     xr_compile_resources_free(storage->loop);
     xr_compile_resources_free(storage->reached);
-    xr_compile_resources_free(storage->holds);
     *storage = (DrainStorage){0};
 }
 
 static XrXirStatus drain_open(const XrXirCompileContext *context, DrainStorage *storage, DrainBody *body,
     const XrXirFunction *function) {
-    const uint32_t values = function->parameter_count + function->instruction_count;
     XrXirStatus status = XR_XIR_OK;
-    if (storage->blocks < function->block_count || storage->values < values) {
+    if (storage->blocks < function->block_count) {
         drain_storage_free(storage);
         storage->loop = xir_compile_calloc(context, function->block_count, 1, &status);
         storage->reached = xir_compile_calloc(context, function->block_count, 1, &status);
-        storage->holds = xir_compile_calloc(context, values, 1, &status);
         if (status != XR_XIR_OK) return status;
         storage->blocks = function->block_count;
-        storage->values = values;
     }
+    body->context = context;
     body->function = function;
     body->loop = storage->loop;
     body->reached = storage->reached;
-    body->holds = storage->holds;
     body->channel = UINT32_MAX;
     body->status = XR_XIR_OK;
     return XR_XIR_OK;
@@ -175,166 +176,300 @@ static bool drain_receives_all(DrainBody *body, uint32_t instruction) {
     return ends;
 }
 
-/* What the local variable VARIABLE always holds, or UINT32_MAX. */
-static uint32_t drain_only_value(const XrXirFunction *function, uint32_t variable) {
+/* The receiver need only be a possible source. Closing an endpoint needs
+ * proof that its name still denotes the same channel or the same value. */
+typedef enum DrainTrace { DRAIN_RECEIVER, DRAIN_CHANNEL, DRAIN_ALIAS } DrainTrace;
+
+/* A write can affect a read in another block only if control can get
+ * from the write to that read. A later write in the same block needs a
+ * back edge. The loop search has finished with MARKS at this point. */
+static bool drain_reaches_read(const XrXirFunction *function, uint8_t *marks, uint32_t write, uint32_t read) {
+    uint32_t from = 0, to = 0;
+    while (write - function->blocks[from].first >= function->blocks[from].count) ++from;
+    while (read - function->blocks[to].first >= function->blocks[to].count) ++to;
+    if (from == to && write < read) return true;
+    memset(marks, 0, function->block_count);
+    marks[from] = 1;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t b = 0; b < function->block_count; ++b) {
+            if (marks[b] != 1) continue;
+            marks[b] = 2;
+            uint32_t targets[3];
+            for (uint32_t n = xr_xir_block_successors(function, b, targets); n-- > 0;) {
+                if (targets[n] == to) return true;
+                if (!marks[targets[n]]) marks[targets[n]] = changed = true;
+            }
+        }
+    }
+    return false;
+}
+
+static uint32_t drain_only_value(const XrXirFunction *function, uint32_t variable, DrainTrace trace,
+    uint32_t read, uint8_t *marks) {
     const XrXirInstruction *made = drain_maker(function, variable);
     uint32_t value = made->op == XR_XIR_LOCAL_NEW ? made->args[0] : UINT32_MAX;
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         const XrXirInstruction *op = &function->instructions[i];
-        if ((op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_PLACE_INIT) || drain_root(function, op->args[0]) != variable) continue;
-        if (value != UINT32_MAX || op->args[0] != variable) return UINT32_MAX;
+        if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_PLACE_INIT &&
+            !(op->op == XR_XIR_PLACE_BORROW && trace != DRAIN_RECEIVER)) continue;
+        if (drain_root(function, op->args[0]) != variable) continue;
+        if (marks && read != variable && !drain_reaches_read(function, marks, i, read - function->parameter_count)) continue;
+        if (op->op == XR_XIR_PLACE_BORROW || value != UINT32_MAX || op->args[0] != variable) return UINT32_MAX;
         value = op->args[1];
     }
     return value;
 }
-/* The parameter or the CHANNEL_NEW that the endpoint VALUE is from, or UINT32_MAX. */
-static uint32_t drain_origin(const XrXirFunction *function, uint32_t value) {
+
+/* Both fields of CHANNEL_NEW name the same channel. The fields of a tuple
+ * returned by a call need not be aliases, even if both are senders. */
+static uint32_t drain_origin(const XrXirFunction *function, uint32_t value, DrainTrace trace, uint8_t *marks) {
     for (uint32_t steps = 0; steps < DRAIN_NESTED && value != UINT32_MAX; ++steps) {
         const XrXirInstruction *op = drain_maker(function, value);
         if (!op || op->op == XR_XIR_CHANNEL_NEW) return value;
-        if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_TAKE) {
-            if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_LOCAL) break;
-            value = drain_only_value(function, op->args[0]);
+        if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_TAKE || xr_xir_op_is_binding(op->op)) {
+            const uint32_t variable = xr_xir_op_is_binding(op->op) ? value : op->args[0];
+            if (xr_xir_place_kind(function, variable) != XR_XIR_PLACE_LOCAL) break;
+            value = drain_only_value(function, variable, trace, value, marks);
         } else if (op->op == XR_XIR_COPY || op->op == XR_XIR_OWNED_RETAIN || op->op == XR_XIR_VALUE_TAKE ||
-            op->op == XR_XIR_TUPLE_FIELD) value = op->args[0];
-        else break;
+            (op->op == XR_XIR_TUPLE_FIELD && trace != DRAIN_ALIAS)) value = op->args[0];
+        else return trace == DRAIN_ALIAS ? value : UINT32_MAX;
     }
     return UINT32_MAX;
 }
 
-/* Whether a value of TYPE can have a sender in it. What an object has is not
- * followed, because other code can change it. */
-static bool drain_may_hold(const XrXirTypes *types, XrXirType type, uint32_t depth) {
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (!node || depth == DRAIN_NESTED) return false;
-    if (xr_xir_type_is_sender(types, type) || xr_xir_type_is_callable(types, type)) return true;
-    switch (node->kind) {
-    case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_SET:
-        return drain_may_hold(types, node->element, depth + 1);
-    case XR_XIR_TYPE_MAP:
-        return drain_may_hold(types, node->element, depth + 1) || drain_may_hold(types, node->result, depth + 1);
-    case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (drain_may_hold(types, node->parameters[p].type, depth + 1)) return true;
-        return false;
-    case XR_XIR_TYPE_NOMINAL:
-        for (uint32_t f = 0; !xr_xir_type_is_class(types, type) && f < node->nominal.field_count; ++f)
-            if (drain_may_hold(types, node->nominal.fields[f], depth + 1)) return true;
-        return false;
-    default: return false;
+/* A callback can hide a sender behind a type parameter. Traverse shared
+ * components once per query, stopping at object identity boundaries. */
+static bool drain_component(DrainBody *body, XrXirType type, uint32_t *tail) {
+    if (type == body->sender) return true;
+    if (xr_xir_type_is_parameter(type)) {
+        const uint32_t f = (uint32_t)(body->function - body->module->functions);
+        const XrXirProofContext proof = {body->module, {XR_XIR_CONTEXT_FUNCTION, f, 0}};
+        return xir_parameter_may_hold_values(body->context, &proof, type);
     }
+    const XrXirTypes *types = body->module->types;
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (!node) return false;
+    if (xr_xir_type_is_sender(types, type)) return node->parameter_span || xr_xir_type_node(types, body->sender)->parameter_span;
+    if (xr_xir_type_is_callable(types, type) || node->kind == XR_XIR_TYPE_ITERATOR) return true;
+    if (xr_xir_type_is_class(types, type)) return false;
+    const uint32_t index = (uint32_t)(node - types->nodes) + 1;
+    if (!body->next[index]) {
+        body->next[*tail] = index;
+        body->next[index] = UINT32_MAX;
+        *tail = index;
+    }
+    return false;
+}
+
+static bool drain_may_hold(DrainBody *body, XrXirType type) {
+    uint32_t tail = 0;
+    bool found = drain_component(body, type, &tail);
+    for (uint32_t at = body->next[0]; at && at != UINT32_MAX && !found; at = body->next[at]) {
+        if (!drain_poll(body)) break;
+        const XrXirTypeNode *node = &body->module->types->nodes[at - 1];
+        switch (node->kind) {
+        case XR_XIR_TYPE_MAP:
+            found = drain_component(body, node->result, &tail) || drain_component(body, node->element, &tail);
+            break;
+        case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_SET: case XR_XIR_TYPE_TASK:
+            found = drain_component(body, node->element, &tail);
+            break;
+        default:
+            for (uint32_t p = 0; !found && p < xr_xir_inline_component_count(node); ++p)
+                found = drain_component(body, xr_xir_inline_component(node, p), &tail);
+        }
+    }
+    for (uint32_t at = body->next[0]; at && at != UINT32_MAX;) {
+        const uint32_t next = body->next[at];
+        body->next[at] = 0;
+        at = next;
+    }
+    body->next[0] = 0;
+    return found;
+}
+
+/* The bit describes the current contents of a local, never a previous assignment. */
+static bool drain_has(const DrainBody *body, uint32_t value) {
+    return (body->holds[value / 64] >> (value % 64)) & 1u;
+}
+
+static void drain_set(DrainBody *body, uint32_t value, bool held) {
+    const uint64_t mask = UINT64_C(1) << (value % 64);
+    if (held) body->holds[value / 64] |= mask;
+    else body->holds[value / 64] &= ~mask;
 }
 
 static bool drain_calls(XrXirOp op) {
     return xr_xir_op_passes_arguments(op) || xr_xir_op_is_requirement(op) || op == XR_XIR_CALL_INDIRECT ||
         op == XR_XIR_INVOKE_INDIRECT || op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
 }
-/* Whether an operand of OP from A on has a sender of the channel. A closure
- * names a variable that it captures, and the variable itself counts already. */
-static bool drain_operand_holds(const DrainBody *body, const XrXirInstruction *op, uint32_t a) {
-    const XrXirFunction *function = body->function;
-    for (uint32_t count = xir_instruction_operand_count(function, op, body->module); a < count; ++a) {
+/* A ref argument reads and writes its original place. Releasing the
+ * temporary ref leaves that place alive. */
+static uint32_t drain_argument_root(const XrXirFunction *function, uint32_t value) {
+    const XrXirInstruction *made = drain_maker(function, value);
+    return drain_root(function, made && made->op == XR_XIR_PLACE_BORROW ? made->args[0] : value);
+}
+
+static bool drain_inputs(const DrainBody *body, const XrXirInstruction *op, uint32_t start, uint32_t count) {
+    const XrXirFunction *f = body->function;
+    if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) && drain_has(body, (uint32_t)op->immediate))
+        return true;
+    for (uint32_t a = start; a < count; ++a) {
         if (op->op == XR_XIR_PHI && !(a & 1u)) continue;
-        if (body->holds[drain_root(function, drain_operand(function, op, a))]) return true;
+        if (drain_has(body, drain_argument_root(f, drain_operand(f, op, a)))) return true;
     }
     return false;
 }
-/* Finds every value of the function that can have a sender of the channel. */
-static void drain_holders(DrainBody *body) {
-    const XrXirFunction *function = body->function;
-    const XrXirTypes *types = body->module->types;
-    memset(body->holds, 0, (size_t)function->parameter_count + function->instruction_count);
-    body->holds[body->channel] = 1;
-    for (bool changed = true; changed && drain_poll(body);) {
-        changed = false;
-        for (uint32_t i = 0; i < function->instruction_count; ++i) {
-            const XrXirInstruction *op = &function->instructions[i];
-            const uint32_t value = function->parameter_count + i;
-            if (drain_calls(op->op) || !xir_instruction_operand_count(function, op, body->module)) continue;
-            const uint32_t into = op->op == XR_XIR_PHI ? value : drain_root(function, drain_operand(function, op, 0));
-            if (xr_xir_place_kind(function, into) == XR_XIR_PLACE_LOCAL && !body->holds[into] && into != value &&
-                drain_operand_holds(body, op, 1)) body->holds[into] = changed = true;
-            const XrXirPlaceKind place = xr_xir_place_kind(function, value);
-            if (body->holds[value] || (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL) ||
-                !drain_may_hold(types, op->type, 0) || !drain_operand_holds(body, op, 0)) continue;
-            body->holds[value] = changed = true;
-        }
+
+/* Closing a sender field discharges its record only when no other field
+ * could keep this channel open. Two senders of one type need not be aliases. */
+static uint32_t drain_owner(DrainBody *body, uint32_t value) {
+    const XrXirFunction *f = body->function;
+    for (;;) {
+        const XrXirInstruction *op = drain_maker(f, value);
+        if (!op || (op->op != XR_XIR_STRUCT_GET && op->op != XR_XIR_TUPLE_FIELD)) return value;
+        const XrXirTypeNode *node = xr_xir_type_node(body->module->types, xr_xir_operand_type(f, op->args[0]));
+        if (!node) return value;
+        for (uint32_t i = 0; i < xr_xir_inline_component_count(node); ++i)
+            if (i != op->immediate && drain_may_hold(body, xr_xir_inline_component(node, i))) return value;
+        value = op->args[0];
     }
 }
 
-/* Whether HOLDER still has the sender after instruction I, given whether it had it before. */
-static bool drain_kept(const DrainBody *body, uint32_t holder, uint32_t i, bool kept) {
-    const XrXirFunction *function = body->function;
-    const XrXirInstruction *op = &function->instructions[i];
-    const bool variable = xr_xir_place_kind(function, holder) == XR_XIR_PLACE_LOCAL;
-    if (function->parameter_count + i == holder) return !variable || drain_operand_holds(body, op, 0);
-    const uint32_t count = xir_instruction_operand_count(function, op, body->module);
-    if (!count) return kept;
-    if (op->op == XR_XIR_PHI) {
-        /* The chosen value goes on as the value of the PHI. */
-        for (uint32_t a = 1; a < count; a += 2)
-            if (drain_operand(function, op, a) == holder) return false;
-        return kept;
+static void drain_close(DrainBody *body, uint32_t endpoint) {
+    const XrXirFunction *f = body->function;
+    if (drain_origin(f, endpoint, DRAIN_CHANNEL, body->loop) == body->channel) {
+        memset(body->holds, 0, body->words * sizeof(*body->holds));
+        return;
     }
-    const uint32_t into = drain_operand(function, op, 0);
-    if (drain_root(function, into) == holder) {
-        if (op->op == XR_XIR_RELEASE || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_PLACE_TAKE) return false;
-        if (variable && count > 1 && !drain_calls(op->op)) {
-            if (drain_operand_holds(body, op, 1)) return true;
-            if (into == holder && (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_PLACE_INIT)) return false;
-        }
+    /* A call result might be an unrelated sender. Only aliases of the
+     * result are known closed, even if the call took the original sender. */
+    const uint32_t owner = drain_owner(body, endpoint);
+    const XrXirInstruction *op = drain_maker(f, owner);
+    if (op && op->op == XR_XIR_PLACE_READ) drain_set(body, op->args[0], false);
+    const uint32_t alias = drain_origin(f, owner, DRAIN_ALIAS, body->loop);
+    drain_set(body, owner, false);
+    if (alias == UINT32_MAX) return;
+    for (uint32_t i = 0; i < f->instruction_count; ++i) {
+        const uint32_t v = f->parameter_count + i;
+        if (drain_has(body, v) && drain_origin(f, v, DRAIN_ALIAS, body->loop) == alias) drain_set(body, v, false);
     }
-    /* A variable takes over the value that it starts with. */
-    if (xr_xir_op_starts_binding(op->op) && drain_operand(function, op, op->op == XR_XIR_PLACE_INIT) == holder) return false;
-    for (uint32_t a = 0; kept && drain_calls(op->op) && a < count; ++a)
-        if (drain_operand(function, op, a) == holder && xr_xir_call_consumes(body->module, function, op, a)) return false;
-    return kept;
-}
-/* Whether instruction I closes the channel, which ends for both sides. */
-static bool drain_closes(const DrainBody *body, uint32_t i) {
-    const XrXirInstruction *op = &body->function->instructions[i];
-    return op->op == XR_XIR_CHANNEL_CLOSE && drain_origin(body->function, op->args[0]) == body->channel;
 }
 
-/* What can be true of a holder: a set of the states below. */
-enum { DRAIN_HELD = 1, DRAIN_CLOSED = 2 };
-static uint8_t drain_after(const DrainBody *body, uint32_t holder, uint32_t i, uint8_t states) {
-    const bool made = body->function->parameter_count + i == body->channel, closes = drain_closes(body, i);
-    uint8_t after = 0;
-    for (uint32_t state = 0; state < 4; ++state) {
-        if (!(states & (1u << state))) continue;
-        uint32_t next = drain_kept(body, holder, i, (state & DRAIN_HELD) != 0) ? DRAIN_HELD : 0;
-        if (!made && (closes || (state & DRAIN_CLOSED))) next |= DRAIN_CLOSED;
-        after |= (uint8_t)(1u << next);
+/* A callee can write a sender into a ref before returning or throwing. */
+static void drain_call(DrainBody *body, const XrXirInstruction *op, uint32_t count, bool supplied) {
+    const XrXirFunction *f = body->function;
+    for (uint32_t a = 0; a < count; ++a) {
+        const uint32_t value = drain_operand(f, op, a);
+        const XrXirInstruction *arg = drain_maker(f, value);
+        if (supplied && arg && arg->op == XR_XIR_PLACE_BORROW) {
+            const uint32_t local = drain_root(f, arg->args[0]);
+            if (xr_xir_place_kind(f, local) == XR_XIR_PLACE_LOCAL &&
+                drain_may_hold(body, xr_xir_place_type(body->module->types, f, arg->args[0])))
+                drain_set(body, local, true);
+        }
+        if (xr_xir_call_consumes(body->module, f, op, a)) drain_set(body, value, false);
     }
-    return after;
 }
-/* Whether, on some way to INSTRUCTION, HOLDER has a sender of a channel that nobody closed there. */
-static bool drain_holds_open(DrainBody *body, uint32_t holder, uint32_t instruction) {
-    const XrXirFunction *function = body->function;
-    uint8_t *known = body->reached;
-    memset(known, 0, function->block_count);
-    known[0] = 1;
-    bool open = false;
+
+static bool drain_pending(XrXirOp op) {
+    return xr_xir_op_is_call_invoke(op) || op == XR_XIR_TASK_AWAIT || op == XR_XIR_TASK_AWAIT_RESULT;
+}
+
+/* Read the arguments before any of them move. Only the normal successor
+ * takes a pending result, and only if its type can contain this sender. */
+static void drain_transfer(DrainBody *body, uint32_t i) {
+    const XrXirFunction *f = body->function;
+    const XrXirInstruction *op = &f->instructions[i];
+    const uint32_t value = f->parameter_count + i;
+    if (value == body->channel) {
+        memset(body->holds, 0, body->words * sizeof(*body->holds));
+        drain_set(body, value, true);
+        return;
+    }
+    if (op->op == XR_XIR_CHANNEL_CLOSE) {
+        drain_close(body, op->args[0]);
+        return;
+    }
+    const uint32_t count = xir_instruction_operand_count(f, op, body->module);
+    bool supplied = drain_inputs(body, op, 0, count);
+    if (op->op == XR_XIR_INVOKE_RESULT) {
+        const uint32_t producer = f->parameter_count + (uint32_t)op->immediate;
+        supplied = drain_has(body, producer);
+        drain_set(body, producer, false);
+    }
+    const XrXirPlaceKind place = xr_xir_place_kind(f, value);
+    const bool result = supplied && (drain_pending(op->op) ||
+        ((place == XR_XIR_PLACE_NONE || place == XR_XIR_PLACE_LOCAL) && drain_may_hold(body, op->type)));
+    if (drain_calls(op->op)) drain_call(body, op, count, supplied);
+    else if (op->op == XR_XIR_PHI) {
+        for (uint32_t a = 1; a < count; a += 2) drain_set(body, drain_operand(f, op, a), false);
+    } else if (count) {
+        const uint32_t first = drain_operand(f, op, 0);
+        const uint32_t into = drain_root(f, first);
+        if (op->op == XR_XIR_RELEASE || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_PLACE_TAKE)
+            drain_set(body, into, false);
+        else if (count > 1 && xr_xir_place_kind(f, into) == XR_XIR_PLACE_LOCAL) {
+            if (drain_inputs(body, op, 1, count)) drain_set(body, into, true);
+            else if (first == into && xr_xir_op_stores_contents(op->op)) drain_set(body, into, false);
+        }
+        if (xr_xir_op_starts_binding(op->op)) drain_set(body, op->args[op->op == XR_XIR_PLACE_INIT], false);
+    }
+    drain_set(body, value, result);
+}
+
+/* What the draining call takes over is the concern of its callee. */
+static uint32_t drain_remaining(const DrainBody *body, const XrXirInstruction *op) {
+    const XrXirFunction *f = body->function;
+    for (uint32_t n = 0; n < f->instruction_count; ++n) {
+        const uint32_t value = f->parameter_count + n;
+        if (!drain_has(body, value) || drain_pending(f->instructions[n].op)) continue;
+        bool taken = false;
+        for (uint32_t a = 0; drain_calls(op->op) && a < op->args[1]; ++a)
+            if (drain_operand(f, op, a) == value && xr_xir_call_consumes(body->module, f, op, a)) taken = true;
+        if (!taken) return value;
+    }
+    return UINT32_MAX;
+}
+
+/* Each block starts with the union of its predecessors' open senders. */
+static uint32_t drain_flow(DrainBody *body, uint32_t instruction, uint64_t *inputs) {
+    const XrXirFunction *f = body->function;
+    uint8_t *reached = body->reached;
+    memset(reached, 0, f->block_count);
+    reached[0] = 1;
     for (bool changed = true; changed && drain_poll(body);) {
         changed = false;
-        for (uint32_t b = 0; b < function->block_count; ++b) {
-            const XrXirBlock *block = &function->blocks[b];
-            uint8_t states = known[b];
-            if (!states) continue;
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            if (reached[b] != 1) continue;
+            reached[b] = 2;
+            const XrXirBlock *block = &f->blocks[b];
+            memcpy(body->holds, inputs + b * body->words, body->words * sizeof(*inputs));
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
-                if (i == instruction) open = (states & (1u << DRAIN_HELD)) != 0;
-                states = drain_after(body, holder, i, states);
+                if (i == instruction) {
+                    const uint32_t holder = drain_remaining(body, &f->instructions[i]);
+                    if (holder != UINT32_MAX) return holder;
+                }
+                drain_transfer(body, i);
             }
             uint32_t targets[3];
-            for (uint32_t n = xr_xir_block_successors(function, b, targets); n-- > 0;) {
-                if (!(states & ~known[targets[n]])) continue;
-                known[targets[n]] |= states;
-                changed = true;
+            for (uint32_t n = xr_xir_block_successors(f, b, targets); n-- > 0;) {
+                const uint32_t target = targets[n];
+                uint64_t *row = inputs + target * body->words;
+                bool update = !reached[target];
+                for (size_t w = 0; w < body->words; ++w) {
+                    if (body->holds[w] & ~row[w]) update = true;
+                    row[w] |= body->holds[w];
+                }
+                if (update) {
+                    reached[target] = 1;
+                    changed = true;
+                }
             }
         }
     }
-    return open;
+    return UINT32_MAX;
 }
 
 /* The receiver ARGUMENT of a loop or a call at INSTRUCTION that only ends with the channel. */
@@ -374,7 +509,7 @@ static void drain_mark(DrainBody *body, XirDrains *drains, uint32_t f, uint32_t 
     const XrXirInstruction *op = &function->instructions[i];
     for (uint32_t a = 0; a < drain_arguments(op); ++a) {
         const uint32_t receiver = drain_receiver(drains, function, op, a);
-        const uint32_t origin = receiver == UINT32_MAX ? UINT32_MAX : drain_origin(function, receiver);
+        const uint32_t origin = receiver == UINT32_MAX ? UINT32_MAX : drain_origin(function, receiver, DRAIN_RECEIVER, NULL);
         if (origin >= function->parameter_count) continue;
         uint8_t *mark = &drains->parameters[drains->first[f] + origin];
         if (*mark) continue;
@@ -393,7 +528,7 @@ XR_FUNC XrXirStatus xir_compile_drains_find(const XrXirCompileContext *context, 
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
-            if (op->op != XR_XIR_CHANNEL_RECV || drain_origin(function, op->args[0]) >= function->parameter_count) continue;
+            if (op->op != XR_XIR_CHANNEL_RECV || drain_origin(function, op->args[0], DRAIN_RECEIVER, NULL) >= function->parameter_count) continue;
             status = drain_open(context, &storage, &body, function);
             if (status != XR_XIR_OK || !drain_receives_all(&body, i)) continue;
             if (!output->first) status = drains_open(context, module, output);
@@ -420,16 +555,23 @@ XR_FUNC XrXirStatus xir_compile_drains_find(const XrXirCompileContext *context, 
 /* The value that still has a sender of the channel where INSTRUCTION starts, or UINT32_MAX. */
 static uint32_t drain_holder(DrainBody *body, uint32_t instruction) {
     const XrXirFunction *function = body->function;
-    const XrXirInstruction *op = &function->instructions[instruction];
-    drain_holders(body);
-    for (uint32_t i = 0; i < function->instruction_count && body->status == XR_XIR_OK; ++i) {
-        const uint32_t value = function->parameter_count + i;
-        if (!body->holds[value] || !drain_holds_open(body, value, instruction)) continue;
-        /* What the call itself takes over is the concern of its function. */
-        if (op->op != XR_XIR_CHANNEL_RECV && !drain_kept(body, value, instruction, true)) continue;
-        return value;
+    const XrXirTypes *types = body->module->types;
+    body->sender = xr_xir_tuple_signature(types, xr_xir_operand_type(function, body->channel))->parameters[0].type;
+    const uint64_t values = (uint64_t)function->parameter_count + function->instruction_count;
+    body->words = (size_t)((values + 63) / 64);
+    const uint64_t cells = ((uint64_t)function->block_count + 1) * body->words;
+    const uint64_t types_count = (uint64_t)types->count + 1;
+    const uint64_t bytes = cells * sizeof(*body->holds) + types_count * sizeof(*body->next);
+    if (bytes > SIZE_MAX || bytes > body->context->limits.frame_bytes) {
+        body->status = XR_XIR_BUDGET;
+        return UINT32_MAX;
     }
-    return UINT32_MAX;
+    body->holds = xir_compile_calloc(body->context, (size_t)cells, sizeof(*body->holds), &body->status);
+    body->next = xir_compile_calloc(body->context, (size_t)types_count, sizeof(*body->next), &body->status);
+    const uint32_t holder = body->status == XR_XIR_OK ? drain_flow(body, instruction, body->holds + body->words) : UINT32_MAX;
+    xr_compile_resources_free(body->next);
+    xr_compile_resources_free(body->holds);
+    return holder;
 }
 
 XR_FUNC XrXirStatus xir_compile_drains_check(const XrXirCompileContext *context, const XrXirModule *module,
@@ -445,7 +587,7 @@ XR_FUNC XrXirStatus xir_compile_drains_check(const XrXirCompileContext *context,
             if (!drain_site(&drains, op)) continue;
             for (uint32_t a = 0; status == XR_XIR_OK && a < drain_arguments(op); ++a) {
                 const uint32_t receiver = drain_receiver(&drains, function, op, a);
-                const uint32_t origin = receiver == UINT32_MAX ? UINT32_MAX : drain_origin(function, receiver);
+                const uint32_t origin = receiver == UINT32_MAX ? UINT32_MAX : drain_origin(function, receiver, DRAIN_RECEIVER, NULL);
                 if (origin == UINT32_MAX || origin < function->parameter_count) continue;
                 status = drain_open(context, &storage, &body, function);
                 if (status != XR_XIR_OK || (op->op == XR_XIR_CHANNEL_RECV && !drain_receives_all(&body, i))) continue;

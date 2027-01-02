@@ -1,0 +1,14 @@
+fn other(a: move Sender<i64>, b: move Sender<i64>) -> Sender<i64> {
+    _ = a.send(1)
+    return b
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (second, spareReceiver) = Channel<i64>(1)
+    const spare = tx
+    const out = other(move tx, move second)
+    out.close()
+    for (x in rx) { print(x) }
+    print(spare.isClosed(), spareReceiver.isClosed())
+}
+run()

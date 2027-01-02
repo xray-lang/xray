@@ -1,0 +1,21 @@
+fn forward(tx: move Sender<i64>) -> Sender<i64> { return tx }
+fn returnedAlias() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = forward(move tx)
+    const spare = out
+    _ = out.send(1)
+    spare.close()
+    for (x in rx) { print(x) }
+    print(out.isClosed())
+}
+fn priorAlias() {
+    const (tx, rx) = Channel<i64>(1)
+    const spare = tx
+    const out = forward(move tx)
+    _ = out.send(2)
+    spare.close()
+    for (x in rx) { print(x) }
+    print(out.isClosed())
+}
+returnedAlias()
+priorAlias()

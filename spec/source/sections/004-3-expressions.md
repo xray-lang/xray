@@ -22,7 +22,9 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 **E2（函数调用）**：`callee(a1, …, an)` 依次求值被调表达式 `callee`（成员调用时为 receiver）→ `a1` → … → `an`，随后进入调用。缺省参数在调用点按声明顺序求值，且排在全部显式实参之后。
 
-数字、字符串、函数值和 class 引用在轮到它们时取出。容器，以及含容器的 struct、enum、tuple，传给只读形参时不复制，从原位置借用：借用从求值该实参（或只读 receiver）起，到调用返回为止。这期间后面的实参、被调函数和它会运行的代码都不得改动该位置（`E0382`）。需要改动之前的值，就先存进 `const`。`ref` 实参的位置在轮到它时求出，借用在全部实参求值完成之后、进入被调函数之前建立（§2.14.4）。
+数字、字符串、函数值和 class 引用在轮到它们时取出。只读形参从原位置借用容器、独占值和含有它们的值。类型参数也按借用处理，除非约束保证可以直接取出，例如 `Integer`、`AtomicValue` 和 `Class`。`Copyable` 仍允许容器。
+
+借用从求值实参或只读 receiver 起，持续到调用返回。期间后面的实参、被调函数及其运行的代码都不得改动该位置（`E0382`）。把收到的 `ref` 再传给另一个 `ref` 形参也算借出原位置供改写。先用完独占值再交出或改写。可复制的值若需保留旧内容，可以预先把副本存入 `const`。`ref` 实参的位置在轮到它时求出，借用在全部实参求值完成之后、进入被调函数之前建立（§2.14.4）。
 
 其他只读容器的运算同样借用它们：比较的两个操作数，下标和 `copy` 切片的来源，展开 `...` 的来源，都借用到该运算得出结果为止。存进变量、字段或新容器的值自成一份，之后的改动不影响它。
 
@@ -591,6 +593,8 @@ var moved = Point{...p, x: 10}
 
 `T{...src, field: value}` 中来源必须是 struct。来源的每个字段须为 T 中同名、同类型的字段；class、Map、tuple 或含额外字段的来源被拒绝。T 的每个字段来自显式字段或唯一一个提供它的来源；显式字段优先于全部来源，与书写先后无关。两个来源提供同一字段且没有显式字段覆盖时报错；没有显式值或来源的字段按 §5.4 的既有声明默认值与可空字段缺省规则处理，仍未得到值的必需字段报错。所有来源与显式表达式仍按书写顺序各求值一次。
 
+展开不可复制的结构体时，必须把值交给新结构体。即使所有字段都是整数，`Token{...a}` 也不能再造一份 `move struct Token`（`E0397`）。拥有 `a` 时写 `Token{...move a}`，之后不能再使用 `a`。
+
 这只是目标类型写明的逐字段构造，不产生结构化身份、宽度子类型、隐式 interface 实现或 struct 解构，也不改变 struct 已有的字段缺省规则。
 
 #### 类型不一致的诊断
@@ -991,7 +995,9 @@ This is a requirement rather than a conservative preference. Differential testin
 
 **E2 (calls)**: `callee(a1, …, an)` evaluates the callee expression (the receiver for a method call) → `a1` → … → `an`, and then enters the call. Default arguments are evaluated at the call site in declaration order, after all explicit arguments.
 
-Numbers, strings, function values and class references are taken when their turn comes. A container, and a struct, enum or tuple that has one, is not copied for a parameter that only reads: the call borrows it where it is, from the evaluation of that argument (or of a receiver that is only read) until the call returns. Meanwhile neither the later arguments nor the callee nor any code that it runs may change that place (`E0382`). To keep the value from before a change, store it in a `const` first. The place of a `ref` argument is found when its turn comes, and its borrow starts after every argument has been evaluated and before the callee is entered (§2.14.4).
+Numbers, strings, function values and class references are taken when their turn comes. A read-only parameter borrows containers, unique values and values containing either in place. A type parameter is borrowed too unless a constraint such as `Integer`, `AtomicValue` or `Class` guarantees a direct read. `Copyable` still admits containers.
+
+The borrow lasts from evaluation of the argument or read-only receiver until the call returns. No later argument, callee or code it runs may change that place in the meantime (`E0382`). Passing a `ref` parameter on to another `ref` parameter lends the original place for writing. Finish reading a unique value before giving it away or changing it. For a copyable value, a `const` can hold a copy made before the change. The place of a `ref` argument is found when its turn comes, and its borrow starts after every argument has been evaluated and before the callee is entered (§2.14.4).
 
 Other operations that only read containers borrow them in the same way until their result is there: the operands of a comparison, the source of an index or of a `copy` range, and the source of a spread `...`. A value stored in a variable, a field or a new container is a value of its own, which later changes do not affect.
 
@@ -1559,6 +1565,8 @@ var moved = Point{...p, x: 10}
 #### Struct Spread
 
 In `T{...src, field: value}`, every source must be a struct whose fields all occur in T with identical names and types. Reject classes, Maps, tuples, and sources with extra fields. Each target field comes from an explicit field or one unique source. Explicit fields override all sources regardless of position. Multiple sources for a field without an explicit override are errors. A field with neither an explicit value nor a source follows the existing declaration-default and nullable-field omission rules in §5.4; a required field still lacking a value is an error. Evaluate every source and explicit expression once in written order.
+
+Spreading a noncopyable struct transfers ownership to the new struct. Even if every field is an integer, `Token{...a}` cannot duplicate a `move struct Token` (`E0397`). An owner can write `Token{...move a}` and can no longer use `a` afterwards.
 
 This is field-by-field construction of a named target, not structural identity, width subtyping, implicit interface implementation, or struct destructuring. Existing struct field-omission rules remain unchanged.
 

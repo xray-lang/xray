@@ -1,0 +1,9 @@
+move struct Token { id: i64 }
+fn pass<T>(x: move T) -> T { return x }
+fn forward<T>(x: move T) -> T { return pass(pass(move x)) }
+fn take(x: move Token) -> i64 { return x.id }
+fn one() {
+    const t = Token{id: 3}
+    print(take(forward(move t)))
+}
+one()

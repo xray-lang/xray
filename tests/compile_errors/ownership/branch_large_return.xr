@@ -1,0 +1,5 @@
+struct Big { a: [i64; 17] }
+fn leak(n: i64, big: Big, flag: bool) -> i64 | Big {
+    return flag ? n : big
+}
+print(leak(1, Big{a: [7; 17]}, false) is i64)

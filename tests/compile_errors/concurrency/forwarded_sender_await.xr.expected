@@ -1,0 +1,2 @@
+--> 5:5 E0340
+this loop only ends when the channel is closed, and `out` still keeps it open here; give the last sender away with `move`, or close it first

@@ -1,0 +1,7 @@
+struct Big { a: [i64; 17] }
+struct Item { value: i64 | Big }
+fn store(n: i64, big: Big, flag: bool) {
+    const item = Item{value: flag ? n : big}
+    print(item.value is i64)
+}
+store(1, Big{a: [7; 17]}, false)

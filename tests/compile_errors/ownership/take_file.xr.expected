@@ -1,0 +1,2 @@
+--> 7:70 E0382
+this may change the variable `x` while its value is still being read here; finish reading it before giving it away or changing it

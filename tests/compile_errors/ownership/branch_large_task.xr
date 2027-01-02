@@ -1,0 +1,11 @@
+struct Big {
+    a: i64; b: i64; c: i64; d: i64; e: i64; f: i64; g: i64; h: i64; i: i64
+    j: i64; k: i64; l: i64; m: i64; n: i64; o: i64; p: i64; q: i64
+}
+fn work(value: i64 | Big) -> bool { return value is i64 }
+fn start(n: i64, big: Big, flag: bool) {
+    const job = go work(flag ? n : big)
+    print(await job)
+}
+start(1, Big{a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9,
+    j: 10, k: 11, l: 12, m: 13, n: 14, o: 15, p: 16, q: 17}, false)

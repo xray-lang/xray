@@ -1,0 +1,2 @@
+--> 3:23 E0330
+`big` takes 136 bytes as a `Big`, and no more than 128 are copied without a word; write `copy big` or `Big{...big}` for a second one, or take the parameter over with `move`

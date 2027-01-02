@@ -1,0 +1,10 @@
+fn visit(slot: ref Sender<i64>) { _ = slot.isClosed() }
+fn run(b: bool) {
+    const (tx, rx) = Channel<i64>(1)
+    var alias = tx
+    if (b) { visit(ref alias); tx.close() } else { alias.close() }
+    for (x in rx) { print(x) }
+    print(tx.isClosed(), alias.isClosed())
+}
+run(true)
+run(false)

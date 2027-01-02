@@ -1,0 +1,8 @@
+{
+  "different_fields": {"exit": 0, "stdout": "2\n", "stderr": ""},
+  "exclusive_paths": {"exit": 0, "stdout": "2\n3\n", "stderr": ""},
+  "field_after_choice": {"exit": 0, "stdout": "2\n", "stderr": ""},
+  "independent_arrays": {"exit": 0, "stdout": "2\n3\n4\n5\n", "stderr": ""},
+  "independent_generic": {"exit": 0, "stdout": "2 3\n", "stderr": ""},
+  "temporary": {"exit": 0, "stdout": "8\n6\n", "stderr": ""}
+}

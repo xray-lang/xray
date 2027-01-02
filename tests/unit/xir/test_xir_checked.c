@@ -1592,7 +1592,7 @@ int main(void) {
     nominal_callable_components();
     consumer_context=consumer_context_default();
     uninitialized_packet();
-    for (unsigned invalid = 1; invalid <= 11; ++invalid) CHECK(!struct_set_checked(suite_context, invalid));
+    for (unsigned invalid = 1; invalid <= 12; ++invalid) CHECK(!struct_set_checked(suite_context, invalid));
     for (unsigned invalid = 1; invalid <= 11; ++invalid) CHECK(!struct_ops_checked(suite_context, invalid));
     consumer_context=consumer_context_default();
     nominal_member_authority();

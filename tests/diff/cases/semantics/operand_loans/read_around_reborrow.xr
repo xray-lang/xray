@@ -1,0 +1,10 @@
+fn set(x: ref Array<i64>) -> i64 { x = [9, 7, 6]; return 0 }
+fn both(a: Array<i64>, n: i64) -> i64 { return len(a) + n }
+fn test(x: ref Array<i64>, y: ref Array<i64>) {
+    print(both(x, set(ref y)), x[set(ref y)], x.indexOf(set(ref y)))
+    const i = set(ref x)
+    print(both(x, i), x[i], x.indexOf(i))
+}
+var a = [0, 2]
+var b = [3]
+test(ref a, ref b)

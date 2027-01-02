@@ -1,11 +1,11 @@
 class Box<T> {
- value:T
+ const value:T
  init(value:move T){this.value=move value}
  toString()->string where T:Stringable{return "Box("+this.value.toString()+")"}
 }
 class Pair<A,B> {
- first:A
- second:B
+ const first:A
+ const second:B
  init(a:move A,b:move B){this.first=move a;this.second=move b}
  toString()->string where A:Stringable,B:Stringable{return "("+this.first.toString()+", "+this.second.toString()+")"}
 }

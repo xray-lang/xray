@@ -1,0 +1,7 @@
+class Box<T> {
+    const value: T
+    init(v: move T) { this.value = move v }
+    map<U>(f: fn(T) -> U) -> U { return f(this.value) }
+}
+const b = Box<Array<i64>>([1, 2])
+print(b.map((v) => len(v)))

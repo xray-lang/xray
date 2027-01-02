@@ -1,0 +1,4 @@
+struct Phantom<T> { score: i64 }
+fn f<T: Copyable>(x: Phantom<T>) -> Phantom<T> { return x }
+const p = Phantom<Array<i64>>{score: 4}
+print(f(p).score + p.score)

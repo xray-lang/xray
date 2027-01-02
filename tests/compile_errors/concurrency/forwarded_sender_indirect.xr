@@ -1,0 +1,8 @@
+fn forward(tx: move Sender<i64>) -> Sender<i64> { return tx }
+fn run<T>(relay: fn(move Sender<i64>) -> T) {
+    const (tx, rx) = Channel<i64>(1)
+    const out = relay(move tx)
+    for (x in rx) { print(x) }
+    _ = out
+}
+run<Sender<i64>>(forward)

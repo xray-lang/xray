@@ -1,0 +1,13 @@
+move struct Token { id: i64 }
+class Box { x: Token = Token{id: 2} }
+fn both(a: Token, n: i64) -> i64 { return a.id + n }
+fn replace(x: ref Token) -> i64 { x = Token{id: 9}; return 0 }
+fn test() {
+    const box = Box()
+    const y = Token{id: 3}
+    for (var i = 0; i < 2; i++) {
+        print(both(match (i == 0) {true => box.x, false => { replace(ref box.x); y }}, 0))
+        replace(ref box.x)
+    }
+}
+test()

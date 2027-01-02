@@ -1,0 +1,4 @@
+fn leak(maybe: move (i64 | Array<i64>)?, n: i64, xs: Array<i64>, flag: bool) -> i64 | Array<i64> {
+    return maybe ?? (flag ? n : xs)
+}
+print(leak(null, 1, [2], false) is i64)

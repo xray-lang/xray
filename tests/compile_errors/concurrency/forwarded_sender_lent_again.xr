@@ -1,0 +1,16 @@
+fn forward(tx: move Sender<i64>) -> Sender<i64> { return tx }
+fn replace(place: ref Sender<i64>, next: Sender<i64>) { place = next }
+fn release(tx: move Sender<i64>) { _ = tx.send(3) }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    const out = forward(move tx)
+    var alias = out
+    replace(ref alias, other)
+    alias.close()
+    replace(ref alias, out)
+    release(move out)
+    for (x in rx) { print(x) }
+    print(alias.isClosed(), listen.isClosed())
+}
+run()

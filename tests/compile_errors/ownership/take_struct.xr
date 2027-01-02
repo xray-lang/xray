@@ -1,0 +1,5 @@
+move struct Tok { id: i64 }
+fn take(a: Tok, b: move Tok) -> i64 { return a.id + b.id }
+fn t() { var r = Tok{ id: 2 }
+print(take(r, move r)) }
+t()

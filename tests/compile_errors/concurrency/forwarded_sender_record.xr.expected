@@ -1,0 +1,2 @@
+--> 9:5 E0340
+this call only returns when the channel is closed, and `box` still keeps it open here; give the last sender away with `move`, or close it first

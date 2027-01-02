@@ -1,0 +1,9 @@
+move struct Token { id: i64 }
+fn both(a: Token, b: move Token) -> i64 { return a.id + b.id }
+fn test(flag: bool) {
+    var x = Token{id: 2}
+    var y = Token{id: 4}
+    print(both(flag ? Token{id: 6} : move y, move x))
+}
+test(true)
+test(false)

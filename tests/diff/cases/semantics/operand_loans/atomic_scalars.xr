@@ -1,0 +1,13 @@
+fn observe<T: AtomicValue>(a: T, b: ref T, next: T) -> T {
+    b = next
+    return a
+}
+fn number<T: AtomicNumber>(x: ref T, next: T) -> T { return observe(x, ref x, next) }
+fn flag<T: AtomicBoolean>(x: ref T, next: T) -> T { return observe(x, ref x, next) }
+fn both<T: AtomicValue>(x: ref T, next: T) -> T { return observe(x, ref x, next) }
+var i = 4
+var f = 0.5
+var b = true
+print(both(ref i, 7), i)
+print(number(ref f, 1.5), f)
+print(flag(ref b, false), b)

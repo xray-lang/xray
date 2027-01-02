@@ -1,0 +1,10 @@
+fn replace(place: ref Sender<i64>, next: move Sender<i64>) { place = move next }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    var out = other
+    replace(ref out, move tx)
+    for (x in rx) { print(x) }
+    print(out.isClosed(), listen.isClosed())
+}
+run()

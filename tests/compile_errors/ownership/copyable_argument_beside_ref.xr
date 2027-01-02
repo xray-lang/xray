@@ -1,0 +1,8 @@
+// Copyable includes arrays. It does not make an implicit copy of a read argument.
+fn both<T: Copyable>(a: T, b: ref T, f: fn(ref T)) { f(ref b) }
+fn call<T: Copyable>(x: ref T, f: fn(ref T)) {
+    both(x, ref x, f)
+}
+var xs = [1, 2]
+call(ref xs, (v: ref Array<i64>) => { v.push(3) })
+print(xs)

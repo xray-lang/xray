@@ -17,4 +17,4 @@ this may change the variable `data` while its value is still being read here; ke
 the call of the closure at line 29 changes the variable `data` while its value is still being read here; keep the value in a `const` first
 
 --> 39:5 E0382
-this may change the variable `slot` while its value is still being read here; keep the value in a `const` first
+this may change the variable `slot` while its value is still being read here; finish reading it before giving it away or changing it

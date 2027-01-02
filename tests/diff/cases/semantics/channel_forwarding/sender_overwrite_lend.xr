@@ -1,0 +1,11 @@
+fn inspect(place: ref Sender<i64>) -> bool { return place.isClosed() }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    var alias = move tx
+    alias = move other
+    print(inspect(ref alias))
+    for (x in rx) { print(x) }
+    print(alias.isClosed(), listen.isClosed())
+}
+run()

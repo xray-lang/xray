@@ -1,0 +1,8 @@
+fn name(n: i64, xs: Array<i64>, flag: bool) {
+    const value: i64 | Array<i64> = match (flag) {
+        true => n,
+        false => { xs }
+    }
+    print(value is i64)
+}
+name(1, [2], false)

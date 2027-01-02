@@ -1,0 +1,12 @@
+import io
+import path
+fn use2<T>(a: T, b: move T, close: fn(move T), read: fn(T) -> i64) -> i64 {
+    close(move b)
+    return read(a)
+}
+fn mid<T>(x: move T, close: fn(move T), read: fn(T) -> i64) -> i64 { return use2(x, move x, close, read) }
+fn t() {
+    const f = try! io.File.open(path.Path("README.md"))
+    print(mid(move f, (g: move io.File) => { try! io.File.close(move g) }, (g: io.File) => len(try! g.read(4))))
+}
+t()

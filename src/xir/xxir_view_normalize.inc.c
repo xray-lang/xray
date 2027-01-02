@@ -155,7 +155,8 @@ XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context
                 if (!view_relocate_value(r,op->args+p)) return XR_XIR_BAD_STRUCTURE;
             }
         }
-        if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
+        if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT ||
+            (op->op==XR_XIR_PLACE_LOAN && op->immediate)) {
             if (op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             uint32_t value=(uint32_t)op->immediate;if (!view_relocate_value(r,&value)) return XR_XIR_BAD_STRUCTURE;
             op->immediate=value;

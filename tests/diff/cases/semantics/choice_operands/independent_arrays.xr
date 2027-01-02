@@ -1,0 +1,10 @@
+fn size(a: Array<i64>, ignored: i64) -> i64 { return len(a) }
+fn grow(x: ref Array<i64>) -> i64 { x.push(3); return 0 }
+fn test(flag: bool, x: ref Array<i64>, y: Array<i64>?) {
+    print(size(flag ? [1] : x, grow(ref x)))
+    print(size(match (flag) { true => [1], false => x }, grow(ref x)))
+    print(size(y ?? x, grow(ref x)))
+}
+var values = [1, 2]
+test(false, ref values, null)
+print(len(values))

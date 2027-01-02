@@ -38,6 +38,7 @@
 #include "xxir_view_access_internal.h"
 #include "xxir_view_prepare_internal.h"
 #include "xxir_operand_roles.h"
+#include "../types/xty_move_only.h"
 #include "xxir_owner_type.h"
 #include "xxir_initialization.h"
 #include "xxir_slot_access_internal.h"
@@ -499,6 +500,10 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (!xr_xir_float_constant_payload_valid(op->type, op->immediate)) return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_OUTPUT) {
         if (op->immediate != 1 && op->immediate != 2) return XR_XIR_BAD_STRUCTURE;
+    } else if (op->op == XR_XIR_PLACE_LOAN && op->immediate) {
+        if (op->immediate < 0 || op->immediate > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+        const int64_t read = op->immediate - (int64_t) function->parameter_count;
+        if (read <= op - function->instructions || read >= function->instruction_count) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_RANGE_BORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
@@ -1325,6 +1330,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (status != XR_XIR_OK) return status;
     }
     if(op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN) {
+        if (xr_xir_type_move_only(context->module->types, op->type) != XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         XrXirType actual=xr_xir_operand_type(function,op->args[0]);
         if(actual!=op->type && xr_xir_class_is_subtype(context->module->types,actual,op->type))expected=actual;
     }

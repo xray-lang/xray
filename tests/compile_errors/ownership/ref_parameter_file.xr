@@ -1,0 +1,14 @@
+import io
+import path
+fn set<T>(x: ref T, f: fn(ref T)) -> i64 { f(ref x)
+  return 0 }
+fn both<T>(a: T, n: i64, r: fn(T) -> i64) -> i64 { return r(a) + n }
+fn mid<T>(x: ref T, f: fn(ref T), r: fn(T) -> i64) -> i64 { return both(x, set(ref x, f), r) }
+fn t() {
+    var f = try! io.File.open(path.Path("README.md"))
+    print(mid(ref f, (v: ref io.File) => {
+        const old = exchange(ref v, try! io.File.open(path.Path("README.md")))
+        try! io.File.close(move old)
+    }, (v: io.File) => len(try! v.read(4))))
+}
+t()

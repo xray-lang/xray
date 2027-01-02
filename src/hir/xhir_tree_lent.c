@@ -58,46 +58,54 @@ static bool is_object(const XrHirTreeView *view, XrHirId node) {
     return kind == XR_HIR_DEF_CLASS || kind == XR_HIR_DEF_INTERFACE;
 }
 
-/* Which values are looked for: those that somebody else owns, those that are
- * still in place when the function has returned, or all that stay where they
- * are after they are read. */
-typedef enum HirReach { HIR_REACH_LENT, HIR_REACH_LEFT, HIR_REACH_PLACED } HirReach;
-static bool reaches(const XrHirTreeView *view, XrHirId expression, HirReach reach, XrHirLent *output);
+typedef struct HirPlaces {
+    const XrHirTreeView *view;
+    XrHirPlaceFn check;
+    void *context;
+    bool returning;
+} HirPlaces;
 
-/* A part of `whole` is borrowed when that is, and always when it is a view. An
- * object is there for longer than the expression that finds it. */
-static bool reaches_part(const XrHirTreeView *view, XrHirId whole, HirReach reach, XrHirLent *output) {
-    const bool object = is_object(view, whole);
-    bool found = is_view(type_of(view, whole)) || (object && reach != HIR_REACH_LENT);
-    if (found)
-        output->root = whole;
-    else
-        found = !object && reaches(view, whole, reach, output);
-    output->parts = false;
-    return found;
+static bool visit_places(const HirPlaces *walk, XrHirId expression, XrHirId value, bool part);
+
+/* A caller asking only whether a place exists can stop at the first one. */
+static bool first_place(void *context, XrHirLent place) {
+    if (context)
+        *(XrHirLent *)context = place;
+    return false;
 }
 
-static bool reaches_name(const XrHirTreeView *view, XrHirId node, HirReach reach, XrHirLent *output) {
+static bool first_lent(void *context, XrHirLent place) {
+    return !place.borrowed || first_place(context, place);
+}
+
+/* A part is borrowed when its whole is, and always when read through a view.
+ * An object keeps its fields whoever owns the reference to it. */
+static bool visit_part(const HirPlaces *walk, XrHirId whole, XrHirId value) {
+    const bool view = is_view(type_of(walk->view, whole));
+    if (view || is_object(walk->view, whole))
+        return walk->check(walk->context, (XrHirLent){.value = value, .root = whole, .borrowed = view});
+    return visit_places(walk, whole, value, true);
+}
+
+static bool visit_name(const HirPlaces *walk, XrHirId node, XrHirId value, bool part) {
+    const XrHirTreeView *view = walk->view;
     XrHirDefId definition = node_at(view, node)->data;
     while (definition && view->definitions[definition - 1].target)
         definition = view->definitions[definition - 1].target;
     if (!definition)
-        return false;
+        return true;
     const XrHirDefinition *name = &view->definitions[definition - 1];
     const bool binding = name->kind == XR_HIR_DEF_BINDING;
-    output->parts = binding && name->flags & XR_HIR_DEF_REST;
-    output->root = node;
-    const bool parameter = name->kind == XR_HIR_DEF_PARAMETER || name->kind == XR_HIR_DEF_RECEIVER;
-    if (reach == HIR_REACH_PLACED)
-        return binding || parameter;
-    if (binding ? name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT) : parameter && name->mode != XR_PARAM_MOVE)
+    if (!binding && name->kind != XR_HIR_DEF_PARAMETER && name->kind != XR_HIR_DEF_RECEIVER)
         return true;
-    if (reach == HIR_REACH_LENT || !(binding || parameter))
-        return false;
-    /* A closure can still use its variables. A name for a part goes with the
-     * value that it is a part of. */
-    return name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL) ||
-        (name->whole && reaches(view, name->whole, reach, output));
+    const bool borrowed = binding ? (name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT)) != 0 : name->mode != XR_PARAM_MOVE;
+    /* An uncaptured local can leave with the result, except for a name that
+     * stands for part of a value that stays behind. */
+    if (walk->returning && !borrowed && !(name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL)) &&
+        (!name->whole || xr_hir_tree_check_places(view, name->whole, true, first_place, NULL)))
+        return true;
+    const bool parts = !part && binding && (name->flags & XR_HIR_DEF_REST);
+    return walk->check(walk->context, (XrHirLent){.value = value, .root = node, .parts = parts, .borrowed = borrowed});
 }
 
 /* The only call that shows a value where it is, and does not give one away. */
@@ -115,77 +123,74 @@ static bool is_stored(const XrHirTreeView *view, const XrHirNode *field) {
 }
 
 /* The value of an expression or of a block that ends with one. */
-static bool reaches_result(const XrHirTreeView *view, XrHirId body, HirReach reach, XrHirLent *output) {
+static XrHirId result_of(const XrHirTreeView *view, XrHirId body) {
     const XrHirNode *row = node_at(view, body);
     if (row->kind != XR_HIR_NODE_BLOCK)
-        return reaches(view, body, reach, output);
+        return body;
     const XrHirId last = row->count ? child_of(view, body, row->count - 1) : 0;
-    return node_at(view, last)->kind == XR_HIR_NODE_EVALUATE && reaches(view, child_of(view, last, 0), reach, output);
+    return node_at(view, last)->kind == XR_HIR_NODE_EVALUATE ? child_of(view, last, 0) : 0;
 }
 
-static bool reaches(const XrHirTreeView *view, XrHirId expression, HirReach reach, XrHirLent *output) {
-    output->parts = false;
+/* A choice can join values of different types. Follow each arm to its own
+ * read, but keep an outer projection: (a ? b : c).x reads a field either way. */
+static bool visit_places(const HirPlaces *walk, XrHirId expression, XrHirId value, bool part) {
+    const XrHirTreeView *view = walk->view;
     const XrHirNode *row = node_at(view, expression);
     const XrHirId first = child_of(view, expression, 0);
+    const XrHirId read = value ? value : expression;
     XrHirId whole = 0;
-    bool found = false;
     switch ((XrHirNodeKind)row->kind) {
     case XR_HIR_NODE_CONVERT: case XR_HIR_NODE_CAST: case XR_HIR_NODE_TRY:
-        return reaches(view, first, reach, output);
+        return visit_places(walk, first, value, part);
     case XR_HIR_NODE_UNSAFE:
-        return reaches_result(view, first, reach, output);
+        return visit_places(walk, result_of(view, first), value, part);
     case XR_HIR_NODE_CONDITIONAL:
-        return reaches(view, child_of(view, expression, 1), reach, output) ||
-            reaches(view, child_of(view, expression, 2), reach, output);
+        return visit_places(walk, child_of(view, expression, 1), value, part) &&
+            visit_places(walk, child_of(view, expression, 2), value, part);
     case XR_HIR_NODE_OPTIONAL_ELSE:
-        return reaches(view, first, reach, output) ||
-            reaches(view, child_of(view, expression, 1), reach, output);
+        return visit_places(walk, first, value, part) &&
+            visit_places(walk, child_of(view, expression, 1), value, part);
     case XR_HIR_NODE_MATCH:
-        for (uint32_t i = 1; !found && i < row->count; ++i)
-            found = reaches_result(view, child_of(view, child_of(view, expression, i), 2), reach, output);
-        return found;
+        for (uint32_t i = 1; i < row->count; ++i) {
+            const XrHirId body = child_of(view, child_of(view, expression, i), 2);
+            if (!visit_places(walk, result_of(view, body), value, part))
+                return false;
+        }
+        return true;
     case XR_HIR_NODE_HELD:
-        return node_at(view, row->data)->kind == XR_HIR_NODE_DESTRUCTURE &&
-            reaches(view, child_of(view, row->data, 0), reach, output);
+        return node_at(view, row->data)->kind != XR_HIR_NODE_DESTRUCTURE ||
+            visit_places(walk, child_of(view, row->data, 0), value, part);
     case XR_HIR_NODE_REFERENCE: case XR_HIR_NODE_THIS:
-        found = reaches_name(view, expression, reach, output);
-        break;
+        return visit_name(walk, expression, read, part);
     case XR_HIR_NODE_OPTIONAL_SCOPE: case XR_HIR_NODE_OPTIONAL_BIND: case XR_HIR_NODE_OPTIONAL_FORCE:
-        found = reaches(view, first, reach, output);
-        break;
+        return visit_places(walk, first, read, part);
     case XR_HIR_NODE_PROJECT:
-        found = reaches_part(view, first, reach, output);
-        break;
+        return visit_part(walk, first, read);
     case XR_HIR_NODE_FIELD:
-        found = is_stored(view, row) && reaches_part(view, first, reach, output);
-        break;
+        return !is_stored(view, row) || visit_part(walk, first, read);
     case XR_HIR_NODE_INDEX:
-        found = has_elements(view, first) && reaches_part(view, first, reach, output);
-        break;
+        return !has_elements(view, first) || visit_part(walk, first, read);
     case XR_HIR_NODE_CALL:
-        found = finds_element(view, expression, &whole) && reaches_part(view, whole, reach, output);
-        break;
+        return !finds_element(view, expression, &whole) || visit_part(walk, whole, read);
     default:
-        return false;
+        return true;
     }
-    output->value = expression;
-    return found;
+}
+
+XR_FUNC bool xr_hir_tree_check_places(const XrHirTreeView *view, XrHirId expression, bool returning,
+    XrHirPlaceFn check, void *context) {
+    const HirPlaces walk = {view, check, context, returning};
+    return visit_places(&walk, expression, 0, false);
 }
 
 XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {
-    return reaches(view, expression, HIR_REACH_LENT, output);
-}
-
-XR_FUNC bool xr_hir_tree_left(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {
-    return reaches(view, expression, HIR_REACH_LEFT, output);
+    return !xr_hir_tree_check_places(view, expression, false, first_lent, output);
 }
 
 XR_FUNC bool xr_hir_tree_placed(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {
-    return reaches(view, expression, HIR_REACH_PLACED, output);
+    return !xr_hir_tree_check_places(view, expression, false, first_place, output);
 }
 
-/* A name is declared after everything that its value is a part of, so one pass
- * in that order is enough. */
 /* A name that a `move` gives away. Another name for the same value then needs a
  * copy of it. */
 static void mark_moved(const XrHirTreeView *view, XrHirDefinition *names, XrHirId node) {
@@ -210,10 +215,11 @@ XR_FUNC void xr_hir_tree_mark_lent(XrHirTree *tree) {
     for (XrHirId node = 1; node <= view->node_count; ++node)
         if (node_at(view, node)->kind == XR_HIR_NODE_MOVE)
             mark_moved(view, names, node);
+    /* A name is declared after everything its value is a part of. */
+    const HirPlaces walk = {view, first_lent, NULL, false};
     for (uint32_t d = 0; d < view->definition_count; ++d) {
         XrHirDefinition *name = &names[d];
-        XrHirLent lent;
-        if (name->kind == XR_HIR_DEF_BINDING && name->whole && reaches_part(view, name->whole, HIR_REACH_LENT, &lent) &&
+        if (name->kind == XR_HIR_DEF_BINDING && name->whole && !visit_part(&walk, name->whole, name->whole) &&
             (node_at(view, name->node)->kind == XR_HIR_NODE_NAME || has_elements(view, name->whole)))
             name->flags |= XR_HIR_DEF_LENT;
     }

@@ -1,0 +1,12 @@
+fn first<T: Integer>(a: T, b: ref T) -> T { b += 1; return a }
+fn bump<T: Integer>(x: ref T) -> T { return first(x, ref x) }
+class Item {
+    id: i64
+    init(id: i64) { this.id = id }
+}
+fn prior<T: Class>(a: T, b: ref T, next: T) -> T { b = next; return a }
+fn swap<T: Class>(x: ref T, next: T) -> T { return prior(x, ref x, next) }
+var n = 3
+print(bump(ref n), n)
+var item = Item(4)
+print(swap(ref item, Item(5)).id, item.id)

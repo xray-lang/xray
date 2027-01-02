@@ -1,0 +1,6 @@
+struct Big { a: [i64; 17] }
+fn list(n: i64, big: Big, flag: bool) {
+    const items: Array<i64 | Big> = [flag ? n : big]
+    print(len(items))
+}
+list(1, Big{a: [7; 17]}, false)

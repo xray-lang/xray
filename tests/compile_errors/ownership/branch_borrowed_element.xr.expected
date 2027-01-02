@@ -1,0 +1,2 @@
+--> 2:56 E0383
+`xs` is only borrowed here, so it cannot be put into a new value; put a `copy` there, or take the parameter over with `move`

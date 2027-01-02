@@ -752,12 +752,18 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_withdraw(XrHirTree *tree, const XrHi
 /* The innermost statement or declaration of a module at a position, or zero. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_at(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column,
     XrHirId *statement);
-/* A value that is not the function's own: `value` reads it, and `root` is the
- * name or the view that the function borrows it through. */
+/* The value read from a place and the name or view at its root. */
 typedef struct XrHirLent {
     XrHirId value, root;
     bool parts; /* the value is a new array, and only its elements are borrowed */
+    bool borrowed; /* the function does not own the value */
 } XrHirLent;
+/* Check each place an expression can read, stopping on the first refusal.
+ * A return can take a local that nobody else uses, so only places that remain
+ * afterwards need checking there. */
+typedef bool (*XrHirPlaceFn)(void *context, XrHirLent place);
+XR_FUNC bool xr_hir_tree_check_places(const XrHirTreeView *view, XrHirId expression, bool returning,
+    XrHirPlaceFn check, void *context);
 /* Whether an expression gives a value that the function only borrows. A choice
  * between values does when one of them is. What an object holds is not
  * borrowed, because the object keeps it. */
@@ -765,9 +771,6 @@ XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrH
 /* The same for a value that stays where it is after it is read, whoever owns
  * it: that of a variable, or a part of one or of an object. */
 XR_FUNC bool xr_hir_tree_placed(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
-/* The same for a value that is still in its place when the function has
- * returned, so not that of a variable which nobody else uses. */
-XR_FUNC bool xr_hir_tree_left(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
 /* Whether `value` is just another name for what `name` gets, and one of the two
  * is given away with `move`. The two names then need a value each. */
 XR_FUNC bool xr_hir_tree_shares_moved(const XrHirTreeView *view, XrHirDefId name, XrHirId value);

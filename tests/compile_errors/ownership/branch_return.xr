@@ -1,0 +1,5 @@
+fn leak(n: i64, xs: Array<i64>, flag: bool) -> i64 | Array<i64> {
+    return flag ? n : xs
+}
+const k = leak(1, [1, 2], false)
+if (k is Array<i64>) { print(len(k)) }

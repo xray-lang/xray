@@ -295,6 +295,9 @@ static void parallel_fill(void *context) {
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(types, finished, 4, 512, &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    /* The sole holder of a published array takes it back before writing. */
+    CHECK(xrt_managed_publish(scheduler->billing, owner) == XRT_MANAGED_OK);
+    CHECK(xr_signed_rc_read(&owner->references) == -1);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     FillProbe numbers = {.array=array, .length=4};
     const XrtFunction body = {.entry=&numbers, .environment=(uintptr_t)&numbers};
@@ -302,6 +305,7 @@ static void parallel_fill(void *context) {
     xrt_native_parallel_fill(&place, XRT_BACKING_ARRAY_I64, -100, 512, 2, 2, 0, body, fill_lane, 1);
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner == &array->managed);
+    CHECK(xr_signed_rc_read(&owner->references) == 1);
     CHECK(array->length == 512 && array->capacity == 512);
     for (size_t i = 0; i < array->length; ++i) {
         int64_t row;

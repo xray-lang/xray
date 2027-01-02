@@ -1,0 +1,2 @@
+--> 4:15 E0397
+`x` still has this value after this and a `Phantom<T>` cannot be copied; write `move x` to give it away, or `ref` to use it in place

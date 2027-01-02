@@ -1,0 +1,29 @@
+fn forward(tx: move Sender<i64>) -> Sender<i64> { return tx }
+fn send(tx: move Sender<i64>) { _ = tx.send(7) }
+fn release(tx: move Sender<i64>) -> i64 { return tx.capacity }
+
+fn handOff() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = forward(move tx)
+    go send(move out)
+    for (x in rx) { print(x) }
+}
+
+fn closeFirst() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = forward(move tx)
+    _ = out.send(8)
+    out.close()
+    for (x in rx) { print(x) }
+}
+
+fn noSenderReturned() {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(9)
+    const capacity = release(move tx)
+    for (x in rx) { print(x, capacity) }
+}
+
+handOff()
+closeFirst()
+noSenderReturned()

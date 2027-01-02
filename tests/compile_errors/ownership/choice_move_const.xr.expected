@@ -1,0 +1,2 @@
+--> 10:5 E0382
+cannot move 'x': a ref to it is still used

@@ -51,6 +51,17 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
             xr_xir_scalar_store(run->frame,run->layout->offsets[run->function->parameter_count+frame->state.instruction],0);
         ++frame->state.instruction;return XR_XIR_CTFE_OK;
     }
+    if (op->op == XR_XIR_VALUE_TAKE) {
+        XrXirValue value = ctfe_nominal_operand(run, op->args[0]);
+        XrXirCtfeStatus status = ctfe_value_held(run, &execution->owned, &value);
+        if (status != XR_XIR_CTFE_OK) return status;
+        const uint32_t result = run->function->parameter_count + frame->state.instruction;
+        /* The destination takes the source slot's reference, even in a loop. */
+        xr_xir_scalar_store(run->frame, run->layout->offsets[op->args[0]], 0);
+        xr_xir_owned_slot_move(run->frame, run->layout->offsets[result], &value);
+        ++frame->state.instruction;
+        return XR_XIR_CTFE_OK;
+    }
     if (op->op==XR_XIR_RELEASE) {
         /* A Cell goes with its frame. Nothing here can tell when its content does. */
         XrXirType released=ctfe_operand_type(run,op->args[0]);

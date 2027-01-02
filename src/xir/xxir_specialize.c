@@ -16,6 +16,7 @@
 #include "../types/xcompile_memory.h"
 #include "../types/xty_receive_control.h"
 #include "xxir_operand_roles.h"
+#include "../types/xty_move_only.h"
 #include "../types/xty_pool.h"
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
@@ -447,6 +448,10 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
     to->escaping_parameters=escape_count?escapes:NULL;
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         ops[i] = source->instructions[i]; ops[i].type = spec_type(c, instance, ops[i].type);
+        if (ops[i].op == XR_XIR_COPY && xr_xir_type_move_only(&c->types, ops[i].type) != XR_XIR_UNIT) {
+            c->diagnostic.status = XR_XIR_BAD_TYPE;
+            return UINT32_MAX;
+        }
         if (ops[i].op == XR_XIR_ERROR_IS || ops[i].op == XR_XIR_DATA_UNION_IS)
             ops[i].immediate = spec_type(c, instance, (XrXirType) ops[i].immediate);
     }

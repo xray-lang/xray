@@ -59,13 +59,16 @@ typedef struct SourceLoan {
 typedef enum SourceRowKind {
     SOURCE_ROW_RELEASE,
     SOURCE_ROW_COPY, /* The new binding behind it takes a copy of the value. */
+    SOURCE_ROW_PREFIX, /* A place leading to a field read after a choice. */
     SOURCE_ROW_LEND, /* The value is read behind it, out of a place that must stay as it is. */
+    SOURCE_ROW_OWNER, /* A direct value must still be there after a read. */
     SOURCE_ROW_USED  /* An operation that needs that has run. */
 } SourceRowKind;
 typedef struct SourceReleaseRow {
     uint32_t next, value;
     SourceRowKind kind;
     uint32_t size; /* How many instructions it becomes. */
+    bool choice;  /* The place is read through a PHI. */
     bool perhaps;  /* Some way to here handed the value over. */
 } SourceReleaseRow;
 

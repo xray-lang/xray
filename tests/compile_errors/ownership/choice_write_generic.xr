@@ -1,0 +1,10 @@
+move struct Token { id: i64 }
+fn both<T>(a: T, b: ref T, next: move T, read: fn(T) -> i64) -> i64 {
+    b = move next
+    return read(a)
+}
+fn choose<T>(flag: bool, x: ref T, y: T, next: move T, read: fn(T) -> i64) -> i64 {
+    return both(flag ? y : x, ref x, move next, read)
+}
+var value = Token{id: 4}
+print(choose(false, ref value, Token{id: 6}, Token{id: 7}, (t: Token) => t.id))

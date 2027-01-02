@@ -126,33 +126,29 @@ static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, S
         "E0382: ref arguments of one call must not alias; an index never proves two places disjoint" :
         "E0382: ref arguments of one call may be the same class field, because nothing proves that their objects differ");
 }
-/* A call reads a value of such a type where it is. Anything else that it reads
- * is out of its place before the call begins. */
-static bool source_type_read_in_place(SourceContext *ctx, XrXirType type, uint32_t depth) {
-    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
-    if (!node) return type == XR_XIR_JSON_VALUE;
-    if (!depth) return true;
-    switch (node->kind) {
-    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_TUPLE: return true;
-    case XR_XIR_TYPE_NULLABLE: return source_type_read_in_place(ctx, node->element, depth - 1);
-    case XR_XIR_TYPE_DATA_UNION:
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (source_type_read_in_place(ctx, node->parameters[p].type, depth - 1)) return true;
-        return false;
-    case XR_XIR_TYPE_NOMINAL: return xr_xir_type_is_struct(&ctx->types, type);
-    default: return false;
-    }
+static bool source_type_stands_alone(SourceContext *ctx, XrXirType type);
+
+/* A borrowed or unique value cannot become a snapshot just by naming it. */
+static const char *source_read_advice(SourceContext *ctx, XrXirType type, bool borrowed, const char *snapshot) {
+    return borrowed || source_type_stands_alone(ctx, type) ?
+        "finish reading it before giving it away or changing it" : snapshot;
 }
+
 /* Refuses a call that lends the place REFERENCE and reads READ, a value of TYPE, from an overlapping place. */
 static bool source_reference_unread(SourceContext *ctx, SourceNode *reference, SourceNode *read, XrXirType type) {
     SourceRefOverlap overlap;
-    if (!read || !source_type_read_in_place(ctx,type,16) ||
-        (!source_ref_root_syntax(ctx,read) && !source_path_object(ctx,read))) return ctx->diagnostic.status == XR_XIR_OK;
-    if (!source_places_overlap(ctx,reference,read,&overlap)) return false;
-    return overlap == SOURCE_REF_DISJOINT || source_fail(ctx,read,XR_XIR_BAD_TYPE,overlap == SOURCE_REF_CONTAINED ?
-        "E0382: this call changes a value and reads it too; keep what it reads in a `const` first" : overlap == SOURCE_REF_INDEXED ?
-        "E0382: this call may change a value and read it too, because an index never proves two places disjoint; "
-        "keep what it reads in a `const` first" :
-        "E0382: this call may change a class field and read it too, because nothing proves that their objects differ; "
-        "keep what it reads in a `const` first");
+    if (!read || !source_read_in_place(ctx, type, true) ||
+        (!source_ref_root_syntax(ctx, read) && !source_path_object(ctx, read))) return ctx->diagnostic.status == XR_XIR_OK;
+    if (!source_places_overlap(ctx, reference, read, &overlap)) return false;
+    if (overlap == SOURCE_REF_DISJOINT) return true;
+    const SourceName *root = source_ref_binding(ctx, read);
+    const bool borrowed = source_local_name(root) && (root->lent || root->index < ctx->functions[ctx->function].parameter_count);
+    const char *reason = overlap == SOURCE_REF_CONTAINED ? "this call changes a value and reads it too" :
+        overlap == SOURCE_REF_INDEXED ? "this call may change a value and read it too, because an index never proves two places disjoint" :
+        "this call may change a class field and read it too, because nothing proves that their objects differ";
+    const char *advice = source_read_advice(ctx, type, borrowed, "keep what it reads in a `const` first");
+    char message[256];
+    if (source_format(ctx, message, sizeof(message), "E0382: %s; %s", reason, advice) != XR_DIAG_OK)
+        return source_fail(ctx, read, XR_XIR_BUDGET, "borrow conflict diagnostic exhausted");
+    return source_fail(ctx, read, XR_XIR_BAD_TYPE, message);
 }

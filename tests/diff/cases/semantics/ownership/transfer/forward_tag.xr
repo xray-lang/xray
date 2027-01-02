@@ -1,0 +1,9 @@
+move struct Token { id: i64 }
+struct Tag<T> { value: i64 }
+fn pass<T>(x: move Tag<T>) -> Tag<T> { return x }
+fn forward<T>(x: move Tag<T>) -> Tag<T> { return pass(pass(move x)) }
+fn test() {
+    const tag = Tag<Token>{value: 5}
+    print(forward(move tag).value)
+}
+test()

@@ -1,0 +1,13 @@
+import io
+import path
+move enum Src { Open { file: io.File }, Closed }
+fn end(s: move Src) { print("ended") }
+fn both(a: Src, b: ref Src) -> i64 {
+    end(exchange(ref b, Src.Closed))
+    return match (a) { Src.Open { file } => len(try! file.read(4)), Src.Closed => -1 }
+}
+fn test() {
+    var r = Src.Open { file: try! io.File.open(path.Path("README.md")) }
+    print(both(r, ref r))
+}
+test()

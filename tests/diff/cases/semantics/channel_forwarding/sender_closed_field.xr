@@ -1,0 +1,11 @@
+struct Box { tx: Sender<i64> }
+fn wrap(tx: move Sender<i64>) -> Box { return Box{ tx: move tx } }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const box = wrap(move tx)
+    _ = box.tx.send(3)
+    box.tx.close()
+    for (x in rx) { print(x) }
+    print(box.tx.isClosed())
+}
+run()

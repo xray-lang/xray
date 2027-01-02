@@ -89,6 +89,7 @@ export class ProbeCell<T> {
         this.value = move v
     }
 
+    @strict(suspend)
     map<U>(body: fn(T) -> U) -> U {
         return body(this.value)
     }

@@ -1,0 +1,8 @@
+fn keep(tx: move Sender<i64>) -> Iterator<i64> { yield 2; tx.close() }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const kept = keep(move tx)
+    for (x in rx) { print(x) }
+    for (x in kept) { print(x) }
+}
+run()

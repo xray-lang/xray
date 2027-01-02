@@ -8,6 +8,7 @@
  */
 #include "xxir_place_loans.h"
 #include "xxir_operand_roles.h"
+#include "../types/xty_move_only.h"
 
 XR_FUNC bool xir_function_lends_places(const XrXirFunction *function) {
     for (uint32_t i = 0; i < function->instruction_count; ++i)
@@ -63,5 +64,6 @@ XR_FUNC void xir_function_settle_loans(XrXirFunction *function) {
 XR_FUNC XrXirOp xir_lowered_op(const XrXirTypes *types, const XrXirInstruction *op) {
     if (op->op == XR_XIR_PLACE_TAKE) return XR_XIR_PLACE_READ;
     if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE) return op->op;
+    if (op->op == XR_XIR_VALUE_TAKE && xr_xir_type_move_only(types, op->type) != XR_XIR_UNIT) return XR_XIR_VALUE_TAKE;
     return xr_xir_type_is_owned(types, op->type) ? XR_XIR_OWNED_RETAIN : XR_XIR_SCALAR_COPY;
 }

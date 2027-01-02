@@ -218,6 +218,9 @@
   "shared_freeze_go": {
     "stdout": "2\n2\n"
   },
+  "spread_moved_token": {
+    "stdout": "4\n"
+  },
   "stack_closure_cell_capture": {
     "stdout": "12\n"
   },

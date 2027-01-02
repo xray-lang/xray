@@ -1,0 +1,11 @@
+fn replace(place: ref Sender<i64>, next: Sender<i64>) { place = next }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (other, listen) = Channel<i64>(1)
+    var alias = tx
+    replace(ref alias, other)
+    alias.close()
+    for (x in rx) { print(x) }
+    print(tx.isClosed(), listen.isClosed())
+}
+run()

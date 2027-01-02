@@ -1,0 +1,2 @@
+--> 4:34 E0382
+this may wait while the class field `Box.value` is still being read, and another task could change it meanwhile; finish reading it before giving it away or changing it

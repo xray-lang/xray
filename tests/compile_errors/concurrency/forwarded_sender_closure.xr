@@ -1,0 +1,8 @@
+fn capture(tx: move Sender<i64>) -> fn() -> Sender<i64> { const own = move tx; return () => own }
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const out = capture(move tx)()
+    for (x in rx) { print(x) }
+    print(out.isClosed())
+}
+run()
